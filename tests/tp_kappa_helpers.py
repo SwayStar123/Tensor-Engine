@@ -1,6 +1,8 @@
 """Graphs and first-step probes shared by the kappa tests."""
 import math
 
+import numpy as np
+
 from tensor_engine import Graph, Mono, architecture_part, derive_for, parameterize
 from tensor_engine.assumptions import DataLaw
 from tensor_engine.param_geometry import param_geometry
@@ -107,3 +109,9 @@ SIGN_PROBE = {**PROBE, "run": kappa.Run(eps=0.0)}     # the pure sign step: wher
 def refused(found) -> str:
     """Return the stepped-logit refusal text, if any."""
     return found.reason.partition(kappa.REFUSES)[2] if isinstance(found, Undetermined) else ""
+
+
+def zipf_stream(vocab: int = 50304, length: int = 1 << 18) -> DataLaw:
+    """An i.i.d. Zipf stream (p_i ~ 1 / i), arm (d)'s real-text stand-in."""
+    p = 1 / np.arange(1, vocab + 1)
+    return DataLaw(stream=np.random.default_rng(0).choice(vocab, length, p=p / p.sum()), vocab=vocab)

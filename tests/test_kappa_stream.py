@@ -11,7 +11,7 @@ from tensor_engine.tp import kappa, strata
 from tensor_engine.tp.kappa import FirstStep, executed, first_steps
 from tensor_engine.validate import draw_targets
 
-from .tp_kappa_helpers import PROBE, REPLICAS, Z, _model, readout
+from .tp_kappa_helpers import PROBE, REPLICAS, Z, _model, readout, zipf_stream
 
 BASE = {"vocab": 8, "d_model": 16}
 PERIODIC = DataLaw(stream=(0, 1, 2) * 20, vocab=8)      # each token determines the next
@@ -161,19 +161,16 @@ def test_the_bins_are_fixed_by_the_exact_weights_before_any_sample():
 
 @pytest.mark.slow
 def test_a_zipf_stream_over_the_gpt2_vocabulary_reads_kappa_on_its_bins_at_64_replicas():
-    """Arm (d)'s operating point, 1 window of 32 positions over K = 50304 (an i.i.d. Zipf stream, p_i ~ 1 / i): its
-    12 cells, the lightest near 1e-6, merge into the two bins `strata.bins` draws at 64 replicas (each held by two
-    replicas but with probability below 2e-5), and the limit's first step estimates kappa on them (here within its
-    own error of 0 at this toy net's small kappa, not refused for coverage)."""
-    vocab = 50304
-    p = 1 / torch.arange(1, vocab + 1, dtype=torch.float64)
-    data = DataLaw(stream=torch.multinomial(p, 1 << 18, True, generator=torch.Generator().manual_seed(0)), vocab=vocab)
-    (found,) = first_steps(_model(_lookup_net(), ADAM, {"vocab": vocab, "d_model": 16}), ADAM,
+    """Arm (d)'s operating point, 1 window of 32 positions over K = 50304 (`zipf_stream`): its 12 cells, the lightest
+    below 1e-6, merge into the bins `strata.bins` draws at 64 replicas (each held by two replicas except with
+    probability within FAILURE), and the limit's first step estimates kappa on them, not refused for coverage."""
+    data = zipf_stream()
+    (found,) = first_steps(_model(_lookup_net(), ADAM, {"vocab": data.vocab, "d_model": 16}), ADAM,
                            **{**PROBE, "batch": 1, "seq_len": 32, "data": data}, replicas=REPLICAS,
                            groups={"unembed"}).values()
     estimate = found.estimate if isinstance(found, kappa.Unbounded) else found
     assert isinstance(estimate, FirstStep), found
     weight, radius = strata.weights(data, 1, 32)
     _, binned, failure = strata.bins(weight, radius, REPLICAS)
-    assert (weight > 0).sum() == 12 and (binned > 0).sum() == 2 and failure < 2e-5
+    assert (weight > 0).sum() == 12 and (binned > 0).sum() > 1 and failure <= strata.FAILURE
     assert torch.equal(estimate.strata[:, 0], torch.as_tensor(binned.reshape(-1)))

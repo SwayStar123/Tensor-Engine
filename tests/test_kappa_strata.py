@@ -10,6 +10,8 @@ from scipy import stats
 from tensor_engine.assumptions import DataLaw
 from tensor_engine.tp import strata
 
+from .tp_kappa_helpers import zipf_stream
+
 BURSTY = (0, 0, 1, 0, 0, 2, 1)       # a window's pairs share tokens: the i.i.d.-bigram model misses its law
 
 
@@ -116,11 +118,11 @@ def test_counts_on_every_bin_edge_land_in_their_bins(n_bg, bg):
 def test_the_pseudo_rows_mean_is_the_post_stratified_estimate_and_empty_strata_collapse_and_say_so():
     weight = np.zeros((len(strata.BIGRAMS), len(strata.INPUTS)))
     weight[0, 0], weight[0, 2], weight[1, 1] = 0.5, 0.3, 0.2       # [0, 2] never sampled: onto [0, 0], its row's
-    rows = [torch.tensor([[1.0], [3.0]], dtype=torch.float64), torch.tensor([[5.0]], dtype=torch.float64)]
-    labels = [torch.tensor([0, len(strata.INPUTS) + 1]), torch.tensor([0])]
+    rows = [torch.tensor([[1.0], [3.0]], dtype=torch.float64), torch.tensor([[5.0], [4.0]], dtype=torch.float64)]
+    labels = [torch.tensor([0, len(strata.INPUTS) + 1])] * 2
     found, moved, parts, _ = strata.pseudo(rows, labels, weight)
     assert moved == pytest.approx(0.3)
-    assert found.mean(0).item() == pytest.approx(0.8 * (1 + 5) / 2 + 0.2 * 3)
+    assert found.mean(0).item() == pytest.approx(0.8 * (1 + 5) / 2 + 0.2 * (3 + 4) / 2)
     assert parts[:, 0].tolist() == pytest.approx([0.8, 0, 0, 0, 0, 0, 0, 0.2] + [0] * 28)   # [0, 2] onto [0, 0]
     assert parts[:, 1].sum().item() == pytest.approx(found.mean(0).item()) and parts[2, 1].item() == 0
     with pytest.raises(ValueError, match="recorded stream"):
@@ -157,16 +159,16 @@ def test_the_pseudo_rows_rounding_bounds_their_shift_and_can_exceed_every_rows_o
     patterns), and a stratum of large weight and few positions scales a row's shift beyond any position's own bound,
     so the largest row's rounding would understate it."""
     weight = np.zeros((len(strata.BIGRAMS), len(strata.INPUTS)))
-    weight[0, 0], weight[1, 1] = 0.1, 0.9          # stratum 7 holds 0.9 of the weight and one of eight positions
+    weight[0, 0], weight[1, 1] = 0.1, 0.9          # stratum 7 holds 0.9 of the weight and three of eight positions
     gen = torch.Generator().manual_seed(0)
     rows = [torch.randn(4, 2, generator=gen, dtype=torch.float64) for _ in range(2)]
-    labels = [torch.tensor([0, 0, 0, len(strata.INPUTS) + 1]), torch.tensor([0, 0, 0, 0])]
+    labels = [torch.tensor([0, 0] + [len(strata.INPUTS) + 1] * 2), torch.tensor([0, 0, 0, len(strata.INPUTS) + 1])]
     delta = [torch.full((4, 2), 1e-3, dtype=torch.float64) for _ in rows]
     found, _, _, bound = strata.pseudo(rows, labels, weight, delta)
     for _ in range(200):
         shifted = [x + d * torch.randint(0, 2, x.shape, generator=gen) * 2 - d for x, d in zip(rows, delta)]
         assert ((strata.pseudo(shifted, labels, weight)[0] - found).abs() <= bound * (1 + 1e-12)).all()
-    assert bound[0].min().item() > 1e-3        # replica 0's pseudo row reads its one stratum-7 position at 0.9 R
+    assert bound[0].min().item() > 1e-3        # replica 0 reads its two stratum-7 positions at 0.3 R each
 
 
 def test_a_bin_joins_its_nearest_cell_of_weight_same_n_bg_bin_first_until_every_bin_is_covered():
@@ -182,17 +184,12 @@ def test_a_bin_joins_its_nearest_cell_of_weight_same_n_bg_bin_first_until_every_
     assert failure == pytest.approx(tails.sum()) and tails.max() <= strata.FAILURE / 4
 
 
-def _zipf_stream(vocab: int, length: int) -> DataLaw:
-    p = 1 / np.arange(1, vocab + 1)
-    return DataLaw(stream=np.random.default_rng(0).choice(vocab, length, p=p / p.sum()), vocab=vocab)
-
-
 def test_bins_cover_a_zipf_stream_over_the_gpt2_vocabulary_at_64_replicas():
     """Arm (d)'s operating point, 1 window of 32 positions over K = 50304 (an i.i.d. Zipf stream, p_i ~ 1 / i): 12
     cells, the lightest below 1e-6, so covering each cell by two replicas at the shipped failure would take over 1e7
-    replicas; at 64 the bins (a coarsening of the cells, weight kept) are each covered but with probability below
+    replicas; at 64 the bins (a coarsening of the cells, weight kept) are each covered except with probability below
     FAILURE / 12, and 64 sampled replicas (32 held positions each) cover every bin: nothing collapses."""
-    data = _zipf_stream(50304, 1 << 18)
+    data = zipf_stream()
     weight, radius = strata.weights(data, 1, 32)
     w = weight.reshape(-1)
     assert (w > 0).sum() == 12 and w[w > 0].min() < 1e-6
@@ -213,8 +210,8 @@ def test_bins_cover_a_zipf_stream_over_the_gpt2_vocabulary_at_64_replicas():
 
 def test_a_bin_held_by_one_replica_is_uncovered_however_many_positions_it_holds():
     """A 5% stratum hit by eight positions of one replica: its pooled mean is that replica's, its centred influence
-    sums to zero and it would enter with no spread (curvature 1 or 5 equally likely reads 1.00 for kappa 1.10). It
-    collapses onto the covered stratum, so its weight counts as uncovered."""
+    sums to zero and it would enter with no spread. It collapses onto the covered stratum, so its weight counts as
+    uncovered."""
     weight = np.zeros((len(strata.BIGRAMS), len(strata.INPUTS)))
     weight[0, 0], weight[1, 1] = 0.95, 0.05
     rows = [torch.ones(8, 1, dtype=torch.float64) for _ in range(10)]
@@ -226,8 +223,9 @@ def test_a_bin_held_by_one_replica_is_uncovered_however_many_positions_it_holds(
 
 def test_post_stratifying_on_the_bins_is_unbiased_given_coverage_against_every_placement():
     """One held position per replica, four replicas, the row an arbitrary function of the (step, held) starts, the
-    bins the rule draws at 30 replicas (any partition fixed before sampling): over every placement, the bins' estimate averaged over the covered draws is E[row], the exact strata's sum_c w_c mu_c;
-    the collapsed estimate over all draws, its bins read off the sample, is not."""
+    bins the rule draws at 30 replicas (any partition fixed before sampling): over every placement, the bins'
+    estimate averaged over the covered draws is E[row], the exact strata's sum_c w_c mu_c; the estimate over all
+    draws, whose collapse merges whichever bins the sample left uncovered, is not."""
     ids, replicas = (0, 1, 1, 2, 0, 2, 1), 4
     n, data = len(ids), DataLaw(stream=(0, 1, 1, 2, 0, 2, 1), vocab=3)
     weight, radius = strata.weights(data, 1, 2)
@@ -235,7 +233,7 @@ def test_post_stratifying_on_the_bins_is_unbiased_given_coverage_against_every_p
     assert (weight > 0).sum() > (binned > 0).sum() > 1
     value = np.random.default_rng(0).integers(0, 3, (n, n)).astype(float)     # per (step start, held start)
     pair = lambda t: (torch.tensor([[ids[t % n]]]), torch.tensor([[ids[(t + 1) % n]]]))
-    step = lambda s: (torch.tensor([[ids[s], ids[(s + 1) % n]]]), torch.tensor([[ids[(s + 1) % n], ids[(s + 2) % n]]]))
+    step = lambda s: tuple(torch.tensor([[ids[(s + u) % n] for u in range(k, k + 2)]]) for k in (0, 1))
     draws = {}
     for s, t in itertools.product(range(n), repeat=2):
         key = (int(strata.cells(*step(s), *pair(t), 3)), value[s, t])

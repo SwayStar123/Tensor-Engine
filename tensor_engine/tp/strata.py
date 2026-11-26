@@ -39,20 +39,20 @@ def enclosed(radius: float, replicas: int, failure: float) -> Stated:
         "its mean no sampling spread). Before sampling, the cells merge into bins from these weights alone: while the "
         f"lightest bin's P(Bin(N, w_B - radius) < {CONTRIBUTORS}) is above {FAILURE:g} / (the cells of positive "
         "weight), it joins the bin of the nearest other cell of positive weight (same n_bg bin first). Each "
-        "replica's first held position falls in B with probability w_B, independently across replicas, so the "
-        f"chance that some bin is not covered is at most the sum of those tails, {failure:.2g} (the other held "
-        "positions only lower it). Any partition fixed "
+        "replica's first held position falls in B with probability w_B, independently (seeded pseudo-random) across "
+        f"replicas, so some bin goes uncovered with probability at most the sum of those tails, {failure:.2g}. Any "
+        "partition fixed "
         "before sampling keeps sum_B w_B E[row | B] = E[row], so the estimate, the weighted sum of the bins' sampled "
-        "conditional means, keeps its target: exactly unbiased given the bins' counts at one held position per "
-        "replica, a ratio estimator otherwise")
+        "conditional means, keeps its target: unbiased given the bins' counts at one held position per replica, a "
+        "ratio estimator otherwise")
 
 
 def collapsed(moved: float) -> Stated:
     """The estimate component of bins with weight but not covered."""
     return Stated("kappa stream strata collapsed",
                   f"bins of weight {moved:.3g} had held positions in fewer than {CONTRIBUTORS} replicas: each is read "
-                  "at the nearest covered bin's mean (same n_bg bin first), an estimate of that component, not its "
-                  "own mean")
+                  "at the mean of the covered bin whose heaviest cell is nearest its own (same n_bg bin first), an "
+                  "estimate of that component, not its own mean")
 
 
 def uncovered(moved: float, failure: float) -> str:
@@ -71,11 +71,12 @@ def bins(weight: np.ndarray, radius: float, replicas: int) -> tuple[torch.Tensor
     live = np.flatnonzero(w > 0)
     of = np.arange(len(w))
     row, col = of // len(INPUTS), of % len(INPUTS)
+    def mass(heads):
+        return np.array([w[of == h].sum() for h in heads])
     def miss(heads):        # per bin, P(fewer than CONTRIBUTORS replicas' first held positions fall in it), bounded
-        mass = np.maximum(0.0, np.array([w[of == h].sum() for h in heads]) - radius)
-        return stats.binom.cdf(CONTRIBUTORS - 1, replicas, mass)
+        return stats.binom.cdf(CONTRIBUTORS - 1, replicas, np.maximum(0.0, mass(heads) - radius))
     while len(heads := np.unique(of[live])) > 1 and (miss(heads) > FAILURE / len(live)).any():
-        light = heads[np.argmin([w[of == h].sum() for h in heads])]
+        light = heads[np.argmin(mass(heads))]
         inside, outside = live[of[live] == light], live[of[live] != light]
         far = np.abs(row[outside] - row[inside][:, None]) * len(w) + np.abs(col[outside] - col[inside][:, None])
         of[of == light] = of[outside[np.argmin(far.min(0))]]
@@ -84,7 +85,7 @@ def bins(weight: np.ndarray, radius: float, replicas: int) -> tuple[torch.Tensor
         of[members] = members[np.argmax(w[members])]
     heads = np.unique(of[live])
     binned = np.zeros_like(w)
-    binned[heads] = [w[of == h].sum() for h in heads]
+    binned[heads] = mass(heads)
     return torch.as_tensor(of), binned.reshape(weight.shape), float(min(1.0, miss(heads).sum()))
 
 
@@ -281,22 +282,21 @@ def pseudo(rows: list[torch.Tensor], strata: list[torch.Tensor], weight: np.ndar
     """(per replica its influence row sum_s w_s (R / n_s)(T_rs - n_rs m_s) + sum_s w_s m_s, whose replica mean is the
     post-stratified estimate: m_s the pooled mean of stratum s over the R replicas' held positions ``rows`` (positions
     x columns) labelled ``strata``, n_s its pooled count, n_rs and T_rs replica r's count and row sum in it; the
-    weight collapsed from strata held by fewer than `CONTRIBUTORS` replicas, `collapsed`; per stratum its weight w_s after the collapse and its contribution
-    w_s m_s, strata x (1 + columns); per replica the bound that map puts on its row's shift under per-position shifts
-    bounded by ``rounding`` (same shapes as ``rows``): sum_x |c_x| delta_x over every position x the row reads, or
-    None without ``rounding``)."""
+    weight of strata held by fewer than `CONTRIBUTORS` replicas, `collapsed` onto the nearest covered one (none
+    without one); per stratum its weight w_s after the collapse and its contribution w_s m_s, strata x (1 + columns);
+    per replica the bound that map puts on its row's shift under per-position shifts bounded by ``rounding`` (same
+    shapes as ``rows``): sum_x |c_x| delta_x over every position x the row reads, or None without ``rounding``)."""
     w = torch.as_tensor(weight.reshape(-1)).clone()
     labels = torch.cat(strata)
     count = torch.bincount(labels, minlength=len(w)).to(torch.float64)
     rows_of, cols = torch.arange(len(w)) // len(INPUTS), torch.arange(len(w)) % len(INPUTS)
     contributors = sum((torch.bincount(s, minlength=len(w)) > 0).to(torch.int64) for s in strata)
-    covered = contributors >= min(CONTRIBUTORS, len(rows))     # one replica: no spread to measure anywhere
-    live = torch.nonzero(covered).reshape(-1)
-    moved = 0.0
-    for j in torch.nonzero(~covered & (w > 0)).reshape(-1).tolist():
+    live = torch.nonzero(contributors >= CONTRIBUTORS).reshape(-1)
+    uncovered = (contributors < CONTRIBUTORS) & (w > 0)
+    moved = w[uncovered].sum().item()
+    for j in torch.nonzero(uncovered).reshape(-1).tolist() if len(live) else ():
         target = live[torch.argmin((rows_of[live] - rows_of[j]).abs() * len(w) + (cols[live] - cols[j]).abs())]
         w[target] += w[j]
-        moved += w[j].item()
         w[j] = 0.0
     def pooled(values):     # per stratum the mean of ``values`` over its pooled positions
         total = torch.zeros(len(w), values[0].shape[1], dtype=values[0].dtype).index_add_(0, labels, torch.cat(values))

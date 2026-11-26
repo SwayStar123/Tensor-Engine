@@ -343,7 +343,7 @@ ASSUMPTION_DISPOSITIONS = {
     "kappa stream strata": "estimator component, stated — `tp.kappa` post-stratifies a stream's held positions on "
                            "their bigram and input counts in the step batch, the strata's weights enumerated from the "
                            "stream within a proved truncation radius, merged before sampling into bins two "
-                           "replicas cover but with a stated probability",
+                           "replicas cover except with a stated probability",
     "kappa stream strata collapsed": "estimate component, stated — bins of weight held by fewer than two replicas "
                                      "read at a neighbour's mean; a first step, executed comparator or paired "
                                      "estimate refuses where that weight exceeds the weights' own error",

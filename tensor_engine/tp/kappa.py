@@ -128,9 +128,9 @@ class FirstStep:
     variates (`_controls`) and ``rounding`` its estimated rounding (`_Replica.rounding`): what `ratio` pairs across
     models; ``limits`` the width limits of "a", "b" and "kappa" under the means' derived certificates
     (`width.Bounded`, or why undetermined); ``doubling`` the detector's reading under `FIXED_EPS_PARTICLES`;
-    ``strata`` under a stream per stratum (`tp.strata`) its exact weight (after `strata.collapsed`) and its
-    contributions to a and b at 2V before control variates (Richardson in the step; they sum to the replicas'
-    post-stratified a and b), None under a law."""
+    ``strata`` under a stream per stratum (`tp.strata`) its bin's exact weight at the bin's heaviest cell (after
+    `strata.collapsed`) and its contributions to a and b at 2V before control variates (Richardson in the step; they
+    sum to the replicas' post-stratified a and b), None under a law."""
     kappa: float
     se: float
     a: float
@@ -1026,7 +1026,7 @@ def _pooled(rows: list[torch.Tensor], batches: list, data: DataLaw, rounding: li
     from its rows' ``rounding`` through the same linear map, absolute (None without it)). ``covered``: refused where the
     strata with no sampled position weigh more than the weights' error, their enclosure radius plus their estimated
     rounding (`series.ROUNDING` of their unit sum, `KAPPA_ROUNDING_ESTIMATE`'s cancellation share): `strata.uncovered`;
-    a pilot's rows, which fix no estimate, need not cover."""
+    a pilot's rows, which fix no estimate, need not cover and state nothing."""
     if data.stream is None:
         mean = None if rounding is None else torch.stack([d.mean(0) for d in rounding])
         return torch.stack([x.mean(0) for x in rows]), (), None, mean
@@ -1037,7 +1037,7 @@ def _pooled(rows: list[torch.Tensor], batches: list, data: DataLaw, rounding: li
     if covered and moved > radius + ROUNDING:
         raise LimitRefusal(strata.uncovered(moved, failure))
     stated = (strata.enclosed(radius, len(batches), failure),) + ((strata.collapsed(moved),) if moved else ())
-    return found, stated, by_stratum, bound
+    return found, stated if covered else (), by_stratum, bound
 
 
 def _richardson(m: torch.Tensor) -> torch.Tensor:
@@ -1511,7 +1511,7 @@ def estimate(source, target, g: str, h: str, optimizer, *, betas: tuple[float, f
     bias nor the step term is bounded or included. Undetermined where the limit refuses a run, no pilot replica of a
     side moves (all the zero stratum, `_unread`: no step fixed apart from production), a production stencil mean or
     the estimate is not positive, a side's kappa is not bounded away from 0 by its t-quantile Monte Carlo and rounding
-    terms, a stream's production rows leave a stratum uncovered (`strata.uncovered`), or the limit does not run a model
+    terms, a stream's production rows leave a bin uncovered (`strata.uncovered`), or the limit does not run a model
     (`_unrun`)."""
     if replicas < 2 or pilot < 1:
         raise ValueError("the standard error needs at least two replicas and the step a pilot")
@@ -1607,7 +1607,7 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
     first seed and shared, `_pilot`) and h / 2, the held-out loss's target integrated as there (`expected_loss`; a
     stream's the drawn next tokens per position, post-stratified as there, `_pooled`), kappa Richardson-extrapolated
     and adjusted by the same controls (`_controls`); refused (`UnsupportedMeasurementError`: the finite network, not
-    the limit) without a quadratic optimum, a step moving the logits, a stream's stratum left uncovered
+    the limit) without a quadratic optimum, a step moving the logits, a stream's bin left uncovered
     (`strata.uncovered`), or under uniform targets with class-constant init logits (`_NO_GRADIENT`)."""
     from ..torch_model import GraphModel, param_groups
     from ..torch_optim import EngineOptimizer
