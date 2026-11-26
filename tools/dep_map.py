@@ -648,10 +648,11 @@ class Collection:
 
 def unsteered(variables: tuple[str, ...]):
     """Exits when a run would be steered outside the tracked suite: by one of ``variables``, or by an untracked or
-    ignored conftest."""
+    ignored conftest where pytest reads them (under `tests/`, at the root)."""
     if steering := [name for name in variables if name in os.environ]:
         sys.exit(f"dep_map: {steering} set (the map is the unrestricted suite's)")
-    if untracked := git(ROOT, "ls-files", "--others", "*conftest.py"):  # test-select: conftest names only
+    read = (":(glob)tests/**/conftest.py", "conftest.py")
+    if untracked := git(ROOT, "ls-files", "--others", *read):  # test-select: conftest names only
         sys.exit(f"dep_map: an untracked or ignored conftest would steer it: {untracked.split()}")
 
 
@@ -660,11 +661,11 @@ def collection(out: str):
     each file's recording imports them, in collection order around its own, so it starts from that worker's state.
     Refuses what `record` refuses (it also runs at `select`)."""
     unsteered(("PYTEST_PLUGINS",))
-    start, plugin, inventory = time.monotonic(), Collection(), Inventory()
-    pytest.main(["--collect-only", "-q", "-p", "no:xdist", "-p", "no:cacheprovider",  # test-select: test modules
-                 *suite_config("tests"), "tests"], plugins=[plugin, inventory])
-    if inventory.narrowed:
-        sys.exit(f"dep_map: the collection is narrowed by {inventory.narrowed}")
+    start, plugin = time.monotonic(), Collection()
+    status = pytest.main(["--collect-only", "-q", "-p", "no:xdist", "-p", "no:cacheprovider",  # test-select: modules
+                          *suite_config("tests"), "tests"], plugins=[plugin, Inventory()])
+    if status in (pytest.ExitCode.INTERNAL_ERROR, pytest.ExitCode.USAGE_ERROR):    # a narrowing too (`Inventory`)
+        sys.exit(f"dep_map: the collection exited {status!r}")
     Path(out).write_text(json.dumps({"seconds": round(time.monotonic() - start, 1), "flagged": plugin.flagged}))
 
 
@@ -713,7 +714,7 @@ class Inventory:
         if getattr(config.option, "replicas", "full") != "full":
             self.narrowed.append("replicas")
         if self.narrowed:
-            raise pytest.UsageError(f"dep_map record: narrowed by {self.narrowed}")
+            raise pytest.UsageError(f"dep_map: narrowed by {self.narrowed}")
 
     def pytest_collection_finish(self, session):
         self.items = sorted(item.nodeid for item in session.items)

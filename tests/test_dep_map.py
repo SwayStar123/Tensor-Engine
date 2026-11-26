@@ -254,13 +254,15 @@ def test_each_dependency_selects_its_files_and_nothing_else(changed, files, expe
 
 
 def test_the_selectors_collection_refuses_what_the_recorder_refuses(repository, monkeypatch):
-    """An inherited PYTEST_PLUGINS, an `-o` override, an ignored conftest (with a change, so the collection runs)."""
+    """An inherited PYTEST_PLUGINS, an `-o` override, a usage error, an ignored conftest where pytest reads it but not
+    one elsewhere (with a change, so the collection runs)."""
     found = read_map(repository.parent / "map.json.gz")
     (repository / "data/table.txt").write_text("2\n")
     steering = repository / "tests/ignored/conftest.py"
     try:
         for env, expected in ((("PYTEST_PLUGINS", "pkg"), "['PYTEST_PLUGINS'] set"),
-                              (("PYTEST_ADDOPTS", "-o python_functions=test_x"), "narrowed by ['override_ini']")):
+                              (("PYTEST_ADDOPTS", "-o python_functions=test_x"), "narrowed by ['override_ini']"),
+                              (("PYTEST_ADDOPTS", "--no-such-option"), "exited <ExitCode.USAGE_ERROR: 4>")):
             with monkeypatch.context() as patch:
                 patch.setenv(*env)
                 with pytest.raises(RuntimeError, match=re.escape(expected)):
@@ -270,10 +272,12 @@ def test_the_selectors_collection_refuses_what_the_recorder_refuses(repository, 
         with pytest.raises(RuntimeError, match=re.escape("conftest would steer it: ['tests/ignored/conftest.py']")):
             map_select(found, 4, repository)
         steering.unlink()
+        (repository / "ignored/conftest.py").write_text("")
         assert map_select(found, 4, repository).keys() == {"tests/test_reads.py"} | ALWAYS
     finally:
         git(repository, "checkout", "--", ".")
         shutil.rmtree(steering.parent, ignore_errors=True)
+        (repository / "ignored/conftest.py").unlink(missing_ok=True)
 
 
 @pytest.mark.parametrize("files", [
