@@ -43,7 +43,7 @@ from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, STACK_RATIOS, Check
 from tests import cached, known_misses, release_status
 from tests.known_misses import RELEASE_MODELS
 from tests.sign_law import (LawCheck, _pair_sums, law_check, law_statistic, mean_square, move, moves, null_draws,
-                            premise_p, row_null)
+                            premise_p, rank, row_null)
 
 WIDTH_RATIOS = (1, 4, 16)
 OTHER_RATIOS = (1, 2, 4)        # an axis neither width nor a stack's (experts)
@@ -304,18 +304,20 @@ def _x() -> np.ndarray:
     return np.log(np.array(WIDTH_RATIOS, dtype=float))
 
 
-def _missed(checks: dict, level: float | None = None) -> dict:
+def _missed(checks: dict, level: float | None = None, premise: float | None = None) -> dict:
     """{key: (category, why)} of the checks undetermined (with why), undefined (a measured slope that is not finite:
     undetermined), "invalid" (a finite measured slope against a prediction that is not: no comparison), failing
     their allowance plus their margin ("miss") or not resolving their power target ("underpowered"), Bonferroni over
     all of them (`_level`) unless ``level`` is given. A LAW row is gated at its own null (`row_null`: the law is exact
     under its premise, so no allowance); it is underpowered where its null's resamples resolve LAW_POWER in less than
     POWERED of them or its own margin does not; unresolved where its premise reads p at most PREMISE_LEVEL over the
-    model's LAW rows (`premise_p`: the null and the law rest on it, and no other gate covers the row); undetermined
+    model's LAW rows unless ``premise`` is given (`premise_p`: the null and the law rest on it, and no other gate covers
+    the row); undetermined
     where the executed step's departure from sign adds OFF_SIGN_CAP or more. An exponent row's allowance and target
     are SMALL_SIZES; a deterministic `Finding` misses where it fails."""
     level = _level(checks) if level is None else level
-    premise = PREMISE_LEVEL / max(1, sum(isinstance(c, LawCheck) and bool(c.premise) for c in checks.values()))
+    if premise is None:
+        premise = PREMISE_LEVEL / max(1, sum(isinstance(c, LawCheck) and bool(c.premise) for c in checks.values()))
     out = {}
     for key, c in checks.items():
         if isinstance(c, Finding):
@@ -529,16 +531,19 @@ def test_the_pair_sums_series_is_the_direct_sum():
         assert torch.allclose(_pair_sums(a, C), direct, rtol=1e-11, atol=0)
 
 
-@pytest.mark.slow       # about 6 minutes: 600 rows x 48 cells x 9 rotations
+RANKS = 2000        # resamples a calibration rank is read among
+
+
+@pytest.mark.slow       # about 6 minutes: 600 rows x 48 cells x 5 draws
 def test_the_row_null_holds_its_level_on_fresh_draws_of_the_premise():
-    """`row_null` at level 0.05 on rows drawn afresh from the law's premise (`_inputs`' Gaussian columns, independent
+    """`row_null`'s randomization on rows drawn afresh from the law's premise (`_inputs`' Gaussian columns, independent
     Gaussian cotangents; fan 16, 32, 64 x 4 outputs over 32 rows, STEP_SEEDS seeds, MIN_CELL_DRAWS rotations per cell,
-    the fewest the checks use): the share of rows whose own statistic falls outside their null is within a two-sided
-    binomial band at ERROR_RATE of the level."""
-    gen, x, level, rows = torch.Generator().manual_seed(0), _x(), 0.05, 600
+    the fewest the checks use): each row's statistic's rank among RANKS resamples of its pool (`sign_law.rank`) is
+    uniform, every level at once (Kolmogorov-Smirnov at ERROR_RATE)."""
+    gen, x, rows = torch.Generator().manual_seed(0), _x(), 600
     ones = torch.ones(4, dtype=torch.bool)
-    alarms = 0
-    for _ in range(rows):
+    ranks = []
+    for row in range(rows):
         actual, draws = [], []
         for n in (16, 32, 64):
             cells = [(_inputs(32, n, gen), torch.randn(32, 4, generator=gen, dtype=torch.float64))
@@ -547,27 +552,21 @@ def test_the_row_null_holds_its_level_on_fresh_draws_of_the_premise():
             draws.append([null_draws(X, D, ones, gen, MIN_CELL_DRAWS) for X, D in cells])
         actual = np.array(actual)
         error, se = law_statistic(x, actual[..., 0], actual[..., 1])
-        null = row_null(x, np.concatenate([actual[:, :, None], np.array(draws)], 2), level, LAW_POWER,
-                        EXPECTED_ALARMS)
-        alarms += not null.low <= error / se <= null.high
-    assert stats.binomtest(alarms, rows, level).pvalue > ERROR_RATE, alarms
-
-
-CALIBRATION_LEVELS = (0.05, 0.01)     # the real rows' check: levels a few hundred pseudo-runs resolve
+        ranks.append(rank(x, np.concatenate([actual[:, :, None], np.array(draws)], 2), error / se, RANKS, row))
+    assert stats.kstest(ranks, "uniform").pvalue > ERROR_RATE
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("model", RELEASE_MODELS)
 def test_the_law_gate_is_calibrated_on_each_rows_held_out_rotations(model):
-    """Each gated LAW row's held-out rotations, one complete set (the j-th of every cell) at a time, stand in for its
-    own cells: exchangeable with its design rotations under the premise, so the gate (`row_null` on that set and the
-    design rotations) rejects it at each CALIBRATION_LEVELS level at most at that rate. Over every row and set: the
-    rejections within a two-sided binomial band at ERROR_RATE. Rows read unresolved, undetermined or invalid are not
-    gated; the gate's own level rests on the randomization's exactness (and the fresh-draw test)."""
+    """An implementation check of each gated LAW row's randomization on its real cells: each held-out rotation set
+    (the j-th of every cell), its own values in the pool with the design rotations, is a pick per cell of that pool,
+    so its rank among RANKS resamples (`sign_law.rank`) is uniform; Kolmogorov-Smirnov at ERROR_RATE over every row
+    and set (a row's sets share its pool, so the band is approximate). Held-out and design rotations are Haar draws of
+    the same inputs whatever the premise: the premise is `premise_p`'s, the level at the gate's own (about 1e-3)
+    rests on the randomization's exactness. Rows read unresolved, undetermined or invalid are not gated."""
     checks = _first_steps(model)
-    missed, x = _missed(checks), _x()
-    found = dict.fromkeys(CALIBRATION_LEVELS, 0)
-    trials = 0
+    missed, x, ranks = _missed(checks), _x(), []
     for key, c in checks.items():
         if not isinstance(c, LawCheck) or missed.get(key, ("gated",))[0] not in ("gated", "miss", "underpowered"):
             continue
@@ -575,12 +574,9 @@ def test_the_law_gate_is_calibrated_on_each_rows_held_out_rotations(model):
         for j in range(_held_out(c).shape[2]):
             own = _held_out(c)[:, :, j:j + 1]
             error, se = law_statistic(x, own[..., 0, 0], own[..., 0, 1])
-            for level in CALIBRATION_LEVELS:
-                null = row_null(x, np.concatenate([own, rotations], 2), level, LAW_POWER, CRITICAL_ALARMS)
-                found[level] += not null.low <= error / se <= null.high
-            trials += 1
-    print(f"{trials} pseudo-runs; rejections {found} at levels {CALIBRATION_LEVELS}")
-    assert trials and all(stats.binomtest(count, trials, level).pvalue > ERROR_RATE for level, count in found.items())
+            ranks.append(rank(x, np.concatenate([own, rotations], 2), error / se, RANKS, len(ranks)))
+    print(f"{len(ranks)} pseudo-runs; KS p {stats.kstest(ranks, 'uniform').pvalue:.3g}")
+    assert ranks and stats.kstest(ranks, "uniform").pvalue > ERROR_RATE
 
 
 def _premise_rate(columns, trials: int, level: float, gen) -> float:

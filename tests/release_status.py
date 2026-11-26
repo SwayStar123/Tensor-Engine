@@ -2,7 +2,8 @@
 model's export (`tools/release_tree.py`) and fails its coefficients (`verification.failed`). They are not known misses
 (`tests/known_misses.py` only shrinks): a "miss" is a strict xfail naming its owner (`OWNERS`,
 `test_release_row_passes`); every other status (underpowered, unresolved, undetermined, invalid) is a reading the
-checks cannot settle at their seeds or premises. The status (generated: ``python -m tests.release_status MODEL``, which
+checks cannot settle at their seeds or premises. A passing LAW row rests on its premise being unrefuted, not
+verified (`sign_law.LawCheck`). The status (generated: ``python -m tests.release_status MODEL``, which
 runs that model's checks, minutes to hours, or part by part, `run`) must equal the checks' readings (the ratchets)."""
 import json
 import sys

@@ -32,9 +32,11 @@ def level() -> float:
 
 
 def _head() -> str:
-    if subprocess.run(["git", "diff", "--quiet", "HEAD"]).returncode:
+    root = Path(__file__).resolve().parents[1]
+    if subprocess.run(["git", "diff", "--quiet", "HEAD"], cwd=root).returncode:
         raise RuntimeError("uncommitted changes: a verification part records the head it ran on")
-    return subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    return subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True,
+                          cwd=root).stdout.strip()
 
 
 def _path(model: str, group: str) -> Path:
@@ -45,7 +47,10 @@ def run(model: str, group: str) -> int:
     """One part: ``model``'s underpowered rows of ``group`` measured on PLAN's seeds, kept with the head and plan;
     returns the rows measured."""
     from tests import test_release_checks as checks_module
-    head, keys = _head(), rows(complete=False)[model, group]
+    found = rows(complete=False)
+    if (model, group) not in found:
+        raise ValueError(f"{model}, {group}: no underpowered rows to verify")
+    head, keys = _head(), found[model, group]
     build = getattr(checks_module, CHECKS[group])
     narrow = ({"only": tuple(sorted({key[2].split(" -> ")[0] for key in keys}))} if group == "release first step"
               else {"axes": tuple(sorted({key[0] for key in keys}))})
@@ -56,8 +61,8 @@ def run(model: str, group: str) -> int:
 
 
 def report() -> str:
-    """Every part's rows read by the suite's `_missed` at `level` ("pass" where nothing fails or is unresolved), each
-    part on PLAN and on one head; a part missing is named."""
+    """Every part's rows read by the suite's `_missed` at `level`, their premise too ("pass" where nothing fails or is
+    unresolved), each part on PLAN and on one head; a part missing is named."""
     from tests import test_release_checks as checks_module
     lines, heads, at = [], set(), level()
     lines.append(f"level {at:.2e} over {sum(map(len, rows().values()))} rows")
@@ -72,7 +77,7 @@ def report() -> str:
         heads.add(part["head"])
         if len(heads) > 1:
             raise ValueError(f"{path}: run on another head than the parts before it ({sorted(heads)})")
-        found = checks_module._missed(part["rows"], level=at)
+        found = checks_module._missed(part["rows"], level=at, premise=at)
         verdicts = {key: found[key][0] if key in found else "pass" for key in keys}
         counts = ", ".join(f"{list(verdicts.values()).count(v)} {v}" for v in sorted(set(verdicts.values())))
         lines.append(f"{model}, {group} (head {part['head'][:9]}): {counts}")

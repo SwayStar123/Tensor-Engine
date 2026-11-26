@@ -71,7 +71,7 @@ def mean_square(X: torch.Tensor, D: torch.Tensor, moved: torch.Tensor) -> float:
     C = X.T @ X
     C.fill_diagonal_(0)
     A = (D.T @ X)[moved]                            # row i: a = Xᵀd_i
-    ratio = float(_pair_sums(A, C).sum()) * (n - 2) / (n * (n - 1)) * (n - 4) / (n - 2)
+    ratio = float(_pair_sums(A, C).sum()) * (n - 4) / (n * (n - 1))
     coherent = 2 / math.pi * n * (n - 1) * ratio
     return (A.shape[0] * float((X ** 2).sum()) + coherent) / (rows * D.shape[1])
 
@@ -163,13 +163,24 @@ def row_null(x, draws: np.ndarray, level: float, target: float, alarms: int, bat
         t.append(error / s)
         se.append(s)
     t, se = np.concatenate(t), np.concatenate(se)
+    if not np.isfinite(t).all():
+        raise ValueError("a null resample's law has no positive seed mean at some size: no null")
     low = float(np.quantile(t, level / 2, method="lower"))
     high = float(np.quantile(t, 1 - level / 2, method="higher"))
     return LawNull(level, low, high, float(((high - low) / 2 * se <= target).mean()))
 
 
+def rank(x, draws: np.ndarray, t: float, count: int, seed: int = 0) -> float:
+    """``t``'s rank (1 + #{resampled t <= t}) / (1 + ``count``) among ``count`` resamples of ``draws`` (`_resampled`):
+    uniform when ``t`` is one pick per cell of the pool, as `row_null` assumes."""
+    error, se = _resampled(x, draws, count, np.random.default_rng(seed))
+    return float((1 + (error / se <= t).sum()) / (1 + count))
+
+
 @dataclass(frozen=True)
 class LawCheck(Check):
+    """A LAW row: gated at its own null (`row_null`), exact under the law's premise; a pass rests on that premise
+    being unrefuted (`premise_p`), not verified."""
     correction: float = field(kw_only=True)     # the slope the executed step's departure from U adds (`law_check`)
     shapes: tuple = field(kw_only=True)         # (fan-in, outputs) per size
     tokens: int = field(kw_only=True)           # the rows per step
