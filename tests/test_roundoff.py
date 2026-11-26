@@ -6,6 +6,7 @@ import torch
 
 from tensor_engine import roundoff
 from tensor_engine.roundoff import COARSE, FINE, PRECISIONS, SEEDS, Emulated, emulated_gradients, explained
+from tests import bands
 
 LOST = 16
 STEP = 2.0 ** (LOST - 52)       # the emulated last place of a float64 in [1, 2) with LOST bits lost
@@ -166,14 +167,14 @@ def test_growth_just_inside_the_band_passes_and_just_outside_is_refused(offset, 
 
 def test_null_calibration_over_thousands_of_roundoff_entries():
     """4000 roundoff-only entries: at a per-entry level of 0.1 the growth test refuses its nominal 0.05 (the F law,
-    within 4 binomial sd: 0.057 measured, the fine runs' differences being a few grid steps) and the window at most
+    within the binomial band: 0.057 measured, the fine runs' differences being a few grid steps) and the window at most
     its 0.05; at `FALSE_REFUSAL` over all of them, none is refused."""
     entries, level = 4000, 0.1
     difference, _, runs, verdicts = verdict(entries=entries)
     growth_refused = float((roundoff.growth(*runs.values()).abs() > roundoff.band(level / 2)).double().mean())
     window_refused = float((difference > roundoff.window(level / 2) * roundoff.sigma(*runs.values())).double().mean())
-    sd = (level / 2 * (1 - level / 2) / entries) ** 0.5
-    assert abs(growth_refused - level / 2) <= 4 * sd and window_refused <= level / 2 + 4 * sd
+    band = bands.proportion(entries, level / 2, tests=2)
+    assert abs(growth_refused - level / 2) <= band and window_refused <= level / 2 + band
     assert bool(verdicts.all())
 
 
