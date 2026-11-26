@@ -340,6 +340,12 @@ ASSUMPTION_DISPOSITIONS = {
                            "(the logits' own curvature on the undecayed line vanishing is given, decoupled decay's "
                            "share measured); the finite-K term b_perp is 0 behind a fixed-gain producer the step "
                            "reaches coordinatewise, read for an input affine in a pure sign step, refused otherwise",
+    "kappa stream strata": "estimator component, stated — `tp.kappa` post-stratifies a stream's held positions on "
+                           "their bigram and input counts in the step batch, the strata's weights enumerated from the "
+                           "stream within a proved truncation radius",
+    "kappa stream strata collapsed": "estimate component, stated — strata of weight with no sampled held position "
+                                     "read at a neighbour's mean; a first step, executed comparator or paired "
+                                     "estimate refuses where that weight exceeds the weights' own error",
     "kappa sampling normal": "estimator premise, stated — `tp.kappa`'s replica means are read within a Student-t "
                              "quantile of their expectations, as if the replicas were normal (they are skewed)",
     "factorised rate split":"transfer policy, stated — role matching's first-order flat split of one group's rate "
