@@ -24,3 +24,14 @@ RMS. A seed's depths share the data, the head, the embedding and their first blo
 - Runs, in order: (1) T = 1 smoothed, (2) T = 1 plain, (3) T = 4 smoothed, (4) T = 4 plain, each with the same
   seeds and a. The floor m per L is reported (its minimum not falling with L supports (H) here).
 - Width check (secondary): (1) at n = 2048, seeds 0–7.
+
+## Amendments (after the T = 1 runs, before T = 4 was analysed; review)
+
+- The frozen bins misread the frozen estimator: for pure c·L^-p, Δ_L = R_L′ − R_256′ gives a log|Δ_L| slope of
+  −1.09 at p = 1 and −0.70 at p = ½ over L = 4…64 (the reference's own error). The frozen rule is still reported;
+  added as secondary: p from the profile fit Δ_L = c (L^-p − 256^-p) (p on a grid in [0.05, 3], c in closed form), and
+  the optimum displacement as a ratio of seed means (a − mean R′/mean R″).
+- Seen at T = 1 (both updates): the frozen slope is −0.35 (95 % [−0.72, 0.36], SE 0.26 > 0.1), so seeds 16–47 run by
+  the precision rule; the profile fit puts p at its grid floor (Δ_64/Δ_4 = 0.45). The L = 256 reference has n/L = 4,
+  outside n ≫ L: the width check (n = 2048) is the test of that.
+- R and R″ are float32 central differences (δ = 0.01): R′ carries about 5e-5 of roundoff, R″ about 10 %.

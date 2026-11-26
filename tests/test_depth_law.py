@@ -442,17 +442,18 @@ def test_the_effective_writes_are_derived_from_the_stream_structure(graph, form,
     """One construction: a unit's writes carried by the realized stream maps to the read's normaliser; chords where
     the stream itself is normalised."""
     law = depth_factors(derive_for(graph(), ADAM), ADAM, L0, L)
-    (found,) = [s for s in law.rests_on if s.name.startswith("d6 effective writes")]
-    assert found.name == f"d6 effective writes: {form}" and names in found.statement
+    (found,) = [s for s in law.rests_on if s.name == "d6 effective writes"]
+    assert found.statement.startswith(f"{form}: ") and names in found.statement
 
 
-def _chained() -> Graph:
-    """Two pre-norm stacks along depth, the second's stream starting at the first's end (an encoder into a decoder)."""
+def _chained(enc_depth: Mono = Mono.of(depth=1)) -> Graph:
+    """Two pre-norm stacks, the second's stream (along depth) starting at the first's end (an encoder, of
+    ``enc_depth`` blocks, into a decoder)."""
     g = Graph()
     d_in, d, d_out = g.dim("in"), g.dim("d_model", width=1), g.dim("out")
     h = g.linear(g.input("x", d_in, encoding=DENSE), d, "W_e")
-    for name in ("enc", "dec"):
-        h = g.stream(h, name, depth=Mono.of(depth=1))
+    for name, depth in (("enc", enc_depth), ("dec", Mono.of(depth=1))):
+        h = g.stream(h, name, depth=depth)
         h = g.residual(h, g.linear(g.act(g.linear(g.norm(h, f"{name}.ln"), d, f"{name}.W_a"), "relu",
                                          name=f"{name}.act"), d, f"{name}.W_b"), f"{name}.res")
     g.loss(g.linear(g.norm(h, "ln_f"), d_out, "W_out"), CROSS_ENTROPY)
@@ -462,5 +463,25 @@ def _chained() -> Graph:
 def test_a_stream_continued_into_the_next_is_not_a_read():
     law = depth_factors(derive_for(_chained(), ADAM), ADAM, L0, L)
     assert _d6_structure(_chained()) == {}
-    (found,) = [s for s in law.rests_on if s.name.startswith("d6 effective writes")]
-    assert found.name == "d6 effective writes: summed"
+    (found,) = [s for s in law.rests_on if s.name == "d6 effective writes"]
+    assert found.statement.startswith("summed: ")
+
+
+def test_a_depth_free_stream_beside_a_depth_stream_is_not_a_depth_block():
+    """The encoder's blocks do not repeat along depth: they are no depth unit, and its parameters step as any
+    depth-free parameter's."""
+    law = depth_factors(derive_for(_chained(Mono()), ADAM), ADAM, L0, L)
+    assert {k: f.certified for k, f in law.factors.items() if f.certified} == {}
+    (found,) = [s for s in law.rests_on if s.name == "d6 effective writes"]
+    assert "enc:" not in found.statement and "dec: 1 write(s) per unit" in found.statement
+
+
+def test_an_undetermined_unit_init_lr_is_reported_not_certified(monkeypatch):
+    real = depth_law._exponents
+
+    def undetermined(d, optimizer, gauge):
+        found = real(d, optimizer, gauge)
+        return found | {("W_up", "lr"): None} if isinstance(gauge, UnitInit) else found
+    monkeypatch.setattr(depth_law, "_exponents", undetermined)
+    law = depth_factors(derive_for(deep_transformer(), ADAM), ADAM, L0, L)
+    assert {f.certified for k, f in law.factors.items() if k[0] == "W_up"} == {"lr undetermined"}

@@ -75,3 +75,14 @@ A's k*(4) and ρ_T* and frozen in a commit before its runs.
 
 Commands: `python -m experiments.d6_makeup run results/d6_makeup/stageA.jsonl --depths L --ks=GRID --seeds 0:24
 --steps 1000 --log2-lr=-7`, then `analyze results/d6_makeup/stageA.jsonl --pair 4:2:3,32:1:2`.
+
+## Amendments (before any stage A analysis; review)
+
+- A diverged run's makeup statistics are now masked (the masking was a no-op), and two rows of one cell are refused.
+- Each depth's vertex is reported as interior, clamped, at the grid's edge or concave (no vertex: the minimum's grid
+  point), at the point estimate and as bootstrap fractions.
+- Rule 1's verdict is computed (`analyze` "G1"): log2 m* − k* is the same known function of L and ρ_T* under every
+  hypothesis, so each hypothesis's m*-slope is its k*-shift slope less d6's, and δ in k units is δ in m* units.
+- Rule 2 reports each prediction's deviation in bootstrap SE.
+- Rule 4 (stage B): a t interval over the seeds, not a percentile bootstrap (8 seeds under-cover).
+- The data are this Python's standard library (3.13.18 here); results are tied to it.

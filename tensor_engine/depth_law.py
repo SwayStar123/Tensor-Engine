@@ -185,38 +185,48 @@ def _solution(derivation, optimizer, gauge: Gauge, how):
     return d, _exponents(d, optimizer, gauge)
 
 
-def _optimizer_half(ends: dict, optimizer) -> dict[str, str | None]:
-    """Per parameter and derived op multiplier, why the optimizer half of G1's sufficient reduction (P151) fails, or
-    None where the derivation certifies it. In the unit-init gauge, where the depth factor sits on multipliers, at
-    both ends: every parameter's init is depth-free; one branch-factor exponent e_a per end (the blocks' nonzero
-    multiplier and op-multiplier exponents); a block's parameter, whose gradient carries the factor, steps at lr
-    L^(-k e_a) and eps L^(c e_a) for its step's gradient degree k and eps grade c (`Optimizer.homogeneity_for`: Adam's
-    same lr and eps / L at e_a = -1, SGD's lr x L), its decay at minus its lr's exponent; any other parameter's lr, eps
-    and decay are depth-free. Every affine split then holds at every rho."""
+def _depth_blocks(graph) -> list:
+    """The representative blocks of the streams that grow along depth (`roles.blocks`)."""
+    from .primitives import of
     from .roles import blocks
-    out: dict[str, str | None] = {}
+    return [b for b in blocks(graph).values() if of(b.stream.producer).stream_depth(b.stream.producer).get("depth")]
+
+
+def _optimizer_half(ends: dict, optimizer) -> dict[tuple[str, str], str | None]:
+    """Per factor key's (name, field) owner, (name, "param") or (name, `OP_FACTOR`): why the optimizer half of G1's
+    sufficient reduction (P151) fails, or None where the derivation certifies it. In the unit-init gauge, where the
+    depth factor sits on multipliers, at both ends: one branch-factor exponent e_a (the depth blocks' nonzero multiplier
+    and op-multiplier exponents); every init depth-free; a depth block's parameter, whose gradient carries the factor,
+    steps at lr L^(-k e_a) and eps L^(c e_a), k and c its step's gradient degree and eps grade
+    (`Optimizer.homogeneity_for`: Adam's same lr and eps / L at e_a = -1, SGD's lr x L); any other parameter's lr and
+    eps depth-free; and a decoupled decay's per-step product lr x decay depth-free."""
+    out: dict[tuple[str, str], str | None] = {}
     for d in ends.values():
         graph, unit = d.graph, _exponents(d, optimizer, UnitInit())
         geometry = param_geometry(graph)
-        inside = {op.param.name for b in blocks(graph).values() for op in b.ops if op.param is not None}
+        inside = {op.param.name for b in _depth_blocks(graph) for op in b.ops if op.param is not None}
         factor = {e for (name, f), e in unit.items() if e and (f == OP_FACTOR or f == "multiplier" and name in inside)}
+        owners = {(name, OP_FACTOR if f == OP_FACTOR else "param") for name, f in unit}
         if len(factor) != 1:
-            return dict.fromkeys({name for name, _ in unit}, f"branch-factor exponents {sorted(map(str, factor))} "
-                                 "are not one")
+            return dict.fromkeys(owners, f"branch-factor exponents {sorted(map(str, factor))} are not one")
         (e_a,) = factor
         for (name, field), e in unit.items():
-            if field == OP_FACTOR:
-                out.setdefault(name, None)
-                continue
+            owner = (name, OP_FACTOR if field == OP_FACTOR else "param")
+            out.setdefault(owner, None)
+            if field in (OP_FACTOR, "multiplier") and name in inside or field == OP_FACTOR:
+                continue                        # the factor itself
             h = optimizer.homogeneity_for(graph.params[name], geometry[name])
             owned = name in inside
-            need = {"init_std": Fraction(0), "multiplier": None if owned else Fraction(0),
-                    "lr": -h.gradient * e_a if owned and h else Fraction(0),
-                    "eps": h.damped * e_a if owned and h and h.damped is not None else Fraction(0),
-                    "weight_decay": -unit.get((name, "lr"), 0) or Fraction(0)}[field]
-            why = ("its step has no one homogeneity" if h is None else "undetermined" if e is None else
-                   None if need is None or e == need else f"{field} exponent {e}, the reduction's {need}")
-            out[name] = out.get(name) or why
+            if h is None:
+                why = "its step has no one homogeneity"
+            elif e is None or field == "weight_decay" and unit.get((name, "lr")) is None:
+                why = f"{field} undetermined"
+            else:
+                need = (-h.gradient * e_a if owned and field == "lr" else
+                        h.damped * e_a if owned and field == "eps" and h.damped is not None else
+                        -unit[name, "lr"] if field == "weight_decay" else Fraction(0))
+                why = None if e == need else f"{field} exponent {e}, the reduction's {need}"
+            out[owner] = out[owner] or why
     return out
 
 
@@ -231,10 +241,9 @@ def _structure(graph, optimizer) -> tuple[Stated, ...]:
     never excluded by structure)."""
     from .onset import loss_scale_invariant, loss_upstream
     from .primitives import of
-    from .roles import blocks
     invariant, upstream, geometry = loss_scale_invariant(graph), loss_upstream(graph), param_geometry(graph)
     unnormed, intermediate = {}, {}
-    for block in blocks(graph).values():
+    for block in _depth_blocks(graph):
         states = {id(t) for t in (block.stream, *(u.output for u in block.updates))}
         updates = {id(u) for u in block.updates}
         feeding = {id(t) for u in block.updates for t in u.inputs}
@@ -251,8 +260,9 @@ def _structure(graph, optimizer) -> tuple[Stated, ...]:
                     unnormed[op.output.name] = None
                 if t is not block.output and id(op.output) not in feeding and op.output.name in upstream:
                     intermediate[op.output.name] = None
-    steps = [name for name, p in graph.params.items() if p.trainable
-             and getattr(optimizer.homogeneity_for(p, geometry[name]), "gradient", None) != 0]
+    homogeneity = {name: optimizer.homogeneity_for(p, geometry[name]) for name, p in graph.params.items()
+                   if p.trainable}
+    steps = [name for name, h in homogeneity.items() if h is None or h.gradient != 0]
     out = []
     if unnormed:
         out.append(Stated(UNNORMED_STREAM_READ, f"{', '.join(unnormed)} read a stream state where their rules do not show "
@@ -283,9 +293,10 @@ def _effective_writes(graph) -> Stated:
     (a depth read of weights w: the weighted Gram (1 - rho) sum w^2 + rho (sum w)^2 over the embedding's w_0^2)."""
     from .onset import loss_upstream
     from .primitives import of
-    from .roles import NORMALISER, blocks, maps_stream
+    from .roles import NORMALISER, maps_stream
     upstream, units, chords, carried = loss_upstream(graph), [], {}, {}
-    for block in blocks(graph).values():
+    for block in _depth_blocks(graph):
+        own = {id(op) for op in block.ops}
         units.append(f"{block.stream.name}: {block.residuals} write(s) per unit")
         for u in block.updates:
             if of(u).renormalises_output(u) or len(u.inputs) == 2 and maps_stream(graph, u.inputs[1],
@@ -296,7 +307,7 @@ def _effective_writes(graph) -> Stated:
         frontier = {id(block.output)}
         for op in graph.ops:
             for slot, t in enumerate(op.inputs):
-                if id(t) not in frontier or op in block.ops or op.output.name not in upstream:
+                if id(t) not in frontier or id(op) in own or op.output.name not in upstream:
                     continue
                 rule = of(op).rescaling(op)
                 if not any(tie.get(slot) for tie in rule.ties) and not rule.degrees.get(slot, 0):
@@ -306,11 +317,12 @@ def _effective_writes(graph) -> Stated:
                 frontier.add(id(op.output))
     form = "chord" if chords else "transported" if carried else "summed"
     how = {"chord": f"the realized chords h_(l+1) - h_l of the stream normalised at {', '.join(chords)} (raw-write "
-                    "coherence does not give them)",
+                    "coherence does not give them)" + (f", carried by the realized maps of {', '.join(carried)}"
+                                                       if carried else ""),
            "transported": f"each unit's writes carried by the realized maps of {', '.join(carried)} to the "
                           "normaliser's input, the embedding likewise",
            "summed": "each unit's summed writes as the normaliser reads them"}[form]
-    return Stated(f"d6 effective writes: {form}", f"rho_T and the depth-free write norm of `run depth coherence` are "
+    return Stated("d6 effective writes", f"{form}: rho_T and the depth-free write norm of `run depth coherence` are "
                   f"read on {how} ({'; '.join(units)}); H is exact along the realized trajectory, not derived from "
                   "init.")
 
@@ -394,7 +406,7 @@ def depth_factors(derivation, optimizer, base_depth: int, target_depth: int, coh
         e_ind, e_coh = independent[key], coherent[key]
         limits = tuple(bound(e) for e in (e_ind, e_coh))
         factor = DepthFactor(e_ind, e_coh, None, (min(limits), max(limits)), d6 if e_ind != e_coh else (),
-                             half.get(key[0], "no unit-init coefficient"))
+                             half[key[0], OP_FACTOR if key[1] == OP_FACTOR else "param"])
         if coherence is not None:
             factor = replace(factor, ratio=_transfer(coherence, base_depth, target_depth, e_ind, e_coh))
         out[key] = factor
@@ -403,4 +415,5 @@ def depth_factors(derivation, optimizer, base_depth: int, target_depth: int, coh
                                 if s not in derivation.stated and s != ASSERTED_DEPTH_COHERENCE))
     issues = tuple(dict.fromkeys(f"at depth coherence {how}: {issue}" for how, (d, _) in ends.items()
                                  for issue in d.issues if str(issue) not in own))
-    return DepthLaw(out, undetermined, d6 + extra, issues)
+    moving = any(f.rests_on for f in out.values())
+    return DepthLaw(out, undetermined, (d6 if moving else ()) + extra, issues)

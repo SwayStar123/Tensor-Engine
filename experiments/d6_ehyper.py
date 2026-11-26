@@ -87,10 +87,13 @@ def point(seed: int, width: int, depth: int, a: float, steps: int, update: str, 
             "floor": mid["floor"], "secs": round(time.time() - start, 1)}
 
 
-def analyze(rows: list[dict], reference: int = 256, draws: int = 4000) -> dict:
-    """Per (steps, update, width): Delta_L = mean_s (R_L' - R_ref') and the Newton optimum displacement, and the slope
-    of their logs on log L with whole-seed bootstrap 95 % intervals; the floor per depth."""
+def analyze(rows: list[dict], reference: int = 256, resamples: int = 2000) -> dict:
+    """Per (steps, update, width): Delta_L = mean_s (R_L' - R_ref') and the slope of log |Delta_L| on log L (the
+    pre-registered estimator), the Newton optimum displacement and the reference-corrected power p, with whole-seed
+    bootstrap 95 % intervals; the floor per depth."""
+    import warnings
     import numpy as np
+    warnings.simplefilter("ignore", np.exceptions.RankWarning)       # a resample whose |Delta_L| is 0 somewhere
     out = {}
     for cfg in sorted({(r["steps"], r["update"], r["width"]) for r in rows}):
         by = {(r["depth"], r["seed"]): r for r in rows if (r["steps"], r["update"], r["width"]) == cfg}
@@ -102,16 +105,41 @@ def analyze(rows: list[dict], reference: int = 256, draws: int = 4000) -> dict:
 
         def table(f):
             return np.array([[f(by[d, s]) - f(by[reference, s]) for s in seeds] for d in depths])
-        grad, shift = table(lambda r: r["R'"]), table(lambda r: -r["R'"] / r["R''"])
-        boots = np.random.default_rng(0).integers(0, len(seeds), (draws, len(seeds)))
+        grad = table(lambda r: r["R'"])
+        curvature = np.array([[by[d, s]["R''"] for s in seeds] for d in [*depths, reference]])
+        boots = np.random.default_rng(0).integers(0, len(seeds), (resamples, len(seeds)))
         res = {"seeds": len(seeds)}
-        for name, t in (("R'", grad), ("a_L", shift)):
+        for name, t in (("R'", grad),):
             mean = t.mean(1)
             slopes = [np.polyfit(x, np.log(np.abs(t[:, b].mean(1))), 1)[0] for b in boots]
             res[name] = {"Delta": dict(zip(depths, mean.round(6).tolist())),
                          "se": dict(zip(depths, (t.std(1, ddof=1) / len(seeds) ** 0.5).round(6).tolist())),
                          "slope": float(np.polyfit(x, np.log(np.abs(mean)), 1)[0]), "slope se": float(np.std(slopes)),
                          "ci95": [float(np.quantile(slopes, 0.025)), float(np.quantile(slopes, 0.975))]}
+        # the optimum displacement as a ratio of seed means (a - mean R' / mean R''), and the reference-corrected fit
+        # Delta_L = c (L^-p - L_ref^-p) of the seed-mean R' differences (secondary, added after review)
+        r_mean = np.array([[by[d, s]["R'"] for s in seeds] for d in [*depths, reference]])
+
+        def displacement(idx):
+            a_l = -r_mean[:, idx].mean(1) / curvature[:, idx].mean(1)
+            return np.abs(a_l[:-1] - a_l[-1])
+
+        grid = np.linspace(0.05, 3.0, 296)
+        basis = np.array([np.array(depths, float) ** -q - reference ** -q for q in grid])
+
+        def power(idx):                 # the profile fit: c in closed form at each p of the grid
+            mean = grad[:, idx].mean(1)
+            sse = (mean ** 2).sum() - (basis @ mean) ** 2 / (basis ** 2).sum(1)
+            return grid[np.argmin(sse)]
+        shifts = displacement(np.arange(len(seeds)))
+        slopes = [np.polyfit(x, np.log(displacement(b)), 1)[0] for b in boots]
+        res["a_L (ratio of means)"] = {"|a_L - a_ref|": dict(zip(depths, shifts.round(6).tolist())),
+                                       "slope": float(np.polyfit(x, np.log(shifts), 1)[0]),
+                                       "ci95": [float(np.quantile(slopes, 0.025)), float(np.quantile(slopes, 0.975))]}
+        ps = np.array([power(b) for b in boots])
+        res["fit p in c (L^-p - L_ref^-p)"] = {"point": float(power(np.arange(len(seeds)))),
+                                               "ci95": [float(np.quantile(ps, 0.025)), float(np.quantile(ps, 0.975))],
+                                               "at the grid's ends": float(np.mean((ps <= grid[0]) | (ps >= grid[-1])))}
         res["floor"] = {d: float(min(by[d, s]["floor"] for s in seeds)) for d in [*depths, reference]}
         res["train residual"] = {d: float(np.mean([by[d, s]["train residual"] for s in seeds]))
                                  for d in [*depths, reference]}

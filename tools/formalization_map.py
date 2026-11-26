@@ -540,6 +540,17 @@ ASSUMPTION_DISPOSITIONS = {
     "constant optimum makeup ratio": "unproved premise with known counterexample classes — the tuned optimum's "
                                      "makeup ratio m* = s*/d* is the same at every compared depth (G1); an "
                                      "optimizer-compatible reduction suffices, the graph cannot certify it",
+    "d6 denominator floor": "property of the trained run — every RMS-norm input bounded below uniformly in depth (H)",
+    "d6 shallow-base bias": "undetermined, stated — the O(1/L0) transfer bias from one base depth",
+    "d6 reduction scope": "scope statement — the reduction's run conditions and proven class beyond the certified "
+                          "optimizer half",
+    "d6 gauge: unnormed stream read": "derived from structure, stated where it applies — a stream read not shown "
+                                      "scale-free",
+    "d6 gauge: scale-dependent step": "derived from structure, stated where it applies — a step of gradient degree "
+                                      "other than 0",
+    "d6 intermediate stream read": "derived from structure, stated where it applies — the loss reads a mid-stack "
+                                   "state beside the stream's end",
+    "d6 effective writes": "derived from structure — what rho_T is read on (summed, transported or chord writes)",
     "built read coherence": "conditional modelling assumption — a zero-gated read's built part adds over depth as "
                             "the trained reads do, at init too (backward alignment, not proved)",
     "random reader before a zero gate": "not derived, stated where it applies — a read past a random parameter "

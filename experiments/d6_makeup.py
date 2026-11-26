@@ -136,7 +136,7 @@ def run(depth: int, k: float, seed: int, steps: int, log2_lr: float) -> dict:
     train, val = CodeBytes("train"), CodeBytes("val")
     model, opt = model_and_optimizer(depth, k, seed, log2_lr)
     gen = torch.Generator().manual_seed(10_000 + seed)        # the batches: one stream per seed, shared across (L, k)
-    start, status = time.time(), "complete"
+    start, status, first = time.time(), "complete", {}
     for t in range(steps):
         lam = schedule(t, steps)
         for g in opt.param_groups:
@@ -174,22 +174,31 @@ UNIFORM = math.log(256)          # a diverged run's val: the uniform prediction'
 
 def cells(rows: list[dict]) -> tuple[list[int], dict]:
     """The seeds every cell has, and (depth, k) -> key -> per-seed array over them; a diverged run's val is `UNIFORM`
-    and its makeup statistics nan."""
+    and its makeup statistics nan. Refuses two rows of one (depth, k, seed)."""
     by = {}
     for r in rows:
-        r = r if r["status"] == "complete" else {**{k: math.nan for k in r if k not in ("depth", "k", "seed")},
-                                                    **r, "val": UNIFORM}
-        by.setdefault((r["depth"], r["k"]), {})[r["seed"]] = r
+        if r["status"] != "complete":
+            r = {**r, **{k: math.nan for k, v in r.items() if isinstance(v, float)}, "val": UNIFORM}
+        if r["seed"] in by.setdefault((r["depth"], r["k"]), {}):
+            raise ValueError(f"two runs at depth {r['depth']}, k {r['k']}, seed {r['seed']}")
+        by[r["depth"], r["k"]][r["seed"]] = r
     seeds = sorted(set.intersection(*(set(c) for c in by.values())))
     return seeds, {cell: {key: np.array([float(c[s][key]) for s in seeds]) for key in c[seeds[0]]
                           if isinstance(c[seeds[0]][key], (int, float))} for cell, c in by.items()}
 
 
-def vertex(ks: np.ndarray, losses: np.ndarray) -> float:
-    """The vertex of the quadratic through the three grid points around the minimum of ``losses``, clamped to them."""
-    i = int(np.clip(np.argmin(losses), 1, len(ks) - 2))
+def vertex(ks: np.ndarray, losses: np.ndarray) -> tuple[float, str]:
+    """The vertex of the quadratic through the three grid points around the minimum of ``losses``, clamped to them,
+    and how it was found: "interior", "clamped" (past those points), "edge" (the minimum on the grid's edge) or
+    "concave" (no vertex: the minimum's grid point)."""
+    m = int(np.argmin(losses))
+    i = int(np.clip(m, 1, len(ks) - 2))
     a, b, _ = np.polyfit(ks[i - 1:i + 2], losses[i - 1:i + 2], 2)
-    return float(np.clip(-b / (2 * a), ks[i - 1], ks[i + 1])) if a > 0 else float(ks[np.argmin(losses)])
+    if a <= 0:
+        return float(ks[m]), "concave"
+    k = -b / (2 * a)
+    return (float(np.clip(k, ks[i - 1], ks[i + 1])),
+            "edge" if m != i else "clamped" if not ks[i - 1] <= k <= ks[i + 1] else "interior")
 
 
 @functools.cache
@@ -233,8 +242,8 @@ def analyze(rows: list[dict], pair: tuple[tuple[int, float, float], tuple[int, f
         out = {}
         for d in depths:
             ks = grid[d]
-            k = vertex(ks, np.array([c[d, x]["val"][idx].mean() for x in ks]))
-            out[d] = {"k*": k, **{key: float(np.interp(k, ks, [np.nanmean(c[d, x][key][idx]) for x in ks]))
+            k, how = vertex(ks, np.array([c[d, x]["val"][idx].mean() for x in ks]))
+            out[d] = {"k*": k, "how": how, **{key: float(np.interp(k, ks, [np.nanmean(c[d, x][key][idx]) for x in ks]))
                                   for key in ("log2 m", "log2 s", "rho")}}
         return out
     point, sampled = at_vertex(np.arange(len(seeds))), [at_vertex(b) for b in boots]
@@ -250,9 +259,14 @@ def analyze(rows: list[dict], pair: tuple[tuple[int, float, float], tuple[int, f
         out["per_depth"][d]["cells"] = {f"{k:+g}": {key: float(np.nanmean(c[d, k][key])) for key in
                                                     ("val", "s", "rho", "dt", "step1_rho", "log2 m") if key in c[d, k]}
                                         for k in grid[d]}
-        shifts = [f[d]["k*"] - f[L0]["k*"] for f in [point] + sampled]
-        out["per_depth"][d]["k* - k*(L0)"] = summary(shifts)
-        out["per_depth"][d]["predicted k* - k*(L0)"] = predicted_shift(d, point[d]["rho"], point[L0]["rho"])
+        shifts = summary([f[d]["k*"] - f[L0]["k*"] for f in [point] + sampled])
+        predicted = predicted_shift(d, point[d]["rho"], point[L0]["rho"])
+        out["per_depth"][d]["vertex"] = {"point": point[d]["how"], **{
+            how: float(np.mean([f[d]["how"] == how for f in sampled])) for how in ("clamped", "edge", "concave")}}
+        out["per_depth"][d]["k* - k*(L0)"] = shifts
+        out["per_depth"][d]["predicted k* - k*(L0) (deviation in SE)"] = {
+            name: [value, (shifts["point"] - value) / shifts["se"] if shifts["se"] else None]
+            for name, value in predicted.items()}
     floors = {}
     for d in depths:                    # at the grid point nearest k*: the lag-resolved Gram and (H)'s floor
         near = float(grid[d][np.argmin(abs(grid[d] - point[d]["k*"]))])
@@ -272,6 +286,15 @@ def analyze(rows: list[dict], pair: tuple[tuple[int, float, float], tuple[int, f
     for key in ("log2 m", "log2 s", "k*"):
         out[f"slope {key} on log2 L"] = summary([float(np.polyfit(x, [f[d][key] for d in depths], 1)[0])
                                                  for f in [point] + sampled])
+    # G1: log2 m* - k* is the same known function of L and rho_T* under every hypothesis, so each one's m*-slope is its
+    # k*-shift slope plus that of k* - log2 m* ... equivalently d6's m*-slope is 0 and an end's is its k*-slope minus d6's
+    predicted = {name: float(np.polyfit(x, [predicted_shift(d, point[d]["rho"], point[L0]["rho"])[name] for d in depths],
+                                        1)[0]) for name in ("d6", "rho=0 end", "rho=1 end")}
+    delta = min(abs(predicted[end] - predicted["d6"]) for end in ("rho=0 end", "rho=1 end")) / 2
+    lo, hi = out["slope log2 m on log2 L"]["ci95"]
+    out["G1"] = {"predicted m*-slopes": {name: value - predicted["d6"] for name, value in predicted.items()},
+                 "delta": delta, "verdict": "rejected" if lo > 0 or hi < 0 else
+                 "supported" if -delta < lo and hi < delta else "inconclusive"}
     (la, u, uh), (lb, vh, v) = pair
     signs = {"F_a(u+h) < F_a(u)": c[la, u]["val"] - c[la, uh]["val"],
              "F_b(v-h) < F_b(v)": c[lb, v]["val"] - c[lb, vh]["val"],
@@ -301,18 +324,17 @@ def coherence_models(depths: list[int], rhos: list[float], at: tuple[int, ...]) 
     return out
 
 
-def hypergradient(rows: list[dict], draws: int = 2000) -> dict:
+def hypergradient(rows: list[dict]) -> dict:
     """Per depth with two factors k - delta, k + delta: the seed-paired through-training validation hypergradient
-    (F(k + delta) - F(k - delta)) / (2 delta) per unit log2 factor, its seed-bootstrap 95 % interval, and rho_T."""
+    (F(k + delta) - F(k - delta)) / (2 delta) per unit log2 factor, its t 95 % interval over seeds, and rho_T."""
+    from scipy.stats import t as student
     seeds, c = cells(rows)
-    boots = np.random.default_rng(1).integers(0, len(seeds), (draws, len(seeds)))
     out = {}
     for d in sorted({d for d, _ in c}):
         lo, hi = sorted(k for e, k in c if e == d)
         g = (c[d, hi]["val"] - c[d, lo]["val"]) / (hi - lo)
-        boot = g[boots].mean(1)
-        out[d] = {"k": (lo + hi) / 2, "R'": float(g.mean()), "ci95": [float(np.quantile(boot, 0.025)),
-                                                                     float(np.quantile(boot, 0.975))],
+        half = student.ppf(0.975, len(g) - 1) * g.std(ddof=1) / len(g) ** 0.5
+        out[d] = {"k": (lo + hi) / 2, "R'": float(g.mean()), "ci95": [float(g.mean() - half), float(g.mean() + half)],
                   "rho_T": float(np.mean([c[d, k]["rho"].mean() for k in (lo, hi)]))}
     return out
 
