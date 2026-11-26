@@ -28,11 +28,10 @@ class MaskedScores(nn.Module):
     def __init__(self, width):
         super().__init__()
         self.q = nn.Linear(width, width, bias=False)
-        self.register_buffer("mask", torch.ones(4, 4, dtype=torch.bool).tril())
+        self.register_buffer("bias", torch.full((4, 4), float("-inf")).triu(1))
 
     def forward(self, x):
-        scores = self.q(x) @ x.transpose(-1, -2)
-        return scores.masked_fill(~self.mask, float("-inf")).softmax(-1) @ x
+        return (self.q(x) @ x.transpose(-1, -2) + self.bias).softmax(-1) @ x
 
 
 def example(model):
@@ -70,7 +69,7 @@ def test_a_library_loss_names_the_objective_route():
         trace(OwnLoss, lambda model: (torch.randn(2, 8), torch.randn(2, 2)), (4, 8), {"x": "BF", "y": "BF"})
 
 
-def test_a_hand_masked_score_names_the_attention_mask_route():
+def test_an_additive_score_mask_names_the_attention_mask_route():
     with pytest.raises(FrontendError, match="attn_mask or is_causal"):
         trace(MaskedScores, lambda model: (torch.randn(2, 4, model.q.in_features),), (4, 8), {"x": "BTF"},
               objective=MSE)
