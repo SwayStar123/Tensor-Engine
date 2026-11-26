@@ -1,0 +1,212 @@
+**Proved — the RMS floor controls the derivatives of RMSNorm. It does not, by itself, control the correlation between a layer and its suffix test.** There are two distinct estimates in this problem. For smoothed Adam one needs a *joint replacement estimate* for the layer and the suffix. For plain Adam one also needs a small-ball estimate at a *random radius*. A linear weighted small-ball estimate at every deterministic radius does not imply the latter, even for a product of two independent Gaussians and its genuine tangent.
+
+There is also an initialization qualification. If “linear μP head” specifies its scaling and marginal law, the displayed assumptions admit a counterexample to target 1. If it includes the customary **independence of the head from the hidden stack**, that counterexample is excluded. Under the independent-head interpretation, I obtain a reduction for targets 1–3 and a positive one-step floor result for target 4. I do not have a proof of (7) for that interpretation.
+
+### 1. Smoothed Adam and the joint layer estimate
+
+**Proved — a counterexample under the literal marginal initialization assumptions.** Write \(\langle u,v\rangle_n=u^\top v/n\), \(\rho(u)^2=\langle u,u\rangle_n\), and \(e=(1,\ldots,1)\). Use fixed input embeddings \(e\) for training and \(-e\) for evaluation, with labels \(1\) and \(0\). Write \(A_\ell=W^{(1)}_\ell\), \(B_\ell=W^{(2)}_\ell\), and initialize all these matrices mutually independently exactly as in the question. Set
+\[
+v_\ell=\tanh(A_\ell e),\qquad
+g_\ell=\frac{B_\ell v_\ell}{\sigma_2\rho(v_\ell)},\qquad
+w=\frac1{\sqrt L}\sum_{\ell=1}^L g_\ell .
+\]
+Use the head \(f=\langle w,N(h_L)\rangle_n\). Conditional on all the \(A_\ell\), the \(g_\ell\) are independent \(N(0,I_n)\), since each row of \(B_\ell v_\ell\) has variance \(\sigma_2^2\rho(v_\ell)^2\). Thus the head has **exactly i.i.d. standard Gaussian coordinates** and the usual \(1/n\) readout. Its dependence on the hidden stack is the essential feature.
+
+Let \(D(u)=u/\sqrt{u^2+\epsilon_H^2}\) for a fixed effective head regularizer \(\epsilon_H>0\), and use the ordinary μP head update
+\[
+w_i^+=w_i-\lambda D\big((f-1)N(h_L)_i\big).
+\]
+The hidden matrices receive the step specified in the question with any \(\eta,\epsilon>0\).
+
+At \(a=0\), every hidden update vanishes. For both the initial and the trained network, the derivative of the terminal normalized training stream at zero is therefore
+\[
+u'=P\,\frac1L\sum_\ell B_\ell v_\ell,\qquad
+P=I-ee^\top/n .
+\]
+Indeed, differentiating the explicit residual multiplier \(a/L\) uses only the matrices at \(a=0\). Also \(\langle e,u'\rangle_n=0\). Writing \(\bar w=\langle w,e\rangle_n\), differentiation of the head update gives
+\[
+ f^+(0)=\bar w-\lambda D(\bar w-1),\qquad
+ (f^+)'(0)=\bigl[1-\lambda D'(\bar w-1)\bigr]\langle w,u'\rangle_n .
+\]
+Oddness gives the negative of this predictor on the held-out input, so its half-squared risk is \((f^+)^2/2\).
+
+The Gaussian projections \(P g_\ell\) are independent of \(\bar w\), and the whole family of \(g_\ell\) is independent of the \(v_\ell\). Consequently the **joint**, finite-width calculation gives
+\[
+ R_{L,n}'(0)=
+ \frac{\sigma_2(1-1/n)\,\mathbb E\rho(v_1)}{\sqrt L}\,
+ \mathbb E\!\left[
+  (\bar w-\lambda D(\bar w-1))(1-\lambda D'(\bar w-1))
+ \right].
+\]
+For example, the diagonal term in the contraction is
+\(\mathbb E\langle g_\ell,Pg_\ell\rangle_n=1-1/n\), and all off-diagonal terms vanish. Differentiation in expectation at zero is valid here. The difference quotients of the normalized streams are bounded by \(2L^{-1}\sum_\ell(\|B_\ell\|_{\rm op}+\eta)\), using boundedness of \(\tanh\), the entrywise update bound \(\eta/n\), and \(\rho(e)=1\). The head map is Lipschitz, so multiplying by the head and loss adds only integrable Gaussian factors.
+
+As \(n\to\infty\), the coefficient of \(L^{-1/2}\) tends to
+\[
+ \sigma_2\sqrt{\mathbb E\tanh^2 Z}\,
+ \lambda D(1)\bigl(1-\lambda D'(1)\bigr),\qquad Z\sim N(0,1),
+\]
+which is positive for sufficiently small fixed \(\lambda>0\). No \(L\)-independent derivative can approximate these derivatives to \(O(L^{-1})\). The offending contraction *per layer*, before the outer Euler step size, is already of order \(L^{-1/2}\).
+
+The floor poses no obstacle to this example. At zero all the RMS inputs equal one. In a neighborhood of zero the total movement of either input stream is bounded by
+\[
+ |a|\left(L^{-1}\sum_\ell\|B_\ell\|_{\rm op}+\eta\right).
+\]
+The same triangle bound holds for averaged writes with the corresponding expected norms. These expectations are bounded uniformly in \(n\). For instance, a \(1/4\)-net on each unit sphere gives
+\(\Pr(\|B_\ell\|_{\rm op}>u)\le 2\cdot9^{2n}\exp[-nu^2/(8\sigma_2^2)]\): the net has at most \(9^n\) points by volume comparison, the two net approximations cost a factor two, and each fixed bilinear form is Gaussian. Integrating this tail bounds the expectation and gives \(\mathbb E\exp(n\|B_\ell\|_{\rm op})\le \exp(Cn)\). Independence and Markov's inequality then bound the probability that the displayed average exceeds \(C+1\) by \(e^{-nL}\). A fixed sufficiently small neighborhood thus gives a comparison floor, with finite-width tail control. This counterexample concerns (7) and the \(C^1\) rate on a neighborhood of zero. It does not establish failure for an independently initialized head or at a specified strictly positive optimum.
+
+**Proved — the following is a sufficient replacement lemma for the independent-head problem.** Let \(\mathcal G_\ell\) contain the cavity randomness, with the fresh layer removed. Write \(V\) for the executed increment before multiplication by \(h\), \(V^-\) for the fresh-layer increment at the cavity arguments, \(S\) for the actual suffix covector, and \(S^-\) for a \(\mathcal G_\ell\)-measurable cavity covector. Let \(b=\mathbb E[V^-\mid\mathcal G_\ell]\). Suppose the conditional \(L^2\) bounds in the relevant state norm and dual norm are
+\[
+ \|V-V^-\|_2\le K_V h,\quad
+ \|S-S^-\|_2\le K_S h,\quad
+ \|S\|_2\le M_S,\quad \|V^--b\|_2\le M_V .
+\]
+Then
+\[
+ \left|\mathbb E[\langle S,V-b\rangle\mid\mathcal G_\ell]\right|
+ \le (M_S K_V+K_S M_V)h .
+\]
+Indeed, inside that same conditional expectation, write the pairing as
+\[
+ \langle S,V-V^-\rangle+
+ \langle S-S^-,V^--b\rangle+
+ \langle S^-,V^--b\rangle .
+\]
+The last term has conditional mean zero. Conditional Cauchy–Schwarz bounds the first two. The same proof allows random bounds if the products on the right have uniformly bounded expectations.
+
+Applied to the state augmented by its \(a\)-tangent, this is the linear-action part of G2. A suffix Hessian bound \(M_2\) and increment second-moment bound \(M^2\) give a Taylor remainder at most \(M_2M^2h^2/2\) per step. Summing \(L\) local errors of order \(h^2\) gives order \(h\). The terminal write statistics require this argument for their own tests as stipulated in G2. Once the \(C^1\) error is at most \(Ch\), any interior stationary point \(a_L\) in the curvature neighborhood satisfies
+\[
+ \kappa |a_L-a^*|
+ \le |R_\infty'(a_L)-R_\infty'(a^*)|
+ =|R_\infty'(a_L)-R_L'(a_L)|\le Ch .
+\]
+This is where nondegeneracy enters.
+
+**Proved — explicit constants from (H) cover only part of that lemma.** In the RMS Hilbert norm, \(DN(x)=P_{N(x)}^\perp/\rho(x)\), whence
+\[
+ \|DN(x)\|\le r_0^{-1},\qquad \|D^2N(x)\|\le 3r_0^{-2}.
+\]
+For the second bound, differentiate the projection and the reciprocal radius. The two projection terms each cost at most \(r_0^{-2}\), as does the reciprocal-radius term. Direct differentiation of the scaled hidden update gives
+\[
+ \|D_\epsilon'\|_\infty\le\epsilon^{-1},\qquad
+ \|D_\epsilon''\|_\infty\le3\epsilon^{-2}.
+\]
+These are explicit normalization and optimizer constants. To turn them into \(K_S\), one must bound what happens to the *trained suffix and its tangent* when the layer is removed. G1 treats a different suffix. With \(B\ne0\), even at fresh cavity arguments the two scaled gradient arrays, with the loss included in the adjoint \(p\), are
+\[
+ x^{(2)}_{ij}=a p_i\phi((Au)_j),\qquad
+ x^{(1)}_{ij}=a u_j\phi'((Au)_i)(B^\top p)_i .
+\]
+Deleting the layer changes the arguments of both arrays elsewhere in the stack. Neither the displayed derivative bounds nor G1 estimates the resulting \(S-S^-\). I therefore cannot supply the requested width-uniform constants or infer the independent-head R2 theorem from G1–G4.
+
+### 2. Plain Adam and the crossing weight
+
+**Proved — the tangent-jump factor can be identified exactly.** For first-step plain Adam with positive scaled \(\epsilon\), put \(J(x)=x/(|x|+\epsilon)\). Then
+\[
+ J'(x)=\frac{\epsilon}{(\epsilon+|x|)^2},\qquad
+ J''(0+)=-2/\epsilon^2,\qquad J''(0-)=2/\epsilon^2 .
+\]
+Thus the tangent \(J'(x)v\), with \(v=\partial_a x\), is continuous. Its slope in \(x\) has a jump of magnitude \(4|v|/\epsilon^2\). If \(S_{ij}\) is the remaining suffix sensitivity, the absolute crossing weight is \(4|S_{ij}v_{ij}|/\epsilon^2\), with the learning-rate and coordinate-normalization factors included in \(S_{ij}\). This follows by differentiation on the two half-lines. A Taylor segment crossing zero can accrue the slope difference over at most \(|\Delta x_{ij}|\), which gives precisely the form in G5.
+
+**Proved — deterministic-radius weighted linearity, even with all displacement moments, does not prove G5 at its actual radius.** Take independent standard normals \(G,H\), \(x(t)=(G+t)H\), \(v=x'(0)=H\), and suffix sensitivity \(S=1\). Up to the fixed jump constant, the weight is exactly \(|H|\). Conditioning on \(H\) gives
+\[
+ \mathbb E[|H|\mathbf1_{\{|GH|\le r\}}]
+ \le 2\|\varphi_{\rm G}\|_\infty r ,
+\]
+where \(\varphi_{\rm G}\) is the standard normal density. Now set
+\[
+ D_G=\log_+(1/|G|),\qquad \Delta x=hH D_G .
+\]
+The displacement divided by \(h\) has moments of every finite order, since \(\int_0^1\log^p(1/u)\,du<\infty\). Yet the required crossing expectation is
+\[
+ h\,\mathbb E[H^2 D_G\,\mathbf1_{\{|G|\le hD_G\}}].
+\]
+On \(0<|G|\le h\), for \(h<e^{-1}\), the indicator equals one and \(D_G\ge\log(1/h)\). The Gaussian density is bounded below on this interval. Hence the expression is at least \(c h^2\log(1/h)\). This example disproves the probabilistic inference from the stated marginal rate. It is not an example of the displacement generated by the independent-head MLP.
+
+**Proved — a sufficient joint estimate that retains the actual suffix weight.** Write \(D_{ij}=|\Delta x_{ij}|/h\) and let \(T_{ij}\) include the tangent jump. It suffices, for some \(p>2\), to establish
+\[
+ \mathbb E\!\left[
+  \sum_{ij}|T_{ij}|(1+D_{ij})^p\mathbf1_{\{|x_{ij}|\le r\}}
+  \,\middle|\,\mathcal G_\ell\right]\le K_\ell r,
+ \qquad \sup_\ell\mathbb E K_\ell<\infty .
+\]
+On \(D_{ij}\le1\), use \(r=h\). On \(2^{k-1}<D_{ij}\le2^k\), use \(r=2^kh\) and bound \(D_{ij}/(1+D_{ij})^p\le 2^p2^{(1-p)k}\). After restoring the factor \(h\), the \(k\)-th contribution is at most \(2^pK_\ell h^2 2^{(2-p)k}\). The series converges. This proves G5 with the suffix, tangent, and displacement all under the same expectation.
+
+If G5 is intended to **grant the displayed random-radius inequality for the executed network with this exact \(T\)**, the crossing part of target 2 is already granted. If it grants the deterministic-radius weighted rate and identifies the inequality one needs, the joint estimate is outstanding. In either reading, the smooth parts of the suffix replacement in target 1 are still needed.
+
+### 3. Several examples and fixed training time
+
+**Proved — the later-step floor has to quantify over parameter snapshots.** Let \(\rho_{\ell,s}^{\,t}(a,L)\) denote the comparison RMS immediately before normalization, for example or token position \(s\), at the parameter snapshot after \(t\) updates. The hard-floor version is
+\[
+ \inf_{\substack{a\in I,\ L\ge L_0,\ 0\le t\le T\\
+                  s\ {\rm used\ at\ snapshot}\ t,\ 
+                  \ell\ {\rm a\ norm\ site}}}
+ \rho_{\ell,s}^{\,t}(a,L)\ \ge r_0 .
+\]
+Norm sites include the terminal norm in every forward sweep used to compute a training gradient and in the final evaluation. Finite-width localization needs the corresponding tail control. If a proof evaluates derivatives on hybrid or cavity streams, it must also justify their localization, for example by bounding their distance to the comparison streams. A floor on the comparison points alone cannot be applied to an arbitrary intervening point.
+
+The elementary propagation inequality is
+\[
+ \rho(h_{\ell,s}^{\,t})\ge
+ \rho(h_{\ell,s}^{\,t-1})-\rho(h_{\ell,s}^{\,t}-h_{\ell,s}^{\,t-1}).
+\]
+It follows from the triangle inequality and gives an induction whenever the movement is smaller than the available margin. The \(1/L\) residual multiplier gives no such training-step margin by itself: the sum of \(L\) aligned writes of size \(c/L\) has size \(c\). G3 supplies the relevant dynamical obstruction, cancellation of a nonzero incoming amplitude on a trained stream. Thus a previous-step floor plus a quantitative movement or geometric estimate can suffice. A previous-step floor alone is not an induction proof.
+
+**Proved — a finite batch changes the crossing problem.** For the second matrix, for instance, the gradient coordinate is now proportional to \(\sum_s p_{s,i}\phi((Au_s)_j)\), by linearity of differentiation. Its zero set includes cancellations between examples. At later Adam steps the update also depends on the gradient history through the first and second moments. A one-product small-ball estimate does not apply to that sum or to the history vector. If the augmented-state replacement lemma and the relevant joint crossing estimates hold at every sweep, iterating their proof a fixed finite number of times still gives \(O_T(L^{-1})\), since a finite sum of such errors has that order. I have no proof of those hypotheses from the later-step RMS floor.
+
+### 4. What can be checked for a lookup model
+
+**Proved — there is a positive one-step result for a specific, natural comparison dynamics.** Consider the scalar-head MLP in the question with a fixed finite lookup table, frozen embeddings of RMS bounded below, and an independent i.i.d. Gaussian head. Take the comparison that replaces each fresh layer write by its mean at its comparison arguments, in each sweep. For this comparison the one-step floor holds with probability tending to one over the head, uniformly in depth and on any fixed bounded gain interval. Both regularized first-step Adam maps above work. The argument gives more than checking the embeddings at initialization.
+
+At initialization the mean forward write vanishes because \(B\) is centered, and the mean residual Jacobian vanishes for the same reason. The untrained comparison streams are therefore the embeddings. For one training example with normalized embedding \(u\), the scaled initial adjoint is constant across depth and has the form
+\[
+ p=bP_u^\perp w ,
+\]
+where \(b\) is the scalar loss derivative divided by the training embedding RMS. It is bounded in probability, since \(\langle u,w\rangle_n\sim N(0,1/n)\).
+
+Fix the comparison arguments of a trained layer. Write \(g=Au\), \(z=B^\top p\), \(u'\) for the normalized evaluation argument, and \(q=\phi(A^+u')\). The updated first matrix depends on \(B\) only through \(z\). Gaussian integration by parts gives
+\[
+ \mathbb E[(Bq)_i]
+ =p_i\,\frac{\sigma_2^2}{n}\sum_j \mathbb E[\partial_{z_j}q_j] .
+\]
+Indeed, apply the scalar Gaussian identity to \(B_{ij}\) and use \(\partial z_j/\partial B_{ij}=p_i\). With \(M_k=\|\phi^{(k)}\|_\infty\), the chain rule gives
+\[
+ |\partial_{z_j}q_j|
+ \le \eta |a|M_1^2/\epsilon ,
+\]
+because \(n^{-1}\sum_k|u_k u'_k|\le1\). The other part of the mean write, from \(B^+-B\), has coordinate \(F(p_i)\) where
+\[
+ F(x)=-\frac{\eta}{n}\sum_j
+       \mathbb E[J(a x\phi(g_j))q_j] .
+\]
+Here \(J\) can be either optimizer map. For the fixed comparison arguments this is one common odd function of \(x\), of Lipschitz constant at most \(\eta |a|M_0^2/\epsilon\). Thus, after summing the residual writes, every trained comparison stream has coordinates
+\[
+ e_{s,i}+F_{s,\ell}(p_i),\qquad
+ F_{s,\ell}\ {\rm odd},\qquad
+ {\rm Lip}(F_{s,\ell})\le
+ \frac{\eta\sup_{a\in I}|a|^2}{\epsilon}
+       (\sigma_2^2 M_1^2+M_0^2).
+\]
+The functions may depend on the entire stream and head. Uniformity over the function class is what permits the next step.
+
+For any fixed RMS-unit vector \(d\) independent of \(w\),
+\[
+ \sup_{F\ {\rm odd},\,{\rm Lip}(F)\le K}
+ |\langle d,F(w)\rangle_n|=o_P(1).
+\]
+To prove this, clip the scalar argument to \([-M,M]\). The clipped functions have finite sup-norm nets, obtained by discretizing the argument and the function values. For each net function chosen odd, the inner product has mean zero by symmetry and variance at most \(K^2M^2/n\) by independence. A finite union bound handles the net, and the net approximation costs at most its mesh error since \(n^{-1}\sum|d_i|\le1\). The discarded tails cost at most \(K\rho((|w|-M)_+)\) by Cauchy–Schwarz, which tends to zero in probability as \(M\to\infty\). Finally, \(\rho(p-bw)=|b|\,|\langle u,w\rangle_n|=o_P(1)\). Composition with scalar multiplication by bounded \(b\) preserves oddness and a bounded Lipschitz constant. Applying the result to the finitely many normalized embeddings gives, uniformly over the comparison streams,
+\[
+ \rho(e_s+F_{s,\ell}(p))\ \ge\
+ \langle e_s/\rho(e_s),\,e_s+F_{s,\ell}(p)\rangle_n
+ \ \ge\ \rho(e_s)-o_P(1).
+\]
+This proves the claimed high-probability comparison margin. It does not supply inverse-moment estimates for the executed cavity paths. Tied readouts, multiple logit adjoints, or a different comparison recursion require their own argument.
+
+**Proved — “finitely many generic embeddings” alone is insufficient, and the direct certificate is the minimum RMS.** For example, a token initialized as \(UG\), with \(G\sim N(0,I_n)\) and an independent \(U\) uniform on \((0,1)\), is nonzero almost surely and has order-one coordinate variance. Its RMS converges to \(U\). For every fixed \(0<r_0<1\), its probability of failing the floor tends to \(r_0\) already at the first layer. Generic nonvanishing supplies no fixed margin with probability tending to one.
+
+For a specified run and set of comparison streams the exact scalar certificate is
+\[
+ m=\min_{t,s,\ell}\rho_{\ell,s}^{\,t},
+\]
+including the final norms. The equivalence \(m\ge r_0\) follows directly from the finite minimum. To certify a gain interval from a grid of covering radius \(\delta\), a verified bound \(|\partial_a\rho|\le K\) gives the certificate \(m_{\rm grid}-K\delta\) by the mean-value theorem. A single finite run certifies its measured streams and gains. A uniform-in-depth or probabilistic statement additionally needs control across depths or across initialization draws.
+
+**Conjecture — the most valuable next step is the independent-head, one-example cavity tangent estimate for smoothed Adam.** In particular, the quantity to bound is the change in the suffix covector when a single *initial* layer is removed, propagated through the backward sweep, both hidden updates, and the trained forward sweep. A width-uniform conditional \(L^2\) bound of order \(1/L\), together with the companion increment and Taylor bounds above, would settle target 1 by G2. It would also identify the actual displacement and sensitivity whose joint law must be estimated for plain Adam. Without that step, I would not claim R2 or the d6 rate for the two-matrix independent-head model.

@@ -1,0 +1,192 @@
+**Proved, conditional on R2.** The relative error of d6 transfer is exactly \(m_L^*/m_{L_0}^*-1\), with both makeups evaluated at their own loss optima. A regular limit controls the numerator at large \(L\). It leaves a base calibration factor \(m_\infty^*/m_{L_0}^*\), which can differ from one by order \(1/L_0\) even when the limiting risk is quadratic and both Grams are known exactly. The finite-depth bound and a sharpness example are below.
+
+**Heuristic, shipping judgment.** I would retain `DEPTH_FREE_MAKEUP` as a stated premise for the ordinary untied Adam transformer. For \(\alpha=1\), there is a conditional proof that deals directly with i.i.d. layers and keeps each layer’s Adam history. The missing estimate is a width-uniform bound on how changing one layer’s initialization law affects the *training hypergradient*. For \(\alpha=\tfrac12\), there is a further issue: the trained layer increments need a weak approximation accurate to second order per layer. An SDE limit alone gives no such rate.
+
+## 1. A regular limit for untied blocks
+
+**Proved — scope of the available results.** The closest Adam theorem I found is Gibson and Reisinger’s Theorem 7. Its root-mean-square bound on hidden states and adjoints is \(O(L^{-1}+L^{-1/3}N_{\rm heads}^{-1/2})\). The scope follows from their model equation (4), an unmasked, attention-only, \(1/L\)-scaled residual stack with heads averaged inside each layer. The supremum in the theorem is over inputs and layer time. R2 additionally needs control as the tuned branch multiplier varies, including differentiation through training. Tensor Programs VI develops depth scaling for entrywise optimizers, with its main residual-block analysis focused on a biasless perceptron. The transformer DMFT distinguishes head-count and head-dimension limits. CompleteP supplies scaling rules and transformer experiments. I do not know a result among these that supplies the required uniform hypergradient estimate for a causal pre-norm attention-plus-MLP transformer with ordinary Adam. [Gibson and Reisinger, model and Theorem 7](https://arxiv.org/html/2605.11059v1) · [Tensor Programs VI](https://arxiv.org/html/2310.02244v5) · [Transformer DMFT](https://arxiv.org/abs/2405.15712) · [CompleteP, Table 1 and Appendix D](https://arxiv.org/html/2505.01618v3)
+
+**Proved — the statistics R2 actually needs.** Write \(c=aL^{-\alpha}\), with \(a\) in a fixed compact interval \(I\subset(0,\infty)\). Fix the horizon, optimizer descriptor, head-scaling convention, and training-data sampling rule. Define
+\[
+R_L(a)=\mathbb E[\text{terminal validation loss}],\qquad
+S_L(a)=\mathbb E[s^2],\qquad D_L(a)=\mathbb E[d^2].
+\]
+One may condition throughout on a shared minibatch sequence. For population quantities, use \(m_L=\sqrt{S_L/D_L}\) and form \(H_L\) from the ratio of the **expected Gram sums**. Then \(m_L=c\sqrt{H_L}\): take expectations of the squared Gram numerator and diagonal denominator before dividing. For the user’s single-run \(H_L\), R1 applies pathwise. Passing from an expected-risk theorem to a deterministic claim about that run requires self-averaging of the corresponding observables, or an explicit fluctuation bound.
+
+It suffices to control \(R_L'\) uniformly and \(S_L,D_L\) uniformly in value, with positive limiting \(S,D\) near the optimum. Indeed, the map \((S,D)\mapsto\sqrt{S/D}\) is Lipschitz on a compact subset of the positive quadrant. The optimum perturbation proof in §2 then applies. Thus one can target three scalar observables without proving \(C^1\) convergence of every entry of the two-layer Gram.
+
+### The \(1/L\) case
+
+**Proved — a sufficient condition using independent initialization laws.** Put \(\Delta=1/L\). The following conditions give an \(O(\Delta)\) **weak error**, uniform on \(I\), for the trained risk, its \(a\)-derivative, the two write moments above, and the expected Gram of any specified pair of layers. They do not require neighboring parameter tensors to be close.
+
+1. Each layer starts from an independent mark \(\xi_j\) of law \(\mu_n\). Common randomness is conditioned on. All examples and tokens needed for the finite training horizon can be included in the state.
+2. The residual update is \(h_{j+1}=h_j+\Delta a f(\theta_j,h_j)\), with the pre-normalizer included in \(f\). The layer update is a function of its own parameter and optimizer history, its input, and its outgoing adjoint. After the declared gradient rescaling, this function has a depth-independent limit. A fixed number of sublayers per cell is allowed if their combined local coefficients and required derivatives differ from the limiting coefficients by \(O(\Delta)\). The write observable uses the whole cell write.
+3. In the scaled norms, the forward, adjoint, optimizer, boundary, and observation maps, **augmented by their first \(a\)-tangents**, have bounded values and first two state derivatives on the trajectories used below. The bounds hold also when one or more layer initialization laws are mixtures of their point masses and \(\mu_n\). The coefficients are homogeneous or Lipschitz in layer time, including the tangent coefficients. These are sufficient regularity assumptions. In particular they cover the differentiated training update, beyond bounded forward activations.
+4. For a joint width–depth conclusion, these estimates are uniform in \(n\), and the selected observables have a fixed-depth width limit uniformly on \(I\). For the width-first conclusion about a realized Gram, the fixed-depth Gram observables must also self-average.
+
+**Proof.** At layer \(j\), replace the initialization mark by a probability measure \(\nu_j\). Keep a parameter and an Adam history \(\theta_j^t(\xi)\) for *each* mark. At training step \(t\) the relaxed forward and backward recursions are
+\[
+\begin{aligned}
+h_{j+1}&=h_j+\Delta a\int f(\theta_j^t(\xi),h_j)\,d\nu_j(\xi),\\
+p_j&=p_{j+1}+\Delta a\int
+ D_h f(\theta_j^t(\xi),h_j)^*p_{j+1}\,d\nu_j(\xi).
+\end{aligned}
+\]
+Each mark receives its own rescaled gradient \(aD_\theta f(\theta_j^t(\xi),h_j)^*p_{j+1}\), with the declared width factors. At \(\nu_j=\delta_{\xi_j}\) this is the original training program. For the diagonal moment, integrate the **squared write norm** of each mark. Squaring the integrated write would discard the initialization variance.
+
+Change one measure along \(\nu_i(r)=\mu_n+r(\delta_{\xi_i}-\mu_n)\). The first variation of any shared forward or backward state is \(O(\Delta)\). To see this, differentiation of the integration measure introduces an \(O(\Delta)\) forcing at cell \(i\), and propagation through either sweep multiplies it by at most \((1+C\Delta)^L\le e^C\). At the next training step each particle’s optimizer history consequently has first variation \(O(\Delta)\). Its contribution to a later sweep is \(O(\Delta^2)\) per cell. Summing and inducting over the fixed \(T\) preserves the \(O(\Delta)\) bound.
+
+The second variation is \(O(\Delta^2)\). At the changed cell, differentiating the measure and the integrand once each costs \(O(\Delta^2)\). At the other cells, quadratic products of first variations cost \(O(\Delta^3)\) per cell. The same propagation bound and induction over \(T\) apply. Applying this argument to the augmented states includes \(\partial_a R\).
+
+Now replace the \(L\) point masses by their laws one at a time. Conditional on the other marks, the first Taylor term at \(\mu_n\) has expectation zero because it is linear in \(\delta_{\xi_i}-\mu_n\). The second-order remainder is \(O(\Delta^2)\). The total weak error is \(O(L\Delta^2)=O(\Delta)\). For an observable at one or two specified layers, direct integration at a specified layer lacks the factor \(\Delta\). Its second variation there is \(O(\Delta)\), since the measure enters linearly and the integrand has first variation \(O(\Delta)\). There are at most two such cells. For a diagonal Gram entry one integrates the square against a single measure. This gives the same total weak error for tagged layers, including adjacent distinct layers.
+
+With every \(\nu_j=\mu_n\), the limiting forward sweep is the ODE with velocity \(a\int f(\theta^t(u,\xi),h(u))\,d\mu_n\). The backward sweep has its corresponding terminal-value ODE. Initially \(\theta^0(u,\xi)=\xi\). Lipschitz dependence on \(u\) is preserved by each sweep and particle update. Each Euler cell thus has local defect \(O(\Delta^2)\). Summing with the propagation factor \(e^C\) gives \(O(\Delta)\) globally, also for the tangent and write quadrature. Induction over \(t\) constructs the layer-time limit.
+
+Finally let \(F_{n,\infty}\) denote any resulting continuum observable. At an arbitrary fixed depth \(J\),
+\[
+\|F_{n,\infty}-F_{n',\infty}\|_I
+\le 2C/J+\|F_{n,J}-F_{n',J}\|_I.
+\]
+First take \(n,n'\) large, then \(J\) large. This proves existence of a width limit \(F_{\infty,\infty}\) and the joint bound
+\[
+\|F_{n,L}-F_{\infty,\infty}\|_I\le C/L+r(n),\qquad r(n)\to0.
+\]
+A pure \(O(1/L)\) bound along a specified simultaneous growth path follows if \(r(n(L))=O(1/L)\). The width-first bound is \(C/L\). \(\square\)
+
+**Proved — what the layer-time limit describes.** Conditional on the common data and boundary randomness, let \(U(u,\xi)\) be the continuum normalized write and \(\bar U(u)=\mathbb E_\xi U(u,\xi)\). In the preceding theorem the diagonal limit at \(u\) is \(\mathbb E_\xi\|U(u,\xi)\|^2\). For two distinct cells at \(u,v\), the limiting Gram is \(\langle\bar U(u),\bar U(v)\rangle\), including when their time separation tends to zero. This follows from the single-measure and product-measure integrations in the proof. Thus a diagonal jump is compatible with a smooth mean write. Also, the weak error is distinct from a single-seed error: for independent unit-variance scalar marks, their average has variance exactly \(1/L\) by independence, hence root-mean-square fluctuation \(1/\sqrt L\).
+
+**Proved — the Adam qualification matters.** For the usual denominator \(\sqrt{\hat v}+\epsilon\), multiplying every gradient in a history by \(k>0\) multiplies the bias-corrected first moment by \(k\) and second moment by \(k^2\). The normalized update therefore uses effective epsilon \(\epsilon/k\). A fixed raw “small epsilon” does not specify the limiting update when \(k\to0\). Even at fixed positive effective epsilon the first-step scalar map is \(x/(|x|+\epsilon)\). Its second derivative tends to \(-2/\epsilon^2\) from the right and \(2/\epsilon^2\) from the left. Consequently, smooth attention and a stabilized LayerNorm alone cannot prove condition 3. One sufficient run premise is uniform regularity of the active rescaled Adam histories away from their singular set, with identically inactive coordinates handled separately. An averaged sensitivity estimate across near-zero histories would be more applicable to Gaussian-initialized networks. It remains to prove that estimate, with width-uniform constants, for the actual model. The stated \(\beta\) range and bias correction preserve the rescaling identity.
+
+### The \(1/\sqrt L\) case
+
+**Proved — a different sufficient condition.** Suppose an exact distributional description of the trained stack supplies an augmented state \(X\) with one-layer transitions. It must reproduce the training histories and the terminal observables \(R,\partial_aR,S,D\). For a Markov representation, the following conditional increment estimates suffice, uniformly on \(I\), with \(\Delta=1/L\) and increment \(Y\):
+\[
+\begin{aligned}
+\mathbb E[Y\mid X]&=b\Delta+O(\Delta^2),&
+\mathbb E[Y^{\otimes2}\mid X]&=A\Delta+O(\Delta^2),\\
+\mathbb E[Y^{\otimes3}\mid X]&=O(\Delta^2),&
+\mathbb E[\|Y\|^4\mid X]&=O(\Delta^2).
+\end{aligned}
+\]
+Assume a well-posed limiting diffusion, with backward value functions for these observables having bounded spatial derivatives through order four and bounded time and mixed derivatives needed for second-order time Taylor estimates. The resulting weak error is \(O(1/L)\).
+
+**Proof.** Expand the backward value \(v(u+\Delta,X+Y)\) in space through order three. The fourth-moment bound controls the remainder by \(O(\Delta^2)\). Expanding its time argument leaves
+\[
+\Delta\bigl(\partial_u v+b\cdot\nabla v+\tfrac12 A:\nabla^2v\bigr)+O(\Delta^2)
+\]
+as the conditional change. The parentheses vanish by the backward equation. Telescoping \(L\) cells proves the bound for each terminal observable. The same argument at an intermediate terminal time covers layer-time probes if the representation includes them. \(\square\)
+
+**Proved — convergence to a diffusion can give a slower rate.** Take centered i.i.d. marks of variance one, third moment \(\mu_3\ne0\), and finite fourth moment \(\mu_4\). Set \(X=aL^{-1/2}\sum_j\xi_j\). For the nonnegative smooth loss \((X^2+X)^2\), independence gives
+\[
+\mathbb E[(X^2+X)^2]
+=3a^4+a^2+\frac{2a^3\mu_3}{\sqrt L}
++\frac{a^4(\mu_4-3)}{L}.
+\]
+Indeed, the third moment of the sum receives contributions only from triples of equal indices, and its fourth moment from equal quadruples and the three pairings. Thus both risk and risk derivative generically have an \(L^{-1/2}\) defect despite the Gaussian limit. This example establishes the logical gap. For a trained transformer the question is whether the third-order defect cancels in the **joint forward, backward, Adam-history and tangent law**. Initial symmetry of an isolated write does not verify that conditional identity. I have no proof of the needed closure and cancellation for the ordinary model.
+
+## 2. A finite-depth transfer bound, including a shallow base
+
+**Proved.** Let \(a_*\) be the interior limiting optimum. Assume \(R_\infty''\ge\lambda>0\) on \(I\), the selected finite-depth optima \(a_j^*\) lie in its interior, and, for the depths to be bounded,
+\[
+\|R_j'-R_\infty'\|_I\le A/j,\qquad
+\|m_j-m_\infty\|_I\le D/j,\qquad
+\|m_\infty'\|_I\le M .
+\]
+If the optimum means the global optimum, selection in \(I\) needs a risk gap or an equivalent localization premise. Define
+\[
+m_j^*=m_j(a_j^*),\quad m_*=m_\infty(a_*),\quad K=D+MA/\lambda .
+\]
+Then, with \(H_j^*=H_j(a_j^*)\) and positive base makeup,
+\[
+\boxed{\displaystyle
+\left|\frac{c_L^*/c_{L_0}^*}{\sqrt{H_{L_0}^*/H_L^*}}-1\right|
+\le \frac{K}{m_{L_0}^*}\left(\frac1L+\frac1{L_0}\right).}
+\]
+The denominator \(m_{L_0}^*=s_{L_0}^*/d_{L_0}^*\) is observable at the tuned base. If \(m_*\) is known instead, one may replace the denominator by \(m_*-K/L_0\) whenever it is positive.
+
+**Proof.** Stationarity and the derivative estimate give \(|R_\infty'(a_j^*)|\le A/j\). Integrating the curvature lower bound between \(a_*\) and \(a_j^*\) gives \(|a_j^*-a_*|\le A/(\lambda j)\). Hence \(|m_j^*-m_*|\le K/j\). R1 gives the relative transfer factor exactly as \(m_L^*/m_{L_0}^*\). Subtract one and use the two makeup estimates. \(\square\)
+
+**Proved — leading correction.** Under the first-order expansion in R2, write
+\[
+m_j^*=m_*+\frac{b}{j}+r_j,\qquad
+b=m_1(a_*)-
+m_\infty'(a_*)\frac{A_1'(a_*)}{R_\infty''(a_*)},
+\qquad r_j=o(j^{-1}),
+\]
+where \(A_1\) is the first risk correction and \(m_1\) is the first makeup correction at fixed \(a\). Direct subtraction gives the **base-anchored** formula
+\[
+\boxed{\displaystyle
+\frac{c_L^*/c_{L_0}^*}{\sqrt{H_{L_0}^*/H_L^*}}
+=1+\frac{b}{m_{L_0}^*}\left(\frac1L-\frac1{L_0}\right)
++\frac{r_L-r_{L_0}}{m_{L_0}^*}.}
+\]
+If a separate estimate gives \(|r_j|\le B/j^2\), the last term is bounded by \(B(L^{-2}+L_0^{-2})/m_{L_0}^*\). An \(O(1/j)\) theorem alone gives neither that remainder nor a first-order coefficient. For fixed \(L_0=2,4,8\), taking \(L\to\infty\) gives the exact limiting relative factor \(m_*/m_{L_0}^*\). A numerical guarantee at those bases requires constants or remainder bounds valid **at those depths**.
+
+**Proved — a base scan cannot identify \(b\) under R2 alone.** Take \(m_j(a)=a\), \(H_j=j^2\), \(c=a/j\), and the family
+\[
+R_j^{(b)}(a)=\tfrac12\bigl[a-a_0-b(1/j-1/L_0)\bigr]^2 .
+\]
+Choose \(a_0>0\) and \(|b|\) small enough to keep the optima interior. At \(j=L_0\), every member has the same *entire* risk curve, curvature, and makeup curve. At depth \(j\) its optimum makeup is \(a_0+b(1/j-1/L_0)\). Its limiting transfer error is therefore \(-b/(a_0L_0)\). This proves both order sharpness and non-identifiability from even complete base profiles in the R2 class. For a particular architecture, a solved continuum model with a first-order local defect could supply \(b\) analytically. A single measured base Gram or base hypergradient cannot do so universally.
+
+**Proved — a scan-free check at the target.** Run the proposed transfer once at \(a_{\rm pred}\) and differentiate the terminal validation risk through all \(T\) optimizer steps. If \(R_L''\ge\lambda_L>0\) between that point and the selected optimum, then
+\[
+|a_{\rm pred}-a_L^*|\le |R_L'(a_{\rm pred})|/\lambda_L.
+\]
+This follows by integrating \(R_L''\) from the stationary point. It tests the actual prediction, including error from a supplied coherence extrapolation. The boxed Gram bounds above use the true \(H_j^*\). A derivative obtained by rescaling a frozen trained network measures a different risk profile.
+
+## 3. What could produce \(g\simeq0.22\)?
+
+**Proved — the two regular regimes predict different observables.** Set \(q_L=(m_L^*/a_L^*)^2\). R1 gives
+\[
+1+(L-1)\rho_L=L^{2\alpha-1}q_L.
+\]
+Consequently,
+\[
+\alpha=1:\quad \rho_L=q_L+\frac{q_L-1}{L-1},
+\qquad
+\alpha=\tfrac12:\quad \rho_L=\frac{q_L-1}{L-1}.
+\]
+If \(q_L\to q>0\), the first regime gives a plateau \(q\). The second gives \(g=1\) when \(q>1\), and \(o(1/L)\) when \(q=1\). In particular, a persistent positive \(g=0.22\) would be incompatible with either regular fixed-\(a\), nonzero-makeup endpoint. There is also a sign test: for \(\alpha=1\) and constant \(0<q<1\), the finite-\(L\) term makes \(\rho_L\) **increase** toward \(q\). An observed decrease toward a plateau needs finite-depth variation in \(q_L\). All these statements follow by substitution in the displayed identity.
+
+**Proved — a realizable finite-depth crossover fits both endpoints.** Normalize the Gram diagonal to one. Take a common off-diagonal component \(p\), plus an excess \(b\) at lag one:
+\[
+K_{ij}=p+b\,\mathbf1_{\{|i-j|=1\}}\quad(i\ne j).
+\]
+For \(p,b\ge0\), \(p+2b\le1\), this is a Gram matrix at every depth. With orthonormal \(e_*,e_i,z_i\), use
+\[
+U_i=\sqrt p\,e_*+\sqrt b\,(e_i+e_{i+1})+\sqrt{1-p-2b}\,z_i .
+\]
+There are \(2(L-1)\) ordered adjacent pairs, so \(\rho_L=p+2b/L\) exactly. The two reported endpoints give \(p=0.03886\), \(2b=0.13257\). The effective local exponent is \((2b/L)/(p+2b/L)\), which falls continuously toward zero. This constructs a mechanism with an intermediate fitted exponent. The construction describes Gram data; it does not identify the transformer’s training mechanism.
+
+**Proved — the discriminating observable is available on the same runs.** Log
+\[
+G_L(k)=\frac{\sum_{i=1}^{L-k}\langle U_i,U_{i+k}\rangle}
+                  {(L-k)d_L^2},\qquad
+\rho_L=\frac{2}{L(L-1)}\sum_{k=1}^{L-1}(L-k)G_L(k).
+\]
+The identity follows by grouping ordered pairs by lag. A short-range crossover of the form above has \(G_L(1)-G_L(2)=b\) and a common far-lag plateau. A stationary long-memory model has \(G_L(k)\sim Ck^{-g}/D\) in its scaling range and gives R4. A depth-dependent common component with otherwise orthogonal writes has \(G_L(k)=p_L\) at every positive lag. Thus both fixed \(k\) and fixed \(k/L\) should be compared across depths. Retaining the layer positions \(i/L\) also tests stationarity. Under the smooth tagged-layer theorem of §1, an order-one excess confined to lag one cannot persist asymptotically: the two distinct-layer limiting means at lags one and two approach the same value.
+
+**Heuristic — testing the shared cotangent.** On the same examples, project the writes onto a subspace formed from recorded backward cotangents in the stream coordinates, then recompute the lag profile for the projection and its orthogonal complement. Choose the subspace on separate examples or replay batches to control selection bias. A common far-lag component concentrated in the projected Gram supports the cotangent explanation. Persistence of the lag tail in the complement points to additional structure. The Gram decomposition is exact by orthogonality. Causal attribution would require an intervention.
+
+**Heuristic — conditional extrapolations.** The supplied endpoints support materially different forecasts. The second row uses the reported multi-depth fit \(g=0.22\), anchored at 32. The last row assumes the \(1/\sqrt L\) diagnostic \(1+(L-1)\rho_L\) has already stabilized at its depth-32 value.
+
+| Model | \(\rho_{64}\) | \(\rho_{128}\) | Large-depth prediction |
+|---|---:|---:|---|
+| Common component plus adjacent excess, fitted at 4 and 32 | 0.0409 | 0.0399 | Plateau at 0.0389 |
+| Persistent \(g=0.22\) | 0.0369 | 0.0317 | Power-law decay |
+| Regular \(1/\sqrt L\) regime, stabilized by 32 | 0.0212 | 0.0105 | \(1/(L-1)\) decay |
+
+**Heuristic.** I would use the plateau forecast *conditional on* CompleteP scaling, a nonzero limiting integrated write, and evidence that the far-lag Gram has stabilized. The reported aggregate slope alone cannot select that forecast. The comparison should hold \(T\) fixed because the supplied measurements already show horizon dependence.
+
+## 4. What the engine can certify
+
+**Proved — an exact reduction certificate.** A sufficient symbolic certificate is a common reduced training state \(z\), a common tuning coordinate \(q\), and maps \(P_L\) from the full parameter **and optimizer** states such that, for every allowed batch \(B\),
+\[
+P_L\!\left(\operatorname{Step}_{L,q,B}(x)\right)
+=\operatorname{Step}_{q,B}(P_Lx).
+\]
+The graph must also factor the terminal risk and the measured makeup through common functions of \((z,q)\). Run premises are a common projected initialization, coupled training randomness, and a common selected optimum if there are ties. **Proof:** induction gives the same reduced state at every step and each \(q\). The factored risks select the same \(q\), and the factored makeups give the same \(m^*\). Apply R1. Factoring the makeup matters because equal logits alone leave the write diagonal \(d^2\) undetermined.
+
+**Proved — the optimizer part is mechanically checkable in an important case.** If graph differentiation gives each replica gradient \(g_t/L\) relative to the reduced gradient \(g_t\), SGD with per-replica learning rate \(L\eta\) gives the same update. For bias-corrected Adam, zero initial moment states and common \(\beta\)'s give \(\hat m_{t,L}=\hat m_t/L\), \(\hat v_{t,L}=\hat v_t/L^2\) by induction. With learning rate \(\eta\) and outside-root epsilon \(\epsilon/L\), the update is identical coordinatewise. Any decay, clipping, or parameter sharing must satisfy the same step identity in the declared descriptor. In a serial untied transformer the differentiated graph instead contains the layer’s own read and outgoing cotangent. Neither a repeated block type nor matching scaling exponents proves this equality. R3 supplies the obstruction to a general graph-only conclusion.
+
+**Heuristic — most valuable next step.** On the byte-LM, use a tuned base and two deeper depths at the same \(T\). At each predicted transfer, record the **through-training validation hypergradient**, \(s^2\), \(d^2\), and \(G_L(k)\), using matched minibatches and reporting seed uncertainty. The hypergradient answers the shipping question directly: whether the d6 prediction is stationary for the trained risk. The lag profile answers the separate extrapolation question. A clean fit of \(\rho_T\) can coexist with a failed optimum transfer, and these measurements would reveal which part needs correction.

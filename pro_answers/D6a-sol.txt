@@ -1,0 +1,232 @@
+## 1. When d6 is a theorem
+
+**Proved — An optimizer-compatible reduction gives exact transfer.** Write
+\[
+m_L(c)=\frac{s_L(c)}{d_L(c)}
+\]
+at horizon \(T\), with \(d_L(c)>0\). A sufficient condition C is the following. There is a common amplitude domain \(I\), with a bijection \(a\mapsto c_L(a)\) onto the factor domain being optimized at each depth. The architecture and training procedure admit a reduced state with these properties.
+
+1. Initialization induces the same reduced state law at every depth.
+2. For each \(a\) and each training batch, a full optimizer step induces the same update of the reduced state at every depth. The state includes any optimizer moments needed for this property.
+3. At \(T\), the reduced state determines a common evaluation risk \(R(a)\) and a common \(m(a)=m_L(c_L(a))\). The risk may undergo a depth-dependent positive affine transformation. Assume \(R\) has a unique minimizer \(a_*\) with \(m(a_*)>0\).
+
+Then \(c_L^*\sqrt{H_L^*}=m(a_*)\) at every depth. If \(s\) and \(d\) separately reduce to common functions, both are depth-free at the optimum.
+
+*Proof.* Couple the initial reduced states and the batch sequences. Induction on the training step gives identical reduced trajectories at fixed \(a\). Positive affine transformations preserve the minimizer, so every full problem selects \(c_L(a_*)\). Apply G1. The separate statement for \(s,d\) follows by evaluating their common functions at \(a_*\). ∎
+
+**Proved — A weaker, directly testable version of C is loss-profile collapse in the coordinate \(m=s/d\).** Suppose \(c\mapsto m_L(c)\) is bijective onto a common interval containing the optima, and the evaluation risks in that coordinate are positive affine transforms of a single function with a unique positive minimum. Then d6 is exact. *Proof.* Every depth selects the same minimizing \(m\), and G1 applies. This version only requires common terminal loss profiles. The optimizer reduction above is one way to establish them. ∎
+
+**Proved — C can hold exactly at intermediate coherence, with either SGD or Adam.** Here is an explicit pre-norm family. In an RMS Hilbert space take orthonormal \(e,v\) and a regular simplex \(r_1,\ldots,r_L\) in their orthogonal complement. The normalized vectors obtained by subtracting the mean from the \(L\) standard basis vectors have \(\sum_i r_i=0\) and \(\|r_i\|=1\). For \(0<b_L\le L\), set
+\[
+p_i=\frac{b_L}{L}v+\sqrt{1-\frac{b_L^2}{L^2}}\,r_i.
+\]
+Then \(\|p_i\|=1\), \(\sum_i p_i=b_Lv\). Start with \(E=e\), and let block \(i\) write \(ce^{\theta_i}p_i\). A pre-norm read can supply the multiplier \(\operatorname{sgn}\langle \mathrm{RMSNorm}(h),e\rangle=1\) throughout. Initialize all \(\theta_i=0\). Use a final normalized readout in \(\operatorname{span}\{e,v\}\).
+
+At a common scalar state \(\theta\), set \(a=cb_L\). The terminal stream is \(e+ae^\theta v\). For each batch, every block gradient is \(1/L\) times the derivative of the reduced batch loss with respect to \(\theta\). Indeed, the endpoint loss gradient lies in \(\operatorname{span}\{e,v\}\), and the \(v\)-component of each block’s derivative is \(ae^\theta/L\). Thus equality of the block states is preserved. SGD with block learning rate \(L\eta\) gives the reduced SGD step of rate \(\eta\). Adam with the reduced learning rate and block \(\epsilon=\epsilon_{\rm red}/L\) gives the reduced Adam step. Its first and second moments scale respectively by \(1/L\) and \(1/L^2\), including after bias correction. Consequently
+\[
+H_L=b_L^2,\qquad s_L(a)=ae^{\theta_T(a)},\qquad d_L(a)=e^{\theta_T(a)},\qquad m_L(a)=a.
+\]
+Choosing \(b_L^2=L[1+(L-1)r(L)]\) realizes any prescribed \(0\le r(L)\le1\).
+
+For an explicit unique optimum, use squared loss on the final \(e\)-coordinate with target \(1/\sqrt{2}\), and reduced SGD with \(0<\eta<1/4\). With \(z=\log a+\theta\), the prediction \(x(z)=(1+e^{2z})^{-1/2}\) has \(|x'|\le1,\ |x''|\le3\). To see this, write \(x'=-xu\) with \(u=e^{2z}/(1+e^{2z})\), and use \(u'=2u(1-u)\). The squared loss with a factor \(1/2\) has \(|R''|\le4\). The update \(z\mapsto z-\eta R'(z)\) is strictly increasing and fixes \(z=0\), the sole zero of the loss. No other starting point can reach zero in finitely many steps. Therefore \(a_*=1\) at every depth and every finite horizon. ∎
+
+**Proved — A regular joint limit gives transfer with an explicit error.** Write \(c=b_L a\), where \(b_L\) may be \(L^{-1}\) or \(L^{-1/2}\). Let \(R_L(a)\) denote the horizon-\(T\) evaluation risk, and abbreviate \(m_L(b_La)\) by \(m_L(a)\) in this paragraph. Suppose:
+
+- All relevant global minimizers lie in a common compact amplitude interval. On that interval \(R_L\to R_\infty\) uniformly, and \(R_\infty\) has a unique interior minimizer \(a_\infty\).
+- On a neighborhood \(J\) of \(a_\infty\), \(R_\infty''\ge\lambda>0\), and
+  \(\sup_J|R_L'-R_\infty'|\le A/L\).
+- On \(J\), \(\sup_J|m_L-m_\infty|\le D/L\), and \(m_\infty\) is \(M\)-Lipschitz with \(m_\infty(a_\infty)>0\).
+
+Then for every sufficiently large \(L\),
+\[
+|a_L^*-a_\infty|\le \frac{A}{\lambda L},\qquad
+\left|c_L^*\sqrt{H_L^*}-m_\infty(a_\infty)\right|
+\le \frac{D+MA/\lambda}{L}.
+\]
+If \(s_L,d_L\) separately converge locally uniformly, with continuous limits and \(d_\infty(a_\infty)>0\), they separately converge at the optima. Local Lipschitz limits and uniform errors of order \(1/L\) give that same rate for each.
+
+*Proof.* Outside any open neighborhood of \(a_\infty\) in the compact interval, continuity and uniqueness give a strictly positive limiting loss gap. Uniform convergence preserves a positive gap for large \(L\). Hence \(a_L^*\to a_\infty\), and the finite-depth minimizer is interior in \(J\) for large \(L\). At this minimizer, \(R_L'=0\), so \(|R_\infty'(a_L^*)|\le A/L\). Integrating \(R_\infty''\ge\lambda\) from \(a_\infty\) gives the first bound. The triangle inequality, the Lipschitz bound, and G1 give the second. The same triangle inequality applied separately to \(s,d\) proves the last assertions. ∎
+
+**Proved — The \(H(L)\) term is exact, and finite-depth optimization can contribute another term.** Under the preceding hypotheses, suppose locally and uniformly
+\[
+R_L'=R_\infty'+L^{-1}A_1'+o(L^{-1}),\qquad
+m_L=m_\infty+L^{-1}m_1+o(L^{-1}),
+\]
+with \(A_1',m_1\) continuous at \(a_\infty\), and \(R_\infty''\) and \(m_\infty'\) defined and continuous there. Then
+\[
+c_L^*\sqrt{H_L^*}
+=m_\infty(a_\infty)+\frac1L
+\left[m_1(a_\infty)-
+m_\infty'(a_\infty)\frac{A_1'(a_\infty)}{R_\infty''(a_\infty)}\right]
++o(L^{-1}).
+\]
+*Proof.* Expand the stationarity equation \(R_L'(a_L^*)=0\) about \(a_\infty\), using \(a_L^*-a_\infty=O(L^{-1})\). This gives
+\(a_L^*-a_\infty=-A_1'(a_\infty)/(L R_\infty''(a_\infty))+o(L^{-1})\).
+Substitute in the expansion of \(m_L\) and use G1. Thus the Gram identity has no discretization correction when \(H_L^*\) is measured exactly. The displayed coefficient belongs to the loss optimum and the makeup. ∎
+
+**Proved — A layer-time discretization can supply the rate, given consistency for the training and sensitivity dynamics.** One sufficient ODE condition is that the forward, backward and write-statistic calculations needed by each optimizer step have a common layer-time discretization. In the state augmented by its amplitude sensitivity, require a uniform local defect \(B/L^2\) and one-layer Lipschitz constant at most \(1+K/L\) on the reachable states. Require Lipschitz optimizer updates and terminal observables in these augmented variables. For \(m\), the embedding scale and \(d\) must be bounded away from zero, and \(m\) itself must be Lipschitz on the neighborhood used for the rate.
+
+*Proof.* With \(\Delta=1/L\), the state error obeys \(e_{i+1}\le (1+K\Delta)e_i+B\Delta^2\). Iteration gives \(e_L\le e^K(e_0+B/L)\). For a smooth ODE, the local defect follows by integrating the difference between the vector field along the exact solution and its value at the left endpoint. A bound on the derivative of the vector field along the augmented solution gives the stated defect. The sensitivity state satisfies \(w'=F_z w+F_a\), obtained by differentiating the ODE integral equation. At each optimizer step, Lipschitz propagation gives an error at most \(C e_{\rm in}+C'/L\). Iterating this inequality for fixed \(T\) preserves order \(1/L\). Applying the terminal observables gives the bounds on \(R_L'\) and \(m_L\). The same argument works for an SDE in a weak formulation if the corresponding one-layer defect and propagation estimates hold in a norm controlling the necessary expectations **and their amplitude derivatives**. In that formulation the identical error recurrence proves the rate. ∎
+
+**Proved — Final-only loss, exchangeable writes, and a joint limit are insufficient, even together.** Take orthonormal \(e,v,u_1,\ldots,u_L\), with the \(u_i\) uniformly permuted over block labels. Each block writes \(ce^{\theta_i}(v+u_i)\), using the pre-norm read of the invariant positive \(e\)-component as above. Start at \(\theta_i=0\). Use only the final normalized coordinates \(x=\langle N(h),e\rangle\) and \(z=\langle N(h),v\rangle\), with prediction \(q=1-2x^2-z^2\) and loss \(\tfrac12(q-y)^2\) for training and evaluation. At the common amplitude \(A=e^\theta\),
+\[
+q=\frac{Lc^2A^2-1}{1+(L^2+L)c^2A^2}.
+\]
+Set \(w=\log(cA\sqrt{L^2+L})\). Then \(q=(1+p)\sigma(2w)-1\) with \(p=1/(L+1)\) and \(\sigma\) the logistic function. For \(L\ge2\), \(|q'|\le1\), \(|q''|\le2\), and for \(y=0\) or \(y=-1/2\) the loss has second derivative of magnitude at most \(3\). At equal \(\theta_i\) the individual gradients are identical by permutation symmetry and sum to the derivative with respect to the shared \(\theta\). Block SGD with rate \(L/4\) therefore gives the scalar update \(w\mapsto w-\tfrac14 R'(w)\). That map is strictly increasing and fixes the unique zero of the loss. As in the preceding construction, a factor is optimal at any finite \(T\) exactly when its initial prediction equals \(y\).
+
+For \(y=0\), this gives
+\[
+c_L^*=L^{-1/2},\qquad
+H_L^*=(L^2+L)/2,\qquad d_L^*=\sqrt2,\qquad s_L^*=\sqrt{L+1}.
+\]
+The normalized writes are exchangeable, with \(\rho_T=1/2\). At fixed \(c=a/L\), the prefix sum of the private directions contributes at most \(aA/\sqrt L\) in norm. The shared part converges uniformly in layer time to \(aA\tau v\). The scalar training recursion converges for fixed \(T\), since the displayed \(q\) and its derivatives converge locally uniformly and the scalar maps are continuous. These statements also hold in the width limit by using RMS-orthonormal coordinates. Thus there is a forward and training limit at fixed \(a\), while \(Lc_L^*=\sqrt L\) escapes its window.
+
+Change only the target to \(y=-1/2\). The same calculation gives \(c_L^{*\,2}=1/(L^2+3L)\) and \(s_L^{*\,2}=(L+1)/(L+3)\), so the \(O(L^{-1})\) law now holds. This pair shows why a computation graph alone cannot characterize transfer. The graph can certify structural identities such as invariant reads or an optimizer reduction. The task and optimizer determine the location and separation of the minimum. ∎
+
+**Heuristic — For a general pre-norm transformer, the regular-limit theorem is the useful formulation.** It permits intermediate normalized reads to influence the limit, provided their effects enter a common, well-conditioned horizon risk. A limit for one amplitude, or a forward limit without uniform control of the trained risk, supplies much less. Depth-limit work provides concrete starting models for the uniform estimates, while CompleteP and Depth-μP specify optimizer scalings as well as residual scalings. [Depthwise Hyperparameter Transfer in Residual Networks](https://proceedings.iclr.cc/paper_files/paper/2024/hash/5f5f7b6080dcadced61cf5d96f7c6dde-Abstract-Conference.html), [Tensor Programs VI](https://arxiv.org/abs/2310.02244), [CompleteP](https://arxiv.org/abs/2505.01618).
+
+## 2. Deriving coherence
+
+**Proved — The object needed from the dynamics is a two-time write Gram, with its diagonal retained separately.** Use the stated RMS inner product, or its population version if averaging over examples or random trajectories. In the latter case the following gives the coherence of the population Gram, which is a ratio of moments. Put \(K_{ij,L}=\langle U_i,U_j\rangle\), where \(U_i\) includes the initialization contribution. At \(c=aL^{-\alpha}\), suppose \(s_L^2\to S\) and \(d_L^2\to D>0\). Then
+\[
+\begin{array}{ll}
+\alpha=1:&\displaystyle \rho_{T,L}\longrightarrow \frac{S}{a^2D},\\[5pt]
+\alpha=\tfrac12:&\displaystyle L\rho_{T,L}\longrightarrow \frac{S}{a^2D}-1.
+\end{array}
+\]
+If the second limit vanishes, the endpoint limit only gives \(\rho_{T,L}=o(L^{-1})\).
+
+*Proof.* Solve \(s_L^2=a^2L^{-2\alpha}d_L^2 L[1+(L-1)\rho_{T,L}]\) for \(\rho_{T,L}\) and take limits. Equivalently, the total mass of \(\sum_{ij}c^2 K_{ij,L}\delta_{i/L}\otimes\delta_{j/L}\) is \(s_L^2\), and its diagonal mass is \(c^2Ld_L^2\). Their difference is the scaled off-diagonal mass. ∎
+
+**Proved — A layer-time kernel gives \(g\) when the leading off-diagonal order is specified by the dynamics.** For example, suppose the dynamics give
+\[
+K_{ij,L}=\delta_{ij}D_0(i/L)+L^{-\gamma}k(i/L,j/L),\qquad \gamma\ge0,
+\]
+with Lipschitz \(D_0,k\), \(D=\int D_0>0\), \(I=\iint k>0\), and \(J=\int k(\tau,\tau)\,d\tau\). Then
+\[
+\rho_{T,L}=
+\frac{L^{-\gamma}[I+O(L^{-1})]}
+     {D+L^{-\gamma}J+O(L^{-1})},
+\qquad g=\gamma .
+\]
+In this model the leading power of \(H_L\) is \(L^{\max(1,2-\gamma)}\). Under depth-free positive \(m_*\), the exponent of \(c^*\) is the negative of half that power.
+
+*Proof.* A Riemann sum of a Lipschitz function differs from its integral by at most its Lipschitz constant times the grid cell diameter. Apply this first to the one-dimensional diagonal and then to the two-dimensional sum. Deleting the \(L\) diagonal kernel entries changes the mean of the two-dimensional sum by \(O(L^{-1})\). The mean of \(K_{ii,L}\) is \(D+L^{-\gamma}J+O(L^{-1})\). Dividing the mean off-diagonal Gram by the mean diagonal Gram gives the formula. Since the leading coefficient is positive, the diagonal and off-diagonal contributions to \(H_L\) do not cancel, giving the asserted powers. The same proof permits a remainder with diagonal mean \(O(L^{-1})\) and off-diagonal mean \(O(L^{-\gamma-1})\). ∎
+
+**Proved — A leading SDE alone cannot identify \(g\).** For a terminal layer-time displacement \(B(1)+M(1)\) in embedding units, with \(B(1)=\int_0^1 b(\tau)\,d\tau\) and \(M\) a square-integrable martingale, the population \(S\) is
+\[
+S=\iint\mathbb E\langle b(\tau),b(\sigma)\rangle\,d\tau\,d\sigma
++\mathbb E\|M(1)\|^2
++2\int\mathbb E\langle b(\tau),M(1)\rangle\,d\tau .
+\]
+*Proof.* Expand the square and apply Fubini under square integrability. The cross term can be nonzero even for an adapted drift. With scalar Brownian motion and \(b(\tau)=M(\tau)\), the last integral before multiplication by two is \(\int_0^1\tau\,d\tau=1/2\), by independence of the future increment. For nonidentifiability, take
+\[
+U_i=\sqrt L\,[B_{i/L}-B_{(i-1)/L}]+L^{-\gamma/2},\qquad
+c=a/\sqrt L,\qquad \gamma>1,
+\]
+where \(B\) is standard Brownian motion and the Gram is the population Gram. Independence gives \(K_{ij}=\delta_{ij}+L^{-\gamma}\), hence \(g=\gamma\). Yet the partial sums of \(cU_i\), interpolated in layer time, converge to the same \(aB_\tau\) for every \(\gamma>1\). Brownian paths are uniformly continuous on \([0,1]\) and the total added drift is at most \(a L^{(1-\gamma)/2}\). Thus identifying a subleading coherence requires subleading information from the dynamics. ∎
+
+### The optimizer and the data
+
+**Proved — One step is exact for affine writes through invariant normalized features.** Suppose the embedding has frozen unit RMS, and the per-factor writes on example \(X\) have the form
+\[
+U_i(X;\theta)=U_i^0(X)+B_i(X)(\theta_i-\theta_i^0).
+\]
+Here \(B_i\) can depend on features extracted from an invariant part of the normalized read. Allow a nonlinear final normalization and readout, and use squared error. At initialization let \(F_0(X)\) be the prediction, \(r_0=F_0-Y\), and \(J_i(X)=D_hF_0(X)B_i(X)\). For a population step set
+\[
+g_i=c\,\mathbb E[J_i(X)^*r_0],\qquad
+v_i=\begin{cases}
+-\eta_i g_i & \text{SGD},\\[2pt]
+-\eta_i g_i/(|g_i|+\epsilon_i) & \text{bias-corrected Adam}.
+\end{cases}
+\]
+For Adam, the operations in the fraction are coordinatewise. Then the exact Gram at step one is
+\[
+\begin{split}
+K_{ij,1}={}&\langle U_i^0,U_j^0\rangle
++\langle B_i v_i,U_j^0\rangle+\langle U_i^0,B_jv_j\rangle
++v_i^*\,\mathbb E[B_i(X)^*B_j(X)]\,v_j .
+\end{split}
+\]
+Insert this Gram in the definition to obtain \(\rho_1\).
+
+*Proof.* The chain rule gives the displayed gradient. The first bias-corrected moments are \(g_i\) and \(g_i^2\). Substituting the exact affine post-step writes and expanding their inner product gives the Gram. For a minibatch step the gradient uses the batch cross-moment, while the Gram can use an independent evaluation law. The relevant population inputs are cross-moments of **features and errors**, including their means if using centered covariances. Raw data covariance can leave these unspecified. For example, \(X=\pm1\) equiprobably and \(X=0,\pm2\) with probabilities \(3/4,1/8,1/8\) both have variance one, but \(\mathbb E X^4\) differs, so even the Gram of the single feature \(X^2\) differs. ∎
+
+**Proved — A normalized model gives a closed-form \(\rho_1\) and shows how the optimizer can set \(g\).** Let a protected embedding subspace encode a scalar \(X\) with \(|X|\le1\) in the unit embedding \(E(X)=Xe_1+\sqrt{1-X^2}e_0\). Each pre-norm read recovers \(X\) by dividing its \(e_1\)-coordinate by the norm of its \((e_0,e_1)\)-coordinates. Write
+\[
+U_i=u_i+a_i Xv
+\]
+with mutually orthonormal private directions \(u_i\) and a unit common direction \(v\), all orthogonal to the embedding subspace. Take the \(v\)-coordinate of the final normalized read for squared-error training. Starting at \(a_i=0\), the common scalar after one step is
+\[
+a_1=
+\begin{cases}
+\eta_L\,c\,\mathbb E[XY]/\sqrt{1+c^2L} & \text{SGD},\\[3pt]
+\displaystyle\eta_L
+\frac{c\,\mathbb E[XY]/\sqrt{1+c^2L}}
+     {c\,|\mathbb E[XY]|/\sqrt{1+c^2L}+\epsilon_L} & \text{Adam}.
+\end{cases}
+\qquad
+\rho_1=\frac{a_1^2\,\mathbb E X^2}{1+a_1^2\,\mathbb E X^2}.
+\]
+*Proof.* The terminal prediction at a general symmetric or asymmetric scalar state is
+\[
+F(X)=\frac{zX}{\sqrt{B+z^2X^2}},\qquad z=c\sum_i a_i,\qquad B=1+c^2L.
+\]
+Differentiating at \(z=0\) gives \(g_i=-c\mathbb E[XY]/\sqrt B\). Apply the one-step optimizer formulas. Orthogonality gives diagonal Gram \(1+a_1^2\mathbb E X^2\) and off-diagonal Gram \(a_1^2\mathbb E X^2\). In particular, for \(c=A L^{-\alpha}\), \(A>0,\ \alpha\ge1/2\), nonzero \(\mathbb E[XY]\), and \(\epsilon_L/c\) tending to a finite limit, Adam with \(\eta_L=\eta L^{-\gamma}\) gives \(g=2\gamma\) at step one for \(\gamma>0\), and \(g=0\) for \(\gamma=0\). This follows because \(a_1/\eta_L\) tends to a nonzero constant. With fixed positive \(\epsilon_L=\epsilon\) and fixed \(\eta_L\), \(a_1\) is asymptotically a nonzero constant times \(c\), giving \(g=2\alpha\). These are exponents of the writes along the stated factor sweep. ∎
+
+**Proved — Linearization gives \(\rho_T\) for the full linearized training system, including prefix effects.** Fix the parameter-to-prediction Jacobian \(J\) and the parameter-to-write Jacobians \(B_i\) at initialization. Use \(B_i\) for the derivative of the whole write in embedding units, including dependence on earlier parameters. Assume a frozen population or full batch squared loss. Let \(\delta_t\) be the parameter displacement, and \(r_t=r_0+J\delta_t\). For SGD with a fixed symmetric positive semidefinite learning-rate operator \(P\),
+\[
+r_t=(I-JPJ^*)^t r_0,\qquad
+\delta_T=-PJ^*\sum_{t=0}^{T-1}(I-JPJ^*)^t r_0.
+\]
+For Adam, feed \(J^*r_t\) into the ordinary first- and second-moment recursions and use their bias-corrected update for \(\delta_{t+1}\). In either case the full horizon coherence is obtained from
+\[
+K_{ij,T}=\langle U_i^0+B_i\delta_T,\ U_j^0+B_j\delta_T\rangle .
+\]
+*Proof.* The linearized squared loss has gradient \(J^*r_t\). Substituting the SGD update into the residual gives its one-step recurrence, and summing parameter increments gives the displacement. For Adam the same gradient and the two moment recursions uniquely specify every increment. The writes in the linearized system are exactly affine in the displacement, hence the displayed Gram. The Jacobians in this result are those of the trained computation with all prefix dependencies differentiated. ∎
+
+**Heuristic — Shared task directions explain a rise with \(T\) when the optimizer builds them faster than it changes private write energy.** In the last normalized model, every block sees the same population gradient at a symmetric state. The exact formula for \(\rho_1\) holds at any \(t\) with \(a_t\), by the same orthogonality calculation. During a phase in which \(|a_t|\) grows, coherence grows. This gives a mechanism for G4. In a transformer, persistent error directions can align the writes across layers, while changes in the private component, feature geometry, or optimizer direction can reverse the trend.
+
+**Proved — The floor \(\rho_t\ge\rho_1\) fails under finite-strength bias-corrected Adam, starting from \(\rho_0=0\).** Use that same model with \(X=1,\ Y=0.1,\ L=16,\ c=1/4,\ \eta=1/4,\ (\beta_1,\beta_2)=(0.9,0.999)\), and \(0<\epsilon\le10^{-4}\). Then \(B=2\) and \(z=4a_t\). The first gradient is \(-0.1c/\sqrt2\), so \(0.248<a_1<0.25\). At \(a_1\), \(0.992<z<1\) and \(F>0.57\). The second gradient is
+\[
+g_2=c(F-0.1)\frac{2}{(2+z^2)^{3/2}}>0.18c > 0.9|g_1|.
+\]
+Hence the second bias-corrected first moment is positive. It is at most \(g_2/(1+\beta_1)\), while the square root of the bias-corrected second moment is at least \(g_2/\sqrt{1+\beta_2}\). The second step strictly decreases \(a\) by less than \(\eta\sqrt{1+\beta_2}/(1+\beta_1)<0.187\). Thus \(0<a_2<a_1\), and the Gram formula gives \(\rho_2<\rho_1\). The branch-to-embedding ratio satisfies \(s_t^2=1+16a_t^2\), so this reversal occurs with \(s_t\ge1\) and \(s_1\) close to \(\sqrt2\). ∎
+
+## 3. Other residual architectures
+
+**Proved — Several additive writes per block retain a Gram law.** If \(W_i=c\sum_a r_a V_{ia}\), where \(r_a\) are branch multipliers relative to the common \(c\), use \(U_i=\sum_a r_a V_{ia}/\|E\|\) for the block. Its Gram is
+\[
+K_{ij}=\sum_{a,b}r_a r_b\,\frac{\langle V_{ia},V_{jb}\rangle}{\|E\|^2}.
+\]
+Then \(H=\sum_{ij}K_{ij}/(L^{-1}\sum_iK_{ii})\). *Proof.* Expand the inner product of block writes. This includes the within-block attention–MLP cross terms in the diagonal. If the branch multipliers are independently tuned, the expansion is a quadratic form at fixed realized \(V_{ia}\), while those writes can themselves change with the multipliers. A scalar transfer theorem applies along a specified one-dimensional factor family under C. ∎
+
+**Proved — Depth-dependent reads give a weighted Gram at an affine terminal mixture.** Suppose the vector presented to the final normalizer is \(A_0E+\sum_i A_iW_i\), where \(A_i\) are the realized tokenwise weights or linear operators. Use the effective embedding \(A_0E\) and \(V_i=A_iW_i/(c\|A_0E\|)\). For nonzero effective embedding and diagonal energy,
+\[
+H_{\rm eff}=\frac{\|\sum_i V_i\|^2}{L^{-1}\sum_i\|V_i\|^2}.
+\]
+*Proof.* Expand the squared displacement from \(A_0E\). In the special case of scalar weights \(w_i\) and an unweighted Gram with common diagonal \(d^2\) and common off-diagonal \(d^2\rho\), the weighted Gram sum divided by \(d^2\) is \((1-\rho)\sum_i w_i^2+\rho(\sum_i w_i)^2\), by separating diagonal and off-diagonal terms. Thus weights can change the scaling at fixed raw coherence. If only the intermediate reads are reweighted and the terminal stream is the original additive residual, the original \(H\) identity still applies to its realized writes. An optimum law for an effective \(H\) requires C for that effective read. ∎ [Attention Residuals](https://arxiv.org/abs/2603.15031).
+
+**Proved — Hyper-connections with linear realized stream mixing admit a transported Gram.** In a product stream space write \(h_{i+1}=A_i h_i+B_iW_i\), and let \(P\) be the realized terminal linear read before normalization. The effective embedding is \(P A_L\cdots A_1E\), and the effective writes are \(P A_L\cdots A_{i+1}B_iW_i\). Apply the preceding Gram formula to them. *Proof.* Repeated substitution gives exactly this decomposition, including when the matrices were computed from the realized states. Holding the matrices fixed gives the decomposition at that trajectory. A perturbation that changes the learned mix also changes the matrices, so the raw-write Gram alone leaves out its effects. If the terminal read uses several separately normalized streams, a product-space Gram can measure their joint displacement. A scalar optimum law then requires the corresponding reduction of the loss on that product space. ∎ [Hyper-Connections](https://arxiv.org/abs/2409.19606).
+
+**Proved — A normalized stream has a chord Gram, and raw-write coherence does not give the chord.** For a unit stream with \(h_{i+1}=N(h_i+cV_i)\), telescoping the actual increments gives a Gram for the chord \(h_{L+1}-E\). There is also an exact weighted representation. Set \(r_i=\|h_i+cV_i\|^{-1}\), assuming these norms are positive. Repeated substitution gives
+\[
+h_{L+1}=\Big(\prod_{j=1}^L r_j\Big)E
++c\sum_i\Big(\prod_{j=i}^L r_j\Big)V_i.
+\]
+Either decomposition supplies an exact geometric observable. To see why the unweighted \(H\) cannot replace it, take mutually orthonormal \(V_i\) orthogonal to \(E\). Each \(V_i\) is orthogonal to \(h_i\), since the latter lies in the span of \(E,V_1,\ldots,V_{i-1}\). Then \(\langle E,h_{L+1}\rangle=(1+c^2)^{-L/2}\), and the squared chord is \(2[1-(1+c^2)^{-L/2}]\). The raw Gram gives \(c^2L\). Already at \(c=a/\sqrt L\), these have different limits for \(a>0\). The natural terminal observable can be angular, and a law for its optimum needs a reduction for the normalized dynamics. ∎ [nGPT](https://arxiv.org/abs/2410.01131).
+
+## 4. A frozen-prediction CPU check
+
+**Heuristic — Use an independent calibration split and test makeup equivalence at the optima.** A small starting design is a width-64 pre-RMSNorm causal transformer, four heads, MLP width 128, context eight, and \(T=8\) Adam steps on a synthetic delayed-copy next-token task. Use \(L=4,8,16,32\), common batch sequences and paired initialization seeds across depths. Freeze the optimizer and all other parameterization rules before confirmation. Compare the three predictions for the **branch factor** under this shared optimizer policy.
+
+1. **Calibrate and freeze.** On pilot seeds, tune the \(L=4\) anchor. At the other depths use an activation-only factor grid spanning both endpoint predictions. Measure whole terminal writes, including initialization, on fixed inputs. From that grid freeze an interpolation of \(H_L(c)\). Predict the d6 factor by solving \(c\sqrt{H_L(c)}=c_4\sqrt{H_4(c_4)}\) on a preregistered branch. Freeze the \(L^{-1/2}\) and \(L^{-1}\) predictions from the same anchor. Record a failure of the scalar coordinate if the root is ambiguous on that branch.
+2. **Locate the optima independently.** On confirmation seeds, sweep a fixed log-factor grid spanning the three frozen predictions, with a prespecified local refinement rule. Train each factor from initialization and evaluate on held-out sequences. Check that the minima are bracketed and resolve their log factors more finely than the equivalence margin. A flat or boundary minimum is inconclusive. Retain the full curves to detect additional minima in the searched range.
+3. **Test C.** Independently measure \(m_L=s_L/d_L\) at the confirmation optima. Prespecify equivalence of \(\log m_L-\log m_4\) within \(\pm0.15\) at each of the three target depths. Also plot the confirmation risk curves against their independently measured \(m_L(c)\) over a common interval. For the stronger profile version of C, prespecify a common profile tolerance and compare the curves after the allowed vertical affine adjustment. Report \(s\) and \(d\) separately to see whether their ratio alone transfers. For the predictive check, report the frozen factors’ log errors and held-out loss regrets. This distinguishes a wrong frozen coherence estimate from a failure of depth-free makeup.
+
+**Proved — Conditional power for the two main decisions.** With G4’s coherence values as planning inputs, \(H_4=4.864\) and \(H_{32}=74.656\). The three \(32{:}4\) factors are \(0.255,\ 0.354,\ 0.125\), so the nearer endpoint is \(0.326\) away in log factor. Suppose paired seed estimates are independent Gaussian across seed pairs, the standard deviations below are known, and the frozen predictions are treated as fixed conditional on the pilot.
+
+- For the three makeup equivalence contrasts, let the paired standard deviation be \(\sigma_m=0.15\). Bonferroni two one-sided tests at size \(0.05/3\) give at least \(90\%\) joint power at zero true drift with **19** confirmation seed pairs. Indeed, each contrast passes if \(|\bar D|+z_{1-0.05/3}\sigma_m/\sqrt n<0.15\). At zero drift the failure probability is \(2[1-\Phi(0.15\sqrt n/\sigma_m-z_{1-0.05/3})]\). Making each failure probability at most \(0.10/3\) gives \(n\ge(2.128+2.128)^2\); the union bound proves the joint result.
+- For separating the two frozen endpoints at \(L=32\), let the paired standard deviation of the log-factor contrast be \(0.25\). Under the frozen d6 value, simultaneous exclusion of the endpoints with at least \(90\%\) power is achieved by **9** pairs under the stated model. For each endpoint use a two-sided interval with critical value \(z_{0.9875}=2.241\). Exclusion on the correct side has probability at least \(0.95\) if the gap is at least \((2.241+z_{0.95})\,0.25/\sqrt n\). The nearer gap \(0.326\) gives \(n\ge9\), and the union bound gives the joint power.
+
+**Heuristic — The most valuable next step is the confirmation test of \(m_*\) and the loss profiles.** I would start with 24 paired confirmation seeds if the independent pilot supports the planning variances, then size the run using the observed paired variability, the frozen prediction gaps, and the resolution of the minima. The design and power calculations above are prospective. The CPU run has not been executed, and its variances and effect sizes are unverified. For the release, a stable \(m_*\) with inaccurate frozen factors points to coherence estimation. A systematic drift in \(m_*\) identifies a failure of the transfer premise even if the crossover fits the observed slope.

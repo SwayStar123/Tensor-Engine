@@ -1,0 +1,186 @@
+**Proved.** The stated class does not satisfy R2 in general. With exact gain-free RMSNorm, there is a one-step example with two nonzero Gaussian matrices, concentrating layer writes, and a strict interior minimum in which
+\[
+R_L(a_*)-R_\infty(a_*)=-\frac{C}{\sqrt L}+o(L^{-1/2}),\qquad C>0.
+\]
+The minimizing gain also moves by order \(L^{-1/2}\). The example works for both versions of Adam. The obstruction is the final RMSNorm on held-out examples whose terminal RMS approaches zero. It survives even when every held-out **input** RMS is bounded below.
+
+**Proved.** There is a separate issue with target 2. With the ordinary linear activation and a Gaussian readout, a true gradient coordinate has small-ball probability \(\Theta(r\log(1/r))\). A weight can remove that logarithm. But there are also ordinary masked inputs for which a genuine layer-deletion shift fails the linear small-ball bound even after weighting by the size of the shift. Thus a positive theorem needs the specific weight supplied by the hypergradient calculation.
+
+## 1. A one-step counterexample with a nondegenerate minimum
+
+**Proved.** Write \(\|v\|_n^2=n^{-1}v^\top v\) and take \(N(v)=v/\|v\|_n\). Take even \(n\), \(u=\mathbf 1\), and a deterministic vector \(b\) with half its entries \(+1\) and half \(-1\). Use the linear readout \(b^\top v/n\), and train its physical weights with learning rate \(\eta/n\). The training example is \((u,1)\), with half-squared loss. Take the allowed smooth activation \(\phi\equiv1\). Both hidden matrices have exactly the Gaussian laws in the question. This is a constant-feature residual block, so \(W^{(1)}\) has zero gradient in this example. The \(W^{(2)}\) updates are nonzero.
+
+Let \(H(x)=x/\sqrt{x^2+\epsilon^2}\) for smoothed Adam or \(H(x)=x/(|x|+\epsilon)\) for plain Adam. For \(a>0\), define
+\[
+\delta=\frac{a\sigma_2}{\sqrt L},\qquad
+c_L(a)=\eta a H\!\left(\frac{a}{\sqrt{1+\delta^2}}\right),
+\qquad c(a)=\eta a H(a).
+\]
+Fix a small \(a_*>0\) and put \(c_*=c(a_*)\). The held-out input and label are \((S b,S+c_*)\), where \(S\) is a standard Gaussian scalar with density \(p\). This is a fixed data distribution throughout the gain scan.
+
+**Proof of the width limit.** Before training, the whole stack adds the same vector \(\delta Z\) to every input, with \(Z_i\) independent standard Gaussians. This identity is exact at every width because each write is \(W^{(2)}_\ell\mathbf 1\). On the training example let \(q=N(u+\delta Z)\), \(\rho=\|u+\delta Z\|_n\), and \(f=b^\top q/n\). The law of large numbers gives \(\rho\to\sqrt{1+\delta^2}\) and \(f\to0\). The loss adjoint, multiplied by \(n\), is
+\[
+(f-1)(b-fq)/\rho.
+\]
+Every layer sees this same adjoint. Its distance in \(\|\cdot\|_n\) from \(-b/\sqrt{1+\delta^2}\) tends to zero. Applying the coordinate update, which is \(1/\epsilon\)-Lipschitz in the scaled gradient, shows that training adds \(c_L(a)b+o_{\|\cdot\|_n}(1)\) to the terminal hidden state.
+
+The physical readout gradient is \((f-1)q_i\). Its Adam denominator uses \(\epsilon/(nL)\), so the updated readout, multiplied by \(n\), converges in empirical mean square to \(b_i+\eta\,\operatorname{sign}(1+\delta Z_i)\). This follows by bounded convergence away from \(1+\delta Z_i=0\), which has probability zero. Consequently, writing \(x=S+c_L(a)\), the width-limit held-out prediction is exactly
+\[
+\frac{x+2\eta\delta\,p(1/\delta)}{\sqrt{x^2+\delta^2}}.
+\]
+Indeed, \(b\) is balanced and \(\mathbb E[Z\operatorname{sign}(1+\delta Z)]=2p(1/\delta)\). The normalized predictions are uniformly bounded by \(1+\eta\), so the same limit holds for the expected risk. This proves the formula. In particular the empirical squared Gaussian write converges to \(\sigma_2^2\) in every layer. There is no nonconcentrating layer mark in the construction.
+
+**Proved.** Uniformly in \(C^1\) on a sufficiently small compact neighborhood of \(a_*>0\),
+\[
+R_L(a)=R_\infty(a)
+-\frac{\pi\sigma_2}{2\sqrt L}\,a\,p(-c(a))
++O\!\left(\frac{\log L}{L}\right),
+\quad
+R_\infty(a)=\frac12\mathbb E
+  [(\operatorname{sign}(S+c(a))-S-c_*)^2].
+\]
+
+**Proof.** The term involving \(p(1/\delta)\) and its gain derivative are exponentially small there. Put \(m_\delta(x)=x/\sqrt{x^2+\delta^2}\). The squared-prediction part of the loss contributes
+\[
+-\frac12\int\frac{\delta^2}{x^2+\delta^2}p(x-c_L)\,dx
+=-\frac{\pi}{2}\delta\,p(-c_L)+O(\delta^2\log(1/\delta)).
+\]
+For the remainder, subtract \(p(-c_L)\) under the integral. On \(|x|\le1\) the difference is \(O(|x|)\), and on \(|x|>1\) the kernel is at most \(\delta^2/x^2\). The same estimates hold for a center derivative using \(p'\), and for \(\delta\partial_\delta\) since the differentiated kernel is bounded by twice the original one.
+
+For the prediction-label cross term, \(m_\delta(x)-\operatorname{sign}(x)\) is odd and bounded in magnitude by \(\min(1,\delta^2/x^2)\). Subtracting the value at zero of the smooth label-density factor therefore gives \(O(\delta^2\log(1/\delta))\). Its center derivative obeys the same estimate. Its \(\delta\partial_\delta\) derivative uses another odd kernel with the same bound. Finally \(c_L-c=O_{C^1}(L^{-1})\) on this neighborhood, by the displayed formulas for \(c_L,c\). This proves the expansion.
+
+Differentiating the limiting risk gives
+\[
+ R_\infty'(a)=-2c'(a)(c_*-c(a))p(-c(a)),\qquad
+ R_\infty''(a_*)=2c'(a_*)^2p(-c_*)>0.
+\]
+Uniform convergence gives an interior local minimizer \(a_L\to a_*\) by minimizing on a closed neighborhood with strictly higher boundary values. Applying the \(C^1\) expansion at \(a_L\) gives
+\[
+ a_L-a_*=
+ \frac{\pi\sigma_2\, [\,a p(-c(a))\,]'_{a=a_*}}
+ {2R_\infty''(a_*)\sqrt L}+o(L^{-1/2}).
+\]
+For Gaussian \(p\), the derivative in the numerator equals \(p(-c_*)[1-a_*c_*c'(a_*)]\), which is positive for sufficiently small \(a_*>0\). The width limit itself therefore violates the proposed rate. A width-uniform bound would pass to this limit. The proof also works with a smooth compactly supported density positive at \(-c_*\) and supported away from zero, as the integral estimates show.
+
+**Proved.** One can see exactly which part of the proposed one-step argument breaks. In this example the width-limit trained drift already satisfies
+\[
+ |c_L-c|\le \frac{\eta a^4\sigma_2^2}{2\epsilon L},
+\]
+by the Lipschitz bound on \(H\) and \(1-(1+\delta^2)^{-1/2}\le\delta^2/2\). Each unscaled trained layer increment has bounded mean square, at most \(a^2(\sigma_2^2+\eta^2)\) in the width limit. The missing estimate is integrability of the **suffix test** near its normalization singularity. The strip \(|S+c(a)|\lesssim L^{-1/2}\) has probability of order \(L^{-1/2}\), and the squared normalized prediction changes by order one there. An \(O(1/L)\) drift comparison and a bounded write second moment do not control this strip. This does not contradict G1, where the raw Gaussian residual from nonzero \(W^{(2)}\) is absent.
+
+**Proved.** The same normalization mechanism occurs with \(\phi(z)=z\), so it can operate when both matrices contribute to every forward write. A shorter example uses a zero-initialized trainable readout, training example \((\mathbf1,1)\), and held-out example \((S\mathbf1,0)\). Here only the readout updates on the first step. For a single stream at initialization, conditional on its past, \(W^{(1)}N(h)\) is a fresh standard Gaussian vector \(G\). The next write has the law \(\sigma_2\|G\|_n Z\) with independent standard Gaussian \(Z\). Thus for fixed \(L\) the empirical terminal coordinates on scalar input \(s\) have limit \(s+\delta Z_i\), by conditioning on the \(L\) independent scales, each of which tends to one. The trained readout, multiplied by \(n\), differs from \(\eta\mathbf1\) in limiting RMS by \(2\eta\sqrt{\Pr(Z<-1/\delta)}\). Cauchy–Schwarz bounds its prediction error by that quantity on *every* normalized test stream, irrespective of train-test correlations. Hence
+\[
+R_L-R_\infty
+=-\frac{\eta^2}{2}\mathbb E\frac{\delta^2}{S^2+\delta^2}
++O(e^{-c/\delta^2})
+=-\frac{\pi\eta^2}{2}p(0)\delta+o(\delta).
+\]
+This second example has flat limiting risk. The first example supplies the strict minimum. Neither example settles the narrower problem with a nonconstant activation, both hidden updates active, and a uniformly regular suffix.
+
+**Conjecture.** For that narrower problem, an appropriate target 1 assumes a fixed positive RMSNorm floor or quantitative inverse-RMS bounds on the comparison and deleted streams, including held-out streams. It also specifies polynomial bounds on the derivatives of \(\phi\) that enter the hypergradient. With those hypotheses the smooth one-step leave-one-layer-out bias is a plausible theorem. I do not have the proof of (7) for that class. If \(N\) was intended to include a fixed positive denominator floor, the normalization counterexamples above apply to the floor-free model only.
+
+## 2. Plain Adam and the weight in the small-ball estimate
+
+**Proved.** Take \(\phi(z)=z\), unit-RMS exchangeable input, a readout \(b^\top N(h_L)/n\) with independent \(b_i\sim N(0,1)\), and training label \(1\). At the last layer, a coordinate of \(nL\nabla W^{(2)}\) converges at fixed \(L\) to
+\[
+ -\frac{a}{\sqrt{1+a^2\sigma_2^2/L}}\, U V,
+ \qquad U,V\ \text{independent standard Gaussians}.
+\]
+
+**Proof.** The exact coordinate is \(a(f-1)(b_i-fq_i)z_j/\rho\), where \(q=N(h_L)\), \(\rho=\|h_L\|_n\), and \(z=W^{(1)}N(h_{L-1})\). Conditional on the hidden network, \(f=b^\top q/n\sim N(0,1/n)\). Exchangeability and \(\|q\|_n=1\) give \(\mathbb E q_i^2=1\), so \(fq_i\to0\) in probability. The conditional Gaussian write calculation above gives \(\rho^2\to1+a^2\sigma_2^2/L\). Finally \(z_j\) is standard Gaussian and independent of \(b_i\). This proves the limit. Conditioning on \(U=u\), the interval \(r\le |u|\le1\) contributes order \(\int_r^1(r/u)\,du\) to \(\Pr(|UV|\le r)\). The regions \(|u|<r\) and \(|u|>1\) contribute \(O(r)\). Thus the probability is \(\Theta(r\log(1/r))\).
+
+**Proved.** A factor from the actual derivative can repair this. If \(U,V\) are independent with densities bounded by \(K_U,K_V\), then
+\[
+ \mathbb E[(|U|+|V|)\mathbf1_{\{|UV|\le r\}}]
+ \le 2(K_U+K_V)r .
+\]
+For the \(|U|\) term, condition on \(U=u\) and bound the conditional probability by \(2K_Vr/|u|\). Interchanging the factors proves the other bound. In particular this handles a weight \(|V\dot U+U\dot V|\) if the conditional first moments of the two tangents given \(U,V\) are bounded. Establishing those conditional bounds for the actual deletion is substantive.
+
+**Proved.** Even the genuine weight \(|\Delta x|/h\), where \(h=1/L\) and \(\Delta x\) is the shift of a scaled gradient under deletion of another layer, need not satisfy G3 uniformly. Take the linear model just used, now with a deterministic unit-RMS input with half its coordinates masked to zero. Choose one masked coordinate \(j\). Let \(x\) be a coordinate of \(nL\nabla W^{(1)}\) in the **second** block, in column \(j\). Delete the first block. Then \(x^{(-0)}=0\) exactly, and there are \(0<c<C\) and \(p_0>0\), independent of \(L\ge2\), such that for sufficiently small fixed \(a>0\),
+\[
+ \liminf_{n\to\infty}\Pr(ch\le |x|\le Ch)\ge p_0.
+\]
+It follows that \(\mathbb E[(|\Delta x|/h)\mathbf1_{\{|x|\le Ch\}}]\) stays bounded below. Centering the indicator at the deleted coordinate gives the same obstruction.
+
+**Proof.** Write \(D=W^{(2)}_0W^{(1)}_0N(h_0)\). The second block's normalized input coordinate is \(ahD_j/\|h_1\|_n\), whereas after deletion it is zero. Write \(w\) for the relevant column of the second block's \(W^{(2)}\), \(J\) for the forward Jacobian of the subsequent blocks, and \(P_q=I-qq^\top/n\) for the terminal tangent projection. The exact gradient is
+\[
+ x=\frac{a^2hD_j}{\|h_1\|_n}\,
+       \frac{f-1}{\|h_L\|_n}\, b^\top P_qJw .
+\]
+For fixed \(L\), with probability tending to one all hidden matrix operator norms are at most a constant \(K\) independent of \(L\). To see this, take \(1/4\)-nets of the two unit spheres of size at most \(9^n\) each, bound the operator norm by twice the maximum bilinear form on the nets, and use the scalar Gaussian tail followed by a union bound over the \(2L\) matrices. On this event all hidden states are within \(aK^2\) in RMS of the input and \(\|J-I\|_{\rm op}\le \exp(aK^2/(1-aK^2))-1\), by multiplying the residual Jacobians. Thus \(P_qJ\) is within \(O(aK^2)\) of the projection orthogonal to the original input. The norm of \(w\) and of its projection on that orthogonal space both tend to \(\sigma_2\). For small fixed \(a\), \(\|P_qJw\|\) is therefore bounded above and away from zero.
+
+Also \(D_j\) converges to \(N(0,\sigma_2^2)\) by conditioning on the first matrix. With probability bounded below, \(|D_j|\) lies in a fixed interval away from zero and all the preceding high-probability bounds hold. Conditional on the hidden matrices, \(b^\top P_qJw\) is Gaussian with variance \(\|P_qJw\|^2\), independent of \(f\) by orthogonality. Restricting its magnitude to a fixed interval and \(|f-1|\) to \([1/2,2]\) proves the assertion.
+
+**Proved.** This counterexample concerns the shift weight itself. A particular suffix can supply another vanishing factor, as the product inequality demonstrates. G3 does not specify \(w\) sufficiently to decide that stronger cancellation. The inference from “Gaussian-mixture-like” to the required weighted estimate is invalid in either case.
+
+## 3. Two steps and fixed horizons
+
+**Proved.** For bias-corrected Adam initialized with zero moments, put
+\[
+ p_s=\frac{(1-\beta_1)\beta_1^{t-s}}{1-\beta_1^t},\qquad
+ q_s=\frac{(1-\beta_2)\beta_2^{t-s}}{1-\beta_2^t},\qquad
+ M=\sum_{s=1}^t p_sg_s,\quad r^2=\sum_{s=1}^t q_sg_s^2.
+\]
+These follow by iterating the two scalar moment recursions. At \(t=2\) the weight pairs are \((\beta_1,1)/(1+\beta_1)\) and \((\beta_2,1)/(1+\beta_2)\). [Kingma and Ba, Algorithm 1](https://arxiv.org/abs/1412.6980)
+
+**Proved.** For \(\beta_2>0\) and the smoothing \(M/\sqrt{\epsilon^2+r^2}\), the optimizer map itself has first and second derivative bounds \(\Lambda_t/\epsilon\) and \(6\Lambda_t/\epsilon^2\) in the coordinates \(z_s=\sqrt{q_s}g_s\), where
+\[
+ \Lambda_t^2=\sum_{s=1}^t p_s^2/q_s.
+\]
+Indeed the map is the inner product of \((p_s/\sqrt{q_s})_s\) with \(z/d\), \(d=\sqrt{\epsilon^2+\|z\|^2}\). Its vector Jacobian is \(d^{-1}(I-zz^\top/d^2)\). Its second derivative applied to unit vectors \(u,v\) is
+\[
+ -\frac{(z^\top v)u+(z^\top u)v+(u^\top v)z}{d^3}
+ +3\frac{z(z^\top u)(z^\top v)}{d^5},
+\]
+which has norm at most \(6/\epsilon^2\). These constants control propagation of a *given* perturbation of the history. They do not supply the bias of the jointly perturbed history in (7).
+
+**Proved.** For plain Adam, the inverse-radius condition can fail at **every** fixed horizon, even with a dense Gaussian input. Use one Gaussian input \(v\) repeatedly, keeping that input fixed during training. In the first block, every scaled gradient coordinate in column \(j\) has the exact form
+\[
+ g_{s,ij}=N(v)_j A_{s,i}.
+\]
+This is the outer-product formula for the first matrix gradient. Hence \(r=|N(v)_j|(\sum_s q_s A_{s,i}^2)^{1/2}\).
+
+To prove divergence without assuming independence, fix \(n\ge2\) and take \(\phi(z)=z\). Consider a neighborhood of an input with \(v_j=0\) and \(\|v\|_n>0\), and of zero hidden matrices and readout. At its center the hidden states equal the input throughout any fixed number of steps, since both hidden matrix gradients vanish there even if the head learns. By continuity of the updates with positive \(\epsilon\), one can take a product neighborhood on which all RMS denominators stay bounded below and all the \(A_{s,i}\) stay bounded. The Gaussian density is positive on this neighborhood. Integrating first over \(v_j\) gives \(\Pr(r\le u)\ge c_nu\) for sufficiently small \(u\), and \(\mathbb E[1/r]=\infty\). For a deterministically masked coordinate the entire history is identically zero. A proof using inverse radii must exploit a compensating numerator or impose a hypothesis excluding this common input factor.
+
+**Proved.** For \(\beta_2=0<\beta_1\), hold the past fixed and write \(M=M_-+p_t x\), \(x=g_t\). The right and left derivatives at zero of \((M_-+p_tx)/(\epsilon+|x|)\) are, respectively,
+\[
+ \frac{p_t}{\epsilon}-\frac{M_-}{\epsilon^2},
+ \qquad
+ \frac{p_t}{\epsilon}+\frac{M_-}{\epsilon^2}.
+\]
+The tangent jump is \(-2M_-/\epsilon^2\). For \(\beta_1=\beta_2=0\), \(M_-=0\) and this jump disappears. For the smoothed version with \(\beta_2=0<\beta_1\), derivatives instead depend on the magnitude of \(M_-\), since the denominator sees only the current gradient.
+
+## 4. Attention
+
+**Proved.** Even at independent Gaussian initialization, one head with \(d^{-1/2}\) logit scaling can retain a random write norm at infinite head width. For two orthogonal tokens take independent standard Gaussian \(d\)-vectors \(q,k_1,k_2,v_1,v_2\). Conditional on \(q\), the logit difference \(q^\top(k_1-k_2)/\sqrt d\) is Gaussian with variance \(2\|q\|^2/d\to2\). Its logistic transform \(A\) therefore has a nondegenerate limit. Conditional on the attention weight, the empirical squared norm of \(Av_1+(1-A)v_2\) converges in probability to \(A^2+(1-A)^2\), by the Gaussian variance formula. A deterministic substitution for this write norm loses an order-one random variable. G2 leaves open a weak proof that averages this mark in the suffix.
+
+**Proved.** Marginal query and key norm control is also insufficient for trained logit control. Take \(k=\rho q+\sqrt{1-\rho^2}z\) with independent standard Gaussian \(q,z\). Both normalized squared norms converge to one, while \(q^\top k/\sqrt d\) has mean \(\rho\sqrt d\) and variance \(1+\rho^2\), by summing the independent coordinate products. Against an independent second key this divergence persists in the logit **difference**. This example identifies a joint covariance that needs control. It does not assert that Adam produces this covariance.
+
+**Conjecture.** A fixed-token attention extension should retain the per-head random mark and establish joint moment and deletion bounds for **centered logits, values, and their gain tangents**. In particular it should bound the scaled bilinear shifts \(d^{-1/2}(\Delta q^\top k+q^\top\Delta k+\Delta q^\top\Delta k)\) in the same suffix test as the value shifts. A change to \(d^{-1}\) scaling changes that calculation and requires specifying the associated parameterization.
+
+## 5. The correction that is available in the regular case
+
+**Proved, conditional on a local weak expansion.** Let the augmented comparison ODE be \(\dot z=F(t,z)\), let \(u(t,z)\) be its terminal observable propagated backward by the ODE, and suppose the one-step numerical transition on the augmented state has expansion
+\[
+ P_h f=f+hF\cdot Df+
+ h^2\left(B\cdot Df+\tfrac12 M:D^2f\right)+o(h^2).
+\]
+Assume uniform integrable remainders on the suffix tests, convergence to the comparison path there, and sufficient smoothness for the following Riemann sums. With exact initial and terminal observables, the coefficient of \(1/L\) is
+\[
+ \boxed{\displaystyle
+ C_f=\int_0^1
+ \left[
+ \left(B-\tfrac12(\partial_tF+D_zF\,F)\right)\cdot D u
+ +\tfrac12(M-FF^\top):D^2u
+ \right](t,z(t))\,dt .}
+\]
+
+**Proof.** The exact one-step ODE flow displaces the state by \(hF+\tfrac12h^2(\partial_tF+D_zF\,F)+o(h^2)\). Taylor expansion of a test on this displacement gives the Hessian term \(\tfrac12h^2FF^\top:D^2f\). Subtract this exact transition from \(P_h\), apply the difference to the exact-flow suffix, and telescope over the \(1/h\) layers. The uniform remainder sums to \(o(h)\). Dividing by \(h\) and taking the Riemann-sum limit gives the formula. For deterministic explicit Euler, \(B=0\) and \(M=FF^\top\), giving the usual modified-equation drift. [Hairer, *Backward error analysis*](https://www.unige.ch/~hairer/poly_geoint/week3.pdf)
+
+**Proved.** If this expansion also holds in \(C^1\) in the gain and \(R_\infty''(a_*)>0\), then
+\[
+ a_L=a_*-\frac{C_R'(a_*)}{L R_\infty''(a_*)}+o(L^{-1}).
+\]
+This follows by expanding \(R_L'(a_L)=0\) about \(a_*\). Thus a regular-case correction needs the drift and its derivatives along depth, the second-order conditional drift \(B\), the tested increment covariance \(M-FF^\top\), the suffix gradient and Hessian, and their gain dependence for the risk correction. The write-statistic corrections use their respective suffix observables. Terminal \(s^2,d^2\) alone do not specify these quantities. For example, Euler increments \(h\xi_\ell\) with independent \(\xi_\ell\sim N(0,v)\) all have comparison ODE \(\dot z=0\), yet from initial zero their terminal second moment is exactly \(v/L\). In the counterexample in §1 the leading correction is instead the explicit \(L^{-1/2}\) term. Neither expansion gives a controlled shallow-depth extrapolation at \(L_0=2\)–\(8\) without a remainder estimate.
+
+**Heuristic — most valuable next step.** Fix the RMSNorm floor, or state and verify inverse-RMS bounds for the actual held-out suffix. Then write the one-step hypergradient deletion weight explicitly for \(\phi(z)=z\) with both hidden matrices updating. The decisive calculation is whether that weight vanishes on the masked-coordinate event and carries one factor of the product gradient on the two-Gaussian event. It would determine what version of (7) to prove before extending the argument to a second optimizer step.

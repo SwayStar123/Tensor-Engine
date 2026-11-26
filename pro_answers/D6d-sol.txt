@@ -1,0 +1,212 @@
+**Proved.** The stated assumptions do not imply (7) or R2, even at \(T=1\) with smoothed Adam and a nondegenerate limiting held-out minimum. Exact RMSNorm permits a regime in which the hypergradient error is of order \(L^{-1/2}\). Separately, a deleted-layer gradient for \(\tanh\) and an ordinary, nonvanishing input RMS can have small-ball probability of order \(r\log(1/r)\). The first obstruction calls for quantitative control of the RMSNorm denominators. The second calls for an estimate with the actual crossing weight. I give both counterexamples, the fixed-horizon Adam bounds, and the conditional \(1/L\) correction below.
+
+## 1. One step with two nonzero Gaussian matrices
+
+**Proved — a Gaussian counterexample to (7) and R2.** Use exact gain-free RMSNorm \(N(u)=u/\|u\|_{2,n}\), where \(\|u\|_{2,n}^2=n^{-1}\sum_i u_i^2\). Take \(\phi\equiv1\), \(\sigma=\sigma_2>0\), \(\eta>0\), and restrict \(a\) to a compact interval in \((0,\infty)\). Both matrices have the prescribed nonzero Gaussian initialization. This activation makes the first matrix inactive, which is allowed by the stated activation class.
+
+Use one squared-loss training example with input \(D_i/n\) and label \(1\). Use a held-out input \(E_i\). Take the \(D_i,E_i,C_i\) to be independent standard Gaussians, independent of the matrices, and initialize the effective head coefficients to \(C_i/n\). The input at every finite width is nonzero almost surely. The initial head uses a \(\mu\)P readout. It can be trained with learning rate \(\gamma/n\) on the effective coefficients and a fixed positive Adam regularizer \(\epsilon_o\) in those coordinates. The calculation allows any \(\gamma\ge0\).
+
+Write \(h=1/L\) and let \(S_\epsilon(x)\) denote \(x/\sqrt{x^2+\epsilon^2}\) for smoothed Adam or \(x/(|x|+\epsilon)\) for plain Adam. At initialization,
+\[
+Y_{\ell i}=\sum_j W^{(2)}_{\ell,ij},\qquad
+Z_i=\frac{\sum_\ell Y_{\ell i}}{\sigma\sqrt L},\qquad
+u_i=D_i/n+a\sigma\sqrt h\,Z_i .
+\]
+The \(Y_{\ell i}\) are independent \(N(0,\sigma^2)\), and \(u\) is the training terminal stream. Put \(\rho=\|u\|_{2,n}\), \(f=n^{-1}C^\top N(u)\). Differentiating the final RMSNorm and the squared loss gives the exact rescaled gradient
+\[
+nL\,\frac{\partial \mathcal L}{\partial W^{(2)}_{\ell,ij}}
+ =\frac{a(f-1)}{\rho}\bigl(C_i-fN(u)_i\bigr).
+\]
+For fixed \(L\), the law of large numbers gives \(\rho\to a\sigma\sqrt h\) and \(f\to0\). Thus the trained row sum and the rescaled trained head have the width-limit laws
+\[
+Y_{\ell i}+\eta S_\epsilon\!\left(\frac{C_i}{\sigma\sqrt h}\right),
+\qquad
+P_i=C_i+\gamma S_{\epsilon_o}(Z_i).
+\]
+These limits also hold in empirical mean square under the coupling by iid rows. Indeed, \(N(u)\) tends in empirical mean square to \(Z\), the rescaled gradient tends in that norm to \(-C/(\sigma\sqrt h)\), and both one-step maps are \(1/\epsilon\)-Lipschitz with their respective regularizers. The updated held-out stream has the width-limit law
+\[
+E+a\sigma\sqrt h\,Z+a\eta S_\epsilon\!\left(\frac{C}{\sigma\sqrt h}\right).
+\]
+All products needed for the readout then converge by Cauchy–Schwarz and the law of large numbers. The finite-width prediction is bounded in absolute value by \(\|C\|_{2,n}+\gamma\), so the held-out squared risks converge in expectation as well.
+
+Let \(p\) be the standard Gaussian density, \(m=\mathbb E|C|\), \(b=\epsilon\sigma\sqrt h\), \(B_h=S_\epsilon(C/(\sigma\sqrt h))\), and \(D(a)=\sqrt{1+a^2\eta^2}\). The width-limit held-out prediction is exactly
+\[
+F_h(a)=
+\frac{a\eta\,\mathbb E[C B_h]+a\gamma\sigma\sqrt h\,\mathbb E[Z S_{\epsilon_o}(Z)]}
+{\sqrt{1+a^2\bigl(\eta^2\mathbb E B_h^2+\sigma^2h\bigr)}} ,
+\qquad
+F_0(a)=\frac{a\eta m}{D(a)}.
+\]
+For smoothed Adam, \(B_h=C/\sqrt{C^2+b^2}\). Changing variables \(C=bv\) and applying dominated convergence gives
+\[
+1-\mathbb E B_h^2=b\int_{\mathbb R}\frac{p(bv)}{1+v^2}\,dv
+ =\pi p(0)b+o(b).
+\]
+Also \(\mathbb E[C B_h]=m+o(b)\). The pointwise deficit, divided by \(b\), tends to zero and is bounded by \(1\), since \(\sqrt{C^2+b^2}-|C|\le b\). Consequently
+\[
+F_h(a)=F_0(a)+K(a)\sqrt h+o(\sqrt h),
+\qquad
+K(a)=\frac{a\gamma\sigma\,\mathbb E[Z S_{\epsilon_o}(Z)]}{D(a)}
++\frac{a^3\eta^3m\,\pi p(0)\epsilon\sigma}{2D(a)^3}>0.
+\]
+These expansions are uniform on compact positive \(a\)-intervals, and \(F_h'\to F_0'\) there by the explicit formula. Choose the held-out label \(F_0(a_*)\) for an interior \(a_*>0\). For \(R_L=\tfrac12(F_h-F_0(a_*))^2\),
+\[
+R_\infty''(a_*)=\left(\frac{\eta m}{D(a_*)^3}\right)^2>0,
+\qquad
+R_L'(a_*)=K(a_*)F_0'(a_*)\sqrt h+o(\sqrt h).
+\]
+The curvature remains positive on a neighborhood by continuity. The claimed \(C^1\) rate already fails after taking width to infinity.
+
+The same example exhibits the bias in the linear action of a terminal suffix. For this calculation take \(\gamma=0\) and work in the row \(L^2\) space. The limiting trained stream at depth time \(t\) is \(x_t=E+ta\eta\,\operatorname{sgn}C\). Compare the unscaled last-layer increment \(a(Y_\ell+\eta B_h)\) with the limiting drift \(a\eta\operatorname{sgn}C\). The readout test \(F(x)=\mathbb E[Cx]/\|x\|_2\) has derivative at \(x_1\)
+\[
+DF_{x_1}[v]
+=\frac{\mathbb E[Cv]}{D(a)}
+ -\frac{F_0(a)}{D(a)^2}\mathbb E[x_1v].
+\]
+The \(Y_\ell\) term has zero action by independence and centering. The first action on \(a\eta(B_h-\operatorname{sgn}C)\) is \(o(b)\). For the second action,
+\[
+1-\mathbb E[\operatorname{sgn}(C)B_h]
+=2p(0)b+o(b),
+\]
+by the same change of variables and \(\int_0^\infty(1-v/\sqrt{1+v^2})\,dv=1\). Thus the linear bias is
+\[
+\frac{2p(0)F_0(a)a^2\eta^2}{D(a)^2}\,b+o(b).
+\]
+At \(a_*\), the differential of the terminal hypergradient test \((F(x)-F_0(a_*))DF_x[\dot x]\) is \(F_0'(a_*)DF_{x_1}\) in the stream variable and zero in the tangent variable. Hence that suffix action also has bias of order \(\sqrt h\). Evaluating at the last comparison prefix instead of \(x_1\) changes the linear action by \(O(h)\), since \(x_{1-h}-x_1=O(h)\), the test is smooth there, and the increments have bounded second moments.
+
+For plain Adam in this example, \(B_h=C/(|C|+b)\). Dominated convergence gives \(m-\mathbb E[C B_h]=b+o(b)\), while
+\[
+1-\mathbb E B_h^2=4p(0)b\log(1/b)+O(b).
+\]
+For the latter identity, integrate \((2bx+b^2)/(x+b)^2\) against \(2p(x)\) on \(x>0\). The intervals \([0,b]\) and \([1,\infty)\) contribute \(O(b)\). On \([b,1]\), replacing the integrand by \(2b/x\) incurs an integrated \(O(b)\) error, as does replacing \(p(x)\) by \(p(0)\). The denominator correction in \(F_h\) now dominates the numerator correction. Therefore
+\[
+R_L'(a_*)\sim
+F_0'(a_*)\,\frac{2p(0)a_*^3\eta^3 m}{D(a_*)^3}\,b\log(1/b).
+\]
+Both counterexamples use concentrating Gaussian row laws. The obstruction is the training terminal RMS \(a\sigma\sqrt h\), which tends to zero with depth. A fixed positive RMSNorm stabilizer or a uniform lower bound on the relevant RMS denominators excludes this example.
+
+**Proved — a sufficient leave-one-layer-out estimate for a restricted theorem.** Let \(Z\) be the omitted layer’s mark, \(S\) the coupled streams and adjoints, \(S^\circ\) their cavity counterparts independent of \(Z\), and \(\bar S\) the deterministic comparison. Let \(B(S,Z)\) encode the increment in the required suffix linear action, including any statistics under test. Suppose \(\|D_SB(s,Z)\|\le M_1(Z)\) and \(\|D_S^2B(s,Z)\|\le M_2(Z)\) along the relevant segments. Then
+\[
+\begin{aligned}
+\|\mathbb E B(S,Z)-\mathbb E B(\bar S,Z)\|
+\le {}&
+\|M_1\|_{L^2}\|S-S^\circ\|_{L^2}\\
+&+\mathbb E M_1\,\|\mathbb E(S^\circ-\bar S)\|
++\tfrac12\mathbb E M_2\,\mathbb E\|S^\circ-\bar S\|^2 .
+\end{aligned}
+\]
+The first term follows by integrating the first derivative and applying Cauchy–Schwarz. Taylor-expand the cavity term at \(\bar S\) and factor its linear and quadratic bounds using independence. Thus an \(O(h)\) cavity shift in \(L^2\), an \(O(h)\) cavity mean error, and an \(O(h)\) cavity mean-square error suffice, with the displayed constants. A square-integrable bound on \(B\) supplies the second-moment part of (7). These are trajectory hypotheses. In particular, for \(n\ge2\), \(DN(u)=\|u\|_{2,n}^{-1}(I-\hat u\hat u^\top)\), where \(\hat u=u/\|u\|_2\), so already its first derivative requires control of a reciprocal RMS. Gaussian initialization supplies no such depth-uniform control in the counterexample.
+
+## 2. Plain Adam at one step
+
+**Proved — a Gaussian-mixture gradient can fail linear small-ball even at ordinary RMS.** Use \(\phi=\tanh\), one training input of RMS \(1\), squared loss with label \(1\), and the independent Gaussian head \(C/n\). Delete the last residual write in the initial forward pass, and compute the gradient for that write using the resulting terminal adjoint. For fixed \(a>0,L\), a rescaled \(W^{(2)}\) gradient coordinate converges in distribution to
+\[
+X=-\frac a{\rho_{L-1}}\,C\,\tanh G,\qquad
+\rho_{L-1}^2=1+(L-1)a^2h^2\sigma^2\mathbb E\tanh^2 G,
+\]
+where \(C,G\) are independent standard Gaussians.
+
+To see this, conditional on a nonzero prefix, each fresh first-matrix preactivation is standard Gaussian and its conditional law is independent of the prefix. Conditional on those preactivations and the prefix, the second-matrix write has independent centered Gaussian coordinates with variance \(\sigma^2\) times the empirical mean of \(\tanh^2\). The normalized squared norm of the write converges to this limiting variance. The cross term with the prefix converges to zero by conditional variance, since that variance is bounded by \(\sigma^2\|u\|_{2,n}^2/n\). Iterating for fixed \(L\) yields \(\rho_{L-1}\). The independent Gaussian readout tends to zero, and differentiation of the terminal RMSNorm gives the claimed coordinate law.
+
+For small \(r>0\),
+\[
+\mathbb P(|C\tanh G|\le r)\asymp r\log(1/r).
+\]
+For the lower bound, integrate over \(r\le |G|\le1\). There \(|\tanh G|\le |G|\), and the Gaussian probability of \(|C|\le r/|G|\) is bounded below by a constant times \(r/|G|\). The density of \(G\) is bounded below on this interval. For the upper bound, split at \(|G|=r,1\) and use \(|\tanh G|\ge(\tanh 1)|G|\) on \([0,1]\) and \(|\tanh G|\ge\tanh 1\) beyond it. The prefactor \(a/\rho_{L-1}\) is bounded away from zero and infinity for fixed \(a>0\). In particular the failure persists at \(r\asymp h\), with \(w=1\) or with a weight bounded below near the simultaneous zeros.
+
+**Proved — the weight can restore the bound.** Suppose \(X=\mu+B G\), with \(G\) standard Gaussian and independent of the conditioning field that contains \(\mu,B,W\), and \(0\le w\le W\). If \(B\ne0\) almost surely, then
+\[
+\mathbb E[w\,\mathbf 1_{\{|X|\le r\}}]
+ \le\sqrt{2/\pi}\,r\,\mathbb E[W/|B|].
+\]
+This follows by bounding the conditional density by \(1/(\sqrt{2\pi}|B|)\). If \(W\le K|B|\), the bound holds with constant \(\sqrt{2/\pi}\,K\), also allowing \(B=0\) because the weight then vanishes. For instance \(w=|\tanh G|\) in the product example restores the linear rate by conditioning on \(G\). A dependent shift bounded by \(c h\) can be included by enlarging the interval by \(ch\), using the triangle inequality. The relevant network estimate is therefore for the actual product of the crossing weight and the layer-induced shift in G3. Gaussian-mixture structure alone gives no conclusion about that product.
+
+## 3. Two steps and general fixed horizon
+
+**Proved — the dependence on \(\beta_1,\beta_2\) can be separated from the trajectory estimate.** For a scalar rescaled gradient history \(g=(g_1,\ldots,g_t)\), define the bias-corrected weights
+\[
+p_s=\frac{(1-\beta_1)\beta_1^{t-s}}{1-\beta_1^t},
+\qquad
+q_s=\frac{(1-\beta_2)\beta_2^{t-s}}{1-\beta_2^t}.
+\]
+At \(t=2\), they are \(p=(\beta_1,1)/(1+\beta_1)\) and \(q=(\beta_2,1)/(1+\beta_2)\). At \(t=1\) both weights are \(1\). The following bounds are on the normalized Adam direction. The stored-weight update multiplies it by \(-\eta/n\). [Kingma and Ba, *Adam*](https://arxiv.org/abs/1412.6980)
+
+For \(0<\beta_2<1\), set \(y_s=\sqrt{q_s}g_s\), \(k_s=p_s/\sqrt{q_s}\), and \(K_t=\|k\|_2\). The smoothed map is \(A(y)=(k\cdot y)/\sqrt{\epsilon^2+\|y\|^2}\). It satisfies
+\[
+|A|\le K_t,\qquad \|DA\|\le 2K_t/\epsilon,\qquad
+\|D^2A\|\le 6K_t/\epsilon^2.
+\]
+Indeed, for \(d=\sqrt{\epsilon^2+\|y\|^2}\), the first and second derivatives of \(1/d\) have operator norms at most \(d^{-2}\) and \(4d^{-3}\). Multiplication by the linear numerator gives the bounds. In gradient-history coordinates each derivative argument is multiplied by \(\operatorname{diag}(\sqrt q)\), which has norm at most one. The two-step constant is \(K_2=\sqrt{(1+\beta_2)(1+\beta_1^2/\beta_2)}/(1+\beta_1)\).
+
+For plain Adam, write \(r=\|y\|\), \(u=y/r\) when \(r>0\). Then
+\[
+DA(y)[v]=\frac{k\cdot v}{\epsilon+r}
+-\frac{(k\cdot y)(u\cdot v)}{(\epsilon+r)^2}.
+\]
+The derivative at zero is \(k/\epsilon\), as the remainder after the linear term is bounded by \(K_t r^2/\epsilon^2\). Away from zero, differentiating this display and using \(\|Du\|\le1/r\) and \(|k\cdot y|\le K_t r\) bounds the Hessian by \(5K_t/\epsilon^2\). Integration on line segments, splitting at zero when necessary, makes the derivative globally Lipschitz with that constant. This controls first-order remainders of the update. For Taylor expansion of its tangent, further differentiation of the radial direction introduces inverse-radius terms, which is the issue in G3.
+
+If \(\beta_2=0<\beta_1\), fix the past and write \(M=\sum_{s<t}p_sg_s\). The plain map in the current gradient \(x\) is \((M+p_tx)/(\epsilon+|x|)\). Its right and left derivatives at zero are \(p_t/\epsilon-M/\epsilon^2\) and \(p_t/\epsilon+M/\epsilon^2\), respectively. The jump occurs already at \(t=2\) when \(g_1\ne0\). The smoothed denominator gives the same derivative from each side, \(p_t/\epsilon\). Its bounds in this case depend on the past numerator \(M\).
+
+**Proved — a fixed horizon and Gaussian initialization do not imply the inverse-radius hypothesis.** Consider a frozen nonzero first-layer input and the smooth activation \(\phi(z)=e^{-1/z^2}\) for \(z>0\), extended by zero for \(z\le0\). Its derivatives at zero vanish because the exponential dominates every inverse power. For every initially negative first-layer preactivation, the corresponding first-matrix row and second-matrix column have zero gradients at every training step on that example. Inductively they are unchanged by Adam from zero optimizer state, and the first-layer preactivation remains negative. Conditional on the input, half the Gaussian rows are negative in probability, and their empirical fraction tends almost surely to \(1/2\) by the law of large numbers. Thus \(r_t=(\sum_s q_s g_s^2)^{1/2}\) has an atom at zero for these coordinates for every fixed \(t\). An inverse-radius estimate over all coordinates fails. A weighted estimate can still hold on those rows when the perturbation remains in the structural zero set.
+
+One sufficient replacement on active coordinates is a conditional small-ball bound in at least two directions of the weighted history. If two orthonormal projections of \(y\) have joint density bounded by \(M\), then \(\mathbb P(r_t\le u)\le\pi M u^2\), by integrating over the disk. More generally a bound \(Cu^{1+\nu}\) for \(0<u<1\) implies \(\mathbb E[1/r_t]\le1+C/\nu\) by the tail integral. Establishing such a bound, or the appropriate weighted version, requires information about the coupled history.
+
+**Conjecture — the restricted fixed-horizon result.** For a finite fixed collection of ordinarily scaled training and held-out examples, bounded smooth activation derivatives, and quantitative control of the relevant RMSNorm denominators, I expect the cavity estimate in §1 to hold for smoothed Adam at fixed \(T\). For plain Adam I would add the weighted crossing estimates from G3 as hypotheses until they are proved on the active coordinates. The optimizer bounds above identify the constants in a trajectory proof. The missing step is to propagate the cavity mean and mean-square estimates through the shared training updates, including the backward adjoints and the \(a\)-tangents. G1 does not supply that propagation. In the stated class the \(T=1\) counterexample already defeats a universal R2 theorem, so the proposed fixed-horizon d6 conclusion cannot be obtained from G2 along this route.
+
+## 4. Attention
+
+**Proved — initialization control and a trained-logit obstruction.** For an independent Gaussian query and key projection at a cavity input, take one head of dimension \(d\) with iid query and key coordinates of variances \(\sigma_Q^2,\sigma_K^2\), conditional on the normalized inputs. For \(p\ge2\), with \(m_p=(\mathbb E|G|^p)^{1/p}\),
+\[
+\left\|d^{-\tau}q^\top k\right\|_{L^p}
+ \le m_p^2\sigma_Q\sigma_K\,d^{1/2-\tau}.
+\]
+Conditional on \(q\), the dot product is Gaussian with standard deviation \(\sigma_K\|q\|_2\). Minkowski applied to \(\|q\|_2^2\) gives the bound. A value coordinate at initialization has \(L^p\) norm \(m_p\sigma_V\). At fixed token count \(S\), any softmax-weighted value coordinate has \(L^p\) norm at most \(S^{1/p}m_p\sigma_V\), since its absolute \(p\)-th power is at most the sum of the absolute \(p\)-th powers of the value coordinates. No independence between the weights and values is needed for that inequality.
+
+At \(\tau=1/2\), entrywise \(O(1/n)\) step bounds alone cannot give the same trained-logit control. Take \(d=n\), normalized input \(\mathbf1\), and add \((\eta/n)\mathbf1\mathbf1^\top\) to both independent projections. The trained logit contains \(\eta^2\sqrt n\), whereas the original logit and the two mixed terms have bounded second moments by Gaussian independence and centering. This example tests what follows from the step bound alone. For \(\tau=1\) the deterministic inequality \(|q^\top k|/d\le\|q\|_{2,d}\|k\|_{2,d}\) controls the logit given RMS bounds, and applying it to the product-rule terms controls perturbations given the corresponding RMS perturbation bounds. At \(\tau=1/2\), the trajectory proof instead needs width-uniform control of the trained query–key contractions and their cavity differences, including contractions with \(a\)-tangents and adjoints. Initialization moments do not provide that control.
+
+## 5. The leading finite-depth correction
+
+**Proved — a conditional modified equation.** Suppose a closed finite-dimensional augmented state \(X_j\), adapted to \(\mathcal F_j\), has the following conditional moments for \(\Delta X_j=X_{j+1}-X_j\), uniformly along the trajectory, with \(t_j=jh\):
+\[
+\begin{aligned}
+\mathbb E_j\Delta X_j &= h b+h^2 b_1+O(h^3),\\
+\mathbb E_j[\Delta X_j\Delta X_j^\top]&=h^2(bb^\top+C)+O(h^3),\\
+\mathbb E_j\|\Delta X_j\|^3&=O(h^3).
+\end{aligned}
+\]
+The coefficients are evaluated at \((t_j,X_j)\). Assume bounded smooth coefficients and bounded derivatives through order three of the terminal test transported by the flow. Let \(\dot x=b(t,x)\) with the same deterministic initial state, and let \(u(t,x)\) be the terminal test \(F\) composed with the mean flow from \(t\) to \(1\). Then
+\[
+\begin{aligned}
+\mathbb E F(X_L)&=F(x(1))+h\,c_F+o(h),\\
+c_F&=\int_0^1
+\left[
+D_xu\,\left(b_1-\tfrac12(\partial_t b+D_xb\,b)\right)
++\tfrac12 C:D_x^2u
+\right](t,x(t))\,dt.
+\end{aligned}
+\]
+For deterministic explicit Euler, \(b_1=C=0\). In that case \(c_F=DF(x(1))z(1)\), where
+\[
+\dot z=D_xb\,z-\tfrac12(\partial_t b+D_xb\,b),\qquad z(0)=0 .
+\]
+
+For the proof, Taylor-expand \(u(t+h,x+\Delta X)\) conditionally to second order. The \(h\) term vanishes by \(u_t+D_xu\,b=0\). Differentiating this identity along the drift shows that
+\[
+\tfrac12 u_{tt}+D_xu_t\,b+\tfrac12(bb^\top):D_x^2u
+=-\tfrac12D_xu\,(\partial_t b+D_xb\,b).
+\]
+The remaining second-order terms are \(D_xu\,b_1\) and \(C:D_x^2u/2\). The conditional remainder is \(O(h^3)\). To replace \(X_j\) in the resulting sum by \(x(t_j)\), subtract the ODE step and write the difference as a drift difference, a conditional mean defect of order \(h^2\), and a centered increment of conditional variance \(O(h^2)\). Squaring conditionally and using Lipschitz continuity gives \(e_{j+1}\le(1+O(h))e_j+O(h^2)\) for the mean-square error \(e_j\). Iterating from \(e_0=0\) gives \(\max_j e_j=O(h)\). The second-order coefficient can therefore be evaluated along the ODE with \(o(1)\) average error. Telescoping and taking the Riemann sum proves the formula. The deterministic \(z\) formula follows by variation of constants. [Li, Tai and E, *Stochastic Modified Equations I*](https://jmlr.csail.mit.edu/papers/volume20/17-526/17-526.pdf)
+
+**Proved — what a base-depth correction requires.** If the expansion holds in \(C^1\) for the risk near an interior nondegenerate minimizer \(a_*\), then a local finite-depth minimizer there obeys
+\[
+a_L=a_*-\frac{c_R'(a_*)}{L\,R_\infty''(a_*)}+o(L^{-1}).
+\]
+Uniform value convergence gives an interior minimum on a sufficiently small interval. The derivative equation and the curvature lower bound first give \(a_L-a_*=O(L^{-1})\). Expanding the derivative equation at \(a_*\) gives the displayed coefficient. For a terminal write statistic \(Q\) with a locally uniform expansion and differentiable \(Q_\infty\), the coefficient at the tuned point is
+\[
+c_Q(a_*)-Q_\infty'(a_*)\,\frac{c_R'(a_*)}{R_\infty''(a_*)}.
+\]
+This follows by substituting the expansion of \(a_L\) into that of \(Q_L\). The corresponding base-to-target correction for any quantity with coefficient \(c\) is \((1/L-1/L_0)c\), to first order in the two inverse depths.
+
+Computing these coefficients requires the depth profile of the comparison state and its sensitivities, the first conditional mean defect \(b_1\), the increment covariance \(C\) in the suffix action, and the risk curvature if the gain is optimized. For deterministic Euler only the drift and its derivatives, the terminal sensitivities, and the curvature are needed. Terminal values of \(s^2,d^2\) alone do not identify the correction. For example, centered iid Gaussian increments \(h\xi_j\) of variance \(h^2v\) and identically zero increments have the same zero mean ODE, but for \(X_0=0\) and \(F(x)=x^2\) their terminal expectations are \(hv\) and \(0\), respectively, by independence. In the counterexample in §1 the leading error is larger than \(1/L\), so the displayed modified equation does not describe that regime. Even when the expansion applies, its asymptotic remainder supplies no accuracy guarantee at \(L_0=2\)–\(8\).
+
+**Heuristic — most valuable next step.** Prove the \(T=1\) cavity bounds for a genuinely active two-matrix model with \(\tanh\), one training example, one held-out example, and a specified positive RMSNorm stabilizer. Keep the loss residual, both gradient factors, and the suffix weight in the same conditional expectation. That calculation would test the cancellation needed for plain Adam and identify the conditional mean defect and covariance needed for a shallow-base correction. It is the most direct place to resolve the gap before carrying optimizer histories through a second step.

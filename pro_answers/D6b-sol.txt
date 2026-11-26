@@ -1,0 +1,186 @@
+**Heuristic — Shipping decision.** Ship d6 for untied Adam transformers as a conditional transfer rule, with the coherence model and the shallow-base error stated separately. The missing theorem is a depth-uniform, differentiable approximation of the **trained** risk and write moments. At \(\alpha=1\), a stable closure for those moments would suffice. At \(\alpha=\tfrac12\), the closure also needs to control terms that can accumulate into an \(L^{-1/2}\) bias. The shallow-base error persists even when the target-depth approximation becomes arbitrarily accurate.
+
+## 1. The trained joint limit
+
+**Heuristic — Scope of the existing theory.** Tensor Programs IVb provides an adaptive-optimizer width limit for programs satisfying its hypotheses. Tensor Programs VI studies depth limits for biasless perceptron residual blocks and develops the detailed convergence argument in the linear case. The multi-head transformer DMFT paper develops its depth-limit equations for SGD and explicitly treats Adam through scaling arguments. CompleteP supplies parameterization arguments and transformer transfer experiments. These results motivate the closures below. The estimate that remains to be established for ordinary untied pre-norm attention and MLP blocks is a uniform \(C^1\) rate for the finite-horizon trained observables, with quantitative control as width and depth grow together. [Tensor Programs IVb](https://arxiv.org/html/2308.01814), [Tensor Programs VI](https://openreview.net/pdf/a2d69b77708b87f741baac0303581cfb7924d0b7.pdf), [Infinite Limits of Multi-head Transformer Dynamics](https://papers.nips.cc/paper_files/paper/2024/file/3eff068e195daace49955348de9f8398-Paper-Conference.pdf), [CompleteP](https://openreview.net/pdf/684cef7ea0e3b34421adafdea187da1e5d24eb4f.pdf)
+
+### The observables and the Adam convention
+
+Write \(c=\kappa L^{-\alpha}\), with \(\kappa\) in a compact interval \(I\subset(0,\infty)\). Fix the optimizer schedules, data protocol and horizon as functions of the declared scaling. Let \(R_L(\kappa)\) be the terminal risk, \(D_L(\kappa)=d_L^2\), and \(Q_L(\kappa)=s_L^2\). Set \(M_L(\kappa)=\sqrt{Q_L(\kappa)/D_L(\kappa)}\). Below, \(D_L,Q_L\) are self-averaging width-limit quantities, or are evaluated conditional on common randomness for which the bounds hold. The transfer statements use the same definition of \(M_L\) at every depth.
+
+**Proved — Sufficient observables.** \(C^1(I)\) convergence of \(R_L,D_L,Q_L\) at rate \(e_L\), together with positive lower bounds for \(D_\infty,Q_\infty\), gives \(C^1(I)\) convergence of \(M_L\) at rate \(e_L\). If \(R_\infty''\ge\lambda>0\) on \(I\) and the optima are interior to \(I\), it also gives \(M_L(\kappa_L^*)=M_\infty(\kappa_\infty^*)+O(e_L)\).
+
+*Proof.* The first and second derivatives of \((D,Q)\mapsto\sqrt{Q/D}\) are bounded on a compact rectangle containing the observables for large \(L\). The mean-value theorem and chain rule give the \(C^1\) estimate. The first-order condition gives \(|R_\infty'(\kappa_L^*)|\le\|R_L'-R_\infty'\|_\infty\). Integrating \(R_\infty''\ge\lambda\) between the optima bounds their distance by \(\|R_L'-R_\infty'\|_\infty/\lambda\). Apply the Lipschitz bound for \(M_\infty\) and the uniform bound for \(M_L-M_\infty\). For a global transfer claim, the selected optima must lie in this interval. An isolated limiting global minimum with a positive risk gap outside \(I\), and uniform convergence on the search domain, suffices by direct comparison of risks. \(\square\)
+
+**Proved — Adam requires a gradient-unit convention.** For Adam with \(\varepsilon\) outside the square root, write the coordinate gradient history as \(g_j=a_{n,L}G_j\), with \(a_{n,L}>0\) constant over training for that group. The normalized update depends on \(\bar\varepsilon=\varepsilon/a_{n,L}\). A fixed small numerical \(\varepsilon\) can therefore select a different limit from a fixed small \(\bar\varepsilon\). Positive \(\bar\varepsilon\) alone also gives too little smoothness to infer an \(O(1/L)\) rate for the **derivative** of an averaged update.
+
+*Proof.* The bias-corrected first moment is linear in the history, and the square root of the bias-corrected second moment is positively homogeneous of degree one. Dividing numerator and denominator by \(a_{n,L}\) proves the scaling assertion. For the smoothness assertion, the first update uses \(A(x)=x/(|x|+\bar\varepsilon)\) for every choice of the stated \(\beta\)'s. Let \(Z\) be centered with \(0<\mathbb E|Z|<\infty\) and finite second moment. The derivative of \(\mathbb E A(\kappa-\kappa_0+L^{-1/2}Z)\) at \(\kappa_0\) is
+\[
+\mathbb E\frac{\bar\varepsilon}{(\bar\varepsilon+L^{-1/2}|Z|)^2}
+=\frac1{\bar\varepsilon}
+-\frac{2\mathbb E|Z|}{\bar\varepsilon^2\sqrt L}
++O(L^{-1}).
+\]
+Differentiation is justified by the bound \(1/\bar\varepsilon\). Taylor expansion on \([0,\infty)\) has a remainder bounded by a constant times \(Z^2/L\). The limiting derivative is \(1/\bar\varepsilon\). Thus a centered perturbation with variance \(O(1/L)\) can still give an \(L^{-1/2}\) derivative error. \(\square\)
+
+### Two sufficient conditions for a distributional proof
+
+**Proved — A local weak-error criterion.** Put \(\delta=1/L\). Suppose the trained computation admits a reduced state \(X_j\) at layer time \(j\delta\), with an increment \(Y=X_{j+1}-X_j\). The state may include forward and backward histories at the finitely many training steps, Adam histories, and accumulators for write energy and endpoint displacement. Suppose its conditional moments, given the reduced-state history, satisfy the following uniform estimates. All coefficients are evaluated at \((j\delta,X_j,\kappa)\).
+
+| Regime | Conditional moment conditions |
+|---|---|
+| \(\alpha=1\) | \(\mathbb E[Y]=\delta b+O(\delta^2)\), \(\mathbb E\|Y\|^2=O(\delta^2)\) |
+| \(\alpha=\tfrac12\) | \(\mathbb E[Y]=\delta b+O(\delta^2)\), \(\mathbb E[Y^{\otimes2}]=\delta a+O(\delta^2)\), \(\mathbb E[Y^{\otimes3}]=O(\delta^2)\), \(\mathbb E\|Y\|^4=O(\delta^2)\) |
+
+Assume the corresponding drift or diffusion evolution exists. For the tests in use, assume its backward test functions have uniform bounded spatial derivatives through order two or four, respectively, and that the local generator expansion has a uniform \(O(\delta^2)\) remainder. Require \(O(\delta)\) consistency of initial and terminal evaluations. For a \(C^1(I)\) conclusion, impose these same conditions on the state augmented by its \(\kappa\)-tangent and on the differentiated tests, with differentiation under expectation justified.
+
+Then expectations of those tests converge at rate \(O(1/L)\), uniformly on \(I\) and at the layer times for which the bounds hold. In particular, the tests can give \(R,D,Q\) and their \(\kappa\)-derivatives. Layer-local write statistics and two-layer Gram entries can also be included if the corresponding write probes are part of the closure and obey the same uniform estimates.
+
+*Proof.* Let \(u_j(x)\) be the limiting conditional expectation of the test at its observation time, started at state \(x\) at time \(j\delta\). Taylor expansion of \(u_{j+1}(X_j+Y)\) gives
+\[
+\mathbb E[u_{j+1}(X_{j+1})\mid\mathcal F_j]
+=u_{j+1}(X_j)+\delta\,\mathcal A_{j\delta}u_{j+1}(X_j)+O(\delta^2),
+\]
+where \(\mathcal A=b\cdot\nabla\) in the first case and \(\mathcal A=b\cdot\nabla+\tfrac12a:\nabla^2\) in the second. In the diffusion case the conditional third moment bounds the cubic term, and the fourth absolute moment bounds the remainder. By the assumed local expansion, the first two terms equal \(u_j(X_j)+O(\delta^2)\). Taking expectations and telescoping gives at most \(L\) such errors. The initial and terminal errors are \(O(\delta)\) by hypothesis. For a finite collection of observation times, apply the same argument successively between those times with the recorded probes in the state. Applying the estimate to the tangent tests proves the \(C^1\) claim. \(\square\)
+
+**Proved — Joint width and depth, and a slower alternative.** If finite width contributes a local weak defect bounded by \(\delta w_{n,L}\) in this criterion, and an initial and terminal defect bounded by \(O(w_{n,L})\), the joint bound is \(O(L^{-1}+w_{n,L})\). An iterated-width proof therefore gives a joint \(O(1/L)\) statement along width schedules for which one can also prove \(w_{n,L}=O(1/L)\). If the depth defect is \(O(\delta^{3/2})\) per step, the corresponding rate is \(O(L^{-1/2}+w_{n,L})\). *Proof.* Sum the respective defects over at most \(L\) steps in the preceding proof. \(\square\)
+
+**Proved — A closure criterion for coupled forward and backward fields.** A Markov description is one sufficient route. A self-consistent field description also suffices. Suppose the interpolated finite-depth fields \(z_L\) and limiting fields \(z\) lie in a common ball in a Banach space whose norm controls \(C^1(I)\). Suppose \(z=\mathcal F(z)\), \(\mathcal F\) is a contraction on the ball with constant \(q<1\), and
+\[
+\|z_L-\mathcal F_L(z_L)\|\le b_L,\qquad
+\sup_x\|\mathcal F_L(x)-\mathcal F(x)\|\le a_L.
+\]
+Then \(\|z_L-z\|\le (a_L+b_L)/(1-q)\). Locally Lipschitz evaluation of \(R,D,Q\) transfers that bound to the observables. If the residual is \(o(1/L)\), \(\mathcal F\) is Fréchet differentiable at \(z\), and \(\mathcal F_L=\mathcal F+L^{-1}\mathcal B+o(1/L)\) uniformly with \(\mathcal B\) continuous at \(z\), the first correction is
+\[
+z_L=z+\frac1L\bigl(I-D\mathcal F(z)\bigr)^{-1}\mathcal B(z)+o(L^{-1}).
+\]
+
+*Proof.* Insert \(\mathcal F_L(z_L)\) and \(\mathcal F(z_L)\) into \(z_L-z\). The resulting bound is \(a_L+b_L+q\|z_L-z\|\). This first gives \(z_L-z=O(1/L)\) under the expansion hypotheses. Substitute that estimate into the Fréchet expansion and use continuity of \(\mathcal B\). The inverse exists by the geometric series since \(\|D\mathcal F(z)\|\le q\). \(\square\)
+
+### Where the \(1/L\) rate can fail
+
+**Proved — A diffusion limit can have a sharp \(L^{-1/2}\) weak error.** Take \(Y_j=L^{-1/2}Z_j\) with bounded, centered i.i.d. \(Z_j\), variance \(\sigma^2>0\), and third moment \(\mu_3\ne0\). For any fixed \(\theta\ne0\),
+\[
+\mathbb E\sin\!\left(\theta\sum_{j=1}^L Y_j\right)
+=-e^{-\theta^2\sigma^2/2}\frac{\theta^3\mu_3}{6\sqrt L}+O(L^{-1}).
+\]
+*Proof.* The single-increment characteristic function is \(1-\theta^2\sigma^2/(2L)-i\theta^3\mu_3/(6L^{3/2})+O(L^{-2})\). Raise to the \(L\)th power and take the imaginary part. The Gaussian limit has zero sine expectation. \(\square\)
+
+**Proved — Bias-corrected Adam can realize the slower rate in an untied residual model.** Consider a bias-only residual graph with \(E=\mathbf1\), independent standard Gaussian trainable coordinates in each write \(\theta_\ell\), \(c=\kappa/\sqrt L\), and a frozen readout that averages the coordinates after final RMS normalization with stabilizer \(\nu>0\). Train for one step with squared loss of target \(t\), block learning rate \(\eta/\sqrt L\), and raw Adam \(\varepsilon=\varepsilon_0/n\). Thus \(\varepsilon_0\) is held fixed after width normalization, without the extra depth factor. For any interior optimum of its limiting risk, the uniform \(O(1/L)\) risk estimate fails on every neighborhood of that optimum.
+
+*Proof.* At infinite width, an initial terminal coordinate is \(X=1+\kappa Z\) with \(Z\) standard Gaussian. Write
+\[
+q=\sqrt{1+\kappa^2+\nu},\qquad y_0=1/q,\qquad B(X)=1/q-X/q^3.
+\]
+Differentiating the finite-width RMS-normalized average shows that the width-normalized parameter gradient tends to \(cG(X)\), with \(G(X)=(y_0-t)B(X)\). The sample mean and second moment converge by the law of large numbers, and the positive stabilizer bounds denominators. All layers receive the same gradient in a given coordinate. The first bias-corrected update is independent of the \(\beta\)'s. The new terminal coordinate is consequently
+\[
+X^+=X-\eta\kappa\,\frac{\kappa G(X)/\sqrt L}{\varepsilon_0+\kappa|G(X)|/\sqrt L}
+=X-\frac{\eta\kappa^2}{\varepsilon_0\sqrt L}G(X)+O_{L^2}(L^{-1}).
+\]
+The remainder follows from the finite fourth moment of \(G\). The derivative of the limiting readout functional \(X\mapsto\mathbb EX/\sqrt{\mathbb EX^2+\nu}\) in direction \(V\) is \(\mathbb E[B(X)V]\), and its second derivative is bounded on bounded \(L^2\) sets. Hence
+\[
+R_L(\kappa)=\frac12(y_0-t)^2
+-\frac{\eta\kappa^2(y_0-t)^2}{\varepsilon_0\sqrt L}\,\mathbb E B(X)^2
++O(L^{-1}).
+\]
+Choose \(t=y_0(\kappa_*)\) for \(\kappa_*>0\). The leading correction is nonzero at every other point in a sufficiently small neighborhood of \(\kappa_*\), since \(y_0\) is strictly decreasing there and \(B(X)\) has positive variance. This proves the uniform-rate failure. \(\square\)
+
+**Conjecture — What to establish for actual transformers.** With fixed context, a specified width and head limit, and correctly scaled positive Adam \(\varepsilon\) in each parameter group, the more tractable first theorem is an annealed or self-averaging \(C^1\) closure at \(\alpha=1\). The key step is a quantitative estimate for replacing one layer by a fresh draw while retaining the dependence of its trained write on the forward stream and the shared backward histories. At \(\alpha=\tfrac12\), check the third conditional moment **and** the mixed covariance between the leading random write and the first trained response. I.i.d. initialization gives a source of fresh randomness, while the required bounds concern the jointly trained variables. The bias-only and skew-increment examples above isolate two failure mechanisms. They leave the rate for a fully specified, correctly scaled attention-and-MLP transformer open.
+
+## 2. Transfer from a shallow base
+
+**Proved — An explicit ratio bound.** Evaluate \(H_L^*\) at the optimum of the depth-\(L\) run, write \(m_L^*=M_L(\kappa_L^*)\), and let \(\bar m=M_\infty(\kappa_\infty^*)>0\). Suppose \(|m_j^*-\bar m|\le B_j\) at both depths. R2 gives \(B_j=\bar m C/j\) when its relative bound with \(C=D+MA/\lambda\) is valid there. Then
+\[
+\boxed{\quad
+\left|\frac{c_L^*/c_{L_0}^*}{\sqrt{H_{L_0}^*/H_L^*}}-1\right|
+\le
+\frac{B_L+B_{L_0}}{\bar m-B_{L_0}}
+\quad}
+\]
+when \(B_{L_0}<\bar m\). With the measured \(m_{L_0}^*>0\), a bound valid without that denominator condition is \((B_L+|m_{L_0}^*-\bar m|)/m_{L_0}^*\).
+
+*Proof.* R1 makes the normalized ratio exactly \(m_L^*/m_{L_0}^*\). Subtract one, apply the triangle inequality to the numerator and use either the measured denominator or its lower bound. In particular, the first bound is \(C(1/L+1/L_0)/(1-C/L_0)\) under the stated R2 estimate. \(\square\)
+
+**Proved — The leading correction involves both the write makeup and the loss optimum.** In the notation of R2, put
+\[
+\Gamma=
+\left[m_1-m_\infty'\frac{A_1'}{R_\infty''}\right]_{\kappa=\kappa_\infty^*}.
+\]
+If \(m_j^*=\bar m+\Gamma/j+r_j\), then the exact remainder after the leading correction is
+\[
+\begin{aligned}
+\frac{c_L^*/c_{L_0}^*}{\sqrt{H_{L_0}^*/H_L^*}}
+&=1+\frac{\Gamma}{\bar m}\left(\frac1L-\frac1{L_0}\right)+\mathcal E,\\
+\mathcal E
+&=\frac{r_L-r_{L_0}}{m_{L_0}^*}
++\Gamma\left(\frac1L-\frac1{L_0}\right)
+\left(\frac1{m_{L_0}^*}-\frac1{\bar m}\right).
+\end{aligned}
+\]
+Thus \(r_j=o(1/j)\) gives \(\mathcal E=o(1/L+1/L_0)\) when both depths grow, and \(r_j=O(j^{-2})\) gives \(\mathcal E=O((1/L+1/L_0)^2)\). For a fixed shallow base the exact limiting relative bias is \(\bar m/m_{L_0}^*-1\).
+
+*Proof.* Use R2 for the expansion of \(m_j^*\). Subtract the two expansions, divide by \(m_{L_0}^*\), and add and subtract the term with denominator \(\bar m\). The remainder bounds follow from \(m_{L_0}^*=\bar m+O(1/L_0)\) and \(\bar m>0\). Taking \(L\to\infty\) directly in \(m_L^*/m_{L_0}^*\) proves the fixed-base limit. \(\square\)
+
+**Proved — One base depth cannot identify the correction under the regularity hypotheses alone.** Even knowing the entire base risk and Gram curves can leave \(\Gamma\) undetermined. Take a common risk \(R_L(\kappa)=(\kappa-\kappa_*)^2/2\) and the family
+\[
+M_L(\kappa)=a+\gamma(1/L-1/L_0).
+\]
+Every member has the same base curve and \(\Gamma=\gamma\). These are feasible write moments: take \(\alpha=1\), choose \(a>0\) and \(|\gamma|\) small enough that \(0<M_L(\kappa)<\kappa\) on \(I\), set \(D_L=1\), and use a unit-diagonal equicorrelation Gram with \(H_L=(LM_L/\kappa)^2\). Its off-diagonal value is \(\rho_L=(H_L/L-1)/(L-1)\), in the positive-semidefinite range \([-1/(L-1),1]\). The Gram is identical at the base for every \(\gamma\). This proves non-identifiability from the base curves at the level of the regular-limit hypotheses and exhibits nonzero errors of order \(1/L_0\). A verified first-order closure can supply the missing coefficient. \(\square\)
+
+**Proved — A scan-free local alternative uses one target-depth risk derivative.** At the tuned base prefactor \(\kappa_b\), evaluate \(R_L'(\kappa_b)\) and \(R_L''(\kappa_b)\) by differentiating the fixed-horizon computation. If \(R_L''\ge\lambda>0\) and \(|R_L'''|\le K\) on the segment to the target optimum, the Newton estimate \(\widehat\kappa=\kappa_b-R_L'(\kappa_b)/R_L''(\kappa_b)\) satisfies
+\[
+|\widehat\kappa-\kappa_L^*|\le \frac{K}{2\lambda^3}|R_L'(\kappa_b)|^2.
+\]
+*Proof.* Taylor-expand \(R_L'\) about \(\kappa_b\) at its zero \(\kappa_L^*\). The remainder is at most \(K|\kappa_L^*-\kappa_b|^2/2\). Divide by \(R_L''(\kappa_b)\) and use \(|\kappa_L^*-\kappa_b|\le |R_L'(\kappa_b)|/\lambda\), obtained by integrating \(R_L''\). \(\square\)
+
+## 3. Intermediate coherence drift
+
+**Proved — The two depth scalings constrain the extrapolation differently.** At fixed \(\kappa\), put \(p_L=Q_L/(\kappa^2D_L)\). R1 gives
+\[
+\rho_L=\frac{p_LL^{2\alpha-1}-1}{L-1}.
+\]
+For \(\alpha=1\), if \(p_L=p_\infty+p_1/L+o(L^{-1})\) with \(p_\infty>0\), then
+\[
+\rho_L=p_\infty+\frac{p_1+p_\infty-1}{L}+o(L^{-1}).
+\]
+For \(\alpha=\tfrac12\), bounded \(p_L\) gives \(\rho_L=O(L^{-1})\). If \(p_L=p_\infty+O(L^{-1})\), then \(\rho_L=(p_\infty-1)/L+O(L^{-2})\), with a positive \(1/L\) leading term when \(p_\infty>1\). The same statements hold along optimum sequences with the respective expansion for \(p_L\) evaluated there.
+
+*Proof.* Substitute \(c=\kappa L^{-\alpha}\) into R1, giving \(H=p_L L^{2\alpha}\), and solve the definition of \(H\) for \(\rho_L\). Expand the denominator. In particular, a persistent positive \(L^{-0.22}\) drift under \(\alpha=\tfrac12\) would make \(p_L=1+(L-1)\rho_L\) diverge. \(\square\)
+
+**Proved — A positive plateau plus short-range correlations gives an intermediate effective exponent.** Let \(K_{ij}=\langle U_i,U_j\rangle\) and
+\[
+C_L(k)=\frac{1}{(L-k)D_L}\sum_{i=1}^{L-k}K_{i,i+k}.
+\]
+Then
+\[
+\rho_L=\frac{2}{L(L-1)}\sum_{k=1}^{L-1}(L-k)C_L(k).
+\]
+For example, a normalized Gram with unit diagonal, off-diagonal plateau \(p\), and an extra \(b\) at lag one gives \(\rho_L=p+2b/L\) exactly. For \(p,b>0\), its local log slope in magnitude is \(2b/(pL+2b)\), strictly between zero and one.
+
+*Proof.* Count the \(2(L-k)\) ordered pairs at each lag. The example Gram is \(p\mathbf1\mathbf1^\top+(1-p)I+bA\), where \(A\) is the path adjacency matrix. It is positive semidefinite for \(p\ge0\) and \(1-p\ge2|b|\), since \(2|\sum_i x_i x_{i+1}|\le2\|x\|^2\). Substitution gives \(\rho_L\), and differentiation gives the log slope. \(\square\)
+
+**Heuristic — Extrapolation from the supplied run.** Fitting this plateau model to the two endpoints gives \(p=0.03886\), \(2b=0.13257\), and predicts \(\rho_{64}=0.0409,\ \rho_{128}=0.0399\). Continuing the reported \(g=0.22\) fit from depth 32 gives \(0.0369,\ 0.0317\). The two endpoints alone give \(g=0.248\), and their exact d6 slope is \(-0.657\). Both coherence extrapolations fit the observed short range closely. A plateau is the asymptotic prediction under the regular nondegenerate \(\alpha=1\) hypotheses. The \(O(1/L)\) prediction applies under bounded \(p_L\) at \(\alpha=\tfrac12\). A persistent stationary power law has the different asymptotic given by R4.
+
+**Proved — The lag profile and a cotangent projection expose different sources of the same scalar drift.** For one common orthogonal projector \(P\) on the write space in a run, log \(K^P_{ij}=\langle PU_i,PU_j\rangle\) and \(K^\perp_{ij}=\langle(I-P)U_i,(I-P)U_j\rangle\). The two lag profiles, both normalized by the original \(D_L\), add to \(C_L(k)\). Thus their contributions to \(\rho_L\) add exactly. A depth-dependent common component can produce the same scalar \(\rho_L\) as the short-range example while giving a different lag profile. Indeed, the unit-diagonal Gram with every off-diagonal entry \(p+2b/L\) has exactly the same \(\rho_L\), and is positive semidefinite whenever \(0\le p+2b/L\le1\).
+
+*Proof.* Orthogonality eliminates the two mixed terms in every Gram entry. Summing over lags preserves additivity. For the last construction write the Gram as \((1-r)I+r\mathbf1\mathbf1^\top\) with \(r=p+2b/L\). Both summands are positive semidefinite under the given bound. \(\square\)
+
+**Heuristic — What to look for on the same runs.** Plot \(C_L(k)\) at fixed integer lag \(k\) and fixed fractional lag \(k/L\). A stable large-lag plateau with a localized excess supports a finite-depth crossover. A stationary tail should overlap across depths as a function of \(k\) and decay at fixed \(k/L\). A changing common component should move the broad part of the profile with depth. To test the shared-cotangent explanation, use a common low-dimensional \(P\) built from recorded training cotangents, for example from selected steps and tokens, and inspect which part of the profile carries the long-lag mass. A concentration in \(K^P\) is evidence for alignment. Causal attribution requires an intervention or a training-dynamics calculation because the Gram records second moments.
+
+## 4. An engine-checkable certificate
+
+**Proved — Exact optimizer-compatible reduction by a quotient of the training state.** Augment the graph state by optimizer moments and any other persistent state. For a proposed common tuning coordinate \(z\), let \(P_{L,z}\) map each depth's states into the same reduced state space. The engine can certify an exact reduction if it verifies the following identities, with the initialization and data premises stated separately.
+
+1. The pushforward initialization law is common across depths, with the same batch and schedule semantics.
+2. For every step and admissible batch, the depth-\(L\) update followed by \(P_{L,z}\) equals applying \(P_{L,z}\) first and then a common reduced update.
+3. Terminal risk evaluation and \(M_L\) factor through the same reduced observables at all depths.
+
+A common unique optimizer, or a common \(m\) on the reduced minimizing set, then gives exact d6 by R1. For a proposed quotient on reachable states, the update identity is equivalent to checking that any two states with the same reduced state have the same reduced successor for each step and batch. This check can be made on the disjoint union of the depth-specific state spaces, so it enforces compatibility across depths as well.
+
+*Proof.* Couple reduced initial states and batches using the common laws. Induction over training steps gives equal reduced trajectories. The terminal factorization yields the same risk profile and the same makeup at its selected optimum, so R1 applies. For the equivalence, a factored update is constant on each fiber by substitution. Conversely define the reduced update at a reachable reduced state by choosing any representative and projecting its successor. The fiber test makes that definition independent of the representative. The same argument applies to terminal observables. \(\square\)
+
+**Proved — A symbolic case the engine can recognize.** Suppose the run's functional dependence on a block parameter group is entirely through \(v=\sum_\ell a_\ell\theta_\ell\), with fixed \(a_\ell>0\). For SGD, the reduced learning rate is \(\sum_\ell a_\ell^2\eta_\ell\). For bias-corrected Adam, use common \(\beta\)'s and step counters, compatible moment initialization, and \(\varepsilon_\ell=a_\ell\varepsilon_v\). The reduced learning rate is then \(\sum_\ell a_\ell\eta_\ell\). With \(a_\ell=1/L\), these give the per-block SGD multiplier \(L\) and Adam's unchanged learning rate with \(\varepsilon_v/L\) from R1.
+
+*Proof.* The chain rule gives \(g_\ell=a_\ell g_v\) at each step. Summing weighted SGD updates gives the squared-weight formula. For Adam, induction in the moment recursions gives first moments \(a_\ell m_v\) and second moments \(a_\ell^2v_v\). Bias correction preserves these factors. The normalized directions then coincide, and summing the weighted parameter updates gives the linear-weight formula. Any clipping, decay, or other optimizer transformation has to satisfy the same update identity. Terminal write makeup has to satisfy the observable identity even when the functional output already factors. \(\square\)
+
+**Heuristic — The most valuable next step.** Run a matched-prefactor experiment first in the \(\alpha=1\) configuration. At the tuned shallow prefactor, measure \(R_L'\), \(M_L\), and the lag-resolved Gram at the base and two larger depths using the same data protocol and correctly scaled Adam groups. The risk derivative measures the displacement that the Gram alone cannot predict. The two larger depths give a first check of whether the displacement and the makeup correction are consistent with \(1/L\). For the proof, the corresponding priority is a quantitative one-layer replacement estimate for the forward and backward histories after an Adam step, including the prefactor tangent. That is the missing link between an engine that checks scaling identities and a theorem about the optimum of a trained untied transformer.

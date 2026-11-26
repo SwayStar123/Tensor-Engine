@@ -1,0 +1,185 @@
+**Proved.** (H) alone does not imply either of the requested one-step theorems. For smoothed Adam, the stated assumptions permit a μP readout for which the weak risk converges strictly slower than \(1/L\), even at a nondegenerate minimum. For plain Adam, the weighted crossing bound fails with a bounded readout, Gaussian hidden matrices, and an RMS floor. In that example, the width and depth limits of the risk cannot commute.
+
+I take weak risk to mean the expected held-out squared loss over initialization, as in G2. I use the readout \(v^\top N(H)/n\) with an order-one learning rate on \(v\). This is the forward-multiplier convention for the μP readout. The question fixes the Gaussian law of the two hidden matrices but leaves the readout and embedding laws open. The smoothed counterexample uses that latitude. [CompleteP parameterization](https://proceedings.neurips.cc/paper_files/paper/2025/hash/c917d8b9e01427f3184d80ade22f4d1f-Abstract-Conference.html)
+
+## 1. Smoothed Adam
+
+**Proved — a counterexample at a nondegenerate minimum.** For every \(2<\nu<3\), there is a two-matrix tanh model satisfying (H) for which, at some \(a^*>0\),
+\[
+\liminf_{n\to\infty} R_{n,L}(a^*)-R_\infty(a^*)
+\ \ge\ c_*L^{-(\nu-2)}-C_*L^{-1},
+\qquad R_\infty''(a^*)>0.
+\]
+Thus even the value part of R2 fails. The readout coordinates have uniformly bounded second moments.
+
+*Proof.* Use even \(n\), write \(\langle x,y\rangle_n=x^\top y/n\), and write \(|x|_n=\sqrt{\langle x,x\rangle_n}\). Let \(e\) have all entries \(1\), and let \(b\) have entries \(1\) on the first half and \(-1\) on the second. The training and held-out tokens are distinct and both start at \(e\). The training target is \(1\). Independently of the hidden matrices, initialize \(v=c e+K b\) by choosing either of the following with probability \(1/2\):
+
+- \(c=2,\ K=1\).
+- \(c=1,\ \Pr(K>k)=k^{-\nu}\) for \(k\ge1\).
+
+Use positive hidden and readout learning rates \(\eta/n\) and \(\lambda\), and a sufficiently small positive embedding learning rate. The held-out token receives no embedding update. Write \(S_\epsilon(x)=x/\sqrt{x^2+\epsilon^2}\), and use \(\epsilon_v/n\) for the readout smoothing scale.
+
+Set \(h=1/L\), \(A_\ell=W_\ell^{(1)}\), \(B_\ell=W_\ell^{(2)}\), and \(q=\sigma_2^2\mathbb E\tanh^2(G)>0\), where \(G\) is standard normal. At initialization, conditional on the prefix, \(A_\ell N(H_\ell)\) has independent standard normal entries. Conditional on these entries, the write \(B_\ell\tanh(A_\ell N(H_\ell))\) is centered isotropic Gaussian with coordinate variance \(\sigma_2^2|\tanh(A_\ell N(H_\ell))|_n^2\). The conditional variances of normalized inner products with the prefix and with \(v\) are \(O(1/n)\) for fixed \(L,c,K\). The normalized square of the write converges to \(q\). Induction over the \(L\) layers therefore gives, for each fixed \(L,c,K\),
+\[
+|H_L^0|_n^2\longrightarrow 1+a^2 qh,\qquad
+\langle v,H_L^0\rangle_n\longrightarrow c,\qquad
+r_L^0\longrightarrow \delta_L:=\frac{c}{\sqrt{1+a^2 qh}}-1
+\tag{1}
+\]
+in probability over width.
+
+The floor holds on a whole interval of sufficiently small \(|a|\), uniformly in \(K\). Each hidden update has operator norm at most \(\eta\), since its entries have magnitude at most \(\eta/n\). Every step of any of the forward paths used below has RMS displacement at most \(|a|h(\|B_\ell\|_{\rm op}+\eta)\). The embedding can move by at most its learning rate. The same displacement bound in expectation applies to the deterministic mean paths. A Gaussian matrix of entry variance \(\sigma^2/n\) satisfies
+\[
+\Pr(\|B\|_{\rm op}>t)\le 2\cdot 9^{2n}\exp[-nt^2/(8\sigma^2)].
+\tag{2}
+\]
+Indeed, use a \(1/4\)-net of size \(9^n\) on each unit sphere, approximate the operator norm by twice the maximum bilinear form on the nets, and apply the Gaussian tail bound. Consequently, for a sufficiently large fixed \(M\), \(\mathbb E(\|B\|_{\rm op}-M)_+\le C e^{-c_0n}\). Markov's inequality applied to the average of these positive parts bounds the probability that the average operator norm exceeds \(M+1\) by \(C e^{-c_0 n}\), uniformly in \(L\). Choose \(|a|\) and the embedding rate so that the total displacement is less than \(1/2\). This proves the floor for the comparison paths, with exponential finite-width control for the actual forward norms as well. The risk is bounded by \(\tfrac12(|v|_n+\lambda+|y_{\rm held}|)^2\), so the exceptional event contributes vanishingly in the width limit.
+
+Here are the estimates needed for the trained forward pass. They only require **strong** accuracy of order \(\sqrt h\). Define \(p=a\delta_L K\). An auxiliary network uses the following updates, independently across layers, with \(G_j=(A_\ell e)_j\) and \(Q_j=(B_\ell^\top b)_j\):
+\[
+\Delta B_{\ell,ij}=-\frac{\eta}{n}S_\epsilon(p b_i\tanh G_j),\qquad
+\Delta A_{\ell,ji}=-\frac{\eta}{n}S_\epsilon(p Q_j\tanh'(G_j)).
+\tag{3}
+\]
+To verify the approximation, the actual hidden gradients in the units \(nL\) are
+\[
+ a r_L^0\,d_{\ell+1,i}\tanh z_j,\qquad
+ a r_L^0\,(B_\ell^\top d_{\ell+1})_j\tanh'(z_j)U_i,
+\]
+where \(U=N(H_\ell^0)\), \(z=A_\ell U\), and \(d_{\ell+1}\) is the initial suffix Jacobian transposed against \(DN(H_L^0)v\). The initial forward martingale gives \(\mathbb E|H_\ell^0-e|_n^2\le C a^2h\). For the backward estimate, one may smoothly extend normalization inside the ball of radius \(1/2\) for the calculation. By (2), at fixed \(L\) this extension agrees with the original computation with probability tending to one. The suffix forward Jacobian product is left-multiplied at each layer by \(I+ah C_j\), where \(C_j=B_j\operatorname{diag}(\tanh'(z_j))A_jDN(H_j^0)\) has conditional mean zero. The increments of the transpose product applied to the fixed \(b\) are therefore martingale differences. The expected squared operator norms of the partial products are bounded by \((1+Ch)^L\), using (2), the bounded \(DN\), and independence of each new matrix pair. Summing the squared increments gives a bound \(Ch\). On the event of bounded layer operator norms, replacing \(DN(H_L^0)v\) by \(DN(e)v=K b\) costs \(C K\sqrt h\) in root mean square, by the forward estimate and the Lipschitz bound on \(DN\). This proves \(|d_{\ell+1}/K-b|_n=O(\sqrt h)\) in root mean square on that event, uniformly in \(K\ge1\).
+
+For fixed \(L,K\), (1) allows replacement of \(r_L^0\) by \(\delta_L\) as \(n\to\infty\). Since \(S_\epsilon\) is \(1/\epsilon\)-Lipschitz, the expected operator-norm error between each actual and auxiliary update, on the same event, is at most \(C |p|\sqrt h+o_{n\to\infty}(1)\). To see the product estimate in the first-matrix update, split off the adjoint error and the error in \(U\), bounding each outer product by its Frobenius norm. The remaining term contains \(Q_j(\tanh'(z_j)-\tanh'(G_j))\). Conditional on \(A_\ell,U\), \(Q_j\) has second moment \(\sigma_2^2\) and is independent of the difference of activations. Its normalized mean square is thus bounded by \(C\mathbb E|U-e|_n^2\). This argument does not assume independence of the actual adjoint and the layer. The Lipschitz forward recursion, iterated over \(L\) layers, now gives terminal RMS error at most \(C|a p|\sqrt h+o_{n\to\infty}(1)\) in expectation.
+
+The mean drift of (3), without the outer factor \(a\), has a particularly simple form on \(\operatorname{span}\{e,b\}\). For \(U=N(x)=u_e e+u_b b\) let
+\[
+Z=u_eG+u_bG'-\eta u_e S_\epsilon(p Q\tanh'(G)),
+\]
+where \(G,G'\) are independent standard normals and \(Q\sim N(0,\sigma_2^2)\) is independent of both. Then the \(i\)-th component of the mean drift is
+\[
+F_i(x,p)= b_i\mathbb E[Q\tanh Z]
+           -\eta\mathbb E[S_\epsilon(p b_i\tanh G)\tanh Z].
+\tag{4}
+\]
+This follows from Gaussian regression \(\mathbb E[B_{ij}\mid Q_j]=b_iQ_j/n\). In particular the mean dynamics stays in the two-dimensional span, and (4) there is independent of width. The auxiliary trajectory differs from the solution \(x(1;a,p)\) of \(\dot x=aF(x,p)\), \(x(0)=e\), by \(O(\sqrt h)\) in root mean square. For this estimate, subtract the mean Euler recursion from the random recursion, condition on the prefix, and square. The centered increment has conditional second moment \(Ch^2\), and the mean increment is Lipschitz with constant \(Ch\), by the Gaussian operator moments and the clipped normalization. The squared error thus satisfies \(u_{\ell+1}\le(1+Ch)u_\ell+Ch^2\). The deterministic Euler error is \(O(h)\), from the local integral remainder \(O(h^2)\) and the same Lipschitz bound. All of these estimates are uniform over bounded \(p\). The readout after the step differs in expected RMS from \(v-\lambda S_{\epsilon_v}(\delta_L)e\) by \(O(\sqrt h)+o_{n\to\infty}(1)\), directly from (1), the forward estimate, and Lipschitz continuity of \(S_{\epsilon_v}\).
+
+The drift in (4) is smooth on the floored region by differentiation under the Gaussian integral. It vanishes at \(p=0\) and
+\[
+\partial_pF(e,0)=-D b,\qquad
+D=\frac{\eta}{\epsilon}
+    \left(\sigma_2^2\mathbb E\tanh'(G)^2+\mathbb E\tanh(G)^2\right)>0.
+\tag{5}
+\]
+Integrating the ODE gives
+\(\langle b,N(x(1;a,p))\rangle_n=-a p D+O(|a|p^2+a^2p^2)\).
+Indeed \(x-e=O(|a p|)\), \(F(e,p)=-p D b+O(p^2)\), and its state derivative is \(O(|p|)\) near \(e\). In the \(c=2,K=1\) branch, \(p\to a\). Its limiting predictor is therefore a smooth function \(f_{\rm nom}\) with
+\[
+f_{\rm nom}(a)=2-\lambda S_{\epsilon_v}(1)-D a^2+O(a^3),
+\qquad f_{\rm nom}'(a)=-2Da+O(a^2).
+\]
+Smooth dependence follows by differentiating the ODE integral equation, whose coefficients and derivatives are bounded on the compact region traversed by the flow. Choose a small positive \(a^*\) and set \(y_{\rm held}=f_{\rm nom}(a^*)\).
+
+In the \(c=1\) branch the limiting predictor is \(1\) for each fixed \(K\). More quantitatively, on the bounded-operator event the actual hidden updates have norm at most \(C|p|\) in the width limit, by \(|S_\epsilon(x)|\le |x|/\epsilon\) and the rank-one gradient formulas. Comparing the trained and initial forward recursions then gives
+\[
+\limsup_{n\to\infty}\mathbb E[|f^1-1|\mid K]\le C h(1+K^2).
+\tag{6}
+\]
+Here the factor \(K\) from the readout multiplies the forward change \(O(|p|)\), and the initial prediction error and the readout update are both \(O(h)\) by (1). The squared risk is dominated by \(C(1+K^2)\). Thus the iterated depth limit is
+\[
+R_\infty(a)=\tfrac14\big(f_{\rm nom}(a)-y_{\rm held}\big)^2+
+            \tfrac14(1-y_{\rm held})^2.
+\]
+In particular \(R_\infty''(a^*)=\tfrac12 f_{\rm nom}'(a^*)^2>0\), and it has a positive lower bound in a neighborhood of \(a^*\).
+
+At \(a=a^*\) and \(K\in[L,2L]\), \(p=a^*\delta_L K\) is negative and its magnitude is bounded above and below by positive constants times \((a^*)^3\). By (5), the limiting comparison state has \(\langle b,N(x(1;a^*,p))\rangle_n\) bounded below by a strictly positive constant depending on \(a^*\). The strong estimates above and Markov's inequality give at least \(1/2\) probability in the width limit that the actual predictor is at least \(c_{a^*}K\), for all sufficiently large \(L\). The squared risk on that event is of order \(L^2\) and \(\Pr(K\in[L,2L])=(1-2^{-\nu})L^{-\nu}\). Possible negative contributions to risk relative to the branch's limiting risk cost only \(Ch\), because
+\[
+(f^1-y_{\rm held})^2-(1-y_{\rm held})^2
+\ge -2|1-y_{\rm held}|\,|f^1-1|
+\]
+and (6) is integrable. The nominal branch has zero limiting loss at \(a^*\), so its finite-depth loss cannot cancel this lower bound. This proves the claim. \(\square\)
+
+**Proved — consequence for (7).** Under G2, the claimed estimate, including its width-uniform second-moment control, cannot hold under (H) alone. Otherwise it would give \(O(h)\) held-out value accuracy in the counterexample. In particular there are no constants with the requested dependence. An i.i.d. Gaussian readout would exclude this counterexample. The smooth estimate for that narrower ensemble remains open in this answer.
+
+## 2. Plain Adam
+
+**Proved — failure of the actual weighted crossing estimate.** Even with a bounded readout, the last-layer leave-one-out crossing term can have a lower bound \(c_n h^{3/2}\) at any fixed even width \(n\), with \(c_n>0\). Thus an \(O(h^2)\) estimate uniform in width is false.
+
+*Proof.* Keep the two tokens and Gaussian matrices above, take \(v=e+b\), training target \(1\), and a small fixed \(a>0\). Take held-out target \(1+2\lambda\), with \(\lambda>0\) the readout learning rate. The floor proof applies since the one-step sign updates have the same entrywise bounds. Delete the last layer in the initial training pass. Write \(H_-\) and \(H_+\) for the initial terminal states before and after restoring it, and \(r_-,r_+\) for their training residuals.
+
+At fixed width the initial writes are independent, each with the law of \(\sqrt{\tau}\,Z\), where \(Z\sim N(0,I_n)\) and \(\tau=\sigma_2^2 n^{-1}\sum_j\tanh^2(G_j)\) for independent standard normals \(G_j\). This follows because the conditional law of the preactivation given the prefix is the same at every nonzero prefix. Conditional on the first \(L-1\) variances, \(H_--e\) is isotropic Gaussian, and with probability tending to one its coordinate variance is between two positive constants times \(h\), by the law of large numbers for the variances. Decompose \(H_--e=\xi_e e+\xi_b b+W\) with \(W\perp e,b\). Restrict \(\xi_e,W\) to a ball of radius \(C_n\sqrt h\), which has probability bounded below. As a function of \(\xi_b\), the residual at \(\xi_b=0\) is \(O(h)\) and the derivative tends uniformly to \(1\) on this region. The independent Gaussian \(\xi_b\) has density bounded below by \(c_n/\sqrt h\) on intervals of size \(O(h)\) around zero. Hence
+\[
+\Pr\big(-2h\le r_-\le-h,\ |H_--e|_n\le C_n\sqrt h\big)\ge c_n\sqrt h.
+\tag{7a}
+\]
+On an independent bounded open event for the last Gaussian pair, a specified \(\tanh(z_j)\) is positive and bounded away from zero, and \(r_+-r_->3h\). Such an event exists because the derivative of the readout at \(e\) is \(b\) in the normalized inner product, and \(\langle b,B\tanh(Ae)\rangle_n\) can be made arbitrarily positive on an open set. Continuity preserves these inequalities for prefixes in (7a) and all sufficiently small \(h\).
+
+For a row \(i\) with \(b_i=1\), the scaled second-matrix gradients on the two sides are
+\[
+x_-=a r_- [DN(H_-)v]_i\tanh(z_j),\qquad
+x_+=a r_+[DN(H_+)v]_i\tanh(z_j).
+\]
+On the intersection just constructed they have opposite signs and \(|\Delta x|=|x_+-x_-|\ge c h\). The suffix sensitivity is nonzero on the same event. For example, for the held-out squared-loss suffix at the exact-fit comparison \(e,v\), differentiation in the normalized last write with respect to a unit sign update in that entry gives magnitude
+\[
+|T_{ij}|=\frac{2\lambda |a|\eta}{n^2}\,|b_i\tanh((Ae)_j)|.
+\]
+The factor \(\eta/n\) converts a unit sign update to the matrix update, and the sign jump has magnitude \(2\) if both one-sided values are used. Either convention gives a fixed positive lower bound at this width on the chosen event. The outer Euler \(h\) is outside this sensitivity, as in the normalized increment in G2. Multiplying the sensitivity and the gradient change on the *same event* in (7a) gives the \(c_n h^{3/2}\) lower bound. \(\square\)
+
+**Proved — failure of uniform depth convergence for plain Adam.** In the same bounded-readout model, there is a positive interval of \(a\)'s on which the two iterated risk limits, if they exist, are separated by a fixed gap. This failure is independent of the convention for placing the outer \(h\) in the crossing estimate.
+
+*Proof.* For fixed \(L\), (1) gives a strictly negative residual in the width limit. For fixed \(n\), the independent-write central limit theorem and the derivative \(\langle b,\cdot\rangle_n\) at \(e\) give a centered, nondegenerate Gaussian limit for \(\sqrt L\,r_L^0\). The sign is therefore asymptotically fair in the depth limit at fixed width. On the operator-average event used in the floor proof, both the initial training state and the trained held-out state are within \(C|a|\) of \(e\) in RMS. Since \(|\operatorname{sgn}(U)-e|_n\le 2|U-e|_n\), the trained held-out prediction obeys
+\[
+\big|f^1-(1-\lambda\operatorname{sgn} r_L^0)\big|\le C|a|.
+\]
+The exceptional event vanishes for fixed \(L\) as \(n\to\infty\) by (2), and for fixed \(n\) as \(L\to\infty\) by the law of large numbers. Thus the width-first risk has an upper limit \(\tfrac12(\lambda+C|a|)^2\). The depth-first risk has lower limit at least \(\tfrac14(3\lambda-C|a|)^2\). These bounds are disjoint for \(C|a|<\lambda/4\). A uniform \(O(1/L)\) depth estimate even toward width-dependent limiting risks would force the opposite inequality: take the fixed-width depth limit in the putative estimate, then take width large at a fixed sufficiently large \(L\). \(\square\)
+
+## 3. Finite training sets and fixed training time
+
+**Proved — the obstruction persists with several examples and at two steps.** At one step, a finite collection of distinct lookup tokens initialized at the same vector and assigned the same target gives the same averaged hidden and readout gradients as one token. The held-out token is separate. This embeds both one-step counterexamples into a finite training set. The plain-Adam noncommutation also persists for two steps with constant positive learning rates and \(\beta_1=\beta_2=\beta\in(0,1)\).
+
+*Proof of the two-step assertion.* In the plain example all forward and normalized states remain within \(O(|a|+\lambda_e)\) in RMS of \(e\), where \(\lambda_e\) is the embedding learning rate. This follows from the displacement bound and bounded two-step Adam ratios. In both iterated limits the first residual tends to zero, with the different signs just proved. Conditional on that sign \(s\), the second residual is \(-\lambda s+O(|a|+\lambda_e)\). In scaled readout gradient units the first gradient tends to zero in RMS, while the second is within \(O(|a|+\lambda_e)\) in RMS of \(-\lambda s e\). With zero first gradient and nonzero second gradient \(g\), the bias-corrected second Adam ratio is
+\[
+\frac{g/(1+\beta_1)}{\sqrt{g^2/(1+\beta_2)}}
+=\frac{\sqrt{1+\beta_2}}{1+\beta_1}\operatorname{sgn}(g).
+\]
+The ratio is Lipschitz near these two reference gradient pairs. On coordinates outside a fixed neighborhood of those pairs, its uniform bound and the squared gradient error bound the exceptional fraction of coordinates. This gives the same \(O(|a|+\lambda_e)\) RMS error in the ratio. The second prediction is consequently \(1-\lambda_2 s+O(|a|+\lambda_e)\), where \(\lambda_2=\lambda(1-1/\sqrt{1+\beta})>0\). Use held-out target \(1+2\lambda_2\) and choose \(a,\lambda_e\) small. The same strict gap follows. If several lookup tokens are used, their embeddings stay identical by symmetry of their gradients, and their displacement still satisfies the same bound. \(\square\)
+
+**Proved — the later-step floor and its propagation criterion.** At update \(t\), the hard floor must cover every normalization used to construct the comparison gradients and suffix tests, including the final norm. This includes the training streams before each update, the evaluation streams at the checkpoints being compared, and any deleted-layer or interpolated states on which the proof evaluates an unclipped normalization. Equivalently, interpolations may be confined to a neighborhood with a proved smaller floor. The finite-width version needs quantitative control of the exceptional contributions in the same expected tests. If \(m_t\) denotes the infimum over the required streams, depths and \(a\)'s, a displacement bound \(D_t\) between corresponding paths at two updates implies \(m_t\ge m_{t-1}-D_t\), by the reverse triangle inequality. CompleteP scaling allows \(D_t\) of order one.
+
+Even the first update can lose the floor in a tanh comparison dynamics. To see this for plain Adam, take training input \(u=(2,-1)\) and readout \(v=(1,2)\), with each entry repeated on half of the coordinates and \(u\) rescaled to unit RMS. They are orthogonal, so the constant initial comparison has prediction zero and terminal adjoint \(v\). Use training target \(-1\) and freeze the embeddings for this example. At positive \(a\), the first-layer sign update is proportional to \(\operatorname{sgn}(B^\top v)\otimes\operatorname{sgn}(u)\). It contributes zero preactivation shift on a held-out stream pointing along \(e\) because \(\langle\operatorname{sgn}(u),e\rangle_n=0\). The second-layer sign update contributes drift
+\[
+-a\eta\, \mathbb E[\operatorname{sgn}(G)\tanh Z]\,e,
+\qquad (G,Z)=(A_j u,A_j e).
+\]
+The expectation is positive. Conditional on \(G\), \(Z\) is Gaussian with mean a positive multiple of \(G\), and the expectation of its odd increasing \(\tanh\) has the sign of that mean. At \(a=a^*\), choose the held-out input to be \(a^*\eta\,\mathbb E[\operatorname{sgn}(G)\tanh Z]\,e\). Its comparison path decreases by exactly \(1/L\) of this initial vector at each layer, reaching zero at the final norm. Before the update both comparison embeddings have positive RMS. This proves that the preceding floor does not propagate automatically. Keeping the floor throughout training and proving the optimizer-history estimates are separate mathematical requirements.
+
+**Proved — the replacement weak theorem.** Suppose the comparison Euler evolution and the trained evolution are written on a state that includes the \(a\)-tangent when proving \(C^1\) accuracy. Include any coordinates used by the terminal write statistics. Let \(G_\ell\) be the normalized trained increment, \(F_\ell\) the comparison increment at the same state, and \(u_{\ell+1}\) the suffix test. Sufficient local assumptions are a Hessian bound \(M\) along the update segments and
+\[
+\left|\mathbb E\!\left[
+Du_{\ell+1}(Z_\ell+hF_\ell)[G_\ell-F_\ell]
+\mid\mathcal F_\ell\right]\right|\le B h,\qquad
+\mathbb E\|G_\ell-F_\ell\|^2\le V.
+\tag{8}
+\]
+The weight and the increment are in one conditional expectation. Taylor expansion at \(Z_\ell+hF_\ell\) bounds the expected one-layer discrepancy by \((B+MV/2)h^2\). Summing the suffix telescoping identity gives \((B+MV/2)h\). A comparison Euler-to-limit error bounded by \(C_{\rm E}h\) then gives R2 with constant \(B+MV/2+C_{\rm E}\), provided the reference minimum is nondegenerate. This applies to a finite training set and any fixed \(T\) for which (8) holds on the corresponding state. A floor controls local derivatives, for example \(\|DN\|\le 1/r_0\), \(\|D^2N\|\le 6/r_0^2\) by differentiating \(x/|x|_n\), and \(\|S_\epsilon'\|_\infty\le1/\epsilon\) by direct differentiation. It supplies neither the moments of the readout-weighted tests nor (8).
+
+For plain Adam, one sufficient crossing hypothesis is the following weighted conditional density estimate. Given \(\mathcal F\), let \(D_{ij}\ge|\Delta x_{ij}|\) be measurable and suppose the measure \(\mathbb E[|T_{ij}|\mathbf1_{\{x_{ij}\in du\}}\mid\mathcal F]\) has density at most \(K_{ij}\) on \([-D_{ij},D_{ij}]\). Here \(T_{ij}\) includes the suffix sensitivity and the tangent jump in the normalization of the comparison. Integration on that interval gives
+\[
+\mathbb E\sum_{ij}|T_{ij}|\,|\Delta x_{ij}|
+       \mathbf1_{\{|x_{ij}|\le|\Delta x_{ij}|\}}
+\le 2\,\mathbb E\sum_{ij}K_{ij}D_{ij}^2 .
+\]
+A bound of order \(h^2\) on the right gives G5 in its weighted form. At later steps the conditioning and density assumptions must apply to the actual optimizer history and to the switching surfaces it encounters. The prefix floor gives no lower bound on the variance of a scaled Adam gradient history. The one-step counterexamples and the two-step plain example rule out the proposed extension under (H) alone. For smoothed Adam with standard light-tailed initialization and strictly positive later rates, establishing (8) remains a separate problem.
+
+## 4. Checking the floor in a lookup model
+
+**Proved — a quantitative certificate is possible, while genericity alone is insufficient.** For a fixed finite vocabulary with independent Gaussian embedding coordinates of variance \(\tau_{\rm emb}^2>0\), the minimum initial embedding RMS is at least \(\tau_{\rm emb}/2\) with probability tending to one. Each normalized sum of squares concentrates by applying Chernoff's bound with the Gaussian square moment-generating function, and a finite union bound covers the vocabulary. For one step on \(|a|\le A\), the following strict inequality then certifies a floor with high probability for paths obeying the forward displacement bound:
+\[
+\frac{\tau_{\rm emb}}2-\lambda_e-A(M+1+\eta)>0.
+\tag{9}
+\]
+The proof is to subtract the embedding motion and the sum of the write norms from the initial RMS, using (2) for the operator average. For standard fixed-\(T\) Adam, if the bias-corrected moment weights are \(\alpha_{ts},\gamma_{ts}\) with \(\gamma_{ts}>0\), each update ratio is at most \((\sum_{s\le t}\alpha_{ts}^2/\gamma_{ts})^{1/2}\) by Cauchy–Schwarz. The sum of these bounds multiplies \(\lambda_e,\eta\) in the corresponding sufficient inequality.
+
+Genericity alone does not give the initial lower bound in (9). For example, let one embedding be \(\Xi Z\), with \(Z\) i.i.d. standard Gaussian and \(\Xi\) independent uniform on \((0,1)\). The embedding law is absolutely continuous and has order-one coordinate variance, as permitted by the width scaling. Its RMS tends to \(\Xi\), so for every fixed \(r_0>0\) the probability of violating that floor has a strictly positive limit, already at initialization.
+
+**Proved — the exact run statistic.** For a hard floor, the necessary and sufficient statistic is the infimum of the RMS over the comparison inputs actually used by the proof, including the final norm, the required training checkpoints, and the full \(a\)-interval. This follows directly by taking the infimum in (H). A single run at one \(a\) only certifies its queried states. An interval grid can certify the continuum when a proved Lipschitz bound times the grid covering radius is smaller than the measured slack. A probabilistic floor additionally requires control of the corresponding lower tail under the law used for the weak estimates.
+
+**Heuristic — most valuable next step.** Fix a light-tailed embedding and readout ensemble and prove the one-step *smooth* version of (8) for the joint predictor and \(a\)-tangent. That would isolate the dependence on the nonzero second matrix without any sign singularity. For plain Adam, formulate the margin at the level of the **scaled training residual and local gradient factors**, then prove a weighted conditional crossing estimate for that ensemble. The exact-fit example shows why a norm check alone cannot serve as that margin.

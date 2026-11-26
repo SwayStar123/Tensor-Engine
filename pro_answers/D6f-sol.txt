@@ -1,0 +1,255 @@
+**Proved.** At small gain, deleting one layer changes the trained test suffix covector and the matched layer velocity by \(O(1/L)\) in the width-first conditional \(L^2\) sense defined below. The executed and cavity paths have an exponentially small probability of crossing a fixed positive RMS floor. **The d6 conclusion is false under the stated hypotheses.** Two frozen embeddings of constant RMS can have an oscillating overlap, and then the held-out risk can fail to have a width limit at every fixed depth. The cavity drift itself can also have different width subsequential limits.
+
+I use deterministic frozen embeddings, a fixed training target \(y\), and \(w_i\sim N(0,\tau^2)\) with fixed \(\tau>0\). I write the loss as \((f-y)^2/2\). The readout step has learning rate \(\eta_o\) and smoothing parameter \(\epsilon_o/n\). Taking \(\eta_o=0\) freezes the readout in the cavity estimates. The counterexample uses \(\eta_o>0\), with the width and depth factors of the CompleteP readout. [CompleteP, Table 1](https://arxiv.org/html/2505.01618v4#S3.T1)
+
+## 1. Coupling and RMS floor
+
+**Proved.** Put \(h=1/L\), \(\alpha=|a|\), and \(\|x\|_{p,n}=(n^{-1}\sum_i|x_i|^p)^{1/p}\). The coupling replaces block \(j\) by the identity in both the initial training pass and the trained evaluation pass. It retains the original \(h\) and retrains all retained blocks. For the local comparison \(V^{(j)}\), probe the original matrices at site \(j\) using the cavity training input, the cavity outgoing training adjoint, the cavity loss residual, and the cavity evaluation input. This probe is used only to define \(V^{(j)}\). I take \(V\) to be the layer velocity, so its contribution to the stream is \(hV\). For the matched physical increment the bound gains another factor \(h\). If the increment is compared directly with zero at the skipped site, it is \(O(h)\) by boundedness of the branch.
+
+Write \(\phi=\tanh\), \(m_1=\|\phi'\|_\infty\), \(m_2=\|\phi''\|_\infty\), \(b_1=8\), \(b_2=8\sigma_2\), and \(B_i=b_i+\eta\). Let \(\mathcal E\) be the event that each initial matrix obeys its bound \(b_i\) and \(\|w\|_{2,n}\le 2\tau\). Assume
+\[
+\alpha B_2\le r_0/2,\qquad R=r_0/2.
+\]
+Then every RMSNorm input in each executed or cavity pass has RMS at least \(R\) on \(\mathcal E\), simultaneously for all deletion sites. In fact, every block moves the stream by at most \(\alpha h B_2\). Each Adam matrix update has entries bounded by \(\eta/n\), hence operator norm at most \(\eta\), and \(\|\phi\|_\infty\le1\). Summing the movements gives distance at most \(\alpha B_2\) from the corresponding embedding, which proves the floor by the reverse triangle inequality. It also proves the floor at the literal threshold \(r_0\) if the embedding RMS values have slack at least \(\alpha B_2\).
+
+For a matrix with entry variance \(s^2/n\), two \(1/4\)-nets of size at most \(9^n\) bound its operator norm by twice the largest tested bilinear form. Each form has Gaussian variance \(s^2/n\). Applying the Gaussian tail bound at \(4s\) and then the union bound gives
+\[
+\mathbb P(\mathcal E^c)
+ \le 4L e^{-n(8-2\log 9)}+e^{-n(1-\frac12\log 2)} .
+\]
+The last term follows from the moment generating function of \(\chi_n^2\) at \(1/4\). A zero-variance matrix satisfies its bound identically.
+
+For \(\mathcal F_j=\sigma(w,W_k^{(1)},W_k^{(2)}:k\ne j)\), the conditional size used here is
+\[
+K_{Y,j}=\left(\mathbb E\!\left[
+ {\bf1}_{\mathcal E}\|Y-Y^{(j)}\|_{2,n}^{\,2}\mid\mathcal F_j
+ \right]\right)^{1/2}.
+\]
+The estimates below bound \(\limsup_{n\to\infty}\max_j\|K_{Y,j}\|_{L^2(\mathcal F_j)}\) by \(C_Yh\), uniformly in \(L\). This is an averaged conditional estimate, as used in Cauchy–Schwarz. The localization specifies what the width-first estimate means. An untruncated finite-width \(L^2\) estimate for inverse RMS factors would require additional integrability control.
+
+**Proved.** The distinction between \(R\) and the exact threshold \(r_0\) is necessary in the simultaneous regime \(n\gg L\). Take an embedding of RMS exactly \(r_0\), and consider the first initialized block with \(a,\sigma_2>0\). Given its first-matrix activation \(t\), its output is \(e+\beta g\), where \(g\sim N(0,I_n)\) and \(\beta=ah\sigma_2\|t\|_{2,n}\). The change in squared RMS, divided by \(2\beta r_0/\sqrt n\), is
+\[
+X+\frac{\beta\sqrt n}{2r_0}\|g\|_{2,n}^2,\qquad X\sim N(0,1).
+\]
+If \(L\ll n\ll L^2\), the second term tends to zero in probability because \(\|t\|_{2,n}\le1\). The probability of falling below \(r_0\) therefore tends to \(1/2\).
+
+## 2. Forward, initial backward, and optimizer estimates
+
+**Proved.** Here are explicit constants for the forward and update estimates. All norms of linear operators are induced by the RMS norm. Write \(\|A\|_{\mathrm{HS},n}=\|A\|_{\mathrm F}/\sqrt n\). For differentiating auxiliary paths, extend \(N\) globally by \(x/d_R(\rho(x))\), where \(d_R(s)=s\) for \(s\ge R\) and
+\[
+d_R(s)=R\left(\frac38+\frac34(s/R)^2-\frac18(s/R)^4\right)
+\quad (s<R).
+\]
+The denominator and its first two derivatives match at \(R\). On \([0,R]\), \(d_R\ge\max(3R/8,s)\), \(0\le d_R'\le1\), and \(|d_R''|\le 3/(2R)\). Differentiating the radial formula gives \(\|N\|_{2,n}\le1\), \(\|DN\|\le d=6/R\), and \(\|D^2N\|\le d'=64/R^2\). For the last bound, with \(q=1/d_R\), the derivative is bounded by \(3|q'|+s|q''|\) on \([0,R]\). Above \(R\) use the given RMSNorm bounds. The extension agrees with the network on \(\mathcal E\).
+
+Define
+\[
+\begin{aligned}
+J&=B_1B_2m_1d, &G&=e^{\alpha J}, &P&=dG,\\
+J_1&=B_1B_2(m_1d'+m_2B_1d^2),&
+D&=\alpha B_2G,&U&=dD,\\
+C_p&=d'DG+\alpha dG^2(J+J_1D),&
+C_q&=m_1B_2 C_p+m_2B_1U B_2P .
+\end{aligned}
+\]
+In this display and below, \(C_p\) denotes a single constant for the training adjoint \(p\). Use \(g_s=(\mathbb E|N(0,1)|^s)^{1/s}\) for Gaussian moments.
+
+Each initial residual map is \(1+\alpha hJ\) Lipschitz. The missing block contributes at most \(\alpha h B_2\), so the initial stream difference is at most \(Dh\) and the normalized input difference at most \(Uh\). The difference of branch Jacobians in \(\|\cdot\|_{\mathrm{HS},n}\) at a retained block is at most \(J_1Dh\). Indeed, the difference from \(DN\) costs \(d'\) times the stream difference, and the diagonal derivative difference costs \(m_2\) times the preactivation difference in RMS. Here \(\|\operatorname{diag}(v)\|_{\mathrm{HS},n}=\|v\|_{2,n}\). Telescoping the residual Jacobians, including the term \(\alpha hJ\) at the deletion and the final normalization derivative, proves that the linear maps \(w\mapsto p_\ell\) differ in \(\|\cdot\|_{\mathrm{HS},n}\) by at most \(C_ph\). Their operator norms are at most \(P\). For
+\[
+q_\ell=\phi'(z_\ell)\odot (W_\ell^{(2)})^\top p_{\ell+1},
+\]
+the corresponding bounds are \(C_qh\) and \(m_1B_2P\). Given all initial matrices, these are linear Gaussian adjoints. A deterministic matrix \(A\) satisfies
+\[
+\left(\mathbb E_w\|Aw\|_{2,n}^s\right)^{1/s}
+\le \tau g_s\|A\|_{\mathrm{HS},n}\qquad(s\ge2),
+\]
+by the triangle inequality in \(L^{s/2}\) applied to the sum of squared coordinates. This gives the initial backward estimate.
+
+For the optimizer, let \(\delta=f^0-y\) and \(\psi_\epsilon(x)=x/\sqrt{x^2+\epsilon^2}\). The two rescaled gradients, before applying \(\psi_\epsilon\), are the outer products \(a\delta q_\ell u_\ell^\top\) and \(a\delta p_{\ell+1}t_\ell^\top\), with \(u_\ell=N(x_\ell)\), \(t_\ell=\phi(z_\ell)\). This follows by multiplying the ordinary gradients by \(nL\). The matrix steps are \(-\eta/n\) times \(\psi_\epsilon\) entrywise, and \(\|\psi_\epsilon'\|_\infty=1/\epsilon\). On \(\mathcal E\), \(|\delta|\le Y=|y|+2\tau\). The cavity loss residual differs in \(L^s\) by at most \(\tau g_s Uh/\sqrt n\), since the two untrained readouts use the same independent Gaussian \(w\).
+
+For a row-source vector and a column-input vector, use the quadruples
+\[
+(P_v,C_v,F_u,C_u)=
+\begin{cases}
+(m_1B_2P,C_q,1,U)& \text{first matrix},\\
+(P,C_p,1,m_1B_1 U)& \text{second matrix}.
+\end{cases}
+\]
+An explicit \(L^s\) bound for the Frobenius size of the change in the matrix step is \(A_{i,s}h\), where
+\[
+A_{i,s}=
+\frac{\eta\alpha}{\epsilon}
+ \left[Y(F_u\tau g_s C_v+2\tau P_v C_u)
+       +2\tau P_v F_u\,\tau g_s U\right].
+\]
+To obtain it, change the row vector, the column vector, and the scalar residual one at a time in the outer product, then use \(\|vu^\top\|_{\mathrm F}/n=\|v\|_{2,n}\|u\|_{2,n}\). This proof also applies to the probe at the deletion. The readout update is \(-\eta_o\psi_{\epsilon_o}(\delta u_{\rm end})\), and its cavity difference in \(L^s\) is at most \(A_{w,s}h\) with \(A_{w,s}=(\eta_o/\epsilon_o)(Y+\tau g_s)U\).
+
+Changing the input and the two matrices one at a time in a trained residual map shows that the trained evaluation streams differ in \(L^s\), on \(\mathcal E\), by at most \(D_{+,s}h\), where
+\[
+D_{+,s}=\alpha G(B_2+A_{2,s}+B_2m_1 A_{1,s}).
+\]
+The factor \(G\) comes from the same residual-map product bound as before. Thus one may take
+\[
+C_V=\alpha(JD_{+,2}+A_{2,2}+B_2m_1 A_{1,2}).
+\]
+
+## 3. The trained test covector
+
+**Proved.** The trained covector requires a different argument from the initial Gaussian adjoint. In the trained case the head and the Jacobian are dependent. The required estimate at a retained layer is an \(L^2\) bound on
+\[
+(z_\ell^+-z_\ell^{+,j})\odot (W_\ell^{(2),+,j})^\top S_{\ell+1}^{(j)} .
+\]
+The following two fourth-moment bounds give that estimate. In this section an \(o_n(1)\) term is taken at fixed \(L\), and expectations are localized to \(\mathcal E\). Extra events of probability tending to one may be used in the product bound, because the diagonal derivative difference is bounded and the adjoint RMS is bounded on \(\mathcal E\).
+
+**Proved. Gaussian query rule.** When a Gaussian matrix \(A\) has been queried on forward directions spanning \(E\) and transpose directions spanning \(F\), its unrevealed part has the conditional law \(P_{F^\perp}\widetilde A P_{E^\perp}\), with \(\widetilde A\) a fresh Gaussian matrix of the same entry variance. The known part is \(AP_E+P_F AP_{E^\perp}\). For fixed query directions, this is orthogonal projection of an isotropic Gaussian in matrix space. For adaptive queries, conditioning on the transcript makes the next direction fixed. Induction gives the formula and leaves the residuals of distinct matrices conditionally independent. This proof allows the other matrices to be exposed in full after the transcript has been constructed.
+
+**Proved. The preactivation perturbation has fourth-moment size \(O(h)\).** First suppose the training embedding RMS values remain bounded as \(n\to\infty\). Work along a subsequence on which that RMS converges. In the joint initial forward pass, the two preactivations at a retained layer are, conditional on the incoming normalized vectors, iid coordinate pairs of standard Gaussians with correlation equal to the incoming overlap. In the initial reverse pass, the two \(W^{(2)\top}p\) queries have iid Gaussian innovations \(g^0,g^j\) of conditional covariance
+\[
+\sigma_2^2\big(\langle p^u,p^v\rangle_n\big)_{u,v\in\{0,j\}}.
+\]
+The difference between these innovations and the actual transpose products tends to zero in spatial \(L^4\) and \(L^8\). To see this, any projection onto the previously queried forward span has rank at most two. Its known part, conditional on the initial matrices, is a projection of a bounded linear map of the independent Gaussian head. Its RMS is \(O_{L^s}(n^{-1/2})\) for fixed \(s\). The projection removed from the fresh innovation has the same bound by conditioning on the query. The inequality \(\|v\|_{s,n}\le n^{1/2-1/s}\|v\|_{2,n}\) makes both errors vanish for \(s=4,8\). The same argument applies to the \(W^{(1)\top}q\) queries.
+
+In particular, for the initial \(q\)'s, explicit fourth-moment constants for the size and the cavity difference are
+\[
+T_4=2\tau Pm_1\sigma_2g_4,\qquad
+U_4=2\sigma_2m_1\tau g_4^2 C_p+
+     4\sigma_2\tau Pm_2g_4^2 U.
+\]
+For the difference, write
+\[
+\phi'(z^0)(g^0-g^j)+(\phi'(z^0)-\phi'(z^j))g^j.
+\]
+The first innovation has conditional standard deviation \(\sigma_2\|p^0-p^j\|_{2,n}\). Its normalized spatial fourth norm is at most \(2g_4\) times that standard deviation with probability tending to one. For the second term, condition on the forward transcript and the reverse queries through \(p\). The conditional fourth moment of \(g^j_i\) is at most \((2\tau P\sigma_2g_4)^4\) on the event that the query has its RMS bound. The forward Gaussian query gives \(\|z^0-z^j\|_{4,n}\le 2g_4Uh\) with probability tending to one. These estimates prove the stated constants. Conditional eighth moments give bounded eighth moments for the undifferenced \(q\)'s.
+
+To query \(W^{(1)}\) on the difference of the two **trained** evaluation inputs, its transpose-query span is the span of the two initial \(q\)'s. We need a spatial fourth-norm bound on the unit vectors in that span, independent of how close the two queries are. Set
+\[
+\mu_0=\mathbb E\phi'(Z),\quad
+\mu_2=\big|\mathbb E[(Z^2-1)\phi'(Z)]\big|,\quad
+C_D=\left[(m_1/\mu_0)^2+2(m_2g_4/\mu_2)^2\right]^{1/2},
+\qquad Z\sim N(0,1).
+\]
+Both \(\mu_0,\mu_2\) are positive. For \(\mu_2\), the covariance is strictly negative because \(Z^2\) increases and \(\phi'(Z)=\operatorname{sech}^2 Z\) strictly decreases as functions of \(|Z|\). For standard Gaussian \(X,Y\) of correlation \(r\), the sum and difference of \(\phi'(X),\phi'(Y)\) are orthogonal in \(L^2\). The sum has fourth-to-second norm ratio at most \(m_1/\mu_0\). For the difference, evenness and Lipschitz continuity give fourth norm at most \(m_2g_4\sqrt{2(1-|r|)}\). Testing against \(X^2-Y^2\), whose second norm is \(2\sqrt{1-r^2}\), gives second norm at least \(\mu_2\sqrt{1-r^2}\). This uses \(\mathbb E[Y^2-1\mid X]=r^2(X^2-1)\). Thus every linear combination has fourth norm at most \(C_D\) times its second norm. The assertion includes \(r=\pm1\) by omitting the zero difference. If \((G_1,G_2)\) is any centered Gaussian pair independent of \((X,Y)\), write it as a linear image of two independent normals and condition on \(X,Y\). The triangle inequality in \(L^2\) for the sum of squared coefficients gives the bound \(g_4 C_D\) for the span of \(\phi'(X)G_1,\phi'(Y)G_2\).
+
+Here is why that population bound applies to the empirical query span. The initial forward two-stream Gram matrix converges by conditioning on each new Gaussian query and applying the conditional law of large numbers. At the deletion it receives a strictly positive increment in the full-only diagonal if \(a\sigma_2\ne0\). Subsequent increments are positive semidefinite, because the second-matrix outputs are centered Gaussian conditional on the activations and have vanishing cross terms with the incoming states. Hence the two normalized preactivations have limiting correlation of absolute value less than one after the deletion. In the reverse pass, the rank-one \(DN\) projection terms vanish in RMS by conditioning on the matrices and using the independent head. The adjoint Gram matrix starts from the two positive multiples of \(w\) at the final normalization. Each reverse update adds the Gram of the fresh \(W^{(1)\top}q\) innovations, multiplied in each stream by \(ah/\rho(x_\ell)\). The cross terms with the downstream adjoint vanish by conditional Gaussian variance of order \(1/n\). At the deletion this adds a strictly positive full-only diagonal term. Consequently the outgoing adjoint pair has positive definite Gram before the deletion. At a retained site before \(j\), the two initial preactivations are identical and the two \(q\)'s have positive definite limiting Gram by the adjoint innovation. At a site after \(j\), the preactivation pair is nondegenerate, and its two positive derivative functions are linearly independent. The \(q\) pair then has positive definite limiting Gram even if its Gaussian innovation pair has rank one. The conditional laws of large numbers for the second and fourth moments follow from bounded Gaussian eighth moments and the vanishing query-projection errors just established. This proves that the empirical \(q\) span has fourth norm at most \(2g_4 C_D\) on its RMS unit sphere with probability tending to one. No lower bound uniform in \(L\) on its Gram eigenvalues is used.
+
+In the posterior query rule for \(W^{(1)}\), the already queried forward span has dimension at most two. In an RMS-orthonormal basis, its images are standard Gaussian vectors and have spatial fourth norms at most \(2g_4\) with probability tending to one. The known transpose-span term costs at most \(2b_1g_4 C_D\) times the RMS of the new direction. The fresh innovation costs at most \(3g_4\) times that RMS with probability tending to one. For this last assertion, use the Gaussian fourth-moment law of large numbers and the vanishing spatial fourth norm of the projection onto the rank-at-most-two query span. This query is predictable given the training transcript and the evaluation prefixes.
+
+Finally, a learned first-matrix step maps any RMS-unit vector to a vector with coordinate magnitudes at most \(\eta\). For its change, the rowwise bound after application to an RMS-unit vector is
+\[
+\frac{\eta\alpha}{\epsilon}
+\left[|\delta|\,|q_i-q_i^j|
+       +|q_i^j|\big(|\delta|Uh+|\delta-\delta^j|\big)\right].
+\]
+This follows from the entrywise Lipschitz bound and Cauchy–Schwarz over the input coordinates. Combining the query bounds and this rowwise estimate gives an \(L^4(\Omega;\ell^4_n)\) bound \(Z_4 h+o_n(1)\) for the trained preactivation difference, on the events just described, with
+\[
+Z_4=(2\sqrt2\,g_4+2b_1g_4 C_D+3g_4+\eta)dD_{+,4}
+       +\frac{\eta\alpha Y}{\epsilon}(U_4+U T_4).
+\]
+The residual difference term contributes \(o_n(1)\) by its Gaussian \(L^8\) bound and the initial \(q\) moment bound.
+
+**Proved. The outgoing trained transpose product has bounded fourth moment.** This estimate can be proved for one path at a time. Fix a retained layer and write \(A=W^{(2)}_\ell\). Expose the single-path training transcript and all matrices except \(A\). The known queries for \(A\) are \(At\) and \(A^\top p\). The evaluation input \(v\) to \(A\) is then known, since it is formed before this evaluation query. It has \(\|v\|_\infty\le1\). Let
+\[
+t_*=\tfrac12(\mathbb E\tanh^2 Z)^{1/2},\quad
+v_\perp=P_{t^\perp}v,\quad s=\|v_\perp\|_{2,n},\quad
+M=2\tau+\eta_o .
+\]
+The training activation satisfies \(\|t\|_{2,n}\ge t_*\) with probability tending to one by the initial Gaussian forward query. In the posterior, the innovation in \(Av\) is \(sg\), with \(g=\sigma_2P_{p^\perp}\zeta\), \(\zeta\sim N(0,I_n)\). If \(s=0\) the corresponding terms are absent. The outgoing suffix covector has form \(S(x_*+ahsg)\), with every suffix parameter and the trained head fixed in this conditioning. Gaussian regression decomposes \(A^\top S\) into
+\[
+ t\,\frac{\langle At,S\rangle_n}{\|t\|_{2,n}^2},\qquad
+ (P_{t^\perp}A^\top p)\frac{\langle p,S\rangle_n}{\|p\|_{2,n}^2},
+ \qquad \frac{v_\perp}{s}\langle g,S\rangle_n,
+ \qquad \text{a residual Gaussian transpose query}.
+\]
+A zero \(p\) omits the second term. The residual has conditional coordinate variances at most \(\sigma_2^2\|S\|_{2,n}^2\). Also \(P_{t^\perp}A^\top p/\|p\|_{2,n}\) was a projected Gaussian at its training query. Using \(\|S\|_{2,n}\le PM\), the first, second, and residual terms are bounded in fourth moment by \(MP(b_2/t_*+2\sigma_2g_4)\). The learned part \((\Delta A)^\top S\) adds at most \(\eta PM\) coordinatewise.
+
+For the third term, let \(F\) be the scalar suffix output, so \(S=n\nabla F\) in Euclidean coordinates. The globally extended normalization gives, uniformly in the suffix input,
+\[
+\|D^2F\|_{\mathrm F}\le HM/\sqrt n,\qquad
+H=d'G^2+\alpha PG^2J_1.
+\]
+To prove this, differentiate the composition twice and sum the local Hessians paired with their outgoing adjoints. An activation Hessian paired with \(p'\) has matrix \(n^{-1}(Dz)^\top\operatorname{diag}(\phi''(z)\odot (W^{(2),+})^\top p')Dz\). Its Frobenius norm is bounded using the RMS of the diagonal. A normalization Hessian paired with \(p'\) has Euclidean operator norm at most \(d'\|p'\|_{2,n}/n\), hence Frobenius norm at most \(d'\|p'\|_{2,n}/\sqrt n\). The prefix costs \(G^2\), the suffix costs \(P\), and the residual Hessians sum with coefficients of total absolute weight at most \(\alpha\). This gives the display.
+
+Apply Gaussian integration by parts to the vector field \(U(\zeta)=\sigma_2P_{p^\perp}S(x_*+ahsg)/n\). Two integrations by parts give
+\[
+\mathbb E|\zeta\cdot U-\operatorname{div}U|^2
+ =\mathbb E\!\left[\|U\|_2^2+\sum_{ik}\partial_i U_k\,\partial_k U_i\right]
+ \le \mathbb E[\|U\|_2^2+\|DU\|_{\mathrm F}^2].
+\]
+The identity follows first for smooth fields with cutoff and then by Gaussian dominated convergence using the displayed derivative bounds. The divergence is bounded by \(\alpha h s\sigma_2^2 HM\), by Cauchy–Schwarz for the trace. The centered error has second moment at most \(M^2(\sigma_2P+\alpha\sigma_2^2H)^2/n\). On \(\|\zeta\|_{2,n}\le2\) its magnitude is at most \(3M(\sigma_2P+\alpha\sigma_2^2 H)\). The complement has an exponentially small Gaussian tail, and the error there is bounded by \(M(\sigma_2P+\alpha\sigma_2^2H)(1+\|\zeta\|_{2,n})\). Thus multiplying the error by \(v_\perp/s\), whose spatial fourth norm is at most \(n^{1/4}\), costs at most \(2M(\sigma_2P+\alpha\sigma_2^2H)+o_n(1)\) in fourth moment. The divergence term uses \(\|v_\perp\|_\infty\le1+1/t_*\), with the factor \(s\) canceled. Altogether a fourth-moment bound for \((W^{(2),+})^\top S\) is \(Q_4+o_n(1)\), where
+\[
+Q_4=M\left[P(b_2/t_*+2\sigma_2g_4+\eta)
+      +\alpha\sigma_2^2H(1+1/t_*)+2(\sigma_2P+\alpha\sigma_2^2H)\right].
+\]
+The global normalization extension matters here because the integration varies the evaluation innovation outside the original good event.
+
+**Proved. Completion of the \(K_S\) bound.** Subtract the two trained adjoint recursions. A retained residual Jacobian contributes at most \(1+\alpha hJ\) times the outgoing error. In its inhomogeneous term, change \(DN\), the two matrices, and the activation diagonal separately. The first three changes are bounded in RMS using Section 2 and \(\|S\|_{2,n}\le PM\). For the diagonal term, Hölder in the coordinates and in probability gives size at most \(m_2 Z_4Q_4h+o_n(1)\) before the other matrix and normalization factors. On the discarded events the product is bounded in RMS on \(\mathcal E\), so those events contribute \(o_n(1)\) at fixed \(L\). The final adjoint changes by at most \(d'MD_{+,2}h+d A_{w,2}h\). A skipped block costs at most \(\alpha hJPM\). Iterating the recursion gives the constant
+\[
+\begin{split}
+C_S=G\big[&d'MD_{+,2}+dA_{w,2}+\alpha JPM\\
+&+\alpha PM\{B_1 B_2m_1d'D_{+,2}
+                 +d m_1(B_2A_{1,2}+B_1A_{2,2})\}
+ +\alpha d B_1 m_2 Z_4Q_4\big].
+\end{split}
+\]
+This holds for a suffix started at any site. If the covector is for the test loss, multiply the readout covector by \(f^+-y_{\rm test}\). That scalar is bounded by \(M+|y_{\rm test}|\) on \(\mathcal E\), and its cavity difference is bounded in \(L^2\) by \((A_{w,2}+dMD_{+,2})h\). The product rule gives an explicit bound for that convention as well.
+
+For completeness, the bound does not require an upper bound on the training embedding RMS. Along a subsequence where that RMS tends to infinity, the initial training norms are within \(\alpha B_2\) of it, so the outgoing training adjoints tend to zero in RMS. The matrix updates then tend to zero in Frobenius norm by the optimizer Lipschitz bound. The head update tends in RMS to the deterministic vector \(-\eta_o\psi_{\epsilon_o}(-yN(e_{\rm train}))\), since \(f^0\to0\) and the normalized training input approaches \(N(e_{\rm train})\). Compare each trained suffix to its initialized matrices with this deterministic head shift. Its forward difference tends to zero in RMS. In the backward difference use the fourth-moment transpose bound just proved, now with no training queries and with the deterministic shift included in \(M\). The bounded activation-diagonal difference tends to zero in fourth moment because its RMS tends to zero. This proves that the reference-suffix error tends to zero. Between the two reference suffixes the paired initial evaluation preactivation differences are ordinary predictable forward Gaussian queries with fourth-moment size at most \(g_4 dD h\). The same backward argument gives the displayed \(C_S\), whose terms dominate these reference estimates. Every sequence has a further subsequence of the bounded-RMS or divergent-RMS type, which proves the asserted limsup. If \(a=0\), there is no cavity change. If \(\sigma_2=0\), the first-matrix steps vanish and the trained second-matrix transpose product is bounded coordinatewise by \(\eta PM\). The diagonal term then uses only the RMS preactivation estimate. These arguments establish the width-first bound. They supply no rate for the query-span convergence when \(L\) grows with \(n\).
+
+## 4. The cavity mean and the failure of d6
+
+**Proved.** The cavity mean has an exact Gaussian formula. Fix the cavity context in \(\mathcal F_j\), and let \(u,v,p,\delta\) be the normalized training input, normalized test input, outgoing training adjoint, and training residual for the probe. Let \(Z,Z'\) be standard normals with correlation \(\langle u,v\rangle_n\), and \(G_0\) an independent normal with variance \(\sigma_2^2\|p\|_{2,n}^2\). Set
+\[
+Z_+=Z'-\frac{\eta}{n}\sum_k
+       \psi_\epsilon(a\delta\phi'(Z)G_0 u_k)v_k .
+\]
+Then \(b=\mathbb E[V^{(j)}\mid\mathcal F_j]\) has coordinates
+\[
+b_i=a\left[
+ \frac{p_i}{\|p\|_{2,n}^2}\,\mathbb E[G_0\phi(Z_+)]
+ -\eta\,\mathbb E[\psi_\epsilon(a\delta p_i\phi(Z))\phi(Z_+)]
+ \right].
+\]
+The first term is zero when \(p=0\). Each hidden coordinate gives one copy of \((Z,Z',G_0)\). Gaussian regression of an entry of \(W^{(2)}\) on its column’s \(G_0\) gives the first term after summing over columns. The learned second-matrix row gives the second term directly. The formula is the conditional drift to use in a comparison dynamics. For example, if the empirical law of \((u_k,v_k)\) converges with uniformly integrable second moments, the overlap and the empirical integral in \(Z_+\) converge. This follows by truncation and bounded continuity of \(\psi_\epsilon\), with an integrable envelope \(|v_k|\). With convergent scalar context and positive limiting \(\|p\|_{2,n}\), dominated convergence then identifies the corresponding limiting drift function of \(p_i\).
+
+**Proved. The hypotheses allow the cavity drift and the risk to have no common width limit.** Choose \(r_0=1\), \(\sigma_2,\tau,\eta,\eta_o>0\), and both targets equal to \(1\). Take the training embedding \({\bf1}\). Take the held-out embedding \(s^{(n)}\) to be the first \(n\) coordinates of one fixed sign sequence with alternating constant-sign blocks. Choose block \(k\) at least \(k\) times as long as the total preceding length. Then \(m_n=n^{-1}\sum_i s_i^{(n)}\) has subsequences tending to \(1\) and \(-1\), while both embeddings have RMS exactly one at every width.
+
+The drift obstruction is already visible with the only block deleted at \(L=1\). In that cavity \(p=w-\langle w,{\bf1}\rangle_n{\bf1}\), \(\delta\to-1\), and \(\|p\|_{2,n}\to\tau\). Along the two subsequences, \(Z_+\) in the drift formula tends to the positive or negative of
+\[
+Z+\eta\psi_\epsilon(a\phi'(Z)G_0).
+\]
+For \(a>0\), the positive subsequence gives a strictly positive limit for \(\langle p,b\rangle_n\). The first term is strictly positive because, at each \(Z\), the displayed \(\tanh\) of the shifted argument is strictly increasing in \(G_0\), and \(G_0\) is centered and nondegenerate. The second term contributes nonnegatively. Indeed \(p_i\psi_\epsilon(ap_i\phi(Z))\) has the sign of \(Z\), and averaging the shifted \(\tanh\) over the symmetric \(G_0\) also gives the sign of \(Z\), by oddness and monotonicity. The negative subsequence reverses the full pairing. Convergence of the pairing follows from the Gaussian law of large numbers for \(p\), the convergence of the two-point embedding laws, and dominated convergence in the drift formula. Thus the drift cannot be identified with one width-independent comparison drift for these data.
+
+For the risk, first set \(a=0\). The trained test prediction is exactly
+\[
+ f^+_{\rm test}(0)=\langle w,s^{(n)}\rangle_n
+          +\eta_o\psi_{\epsilon_o}(1-\langle w,{\bf1}\rangle_n)m_n.
+\]
+The two subsequential limits in \(L^2\) are \(\pm c\), where \(c=\eta_o/\sqrt{1+\epsilon_o^2}>0\). The corresponding risks differ by \(2c\). This separation persists at a fixed strictly positive gain, uniformly in depth. On \(\mathcal E\), all initial and trained states at gain \(a\) are within \(aB_2\) RMS of their embeddings. The change of either outgoing normalized input from its value at gain zero is at most \(d a B_2\). The initial training output changes by at most \(2\tau d a B_2\), and the readout update changes by at most \((\eta_o/\epsilon_o)(1+4\tau)d a B_2\). Thus the change of the trained test prediction is at most
+\[
+d B_2\big[M+(\eta_o/\epsilon_o)(1+4\tau)\big]a
+\]
+on \(\mathcal E\). The risk changes there by at most \(M+1\) times this bound. Outside \(\mathcal E\), the absolute prediction is bounded by \(\|w\|_{2,n}+\eta_o\), so the contribution to the expected risk vanishes at fixed \(L\) by Cauchy–Schwarz and the Gaussian fourth-moment bound. Choose a positive \(a\) within the floor range and small enough that the risk change is less than \(c/2\). The two subsequences now occupy disjoint risk intervals at every fixed \(L\). This counterexample uses neither a dependent head nor an exact fit. It concerns the drift matching and the width limit, and the cavity bounds still hold.
+
+**Proved. The conditional d6 statement.** Suppose a deterministic comparison risk exists, the cavity drift is identified with its drift at the accuracy required by the given cavity lemma, and the lemma’s Taylor and telescoping hypotheses hold uniformly in gain on a compact interval. Suppose also that \(R_\infty\) has a unique interior minimizer \(a^*\ne0\), and in a neighborhood of \(a^*\),
+\[
+ |R_\infty'(a)-R_\infty'(a^*)|\ge \kappa|a-a^*|,\qquad \kappa>0.
+\]
+If the given lemma applies to the conditional estimates above and yields \(\|R_L-R_\infty\|_{C^1}\le C/L\), uniform convergence and uniqueness put any minimizer \(a_L\) in that neighborhood for large \(L\). It is then interior, so \(R_L'(a_L)=0\). The derivative estimate gives
+\[
+\frac{|a_L-a^*|}{|a^*|}
+ \le \frac{C}{\kappa |a^*|L}.
+\]
+The counterexample shows why existence and drift consistency must be supplied before making this conclusion for the stated family.
+
+## 5. Plain Adam, two steps, and the next step
+
+**Proved.** For plain Adam, \(|x-\bar x|\le hD\) gives
+\[
+|\operatorname{sgn}x-\operatorname{sgn}\bar x|
+ \le 2{\bf1}_{\{|x|\le hD\}}.
+\]
+The stated conditional small-ball bound yields a weak weighted estimate \(2h\,\mathbb E[\kappa(D)D]\), or \(2h\,\mathbb E[\kappa(D)D^2]\) when the multiplier carries an additional \(D\). The latter moment also suffices for the former bound if \(D\ge1\) and the hypothesis is imposed for that \(D\). Without such a condition, take \(D\) uniform on \((0,1)\), \(x\mid D\) uniform on \([-D^2,D^2]\), \(T=1\), and \(\bar x=x+hD\). Then \(\kappa(D)=D^{-2}\), but the expected sign change is \(h+h\log(1/h)\). Even with \(D=1\) and \(x\) uniform on \([-1,1]\), the \(L^2\) sign change is \(\sqrt{2h}\). A plain-Adam extension should therefore use a weighted weak bound in place of the smoothed optimizer’s strong \(L^2\) bound.
+
+**Proved.** At \(T=2\) the smoothed optimizer itself remains Lipschitz in the two gradient arguments. An update of the form \((c_1x_1+c_2x_2)/\sqrt{\epsilon^2+d_1x_1^2+d_2x_2^2}\), with \(d_i>0\), has size at most \(\|(c_i/\sqrt{d_i})_i\|_2\) and Lipschitz constant at most that number times \(\max_i\sqrt{d_i}/\epsilon\). Both facts follow by differentiating the radial map \(z\mapsto z/\sqrt{\epsilon^2+\|z\|^2}\). The floor argument extends by summing the two bounded matrix steps. The second training adjoint, however, is already a trained adjoint. The conditional Gaussian calculation for the first gradients no longer applies to it.
+
+**Heuristic.** The most valuable next step is to fix a convergent joint empirical law for the frozen embeddings and prove a deterministic recursion for the cavity context appearing in the exact drift formula, including its gain derivative. This would address the obstruction to d6 at \(T=1\). For \(T=2\), the corresponding estimate to establish is the change of the *second training gradients* in a moment norm strong enough to apply the two-gradient optimizer bound.

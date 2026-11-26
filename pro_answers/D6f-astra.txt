@@ -1,0 +1,188 @@
+**Proved.** At sufficiently small gain, both the executed stack and every one-layer cavity have a positive RMS floor with exponentially high probability. At \(T=1\), one can also prove an \(O(1/L)\) bound for the change in every retained Adam update, the trained forward stream, and a retained layer’s executed increment. The Gaussian independence needed for this argument holds for the **initial backward pass**. It does not carry over to the **trained suffix covector**.
+
+**Proved.** There are two qualifications to the proposed theorem. If the Gaussian head variance may depend on depth, as the initialization literally permits, there is an in-model counterexample to \(K_S=O(1/L)\). I give it below. If a common fixed head variance is intended, that counterexample drops out. Even with a standard Gaussian head, the stated data assumptions permit a flat limiting risk, so they cannot imply a relative-error theorem for an identified optimal gain.
+
+### 1. Conditioning and an executed-path floor
+
+**Proved.** Write \(\rho(x)=\|x\|_2/\sqrt n\), \(A_\ell=W^{(1)}_\ell\), \(B_\ell=W^{(2)}_\ell\), \(\phi=\tanh\), and \(g=|a|\). Couple the cavity by replacing block \(k\) by the identity, keeping the coefficient \(a/L\) in the remaining blocks, and recomputing the training step. A precise leave-one-layer conditional size is
+\[
+ \mathcal F_{-k}=\sigma\bigl(w,(A_j,B_j)_{j\ne k},\text{data}\bigr),
+ \qquad
+ K_{X,k}=\left(\mathbb E\!\left[\rho(X-X^{(-k)})^2
+                   \mid\mathcal F_{-k}\right]\right)^{1/2}.
+\]
+For an unscaled branch \(V=B^+\phi(A^+N(x))\), compare a retained block in the two runs. At the deleted index itself, a cavity comparison requires a **probe** that evaluates the same local Gaussian pair on cavity inputs. Literally deleting its output compares \(V\) to zero and defines a different quantity. If “increment” includes \(a/L\), multiply the branch bounds below by \(g/L\).
+
+**Proved.** Put \(U=8\), \(B=8\sigma_2\), and \(m=r_0-g(B+\eta)\). If \(m>0\), then
+\[
+ \Pr\!\left\{\min_{\substack{\text{all examples, depths,}\\
+                  \text{initial, trained, and cavity paths}}}\rho(x)<m\right\}
+ \le 4L\exp\!\big[-(8-2\log9)n\big].
+ \tag{1}
+\]
+In particular, \(g\le r_0/[2(B+\eta)]\) gives the floor \(r_0/2\).
+
+*Proof.* Every entry of either hidden update has magnitude at most \(\eta/n\). Consequently its Frobenius and operator norms are at most \(\eta\), for every realization of the gradients. On the event
+\[
+ E=\{\max_\ell\|A_\ell\|_{\rm op}\le U,\quad
+          \max_\ell\|B_\ell\|_{\rm op}\le B\},
+\]
+every trained branch has RMS at most \(B+\eta\), since \(|\tanh|\le1\). Summing the \(L\) residual steps puts each state in the ball of RMS radius \(g(B+\eta)\) around its embedding. Deleting any block preserves the bound. These balls are convex, so the same floor holds on line segments used to compare two paths for the same example.
+
+For the probability estimate, a \(1/4\)-net of the Euclidean unit sphere has at most \(9^n\) points by the disjoint-ball volume bound. Approximating both unit vectors in a bilinear form gives \(\|G\|_{\rm op}\le2\max_{u,v\text{ in net}}|u^\top Gv|\). For entries \(N(0,s^2/n)\), each such form is \(N(0,s^2/n)\). A union bound at threshold \(4s\) proves (1). The sharper choices \(U=3\), \(B=3\sigma_2\) follow from the standard Gaussian singular-value inequality, with failure probability at most \(2Le^{-n/2}\). [Vershynin, Theorem 2.6](https://www.math.uci.edu/~rvershyn/papers/rv-ICM2010.pdf)
+
+**Proved.** Equation (1) supplies a positive floor for the derivatives in (H). An inverse-moment bound on the exceptional event is a stronger assertion. Indeed, a probability bound at a single threshold \(m\) gives no bound on the integral \(\int_0^m t^{-p-1}\Pr\{\min\rho<t\}\,dt\) needed for a negative \(p\)-th moment. This distinction matters for an untruncated \(L^2\) estimate of a covector containing \(DN\).
+
+### 2. What the one-step cavity argument proves
+
+**Proved.** Suppose \(w_i\sim N(0,\tau^2)\) with fixed \(\tau\), the training label is \(y\), the loss is \((f-y)^2/2\), and \(m>0\). Then, in the width-first sense,
+\[
+ K_{V_j,k}\le C_Vh+o_P(1)\qquad (j\ne k).
+ \tag{2}
+\]
+The trained forward-state difference has the same bound with a constant \(C_X\). Here and below the remainder tends to zero as \(n\to\infty\) for each fixed \(L\), and the displayed constants are independent of \(L\). The proof also gives the same-weights probe version of (2).
+
+*Proof.* The following constants make the dependence explicit. Let \(d_i=\|\phi^{(i)}\|_\infty\) for \(i=1,2\), and set
+\[
+ b=\frac{BUd_1}{m},\qquad H=e^{gb},\qquad F=gBH,\qquad P=H/m.
+\]
+On \(E\), deleting the block introduces an initial-stream error of at most \(gBh\). Every subsequent block has Lipschitz constant at most \(1+ghb\) on the comparison ball. Thus
+\[
+ \max_\ell\rho(x_\ell-x_\ell^{(-k)})\le Fh. \tag{3}
+\]
+
+Use the normalized Hilbert–Schmidt norm \(|M|_{\rm HS}=\|M\|_F/\sqrt n\). The initial residual-branch derivative is
+\[
+ C_\ell=B_\ell D_\ell A_\ell DN(x_\ell),\qquad
+ D_\ell=\operatorname{diag}\phi'(A_\ell N(x_\ell)).
+\]
+At a retained layer, (3) gives
+\[
+ |\Delta C_\ell|_{\rm HS}\le Jh,\qquad
+ J=\frac{BU F(d_2U+3d_1)}{m^2}.
+\]
+Indeed, \(|\Delta D_\ell|_{\rm HS}\le d_2UFh/m\), and the given Hessian bound gives \(\|\Delta DN(x_\ell)\|_{\rm op}\le3Fh/m^2\). At the deleted layer, the difference of the full residual Jacobians is at most \(ghb\) in operator norm.
+
+Let \(H_\ell\) denote the initial suffix Jacobian including final normalization, so the readout adjoint is \(H_\ell^\top w\). Telescoping the product of residual Jacobians gives
+\[
+ \|H_\ell\|_{\rm op}\le P,\qquad
+ |\Delta H_\ell|_{\rm HS}\le Qh,\qquad
+ Q=H\left(\frac{3F}{m^2}+\frac{g}{m}(b+J)\right).
+ \tag{4}
+\]
+For the second inequality, the final-normalization difference contributes \(3HFh/m^2\). The deleted factor contributes \(Hghb/m\). The other \(L-1\) factors each contribute at most \(HghJh/m\).
+
+The choice of Hilbert–Schmidt norm is essential. Conditional on **all initial hidden matrices**, any initial adjoint difference \(M w\) satisfies
+\[
+ \mathbb E_w\rho(Mw)^2=\tau^2|M|_{\rm HS}^2,\qquad
+ \operatorname{Var}_w(\rho(Mw)^2)
+ =\frac{2\tau^4}{n^2}\operatorname{tr}[(M^\top M)^2].
+ \tag{5}
+\]
+Both identities follow by diagonalizing \(M^\top M\) and using the mean and variance of a squared standard Gaussian. The variance is \(O(1/n)\) for bounded operator norm. Thus (4) controls the actual initial backward difference in RMS, without an operator-norm Lipschitz estimate for the diagonal activation Jacobian.
+
+For completeness, the two scaled gradients \(nL\nabla_W\mathcal L\) have the form
+\[
+ a(f-y)(Mw)t^\top .
+\]
+For \(B_\ell\), the two factors are \(Mw=H_{\ell+1}^\top w\) and \(t=\phi(A_\ell N(x_\ell))\). For \(A_\ell\), they are \(Mw=D_\ell B_\ell^\top H_{\ell+1}^\top w\) and \(t=N(x_\ell)\). In both cases \(\rho(t)\le1\), and the preceding bounds give
+\[
+\begin{split}
+ \|M\|_{\rm op}&\le P_*=\max(1,d_1B)P,\\
+ |\Delta M|_{\rm HS}&\le Q_*h,\qquad
+ Q_*=\max(1,d_1B)Q+d_2UFBP/m,\\
+ \rho(\Delta t)&\le d_*h,\qquad d_*=(1+d_1U)F/m.
+\end{split}
+\]
+Conditional on the hidden matrices, the initial prediction has variance \(\tau^2/n\), including in the cavity. Use (5), the \(1/\epsilon\) Lipschitz bound for the **scaled** Adam map, and \(\|uv^\top/n\|_F=\rho(u)\rho(v)\). Expanding the difference of the two outer products gives, for either retained weight,
+\[
+ \|\Delta W^+_{\rm full}-\Delta W^+_{\rm cav}\|_{\rm op}
+ \le C_Wh+o_P(1),\qquad
+ C_W=\frac{\eta g|y|\tau}{\epsilon}(Q_*+P_*d_*).
+ \tag{6}
+\]
+Here the quantities on the left are the training updates. At a retained layer the initial weights agree. The terms containing the initial predictions are \(o_P(1)\) at fixed \(L\). The same calculation applies to a probe using the cavity state and adjoint at its insertion point.
+
+Finally put
+\[
+ b_+=\frac{(B+\eta)(U+\eta)d_1}{m},\qquad D_+=1+(B+\eta)d_1 .
+\]
+At a retained layer the trained branch difference is bounded by \(b_+\) times the input difference plus \(D_+C_Wh+o_P(1)\). The deleted residual step costs at most \(gh(B+\eta)\). Iterating the resulting scalar inequality proves the claimed bounds with
+\[
+ C_X=g e^{gb_+}(B+\eta+D_+C_W),\qquad
+ C_V=b_+C_X+D_+C_W .
+\]
+To pass to the stated conditioning, the branch RMS is always bounded by \(\|B_j\|_{\rm op}+\eta\), including off \(E\). The forward displacement has the analogous bound obtained by summing over layers. The Gaussian net bound gives uniform fourth moments in \(n\) at fixed \(L\). Consequently the squared excess above each displayed bound tends to zero in \(L^1\). Its conditional expectation given \(\mathcal F_{-k}\) tends to zero in probability by Markov’s inequality. Conditional Minkowski now gives (2). This last step uses the order of limits. It supplies no joint-limit rate merely from \(n\gg L\). \(\square\)
+
+### 3. The cavity mean can be computed exactly
+
+**Proved.** There is a finite-width formula for the one-layer cavity mean. It includes a contribution from training the first matrix, even though the initial second matrix is centered.
+
+*Proof.* Condition on the cavity environment. Write \(u\) for the normalized initial training input to the probe, \(v\) for its normalized trained test input, \(p\) for the initial training readout adjoint at its output, and \(c=a(f_{\rm cav}-y)\). All four are independent of the probe pair \((A,B)\). Put \(\psi(t)=t/\sqrt{t^2+\epsilon^2}\). For one hidden neuron let
+\[
+ U_0=A_{j:}u,\qquad Z=A_{j:}v,\qquad Y=B_{:j}^{\top}p,
+ \qquad
+ G=\phi\!\left(Z-\eta\langle v,\psi(cY\phi'(U_0)u)\rangle_n\right).
+\]
+The pair \((U_0,Z)\) is standard bivariate Gaussian with correlation \(\langle u,v\rangle_n\), and \(Y\) is independent Gaussian with variance \(\sigma_2^2\rho(p)^2\). The conditional mean of the unscaled trained branch is
+\[
+ \boxed{\displaystyle
+ b_i=\sigma_2^2p_i\,\mathbb E[\partial_Y G]
+          -\eta\,\mathbb E[\psi(cp_i\phi(U_0))G].}
+ \tag{7}
+\]
+Indeed, the \(j\)-th contribution to its \(i\)-th coordinate is
+\((B_{ij}-\eta\psi(cp_i\phi(U_0))/n)G\). Gaussian integration by parts gives \(\mathbb E[B_{ij}G]=\sigma_2^2p_i\,\mathbb E[\partial_YG]/n\). Summing the \(n\) identical expectations proves (7), also when \(p=0\) by direct substitution. \(\square\)
+
+**Proved.** Formula (7) identifies the local averaging kernel. Identifying it with a particular deterministic comparison trajectory additionally requires limits for its cavity inputs, including \(\langle v,\psi(tu)\rangle_n\). A lower bound on embedding RMS alone does not even require an embedding overlap to converge. For example, \(u=\mathbf1\) and \(v=(-1)^n\mathbf1\) both have unit RMS and their overlap alternates. No comparison dynamics specifying the necessary input laws are given in the question.
+
+### 4. The trained suffix and a counterexample
+
+**Proved.** The step from (4) to (5) cannot be repeated with trained Jacobians. For example, \(M(w)=ww^\top/\|w\|_2^2\) has \(|M|_{\rm HS}=n^{-1/2}\) and \(\rho(Mw)=\rho(w)\to\tau\). In the actual trained suffix, the term requiring an estimate is
+\[
+ \big(\phi'(\hat z)-\phi'(\hat z^{(-k)})\big)
+ \odot\big((B^+)^\top\hat p\big),
+ \tag{8}
+\]
+where \(\hat p\) is a trained test adjoint. RMS bounds on the two factors do not control their product in RMS. Taking both factors equal to \(\sqrt n\,e_1\) proves that fact. These examples identify the gap in the proposed proof. Neither is a stack counterexample.
+
+**Proved — stack counterexample if the head law is allowed to vary with \(L\).** Choose fixed \(\sigma_2>0\), a fixed nonzero small gain satisfying (1), embeddings of unit RMS, training label zero, and held-out label one. At depth \(L\), take independent \(w_i\sim N(0,L^4)\), independent of the stack. Use the terminal test covector, the suffix consisting of final RMSNorm and readout, and delete a preceding block. Then \(K_S\) is bounded below by a positive constant in the iterated limit.
+
+*Proof.* Write \(\tau_L=L^2\). At each fixed \(L\), the initial training prediction is \(O_P(\tau_L/\sqrt n)\). With zero training label, each hidden update tends to zero in operator norm. This follows directly from the scaled gradient factorization above and \(|\psi(t)|\le |t|/\epsilon\). The ordinary CompleteP head step with fixed base learning rate and positive base smoothing also tends to zero in RMS, since its scaled gradient is \(fN(x_{\rm out})\). Thus at fixed \(L\) the trained test states differ from the initial test states by \(o_P(1)\) in RMS, in both runs. This is smoothed Adam, and the finite-width training residual is nonzero almost surely.
+
+Let \(q=\mathbb E[\tanh^2 Z]\) for \(Z\sim N(0,1)\), and \(d=a^2\sigma_2^2q>0\). At fixed \(L\), the terminal RMS in the full and deleted stacks tends respectively to
+\[
+ r_L=\sqrt{1+Ld/L^2},\qquad r_L^-=\sqrt{1+(L-1)d/L^2}.
+\]
+To verify this, conditional on the input of a fresh initial block, \(A_\ell N(x)\) has independent standard Gaussian entries. Conditional on their activations, the output of \(B_\ell\) has independent centered Gaussian coordinates with variance converging to \(\sigma_2^2q\). Its normalized inner product with the incoming state tends to zero. Induction gives the two formulas.
+
+Now \(DN(x)w=(w-N(x)\langle N(x),w\rangle_n)/\rho(x)\). At fixed \(L\), the projection coefficient tends to zero for the initial test state by head independence. The \(o_P(1)\) trained-state and head changes preserve this conclusion. Hence
+\[
+ \rho(S-S^{(-k)})\ \xrightarrow[n\to\infty]{P}\
+ \tau_L\left|\frac1{r_L}-\frac1{r_L^-}\right|
+ =\frac{d}{r_Lr_L^-(r_L+r_L^-)}
+ \ \xrightarrow[L\to\infty]{}\ \frac d2 .
+\]
+For the squared-loss covector the limiting multiplier is \(-1\), giving the same result. The lower bound also holds for conditional \(L^2\). For fixed \(L\), the probability of exceeding half the displayed limit tends to one. By the tower property its conditional probability tends to one in probability as well. \(\square\)
+
+**Conjecture — common fixed head variance.** With a single depth-independent Gaussian head law, fixed data with appropriate limiting empirical laws, and small fixed gain, the trained \(K_S=O(h)\) estimate is plausible. The preceding depth-dependent example does not refute it. The most valuable next step is to prove a leave-one-hidden-neuron estimate for (8), retaining the dependence between the trained test adjoint and the corresponding column of \(B\). A sufficient target is a uniform conditional fourth-moment bound for the two factors \((\hat z-\hat z^{(-k)})/h\) and \((B^+)^\top\hat p\), averaged over the hidden-neuron index. Cauchy–Schwarz would then give the missing \(O(h)\) product estimate.
+
+### 5. d6, plain Adam, and a second training step
+
+**Proved.** Even with \(\tau=1\) and convergent embedding laws, the stated assumptions do not ensure an identifiable optimal gain. Take the zero training label from the preceding proof. For every fixed \(L\) and every gain in the small-gain interval, the updates vanish in the width limit and the held-out prediction tends to zero. The squared test loss therefore has the same limiting value for every such gain. Convergence also holds in expectation since the trained prediction is bounded in magnitude by \(\rho(w)+\eta_{\rm head}\), which has bounded fourth moment. The limiting risk is flat on that interval.
+
+**Proved, conditional on the additional hypotheses.** If the two cavity bounds hold in the sense required by the supplied lemma, its moment hypotheses hold, and (7) matches the specified deterministic comparison dynamics, the given lemma yields the \(O(h)\) \(C^1\) risk estimate. For an interior optimum with \(\kappa>0\) and \(a^*\ne0\), its stated optimizer inequality gives
+\[
+ \frac{|a_L-a^*|}{|a^*|}\le \frac{C}{\kappa |a^*|L}.
+\]
+This follows by division. The flat-risk example shows why positive \(\kappa\) is a substantive hypothesis. Thus an unconditional d6 relative-error theorem does not follow for the setting in the question.
+
+**Proved — plain Adam.** If \(|\delta x|\le hD\), a sign change requires \(|x|\le hD\). The proposed weighted small-ball hypothesis therefore gives
+\[
+ \mathbb E\!\left[|T|\,|\delta x|\,
+       |\operatorname{sgn}(x+\delta x)-\operatorname{sgn}(x)|\right]
+ \le 2h^2\mathbb E[\kappa(D)D^2].
+\]
+This follows by conditioning on \(D\) and using the hypothesis at radius \(hD\). It controls a weighted Taylor remainder. It does not give an \(O(h)\) raw \(L^2\) sign difference. For \(x\) uniform on \([-1,1]\) and \(\delta x=h\in(0,1)\), the squared sign difference has expectation \(2h\).
+
+**Proved — \(T=2\).** The pathwise floor proof extends whenever the two hidden steps have entrywise bounds \(c_1\eta/n,c_2\eta/n\), by replacing \(\eta\) in (1) by \((c_1+c_2)\eta\). This is the triangle inequality applied to the two matrix updates. The second backward pass already uses head-dependent trained matrices, so identity (5) no longer applies to it. A two-step cavity theorem requires control of that backward pass as well as the optimizer’s two-step state.

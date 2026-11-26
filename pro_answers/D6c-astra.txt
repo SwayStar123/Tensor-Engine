@@ -1,0 +1,324 @@
+**Proved.** Independence across layers is insufficient for the proposed \(O(1/L)\) law. There is a width-uniform, one-step, plain-Adam counterexample with bounded data, a bounded \(C^\infty\) activation, and a **nondegenerate limiting risk minimum**. Its expected held-out hypergradient at that minimum, the displacement of its trained optimum, and the error in its selected \(m=s/d\) are all \(\Theta(L^{-1/2})\). The example uses correlations among entries *within* a layer. The obstruction survives taking width to infinity first.
+
+**Proved.** Two more specific conclusions hold for Gaussian matrices. First, the literal second variation in a layer’s raw initialization fails for the diagonal write statistic, even in signed expectation. Second, there is a positive \(T=1\) result for Gaussian first matrices and zero-initialized second matrices. In that model, plain Adam trains the residual writes, and replacing a whole trained write **together with its squared norm** costs \(O(L^{-2})\) for the expected hypergradient and both write statistics, uniformly in width. The width-limit model satisfies R2 at a nondegenerate optimum.
+
+I give the counterexample first because it identifies a necessary restriction on any theorem for ordinary Gaussian initialization.
+
+## 1. A one-step counterexample at a nondegenerate optimum
+
+**Proved.** Use \(c=a/L\), gain-free RMSNorm, and the width gauge in which a head is \(n^{-1}w^\top N(h)\). Hidden matrices have learning rate \(\eta/n\) and outside-root Adam epsilon \(\epsilon/(nL)\). Embedding and head parameters have learning rate \(\eta\) and epsilon \(\epsilon/n\). These are the \(\alpha=1\) width and depth factors in equations 38–40 of [Dey et al.](https://arxiv.org/html/2505.01618v4#A4.SS5). Write
+\[
+P(z)=\frac{z}{\epsilon+|z|}.
+\]
+At the first bias-corrected step, both \(\beta\)'s cancel for every \(\beta_1,\beta_2\in[0,1)\). An epsilon under the square root gives a different update function, although it can have the same depth scaling.
+
+### Network and exact training step
+
+Take \(n\) divisible by four. Write \(\langle f\rangle=n^{-1}\sum_i f_i\). Let \(e=\mathbf 1\), and choose \(v_1,v_2\in\{-1,1\}^n\) so that each of the four sign pairs occurs \(n/4\) times. Initialize the embedding to \(e\) and the two heads to \(v_1,v_2\). Let
+\[
+\xi_\ell=\mu+\sigma\zeta_\ell,\qquad
+\Pr(\zeta_\ell=1)=\Pr(\zeta_\ell=-1)=\tfrac12,\qquad
+S=\frac1L\sum_{\ell=1}^L\xi_\ell .
+\]
+The \(\zeta_\ell\) are independent. Choose \(0<\sigma<\mu<1/2\).
+
+Here is an explicit i.i.d. law on layer pairs. Let \(G_1,G_2\) be independent matrices with i.i.d. \(N(0,1/n)\) entries, freshly sampled per layer. With \(\Pi\) the orthogonal projection onto \(\operatorname{span}(e,v_1,v_2)\), set
+\[
+W^{(1)}=G_1(I-\Pi),\qquad
+W^{(2)}=G_2(I-ee^\top/n)+(\xi v_1+\mu v_2)e^\top/n,
+\qquad
+\phi(z)=1+\tanh^2 z .
+\]
+This choice makes the activation constant on the inputs visited in this example. The positive example in Section 3 uses the nonlinearity on the visited inputs.
+
+Use one training input with squared loss \(\frac12\sum_{j=1}^2(p_j-y)^2\). Use the same input with held-out target \((y-\gamma,y+\gamma)\), where \(\gamma>0\). Set
+\[
+a_*=1,\qquad D=\sqrt{1+2\mu^2},\qquad y=\mu/D .
+\]
+The training and validation data here are fixed. Expectations below are over initialization.
+
+**Proof of the reduction.** Every initial stream belongs to \(\operatorname{ran}\Pi\). Thus \(W^{(1)}N(h)=0\), \(\phi(0)=1\), and \(\phi'(0)=0\). Each initial unscaled write is \(\xi_\ell v_1+\mu v_2\), and its stream Jacobian vanishes. Define
+\[
+h=e+a(Sv_1+\mu v_2),\quad d=\sqrt{\langle h^2\rangle},\quad
+k=h/d,\quad p_j=\langle v_j k\rangle,\quad r_j=p_j-y,
+\quad t_j=(v_j-p_j k)/d .
+\]
+Then \(t_{j,i}/n=\partial p_j/\partial h_i\). Put \(q=r_1t_1+r_2t_2\). The embedding gradient is \(q_i/n\), each second-matrix gradient is \(a q_i/(nL)\), and the \(j\)-th head gradient is \(r_j k_i/n\). The first-matrix gradients vanish. Consequently the exact post-update stream, heads, and predictions are
+\[
+\begin{aligned}
+h^+&=h-\eta P(q)-a\eta P(aq),\\
+w_j^+&=v_j-\eta P(r_jk),\\
+p_j^+&=\langle w_j^+N(h^+)\rangle .
+\end{aligned} \tag{1}
+\]
+All operations preserve vectors constant on each of the four sign classes. Those vectors form a four-dimensional space, but \(P(q)\) need not belong to \(\operatorname{ran}\Pi\). To ensure the **post-update** first matrices annihilate these vectors as well, take \(\Pi\) in the definition of \(W^{(1)}\) to project onto the full four-class space, equivalently \(\operatorname{span}(e,v_1,v_2,v_1v_2)\). With this choice every intermediate post-update stream stays in that space, which proves (1) exactly. The displayed initialization law with this enlarged \(\Pi\) is the one used below.
+
+Let \(F(a,S)\) be the held-out loss computed by (1). Then \(R_L(a)=\mathbb E F(a,S)\) and \(R_\infty(a)=F(a,\mu)\). Take, for example,
+\[
+\mu=\tfrac14,\quad \sigma=\tfrac18,\quad
+\epsilon=1,\quad \eta=\tfrac1{20},\quad \gamma=\tfrac1{10}.
+\tag{2}
+\]
+On \(0.8\le a\le1.2\), the post-update RMS is at least \(1-\eta(1+a)>0\). Every formula is therefore uniform in \(n\); in fact it is identical at every such width. ∎
+
+### The hypergradient defect
+
+**Proved.** The leading correction is
+\[
+\boxed{\displaystyle
+R_L'(1)-R_\infty'(1)
+=K\sigma\sqrt{\frac{2}{\pi L}}+O(L^{-1}),\qquad
+K=\frac{2\gamma\eta\mu}{\epsilon^2D^3}
+\left(\frac{1+6\mu^2}{D^6}+\frac{4\mu^2}{D^{10}}\right)>0 .}
+\tag{3}
+\]
+In particular, a mean-zero perturbation of one layer need not have an \(O(L^{-2})\) weak cost. Starting with all layer marks at their means and randomizing just one gives a hypergradient change \(K\sigma/L+O(L^{-2})\) in expectation.
+
+**Proof.** At \(a=1,S=\mu\), both training residuals vanish. Their derivatives there are
+\[
+r_{1,a}=r_{2,a}=\lambda=\mu/D^3,\qquad
+r_{1,S}=b_1=(1+\mu^2)/D^3,\qquad
+r_{2,S}=b_2=-\mu^2/D^3 .
+\]
+The derivative of the optimizer is
+\[
+P'(z)=\epsilon^{-1}-2\epsilon^{-2}|z|+O(z^2).
+\]
+Write \(s=S-\mu\). Replacing \(P\) in (1) by \(z/\epsilon\) gives a smooth function of \((a,S)\). At \(a=1\) the change in the trained parameters from this substitution is \(O(s^2)\). The change in their \(a\)-derivatives has a term proportional to \(|s|\). Applying the displayed formula for \(P'\) to the two heads and then to the embedding and hidden matrices gives
+\[
+F_a(1,\mu+s)=F_a(1,\mu)+A s+K|s|+O(s^2)
+\tag{4}
+\]
+for some \(A\). More explicitly, because the held-out residual at the crossing is \((\gamma,-\gamma)\), the coefficient divided by \(2\gamma\eta\lambda/\epsilon^2\) is
+\[
+(|b_1|-|b_2|)\langle |k|^3\rangle
++2\left\langle (t_1^2-t_2^2)\,|b_1t_1+b_2t_2|\right\rangle .
+\tag{5}
+\]
+The factor 2 in the second term counts the embedding and residual-matrix contributions at \(a=1\). Terms from differentiating the outside factor \(a\) in (1) change by \(O(s^2)\).
+
+For the first term of (5), \(k=(1+\mu(v_1+v_2))/D>0\), giving \((1+6\mu^2)/D^6\). Only the classes \(v_2=-v_1\) contribute to the second term. There,
+\[
+t_1^2-t_2^2=-4v_1\mu/D^4,\qquad
+b_1t_1+b_2t_2=v_1/D^2-\mu/D^6 .
+\]
+Averaging the two classes gives \(4\mu^2/D^{10}\) including the factor 2. This proves (4) with the stated \(K\).
+
+Now \(\mathbb E s=0\), \(\mathbb E s^2=\sigma^2/L\), and
+\[
+\mathbb E|s|=\sigma\sqrt{2/(\pi L)}+O(L^{-3/2}).
+\]
+The last identity follows by summing the symmetric binomial law, which gives
+\(\mathbb E|\sum_{\ell=1}^L\zeta_\ell|
+=L\,2^{1-L}\binom{L-1}{\lfloor(L-1)/2\rfloor}\), and applying Stirling’s formula. The local remainder in (4) suffices because the variables have compact support and the probability outside any fixed neighborhood is \(O(1/L)\) by the second-moment bound. Taking expectations proves (3). Taking \(s=\pm\sigma/L\) proves the one-layer assertion. ∎
+
+### The minimum and the d6 consequence
+
+**Proved.** On a sufficiently small fixed compact interval \(I\) about 1, \(R_\infty\) has a unique nondegenerate minimum at 1. Every minimizer \(a_L\) of \(R_L\) on \(I\) satisfies
+\[
+|a_L-1|=\Theta(L^{-1/2}),\qquad
+|m_L^*-m_\infty^*|=\Theta(L^{-1/2})
+\tag{6}
+\]
+when the write statistics are averaged over initialization before forming \(m\).
+
+**Proof.** At \(S=\mu\), swapping \(v_1\) and \(v_2\) preserves the network equations and exchanges the heads. Both trained predictions equal a function \(p^+(a)\). Hence
+\[
+R_\infty(a)=(p^+(a)-y)^2+\gamma^2 .
+\]
+At 1, \(p^+=y\). Differentiating (1), using \(\langle k^2\rangle=1\) and \(\langle t_1(t_1+t_2)\rangle=D^{-4}\), gives
+\[
+(p^+)'(1)=\lambda\left[1-\frac{\eta}{\epsilon}(1+2D^{-4})\right]>0
+\]
+for (2). The function \(p^+\) is \(C^1\) and piecewise analytic near 1 with bounded one-sided second derivatives. This follows directly from (1) on the four sign classes. Squaring the vanishing residual gives a \(C^2\) risk there with \(R_\infty''(1)=2((p^+)'(1))^2>0\).
+
+On the compact parameter rectangle, \(F_a\) is jointly Lipschitz because \(P\in C^{1,1}\) and the RMS denominator is bounded below. Thus
+\(\|R_L'-R_\infty'\|_\infty=O(\mathbb E|s|)=O(L^{-1/2})\), and the Lipschitz constants of \(R_L'\) in \(a\) are uniformly bounded. Uniform convergence puts all minimizers in the interior for large \(L\). The lower curvature bound for \(R_\infty\) gives \(|a_L-1|=O(L^{-1/2})\). Conversely, \(R_L'(a_L)=0\), the uniform Lipschitz bound, and (3) give \(|a_L-1|\ge cL^{-1/2}\).
+
+For the writes, put \(M=S v_1+\mu v_2-\eta P(aq)\) and \(D_E=\langle(e-\eta P(q))^2\rangle\). Directly from the layer updates,
+\[
+s_L^2=\frac{a^2\langle M^2\rangle}{D_E},\qquad
+d_L^2=\frac{\langle M^2\rangle+\sigma^2-(S-\mu)^2}{D_E}.
+\tag{7}
+\]
+Indeed, the empirical variance of the layer marks is exactly \(\sigma^2-(S-\mu)^2\). Both right sides are \(C^{1,1}\) functions of \(S\), uniformly in \(a\). Taylor’s inequality and \(\mathbb E s=0\) bound their expected errors from evaluation at \(S=\mu\) by \(O(L^{-1})\). They are strictly positive near the limiting optimum.
+
+At \(S=\mu\) the limiting ratio is \(m_\infty(a)=a B/\sqrt{B^2+\sigma^2}\), where \(B^2=\langle M^2\rangle\). At 1, \(B=\sqrt{2}\mu\). From \(M_a=-(\eta/\epsilon)\lambda(t_1+t_2)\) and \(\langle(v_1+v_2)(t_1+t_2)\rangle=2/D^3\), one obtains
+\[
+m_\infty'(1)=m_\infty(1)
+\left[1-\frac{\eta}{\epsilon D^6}\frac{\sigma^2}{2\mu^2+\sigma^2}\right]>0.
+\]
+The \(O(L^{-1})\) write errors at a fixed \(a\) are therefore smaller than the change caused by the optimizer displacement. This proves (6). R1 then converts it directly into a relative transfer error against infinite depth. R2 itself remains valid as a conditional implication. ∎
+
+**Proved.** The small-gradient issue occurs at the width- and depth-correct scale. The rescaled hidden gradients are \(nL g_i=a q_i\). At \(a=1\) and even \(L\), **all** of them vanish on \(S=\mu\), an event of probability \(2^{-L}\binom{L}{L/2}\asymp L^{-1/2}\). Thus even a window of radius \(1/L\) in rescaled units contains expected coordinate mass at least of order \(L^{-1/2}\). Equations (3)–(5) prove that this mass is accompanied by a nonvanishing hypergradient effect.
+
+**Proved.** For the constants (2), the coefficient of \(L^{-1/2}\) in (3) is approximately \(0.00023078\). At small depths the remainder matters. The exact answer at any depth is the finite sum
+\[
+R_L'(1)=2^{-L}\sum_{j=0}^L\binom Lj
+F_a\!\left(1,\mu+\sigma(2j/L-1)\right).
+\]
+Substitution in (1) gives \(0.0031040,\ 0.0015787,\ 0.0008100\) at \(L=2,4,8\), respectively. An exponent alone gives a poor estimate at those base depths.
+
+## 2. A separate obstruction for ordinary i.i.d. Gaussian matrices
+
+**Proved.** Even if both hidden matrices have independent \(N(0,1/n)\) entries, the expected raw-initialization Taylor remainder of \(d_L^2\) under one layer replacement can be at least
+\[
+\frac{2}{L}\,\mathbb E\tanh^2 Z,\qquad Z\sim N(0,1).
+\tag{8}
+\]
+This obstruction also applies with a smooth optimizer.
+
+**Proof.** Use \(\phi=\tanh\), a fixed embedding of RMS one, a zero-initialized head, and one squared-loss training step with target 1. The head trains. The hidden and embedding gradients vanish at this step. Interpolate the **last** pair of hidden matrices linearly between its draw and an independent draw, with interpolation parameter \(t\). Its input is independent of this pair and has RMS one after normalization. Each interpolated matrix has entry variance \(v(t)/n\), where \(v(t)=(1-t)^2+t^2\). Conditioning first on the input and first matrix, the last summand’s expected contribution to \(d_L^2\) is exactly
+\[
+J(t)=\frac{v(t)}{L}\mathbb E\tanh^2(\sqrt{v(t)}Z).
+\]
+The other summands are constant. Now \(J(1)=J(0)\), whereas
+\[
+-J'(0)=\frac2L\mathbb E\!\left[\tanh^2 Z+
+Z\tanh Z\,\operatorname{sech}^2 Z\right]\ge \frac2L\mathbb E\tanh^2Z .
+\]
+Differentiation is justified by Gaussian integrability. This is the signed mean Taylor remainder, proving (8) at every width. ∎
+
+**Proved.** A swap of two identically distributed layers has zero *unexpanded* mean difference by exchangeability. Equation (8) shows why that identity cannot establish the required Taylor estimate. For a weak replacement proof, the comparison layer must retain the local second moment of the write. Replacing a random write by its mean inside a squared norm loses its variance at order \(1/L\).
+
+## 3. A positive plain-Adam result with nonlinear trained writes
+
+**Proved.** The following restricted real MLP satisfies a uniform one-layer weak replacement bound for \(R_L'\), \(s_L^2\), and \(d_L^2\). Take one training example, one Adam step, \(\phi=\tanh\), i.i.d. \(N(0,1/n)\) first matrices, and zero-initialized second matrices. Use the same width gauge as in Section 1. Let \(e=\mathbf 1\), let \(v\) be balanced Rademacher signs, initialize the embedding and single head to \(e,v\), and train on target 1. The held-out target \(y_v\) can be any fixed real number. All three parameter groups have positive learning rates.
+
+**Proof of the exact trained recursion.** Initially the prediction is zero. Put \(b=\eta/(1+\epsilon)\). The updated embedding is \(e+bv\), and the updated head is \(v+be\). For a row of a first matrix, let \(Z=W_i^{(1)}e\), \(Y=W_i^{(1)}v\). These are independent standard normals. The second-matrix update is exactly
+\[
+(W^{(2)+}_\ell)_{ij}=\frac{\eta}{n}v_i P(a\tanh Z_{\ell j}).
+\]
+The first matrices have zero gradient at this step. Every trained stream is \(e+xv\). Define
+\[
+\begin{aligned}
+u_{\ell,n}(a,x)&=\frac{\eta}{n}\sum_{j=1}^n P(a\tanh Z_{\ell j})
+ \tanh\!\left(\frac{Z_{\ell j}+xY_{\ell j}}{\sqrt{1+x^2}}\right),\\
+x_0&=b,\qquad x_{\ell+1}=x_\ell+L^{-1}a u_{\ell,n}(a,x_\ell),\\
+j_0&=0,\qquad j_{\ell+1}=j_\ell+L^{-1}u_{\ell,n}(a,x_\ell)^2 .
+\end{aligned} \tag{9}
+\]
+The fresh pairs in each layer are independent of the incoming \(x_\ell\). Direct substitution gives the three terminal observables
+\[
+R=\frac12\left(\frac{b+x_L}{\sqrt{1+x_L^2}}-y_v\right)^2,\qquad
+s^2=\frac{(x_L-b)^2}{1+b^2},\qquad d^2=\frac{j_L}{1+b^2}.
+\tag{10}
+\]
+In particular, the trained terminal feature inside the second \(\tanh\) depends on all preceding trained writes. ∎
+
+**Proved.** Write \(z=(a,x,j)\), \(\Delta=1/L\), \(V=(0,a u_{\ell,n},u_{\ell,n}^2)\), and \(\bar V_n=\mathbb E V\) at fixed incoming \(z\). Replacing one random map \(z\mapsto z+\Delta V(z)\) by \(z\mapsto z+\Delta\bar V_n(z)\), with a random prefix and a mean-map suffix, costs at most \(C\Delta^2\) in expected value **and in its \(a\)-derivative**, for every observable in (10). The constant is independent of \(n,L,\ell\).
+
+**Proof with constants.** Use the maximum norm on \(z\) and its induced derivative norms. Write \(a_-,a_+\) for the endpoints of \(I\), \(M_i=\|\phi^{(i)}\|_\infty\), and \(M=\max(1,M_0,\ldots,M_3)\). The following deliberately coarse constants suffice:
+\[
+\begin{aligned}
+B&=\max(a_+\eta M_0,\eta^2 M_0^2),\\
+b_g&=200\eta M
+  \bigl(1+\min(a_-^{-1},M_0/\epsilon)\bigr)^3
+  \left(\mathbb E(1+|Z|+|Y|)^6\right)^{1/2},\\
+K_0&=(a_++3)b_g+8b_g^2 .
+\end{aligned}
+\tag{11}
+\]
+Here \(\|V\|\le B\), and \(\mathbb E\|D^iV\|\le K_0\) for \(1\le i\le3\). To verify the latter, for fixed \(t=\phi(Z)\) and \(1\le i\le3\),
+\[
+|\partial_a^iP(at)|\le i!\min(a_-^{-1},M_0/\epsilon)^i.
+\]
+This includes \(t=0\), where the function of \(a\) is identically zero. The first three \(x\)-derivatives of \((Z+xY)/\sqrt{1+x^2}\) are bounded by \(1,3,15\) times \(|Z|+|Y|\), respectively, by writing \(x=\tan\theta\). The product and chain rules now bound each derivative through order three of a single summand of \(u\), including its factor \(\eta\), by the random envelope used in \(b_g\). Averaging cannot increase its \(L^2\) bound. Applying the product rule to \(a u\) and \(u^2\) and using Cauchy–Schwarz gives (11).
+
+Let \(P_i\) bound the \(i\)-th derivative of the chosen terminal function (10) on the reachable rectangle \(|x-b|\le a_+\eta M_0,\ 0\le j\le\eta^2 M_0^2\). Bounds for the derivatives of that function composed with any deterministic mean-map suffix are
+\[
+H_1=e^{K_0}P_1,\quad
+H_2=e^{2K_0}(P_2+K_0 H_1),\quad
+H_3=e^{3K_0}(P_3+3e^{K_0}K_0H_2+K_0H_1).
+\]
+Indeed, each step has first derivative bounded by \(1+\Delta K_0\) and second and third derivatives bounded by \(\Delta K_0\). Iterating the chain rule gives these inequalities using \((1+\Delta K_0)^L\le e^{K_0}\).
+
+For a suffix \(H\), put \(Y_1=z+\Delta V\), \(Y_0=z+\Delta\bar V_n\). Conditional centering and Taylor’s formula give
+\[
+|\mathbb E H(Y_1)-H(Y_0)|\le 2B^2H_2\Delta^2.
+\]
+For the derivative, expand \(DH(Y_1)\) about \(Y_0\). Its linear term cancels in expectation against \(I+\Delta D\bar V_n\). The remaining covariance is
+\(\Delta\,\mathbb E[(DH(Y_1)-DH(Y_0))(DV-D\bar V_n)]\).
+Hence the derivative with respect to the incoming state is bounded by
+\[
+\bigl[2B^2H_3(1+K_0)+4BK_0H_2\bigr]\Delta^2 .
+\]
+Finally, independence of each fresh layer bounds the expected norm of the incoming \(a\)-tangent by \((1+\Delta K_0)^L\le e^{K_0}\). Multiplication gives the claimed hypergradient bound. This proof centers the entire vector \(V\), including \(u^2\). ∎
+
+**Proved.** The active hidden gradients in (9) satisfy a width-uniform small-ball estimate. Indeed \(|nL g_{ij}|=a|\tanh Z_j|\), so for \(r\le a_-/2\),
+\[
+\Pr(|nL g_{ij}|\le r)
+\le \sqrt{2/\pi}\,\operatorname{arctanh}(r/a_-)
+\le 2\sqrt{2/\pi}\,r/a_- .
+\]
+The first-matrix coordinates are an atom at zero with identically zero \(a\)-tangent. Thus even in this positive example an all-coordinate density requirement would exclude harmless coordinates. The map \(a\mapsto P(a\tanh Z)\) preserves sign for \(a>0\), which is why (11) can be bounded independently of \(\epsilon^{-1}\) with \(a_->0\) fixed.
+
+**Proved.** In the width-first limit, (9) is ordinary Euler discretization of
+\[
+\dot x=a u(a,x),\qquad \dot j=u(a,x)^2,\qquad
+u(a,x)=\eta\,\mathbb E\!\left[
+ P(a\tanh Z)\tanh\!\left(\frac{Z+xY}{\sqrt{1+x^2}}\right)\right].
+\tag{12}
+\]
+It yields \(C^2\) convergence of risk and \(C^1\) convergence of both writes at rate \(O(1/L)\).
+
+**Proof.** At each fixed \(L\), the law of large numbers applies in (9) uniformly on the compact reachable set, including derivatives up to order two. To see uniformity, apply the scalar law on finite nets and use the integrable next-derivative envelope from (11) between net points. Composing the finitely many maps gives the deterministic width-limit recursion. In particular \(\mathbb E u_{\ell,n}^2\to u^2\). For tanh the same envelope argument at any fixed derivative order gives bounded derivatives of the vector field in (12). Differentiate the ODE and Euler recursion twice in \(a\). The resulting state and variational equations have bounded derivatives on the finite time interval. Their one-step consistency error is \(O(\Delta^2)\) by Taylor’s theorem. Iterating the error inequality \(e_{\ell+1}\le(1+C\Delta)e_\ell+C\Delta^2\) gives \(O(\Delta)\), also for the differentiated equations. Equation (10) gives the asserted rates.
+
+There are nondegenerate optima with positive writes. Conditional on \(Z\), the expectation of the second tanh in (12) has the sign of \(Z\), by symmetry and strict monotonicity. Thus \(u>0\) and \(\partial_a(a u)>0\). The inhomogeneous scalar tangent equation gives \(x_a(1)>0\). For \(\eta\le1/20\) and \(I\subset[0.8,1.2]\), one has \(b x(1)<1\), so the terminal prediction has positive \(a\)-derivative. Choosing \(y_v\) equal to that prediction at any prescribed interior \(a_*\) gives \(R_\infty''(a_*)>0\). Both writes in (10) are strictly positive there. R1–R2 therefore apply in this model. ∎
+
+**Proved.** The exponentials in (11) are vacuous for predicting transfer at \(L_0=2\)–\(8\). For this positive model, (9) with \(u\) from (12) gives the exact width-limit answer at those depths by two-dimensional Gaussian integration. The leading depth correction is also available. With \(X=(x,j)\), \(f=(au,u^2)\), solve
+\[
+\dot V=D_Xf\,V-\tfrac12D_Xf\, f,\qquad V(0)=0
+\]
+along (12). Then \(X_L=X(1)+L^{-1}V(1)+O(L^{-2})\). Indeed substituting \(X(t)+\Delta V(t)\) into one Euler step cancels the order-\(\Delta^2\) defect precisely by the displayed equation. The local remainder is \(O(\Delta^3)\), which sums to \(O(\Delta^2)\) by the same error inequality. The smoothness just proved allows the calculation to be differentiated in \(a\). Thus if \(R_1,m_1\) are the first corrections obtained by applying the differentials of the terminal observables to \(V(1)\), then
+\[
+m_L^*=m_\infty^*+\frac1L
+\left[m_1-\frac{m_\infty'R_1'}{R_\infty''}\right]_{a_*}
++O(L^{-2}).
+\]
+This follows by expanding the interior stationarity equation and then \(m_L(a_L)\). For transfer between two finite depths, R1 uses the ratio of their selected values. Both \(1/L\) and \(1/L_0\) enter its first correction.
+
+## 4. What plain Adam adds to a replacement proof
+
+**Proved.** In the counterexample of Section 1, changing \(P\) to \(z/\sqrt{z^2+\epsilon^2}\) restores the \(O(L^{-2})\) one-layer weak bound. With this substitution \(F_a(a,S)\) has bounded derivatives of every fixed order on the compact rectangle. Replacing one centered summand of \(S\) by its mean costs at most \(\sigma^2\|\partial_S^2F_a\|_\infty/(2L^2)\) by conditional Taylor expansion. The same argument applies to the writes, retaining the first and second moments of the layer mark. For the hypergradient the full leading correction is
+\[
+\mathbb E F_a(a,S)=F_a(a,\mu)
++\frac{\sigma^2}{2L}F_{aSS}(a,\mu)+O(L^{-2}).
+\]
+Taylor expansion through degree three proves the formula since the centered third moment is zero and the fourth moment is at most \(3\sigma^4/L^2\).
+
+**Proved.** For a general first Adam step, a sufficient local estimate for the kink is a **weighted** small-ball bound at the scale of the replacement perturbation. Specifically, for \(x\ne0\),
+\[
+|P'(x+h)-P'(x)-P''(x)h|
+\le \frac{3h^2}{\epsilon^3}
++\frac{4|h|}{\epsilon^2}\mathbf 1_{\{|x|\le |h|\}} .
+\tag{13}
+\]
+It also holds with \(P''(0)\) assigned zero. On each open half-line \(|P'''|\le6/\epsilon^3\), giving the first term on a noncrossing segment. On a crossing segment \(P'\) is \(2/\epsilon^2\)-Lipschitz and \(|P''|\le2/\epsilon^2\), giving the second term. If \(|h|\le k/L\), the hypergradient multiplier is bounded in absolute value by \(w\), and
+\[
+\mathbb E w\le M,\qquad
+\mathbb E[w\,\mathbf 1_{\{|x|\le r\}}]\le Ar,
+\]
+then (13) contributes at most
+\(k^2(3M/\epsilon^3+4A/\epsilon^2)L^{-2}\).
+Here \(w\) includes the incoming \(a\)-tangent and the downstream sensitivity of the observable. With a random perturbation envelope, the sufficient crossing estimate is directly \(\mathbb E[w|h|\mathbf1_{\{|x|\le|h|\}}]=O(L^{-2})\). A fixed neighborhood of radius \(\epsilon\) does not by itself give this estimate.
+
+**Proved.** At later steps with \(\beta_2>0\), the singularity concerns the **gradient history**. For width- and depth-rescaled history \(g_s\), write
+\[
+p_s=\frac{(1-\beta_1)\beta_1^{\,t-s}}{1-\beta_1^t},\qquad
+q_s=\frac{(1-\beta_2)\beta_2^{\,t-s}}{1-\beta_2^t},\qquad
+y_s=\sqrt{q_s}g_s,\qquad b_s=p_s/\sqrt{q_s}.
+\]
+The update function is \(A(y)=\langle b,y\rangle/(\epsilon+\|y\|)\), with explicit history factor \(C_t=(\sum_{s=1}^t p_s^2/q_s)^{1/2}\). For \(r=\|y\|>0\),
+\[
+\|D^2A\|\le 5C_t/\epsilon^2,\qquad
+\|D^3A\|\le C_t\left(18/\epsilon^3+6/(r\epsilon^2)\right).
+\tag{14}
+\]
+For verification, differentiate the linear numerator times \((\epsilon+r)^{-1}\), using \(\|Dr\|=1,\ \|D^2r\|\le1/r,\ \|D^3r\|\le3/r^2\) and \(|\langle b,y\rangle|\le C_t r\). The bounds on the radial derivatives follow by differentiating \(Dr=y/r\). At zero \(DA(0)=b/\epsilon\), and the bounded Hessian on punctured lines gives a globally Lipschitz first derivative by continuity. Splitting a Taylor segment at \(r=2\|h\|\) in (14) shows, for example, that an integrable weighted inverse history radius suffices for quadratic remainder when \(\|h\|\le k/L\) and active histories have no atom at zero. Directional cancellations can weaken this requirement. For \(\beta_2=0,\beta_1>0\), past momentum can be nonzero at \(g_t=0\); then the numerator divided by \(\epsilon+|g_t|\) can already have a jump in its **first** derivative. Thus a single scalar first-step density argument cannot cover the full stated \(\beta\)-range.
+
+## 5. Attention and the remaining Gaussian problem
+
+**Proved.** The negative result extends to the class of causal attention-plus-MLP stacks. Initialize the attention value and output projections both to zero, without biases. The attention contribution and all its parameter gradients vanish, by the product rule. Adding this sublayer therefore preserves (1) exactly. For active attention, softmax itself has a uniform first derivative from logit maximum norm to probability \(\ell^1\) norm. Indeed \(Dp_i[h]=p_i(h_i-\sum_jp_jh_j)\), giving \(\sum_i|Dp_i[h]|\le2\|h\|_\infty\) on any fixed causal support. There are also structurally zero gradients: a causal row with one admissible key has constant probability one. These facts locate the additional estimates at the query–key logits, the mixed value stream, and their training sensitivities. Smoothness of the row softmax alone supplies none of their weighted small-ball or tangent bounds.
+
+**Heuristic — most valuable next step.** For ordinary nonzero i.i.d. Gaussian \(W^{(1)},W^{(2)}\), I would target \(T=1\), a finite batch, and fixed positive RMS regularization first. Condition on a transcript with one layer removed. Keep that layer’s entire nonlinear trained write and its squared norm as the two local quantities to average. For every *other* layer, estimate jointly its rescaled gradient shift \(h\), its \(a\)-tangent, and its downstream multiplier in (13). The critical test is whether the resulting weighted crossing expectation is \(O(L^{-2})\) after the coordinate contractions in the held-out hypergradient. Section 1 shows exactly how that test can fail; Section 2 shows why raw-weight curvature would be the wrong test even if it passed. I do not have that estimate for two nonzero entrywise-Gaussian matrices, for active attention, or for general \(T\).
