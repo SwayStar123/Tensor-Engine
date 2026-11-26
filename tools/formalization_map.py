@@ -856,6 +856,9 @@ ASSUMPTION_DISPOSITIONS = {
                                "(delta_rule_backward_*) are attained up to a constant"),
     "attained gate change": ("conditional modelling assumption — a bounded decay gate's change attains its Lipschitz "
                              "bound (act_lipschitz on bounded_decay)"),
+    "attained gate gradient": ("conditional modelling assumption — a bounded decay gate's backward (act_bounded_decay_"
+                               "backward_lower) is attained: its input's second moment is at most 1 and its incoming "
+                               "gradient is independent of the input"),
     "one-sided gradient coefficients": ("conditional modelling assumption — the coefficients read from a gradient "
                                         "no attained backward path reaches (an unattained claim or a zero-init "
                                         "weight, `solve.unattained_gradients`) are one-sided"),
