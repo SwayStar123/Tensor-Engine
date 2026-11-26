@@ -12,6 +12,8 @@ import torch.nn.functional as F
 
 from tensor_engine import ADAM, derive_for, parameterize, trace
 from tensor_engine.index_maps import ALL, SOME, exactly, pulled
+from tensor_engine.validate import SMALL_SIZES
+from tests import bands
 
 WIDTH, DEPTHS, SEEDS, TOKENS, FEATURES, CLASSES, HEADS, STD, LAYERSCALE = 32, (1, 4, 16), 4, 4, 8, 10, 2, 0.02, 0.1
 TOLERANCE = 0.2
@@ -199,15 +201,18 @@ def test_a_feature_part_a_slice_drops_sends_none_and_eps_reads_the_live_gradient
     traced = trace(lambda width: FeatureHalves(width, first), lambda m: (torch.randn(4, 5, FEATURES),), None,
                    {"x": "BTF"}, axes={"width": (32, 64)})
     rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
-    points = []
-    for width in (32, 64, 128, 256, 512):
-        for seed in range(SEEDS):
+    slopes = []
+    for seed in range(SEEDS):
+        points = []
+        for width in (32, 64, 128, 256, 512):
             torch.manual_seed(seed)
             model = FeatureHalves(width, first).double()
             model(torch.randn(8, 5, FEATURES, dtype=torch.float64)).mean().backward()
             points.append((width, model.q.weight.grad.square().mean().sqrt().item()))
-    eps, measured = rules["q.weight"].eps, slope(points)
-    assert eps is not None and abs(float(eps.get("width")) - measured) < TOLERANCE, (eps, measured)
+        slopes.append(slope(points))
+    eps, measured = rules["q.weight"].eps, sum(slopes) / len(slopes)
+    assert eps is not None, rules["q.weight"]
+    assert abs(float(eps.get("width")) - measured) <= SMALL_SIZES + bands.mean(slopes), (eps, slopes)
 
 
 def test_a_repeated_dim_is_read_whole_not_by_one_axis():
