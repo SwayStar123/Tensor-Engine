@@ -1477,8 +1477,7 @@ def _sharing_key(outside: Mapping[str, frozenset[str]], name: str) -> str:
 
 def _sharing(model: nn.Module, outside: Mapping[str, frozenset[str]],
              identity: Callable) -> dict[str, set[tuple[str, ...]]]:
-    """Each parameter name (`_sharing_key` of its name before parametrization) -> the name tuples of the tensors it
-    names, a tensor by ``identity`` (its storage, or with `id` the `nn.Parameter` object)."""
+    """Each parameter name (`_sharing_key`, unparametrized) -> the name tuples of the tensors (by ``identity``) it names."""
     tensors: dict[Any, list[str]] = {}
     for name, parameter in model.named_parameters(remove_duplicate=False):
         tensors.setdefault(identity(parameter), []).append(_sharing_key(outside, original_parameter_name(name)))
@@ -1509,7 +1508,7 @@ def _check_parameter_sharing(builds: Mapping[str, nn.Module], outside: Mapping[s
                             for names in sorted(tensors))
 
     (base_label, base), *others = builds.items()
-    for identity, kind in ((parameter_identity, "storage"), (id, "parameter")):
+    for identity, kind in _IDENTITIES:
         reference = _sharing(base, outside, identity)
         for label, model in others:
             found = _sharing(model, outside, identity)
@@ -2140,6 +2139,9 @@ def parameter_identity(tensor: torch.Tensor) -> tuple:
     return tensor.device, tensor.data_ptr(), tensor.shape, tensor.stride()
 
 
+_IDENTITIES = ((parameter_identity, "storage"), (id, "parameter"))    # a tie by storage, and by `nn.Parameter`
+
+
 def _data_dependent_branch(error: Exception) -> str | None:
     """The rejection for a forward that branches on a tensor value (torch's graph-break type), naming the ops torch
     reports computing the condition; it is a random draw only if a random op is among them (torch may list only the
@@ -2329,7 +2331,7 @@ def _state_digest(model: nn.Module, contents: list | None = None) -> bytes:
                                                   parameter.storage_offset(), parameter.is_contiguous())
                   for name, parameter in model.named_parameters(remove_duplicate=False)}
     digest.update(repr(sorted(parameters.items())).encode())
-    for identity in (parameter_identity, id):
+    for identity, _ in _IDENTITIES:
         digest.update(repr(sorted((name, sorted(tensors)) for name, tensors in _sharing(model, {}, identity).items()))
                       .encode())
     return digest.digest()

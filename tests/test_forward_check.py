@@ -891,15 +891,14 @@ def test_a_setting_that_selects_another_member_at_the_target_is_refused():
 
 
 class Twin(nn.Module):
-    """Two same-shaped projections, ``b`` tied to ``a`` (``tied``: True, or "storage": its own parameter on ``a``'s
-    storage) or its own, ``a`` frozen or trained."""
+    """Two same-shaped projections, ``b`` tied to ``a`` or its own, ``a`` frozen or trained."""
 
     def __init__(self, width, tied=True, frozen=False):
         super().__init__()
         self.inp, self.a, self.b, self.head = (nn.Linear(8, width), nn.Linear(width, width), nn.Linear(width, width),
                                                nn.Linear(width, 8))
         if tied:
-            self.b.weight = self.a.weight if tied is True else nn.Parameter(self.a.weight.detach())
+            self.b.weight = self.a.weight
         self.a.weight.requires_grad_(not frozen)
 
     def forward(self, x):
@@ -909,13 +908,11 @@ class Twin(nn.Module):
 @pytest.mark.parametrize("change, target, match", [
     ("untied", dict(tied=False), r"a\.weight tied: the target reads \('a\.weight',\), the base build \('a\.weight', "),
     ("tied", dict(tied=True), r"a\.weight tied: the target reads \('a\.weight', 'b\.weight'\), the base build "),
-    ("storage", dict(tied="storage"),
-     r"a\.weight tied: the target reads \('a\.weight',\), the base build \('a\.weight', "),
     ("unfrozen", dict(frozen=False), r"a\.weight requires_grad: the target reads True, the base build False"),
     ("frozen", dict(frozen=True), r"a\.weight requires_grad: the target reads False, the base build True")])
 def test_parameter_sharing_and_trainability_are_the_probes_at_the_target(change, target, match):
     """Proxy and target trained with different frozen sets, or one tying what the other unties."""
-    probes = {"untied": dict(tied=True), "tied": dict(tied=False), "storage": dict(tied=True), "unfrozen": dict(frozen=True),
+    probes = {"untied": dict(tied=True), "tied": dict(tied=False), "unfrozen": dict(frozen=True),
               "frozen": dict(frozen=False)}[change]
     traced = trace(lambda width: Twin(width, **probes), lambda _: (torch.randn(4, 8),), (16, 32), {"x": "BF"})
     _refused_unchanged(traced, *_rules(traced), Twin(64, **{**probes, **target}), {"width": 64}, match)
@@ -1051,8 +1048,8 @@ class Shift(nn.Module):
 
 
 def test_a_parametrization_steps_state_is_in_the_fingerprint():
-    """Setup refuses a parametrized target, so its step is only fingerprinted: a changed step reads as a changed
-    state."""
+    """Setup refuses a target with a parametrization other than its own, so such a step is only fingerprinted: a changed
+    step reads as a changed state."""
     model = nn.Linear(4, 4)
     parametrize.register_parametrization(model, "weight", Shift())
     before = _forward_state(model)
@@ -1130,3 +1127,25 @@ def test_a_tied_alias_the_graph_never_calls_is_no_untying():
     derivation, rules = _rules(traced)
     for step in SETUP:
         _setup(traced, derivation, rules, TiedHead(64), {"width": 64}, step)
+
+
+def test_a_tie_kept_by_storage_alone_where_the_trace_ties_the_parameter_is_refused():
+    """The head is never called, so no fold holds it: the target itself is checked, by `nn.Parameter` as well as by
+    storage (two parameters on one storage would be two optimizer groups)."""
+    traced = trace(TiedHead, lambda _: (torch.randint(0, 32, (2, 4)),), (16, 32), {"ids": "BT"})
+    model = TiedHead(64)
+    model.head.weight = nn.Parameter(model.embed.weight.detach())
+    _refused_unchanged(traced, *_rules(traced), model, {"width": 64},
+                       r"parameter 'embed\.weight' is one parameter with embed\.weight, head\.weight in the base build "
+                       r"but its own parameter in the target")
+
+
+def test_retying_by_storage_alone_after_a_passing_check_is_checked_again():
+    traced = trace(TiedHead, lambda _: (torch.randint(0, 32, (2, 4)),), (16, 32), {"ids": "BT"})
+    derivation, rules = _rules(traced)
+    model = TiedHead(64)
+    _setup(traced, derivation, rules, model, {"width": 64}, "param_groups")
+    model.head.weight = nn.Parameter(model.embed.weight.detach())
+    with pytest.raises(FrontendError, match=r"parameter 'embed\.weight' is one parameter with embed\.weight, "
+                                            r"head\.weight in the base build but its own parameter in the target"):
+        _setup(traced, derivation, rules, model, {"width": 64}, "param_groups")
