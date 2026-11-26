@@ -2,6 +2,7 @@
 maximality, not safety"): the aligned gain bounds every structure's, and of the update readings only a declared weaker
 coherence oversizes a step."""
 import itertools
+from dataclasses import replace
 
 import pytest
 
@@ -11,7 +12,7 @@ from tensor_engine.exponents import ONE
 from tensor_engine.rules import update_gains
 from tensor_engine.bounds import UPPER
 from tensor_engine.claims.attainment import attains_table
-from tensor_engine.validate import Deviation, conformance, expect, fired, off
+from tensor_engine.validate import ERROR_RATE, Deviation, conformance, expect, fired, n_tests, off
 
 
 n = Mono.of(width=1)
@@ -62,16 +63,25 @@ def test_of_the_update_readings_only_a_misdeclared_one_oversizes_the_step():
     read with the default are width-independent (within seed noise, slopes -0.1 to 0.07 over ten seed sets). Read with a
     declared P_eff ~ width (`Graph(positions=...)`, the sign reading under `derive_for`) they grow like n^1/2: too
     large, beyond the gate. Steps whose positions do grow with width, read with the default, shrink: where the default's
-    alignment fails it under-learns, within the derived upper bound relu's Lipschitz change gives: the gate does not
-    fire on it and the stated deviation on that side is refused as derived. The paired differences
-    over the ten seed sets: misdeclared 0.42 to 0.43 above the default, unaligned 0.11 to 0.30 below it."""
-    assert off([_change(_run(ONE, ONE))], READING_SIZES) == []
+    alignment fails it under-learns, within the derived upper bound relu's Lipschitz change gives: the one-sided gate
+    does not fire on it and the stated deviation on that side is refused as derived, but read two-sided its slope is a
+    powered deviation below the default's. The paired differences over the ten seed sets: misdeclared 0.42 to 0.43
+    above the default, unaligned 0.11 to 0.30 below it."""
+    default = _run(ONE, ONE)
+    assert off([_change(default)], READING_SIZES) == []
     misdeclared = _run(n, ONE)
     assert str(_change(misdeclared)) in fired(misdeclared, READING_SIZES)
     unaligned = _run(ONE, n)
+    change = _change(unaligned)
     # relu's change is its Lipschitz bound (an upper_only row): the derived bound is open on the under-learning side
     assert attains_table()[("act", "delta", "act_lipschitz", 0, "relu: dx0")][0] == "upper_only"
-    assert _change(unaligned).bound.side == UPPER and str(_change(unaligned)) not in fired(unaligned, READING_SIZES)
+    assert change.bound.side == UPPER and str(change) not in fired(unaligned, READING_SIZES)
     with pytest.raises(ValueError, match="the derivation marks it"):     # the stated deviation is now derived
-        expect([_change(unaligned)], [UNALIGNED], "width")
-    assert off([_change(unaligned)], READING_SIZES) == []
+        expect([change], [UNALIGNED], "width")
+    assert off([change], READING_SIZES) == []
+    # the effect itself: read two-sided, at the run's level, the gate fires below the default's slope, and the
+    # deviation on that side is seen (powered, beyond the allowance)
+    two_sided = replace(change, bound=None)
+    assert change.measured < _change(default).measured
+    assert str(two_sided) in fired([two_sided if c is change else c for c in unaligned], READING_SIZES)
+    assert replace(two_sided, expected=UNALIGNED).seen(READING_SIZES, ERROR_RATE / n_tests(unaligned))
