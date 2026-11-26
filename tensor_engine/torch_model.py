@@ -606,12 +606,13 @@ def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = Non
                  base_steps: float | None = None, confirmed: frozenset[str] = frozenset()) -> list[dict]:
     """`torch_bridge.param_groups` for a `GraphModel`: one group per parameter copy (named
     ``{engine name}__{layer}``) with its scaled lr, betas (and eps, and weight decay if ``base_weight_decay``); with an
-    engine ``optimizer`` descriptor, also how it is updated, for `torch_optim.EngineOptimizer`. Refused at sizes past
-    a crossover (`Rule.past_crossover`, ``confirmed`` as `torch_bridge.param_groups` reads it)."""
+    engine ``optimizer`` descriptor, also how it is updated, for `torch_optim.EngineOptimizer`. Every coefficient is
+    normalised at the model's base build, as the rest of the engine model (`Scale.value`). Refused at sizes past a
+    crossover (`Rule.past_crossover`, ``confirmed`` as `torch_bridge.param_groups` reads it)."""
     return bridge_param_groups(model.params, model.rules, model.shape.ratios, base_lr, base_eps, optimizer=optimizer,
                                graph=model.graph, engine_name=lambda key: key.rsplit("__", 1)[0],
                                base_weight_decay=base_weight_decay, base_betas=base_betas, base_steps=base_steps,
-                               confirmed=confirmed)
+                               moving=lambda value, ratios, what: value, confirmed=confirmed)
 
 
 def _measuring_param_groups(model: GraphModel, base_lr: float, base_eps: float | None = None, optimizer=None,
@@ -622,7 +623,8 @@ def _measuring_param_groups(model: GraphModel, base_lr: float, base_eps: float |
     rules = {name: replace(rule, past_crossover=()) for name, rule in model.rules.items()}
     return bridge_param_groups(model.params, rules, model.shape.ratios, base_lr, base_eps, optimizer=optimizer,
                                graph=model.graph, engine_name=lambda key: key.rsplit("__", 1)[0],
-                               base_weight_decay=base_weight_decay, base_betas=base_betas, base_steps=base_steps)
+                               base_weight_decay=base_weight_decay, base_betas=base_betas, base_steps=base_steps,
+                               moving=lambda value, ratios, what: value)
 
 
 def loss_fn(logits: list[torch.Tensor], targets: torch.Tensor) -> torch.Tensor:

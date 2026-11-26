@@ -91,11 +91,68 @@ def test_stiefel_stacked_members_are_constrained_separately():
         assert torch.allclose(_singular_values(q), s[:, None].expand(3, 4), rtol=1e-5)
 
 
-def test_stiefel_refuses_weight_decay_and_a_zero_init():
+def test_stiefel_refuses_weight_decay_and_a_zero_or_rank_deficient_init():
     with pytest.raises(ValueError, match="radius replaces decay"):
         EngineOptimizer([_group(_param(4, 3), "stiefel", weight_decay=0.1)])
     with pytest.raises(UnsupportedMeasurementError, match="nonzero init"):
         EngineOptimizer([_group(torch.nn.Parameter(torch.zeros(4, 3, **DOUBLE)), "stiefel")])
+    generator = torch.Generator().manual_seed(0)
+    rank_one = torch.randn(8, 1, generator=generator) @ torch.randn(1, 6, generator=generator)
+    with pytest.raises(UnsupportedMeasurementError, match="no unique polar factor"):     # float32: rank one to rounding
+        EngineOptimizer([_group(torch.nn.Parameter(rank_one), "stiefel")])
+
+
+def test_stiefel_refuses_a_non_finite_step():
+    p = _param(4, 3)
+    optimizer = EngineOptimizer([_group(p, "stiefel")])
+    p.grad = torch.full(p.shape, math.nan, **DOUBLE)
+    with pytest.raises(UnsupportedMeasurementError, match="non-finite"):
+        optimizer.step()
+
+
+def _clustered():
+    """A 256 x 256 Stiefel point plus a step: singular values 1 + 1e-5 z, on which MKL's single-thread float32 SVD
+    fails to converge (as at the width-1024 tangent test's seeds; on others it returns non-orthogonal factors)."""
+    generator = torch.Generator().manual_seed(14)
+    q, _ = torch.linalg.qr(torch.randn(256, 256, generator=generator, **DOUBLE))
+    return (q * (1 + 1e-5 * torch.randn(256, generator=generator, **DOUBLE))).float()
+
+
+def _assert_polar(p, m, s):
+    """p is s U V^T of m's float64 SVD to float32 rounding, with orthonormal columns (rows, if wide) to a
+    length-max(m, n) dot product's rounding."""
+    u, _, vh = torch.linalg.svd(m.double(), full_matrices=False)
+    eps = torch.finfo(torch.float32).eps
+    x = p.detach().double() / s
+    assert (x - u @ vh).abs().max() <= eps
+    x = x if m.shape[0] >= m.shape[1] else x.T
+    assert (x.T @ x - torch.eye(min(m.shape), **DOUBLE)).abs().max() <= max(m.shape) * eps
+
+
+@pytest.mark.usefixtures("one_thread")
+@pytest.mark.parametrize("matrix", [_clustered, lambda: torch.randn(64, 24), lambda: torch.randn(5, 40)],
+                         ids=["clustered", "tall", "wide"])
+def test_stiefel_projection_is_the_polar_factor(matrix):
+    torch.manual_seed(0)
+    m = matrix()
+    p = torch.nn.Parameter(m.clone())
+    EngineOptimizer([_group(p, "stiefel")])
+    _assert_polar(p, m, m.norm().double() / math.sqrt(min(m.shape)))
+
+
+@pytest.mark.usefixtures("one_thread")
+def test_stiefel_tangent_step_retracts_to_the_polar_factor():
+    """A Muon tangent step from the clustered point, retracted: s U V^T of the stepped matrix (stepped unretracted by a
+    second optimizer from the same init)."""
+    p, stepped = (torch.nn.Parameter(_clustered()) for _ in range(2))
+    optimizer, unretracted = (EngineOptimizer([_group(q, "stiefel", "muon", step="tangent")]) for q in (p, stepped))
+    unretracted._retract = lambda *args: None
+    s = p.detach().norm().double() / math.sqrt(256)
+    p.grad = torch.randn(p.shape, generator=torch.Generator().manual_seed(1))
+    stepped.grad = p.grad.clone()
+    optimizer.step()
+    unretracted.step()
+    _assert_polar(p, stepped.detach(), s)
 
 
 # ----- spectral ball execution ---------------------------------------------------------------------------------

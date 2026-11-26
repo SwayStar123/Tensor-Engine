@@ -607,7 +607,7 @@ def _engine_groups(p: Protocol, arm: str, net: nn.Module, setup: tuple, scale: d
     traced.init_(net, rules, scale)
     traced.apply_multipliers(net, rules, scale, factors=derivation.factors, derivation=derivation)
     groups = traced.param_groups(net, rules, scale, lr, base_eps=EPS, base_weight_decay=WEIGHT_DECAY,
-                                 base_betas=BETAS)
+                                 base_betas=BETAS, reference=dict(zip(("width", "depth"), p.proxy)))    # tuned there
     for group in groups:
         vector = group["params"][0].ndim < 2
         if arm == DIAGNOSTIC:                  # SP's eps and decay in every group; init, lr and betas stay the engine's

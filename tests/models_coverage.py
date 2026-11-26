@@ -2,6 +2,7 @@
 (`tests/test_rulecheck.py`, which counts the branches the differential test's queries run) has a query for each:
 operands that are coherent at init through weight sharing, a mask injecting into a noise channel that is not its own,
 an op whose input never changes."""
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import Graph, Mono
 from tensor_engine.exponents import ONE
 
@@ -21,7 +22,7 @@ def shared_qk_attention() -> Graph:
     scores = g.contract(q, k, over=head_dim, name="scores", scale=None)
     o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "attn"), (d,), "merge")
     h = g.add(h, g.linear(o, d, "W_o"), "res")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 

@@ -1,4 +1,5 @@
 """Regression tests for exact normaliser radial VJPs and weighted reads."""
+from tensor_engine.objectives import CROSS_ENTROPY
 from fractions import Fraction
 
 import pytest
@@ -358,7 +359,7 @@ def _gated(eps: float) -> Graph:
     vocab, d, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("d_ff", width=1)
     h = g.act(g.linear(g.linear(g.input("tokens", vocab), d, "embed"), d_ff, "W_up"), "relu", name="act")
     y = g.norm(g.gain(g.linear(h, d, "W_down"), "gate", ()), "ln", gain=False, eps=eps)
-    g.loss(g.linear(y, vocab, "head"))
+    g.loss(g.linear(y, vocab, "head"), CROSS_ENTROPY)
     return g
 
 

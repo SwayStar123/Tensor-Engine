@@ -9,9 +9,9 @@ form over the parameters' log-factors (one per parameter, shared by all its uses
 rules' ties; a stream's start is tied to its block's output, which the next block reads. Pinned (log-factor 0): graph
 and loss inputs, and the parameters that cannot carry a gauge: frozen, used detached (that use gets no gradient) or
 through a value-changing map, column-limited (`Param.ball`) or kept on a fixed-radius manifold. Parameters the loss
-ignores at every value (`onset.invariant_params` finite and exact, and ``ignored``) are projected out: any value of
-theirs keeps a direction exact (a locally constant one, e.g. a top-1 router, is not: a finite move can re-select; nor
-one ignored only through a floored norm).
+ignores at every sign-keeping value (`onset.invariant_params` finite and exact: not under a norm's eps premise or
+floored norm; and ``ignored``) are projected out: any such value keeps a direction exact (a locally constant one, e.g.
+a top-1 router, is not: a finite move can re-select).
 The solutions, exact over the rationals, split into the components of their matroid; each is reported with a basis of
 elementary directions (minimal supports), shortest first.
 
@@ -415,8 +415,8 @@ def _sweep(graph: Graph, optimizer, sites=()) -> tuple[list, list[Form], dict[st
 
 
 def _projected(graph: Graph, names: list, constraints: list[Form], ignored: Iterable[str]) -> tuple[list, set[str]]:
-    """The reduced basis of the constraints' kernel with the parameters the loss ignores at every value
-    (`onset.invariant_params` finite and exact, and ``ignored``) projected out (any value of theirs keeps a direction
+    """The reduced basis of the constraints' kernel with the parameters the loss ignores at every sign-keeping value
+    (`onset.invariant_params` finite and exact, and ``ignored``) projected out (any such value keeps a direction
     exact), and those parameters. A constraint on them alone is dropped: an ignored parameter's pin (it is untrained)
     would pin what it is tied to."""
     projected_out = set(ignored) | invariant_params(graph, finite=True, exact=True)

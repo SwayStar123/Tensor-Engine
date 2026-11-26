@@ -479,6 +479,21 @@ class MatrixUse(Primitive):
         x = xs[0].size_in(read)
         return OpBound((read,), (k * weight,), k * weight * x, weight=k * x)
 
+    # ----- execution ---------------------------------------------------------------------------------------------
+    def first_step_rows(self, op, x, size):
+        """A convolution's (its recorded `spatial` attributes, `torch_ops.convolution_patches`); a position-wise use's
+        rows are its input's, read without this."""
+        attrs = op.attrs.get("spatial") if op.attrs.get("kernel") is not None else None
+        if attrs is None:
+            return f"{op.output.name}: no convolution's spatial attributes recorded"
+        from ..torch_ops import convolution_patches
+        channels = math.prod(map(size, op.inputs[0].dims))
+        if x.dim() != 2 + len(attrs["kernel_size"]) or x.shape[1] != channels:
+            return (f"{op.output.name}: its recorded input {tuple(x.shape)} is not laid out (batch, {channels} channels, "
+                    f"*{len(attrs['kernel_size'])} spatial axes)")
+        return convolution_patches(x, **{key: size(value) if isinstance(value, Dim) else value
+                                         for key, value in attrs.items()})
+
     # ----- init prediction ------------------------------------------------------------------------------------------
     def predict(self, op, xs, ctx):
         x, rho = xs[0]

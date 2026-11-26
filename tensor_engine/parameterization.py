@@ -18,7 +18,7 @@ from fractions import Fraction
 from . import certified
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
                           EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
-                          UNIT_BASE_RATIOS, UNREACHED_PARAMETER, Decided, Decision, Stated)
+                          UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, Decided, Decision, Stated)
 from .capture import Capture
 from .claims.core import claims_computed
 from .crossover import FLOORED_DIVISOR, Crossover
@@ -491,13 +491,17 @@ def _shape(param) -> str:
 
 def format_table(rules: dict[str, Rule]) -> str:
     """Display symbolic coefficients from :func:`parameterize` as a plain-text table; a ``*`` marks a rule whose
-    `PRODUCT_COEFFICIENTS` are qualified (`Rule.qualified_by`), a ``+`` one with fields valid only on one side of a
-    floored divisor's crossover (`Rule.past_crossover`, listed below the table)."""
+    `PRODUCT_COEFFICIENTS` are qualified (`Rule.qualified_by`), a ``+`` one resting on `UNIT_LOSS_GRADIENT`, a ``^``
+    one with fields valid only on one side of a floored divisor's crossover (`Rule.past_crossover`, listed below the
+    table)."""
     header = ("param", "shape", "multiplier", "init std", "lr", "eps", "wd", "1-beta1", "1-beta2")
     def cell(m) -> str:
         return "-" if m is None else str(m)
 
-    rows = [header] + [(r.param + "*" * bool(r.qualified_by) + "+" * bool(r.past_crossover), r.shape, str(r.multiplier),
+    def name(r) -> str:
+        return r.param + "*" * bool(r.qualified_by) + "+" * (UNIT_LOSS_GRADIENT in r.assumes) + "^" * bool(r.past_crossover)
+
+    rows = [header] + [(name(r), r.shape, str(r.multiplier),
                         "0" if r.init_std is None else str(r.init_std), cell(r.lr), cell(r.eps),
                         cell(r.weight_decay), cell(r.one_minus_beta1), cell(r.one_minus_beta2))
                        for r in rules.values()]
@@ -506,5 +510,7 @@ def format_table(rules: dict[str, Rule]) -> str:
     lines.insert(1, "  ".join("-" * w for w in widths))
     if any(r.qualified_by for r in rules.values()):
         lines.append(f"* {MAXIMALITY_UNCHECKED} (Rule.qualified_by)")
-    lines += [f"+ {r.param}: {p}" for r in rules.values() for p in r.past_crossover]
+    lines += [f"^ {r.param}: {p}" for r in rules.values() for p in r.past_crossover]
+    if any(UNIT_LOSS_GRADIENT in r.assumes for r in rules.values()):
+        lines.append(f"+ {UNIT_LOSS_GRADIENT.name}: {UNIT_LOSS_GRADIENT.statement} (Rule.assumes)")
     return "\n".join(lines)

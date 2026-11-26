@@ -1,4 +1,5 @@
 """The assumption-reach tool (`tools/assumption_reach.py`) counts what a derivation rests on, by rung and family."""
+from tensor_engine.objectives import CROSS_ENTROPY
 import json
 from dataclasses import replace
 from functools import cache
@@ -516,7 +517,7 @@ def _exp_of_data() -> Graph:
     g = Graph()
     h = g.linear(g.input("x", g.dim("in", base_size=16), encoding="dense"), g.dim("hidden", width=1, base_size=32),
                  "W_in")
-    g.loss(g.linear(g.act(h, "exp", "e"), g.dim("out", base_size=8), "W_out"))
+    g.loss(g.linear(g.act(h, "exp", "e"), g.dim("out", base_size=8), "W_out"), CROSS_ENTROPY)
     return g
 
 

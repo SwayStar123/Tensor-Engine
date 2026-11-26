@@ -42,6 +42,7 @@ from ..capture import join_scaled, leading_indices
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
+from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, extent, normaliser
 from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr,
                         If, Item, Let, MaxOf, Need, Or, PropagationGain, Ref, Require, Str, Sub, Sum, SumGains, Term,
@@ -250,6 +251,20 @@ class DepthRead(Primitive):
         """`EARLY_READS` where the loss sees this read's scale (`solve.profiled_reads`)."""
         from ..solve import profiled_reads       # cycle: solve imports the primitives
         return (EARLY_READS,) if op.output.name in profiled_reads(d.graph) else ()
+
+    def layer_spread(self, op, block, graph):
+        """`QUERY_UPDATE`: the rules read the query at the representative block, whose read is the state over its n
+        sources; block 1's reads one, so under a normaliser its query's gradient is up to n below. Only for a read of
+        the block's own growing history (the block pushes onto the stack it reads; a completed stack, an encoder's,
+        reads the full history at every layer) whose every consumer renormalises it."""
+        from . import of
+        stack = op.inputs[0]
+        grows = any(o.kind == "depth_push" and o.inputs[0] is stack for o in block)
+        consumers = [c for c in graph.ops if op.output in c.inputs]
+        normalised = bool(consumers) and all(of(c).renormalises_output(c) for c in consumers)
+        if op.param is None or not op.param.trainable or not grows or not normalised:
+            return None
+        return -semantics.quantity(SOURCES, op), QUERY_UPDATE
 
     def post_solve_premises(self, op, d, readers):
         """The keys' divisor: their attenuation where the query's logits read them, their backward to the sources."""
@@ -465,7 +480,8 @@ def attnres_graph(layers: int = 2, depth: Mono | None = None, branch_scale: Mono
         u = g.act(g.linear(m, d_ff, f"W_up{i}"), "gelu", name=f"act{i}")
         partial = g.add(partial, branch(g.linear(u, d, f"W_down{i}"), f"scale_mlp{i}"), f"sum_mlp{i}")
     stack = g.depth_push(stack, partial, "push")
-    g.loss(g.linear(g.norm(g.depth_read(stack, "read_out", zero_init=zero_init), "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(g.depth_read(stack, "read_out", zero_init=zero_init), "ln_f"), vocab, "unembed"),
+           CROSS_ENTROPY)
     return g
 
 
@@ -531,16 +547,18 @@ def final_gain_bend(graph, optimizer, gain: str, base: dict, base_depth: dict, b
     return float(np.polyfit(np.log(ratios), bend, 1)[0])
 
 
-def final_gain_mean(graph, optimizer, kwargs: dict, gain: str = "ln_f"):
+def final_gain_mean(graph, optimizer, kwargs: dict, gain: str = "ln_f") -> tuple:
     """`FINAL_GAIN_MEAN` on ``gain``'s gradient along width, offset by its derived bend (`final_gain_bend`) at a
-    conformance case's settings (``kwargs``, `validate.conformance`'s), the init rendered for ``optimizer``. A case
-    passes one optimizer for all its runs: the bend is the same under each of its optimizers
+    conformance case's settings (``kwargs``, `validate.conformance`'s), the init rendered for ``optimizer``: on its
+    gradient row and on its damped statistic (a vector's: Adam's sqrt(v), the gradient's degree). A case passes one
+    optimizer for all its runs: the bend is the same under each of its optimizers
     (`test_final_gain_bend_is_the_same_under_each_case_optimizer`)."""
     from ..validate import DEFAULT_RATIOS, Deviation
     bend = final_gain_bend(graph, optimizer, gain, kwargs["base"], kwargs.get("base_depth", {}),
                            kwargs["batch"], kwargs["seq"], kwargs.get("ratios", DEFAULT_RATIOS),
                            kwargs.get("init_independent_of", ("depth",)))
-    return Deviation("param", gain, "upper", FINAL_GAIN_MEAN, axis="width", offset=bend, derived=True)
+    return tuple(Deviation(quantity, gain, "upper", FINAL_GAIN_MEAN, axis="width", offset=bend, derived=True)
+                 for quantity in ("param", "damped"))
 
 
 STATE_SHARE = ("at these depths a query's sources are not yet a dominant start beside its writes' sum "
@@ -702,5 +720,5 @@ def _deviations(axes: tuple[str, ...], kwargs: dict) -> tuple:
                        for query, bend in state_direction_bends(g, ADAM, kwargs).items() if bend)
     if "width" not in axes:
         return depth if "depth" in axes else ()
-    width = (final_gain_mean(g, ADAM, kwargs), Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width"))
+    width = (*final_gain_mean(g, ADAM, kwargs), Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width"))
     return (depth if "depth" in axes else ()) + width

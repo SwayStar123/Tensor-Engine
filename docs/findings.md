@@ -697,7 +697,11 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses](findings_log.md#2026-11-25--archfuzzs-depth-and-stream-buckets-post-norm-gains-and-a-gainless-pre-norms-embedding-init-were-engine-misses)
+- [Conformance sees a planted ±½ lr on every optimizer family; the release Llama proxy's own rows miss at step 1](findings_log.md#2026-11-25--conformance-sees-a-planted--lr-on-every-optimizer-family-the-release-llama-proxys-own-rows-miss-at-step-1)
+- [Fuzzer buckets: two coefficient bugs from one stale non-lazy row; the forward misses were the grown reading](findings_log.md#2026-11-25--fuzzer-buckets-two-coefficient-bugs-from-one-stale-non-lazy-row-the-forward-misses-were-the-grown-reading)
 - [Derived Monte Carlo bands: many hand tolerances were over-confident, some hid engine approximations](findings_log.md#2026-11-25--derived-monte-carlo-bands-many-hand-tolerances-were-over-confident-some-hid-engine-approximations)
+- [eps is checked against the statistic it is added to](findings_log.md#2026-11-24--eps-is-checked-against-the-statistic-it-is-added-to)
 - [A concrete oracle and review refute primitive declarations and asserting defaults](findings_log.md#2026-11-24--a-concrete-oracle-and-review-refute-primitive-declarations-and-asserting-defaults)
 - [Random-architecture fuzzing on master: 14 minimal repros; counts are coverage, not a defect rate](findings_log.md#2026-11-25--random-architecture-fuzzing-on-master-14-minimal-repros-counts-are-coverage-not-a-defect-rate)
 - [Float edge cases decided coefficients, crossovers and LP verdicts on master](findings_log.md#2026-11-24--float-edge-cases-decided-coefficients-crossovers-and-lp-verdicts-on-master)
@@ -710,6 +714,8 @@ before they are relied on.
 - [#426's zoo Llama rope-path and BERT attention-gradient misses were the training reading](findings_log.md#2026-11-24--426s-zoo-llama-rope-path-and-bert-attention-gradient-misses-were-the-training-reading)
 - [On train v44 the understate band re-selects 0.09, not #432's 0.08](findings_log.md#2026-11-24--on-train-v44-the-understate-band-re-selects-009-not-432s-008)
 - [A shared target mean sets the collision P_eff at real batch sizes](findings_log.md#2026-11-24--a-shared-target-mean-sets-the-collision-p_eff-at-real-batch-sizes)
+- [A stream map's transport is stated, not proved](findings_log.md#2026-11-24--a-stream-maps-transport-is-stated-not-proved)
+- [A stream map's transport is a telescoping product, for one normaliser per sublayer](findings_log.md#2026-11-24--a-stream-maps-transport-is-a-telescoping-product-for-one-normaliser-per-sublayer)
 - [A clamp's branch on untracked particle noise is stated, not refused; GDN arm (d) at B = 1 now reaches R3](findings_log.md#2026-11-24--a-clamps-branch-on-untracked-particle-noise-is-stated-not-refused-gdn-arm-d-at-b--1-now-reaches-r3)
 - [Paper-error audit corrections: several recorded "paper errors" were ours](findings_log.md#2026-11-24--paper-error-audit-corrections-several-recorded-paper-errors-were-ours)
 - [Metamorphic gap (d) is closed on master: a conv bias before BatchNorm stays unstepped through a double transpose](findings_log.md#2026-11-24--metamorphic-gap-d-is-closed-on-master-a-conv-bias-before-batchnorm-stays-unstepped-through-a-double-transpose)
@@ -722,6 +728,7 @@ before they are relied on.
 - [Arm (d)'s GDN κ: ShortConv and kept pass values were the cost; at V/2 GDN refuses at every batch](findings_log.md#2026-11-24--arm-ds-gdn-κ-shortconv-and-kept-pass-values-were-the-cost-at-v2-gdn-refuses-at-every-batch)
 - [`norm eps dominance` was false on release GDN and unnecessary there; a floored divisor reads its base branch](findings_log.md#2026-11-23--norm-eps-dominance-was-false-on-release-gdn-and-unnecessary-there-a-floored-divisor-reads-its-base-branch)
 - [The sign crossover reads the token-collision P_eff, not the hard use count](findings_log.md#2026-11-23--the-sign-crossover-reads-the-token-collision-p_eff-not-the-hard-use-count)
+- [A post-norm block's stream ended at its first norm](findings_log.md#2026-11-23--a-post-norm-blocks-stream-ended-at-its-first-norm)
 - [A bias before BatchNorm behind a position merge is loss-invariant](findings_log.md#2026-11-23--a-bias-before-batchnorm-behind-a-position-merge-is-loss-invariant)
 - [Coverage failures diagnosed: a gradient compared at the wrong reading; the replica's width misses open](findings_log.md#2026-11-23--coverage-failures-diagnosed-a-gradient-compared-at-the-wrong-reading-the-replicas-width-misses-open)
 - [Post-norm stacks along depth: the norm after a block's last add is read once; its gain needs lr L^-1](findings_log.md#2026-11-23--post-norm-stacks-along-depth-the-norm-after-a-blocks-last-add-is-read-once-its-gain-needs-lr-l-1)

@@ -1483,7 +1483,7 @@ def test_a_rule_is_refused_at_a_target_outside_its_established_branch():
     unknown = parameterize(derive_for(_gelu_feed(1.0), ADAM), ADAM)
     for rules in (known, unknown):
         table = format_table(rules)
-        assert all(f"+ {name}: " in table for name, rule in rules.items() if rule.past_crossover)
+        assert all(f"^ {name}: " in table for name, rule in rules.items() if rule.past_crossover)
     (end,) = known["W_out"].past_crossover
     assert end.at == pytest.approx(100)
     require_branch(known["W_out"], {"width": 64}, STEP_FIELDS)
@@ -1806,7 +1806,7 @@ def test_disjoint_upstream_intervals_leave_no_supported_region():
     assert _inside(1.0, None, "above") is None
 
 
-# ----- O24: base values through streams and centred writes -----
+# ----- O26: base values through streams and centred writes -----
 
 def _centred_stream(write_source: str) -> Graph:
     """tokens -> embed (fresh) -> a stream whose block writes ``write_source``: "fresh" W(gelu(s)), "zero" a

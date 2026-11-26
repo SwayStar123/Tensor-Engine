@@ -8,6 +8,7 @@ makes a full-size step (`EXACT_CANCELLATION`). (c) Copies computed from copies s
 arithmetic; a shuffled reduction order, stochastic rounding or (on some CPU kernels) a tile remainder breaks them at ~u
 (`EXACT_COPIES`). Stochastic rounding to bf16 and nondeterministic reduction order are emulated on CPU.
 """
+from tensor_engine.objectives import CROSS_ENTROPY
 import numpy as np
 import pytest
 import torch
@@ -290,7 +291,7 @@ def test_a_stream_carries_a_known_value_only_while_every_block_writes_zero(writt
 def _zero_readout(prefix: str) -> Graph:
     g = Graph()
     hidden = g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), prefix + "first"), "relu")
-    g.loss(g.linear(hidden, g.dim("out"), prefix + "last", zero_init=True))
+    g.loss(g.linear(hidden, g.dim("out"), prefix + "last", zero_init=True), CROSS_ENTROPY)
     return g
 
 
@@ -675,13 +676,13 @@ def test_a_linear_filter_under_a_division_is_not_gradient_linear():
 
 
 def _dead_scaling(optimizer, graph=None, sizes=FUSED):
-    """The dead finding's scaling of the cancelled key slice of a fused query / key / value bias (stepped: its other
-    slices are live), or of ``graph``'s one dead parameter."""
+    """The redundant finding's scaling of the cancelled key slice of a fused query / key / value bias (stepped: its
+    other slices are live), or of ``graph``'s one dead parameter."""
     name = "b_qkv" if graph is None else "b_k"
     found = lint(fused_attention_graph() if graph is None else graph, optimizer, sizes=sizes)
-    (dead,) = [f for f in found if f.kind == "dead"]
-    assert dead.params == (name,) and dead.scaling.startswith("zero in exact arithmetic only (a cancellation)")
-    return dead.scaling
+    (redundant,) = [f for f in found if f.kind == "redundant"]
+    assert redundant.params == (name,) and redundant.scaling.startswith("harmless to the loss in exact arithmetic")
+    return redundant.scaling
 
 
 def test_lint_states_the_residues_step_by_the_update_it_goes_through():
@@ -690,7 +691,7 @@ def test_lint_states_the_residues_step_by_the_update_it_goes_through():
     unstepped parameter (a key bias invariant at every block) has no update: under every optimizer, nothing."""
     for optimizer in (SGD, LION, ADAM):
         assert _dead_scaling(optimizer, _attention(rotated=False), {"d_model": 16}).endswith(
-            "which the update turns into nothing: the parameter has no optimizer step (frozen, or not stepped by the "
+            "becomes nothing: the parameter has no optimizer step (frozen, or not stepped by the "
             "derivation)")
     assert "~u lr" in _dead_scaling(SGD) and "full-size" not in _dead_scaling(SGD)
     assert "a full-size step (`exact cancellation`" in _dead_scaling(LION)

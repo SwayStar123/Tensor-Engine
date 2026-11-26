@@ -12,6 +12,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize, rules, torch_ops
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE,
                                       FIXED_NORM_GROUP_ENTRIES)
 from tensor_engine.bounds import UPPER, _gradients
@@ -299,7 +300,7 @@ def test_single_entry_centred_norm_is_a_structural_zero(kind, gain, groups):
 def test_backward_attainment_of_a_growing_statistic_needs_no_count(kind):
     g = Graph()
     x = g.input("x", g.dim("d", width=1))
-    g.loss(g.norm(x, "norm", gain=False, kind=kind))
+    g.loss(g.norm(x, "norm", gain=False, kind=kind), CROSS_ENTROPY)
     assert classification(g)[0] == "conditional"
     assert x not in unattained_gradients(g, rules.Assumptions(), set())[1]
 

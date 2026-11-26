@@ -35,9 +35,6 @@ _HEAD = ("the head's per-step change approaches its width-independent limit only
          "(as an MLP's readout does, flat by width ~1000)")
 _HEAD_TODO = ("findings 2026-10-01 'Hardening: conformance tests, fixes they found, Lean proofs' (small-width approach "
               "of the head's change); no todo item")
-_MEMBER = ("a hypothesis, not separated by a measurement: under a rank-reading step (`FLAT_SPECTRUM`) a member's "
-           "gradient has rank at most B T k / N, falling with N below its fans, so its change at the positions not "
-           "routed to it shrinks with the rank")
 _ROUTER_RANK = ("the router's gradient rank (<= 32 positions per step = d_model) at the edge of the flat-spectrum "
                 "assumption; `calculus.read_rank` reads r = N, the full fan-out: not derived")
 _SELECTED = ("`SPREAD_MEMBERS`: the selected weights carry the order-statistic factor e^(sigma E max_N) of the "
@@ -54,10 +51,6 @@ _GQA_SCORE = ("the grouped-query score change along width: -0.45 at widths 32 ..
               "n^-1/2 exponent (findings 2026-11-23 'Grouped-query score change along width', open)")
 _VITMOE = ("undiagnosed (lead c412647d): along depth these classes' own steps move the logits like L^0.7 .. L^0.9, above the "
            "whole step's change")
-_POST_NORM = ("the norm after a block's last add is read once, after the stack, so its gain keeps lr L^0 and moves the "
-              "output like L (findings 2026-11-23; #421); undiagnosed: the first branch's gradient (and so the eps "
-              "sized at it) falls below its derived exponent")
-
 _ALPHA = ("mHC crossover: hypothesis, amplitudes not derived (a small alpha_0 = 0.01 would let the use's n^-1/2 term "
           "lead)")
 _ROUTER = "router: derived crossover gives -0.30, measured -0.43 (the remaining -0.13 is not derived)"
@@ -234,10 +227,6 @@ MISSES: tuple[Miss, ...] = (
          "propagation split lowers it, so the derivation fixes no side (`Derivation.crossover_reach`)",
          f"{_FRONTIER}; findings 2026-11-04 'The MoE block's routed change along experts sits above the engine under "
          "Adam, below P_eff's crossover'", 0.3),
-    *(Miss("primitive deviations", (kind, "experts", "delta", name),
-           "Muon -0.25 to -0.31 (Adam -0.18, within the allowance); cap 0.4 at held-out seeds 1000+, a tripwire",
-           _MEMBER, _FRONTIER, 0.4)
-      for kind in ("route", "feature_softmax") for name in ("W_down", "glu")),
     Miss("primitive deviations", ("feature_softmax", "experts", "delta", "W_router"),
          "Muon +0.29 at 32 positions, +0.26 at 256 (gradient rank N - 1); cap 0.3 at held-out seeds 1000+, a tripwire",
          _ROUTER_RANK, f"{_FRONTIER}; findings 2026-10-30 'A raw top-k of softmax router weights carries an "
@@ -337,12 +326,8 @@ MISSES: tuple[Miss, ...] = (
       for key, measured, cause in (
           (("feature_reduce", "backward", -1), "no detection at 10 seeds; about 400 needed",
            "W_in's shifted gradient stays within the allowance and margin"),
-          (("score_bias", "delta", -1), "zero checked exponent shifts under -1/2",
-           "the derivation changes only exponents the case does not check"),
           (("depth_read", "delta", -1), "zero checked exponent shifts under -1/2",
            "the derivation changes its own-change exponents, which the case does not check"),
-          (("sink_softmax", "param_activation", -1), "no detection at 44 seeds; about 55 needed",
-           "the shifted parameter-gradient exponent stays within the allowance and margin"),
           (("sinkhorn", "delta", 1), "no detection under +1/2; W_logits forward still matches",
            "the raised change rule re-derives a self-consistent init"))),
     Miss("sequence beta half read", "attn / W_v out", "-0.21 vs the engine's flat 0 (slack 0.1)",
@@ -651,10 +636,6 @@ MISSES: tuple[Miss, ...] = (
           ("dec.0.attn.hc.alpha_post", "-0.44 ± 0.010", _ALPHA), ("dec.0.moe.hc.alpha_pre", "-0.50 ± 0.023", _ALPHA),
           ("dec.0.moe.hc.alpha_post", "-0.41 ± 0.014", _ALPHA),
           ("dec.0.moe.body.router.weight", "-0.43 ± 0.019", _ROUTER))),
-    # tests/test_conformance_coverage.py's post-norm stack (P420 B1): `x = LN(x + f(x))` twice per block
-    *(Miss("post-norm stack class checks", key, measured, _POST_NORM, "todo P0.10.2 'Coverage'")
-      for key, measured in ((("step", "blocks.0.n2.weight"), "+1.10 ± 0.045 over L = 2 .. 8 (bound 0)"),
-                            (("own", "blocks.0.n2.weight"), "+0.85 ± 0.006 over L = 2 .. 8 (engine 0)"))),
     # tests/test_coverage_misses.py: the coverage map's (findings 2026-11-23) on the zoo Llama and P420's vitmoe
     Miss("zoo llama score width", ("delta", "scaled_dot_product_attention_scores"), "-0.50 ± 0.036 (engine 0)",
          _GQA_SCORE, "todo P0.10.2 'Coverage'"),
@@ -680,7 +661,7 @@ MISSES += (
          "the mHC stream's base value needs its updates' moments: a hyper_residual mixes the n streams (H_res x + post "
          "(x) F) with no rule keeping their mean square (`keeps_stream_moment`), and `predict` carries (RMS, correlation "
          "across positions) only, not second moments along a fixed axis",
-         "todo O24 (the mHC mix moments) and O20 'Init moments along fixed axes'",
+         "todo O26 (the mHC mix moments) and O20 'Init moments along fixed axes'",
          "undetermined past crossover at width an underived ratio"),
 )
 

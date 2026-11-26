@@ -110,6 +110,12 @@ def summed_share(primitive, op, derivation) -> DepthShare:
                       mono_max(changes) if changes else None, reading, SUMMED_BOUND)
 
 
+def stream_blocks(self, op, graph) -> tuple[BaseCount, ...]:
+    """`Primitive.base_counts` of a stream update: the blocks of its stream, which its writes are summed over."""
+    start = graph.stream_of(op.output).name
+    return (BaseCount("depth", f"blocks of stream {start}", op.attrs["depth"], graph.base_depths.get(start)),)
+
+
 def _normalized(op) -> bool:
     return bool(op.attrs.get("normalized"))
 
@@ -255,9 +261,7 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
                           "not the part of it the blocks' writes hold (each block's renormalisation rescales the "
                           "earlier writes by a factor no rule bounds)", SUMMED_BOUND)
 
-    def base_counts(self, op, graph):
-        start = graph.stream_of(op.output).name       # the blocks the branches are summed over
-        return (BaseCount("depth", f"blocks of stream {start}", op.attrs["depth"], graph.base_depths.get(start)),)
+    base_counts = stream_blocks
 
     def own_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         return (NORMALIZED_STREAM_TRANSPORT,) if _normalized(op) else ()

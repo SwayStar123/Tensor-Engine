@@ -27,9 +27,9 @@ from ..rulelang import semantics
 from .base import (ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, PARAM, POSITION, POSITION_WISE, SCALE, UNIT,
                    Accumulation, Base, BaseValue, Dependence, FloorRows, GatedStatistic, InitRows, OwnGains,
                    PositionMap, Primitive, RowMultiple, Sums, UnsupportedFirstStepError, backward_sum, bounding,
-                   constant_start, floor_bound, floor_ratio, floor_read, gradient_formed, mapped_parameter, param_axes,
-                   passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes, suffix_axes, unit_start,
-                   unknown_value, use_positions, weight_gradient)
+                   constant_start, couples_slots, floor_bound, floor_ratio, floor_read, gradient_formed,
+                   mapped_parameter, param_axes, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
+                   suffix_axes, unit_start, unknown_value, use_positions, weight_gradient)
 
 NORM_PROFILE_FLOOR = Stated(
     "normalisation's profile floor",
@@ -76,9 +76,6 @@ def _per_statistic(op, t, reduce):
                      lambda grouped, axes: reduce(grouped, axes).expand(grouped.shape))
 
 
-def couples_slots(op) -> bool:
-    """Whether the statistic sums over batch or position entries (BatchNorm, GroupNorm), so slots read each other."""
-    return any(isinstance(extent, Count) for extent in op.attrs["over"].extents)
 
 
 def _fixed_entries(op, graph=None, undeclared: int | None = None) -> int | None:

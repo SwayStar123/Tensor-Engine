@@ -18,8 +18,6 @@ from tensor_engine.validate import Executed, _checks, compare
 n = Mono.of
 OUTGROWN = ("violated: branches of res1 summed over depth stay within the stream's scale at init (scale L^(1/2))")
 
-UNREAD = {"on_branch": frozenset(), "above_eps": frozenset(), "off_branch": frozenset()}   # no divisor rows read
-
 
 def outgrown_stream(factor=Mono(), later=n(depth=-1), eps=0.0):
     """embed -> stream; res1 adds an O(1) branch at ``factor`` over L blocks (1: outgrowing the stream, SP's residual),
@@ -124,18 +122,26 @@ def test_a_violation_is_unsound_only_along_the_rays_it_fails_on():
     assert d.unsound_along({"width": Fraction(1)}) == {}
 
 
+def test_a_stream_members_violation_is_unsound_along_its_streams_depth_too():
+    """A width excess on a stream op (every layer's row) also fails where the stream's depth grows; one off the stream
+    fails only where its excess grows."""
+    on, off = (Violation(name, "forward", f"violated: {name}", n(width="1/2")) for name in ("res2", "W2"))
+    d = replace(evaluate(*outgrown_stream(n(depth=-1))), unsound={("forward", "res2"): (on,), ("delta", "W2"): (off,)})
+    assert d.unsound_along({"depth": Fraction(1)}) == {("forward", "res2"): (on,)}
+    assert d.unsound_along({"width": Fraction(1)}) == d.unsound
+
+
 @pytest.mark.parametrize("key", [("delta", "head"), ("grad", "embed")])
 def test_conformance_reports_an_exponent_unsound_along_its_axis_undetermined(key):
     g, scales = outgrown_stream()
     d = evaluate(g, scales)
     data = {ratio: {key: [float(ratio)]} for ratio in (1, 2, 4)}    # one seed each
-    # one seed
-    (check,) = compare(g, d, "depth", (1, 2, 4), data, step=1, first_step=None, varying=frozenset(), **UNREAD)
+    (check,) = compare(g, d, "depth", (1, 2, 4), data)    # one seed
     assert (check.quantity, check.name) == key and math.isnan(check.engine)
     assert check.undetermined.startswith("its derived exponent rests on rule requirements violated along depth, so "
                                          "bounds nothing")
     # the violation holds along depth only
-    (check,) = compare(g, d, "width", (1, 2, 4), data, step=1, first_step=None, varying=frozenset(), **UNREAD)
+    (check,) = compare(g, d, "width", (1, 2, 4), data)
     assert (check.quantity, check.name) == key and check.undetermined is None
 
 
@@ -144,7 +150,7 @@ def test_conformance_reports_a_parameter_row_resting_on_a_violation_undetermined
     d = evaluate(g, scales)
     data = {ratio: {("param", "W1"): [float(ratio)]} for ratio in (1, 2, 4)}
     (check,) = _checks(g, d, parameterize(derive_for(g, ADAM), ADAM), "depth", (1, 2, 4), data,
-                       d.assumptions.gradient_scale, Executed(tuple(np.log([1.0, 2.0, 4.0])), None), step=1)
+                       d.assumptions.gradient_scale, Executed(tuple(np.log([1.0, 2.0, 4.0])), None, True), step=1)
     assert check.name == "W1" and check.undetermined.startswith("its derived exponent rests on rule requirements "
                                                                 "violated along depth")
 
@@ -168,4 +174,4 @@ def test_compare_refuses_a_parameter_row_without_the_rules():
     d = evaluate(g, scales)
     data = {ratio: {("param", "W1"): [float(ratio)]} for ratio in (1, 2, 4)}
     with pytest.raises(ValueError, match="need the rules' multipliers"):
-        compare(g, d, "width", (1, 2, 4), data, step=1, first_step=None, varying=frozenset(), **UNREAD)
+        compare(g, d, "width", (1, 2, 4), data)

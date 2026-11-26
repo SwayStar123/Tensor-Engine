@@ -1,4 +1,11 @@
 # Done
+- **Conformance sees a wrong lr (lr-conformance lead, 2026-11-25).** Per stepped class, an `update` row: the first
+  step's stored displacement against the derivation's first-step update (`validate.first_update`,
+  `Optimizer.step_entry`; the emitted lr never enters), on both executors; the `own` row (one class stepped alone) on
+  the GraphModel path too, at first-step scales. SOAP / Shampoo: conv use counts verified on output positions
+  (`input_set.use_terms`), position tables rebuilt from 1-D ids, routed members' update rows unchecked instead of the
+  module refused. Planted ±½ lr detected 0.88–1.00 → 0.97–1.00 per optimizer; on the release Llama proxy a +½ plant
+  1 / 6 → 8 / 8 (`experiments/lr_power.py`, findings 2026-11-25).
 - **Fuzz gates judge crossover rows beyond their derived range (2026-11-24).** A row crossovers reach is tested past the
   range their dropped terms add to its slope on the gate's grid (`crossover.slope_shift`); known-miss runs leave both
   halves (`gate.null`); held-out seeds from 48. Understate (0.08, 0.09), mismatch 0.14 (findings 2026-11-24).
@@ -2069,6 +2076,27 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Rank reading in the limit (2026-11-20, P157 bug class 1):** `rank="auto"` reads min(R, b_in, b_out) as its limit's
   term, the finite-size side reported as an "above" crossover; Llama wk / wv Shampoo eps L^-2 (was n^-1 L^-2).
 - **Floored divisors in place of `norm eps dominance` (2026-11-23, P402).** A norm with an eps is no exact scale symmetry; its rule reads the branch its base moment selects (checked), each coefficient past the branch's crossover reported undetermined with the limit exponent as a diagnostic, attainment per side and phase stated per op, and the init output side derived on fresh rows (`measurable.Rows`); controls A, A', B, A'', C execute it.
+- **Planted-fault registry (2026-11-24).** Every check found by introspection (`tests/test_plants.py`: verdict-typed returns, `Fired` / `Passed` bools, `check*` guards, raising renderers) has a planted fault and a clean case in `tests/plants/`, each run entering the check and a guard's faults reaching its every `raise`; `use_sum_noncancellation` could never refute and now refutes cancelling uses.
+- **Plant registry 2 (2026-11-25, Codex review of #447).** Checks are found by AST in every module of `tensor_engine/` and `experiments/` (nested and private ones too; exclusions are per function with a reason), the engine's own refusals are planted, and a case counts only through the check's own call: its returned verdict, its unwound exception, and the raise instruction its own frame executed.
+- **Value anchors (2026-11-24).** Optimizer base constants hold at `reference`, the tuning build (`param_groups`,
+  `generate`: base × F(scale) / F(reference)); init, gauge multipliers, factors and op constants at the traced build.
+  An envelope whose branches move apart is refused (`exponents.moved`; hourglass merge init: 1/4 traced at A vs the
+  old 1 × 1/16 via proxy B, `tests/test_trace_reference.py`).
+- **Loss objective (2026-11-25).** `Graph.loss(t, Objective)` / `trace(objective=)`: the law (cross-entropy, MSE, the
+  traced value, or a supplied cotangent law) and the reductions over features, positions and batch, traced from the
+  module (a batch mean or sum folds into it) or declared, never defaulted. The seed (`objectives.seed`) and law reach
+  the derivation, `sde` (a batch sum scales A and the noise), validation, first-step constants (MSE's moments and
+  curvature), certificates and the TP limit; kappa refuses any other than a cross-entropy at seed one
+  (`tests/test_objectives.py`).
+- **Target forward check (2026-11-24).** Setup refuses, before any change, a target whose forward is not the traced graph at its scale: its FX operations and wiring, every block run once, and every value the builder consumes on the target's folds continuing the probes' laws (`Traced.check_forward`, `forward_check`); the builder reads the target only through `read_log`'s logging views, each reading logged with its law in `Traced.reads`; hooks and meta tensors refused.
+- **Lint v2, size_scalar (2026-11-25).** The trace records a forward number that moves with the build size by a power
+  law while the graph holds its base value (`Traced.unscaled`: a width-dependent LayerNorm eps or slope); `lint`
+  reports it as `size_scalar`, also where every parameter it names is dead. A count a lowering carries into the graph
+  (`_Builder.carry`: repeat_interleave's) is not unscaled.
+- **eps is checkable (2026-11-24).** Each eps use goes through `damped.consumed`, which records its operand;
+  `EngineOptimizer` holds the uses to the declared quantities, and conformance gates each eps exponent against the
+  limiting unit's statistic (findings 2026-11-24).
+- **Blind wave 7 eps classes (2026-11-24).** Eps at init now reads cancelling backward paths' sum (`entrywise_cones`: VAE KL), SOAP's fused-matrix share (`Rotated.row_blocks`) and the unread positions' depth sum (`solve.position_reads`: ViT class-token read); 20 of 21 cells, each repro a regression test.
 - **Adam eps along batch / duration (2026-11-23).** An emitted eps states its response (`co-scaled eps`,
   `dominant eps`, generated from the grade records: lr * eps^p, p = -1/2 for eps on g^2); Complete(d)P's eps
   recorded as a differing assumption (Malladi's rule with kappa = m_B/m_D; theorem in
@@ -2110,7 +2138,48 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (MoE W_down a known miss); validation rerun through the engine's decision, reported descriptively.
 - **Conformance coverage (2026-11-23).** `validate.verify` gives each emitted coefficient a verdict per axis (`coverage`): passed / bounded only through a check that separates it off by 1/2, else consistent, underpowered, failed or unchecked with why; catches P420 B1 and P157; refusals closed (findings 2026-11-23).
 - **Coverage failures diagnosed (2026-11-23).** `module_conformance` compares first-step gradients with the init reading (Llama q / k); a bias before BatchNorm behind a position merge is unstepped; post-norm depth's cause found and #421's gain lr L^-1 validated; coverage cells name their regime (a step coefficient is `onset`, never passed); the replica's mHC alpha and router width misses stay open (findings 2026-11-23).
+- **Post-norm streams (2026-11-23, blind wave 6 class B1):** `stream_map` continues a stream at a per-block map of it
+  (the frontend finds it; post-norm BERT's FFN and post-add norms get their depth factors), `trace` checks a found
+  stack's graph against the deeper build, and `module_conformance`'s refusal of unobservable quantities names them,
+  why, and `allow_unobservable`.
+- **Post-norm streams, review round (2026-11-23):** a map's transport premise is carried by the parameters that read
+  it and maps outside it are refused; a map's op is non-lazy
+  within its stream's depth; `trace` refuses a block handing on anything but its stream, and finds a stream mapped
+  at the block's start.
+- **Post-norm streams, second review round (2026-11-23):** a map's transport is derived per composition (a rectifier
+  with a normaliser is refused) and its forward range stated separately; in-stream gains decay by every group's
+  rule, with no radius of their own (the decay objective is open, findings); `trace` finds the stream from the
+  block's outgoing value and refuses any other feedback.
+- **Post-norm streams, review 3 (2026-11-24):** transport proved as a telescoping product for one
+  normaliser per map (effective init gain uniform, positive, g² > ε), an update between any two maps; rectifiers and
+  split maps refused; the premise reaches writes through the feedback edge; `trace` follows an affine norm's data,
+  refuses ambiguous outgoing state, and follows copies by provenance.
+- **Post-norm streams, review 4 (2026-11-24):** `TRANSPORT` stated (only the no-write telescoping proved);
+  admission checks the executed axes, the exact effective gain and its dtype floor, and one map between residual
+  updates on the graph itself; `trace` checks each stack block's handed-on tensor through forward hooks.
 - **Finite-width sign crossover (2026-11-23, P300).** `effective_positions` gives a sign step's P_eff (uniform-id collisions exact or bracketed, declared, from init kernels, P300 (9)); `finite_width.declare` reads step one's sign crossover at it (`Transform.action_law`, `Crossover.span`) for lookup reads (the collision count, where the read's input is an odd position-wise map of one token lookup at its id count and T) and caller-supplied input laws, other reads undetermined; `finite_width.report` gives each read's conditional step-one side, lr drift, delivered step and onsets, or why it is undetermined. No rule changes.
+- **Lint v2, part A (2026-11-25).** `lint` adds `finite_width` (`scale=`: sign reads whose base or target may lie before
+  their coherence crossover), `one_sided` (coefficients read from a gradient only bounded above), `rank_saturation`
+  (`limit=`: a TP limit run's full Gaussian bases, with the `virtual` that clears them), `redundant` (entries dead only by
+  a finite loss invariance: key biases), `exposure` (fine-grained sparsity the clocks follow; `starved` only without
+  `training=`); a liveness `stops` cut (OLMoE's `padding_idx` row is read, its gradient stopped); unstepped parameters
+  named. Demos: GPT-2, a ConvNeXt and Llama at a target, timm ViT with a zero head.
+- **Train v44: stack-level tables tied along depth (2026-11-24).** A parameter outside every block that a block reads
+  (T5's relative bias, #425) is one tensor at every layer (`tie_outside_reads`); #421's deeper-build check caught it
+  untied per layer.
+- **Archfuzz depth and stream buckets (2026-11-25).** #421 restored on v44 with its three failures fixed (the
+  deeper-build check's example seeded, `stream_map`'s TP value check, its rule arm in the differential queries); an
+  op returning its input is measured through its own view; a stream member's violation is unsound along its stream's
+  depth; a stream start's attained change reaches `non_lazy`'s parameter-free fallback, so a gainless pre-norm
+  stack's embedding gets init 1 (findings 2026-11-25).
+- **Identity-stream start changes for non_lazy (2026-11-25).** On a stream every update keeps with coefficient 1 and no
+  map, a parameter-free read gets the start's attained exact change, against its own divisor, as a lower bound of S
+  (no-cancellation stated); the gainless pre-norm stack, biased with a last-token head too, gets embedding init 1.
+- **Architecture fuzzer (2026-11-25).** `experiments/archfuzz`: a typed-grammar synthesizer, a three-look referee
+  calibrated on sampled zoo architectures, coverage by stage, shrinking, 16 rewrites established as one function before
+  their rules are compared; the recorder gives pass-through nodes their own gradient (findings 2026-11-25).
+- **Fuzzer buckets (2026-11-25).** Conv1d layout and concat certificate fixed (non-lazy row reads grown maps); the
+  ReLU MLP and normalised-stream forward misses were referee artefacts (findings 2026-11-25 "Fuzzer buckets").
 - **Blind wave 7 eps classes (2026-11-24).** Eps at init now reads cancelling backward paths' sum (`entrywise_cones`: VAE KL), SOAP's fused-matrix share (`Rotated.row_blocks`) and the unread positions' depth sum (`solve.position_reads`: ViT class-token read); 20 of 21 cells, each repro a regression test.
 - **κ stencil inside the smooth region (2026-11-24).** `tp.kappa._within` shrinks the piloted step until its stencil's
   largest rho is ≤ 1/4, steps are validated, and each stencil's rounding is an estimated component, an unresolved

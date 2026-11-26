@@ -31,6 +31,10 @@
   "fast": 9.0,
   "slow": 250.0
  },
+ "tests/test_archfuzz_fixtures.py": {
+  "fast": 7.7,
+  "slow": 19.3
+ },
  "tests/test_archfuzz_synth.py": {
   "fast": 10.0,
   "slow": 20.0
@@ -536,6 +540,9 @@
  "tests/test_crossovers.py": {
   "fast": 44.4
  },
+ "tests/test_damped.py": {
+  "fast": 122.0
+ },
  "tests/test_damping.py": {
   "fast": 25.6
  },
@@ -703,6 +710,10 @@
  "tests/test_finite_width_executed.py": {
   "slow": 534.6
  },
+ "tests/test_first_step_alignment.py": {
+  "fast": 6.0,
+  "slow": 91.2
+ },
  "tests/test_first_step_concat_slice.py": {
   "fast": 198.2
  },
@@ -749,6 +760,9 @@
   "lean": 34.6,
   "slow": 3.3
  },
+ "tests/test_forward_check.py": {
+  "fast": 7.1
+ },
  "tests/test_frontend.py": {
   "fast": 229.5,
   "slow": 43.0
@@ -765,6 +779,9 @@
  },
  "tests/test_frontend_moe.py": {
   "fast": 11.5
+ },
+ "tests/test_frontend_postnorm.py": {
+  "fast": 696.8
  },
  "tests/test_frontend_reach.py": {
   "fast": 81.3,
@@ -978,6 +995,9 @@
   "fast": 7.8,
   "slow": 132.1
  },
+ "tests/test_identity_streams.py": {
+  "fast": 32.2
+ },
  "tests/test_import_root.py": {
   "fast": 7.2
  },
@@ -1137,6 +1157,9 @@
  "tests/test_lr_optimum.py": {
   "fast": 0.1
  },
+ "tests/test_lr_power.py": {
+  "fast": 8.7
+ },
  "tests/test_marker_placement.py": {
   "fast": 7.4
  },
@@ -1237,6 +1260,9 @@
  "tests/test_numeric_constants.py": {
   "fast": 3.5
  },
+ "tests/test_objectives.py": {
+  "fast": 8.5
+ },
  "tests/test_onset_step_breakit.py": {
   "fast": 5.1
  },
@@ -1286,6 +1312,10 @@
  "tests/test_piecewise.py": {
   "fast": 76.2,
   "slow": 91.2
+ },
+ "tests/test_plants.py": {
+  "fast": 270.9,
+  "slow": 156.6
  },
  "tests/test_position_means.py": {
   "fast": 41.2
@@ -1406,6 +1436,9 @@
   "fast": 72.8,
   "slow": 243.8
  },
+ "tests/test_read_capture.py": {
+  "fast": 1.0
+ },
  "tests/test_readout_coherence.py": {
   "fast": 20.8
  },
@@ -1513,6 +1546,9 @@
  },
  "tests/test_reverse_audit.py": {
   "fast": 0.1
+ },
+ "tests/test_roundoff.py": {
+  "fast": 2.3
  },
  "tests/test_route_flips.py": {
   "slow": 159.0
@@ -1715,6 +1751,15 @@
  "tests/test_stream_gradient_fixed_point.py": {
   "fast": 0.1
  },
+ "tests/test_stream_map.py": {
+  "fast": 45.3
+ },
+ "tests/test_stream_map_decay.py": {
+  "fast": 28.6
+ },
+ "tests/test_stream_map_premises.py": {
+  "fast": 4.8
+ },
  "tests/test_stream_sweeps.py": {
   "fast": 36.7
  },
@@ -1830,6 +1875,9 @@
  "tests/test_tp_width.py": {
   "fast": 137.9
  },
+ "tests/test_trace_reference.py": {
+  "fast": 7.4
+ },
  "tests/test_transformer_width.py": {
   "fast": 13.1
  },
@@ -1871,6 +1919,12 @@
  },
  "tests/test_update_reading_bound.py": {
   "fast": 1.8
+ },
+ "tests/test_update_row.py": {
+  "fast": 64.8
+ },
+ "tests/test_use_count_reach.py": {
+  "fast": 22.8
  },
  "tests/test_use_sum_noncancellation.py": {
   "fast": 4.7
