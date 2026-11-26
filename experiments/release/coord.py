@@ -1144,7 +1144,9 @@ def criteria(arm, derivation, widths, rms, steps):
     checks = {(check.quantity, check.name): check
               for check in compare(derivation.graph, derivation, "width", ratios, data, step=steps,
                                    first_step=ADAM if steps == 1 else None,     # AdamW, as `measure` runs
-                                   varying=frozenset())     # width at a fixed depth: no pooled copy count varies
+                                   varying=frozenset(),     # width at a fixed depth: no pooled copy count varies
+                                   # it reads no floored divisor's rows: every one unread (`validate._evidence`)
+                                   on_branch=frozenset(), above_eps=frozenset(), off_branch=frozenset())
               } if comparable else {}
     rows = []
     for key in keys:
