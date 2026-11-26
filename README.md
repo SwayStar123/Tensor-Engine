@@ -704,9 +704,9 @@ split file's peak is the largest.
 The suite is CPU-bound; the rulecheck attribute corpus is built once per run in a process pool (half the cores while
 other files run, all of them otherwise) and shared by the workers through `tests/disk_cache.py`. A test that reads such
 a shared build requests its fixture (`rulecheck_corpus`; `tests/prebuild.py`): the run builds it in the background from
-the start, hands its light readers' files out last, and `--shard` keeps all its readers in one shard. `--dist loadfile`
-keeps each file (or unit) on one worker and schedules light ones by duration for the selected test classes (fast, slow
-and lean). `--write-file-times` records these durations in `tests/file_times.json` and Linux per-file peak RSS (GiB) in
+the start, hands its light readers' files out last, and `--shard` keeps all its readers in one shard (a `per_machine`
+build, which every machine reproduces bit-identically, lets them split). `--dist loadfile` keeps each file (or unit)
+on one worker and schedules light ones by duration for the selected test classes (fast, slow and lean). `--write-file-times` records these durations in `tests/file_times.json` and Linux per-file peak RSS (GiB) in
 `tests/file_memory.json`. Files above one worker's share of `--memory-budget GiB` run first on one worker, largest
 first, and other workers start as their shares fit alongside the largest remaining file. The budget counts only test
 workers, with the Linux default reserving 1.5 GiB of MemTotal for the prebuild pool and controller; elsewhere
