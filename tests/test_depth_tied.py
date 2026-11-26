@@ -11,6 +11,7 @@ Measured at init on the executor in `experiments/tied_blocks.py` (L = 2 .. 32, 3
 `solve._tied_gradient_gains` apply the selected stated policy to changes and tied-weight gradients.
 """
 import functools
+import statistics
 from dataclasses import replace
 from fractions import Fraction
 
@@ -25,7 +26,7 @@ from tensor_engine.primitives import differs_at_init, of
 from tensor_engine.primitives.base import BUFFERS_DIFFER, IDENTICAL_PART, identical_share
 from tests.patching import patch_depth_coherence
 from tests.cached import copied
-from tests import slope_null
+from tests import bands, slope_null
 from tests.known_misses import listed
 from tests.slope_null import SEEDS_PER_SET, SETS
 
@@ -311,6 +312,11 @@ def test_per_layer_buffers_differ_fails_where_they_coincide_and_stays_stated():
     assert _stream_slope(g, derivation, coincide=True) > forward + 0.4
 
 
+def _centred(slopes, exponent: float, tests: int) -> bool:
+    """The slopes' mean within its band (over independent seeds) of ``exponent``."""
+    return abs(statistics.fmean(slopes) - exponent) < bands.mean(slopes, tests)
+
+
 def _buffered_branch() -> Graph:
     """Frozen blocks writing L^-1 (W_l c + b_l): a per-block random branch shifted by a per-layer buffer."""
     g = Graph()
@@ -323,9 +329,9 @@ def _buffered_branch() -> Graph:
     return g
 
 
-def _buffered_sum_slope(g: Graph, d, coincide: bool) -> float:
+def _buffered_sum_slope(g: Graph, d, coincide: bool, seed: int = 0) -> float:
     """The executed blocks' write sum's RMS, its log-slope along depth (L = 16 .. 256), per-layer buffers drawn per
-    block (sign-symmetric) or one draw shared by every block."""
+    block (sign-symmetric) or one draw shared by every block, from ``seed``."""
     import math
     import torch
     from tensor_engine import parameterize
@@ -333,7 +339,7 @@ def _buffered_sum_slope(g: Graph, d, coincide: bool) -> float:
     from tensor_engine.validate import _inputs
     rms = []
     for depth in (16, 256):
-        torch.manual_seed(0)
+        torch.manual_seed(seed)
         shape = Shape({"in": 8, "d": 256, "cond": 8, "out": 4}, AxisRatios({"depth": depth}), {"stream": 1})
         model = GraphModel(g, d, parameterize(d, ADAM), shape).double()
         shared = torch.randn(256, dtype=torch.float64)
@@ -359,8 +365,9 @@ def test_a_buffered_part_of_a_random_write_is_a_bound_and_its_fading_is_reported
     bound = identical_share(op, d) - d.forward["stream"]
     assert attained.strictly_below(bound)
     assert roles.buffered_parts(g) == ["res"]
-    assert abs(_buffered_sum_slope(g, d, False) - float(attained.get("depth"))) < 0.1
-    assert abs(_buffered_sum_slope(g, d, True) - float(bound.get("depth"))) < 0.1
+    for coincide, exponent in ((False, attained), (True, bound)):
+        slopes = [_buffered_sum_slope(g, d, coincide, seed) for seed in range(SETS)]
+        assert _centred(slopes, float(exponent.get("depth")), tests=2), (coincide, slopes)
     (fading,) = [f for f in lint(g, derivation=d) if f.kind == "fading"]
     assert fading.params == ("W",)
     assert any(s.name == "per-layer buffers coincide" and "divisor" in s.statement for s in d.stated)
@@ -449,19 +456,19 @@ def _buffer_weighed_writes() -> Graph:
     return g
 
 
-def _weighed_sum_slope(g: Graph, d, coincide: bool) -> float:
-    """The executed blocks' write sum's RMS over 4 seeds, its log-slope along depth (L = 16 .. 256), the write weights'
-    buffers (one value over the streams: the uniform mixing keeps only their mean) drawn per block (sign-symmetric) or
-    one draw shared by every block."""
+def _weighed_sum_slopes(g: Graph, d, coincide: bool, seeds) -> list[float]:
+    """One log-slope per seed of the executed blocks' write sum's mean square along depth (L = 16 .. 256), the write
+    weights' buffers (one value over the streams: the uniform mixing keeps only their mean) drawn per block
+    (sign-symmetric) or one draw shared by every block."""
     import math
     import torch
     from tensor_engine import parameterize
     from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
     from tensor_engine.validate import _inputs
-    ms = []
-    for depth in (16, 256):
-        total = 0.0
-        for seed in range(4):
+    slopes = []
+    for seed in seeds:
+        ms = []
+        for depth in (16, 256):
             torch.manual_seed(seed)
             shape = Shape({"vocab": 16, "d": 256, "n": 4, "ein": 8, "rin": 8}, AxisRatios({"depth": depth}),
                           {"stream": 1})
@@ -473,9 +480,9 @@ def _weighed_sum_slope(g: Graph, d, coincide: bool) -> float:
                         shared if coincide else torch.randn(1, dtype=torch.float64, generator=draws).expand(4))
             inputs = {k: v.double() if v.is_floating_point() else v for k, v in _inputs(g, shape, 4, 2).items()}
             _, recorded = model(None, record=True, inputs=inputs)
-            total += (recorded["res"][-1] - recorded["stream"][0]).pow(2).mean().item()
-        ms.append(total)
-    return math.log(ms[1] / ms[0]) / 2 / math.log(16)
+            ms.append((recorded["res"][-1] - recorded["stream"][0]).pow(2).mean().item())
+        slopes.append(math.log(ms[1] / ms[0]) / 2 / math.log(16))
+    return slopes
 
 
 def test_a_buffer_in_the_write_weights_makes_the_coherent_part_a_bound_and_is_reported():
@@ -488,8 +495,9 @@ def test_a_buffer_in_the_write_weights_makes_the_coherent_part_a_bound_and_is_re
     op = g.tensors["res"].producer
     attained = float((of(op).depth_share(op, d).init - d.forward["stream"]).get("depth"))
     bound = float((identical_share(op, d) - d.forward["stream"]).get("depth"))
-    assert abs(_weighed_sum_slope(g, d, True) - bound) < 0.1
-    assert abs(_weighed_sum_slope(g, d, False) - attained) < 0.1 and attained < bound - 0.4
+    seeds = range(SETS)
+    assert _centred(_weighed_sum_slopes(g, d, True, seeds), bound, tests=2)
+    assert _centred(_weighed_sum_slopes(g, d, False, seeds), attained, tests=2) and attained < bound - 0.4
     assert "nondegenerate" in d.assumptions.desiderata
     assert any(s.name == "per-layer buffers coincide" for s in d.stated)
     assert any(isinstance(i, NotMaximal) and i.startswith("res: the per-layer") for i in d.issues)
@@ -862,19 +870,27 @@ def test_a_traced_normal_law_draws_a_constant_parameter_at_init(law, init_law):
     from tensor_engine.init_law import ENTRY_KURTOSIS, InitLaw
     g, params = _drawn_parameters(law, init_law)
     _, constant = _drawn_parameters(None, init_law)
+    tests = 3 * len(params)                             # mean, rms and kurtosis of each parameter
     for name, p in params.items():
         op = next(o for o in g.ops if o.param is not None and o.param.name == name)
         assert differs_at_init(op) == (law == "normal")
         if law is None:
             assert (p == p[0]).all()
             continue
-        assert abs(p.mean()) < 4 * p.std() / len(p) ** 0.5
-        assert abs(p.pow(2).mean().sqrt() / constant[name][0] - 1) < 0.1, name
+        assert abs(p.mean()) < bands.mean(p.double().numpy(), tests=tests)
         if InitLaw(init_law) == InitLaw.ORTHOGONAL:     # one random direction: its norm is exactly the scale's
             assert abs(p.norm() / (constant[name][0] * len(p) ** 0.5) - 1) < 1e-4, name
         else:
-            kurtosis = ((p - p.mean()) ** 4).mean() / p.var(unbiased=False) ** 2
-            assert abs(kurtosis.item() - ENTRY_KURTOSIS[InitLaw(init_law)]) < 0.4, (name, kurtosis)
+            entry = ENTRY_KURTOSIS[InitLaw(init_law)]
+            # the mean square of iid entries about the known mean 0: its exact law (chi^2_n / n for a Gaussian)
+            n = len(p)
+            low, high = (bands.uniform_mean_square(n, tests) if InitLaw(init_law) == InitLaw.UNIFORM
+                         else bands.variance_ratio(n + 1, tests))
+            assert low <= p.pow(2).mean() / constant[name][0] ** 2 <= high, name
+            standard = ((p - p.mean()) / p.std(unbiased=False)).double()
+            kurtosis = standard.pow(4).mean().item()
+            influence = standard.pow(4) - 2 * kurtosis * standard.pow(2) + kurtosis    # the kurtosis' delta-method draws
+            assert abs(kurtosis - entry) < bands.mean(influence, tests), (name, kurtosis)
 
 
 def test_a_drawn_gain_refuses_the_readings_of_a_known_value():

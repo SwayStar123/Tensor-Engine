@@ -15,6 +15,7 @@ from tensor_engine.channel_law import ISOTROPIC_SOURCE, NORM_LIMIT, ChannelLaw, 
 from tensor_engine.primitives import delta_rule, of
 from tensor_engine.primitives.delta_rule import CHANNEL_COUPLING, POOLED_GATE_ENERGY, gate_laws
 from tensor_engine.torch_model import GraphModel, Shape
+from tests import bands
 from tests.test_recurrence import POWER_RESOLUTION, _mean_band
 
 pytestmark = pytest.mark.torch_threads(1)
@@ -80,7 +81,7 @@ def test_the_law_is_a_product_of_independent_chi_squares(fan_ins):
 @pytest.mark.parametrize("fan_ins", [(8, 4), (2, 3, 4, 5, 8), (1, 1, 2, 2, 3, 4)])
 def test_the_gate_moment_over_many_fan_ins_meets_monte_carlo(fan_ins):
     """The act's mean square averaged over the law's atoms (`DeltaRule.predict`'s per-channel g) against a sampled
-    product of chi-squares and Gaussians, within 4 standard errors."""
+    product of chi-squares and Gaussians, within the sample mean's band."""
     import numpy as np
     from tensor_engine.activations import ACTIVATIONS
     from tensor_engine.constants import act_rms
@@ -89,7 +90,7 @@ def test_the_gate_moment_over_many_fan_ins_meets_monte_carlo(fan_ins):
     rng = np.random.default_rng(0)
     draws = math.prod(rng.chisquare(n, 1_000_000) / n for n in fan_ins)
     sample = ACTIVATIONS["bounded_decay"].numpy(SCALE * np.sqrt(draws) * rng.standard_normal(len(draws))) ** 2
-    assert abs(quadrature - sample.mean()) < 4 * sample.std() / math.sqrt(len(sample))
+    assert abs(quadrature - sample.mean()) < bands.mean(sample)
 
 
 @pytest.mark.parametrize("n", [1, 2, 3, 8])
