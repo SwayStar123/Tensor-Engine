@@ -596,8 +596,8 @@ def look_points(walks, rows, stage, arch, arm, look, **coordinates):
 
 def registered_points(rows, stage, arch, arm, **coordinates):
     """Every follow-up point a curve registers at the looks reached so far (`look_points`; ValueError while look 0's
-    are undetermined). A later look that cannot derive its points (κ without an anchor: its phase fails with the
-    reason) adds none, so the curve is judged on the points it has."""
+    are undetermined). A later look that cannot derive its points adds none (its own phase fails with the reason, e.g.
+    κ without an anchor), so the curve is judged on the points it has."""
     walks = {}
     points = look_points(walks, rows, stage, arch, arm, 0, **coordinates)
     for look in range(1, LOOKS.get(stage, 1)):
