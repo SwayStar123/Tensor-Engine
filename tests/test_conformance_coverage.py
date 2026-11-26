@@ -416,21 +416,32 @@ def test_a_shifted_reading_that_does_not_evaluate_credits_nothing_and_says_so(mo
     assert cell.status is Outcome.CONSISTENT and "does not evaluate (ValueError" in cell.reason, cell
 
 
-def test_a_wrong_rank_in_soaps_singular_value_eps_is_not_credited(monkeypatch):
+# widths 16 to 256: a slope band powered for an eps planted half a power of width off
+SOAP_RATIOS = (1, 4, 16)
+
+
+def test_a_wrong_rank_in_soaps_singular_value_eps_fails_its_damped_row(monkeypatch):
     """SOAP's eps on the singular values (`calculus._singular`) with its counted rank planted one power of width too
-    large: fc2's emitted eps moves (its rank grows with width), and its cell is not passed or bounded (the eps check
-    reads the planted law too; the damped row measures the statistic eps is added to)."""
+    large: fc2's emitted eps moves n^-1/2. The measured damped statistic does not, so the planted eps fails its damped
+    row and its cell (the eps law check reads the planted law too and passes); the derived eps passes on the same run."""
     traced = trace(BiasedMLP, MLP_EXAMPLE, (16, 32), {"x": "BF"})
-    right = parameterize(derive_for(traced.graph, SOAP), SOAP)
+
+    def run():
+        derivation = derive_for(traced.graph, SOAP)
+        rules = parameterize(derivation, SOAP)
+        result = module_conformance(BiasedMLP, MLP_EXAMPLE, traced, derivation, rules, SOAP, SOAP_RATIOS,
+                                    seeds=MLP_SEEDS)
+        (damped,) = [c for c in result["width"] if (c.quantity, c.name) == ("damped", "fc2.weight")]
+        cell = coverage(derivation, rules, result, traced.build_axes)["fc2.weight"]["eps"]["width"]
+        return rules["fc2.weight"].eps, damped.failure(SMALL_SIZES, result.level), cell
+    right, sound, cell = run()
+    assert sound is None and cell.status is not Outcome.FAILED, cell
     singular = calculus._singular
     monkeypatch.setattr(calculus, "_singular", lambda g, b_in, b_out, rank: singular(g, b_in, b_out,
                                                                                     rank + Mono.of(width=1)))
-    derivation = derive_for(traced.graph, SOAP)
-    rules = parameterize(derivation, SOAP)
-    assert rules["fc2.weight"].eps != right["fc2.weight"].eps
-    result = module_conformance(BiasedMLP, MLP_EXAMPLE, traced, derivation, rules, SOAP, seeds=MLP_SEEDS)
-    cell = coverage(derivation, rules, result, traced.build_axes)["fc2.weight"]["eps"]["width"]
-    assert cell.status not in (Outcome.PASSED, Outcome.ONSET, Outcome.BOUNDED), cell
+    planted, fault, cell = run()
+    assert planted != right and fault is not None
+    assert cell.status is Outcome.FAILED and fault in cell.reason, cell
 
 
 def test_the_damped_row_decides_the_eps_cell_and_the_rules_recorded_conformance():

@@ -3155,6 +3155,35 @@ def _unequal_concat_upstream(d: Derivation, other: Derivation, op) -> bool:
     return False
 
 
+def merged_counts(graph: Graph) -> dict[str, list[Mono]]:
+    """Per parameter, the absolute position counts its gradient's terms are merged over: its uses' outputs' and every
+    tensor's on a path from one to the loss (each op's count rule, `counts.position_counts`: a reduction merging
+    positions lowers it, so the cotangents of its input positions share its output's)."""
+    counts, losses = position_counts(graph), {t.name for t in graph.loss_inputs}
+    consumers: dict[str, list[str]] = {}
+    for op in graph.ops:
+        for t in op.inputs:
+            consumers.setdefault(t.name, []).append(op.output.name)
+    reaching = set(losses)
+    for op in reversed(graph.ops):
+        if op.output.name in reaching:
+            reaching |= {t.name for t in op.inputs}
+    found: dict[str, list[Mono]] = {}
+    for op in graph.ops:
+        if op.param is None or op.output.name not in reaching:
+            continue
+        seen, todo = set(), [op.output.name]
+        while todo:
+            name = todo.pop()
+            if name in seen or name not in reaching:
+                continue
+            seen.add(name)
+            todo += consumers.get(name, [])
+            if (count := absolute(counts.get(name))) is not None and count.source is None:
+                found.setdefault(op.param.name, []).append(count.scale)
+    return found
+
+
 class EpsReading(NamedTuple):
     """One gradient reading eps is sized on (`labelled_eps_readings`): a gradient ``scale``'s state (``step`` None), or
     onset step ``step`` of the undamped recurrence's ``bracket`` ("aligned" or "lower", `onset.Orders.lower`); of the
@@ -3189,14 +3218,7 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
     if not run.bracketed:      # a bracket refused or cut: its readings are not all read
         return None
     slices = parts.slices_of(d.graph)
-    counts = position_counts(d.graph)
-    # a gradient an op sums over the groups its outputs read: mean zero at init (centred) or open, over B x the op's
-    # own output count (claims.SUM_OF_MEAN_PLUS_NOISE; a second pool's T / (r1 r2))
-    from .provenance import scoped, zero_set     # cycle: provenance imports solve
-    with scoped(zero_set(d)):
-        grouped = [(name, centred, count.scale) for op in d.graph.ops
-                   for name, centred in primitives.of(op).grouped_gradients(op, d.graph)
-                   if (count := absolute(counts.get(op.output.name))) is not None and count.source is None]
+    merged = merged_counts(d.graph)
     from .roles import blocks       # (roles imports the primitives, as this module does)
     layered = [(op, spread) for block in blocks(d.graph).values() for op in block.ops if op.param is not None
                if (spread := primitives.of(op).layer_spread(op, tuple(block.ops), d.graph)) is not None]
@@ -3225,20 +3247,12 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
                      for bracket, steps in (("aligned", run.grad), ("lower", run.lower.grad))
                      for k, step in enumerate(steps, 1) if step[name] is not None]
         # what the step executes: one use's reading s is the mean's coherent part (`rules.param_activation`); the mean of
-        # K terms is max(m, s K^-1/2) (claims.SUM_OF_MEAN_PLUS_NOISE). Where an op centres it (m = 0) the noise is
-        # derived: s over sqrt(B x its count); where a use's count shrinks along an axis and m is not derived, the
-        # executed gradient rests on that open mean, so no step reading is the step's (`EpsReading.open_mean`); so too
-        # where an op sums it over groups and its mean over them is open
-        noise = [scale * Fraction(-1, 2) for summed, centred, scale in grouped if summed == name and centred]
-        uses = [count.scale for op in d.graph.ops if op.param is not None and op.param.name == name
-                if (count := absolute(counts.get(op.output.name))) is not None and count.source is None]
-        shrinking = [scale for scale in [scale for summed, centred, scale in grouped if summed == name and not centred]
-                     + uses if not ONE.le(scale)]
-        open_mean = shrinking[0] if shrinking and not noise else None
-        readings = [reading if reading.gradient is None else
-                    reading._replace(gradient=mono_max([reading.gradient] + [reading.gradient + n for n in noise]),
-                                     open_mean=open_mean)
-                    for reading in readings]
+        # K terms is max(m, s K^-1/2) (claims.SUM_OF_MEAN_PLUS_NOISE), m not derived (no symmetry argument proves it
+        # zero). Where K shrinks along an axis the executed gradient rests on that open mean, so no step reading is the
+        # step's (`EpsReading.open_mean`): the fewest groups its terms are merged into (`merged_counts`)
+        shrinking = [scale for scale in merged.get(name, ()) if not ONE.le(scale)]
+        open_mean = next((s for s in shrinking if all(s.le(t) for t in shrinking)), shrinking[0]) if shrinking else None
+        readings = [reading._replace(open_mean=open_mean) for reading in readings]
         # a block parameter's readings at its smallest layer too (`Primitive.layer_spread`): the one eps damps most
         spreads = [spread for op, spread in layered if op.param.name == name]
         found[name] = readings + [reading._replace(gradient=reading.gradient + factor, smallest_layer=premise)

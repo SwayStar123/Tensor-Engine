@@ -564,12 +564,6 @@ class Primitive:
         count none of them is has an unknown base value."""
         return ()
 
-    def grouped_gradients(self, op: Op, graph) -> tuple[tuple[str, bool], ...]:
-        """The parameters whose gradient this op sums over each group its output position reads, each with whether that
-        sum's mean over the groups is zero at init (claims.SUM_OF_MEAN_PLUS_NOISE with m = 0: noise over B x the
-        output's count); else that mean is open (`solve.labelled_eps_readings`)."""
-        return ()
-
     def layer_spread(self, op: Op, block: tuple[Op, ...], graph) -> tuple[Mono, Stated] | None:
         """In a repeated ``block`` (its ops): how far below its representative layer's gradient (the one the rules
         read) the op's parameter's gradient sits at its smallest layer, where the layers differ in what they read (an

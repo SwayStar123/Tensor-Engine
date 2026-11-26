@@ -253,31 +253,32 @@ def test_only_a_read_of_its_own_growing_history_sizes_eps_at_the_smallest_layer(
     assert {name for name in names if eps[name].eps != unspread[name].eps} == {"read_enc"}
 
 
-def test_eps_reads_a_centred_gradients_noise_and_leaves_an_open_mean_one_sided():
-    """claims.SUM_OF_MEAN_PLUS_NOISE: a mean of K terms is max(m, s K^-1/2). A pool's bias has m = 0 over its blocks at
-    init (`Pool.grouped_gradients`), so its eps reads the noise over B x the pool's count: a two-sided row, passing.
-    The logits' maps (their mean over the blocks open) and the readout after the pool (m open) are lower bounds naming
-    it, and pass."""
+def test_a_pools_merged_gradients_leave_their_mean_open_one_sided():
+    """claims.SUM_OF_MEAN_PLUS_NOISE: a mean of K terms is max(m, s K^-1/2), m not derived. Every parameter whose
+    gradient terms the pool merges into its T / r blocks (`solve.merged_counts`: its maps, its bias, the readout after
+    it) has a row one-sided at the coherent reading, naming that open mean, and passing."""
     from tensor_engine.primitives.pool import Pool
     case = Pool().conformance_case()
     checks = case.measure("compression", ADAM)
-    rows = {c.name: c for c in _damped(checks)
-            if c.name in ("W_out", "W_z", "W_z2", "pooled_bias", "pooled_overlap_bias")}
-    assert all(rows[name].bound is None and rows[name].expected is None
-               for name in ("pooled_bias", "pooled_overlap_bias"))
-    assert all(rows[name].bound.side == "lower" and "is not derived" in rows[name].incomplete
-               for name in ("W_out", "W_z", "W_z2"))
+    merged = ("W_in", "W_v", "W_z", "W_v2", "W_z2", "pooled_bias", "pooled_overlap_bias", "W_out")
+    rows = {c.name: c for c in _damped(checks)}
+    assert set(rows) == set(merged)
+    assert all(rows[name].bound.side == "lower" and "is not derived" in rows[name].incomplete for name in merged)
     level = ERROR_RATE / n_tests(checks)
     assert all(c.failure(case.allowance, level) is None for c in rows.values())
 
 
-def _pooled(squash: bool = False, twice: bool = False):
+def _pooled(squash: bool = False, twice: bool = False, offset: bool = False):
     """A dense input pooled over blocks growing along compression (``twice``: pooled again), read out (``squash``:
-    through a sigmoid, an O(1) common input)."""
+    through a sigmoid, an O(1) common input); ``offset``: a fixed per-position table added to the values, so a block's
+    slots are not exchangeable."""
     g = Graph()
     feats, d = g.dim("feats"), g.dim("d", width=1)
     h = g.linear(g.input("x", feats, encoding="dense"), d, "W_in")
-    y = g.pool(g.linear(h, d, "W_v"), g.linear(h, d, "W_z", zero_init=True), g.dim("block", compression=1), "pooled")
+    v = g.linear(h, d, "W_v")
+    if offset:
+        v = g.add(v, g.linear(g.input("positions", g.dim("ctx"), encoding="position_index"), d, "pos_embed"), "v+pos")
+    y = g.pool(v, g.linear(h, d, "W_z", zero_init=True), g.dim("block", compression=1), "pooled")
     if twice:
         y = g.pool(g.linear(y, d, "W_v2"), g.linear(y, d, "W_z2", zero_init=True), g.dim("block2", compression=1),
                    "pooled2")
@@ -285,29 +286,26 @@ def _pooled(squash: bool = False, twice: bool = False):
     return g
 
 
-def test_a_pools_noise_is_read_at_its_own_count_and_only_where_the_mean_is_zero():
-    """The noise term enters only for a centred gradient, at the centring pool's own count: a second pool's bias reads
-    B T / (r1 r2), 1 above its coherent reading along compression where the first's reads 1/2. The logits' maps keep
-    their coherent reading, its mean over that count open; so does a readout behind a sigmoid (an O(1) common input)."""
+@pytest.mark.parametrize("graph", [dict(twice=True), dict(offset=True), dict(squash=True)])
+def test_no_merged_mean_is_read_as_zero(graph):
+    """Each parameter's readings keep its coherent reading, the mean over the fewest groups its terms are merged into
+    open: a second pool's maps and bias over B T / (r1 r2), the first's over B T / r1. With a fixed per-position offset
+    on the values (slot j of every block reads 1 + (-1)^j, say, out = 1: the bias's slot gradient is (-1)^j g / r, a
+    mean wherever g has one) no noise reading applies either."""
     from tensor_engine.counts import position_counts
     from tensor_engine.solve import _at_other_scale, executed_eps_readings
-    d = derive_for(_pooled(twice=True), ADAM)
+    d = derive_for(_pooled(**graph), ADAM)
     other, counts = _at_other_scale(d), position_counts(d.graph)
-    names = ["W_z", "W_z2", "pooled_bias", "pooled2_bias"]
-    readings = executed_eps_readings(d, ADAM, names, frozenset())[0]
-    for name, pool, along in (("pooled_bias", "pooled", Fraction(1, 2)), ("pooled2_bias", "pooled2", Fraction(1)),
-                              ("W_z", "pooled", None), ("W_z2", "pooled2", None)):
-        shift = counts[pool].scale * Fraction(-1, 2)
-        assert shift.get("compression") == along or along is None
+    groups = {"W_z": "pooled", "pooled_bias": "pooled", "W_out": "pooled"}
+    if graph.get("twice"):
+        groups = {"W_z": "pooled2", "pooled_bias": "pooled2", "W_z2": "pooled2", "pooled2_bias": "pooled2",
+                  "W_out": "pooled2"}
+    readings = executed_eps_readings(d, ADAM, list(groups), frozenset())[0]
+    for name, pool in groups.items():
         coherent = {d.assumptions.gradient_scale.value: d.params[name].grad,
                     other.assumptions.gradient_scale.value: other.params[name].grad}
-        assert {r.scale: r.gradient for r in readings[name] if r.scale} == {
-            scale: g + shift if along else g for scale, g in coherent.items()}
-        assert {r.open_mean for r in readings[name]} == ({None} if along else {counts[pool].scale})
-    squashed = derive_for(_pooled(squash=True), ADAM)
-    out = executed_eps_readings(squashed, ADAM, ["W_out"], frozenset())[0]["W_out"]
-    assert all(r.open_mean is not None for r in out)
-    assert {r.gradient for r in out if r.scale == "training"} == {squashed.params["W_out"].grad}
+        assert {r.scale: r.gradient for r in readings[name] if r.scale} == coherent, name
+        assert {r.open_mean for r in readings[name]} == {counts[pool].scale}, name
 
 
 # blocks of 8 to 128 positions over 32 x 128: past the small blocks' transient, the logits' map's mean visible
@@ -315,25 +313,17 @@ SQUASHED = dict(base={"feats": 16, "d": 32, "block": 8, "classes": 8}, ratios=(1
                 seeds=14)
 
 
-def test_a_logit_maps_eps_is_not_the_noise_where_its_mean_is_nonzero(monkeypatch):
+def test_a_logit_maps_eps_is_not_the_noise_where_its_mean_is_nonzero():
     """Behind a sigmoid the classifier sends the pooled output a gradient g with a mean, and the logits' map reads its
-    input's covariance with the values (they share h): its gradient's mean over the blocks is nonzero, so its eps
-    keeps the coherent reading, a lower bound, and passes. Read as centred (the noise, +1/2 along compression) the same
-    run fails it; the bias, centred, passes two-sided."""
-    from tensor_engine.primitives.pool import Pool, _through_logits
-
-    def run():
-        checks = conformance(_pooled(squash=True), ADAM, "compression", **SQUASHED)
-        level = ERROR_RATE / n_tests(checks)
-        return {c.name: (c, c.failure(SMALL_SIZES, level)) for c in _damped(checks)}
-    rows = run()
-    (z, failed), (bias, bias_failed) = rows["W_z"], rows["pooled_bias"]
-    assert z.bound.side == "lower" and z.engine == 0 and failed is None
-    assert bias.bound is None and bias.engine == -0.5 and bias_failed is None
-    monkeypatch.setattr(Pool, "grouped_gradients", lambda self, op, graph: tuple(
-        (name, True) for name in _through_logits(graph, op)))
-    z, failed = run()["W_z"]
-    assert z.bound is None and z.engine == 0.5 and failed is not None
+    input's covariance with the values (they share h): its gradient's mean over the blocks is nonzero. Its eps keeps
+    the coherent reading, a lower bound that passes; the noise reading (+1/2 along compression) fails the same run."""
+    from dataclasses import replace
+    checks = conformance(_pooled(squash=True), ADAM, "compression", **SQUASHED)
+    level = ERROR_RATE / n_tests(checks)
+    (z,) = [c for c in _damped(checks) if c.name == "W_z"]
+    assert z.bound.side == "lower" and z.engine == 0 and z.failure(SMALL_SIZES, level) is None
+    noise = replace(z, engine=z.engine + 0.5, bound=None, incomplete=None)
+    assert noise.failure(SMALL_SIZES, level) is not None, noise
 
 
 def test_an_eps_on_an_upper_bounded_gradient_names_the_claims_it_rests_on():
