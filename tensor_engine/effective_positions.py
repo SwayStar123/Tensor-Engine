@@ -42,23 +42,23 @@ TINY = 1e-280           # a node whose largest id's factor is below it contribut
 DRAWS = 256             # seeded id-count draws of the successor closure's expectation over the counts
 SIGMAS = 4              # its error estimate: this many standard errors of the draws' mean
 
-SIGN_RESPONSE = Check("sign_response")     # shared by the premises reading a sign read's step-one law at init
+SIGN_INDEPENDENCE = Check("cotangent_sign_independence")    # shared by the premises reading a sign read's law
 SIGN_LAW_BEYOND_SAMPLE = Stated(
     "Gaussian sign response beyond the sample",
-    "Past what the init check reads (`premise_checks.sign_response`): the input coordinates Gaussian and independent "
-    "in their joint law, not only in the scale-free statistics read; the cotangents independent of the inputs in "
-    "every moment, not only the gradient's mean across half-batches; the tested use uniform over the batch's "
-    "uses; on the inputs, targets and rows the check does not sample.", unverifiable=Unverifiable.UNSAMPLED)
+    "Past what the init check reads (`premise_checks.cotangent_sign_independence`): the input coordinates Gaussian "
+    "and independent in their joint law, not only in the scale-free statistics read; the cotangents independent of "
+    "the inputs in every moment, not only the gradient's mean across half-batches; the tested use uniform over the "
+    "batch's uses; on the inputs, targets and rows the check does not sample.", unverifiable=Unverifiable.UNSAMPLED)
 SIGN_LAW = Stated(
     "Gaussian sign response",
     "P_eff is the count of P300 (8) for a sign or eps -> 0 first-step Adam update: conditionally Gaussian input "
     "coordinates, independent across coordinates, cotangents independent of the inputs, the tested use uniform over "
     "the batch's uses; A^2 = n<s>(1 + (2/pi)(n - 1)/P_eff). Checked at init at the base build on declared data and "
-    "loss (`premise_checks.sign_response`): each read's distinct input rows against i.i.d. Gaussian coordinates (the "
-    "scale-free `LAW_TESTS`; " + POOLED_ROWS + "), and the cosine of its two half-batches' gradients, of mean 0 over "
-    "the seeds where the cotangents are independent of the inputs (`mean_test`): a rejection refutes a zero mean "
-    "cosine, which independence implies but which does not imply it.",
-    check=SIGN_RESPONSE, remainder=SIGN_LAW_BEYOND_SAMPLE)
+    "loss (`premise_checks.cotangent_sign_independence`): each read's distinct input rows against i.i.d. Gaussian "
+    "coordinates (the scale-free `LAW_TESTS`; " + POOLED_ROWS + "), and the cosine of its two half-batches' "
+    "gradients, of mean 0 over the seeds where the cotangents are independent of the inputs (`mean_test`): a "
+    "rejection refutes a zero mean cosine, which independence implies but which does not imply it.",
+    check=SIGN_INDEPENDENCE, remainder=SIGN_LAW_BEYOND_SAMPLE)
 
 
 @dataclass(frozen=True)

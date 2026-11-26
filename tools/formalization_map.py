@@ -939,14 +939,16 @@ ASSUMPTION_DISPOSITIONS = {
     "declared P_eff": ("declared modelling input — a sign-like update's effective position count (`rules.update_gains`) "
                        "is the declared positions, not derived from the data; reported with the derivation, nothing "
                        "proves it"),
-    "first-step sign action law": ("init premises checked at the base build (`premise_checks.sign_response`) — a sign "
+    "first-step sign action law": ("init premises checked at the base build "
+                                   "(`premise_checks.cotangent_sign_independence`) — a sign "
                                    "read's finite-width action at its declared input law's P_eff (or bracket) and "
                                    "declared damping is the conditionally Gaussian law's at init (P300 (8), (10))"),
     "first-step sign action law past init": ("conditional modelling assumption, not proved here — the step-one law "
                                              "fixed along the axis, advisory past step one, without an error bound "
                                              "for non-Gaussian inputs; it locates where the derived lr exponent is "
                                              "measurable, not the exponent"),
-    "Gaussian sign response": ("checked at init on declared data at the base build (`premise_checks.sign_response`) — "
+    "Gaussian sign response": ("checked at init on declared data at the base build "
+                               "(`premise_checks.cotangent_sign_independence`) — "
                                "a sign or first-step Adam step's P_eff is P300 (8)'s count: conditionally Gaussian "
                                "input coordinates independent across coordinates, cotangents independent of the "
                                "inputs, a uniform tested use"),

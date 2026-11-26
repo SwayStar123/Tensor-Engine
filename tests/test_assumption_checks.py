@@ -574,10 +574,12 @@ def signed(planted: bool) -> ShippedModel:
 
 
 def damped(u: float) -> ShippedModel:
-    """`sign_read` with eps half the rms of W1's gradient at a seed no check reads (its rows' variances differ), u
-    declared: 0.5 matches it."""
-    probe = sign_read().step(["W1"], 1000)["W1"][0].grad
-    return sign_read(damping=u, stepping=Stepping(base_eps=0.5 * float(probe.square().mean().sqrt())))
+    """`sign_read` with eps half the rms of W1's gradient (its rows' variances differ), Var G its mean square's mean
+    over `MEAN_SEEDS` seeds no check here reads; u declared: 0.5 matches it."""
+    model = sign_read()
+    squares = [float(model.step(["W1"], seed)["W1"][0].grad.square().mean())
+               for seed in range(1000, 1000 + premise_checks.MEAN_SEEDS)]
+    return sign_read(damping=u, stepping=Stepping(base_eps=0.5 * math.sqrt(sum(squares) / len(squares))))
 
 
 # check function -> (its planted violation, its clean control: monkeypatch -> (its reading, the sites)), whether it
@@ -661,8 +663,9 @@ PLANTED = {
     premise_checks.selection_noncancellation: (
         lambda monkeypatch: (premise_checks.selection_noncancellation(selection(True)), {"picked"}),
         lambda monkeypatch: (premise_checks.selection_noncancellation(selection(False)), {"picked"}), True),
-    premise_checks.sign_response: (lambda monkeypatch: (premise_checks.sign_response(signed(True)), {"W1"}),
-                                   lambda monkeypatch: (premise_checks.sign_response(signed(False)), {"W1"}), True),
+    premise_checks.cotangent_sign_independence: (
+        lambda monkeypatch: (premise_checks.cotangent_sign_independence(signed(True)), {"W1"}),
+        lambda monkeypatch: (premise_checks.cotangent_sign_independence(signed(False)), {"W1"}), True),
     premise_checks.declared_damping: (lambda monkeypatch: (premise_checks.declared_damping(damped(1.0)), {"W1"}),
                                       lambda monkeypatch: (premise_checks.declared_damping(damped(0.5)), {"W1"}), True),
 }
@@ -941,7 +944,7 @@ BINDINGS = {
         (lambda: shipped(gates.graph("head"), gates.BASE, {}, inputs_are_data=True), _either(_input_laws, _by_rules))),
     premise_checks.selection_noncancellation.check: (
         (lambda: selection(False), _by_rules),),
-    premise_checks.sign_response.check: ((lambda: signed(False), _on_crossovers),),
+    premise_checks.cotangent_sign_independence.check: ((lambda: signed(False), _on_crossovers),),
     premise_checks.declared_damping.check: ((lambda: sign_read(damping=0.5), _on_crossovers),),
 }
 
@@ -1382,10 +1385,13 @@ def test_a_first_step_read_registers_no_transform():
     assert reading.margins["mid.up"] and calculus._TRANSFORMS == registered
 
 
-@pytest.mark.parametrize("eps, outcome", [(0.0, Outcome.HELD), (1e-40, Outcome.HELD), (1e-12, Outcome.REFUTED)])
-def test_the_sign_limit_holds_where_eps_moves_no_moment_the_law_resolves(eps, outcome):
-    """u = 0 declares eps negligible: held where eps / rms(g) moves the law's moments by less than their evaluation
-    precision (a zero eps exactly, derived), refuted where it moves them more (Adam's measured default)."""
+# rms(g) of W1 is about 0.017 and `negligible_damping` at P_eff 40 about 0.039: eps 1e-12 gives u ~ 6e-11, far below
+# it; eps 1e-2 gives u ~ 0.6, past it (the meeting moved by about 0.25 > `ONSET_TOLERANCE` 0.1)
+@pytest.mark.parametrize("eps, outcome", [(0.0, Outcome.HELD), (1e-12, Outcome.NOT_REJECTED),
+                                          (1e-2, Outcome.REFUTED)])
+def test_the_sign_limit_holds_where_eps_moves_the_meeting_less_than_the_onset_tolerance(eps, outcome):
+    """u = 0 declares eps negligible: held where eps / rms(g) moves the law's meeting by less than `ONSET_TOLERANCE`
+    (a zero eps exactly, derived), refuted where it moves it more."""
     reading = premise_checks.declared_damping(sign_read(stepping=Stepping(base_eps=eps)), seeds=3)
     assert reading.outcomes == {"W1": outcome} and ("W1" in reading.derived) == (eps == 0)
 
@@ -1398,3 +1404,9 @@ def test_two_dampings_declared_on_one_read_are_unmeasured():
                                                for c in d.crossovers[first])}
     reading = premise_checks.declared_damping(replace(model, derivation=replace(d, crossovers=crossovers)))
     assert reading.unmeasured == {"W1": "its crossovers are declared at dampings [0.25, 0.5]: no one u to read"}
+
+
+def test_copies_stepping_at_several_eps_are_not_read_at_one_u():
+    copies = [copy._replace(group={**copy.group, "eps": eps}) for copy, eps in
+              zip(sign_read().step(["W1"], 0)["W1"] * 2, (1e-8, 1e-6))]
+    assert premise_checks._mean_square(copies) == "its copies step at several eps [1e-08, 1e-06]: no one u to read"

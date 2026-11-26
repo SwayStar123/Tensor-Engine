@@ -183,7 +183,7 @@ CASES = {
     "selection_noncancellation": Case(premise_checks.selection_noncancellation, lambda mp: planted.selection(False),
                                       lambda mp: planted.selection(True)),
     # a head at its init over 50 classes; a saturated one over 2
-    "sign_response": Case(premise_checks.sign_response, lambda mp: planted.signed(False),
+    "cotangent_sign_independence": Case(premise_checks.cotangent_sign_independence, lambda mp: planted.signed(False),
                           lambda mp: planted.signed(True)),
     # the declared u at the executed gradient's rms; u declared twice it
     "declared_damping": Case(premise_checks.declared_damping, lambda mp: planted.damped(0.5),
@@ -201,7 +201,7 @@ MEAN_SITES = {"uncorrelated_writes": (2, COSINE), "writes_across_blocks": (2, CO
               "spread_attention": (1, EXCESS_OVER_ONE), "balanced_exposure": (1, EXCESS_OVER_ONE),
               "uncorrelated_coordinates": (2, COSINE), "uncorrelated_terms": (2, COSINE),
               "selection_noncancellation": (1, scatter_bounds([np.eye(3)], 2)),
-              "sign_response": (1, COSINE), "declared_damping": (1, EXCESS_OVER_ONE)}
+              "cotangent_sign_independence": (1, COSINE), "declared_damping": (1, EXCESS_OVER_ONE)}
 # zero-mean laws on [-0.9, 0.9], in units of a seed's lower bound: a two-point one (+0.1 w.p. 0.9, -0.9 otherwise),
 # a centred Beta(2, 5), and their mirrors
 SKEWED = {"two-point": lambda rng, shape: np.where(rng.random(shape) < 0.9, 0.1, -0.9),

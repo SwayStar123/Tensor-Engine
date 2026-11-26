@@ -11,6 +11,7 @@ h = pi P_eff / 2 - 1 (slope 3/4); the derived exponent holds within a tolerance 
 conditional step-one prediction: it moves no exponent or coefficient."""
 from __future__ import annotations
 
+import functools
 import math
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -25,7 +26,7 @@ from . import primitives, provenance
 from .assumptions import Check, Stated, Unverifiable, beside
 from .claims import SIGN_UPDATE_COHERENCE
 from .crossover import BaseCount, Crossover
-from .effective_positions import SIGN_RESPONSE, EffectivePositions
+from .effective_positions import SIGN_INDEPENDENCE, EffectivePositions
 from .errors import DerivationError
 
 FIRST_STEP_SIGN_LAW_PAST_INIT = Stated(
@@ -39,8 +40,8 @@ FIRST_STEP_SIGN_LAW = Stated(
     "A conditional prediction of step one: a sign or first-step Adam update's action on its own input is its "
     "conditionally Gaussian law at init (`finite_width.SignAction`) at the declared input law's certified P_eff (or "
     "bracket) and the declared damping. Its init premises, Gaussian input coordinates and cotangents independent of "
-    "the inputs, are checked as `effective_positions.SIGN_LAW`'s (`premise_checks.sign_response`).",
-    check=SIGN_RESPONSE, remainder=FIRST_STEP_SIGN_LAW_PAST_INIT)
+    "the inputs, are checked as `effective_positions.SIGN_LAW`'s (`premise_checks.cotangent_sign_independence`).",
+    check=SIGN_INDEPENDENCE, remainder=FIRST_STEP_SIGN_LAW_PAST_INIT)
 
 DECLARED_DAMPING = Check("declared_damping")
 DAMPING_ALONG_AXIS = Stated(
@@ -53,22 +54,23 @@ DAMPING_ALONG_AXIS = Stated(
 def damping_premise(u: float) -> Stated:
     """The declared damping ``u`` as `SignAction.stated` states it; its crossovers carry u (`Crossover.damping`)."""
     return Stated("declared damping", f"u = {float(u)!r} = eps / sqrt(Var G), Var G the mean square of the read's "
-                  "gradient entries at init: on the first step at the base build, u^2 / eps^2 times their mean square "
-                  "has mean at most 1 over the seeds, and u = 0 (the sign limit) leaves the law's moments within their "
-                  "evaluation precision (`premise_checks.declared_damping`).",
+                  "moving rows' gradient entries at init (the law reads its moving rows, `EffectivePositions.moving`; "
+                  "the still ones step zero): on the first step at the base build, u^2 / eps^2 times their mean "
+                  "square has mean at most 1 over the seeds, and u = 0 (the sign limit) leaves eps / sqrt(Var G) "
+                  "below `negligible_damping`, moving the meeting by less than `ONSET_TOLERANCE` "
+                  "(`premise_checks.declared_damping`).",
                   check=DECLARED_DAMPING, remainder=DAMPING_ALONG_AXIS)
 
 
 BEFORE, AFTER, UNDETERMINED_SIDE = "before", "after", "undetermined side"
 
 
-MOMENT_PRECISION = 1e-13      # the relative precision the law's moments are evaluated to (`sign_moments`)
+ONSET_TOLERANCE = 0.1   # `report`'s relative tolerance; a damping moving the meeting by less is negligible
 
 
 def _moment(f, u: float) -> float:
     """E f(|Z|, u) over Z ~ N(0, 1), by quadrature."""
-    value, _ = integrate.quad(lambda z: f(z, u) * math.exp(-z * z / 2), 0, math.inf, epsabs=0,
-                              epsrel=MOMENT_PRECISION)
+    value, _ = integrate.quad(lambda z: f(z, u) * math.exp(-z * z / 2), 0, math.inf, epsabs=0, epsrel=1e-13)
     return value * math.sqrt(2 / math.pi)
 
 
@@ -78,6 +80,26 @@ def sign_moments(u: float) -> tuple[float, float, float]:
         return math.sqrt(2 / math.pi), 1.0, 1.0
     return (_moment(lambda z, v: z * z / (z + v), u), _moment(lambda z, v: (z / (z + v)) ** 2, u),
             _moment(lambda z, v: z ** 4 / (z + v) ** 2, u))
+
+
+def meeting_shift(u: float, inverse: float) -> float:
+    """h(u) / h(0) - 1 at 1/P_eff ``inverse``, h = V / C (`SignAction.meeting`): how far damping ``u`` moves the
+    meeting from the sign limit's (to 2 / pi - 1 as u grows)."""
+    (m1, m2, m3), (l1, l2, l3) = sign_moments(u), sign_moments(0.0)
+    return (m2 + (m3 - m2 - m1 * m1) * inverse) / (l2 + (l3 - l2 - l1 * l1) * inverse) * (l1 / m1) ** 2 - 1
+
+
+@functools.lru_cache(maxsize=None)
+def negligible_damping(inverse: float, tolerance: float = ONSET_TOLERANCE) -> float:
+    """The u at which the meeting has moved by ``tolerance`` from the sign limit's at 1/P_eff ``inverse``
+    (`meeting_shift`, bisected in log u over [1e-12, 1e6]; inf where it never does): a smaller u is negligible."""
+    if abs(meeting_shift(1e6, inverse)) < tolerance:
+        return math.inf
+    low, high = -12.0, 6.0
+    for _ in range(60):
+        mid = (low + high) / 2
+        low, high = (mid, high) if abs(meeting_shift(10 ** mid, inverse)) < tolerance else (low, mid)
+    return 10 ** low
 
 
 class Onsets(NamedTuple):
@@ -422,7 +444,7 @@ def declare(d, optimizer, declared: EffectivePositions | Mapping[str, EffectiveP
 
 
 def report(d, optimizer, declared: EffectivePositions | Mapping[str, EffectivePositions], axis: str,
-           ratios: Sequence[float], *, tolerance: float = 0.1, **options) -> tuple[Read, ...]:
+           ratios: Sequence[float], *, tolerance: float = ONSET_TOLERANCE, **options) -> tuple[Read, ...]:
     """Each read's finite-width reading along ``axis`` at ``ratios`` (to the base build), onsets at ``tolerance``:
     the coefficient is its parameter's lr, whose derived exponent keeps the step only after the meeting (init, eps and
     betas do not read the action). Refused as `declare` refuses."""
