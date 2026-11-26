@@ -693,8 +693,8 @@ def _deviations(axes: tuple[str, ...], kwargs: dict) -> tuple:
     """The known deviations along ``axes`` (`validate.Deviation`): along depth, the pushed stack's forward, recorded as
     its entries (`_ENTRIES`: offset by the stack's entries' count to the -1/2), each query's gradient (`STATE_SHARE`)
     and damped statistic (`EARLIEST_SHARE`), each offset by its bend, derived under `STATE_DIRECTION` and
-    `ORTHOGONAL_KEYS`, on the side of its sign (`state_direction_bends`); along width, the final gain's gradient (`final_gain_mean`, at the case's settings
-    ``kwargs``) and the head's change (also the plain transformer's)."""
+    `ORTHOGONAL_KEYS`, on the side of its sign (`state_direction_bends`); along width, the final gain's gradient
+    (`final_gain_mean`, at the case's settings ``kwargs``) and the head's change (also the plain transformer's)."""
     from ..calculus import ADAM
     from ..validate import Deviation
     g = attnres_graph()

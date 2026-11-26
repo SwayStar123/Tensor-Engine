@@ -412,7 +412,7 @@ def _plain_stack(norm: bool) -> Graph:
     h = g.depth_read(stack, "read")
     h = g.norm(h, "ln") if norm else h
     stack = g.depth_push(stack, g.linear(g.act(g.linear(h, d, "W_up"), "gelu", name="act"), d, "W_down"), "push")
-    g.loss(g.linear(g.norm(g.depth_read(stack, "read_out"), "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(g.depth_read(stack, "read_out"), "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -574,7 +574,7 @@ def _read_stack(read, norm: bool = True, frozen: tuple[str, ...] = ()) -> Graph:
     def normed(x, name):
         return g.norm(x, name) if norm else x
     stack = g.depth_push(stack, g.linear(normed(read(g, stack, "read"), "ln"), d_model, "W_down"), "push")
-    g.loss(g.linear(normed(read(g, stack, "read_out"), "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(normed(read(g, stack, "read_out"), "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     g.freeze(*frozen)
     return g
 
@@ -618,7 +618,7 @@ def test_a_stack_whose_update_keeps_no_depth_sum_is_read_at_its_state():
     stack = g.depth_stack(g.linear(g.input("tokens", vocab), d_model, "embed"), "stack", depth=L(1))
     stack = g.residual(stack, g.linear(g.norm(g.depth_read(stack, "read"), "ln"), d_model, "W"), "res",
                        normalized="step")
-    g.loss(g.linear(g.norm(g.depth_read(stack, "read_out"), "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(g.depth_read(stack, "read_out"), "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     d = derive_for(g, ADAM, Assumptions(gradient_scale="init"))
     assert STATE_DIRECTION not in d.stated
     for read in ("read", "read_out"):
@@ -684,7 +684,8 @@ def _unwritten_read(frozen: bool = False, partial: bool = False) -> Graph:
     tokens = g.input("tokens", vocab)
     stack = g.depth_stack(g.linear(tokens, d_model, "embed"), "stack", depth=L(1))
     other = g.scale(g.linear(tokens, d_model, "other"), n(Fraction(-1, 4)), "small") if partial else None
-    g.loss(g.linear(g.norm(g.depth_read(stack, "read", other, zero_init=not frozen), "ln"), vocab, "unembed"))
+    read = g.depth_read(stack, "read", other, zero_init=not frozen)
+    g.loss(g.linear(g.norm(read, "ln"), vocab, "unembed"), CROSS_ENTROPY)
     if frozen:
         g.freeze("read")
     return g
@@ -793,7 +794,7 @@ def _conditioned_stack(shared: bool) -> Graph:
     stack = g.depth_stack(g.linear(g.input("tokens", vocab), d, "embed"), "stack", depth=L(1))
     h = g.mul(g.depth_read(stack, "read"), c if shared else projection(), "mix")
     stack = g.depth_push(stack, g.linear(h, d, "W_out"), "push")
-    g.loss(g.linear(g.norm(g.depth_read(stack, "read_out"), "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(g.depth_read(stack, "read_out"), "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
