@@ -6,6 +6,7 @@ from torch import nn
 
 from tensor_engine import ADAM, MSE, derive_for, format_table, parameterize, trace
 from tensor_engine.errors import FrontendError
+from tests.test_batch_norm_statistics import Stack, _rows
 
 
 class MLP(nn.Module):
@@ -91,3 +92,29 @@ def test_a_scale_is_a_mapping(traced):
     rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
     with pytest.raises(TypeError, match=r"\{'width': 64\}"):
         traced.init_(MLP(64), rules, 64)
+
+
+def test_equal_widths_are_refused_at_trace_time():
+    with pytest.raises(FrontendError, match=r"two distinct widths needed, got \(4, 4\)"):
+        trace(MLP, example, (4, 4), {"x": "BF"}, objective=MSE)
+
+
+def test_a_builder_whose_first_parameter_is_not_the_width_says_how_build_is_called():
+    class Swapped(nn.Module):
+        def __init__(self, d_in):
+            super().__init__()
+            self.fc = nn.Linear(d_in, 4, bias=False)
+
+        def forward(self, x):
+            return self.fc(x)
+
+    with pytest.raises(FrontendError, match=r"(?s)the width=16 build cannot be run on the example.*calls build\(width\)"):
+        trace(Swapped, example, (8, 16), {"x": "BF"}, objective=MSE)
+
+
+def test_a_reference_without_a_scale_axis_says_to_add_it():
+    deep = trace(Stack, _rows(8), None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
+    rules = parameterize(derive_for(deep.graph, ADAM), ADAM)
+    scale = {"width": 32, "depth": 3}
+    with pytest.raises(ValueError, match=r"missing scaling axis 'depth' in reference: add it"):
+        deep.param_groups(Stack(**scale), rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99), reference={"width": 16})

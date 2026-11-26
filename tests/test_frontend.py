@@ -1654,7 +1654,7 @@ def test_graph_check_enables_autograd_and_checks_constant_and_random_projections
             return self.linear(x)
 
     with torch.no_grad(), pytest.raises(FrontendError, match="parameter gradient differs"):
-        trace(OneOutput, lambda m: (torch.randn(2, 3),), (1, 1), {"x": "BF"})
+        trace(OneOutput, lambda m: (torch.randn(2, 3),), (1, 2), {"x": "BF"})
 
 
 @pytest.mark.slow
@@ -1691,7 +1691,7 @@ def test_graph_check_detects_gradient_corruption_for_large_outputs(monkeypatch, 
     # Whole-gradient scaling exceeds the roundoff budget at either shape.
     rows, width = (1024, 8192) if corruption == "small" else (256, 4096)
     with pytest.raises(FrontendError, match="parameter gradient differs"):
-        trace(WideLinear, lambda m: (torch.randn(rows, 3) * input_scale,), (width, width), {"x": "BF"})
+        trace(WideLinear, lambda m: (torch.randn(rows, 3) * input_scale,), (width, 2 * width), {"x": "BF"})
 
 
 @pytest.mark.parametrize("input_scale", [1e-4, 1e-8, 1e-10])
@@ -1886,7 +1886,7 @@ def test_graph_check_accepts_fully_frozen_models(linear):
             parameter.requires_grad_(False)
         return model
 
-    trace(frozen, lambda m: (torch.randn(2, 3),), (3, 3), {"x": "BF"})
+    trace(frozen, lambda m: (torch.randn(2, 3),), (3, 6), {"x": "BF"})
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is unavailable")
