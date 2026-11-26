@@ -725,17 +725,18 @@ KAPPA_LIMIT_READOUT = Stated(
     "share r0^T (fddot - fddot_0) is measured: -2 lambda a behind a scale-invariant map; it holds fddot_y, the "
     "held-out target's own logit, so for targets dependent on the inputs, a `DataLaw` stream's, its vanishing is the "
     "same given); the tangent lies in the span of the step targets' residuals. At the model's own width n and "
-    "vocabulary K the readout's self-terms, which the two particle halves' product drops, add b_perp = (K - 1) v / "
-    "(2K) d^2/dc^2 ||z||^2 (z the readout's input, v its entry variance: E[zdot_j^2 W_j^T H0 W_j] = v (K - 1) / K E "
-    "zdot_j^2 where zdot_j^2 does not read W; refereed kappaexact §2, findings 2026-11-19 and 2026-11-25). The limit "
-    "is accurate at K >> n only because these cancel where z leaves a fixed-radius producer of uniform fixed gain (an "
-    "eps-free norm; machine eps counts as free: b_perp = 0; the step reaching each z_j through its own parameter "
-    "slice alone, past maps local in it and norms whose dependence on one readout column is read as vanishing like "
-    "1/n) and a gain under a pure sign step ((K - 1) v n eta^2 / K) reads it, both through the same mean W_j^T H0 "
-    "W_j, so both hold only under a pure sign step: a retained Adam eps (held at its gradient's scale with a positive "
-    "coefficient, or dominating it), a step linear in the gradient and any other z moving in the step refuse; an "
-    "unmoved z has no self-term under any step. Dropped at finite n: the coherent part's own diagonal (b_coh / n) and "
-    "the readout step's finite-n excess, both closing with width.")
+    "vocabulary K the readout's self-terms, which the two particle halves' product drops, add b_perp = sum_j (1/2) "
+    "d^2/dc^2 z_j^2 W_j^T H0 W_j (z the readout's input), split exactly: the step reads W only through W^T r_c (c the "
+    "step's D distinct targets; an untied readout, fixed along the line), so W_j's part outside S = span{r_c} is "
+    "independent of the run (Gaussian entries, `KAPPA_GAUSSIAN_ENTRIES`) with mean share v (K - 1 - dim S) / K (v the "
+    "entry variance; 0 in sum where ||z|| is fixed), and the in-span part ||P_S W_j||^2 / K is read per particle off "
+    "the run's reduced rows, taken at n as n v times the particles' mean (its 1/V particle bias uncertified, "
+    "`KAPPA_PARTICLE_BIAS`); z_j^2 by second differences, under any step and path. b_perp leads b's finite-n terms only "
+    "where zdot_j does not read W_j (a gain under a sign step: (K - 1) v n eta^2 / K in mean); where the step couples "
+    "them the coherent term is O(n) larger and b_perp, a fixed sphere's in-span covariance included, is one O(1/n) "
+    "correction among others of its order that are dropped and not estimated: the hidden law's finite-n terms, the "
+    "init logits at width n (which read W_j's out-of-span part) and the readout step's finite-n excess (refereed, "
+    "findings 2026-11-26).")
 
 KAPPA_GAUSSIAN_ENTRIES = Stated(
     "kappa gaussian entries",

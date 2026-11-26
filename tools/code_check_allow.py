@@ -491,7 +491,6 @@ DEFECTS: tuple[Site, ...] = (
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.exchangeable_inputs', 'return ()', 1, HOOK),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.first_step_reads_along', 'return frozenset()',
          1, HOOK),
-    Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.fixed_radius', 'return False', 1, HOOK),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.fixed_sums', 'return frozenset()', 1, HOOK),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.floored', 'return None', 1, HOOK),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.gradient_outer_product', 'return False', 1,

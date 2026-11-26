@@ -145,7 +145,7 @@ def test_a_pass_keeping_its_logits_resolves_a_deep_chain_without_recursion():
 
 
 def test_a_replica_row_is_the_same_bytes_with_its_stencil_passes_pruned(monkeypatch):
-    """`kappa._run` on a short convolution under a norm, at one seed: the replica's rows, radial differences, step and
+    """`kappa._run` on a short convolution under a norm, at one seed: the replica's rows, b_perp, step and
     reach equal to the bit with each stencil forward keeping every value."""
     g = Graph()
     d_model = g.dim("d_model", width=1)
@@ -160,7 +160,7 @@ def test_a_replica_row_is_the_same_bytes_with_its_stencil_passes_pruned(monkeypa
         gen = torch.Generator().manual_seed(0)
         batches = [kappa.probe(m.graph, m.shape.base, 2, SEQ, data, gen) for _ in range(2)]
         r = kappa._run(m, group, rules, ADAM, DEFAULT_BETAS, 8, 0, data, batches, None, kappa.Run(eps=0.0))
-        return [r.row.tolist(), *(x.tolist() for x in r.radial), r.step, r.reach]
+        return [r.row.tolist(), *(x.tolist() for x in r.perp), r.step, r.reach]
     forward, kept = LimitModel.forward, []
 
     def counted(self, tokens, step=0, inputs=None, keep=None):
@@ -348,7 +348,7 @@ def test_present_ids_must_be_sorted_distinct_ids_of_the_dim(ids):
 
 def _sphere_lookup_net() -> Graph:
     """Token ids -> embedding -> tanh -> a spherical readout onto classes of their own dim (the embedding's kappa has an
-    estimate: its b_perp is zero behind the sphere)."""
+    estimate: its b_perp is its in-span part behind the sphere)."""
     g = Graph()
     h = g.act(g.linear(g.input("tokens", g.dim("vocab")), g.dim("d_model", width=1), "embed"), "tanh", name="h")
     g.loss(readout(g, h, g.dim("classes"), "unembed"))
@@ -365,8 +365,8 @@ def test_the_kappa_first_step_at_the_present_ids_is_the_full_vocabulary_run(monk
     """`kappa._stepped` runs at the two batches' ids (`torch.unique(tokens)`): with that call alone patched to all K ids
     the same replicas (same per-id streams) give the same first-step rows to the bit, the embedding's and the readout's
     replicas, rounding and controls, without decay and under decoupled weight decay 0.1, which changes the embedding's
-    rows (it shrinks every row the held-out batch reads). Adam at eps 0, a pure sign step, where the sphere's zero
-    b_perp is derived (`kappa._perp`); SGD's compaction: `test_a_lookup_dim_runs_at_its_present_ids_alone_exactly`."""
+    rows (it shrinks every row the held-out batch reads). Adam at eps 0, a pure sign step; SGD's compaction:
+    `test_a_lookup_dim_runs_at_its_present_ids_alone_exactly`."""
     base, optimizer = {"vocab": 6, "classes": 4, "d_model": 4}, ADAM
     g = _sphere_lookup_net()
     settings = dict(betas=DEFAULT_BETAS, batch=1, seq_len=2, data=DataLaw(targets=(0.7, 0.1, 0.1, 0.1)),
@@ -515,7 +515,7 @@ def test_held_out_rows_reading_no_moved_embedding_row_are_the_exact_zero_stratum
     model = _model(_embedding(False), ADAM, base)
     zero, _, _ = kappa._seed_row(model, "embed", ADAM, *settings, disjoint, None)
     assert not zero.row.any() and not zero.rounding.any() and zero.step is None, zero
-    decay = kappa.Run(eps=0.0, weight_decay=0.5)     # the pure sign step: b_perp's guard admits it downstream
+    decay = kappa.Run(eps=0.0, weight_decay=0.5)
     decayed, _, _ = kappa._seed_row(model, "embed", ADAM, *settings[:4], decay, 8, disjoint, None)
     assert decayed.step is not None and decayed.row.mean(0)[0] != 0, decayed     # decay moves every row
     moving, _, _ = kappa._seed_row(model, "embed", ADAM, *settings, shared, None)
@@ -927,13 +927,11 @@ def test_uniform_targets_with_an_input_dependent_init_prediction_reach_the_execu
         executed(model, SGD, "Z", **{**PROBE, "data": DataLaw()}, seeds=range(2))
 
 
-def test_the_first_order_gain_matches_the_step_constants_across_groups(monkeypatch):
+def test_the_first_order_gain_matches_the_step_constants_across_groups():
     """E[a] is exact to first order in the step constants (`StepConstants.function_space` gain, at width ratio 64 where
     its finite-width terms are small): the groups' ratios agree within their standard errors. The MLP has no norm
-    before its readout (the step constants read a norm's statistic at its mean, `NORM_STATISTIC_AT_MEAN`), so its
-    hidden groups' b_perp is underived; a does not read b_perp (it adds to b only), so `_perp` is stubbed to 0 and
-    only a is asserted."""
-    monkeypatch.setattr(kappa, "_perp", lambda *args: 0.0)
+    before its readout (the step constants read a norm's statistic at its mean, `NORM_STATISTIC_AT_MEAN`); only a is
+    asserted."""
     model = _model(mlp(sphere=False), SGD, MLP_BASE)
     found = first_steps(model, SGD, **PROBE, replicas=REPLICAS)
     constants = step_constants(_model(mlp(sphere=False), SGD, MLP_BASE, width=64.0), SGD,

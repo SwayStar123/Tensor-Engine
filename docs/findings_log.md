@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-26 — b_⊥ splits exactly at the step residuals' span; on a sphere it is O(1/n), like what is dropped
+
+The step reads the readout only through Wᵀr_c, so each column's part outside S = span{r_c} is an independent Gaussian:
+its share of the self-term is v(K−1−dim S)/K·½∂²‖z‖² on any path and step, 0 on a fixed sphere. The in-span part
+‖P_S W_j‖²/K is read per particle off the run's reduced rows (`kappa._self_weight`), ½∂²z_j² by second differences.
+This replaces `_mixed`, the sign-step guard and the sphere/affine classification. A referee found the split exact and
+its width scaling sound (n v times the particles' mean), but on a sphere the surviving in-span covariance is O(1/n)
+of b, the order of the dropped finite-n terms: on a gain → 2×2 channel mix → norm (K = 8) it is 1.4% of b at n = 32,
+while executed b(n) moves −22% from n = 256 to 4, opposite in sign. So the split removes refusals without claiming
+accuracy beyond O(1/n) where ż couples to W; executed checks at K = 8 match within band and reject a tangent-only
+in-span reading.
+
 ## 2026-11-26 — κ under a stream needs strata coverage; an i.i.d. stream's rare strata need many replicas
 
 A post-stratified κ now refuses when unsampled strata weigh more than the weights' own error (`strata.uncovered`); it

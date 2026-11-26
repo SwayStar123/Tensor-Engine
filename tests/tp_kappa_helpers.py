@@ -19,7 +19,7 @@ MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
 
 
 def readout(g: Graph, x, out, name: str):
-    """Keep the readout input on a sphere so every upstream group's b_perp is zero."""
+    """Keep the readout input on a sphere: every upstream group's b_perp is its in-span part alone."""
     return g.linear(g.norm(x, f"{name}_sphere", gain=False, eps=0.0), out, name)
 
 
@@ -62,8 +62,7 @@ def _zero_branch(factor: float | None) -> Graph:
 
 
 def assert_jacobian_rescale(optimizer):
-    """On shared draws, the paired ratio is s**-(1+d) for Z and 1 elsewhere, but for W_in, which reaches the readout's
-    sphere through W and Z (dense) and so is refused (`kappa._mixed`).
+    """On shared draws, the paired ratio is s**-(1+d) for Z and 1 elsewhere.
 
     Here s scales Z's Jacobian and d is the update's gradient degree.
     """
@@ -72,9 +71,7 @@ def assert_jacobian_rescale(optimizer):
     d = optimizer.noise_powers(target.params["Z"], param_geometry(target)["Z"])[0]
     part = architecture_part(_model(_zero_branch(None), optimizer, base), _model(target, optimizer, base), optimizer,
                              **SIGN_PROBE, replicas=REPLICAS)
-    (refused,) = part.groups["W_in"].matches
-    assert "mixes its input's coordinates" in str(refused.ratio), refused
-    for name, scale in (("Z", s), ("W", 1.0), ("R", 1.0)):
+    for name, scale in (("Z", s), ("W_in", 1.0), ("W", 1.0), ("R", 1.0)):
         (match,) = part.groups[name].matches
         expected = scale ** -(1 + d)
         assert math.isclose(match.ratio, expected, rel_tol=1e-9), name
@@ -84,7 +81,7 @@ def assert_jacobian_rescale(optimizer):
 def _constant_layer_norm(control: float | None, level: float = 1.0) -> Graph:
     """The nonzero constant input has zero centred mean square at init.
 
-    Adding control * h gives a control**2 * Theta(1) statistic and the spherical readout sets b_perp to zero.
+    Adding control * h gives a control**2 * Theta(1) statistic; the spherical readout leaves b_perp its in-span part.
     """
     g = Graph()
     x, n, one = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("one")
@@ -101,7 +98,7 @@ def _constant_layer_norm(control: float | None, level: float = 1.0) -> Graph:
 
 CONSTANT_BASE = {**MLP_BASE, "one": 1}
 CONSTANT_PROBE = {**PROBE, "batch": 32}
-SIGN_PROBE = {**PROBE, "run": kappa.Run(eps=0.0)}     # the pure sign step: where the fixed-sphere b_perp is derived
+SIGN_PROBE = {**PROBE, "run": kappa.Run(eps=0.0)}     # the pure sign step
 
 
 def refused(found) -> str:

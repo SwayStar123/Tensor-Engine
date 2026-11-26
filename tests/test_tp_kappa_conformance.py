@@ -26,11 +26,13 @@ def test_the_limit_kappa_bounds_the_executed_one_at_width_16(optimizer):
         assert abs(kappa - found.kappa) - bands.z(2) * se <= found.error, (group, kappa, se, found)
 
 
-def test_an_sgd_step_behind_the_final_norm_refuses_for_its_b_perp():
-    """A step linear in the gradient reads W_j in the readout's self-terms: the fixed-sphere zero is not derived for it."""
-    (found,) = first_steps(_model(mlp(), SGD, MLP_BASE), SGD, **PROBE, replicas=2, virtual=8, groups={"W_h"}).values()
-    assert found.reason == ("its b_perp reads the readout's self-terms E[zdot_j^2 W_j^T H0 W_j], derived for one entry "
-                            "of a sign step per coordinate only (here column response 1)"), found
+def test_an_sgd_step_behind_the_final_norm_matches_the_executed_first_step():
+    """A step linear in the gradient reads W_j in the readout's self-terms: its b_perp is the in-span part read off the
+    run's rows (the step's targets sampled, not integrated, `kappa._stepped`). The executed kappa at width ratio 16 lies
+    within the limit's error estimate plus z of its own standard errors."""
+    found = limit(mlp(), SGD, MLP_BASE, "W_h", REPLICAS)
+    kappa, se = finite_kappa(mlp(), SGD, MLP_BASE, 16.0, "W_h", range(64))
+    assert abs(kappa - found.kappa) - bands.z() * se <= found.error, (kappa, se, found)
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
@@ -149,7 +151,7 @@ def test_decoupled_decay_behind_a_scale_invariant_norm_bends_the_line_by_minus_t
     from tensor_engine.torch_model import param_groups
     from tensor_engine.torch_optim import DEFAULT_BETAS
     base, seeds = {"vocab": 4, "classes": 8, "d_model": 16}, range(64)
-    sign, run = Run(eps=0.0), Run(eps=0.0, weight_decay=0.5)    # a pure sign step: b_perp's sphere zero is derived
+    sign, run = Run(eps=0.0), Run(eps=0.0, weight_decay=0.5)    # a pure sign step
     model = _model(_normed_lookup(), ADAM, base)
     net = GraphModel(model.graph, model.derivation, model.rules, model.shape, model.base_init)
     (group,) = [g for g in param_groups(net, 1.0, run.eps, optimizer=ADAM, base_weight_decay=run.weight_decay,

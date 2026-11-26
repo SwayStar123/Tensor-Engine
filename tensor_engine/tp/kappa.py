@@ -8,8 +8,8 @@ independent batch) at base constant c from init; a_h = -L_h'(0), b_h = L_h''(0) 
 The readout is taken to its width limit before any particle (P115 §1, `KAPPA_LIMIT_READOUT`): the init logits vanish, so
 the residual is r0 = 1/K - e_y and the Hessian H0 = I/K - 1 1^T/K^2, and b = fdot^T H0 fdot (the network-curvature term
 vanishes on theta0 + c u; decoupled decay's share r0^T (fddot - fddot_0) is measured, `_replica`), plus the finite-K
-term b_perp of the readout's rows outside the step residuals' span (`_perp`: 0 behind an eps-free norm of uniform fixed
-gain, read along the line where the readout's input is affine in c under a pure sign step, refused otherwise). The
+self-terms b_perp, split exactly at the step residuals' span (`_self_weight`: the part outside it at its mean, the part
+inside read off the run's reduced rows). The
 class contractions are exact (r_c^T r_d = [c = d] - 1/K, r_c^T H0 r_d = ([c = d] - 1/K) / K); the held-out targets
 are integrated over a law's targets, or are a stream's actual next tokens (`DataLaw.stream`: the targets the inputs
 shifted, so dependent on them; its replicas post-stratified, `_pooled`). A run carries no K-sized
@@ -61,7 +61,7 @@ from ..torch_ops import ENCODINGS
 from ..torch_optim import DEFAULT_EPS
 from ..param_geometry import param_geometry
 from ..primitives import of
-from ..primitives.base import PARAM, sign_symmetric_draw, unknown_value
+from ..primitives.base import sign_symmetric_draw, stored_std, unknown_value
 from ..primitives.linear import executes_plain_linear, summed_side
 from ..primitives.reshape import row_major_kept
 from ..solve import upstream_params
@@ -286,111 +286,35 @@ def _reclassed(graph, readout: Op, classes: int) -> tuple:
     return g, new.name
 
 
-def _radial(model, group: str, op: Op) -> str:
-    """How ``group``'s step moves the readout's input z, for its b_perp (`_perp`): "unmoved" (z does not depend on
-    ``group``), "sphere" (z's producer has a fixed radius, `Primitive.fixed_radius`, and a uniform parameter that is
-    not ``group``: d^2 ||z||^2 = 0), "affine" (``group``'s parameter enters only z's producer, linearly, its inputs
-    fixed: d^2 ||z||^2 = 2 ||zdot||^2, exact from three points); refused otherwise."""
-    graph, z = model.graph, op.inputs[0]
-    if group not in upstream_params([z]):
-        return "unmoved"
-    p = z.producer
-    if of(p).fixed_radius(p):
-        gains = [] if p.param is None else [v for k, v in model.params.items() if k.rsplit("__", 1)[0] == p.param.name]
-        if (p.param is None or p.param.name != group) and all(bool((v == v.reshape(-1)[0]).all()) for v in gains):
-            if mixed := _mixed(model, group, op):
-                raise LimitRefusal(f"its readout's input {z.name} is on a fixed sphere, but {mixed}: the sphere's zero "
-                                   "b_perp rests on each coordinate's tangent reading only its own readout column, up "
-                                   "to scale (`_perp`), not derived where coordinates mix")
-            return "sphere"
-    if p.param is not None and p.param.name == group and p.attrs.get("parameter_map") is None:
-        stream = model.in_block.get(p)
-        once = sum(o.param is p.param for o in graph.ops) == 1 and (
-            stream is None or model.shape.blocks(graph, stream) == 1)
-        linear = PARAM in of(p).linear_inputs(p) or bool(of(p).parameter_multiplied_inputs(p))
-        if once and linear and group not in upstream_params(list(p.inputs)):
-            return "affine"
-    raise LimitRefusal(f"its readout's input {z.name} is neither on a fixed sphere along its step nor affine in it: "
-                       "d^2/dc^2 ||z||^2, so the finite-vocabulary term b_perp (`KAPPA_LIMIT_READOUT`), is not derived")
+def _moves_input(model, group: str, op: Op) -> bool:
+    """Whether ``group``'s step moves the readout ``op``'s input z (its b_perp, `_self_weight`, is 0 where it does not:
+    the readout's own step's finite-n excess is dropped, `KAPPA_LIMIT_READOUT`)."""
+    return group in upstream_params([op.inputs[0]])
 
 
-def _mixed(model, group: str, op: Op) -> str | None:
-    """How ``group``'s step reaches a readout input coordinate z_j through other coordinates (None where it does not):
-    from z's producer back to ``group``'s one linear use, every op on a path is local along the readout's growing
-    fan-in dims (`Primitive.local_along` True on each input carrying ``group``) or divides by a norm of its input
-    (`Primitive.floored` not None: the norm's dependence on one readout column read as vanishing like 1/n, as at z's
-    own sphere: stated, `KAPPA_LIMIT_READOUT`), and that use keeps those dims on its parameter's output side: z_j
-    reads ``group``'s slice j alone."""
-    graph = model.graph
-    dims = [d for d in (op.param.out_dims if op.attrs.get("transpose") else op.param.in_dims) if Layout.grows(d)]
-    names = ", ".join(d.name for d in dims)
-    todo, seen, use = [(op.inputs[0].producer, True)], set(), None
-    while todo:
-        node, top = todo.pop()
-        if id(node) in seen:
-            continue
-        seen.add(id(node))
-        if node.param is not None and node.param.name == group:
-            use = node
-            continue
-        normaliser = of(node).floored(node) is not None      # it divides by a norm of its input
-        for i, x in enumerate(node.inputs):
-            if group not in upstream_params([x]):
-                continue
-            if not (top or normaliser or all(d in x.dims and of(node).local_along(node, d, i) is True for d in dims)):
-                return f"{node.output.name} mixes its input's coordinates along {names}"
-            todo.append((x.producer, False))
-    linear = PARAM in of(use).linear_inputs(use) or bool(of(use).parameter_multiplied_inputs(use))
-    stream = model.in_block.get(use)
-    once = sum(o.param is use.param for o in graph.ops) == 1 and (
-        stream is None or model.shape.blocks(graph, stream) == 1)
-    if not once or not linear or group in upstream_params(list(use.inputs)):
-        return f"{group} enters {use.output.name} other than once and linearly in its own value"
-    kept = use.param.in_dims if use.attrs.get("transpose") else use.param.out_dims
-    if not all(d in kept and d in use.output.dims for d in dims):
-        return f"{use.output.name} sums {group}'s slices along {names}"
-    return None
-
-
-def _damping(limit: LimitModel, group: str) -> str | None:
-    """Why eps enters ``group``'s stepped limit step (`LimitRule.damping` per key); None where it does not."""
-    rule = limit.hyper[group].transform.limit_rule()
-    found = {rule.damping(state) for key, state in limit.state.items() if _name(key) == group} - {None}
-    return "; ".join(sorted(found)) or None
-
-
-def _perp(model, group: str, op: Op, classes: _Classes, optimizer, damping: str | None) -> float:
-    """b_perp per unit of d^2/dc^2 (||z||^2 / n) (`_Replica.radial`) at the model's own shape (`KAPPA_LIMIT_READOUT`):
-    the readout's self-terms E[zdot_j^2 W_j^T H0 W_j], which the halves' product (`_Line._halves`) drops. Every path
-    of `_radial` goes through one guard. z unmoved: no self-term under any step, 0. Otherwise both the fixed-sphere
-    zero (its stated cancellation) and the gain's closed form (K - 1) v n / (2K) (v the readout's entry variance, n its
-    growing fan-in) replace W_j^T H0 W_j by its mean v (K - 1) / K, exact only where zdot_j^2 does not read W: one
-    entry of a pure sign step per coordinate (`Optimizer.column_response` 0, no ``damping``: `_damping`). Any other
-    step refuses (a retained eps's (|g_j| / (|g_j| + eps))^2 reads W_j), and so does an affine producer of fan-in
-    above 1."""
-    path = _radial(model, group, op)
-    if path == "unmoved":
-        return 0.0
-    producer = op.inputs[0].producer
-    p = model.graph.params[group]
-    response = optimizer.column_response(p, param_geometry(model.graph)[p.name])
-    if response != 0:
-        raise LimitRefusal(f"its b_perp reads the readout's self-terms E[zdot_j^2 W_j^T H0 W_j], derived for one "
-                           f"entry of a sign step per coordinate only (here column response {response})")
-    if damping is not None:
-        raise LimitRefusal(f"its b_perp reads the readout's self-terms E[zdot_j^2 W_j^T H0 W_j], derived for a pure "
-                           f"sign step only: {damping}, so zdot_j^2 reads W_j through |g_j|")
-    if path == "sphere":
-        return 0.0
-    fan = math.prod(math.inf if Layout.grows(d) else model.shape.size(model.graph, d.name)
-                    for d in (p.out_dims if producer.attrs.get("transpose") else p.in_dims))
-    if fan != 1:
-        raise LimitRefusal(f"its b_perp reads the readout's self-terms E[zdot_j^2 W_j^T H0 W_j], derived for one "
-                           f"entry of a sign step per coordinate only (here fan-in {fan})")
-    k = classes.classes
+def _self_weight(model, op: Op, line: _Line) -> torch.Tensor:
+    """Per readout fan-in coordinate j, n v times W_j^T H0 W_j's mean given what the step reads, laid out as the
+    readout's input (`_Line.held_input`): b_perp = sum_j (1/2) d^2/dc^2 z_j^2 W_j^T H0 W_j, the self-terms the halves'
+    product drops (`KAPPA_LIMIT_READOUT`; n the model's growing fan-in, v its readout's entry variance). The step reads
+    the readout only through W^T r_c (r_c = 1/K - e_c, c in the step's targets C): W_j splits into its part in S =
+    span{r_c} and the rest, independent Gaussians (`KAPPA_GAUSSIAN_ENTRIES`) that H0 keeps apart (S lies in 1-perp,
+    where H0 = I / K). The in-span part ||P_S W_j||^2 / K = (||s||^2 + (1^T s)^2 / (K - D)) / K, s_c = r_c^T W_j, is
+    read off the run's reduced rows (its rest row the sum of the K - D others; at D = K, S = 1-perp and 1^T s = 0);
+    the rest has mean v (K - 1 - dim S) / K whatever the step, which never reads it."""
+    classes, limit, key = line.readout.classes, line.limit, line.readout.key
+    node = limit.params[key]
+    run = line.readout.op
+    rows = dense(limit.param_init[key].coef(limit.init[run.param.name].exp)) / stored_std(run, limit.ctx)
+    names = [d.name for d in node.axes]
+    rows = rows.permute(*(names.index(d.name) for d in line._input().axes[2:]),
+                        next(i for i, n in enumerate(names) if n.endswith(REDUCED)))
+    k, d = classes.classes, len(classes.labels)
+    s = rows.sum(-1, keepdim=True) / k - rows[..., :d]
+    inside = (s * s).sum(-1) + (s.sum(-1) ** 2 / (k - d) if classes.rest else 0.0)
+    outside = (k - 1 - d) / k if classes.rest else 0.0
     fan_in = op.param.out_dims if op.attrs.get("transpose") else op.param.in_dims
     n = math.prod(model.shape.size(model.graph, dim.name) for dim in fan_in if Layout.grows(dim))
-    return (k - 1) / (2 * k) * model.weight_std(op) ** 2 * n
+    return n * model.weight_std(op) ** 2 * (inside / k + outside)
 
 
 def kernel_step(k: torch.Tensor, lam: float, q: torch.Tensor, v: torch.Tensor, law: torch.Tensor) -> tuple[float, float]:
@@ -734,8 +658,8 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, see
     op = _readout(model.graph)
     law = _laws(model.graph, model.shape.base, data)[1]
     stream = data.stream is not None      # targets dependent on the inputs: neither the step's nor held ones integrate
-    integrated = not stream and transform_of(optimizer, model.graph.params[group],
-                                             param_geometry(model.graph)[group]).linear
+    integrated = not stream and not _moves_input(model, group, op) and transform_of(
+        optimizer, model.graph.params[group], param_geometry(model.graph)[group]).linear     # b_perp reads C's rows
     rows = step_batch[1].numel()
     classes = _classes(law, step_batch[1], rows, integrated, keyed(seed, "kappa signs"),
                        held_out[1] if stream else None)
@@ -881,27 +805,24 @@ def _admissible(line: _Line, c: float, decayed: bool = True) -> tuple[torch.Tens
 @dataclass
 class _Replica:
     """One run: per held-out row a and b at h and h / 2 (``row``, rows x 4; the run's are their means, or stratified,
-    `_pooled`) with their estimated rounding ``rounding`` (`KAPPA_ROUNDING_ESTIMATE`, the run's, set by `_run`), the
-    step h, the stencil's largest rho and what the limit stated; ``radial`` per row 2 ||zdot||^2 / n at h and h / 2,
-    zdot the readout input's central difference (`_Line.squared`; 0 where b_perp is structurally 0), with its estimated
-    rounding ``radial_rounding``; ``perp`` b_perp per unit of ``radial`` (`_perp`, set by `_run`, which adds it to
+    `_pooled`) with their estimated rounding ``rounding`` (`KAPPA_ROUNDING_ESTIMATE`, the run's), the step h, the
+    stencil's largest rho and what the limit stated; ``perp`` per row b_perp at h and h / 2 (`_self_weight`, in
     ``row``'s b)."""
     row: torch.Tensor
     rounding: torch.Tensor
     stated: tuple[Stated, ...]
     step: float | None
     reach: float
-    radial: tuple
-    radial_rounding: tuple
-    perp: float = 0.0
+    perp: tuple
 
 
-def _replica(line: _Line, step: float, radial: bool) -> _Replica:
+def _replica(line: _Line, step: float, weight: torch.Tensor | None) -> _Replica:
     """The run's a and b at h and h / 2: fdot by central differences of the reduced logits per half, a of the halves'
     mean, b of their product (`_Classes`), after checking that the forward at c = 0 gives the init (vanishing) logits;
     under decoupled decay b adds the decay's own logit curvature r0^T (fddot - fddot_0) (`KAPPA_LIMIT_READOUT`;
     fddot_0 on theta0 + c u, both by second differences: -2 lambda a behind a scale-invariant map, b_0 - 2 lambda a);
-    ``radial``: b_perp reads 2 ||zdot||^2 / n (`_perp` nonzero; at 0 the stencil it scales is skipped). Each stencil's
+    b adds b_perp = sum_j (1/2) d^2/dc^2 z_j^2 ``weight``_j (`_self_weight`; None: z unmoved, b_perp 0), each z_j^2 by
+    its second difference, exact where z is affine in c (the readout's input, `_Line.squared`). Each stencil's
     rounding is estimated (`KAPPA_ROUNDING_ESTIMATE`): per entry the larger of the final readout's share and
     sqrt(2) / 2c times the larger of the logits' ECnoise level (`_noise`) and their running error (`_Line.running`),
     both read at h (after every stencil forward: the running error's backward reads nothing a stencil does) and reused
@@ -912,25 +833,27 @@ def _replica(line: _Line, step: float, radial: bool) -> _Replica:
     if _rms(line.forward(0.0)) > 0:
         raise LimitRefusal("the forward at the init parameters does not reproduce the init logits (a random op draws "
                        "afresh): the loss is not a smooth function of c")
+    z0, ez0 = line.held_input() if weight is not None else (0.0, 0.0)
     beta, beta_rounding = line.update_part()
     decaying = any(line.decay.values())
     stencils, reach = [], 0.0
     for c in (step, step / 2):
         (plus, r_plus, e_plus, (z_plus, ez_plus)), (minus, r_minus, e_minus, (z_minus, ez_minus)) = [
-            (*_admissible(line, s), line.resolution(), line.held_input() if radial else (0.0, 0.0)) for s in (c, -c)]
+            (*_admissible(line, s), line.resolution(), line.held_input() if weight is not None else (0.0, 0.0))
+            for s in (c, -c)]
         if c == step:
-            noise, noise_z = _noise(line, c, plus - minus, z_plus - z_minus if radial else None)
+            noise, noise_z = _noise(line, c, plus - minus, None if weight is None else z_plus - z_minus)
         bent, e_bent = plus + minus, e_plus + e_minus      # f(c) + f(-c), f(0) = 0: the second difference's
         if decaying:
             for s in (c, -c):
                 undecayed, r_s = _admissible(line, s, decayed=False)
                 bent, e_bent, reach = bent - undecayed, e_bent + line.resolution(), max(reach, r_s)
-        stencils.append((c, plus - minus, e_plus + e_minus, z_plus - z_minus, ez_plus + ez_minus, bent, e_bent))
+        stencils.append((c, plus - minus, e_plus + e_minus, ((z_plus, ez_plus), (z_minus, ez_minus)), bent, e_bent))
         reach = max(reach, r_plus, r_minus)
     noise = max(noise, line.running(step))
-    row, rounding, radials, radial_rounding = [], [], [], []
+    row, rounding, perps = [], [], []
     zero = torch.zeros_like(beta.mean(0))
-    for c, change, e, z_change, ez, bent, e_bent in stencils:   # each end's noise independent: sqrt(2) noise / 2c
+    for c, change, e, ends, bent, e_bent in stencils:   # each end's noise independent: sqrt(2) noise / 2c
         f, e = change / (2 * c), torch.clamp(e / (2 * c), min=math.sqrt(2) * noise / (2 * c))
         _resolved(f, e, c, "logits")
         row += [classes.gain(f.mean(0), beta.mean(0)), classes.curvature(f[0], f[1], beta[0], beta[1])]
@@ -943,19 +866,21 @@ def _replica(line: _Line, step: float, radial: bool) -> _Replica:
             bend, e_bend = bent / c ** 2, torch.clamp(e_bent / c ** 2, min=2 * noise / c ** 2)
             row[-1] = row[-1] - classes.gain(bend.mean(0), zero)
             rounding[-1] = rounding[-1] + _first_order(lambda d: classes.gain(d.mean(0), zero), (bend,), (e_bend,), 1)
-        if radial:      # 2 ||zdot + d||^2 - 2 ||zdot||^2 = 4 <zdot, d> + 2 ||d||^2 over |d| <= e: exact, no difference
-            zdot, ez = z_change / (2 * c), torch.clamp(ez / (2 * c), min=math.sqrt(2) * noise_z / (2 * c))
-            _resolved(zdot, ez, c, "readout input")
-            radials.append(2 * line.squared(zdot * zdot))
-            radial_rounding.append(4 * line.squared(zdot.abs() * ez) + 2 * line.squared(ez * ez))
-        else:
-            radials.append(torch.zeros((), dtype=limit.dtype))
-            radial_rounding.append(torch.zeros((), dtype=limit.dtype))
+        if weight is None:
+            perps.append(torch.zeros((), dtype=limit.dtype))
+        else:           # |(z + d)^2 - z^2| <= 2 |z| e + e^2 at each end, |d| <= e: exact, no difference
+            terms = [(z, torch.clamp(ez, min=noise_z), w) for (z, ez), w in zip(((z0, ez0), *ends), (-2, 1, 1))]
+            curved = sum(w * z * z for z, _, w in terms) / (2 * c ** 2)
+            e_curved = sum(abs(w) * (2 * z.abs() * ez + ez * ez) for z, ez, w in terms) / (2 * c ** 2)
+            _resolved(curved, e_curved, c, "readout input")
+            perps.append(line.squared(curved * weight))
+            row[-1] = row[-1] + perps[-1]
+            rounding[-1] = rounding[-1] + line.squared(e_curved * weight.abs())
     unreached = take_unreached()
     if unreached:
         raise LimitRefusal("; ".join(f"a damping regime starts only beyond width ratio {x:g}" for x in unreached))
     return _Replica(torch.stack(row, 1), torch.stack(rounding, 1), tuple(dict.fromkeys(s for _, s in limit.stated)),
-                    step, reach, tuple(radials), tuple(radial_rounding))
+                    step, reach, tuple(perps))
 
 
 def _noise(line: _Line, c: float, change: torch.Tensor, input_change: torch.Tensor | None) -> tuple[float, float]:
@@ -1001,20 +926,12 @@ def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: i
             zero = torch.zeros((), dtype=line.limit.dtype)
             rows = torch.zeros(batches[1][0].numel(), 4, dtype=line.limit.dtype)
             return _Replica(rows, torch.zeros_like(rows),
-                            tuple(dict.fromkeys(s for _, s in line.limit.stated)), step, 0.0, (zero, zero), (zero, zero))
-        readout = line.readout
+                            tuple(dict.fromkeys(s for _, s in line.limit.stated)), step, 0.0, (zero, zero))
         step = _within(line, _pilot(lambda c: line.forward(c).mean(0))) if step is None else step
-        perp = _perp(model, group, model.graph.tensors[readout.op.output.name].producer, readout.classes, optimizer,
-                     _damping(line.limit, group))
-        replica = _replica(line, step, perp != 0)
-        replica.perp = perp
+        op = model.graph.tensors[line.readout.op.output.name].producer
+        return _replica(line, step, _self_weight(model, op, line) if _moves_input(model, group, op) else None)
     finally:
         line.limit.ctx = None       # its bound methods would keep the run in a cycle
-    replica.row = torch.stack([x + perp * replica.radial[i // 2] if i % 2 else x for i, x in enumerate(replica.row.T)],
-                              1)
-    replica.rounding = torch.stack([x + abs(perp) * replica.radial_rounding[i // 2] if i % 2 else x
-                                    for i, x in enumerate(replica.rounding.T)], 1)    # per row: `_pooled` maps it
-    return replica
 
 
 def _pooled(rows: list[torch.Tensor], batches: list, data: DataLaw, rounding: list[torch.Tensor] | None = None,
