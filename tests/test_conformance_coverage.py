@@ -688,7 +688,7 @@ def test_an_open_lr_leaves_the_rows_its_step_reaches_undetermined():
     result = module_conformance(_Narrow, example, traced, d, rules, ADAM, seeds=2, allow_unobservable=True,
                                 axes=("width",))
     checks = {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}
-    assert "down.weight's lr is open at ratio 2" in checks["update", "down.weight"].undetermined
+    assert "down.weight's lr is open" in checks["update", "down.weight"].undetermined
     assert checks["update", "head.weight"].undetermined is None
     cell = coverage(d, rules, result, ("width",))["down.weight"]["lr"]["width"]
-    assert cell.status is Outcome.UNDETERMINED and any("down.weight's lr is open at ratio 2" in c for c in cell.checks)
+    assert cell.status is Outcome.UNDETERMINED and any("down.weight's lr is open" in c for c in cell.checks)

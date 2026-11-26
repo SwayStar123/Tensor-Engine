@@ -1001,17 +1001,15 @@ def first_step_reads_counts(optimizer, r) -> bool:
                                   or probe != optimizer.first_step_probe())
 
 
-def _open_at_base(opened: dict[str, str], ratio: float) -> Callable:
-    """`torch_bridge.param_groups`' ``moving``: `exponents.joint`, except that a coefficient whose envelope's branches
-    move apart (`OpenBranchConstants`: its factor rests on constants the theory leaves open) executes at its base value
-    and its class is recorded in ``opened``, so every row its first update reaches is unread (`_rows_reached`): no
-    verdict rests on a branch."""
+def _open_at_base(opened: dict[tuple[str, str], str]) -> Callable:
+    """`torch_bridge.param_groups`' ``moving``: a coefficient whose branches move apart (`OpenBranchConstants`)
+    executes at its base value, recorded in ``opened`` by (class, coefficient) so the rows it reaches are unread."""
     def moving(value, ratios, what: str):
         try:
             return joint(value, ratios, what)
         except OpenBranchConstants as error:
             name, coefficient = what.rsplit(".", 1)
-            opened.setdefault(name, f"{name}'s {coefficient} is open at ratio {ratio:g}: {error}")
+            opened.setdefault((name, coefficient), f"{name}'s {coefficient} is open: {error}")
             return ONE
     return moving
 
@@ -2407,7 +2405,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None, data_law=None) -> tuple:
     """Measure one scaling axis on fresh instances of the user's module, the other stack axes at ``stack_sizes``,
     under the loss boundary's declared objective (`_HeldObjective`, ``data_law`` its targets'): `measure`'s data and
-    `Executed`, the rows left unchecked, the signal and the unverified rows (`_unverified_rows`)."""
+    `Executed`, the rows left unchecked, the signal and the unread rows (`_unverified_rows`, an open coefficient's
+    `_rows_reached`)."""
     if traced.objective_reduction is not None:
         raise UnsupportedMeasurementError("the module returns its objective, a reduction over the batch: module "
                                           "conformance reads per-example values, return them")
@@ -2432,7 +2431,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                                first=steps == 1)
     boundary = d.graph.return_inputs[0]          # the first returned value (`frontend.trace`)
     row_blocks, keyed, units_unread = slice_rows(d), set(), {}
-    opened: dict[str, str] = {}     # class -> why a coefficient it steps by is open at a ratio (`_open_at_base`)
+    opened: dict[tuple[str, str], str] = {}     # (class, coefficient) -> why it is open (`_open_at_base`)
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out, rows, signal, unmatched, retraction, alignment, literal_zeros = {}, set(), {}, set(), {}, {}, {}
     unverified = _unverified_rows(d, unverified)
@@ -2488,7 +2487,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                             pooled.setdefault(("grad", name), set()).add((ratio, len(xs)))
                     before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
                     traced.hold_modes(model.train())        # set up in the mode it steps in
-                    moving = _open_at_base(opened, ratio) if steps == 1 else joint
+                    # past the first step every row rests on every class's steps: an open coefficient is refused
+                    moving = _open_at_base(opened) if steps == 1 else joint
                     groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
                                                  base_betas=base_betas, reference=traced.bases, moving=moving)
                     opt = EngineOptimizer(groups, record_damping=True)
@@ -2634,9 +2634,9 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
         unchecked[key] = (f"at one block the stream row is its literal start alone, exactly zero ({still}), not a "
                           f"typical layer's change: the row has no slope along {axis}")
     first = optimizer if steps == 1 and len(rows) == 1 else None
-    # the measured rows resting on an unverified count or an open coefficient are undetermined (`Executed.unread`, as
-    # `measure`'s)
-    unverified = {**unverified, **_rows_reached(d, opened)}
+    # rows resting on an unverified count or an open coefficient are undetermined (`Executed.unread`, as `measure`'s)
+    unverified = {**_rows_reached(d, {n: why for (n, c), why in opened.items() if c != "weight_decay"}),
+                  **{("decay", n): why for (n, c), why in opened.items() if c == "weight_decay"}, **unverified}
     unread = {key: why for key, why in unverified.items() if any(key in by_key for by_key in out.values())}
     unchecked.update({key: why for key, why in unverified.items() if key not in unread})
     # a class probe unread at some seed is unread at all (`_class_changes`)
