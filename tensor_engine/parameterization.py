@@ -115,7 +115,7 @@ class Rule:
     update: tuple | None = field(default=None, kw_only=True, compare=False)  # rendered optimizer (`calculus.update_descriptor`)
     # by coefficient with a value, how it is verified (`verification.statuses`); None: not rendered by `parameterize`
     verification: Mapping[str, Verification] | None = field(default=None, kw_only=True, compare=False)
-    # the derivation's refusals naming it (`NotDerived`): its coefficients are not derived, so nothing applies them
+    # the derivation's refusals naming it (`NotDerived`): its coefficients are not derived, so `rule_for` refuses it
     refused: tuple[str, ...] = field(default=(), kw_only=True, compare=False)
     # one copy's step over what it stores (`decay_reading.step_shares`); None: not stepped
     step_share: Mono | Envelope | Undetermined | None = field(default=None, kw_only=True)
@@ -164,10 +164,13 @@ def qualified_stated(rules: Mapping[str, Rule]) -> tuple[Stated, ...]:
 
 
 def rule_for(rules: Mapping[str, Rule], name: str, trainable: bool) -> Rule:
-    """The rule of parameter ``name``; a parameter the derivation gave none (see `Derivation.issues`) is refused."""
+    """The rule of parameter ``name`` to apply; a parameter the derivation gave none, or whose coefficients it refused
+    (`Rule.refused`), is refused."""
     if name not in rules:
         raise DerivationError(f"missing rule for {'trainable' if trainable else 'frozen'} parameter {name!r}: "
                               "the derivation gave it none (`Derivation.issues`)")
+    if rules[name].refused:
+        raise DerivationError(f"{name}: its coefficients are not derived: {rules[name].refused[0]}")
     return rules[name]
 
 
@@ -235,8 +238,9 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         rules[name].verification = found
     for issue in d.issues:
         for name in issue.params if isinstance(issue, NotDerived) else ():
-            if name in rules:
-                rules[name].refused += (str(issue),)
+            if name not in rules:
+                raise DerivationError(f"a refusal names {name!r}, which has no rule: {issue}")
+            rules[name].refused += (str(issue),)
     return rules
 
 

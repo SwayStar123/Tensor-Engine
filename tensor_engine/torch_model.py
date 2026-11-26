@@ -446,13 +446,10 @@ class GraphModel(torch.nn.Module):
     def use_multiplier(self, op: Op) -> float:
         """The forward multiplier of one use of a parameter: its rule's, times the use's base gain under unit
         scaling (`Primitive.base_gain`)."""
-        rule = self.rules.get(op.param.name)
-        if rule is None:
-            if op.param.trainable:
-                raise DerivationError(f"missing rule for trainable parameter {op.param.name!r}")
+        if op.param.name not in self.rules and not op.param.trainable:
             multiplier = 1.0
         else:
-            multiplier = rule.multiplier.value(self.shape.ratios)
+            multiplier = rule_for(self.rules, op.param.name, op.param.trainable).multiplier.value(self.shape.ratios)
         return multiplier * self.base_multiplier.get(op, 1.0)
 
     def multiplier(self, name: str) -> float:

@@ -64,8 +64,6 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         rule = rule_for(rules, name, True)
         if rule.lr is None:
             continue        # a frozen engine parameter, or one the loss ignores: no lr
-        if rule.refused:
-            raise DerivationError(f"{name}: its coefficients are not derived: {rule.refused[0]}")
         for coefficient in ("lr", "eps", "weight_decay"):
             value = getattr(rule, coefficient)
             if isinstance(value, Undetermined):

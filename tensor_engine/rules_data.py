@@ -26,7 +26,7 @@ from .primitives import of
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 26
+SCHEMA_VERSION = 27
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -539,6 +539,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "decay_reading": None if rule.decay_reading is None else rule.decay_reading.value,
             "decay_readings": [_reading(item) for item in rule.decay_readings],
             "verification": _links(rule.verification),
+            "refused": list(rule.refused),
             "entries": entries,
         }
     rests_on = [_stated(item) for item in charged(derivation, rules)]
@@ -770,6 +771,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                             qualified_by=kept,
                             status=rule_status, unit=unit,
                             verification=verification,
+                            refused=tuple(parameter["refused"]),
                             step_share=_load_share(parameter["step_share"], f"{name}.step_share"),
                             decay_reading=(None if parameter["decay_reading"] is None
                                            else DecayReading(parameter["decay_reading"])),

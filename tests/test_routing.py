@@ -18,6 +18,7 @@ import copy
 import dataclasses
 import io
 import itertools
+import json
 import math
 import re
 from dataclasses import replace
@@ -53,7 +54,9 @@ from tensor_engine.claims import attainment
 from tensor_engine.claims.route_flips import ROUTE_FLIP
 from tensor_engine.param_geometry import both_fans_grow, fixed_fan_in, is_matrix, is_vector, param_geometry
 from tensor_engine.errors import DerivationError
+from tensor_engine.rules_data import load_rules
 from tensor_engine.torch_bridge import param_groups
+from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.onset import cancelled, loss_ignored, orders, untrained
 from tensor_engine.primitives import of
 from tensor_engine.primitives.grouped import grouped_linear
@@ -336,9 +339,13 @@ def test_a_vanishing_selected_mass_refuses_a_readout_of_input_scores_and_values(
     found = rules["W_out"].verification
     assert found and all(v.level not in (Level.DERIVED, Level.PROVED) and str(refused) in v.issues
                          for v in found.values())
-    assert rules["W_out"].refused == (str(refused),)
-    with pytest.raises(DerivationError, match=re.escape(f"W_out: its coefficients are not derived: {refused}")):
-        param_groups({"W_out": torch.zeros(2, 4, requires_grad=True)}, rules, {}, 1e-3, 1e-8, base_betas=(0.9, 0.95))
+    loaded = load_rules(json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 4})))).rules
+    assert rules["W_out"].refused == loaded["W_out"].refused == (str(refused),)
+    not_derived = re.escape(f"W_out: its coefficients are not derived: {refused}")
+    with pytest.raises(DerivationError, match=not_derived):          # the optimizer's groups
+        param_groups({"W_out": torch.zeros(2, 4, requires_grad=True)}, loaded, {}, 1e-3, 1e-8, base_betas=(0.9, 0.95))
+    with pytest.raises(DerivationError, match=not_derived):          # the init and multipliers
+        GraphModel(g, d, rules, Shape({"members": 4, "hidden": 4, "classes": 2, "top": 2}, {"width": 1, "experts": 1}, {}))
 
 
 def test_a_selection_bias_without_a_buffer_derives_and_refuses_to_execute():

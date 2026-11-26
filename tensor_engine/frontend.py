@@ -89,7 +89,7 @@ from .graph import DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, Op, Param,
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
 from .param_geometry import contracted
-from .parameterization import Rule, Status, qualified_stated, unit_rules, unit_stated, unreached_stated
+from .parameterization import Rule, Status, qualified_stated, rule_for, unit_rules, unit_stated, unreached_stated
 from .primitives import PRIMITIVES, of
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
 from .primitives.offset import selected_table, slot_rows, table_axes
@@ -965,7 +965,7 @@ class Traced:
             if kind == "const" and value == 0:
                 plan.append((name, "zero", 0.0))
                 continue
-            rule = rules[engine]
+            rule = rule_for(rules, engine, graph_param is None or graph_param.trainable)
             if rule.init_std is None:
                 plan.append((name, "zero", 0.0))
                 continue
@@ -1010,7 +1010,8 @@ class Traced:
             engine_name = self.engine_name(name)
             if engine_name not in self.graph.params:
                 continue                # the graph leaves it out (a frozen zero bias): nothing to multiply
-            value = rules[engine_name].multiplier.value(ratios, unit.get(name, 1.0))
+            rule = rule_for(rules, engine_name, self.graph.params[engine_name].trainable)
+            value = rule.multiplier.value(ratios, unit.get(name, 1.0))
             if value != 1:
                 self.check_multiplier(name, value)
                 multipliers[name] = value
