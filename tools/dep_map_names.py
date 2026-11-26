@@ -153,14 +153,20 @@ class Module:
                     return False
         return True
 
+    def decorates(self, node: ast.expr) -> bool:
+        """Whether applying the decorator ``node`` only computes a value: a `PURE` callee, or a call of one."""
+        return self.pure(node) and (self.pure_callee(node.func if isinstance(node, ast.Call) else node) or isinstance(
+            node, ast.Attribute) and node.attr in ("setter", "getter", "deleter"))
+
     def binding_only(self, stmt: ast.stmt, hooked: frozenset[str]) -> bool:
         if isinstance(stmt, (ast.Import, ast.ImportFrom, ast.Pass)):
             return True
         if isinstance(stmt, DEFS):
-            return all(self.pure(node) for node in evaluated(stmt, False) if isinstance(node, ast.expr))
+            return all(self.pure(node) for node in evaluated(stmt, False) if isinstance(node, ast.expr)) and all(
+                map(self.decorates, stmt.decorator_list))
         if isinstance(stmt, ast.ClassDef):
             return (not stmt.keywords and not {base_name(b) for b in stmt.bases} & hooked
-                    and all(map(self.pure, [*stmt.decorator_list, *stmt.bases]))
+                    and all(map(self.decorates, stmt.decorator_list)) and all(map(self.pure, stmt.bases))
                     and all(self.binding_only(sub, hooked) for sub in stmt.body))
         if isinstance(stmt, (ast.Assign, ast.AnnAssign)):
             targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
@@ -398,15 +404,25 @@ def compare(old: Module, new: Module, old_index: Index, new_index: Index, delta:
         if old_bindings.get(name) == new_bindings.get(name):
             continue
         a, b = old_defs.get(name), new_defs.get(name)
-        delta.defs.add(prefix + name)
         if owner is None and isinstance(a, ast.ClassDef) and isinstance(b, ast.ClassDef) and same_header(a, b) and \
                 old_index.plain(old, a) and new_index.plain(new, b):
             compare(old, new, old_index, new_index, delta, (a.body, b.body), f"{prefix}{name}.", name)
-        elif owner is not None and (name == "__doc__" or not dunder(name) and not isinstance(a, ast.AnnAssign)
+            continue
+        delta.defs |= {prefix + name + qualname for stmt in (a, b) for qualname in functions(stmt)}
+        if owner is not None and (name == "__doc__" or not dunder(name) and not isinstance(a, ast.AnnAssign)
                                     and not isinstance(b, ast.AnnAssign)):
             delta.attrs.add(name)
         else:
             delta.names.add(f"{new.rel}:{owner or name}")
+
+
+def functions(stmt: ast.stmt | None) -> list[str]:
+    """The qualified-name suffixes of the functions a unit defines ("" for itself, ".m" for a class's method)."""
+    if isinstance(stmt, DEFS):
+        return [""]
+    if isinstance(stmt, ast.ClassDef):
+        return [f".{sub.name}{rest}" for sub in stmt.body for rest in functions(sub)]
+    return []
 
 
 def same_header(a: ast.ClassDef, b: ast.ClassDef) -> bool:

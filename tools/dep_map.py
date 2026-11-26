@@ -202,9 +202,11 @@ class Recorder:
         self.running = running      # pytest's own reads, probes and listings before its test loop decide collection
         self.tops = {path.stem if path.suffix == ".py" else path.name  # test-select: names only
                      for path in ROOT.iterdir() if path.suffix == ".py" or (path / "__init__.py").exists()}
+        self.order, self.listed = [], 0     # `loaded`; how much of `sys.modules` it has seen
         for module in list(sys.modules.values()):     # imported before recording (by this script): their `<module>` ran
             if (file := repository_file(getattr(module, "__file__", None))) not in (None, OWN):
                 self.found["functions"].add(f"{file}:<module>")
+        self.loaded()
         events = sys.monitoring.events
         self.tool = next(tool for tool in (4, 3, 5) if sys.monitoring.get_tool(tool) is None)
         sys.monitoring.use_tool_id(self.tool, "dep map")
@@ -253,7 +255,7 @@ class Recorder:
         """Whether ``value`` is a class or an instance of one the repository defines (or derives from)."""
         cls = value if isinstance(value, type) else type(value)
         if cls not in self.owners:
-            self.owners[cls] = any(self.file(getattr(sys.modules.get(c.__module__), "__file__", None))
+            self.owners[cls] = any(self.file(getattr(sys.modules.get(c.__module__), "__file__", None)) not in (None, OWN)
                                    for c in cls.__mro__)
         return self.owners[cls]
 
@@ -295,7 +297,19 @@ class Recorder:
     def started(self, code, offset, *thrown):
         if (file := self.file(code.co_filename)) is not None and file != OWN and self.recording:
             self.found["functions"].add(f"{file}:{code.co_qualname}")
+            if code.co_name == "<module>":
+                self.loaded()
         return None if thrown else sys.monitoring.DISABLE      # a throw cannot be disabled
+
+    def loaded(self):
+        """Extend the order modules first loaded in (`sys.modules` keeps it): repository files, other top packages."""
+        names = list(sys.modules)
+        for name in names[self.listed:]:
+            file = repository_file(getattr(sys.modules.get(name), "__file__", None))
+            entry = file if file is not None else name.partition(".")[0]
+            if entry != OWN and entry not in self.order:
+                self.order.append(entry)
+        self.listed = len(names)
 
     def touched(self, name, fromlist=()):
         """After an import or `find_spec` of ``name``, also one that raised: a repository module of such a name, added
@@ -521,10 +535,12 @@ class Recorder:
             tracker._resource_tracker._stop()   # multiprocessing's helper process, ending at this one's exit otherwise
         sys.monitoring.set_events(self.tool, 0)
         self.recording = False
+        self.loaded()
+        self.found["loads"].add(tuple(self.order))     # one order per process
         for part, what in self.children:
             if part.exists():
                 for kind, values in json.loads(part.read_text()).items():
-                    self.found[kind].update(values)
+                    self.found[kind].update(map(tuple, values) if kind == "loads" else values)
             else:
                 self.found["everything"].add(what)
 
@@ -543,7 +559,7 @@ class Recorder:
             self.found[kind].update(values)
         found = {kind: sorted(values) for kind, values in self.found.items()
                  if kind in ("functions", "imports", "missed", "written", "trees", "everything", "globals", "attrs",
-                             "wholesale")}
+                             "wholesale", "loads")}
         for kind in ("opened", "probed", "listed"):
             found[kind] = {file: digest(ROOT / file, kind) for file in sorted(self.found[kind])}
         return {"status": status, **found}
@@ -585,6 +601,16 @@ def _split(tree: ast.Module) -> dict[str, list[str]]:
     return bodies
 
 
+IMPORT_CHECK = """import importlib, sys
+names = sys.argv[1:]
+for name in names:
+    try:
+        importlib.import_module(name)
+    except BaseException:
+        print(*(names if name == names[0] else [name]))
+"""     # the modules (first: the entry) that fail to import, one process per entry
+
+
 class Change:
     """The change from a commit to the working tree, as the map rule reads it: functions whose bodies changed
     (`code_changes`), removed or unparsable modules (`whole`), added modules (`added`), and what the changes of
@@ -609,16 +635,30 @@ class Change:
                 old_sources[path] = old.stdout
             except (OSError, SyntaxError):
                 self.whole.add(path)
-        self.delta = dep_map_names.Delta()
+        self.delta, self.top = dep_map_names.Delta(), set(old_sources)
         if old_sources:
-            new = index(root)
-            old = index(root, lambda rel: old_sources.get(rel) or new.read(rel))
+            self.new = new = index(root)
+            old = index(root, lambda rel: old_sources[rel] if rel in old_sources else new.read(rel))
             for path in old_sources:
                 dep_map_names.changes(old, new, path, self.delta)
             dep_map_names.flow(new, sorted(modules | old_sources.keys()), self.delta)
-        self.names = {name.partition(":")[2] for name in self.delta.names} | self.delta.attrs
         self.touched = {name.partition(":")[0] for name in self.delta.names}    # modules with a changed name
         self.seen = {}
+
+    def check_imports(self, records):
+        """A module whose top-level code changed and that fails to import in a fresh process, entered the way a record
+        entered its import cycle (`dep_map_names.Index.cycle`), changed with effects."""
+        entries = collections.defaultdict(set)
+        for module in self.top - self.delta.effects:
+            cycle = self.new.cycle(module)
+            for order in {tuple(order) for record in records for order in record.get("loads", ()) if module in order}:
+                entries[next(entry for entry in order if entry in cycle)].add(module)
+        for entry, modules in entries.items():
+            names = [test_select.module_name(file) for file in [entry, *sorted(modules - {entry})]]
+            done = subprocess.run([sys.executable, "-c", IMPORT_CHECK, *names], cwd=self.root, capture_output=True,
+                                  text=True)
+            failed = set(done.stdout.split()) if done.returncode == 0 else set(names)
+            self.delta.effects |= {file for file in [entry, *modules] if test_select.module_name(file) in failed}
 
     def digest(self, path: str, kind: str) -> str:
         if (path, kind) not in self.seen:
@@ -652,15 +692,21 @@ class Change:
                 return f"runs {entry}"
             if file in self.bodies and any(name == d or name.startswith(d + ".") for d in delta.defs):
                 return f"runs {entry}, whose definition changed"
+        for module, loud in delta.loads.items():
+            for order in record.get("loads", ()):
+                if module in order and not set(loud) <= set(order[:order.index(module)]):
+                    return f"loads {module}, whose imports changed what loads when"
         for name in record.get("globals", ()):
             file, _, short = name.partition(":")
             if name in delta.names or short == "*" and file in self.touched:
                 return f"reads {name}, changed"
-        if found := sorted(self.names.intersection(record.get("attrs", ()))):
+        if found := sorted(delta.attrs.intersection(record.get("attrs", ()))):
             return f"reads the attribute {found[0]}, changed"
         wholesale = record.get("wholesale", ())
-        if "*" in wholesale and delta.names or "attrs" in wholesale and (delta.attrs or delta.names):
-            return "reads names dynamically (`__globals__` / `__dict__`), and names changed"
+        if "*" in wholesale and delta.names:
+            return "reads every module's names (`__globals__`), and names changed"
+        if "attrs" in wholesale and delta.attrs - {"__doc__"}:
+            return "reads every attribute (`__dict__`, `vars`, `dir`), and class attributes changed"
         return None
 
 
@@ -694,6 +740,7 @@ def map_select(dep_map: dict, workers: int, root: Path = ROOT, sample: bool = Fa
     flagged = dep_map["collection"]["flagged"]
     if change.paths and (now := collection_pass(root, thread_env(workers))["flagged"]) != flagged:
         return dict.fromkeys(tests, f"the test modules' import side effects changed: {now}")
+    change.check_imports(files.values())
     selected = {}
     for test in tests:
         record = files.get(test)

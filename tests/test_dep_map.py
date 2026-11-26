@@ -37,6 +37,37 @@ CONFTEST = '''
             if item.nodeid.startswith("tests/test_skipped.py") and skip_y():
                 item.add_marker(pytest.mark.skip(reason="gate"))
 '''
+NAMES = """\"\"\"Names read, unread, registered and a class's attributes.\"\"\"
+REGISTRY = []
+READ = 1
+UNREAD = 1
+
+
+def register(function):
+    REGISTRY.append(function)
+    return function
+
+
+def reader():
+    return READ
+
+
+class Shape:
+    side = 1
+
+    def area(self):
+        return self.side ** 2
+
+    def unused(self):
+        return 0
+
+
+@register
+def registered():
+    return 1
+"""
+NAMES_IMPORTERS = {"tests/test_names_read.py", "tests/test_names_registry.py", "tests/test_names_attr.py",
+                   "tests/test_names_getattr.py", "tests/test_names_dynamic.py", "tests/test_names_star.py"}
 GETSOURCE = "import inspect\nfrom pkg.src import f\n\n\ndef test_src():\n    assert 'return' in inspect.getsource(f)\n"
 WEAK = "from pkg.weak import get\n\n\ndef test_weak():\n    assert get() == 1\n"
 FILES = {
@@ -137,8 +168,20 @@ FILES = {
                           "    assert os.stat('data').st_mode and os.stat('data/sized.txt').st_size == 2\n"
                           "    assert os.access('data/sized.txt', os.R_OK)\n",
     "tests/test_exists.py": "import os\n\n\ndef test_exists():\n    assert os.path.exists('data/table.txt')\n",
+    "pkg/names.py": NAMES,
+    "pkg/star.py": "from pkg.names import *  # noqa: F403\n",
+    "tests/test_names_read.py": "from pkg.names import reader\n\n\ndef test_read():\n    assert reader() == 1\n",
+    "tests/test_names_registry.py": "from pkg.names import REGISTRY\n\n\ndef test_registry():\n"
+                                    "    assert len(REGISTRY) == 1\n",
+    "tests/test_names_attr.py": "from pkg.names import Shape\n\n\ndef test_attr():\n    assert Shape().area() == 1\n",
+    "tests/test_names_getattr.py": "import pkg.names\n\n\ndef test_getattr():\n"
+                                   "    assert getattr(pkg.names, 'UN' + 'READ') == 1\n",
+    "tests/test_names_dynamic.py": "from pkg.names import Shape\n\n\ndef test_dynamic():\n"
+                                   "    assert getattr(Shape(), 'si' + 'de') == 1\n",
+    "tests/test_names_star.py": "from pkg.star import *  # noqa: F403\n\n\ndef test_star():\n    pass\n",
 }
-COPIED = ("tools/dep_map.py", "tools/test_select.py", "tools/dep_map_mutation.py", "tests/child_process.py")
+COPIED = ("tools/dep_map.py", "tools/dep_map_names.py", "tools/test_select.py", "tools/dep_map_mutation.py",
+          "tests/child_process.py")
 TESTS = sorted(name for name in FILES if name.startswith("tests/test_"))
 # unrecorded processes (not python; python ignoring its environment), a failure at the map's commit
 ALWAYS = {"tests/test_spawn.py", "tests/test_stripped.py", "tests/test_failing.py"}
@@ -235,13 +278,26 @@ def test_the_driver_maps_every_file_with_its_status_and_no_change_selects_none(r
     ({"pkg/childc.py": "def value():\n    return 2\n"}, {"tests/test_child_c.py"}),
     ({"pkg/childn.py": "def value():\n    return 2\n"}, {"tests/test_child_nested.py"}),
     ({"pkg/childmp.py": "def value():\n    return 2\n"}, {"tests/test_child_mp.py"}),
+    ({"pkg/names.py": NAMES + "\n\ndef added():\n    return 2\n"}, {"tests/test_names_star.py"}),
+    ({"pkg/names.py": NAMES.replace("READ = 1\nUNREAD", "READ = 2\nUNREAD")},
+     {"tests/test_names_read.py", "tests/test_names_star.py"}),
+    ({"pkg/names.py": NAMES.replace("UNREAD = 1", "UNREAD = 2")},
+     {"tests/test_names_getattr.py", "tests/test_names_star.py"}),
+    ({"pkg/names.py": NAMES + "\n\n@register\ndef other():\n    return 2\n"}, NAMES_IMPORTERS),
+    ({"pkg/names.py": NAMES.replace("side = 1", "side = 2")},
+     {"tests/test_names_attr.py", "tests/test_names_dynamic.py"}),
+    ({"pkg/names.py": NAMES.replace("def unused(self):", "def unused(self, x=0):")}, set()),
+    ({"pkg/names.py": NAMES.replace("Names read", "The names read")}, {"tests/test_names_star.py"}),
+    ({"pkg/names.py": NAMES.replace("READ = 1\nUNREAD", "READ = MISSING\nUNREAD")}, NAMES_IMPORTERS),
 ], ids=["read-and-probed-file", "ignored-input", "listed-directory", "cache-and-weak-cache-in-each-file",
         "linecache-source", "session-fixture-and-getfixturevalue", "conftest-hook", "fixture-value", "module-level",
         "function-not-run", "comment-only", "own-change", "new-test", "new-module", "another-files-import-side-effect",
         "nested-side-effect", "lazy-package-monkeypatched", "stat-same-size", "module-at-a-failed-import",
         "namespace-under-a-failed-import", "module-at-a-missed-find-spec", "python-child-script-function",
         "python-child-script-data", "python-child-script", "python-child-module", "python-child-c",
-        "python-grandchild-os-exit", "multiprocessing-spawn-child"])
+        "python-grandchild-os-exit", "multiprocessing-spawn-child", "added-function", "constant-read",
+        "constant-unread-but-read-by-getattr", "decorator-registered-function", "class-attribute",
+        "method-not-run", "module-docstring", "unimportable-module"])
 def test_each_dependency_selects_its_files_and_nothing_else(changed, files, expected):
     found = changed(files)
     assert found.keys() == expected | ALWAYS, found
@@ -251,7 +307,7 @@ def test_each_dependency_selects_its_files_and_nothing_else(changed, files, expe
     {"tools/test_select.py": (ROOT / "tools/test_select.py").read_text() + "\n# x\n"},
     {"tests/conftest.py": textwrap.dedent(CONFTEST).replace('reason="gate"', 'reason="other"')},
     {"tests/child_process.py": (ROOT / "tests/child_process.py").read_text() + "\n# x\n"},
-    {"tests/__init__.py": "X = 1\n"},
+    {"tests/__init__.py": "import os\n\nos.environ['X'] = '1'\n"},
     {"conftest.py": "import pytest\n"},
     {"__init__.py": ""},
     {"pkg/side.py": "from pkg import cfg\ncfg.OTHER = 1\nX = 1\n"},
@@ -285,7 +341,8 @@ def test_the_collection_pass_flags_a_module_whose_import_changes_shared_state(tm
         "tests/test_raising.py": ["globals of pkg/cfg.py"], "tests/test_threads.py": ["torch threads"]}
 
 
-def test_another_environment_selects_everything_and_an_incomplete_map_is_refused(repository):
+def test_another_environment_selects_everything_and_an_incomplete_map_is_refused(repository, monkeypatch):
+    monkeypatch.delenv("OMP_NUM_THREADS", raising=False)     # an xdist worker's: the share is then the workers'
     found = read_map(repository.parent / "map.json.gz")
     assert map_select({**found, "environment": "other"}, 4, repository).keys() == {*TESTS}
     assert map_select(found, 2, repository).keys() == {*TESTS}      # another thread share
