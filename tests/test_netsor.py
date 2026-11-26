@@ -12,6 +12,7 @@ from tensor_engine.exponents import Mono
 from tensor_engine.netsor import Combine, Identity, MatMul, Nonlin, Outside, instructions, program
 from tensor_engine.primitives import of
 from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.validate import _unrefused
 
 
 def model_of(graph, **base):
@@ -115,9 +116,11 @@ def test_every_declared_homogeneity_claim_proves_homogeneity_of_its_activation()
 
 
 def stream_model(graph, depth, width=1.0):
+    """The executed model whose op coefficients are under test: refused rules (a sum of the stream and its scaled copy
+    is refused, `Rule.refused`: copies may cancel) are executed as validation executes them."""
     d = derive_for(graph, SGD)
     shape = Shape({"in": 8, "d": 16, "v": 8, "out": 4}, {"width": width, "depth": float(depth)}, {"stream": 1})
-    return GraphModel(graph, d, parameterize(d, SGD), shape).double()
+    return GraphModel(graph, d, _unrefused(parameterize(d, SGD)), shape).double()
 
 
 def test_sums_and_scalings_are_combinations_with_the_executed_coefficients():

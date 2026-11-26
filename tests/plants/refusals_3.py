@@ -47,9 +47,11 @@ from tensor_engine.tp.series import Series
 from tensor_engine.tp.tape import Layout, Node, Tape
 from tensor_engine.unit_ball import UnitBall
 from tests.lipschitz_harness import SEQ, build
+from tests.frontend_cases_heads import Scores
 from tests.plants import Plant, guards, raiser
 from tests.test_compression import _window_graph
 from tests.test_dual_max_norm import _packed, _tied
+from tests.test_frontend_cases_heads import along_derivation
 from tests.test_imposed_scale import _additive_branch_graph
 from tests.test_scalar_temperature import clip
 from tests.test_tp_primitives import pairwise_scores
@@ -1096,7 +1098,10 @@ FIXED_POINTS = {
     "tensor_engine.solve:_solve_rows": guards(_solve_rows, ("mlp",), [
         ("mlp", [("_order_choices", _choices_with([_NO_ROW])), ("_is_exchange", lambda *a: False)]),
         ("mlp", [("_order_choices", _choices_with([_NO_ROW])), ("_is_exchange", lambda *a: True),
-                 ("rescaling.Rescalings.moves_stream", lambda self, moved: True)])], DerivationError),
+                 ("rescaling.Rescalings.moves_stream", lambda self, moved: True)])], DerivationError) + (
+        # hand-split q, k trade exactly: their mean is no per-axis rule where inits are solved on joint rays
+        Plant(lambda: along_derivation(Scores, ("width", "heads")), lambda: along_derivation(Scores, ("width",)),
+              raises=DerivationError),),
 }
 
 GRAPHS = {"lossless": _lossless, "temperature": _temperature, "unit_sum": _unit_sum, "imposed": _imposed}

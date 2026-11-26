@@ -10,6 +10,8 @@ from tests.rulecheck_differential_shared import (
     test_fixed_sum_mix_delta_reads_the_values_deviation,
     test_delta_rule_same_qk_uses_coherent_growing_key_contraction,
     test_mix_growing_sum_gains_are_distinct,
+    test_a_per_op_activation_alignment_is_queried_as_that_ops_alignment,
+    test_a_per_op_activation_alignment_agrees_with_the_lean_rules,
     test_mix_delta_isolates_each_input,
     test_depth_read_delta_isolates_each_input,
     test_depth_read_delta_separates_query_contributions,

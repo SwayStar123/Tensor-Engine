@@ -148,9 +148,9 @@ CALCULUS = {
     "tensor_engine.calculus:Assignment._update": (
         Plant(lambda: _assigned(True, manifold=Manifold(step="tangent")), lambda: _assigned(True),
               raises=DerivationError),
-        Plant(lambda: _assigned(False), lambda: _assigned(True), raises=ValueError)),
+        Plant(lambda: _assigned(False), lambda: _assigned(True), raises=DerivationError)),
     "tensor_engine.calculus:Assignment.with_settings_for": Plant(
-        lambda: _assigned(False, settings=True), lambda: _assigned(True, settings=True), raises=ValueError),
+        lambda: _assigned(False, settings=True), lambda: _assigned(True, settings=True), raises=DerivationError),
     "tensor_engine.calculus:Chain.__init__": Plant(
         lambda: Chain(Identity(), coupled_decay=0.1),
         lambda: Chain(Identity(), gradient_coupled_l2=True, coupled_decay=0.1), raises=ValueError),
