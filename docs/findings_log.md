@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-26 — sin's and relu's forward lower bounds held only on a centred input, unstated for sin
+
+Break-it on the bound types: `act_sin_lower` (and relu's E relu(z)^2 = v/2) are proved for a centred Gaussian, but
+sin's forward row read attained with nothing stated. sin(pi + z) with z ~ n^-1/2 is -sin z: measured W_out gradient
+slope -0.50 (se 0.025) and own change -0.41 against the engine's 0. relu's row was `exact` (homogeneity scales, it
+does not shift: relu(z - 8) = 0), covered only because relu's backward charged the same Stated. Both rows now read
+under `symmetric activation input`, Gaussian-only (no symmetry certificate discharges them);
+`test_upper_attainment_control.py` executes both. No derivation-grid exponent moves.
+
 ## 2026-11-25 — Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses
 
 The random-architecture fuzzer's (#464, master 36fae2e) buckets with residual streams, post-norm or stacks, adjudicated

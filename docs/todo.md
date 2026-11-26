@@ -586,6 +586,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Activation changes (`act_lipschitz`) have a lower theorem only for leaky_relu (bounded_decay's is stated:
     `attained gate change`); relu / silu / gelu / tanh need a change-law statement. Split `act_backward_lower` per
     function (drops `_PAIRED_FUNCTIONS`).
+  - relu's forward E relu(z)^2 = m/2 holds on any symmetric law (pairing): prove it so a symmetry certificate
+    discharges the reading (now Gaussian-only, as sin's, which needs the Gaussian).
   - `attained score scale`, `attained memory sum`, `attained scan gradient` are charged per op kind (`attained score
     scale` on every attention model, read or not) and have no `check=` (asymptotic constants, not base statistics).
   - Fan-in witness 2: #442's entrywise cones (merged) are not yet a consumer-sum witness: the sweep replaces a
