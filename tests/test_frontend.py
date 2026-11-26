@@ -4790,17 +4790,20 @@ def test_exported_two_layer_attention_walks_across_layers():
     assert str(error.value) == f"x_value: {runtime_mask_reason(['x'])}"
 
 
+class LastToken(nn.Module):
+    """A projection of token embeddings read at an integer input's values (each sequence's last token)."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.embed = nn.Embedding(10, width)
+        self.proj = nn.Linear(width, width)
+
+    def forward(self, tokens, lengths):
+        h = self.proj(self.embed(tokens))
+        return h[torch.arange(h.shape[0]), lengths]
+
+
 def test_gather_with_index_tensors_rejects_precisely():
-    class LastToken(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.embed = nn.Embedding(10, width)
-            self.proj = nn.Linear(width, width)
-
-        def forward(self, tokens, lengths):
-            h = self.proj(self.embed(tokens))
-            return h[torch.arange(h.shape[0]), lengths]
-
     example = lambda _m: (torch.randint(0, 10, (2, 5)), torch.tensor([4, 2]))  # noqa: E731
     with pytest.raises(FrontendError) as error:
         trace(LastToken, example, (8, 16), {"tokens": "BT", "lengths": "B"})

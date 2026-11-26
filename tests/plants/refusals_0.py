@@ -49,7 +49,7 @@ from tests.plants import Plant, calls, guards
 from tests.plants.frontend import Branch
 from tests.step_constants_cases import ATTENTION_BASE, _attention_graph
 from tests.test_batch_norm_statistics import Stack as BatchNormStack, _rows
-from tests.test_frontend import InputReadingStackNet, _tabled
+from tests.test_frontend import InputReadingStackNet, LastToken, _tabled
 from tests.test_frontend_reach import (TOKENS as REACH_TOKENS, GrowingAttribute, _Block as _ReachBlock, _Cropped,
                                        _IndexedTable, _Rotary, _scalar_trace)
 from tests.test_frontend_refusals import TOKENS as STACK_TOKENS, _Residual, _Stacked
@@ -223,19 +223,6 @@ class _IdFeature(_ReachBlock):
 
     def forward(self, x, ids):
         return self.out(self.proj(x) * (ids[:, None].float() * self.frequencies)[:, None, :])
-
-
-class _Gathered(nn.Module):
-    """A projection of token embeddings read at an integer input's values."""
-
-    def __init__(self, width):
-        super().__init__()
-        self.embed = nn.Embedding(10, width)
-        self.proj = nn.Linear(width, width)
-
-    def forward(self, tokens, lengths):
-        h = self.proj(self.embed(tokens))
-        return h[torch.arange(h.shape[0]), lengths]
 
 
 class _Dropped(nn.Module):
@@ -1014,7 +1001,7 @@ PLANTS = {
                         example=lambda m: (torch.randn(4, 5, m.proj.in_features),)),
          lambda: _sliced(lambda width: width // 3), lambda: _sliced(lambda width: 8),
          lambda: _block(lambda self, y: torch.sort(y, dim=-1)[0]),
-         lambda: _built(_Gathered, {"tokens": "BT", "lengths": "B"},
+         lambda: _built(LastToken, {"tokens": "BT", "lengths": "B"},
                         lambda m: (torch.randint(0, 10, (2, 5)), torch.tensor([4, 2]))),
          lambda: _built(_Dropped, {"x": "BCHW"}, lambda m: (torch.randn(2, 3, 4, 4),))), _block),
     "tensor_engine.frontend:_parameter_operation": _faults(

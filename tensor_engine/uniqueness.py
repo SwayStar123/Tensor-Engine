@@ -487,14 +487,13 @@ def _tradeoff(space: Space, call: sc.LexSolve, pivots: list[int], p: int,
     for piece in islice(_pieces(_ties(space, outcome.near)), MAX_PIECES):     # small denominators first
         try:
             near = _witness(space, outcome, others, piece)
-        except ValueError as error:
+        except ValueError as error:         # the piece breaks a row once rationalised: reported below
             failures.append(str(error))
-            continue
-        if not (near[p] < x[p] and near[v] > x[v]):
+        else:
+            if near[p] < x[p] and near[v] > x[v]:
+                point = near
+                break
             failures.append("rounded, it does not lower the pivot and raise the partner")
-            continue
-        point = near
-        break
     if point is None:
         point = outcome.point
         if not (point[p] < x[p] and point[v] > x[v]):
