@@ -1,0 +1,1 @@
+--dist loadfile --durations=10 tests/test_plants.py tests/test_exact_arithmetic.py tests/test_fuzz.py tests/test_codegen.py tests/test_precision_range.py

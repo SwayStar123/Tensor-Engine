@@ -1,0 +1,1 @@
+--dist loadfile --durations=10 tests/test_release_stage1_coord.py tests/test_fuzz_gate.py tests/test_fuzz_ops.py tests/test_nondegeneracy.py tests/test_trace_reference.py

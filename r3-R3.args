@@ -1,0 +1,1 @@
+--dist load --durations=10 tests/test_conformance.py

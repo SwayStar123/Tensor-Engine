@@ -1,0 +1,1 @@
+--dist load --durations=10 tests/test_lint.py tests/test_decay_reading.py tests/test_damped.py tests/test_rule_findings.py
