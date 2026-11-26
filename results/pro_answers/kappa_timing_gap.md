@@ -25,7 +25,10 @@ About 90× per phase, from that one argument. The py-spy profile on the current 
 this cost (26–29 s uncontended) times a contention factor (~1.7×).
 
 **Contention** (the rest of the 8–20× for GDN/KDA, and the 1.7× for dense). Same GDN v8 init forward, current code **[num]**: 29.8 s at load1 1.35;
-**192 s** with three busy-loop processes on the 4 cores (load1 5.1), and `build_graph_model` 9 s → 204 s (22×). BLAS threads (4 default,
+**192 s** with three busy-loop processes on the 4 cores (load1 5.1), and `build_graph_model` 9 s → 204 s (22×). The loops
+ran 400 s (`timeout 400`): the last ~15 s of that init forward, and its backward and stepped forward (51 s, 31 s, the
+uncontended values), ran without them. `chain3.sh` now tracks its own PIDs and runs the loops 1500 s; the committed
+`contended3_*` log and `chain3.status` are from the earlier version (`pkill`, 400 s), not rerun. BLAS threads (4 default,
 GDN/KDA use cpu/wall ≈ 1.6–2) oversubscribed against other workers turn into 6–22× slowdowns. The earlier worker's GDN v32 init forward of 606 s
 (load 4–7) is **42 s** here (load1 1.9–2.4), a 14× contention artefact.
 
@@ -59,7 +62,8 @@ Dense growth: init ≈ 25.5 + 0.11 V s, others ≈ flat; GDN ×1.17 per V doubli
 **KDA never completed a stepped forward on the current code.** Measured lower bounds **[num]**: v8 init 512 s (563 cpu-s), backward 868 s
 (1397 cpu-s), first stepped forward > 390 s (cut by the 30-min cap); v16 init 521 s, backward > 142 s (RSS cap); v32 init > 268 s (RSS cap).
 So a v8 replica costs > 1960 cpu-s (> 0.54 cpu-h) from its two completed phases alone, and "flat in V" rests on the v8/v16 init forwards only.
-The 1.8 cpu-h figure ((512 + 868 + 7 × 512) s × 1.3) is **scenario S** (assumed, not measured): each of the 7 stepped forwards costs one init forward (512 s wall, ×1.3 cpu),
+The 1.8 cpu-h figure ((512 + 868 + 7 × 512) s × 1.3, one cpu/wall factor for all phases; the measured init 1.10 and
+backward 1.61, weighted by the scenario's phases, give 1.19, i.e. 1.6 cpu-h) is **scenario S** (assumed, not measured): each of the 7 stepped forwards costs one init forward (512 s wall, ×1.3 cpu),
 as it does for dense, GDN and #430's KDA (stepped 117 s vs init 128 s), and the cost stays flat from v8 to v128.
 All three groups priced like `out.weight`: a **lower bound** (`tok` / `norm` groups were slower and over the RAM cap in the earlier worker's runs).
 
