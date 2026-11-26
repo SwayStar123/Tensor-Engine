@@ -54,14 +54,15 @@ def _sums():
 
 
 def _rows(method: str, *names, level=EVERY):
-    """``method`` of `measurable.Rows` on `_sums` at rows over the hidden dim: names are tensors, a pair a summed term."""
+    """``method`` of `measurable.Rows` on `_sums`'s tensors ``names`` at rows over the first one's last dim (`kept`:
+    the second one a step reading the first)."""
     d = _sums()
     found, t = rows(d), d.graph.tensors
-    over = (d.graph.dims["hidden"],)
+    over = (t[names[0]].dims[-1],)
     if method == "of":
         return found.of(t[names[0]], over)
     if method == "kept":
-        return found.kept(t[names[0]], over, level, [])
+        return found.kept(t[names[0]], over, level, [t[names[1]]])
     if method == "fresh":
         return found.fresh(t[names[0]], [t[name] for name in names[1:]], over)
     return found.summed([(t[name], d.forward[name]) for name in names], over)
@@ -128,8 +129,8 @@ PLANTS = {
     "tensor_engine.measurable:Rows.of": (Plant(lambda: _rows("of", "x"), lambda: _rows("of", "fresh_sum"), **NONE),
                                          Plant(lambda: _rows("of", "echo_sum"), lambda: _rows("of", "fresh_sum"),
                                                **NONE)),
-    "tensor_engine.measurable:Rows.kept": Plant(lambda: _rows("kept", "fresh_sum", level=None),
-                                                lambda: _rows("kept", "fresh_sum"), **NONE),
+    "tensor_engine.measurable:Rows.kept": Plant(lambda: _rows("kept", "W_in", "fresh_sum", level=None),
+                                                lambda: _rows("kept", "W_in", "fresh_sum"), **NONE),
     "tensor_engine.measurable:Rows.fresh": Plant(lambda: _rows("fresh", "W_in", "W_mid"),
                                                  lambda: _rows("fresh", "W_mid", "W_in"), **NONE),
     "tensor_engine.measurable:Rows.summed": Plant(lambda: _rows("summed", "W_in", "copy"),
