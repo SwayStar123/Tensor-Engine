@@ -21,6 +21,7 @@ from experiments.prop_prefix import (
     width,
 )
 from tensor_engine.model_zoo.models import prenorm_mlp_stack
+from tests import bands
 
 D = torch.float64
 
@@ -59,7 +60,7 @@ def test_abs_cosine_null_matches_exact_values_and_monte_carlo():
     for dim in (2, 3, 20):
         a, b = rng.standard_normal((2, 2000, dim))
         samples = np.abs((a * b).sum(1)) / (np.linalg.norm(a, axis=1) * np.linalg.norm(b, axis=1))
-        assert abs(samples.mean() - abs_cosine_null(dim)) < 5 * samples.std(ddof=1) / math.sqrt(len(samples))
+        assert abs(samples.mean() - abs_cosine_null(dim)) < bands.mean(samples, 3)
 
 
 def test_positive_control_grows_with_depth_and_the_nulls_do_not():

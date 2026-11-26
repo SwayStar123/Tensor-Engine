@@ -58,8 +58,8 @@ def stage_dir(out) -> Path:
 
 
 def prepare(p: ht.Protocol, out, derived: ht.Derived, time_scale: float = 1.0) -> None:
-    """Write (or check against) protocol.json, pin.json, budget.json, timing.json and engine.txt. The CPU budget rule
-    (wall time on a shared box) is not used: budget.json has no load factor and no drops."""
+    """Write (or check against) protocol.json, pin.json, budget.json, timing.json, engine.txt and refused.json. The CPU
+    budget rule (wall time on a shared box) is not used: budget.json has no load factor and no drops."""
     out = Path(out)
     (out / "runs").mkdir(parents=True, exist_ok=True)
     ht.write_once(out / "protocol.json", json.dumps(asdict(p), indent=1))
@@ -67,12 +67,13 @@ def prepare(p: ht.Protocol, out, derived: ht.Derived, time_scale: float = 1.0) -
     ht.write_once(out / "budget.json", json.dumps(asdict(ht.Budget(None, ht.SEEDS, ht.SEEDS)), indent=1))
     ht.write_once(out / "timing.json", json.dumps({"time_scale": time_scale}, indent=1))
     ht.write_once(out / "engine.txt", derived.report)
+    ht.write_once(out / "refused.json", ht.refused_text(derived.refused))
 
 
-def wanted(runs: ht.Runs, p: ht.Protocol, b: ht.Budget) -> tuple[str, list[ht.Point]]:
+def wanted(runs: ht.Runs, p: ht.Protocol, refused: ht.Refused, b: ht.Budget) -> tuple[str, list[ht.Point]]:
     """The first phase with points and its points; "done" when none has."""
     for phase in ht.PHASES:
-        if points := ht.phase_points(phase, runs, p, b):
+        if points := ht.phase_points(phase, runs, p, refused, b):
             return phase, points
     return "done", []
 
@@ -185,7 +186,7 @@ def next_round(out, data, python: str, max_nodes: int, dry_run: bool = False) ->
     pin.check(out)
     runs = ht.load_runs(out, p)
     ht.check_trees(runs, ht.tree_hash())
-    phase, points = wanted(runs, p, ht.read_budget(out))
+    phase, points = wanted(runs, p, ht.read_refused(out), ht.read_budget(out))
     d = ht.design(runs, p)
     if phase == "done":
         untested = f"; the paired claims are untested: {d['why']}" if d["why"] else ""
@@ -204,10 +205,11 @@ def next_round(out, data, python: str, max_nodes: int, dry_run: bool = False) ->
 
 # ---------------------------------------------------------------- smoke
 
-def smoke_points(p: ht.Protocol) -> list[ht.Point]:
-    """The engine arm at the proxy and every sweep's target, at the proxy's centre grid point."""
+def smoke_points(p: ht.Protocol, refused: ht.Refused) -> list[ht.Point]:
+    """The engine arm at the proxy and every sweep's target (SP where the engine refuses the target, which its other
+    arms still run), at the proxy's centre grid point."""
     conds = list(dict.fromkeys([p.proxy, *(ht.target(p, sweep) for sweep in p.sweeps)]))
-    return [ht.Point("engine", cond, hf.grid_index(p.centre), 1) for cond in conds]
+    return [ht.Point("sp" if cond in refused else "engine", cond, hf.grid_index(p.centre), 1) for cond in conds]
 
 
 def parity_points() -> list[ht.Point]:
@@ -223,9 +225,11 @@ def smoke(root, data, python: str) -> dict:
     proxy and every target, the parity point on the GPU and on the CPU) and `hdit-requeue.tasks` (one slot of short
     runs, submitted with a short time limit)."""
     root = Path(root)
-    prepare(JUPITER, root / "probe", ht.derive_engine(JUPITER))
+    probed = ht.derive_engine(JUPITER)
+    prepare(JUPITER, root / "probe", probed)
     seconds = lambda pt: budget.run_seconds(JUPITER, pt.cond)  # noqa: E731
-    lines = task_lines(JUPITER, root / "probe", data, assign(smoke_points(JUPITER), GPUS, seconds), python, "probe")
+    points = smoke_points(JUPITER, probed.refused)
+    lines = task_lines(JUPITER, root / "probe", data, assign(points, GPUS, seconds), python, "probe")
     parity = {"parity-gpu": dataclasses.replace(PARITY, device="cuda"), "parity-cpu": PARITY}
     derived = ht.derive_engine(PARITY)
     for name, p in parity.items():
@@ -246,7 +250,8 @@ def smoke_report(root) -> dict:
     time over the table's (at least 1); it sizes limits only."""
     root = Path(root)
     probes = read_lines(root / "probe" / PROBES)
-    expected = [ht.run_path(root / "probe", pt).stem for pt in smoke_points(JUPITER)]
+    expected = [ht.run_path(root / "probe", pt).stem
+                for pt in smoke_points(JUPITER, ht.read_refused(root / "probe"))]
     peaks = {e["name"]: e["peak_gib"] for e in probes}
     fits = all(v is not None and v <= MEMORY_GIB for v in peaks.values())
     memory = {"max_gib": max((v for v in peaks.values() if v is not None), default=None),

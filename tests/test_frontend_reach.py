@@ -696,17 +696,20 @@ def test_runtime_selection_of_a_growing_buffer_replays_on_the_loaded_buffer(view
         _check_at(_GrowingCrop(width, view), (torch.randn(2, h, w, width),), traced, traced.ratios({"width": width}))
 
 
+class GrowingAttribute(_Block):
+    """A growing table held as a plain attribute, cropped to the positions."""
+
+    def __init__(self, width):
+        super().__init__(width, lambda self, y: y + self.table[: y.shape[1]])
+        self.table = torch.linspace(-1.0, 1.0, 8 * width).reshape(8, width)
+
+
 @pytest.mark.parametrize("use_export", [False, True])
 def test_runtime_selection_of_a_growing_table_that_is_no_buffer_rejects(use_export):
     """A growing table that is a plain attribute has no values at other scales to replay the selection on."""
-    class Growing(_Block):
-        def __init__(self, width):
-            super().__init__(width, lambda self, y: y + self.table[: y.shape[1]])
-            self.table = torch.linspace(-1.0, 1.0, 8 * width).reshape(8, width)
-
     with pytest.raises(FrontendError, match=r"a fixed table selected by runtime extents grows with a scaling axis "
                                             r"\[\(8, 8\), \(8, 16\), \(8, 32\)\] and is not a module buffer"):
-        trace(Growing, TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
+        trace(GrowingAttribute, TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
 
 
 def test_runtime_selection_differing_by_other_than_a_feature_size_rejects():

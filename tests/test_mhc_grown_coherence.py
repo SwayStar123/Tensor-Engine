@@ -1,5 +1,6 @@
 import json
 import sys
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -64,12 +65,12 @@ def test_cli_smoke_writes_and_reports_records(tmp_path, monkeypatch, capsys):
         def eval_batches(self, split, size):
             yield (torch.arange(4).remainder(16).unsqueeze(0),), torch.zeros(1, 4, dtype=torch.long)
 
-    def build(_model, _arm, sizes, seed, _lr, _traced, _rules):
+    def build(_model, _arm, sizes, seed, _lr, _traced, _rules, _reference):
         torch.manual_seed(seed)
         return TinyNet(sizes["depth"]), None, []
 
-    def train(_model, arm, sizes, lr, seed, steps, batch, data, traced, rules):
-        net, _, _ = build(None, arm, sizes, seed, lr, traced, rules)
+    def train(_model, arm, sizes, lr, seed, steps, batch, data, traced, rules, reference):
+        net, _, _ = build(None, arm, sizes, seed, lr, traced, rules, reference)
         with torch.no_grad():
             net.embed.weight.add_(3.0)
             for layer in net.layers:
@@ -78,7 +79,7 @@ def test_cli_smoke_writes_and_reports_records(tmp_path, monkeypatch, capsys):
                 layer.hc.alpha_res.add_(0.01)
         return net, 1.0
 
-    monkeypatch.setattr(experiment, "engine", lambda model: (object(), object()))
+    monkeypatch.setattr(experiment, "engine", lambda model: (SimpleNamespace(bases={}), object()))
     monkeypatch.setattr(experiment, "text", lambda seq: Data())
     monkeypatch.setattr(experiment, "train", train)
     monkeypatch.setattr(experiment, "rendered_predictions", lambda rules: {
@@ -190,7 +191,7 @@ def test_nonfinite_training_loss_writes_no_record(tmp_path, monkeypatch):
     class EmptyNet(nn.Module):
         pass
 
-    monkeypatch.setattr(experiment, "engine", lambda model: (object(), object()))
+    monkeypatch.setattr(experiment, "engine", lambda model: (SimpleNamespace(bases={}), object()))
     monkeypatch.setattr(experiment, "text", lambda seq: Data())
     monkeypatch.setattr(experiment, "train", lambda *args: (EmptyNet(), float("inf")))
     monkeypatch.setattr("experiments.frontier_transfer.build", lambda *args: (EmptyNet(), None, []))
@@ -231,7 +232,7 @@ def test_train_rejects_parameter_made_nonfinite_by_final_step(monkeypatch):
                         lambda *args: (net, optimizer, [1.0]))
     from experiments.frontier_transfer import train
     with pytest.raises(RuntimeError, match="non-finite parameter weight after training step 1"):
-        train("model", "arm", {}, 1.0, 0, 1, 1, Data(), None, None)
+        train("model", "arm", {}, 1.0, 0, 1, 1, Data(), None, None, None)
 
 
 def test_nonfinite_returned_parameter_writes_no_record(tmp_path, monkeypatch):
@@ -244,7 +245,7 @@ def test_nonfinite_returned_parameter_writes_no_record(tmp_path, monkeypatch):
     net = nn.Linear(1, 1)
     with torch.no_grad():
         net.weight.fill_(float("nan"))
-    monkeypatch.setattr(experiment, "engine", lambda model: (object(), object()))
+    monkeypatch.setattr(experiment, "engine", lambda model: (SimpleNamespace(bases={}), object()))
     monkeypatch.setattr(experiment, "text", lambda seq: Data())
     monkeypatch.setattr(experiment, "train", lambda *args: (net, 1.0))
     monkeypatch.setattr("experiments.frontier_transfer.build", lambda *args: (nn.Module(), None, []))
@@ -263,7 +264,7 @@ def test_nonfinite_measurement_writes_no_record(tmp_path, monkeypatch):
         def eval_batches(self, split, size):
             yield (torch.zeros(1, 2, dtype=torch.long),), torch.zeros(1, 2, dtype=torch.long)
 
-    monkeypatch.setattr(experiment, "engine", lambda model: (object(), object()))
+    monkeypatch.setattr(experiment, "engine", lambda model: (SimpleNamespace(bases={}), object()))
     monkeypatch.setattr(experiment, "text", lambda seq: Data())
     monkeypatch.setattr(experiment, "train", lambda *args: (nn.Module(), 1.0))
     monkeypatch.setattr(experiment, "measure", lambda *args: {"stream": {"linearity_ratio": float("nan")}})
