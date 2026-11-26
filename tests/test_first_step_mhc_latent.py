@@ -19,6 +19,7 @@ from tensor_engine.step_constants import GradientLaw, PointMass, Stat, dense_col
 from tensor_engine.torch_ops import act
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.use_kernels import Coherence, Uses
+from tests import bands
 from tests.first_step_mhc_cases import RADIAL, THROUGH, _misses, _predict, directed
 
 
@@ -71,15 +72,23 @@ def test_mixed_law_reads_k_uses_of_independent_or_shared_draws(shared):
     def law(scale):
         x = Stat(1.0)
         return GradientLaw(size, dense_columns(size, k, x), 1.0, Stat(scale), k, True, x)
+    def mixed_of(draws):
+        return mixed_law([law(float(scale)) for row in draws for scale in np.broadcast_to(row, group)])
     rng = np.random.default_rng(1)
     draws = np.tile((0.5, 1.5), (128, 1)).reshape(256, 1) if shared else rng.choice((0.5, 1.5), size=(256, group))
     laws = [law(float(scale)) for row in draws for scale in np.broadcast_to(row, group)]
     mixed = mixed_law(laws)
     sampled_scales = rng.choice((0.5, 1.5), size=(400000, 1 if shared else k))
-    sampled = float(np.abs((sampled_scales * rng.standard_normal((400000, k))
-                            * rng.standard_normal((400000, k))).sum(1)).mean())
+    sampled = np.abs((sampled_scales * rng.standard_normal((400000, k))
+                      * rng.standard_normal((400000, k))).sum(1))
+    # the independent scale draws are a Monte Carlo too: the mixed law's gain over fresh draws (the shared case's are fixed)
+    mixed_gains = [mixed.grad_l1() / size ** 2]
+    if not shared:
+        mixed_gains += [mixed_of(np.random.default_rng(r).choice((0.5, 1.5), size=(256, group))).grad_l1() / size ** 2
+                        for r in range(2, 9)]
+    half = math.hypot(bands.mean(sampled), bands.mean(mixed_gains) if len(mixed_gains) > 1 else 0.0)
     assert mixed.grad_f2() == pytest.approx(np.mean([law.grad_f2() for law in laws]), rel=1e-12)
-    assert mixed.grad_l1() / size ** 2 == pytest.approx(sampled, rel=0.02)
+    assert abs(np.mean(mixed_gains) - sampled.mean()) < half
 
 
 @pytest.mark.parametrize("stage", ["pilot", "fresh"])
@@ -121,7 +130,7 @@ def test_function_space_readings_average_each_draws_own_over_the_latent():
     weighted coherence misses."""
     from tensor_engine.calculus import Elementwise
     from tensor_engine.step_constants import StepConstants, _Entry
-    from tensor_engine.use_kernels import Block
+    from tensor_engine.use_kernels import Block, Template
     k, size, t, n = 8, 4, 4, 2 * latent_module.GROUP
     rng = np.random.default_rng(0)
     x = Stat(1.0)
@@ -130,7 +139,8 @@ def test_function_space_readings_average_each_draws_own_over_the_latent():
     def entry(scale, share):
         a = rng.standard_normal((t, t))
         block = Block(a @ a.T / t + np.eye(t), np.zeros((t, t)), 2)
-        coherence = Coherence(k, rng.uniform(0.05, 0.5), rng.uniform(1.0, 5.0), batch=2, template=block, sm=block)
+        coherence = Coherence(k, rng.uniform(0.05, 0.5), rng.uniform(1.0, 5.0), batch=2,
+                              template=Template(block, block, block.trace()))
         law = GradientLaw(size, dense_columns(size, k, x), 1.0, Stat(scale), k, True, x, coherence=coherence)
         return _Entry(None, law, Elementwise(), DEFAULT_BETAS, 1.0, False, rng.uniform(0.5, 2.0), True, share, 1.0,
                       False)

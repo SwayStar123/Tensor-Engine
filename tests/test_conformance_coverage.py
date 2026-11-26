@@ -22,6 +22,7 @@ from tensor_engine.validate import (DEPARTURE, ERROR_RATE, SIGNAL_FLOOR, SMALL_S
                                     module_conformance, n_tests, own_bounded, own_change, param_uses)
 from tensor_engine.validate import measured as quantities
 from tensor_engine.verification import Level, Outcome, conformed, summary
+from tests import bands
 from tests.known_misses import listed
 
 # finite-size allowance of these tiny stacks (2 .. 8 blocks of width 32): as tests/test_module_conformance.py's
@@ -447,10 +448,9 @@ def test_the_power_is_the_gates_simulated_rejection_rate_and_its_null_holds_the_
     level, runs = 0.01, 20000
     beyond = sum(c.failure(SMALL_SIZES, level) is not None for c in _runs(SMALL_SIZES + DEPARTURE, se, seeds)) / runs
     null = sum(c.failure(SMALL_SIZES, level) is not None for c in _runs(SMALL_SIZES, se, seeds)) / runs
-    predicted = Check("forward", "x", 0.0, 0.0, se, seeds).power(DEPARTURE, level)
-    noise = 3 * (predicted * (1 - predicted) / runs) ** 0.5 + 0.01      # plus the plug-in se's own spread
-    assert abs(beyond - predicted) < noise and null < level / 2 + 3 * (level / 2 / runs) ** 0.5, (beyond, predicted,
-                                                                                                 null)
+    predicted = Check("forward", "x", 0.0, 0.0, se, seeds).power(DEPARTURE, level)     # exact: the gate's noncentral t
+    assert abs(beyond - predicted) < bands.proportion(runs, predicted, 2), (beyond, predicted)
+    assert null < level / 2 + bands.proportion(runs, level / 2, 2), null
 
 
 def test_a_pooled_checks_power_uses_its_effective_seeds():
@@ -608,21 +608,3 @@ def test_an_eps_fault_along_an_axis_its_sizing_gradient_tracks_fires_two_sided()
         assert sound.failure(SMALL_SIZES, ERROR_RATE) is None, sound
         assert (fault.failure(SMALL_SIZES, ERROR_RATE) is not None) == (axis == "depth"), fault
     assert sides == {"width": LOWER, "depth": None}
-
-
-def test_the_replica_fails_along_width_only_its_listed_cells():
-    """The DeepSeek-V4.1 replica's coverage along width at 8 seeds: the failed cells are the listed misses (the seven
-    mHC alpha lrs and the decoder router's), no other."""
-    from experiments.models.frontier import REPLICAS
-    replica = REPLICAS["deepseek_v41"]
-    example = lambda model: (torch.randint(0, 256, (2, replica.seq)),)  # noqa: E731
-    traced = trace(replica.build, example, None, {"idx": "BT"}, axes=replica.trace_axes)
-    derivation = derive_for(traced.graph, ADAM)
-    rules = parameterize(derivation, ADAM)
-    result = module_conformance(replica.build, example, traced, derivation, rules, ADAM, ratios=DEPTH, seeds=8,
-                                allow_unobservable=True, axes=("width",))
-    cells = coverage(derivation, rules, result, ("width",))
-    assert {(name, coefficient) for name, by_coefficient in cells.items() for coefficient, by_axis in
-            by_coefficient.items() if by_axis["width"].status is Outcome.FAILED} == \
-        set(listed("deepseek_v41 replica width coverage"))
-

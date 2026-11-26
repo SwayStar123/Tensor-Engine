@@ -12,7 +12,7 @@ from tensor_engine.tp.kappa import FirstStep, executed, first_steps
 from tensor_engine.validate import _ratios_of
 
 BATCH, SEQ = 8, 4
-PROBE = {"betas": DEFAULT_BETAS, "batch": BATCH, "seq_len": SEQ, "data": DataLaw.zipf(8)}
+PROBE = {"betas": DEFAULT_BETAS, "batch": BATCH, "seq_len": SEQ, "data": DataLaw.zipf(8), "run": kappa.Run()}
 Z = 3.0         # every band: z standard errors (two-sided 0.27% under the null)
 REPLICAS = 64   # the held-out a's scatter needs them for a bound below kappa
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}

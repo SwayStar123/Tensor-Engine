@@ -1,5 +1,5 @@
 """Arm (d)'s κ against the executed first step: per group of a variant's tiny trace (`tests.test_demos_dryrun.tiny`),
-`tp.kappa.first_steps`' width-limit κ with its error bound beside `tp.kappa.executed` at growing width, and the
+`tp.kappa.first_steps`' width-limit κ with its error estimate beside `tp.kappa.executed` at growing width, and the
 gap = (|executed - limit| - z se_exec) / error at each width, z the Student-t quantile at `tp.kappa.TAIL` for the
 executed seeds; the limit is consistent with the run iff gap <= 1. A validation, never an input.
 
@@ -33,7 +33,7 @@ def check(variant: str, widths, seeds: int, groups=None, virtual: int = VIRTUAL,
     cfg = tiny(variant)
     model = architecture_part.graph_model(cfg)
     probe = {"betas": tuple(cfg.betas), "batch": cfg.batch_seqs, "seq_len": cfg.seq,
-             "data": architecture_part.data_law(model)}
+             "data": architecture_part.data_law(model), "run": architecture_part.run(cfg)}
     limit = first_steps(model, ADAM, **probe, replicas=replicas, virtual=virtual, groups=groups)
     z = float(stats.t.ppf(1 - TAIL, seeds - 1))
     rows = {}

@@ -406,6 +406,7 @@ class Context:
     factor_scale: Callable[[Op], Mono] | None = None  # how `factor` grows (`lipschitz.factor`)
     forward_scale: Callable[[str], Mono | None] | None = None  # how a tensor's init RMS grows (`GraphModel.forward_scale`)
     init_growth: Callable[[str], Mono | None] | None = None  # the same, no grown part read (`GraphModel.init_growth`)
+    zero_mean: Callable[[str], bool] | None = None    # a tensor's entries zero-mean at init (`provenance.zero_mean`)
 
     def numel(self, dims) -> int:
         return math.prod(self.size(d) for d in dims)
@@ -433,7 +434,7 @@ class Context:
             missing = sorted(set(scale.axes) - set(self.ratios))
             if missing:
                 raise ValueError(f"input {expr[1]!r} axis {expr[2]}: its count needs the ratio of axis {missing[0]!r}")
-            return max(1, round(base * scale.value(self.ratios)))
+            return max(1, scale.count(self.ratios, base))
         return count_value(expr, leaf)
 
     def input_extents(self, name: str) -> list[int]:
