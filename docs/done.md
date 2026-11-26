@@ -2097,6 +2097,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `EngineOptimizer` holds the uses to the declared quantities, and conformance gates each eps exponent against the
   limiting unit's statistic (findings 2026-11-24).
 - **Blind wave 7 eps classes (2026-11-24).** Eps at init now reads cancelling backward paths' sum (`entrywise_cones`: VAE KL), SOAP's fused-matrix share (`Rotated.row_blocks`) and the unread positions' depth sum (`solve.position_reads`: ViT class-token read); 20 of 21 cells, each repro a regression test.
+- **DeepSeek-V3, GLM-4-MoE and SD3 MMDiT trace (2026-11-24).** Biased and group-masked top-k selection, a normaliser eps on `route`, slice-written keys as `cat`, head splits and feature-reordering permutes on a recorded layout; lint liveness reads the buffers a trace keeps (SD3's dead last-block text queries); the lint demo pins all three.
+- **Routing and slice-write certificates hold at every input shape (2026-11-25).** A group mask and a slice tiling need a fixed extent (`fx_ops.fixed_extent`); the route loads its selection bias as a buffer; a normaliser eps drops the eps-free exact identities and refuses a vanishing selected mass.
 - **Adam eps along batch / duration (2026-11-23).** An emitted eps states its response (`co-scaled eps`,
   `dominant eps`, generated from the grade records: lr * eps^p, p = -1/2 for eps on g^2); Complete(d)P's eps
   recorded as a differing assumption (Malladi's rule with kappa = m_B/m_D; theorem in
@@ -2158,6 +2160,20 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   admission checks the executed axes, the exact effective gain and its dtype floor, and one map between residual
   updates on the graph itself; `trace` checks each stack block's handed-on tensor through forward hooks.
 - **Finite-width sign crossover (2026-11-23, P300).** `effective_positions` gives a sign step's P_eff (uniform-id collisions exact or bracketed, declared, from init kernels, P300 (9)); `finite_width.declare` reads step one's sign crossover at it (`Transform.action_law`, `Crossover.span`) for lookup reads (the collision count, where the read's input is an odd position-wise map of one token lookup at its id count and T) and caller-supplied input laws, other reads undetermined; `finite_width.report` gives each read's conditional step-one side, lr drift, delivered step and onsets, or why it is undetermined. No rule changes.
+- **Forward at init (2026-11-25, #464 fixture).** Conformance compares forward rows measured at init downstream of a
+  zero-init parameter with `onset.init_forward` (it zero), not `Derivation.forward` (its grown size): a zero bias after
+  a readout-like `up` (fixed hidden width) read relu at n^0 against the measured n^-1/2; a referee artefact.
+- **Module loss cotangent (2026-11-25).** `_ModuleRecorder.loss` reads logits against a per-seed class-centred
+  Gaussian cotangent, not their sum, whose constant cotangent a BatchNorm before a linear readout cancelled (#464's
+  zero-RMS crashes, findings_log 2026-11-25); an unpredicted exact zero is a failing `Finding`.
+- **First-step reading (2026-11-25).** At a first step, a change downstream of a contraction read aligned through a
+  gradient below its steady step-1 order is an upper bound floored at the independent reading (`bounds`), unread
+  readings undetermined; own changes read the step-1 update (archfuzz attention buckets, findings_log 2026-11-25).
+- **Step-1 change rows (2026-11-25).** A first step's change rows read the step-1 updates (`first_step_reading`, the
+  executed eps); a step 1 at use counts differing across the sizes reads them too (exponents in every count).
+- **Multi-use slices (2026-11-25).** A parameter read through disjoint row slices of several uses
+  (nn.MultiheadAttention's in_proj) is split into a one-use fused projection; a slice whose parameter is used elsewhere
+  refuses.
 - **Lint v2, part A (2026-11-25).** `lint` adds `finite_width` (`scale=`: sign reads whose base or target may lie before
   their coherence crossover), `one_sided` (coefficients read from a gradient only bounded above), `rank_saturation`
   (`limit=`: a TP limit run's full Gaussian bases, with the `virtual` that clears them), `redundant` (entries dead only by

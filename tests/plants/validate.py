@@ -7,6 +7,7 @@ from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache
+from types import SimpleNamespace
 from unittest import mock
 
 import pytest
@@ -14,20 +15,20 @@ import torch
 
 from tensor_engine import ADAM, SGD, derive, derive_for, parameterize, validate, verification
 from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT, DataLaw, GradientScale
-from tensor_engine.bounds import Bound
+from tensor_engine.bounds import UNDETERMINED, Bound
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
 from tensor_engine.fused_reference import sdpa
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import PRIMITIVES
-from tensor_engine.errors import UnsupportedMeasurementError
+from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Graph
 from tensor_engine.liveness import Liveness
-from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReading, ConformanceCase, Deviation,
+from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReading, ConformanceCase, Deviation, Finding,
                                     ShippedModel, _checks, _contradicted, _zero_inputs, bounded_radial_share,
                                     conformance, dense_gradient_support, expect, expected_quantities, gate, law_free,
-                                    measured, misses, module_conformance, norm_eps_dominance, off, spread_attention,
-                                    stale, uniform_ids, use_sum_noncancellation)
+                                    measured, misses, module_conformance, norm_eps_dominance, off, own_bounded,
+                                    spread_attention, stale, uniform_ids, use_sum_noncancellation)
 from tensor_engine.verification import Level, Verification, _follows_one, failed, follows, statuses, verified
 from tests import test_gradient_checks as gradient, test_norm_eps_dominance as eps, test_uniform_ids as ids
 from tests.derivation_grid import BASE
@@ -106,11 +107,11 @@ DROPPED = _h0(lambda i, r, v: None)                                   # never me
 BROKEN = ((_h0(lambda i, r, v: None if i == 0 else v), ValueError),                  # not measured at one ratio
           (_h0(lambda i, r, v: v[:1] if i == 0 else v), ValueError),                 # fewer seeds at one ratio
           (_h0(lambda i, r, v: (float("nan"),) * len(v)), UnsupportedMeasurementError),
-          (_h0(lambda i, r, v: (0.0,) * len(v)), ValueError),                        # an unpredicted zero RMS
           (_h0(lambda i, r, v: (0.0, *v[1:])), UnsupportedMeasurementError),         # one seed's zero: no log-slope
           (lambda data: {r: {**found, ("grad", "ghost"): found[H0]} for r, found in data.items()}, ValueError),
           (lambda data: {r: {k: v for k, v in found.items() if k != ("damped", "W_in")}      # W_in's eps unmeasured
                          for r, found in data.items()}, ValueError))
+ZERO = _h0(lambda i, r, v: (0.0,) * len(v))                         # an unpredicted zero RMS at every ratio
 LONE = _h0(lambda i, r, v: (v[0], *(0.0,) * (len(v) - 1)) if i == 0 else v)     # one nonzero seed: no jackknife
 
 
@@ -121,6 +122,18 @@ def _fitted(edit=lambda data: data, measured=_mlp_measured, varying=frozenset(),
     data = edit(data)
     return _checks(d.graph, d, rules, "width", tuple(data), data, GradientScale.TRAINING,
                    replace(executed, varying=executed.varying | varying, **executed_fields), step=1)
+
+
+def _unexpected_zero(checks) -> bool:
+    return any(isinstance(c, Finding) and c.unexpected_zero and c.failed for c in checks)
+
+
+def _own(undetermined: bool) -> tuple:
+    """`own_bounded` of the MLP's input weight; with ``undetermined``, `bounds` reads every row undetermined."""
+    d, _, data, _ = _cheap()
+    held = SimpleNamespace(get=lambda key: Bound(UNDETERMINED, "planted"))
+    with mock.patch.object(validate, "bounds", lambda *args: held) if undetermined else nullcontext():
+        return own_bounded(d, "W_in", "width", tuple(data), None, executed=validate.Executed((), None, True))
 
 
 @contextmanager
@@ -340,9 +353,12 @@ PLANTS = {
         Plant(lambda: _fitted(STEEPER), _fitted, fired=_mlp_fired, silent=MLP_CLEAN),
         *(Plant(lambda edit=edit: _fitted(edit, _cheap), lambda: _fitted(measured=_cheap), raises=error)
           for edit, error in BROKEN),
+        Plant(lambda: _fitted(ZERO, _cheap), lambda: _fitted(measured=_cheap), fired=_unexpected_zero,
+              silent=lambda checks: not _unexpected_zero(checks)),
         Plant(lambda: _fitted(LONE, _cheap, frozenset({H0})), lambda: _fitted(measured=_cheap),
               raises=UnsupportedMeasurementError),
         Plant(lambda: _fitted(measured=_cheap, optimizer=None), lambda: _fitted(measured=_cheap), raises=ValueError)),
+    "tensor_engine.validate:own_bounded": Plant(lambda: _own(True), lambda: _own(False), raises=DerivationError),
     "tensor_engine.validate:_ModuleRecorder.check_reference": Plant(lambda: _sdpa_run(True), lambda: _sdpa_run(False),
                                                                     raises=AssertionError),
     "tensor_engine.validate:law_free": Plant(

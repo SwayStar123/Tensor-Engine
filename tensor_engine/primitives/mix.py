@@ -443,7 +443,7 @@ class Mix(Primitive):
         derived = Coherence.ALIGNED if (trained[w.name] or trained[x.name]) else Coherence.INDEPENDENT
         reason = "dw ~ sum_r g_r x_r, dx ~ w g" if derived == Coherence.ALIGNED else "operands not trained"
         return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
-                                          assumptions.activation_alignment, reason)
+                                          rules.activation_alignment(op, assumptions), reason)
 
     def constants(self, op, step):
         from .dependence import zero_unless

@@ -826,7 +826,8 @@ def _rule_window():
 
 def _call_fields(fn: str, op, xs, dxs, g, p, factor, exact, a, channel, deviation_axis="", deviations=None) -> dict:
     """The fields of `_call`'s query."""
-    fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
+    # the op's own activation alignment (`rules.activation_alignment`): the per-op override resolved as the rules read it
+    fields = {**_op_fields(op), **_assumption_fields(a), "aa": rules.activation_alignment(op, a), "xs": _l(xs)}
     if fn in ("forward", "delta"):
         fields.update(_param_fields(p), channel=channel,
                       factor=_o(factor if "factor" in op.attrs else None), exact=_o(exact),
@@ -2517,6 +2518,30 @@ def test_mix_growing_sum_gains_are_distinct(coherent, alignment, monkeypatch):
     monkeypatch.setattr(rules, "delta", swapped_delta)
     assert _mismatches(_direct_query(graph, "mix", "delta", xs,
                                      dxs=[Mono.of(width=Fraction(3, 8)), None], assumptions=assumptions))
+
+
+def test_a_per_op_activation_alignment_is_queried_as_that_ops_alignment():
+    """A per-op override (`Assumptions.activation_alignments`, a first step's reading) reaches the query as the op's own
+    alignment, so the Lean rules read exactly what `rules.activation_alignment` gives: the override's query is the
+    global setting's, and another op's override leaves it untouched."""
+    graph = growing_mix_graph()
+    op = next(op for op in graph.ops if op.kind == "mix")
+    xs, dxs = [Mono.of(width=Fraction(-1, 5)), Mono.of(depth=Fraction(2, 7))], [Mono.of(width=Fraction(3, 8)), None]
+
+    def delta(**assumptions):
+        return _direct_query(graph, "mix", "delta", xs, dxs=dxs, assumptions=Assumptions(**assumptions))
+    assert delta(activation_alignments=((op.output.name, "independent"),)) == delta(
+        activation_alignment="independent") != delta()
+    assert delta(activation_alignments=(("elsewhere", "independent"),)) == delta()
+
+
+@requires_lean
+def test_a_per_op_activation_alignment_agrees_with_the_lean_rules():
+    graph = growing_mix_graph()
+    op = next(op for op in graph.ops if op.kind == "mix")
+    assumptions = Assumptions(activation_alignments=((op.output.name, "independent"),))
+    xs, dxs = [Mono.of(width=Fraction(-1, 5)), Mono.of(depth=Fraction(2, 7))], [Mono.of(width=Fraction(3, 8)), None]
+    assert not _mismatches(_direct_query(graph, "mix", "delta", xs, dxs=dxs, assumptions=assumptions))
 
 
 @pytest.mark.parametrize("changed", (0, 1))

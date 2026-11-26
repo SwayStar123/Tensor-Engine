@@ -1044,3 +1044,14 @@ def test_a_crossover_constant_round_trips_as_a_rational():
                   False)
     data = json.loads(json.dumps(_crossover(c)))
     assert data["constant"] == {"numerator": 7, "denominator": 11} and _load_crossover(data) == c
+
+
+@pytest.mark.parametrize("refused", ["", {}, None, [""], [3], "why"])
+def test_a_malformed_refusal_is_rejected(refused):
+    derivation = derive(_hand_graph())
+    rules = parameterize(derivation, ADAM)
+    raw = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})))
+    name = next(iter(raw["parameters"]))
+    raw["parameters"][name]["refused"] = refused
+    with pytest.raises(ValueError, match=f"{name}.refused: expected a list of nonempty strings"):
+        load_rules(raw)

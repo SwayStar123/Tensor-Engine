@@ -389,6 +389,18 @@ def _grouped_softmax() -> Graph:
 GRAPHS.append(_grouped_softmax)
 
 
+def _three_part_concat() -> Graph:
+    """A concat of three parts of different sizes: its inputs' roles are those of two (`RuleSet.exchangeable`)."""
+    g = Graph()
+    x = g.input("x", g.dim("in"))
+    parts = [g.linear(x, g.dim(f"part{k}", width=min(k, 1)), f"W{k}") for k in range(3)]
+    g.loss(g.linear(g.concat(parts, (g.dim("joined", width=1),), "cat"), g.dim("out"), "W_out"))
+    return g
+
+
+GRAPHS.append(_three_part_concat)
+
+
 def _coherent_sums() -> Graph:
     """Sums read coherent at init (`rulelang.coherent_split`): a feature sum of entries sharing a drawn scalar gain, and
     a contraction of two maps' outputs copied along the contracted dim."""
@@ -770,9 +782,10 @@ def test_attains_has_no_stale_entries(returned):
 
 
 def test_concat_slice_terms_are_attributed_to_their_own_input(returned):
-    """Input i's gradient is g or g + x_i - x_j: the recorded maxes of two inputs never lend each other their terms
-    (`Mono.max` results are cached, shared objects: attribution must not go by their identity)."""
-    own = {"in0: g", "in0: g+x0-x1", "in1: g", "in1: g-x0+x1"}      # roles list the symbols in name order
+    """Input i's gradient is g or g + x_i - x_j, its role numbering i as 0 (concat's inputs are exchangeable): the
+    recorded maxes of two inputs never lend each other their terms (`Mono.max` results are cached, shared objects:
+    attribution must not go by their identity)."""
+    own = {"in0: g", "in0: g+x0-x1"}      # roles list the symbols in name order
     bad = sorted(k for k in returned if k[:2] == ("concat", "backward") and k[4] not in own)
     assert not bad, bad
 

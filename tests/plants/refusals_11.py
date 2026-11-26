@@ -48,6 +48,7 @@ from tests.plants.refusals_2 import stack_ops
 from tests.plants.refusals_3 import BOX, EMPTY, A, B
 from tests.plants.refusals_7 import A as DA, B as DB, RESHAPE, reshape_op
 from tests.test_crossovers import head
+from tests.test_lint import _shifted
 
 NOT_CHECKS = {
     "tensor_engine.errors:reraise_prefixed": "unplantable clean case: it raises on every call (`NoReturn`)",
@@ -402,6 +403,14 @@ def _concats(kind: str) -> Graph:
     return g
 
 
+def _held_buffer(wide: bool):
+    """`liveness.executed` of a trace holding its buffer at the base width, run at a width of 8 if ``wide``."""
+    traced = _shifted()
+    (name, (value, extents)), = traced.buffers.items()
+    sizes = {**traced.base_sizes, **({extents[0]: 8} if wide else {})}
+    return liveness.executed(traced.graph, sizes, buffers={name: (value, extents)})
+
+
 def _witnesses(dual=None):
     """`witnesses` of the MLP under Adam, ``dual`` replacing every preferred dual."""
     with mock.patch.object(nondegeneracy, "_preferred_dual", dual) if dual else contextlib.nullcontext():
@@ -427,7 +436,8 @@ REST = {
     "tensor_engine.onset:invariant_layers.<locals>.compute": guards(_invariant_layers, (), [(_flipped,)],
                                                                     RuntimeError),
     "tensor_engine.liveness:executed": guards(lambda kind: liveness.executed(_concats(kind), {"b": 3}), ("clean",), [
-        ("conflict",), ("cycle",)], liveness.Unexecuted),
+        ("conflict",), ("cycle",)], liveness.Unexecuted) + (
+        Plant(lambda: _held_buffer(True), lambda: _held_buffer(False), raises=liveness.Unexecuted),),
     "tensor_engine.nondegeneracy:witnesses": guards(_witnesses, (), [(lambda *args: {},)], RuntimeError),
     "tensor_engine.parameterization:_rendered": guards(
         lambda optimizer, radius=DecayRadius.UPDATE, run=None, training=None: _rendered(

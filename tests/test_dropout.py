@@ -497,7 +497,7 @@ def test_a_hand_written_mask_names_the_supported_dropouts():
         def forward(self, x):
             shape = (x.shape[0],) + (1,) * (x.ndim - 1)
             return x * torch.rand(shape, dtype=x.dtype).floor()
-    with pytest.raises(FrontendError, match="hand-written random mask"):
+    with pytest.raises(FrontendError, match="a dropout mask traces as nn.Dropout, F.dropout"):
         _trace_stack(Hand)
 
 

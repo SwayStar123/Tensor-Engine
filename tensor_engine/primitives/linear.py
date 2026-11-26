@@ -25,10 +25,10 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, An
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
                         Under, UpdateGains, Var, claim, present_, str_eq)
 from .base import (EXACT, MAPS, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
-                   InitRows, PositionMap, Primitive, Sums, Tail, UnsupportedFirstStepError, bounded,
-                   declared_positions, derived_factor, gradient_formed, param_along, passes, per_entry_support,
-                   rescaled, sign_symmetric_draw, stored_std, unknown_value, use_positions, weight_gradient,
-                   weight_std)
+                   InitRows, PositionMap, Primitive, Sums, Tail, UnsupportedFirstStepError,
+                   declared_positions, derived_factor, gradient_formed, normalised_over, param_along, passes,
+                   per_entry_support, rescaled, sign_symmetric_draw, stored_std, unknown_value, use_positions,
+                   weight_gradient, weight_std)
 from .route import support_stated
 from ..errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
 
@@ -252,7 +252,8 @@ class MatrixUse(Primitive):
         return laws[0]  # W x carries its input's frame or mean (iid W at init)
 
     def entry_tail(self, op, tails):
-        # given a bounded x independent of W (|x_i| <= M s_x; x's entries may depend on each other), (W x)_i is
+        # given a bounded x independent of W (|x_i| <= M s_x, or a normalised one: |x|^2 <= M^2 fan_in s_x^2 over the
+        # summed dims; x's entries may depend on each other), (W x)_i is
         # Gaussian of variance sigma^2 |x|^2 <= M^2 times its scale's square, at every size and fan-in (i.i.d.
         # zero-mean init entries; uniform ones: Hoeffding; an orthogonal init's rows are dependent:
         # `assumptions.subgaussian_input`), independent along the output dims indexing W (its output and group dims;
@@ -265,7 +266,8 @@ class MatrixUse(Primitive):
         if op.param.pretrained is not None or op.param.tied or not (op.param.zero_init or sign_symmetric_draw(op)):
             return None
         p = op.param          # untied, so used as declared: a transposed use is a shared one
-        return Tail(SUBGAUSSIAN, param_along(op, p.group_dims + p.out_dims)) if bounded(tails[0]) else None
+        summed = normalised_over(tails[0], p.in_dims)         # |x|^2 <= M^2 fan_in s_x^2 is all the bound reads
+        return Tail(SUBGAUSSIAN, param_along(op, p.group_dims + p.out_dims)) if summed else None
 
     # ----- structure -----------------------------------------------------------------------------------------------
     def param_roles(self, op):
