@@ -373,7 +373,8 @@ def _side_read(at: str | None) -> Graph:
 
 def _d6_structure(graph, optimizer=ADAM) -> dict[str, str]:
     law = depth_factors(derive_for(graph, optimizer), optimizer, L0, L)
-    return {s.name: s.statement for s in law.rests_on if s.name.startswith("d6")}
+    structure = {UNNORMED_STREAM_READ, SCALE_DEPENDENT_STEP, INTERMEDIATE_READ}
+    return {s.name: s.statement for s in law.rests_on if s.name in structure}
 
 
 @pytest.mark.parametrize("graph", (deep_transformer, lambda: _side_read(None)))
