@@ -478,9 +478,9 @@ def test_engine_arm_passes_the_derivations_factors_to_apply_multipliers(model, m
     seen = []
     original = type(traced).apply_multipliers
 
-    def spy(self, net, passed_rules, scale, factors=None, derivation=None):
+    def spy(self, net, passed_rules, scale, factors=None, branches=None, derivation=None):
         seen.append((passed_rules, scale, factors))
-        return original(self, net, passed_rules, scale, factors=factors, derivation=derivation)
+        return original(self, net, passed_rules, scale, factors=factors, branches=branches, derivation=derivation)
 
     monkeypatch.setattr(type(traced), "apply_multipliers", spy)
     h.make_arm(TOY, model, "engine", 64, 2, -9.0, 1)
