@@ -1176,12 +1176,13 @@ def _off_branch(d: Derivation, axis: str, dtype, measured: frozenset[str]) -> di
     own = {}
     for op in d.graph.ops:
         name = op.output.name
-        if name in measured:
-            own["forward", name] = (f"{name}: its executed rows left the branch its rule reads",)
-        elif branch_stated(op, d) in d.stated and (why := other_eps(op, d, dtype)) is not None:
+        why = [f"{name}: its executed rows left the {FLOORED_DIVISOR}'s branch its rule reads"] if name in measured else []
+        if branch_stated(op, d) in d.stated and (other := other_eps(op, d, dtype)) is not None:
             moment = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], [None] * len(op.inputs))[0]
             if moment.get(axis) != 0:
-                own["forward", name] = (f"{name}: {why}",)
+                why.append(f"{name}: {other}")
+        if why:
+            own["forward", name] = tuple(why)
     return rests_on(d.graph, own, d.assumptions, d.gradient_sized)
 
 
@@ -2507,6 +2508,11 @@ class CheckReading:
     def refuted(self) -> tuple[str, ...]:
         return tuple(name for name, found in self.margins.items()
                      if any(not margin >= 1 for margin in found))       # a NaN margin refutes
+
+    @property
+    def held(self) -> frozenset[str]:
+        """The sites measured on every sampled row with every margin at least 1."""
+        return frozenset(self.margins) - set(self.refuted) - set(self.unmeasured) - set(self.partial)
 
     @property
     def confirmed(self) -> bool:

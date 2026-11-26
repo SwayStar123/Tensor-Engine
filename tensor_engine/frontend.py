@@ -859,12 +859,13 @@ class Traced:
 
     def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
                      base_eps: float | None = None, optimizer=None, base_weight_decay: float | None = None,
-                     *, base_betas: tuple[float, float], base_steps: float | None = None) -> list[dict]:
+                     *, base_betas: tuple[float, float], base_steps: float | None = None,
+                     confirmed: frozenset[str] = frozenset()) -> list[dict]:
         """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its
         engine-scaled lr, betas (``base_betas``, required), eps (``base_eps``, required where the rule scales it) and
         weight decay (0 unless ``base_weight_decay``); with an engine ``optimizer`` descriptor (e.g. a `Sphere`), also
         how it is updated, for `torch_optim.EngineOptimizer`. ``scale`` must be the one the model is built at;
-        ``base_steps`` as `torch_bridge.param_groups` takes it."""
+        ``base_steps`` and ``confirmed`` as `torch_bridge.param_groups` takes them."""
         built, ratios = self._check_built_at(
             model, scale, frozenset(self._axes(rules, ("lr", "eps", "weight_decay", "one_minus_beta1",
                                                        "one_minus_beta2"))))
@@ -875,7 +876,7 @@ class Traced:
                               optimizer=optimizer, graph=self.graph, engine_name=self.engine_name,
                               transposed=self.transposed, base_weight_decay=base_weight_decay,
                               base_betas=base_betas, base_steps=base_steps,
-                              member_shapes=member_shapes)
+                              member_shapes=member_shapes, confirmed=confirmed)
         for group in groups:
             group["name"] = original_parameter_name(group["name"])
         return groups
@@ -911,17 +912,19 @@ class Traced:
 
     @torch.no_grad()
     def init_(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
-              init_law: InitLaw | str = InitLaw.GAUSSIAN) -> tuple[Stated, ...]:
+              init_law: InitLaw | str = InitLaw.GAUSSIAN,
+              confirmed: frozenset[str] = frozenset()) -> tuple[Stated, ...]:
         """Re-initialise fresh parameters with the scaled base-model init, zero-mean random ones drawn from
         ``init_law``, the others' own tensors rescaled; returns what the law's limits, the derived constants, the plan
         and the rules' coefficients assume (`init_law.stated`, `init_law.plan_stated`, `qualified_stated`: the
         parameters' premises; a factor's are `codegen.generate`'s).
 
         Parameters declared ``pretrained=True`` are checkpoint state and are deliberately left untouched, as are
-        unreached ones (`UNREACHED_PARAMETER`). Fresh frozen parameters are still initialised.
+        unreached ones (`UNREACHED_PARAMETER`). Fresh frozen parameters are still initialised. ``confirmed``: as
+        `torch_bridge.param_groups` takes it.
         """
         params = {original_parameter_name(name): p for name, p in model.named_parameters()}
-        plan = self.init_plan(model, rules, scale, init_law)
+        plan = self.init_plan(model, rules, scale, init_law, confirmed)
         own = {name: rms(params[name]) for name, kind, _ in plan if kind == "rescaled"}
         zero = [name for name, value in own.items() if value == 0]
         if zero:        # checked before any change, so a refusal leaves the model as it was
@@ -944,12 +947,13 @@ class Traced:
                 + unit_stated(rules))
 
     def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
-                  init_law: InitLaw | str = InitLaw.GAUSSIAN) -> list[tuple[str, str, float | tuple[float, int, int]]]:
+                  init_law: InitLaw | str = InitLaw.GAUSSIAN, confirmed: frozenset[str] = frozenset()
+                  ) -> list[tuple[str, str, float | tuple[float, int, int]]]:
         """Concrete ``(name, kind, value)`` initialization operations, shared with code generation: ``orthogonal``
         ones carry (std, members, rows) (`init_law.orthogonal_`), ``uniform`` ones the std (`init_law.uniform_`),
         ``rescaled`` ones the RMS the module's own tensor is scaled to. Under a unit gauge's rules (`unit_rules`) every
         non-zero base init is unit, not the module's (unit scaling; `parameter_multipliers` carries the base gains).
-        ``scale`` must be the one the model is built at."""
+        ``scale`` must be the one the model is built at; ``confirmed`` as `torch_bridge.param_groups` takes it."""
         law = InitLaw(init_law)
         unit = unit_rules(rules)
         built, ratios = self._check_built_at(model, scale, frozenset(self._axes(rules, ("init_std",))))
@@ -971,7 +975,7 @@ class Traced:
             if rule.init_std is None:
                 plan.append((name, "zero", 0.0))
                 continue
-            require_branch(rule, ratios, ("init_std",))
+            require_branch(rule, ratios, ("init_std",), confirmed)
             scaled = rule.init_std.value(ratios, 1.0 if unit else value)
             if kind == "normal" and law == InitLaw.ORTHOGONAL:
                 numel = functools.partial(self._numel, sizes=built[engine])
@@ -1002,10 +1006,11 @@ class Traced:
 
     def parameter_multipliers(self, model: nn.Module, rules: Mapping[str, Rule], ratios: Mapping[str, float],
                               derivation=None, seq_len: int | None = None,
-                              init_law: InitLaw | str = InitLaw.GAUSSIAN) -> dict[str, float]:
+                              init_law: InitLaw | str = InitLaw.GAUSSIAN,
+                              confirmed: frozenset[str] = frozenset()) -> dict[str, float]:
         """Each parameter's non-unit multiplier at ``ratios``, by its original name (`check_multiplier`-checked); under
         a unit gauge's rules times its unit factor (`unit_factors`, from ``derivation`` at ``seq_len`` and the init
-        law of `init_`)."""
+        law of `init_`); ``confirmed`` as `torch_bridge.param_groups` takes it."""
         unit = self.unit_factors(model, rules, ratios, derivation, seq_len, init_law) if unit_rules(rules) else {}
         multipliers = {}
         for stored_name, _ in model.named_parameters(remove_duplicate=False):
@@ -1013,7 +1018,7 @@ class Traced:
             engine_name = self.engine_name(name)
             if engine_name not in self.graph.params:
                 continue                # the graph leaves it out (a frozen zero bias): nothing to multiply
-            require_branch(rules[engine_name], ratios, ("multiplier",))
+            require_branch(rules[engine_name], ratios, ("multiplier",), confirmed)
             value = rules[engine_name].multiplier.value(ratios, unit.get(name, 1.0))
             if value != 1:
                 self.check_multiplier(name, value)
@@ -1080,7 +1085,8 @@ class Traced:
     def apply_multipliers(self, model: nn.Module, rules: Mapping[str, Rule],
                           scale: Mapping[str, float],
                           factors: Mapping[str, Mono | Envelope] | None = None, *, derivation=None,
-                          seq_len: int | None = None, init_law: InitLaw | str = InitLaw.GAUSSIAN) -> list:
+                          seq_len: int | None = None, init_law: InitLaw | str = InitLaw.GAUSSIAN,
+                          confirmed: frozenset[str] = frozenset()) -> list:
         """Apply gauge multipliers to every parameter use and derived ``free`` module factors (``scale``: the one the
         model is built at); a unit gauge's rules need the ``derivation``, the ``seq_len`` its op constants are
         computed at and the ``init_law`` given to `init_` (not checked: another law's own-row constants differ).
@@ -1090,7 +1096,7 @@ class Traced:
         It may be called before or after :meth:`init_` and :meth:`param_groups`, but only once. Parametrization
         changes state-dict keys from ``module.weight`` to ``module.parametrizations.weight.original``; save and load
         checkpoints in the same parametrization state. The returned handles are the forward-hook handles for free
-        module factors (parameterizations live with ``model``).
+        module factors (parameterizations live with ``model``). ``confirmed``: as `torch_bridge.param_groups`.
         """
         factors = dict(factors or {})
         required = self._axes(rules, ("multiplier",))
@@ -1099,7 +1105,7 @@ class Traced:
 
         registrations = []
         for original, value in self.parameter_multipliers(model, rules, ratios, derivation, seq_len,
-                                                          init_law).items():
+                                                          init_law, confirmed).items():
             path, attribute = original.rsplit(".", 1) if "." in original else ("", original)
             module = model.get_submodule(path) if path else model
             if parametrize.is_parametrized(module, attribute):
@@ -1120,7 +1126,7 @@ class Traced:
         if free_names:
             if derivation is None:
                 raise ValueError("derived factors are checked against the derivation's crossovers: pass derivation=")
-            require_factor_branch(derivation, free_names, ratios)
+            require_factor_branch(derivation, free_names, ratios, confirmed)
         # Validation above is deliberately atomic: no bad late parameter or factor may leave a half-modified model.
         for module, attribute, value in registrations:
             parametrize.register_parametrization(module, attribute, _Scale(value))
@@ -1128,9 +1134,11 @@ class Traced:
             lambda module, args, output, value=factors[name].value(ratios): output * value)
                 for name in free_names]
 
-    def set_multipliers(self, factors: Mapping[str, Mono | Envelope], scale: Mapping[str, float], derivation) -> None:
+    def set_multipliers(self, factors: Mapping[str, Mono | Envelope], scale: Mapping[str, float], derivation,
+                        confirmed: frozenset[str] = frozenset()) -> None:
         """Set derived multipliers (from `multiplier(x, name)` markers) at an absolute target scale; ``derivation``:
-        the one ``factors`` come from, whose crossovers they are checked against (`require_factor_branch`)."""
+        the one ``factors`` come from, whose crossovers they are checked against (`require_factor_branch`, with
+        ``confirmed``)."""
         reached = self.reached.tensors
         missing = [name for name in self.multiplier_names if name in reached and name not in factors]
         if missing:
@@ -1138,7 +1146,7 @@ class Traced:
         names = [name for name in self.multiplier_names if name in factors]
         required = {axis for name in names for axis in factors[name].axes}
         ratios = self.ratios(scale, required)
-        require_factor_branch(derivation, names, ratios)
+        require_factor_branch(derivation, names, ratios, confirmed)
         set_multiplier_values({name: factors[name].value(ratios) for name in names})
 
 

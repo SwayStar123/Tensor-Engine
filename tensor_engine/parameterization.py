@@ -87,7 +87,9 @@ class PastCrossover:
     "below": an onset the branch holds only above), where ``branch`` holds. ``limit``: the divisor's output
     attenuation exponent in the scaling limit along ``axis``, 1/2 min(a, 0) for its moment's order a
     (sqrt(min(1, m / eps))), a non-binding diagnostic (no solve reads it). ``orders``: the moment's order along each
-    axis it moves on, so a joint move is read as one along ``axis``."""
+    axis it moves on, so a joint move is read as one along ``axis``. ``premise``: the floored norms upstream whose
+    rows its location assumes above eps (`assumptions.floor_rows_above_eps`); a build that has not confirmed them reads
+    the location as not derived."""
     fields: tuple[str, ...]
     tensor: str
     axis: str
@@ -96,26 +98,29 @@ class PastCrossover:
     branch: str             # "eps-dominated" or "eps-free"
     limit: Fraction
     orders: tuple[tuple[str, Fraction], ...]
+    premise: tuple[str, ...] = ()
 
-    def excludes(self, ratios: Mapping[str, float]) -> bool:
+    def excludes(self, ratios: Mapping[str, float], confirmed: frozenset[str] = frozenset()) -> bool:
         """Whether a build at ``ratios`` (to the base build, where the branch is selected) may lie off the branch: the
         ratio along ``axis`` moving the moment as far as ``ratios`` (positive) do, against the crossover, decided
-        exactly on the floats (`certified`)."""
+        exactly on the floats (`certified`); a premised location only where that build ``confirmed`` its premise."""
         own = dict(self.orders)[self.axis]
         moved = [(Fraction(ratios.get(axis, 1)), order / own) for axis, order in self.orders]
         if certified.product_is_one(moved):
             return False        # the base build: the branch's own
-        if self.at is None:
+        at = self.at if set(self.premise) <= confirmed else None
+        if at is None:
             return self.side != "past" or certified.sign_of_log(moved) > 0
-        if math.isinf(self.at) or self.at <= 0:  # boundary: float — a crossover at no positive ratio
-            return (self.side == "past") == (self.at <= 0)
-        beyond = certified.sign_of_log([*moved, (Fraction(self.at), Fraction(-1))])
+        if math.isinf(at) or at <= 0:  # boundary: float — a crossover at no positive ratio
+            return (self.side == "past") == (at <= 0)
+        beyond = certified.sign_of_log([*moved, (Fraction(at), Fraction(-1))])
         return beyond >= 0 if self.side == "past" else beyond < 0
 
     def __str__(self) -> str:
         at = "an underived ratio" if self.at is None else f"~{self.at:.3g}x"
-        return (f"{', '.join(self.fields)} undetermined {self.side} crossover at {self.axis} {at}: {self.branch} "
-                f"branch of {self.tensor} (its limit attenuation exponent {self.limit}, a diagnostic)")
+        under = f", located under rows of {', '.join(self.premise)} above eps" if self.premise else ""
+        return (f"{', '.join(self.fields)} undetermined {self.side} crossover at {self.axis} {at}{under}: "
+                f"{self.branch} branch of {self.tensor} (its limit attenuation exponent {self.limit}, a diagnostic)")
 
 
 def _downstream(d: Derivation, starts) -> set:
@@ -134,16 +139,20 @@ def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tup
             if c.claim == FLOORED_DIVISOR:
                 found[c] = tuple(dict.fromkeys(found.get(c, ()) + fields))
     from .primitives import of
+    from .primitives.base import floored_sources
     ops = {op.output.name: op for op in d.graph.ops}
 
     def orders(name: str) -> tuple[tuple[str, Fraction], ...]:
         op = ops[name]
         moment = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], [None] * len(op.inputs))[0]
         return tuple((axis, moment.get(axis)) for axis in sorted(moment.axes))
+    def premise(c: Crossover) -> tuple[str, ...]:
+        return tuple(o.output.name for o in floored_sources(ops[c.tensor])
+                     ) if any(s.check == "upstream_floor_rows" for s in c.under) else ()
     # a crossover the branch holds below (`Crossover.holds`) ends it: past it is off; one it holds above is an onset
     return tuple(PastCrossover(fields, c.tensor, c.axis, "past" if c.holds == "below" else "below", c.crossover,
                                "eps-free" if c.holds == "below" and c.leading + c.dropped > 0 else "eps-dominated",
-                               min(c.leading + c.dropped, Fraction(0)) / 2, orders(c.tensor))
+                               min(c.leading + c.dropped, Fraction(0)) / 2, orders(c.tensor), premise(c))
                  for c, fields in found.items())
 
 
@@ -156,19 +165,23 @@ def past_crossovers(d: Derivation, name: str) -> tuple[PastCrossover, ...]:
     return _past(d, rows | {("delta", t.name): STEP_FIELDS for t in uses} | {("param", name): STEP_FIELDS})
 
 
-def require_factor_branch(d: Derivation, names, ratios: Mapping[str, float]) -> None:
+def require_factor_branch(d: Derivation, names, ratios: Mapping[str, float],
+                          confirmed: frozenset[str] = frozenset()) -> None:
     """Refuse applying derived factors ``names`` (`Derivation.factors`) at ``ratios`` where a build there may lie off
-    the branch of a floored divisor on a forward row they feed."""
+    the branch of a floored divisor on a forward row they feed (``confirmed``: as `require_branch`)."""
     off = [f"{name}: {p}" for name in names
            for p in _past(d, {("forward", t.name): ("factor",) for t in _downstream(d, [d.graph.tensors[name]])})
-           if p.excludes(ratios)]
+           if p.excludes(ratios, confirmed)]
     if off:
         raise DerivationError(f"derived factors at ratios {dict(ratios)}: {'; '.join(off)}")
 
 
-def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, ...]) -> None:
-    """Refuse applying ``rule``'s ``fields`` at ``ratios`` where a build there may lie off the branch they rest on."""
-    off = [str(p) for p in rule.past_crossover if p.excludes(ratios) and set(p.fields) & set(fields)]
+def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, ...],
+                   confirmed: frozenset[str] = frozenset()) -> None:
+    """Refuse applying ``rule``'s ``fields`` at ``ratios`` where a build there may lie off the branch they rest on.
+    ``confirmed``: the floored norms whose rows a build at ``ratios`` was shown above eps (`validate.upstream_floor_rows`
+    at that build, `CheckReading.held`): only these confirm a premised location (`PastCrossover.premise`)."""
+    off = [str(p) for p in rule.past_crossover if p.excludes(ratios, confirmed) and set(p.fields) & set(fields)]
     if off:
         raise DerivationError(f"{rule.param} at ratios {dict(ratios)}: {'; '.join(off)}")
 

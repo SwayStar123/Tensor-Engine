@@ -26,7 +26,7 @@ from .primitives import of
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 26
+SCHEMA_VERSION = 27
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -536,8 +536,10 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             },
             "capture": None if rule.capture is None else _capture(rule.capture),
             "past_crossover": [{"fields": list(c.fields), "tensor": c.tensor, "axis": c.axis, "side": c.side,
-                                "at": "inf" if c.at is not None and math.isinf(c.at) else c.at, "branch": c.branch, "limit": str(c.limit),
-                                "orders": {axis: str(order) for axis, order in c.orders}, "text": str(c)}
+                                "at": "inf" if c.at is not None and math.isinf(c.at) else c.at, "branch": c.branch,
+                                "limit": str(c.limit),
+                                "orders": {axis: str(order) for axis, order in c.orders}, "premise": list(c.premise),
+                                "text": str(c)}
                                for c in rule.past_crossover],
             "step_share": _share_data(rule.step_share),
             "decay_reading": None if rule.decay_reading is None else rule.decay_reading.value,
@@ -772,7 +774,8 @@ def load_rules(data: Mapping) -> LoadedRules:
                                                                math.inf if c["at"] == "inf" else c["at"], c["branch"],
                                                                Fraction(c["limit"]),
                                                                tuple((axis, Fraction(order))
-                                                                     for axis, order in c["orders"].items()))
+                                                                     for axis, order in c["orders"].items()),
+                                                               tuple(c["premise"]))
                                                  for c in parameter["past_crossover"]),
                             exposure=exposure,
                             role=role,

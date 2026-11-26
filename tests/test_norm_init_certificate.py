@@ -14,6 +14,8 @@ from tensor_engine.graph import Graph, Reduction
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import floor_certificate
 from tensor_engine.validate import _model_and_inputs
+
+from tests import bands
 from tests.test_norm_eps_dominance import (P402_EPS, SEEDS, WIDTHS, _base_sizes, _derived, _diagnostic, _norm,
                                            _passes, _release_gdn, _scaled_mlp, _slope_failures)
 
@@ -226,7 +228,7 @@ def test_a_broadcast_draw_has_no_row_floor_and_its_executed_share_below_does_not
             table = model.initial_params()[model._key(op, 0)].detach() * model.use_multiplier(op) * model.factor(op)
             below.append(table.pow(2).flatten() < mean / 4)
         below = torch.cat(below).double()
-        assert abs(below.mean().item() - p) < 4 * math.sqrt(p * (1 - p) / below.numel()), (ratio, below.mean())
+        assert abs(below.mean().item() - p) < bands.proportion(below.numel(), p, len(WIDTHS)), (ratio, below.mean())
 
 
 def test_a_fixed_size_statistic_is_certified_for_a_share_of_rows_only():

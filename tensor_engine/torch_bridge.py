@@ -28,7 +28,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                  graph: Graph | None = None, engine_name: Callable[[str], str] | None = None,
                  transposed: Collection[str] = (), base_weight_decay: float | None = None,
                  base_steps: float | None = None,
-                 member_shapes: Mapping[str, tuple[int, int]] | None = None) -> list[dict]:
+                 member_shapes: Mapping[str, tuple[int, int]] | None = None,
+                 confirmed: frozenset[str] = frozenset()) -> list[dict]:
     """One optimizer param group per trainable parameter (frozen ones, requires_grad=False or a frozen engine
     parameter, `Param.trainable`, get none), with its engine-scaled lr (and eps, for Adam-like optimizers:
     ``base_eps`` is required where the rule scales eps). With an engine ``optimizer`` descriptor, also how the
@@ -47,7 +48,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     steps, required with a rule whose decay reading a declared run chose (`decay_reading.DecayRun`): base lr, weight
     decay and steps must be that run's, and the sizes within the reading's range.
     ``base_betas`` (required: every trainable group has beta clock rules) are rendered by scaling each complement,
-    ``1 - beta``, by its rule.
+    ``1 - beta``, by its rule. ``confirmed``: as `parameterization.require_branch` reads it at ``ratios``.
     """
     if optimizer is not None and graph is None:
         raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides); pass graph=...")
@@ -68,7 +69,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             value = getattr(rule, coefficient)
             if isinstance(value, Undetermined):
                 raise DerivationError(f"{name}: {coefficient} is undetermined: {value.reason}")
-        require_branch(rule, ratios, STEP_FIELDS)
+        require_branch(rule, ratios, STEP_FIELDS, confirmed)
         chosen = [o for o in rule.decided if o.name == DECAY_BOX.name]
         if chosen and (base_steps is None or base_weight_decay is None
                        or chosen != [run_record(DecayRun(base_lr, base_weight_decay, base_steps))]):

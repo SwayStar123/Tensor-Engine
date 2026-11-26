@@ -212,14 +212,16 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
              *, base_betas: tuple[float, float], numeric_scales: Mapping[tuple[str, str], tuple[Mono, str]],
              base_steps: float | None = None,
              init_law: InitLaw | str = InitLaw.GAUSSIAN,
-             premises: Mapping[str, tuple[Stated, ...]], derivation=None, seq_len: int | None = None) -> Generated:
+             premises: Mapping[str, tuple[Stated, ...]], derivation=None, seq_len: int | None = None,
+             confirmed: frozenset[str] = frozenset()) -> Generated:
     """Render a traced model's initialization, multipliers, numeric constants, and optimizer groups at one shape.
 
     ``numeric_scales`` must be the corresponding derivation's complete mapping; unsupported transforms are rejected.
     ``base_betas``: as `Traced.param_groups`'s; ``init_law``: as `Traced.init_`'s. ``premises``: the derivation's
     `parameterization.coefficient_premises` (or `rules_data.LoadedRules.premises`), read for every coefficient rendered.
     ``derivation``: the one ``factors`` come from (their crossovers, `require_factor_branch`); with ``seq_len``, for a
-    unit gauge's rules, what its op constants are computed from (`Traced.parameter_multipliers`).
+    unit gauge's rules, what its op constants are computed from (`Traced.parameter_multipliers`). ``confirmed``: as
+    `parameterization.require_branch` reads it at ``scale``.
     """
     undetermined = [(name, coefficient, value.reason) for name, rule in rules.items()
                     for coefficient in ("lr", "eps", "weight_decay")
@@ -234,7 +236,7 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
                                           "EngineOptimizer")
     ratios = traced.ratios(scale, traced._axes(rules, ("init_std", "lr", "eps", "weight_decay",
                                                        "one_minus_beta1", "one_minus_beta2", "multiplier")))
-    init = traced.init_plan(model, rules, scale, init_law)
+    init = traced.init_plan(model, rules, scale, init_law, confirmed)
 
     factors = dict(factors or {})
     reached = traced.reached
@@ -249,7 +251,7 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     if factors:
         if derivation is None:
             raise ValueError("derived factors are checked against the derivation's crossovers: pass derivation=")
-        require_factor_branch(derivation, list(factors), traced.ratios(scale))
+        require_factor_branch(derivation, list(factors), traced.ratios(scale), confirmed)
     multipliers = {name: factors[name].value(marker_ratios) for name in markers}
     modules = dict(model.named_modules())
     free = {}
@@ -264,7 +266,7 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     groups = [{k: v for k, v in group.items() if k != "params"}
               for group in traced.param_groups(model, rules, scale, base_lr, base_eps,
                                                base_weight_decay=base_weight_decay, base_betas=base_betas,
-                                               base_steps=base_steps)]
+                                               base_steps=base_steps, confirmed=confirmed)]
 
     note = f"scale {dict(scale)}"
     owners, trainable = {}, {}      # coefficient owner by torch parameter, marker or free module name
@@ -284,7 +286,8 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
                          "`coefficient_premises` of the derivation they render")
     qualified_by = {name: tuple(f"{item.name}: {item.statement}" for item in premises[owner])
                     for name, owner in owners.items() if premises[owner]}
-    parameter_multipliers = traced.parameter_multipliers(model, rules, ratios, derivation, seq_len, init_law)
+    parameter_multipliers = traced.parameter_multipliers(model, rules, ratios, derivation, seq_len, init_law,
+                                                         confirmed)
     from .primitives import of
     expected_scales = {(op.output.name, attribute): value for op in reached.ops
                        for attribute, value in of(op).numeric_scales(op, reached).items()}

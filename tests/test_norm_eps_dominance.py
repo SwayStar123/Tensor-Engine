@@ -8,7 +8,6 @@ import math
 import statistics
 import sys
 
-import mpmath
 import pytest
 import torch
 from torch import nn
@@ -26,6 +25,8 @@ from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
 from tensor_engine.primitives.base import AT_LEAST, AT_MOST, EXACT, UNIT, declared_base, floor_bound
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import ShippedModel, UserModule, CheckReading, _ModuleRecorder, norm_eps_dominance
+
+from tests import bands
 
 SEEDS = 3
 TRANSFORMER = {"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
@@ -1044,13 +1045,7 @@ def test_a_declared_base_value_is_the_executed_rms_or_not_derived(feed):
         assert _within(base, _executed_squares(d, "mid"))      # a mean over draws: one has 32 features
 
 
-BAND_SEEDS, BAND_TAIL = 16, 1e-4    # draws per executed RMS; one comparison's two-sided false-failure rate
-
-
-def _t_quantile(dof: int, tail: float) -> float:
-    """The Student t quantile with two-sided tail ``tail`` at ``dof`` degrees of freedom."""
-    return float(mpmath.findroot(lambda t: mpmath.betainc(dof / 2, 0.5, 0, dof / (dof + t * t), regularized=True)
-                                 - tail, 4.0))
+BAND_SEEDS = 16      # draws per executed RMS
 
 
 def _executed_squares(d, name: str) -> list[float]:
@@ -1061,20 +1056,17 @@ def _executed_squares(d, name: str) -> list[float]:
                  .detach()) ** 2 for seed in range(BAND_SEEDS)]
 
 
-def _rms_band(squares: list[float]) -> tuple[float, float]:
-    """(the RMS of the draws' mean square, its band): the two-sided t quantile at BAND_TAIL of the mean square's
-    standard error over the draws (roughly normal: a mean over many entries), through d sqrt(m) = dm / 2 sqrt(m), and
-    at least the RMS's round-off where the draws agree."""
+def _rms_band(squares: list[float], tests: int) -> tuple[float, float]:
+    """(the RMS of the draws' mean square, its band): `bands.mean` of the mean square over the draws (``tests`` bands
+    in the test), through d sqrt(m) = dm / 2 sqrt(m), and at least the RMS's round-off where the draws agree."""
     mean = statistics.fmean(squares)
-    error = statistics.stdev(squares) / math.sqrt(len(squares))
-    t = _t_quantile(len(squares) - 1, BAND_TAIL)
-    return math.sqrt(mean), max(t * error / (2 * math.sqrt(mean)), 1e-12 * math.sqrt(mean))
+    return math.sqrt(mean), max(bands.mean(squares, tests) / (2 * math.sqrt(mean)), 1e-12 * math.sqrt(mean))
 
 
-def _within(base, squares: list[float]) -> bool:
+def _within(base, squares: list[float], tests: int = 1) -> bool:
     """The executed RMS of ``squares`` against ``base``: equal within its band (`EXACT`), at most it (`AT_MOST`, the
     two-sided band read one-sided: conservative)."""
-    executed, band = _rms_band(squares)
+    executed, band = _rms_band(squares, tests)
     return executed <= base.value + band if base.side == AT_MOST else abs(executed - base.value) <= band
 
 def _ids_through(direct: bool, vocab: int | None = 1024) -> Graph:
@@ -1260,7 +1252,7 @@ def test_a_floored_norms_base_value_bounds_a_row_moment_that_does_not_concentrat
                                         base_depth={}, data=None, derivation=d, init_independent_of=())[-2]["norm"])
                     .detach()) ** 2 for seed in range(64)]       # each seed one draw of Z: its law over seeds
     assert sum(squares) / len(squares) < 0.8 * base.value ** 2
-    assert _within(base, squares) and not _within(base._replace(side=EXACT), squares)     # the band fires on the gap
+    assert _within(base, squares, 2) and not _within(base._replace(side=EXACT), squares, 2)    # it fires on the gap
 
 
 def test_every_coefficient_resting_on_a_crossover_reports_it_with_the_limit_as_a_diagnostic():
@@ -1616,7 +1608,7 @@ def test_a_run_off_its_branch_is_not_compared_wherever_the_crossover_lies(execut
     off = executed_factor != 1.0
     for key in (("forward", "norm"), ("delta", "norm"), ("forward", "W_out")):
         assert (checks[key].undetermined is not None) is off, key
-        assert not off or "norm: its executed rows left the branch" in checks[key].undetermined, key
+        assert not off or "norm: its executed rows left the floored divisor's branch" in checks[key].undetermined, key
 
 
 @pytest.mark.parametrize("lr, stays", [(1e-6, True), (3.0, False)], ids=["stays", "crosses"])
@@ -1673,8 +1665,8 @@ def test_a_joint_move_along_several_axes_is_read_as_one():
 
 
 def test_an_onset_below_the_base_build_refuses_a_target_below_it():
-    """q (a clamped L2 norm, eps^2 8) after an RMS norm: its onset sits at 0.5x the base width, so a build at 0.25x
-    lies below it."""
+    """q (a clamped L2 norm, eps^2 8) after an RMS norm h: its onset sits at 0.5x the base width under h's rows above
+    eps, so a build at 0.25x lies below it even where that build confirmed them, and one at 2x applies only there."""
     from tensor_engine.errors import DerivationError
     from tensor_engine.parameterization import STEP_FIELDS, require_branch
     g = Graph()
@@ -1683,10 +1675,36 @@ def test_an_onset_below_the_base_build_refuses_a_target_below_it():
     g.loss(g.linear(g.norm(q, "q", eps=math.sqrt(8.0), kind="l2", clamp=True, gain=False), d_out, "W_out"))
     rule = parameterize(derive_for(g, ADAM), ADAM)["W_out"]
     (onset,) = [p for p in rule.past_crossover if p.tensor == "q"]
-    assert (onset.side, onset.at) == ("below", pytest.approx(0.5))
-    require_branch(rule, {"width": 2}, STEP_FIELDS)
+    assert (onset.side, onset.at, onset.premise) == ("below", pytest.approx(0.5), ("h",))
+    require_branch(rule, {"width": 2}, STEP_FIELDS, frozenset({"h"}))
+    for target, confirmed in (({"width": 2}, frozenset()), ({"width": 0.25}, frozenset({"h"}))):
+        with pytest.raises(DerivationError):
+            require_branch(rule, target, STEP_FIELDS, confirmed)
+
+
+@pytest.mark.parametrize("traced, applies", [(torch.float64, True), (torch.float32, False)], ids=["float64", "float32"])
+def test_a_premised_location_applies_only_where_the_target_build_confirms_its_premise(traced, applies):
+    """`_machine_premised`: q's onset is located under h's rows above eps (moment 2^-30). Without evidence a build at
+    2x reads the location as not derived and is refused. With `upstream_floor_rows` read at that build: traced in
+    float64 (eps 2^-52) h is confirmed and the step fields apply; traced in float32 (eps 2^-23, above every row) h is
+    refuted and the build stays refused."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.parameterization import STEP_FIELDS, require_branch
+    from tensor_engine.validate import upstream_floor_rows
+    d = derive_for(_machine_premised(traced), ADAM)
+    rule = parameterize(d, ADAM)["W_out"]
+    (onset,) = [p for p in rule.past_crossover if p.tensor == "q"]
+    assert onset.premise == ("h",) and onset.at is not None and not onset.excludes({"width": 2}, frozenset({"h"}))
     with pytest.raises(DerivationError):
-        require_branch(rule, {"width": 0.25}, STEP_FIELDS)
+        require_branch(rule, {"width": 2}, STEP_FIELDS)
+    reading = upstream_floor_rows(ShippedModel(d, ADAM, _base_sizes(d, 2), batch=4, seq=4, inputs_are_data=True),
+                                  seeds=SEEDS)
+    assert ("h" in reading.held) is applies
+    if applies:
+        require_branch(rule, {"width": 2}, STEP_FIELDS, reading.held)
+    else:
+        with pytest.raises(DerivationError):
+            require_branch(rule, {"width": 2}, STEP_FIELDS, reading.held)
 
 
 def test_a_derived_factor_past_a_crossover_is_refused():
