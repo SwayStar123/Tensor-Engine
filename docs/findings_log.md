@@ -8,7 +8,7 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 On the dense proxy's B = 1 replica (held id = step id, wd 0.1), the loss curvature's second-order term
 Σ_c (π_c − 1/K) f̈_c, zero in expectation without decay, is 5.0e-4 with it (paired seeds, n = 128–1024, flat; 1.46–1.67 × 2λa), against
 the Gauss–Newton b = 2.4e-5: b_loss = −4.8e-4, no quadratic optimum (`results/pro_answers/kappa_tok_jvp.md` §2). The
-real-text κ_tok = 1.03e-3 is the Gauss–Newton κ. The engine fix (b_λ = b_0 − 2λa for scale-invariant readouts) is #463's.
+real-text κ_tok = 1.03e-3 is the Gauss–Newton κ. #463's engine now measures this term, r0ᵀ(f̈ − f̈_0) (86b055d).
 
 ## 2026-11-26 — AdamW decay bends κ's line: b_λ = b_0 − 2λa behind a scale-invariant map
 

@@ -697,6 +697,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Decoupled decay makes tok.weight's on-event loss curvature negative; κ's b is Gauss–Newton only](findings_log.md#2026-11-26--decoupled-decay-makes-tokweights-on-event-loss-curvature-negative-κs-b-is-gaussnewton-only)
 - [AdamW decay bends κ's line: b_λ = b_0 − 2λa behind a scale-invariant map](findings_log.md#2026-11-26--adamw-decay-bends-κs-line-b_λ--b_0--2λa-behind-a-scale-invariant-map)
 - [Derived Monte Carlo bands: many hand tolerances were over-confident, some hid engine approximations](findings_log.md#2026-11-25--derived-monte-carlo-bands-many-hand-tolerances-were-over-confident-some-hid-engine-approximations)
 - [A concrete oracle and review refute primitive declarations and asserting defaults](findings_log.md#2026-11-24--a-concrete-oracle-and-review-refute-primitive-declarations-and-asserting-defaults)

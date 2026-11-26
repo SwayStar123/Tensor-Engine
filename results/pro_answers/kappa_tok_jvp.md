@@ -55,7 +55,8 @@ the trunk, seeds at r0 = 1/K - e_y (`KAPPA_LIMIT_READOUT`).
   (`decay_curvature_h.log`: h 1e-5 agrees to 1e-7 relative): paired g2 difference 5.6e-4 +- 1.4e-4, 6.2e-4 +- 0.9e-4,
   5.0e-4 +- 0.5e-4, 5.0e-4 +- 0.6e-4 at n = 128, 256, 512, 1024, flat in n; 1.46-1.67x the paired seeds' 2 lam a (the
   scale-invariant prediction; H: the gap is the pre-norm stream's lack of scale invariance) and 21x b_GN = 2.4e-5.
-  So b_loss = -4.8e-4 at lam = 0.1: no quadratic optimum on this replica, and b / a is the Gauss-Newton kappa.
+  So b_loss = -4.8e-4 at lam = 0.1: no quadratic optimum on this replica, and b / a is the Gauss-Newton kappa. The
+  paired difference is the term #463's engine now adds to b, r0^T (fddot - fddot_0) (86b055d); this report predates it.
 - **Finite width (P + N):** E[a | trunk] = 0 exactly and E[b_halves | trunk] = 0 exactly off the event (centred
   Gaussian readout, disjoint halves); per replica they are not 0. `decay_check.log` (off-event, K = 50304, 120-400
   seeds): a, a_exec, b_exec, b_half means all 0 within se (a's per-seed sd ~1.4e-3 at n = 256: as large as the on-event
