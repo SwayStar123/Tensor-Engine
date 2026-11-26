@@ -6,14 +6,15 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from experiments.models.qwen import BLOCK, BRANCHES, BUDGET, GatedResidual, QwenFlashNext
+from experiments.models.qwen import BLOCK, BRANCHES, BUDGET, NGRAM, NGRAM_HEADS, GatedResidual, QwenFlashNext
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.activations import bounded_decay
+from tensor_engine.assumptions import WINDOW_IDS
 from tensor_engine.depth_law import OP_FACTOR, depth_factors
 from tensor_engine.geometry import BLOCK_UNIT_RMS
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.parameterization import PRODUCT_COEFFICIENTS
-from tensor_engine.errors import FrontendError
+from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import trace
 from tests.cached import cache
 from tests.propagation_prereg_shared import HELD_INIT_ISSUE, Issue
@@ -43,15 +44,11 @@ class _Probe(nn.Module):
             a = self.proj(x)[..., :self.heads] + self.bias
             decay = torch.exp(-torch.exp(self.A_log) * F.softplus(a)) if self.faithful else bounded_decay(a)
             x = x * decay.mean(-1, keepdim=True)
-        else:                               # the n-gram layer's shifted token ids against no n-gram layer
-            if self.faithful:
-                x = x + self.embed(F.pad(idx, (1, 0))[:, :-1])
         return self.head(x)
 
 
 @pytest.mark.parametrize("part, refusal", [
     ("decay", "requires a fixed O(1) initial constant"),
-    ("ngram", "integer ids have no tensor to lay out; they enter the network only through an embedding"),
 ])
 def test_each_stand_in_replaces_a_refused_form(part, refusal):
     """The released form refuses with its reason; the replica's stand-in traces."""
@@ -107,6 +104,18 @@ OPTIMIZERS = {"adam": ADAM, "block_unit_rms": BLOCK_UNIT_RMS}
 @cache
 def _derived(name: str):
     return derive_for(_traced().graph, OPTIMIZERS[name])
+
+
+def test_ngram_replica_reads_its_hashed_ids_as_window_ids_and_stops_at_its_heads_concat():
+    """The bigram and trigram heads' hashes of the shifted ids are lookups of one table, each fed its computed ids
+    (`WINDOW_IDS`). The derivation stops at the heads' concat: concat's attainment roles cover two parts
+    (docs/todo.md P0.10.3)."""
+    traced = _trace(gdn_layers=1, ngram=True)
+    assert WINDOW_IDS in traced.graph.stated
+    assert len([node for node in traced.integer_inputs.values() if node != "idx"]) == (NGRAM - 1) * NGRAM_HEADS
+    with pytest.raises(DerivationError, match="concat forward term F\\[ngram_ngram_table_2\\] has no positivity "
+                                              "classification"):
+        derive_for(traced.graph, ADAM)
 
 
 @pytest.mark.slow

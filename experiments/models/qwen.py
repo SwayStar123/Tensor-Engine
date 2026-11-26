@@ -27,7 +27,12 @@ selected ones (QSA attends to each once), and a block is selectable once the nex
 counts grow with width at fixed head dims (KV heads half the query heads); inits are the engine's to derive, not HF's
 N(0, 0.02). The q / k / v projections the source fuses but splits per head before Muon (report Section 3.1) are
 per-head stacks, the structure the engine reads that split from (`param_geometry`); GR's W_u, the output gates and
-the indexer's key are plain linears as in the source. Left out: the n-gram embedding (token-id arithmetic is refused), MTP (not in the released code), vision.
+the indexer's key are plain linears as in the source. The n-gram embedding (HF `Qwen4ExpTextNGramEmbedding` /
+`PLELayer`, report Section 2.3.1): bigram and trigram heads hashing the EOS-padded shifted ids into one table, the key /
+value projections and the sigmoid gate, applied to the branches before the first block (HF: before layer 2; the blocks
+are the depth stack); stand-ins: no reset of the shift at each EOS (data-dependent), the gate without its signed square
+root (clamp_min is refused), no dilated conv of the gated value (zero init: exact at init; its layout is refused).
+Left out: MTP (not in the released code), vision.
 """
 from __future__ import annotations
 
@@ -59,6 +64,12 @@ INDEX_ROTARY = 4        # indexer partial RoPE (real: 64 of 128)
 BLOCK = 4               # indexer compression ratio r
 BUDGET = 16             # token budget K (real: 2048): K / r selected blocks
 TOP_K = 2               # active routed experts (real: 10 of 512)
+NGRAM = 3               # n-gram order: bigram and trigram heads (real: 3)
+NGRAM_HEADS = 2         # hashed heads per order (real: 8)
+NGRAM_TABLE = 64        # the heads' table sizes: the primes after it (real: after 2e7)
+EOS = 1                 # the pad id of the shifted ids (HF: eos_token_id)
+# odd multipliers of the ids at shifts 0, 1, 2 (HF: `_build_layer_multipliers`'s splitmix64 draws)
+NGRAM_MULTIPLIERS = (24857437343745483, 5635546349693731, 15363441739855483)
 
 
 def per_head(d_in: int, heads: int, dim: int) -> nn.Parameter:
@@ -231,19 +242,73 @@ class Block(nn.Module):
         return R
 
 
+def _primes_after(start: int, count: int) -> list[int]:
+    primes, k = [], start
+    while len(primes) < count:
+        k += 1
+        if all(k % p for p in range(2, int(k ** 0.5) + 1)):
+            primes.append(k)
+    return primes
+
+
+class NGramEmbedding(nn.Module):
+    """HF `Qwen4ExpTextNGramEmbedding`: per order n, the XOR of the ids at shifts 0..n-1 (EOS-padded) times odd
+    multipliers, modulo each head's prime table size and offset into one table; the heads' rows concatenated."""
+
+    def __init__(self, d: int):
+        super().__init__()
+        self.sizes = _primes_after(NGRAM_TABLE - 1, (NGRAM - 1) * NGRAM_HEADS)
+        self.offsets = [sum(self.sizes[:k]) for k in range(len(self.sizes))]
+        self.register_buffer("multipliers", torch.tensor(NGRAM_MULTIPLIERS))
+        self.table = nn.Embedding(sum(self.sizes), d // len(self.sizes))
+
+    def forward(self, idx):
+        shifted = [idx] + [F.pad(idx, (s, 0), value=EOS)[:, :-s] for s in range(1, NGRAM)]
+        heads = []
+        for n in range(2, NGRAM + 1):
+            mixed = shifted[0] * self.multipliers[0]
+            for s in range(1, n):
+                mixed = mixed ^ shifted[s] * self.multipliers[s]
+            for h in range(NGRAM_HEADS):
+                k = (n - 2) * NGRAM_HEADS + h
+                heads.append(self.table(mixed % self.sizes[k] + self.offsets[k]))
+        return torch.cat(heads, dim=-1)
+
+
+class NGramInjection(nn.Module):
+    """HF `Qwen4ExpTextPLELayer`: the n-gram lookups projected to one value and one key per branch; each branch's
+    normalised key against its normalised state, over sqrt(d), gates the value by a sigmoid; added to the branches."""
+
+    def __init__(self, d: int):
+        super().__init__()
+        self.ngram = NGramEmbedding(d)
+        self.key = per_head(d, BRANCHES, d)
+        self.value = nn.Linear(d, d, bias=False)
+        self.key_norm, self.query_norm = nn.Parameter(torch.zeros(BRANCHES, d)), nn.Parameter(torch.zeros(BRANCHES, d))
+
+    def forward(self, R, idx):
+        e = self.ngram(idx)
+        key = zero_centred(grouped_linear(e, self.key), self.key_norm)
+        gate = (key * zero_centred(R, self.query_norm)).sum(-1, keepdim=True) / R.shape[-1] ** 0.5
+        return R + torch.sigmoid(gate) * self.value(e).unsqueeze(-2)
+
+
 class QwenFlashNext(nn.Module):
     """``depth`` blocks of ``gdn_layers`` GDN layers and one attention layer (QSA with ``qsa``, else dense)."""
 
     def __init__(self, width: int = 64, depth: int = 1, experts: int = 4, vocab: int = 256, qsa: bool = False,
-                 gdn_layers: int = 3):
+                 gdn_layers: int = 3, ngram: bool = False):
         super().__init__()
         self.embed = nn.Embedding(vocab, width)
+        self.ngram = NGramInjection(width) if ngram else None
         self.blocks = nn.ModuleList([Block(width, experts, qsa, gdn_layers) for _ in range(depth)])
         self.read = GatedResidual(width, write=False)
         self.head = nn.Linear(width, vocab, bias=False)
 
     def forward(self, idx):
         R = self.embed(idx).unsqueeze(2).expand(-1, -1, BRANCHES, -1)
+        if self.ngram is not None:
+            R = self.ngram(R, idx)
         for block in self.blocks:
             R = block(R)
         return self.head(self.read(R))
