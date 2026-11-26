@@ -146,6 +146,7 @@ SKIPPED = {
     ("reshape", "position_map"): "a feature axis precedes a position axis",
     ("linear", "constant_param"): "not the use the parameter is initialised at, or a mapped parameter",
     ("grouped", "applies_matrix"): "one output row per member: reach cannot tell a matrix from a per-entry map",
+    ("stream_map", "index_map"): "an input read through other ops of the graph (`Map.through`), not this op's run",
 }
 
 

@@ -95,6 +95,7 @@ class Map:
     features: tuple = ()
     passes: bool = False
     lag: int = 0
+    through: bool = False       # read through other ops of the graph (a marker's: its `run` takes only their result)
 
 
 def _positions(m: Map, out: Reads, extent, out_extent, parts, same: bool) -> Reads:

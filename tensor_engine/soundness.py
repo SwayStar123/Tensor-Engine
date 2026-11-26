@@ -198,7 +198,7 @@ def check_index_map(site: Site):
     op, out = site.op, site.run()
     if positions(op.output, out) != 2:
         return None
-    found = []
+    found, through = [], False
     g = torch.Generator().manual_seed(23)
     w = None if site.w is None else site.w + noise_like(site.w, g)     # a zero-initialised matrix reaches nothing
     dims = op.output.dims
@@ -222,6 +222,9 @@ def check_index_map(site: Site):
         for i, grad in zip(floating, grads):
             read, x = expected[i], site.xs[i]
             if positions(op.inputs[i], x) != 2:
+                continue
+            if of(op).index_map(op)[i].through:     # its read is the graph's, not this op's run
+                through = True
                 continue
             hit = set() if grad is None else _hit(grad, 1)
             extent = x.shape[1]
@@ -251,6 +254,8 @@ def check_index_map(site: Site):
                 if read.some and inside and (grad is None or not (grad.index_select(axis, torch.tensor(inside)) != 0)
                                              .any()):
                     found.append(refute(site, "index_map", f"input {i} not reached in its parts {parts} of {dim.name}"))
+    if through and not found:
+        return Skipped("an input read through other ops of the graph (`Map.through`), not this op's run")
     return found
 
 
