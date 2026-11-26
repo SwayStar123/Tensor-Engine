@@ -103,6 +103,7 @@ from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
 from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
 from .graph import AVERAGED, Dim, Graph, Op, Param, Tensor, along_scale, batch_factor, total_size
+from .objectives import seed as objective_seed
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
 from .lp import (FeasibleRows, Inexact, Row, adjusted, exact_dual, farkas_support, infeasibility_witness,
@@ -3439,7 +3440,8 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
     for name in by_param:           # the dense-support premise of the batch law and range rows (`support_premises`)
         by_param[name] = tuple(dict.fromkeys(by_param[name] + support_premises(geometry[name])))
-    # the backward's seed (`_backward_sweep`): Theta(1) per coordinate, a reading where the loss's input scales
+    # the backward's seed (`_backward_sweep`): Theta(1) per entry before the declared reduction, a reading where the
+    # loss's input scales
     for name in upstream_params([t for t in graph.loss_inputs if any(dim.size.powers for dim in t.dims)]):
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + (UNIT_LOSS_GRADIENT,)))
@@ -3825,7 +3827,7 @@ def _use_sum_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]
 
 def mean_shares(graph: Graph) -> dict[str, Mono | None]:
     """Each parameter use's (by output) positions per example over its loss's (`counts.position_counts`). Each loss
-    input is its own mean over its positions (its O(1) seed, `_backward`), so the step's gradient is the mean over the
+    input is its own mean over its positions (its seed, `_backward`), so the step's gradient is the mean over the
     use's positions (`rules.param_activation`) times this, e.g. r before an r-fold pool. None (`USE_POSITIONS`) where
     not derived: a count not derived; losses it reaches at different counts (the share then differs by path); a
     pairwise use (N_q N_k entries, not its queries' count); a use at a count an op keeping positions broadcasts over
@@ -4686,6 +4688,10 @@ def _bypass(g: Graph, op: Op) -> None:
     for reader in g.ops:
         reader.inputs = tuple(x if t is y else t for t in reader.inputs)
     g.loss_inputs = [x if t is y else t for t in g.loss_inputs]
+    if y in g.objectives:
+        if x in g.objectives:
+            raise DerivationError(f"{op.output.name}: bypassing it makes {x.name} two loss boundaries")
+        g.objectives[x] = g.objectives.pop(y)
     g.return_inputs = [x if t is y else t for t in g.return_inputs]
     g.unit_tensors = [t for t in g.unit_tensors if t is not y]
     g.ops.remove(op)
@@ -8256,7 +8262,7 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
               drop: frozenset = frozenset(), withheld: frozenset = frozenset()) -> tuple[dict, dict]:
     """Gradient scale of every tensor (the max of its consumers' contributions), and with ``symmetry``
     (`copies.Symmetry`) by (tensor, copy axis) the centered part of every gradient on a copy flow (None: copy-constant;
-    else empty). ``seeds``: gradients entering at given tensors instead of the loss's (O(1) at the loss inputs): what is
+    else empty). ``seeds``: gradients entering at given tensors instead of the loss's (`_backward_sweep`'s): what is
     then returned is the part of the gradient that comes from those seeds (`provenance.derive_propagation`); a
     tensor with no growing dim passes none of it on (in the limit a sum over growing coordinates depends on the seeds'
     W0 only through moments: Z-dot of a scalar, claims.NETSOR_YANG_ZDOT).
@@ -8376,7 +8382,8 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         for e, k in c.orders.items():
             exits.setdefault(e, []).append((c.source, k))
     if seeds is None:
-        seeds = {t: [ONE] for t in graph.loss_inputs}   # unit per-entry loss seed, including auxiliary losses
+        # per entry, the one each loss's objective reduces to (`objectives.seed`), auxiliary losses included
+        seeds = {t: [objective_seed(graph, t)] for t in graph.loss_inputs}
     for t, values in seeds.items():
         contributions[t].extend(values)
         for a in axes(t):

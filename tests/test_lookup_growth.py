@@ -5,6 +5,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import Mono, derive_for, parameterize
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.errors import DerivationError
 from tensor_engine.capture import Law
 from tensor_engine.graph import Graph
@@ -187,6 +188,6 @@ def test_lookup_role_key_ignores_vocabulary_growth_but_not_a_dense_read():
 
     g = Graph()
     vocab, n = g.dim("vocab", width=1), g.dim("hidden", width=1)
-    g.loss(g.linear(g.input("x", vocab, encoding="dense"), n, "embed"))
+    g.loss(g.linear(g.input("x", vocab, encoding="dense"), n, "embed"), CROSS_ENTROPY)
     dense = parameter_roles(g)["embed"]
     assert dense.role_key != grows.role_key

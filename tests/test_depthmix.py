@@ -20,6 +20,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, MUON, Assumptions, Graph, Mono, derive, derive_for, parameterize, primitives, roles, rules,
                            rulelang)
 from tensor_engine.exponents import mono_max
@@ -1021,7 +1022,7 @@ def cross_kv_graph(branch_scale=None):
     h = g.residual(h, g.linear(g.reshape(o, (d,), "merge"), d, "W_o"), "res_x", scale=branch_scale)
     m = g.act(g.linear(g.norm(h, "ln_mlp"), d_ff, "W_up"), "gelu", name="act")
     h = g.residual(h, g.linear(m, d, "W_down"), "res_mlp", scale=branch_scale)
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 

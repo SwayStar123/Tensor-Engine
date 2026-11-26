@@ -281,6 +281,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   is linear, also for gradients read once (order > 4 suffices) or feeding only Adam groups (findings 2026-11-18).
 - **TP: an unrecorded layout's `axis_links` raises out of `tp/spaces.py:index_spaces`** as a bug, not a refusal
   (pre-existing; TP-gaps review).
+- **Loss objective lemma (external review, 2026-11-24).** The backward sweep seeds `objectives.seed` (feature count
+  under a mean, position count under a sum); prove that seed, tied to `_backward_sweep`, and give
+  `absint_step_sound`'s `hU` the premise.
+- **A traced objective summing growing entries is infeasible** (`Infeasible: ... sum is O(1) at init`): the stability
+  rows hold the loss value itself to Theta(1), though only its gradient trains. Declared outside it derives.
+- **First-step constants of a traced objective (law "value") refuse.** Compose its cotangent and curvature through its
+  own ops (square + mean: MSE's); the exponents already read them. Cross-entropy over growing classes keeps
+  `UNIT_LOSS_GRADIENT` stated (RMS classes^-1/2): derive its seed from the law.
 - **Use-sum premise: derive where it is stated (#160 review).** Its executed oracle covers one scan graph and divides by
   input features (blind to broadcast copies): run it zoo-wide on the parameter's own dims. `USE_COUNTS` is hand-written:
   compare against the derivation. Over-statements follow unrecorded layouts (`transformer` states it on `W_o0`, not
@@ -870,7 +878,7 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
 - **P1.7 Duration exponent γ.** → `research/adam_clock_rule.md` "Open work (from todo P1.7)"
 - **P1.8, P2.16, P2.17a-b GPU validation runs** (pre-fix reruns, wd transfer, frontier rules, larger / longer runs).
   → `research/gpu_validation_queue.md`
-- **P0.9 Maintenance** (seeded score_clip test, Lean module merges, G6 / UD3 / LC2; UD10 is F-1, the hook review
+- **P0.9 Maintenance** (seeded score_clip test, Lean module merges, G6 / UD3 / LC2; UD10 is F-1 (undeclared probe: #475), the hook review
   P-8). → `research/generality_audit.md`
 - **Routed lookup row gradient.** Refuses: needs the routing's dependence on the looked-up id. → `research/generality_audit.md`
 - **P0.10.5 PyPI release.** Needs the license (user decision). → `research/library.md`

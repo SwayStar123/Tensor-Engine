@@ -243,7 +243,7 @@ def _signal(body, w=1.0):
     returned = (returned[0] if isinstance(returned, (list, tuple)) else returned).name
     with HeldSelection() as held:
         found = _gradient_signal(graph, x, _Stub, {_node_positions(graph, {})[returned]: ("batch", "feat")}, held,
-                                 {"w"})
+                                 {"w"}, lambda y, features, batch: y.sum(), {})     # `_HeldObjective`'s probe: the sum
     return None if found is None else found["w"]
 
 

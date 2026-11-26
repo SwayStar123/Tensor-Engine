@@ -1,4 +1,5 @@
 """Rank-one bounds come from update gain declarations, independently of named assumptions."""
+from tensor_engine.objectives import CROSS_ENTROPY
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -169,7 +170,7 @@ def full_rank_post_moment():
     graph = Graph()
     d_in, n, d_out = graph.dim("in"), graph.dim("hidden", width=1), graph.dim("out")
     h = graph.act(graph.linear(graph.input("x", d_in, encoding="dense"), n, "W_in"), "tanh", name="h")
-    graph.loss(graph.linear(h, d_out, "W_out"))
+    graph.loss(graph.linear(h, d_out, "W_out"), CROSS_ENTROPY)
     base = {"in": 64, "hidden": 64, "out": 64}
     batch = 512
     measured = at_measurement(graph, base, {}, batch=batch, seq=1)
@@ -552,7 +553,7 @@ def _copied(copies):
     n = g.dim("n", width=1, base_size=64)
     dims = (n,) if copies is None else (copies(g), n)
     h = g.act(g.linear(g.input("x", dims, encoding="dense"), n, "W", over=(n,)), "tanh", "h")
-    g.loss(g.linear(h, g.dim("out", base_size=8), "head"))
+    g.loss(g.linear(h, g.dim("out", base_size=8), "head"), CROSS_ENTROPY)
     return at_measurement(g, {name: d.base_size for name, d in g.dims.items()}, {}, batch=1, seq=1)
 
 
@@ -595,7 +596,7 @@ def _shared_dense_inputs(detached, separate_activations=False):
     if separate_activations:
         a, b = g.act(a, "tanh", "a"), g.act(b, "tanh", "b")
     h = g.act(g.add(a, b, "sum"), "tanh", "h")
-    g.loss(g.linear(h, g.dim("out", base_size=8), "head"))
+    g.loss(g.linear(h, g.dim("out", base_size=8), "head"), CROSS_ENTROPY)
     g.freeze("head")
     return at_measurement(g, {name: dim.base_size for name, dim in g.dims.items()}, {}, batch=1, seq=1)
 
@@ -656,7 +657,7 @@ def _tied_block(depths):
     n = g.dim("n", width=1, base_size=32)
     h = g.stream(g.input("x", n, encoding="dense"), "stream", depth=Mono.of(depth=1))
     h = g.residual(h, g.linear(g.act(g.linear(g.linear(h, n, "A"), n, "W"), "tanh", "t"), n, "B"), "res")
-    g.loss(g.linear(h, g.dim("out", base_size=8), "head"))
+    g.loss(g.linear(h, g.dim("out", base_size=8), "head"), CROSS_ENTROPY)
     g.tie_depth("W")
     return at_measurement(g, {name: d.base_size for name, d in g.dims.items()}, depths, batch=1, seq=1)
 
@@ -723,7 +724,7 @@ def _looped(layers: int, tokens: int, width: int) -> Graph:
     n = g.dim("n", width=1, base_size=width)
     h = g.stream(g.input("x", n, encoding="dense"), "stream", depth=Mono.of(depth=1))
     h = g.residual(h, g.linear(g.act(g.linear(h, n, "W"), "tanh", "t"), n, "B"), "res")
-    g.loss(g.linear(h, g.dim("out", base_size=8), "head"))
+    g.loss(g.linear(h, g.dim("out", base_size=8), "head"), CROSS_ENTROPY)
     g.tie_depth("W")
     return at_measurement(g, {name: dim.base_size for name, dim in g.dims.items()}, {"stream": layers}, batch=1,
                           seq=tokens)
@@ -814,7 +815,7 @@ def _conditioned(layers: int, tokens: int) -> Graph:
     h = g.stream(x, "stream", depth=Mono.of(depth=1))
     mixed = g.add(g.add(g.linear(h, n, "W"), g.linear(c, n, "P"), "wp"), g.linear(ids, n, "K"), "mixed")
     h = g.residual(h, g.act(mixed, "tanh", "t"), "res")
-    g.loss(g.linear(h, g.dim("out", base_size=8), "head"))
+    g.loss(g.linear(h, g.dim("out", base_size=8), "head"), CROSS_ENTROPY)
     g.tie_depth("W", "P", "K")
     return at_measurement(g, {name: dim.base_size for name, dim in g.dims.items()}, {"stream": layers}, batch=1,
                           seq=tokens)
@@ -850,7 +851,7 @@ def _fed(feed, zero_writes: bool = False, layers: int = 4, tokens: int = 8) -> G
     h = g.stream(x, "stream", depth=Mono.of(depth=1))
     mixed = g.add(g.linear(h, n, "W"), g.linear(feed(g, c), n, "P"), "mixed")
     h = g.residual(h, g.linear(g.act(mixed, "tanh", "t"), n, "B", zero_init=zero_writes), "res")
-    g.loss(g.linear(h, g.dim("out", base_size=8), "head"))
+    g.loss(g.linear(h, g.dim("out", base_size=8), "head"), CROSS_ENTROPY)
     g.tie_depth("W", "P", *(name for name in g.params if name.startswith("tied_")))
     return at_measurement(g, {name: dim.base_size for name, dim in g.dims.items()}, {"stream": layers}, batch=1,
                           seq=tokens)
@@ -999,7 +1000,7 @@ def _mixed_uses(layers: int, tokens: int) -> Graph:
     h = g.stream(x, "stream", depth=Mono.of(depth=1))
     mixed = g.add(g.linear(h, n, "W"), g.linear(g.linear(c, n, "U"), n, "W_c", shared="W"), "mixed")
     h = g.residual(h, g.linear(g.act(mixed, "tanh", "t"), n, "B", zero_init=True), "res")
-    g.loss(g.linear(h, g.dim("out", base_size=8), "head"))
+    g.loss(g.linear(h, g.dim("out", base_size=8), "head"), CROSS_ENTROPY)
     g.tie_depth("W")
     return at_measurement(g, {name: dim.base_size for name, dim in g.dims.items()}, {"stream": layers}, batch=1,
                           seq=tokens)
@@ -1072,7 +1073,7 @@ def _overlapping_streams():
     inner = g.stream(outer, "inner", depth=Mono.of(inner_depth=1))
     h = g.act(g.linear(inner, n, "W"), "tanh", "h")
     h = g.residual(outer, g.residual(inner, h, "inner_res"), "outer_res")
-    g.loss(g.linear(h, g.dim("out", base_size=8), "head"))
+    g.loss(g.linear(h, g.dim("out", base_size=8), "head"), CROSS_ENTROPY)
     g.tie_depth("W")
     g.freeze("head")
     depths = {"outer": 1, "inner": 1}

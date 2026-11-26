@@ -33,6 +33,7 @@ backward sum over the members and their sign-update P_eff read.
 """
 from __future__ import annotations
 
+from ..objectives import CROSS_ENTROPY
 import functools
 import math
 import sys
@@ -1019,5 +1020,5 @@ def moe_block(router: str = "sigmoid", shared_act: str | None = "silu", normaliz
         shared = g.linear(g.act(g.linear(x, shared_ff, "W_shared_up"), shared_act, "shared_h"), d, "W_shared_down")
         routed = g.add(routed, shared, "moe")
     h = g.add(h, routed, "res")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g

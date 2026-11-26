@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from tensor_engine.objectives import CROSS_ENTROPY
 import copy
 import math
 from dataclasses import replace
@@ -388,7 +389,7 @@ def _cached_engine(key):
     axes = dict(key[7])
     batch, tokens = key[8]
     traced = trace(builder, example, None, {"idx": "BT"}, axes=axes,
-                   scale_bases={"batch": batch, "tokens": tokens})
+                   scale_bases={"batch": batch, "tokens": tokens}, objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
     return traced, derivation, parameterize(derivation, ADAM, MultiplierFree(), training=engine_training(derivation))
 

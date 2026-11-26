@@ -2074,6 +2074,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `generate`: base × F(scale) / F(reference)); init, gauge multipliers, factors and op constants at the traced build.
   An envelope whose branches move apart is refused (`exponents.moved`; hourglass merge init: 1/4 traced at A vs the
   old 1 × 1/16 via proxy B, `tests/test_trace_reference.py`).
+- **Loss objective (2026-11-25).** `Graph.loss(t, Objective)` / `trace(objective=)`: the law (cross-entropy, MSE, the
+  traced value, or a supplied cotangent law) and the reductions over features, positions and batch, traced from the
+  module (a batch mean or sum folds into it) or declared, never defaulted. The seed (`objectives.seed`) and law reach
+  the derivation, `sde` (a batch sum scales A and the noise), validation, first-step constants (MSE's moments and
+  curvature), certificates and the TP limit; kappa refuses any other than a cross-entropy at seed one
+  (`tests/test_objectives.py`).
 - **Adam eps along batch / duration (2026-11-23).** An emitted eps states its response (`co-scaled eps`,
   `dominant eps`, generated from the grade records: lr * eps^p, p = -1/2 for eps on g^2); Complete(d)P's eps
   recorded as a differing assumption (Malladi's rule with kappa = m_B/m_D; theorem in

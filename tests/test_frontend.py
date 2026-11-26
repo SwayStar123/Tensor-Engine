@@ -16,6 +16,7 @@ from torch import nn
 import torch.nn.utils.parametrize as parametrize
 
 from tensor_engine.parameterization import coefficient_premises
+from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine import ADAM, MUON, SGD, format_table, Mono, Sphere, derive, derive_for, lint, parameterize
 from tensor_engine import rule_memo
 from tensor_engine.exponents import ONE, mono_min
@@ -75,7 +76,8 @@ def test_equal_feature_dimensions_count_unmatched_gain_occurrence_as_a_use():
 
     example = lambda m: (torch.randn(m.batch, m.seq, m.gain.numel(), m.gain.numel()),)  # noqa: E731
     traced = trace(Gain, example, widths=None,
-                   axes={"width": (2, 4), "batch": (2, 6), "seq": (3, 12)}, layouts={"x": "BTFF"})
+                   axes={"width": (2, 4), "batch": (2, 6), "seq": (3, 12)}, layouts={"x": "BTFF"},
+                   objective=CROSS_ENTROPY)
     op = next(op for op in traced.graph.ops if op.param is traced.graph.params["gain"])
     assert op.attrs["uses"] == Mono.of(batch=1, seq=1, width=1)
     assert param_geometry(traced.graph)["gain"].uses == Mono.of(batch=1, seq=1, width=1)
@@ -111,7 +113,7 @@ def test_unbind_fixed_feature_axis_executes_exactly():
             q, k, v = packed.permute(2, 0, 3, 1, 4).unbind(0)
             return (q + k + v).transpose(1, 2).reshape(batch, tokens, width)
 
-    trace(Packed, lambda m: (torch.randn(2, 4, m.qkv.in_features),), (8, 16), {"x": "BTF"})
+    trace(Packed, lambda m: (torch.randn(2, 4, m.qkv.in_features),), (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
 
 
 @pytest.mark.parametrize("dim", [2, -1])
@@ -146,7 +148,7 @@ class _SplitHeads(nn.Module):
 
 def _split_rules(pieces, operation, batch):
     traced = trace(lambda width: _SplitHeads(width, pieces, operation),
-                   lambda m: (torch.randn(batch, m.fused.in_features),), (8, 16), {"x": "BF"})
+                   lambda m: (torch.randn(batch, m.fused.in_features),), (8, 16), {"x": "BF"}, objective=CROSS_ENTROPY)
     return format_table(parameterize(derive_for(traced.graph, ADAM), ADAM))
 
 
@@ -212,7 +214,7 @@ def test_position_index_first_step_matches_the_executed_step(positions):
         def forward(self, x):
             return self.output(torch.tanh(self.inp(x))[:, positions, :])
 
-    traced = trace(Selection, lambda m: (torch.ones(2, 4, 6),), (8, 16), {"x": "BTF"})
+    traced = trace(Selection, lambda m: (torch.ones(2, 4, 6),), (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     sc = predict(traced.graph, ADAM, base, {}, 4, 4)
     check(sc, measure(traced.graph, ADAM, base, {}, 4, 4, 200), {"inp.weight", "output.weight"}, 0.15)
@@ -412,7 +414,7 @@ def test_batch_norm_modes_match_module_or_reject(case, training, statistics):
         width = model.norm.num_features
         return (torch.randn(4, *positions, width) if layout == "BTF" else torch.randn(4, width, *positions),)
 
-    traced = trace(BatchNorm, example, (8, 16), {"x": layout})
+    traced = trace(BatchNorm, example, (8, 16), {"x": layout}, objective=CROSS_ENTROPY)
     model = BatchNorm(8)
     _assert_traced_input_gradient(traced, model, example(model))
 
@@ -514,7 +516,7 @@ def test_batch_norm_native_reduction_matches_through_residual_stack():
                 x = x + torch.relu(norm(conv(x)))
             return x
 
-    trace(ResidualNorms, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"})
+    trace(ResidualNorms, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"}, objective=CROSS_ENTROPY)
 
 
 def test_probe_reports_effective_positions_without_fitting_an_exponent():
@@ -534,7 +536,7 @@ def test_probe_reports_effective_positions_without_fitting_an_exponent():
     def loss(output):
         return (output * torch.eye(output.shape[1], output.shape[2])[None]).sum()
 
-    traced = trace(RepeatedPositions, example, (4, 8), {"x": "BTF"}, probe_loss=loss)
+    traced = trace(RepeatedPositions, example, (4, 8), {"x": "BTF"}, probe_loss=loss, objective=CROSS_ENTROPY)
     op = next(op for op in traced.graph.ops if op.kind == "linear")
     assert op.attrs["probed_effective_positions"].joint[0] == pytest.approx((1.0, 1.0, 1.0))
     assert op.attrs["probed_effective_positions"].joint[1] == pytest.approx((4.0, 8.0, 16.0))
@@ -570,7 +572,8 @@ def test_frontend_sets_hard_parameter_uses_from_batch_and_positions(widths):
             return self.proj(x)
 
     traced = trace(Projection, lambda m: (torch.ones(m.batch, m.seq, m.proj.in_features),), widths=None,
-                   axes={"width": widths, "batch": (2, 4), "seq": (3, 12)}, layouts={"x": "BTF"})
+                   axes={"width": widths, "batch": (2, 4), "seq": (3, 12)}, layouts={"x": "BTF"},
+                   objective=CROSS_ENTROPY)
     op = next(op for op in traced.graph.ops if op.kind == "linear")
     assert op.attrs["uses"] == Mono.of(batch=1, seq=1)
     assert op.attrs["positions"] == Mono()
@@ -594,7 +597,7 @@ def test_partial_feature_parameters_count_each_broadcast_feature_axis():
     example = lambda m: (torch.randn(2, 3, m.head_a, m.head_b, m.norm.normalized_shape[0]),)  # noqa: E731
     traced = trace(Model, example, widths=None,
                    axes={"width": (4, 8), "head_a": (2, 4), "head_b": (3, 9)},
-                   layouts={"x": "BTFFF"})
+                   layouts={"x": "BTFFF"}, objective=CROSS_ENTROPY)
     expected = Mono.of(head_a=1, head_b=1)
     for name in ("norm.weight", "norm.bias", "gain", "bias"):
         op = next(op for op in traced.graph.ops if op.param is traced.graph.params[name])
@@ -689,7 +692,7 @@ def test_grouped_linear_hard_uses_follow_batch_and_positions(batched, widths):
     layout = "BTFF" if batched else "BTF"
     traced = trace(Projection, example, widths=None,
                    axes={"width": widths, "groups": (2, 6), "batch": (2, 4), "seq": (3, 12)},
-                   layouts={"x": layout})
+                   layouts={"x": layout}, objective=CROSS_ENTROPY)
     op = next(op for op in traced.graph.ops if op.kind == "grouped")
     expected = Mono.of(batch=1, seq=1)
     assert op.attrs["uses"] == expected
@@ -716,7 +719,8 @@ def test_traced_elementwise_parameter_owners_record_hard_uses():
             return torch.lerp(y, x, self.blend)
 
     traced = trace(Owners, lambda m: (torch.randn(m.batch, m.seq, m.gain.numel()),), widths=None,
-                   axes={"width": (4, 8), "batch": (2, 4), "seq": (3, 12)}, layouts={"x": "BTF"})
+                   axes={"width": (4, 8), "batch": (2, 4), "seq": (3, 12)}, layouts={"x": "BTF"},
+                   objective=CROSS_ENTROPY)
     expected = {
         "proj.weight": "linear",
         "proj.bias": "bias",
@@ -745,7 +749,7 @@ def test_probe_handles_a_biased_linear_executed_output():
             return self.proj(x)
 
     traced = trace(Biased, lambda m: (torch.ones(2, 3, m.proj.in_features),), (4, 8), {"x": "BTF"},
-                   probe_loss=lambda y: y.sum())
+                   probe_loss=lambda y: y.sum(), objective=CROSS_ENTROPY)
     op = next(op for op in traced.graph.ops if op.kind == "linear")
     assert op.attrs["probed_effective_positions"].joint[0] == pytest.approx((1.0, 1.0, 1.0))
 
@@ -761,7 +765,7 @@ def test_probe_accepts_finite_non_power_law_diagnostics():
 
     torch.manual_seed(7)
     traced = trace(Projection, lambda m: (torch.randn(2, 5, m.proj.in_features),), (8, 16), {"x": "BTF"},
-                   probe_loss=lambda y: y.square().sum())
+                   probe_loss=lambda y: y.square().sum(), objective=CROSS_ENTROPY)
     measured = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
     assert all(math.isfinite(value) for action in measured.joint for value in action)
 
@@ -777,7 +781,7 @@ def test_probe_sums_shared_parameter_uses_before_measuring(sign):
             return self.proj(x) + sign * self.proj(x)
 
     traced = trace(Shared, lambda m: (torch.ones(2, 3, m.proj.in_features),), (4, 8), {"x": "BTF"},
-                   probe_loss=lambda y: y.sum())
+                   probe_loss=lambda y: y.sum(), objective=CROSS_ENTROPY)
     report = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
     for first, second in zip(report.uses[0], report.uses[1]):
         assert first == pytest.approx(second)
@@ -813,7 +817,7 @@ def test_probe_reports_hand_computed_shared_gradient_coherence(case, expected):
         return first, second
 
     traced = trace(Shared, example, (4, 8), {"first": "BTF", "second": "BTF"},
-                   probe_loss=lambda output: output.sum())
+                   probe_loss=lambda output: output.sum(), objective=CROSS_ENTROPY)
     report = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
     assert report.gradient_coherence == pytest.approx((expected, expected, expected))
     expected_energy = tuple(expected * value for value in report.diagonal_gradient_energy)
@@ -834,7 +838,7 @@ def test_probe_lookup_options_match_autograd(dtype, options, expected):
 
     ids = torch.tensor([[0, 1, 0]], dtype=dtype)
     traced = trace(Lookup, lambda _model: (ids,), (4, 8), {"ids": "BT"},
-                   probe_loss=lambda output: output.sum())
+                   probe_loss=lambda output: output.sum(), objective=CROSS_ENTROPY)
     report = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
     assert report.gradient_coherence == pytest.approx((expected, expected, expected))
 
@@ -873,7 +877,7 @@ def test_probe_preserves_exact_tied_lookup_read_cancellation():
 
     tokens = torch.arange(vocab)[None]
     traced = trace(Tied, lambda _m: (tokens,), (4, 8), {"tokens": "BT"},
-                   probe_loss=lambda output: output[1].sum() - 2 * vocab * output[0].sum())
+                   probe_loss=lambda output: output[1].sum() - 2 * vocab * output[0].sum(), objective=CROSS_ENTROPY)
     report = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
     measured_uses = [value for use in report.uses for state in use for value in state]
     assert measured_uses == pytest.approx([vocab, 1.0, vocab, 1.0, vocab, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0])
@@ -949,7 +953,7 @@ def test_probe_combines_a_reused_block_parameter():
         })
 
     traced = trace(SharedBlock, example, (2, 3), {"x": "BTF"},
-                   probe_loss=lambda y: y.square().sum())
+                   probe_loss=lambda y: y.square().sum(), objective=CROSS_ENTROPY)
     report = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
     assert report.joint[0] == pytest.approx(tuple(value["joint"][0] for value in expected))
     assert report.joint[1] == pytest.approx(tuple(value["joint"][1] for value in expected))
@@ -992,7 +996,7 @@ def test_probe_checks_joint_gradient_against_autograd(monkeypatch):
 
     with pytest.raises(FrontendError, match=r"proj\.weight.*joint use gradient differs from autograd"):
         trace(Projection, lambda m: (torch.ones(2, 3, m.proj.in_features),), (4, 8), {"x": "BTF"},
-              probe_loss=lambda y: 1e-7 * y.sum())
+              probe_loss=lambda y: 1e-7 * y.sum(), objective=CROSS_ENTROPY)
 
 
 def test_probe_rejects_nonfinite_derived_diagnostic(monkeypatch):
@@ -1015,7 +1019,7 @@ def test_probe_rejects_nonfinite_derived_diagnostic(monkeypatch):
 
     with pytest.raises(FrontendError, match=r"proj\.weight.*derived gradient diagnostic is non-finite"):
         trace(Projection, lambda m: (torch.ones(2, 3, m.proj.in_features),), (4, 8), {"x": "BTF"},
-              probe_loss=lambda y: y.sum())
+              probe_loss=lambda y: y.sum(), objective=CROSS_ENTROPY)
 
 
 def test_probe_rejects_large_finite_values_that_overflow_a_reduction():
@@ -1030,7 +1034,7 @@ def test_probe_rejects_large_finite_values_that_overflow_a_reduction():
 
     with pytest.raises(FrontendError, match=r"proj\.weight.*diagonal gradient energy is non-finite"):
         trace(Projection, lambda m: (torch.full((1, 1, m.proj.in_features), 1e308, dtype=torch.float64),),
-              (1, 2), {"x": "BTF"}, probe_loss=lambda y: y.sum())
+              (1, 2), {"x": "BTF"}, probe_loss=lambda y: y.sum(), objective=CROSS_ENTROPY)
 
 
 def test_probe_rejects_a_nondense_layout_with_the_missing_rule():
@@ -1044,7 +1048,7 @@ def test_probe_rejects_a_nondense_layout_with_the_missing_rule():
 
     with pytest.raises(FrontendError, match=r"conv.*weight.*missing joint-gradient rule.*non-dense"):
         trace(Convolution, lambda m: (torch.ones(2, m.conv.in_channels, 5, 5),), (4, 8), {"x": "BCSS"},
-              probe_loss=lambda y: y.sum())
+              probe_loss=lambda y: y.sum(), objective=CROSS_ENTROPY)
 
 
 def test_backward_action_positions_changes_the_transposed_derivation():
@@ -1059,7 +1063,7 @@ def test_backward_action_positions_changes_the_transposed_derivation():
             return self.second(self.first(x))
 
     traced = trace(Projection, lambda m: (torch.ones(1, m.first.in_features, m.first.in_features),),
-                   (4, 8), {"x": "BTF"})
+                   (4, 8), {"x": "BTF"}, objective=CROSS_ENTROPY)
     op = next(op for op in traced.graph.ops if op.kind == "linear" and op.param.name == "second.weight")
     baseline = derive_for(traced.graph, ADAM)
     op.attrs["backward_action_positions"] = Mono.of(width=1)
@@ -1081,7 +1085,7 @@ def test_functional_layer_norm_and_position_selection_execute_exactly(selection)
             x = F.layer_norm(self.proj(x), (self.weight.shape[0],), self.weight, self.bias, 2e-5)
             return x[:, selection, :]
 
-    traced = trace(NormLast, lambda m: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
+    traced = trace(NormLast, lambda m: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
     norm = next(op for op in traced.graph.ops if op.kind == "norm")
     assert norm.attrs["norm_kind"] == "layer"
     assert norm.attrs["eps"] == 2e-5
@@ -1111,7 +1115,8 @@ def test_multihead_attention_need_weights_false(batch_first, widths):
 
     layout = "BTF" if batch_first else "TBF"
     traced = trace(Attention, example, widths=None,
-                   axes={"width": widths, "batch": (2, 4), "seq": (3, 12)}, layouts={"x": layout})
+                   axes={"width": widths, "batch": (2, 4), "seq": (3, 12)}, layouts={"x": layout},
+                   objective=CROSS_ENTROPY)
     # x's features grow: q, k and v of it meet across the keys through a Gram the data law sets (an upper bound)
     assert [issue.split(" across ")[0] for issue in derive(traced.graph).issues] == [
         "attn_attended: attend reads attn_probs and attn_v_heads"]
@@ -1143,7 +1148,7 @@ def test_multihead_cross_attention_returns_per_head_weights(batch_first):
         return torch.randn(query_length, 2, width), torch.randn(source_length, 2, width)
 
     layouts = {"query": "BTF", "source": "BTF"} if batch_first else {"query": "TBF", "source": "TBF"}
-    traced = trace(Attention, example, (8, 16), layouts)
+    traced = trace(Attention, example, (8, 16), layouts, objective=CROSS_ENTROPY)
     for width in (8, 16):
         model = Attention(width)
         for query_length, source_length in ((3, 5), (4, 7)):
@@ -1212,7 +1217,7 @@ def test_multihead_attention_appended_key_value_positions_execute(option, append
         return torch.randn(shape(query_len)), torch.randn(shape(source_len))
 
     layout = "BTF" if batch_first else "TBF"
-    traced = trace(Attention, example, (8, 16), {"q": layout, "source": layout})
+    traced = trace(Attention, example, (8, 16), {"q": layout, "source": layout}, objective=CROSS_ENTROPY)
     for width in (8, 16):
         model = Attention(width)
         inputs = example(model, 4, 6)
@@ -1319,7 +1324,8 @@ def test_multihead_attention_separate_projections_execute_with_packed_bias(batch
                 torch.randn(*shapes[2], model.attn.vdim))
 
     layout = "BTF" if batch_first else "TBF"
-    traced = trace(Attention, example, (8, 16), {name: layout for name in ("query", "key", "value")})
+    traced = trace(Attention, example, (8, 16), {name: layout for name in ("query", "key", "value")},
+                   objective=CROSS_ENTROPY)
     projection_inputs = {
         op.param.name: op.param.in_dims[0]
         for op in traced.graph.ops if op.param is not None and op.param.name.endswith("_proj_weight")
@@ -1371,9 +1377,9 @@ def test_shape_assert_uses_export_fallback_and_matches_fx_graph():
 
     example = lambda m: (torch.randn(2, 3, 4),)  # noqa: E731
     torch.manual_seed(3)
-    exported = trace(AssertLength, example, (8, 16), {"x": "BTF"})
+    exported = trace(AssertLength, example, (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
     torch.manual_seed(3)
-    symbolic = trace(lambda width: AssertLength(width, False), example, (8, 16), {"x": "BTF"})
+    symbolic = trace(lambda width: AssertLength(width, False), example, (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
     def structure(traced):
         return [(op.kind, tuple(x.name for x in op.inputs), op.output.name,
                  tuple(dim.name for dim in op.output.dims), None if op.param is None else op.param.name,
@@ -1433,8 +1439,8 @@ class ParameterMath(nn.Module):
         return self.fc(x) * gain
 
 
-def rules_for(build, example, layouts, free=None, check=True):
-    t = trace(build, example, (32, 64), layouts, free, check=check)
+def rules_for(build, example, layouts, free=None, check=True, objective=None):
+    t = trace(build, example, (32, 64), layouts, free, check=check, objective=objective)
     d = derive(t.graph, optimizer=ADAM)
     return t, d, parameterize(d, ADAM)
 
@@ -1500,16 +1506,18 @@ def test_graph_check_compares_every_returned_tensor_and_gradient():
             return (h, o) if self.returns == "reversed" else (o, h)
 
     example = lambda m: (torch.randn(2, 8),)
-    traced = trace(MultipleOutputs, example, (16, 32), {"x": "BF"})
+    traced = trace(MultipleOutputs, example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
     assert len(traced.graph.return_inputs) == 2
     assert len(traced.graph.loss_inputs) == 1
     rules = parameterize(derive(traced.graph), ADAM)
-    single = trace(lambda width: MultipleOutputs(width, "single"), example, (16, 32), {"x": "BF"})
+    single = trace(lambda width: MultipleOutputs(width, "single"), example, (16, 32), {"x": "BF"},
+                   objective=CROSS_ENTROPY)
     single_rules = parameterize(derive(single.graph), ADAM)
     assert rules == single_rules
     assert rules["o.weight"].init_std == n(-1)
     assert rules["fc.weight"].eps == n(-1)
-    reversed_trace = trace(lambda width: MultipleOutputs(width, "reversed"), example, (16, 32), {"x": "BF"})
+    reversed_trace = trace(lambda width: MultipleOutputs(width, "reversed"), example, (16, 32), {"x": "BF"},
+                           objective=CROSS_ENTROPY)
     assert derive(reversed_trace.graph).issues == ["parameter o.weight does not reach the loss"]
 
 
@@ -1539,7 +1547,7 @@ def test_graph_check_detects_corruption_confined_to_second_output(monkeypatch, c
 
     message = "output differs" if corruption == "value" else "parameter gradient differs for 'second.weight'"
     with pytest.raises(FrontendError, match=message):
-        trace(SeparateOutputs, lambda m: (torch.randn(2, 3),), (4, 8), {"x": "BF"})
+        trace(SeparateOutputs, lambda m: (torch.randn(2, 3),), (4, 8), {"x": "BF"}, objective=CROSS_ENTROPY)
 
 
 def test_graph_check_preserves_rng_training_flags_and_gradients():
@@ -1558,11 +1566,11 @@ def test_graph_check_preserves_rng_training_flags_and_gradients():
             return self.dropout(self.fc(x))
 
     torch.manual_seed(41)
-    trace(State, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"}, check=False)
+    trace(State, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"}, check=False, objective=CROSS_ENTROPY)
     unchecked_state = torch.random.get_rng_state().clone()
     built.clear()
     torch.manual_seed(41)
-    trace(State, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
+    trace(State, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
     assert torch.equal(torch.random.get_rng_state(), unchecked_state)
     assert built[0].training and not built[0].dropout.training
     assert torch.equal(built[0].fc.weight.grad, torch.ones_like(built[0].fc.weight))
@@ -1577,7 +1585,7 @@ def test_graph_check_replays_functional_dropout_in_training_mode():
         def forward(self, x):
             return F.dropout(self.fc(x), p=0.25, training=True)
 
-    trace(FunctionalDropout, lambda m: (torch.randn(3, 8),), (16, 32), {"x": "BF"})
+    trace(FunctionalDropout, lambda m: (torch.randn(3, 8),), (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
 
 
 def test_graph_check_enables_autograd_and_checks_constant_and_random_projections(monkeypatch):
@@ -1669,7 +1677,7 @@ def test_graph_check_detects_corruption_in_small_gradient_columns(monkeypatch, i
         return (x,)
 
     with pytest.raises(FrontendError, match="parameter gradient differs"):
-        trace(Linear, example, (16, 32), {"x": "BF"})
+        trace(Linear, example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
 
 
 @pytest.mark.parametrize("input_scale", [1e-4, 1e-8, 1e-10])
@@ -1712,7 +1720,7 @@ def test_learned_scalar_skip_uses_gain_and_preserves_parameter_storage(stored_sh
             return x + self.alpha * self.proj(x)
 
     example = lambda m: (torch.randn(2, 3, m.proj.in_features),)  # noqa: E731
-    traced = trace(Block, example, (4, 8), {"x": "BTF"})
+    traced = trace(Block, example, (4, 8), {"x": "BTF"}, objective=CROSS_ENTROPY)
     gain = next(op for op in traced.graph.ops if op.kind == "gain")
     assert gain.param is traced.graph.params["alpha"]
     assert any(op.kind == "add" and gain.output in op.inputs for op in traced.graph.ops)
@@ -1859,7 +1867,7 @@ def test_graph_check_maps_multiple_integer_placeholders():
             return self.a(left) + self.b(right)
 
     trace(TwoIds, lambda m: (torch.randint(0, 11, (2, 3)), torch.randint(0, 13, (2, 3))),
-          (16, 32), {"left": "BT", "right": "BT"})
+          (16, 32), {"left": "BT", "right": "BT"}, objective=CROSS_ENTROPY)
 
 
 def test_graph_check_can_be_explicitly_disabled(monkeypatch):
@@ -1871,12 +1879,13 @@ def test_graph_check_can_be_explicitly_disabled(monkeypatch):
 
 def test_parameter_only_math_is_explicit():
     example = lambda m: (torch.randn(2, 8),)  # noqa: E731
-    traced = trace(lambda width: ParameterMath(width, "sqrt"), example, (16, 32), {"x": "BF"})
+    traced = trace(lambda width: ParameterMath(width, "sqrt"), example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
     assert "a" in traced.graph.params
-    squared = trace(lambda width: ParameterMath(width, "square"), example, (16, 32), {"x": "BF"})
+    squared = trace(lambda width: ParameterMath(width, "square"), example, (16, 32), {"x": "BF"},
+                    objective=CROSS_ENTROPY)
     assert "a" in squared.graph.fixed_inits
     with pytest.raises(FrontendError, match=r"parameters \['a', 'b'\]"):
-        trace(lambda width: ParameterMath(width, "sum"), example, (16, 32), {"x": "BF"})
+        trace(lambda width: ParameterMath(width, "sum"), example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
 
 
 @pytest.mark.parametrize("caller_mode", [torch.enable_grad, torch.no_grad, torch.inference_mode])
@@ -1893,7 +1902,8 @@ def test_parameter_map_changes_predicted_gain_value_and_gradient_law(caller_mode
         def forward(self, x):
             return x * self.gain.square()
 
-    traced = trace(SquaredGain, lambda m: (torch.randn(2, m.gain.numel()),), (4, 8), {"x": "BF"})
+    traced = trace(SquaredGain, lambda m: (torch.randn(2, m.gain.numel()),), (4, 8), {"x": "BF"},
+                   objective=CROSS_ENTROPY)
     op = next(op for op in traced.graph.ops if op.kind == "gain")
     ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4,
                           multiplier=lambda operation: 3.0)
@@ -1958,7 +1968,7 @@ def test_mapped_norm_and_default_epsilon_use_execution_initialization_and_dtype(
             return F.rms_norm(x, (x.shape[-1],), self.gain.square(), eps=None)
 
     traced = trace(SquaredNormGain, lambda m: (torch.randn(2, m.gain.numel()),),
-                   (4, 8), {"x": "BF"})
+                   (4, 8), {"x": "BF"}, objective=CROSS_ENTROPY)
     op = next(op for op in traced.graph.ops if op.kind == "norm")
     ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4,
                           multiplier=lambda operation: 3.0, dtype=torch.float64)
@@ -1989,9 +1999,9 @@ def test_parameter_detachment_and_value_maps_are_per_use():
             return h * self.gain + h * self.gain.detach()
 
     example = lambda m: (torch.randn(2, 8),)
-    detached = trace(lambda width: PerUse(width), example, (16, 32), {"x": "BF"})
+    detached = trace(lambda width: PerUse(width), example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
     assert detached.graph.params["gain"].trainable
-    trace(lambda width: PerUse(width, mapped=True), example, (16, 32), {"x": "BF"})
+    trace(lambda width: PerUse(width, mapped=True), example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
 
 
 def test_a_parameter_read_only_detached_by_the_loss_is_not_stepped():
@@ -2005,7 +2015,7 @@ def test_a_parameter_read_only_detached_by_the_loss_is_not_stepped():
             h = self.fc(x)
             return h * self.gain.detach(), h * self.gain
 
-    traced = trace(DetachedFirst, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
+    traced = trace(DetachedFirst, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
     derivation = derive(traced.graph)
     assert derivation.unstepped == {"gain": ()}         # cut by structure alone: zero in any arithmetic
     assert derivation.params["gain"].mu is None and derivation.params["gain"].grad is None
@@ -2119,7 +2129,8 @@ def test_graph_model_executes_parameter_map_chains_after_perturbation():
             return h * self.gain.sqrt() + h * self.gain.square()
 
     example = lambda m: (torch.randn(2, 8),)  # noqa: E731
-    traced = trace(lambda width: ParameterMath(width, "square"), example, (16, 32), {"x": "BF"})
+    traced = trace(lambda width: ParameterMath(width, "square"), example, (16, 32), {"x": "BF"},
+                   objective=CROSS_ENTROPY)
     model = ParameterMath(16, "square")
     engine, _ = _build_check_graph(traced, model)
     with torch.no_grad():
@@ -2130,7 +2141,7 @@ def test_graph_model_executes_parameter_map_chains_after_perturbation():
     graph_output, _ = engine(None, inputs={"x": x})
     assert torch.allclose(output, graph_output[0])
 
-    traced = trace(MappedBranches, example, (16, 32), {"x": "BF"})
+    traced = trace(MappedBranches, example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
     model = MappedBranches(16)
     engine, _ = _build_check_graph(traced, model)
     with torch.no_grad():
@@ -2201,11 +2212,11 @@ def test_parameter_operations_are_classified_structurally(operation):
         with pytest.raises(FrontendError, match="parameter view of 'weight'.*executable"):
             trace(lambda width: ParameterOperation(width, operation),
                   lambda m: (torch.randn(2, m.weight.shape[1]),),
-                  (16, 32), {"x": "BF"})
+                  (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
         return
     traced = trace(lambda width: ParameterOperation(width, operation),
                    lambda m: (torch.randn(2, m.weight.shape[1]),),
-                   (16, 32), {"x": "BF"})
+                   (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
     if operation in {"neg", "mul", "abs", "exp", "sigmoid", "softplus"}:
         assert traced.graph.fixed_inits == {"weight"}
         scales = derive_for(traced.graph, ADAM).params["weight"]
@@ -2227,7 +2238,7 @@ def test_indexed_parameter_row_executes_exactly():
         def forward(self, x):
             return x * self.table[1]
 
-    trace(Row, lambda m: (torch.randn(2, m.table.shape[1]),), (16, 32), {"x": "BF"})
+    trace(Row, lambda m: (torch.randn(2, m.table.shape[1]),), (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
 
 
 @pytest.mark.parametrize("index", [-1, -3])
@@ -2241,7 +2252,7 @@ def test_negative_indexed_parameter_row_executes_exactly_at_scaled_width(index):
             return x * self.table[index]
 
     example = lambda m: (torch.randn(2, m.table.shape[1], requires_grad=True),)  # noqa: E731
-    traced = trace(Row, example, (16, 32), {"x": "BF"})
+    traced = trace(Row, example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
     model = Row(32)
     inputs = example(model)
     gm = _symbolic_trace(model, inputs)
@@ -2261,7 +2272,7 @@ def test_floor_divided_parameter_slice_executes_exactly_at_third_width():
             return F.linear(x, self.weight[:, :self.weight.shape[1] // 3])
 
     example = lambda m: (torch.randn(2, m.weight.shape[1] // 3, requires_grad=True),)  # noqa: E731
-    traced = trace(SlicedLinear, example, (10, 20), {"x": "BF"})
+    traced = trace(SlicedLinear, example, (10, 20), {"x": "BF"}, objective=CROSS_ENTROPY)
     model = SlicedLinear(30)
     inputs = example(model)
     gm = _symbolic_trace(model, inputs)
@@ -2296,7 +2307,7 @@ def test_tensor_indexed_parameter_table_executes_exactly_at_scaled_width():
             return self.table[indices]
 
     example = lambda _m: (torch.tensor([[0, 2, 2], [4, 1, 0]]),)  # noqa: E731
-    traced = trace(Table, example, (16, 32), {"indices": "BT"})
+    traced = trace(Table, example, (16, 32), {"indices": "BT"}, objective=CROSS_ENTROPY)
     model = Table(32)
     inputs = example(model)
     gm = _symbolic_trace(model, inputs)
@@ -2316,7 +2327,7 @@ def test_single_row_parameter_table_executes_output_and_gradient_at_third_width(
             return self.table[indices]
 
     example = lambda _m: (torch.zeros((2, 3), dtype=torch.long),)  # noqa: E731
-    traced = trace(Table, example, (5, 11), {"indices": "BT"})
+    traced = trace(Table, example, (5, 11), {"indices": "BT"}, objective=CROSS_ENTROPY)
     model = Table(17)
     inputs = example(model)
     gm = _symbolic_trace(model, inputs)
@@ -2342,7 +2353,7 @@ def test_tensor_lookup_after_sliced_permuted_parameter_executes_exactly_at_scale
         half = model.table.shape[1] // 2
         return (torch.tensor([[0, half // 2, half - 1], [1, 2, 3]]),)
 
-    traced = trace(Table, example, (16, 32), {"indices": "BT"})
+    traced = trace(Table, example, (16, 32), {"indices": "BT"}, objective=CROSS_ENTROPY)
     model = Table(32)
     inputs = example(model)
     gm = _symbolic_trace(model, inputs)
@@ -2370,7 +2381,7 @@ def test_parameter_shared_between_direct_and_scaled_view_executes(view_first):
 
     example = lambda m: (torch.randn(2, m.weight.shape[1], requires_grad=True),  # noqa: E731
                          torch.randn(2, m.weight.shape[1] // 2, requires_grad=True))
-    traced = trace(Shared, example, (16, 32), {"full": "BF", "half": "BF"})
+    traced = trace(Shared, example, (16, 32), {"full": "BF", "half": "BF"}, objective=CROSS_ENTROPY)
     model = Shared(32)
     inputs = example(model)
     gm = _symbolic_trace(model, inputs)
@@ -2402,7 +2413,7 @@ def test_rectangular_transposed_parameter_view_preserves_semantic_fans_and_optim
                 torch.randn(2, model.weight.shape[1], requires_grad=True))
 
     traced = trace(Shared, example, None, {"x_a": "BF", "x_b": "BF"},
-                   axes={"a": (4, 8), "b": (6, 18)})
+                   axes={"a": (4, 8), "b": (6, 18)}, objective=CROSS_ENTROPY)
     uses = [op for op in traced.graph.ops if op.param is traced.graph.params["weight"]]
     by_input_transpose = {op.inputs[0].dims[-1].size: op.attrs["transpose"] for op in uses}
     assert by_input_transpose == {Mono.of(a=1): view_first is False, Mono.of(b=1): view_first is True}
@@ -2461,7 +2472,7 @@ def test_rectangular_keyword_permutation_parameter_view_preserves_fans_and_execu
                 torch.randn(2, model.weight.shape[1], requires_grad=True))
 
     traced = trace(Shared, example, None, {"x_a": "BF", "x_b": "BF"},
-                   axes={"a": (4, 8), "b": (6, 18)})
+                   axes={"a": (4, 8), "b": (6, 18)}, objective=CROSS_ENTROPY)
     uses = [op for op in traced.graph.ops if op.param is traced.graph.params["weight"]]
     by_input_fan = {op.inputs[0].dims[-1].size: read_fans(op) for op in uses}
     assert by_input_fan == {
@@ -2567,9 +2578,10 @@ class MatrixStackNet(nn.Module):
 
 def test_a_transposed_stack_loads_and_groups_every_block_through_its_engine_name():
     build = lambda width, depth: MatrixStackNet(width, depth)  # noqa: E731
-    traced = trace(build, lambda m: (torch.randn(2, 4),), None, {"x": "BF"}, axes={"width": (4, 8), "depth": (1, 2)})
+    traced = trace(build, lambda m: (torch.randn(2, 4),), None, {"x": "BF"}, axes={"width": (4, 8), "depth": (1, 2)},
+                   objective=CROSS_ENTROPY)
     direct = trace(lambda width, depth: MatrixStackNet(width, depth, False), lambda m: (torch.randn(2, 4),), None,
-                   {"x": "BF"}, axes={"width": (4, 8), "depth": (1, 2)})
+                   {"x": "BF"}, axes={"width": (4, 8), "depth": (1, 2)}, objective=CROSS_ENTROPY)
     assert traced.transposed == {"blocks.0.up", "blocks.0.down"}
     assert direct.transposed == set()
     model = MatrixStackNet(8, 3)
@@ -2736,7 +2748,7 @@ def test_parameter_shared_between_bare_embedding_and_sliced_linear_executes_exac
         return (torch.tensor([[0, 1, model.weight.shape[0] - 1], [2, 3, 4]]),
                 torch.randn(2, model.weight.shape[1] // 2, requires_grad=True))
 
-    traced = trace(Shared, example, (16, 32), {"ids": "BT", "x": "BF"})
+    traced = trace(Shared, example, (16, 32), {"ids": "BT", "x": "BF"}, objective=CROSS_ENTROPY)
     model = Shared(32)
     inputs = example(model)
     gm = _symbolic_trace(model, inputs)
@@ -2763,7 +2775,7 @@ def test_shared_embedding_and_linear_preserve_owner_storage_orientation(embeddin
                 torch.randn(2, model.weight.shape[1], requires_grad=True))
 
     traced = trace(Shared, example, None, {"ids": "BT", "x": "BF"},
-                   axes={"a": (6, 12), "b": (8, 24)})
+                   axes={"a": (6, 12), "b": (8, 24)}, objective=CROSS_ENTROPY)
     model = Shared(12, 24)
     inputs = example(model)
     gm = _symbolic_trace(model, inputs)
@@ -2805,7 +2817,7 @@ def test_parameter_selector_must_scale_structurally():
 @pytest.mark.parametrize("noncontiguous", [False, True])
 def test_value_maps_after_noncontiguous_parameter_views(operation, noncontiguous):
     traced = trace(lambda width: ParameterOperation(width, operation, noncontiguous=noncontiguous),
-                   lambda m: (torch.randn(2, m.weight.shape[1]),), (16, 32), {"x": "BF"})
+                   lambda m: (torch.randn(2, m.weight.shape[1]),), (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
     assert traced.graph.fixed_inits == {"weight"}
 
 
@@ -2813,7 +2825,8 @@ def test_value_maps_after_noncontiguous_parameter_views(operation, noncontiguous
 @pytest.mark.parametrize("operation", ["sigmoid", "sqrt", "softplus"])
 def test_low_precision_regular_parameter_maps_are_probed_robustly(dtype, operation):
     traced = trace(lambda width: ParameterOperation(width, operation, dtype=dtype),
-                   lambda m: (torch.ones(2, m.weight.shape[1], dtype=dtype),), (16, 32), {"x": "BF"})
+                   lambda m: (torch.ones(2, m.weight.shape[1], dtype=dtype),), (16, 32), {"x": "BF"},
+                   objective=CROSS_ENTROPY)
     assert traced.graph.fixed_inits == {"weight"}
 
 
@@ -2826,7 +2839,7 @@ def test_random_low_precision_parameter_casts_pass_through(dtype, operation):
             model.weight.normal_()
         return model
 
-    traced = trace(build, lambda m: (torch.ones(2, m.weight.shape[1]),), (16, 32), {"x": "BF"})
+    traced = trace(build, lambda m: (torch.ones(2, m.weight.shape[1]),), (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
     assert not traced.graph.fixed_inits
     assert set(traced.graph.params) == {"weight"}
 
@@ -2893,7 +2906,7 @@ def test_cast_probing_preserves_buffers_and_recorded_values(dtype, monkeypatch):
     monkeypatch.setattr(_Recorder, "run", record_run)
     # The buffer copy is a trace-probing fixture; the IR intentionally models the parameter use, not mutation.
     traced = trace(build, lambda m: (torch.ones(2, m.weight.numel()),), (16, 32), {"x": "BF"},
-                   check=False)  # GraphModel does not execute stateful buffer mutation.
+                   check=False, objective=CROSS_ENTROPY)  # GraphModel does not execute stateful buffer mutation.
     assert not traced.graph.fixed_inits
     assert len(records) == 6          # three builds, each recorded at its dtype and in float64 (`_exact_record`)
     for model, before in models:
@@ -2919,8 +2932,9 @@ def test_parameter_probing_preserves_global_rng_state():
 def test_functional_norm_arguments_are_not_silently_changed():
     example = lambda m: (torch.randn(2, 8),)  # noqa: E731
     with pytest.raises(FrontendError, match="only p=2"):
-        trace(lambda width: FunctionalNorms(width, p=1), example, (16, 32), {"x": "BF"})
-    traced = trace(lambda width: FunctionalNorms(width, weighted=True), example, (16, 32), {"x": "BF"})
+        trace(lambda width: FunctionalNorms(width, p=1), example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
+    traced = trace(lambda width: FunctionalNorms(width, weighted=True), example, (16, 32), {"x": "BF"},
+                   objective=CROSS_ENTROPY)
     norm = next(op for op in traced.graph.ops if op.kind == "norm" and op.param is not None)
     assert norm.param.name == "weight"
 
@@ -2944,7 +2958,7 @@ def test_trailing_norm_executes_over_features_with_implicit_ir_positions(layout,
         shape = (3, model.width) if layout == "BF" else (3, 4, model.width)
         return (torch.randn(*shape),)
 
-    trace(Norm, example, (5, 9), {"x": layout}, check=True)
+    trace(Norm, example, (5, 9), {"x": layout}, check=True, objective=CROSS_ENTROPY)
 
 
 @pytest.mark.parametrize("dim", [1, 2])
@@ -2982,7 +2996,7 @@ def test_traced_l2_prediction_matches_execution_at_a_scaled_position_count(dim):
             return F.normalize(self.projection(x), dim=dim)
 
     traced = trace(Projected, lambda m: (torch.randn(2, m.position, 3),), None, {"x": "BTF"},
-                   axes={"position": (4, 8)}, check=True)
+                   axes={"position": (4, 8)}, check=True, objective=CROSS_ENTROPY)
     from tensor_engine.torch_model import GraphModel, Shape
     derivation = derive_for(traced.graph, ADAM)
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
@@ -3026,7 +3040,8 @@ def test_normalize_epsilon_is_the_executed_clamp():
         def forward(self, x):
             return F.normalize(x, dim=-1, eps=50.0)
 
-    traced = trace(Clamped, lambda m: (torch.ones(2, 3, m.width),), (4, 8), {"x": "BTF"}, check=True)
+    traced = trace(Clamped, lambda m: (torch.ones(2, 3, m.width),), (4, 8), {"x": "BTF"}, check=True,
+                   objective=CROSS_ENTROPY)
     norm = next(op for op in traced.graph.ops if op.kind == "norm")
     assert norm.attrs["clamp"] and norm.attrs["eps"] == 50.0
 
@@ -3075,7 +3090,8 @@ def test_traced_counts_are_the_engine_batch_axis_and_executed_conv_pool_extents(
         def forward(self, x):
             return F.normalize(self.fc(x), dim=0)
 
-    traced = trace(Projected, lambda m: (torch.randn(2, 4, 3),), (4, 8), {"x": "BTF"}, check=True)
+    traced = trace(Projected, lambda m: (torch.randn(2, 4, 3),), (4, 8), {"x": "BTF"}, check=True,
+                   objective=CROSS_ENTROPY)
     assert next(op for op in traced.graph.ops if op.kind == "norm").attrs["over"].size == Mono.of(batch=1)
 
     class ConvPoolNorm(nn.Module):       # a pool needs a fixed position count, so it runs at a width ratio
@@ -3093,7 +3109,8 @@ def test_traced_counts_are_the_engine_batch_axis_and_executed_conv_pool_extents(
     for pool, axes, scale, height, counts in ((False, {"spatial": (8, 16)}, {"spatial": 32}, 32, [16, 6]),
                                               (True, {"width": (4, 8)}, {"width": 16}, 8, [2, 3])):
         traced = trace(lambda width=4, spatial=8: ConvPoolNorm(width, spatial, pool),
-                       lambda m: (torch.randn(2, 3, m.spatial, 12),), None, {"x": "BCHW"}, axes=axes, check=True)
+                       lambda m: (torch.randn(2, 3, m.spatial, 12),), None, {"x": "BCHW"}, axes=axes, check=True,
+                       objective=CROSS_ENTROPY)
         derivation = derive_for(traced.graph, ADAM)
         model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                            Shape(traced.base_sizes, traced.ratios(scale), {}))
@@ -3118,7 +3135,8 @@ def test_step_constants_refuse_an_input_with_several_position_axes(width):
         def forward(self, x):
             return self.linear(x)
 
-    traced = trace(Projection, lambda m: (torch.randn(2, 4, width, 3),), (8, 16), {"x": "BHWF"})
+    traced = trace(Projection, lambda m: (torch.randn(2, 4, width, 3),), (8, 16), {"x": "BHWF"},
+                   objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                        Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
@@ -3246,7 +3264,8 @@ def test_batch_norms_reduce_every_executed_axis_but_the_channel():
 
     from tensor_engine.torch_model import GraphModel, Shape
     for build, layout, shape, axes in ((Conv2dBN, "BCHW", (2, 3, 8, 8), (0, 2, 3)), (Conv1dBN, "BCT", (2, 5, 7), (0, 1))):
-        traced = trace(build, lambda _: (torch.randn(*shape),), (8, 16), {"x": layout}, check=True)
+        traced = trace(build, lambda _: (torch.randn(*shape),), (8, 16), {"x": layout}, check=True,
+                       objective=CROSS_ENTROPY)
         norm = next(op for op in traced.graph.ops if op.kind == "norm")
         assert norm.attrs["over"].axes == axes
         assert norm.attrs["over"].extents[0] == Count(Mono.of(batch=1), "batch")
@@ -3268,7 +3287,7 @@ def test_functional_rms_norm_accepts_a_constant_gain():
             x = self.fc(x)
             return F.rms_norm(x, (x.shape[-1],), self.gain)
 
-    traced = trace(ConstantGain, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
+    traced = trace(ConstantGain, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
     assert "gain" not in traced.graph.params
 
 
@@ -3345,7 +3364,7 @@ def test_grouped_convolution_dimensions_fans_and_adam_rules(groups, multiplier, 
                                                              group_scale, exponents, concrete_fans):
     build = lambda width: GroupedCNN(width, groups, multiplier)  # noqa: E731
     images = lambda m: (torch.randn(1, m.conv.in_channels, 8, 8),)  # noqa: E731
-    traced, derivation, rules = rules_for(build, images, {"x": "BCHW"})
+    traced, derivation, rules = rules_for(build, images, {"x": "BCHW"}, objective=CROSS_ENTROPY)
     param = traced.graph.params["conv.weight"]
     assert derivation.unresolved == [] and derivation.lazy() == {}
     assert (param.fan_in, param.fan_out) == (fan, fan)
@@ -3376,7 +3395,7 @@ def test_grouped_convolution_optimizer_matches_independent_member_updates(groups
 
     build = lambda width: GroupedCNN(width, groups, multiplier)  # noqa: E731
     images = lambda m: (torch.randn(1, m.conv.in_channels, 8, 8),)  # noqa: E731
-    traced = trace(build, images, (8, 16), {"x": "BCHW"})
+    traced = trace(build, images, (8, 16), {"x": "BCHW"}, objective=CROSS_ENTROPY)
     rules = parameterize(derive(traced.graph), descriptor)
     model = build(8)
     group = traced.param_groups(model, rules, {"width": 8}, 0.1, 1e-7, optimizer=descriptor, base_betas=(0.9, 0.99),
@@ -3779,8 +3798,8 @@ def test_sdpa_enable_gqa_executes_and_matches_explicit_repeat_interleave(query_h
     example = lambda model: (torch.randn(2, 5, model.blocks[0].q.in_features),)  # noqa: E731
     kwargs = {"widths": None, "layouts": {"x": "BTF"},
               "axes": {"width": (256, 512), "depth": (1, 2)}}
-    fused = trace(lambda width, depth: Model(width, depth, False), example, **kwargs)
-    explicit = trace(lambda width, depth: Model(width, depth, True), example, **kwargs)
+    fused = trace(lambda width, depth: Model(width, depth, False), example, **kwargs, objective=CROSS_ENTROPY)
+    explicit = trace(lambda width, depth: Model(width, depth, True), example, **kwargs, objective=CROSS_ENTROPY)
     fused_rules = parameterize(derive(fused.graph), ADAM)
     explicit_rules = parameterize(derive(explicit.graph), ADAM)
     same_rules(fused_rules, explicit_rules)
@@ -3800,7 +3819,7 @@ def test_sdpa_enable_gqa_broadcasts_unequal_key_value_ranks():
                              torch.randn(2, 1, 5, model.width),
                              torch.randn(1, 5, model.width))
     kwargs = {"widths": (8, 16), "layouts": {"q": "BFTF", "k": "BFTF", "v": "FTF"}}
-    trace(Attention, example, **kwargs)
+    trace(Attention, example, **kwargs, objective=CROSS_ENTROPY)
 
     q, k, v = example(Attention(8))
     actual = F.scaled_dot_product_attention(q, k, v, enable_gqa=True)
@@ -3998,7 +4017,7 @@ def test_setup_refuses_a_model_not_built_at_its_scale(setup, scenario):
 @pytest.mark.parametrize("setup", SETUPS)
 def test_setup_checks_a_mapped_parameter_at_its_stored_shape(setup):
     traced = trace(lambda width: ParameterOperation(width, "neg"), lambda m: (torch.randn(2, m.weight.shape[1]),),
-                   (16, 32), {"x": "BF"})
+                   (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
     rules = parameterize(derive(traced.graph), ADAM)
     assert len(traced.graph.params["weight"].shape) == 1        # the graph reads one row of the (n, n) storage
     SETUPS[setup](traced, ParameterOperation(64, "neg"), rules, {"width": 64})
@@ -4019,7 +4038,7 @@ class FrozenZeroBias(nn.Module):
 
 @pytest.mark.parametrize("setup", SETUPS)
 def test_setup_accepts_the_frozen_zero_the_trace_leaves_out(setup):
-    t = trace(FrozenZeroBias, lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"})
+    t = trace(FrozenZeroBias, lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"}, objective=CROSS_ENTROPY)
     assert "fc.bias" not in t.graph.params
     rules = parameterize(derive(t.graph), ADAM)
     SETUPS[setup](t, FrozenZeroBias(128), rules, {"width": 128})
@@ -4028,7 +4047,7 @@ def test_setup_accepts_the_frozen_zero_the_trace_leaves_out(setup):
 @pytest.mark.parametrize("setup", SETUPS)
 def test_setup_compares_each_dim_not_the_entries(setup):
     """Linear(64, 64) holds as many entries as the traced (128, 32) weight needs at width 128, in other dims."""
-    t = trace(TwoDims, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+    t = trace(TwoDims, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"}, objective=CROSS_ENTROPY)
     rules = parameterize(derive(t.graph), ADAM)
     SETUPS[setup](t, TwoDims(128), rules, {"width": 128})
     with pytest.raises(ValueError, match=re.escape("fc.weight: (64, 64) is not its shape at scale {'width': 128}")):
@@ -4039,7 +4058,7 @@ def test_setup_compares_each_dim_not_the_entries(setup):
 def test_setup_refuses_a_weight_stored_the_other_way_round(setup):
     """Orientation drives the optimizer's side and rows and the init's matrix view: the same dims swapped are another
     model."""
-    t = trace(TwoDims, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+    t = trace(TwoDims, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"}, objective=CROSS_ENTROPY)
     rules = parameterize(derive(t.graph), ADAM)
     with pytest.raises(ValueError, match=re.escape("fc.weight: (32, 128) is not its shape at scale {'width': 128}")):
         SETUPS[setup](t, SwappedLinear(128), rules, {"width": 128})
@@ -4204,13 +4223,13 @@ def test_setup_refuses_a_stack_depth_other_than_its_scale(setup):
 
 
 def test_inputs_carry_their_encoding():
-    t = trace(GPT, TOKENS, (32, 64), {"idx": "BT"})
+    t = trace(GPT, TOKENS, (32, 64), {"idx": "BT"}, objective=CROSS_ENTROPY)
     inputs = sorted(x.encoding for x in t.graph.tensors.values() if x.producer is None)
     assert inputs == ["one_hot", "position_index"]                     # wte(idx), wpe(torch.arange)
     # GraphModel has no spatial convolution executor; this test checks only the input encoding metadata.
     images = trace(lambda width: GroupedCNN(width, 2, 2),
                    lambda model: (torch.randn(2, model.conv.in_channels, 8, 8),),
-                   (8, 16), {"x": "BCHW"})
+                   (8, 16), {"x": "BCHW"}, objective=CROSS_ENTROPY)
     assert [x.encoding for x in images.graph.tensors.values() if x.producer is None] == ["dense"]
 
 
@@ -4331,7 +4350,7 @@ def test_fixed_attention_masks_execute_at_changed_extents(frontend, growing_wind
     else:
         build = lambda width, query, key: model_type(width, query, key, 2)
     traced = trace(build, example, widths=None, axes=axes,
-                   layouts={"query": "BTF", "memory": "BTF"})
+                   layouts={"query": "BTF", "memory": "BTF"}, objective=CROSS_ENTROPY)
 
     expected_keys = (Mono.of(window=1) if growing_window else
                      Mono.of(length=1) if visibility == "causal" else
@@ -4415,7 +4434,7 @@ def test_traced_attention_records_the_queries_that_see_each_key(route, growing_w
                         "window": Mono.of(window=1) if growing_window else Mono()}[route.split("_")[1]]
     example = lambda m: tuple(torch.randn(2, extent, m.width) for extent in m.visible.shape)  # noqa: E731
     traced = trace(lambda **config: AttendingRoute(route, **config), example, widths=None, axes=axes,
-                   layouts={"query": "BTF", "memory": "BTF"})
+                   layouts={"query": "BTF", "memory": "BTF"}, objective=CROSS_ENTROPY)
     kinds = ("contract", "softmax", "attend") + (("keymask",) if route.endswith("window") else ())
     for kind in kinds:
         assert next(op for op in traced.graph.ops if op.kind == kind).attrs["queries"] == expected, kind
@@ -4451,7 +4470,7 @@ def test_a_scale_between_a_key_mask_and_its_softmax_keeps_the_masks_counts():
             return F.softmax(scores, dim=-1) @ self.v(x)
 
     traced = trace(Scaled, lambda m: (torch.randn(2, m.length, m.q.in_features),), widths=None,
-                   axes={"width": (8, 16), "length": (4, 8)}, layouts={"x": "BTF"})
+                   axes={"width": (8, 16), "length": (4, 8)}, layouts={"x": "BTF"}, objective=CROSS_ENTROPY)
     for kind in ("softmax", "attend"):
         op = next(op for op in traced.graph.ops if op.kind == kind)
         assert (op.attrs["keys"], op.attrs["queries"]) == (Mono(), Mono()), kind
@@ -4464,7 +4483,7 @@ def test_written_cross_attention_records_the_traced_pair_counts(grown):
     axes = {"width": (8, 16), grown: (6, 12) if grown == "query" else (16, 32)}
     example = lambda m: tuple(torch.randn(2, extent, m.width) for extent in (m.query, m.key))  # noqa: E731
     traced = trace(lambda **config: WrittenCrossAttention(**config).train(), example, widths=None, axes=axes,
-                   layouts={"query": "BTF", "memory": "BTF"})
+                   layouts={"query": "BTF", "memory": "BTF"}, objective=CROSS_ENTROPY)
     for kind in ("contract", "softmax", "attend"):
         op = next(op for op in traced.graph.ops if op.kind == kind and "keys" in op.attrs)
         assert (op.attrs["keys"], op.attrs["queries"]) == (Mono.of(key=1) if grown == "key" else Mono(),
@@ -4650,9 +4669,10 @@ def test_masks_not_computed_from_runtime_input_values_pass_the_check():
     layouts = {"tokens": "BT", "extra": "BTF"}
     for how, mask in (("shape", "causal"), ("buffer", "causal"), ("stream", "none"), ("qk_norm", "none"),
                       ("cross", "none"), ("softcap", "none")):
-        traced = trace(lambda width: Attention(width, how), example, (8, 16), layouts)
+        traced = trace(lambda width: Attention(width, how), example, (8, 16), layouts, objective=CROSS_ENTROPY)
         assert next(op for op in traced.graph.ops if op.kind == "softmax").attrs["mask"] == mask
-    traced = trace(lambda width: Attention(width, "table"), example, (8, 16), layouts)     # a learned score bias
+    traced = trace(lambda width: Attention(width, "table"), example, (8, 16), layouts,
+                   objective=CROSS_ENTROPY)     # a learned score bias
     assert [op.kind for op in traced.graph.ops if op.kind in ("score_bias", "softmax")] == ["score_bias", "softmax"]
 
 
@@ -4674,11 +4694,11 @@ def test_runtime_inputs_mixed_into_a_raw_key_reject(how):
                          torch.ones(2, 4, m.proj.in_features))
     layouts = {"tokens": "BT", "memory": "BTF", "gate": "BTF"}
     if how == "raw":
-        traced = trace(RawKey, example, (8, 16), layouts)
+        traced = trace(RawKey, example, (8, 16), layouts, objective=CROSS_ENTROPY)
         assert next(op for op in traced.graph.ops if op.kind == "softmax").attrs["mask"] == "none"
         return
     with pytest.raises(FrontendError) as error:
-        trace(RawKey, example, (8, 16), layouts)
+        trace(RawKey, example, (8, 16), layouts, objective=CROSS_ENTROPY)
     assert str(error.value) == (
         "matmul: an attention mask or score bias whose values depend on the runtime inputs 'gate', 'memory' cannot be "
         "shown the same for every sequence: it needs a stated law of its per-sequence visible keys or bias (their "
@@ -4705,10 +4725,12 @@ def test_exported_two_layer_attention_walks_across_layers():
             return x
 
     example = lambda m: (torch.randn(2, 4, m.qkv[0].in_features),)  # noqa: E731
-    traced = trace(lambda width: TwoLayers(width, False), example, (8, 16), {"x": "BTF"}, use_export=True)
+    traced = trace(lambda width: TwoLayers(width, False), example, (8, 16), {"x": "BTF"}, use_export=True,
+                   objective=CROSS_ENTROPY)
     assert [op.attrs["mask"] for op in traced.graph.ops if op.kind == "softmax"] == ["none", "none"]
     with pytest.raises(FrontendError) as error:
-        trace(lambda width: TwoLayers(width, True), example, (8, 16), {"x": "BTF"}, use_export=True)
+        trace(lambda width: TwoLayers(width, True), example, (8, 16), {"x": "BTF"}, use_export=True,
+              objective=CROSS_ENTROPY)
     assert str(error.value) == f"x_value: {runtime_mask_reason(['x'])}"
 
 
@@ -4760,7 +4782,7 @@ def _causal_example(m):
 def test_rectangular_causal_attention_executes_with_shared_scaling_law(route):
     build = lambda width, length: CausalRoute(route, width, 3 * length, 5 * length)  # noqa: E731
     traced = trace(build, _causal_example, widths=None, axes={"width": (8, 16), "length": (1, 2)},
-                   layouts={"query": "BTF", "memory": "BTF"})
+                   layouts={"query": "BTF", "memory": "BTF"}, objective=CROSS_ENTROPY)
     softmax = next(op for op in traced.graph.ops if op.kind == "softmax")
     assert softmax.attrs["mask"] == "causal"
     assert softmax.attrs["keys"] == Mono.of(length=1)
@@ -4781,7 +4803,7 @@ def test_causal_attention_traces_saturated_and_independently_scaled_rows(route, 
     else:
         build, axes = lambda width, query, key: CausalRoute(route, width, query, key), {"query": (3, 6), "key": (10, 20)}  # noqa: E731
     traced = trace(build, _causal_example, widths=None, axes={"width": (8, 16), **axes},
-                   layouts={"query": "BTF", "memory": "BTF"})
+                   layouts={"query": "BTF", "memory": "BTF"}, objective=CROSS_ENTROPY)
     softmax = next(op for op in traced.graph.ops if op.kind == "softmax")
     assert softmax.attrs["mask"] == "causal"
 
@@ -4823,7 +4845,7 @@ def _projected_causal_model(query, key, own_values=True, build=None):
         return inputs + ((torch.randn(2, key * m.length, m.width),) if own_values else ())
     layouts = {"query": "BTF", "memory": "BTF"} | ({"values": "BTF"} if own_values else {})
     traced = trace(build or (ProjectedCausal if own_values else SharedProjectedCausal), example, widths=None,
-                   axes={"width": (8, 16), "length": (1, 2)}, layouts=layouts)
+                   axes={"width": (8, 16), "length": (1, 2)}, layouts=layouts, objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     shape = Shape(base, traced.ratios({"width": 8, "length": 1}), {})
@@ -4902,7 +4924,7 @@ def _window_example(m):
 
 def _window_trace(build, axes):
     return trace(build, _window_example, widths=None, axes={"width": (8, 16), **axes},
-                 layouts={"query": "BTF", "memory": "BTF"})
+                 layouts={"query": "BTF", "memory": "BTF"}, objective=CROSS_ENTROPY)
 
 
 def test_window_attention_rejects_an_empty_row_in_a_later_build():
@@ -6066,7 +6088,7 @@ def test_a_scaled_use_does_not_mutate_another_use_of_the_same_output(through_vie
             a, b = (h.view(2, -1), h.view(2, -1)) if through_views else (h, h)
             return a * (32 / self.fc.out_features) + torch.sigmoid(b)
 
-    traced, derivation, rules = rules_for(Net, lambda m: (torch.randn(2, 8),), {"x": "BF"})
+    traced, derivation, rules = rules_for(Net, lambda m: (torch.randn(2, 8),), {"x": "BF"}, objective=CROSS_ENTROPY)
     rule = rules["fc.weight"]
     assert derivation.unresolved == []
     assert (rule.init_std, rule.lr, rule.eps, rule.weight_decay) == (Mono(), Mono(), Mono(), Mono())
@@ -6081,7 +6103,7 @@ def test_a_single_scaled_use_is_fused_into_its_producer():
         def forward(self, x):
             return self.fc(x) * (32 / self.fc.out_features)
 
-    traced, derivation, rules = rules_for(Net, lambda m: (torch.randn(2, 8),), {"x": "BF"})
+    traced, derivation, rules = rules_for(Net, lambda m: (torch.randn(2, 8),), {"x": "BF"}, objective=CROSS_ENTROPY)
     assert not any(op.kind == "scale" for op in traced.graph.ops)
     rule = rules["fc.weight"]
     assert derivation.unresolved == []
@@ -6101,7 +6123,7 @@ def test_scalar_fusion_uses_the_complete_alias_closure(form):
                 return h.view(2, -1) * (32 / self.fc.out_features)
             return (h * (32 / self.fc.out_features)) * (32 / self.fc.out_features)
 
-    _, derivation, rules = rules_for(Net, lambda m: (torch.randn(2, 8),), {"x": "BF"})
+    _, derivation, rules = rules_for(Net, lambda m: (torch.randn(2, 8),), {"x": "BF"}, objective=CROSS_ENTROPY)
     assert derivation.unresolved == []
     expected = (n(1), n(1), n(-1), n(-1)) if form == "view" else (n(2), n(2), n(-2), n(-2))
     rule = rules["fc.weight"]
@@ -6200,7 +6222,7 @@ def test_export_fallback_loads_width_dependent_buffers():
 
     with pytest.raises(torch.fx.proxy.TraceError):
         torch.fx.symbolic_trace(BufferedAssert(8))
-    traced = trace(BufferedAssert, lambda _m: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
+    traced = trace(BufferedAssert, lambda _m: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
     assert next(op for op in traced.graph.ops if op.kind == "offset").attrs["buffer"] == "offset"
     assert LOADED_TABLE_ENTRIES in derive(traced.graph).stated
 
@@ -6235,9 +6257,9 @@ def test_declared_buffer_family_is_verified_against_the_recorded_table(consumer,
     example = lambda _: (torch.randn(2, 3, 4),)  # noqa: E731
     if declared == "mismatching":
         with pytest.raises(FrontendError, match="differs from its declared family"):
-            trace(Tabled, example, (8, 16), {"x": "BTF"})
+            trace(Tabled, example, (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
         return
-    traced = trace(Tabled, example, (8, 16), {"x": "BTF"})
+    traced = trace(Tabled, example, (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
     ops = [op for op in traced.graph.ops if op.kind == consumer and "buffer" in op.attrs]
     assert ops and all(op.attrs["buffer_family"] is family for op in ops)
 
@@ -6266,11 +6288,12 @@ def _tabled(families):
                                           (["table", "unread"], r"\['unread'\] are read by no traced op")])
 def test_declared_family_keys_must_be_read_module_buffers(keys, message):
     with pytest.raises(FrontendError, match=message):
-        trace(_tabled(keys), lambda _: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
+        trace(_tabled(keys), lambda _: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
 
 
 def test_family_built_per_build_is_accepted_when_it_reproduces_every_buffer():
-    traced = trace(_tabled(["table"]), lambda _: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
+    traced = trace(_tabled(["table"]), lambda _: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"},
+                   objective=CROSS_ENTROPY)
     assert any("buffer_family" in op.attrs for op in traced.graph.ops)
 
 
@@ -6314,7 +6337,7 @@ def test_combined_position_and_feature_selection_checks(selector):
         def forward(self, x):
             return self.proj(x)[:, selector, :self.h]
 
-    traced = trace(Selected, lambda _m: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
+    traced = trace(Selected, lambda _m: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
     assert not derive(traced.graph).unresolved
 
 
@@ -6383,7 +6406,7 @@ def test_functional_embedding_execution_options_check(padding_idx, scale_grad_by
                                scale_grad_by_freq=scale_grad_by_freq)
 
     tokens = torch.tensor([[0, 1, 1, 2], [1, 3, 0, 1]])
-    traced = trace(Lookup, lambda _m: (tokens,), (4, 8), {"tokens": "BT"})
+    traced = trace(Lookup, lambda _m: (tokens,), (4, 8), {"tokens": "BT"}, objective=CROSS_ENTROPY)
     assert not derive(traced.graph).unresolved
 
 
@@ -6406,7 +6429,7 @@ def test_functional_parameter_uses_preserve_detachment(kind):
             return F.linear(x, weight, bias)
 
     example = lambda m: (torch.randn(2, 3, m.weight.shape[1]), torch.tensor([[0, 1, 2], [3, 4, 5]]))  # noqa: E731
-    traced = trace(UsesParameter, example, (4, 8), {"x": "BTF", "tokens": "BT"})
+    traced = trace(UsesParameter, example, (4, 8), {"x": "BTF", "tokens": "BT"}, objective=CROSS_ENTROPY)
     detached = [op for op in traced.graph.ops if op.attrs.get("parameter_detached")]
     expected = {"linear_weight": "weight", "linear_bias": "bias", "embedding_weight": "weight",
                 "layer_norm_bias": "norm_bias"}[kind]
@@ -6447,7 +6470,7 @@ def test_frozen_zero_functional_linear_bias_does_not_detach_weight():
         def forward(self, x):
             return F.linear(x, self.weight, self.bias.detach())
 
-    trace(Linear, lambda _m: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"})
+    trace(Linear, lambda _m: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"}, objective=CROSS_ENTROPY)
 
 
 # 2 x 3 + 2 x 3 uses at the base growing along the ray, which fixes the fans (the vocab, the base width): the smaller
@@ -6497,7 +6520,7 @@ def test_conv2d_executes_with_recorded_spatial_attributes(groups):
         def forward(self, x):
             return self.conv(x)
 
-    traced = trace(Convolution, lambda _m: (torch.randn(2, 4, 9, 10),), (4, 8), {"x": "BCHW"})
+    traced = trace(Convolution, lambda _m: (torch.randn(2, 4, 9, 10),), (4, 8), {"x": "BCHW"}, objective=CROSS_ENTROPY)
     convolution = next(op for op in traced.graph.ops if "kernel" in op.attrs)
     expected = {"kernel_size": (2, 3), "stride": (2, 1), "padding": (1, 0), "dilation": (1, 2)}
     if groups != 1:
@@ -6544,7 +6567,7 @@ def test_spatial_unfold_executes_with_dynamic_extent_lineage(functional):
 
     example = lambda model: (torch.randn(2, 3, model.height, 10, requires_grad=True),)  # noqa: E731
     traced = trace(lambda width, height: Windows(width, height), example, None, {"x": "BCHW"},
-                   axes={"width": (4, 8), "height": (7, 9)}, check=True)
+                   axes={"width": (4, 8), "height": (7, 9)}, check=True, objective=CROSS_ENTROPY)
     gather = next(op for op in traced.graph.ops if op.kind == "unfold")
     assert gather.attrs["unfold"] == {
         "kind": "spatial", "kernel_size": (2, 3), "dilation": (1, 2),
@@ -6565,7 +6588,7 @@ def test_tensor_unfold_executes_and_tracks_window_as_fixed_features():
 
     example = lambda model: (torch.randn(2, model.length, 3, requires_grad=True),)  # noqa: E731
     traced = trace(lambda width, length: Windows(width, length), example, None, {"x": "BTF"},
-                   axes={"width": (4, 8), "length": (7, 9)}, check=True)
+                   axes={"width": (4, 8), "length": (7, 9)}, check=True, objective=CROSS_ENTROPY)
     gather = next(op for op in traced.graph.ops if op.kind == "unfold")
     assert gather.attrs["unfold"] == {"kind": "tensor", "dimension": 1, "size": 3, "step": 2}
     assert gather.output.dims[0] == gather.inputs[0].dims[0]
@@ -6605,7 +6628,7 @@ def test_conv2d_hard_uses_follow_strided_output_positions(groups, widths):
     example = lambda m: (torch.randn(m.batch, 4, 2 * m.spatial_a + 1, 2 * m.spatial_b + 1),)  # noqa: E731
     traced = trace(Convolution, example, widths=None,
                    axes={"width": widths, "batch": (2, 4), "spatial_a": (2, 4), "spatial_b": (3, 9)},
-                   layouts={"x": "BCHW"})
+                   layouts={"x": "BCHW"}, objective=CROSS_ENTROPY)
     op = next(op for op in traced.graph.ops if op.param is not None and op.param.name == "conv.weight")
     assert op.attrs["uses"] == Mono.of(batch=1, spatial_a=1, spatial_b=1)
     assert op.attrs["positions"] == Mono()
@@ -6623,7 +6646,8 @@ def test_conv2d_nonzero_padding_modes_execute(padding_mode):
         def forward(self, x):
             return self.conv(x)
 
-    traced = trace(Convolution, lambda _m: (torch.randn(2, 3, 8, 8),), (4, 8), {"x": "BCHW"}, check=True)
+    traced = trace(Convolution, lambda _m: (torch.randn(2, 3, 8, 8),), (4, 8), {"x": "BCHW"}, check=True,
+                   objective=CROSS_ENTROPY)
     convolution = next(op for op in traced.graph.ops if "kernel" in op.attrs)
     assert convolution.attrs["spatial"]["padding_mode"] == padding_mode
 
@@ -6637,7 +6661,7 @@ def test_conv2d_string_padding_executes():
         def forward(self, x):
             return self.conv(x)
 
-    trace(Convolution, lambda _m: (torch.randn(2, 3, 8, 8),), (4, 8), {"x": "BCHW"})
+    trace(Convolution, lambda _m: (torch.randn(2, 3, 8, 8),), (4, 8), {"x": "BCHW"}, objective=CROSS_ENTROPY)
 
 
 @pytest.mark.parametrize("activation", [False, True])
@@ -6654,7 +6678,7 @@ def test_conv2d_position_flatten_transpose_executes(activation):
                 x = self.activation(x)
             return x.flatten(2).transpose(1, 2)
 
-    trace(Tokens, lambda _m: (torch.randn(2, 3, 8, 8),), (4, 8), {"x": "BCHW"})
+    trace(Tokens, lambda _m: (torch.randn(2, 3, 8, 8),), (4, 8), {"x": "BCHW"}, objective=CROSS_ENTROPY)
 
 
 def test_depthwise_convolution_executes_at_second_width():
@@ -6667,7 +6691,7 @@ def test_depthwise_convolution_executes_at_second_width():
             return self.conv(x)
 
     traced = trace(Depthwise, lambda m: (torch.randn(2, m.conv.in_channels, 5, 5),),
-                   (4, 8), {"x": "BCHW"})
+                   (4, 8), {"x": "BCHW"}, objective=CROSS_ENTROPY)
     model = Depthwise(8)
     inputs = (torch.randn(2, 8, 5, 5),)
     gm = _symbolic_trace(model, inputs)
@@ -6748,7 +6772,7 @@ def test_sparse_embedding_traces_and_checks_dense_numerical_gradient(functional)
                 return F.embedding(tokens, self.weight, sparse=True)
             return self.embedding(tokens)
 
-    traced = trace(Lookup, lambda _m: (torch.tensor([[1, 2, 1]]),), (4, 8), {"tokens": "BT"})
+    traced = trace(Lookup, lambda _m: (torch.tensor([[1, 2, 1]]),), (4, 8), {"tokens": "BT"}, objective=CROSS_ENTROPY)
     parameter = "weight" if functional else "embedding.weight"
     assert traced.graph.params[parameter].shape[0].size == n(1)
 
@@ -6801,7 +6825,7 @@ def test_repeated_block_names_with_nonzero_indices_check_and_execute_depth(label
             return x
 
     traced = trace(Stack, lambda m: (torch.randn(2, 3, next(m.parameters()).shape[0]),), None, {"x": "BTF"},
-                   axes={"width": (4, 8), "depth": (1, 2)})
+                   axes={"width": (4, 8), "depth": (1, 2)}, objective=CROSS_ENTROPY)
     executed = labels[1::-1] if reverse else labels[:2]
     assert traced.stack_members == {"layers": tuple(f"layer_{i}" for i in executed)}
     assert traced.stack_blocks == {"layers": "layer_5"}
@@ -6828,7 +6852,7 @@ def test_multihead_attention_dropout_and_positional_options_check(positional):
             return self.attn(x, x, x, need_weights=False)[0]
 
     traced = trace(Attention, lambda m: (torch.randn(2, 3, m.attn.embed_dim),),
-                   (8, 16), {"x": "BTF"})
+                   (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
     assert any(op.kind == "dropout" for op in traced.graph.ops)
 
 
@@ -6956,10 +6980,11 @@ def test_non_token_layout_operations_reject_before_return(check, operation):
             return x.transpose(1, 2)
 
     if operation == "dropout":
-        trace(Model, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"}, check=check)
+        trace(Model, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"}, check=check, objective=CROSS_ENTROPY)
     else:
         with pytest.raises(FrontendError, match="non-token physical layout"):
-            trace(Model, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"}, check=check)
+            trace(Model, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"}, check=check,
+                  objective=CROSS_ENTROPY)
 
 
 def test_non_token_layout_scalar_multiplication_executes_exactly():
@@ -6971,7 +6996,7 @@ def test_non_token_layout_scalar_multiplication_executes_exactly():
         def forward(self, x):
             return (self.conv(x) * 2).flatten(2).transpose(1, 2)
 
-    trace(Model, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"})
+    trace(Model, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"}, objective=CROSS_ENTROPY)
 
 
 @pytest.mark.parametrize("check", [False, True])
@@ -6990,9 +7015,10 @@ def test_equal_shape_width_dependent_table_rejects_or_scales(check, operation):
 
     if operation == "add":
         with pytest.raises(FrontendError, match="fixed table values differ"):
-            trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=check)
+            trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=check, objective=CROSS_ENTROPY)
     else:
-        traced = trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=check)
+        traced = trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=check,
+                       objective=CROSS_ENTROPY)
         assert [op.attrs["factor"] for op in traced.graph.ops if op.kind == "scale"] == [n(1)]
 
 
@@ -7046,7 +7072,8 @@ def test_sequence_first_attention_transpose_executes():
         def forward(self, x):
             return self.attn(x, x, x, need_weights=False)[0].transpose(0, 1)
 
-    trace(Model, lambda model: (torch.randn(3, 2, model.attn.embed_dim),), (4, 8), {"x": "TBF"})
+    trace(Model, lambda model: (torch.randn(3, 2, model.attn.embed_dim),), (4, 8), {"x": "TBF"},
+          objective=CROSS_ENTROPY)
 
 
 def test_parameterless_unequal_stack_member_is_rejected():
@@ -7110,7 +7137,7 @@ def test_spatial_positions_flatten_executes_and_canonicalizes(check):
             return x.flatten(1, 2) + 1
 
     traced = trace(Model, lambda model: (torch.randn(2, 3, 4, model.width),), (4, 8),
-                   {"x": "BHWC"}, check=check)
+                   {"x": "BHWC"}, check=check, objective=CROSS_ENTROPY)
     assert any(op.attrs.get("physical_shape") for op in traced.graph.ops)
 
 
@@ -7256,9 +7283,10 @@ def test_fixed_table_products_execute_or_reject_reciprocal(operation, check, val
 
     if operation == "reverse_div":
         with pytest.raises(FrontendError, match="fixed-table division by a tensor"):
-            trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=check)
+            trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=check, objective=CROSS_ENTROPY)
     else:
-        traced = trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=check)
+        traced = trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=check,
+                       objective=CROSS_ENTROPY)
         assert any("table_value" in op.attrs for op in traced.graph.ops)
         model = Model(4)
         inputs = (torch.randn(2, 3, 3),)
@@ -7352,7 +7380,8 @@ def test_channel_movedim_to_token_layout_executes(check):
         def forward(self, x):
             return self.conv(x).flatten(2).movedim(1, 2)
 
-    traced = trace(Model, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"}, check=check)
+    traced = trace(Model, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"}, check=check,
+                   objective=CROSS_ENTROPY)
     assert traced.graph.return_inputs[0].producer.attrs["order"] == (0, 2, 1)
 
 
@@ -7390,7 +7419,7 @@ def test_fixed_table_position_multiplier_executes():
         def forward(self, x):
             return self.proj(x) * self.table
 
-    trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"})
+    trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, objective=CROSS_ENTROPY)
 
 
 def test_singleton_axis_is_inserted_before_fixed_table_multiplication():
@@ -7403,7 +7432,7 @@ def test_singleton_axis_is_inserted_before_fixed_table_multiplication():
         def forward(self, x):
             return self.proj(x).unsqueeze(2) * self.table
 
-    trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"})
+    trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, objective=CROSS_ENTROPY)
 
 
 @pytest.mark.parametrize("transpose", [False, True])
@@ -7422,7 +7451,7 @@ def test_metadata_layout_materialization_uses_executor_batch_axis(transpose):
             x = x.unsqueeze(0) * self.scalar
             return x.reshape(3, 2, self.width) if transpose else x.reshape(2, 3, self.width)
 
-    trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"})
+    trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, objective=CROSS_ENTROPY)
 
 
 @pytest.mark.parametrize("functional", [False, True])
@@ -7441,7 +7470,7 @@ def test_generated_embedding_position_inputs_execute(functional, expanded):
             positions = F.embedding(ids, self.embedding.weight) if functional else self.embedding(ids)
             return self.proj(x) + positions
 
-    traced = trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"})
+    traced = trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, objective=CROSS_ENTROPY)
     assert len(traced.integer_inputs) == 1
 
 
@@ -7465,7 +7494,7 @@ def test_spatial_position_permutation_executes(check):
             return x.transpose(1, 2)
 
     traced = trace(Model, lambda model: (torch.randn(2, 3, 5, model.width),),
-                   (4, 8), {"x": "BHWF"}, check=check)
+                   (4, 8), {"x": "BHWF"}, check=check, objective=CROSS_ENTROPY)
     assert traced.graph.return_inputs[0].producer.attrs["order"] == (0, 2, 1, 3)
 
 
@@ -7502,7 +7531,7 @@ def test_attention_score_views_keep_canonical_pairwise_layout(check):
             probs = scores.softmax(-1)
             return (probs @ v).transpose(1, 2).reshape(2, 3, self.width)
 
-    trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=check)
+    trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=check, objective=CROSS_ENTROPY)
 
 
 @pytest.mark.parametrize("check", [False, True])
@@ -7516,7 +7545,7 @@ def test_fixed_spatial_feature_position_interleave_executes(check):
             return x.reshape(2, 3, 5, 2, self.width // 2).permute(0, 1, 3, 2, 4).reshape(2, 6, 5, self.width // 2)
 
     traced = trace(Model, lambda model: (torch.randn(2, 3, 5, model.width),),
-                   (4, 8), {"x": "BHWF"}, check=check)
+                   (4, 8), {"x": "BHWF"}, check=check, objective=CROSS_ENTROPY)
     reshapes = [op for op in traced.graph.ops if "physical_shape" in op.attrs]
     assert reshapes[-1].attrs["physical_shape"][:3] == ("batch", 6, 5)
 
@@ -7532,7 +7561,7 @@ def test_physical_reshape_uses_permuted_batch_axis(check):
             return x.transpose(0, 1).reshape(3, 2, 5, self.width)
 
     traced = trace(Model, lambda model: (torch.randn(2, 3, 5, model.width),), (4, 8),
-                   {"x": "BHWF"}, check=check)
+                   {"x": "BHWF"}, check=check, objective=CROSS_ENTROPY)
     reshape = next(op for op in traced.graph.ops if "physical_shape" in op.attrs)
     assert reshape.attrs["source_batch_axis"] == 1
     model = Model(4)
@@ -7553,7 +7582,7 @@ def test_physical_reshape_infers_runtime_position_extent():
             y = self.proj(x).transpose(0, 1)
             return y.reshape(x.shape[1], x.shape[0], 1, self.proj.out_features)
 
-    traced = trace(Model, lambda _: (torch.randn(2, 1, 1, 3),), (4, 8), {"x": "BHTF"})
+    traced = trace(Model, lambda _: (torch.randn(2, 1, 1, 3),), (4, 8), {"x": "BHTF"}, objective=CROSS_ENTROPY)
     reshape = next(op for op in traced.graph.ops if "physical_shape" in op.attrs)
     assert reshape.attrs["physical_shape"][0] == ("input", "x", 1)
 
@@ -7578,7 +7607,7 @@ def test_physical_reshape_uses_size_expression_lineage_not_sample_extent(dynamic
             positions = x.shape[1] if dynamic else 3
             return y.reshape(positions, x.shape[0], self.proj.out_features)
 
-    traced = trace(Model, lambda _: (torch.randn(2, 3, 2),), (4, 8), {"x": "BTF"})
+    traced = trace(Model, lambda _: (torch.randn(2, 3, 2),), (4, 8), {"x": "BTF"}, objective=CROSS_ENTROPY)
     reshape = next(op for op in traced.graph.ops if "physical_shape" in op.attrs)
     expected = ("input", "x", 1) if dynamic else 3
     assert reshape.attrs["physical_shape"][:2] == ("batch", expected)
@@ -7609,7 +7638,7 @@ def test_physical_reshape_merge_uses_size_expression_lineage(dynamic):
             return x.reshape(x.shape[0], positions, self.width)
 
     traced = trace(Model, lambda model: (torch.randn(2, 3, 5, model.width),),
-                   (4, 8), {"x": "BHWF"})
+                   (4, 8), {"x": "BHWF"}, objective=CROSS_ENTROPY)
     reshape = next(op for op in traced.graph.ops if "physical_shape" in op.attrs)
     expected = ("mul", ("input", "x", 1), ("input", "x", 2)) if dynamic else 15
     assert reshape.attrs["physical_shape"][:2] == ("batch", expected)
@@ -7637,7 +7666,7 @@ def test_physical_reshape_accepts_size_expression_lineage(size):
             return x.transpose(0, 1).reshape(size(x), x.shape[0], self.width)
 
     traced = trace(Model, lambda model: (torch.randn(2, 3, model.width),),
-                   (4, 8), {"x": "BTF"})
+                   (4, 8), {"x": "BTF"}, objective=CROSS_ENTROPY)
     reshape = next(op for op in traced.graph.ops if "physical_shape" in op.attrs)
     assert reshape.attrs["physical_shape"][:2] == ("batch", ("input", "x", 1))
 
@@ -7653,7 +7682,7 @@ def test_reshape_accepts_whole_shape_lineage(shape):
             return x.reshape(shape(x)).transpose(0, 1)
 
     traced = trace(Model, lambda model: (torch.randn(2, 3, model.width),),
-                   (4, 8), {"x": "BTF"})
+                   (4, 8), {"x": "BTF"}, objective=CROSS_ENTROPY)
     reshape = next(op for op in traced.graph.ops if "physical_shape" in op.attrs)
     assert reshape.attrs["physical_shape"][:2] == ("batch", ("input", "x", 1))
 
@@ -7668,7 +7697,7 @@ def test_physical_reshape_keeps_runtime_position_through_convolution():
             y = self.conv(x).permute(2, 0, 3, 1)
             return y.reshape(x.shape[2], x.shape[0], x.shape[3], self.conv.out_channels)
 
-    traced = trace(Model, lambda _: (torch.randn(2, 3, 1, 2),), (4, 8), {"x": "BCHW"})
+    traced = trace(Model, lambda _: (torch.randn(2, 3, 1, 2),), (4, 8), {"x": "BCHW"}, objective=CROSS_ENTROPY)
     reshape = next(op for op in traced.graph.ops if "physical_shape" in op.attrs)
     assert reshape.attrs["physical_shape"][0] == ("input", "x", 2)
 
@@ -7690,7 +7719,7 @@ def test_physical_reshape_tracks_each_spatial_source_axis():
             y = self.conv(x).permute(3, 0, 2, 1)
             return y.reshape(x.shape[3], x.shape[0], x.shape[2], self.conv.out_channels)
 
-    traced = trace(Model, lambda _: (torch.randn(2, 3, 2, 5),), (4, 8), {"x": "BCHW"})
+    traced = trace(Model, lambda _: (torch.randn(2, 3, 2, 5),), (4, 8), {"x": "BCHW"}, objective=CROSS_ENTROPY)
     reshape = next(op for op in traced.graph.ops if "physical_shape" in op.attrs)
     assert reshape.attrs["physical_shape"][:3] == (
         ("input", "x", 3), "batch", ("input", "x", 2))
@@ -7721,7 +7750,7 @@ def test_physical_reshape_tracks_spatial_pool_extents(pool):
             y = self.pool(self.conv(x)).permute(3, 0, 2, 1)
             return y.reshape(y.shape[0], y.shape[1], y.shape[2], self.conv.out_channels)
 
-    traced = trace(Model, lambda _: (torch.randn(2, 3, 4, 6),), (4, 8), {"x": "BCHW"})
+    traced = trace(Model, lambda _: (torch.randn(2, 3, 4, 6),), (4, 8), {"x": "BCHW"}, objective=CROSS_ENTROPY)
     model = Model(4)
     for height, width in ((6, 8), (8, 10)):
         inputs = (torch.randn(2, 3, height, width),)
@@ -7816,7 +7845,7 @@ def test_physical_reshape_tracks_position_slice_and_concat_extents():
             y = torch.cat((y[:, 1:], y[:, :2]), dim=1).transpose(0, 1)
             return y.reshape(y.shape[0], y.shape[1], self.proj.out_features)
 
-    traced = trace(Model, lambda _: (torch.randn(2, 4, 3),), (4, 8), {"x": "BTF"})
+    traced = trace(Model, lambda _: (torch.randn(2, 4, 3),), (4, 8), {"x": "BTF"}, objective=CROSS_ENTROPY)
     concat = next(op for op in traced.graph.ops if op.kind == "concat")
     assert concat.attrs["source_extent"] == (
         "add",
@@ -7846,7 +7875,7 @@ def test_concat_over_batch_or_position_executes_changed_extent_and_gradients(axi
             return torch.cat((self.proj(left), self.proj(right)), dim=axis)
 
     example = lambda _: tuple(torch.randn(shape) for shape in base_shapes)  # noqa: E731
-    traced = trace(Model, example, (4, 8), {"left": "BTF", "right": "BTF"}, check=True)
+    traced = trace(Model, example, (4, 8), {"left": "BTF", "right": "BTF"}, check=True, objective=CROSS_ENTROPY)
     concat = next(op for op in traced.graph.ops if op.kind == "concat")
     assert concat.attrs["physical_axis"] == axis
     assert concat.attrs["source_extent"] == (
@@ -7872,7 +7901,7 @@ def test_concat_over_spatial_axis_executes_changed_extent_and_gradients():
             return torch.cat((self.top_proj(top), self.bottom_proj(bottom)), dim=2)
 
     example = lambda _: (torch.randn(2, 3, 2, 5), torch.randn(2, 3, 3, 5))  # noqa: E731
-    traced = trace(Model, example, (4, 8), {"top": "BCHW", "bottom": "BCHW"}, check=True)
+    traced = trace(Model, example, (4, 8), {"top": "BCHW", "bottom": "BCHW"}, check=True, objective=CROSS_ENTROPY)
     concat = next(op for op in traced.graph.ops if op.kind == "concat")
     assert concat.attrs["physical_axis"] == 2
     assert concat.attrs["source_extent"] == (
@@ -7899,7 +7928,7 @@ def test_concat_over_sliced_batch_tracks_extent_and_executes_changed_batch():
             y = self.proj(x)
             return torch.cat((y[:1], y[1:]), dim=0)
 
-    traced = trace(Model, lambda _: (torch.randn(3, 4, 3),), (4, 8), {"x": "BTF"}, check=True)
+    traced = trace(Model, lambda _: (torch.randn(3, 4, 3),), (4, 8), {"x": "BTF"}, check=True, objective=CROSS_ENTROPY)
     concat = next(op for op in traced.graph.ops if op.kind == "concat")
     assert concat.attrs["source_extent"] == (
         "add",
@@ -7958,7 +7987,7 @@ def test_flatten_tracks_each_position_extent():
             y = self.conv(x).flatten(2).transpose(0, 2)
             return y.reshape(y.shape[0], y.shape[1], y.shape[2])
 
-    traced = trace(Model, lambda _: (torch.randn(2, 3, 2, 5),), (4, 8), {"x": "BCHW"})
+    traced = trace(Model, lambda _: (torch.randn(2, 3, 2, 5),), (4, 8), {"x": "BCHW"}, objective=CROSS_ENTROPY)
     model = Model(4)
     for height, width in ((3, 7), (4, 6)):
         inputs = (torch.randn(2, 3, height, width),)
@@ -7979,7 +8008,7 @@ def test_physical_reshape_split_runtime_position_axis_checks_traced_extent_at_ex
             batch, positions, features = y.shape
             return y.reshape(batch, 2, positions // 2, features).permute(2, 0, 1, 3)
 
-    traced = trace(Model, lambda _: (torch.randn(2, 2, 3),), (4, 8), {"x": "BTF"})
+    traced = trace(Model, lambda _: (torch.randn(2, 2, 3),), (4, 8), {"x": "BTF"}, objective=CROSS_ENTROPY)
     model = Model(4)
     inputs = (torch.randn(2, 2, 3),)
     gm = _symbolic_trace(model, inputs)
@@ -8002,7 +8031,7 @@ def test_physical_reshape_split_spatial_position_axis_replays_its_runtime_extent
             batch, height, width, features = y.shape
             return y.reshape(batch, 2, height // 2, width, features).permute(2, 0, 1, 3, 4)
 
-    traced = trace(Model, lambda _: (torch.randn(2, 3, 2, 5),), (4, 8), {"x": "BCHW"})
+    traced = trace(Model, lambda _: (torch.randn(2, 3, 2, 5),), (4, 8), {"x": "BCHW"}, objective=CROSS_ENTROPY)
     model = Model(4)
     inputs = (torch.randn(2, 3, 2, 5),)
     gm = _symbolic_trace(model, inputs)
@@ -8059,7 +8088,7 @@ def test_rope_marker_preserves_fractional_position_scale():
         def forward(self, x):
             return rotary(self.proj(x), position_scale=1.5)
 
-    traced = trace(Rotary, lambda _: (torch.randn(2, 4, 4),), (4, 8), {"x": "BTF"}, check=True)
+    traced = trace(Rotary, lambda _: (torch.randn(2, 4, 4),), (4, 8), {"x": "BTF"}, check=True, objective=CROSS_ENTROPY)
     rope = next(op for op in traced.graph.ops if op.kind == "rope")
     assert rope.attrs["position_scale"] == 1.5
 
@@ -8091,7 +8120,7 @@ def test_feature_slice_resolves_fx_bounds_in_each_build():
             y = self.proj(x)
             return y[..., :y.shape[-1] // 2]
 
-    traced = trace(Model, lambda _: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
+    traced = trace(Model, lambda _: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
     selected = next(op for op in traced.graph.ops if op.attrs.get("select"))
     assert selected.attrs["select"] == {0: (0, 0.5)}
 
@@ -8109,10 +8138,10 @@ def test_trace_check_fails_when_feature_slice_endpoint_is_off_by_one(monkeypatch
             return y[..., :y.shape[-1] // 2]
 
     layouts = {"x": "BTF"}
-    trace(Model, lambda _: (torch.randn(2, 3, 4),), (8, 16), layouts)
+    trace(Model, lambda _: (torch.randn(2, 3, 4),), (8, 16), layouts, objective=CROSS_ENTROPY)
     monkeypatch.setattr(reshape, "round", lambda value: int(value * 100) // 100 + 1, raising=False)
     with pytest.raises(FrontendError, match="graph check"):
-        trace(Model, lambda _: (torch.randn(2, 3, 4),), (8, 16), layouts)
+        trace(Model, lambda _: (torch.randn(2, 3, 4),), (8, 16), layouts, objective=CROSS_ENTROPY)
 
 
 def test_trace_check_fails_when_indexed_parameter_row_is_wrong(monkeypatch):
@@ -8134,10 +8163,10 @@ def test_trace_check_fails_when_indexed_parameter_row_is_wrong(monkeypatch):
         return replace(mapped, apply=lambda value: mapped.apply(value).roll(1, 0))
 
     example = lambda m: (torch.randn(2, m.table.shape[1]),)  # noqa: E731
-    trace(Row, example, (16, 32), {"x": "BF"})
+    trace(Row, example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
     monkeypatch.setattr(frontend, "ParameterMap", next_row)
     with pytest.raises(FrontendError, match="graph check"):
-        trace(Row, example, (16, 32), {"x": "BF"})
+        trace(Row, example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
 
 
 @pytest.mark.parametrize("check", [False, True])
@@ -8190,7 +8219,7 @@ def test_affine_free_layer_norm_cancellation_check(seed):
             return F.layer_norm(self.proj(x), (self.width,))
 
     torch.manual_seed(seed)
-    trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"})
+    trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, objective=CROSS_ENTROPY)
 
 
 def _assert_traced_input_gradient(traced, model, inputs, width=None):
@@ -8250,7 +8279,7 @@ def test_scalar_buffer_matrix_product_then_cat(check):
             return torch.cat((y, y), dim=-1)
 
     inputs = (torch.randn(2, 3),)
-    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BF"}, check=check)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BF"}, check=check, objective=CROSS_ENTROPY)
     model = Model(4)
     gm = _symbolic_trace(model, inputs)
     recorder = _Recorder(gm)
@@ -8273,7 +8302,7 @@ def test_scalar_buffer_unsqueeze_cat_reshape_outputs_and_gradients(scalar_shape)
             return torch.cat((y, y), dim=-1).reshape(2, 3, 2 * self.width)
 
     inputs = (torch.randn(2, 3, 3),)
-    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"})
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, objective=CROSS_ENTROPY)
     _assert_traced_input_gradient(traced, Model(4), inputs)
 
 
@@ -8493,7 +8522,7 @@ def test_functional_linear_maps_only_last_feature_axis(check, bias):
     example = lambda m: (torch.randn(2, 3, m.head_a, m.head_b, 4),)  # noqa: E731
     traced = trace(Model, example, widths=None,
                    axes={"width": (6, 12), "head_a": (2, 4), "head_b": (3, 9)},
-                   layouts={"x": "BTFFF"}, check=check)
+                   layouts={"x": "BTFFF"}, check=check, objective=CROSS_ENTROPY)
     p = traced.graph.params["weight"]
     assert [traced.base_sizes[d.name] for d in p.in_dims] == [4]
     assert [traced.base_sizes[d.name] for d in p.out_dims] == [6]
@@ -8527,7 +8556,7 @@ def test_permutation_after_metadata_transpose_outputs_and_gradients(length, form
             y = y.movedim(1, 2) if form == "movedim" else y.permute(0, 2, 1, 3)
             return y.reshape(2, length, self.width)
 
-    trace(Model, lambda _: (torch.randn(2, length, 4),), (12, 24), {"x": "BTF"})
+    trace(Model, lambda _: (torch.randn(2, length, 4),), (12, 24), {"x": "BTF"}, objective=CROSS_ENTROPY)
 
 
 @pytest.mark.parametrize("length", [2, 3])
@@ -8541,7 +8570,8 @@ def test_batch_position_transpose_linear_outputs_and_gradients(length, check):
         def forward(self, x):
             return self.fc(x.transpose(0, 1)).transpose(0, 1)
 
-    traced = trace(Model, lambda _: (torch.randn(2, length, 4),), (8, 16), {"x": "BTF"}, check=check)
+    traced = trace(Model, lambda _: (torch.randn(2, length, 4),), (8, 16), {"x": "BTF"}, check=check,
+                   objective=CROSS_ENTROPY)
     model = Model(8)
     inputs = (torch.randn(2, length, 4),)
     gm = _symbolic_trace(model, inputs)
@@ -8570,7 +8600,9 @@ def test_functional_pool_configuration_varies_rejects(check, computed):
 
 @pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("dim", [(), []])
-def test_empty_mean_dimensions_reject_all_axis_reduction(check, dim):
+def test_empty_mean_dimensions_fold_an_all_axis_reduction_into_the_objective(check, dim):
+    """``mean(dim=())`` reduces every axis, the batch's included: the module returns its objective, x's mean over its
+    features, positions and batch (`Graph.loss`), checked against the module."""
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -8578,8 +8610,9 @@ def test_empty_mean_dimensions_reject_all_axis_reduction(check, dim):
         def forward(self, x):
             return x.mean(dim=dim)
 
-    with pytest.raises(FrontendError, match="mean.*batch axis"):
-        trace(Model, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"}, check=check)
+    graph = trace(Model, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"}, check=check).graph
+    (t,) = graph.loss_inputs
+    assert t.producer is None and graph.objectives[t] == Objective("value", "mean", "mean", "mean")
 
 
 @pytest.mark.parametrize("check", [False, True])
@@ -8688,7 +8721,7 @@ def test_max_pool_check_and_changed_spatial_size():
             return self.pool(self.conv(x))
 
     example = lambda _: (torch.randn(2, 3, 4, 6),)  # noqa: E731
-    traced = trace(Model, example, (4, 8), {"x": "BCHW"}, check=True)
+    traced = trace(Model, example, (4, 8), {"x": "BCHW"}, check=True, objective=CROSS_ENTROPY)
     model = Model(4).eval()
     inputs = (torch.randn(2, 3, 6, 8),)
     gm = _symbolic_trace(model, inputs)
@@ -8733,7 +8766,7 @@ def test_functional_pool_second_build_executes_values_and_gradients():
             return F.avg_pool2d(self.conv(x), 2, divisor_override=3)
 
     inputs = (torch.randn(2, 3, 4, 4),)
-    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BCHW"})
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BCHW"}, objective=CROSS_ENTROPY)
     _assert_traced_input_gradient(traced, Model(8), inputs, width=8)
 
 
@@ -9125,7 +9158,7 @@ def test_batch_position_transpose_values_shapes_input_gradients(check):
             return self.proj(x).transpose(0, 1)
 
     inputs = (torch.randn(2, 5, 3),)
-    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=check)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=check, objective=CROSS_ENTROPY)
     _assert_traced_input_gradient(traced, Model(8), inputs, width=8)
 
 
@@ -9171,7 +9204,7 @@ def test_fused_position_reduction_constant_executes(operation):
             return getattr(self.projection(x), operation)(1) * 3.0
 
     inputs = (torch.randn(2, 4, 3),)
-    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=True)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=True, objective=CROSS_ENTROPY)
     _assert_traced_input_gradient(traced, Model(8), inputs, width=8)
     op = next(op for op in traced.graph.ops if op.kind == "position_reduce")
     assert op.attrs["base_factor"] == 3.0
@@ -9395,7 +9428,7 @@ def test_runtime_ids_reshape_view_before_embedding(check, operation):
             return self.embedding(ids)
 
     inputs = (torch.tensor([[0, 1, 2], [3, 4, 5]]),)
-    traced = trace(Model, lambda _: inputs, (4, 8), {"ids": "BT"}, check=check)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"ids": "BT"}, check=check, objective=CROSS_ENTROPY)
     model = Model(4).double()
     engine, _ = _build_check_graph(traced, model)
     graph_input = next(iter(traced.integer_inputs))
@@ -9418,7 +9451,7 @@ def test_runtime_ids_embedding_physical_reshape_uses_graph_input_lineage(functio
             return embedded.transpose(0, 1).reshape(ids.shape[1], ids.shape[0], embedded.shape[2])
 
     example_ids = torch.tensor([[0, 1, 2], [3, 4, 5]])
-    traced = trace(Model, lambda _: (example_ids,), (4, 8), {"ids": "BT"})
+    traced = trace(Model, lambda _: (example_ids,), (4, 8), {"ids": "BT"}, objective=CROSS_ENTROPY)
     model = Model(4).double()
     engine, _ = _build_check_graph(traced, model)
     graph_input = next(iter(traced.integer_inputs))
@@ -9444,7 +9477,7 @@ def test_graph_model_rejects_runtime_lineage_outside_graph_inputs():
             return embedded.transpose(0, 1).reshape(ids.shape[1], ids.shape[0], embedded.shape[2])
 
     ids = torch.tensor([[0, 1, 2], [3, 4, 5]])
-    traced = trace(Model, lambda _: (ids,), (4, 8), {"ids": "BT"})
+    traced = trace(Model, lambda _: (ids,), (4, 8), {"ids": "BT"}, objective=CROSS_ENTROPY)
     reshape = next(op for op in traced.graph.ops if "physical_shape" in op.attrs)
     physical_shape = list(reshape.attrs["physical_shape"])
     physical_shape[1] = ("input", "fx_ids", 1)
@@ -9487,7 +9520,7 @@ def test_spatial_extent_transform_executes_at_changed_size_with_gradients(operat
     def example(model):
         return (torch.randn(2, 2, 4, 5),)
 
-    traced = trace(SpatialTransform, example, (3, 5), {"x": "BCHW"}, check=True)
+    traced = trace(SpatialTransform, example, (3, 5), {"x": "BCHW"}, check=True, objective=CROSS_ENTROPY)
     transform = next(op for op in traced.graph.ops if op.kind == "spatial_transform")
     primitive = of(transform)
     assert not primitive.keeps_entries(transform)
@@ -9692,7 +9725,7 @@ def test_cross_attention_key_count_is_the_source_extent_without_appended_positio
     def example(model):
         return torch.randn(2, 3, model.attn.embed_dim), torch.randn(2, 5, model.attn.embed_dim)
 
-    traced = trace(Attention, example, (8, 16), {"q": "BTF", "source": "BTF"})
+    traced = trace(Attention, example, (8, 16), {"q": "BTF", "source": "BTF"}, objective=CROSS_ENTROPY)
     attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
     extents = {("q", 1): (3, Mono()), ("source", 1): (5, Mono())}
     assert [(op.kind, _context(3, extents).position_count(op.attrs["position_count"]))
@@ -9721,7 +9754,7 @@ def test_matmul_cross_attention_key_count_is_the_source_extent():
 
     traced = trace(Attention, lambda model: (torch.randn(2, 5, model.q.in_features),
                                              torch.randn(2, 3, model.q.in_features)),
-                   (8, 16), {"x": "BTF", "source": "BTF"})
+                   (8, 16), {"x": "BTF", "source": "BTF"}, objective=CROSS_ENTROPY)
     assert traced.graph.position_extents == {("x", 1): (5, Mono()), ("source", 1): (3, Mono())}
     attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
     assert [(op.kind, _context(5, traced.graph.position_extents).position_count(op.attrs["position_count"]))
@@ -9767,7 +9800,7 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
 
         traced = trace(Attention, lambda model: (torch.randn(2, query_len, model.head.in_features),
                                                  torch.randn(2, source_len, 2 * model.head.in_features)),
-                       (8, 16), {"q": "BTF", "source": "BTF"})
+                       (8, 16), {"q": "BTF", "source": "BTF"}, objective=CROSS_ENTROPY)
         derivation = derive_for(traced.graph, ADAM)
         base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
         return traced, GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
@@ -9824,7 +9857,7 @@ def test_multihead_attention_appended_zero_keys_have_first_step_constants(option
 
     traced = trace(Attention, lambda model: (torch.randn(2, 4, model.head.in_features),
                                              torch.randn(2, 6, 2 * model.head.in_features)),
-                   (8, 16), {"q": "BTF", "source": "BTF"})
+                   (8, 16), {"q": "BTF", "source": "BTF"}, objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
@@ -9862,7 +9895,7 @@ def test_window_attention_scores_keep_the_stored_key_count():
     example = lambda m: (torch.randn(2, 3 * m.length, m.width),  # noqa: E731
                          torch.randn(2, 5 * m.length, m.width), torch.randn(2, 5 * m.length, m.width))
     traced = trace(Window, example, widths=None, axes={"width": (8, 16), "length": (1, 2)},
-                   layouts={name: "BTF" for name in ("q", "k", "v")})
+                   layouts={name: "BTF" for name in ("q", "k", "v")}, objective=CROSS_ENTROPY)
     ops = {op.kind: op for op in traced.graph.ops}
     for length in (1, 2):           # the key count follows the length axis (5 per unit length)
         ctx = _context(3 * length, traced.graph.position_extents, {"width": 1, "length": length})
@@ -9898,7 +9931,7 @@ def test_chained_matmul_cross_attention_keeps_query_lineage_and_source_key_count
 
     traced = trace(Attention, lambda model: (torch.randn(2, 5, model.q.in_features),
                                              torch.randn(2, 3, model.q.in_features)),
-                   (8, 16), {"x": "BTF", "source": "BTF"})
+                   (8, 16), {"x": "BTF", "source": "BTF"}, objective=CROSS_ENTROPY)
     attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
     assert len(attention_ops) == 6
     assert [_context(5, traced.graph.position_extents).position_count(op.attrs["position_count"])
@@ -9925,7 +9958,7 @@ def test_shared_key_projection_merge_keeps_unequal_source_extent():
 
     traced = trace(Attention, lambda model: (torch.randn(2, 5, model.q.in_features),
                                              torch.randn(2, 3, model.q.in_features)),
-                   (8, 16), {"x": "BTF", "source": "BTF"})
+                   (8, 16), {"x": "BTF", "source": "BTF"}, objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                        Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
@@ -9952,7 +9985,7 @@ def test_a_query_read_from_an_attention_over_the_shared_key_refuses_its_first_st
 
     traced = trace(Attention, lambda model: (torch.randn(2, 5, model.q.in_features),
                                              torch.randn(2, 3, model.q.in_features)),
-                   (8, 16), {"x": "BTF", "source": "BTF"})
+                   (8, 16), {"x": "BTF", "source": "BTF"}, objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                        Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
@@ -9980,7 +10013,7 @@ def test_coordinate_dropout_first_step_uses_unequal_source_extent():
 
     traced = trace(Attention, lambda model: (torch.randn(2, 3, model.attn.embed_dim),
                                              torch.randn(2, 5, model.attn.embed_dim)),
-                   (8, 16), {"query": "BTF", "source": "BTF"})
+                   (8, 16), {"query": "BTF", "source": "BTF"}, objective=CROSS_ENTROPY)
     dropout_op = next(op for op in traced.graph.ops if op.kind == "dropout")
 
     class StepContext:

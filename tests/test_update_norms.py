@@ -12,6 +12,7 @@ import pytest
 import torch
 
 from tensor_engine.errors import DerivationError
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import Mono, TrainingScale, derive_for, parameterize
 from tensor_engine.assumptions import Assumptions, ExactRank, Structure
 from tensor_engine.calculus import (ADAM, FULL_RANK_GRADIENT, MUON, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain,
@@ -220,7 +221,7 @@ def test_block_unit_rms_graph_groups_execute_each_member_separately():
     members = graph.dim("members", groups=1)
     rows = graph.dim("rows")
     cols = graph.dim("cols")
-    graph.loss(graph.grouped(graph.input("x", cols, encoding="dense"), members, rows, "W"))
+    graph.loss(graph.grouped(graph.input("x", cols, encoding="dense"), members, rows, "W"), CROSS_ENTROPY)
     optimizer = PRESETS["block_unit_rms"].optimizer
     derivation = derive_for(graph, optimizer)
     rules = parameterize(derivation, optimizer)

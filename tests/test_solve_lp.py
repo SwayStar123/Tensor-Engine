@@ -16,6 +16,7 @@ from scipy import sparse
 from scipy.optimize import linprog
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize, solve
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine._parametric_affine import WorkBudgetExceeded
 from tensor_engine.assumptions import Assumptions, Checked, NotMaximal, Verdict, previous_solve_fixed_point
 from tensor_engine.calculus import SGD
@@ -1350,7 +1351,7 @@ def test_a_weight_read_both_ways_holds_its_init_where_the_desiderata_bind_off_th
     returned (the step is sampled, the init held and reported), and the superseded per-axis solves certify nothing."""
     g = Graph()
     a, b = g.dim("a", a=1), g.dim("b", b=1)
-    g.loss(g.linear(g.input("x_b", b, "dense"), a, "W"))
+    g.loss(g.linear(g.input("x_b", b, "dense"), a, "W"), CROSS_ENTROPY)
     g.return_inputs.append(g.linear(g.input("x_a", a, "dense"), b, "W.t", shared="W"))
     d = derive(g)
     assert d.unresolved == [] and d.params["W"].sigma == Mono.of(a=-1, b=-1)

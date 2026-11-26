@@ -912,9 +912,9 @@ ONSET_EPS_SCHEDULE = Stated(
     "(`sde`); the first gradients it sits at may be dominated by their mean, whose batch law differs: not derived")
 
 UNIT_LOSS_GRADIENT = Stated(
-    "unit loss gradient per coordinate",
-    "the loss's input gradient is Theta(1) per coordinate (`Graph.loss`); cross-entropy over a scaled class dim is "
-    "RMS classes^-1/2 (l1 at most 2)")
+    "unit loss gradient per entry",
+    "the loss's derivative per entry of its growing input, before the reduction `Graph.loss` declares, is Theta(1); "
+    "cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2)")
 
 AUXILIARY_SELECTOR_OBJECTIVE = Stated(
     "auxiliary selector objective",
@@ -2017,6 +2017,7 @@ class DataLaw:
     tokens: tuple[float, ...] | None = None
     targets: tuple[float, ...] | None = None
     targets_filled: bool = False
+    gaussian_target_rms: float | None = None    # a squared error's real targets: Gaussian (`mse_targets`)
     declares: ClassVar = {"data law": ("tokens", "targets")}    # `supplied`: both laws given decide it
 
     def __post_init__(self):
@@ -2043,6 +2044,14 @@ class DataLaw:
         return cls(None if tokens is None else law(tokens),
                    law(targets if targets is not None else tokens) if (targets is not None or tokens is not None) else None,
                    targets_filled=targets is None and tokens is not None)
+
+    def mse_targets(self) -> Stated:
+        """What a squared error's first step reads of its targets; undeclared raises."""
+        if self.gaussian_target_rms is None:
+            raise ValueError("a squared error reads its targets' law: declare DataLaw(gaussian_target_rms=...)")
+        return Stated("squared-error targets", "real targets Gaussian (kurtosis 3, mean absolute value sqrt(2 / pi) "
+                      f"times the RMS), zero-mean, RMS {self.gaussian_target_rms:g}, independent of the inputs and "
+                      "across entries; other target laws (e.g. +-1) are not declarable")
 
     def statements(self) -> tuple[Stated, ...]:
         """What the constants assume about the data, for the report."""

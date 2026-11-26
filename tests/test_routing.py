@@ -30,6 +30,7 @@ import torch.nn.functional as F
 from scipy import stats
 from scipy.stats import binom, poisson
 
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, EngineOptimizer, Exposure, Graph, Mono, Propagation,
                            copies, derive_for, export_rules, primitives, provenance, rules, trace)
 from tensor_engine.activations import ACTIVATIONS, bounded_decay, sqrt_softplus
@@ -312,7 +313,8 @@ def test_a_support_declared_without_a_route_states_its_spread():
     y = g.grouped(g.input("x", g.dim("in", width=1), encoding="dense"), members, g.dim("out", width=1), "W_group",
                   zero_init=True)
     y.producer.attrs.update(support_over=members, support=active.size)
-    g.loss(g.linear(g.reshape(y, (g.dim("flat", width=1, groups=1),), "flat"), g.dim("classes"), "W_out"))
+    g.loss(g.linear(g.reshape(y, (g.dim("flat", width=1, groups=1),), "flat"), g.dim("classes"), "W_out"),
+        CROSS_ENTROPY)
     for optimizer in (SGD, ADAM, MUON):
         d = derive_for(g, optimizer)
         assert y.producer.attrs["support_spreads"] == (SPREAD_ROUTING,)
@@ -353,7 +355,7 @@ def test_per_head_muon_lr_uses_the_member_shape():
         x = g.norm(h, "ln")
         q = g.grouped(x, heads, head_dim, "W_q") if grouped else g.linear(x, (heads, head_dim), "W_q")
         h = g.add(h, g.linear(g.reshape(g.act(q, "silu", "a"), (merged,), "m"), d, "W_o"), "res")
-        g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+        g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
         return g
     _, per_head = _derive(block(True), MUON)
     _, full = _derive(block(False), MUON)
@@ -386,7 +388,7 @@ def test_mono_top_requires_and_uses_an_exact_reference_size():
         scores = g.input("scores", experts, encoding="dense")
         values = g.grouped(x, experts, width, "W")
         routed = g.route(scores, values, experts, Mono(), "routed", top_base_size=top_base_size)
-        g.loss(routed)
+        g.loss(routed, CROSS_ENTROPY)
         return g
 
     with pytest.raises(ValueError, match="route routed: top_base_size must be a positive integer"):
@@ -414,7 +416,7 @@ def test_dim_top_requires_and_uses_exact_reference_sizes():
         width = g.dim("width")
         values = g.grouped(g.input("x", width), experts, width, "W")
         routed = g.route(g.input("scores", experts, encoding="dense"), values, experts, top, "routed")
-        g.loss(routed)
+        g.loss(routed, CROSS_ENTROPY)
         return g
 
     rules = parameterize(derive_for(graph(), ADAM), ADAM)
@@ -434,7 +436,7 @@ def _minimal_routed_positions():
     value_x = g.input("value_x", d, encoding="dense")
     scores = g.act(g.linear(router_x, experts, "router"), "sigmoid", "scores")
     values = g.grouped(value_x, experts, d, "expert")
-    g.loss(g.route(scores, values, experts, top, "routed"))
+    g.loss(g.route(scores, values, experts, top, "routed"), CROSS_ENTROPY)
     return g
 
 
@@ -544,7 +546,7 @@ def _spread_route(growing: bool, positive: bool, bias: bool, members: int, top: 
     scores = g.act(g.act(logits, "tanh", "capped"), "sigmoid", "scores") if positive else logits
     routed = g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=top), "routed",
                      selection_bias=bias)
-    g.loss(g.linear(g.add(x, routed, "res"), vocab, "head"))
+    g.loss(g.linear(g.add(x, routed, "res"), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -556,7 +558,8 @@ def _top_one_with_aux_scores() -> Graph:
     x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
     scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
     routed = g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=1), "routed")
-    g.loss(g.add(g.linear(g.add(x, routed, "res"), vocab, "head"), g.linear(scores, vocab, "aux"), "logits"))
+    g.loss(g.add(g.linear(g.add(x, routed, "res"), vocab, "head"), g.linear(scores, vocab, "aux"), "logits"),
+        CROSS_ENTROPY)
     return g
 
 
@@ -631,7 +634,7 @@ def _router_with(extra):
     logits, dense = extra(g, g.linear(x, experts, "router"), experts)
     scores = g.act(logits, "sigmoid", "scores")
     routed = g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=2, top=1), "routed")
-    g.loss(routed if dense is None else g.add(routed, dense(scores, d), "out"))
+    g.loss(routed if dense is None else g.add(routed, dense(scores, d), "out"), CROSS_ENTROPY)
     return g
 
 
@@ -659,7 +662,7 @@ def _top_router(top, normalize=True, readout=False):
     x = g.input("x", d, encoding="dense")
     scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
     routed = g.route(scores, g.grouped(x, experts, d, "expert"), experts, top(g), "routed", normalize=normalize)
-    g.loss(g.add(routed, g.linear(scores, d, "readout"), "out") if readout else routed)
+    g.loss(g.add(routed, g.linear(scores, d, "readout"), "out") if readout else routed, CROSS_ENTROPY)
     return g
 
 
@@ -711,7 +714,8 @@ def _tied_router(cut: bool, top: int = 1) -> Graph:
     scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
     routed = g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=top), "routed")
     dense = g.linear(x, experts, "router_dense", shared="router")
-    g.loss(g.add(routed, g.linear(g.stop_gradient(dense, "dense_cut") if cut else dense, d, "readout"), "out"))
+    g.loss(g.add(routed, g.linear(g.stop_gradient(dense, "dense_cut") if cut else dense, d, "readout"), "out"),
+           CROSS_ENTROPY)
     return g
 
 
@@ -761,7 +765,7 @@ def _gated_copies() -> Graph:
     h = g.norm(g.mix(g.act(g.linear(xh, (n,), "W_pre"), "sigmoid", name="A"), X, n, "read"), "ln")
     scores = g.act(g.linear(xh, n, "router", shared="W_pre"), "sigmoid", "scores")
     routed = g.route(scores, g.grouped(h, n, width, "expert"), n, g.dim("top", base_size=2), "routed")
-    g.loss(g.linear(g.add(routed, h, "out"), vocab, "head"))
+    g.loss(g.linear(g.add(routed, h, "out"), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -805,7 +809,7 @@ def test_a_locally_invariant_router_keeps_its_gauge(bias):
     if bias:
         logits = g.bias(logits, "router_bias", zero_init=False)
     g.loss(g.route(g.act(logits, "sigmoid", "scores"), g.grouped(h, experts, d, "expert"), experts,
-                   g.dim("top", base_size=1), "routed"))
+                   g.dim("top", base_size=1), "routed"), CROSS_ENTROPY)
     (gauge,) = gauges(g, adam)
     assert gauge.basis == ({"W1": 1, "expert": -1, "router": -1},)
 
@@ -817,7 +821,8 @@ def _top1_scores(router: bool):
     h = g.input("x", d, encoding="dense")
     logits = g.linear(h, experts, "router") if router else g.input("l", experts, encoding="dense")
     scores = g.act(g.bias(logits, "router_bias", zero_init=False), "sigmoid", "scores")
-    g.loss(g.route(scores, g.grouped(h, experts, d, "expert"), experts, g.dim("top", base_size=1), "routed"))
+    g.loss(g.route(scores, g.grouped(h, experts, d, "expert"), experts, g.dim("top", base_size=1), "routed"),
+           CROSS_ENTROPY)
     return g
 
 
@@ -842,7 +847,7 @@ def test_an_exactly_invariant_key_bias_stays_finite():
     h = g.input("x", d, encoding="dense")
     k = g.bias(g.linear(h, hd, "W_k"), "b_k")
     probs = g.softmax(g.contract(g.linear(h, hd, "W_q"), k, over=hd, name="scores"), "probs")
-    g.loss(g.attend(probs, g.linear(h, d, "W_v"), "att"))
+    g.loss(g.attend(probs, g.linear(h, d, "W_v"), "att"), CROSS_ENTROPY)
     assert invariant_params(g) == invariant_params(g, finite=True) == {"b_k"}
 
 
@@ -857,7 +862,7 @@ def test_member_vectors_and_detached_reads_keep_routed_support():
     values = g.grouped(x, experts, d, "expert")
     values = g.bias(values, "expert_bias", values.dims)
     routed = g.route(scores, values, experts, g.dim("top", base_size=2, top=1), "routed")
-    g.loss(g.add(routed, g.linear(g.stop_gradient(scores, "detached"), d, "readout"), "out"))
+    g.loss(g.add(routed, g.linear(g.stop_gradient(scores, "detached"), d, "readout"), "out"), CROSS_ENTROPY)
     graph = g.along({"positions": 1, "experts": 1, "top": 0})
     derive_for(graph, ADAM)
     for name in ("router", "expert", "expert_bias"):
@@ -872,7 +877,7 @@ def _reshaped_values(order):
     x = g.input("x", d, encoding="dense")
     scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
     values = g.reshape(g.linear(x, (d, experts), "proj"), (experts, d), "values", order=order)
-    g.loss(g.route(scores, values, experts, g.dim("top", base_size=2, top=1), "routed"))
+    g.loss(g.route(scores, values, experts, g.dim("top", base_size=2, top=1), "routed"), CROSS_ENTROPY)
     return g
 
 
@@ -925,7 +930,7 @@ def test_a_member_keeping_flatten_keeps_the_selection():
     x = g.input("x", d, encoding="dense")
     scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
     values = g.reshape(g.grouped(x, experts, (h, hd), "expert"), (experts, d), "values")
-    g.loss(g.route(scores, values, experts, g.dim("top", base_size=2, top=1), "routed"))
+    g.loss(g.route(scores, values, experts, g.dim("top", base_size=2, top=1), "routed"), CROSS_ENTROPY)
     assert _op_of(g, "expert").attrs["support_over"] is experts
 
 
@@ -1137,7 +1142,7 @@ def test_derived_route_scale(normalize, alignment, scale):
     s = g.act(g.linear(x, experts, "W_router"), "sigmoid", "scores")
     y = g.grouped(g.act(g.grouped(x, experts, ff, "W_up"), "relu", "hid"), experts, d, "W_down")
     h = g.add(h, g.route(s, y, experts, topk, "routed", normalize=normalize, scale=None), "res")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     deriv, _ = _derive(g, activation_alignment=alignment)
     assert deriv.factors["routed"] == scale
     assert deriv.delta["routed"] == Mono()
@@ -1187,7 +1192,7 @@ def test_held_reading_takes_the_held_changes_and_keeps_the_gradients():
     width, depth = Mono.of(width=1), Mono.of(depth=1)
     scores = g.add(g.scale(x, -width, "small_width"), g.scale(x, -depth, "small_depth"), "scores")
     g.loss(g.route(g.bias(scores, "b"), g.input("values", (experts, g.dim("fixed"))), experts, Mono(), "routed",
-                   top_base_size=2))
+                   top_base_size=2), CROSS_ENTROPY)
     d = evaluate(g, {"b": rules.ParamScales(None, -width - depth)})
     held = held_reading(d)
     alone = evaluate_resolved(d.graph, d.scales, held.assumptions, d.evaluated_factors)
@@ -1246,7 +1251,7 @@ def test_a_zero_router_with_a_selection_bias_is_refused_on_the_bias_condition():
     scores = g.act(g.linear(source, members, "W_scores"), "sigmoid", "scores")
     values = g.linear(source, (members, hidden), "W_values")
     routed = g.route(scores, values, members, g.dim("top", base_size=1), "routed", selection_bias=True)
-    g.loss(g.linear(routed, g.dim("classes"), "W_out"))
+    g.loss(g.linear(routed, g.dim("classes"), "W_out"), CROSS_ENTROPY)
     with pytest.raises(DegenerateInit) as refused:
         derive_for(g, ADAM, init={"W_scores": "zero", "W_values": "zero"})
     message = str(refused.value)
@@ -1269,7 +1274,7 @@ def test_a_route_ranking_copied_across_the_members_is_refused(reshaped):
             logits = g.reshape(logits, (members,), "same")
         values = g.linear(source, (members, g.dim("hidden", width=1)), "W_values")
         routed = g.route(g.act(logits, "sigmoid", "scores"), values, members, g.dim("top", base_size=1), "routed")
-        g.loss(g.linear(routed, g.dim("classes"), "W_out"))
+        g.loss(g.linear(routed, g.dim("classes"), "W_out"), CROSS_ENTROPY)
         return g
 
     with pytest.raises(DegenerateInit, match=r"^the ranking of 'routed' is identical copies along 'members' at init "
@@ -1291,7 +1296,7 @@ def test_a_ranking_copied_in_the_first_block_is_refused(copied_write):
                      g.dim("top", base_size=1), "routed")
     y = (g.expand(g.linear(routed, (), "W_back"), (members,), "write", new=(0,)) if copied_write
          else g.linear(routed, members, "W_back"))
-    g.loss(g.linear(g.residual(h, y, "res"), g.dim("classes"), "W_out"))
+    g.loss(g.linear(g.residual(h, y, "res"), g.dim("classes"), "W_out"), CROSS_ENTROPY)
     with pytest.raises(DegenerateInit, match=r"^the ranking of 'routed' is identical copies along 'members'"):
         derive_for(g, ADAM)
 
@@ -1316,7 +1321,7 @@ def _consensus_stream(logits: str, eps: float) -> Graph:
     routed = g.route(scores, g.linear(x, hidden, "W_values", over=(hidden,)), members, g.dim("top", base_size=2),
                      "routed")
     out = g.hyper_residual(h, mixing, write, g.linear(routed, hidden, "W_branch"), "res")
-    g.loss(g.linear(g.norm(out, "xf", gain=False), g.dim("classes"), "W_out"))
+    g.loss(g.linear(g.norm(out, "xf", gain=False), g.dim("classes"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -1354,7 +1359,8 @@ def test_a_ranking_zero_only_in_the_first_block_is_refused(zero_embed):
     h = g.stream(g.linear(tokens, members, "embed", zero_init=zero_embed), "stream", depth=Mono.of(depth=1))
     routed = g.route(g.act(h, "sigmoid", "scores"), g.linear(tokens, (members, hidden), "W_values"), members,
                      g.dim("top", base_size=1), "routed")
-    g.loss(g.linear(g.residual(h, g.linear(routed, members, "W_back"), "res"), g.dim("classes"), "W_out"))
+    g.loss(g.linear(g.residual(h, g.linear(routed, members, "W_back"), "res"), g.dim("classes"), "W_out"),
+        CROSS_ENTROPY)
     assert not onset._zeros(g, {p: p == "embed" and zero_embed for p in g.params})["stream"]
     if zero_embed:
         with pytest.raises(DegenerateInit, match=r"make the ranking of \['routed'\] identically zero at "
@@ -1372,7 +1378,8 @@ def test_a_ranking_member_specific_at_every_query_derives():
     h = g.stream(g.linear(g.input("tokens", g.dim("vocab")), members, "embed"), "stream", depth=Mono.of(depth=1))
     routed = g.route(g.act(h, "sigmoid", "scores"), g.linear(h, (members, hidden), "W_values"), members,
                      g.dim("top", base_size=1), "routed")
-    g.loss(g.linear(g.residual(h, g.linear(routed, members, "W_back"), "res"), g.dim("classes"), "W_out"))
+    g.loss(g.linear(g.residual(h, g.linear(routed, members, "W_back"), "res"), g.dim("classes"), "W_out"),
+        CROSS_ENTROPY)
     assert 0 not in copies.exact_axes(g)["scores"]
     assert "boundary avoidance" in {s.name for s in derive_for(g, ADAM).stated}
 
@@ -1394,7 +1401,7 @@ def _stacked_moe(squashed: bool = False) -> Graph:
         values = g.grouped(hidden, experts, d, f"down{i}")
         routed = g.route(scores, values, experts, top, f"routed{i}", normalize=False)
         h = g.add(h, g.act(routed, "tanh", f"squash{i}") if squashed else routed, f"res{i}")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -1514,7 +1521,7 @@ class _BiasedRouterMoE(route_flips.MoE):
 def _traced_derivation(model, optimizer=ADAM):
     """``model`` (a `route_flips.MoE` class) traced at widths 32, 64, and its derivation."""
     traced = trace(model, route_flips.example, (32, 64), {"x": "BTF"},
-                   scale_bases={"batch": route_flips.BATCH, "tokens": route_flips.BASE_TOKENS})
+                   scale_bases={"batch": route_flips.BATCH, "tokens": route_flips.BASE_TOKENS}, objective=CROSS_ENTROPY)
     return traced, derive_for(traced.graph, optimizer)
 
 
@@ -1567,7 +1574,7 @@ def test_a_decreasing_ranking_map_preserves_the_flip_exponent(outer, mu):
     scores = g.act(g.act(z, "bounded_decay", "decay"), outer, "scores")
     values = g.input("values", (members, g.dim("features", base_size=4)), encoding="dense")
     routed = g.route(scores, values, members, top, "routed")
-    g.loss(routed)
+    g.loss(routed, CROSS_ENTROPY)
     d = evaluate(g, {"U": rules.ParamScales(Mono.of(width=-1), Mono.of(width=mu), Mono.of(width=mu))})
     margin, step = Mono.of(width=Fraction(-1, 2)), Mono.of(width=mu + 1)
     assert d.forward[z.name] == margin and d.delta[z.name] == step
@@ -1620,9 +1627,9 @@ def _mixed_ranking_reads():
         members = g.dim(f"{name}_members", base_size=8)
         values = g.input(f"{name}_values", (members, one), encoding="dense")
         z = g.linear(h, members, name)
-        g.loss(g.route(g.act(z, "sigmoid", f"{name}_scores"), values, members, top, f"{name}_route"))
-    g.loss(g.tensors["read"])
-    g.loss(g.linear(x, one, "independent"))
+        g.loss(g.route(g.act(z, "sigmoid", f"{name}_scores"), values, members, top, f"{name}_route"), CROSS_ENTROPY)
+    g.loss(g.tensors["read"], CROSS_ENTROPY)
+    g.loss(g.linear(x, one, "independent"), CROSS_ENTROPY)
     return g
 
 
@@ -1729,10 +1736,10 @@ def test_a_late_auxiliary_loss_on_the_logits_drops_two_scale_selection():
     g.params["V"].trainable = False
     routed = g.route(g.act(z, "sigmoid", "scores"), values, members, g.dim("top", base_size=2),
                      "routed", scale=ONE)
-    g.loss(routed)
+    g.loss(routed, CROSS_ENTROPY)
     init = {"U": Mono.of(width=-1)}
     assert TWO_SCALE_SELECTION in derive_for(g, ADAM, init=init).stated
-    g.loss(z)
+    g.loss(z, CROSS_ENTROPY)
     assert row_keeping_use(routed.producer, g) is None
     d = derive_for(g, ADAM, init=init)
     assert d.forward[z.name] == Mono.of(width=Fraction(-1, 2)) and d.trained(z.name) == ONE
@@ -1752,7 +1759,7 @@ def test_a_depth_tied_router_keeps_boundary_avoidance_alone(tied):
     a = g.norm(h, "ln")
     z = g.linear(a, members, "U")
     routed = g.route(g.act(z, "sigmoid", "scores"), g.grouped(a, members, n, "V"), members, top, "routed")
-    g.loss(g.linear(g.residual(h, routed, "res"), g.dim("out", base_size=8), "head"))
+    g.loss(g.linear(g.residual(h, routed, "res"), g.dim("out", base_size=8), "head"), CROSS_ENTROPY)
     if tied:
         g.tie_depth("U")
     d = derive_for(g, ADAM, init={"U": Mono.of(width=-1)})
@@ -1796,8 +1803,8 @@ def _detached_router_graph():
     z = g.linear(g.stop_gradient(h, "detached"), experts, "U")
     routed = g.route(g.act(z, "sigmoid", "scores"), g.grouped(x, experts, one, "V"), experts,
                      g.dim("top", base_size=2, top=1), "routed")
-    g.loss(h)
-    g.loss(routed)
+    g.loss(h, CROSS_ENTROPY)
+    g.loss(routed, CROSS_ENTROPY)
     g = g.along({"width": 1, "positions": 0, "experts": 0, "top": 0})
     g.params["V"].trainable = False
     return g
@@ -2855,7 +2862,7 @@ def _down_projection_block(inputs: str) -> Graph:
         else:
             u = g.input("u", ff, encoding="dense")
     h = g.add(h, g.route(scores, g.grouped(u, experts, d, "W_down"), experts, topk, "routed"), "res")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -3052,7 +3059,7 @@ def _identity_values_moe() -> Graph:
     routed = g.route(scores, values, experts, topk, "routed")
     shared = g.linear(g.act(g.linear(x, shared_ff, "W_shared_up"), "softplus", "shared_h"), d, "W_shared_down")
     h = g.add(h, g.add(routed, shared, "moe"), "res")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -3071,7 +3078,7 @@ def _upstream_only_moe() -> Graph:
     up = g.grouped(x, experts, ff, "W_up")
     values = g.grouped(g.mul(gate, up, "glu"), experts, d, "W_down")
     routed = g.route(scores, values, experts, topk, "routed")
-    g.loss(g.linear(g.norm(g.add(h, routed, "res"), "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(g.add(h, routed, "res"), "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     g.freeze(*(name for name in g.params if name != "W_pre"))
     return g
 
@@ -3367,7 +3374,7 @@ def test_a_parameter_used_with_different_exposures_is_rejected():
     g = Graph()
     width = g.dim("width")
     h = g.linear(g.input("x", width), width, "W")
-    g.loss(g.linear(h, width, "V", shared="W"))
+    g.loss(g.linear(h, width, "V", shared="W"), CROSS_ENTROPY)
     op = g.ops[-2]
     op.attrs.update(support_over=g.dim("experts", experts=1), support=Mono(), exposure_scale=Mono.of(experts=-1),
                     exposure_constant=Fraction(1, 2), support_spreads=(SPREAD_ROUTING,))
@@ -3416,7 +3423,8 @@ def _fixed_route(router: tuple[str, ...], biased: bool, members: int = 4, top: i
     for i, fn in enumerate(router):
         scores = g.act(scores, fn, f"scores{i}")
     values = g.grouped(g.act(g.grouped(x, experts, ff, "W_up"), "relu", "hidden"), experts, d, "W_down")
-    g.loss(g.linear(g.route(scores, values, experts, topk, "routed", selection_bias=biased), vocab, "head"))
+    g.loss(g.linear(g.route(scores, values, experts, topk, "routed", selection_bias=biased), vocab, "head"),
+        CROSS_ENTROPY)
     return g
 
 
@@ -3552,8 +3560,8 @@ def _counterexample(case: str) -> Graph:
     scores = {"a": lambda: g.act(z, "sigmoid", "scores"), "b": lambda: g.feature_softmax(z, members, "scores"),
               "c": lambda: g.bias(z, "b", zero_init=False), "d": lambda: z}[case]()
     if case in "cd":
-        g.loss(z)
-    g.loss(g.route(scores, values, members, top, "routed", normalize=False))
+        g.loss(z, CROSS_ENTROPY)
+    g.loss(g.route(scores, values, members, top, "routed", normalize=False), CROSS_ENTROPY)
     return g
 
 

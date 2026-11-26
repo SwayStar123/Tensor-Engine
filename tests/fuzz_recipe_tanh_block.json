@@ -233,6 +233,14 @@
    "args": [
     {
      "$ref": 11
+    },
+    {
+     "$objective": {
+      "batch": "mean",
+      "features": "sum",
+      "law": "cross_entropy",
+      "positions": "mean"
+     }
     }
    ],
    "attrs": {},

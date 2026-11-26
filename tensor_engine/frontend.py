@@ -44,7 +44,7 @@ import random
 import re
 import sys
 from collections import Counter
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 from types import SimpleNamespace
 from typing import Any, Callable, Mapping, Sequence
@@ -83,6 +83,7 @@ from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENT
 from .fx_rewrites import (AugmentedProxy, canonical_activations, canonical_addmm, einsums_as_matmul, inherit_meta,
                           narrows_as_slices, out_of_place_augmented, parameter_matmuls_as_linear, stacks_as_cat,
                           summed_stacks_promote_nothing)
+from .objectives import REDUCTIONS, Objective
 from .graph import DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, Op, Param, Reduction, Tensor, count_value
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
@@ -248,6 +249,9 @@ class Value:
     reads: tuple[Callable, ...] = ()   # for kind "gathered": per build, the parameter's value -> this tensor
     # for kind "ids": (the unrolled ids' node, ((shifts, dims), ...)): read only by a lookup, rolled after it
     rolled: tuple[str, tuple] | None = None
+    # kind "objective" (a mean or sum over every axis, the batch's included): the reductions it folds into the loss
+    # boundary, this value's tensor (`_Builder.objective_reduction`)
+    objective: Objective | None = None
 
     def __post_init__(self):
         if self.storage_axes is None and self.tensor is not None:
@@ -667,6 +671,9 @@ class Traced:
     # base-build FX node of a returned or `objective`-marked value -> its torch axes' roles (`Value.loss_roles`; absent
     # where they are not located: module conformance then raises)
     loss_roles: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    objective_tensors: dict[str, str] = field(default_factory=dict)   # `objective`-marked base-build node -> loss input
+    # "mean" or "sum": the module returns its objective, that reduction of the loss boundary over every axis
+    objective_reduction: str | None = None
     stored_shapes: dict[str, tuple[int, ...]] = field(default_factory=dict)   # engine parameter -> base-build shape
     # engine tensor -> the executed axis of each torch axis of the value its FX node (or stack stream) records
     executed_layouts: dict[str, tuple[int, ...]] = field(default_factory=dict)
@@ -1152,7 +1159,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
           stacks: Mapping[str, str] | None = None, *, axes: Mapping[str, tuple[float, float]] | None = None,
           scale_bases: Mapping[str, float] | None = None,
           pretrained: object = None, check: bool = True, use_export: bool = False,
-          probe_loss: Callable[[Any], torch.Tensor] | None = None) -> Traced:
+          probe_loss: Callable[[Any], torch.Tensor] | None = None, objective: Objective | None = None) -> Traced:
     """Trace ``build(width)`` at three widths per axis into an engine graph.
 
     Several independent width-like axes: pass ``axes={"width_outer": (32, 64), "width_mid": (64, 128)}``
@@ -1183,6 +1190,10 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     must hold exactly one block in each stack.
 
     ``probe_loss`` enables finite-size P_eff diagnostics for the supplied examples and loss.
+
+    The first returned tensor is the loss boundary (`Graph.loss`) under ``objective`` (`objectives.Objective`, e.g.
+    CROSS_ENTROPY): what the module traces of it is derived (a mean or sum over every axis, the batch's included, is
+    its own loss, law "value", and its reductions) and must agree.
 
     The trace runs under `_fixed_rng`: each parameter's base init std (the user's base constant) is the sample std of
     one seed-0 draw (relative error about 1/sqrt(2 numel)), the same in every process. The base build is redrawn under
@@ -1256,7 +1267,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         carried |= stream_positions(deeper.graph.nodes, lambda n: node_block(n, outside))
     builder = _Builder(dict(axes), models, gms, records, exact_records, layouts, free or {}, stacks, outside,
                        _rotary_candidates(gms, models, exact_records),
-                       dict(redraw.named_parameters(remove_duplicate=False)), carried, pretrained)
+                       dict(redraw.named_parameters(remove_duplicate=False)), carried, pretrained, objective)
     builder.result.build_axes = tuple(base)
     builder.result.use_export = use_export
     builder.result.stack_blocks = {prefix: next(name for name, _ in models[0].get_submodule(prefix).named_children()
@@ -1650,7 +1661,9 @@ def _run_check_graph(traced: Traced, model: nn.Module, engine, inputs: tuple, gm
     engine_outputs = []
     for tensor in traced.graph.return_inputs:
         if tensor in traced.graph.loss_inputs:
-            engine_outputs.append(outputs[traced.graph.loss_inputs.index(tensor)])
+            out = outputs[traced.graph.loss_inputs.index(tensor)]
+            folded = traced.objective_reduction is not None and tensor is traced.graph.return_inputs[0]
+            engine_outputs.append(getattr(out, traced.objective_reduction)() if folded else out)
         elif tensor.producer is None:
             engine_outputs.append(given[tensor.name])
         else:
@@ -3150,8 +3163,9 @@ def _permutation_order(node: fx.Node, rank: int) -> list[int]:
 
 class _Builder:
     def __init__(self, axes, models, gms, records, exact_records, layouts, free, stacks, outside, rotary, redraw,
-                 carried, pretrained=None):
+                 carried, pretrained=None, objective=None):
         self.axes, self.models, self.gms, self.records = axes, models, gms, records
+        self.objective = objective                   # `trace`'s
         self.rotary = rotary                 # add -> its rope reading (`_rotary_candidates`)
         # node -> the candidates reading it, for the nodes only candidates read (a rotation two of them share too)
         inner = _read_only_by(gms[0], {name for add, match in self.rotary.items() for name in match["read"] - {add}},
@@ -3831,6 +3845,9 @@ class _Builder:
             raise FrontendError(f"{n1.name}: {TRANSPOSED_CONVOLUTION_UNSUPPORTED}")
         operands = []
         fx.map_arg((n1.args, n1.kwargs), lambda node: operands.append(self.values.get(node.name)))
+        if n1.op != "output" and any(isinstance(value, Value) and value.kind == "objective" for value in operands):
+            raise FrontendError(f"{n1.name}: reads a reduction over the batch axis, the module's objective: return "
+                                "it, read it nowhere")
         tensors = [value for value in operands if isinstance(value, Value) and value.kind == "float"]
         physical = [value for value in tensors if value.physical_axes is not None]
         target = getattr(n1.target, "__name__", str(n1.target))
@@ -3882,8 +3899,9 @@ class _Builder:
 
             returned = flatten(out)
             values = [value for _, value in returned]
-            if not all(isinstance(value, Value) and value.kind == "float" for value in values):
-                raise FrontendError("module outputs must be tensors")
+            if not all(isinstance(value, Value) and value.kind in ("float", "objective") for value in values) or any(
+                    value.kind == "objective" for value in values[1:]):
+                raise FrontendError("module outputs must be tensors, a traced objective only the first")
             for k, ((item, _), value) in enumerate(zip(returned, values)):
                 read = value.loss_roles()
                 # a node returned more than once or a tuple value gets no roles, so module conformance raises
@@ -3895,7 +3913,9 @@ class _Builder:
                     values[k] = self.materialize_layout(
                         n1, value, item, force=True, suffix=f"_{k}" if len(values) > 1 else "")
             self.g.return_inputs.extend(value.tensor for value in values)
-            self.g.loss(values[0].tensor)
+            self.g.loss(values[0].tensor, self.boundary_objective(values[0]))
+            if values[0].kind == "objective":
+                self.traced.objective_reduction = values[0].objective.batch
             return None
         if op == "get_attr":
             if n1.target in self.params[0]:
@@ -7017,6 +7037,29 @@ class _Builder:
             result.physical_axes = [axis.role for axis in axes]
         return result
 
+    def objective_reduction(self, n, x: Value, dims, keep: bool, operation: str) -> Value:
+        """A mean or sum over every axis of ``x``, the batch's included: the module's traced objective, folded into the
+        loss boundary ``x`` as its value's reductions (`Graph.loss`); the module returns it and nothing reads it."""
+        if keep or operation not in REDUCTIONS or set(dims) != set(range(len(x.axes))):
+            raise FrontendError(f"{n.name}: a reduction over the batch axis is the module's objective: a mean or sum "
+                                "over every axis, returned")
+        roles = {axis.role for axis in x.axes}
+        return replace(x, kind="objective", objective=Objective(
+            "value", operation if "feat" in roles else None, operation if "pos" in roles else None, operation))
+
+    def boundary_objective(self, value: Value) -> Objective:
+        """The returned loss boundary's objective: `trace`'s, with what the module traces of it (a reduction over every
+        axis, the batch's included: its loss and reductions) filled in; a disagreement raises."""
+        traced = value.objective if value.kind == "objective" else Objective()
+        declared, merged = self.objective or Objective(), {}
+        for item in fields(Objective):
+            mine, theirs = getattr(declared, item.name), getattr(traced, item.name)
+            if None not in (mine, theirs) and mine != theirs:
+                raise FrontendError(f"output: the objective declares {item.name} {mine!r}, the module traces "
+                                    f"{theirs!r}")
+            merged[item.name] = theirs if theirs is not None else mine
+        return Objective(**merged)
+
     def reduction(self, n, args, operation: str) -> Value:
         x = self.position_layout(n, args[0], n.args[0])
         dimensions = self.literal(n, 1, "dim")
@@ -7036,7 +7079,7 @@ class _Builder:
         if len(set(dims)) != len(dims):
             raise FrontendError(f"{n.name}: {operation} has duplicate reduction axes {dims}")
         if any(x.axes[d].role == "batch" for d in dims):
-            raise FrontendError(f"{n.name}: {operation} over the batch axis is not supported")
+            return self.objective_reduction(n, x, dims, keeps[0], operation)
         roles = {x.axes[d].role for d in dims}
         if len(roles) != 1:
             raise FrontendError(f"{n.name}: mixed position and feature {operation} needs a joint reduction rule")

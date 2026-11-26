@@ -12,10 +12,10 @@ import json
 import math
 import random
 import re
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, field, fields, replace
 from fractions import Fraction
 
-from tensor_engine import Graph, Mono
+from tensor_engine import CROSS_ENTROPY, Graph, Mono, Objective
 from tensor_engine.activations import ACTIVATIONS as ACTIVATION_TABLE
 from tensor_engine.calculus import ADAM, LION, MUON, SGD
 from tensor_engine.errors import REFUSALS as TYPED_REFUSALS
@@ -34,7 +34,7 @@ INIT_INDEPENDENT_OF = ("depth",)
 # escaping `build` or a derivation is a crash, not a rejection.
 REFUSALS = (ValueError, *TYPED_REFUSALS)
 # reserved keys tagging an encoded reference, dim name or monomial (a one-key dict with one of them is never plain data)
-REF, PARAM, DIM, MONO = "$ref", "$param", "$dim", "$mono"
+REF, PARAM, DIM, MONO, OBJECTIVE = "$ref", "$param", "$dim", "$mono", "$objective"
 REF_KINDS = (REF, PARAM)    # REF: step i's value; PARAM: the name of the parameter step i's op uses
 
 
@@ -185,6 +185,8 @@ def _decode(v, values: list, graph: Graph, at: int):
             return graph.dims[v[DIM]]
         if set(v) == {MONO}:
             return Mono.from_dict(v[MONO])
+        if set(v) == {OBJECTIVE}:
+            return Objective(**v[OBJECTIVE])
         return {k: _decode(x, values, graph, at) for k, x in v.items()}
     if isinstance(v, tuple):
         return tuple(_decode(x, values, graph, at) for x in v)
@@ -318,6 +320,8 @@ def _encode(v):
         return {DIM: v.name}
     if isinstance(v, Mono):
         return {MONO: {a: str(p) for a, p in v.powers}}
+    if isinstance(v, Objective):
+        return {OBJECTIVE: {item.name: getattr(v, item.name) for item in fields(v)}}
     if isinstance(v, (list, tuple)):
         return tuple(_encode(x) for x in v)
     if isinstance(v, dict):
@@ -589,16 +593,16 @@ def _readout(w: Writer, h: Value, D: DimRef, ctx) -> None:
     final = h if ctx.normalized_end else w("norm", h, w.name("ln_f"))
     if ctx.vocab is not None and w.p(0.3):   # tied to the embedding, used transposed with a derived multiplier
         w("loss", w("linear", final, ctx.vocab, w.name("unembed"), shared=ctx.embed, scale=None,
-                    free_axes=("width",)))
+                    free_axes=("width",)), CROSS_ENTROPY)
     else:
-        w("loss", w("linear", final, ctx.vocab or w.dim("classes", 8), w.name("W_out")))
+        w("loss", w("linear", final, ctx.vocab or w.dim("classes", 8), w.name("W_out")), CROSS_ENTROPY)
 
 
 def _pool(w: Writer, h: Value, D: DimRef, ctx) -> None:
     P = w.width_dim("pv", w.bases[D.name])
     pooled = w("pool", w.lin(h, P), w("linear", h, P, w.name("W_z"), zero_init=True), w.dim("block", 2),
                w.name("pooled"))
-    w("loss", w("linear", pooled, w.dim("classes", 8), w.name("W_out")))
+    w("loss", w("linear", pooled, w.dim("classes", 8), w.name("W_out")), CROSS_ENTROPY)
 
 
 def _laid_out(w: Writer, h: Value, out: DimRef, ctx) -> Value:
@@ -612,7 +616,7 @@ def _position_mean(w: Writer, h: Value, D: DimRef, ctx) -> None:
     if w.p(0.5):        # a prefix sum or product over the fixed positions
         laid = w("scan", laid, w.name("prefix"), w.rng.choice(("sum", "prod")), 1)
     mean = w("position_reduce", laid, w.name("mean"), keepdim=True)
-    w("loss", w("linear", mean, w.dim("classes", 8), w.name("W_out")))
+    w("loss", w("linear", mean, w.dim("classes", 8), w.name("W_out")), CROSS_ENTROPY)
 
 
 def _spatial(w: Writer, h: Value, D: DimRef, ctx) -> None:
@@ -629,7 +633,7 @@ def _spatial(w: Writer, h: Value, D: DimRef, ctx) -> None:
                    input_sizes=(batch, base, 2, 2))
         tokens = w("reshape", pooled, (D,), w.name("tokens"), attrs={"physical_shape": ("batch", 1, D),
                                                                      "source_batch_axis": 0})
-        w("loss", w("linear", tokens, out, w.name("W_out")))
+        w("loss", w("linear", tokens, out, w.name("W_out")), CROSS_ENTROPY)
         return
     if kind == "transform":
         t = w("spatial_transform", spatial, w.name("nearest"), ("interpolate", (2, 3)),
@@ -644,7 +648,8 @@ def _spatial(w: Writer, h: Value, D: DimRef, ctx) -> None:
             "kind": "spatial", "kernel_size": (2, 2), "dilation": (1, 1), "padding": (0, 0), "stride": (1, 1),
             "split_taps": True})
         tokens = w("reshape", windows, (D, taps), w.name("tokens"), order=(0, 3, 1, 2), layout=("batch", ONE, D, taps))
-    w("loss", w("linear", w("position_reduce", tokens, w.name("mean"), keepdim=True), out, w.name("W_out")))
+    w("loss", w("linear", w("position_reduce", tokens, w.name("mean"), keepdim=True), out, w.name("W_out")),
+      CROSS_ENTROPY)
 
 
 # (motif, weight, keeps the position count: auxiliary losses may join it, fixed executed positions)
@@ -655,7 +660,7 @@ HEADS = {"readout": (_readout, 8, True, None), "pool": (_pool, 1, False, None),
 def _probe(w: Writer, h: Value, D: DimRef, ctx) -> None:
     """An auxiliary head on the detached trunk with an objective of its own."""
     u = w.act(w.lin(w("stop_gradient", h, w.name("detached")), w.width_dim("probe", w.bases[D.name])))
-    w("loss", w("linear", u, w.dim("probe_out", 4), w.name("W_probe_out")))
+    w("loss", w("linear", u, w.dim("probe_out", 4), w.name("W_probe_out")), CROSS_ENTROPY)
 
 
 def _feature_reduce(w: Writer, h: Value, D: DimRef, ctx) -> None:
@@ -663,7 +668,7 @@ def _feature_reduce(w: Writer, h: Value, D: DimRef, ctx) -> None:
     P = w.width_dim("fr", w.bases[D.name])
     r = w("feature_reduce", _laid_out(w, h, P, ctx), P, w.dim("one", 1, exact=True), w.name(how), how, (2,),
           True)
-    w("loss", w("linear", r, w.dim("red_out", 4), w.name("W_red")))
+    w("loss", w("linear", r, w.dim("red_out", 4), w.name("W_red")), CROSS_ENTROPY)
 
 
 AUX = (_probe, _feature_reduce)

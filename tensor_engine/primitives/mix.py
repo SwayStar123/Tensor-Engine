@@ -22,6 +22,7 @@ from dataclasses import replace
 
 import numpy as np
 
+from ..objectives import CROSS_ENTROPY
 from .. import lineage, provenance, rulelang, rules
 from ..along import Along, cancelled, fluctuation, of_second
 from ..errors import DerivationError, FirstStepRefused
@@ -585,5 +586,5 @@ def _conformance_graph() -> Graph:
     w = g.act(g.linear(x, n, "W_w"), "sigmoid", name="weights")
     v = g.linear(x, (n, m), "W_v")
     y = g.mix(w, v, n, "mix")
-    g.loss(g.linear(g.norm(y, "ln_y", gain=False), vocab, "head"))
+    g.loss(g.linear(g.norm(y, "ln_y", gain=False), vocab, "head"), CROSS_ENTROPY)
     return g

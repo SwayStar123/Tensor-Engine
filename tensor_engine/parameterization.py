@@ -15,7 +15,7 @@ from enum import Enum
 
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
                           EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
-                          UNIT_BASE_RATIOS, UNREACHED_PARAMETER, Decided, Decision, Stated)
+                          UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, Decided, Decision, Stated)
 from .capture import Capture
 from .claims.core import claims_computed
 from .errors import DerivationError
@@ -368,12 +368,15 @@ def _shape(param) -> str:
 
 def format_table(rules: dict[str, Rule]) -> str:
     """Display symbolic coefficients from :func:`parameterize` as a plain-text table; a ``*`` marks a rule whose
-    `PRODUCT_COEFFICIENTS` are qualified (`Rule.qualified_by`)."""
+    `PRODUCT_COEFFICIENTS` are qualified (`Rule.qualified_by`), a ``+`` one resting on `UNIT_LOSS_GRADIENT`."""
     header = ("param", "shape", "multiplier", "init std", "lr", "eps", "wd", "1-beta1", "1-beta2")
     def cell(m) -> str:
         return "-" if m is None else str(m)
 
-    rows = [header] + [(r.param + "*" * bool(r.qualified_by), r.shape, str(r.multiplier),
+    def name(r) -> str:
+        return r.param + "*" * bool(r.qualified_by) + "+" * (UNIT_LOSS_GRADIENT in r.assumes)
+
+    rows = [header] + [(name(r), r.shape, str(r.multiplier),
                         "0" if r.init_std is None else str(r.init_std), cell(r.lr), cell(r.eps),
                         cell(r.weight_decay), cell(r.one_minus_beta1), cell(r.one_minus_beta2))
                        for r in rules.values()]
@@ -382,4 +385,6 @@ def format_table(rules: dict[str, Rule]) -> str:
     lines.insert(1, "  ".join("-" * w for w in widths))
     if any(r.qualified_by for r in rules.values()):
         lines.append(f"* {MAXIMALITY_UNCHECKED} (Rule.qualified_by)")
+    if any(UNIT_LOSS_GRADIENT in r.assumes for r in rules.values()):
+        lines.append(f"+ {UNIT_LOSS_GRADIENT.name}: {UNIT_LOSS_GRADIENT.statement} (Rule.assumes)")
     return "\n".join(lines)

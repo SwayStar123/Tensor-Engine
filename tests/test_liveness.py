@@ -18,6 +18,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, derive, derive_for, parameterize
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
@@ -332,7 +333,7 @@ def scalar_gain_graph():
     g = Graph()
     h, d = dense(g)
     x = g.linear(g.gain(g.gain(h, "scalar", ()), "feature", (d,)), d, "W")
-    g.loss(g.linear(g.norm(x, "ln", eps=0.0), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.norm(x, "ln", eps=0.0), g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -403,7 +404,7 @@ def fused_attention_graph(bias: bool = True, key_readout: bool = False, parts: i
     attended = g.attend(g.softmax(g.contract(q, k, over=head_dim, name="scores"), "probs"), v, "attended")
     y = g.linear(g.reshape(attended, (d,), "merge"), out, "W_out")
     keys = g.stop_gradient(flat[1], "k_detached") if detached else flat[1]
-    g.loss(g.add(y, g.linear(keys, out, "W_read"), "both") if key_readout else y)
+    g.loss(g.add(y, g.linear(keys, out, "W_read"), "both") if key_readout else y, CROSS_ENTROPY)
     return g
 
 
@@ -638,7 +639,7 @@ def test_softmax_shift_is_an_invariance_cut(mask):
     features, heads, head_dim = graph.dim("features"), graph.dim("heads", width=1), graph.dim("head_dim")
     hidden = graph.linear(graph.input("x", features, encoding="dense"), (heads, head_dim), "hidden")
     shifted = graph.bias(graph.contract(hidden, hidden, over=head_dim, name="scores"), "score_shift", dims=(heads,))
-    graph.loss(graph.softmax(shifted, "probabilities", mask=mask))
+    graph.loss(graph.softmax(shifted, "probabilities", mask=mask), CROSS_ENTROPY)
     assert check(graph).reasons == {"score_shift__0": (Cut("invariant", "softmax 'probabilities'@0"),)}
 
 
@@ -647,7 +648,7 @@ def _chain_with_dead_linear(dead: bool):
     h, d = dense(g)
     t = g.act(h, "gelu", name="act")
     dead_tensor = g.linear(h, d, "dead") if dead else None
-    g.loss(g.linear(t, g.dim("out"), "W_out"))
+    g.loss(g.linear(t, g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g, dead_tensor
 
 

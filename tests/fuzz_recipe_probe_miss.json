@@ -269,6 +269,14 @@
    "args": [
     {
      "$ref": 12
+    },
+    {
+     "$objective": {
+      "batch": "mean",
+      "features": "sum",
+      "law": "cross_entropy",
+      "positions": "mean"
+     }
     }
    ],
    "attrs": {},
@@ -335,6 +343,14 @@
    "args": [
     {
      "$ref": 17
+    },
+    {
+     "$objective": {
+      "batch": "mean",
+      "features": "sum",
+      "law": "cross_entropy",
+      "positions": "mean"
+     }
     }
    ],
    "attrs": {},

@@ -14,6 +14,7 @@ from torch import nn
 from tensor_engine import ADAM, SGD, Chain, Elementwise, Graph, Mono, TrainingScale, derive_for, lint, linting, trace
 from tensor_engine.assumptions import (EXACT_CANCELLATION, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE,
                                        ONE_SIDED, Coherence)
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT, MUL_DELTA, RESIDUAL_DEPTH_BOUND
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.findings import KINDS
@@ -1087,7 +1088,7 @@ def routed_experts_graph(growing_topk: bool, dense_scores: bool = False):
     routed = g.add(g.route(scores, values, experts, top, "routed"), shared, "moe")
     if dense_scores:
         routed = g.add(routed, g.linear(scores, d, "score_readout"), "moe_scores")
-    g.loss(g.linear(g.norm(g.add(h, routed, "res"), "ln_f"), vocab, "head"))
+    g.loss(g.linear(g.norm(g.add(h, routed, "res"), "ln_f"), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -1168,7 +1169,7 @@ def test_a_parameter_with_two_exposures_raises():
     values = g.grouped(g.act(g.grouped(x, experts, ff, "expert_up"), "relu", "hidden"), experts, d, "expert_down")
     tied = g.linear(x, experts, "router_dense", shared="router")
     g.loss(g.add(g.route(scores, values, experts, g.dim("top", base_size=3), "routed"), g.linear(tied, d, "readout"),
-                 "out"))
+                 "out"), CROSS_ENTROPY)
     with pytest.raises(DerivationError, match="router: parameter uses have different data exposures"):
         lint(g, sizes=EXPERT_SIZES)
 

@@ -3,6 +3,7 @@ the limit, the regime of the term of smallest exponent, and the crossover above 
 smaller at the declared base counts, carried by the derivation at the use's change row with its premise stated.
 Expected values come from the declared counts through a two-term oracle (`_expected`), independent of the engine's
 walk."""
+from tensor_engine.objectives import CROSS_ENTROPY
 import json
 import math
 from dataclasses import replace
@@ -874,7 +875,7 @@ def _two_layer(base_uses: int | None):
     d_in, d, out = g.dim("in", base_size=8), g.dim("d", width=1, base_size=32), g.dim("out", base_size=8)
     h = g.act(g.linear(g.input("x", d_in, encoding="dense"), d, "W_in", base_uses=base_uses), "relu", name="h0")
     h = g.act(g.linear(h, d, "W", base_uses=base_uses), "relu", name="h1")
-    g.loss(g.linear(h, out, "head", base_uses=base_uses))
+    g.loss(g.linear(h, out, "head", base_uses=base_uses), CROSS_ENTROPY)
     return g
 
 
