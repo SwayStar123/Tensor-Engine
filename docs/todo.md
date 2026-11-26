@@ -251,7 +251,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     mHC alpha uses change like n^-0.40 .. n^-0.51 against 0: a small alpha_0 is a hypothesis, the amplitudes and the
     crossover's place are not derived. All eight cells are listed misses (`tests/known_misses.py`).
   - **O24 Earliest-layer stream evaluation in the solver.** Solve the stream state at a block's earliest layer by the
-    representative's rules; replaces `layer_spread`, `earliest_gradient` and `EARLY_READS`.
+    representative's rules; replaces `layer_spread`, `earliest_gradient` and `EARLY_READS`. In progress (design on its PR).
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
