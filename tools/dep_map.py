@@ -1,6 +1,6 @@
 """The dependency map: what each test file depends on, measured with every test file in its own fresh interpreter.
 
-    python tools/dep_map.py record --out MAP.json.gz [-j N] [--part I/K]     # then: merge PART ... --out MAP
+    python tools/dep_map.py record --out MAP.json.gz [-j N] [--part I/K] [--budget S]   # then: merge PART ... --out MAP
     python tools/dep_map.py select MAP [--workers N]
 
 `record` (clean tree; the map is keyed by HEAD; no narrowing arguments: the full suite at `--replicas full`) first
@@ -13,7 +13,10 @@ module's import runs its `<module>`), the module names it imported or tried to (
 later), the repository paths it opened, or stat'd or `os.access`ed as files (content digests), asked only whether and
 what they are or stat'd as directories (`probed`) or listed (name digests), and the processes it started: a `lake` /
 `lean` one depends on `formal/`, a `tests.disk_cache` build on its entry's key sources (the cache's contract), a
-package's at its own import is the environment's, any other on everything. The map also holds each file's exit status;
+package's at its own import is the environment's, this environment's python is recorded likewise into the file's record
+(also a multiprocessing spawn, a grandchild), unless it never writes its record (it ignored its environment, ran
+without `site`, outlived its parent or was killed), any other on everything. The map also holds each file's exit status
+(none for a file not recorded within `--budget` seconds: killed with its process group, it depends on everything);
 `map_select` reads it; a MAP named *.gz is compressed. A map whose commit is not an ancestor of HEAD within `MAX_BEHIND`
 first-parent commits selects everything: a test failing at a map's commit is always selected, so a miss lasts until the
 next recording. `tools/dep_map_store.py` keeps maps in the R2 bucket and fetches the newest (`newest`).
@@ -25,10 +28,12 @@ files; outside the repository, only what `environment` digests (interpreter, pla
 thread share, PYTHONHASHSEED, TE_*) matters, GPU / CUDA availability included; repository files read without an `open`
 audit event (C readers such as mmap or safetensors) and the stats of `os.scandir` entries are unchanged; an outcome does
 not depend on line numbers of code it does not read as text, nor on a path's times, owner or permissions but the
-executable bit; the checkout is reached by its own path.
+executable bit; the checkout is reached by its own path; a python child's finalizers after its `atexit` handlers read
+nothing; a file killed at the budget wrote no path another file read.
 """
 import argparse
 import ast
+import atexit
 import builtins
 import collections
 import concurrent.futures
@@ -38,17 +43,20 @@ import hashlib
 import importlib
 import importlib.metadata
 import importlib.util
+import inspect
 import json
 import os
 import platform
 import random
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import time
 import types
+import uuid
 import warnings
 from stat import S_ISDIR
 from fractions import Fraction
@@ -93,6 +101,32 @@ CHANGES = {"os.rename": (0, 1), "os.remove": (0,), "os.rmdir": (0,), "os.mkdir":
 # the standard library's callers of `os.stat` that answer only whether and what a path is (`probed`)
 KIND_QUERIES = frozenset({"exists", "lexists", "_lexists", "isfile", "isdir", "islink", "ismount", "isjunction",
                           "is_file", "is_dir", "is_symlink", "is_mount", "is_junction", "realpath"})
+# a recorded process' python child gets these (keyed by the checkout: a recording may run another's) and the boot
+# directory first on PYTHONPATH; its `BOOT` restores both, runs the sitecustomize it shadows and records the child
+KEY = hashlib.sha256(str(ROOT).encode()).hexdigest()[:12]
+PART, SAVED = f"DEP_MAP_PART_{KEY}", f"DEP_MAP_PYTHONPATH_{KEY}"
+BOOT = f"""import importlib, importlib.util, os, sys
+part = os.environ.pop({PART!r})
+saved = os.environ.pop({SAVED!r}, None)
+if saved is None:
+    del os.environ["PYTHONPATH"]
+else:
+    os.environ["PYTHONPATH"] = saved
+sys.path.remove(os.path.dirname(__file__))
+del sys.modules["sitecustomize"]
+try:
+    importlib.import_module("sitecustomize")
+except ImportError as error:
+    if error.name != "sitecustomize":
+        raise
+loaded = set(sys.modules)
+sys.path.insert(0, {str(ROOT)!r})
+spec = importlib.util.spec_from_file_location("dep_map_recorder", {str(ROOT / OWN)!r})
+recorder = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(recorder)
+sys.path.remove({str(ROOT)!r})
+recorder.recorded_python(part, loaded)
+"""
 
 
 def threads(workers: int) -> str | None:
@@ -154,14 +188,16 @@ def repository_file(path) -> str | None:
 
 
 class Recorder:
-    """Records what this process does in the repository, from its start until `part`."""
+    """Records what this process and its python children (`launched`) do in the repository, from its start until
+    `part` (`leave` in a child); ``parts`` is the directory of `BOOT` and the children's records."""
 
-    def __init__(self):
+    def __init__(self, parts: Path, running: bool = False):
         self.files: dict[str, str | None] = {}
         self.found = collections.defaultdict(set)
+        self.parts, self.children, self.pid = parts, [], os.getpid()     # children: (record path, what)
         self.building = False
         self.recording = True
-        self.running = False    # pytest's own reads, probes and listings before its test loop decide collection
+        self.running = running      # pytest's own reads, probes and listings before its test loop decide collection
         self.tops = {path.stem if path.suffix == ".py" else path.name  # test-select: names only
                      for path in ROOT.iterdir() if path.suffix == ".py" or (path / "__init__.py").exists()}
         for module in list(sys.modules.values()):     # imported before recording (by this script): their `<module>` ran
@@ -180,6 +216,7 @@ class Recorder:
         self.patch(importlib.util, "find_spec", self.finding)
         for name in ("stat", "lstat", "access"):
             self.patch(os, name, self.probing)
+        self.patch(subprocess.Popen, "_execute_child", self.executing)
         import multiprocessing.util
         self.patch(multiprocessing.util, "spawnv_passfds", self.spawning)
 
@@ -267,11 +304,57 @@ class Recorder:
             frame = frame.f_back
         return False
 
+    def executing(self, original):
+        """`subprocess.Popen`'s start of a process, with the variables `launched` adds to its environment."""
+        signature = inspect.signature(original)
+
+        def execute_child(*args, **kwargs):
+            bound = signature.bind(*args, **kwargs)
+            given, executable, env = bound.arguments["args"], bound.arguments["executable"], bound.arguments["env"]
+            command = [given] if isinstance(given, (str, bytes, os.PathLike)) else list(given)
+            if bound.arguments["shell"]:
+                self.spawned("starts a shell")
+            elif extra := self.launched(executable or command[0], command, bound.arguments["cwd"], env):
+                bound.arguments["env"] = {**(os.environ if env is None else env), **extra}
+            return original(*bound.args, **bound.kwargs)
+        return execute_child
+
     def spawning(self, original):
-        def spawn(*args, **kwargs):
-            self.spawned("multiprocessing spawn")
-            return original(*args, **kwargs)
+        def spawn(path, args, passfds):
+            extra = self.launched(path, args, None, None) or {}
+            kept = {name: os.environ.get(name) for name in extra}
+            os.environ.update(extra)    # the spawn inherits the environment
+            try:
+                return original(path, args, passfds)
+            finally:
+                for name, value in kept.items():
+                    if value is None:
+                        del os.environ[name]
+                    else:
+                        os.environ[name] = value
         return spawn
+
+    def launched(self, program, command, cwd, env) -> dict | None:
+        """A process this one starts: a `lake` / `lean` one depends on `formal/`; a python of this environment is
+        recorded too (the variables its environment gains: `BOOT` on its path, its record's path), its record merged
+        at `stop`; any other is `spawned`."""
+        name = Path(os.fsdecode(program)).name.removesuffix(".exe")
+        if self.building or not self.recording:
+            return None
+        if name in LEAN:
+            self.found["trees"].add("formal/")
+            return None
+        if self.initializing():
+            return None
+        if not interpreter(program, cwd, env):
+            self.spawned(f"starts {name}")
+            return None
+        part = self.parts / f"{uuid.uuid4().hex}.json"
+        self.children.append((part, f"a python process not recorded: {' '.join(map(os.fsdecode, command[1:3]))}"))
+        base = os.environ if env is None else env
+        path = base.get("PYTHONPATH")
+        return {PART: str(part), "PYTHONPATH": os.pathsep.join([str(self.parts), *filter(None, [path])]),
+                **({SAVED: path} if path is not None else {})}
 
     def spawned(self, what):
         """A process whose execution is not recorded: the file depends on everything, unless a module outside the
@@ -298,7 +381,7 @@ class Recorder:
             path, mode, flags = args
             if path is None or (file := self.path(path)) is None or self.machinery():
                 return
-            if file.endswith(".py") and sys._getframe(1).f_code.co_filename == IMPORTER:     # a module's import
+            if file.endswith(".py") and self.raiser() == IMPORTER:     # a module's import
                 return
             if file == ".git" or file.startswith(".git/"):
                 self.found["everything"].add("reads git metadata")
@@ -309,19 +392,19 @@ class Recorder:
                 if (file := self.path(path)) is not None and not self.machinery():
                     self.found["written"].add(file)
         elif event in ("os.listdir", "os.scandir"):     # the import system's finding modules: `imports` covers it
-            if (sys._getframe(1).f_code.co_filename != IMPORTER and not self.machinery()
+            if (self.raiser() != IMPORTER and not self.machinery()
                     and (file := self.path("." if args[0] is None else args[0])) is not None):
                 self.found["listed"].add(file)
-        elif event == "subprocess.Popen":
-            executable, command = args[0], args[1]
-            program = executable or (command if isinstance(command, (str, bytes, os.PathLike)) else command[0])
-            name = Path(os.fsdecode(program)).name.removesuffix(".exe")
-            if name in LEAN and not self.building:
-                self.found["trees"].add("formal/")
-            else:
-                self.spawned(f"starts {name}")
-        elif event in SPAWNS and sys._getframe(1).f_code.co_filename != subprocess.__file__:
+        elif event in SPAWNS and self.raiser() != subprocess.__file__:     # (`executing` sees subprocess')
             self.spawned(event)
+
+    @staticmethod
+    def raiser() -> str:
+        """The file of the code raising an audit event ("" for the interpreter's own: opening a main script)."""
+        try:
+            return sys._getframe(2).f_code.co_filename
+        except ValueError:
+            return ""
 
     def machinery(self) -> bool:
         """Whether pytest itself (finding its configuration, rootdir and files) is the caller, before its test loop:
@@ -376,9 +459,31 @@ class Recorder:
             self.building = outer
             self.found.update(kept)
 
-    def part(self, status: int) -> dict:
+    def stop(self):
+        """Ends the recording and merges the python children's records: one never written (the child ignored its
+        environment or `PYTHONPATH`, ran without `site`, is still running, or was killed) depends on everything."""
+        if (tracker := sys.modules.get("multiprocessing.resource_tracker")) is not None:
+            tracker._resource_tracker._stop()   # multiprocessing's helper process, ending at this one's exit otherwise
         sys.monitoring.set_events(self.tool, 0)
         self.recording = False
+        for part, what in self.children:
+            if part.exists():
+                for kind, values in json.loads(part.read_text()).items():
+                    self.found[kind].update(values)
+            else:
+                self.found["everything"].add(what)
+
+    def leave(self, part: Path):
+        """A python child's exit (not a fork's): its record, undigested, for the parent (written whole)."""
+        if os.getpid() != self.pid:
+            return
+        self.stop()
+        written = part.with_suffix(".tmp")
+        written.write_text(json.dumps({kind: sorted(values) for kind, values in self.found.items()}))
+        os.replace(written, part)
+
+    def part(self, status: int) -> dict:
+        self.stop()
         found = {kind: sorted(values) for kind, values in self.found.items()
                  if kind in ("functions", "imports", "missed", "written", "trees", "everything")}
         for kind in ("opened", "probed", "listed"):
@@ -652,8 +757,41 @@ class Preimport:
         self.load(self.after)
 
 
+def interpreter(program, cwd, env) -> bool:
+    """Whether a started program is this environment's python: the same file in the same directory."""
+    program = os.fsdecode(program)
+    found = os.path.join(cwd or os.getcwd(), program) if os.path.dirname(program) else shutil.which(
+        program, path=os.pathsep.join(os.get_exec_path(env)))
+    try:
+        return (found is not None  # test-select: the interpreter compared, not run
+                and os.path.dirname(os.path.abspath(found)) == os.path.dirname(sys.executable)
+                and os.path.samestat(STAT(found), STAT(sys.executable)))
+    except OSError:
+        return False
+
+
+def recorded_python(part: str, loaded: set[str]):
+    """A recorded process' python child (`BOOT`) records until it exits, also by `os._exit`; its import of this module
+    is not its own (the repository modules it loaded are dropped: the child imports its own)."""
+    for name in set(sys.modules) - loaded:
+        if repository_file(getattr(sys.modules[name], "__file__", None)) is not None:
+            del sys.modules[name]
+    recorder = Recorder(Path(part).parent, running=True)
+    atexit.register(recorder.leave, Path(part))
+
+    def exiting(original):
+        def _exit(status):
+            recorder.leave(Path(part))
+            original(status)
+        return _exit
+    recorder.patch(os, "_exit", exiting)
+
+
 def child(out: str, file: str, basetemp: str):
-    recorder = Recorder()
+    parts = Path(out).parent / "python"
+    parts.mkdir()
+    (parts / "sitecustomize.py").write_text(BOOT)
+    recorder = Recorder(parts)
     flagged = list(filter(None, os.environ.get(PREIMPORT, "").split(",")))
     status = pytest.main([file, "-p", "no:xdist", "-p", "no:cacheprovider",  # test-select: this child's file
                           f"--basetemp={basetemp}"], plugins=[recorder, Preimport(file, flagged)])
@@ -686,7 +824,7 @@ def weighted_parts(files: list[str], count: int) -> list[list[str]]:
     return parts
 
 
-def record(out: str, jobs: int, workers: int, part: str | None, files: list[str] | None):
+def record(out: str, jobs: int, workers: int, part: str | None, files: list[str] | None, budget: float):
     if git(ROOT, "status", "--porcelain", "--untracked-files=no"):
         sys.exit("dep_map record: needs a clean tree (the map is keyed by HEAD)")
     status = git(ROOT, "status", "--porcelain")
@@ -699,16 +837,24 @@ def record(out: str, jobs: int, workers: int, part: str | None, files: list[str]
     found = collection_pass(ROOT, env)
     with tempfile.TemporaryDirectory(prefix="dep-map-") as scratch:
         def run(file):
+            """A file's record; one not done within ``budget`` seconds is killed with its process group and depends
+            on everything (status None: not known)."""
             work = Path(tempfile.mkdtemp(prefix=file.replace("/", "_"), dir=scratch))
             (work / "cache").mkdir()
             out_part = work / "part.json"
             command = [  # test-select: this script
                 sys.executable, __file__, "child", str(out_part), file, str(work / "tmp")]
-            done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True,
-                                  env={**env, "DISK_CACHE_ROOT": str(work / "cache"),
-                                       PREIMPORT: ",".join(sorted(found["flagged"]))})
+            with open(work / "log", "w") as log, subprocess.Popen(
+                    command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+                    env={**env, "DISK_CACHE_ROOT": str(work / "cache"),
+                         PREIMPORT: ",".join(sorted(found["flagged"]))}) as process:
+                try:
+                    process.wait(budget)
+                except subprocess.TimeoutExpired:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    return file, {"status": None, "everything": [f"not recorded within the {budget:g} s budget"]}
             if not out_part.exists():
-                raise RuntimeError(f"recording {file} failed:\n{done.stdout[-3000:]}\n{done.stderr[-3000:]}")
+                raise RuntimeError(f"recording {file} failed:\n{(work / 'log').read_text()[-6000:]}")
             return file, json.loads(out_part.read_text())
         with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
             recorded = dict(pool.map(run, files))
@@ -720,8 +866,10 @@ def record(out: str, jobs: int, workers: int, part: str | None, files: list[str]
             "files": recorded}
     write_map(out, head | ({"part": part} if part else {}) | ({"sample": True} if sample else {}))
     failing = sorted(file for file, found_ in recorded.items() if found_["status"])
+    late = sorted(file for file, found_ in recorded.items() if found_["status"] is None)
     print(f"collection pass {found['seconds']} s, import side effects: {found['flagged']}")
-    print(f"recorded {len(recorded)} test files; not passing (always selected): {failing}; again alone: {again}")
+    print(f"recorded {len(recorded)} test files; not passing (always selected): {failing}; over the budget (always "
+          f"selected): {late}; again alone: {again}")
 
 
 def merge(maps: list[dict], root: Path = ROOT) -> dict:
@@ -751,6 +899,8 @@ def main():
     recording.add_argument("--workers", type=int, default=4, help="a full run's xdist workers (their thread share)")
     recording.add_argument("--part", metavar="I/K", help="the I-th of K parts, by tests/file_times.json (merge them)")
     recording.add_argument("--files", nargs="+", help="a sample of test files (mutation checks only)")
+    recording.add_argument("--budget", type=float, default=7200, help="seconds per test file, beyond which it is "
+                           "killed and always selected")
     selecting = commands.add_parser("select", help="the test files a change since the map's commit reaches")
     selecting.add_argument("map")
     selecting.add_argument("--workers", type=int, default=4, help="the run's xdist workers (0: serial)")
@@ -763,7 +913,7 @@ def main():
         one.add_argument(name)
     options = parser.parse_args()
     if options.command == "record":
-        record(options.out, options.j, options.workers, options.part, options.files)
+        record(options.out, options.j, options.workers, options.part, options.files, options.budget)
     elif options.command == "select":
         selected = map_select(read_map(options.map), options.workers)
         for test, reason in selected.items():

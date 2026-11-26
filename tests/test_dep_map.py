@@ -74,8 +74,33 @@ FILES = {
                            "    store.setdefault('x', fill())\n",
     "tests/test_skipped.py": "def test_y():\n    assert False\n",
     "tests/test_const.py": "from pkg.consts import X\n\n\ndef test_x():\n    assert X == 1\n",
-    "tests/test_spawn.py": "import subprocess\nimport sys\n\n\ndef test_spawn():\n"
-                           "    subprocess.run([sys.executable, '-c', 'pass'], check=True)\n",
+    "tests/test_spawn.py": "import subprocess\n\n\ndef test_spawn():\n"
+                           "    subprocess.run(['sh', '-c', 'true'], check=True)\n",
+    # python children: recorded, unless they ignore the environment (`-E`)
+    "tests/test_stripped.py": "import subprocess\nimport sys\n\n\ndef test_stripped():\n"
+                              "    subprocess.run([sys.executable, '-E', '-c', 'pass'], check=True)\n",
+    "pkg_script.py": "from pkg.childdep import value\n\nassert value() == 1 and open('data/child.txt').read()\n",
+    "pkg/childdep.py": "def value():\n    return 1\n",
+    "data/child.txt": "1\n",
+    "tests/test_child_script.py": "import subprocess\nimport sys\n\n\ndef test_script():\n"
+                                  "    subprocess.run([sys.executable, 'pkg_script.py'], check=True)\n",
+    "pkg/childmod.py": "def value():\n    return 1\n\n\nassert value() == 1\n",
+    "tests/test_child_module.py": "import subprocess\nimport sys\n\n\ndef test_module():\n"
+                                  "    subprocess.run([sys.executable, '-m', 'pkg.childmod'], check=True)\n",
+    "pkg/childc.py": "def value():\n    return 1\n",
+    "tests/test_child_c.py": "import subprocess\nimport sys\n\n\ndef test_c():\n    subprocess.run([sys.executable, "
+                             "'-c', 'from pkg.childc import value; assert value() == 1'], check=True)\n",
+    # a grandchild leaving by `os._exit`, and a multiprocessing spawn child
+    "pkg/childn.py": "def value():\n    return 1\n",
+    "tests/test_child_nested.py": "import subprocess\nimport sys\n\n"
+                                  "GRANDCHILD = 'import os; from pkg.childn import value; os._exit(value() - 1)'\n\n\n"
+                                  "def test_nested():\n"
+                                  "    subprocess.run([sys.executable, '-c', 'import subprocess, sys; subprocess.run("
+                                  "[sys.executable, \"-c\", sys.argv[1]], check=True)', GRANDCHILD], check=True)\n",
+    "pkg/childmp.py": "def value():\n    return 1\n",
+    "tests/test_child_mp.py": "import multiprocessing\n\nfrom pkg.childmp import value\n\n\ndef test_mp():\n"
+                              "    process = multiprocessing.get_context('spawn').Process(target=value)\n"
+                              "    process.start()\n    process.join()\n    assert process.exitcode == 0\n",
     "tests/test_failing.py": "def test_failing():\n    assert False\n",
     "pkg/cfg.py": "FLAG = False\nSET = {'mode': 'a'}\n",
     "pkg/h2.py": "def helper():\n    return True\n",
@@ -115,7 +140,8 @@ FILES = {
 }
 COPIED = ("tools/dep_map.py", "tools/test_select.py", "tools/dep_map_mutation.py", "tests/child_process.py")
 TESTS = sorted(name for name in FILES if name.startswith("tests/test_"))
-ALWAYS = {"tests/test_spawn.py", "tests/test_failing.py"}    # an unrecorded process; a failure at the map's commit
+# unrecorded processes (not python; python ignoring its environment), a failure at the map's commit
+ALWAYS = {"tests/test_spawn.py", "tests/test_stripped.py", "tests/test_failing.py"}
 
 
 def git(root, *args):
@@ -174,7 +200,9 @@ def test_the_driver_maps_every_file_with_its_status_and_no_change_selects_none(r
     assert found["collection"]["flagged"] == {"tests/test_flag_z.py": ["globals of pkg/cfg.py"],
                                               "tests/test_lazy_z.py": ["globals of pkg/lazy/__init__.py"],
                                               "tests/test_nest_z.py": ["globals of pkg/cfg.py"]}
-    assert selected(repository).keys() == ALWAYS
+    assert selected(repository) == {"tests/test_spawn.py": "starts sh",
+                                    "tests/test_stripped.py": "a python process not recorded: -E -c",
+                                    "tests/test_failing.py": "exited 1 at the map's commit"}
 
 
 @pytest.mark.parametrize("files, expected", [
@@ -200,11 +228,20 @@ def test_the_driver_maps_every_file_with_its_status_and_no_change_selects_none(r
     ({"pkg/optional.py": "X = 1\n"}, {"tests/test_probe.py"}),
     ({"pkg/optional/sub.py": "X = 1\n"}, {"tests/test_probe.py"}),
     ({"pkg/maybe.py": ""}, {"tests/test_findspec.py"}),
+    ({"pkg/childdep.py": "def value():\n    return 2\n"}, {"tests/test_child_script.py"}),
+    ({"data/child.txt": "2\n"}, {"tests/test_child_script.py"}),
+    ({"pkg_script.py": "from pkg.childdep import value\n\nassert value() == 1\n"}, {"tests/test_child_script.py"}),
+    ({"pkg/childmod.py": "def value():\n    return 2\n\n\nassert value() == 1\n"}, {"tests/test_child_module.py"}),
+    ({"pkg/childc.py": "def value():\n    return 2\n"}, {"tests/test_child_c.py"}),
+    ({"pkg/childn.py": "def value():\n    return 2\n"}, {"tests/test_child_nested.py"}),
+    ({"pkg/childmp.py": "def value():\n    return 2\n"}, {"tests/test_child_mp.py"}),
 ], ids=["read-and-probed-file", "ignored-input", "listed-directory", "cache-and-weak-cache-in-each-file",
         "linecache-source", "session-fixture-and-getfixturevalue", "conftest-hook", "fixture-value", "module-level",
         "function-not-run", "comment-only", "own-change", "new-test", "new-module", "another-files-import-side-effect",
         "nested-side-effect", "lazy-package-monkeypatched", "stat-same-size", "module-at-a-failed-import",
-        "namespace-under-a-failed-import", "module-at-a-missed-find-spec"])
+        "namespace-under-a-failed-import", "module-at-a-missed-find-spec", "python-child-script-function",
+        "python-child-script-data", "python-child-script", "python-child-module", "python-child-c",
+        "python-grandchild-os-exit", "multiprocessing-spawn-child"])
 def test_each_dependency_selects_its_files_and_nothing_else(changed, files, expected):
     found = changed(files)
     assert found.keys() == expected | ALWAYS, found
@@ -289,6 +326,30 @@ def test_parts_merge_into_the_whole_map_and_a_missing_part_is_refused(repository
     assert map_select(whole, 4, repository).keys() == ALWAYS
     with pytest.raises(ValueError, match="not the parts"):
         merge(parts[:1], repository)
+
+
+def test_a_file_over_the_budget_is_killed_with_its_processes_and_always_selected(tmp_path):
+    files = {".gitignore": "ignored/\n", "tests/__init__.py": "", "tools/__init__.py": "",
+             "tests/test_quick.py": "def test_quick():\n    pass\n",
+             "tests/test_slow.py": "import subprocess\nimport sys\nimport time\n\n"
+                                   "SLEEP = 'import time; time.sleep(600)'\n\n\ndef test_slow():\n"
+                                   "    child = subprocess.Popen([sys.executable, '-c', SLEEP])\n"
+                                   "    with open('ignored/pid', 'w') as file:\n        file.write(str(child.pid))\n"
+                                   "    time.sleep(600)\n"}
+    root = built(tmp_path / "repo", files)
+    (root / "ignored").mkdir()
+    git(root, "init", "-q")
+    git(root, "add", ".")
+    git(root, "commit", "-qm", "base")
+    done = subprocess.run([sys.executable, "tools/dep_map.py", "record", "--out", "../part.json", "--part", "1/1",
+                           "--budget", "20", "-j", "2"], cwd=root, capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    whole = merge([read_map(tmp_path / "part.json")], root)
+    reason = "not recorded within the 20 s budget"
+    assert whole["files"]["tests/test_slow.py"] == {"status": None, "everything": [reason]}
+    assert map_select(whole, 4, root) == {"tests/test_slow.py": reason}
+    stat = Path(f"/proc/{(root / 'ignored/pid').read_text()}/stat")     # its child, killed with it (or a zombie)
+    assert not stat.exists() or stat.read_text().split()[2] == "Z"
 
 
 def test_a_rename_is_a_write_and_a_recording_that_changes_the_tree_is_refused(tmp_path):

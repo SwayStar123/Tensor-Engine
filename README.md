@@ -664,7 +664,8 @@ python tools/dep_map_store.py fetch --out MAP.json.gz   # the newest stored map 
 python tools/dep_map.py select MAP.json.gz --workers 4   # the files --select-from-map MAP.json.gz runs, with reasons
 ```
 
-`--workers` is the train's `-n`; on K machines, `record --part I/K` each, then `merge PART... --out MAP`.
+`--workers` is the train's `-n`; on K machines, `record --part I/K` each, then `merge PART... --out MAP`. A file not
+recorded within `--budget` seconds (default 2 h) is killed and always selected.
 `tools/dep_map_mutation.py` checks the rule against injected faults.
 
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean tests run
