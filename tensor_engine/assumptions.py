@@ -402,12 +402,15 @@ def attained_change_uncancelled(uses) -> Stated:
                   "can fall below its attained part.")
 
 
+ONE_SIDED = "one-sided gradient coefficients"
+
+
 def one_sided_gradient_coefficients(readers) -> Stated:
     """Coefficients read from a gradient that is only an upper bound (`Derivation.unattained_grads`, by order:
     `solve._attained_by_order`); ``readers`` maps a parameter to those coefficients. The solve's desiderata read the
     structural attainment (`solve.unattained_gradients`), the reported bounds this one."""
     listed = "; ".join(f"{name}: {', '.join(coefficients)}" for name, coefficients in sorted(readers.items()))
-    return Stated("one-sided gradient coefficients",
+    return Stated(ONE_SIDED,
                   "No attained backward path reaches the order of these parameters' gradients (each path of that order "
                   "rests on an unattained claim, `Claim.unattained`, a sum over copies read coherent as a bound, or a "
                   "weight exactly zero at init; an attained path of lower order does not attain it, and envelopes "

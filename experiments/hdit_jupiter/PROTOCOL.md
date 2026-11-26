@@ -65,7 +65,8 @@ change log, 2026-11-06). Schedule and analysis are the CPU code (`stage.py` call
 ## Stages
 
 - **S, smoke** (`smoke.sh`, then `stage smoke-report`; `--init` refuses unless every gate passed). Two short jobs:
-  - *Memory and speed:* a 12-step probe of the engine arm at the proxy and at each sweep's target (10 points).
+  - *Memory and speed:* a 12-step probe of the engine arm at the proxy and at each sweep's target (10 points; SP at a
+    target where the engine refuses its setup, `refused.json`).
     Gate: peak memory <= 80 GiB at every one. If one exceeds it, the batch is halved to 64 for the whole plan (before
     `--init`, change log) and the smoke directory is deleted and re-run.
   - *GPU path = CPU path:* the CPU proxy (32, 64, 1, 1), 30 steps, batch 32, `matmul = "highest"`, seed 1, lr grid
@@ -87,7 +88,9 @@ change log, 2026-11-06). Schedule and analysis are the CPU code (`stage.py` call
   replay of the registered schedule took 5 rounds (proxy, three sweep rounds, transfer); every grid extension, seed
   shift or condition that waits on an undetermined centre adds a round, so expect 5-10, each waiting in the queue.
 - **A, analysis:** `analyze.sh` writes `summary.md` and the plots from the run files. A sweep with missing runs is
-  listed as incomplete.
+  listed as incomplete. Engine conditions the engine refuses (`refused.json`, written by `--init`: e.g. merge's init
+  std envelope wherever the two widths move apart) are never scheduled; their sweeps show the engine arm as refused,
+  with the reason, and no engine verdict.
 - **Failures:** a run that diverges is loss = infinity, as on the CPU. A run that crashes or is killed by the time limit
   leaves no file and is scheduled again next round; a point scheduled 3 times without a file stops the driver
   (`stage/STOPPED`; `stage.sh --reset` after a fix, the round log is kept). A round enters the log only after its

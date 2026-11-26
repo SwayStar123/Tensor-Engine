@@ -33,7 +33,7 @@ from .graph import Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
 from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward_cuts, gets_gradient,
-                              pairwise_contractions, passes)
+                              pairwise_contractions, passes, signed)
 from .uniform_value import ZERO_VALUE
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError,
                     InvalidState, Unsettled, evaluate_with_shares, forward_scales, state)
@@ -228,21 +228,22 @@ def _init_blocks(graph: Graph, pzero: dict[str, bool]) -> tuple[dict[str, bool],
 
 
 def invariant_params(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
-                     zero: Iterable[str] = (), finite: bool = False) -> frozenset[str]:
+                     zero: Iterable[str] = (), finite: bool = False, every: bool = False) -> frozenset[str]:
     """Parameters whose gradient is identically zero (in exact arithmetic: `assumptions.LOSS_INVARIANT_PARAMETER`): a
     reverse sweep of the ops' invariances (`Primitive.operand_invariances`), a parameter being invariant (`ANY`) if every
     use of it is. ``copies``: the axes (positions) along which each tensor's slices are identical (one block's, `_blocks`), at which
     some invariances hold only; default none, the invariances of every block at every step (e.g. a position-constant bias on
-    a softmax's keys). ``zero``: as `onset`'s, for `eps_dominated`. ``finite``: only those the loss ignores whatever
-    their values (none of their uses only locally invariant, `LOCAL`)."""
-    return frozenset(invariant_reliance(graph, copies, zero, finite))
+    a softmax's keys). ``zero``: as `onset`'s, for `eps_dominated`. ``finite``: only those the loss ignores at
+    every sign-keeping value, exactly (none of their uses only locally invariant, `LOCAL`, nor through a premised one,
+    `Primitive.unpremised`); ``every``: those it ignores at every value (no positive rescaling either, `signed`)."""
+    return frozenset(invariant_reliance(graph, copies, zero, finite, every))
 
 
-def invariant_reliance(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
-                       zero: Iterable[str] = (), finite: bool = False) -> dict[str, tuple[Stated, ...]]:
+def invariant_reliance(graph: Graph, copies: dict[str, frozenset[int]] | None = None, zero: Iterable[str] = (),
+                       finite: bool = False, every: bool = False) -> dict[str, tuple[Stated, ...]]:
     """`invariant_params` with the assumptions each one's invariance rests on (the ops' `Rescaling.stated`, e.g. a
     norm's eps dominance for a gain before it)."""
-    found = invariances(graph, copies, eps_dominated(graph, zero), finite)
+    found = invariances(graph, copies, eps_dominated(graph, zero), finite, every)
     return {p: tuple(found.reliance[p]) for p, flag in found.null.items() if flag}
 
 
@@ -262,11 +263,11 @@ class Invariances(NamedTuple):
 
 
 def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
-                dominated: Collection[str] = (), finite: bool = False) -> Invariances:
+                dominated: Collection[str] = (), finite: bool = False, every: bool = False) -> Invariances:
     """The reverse sweep of `invariant_params` (`Primitive.operand_invariances`); a parameter's reliance is what is
     stated on the slots whose invariance an op derived. ``copies`` maps tensor names to the axes they are copied along
     (default none); an op whose output is in ``dominated`` (`eps_dominated`) has none of its own invariances, which need
-    its normalising moment above its eps; ``finite``: as `invariant_params`'."""
+    its normalising moment above its eps; ``finite``, ``every``: as `invariant_params`'."""
     copies = copies or {}
     uses: dict[str, list[frozenset]] = {t.name: [] for t in graph.tensors.values()}
     relies: dict[str, dict[Stated, None]] = {t.name: {} for t in graph.tensors.values()}
@@ -286,6 +287,10 @@ def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
             [of(op).operand_invariances(op, o, [copies.get(t.name, frozenset()) for t in op.inputs])
              if op.output.name not in dominated else [passes(o)] * (len(op.inputs) + (op.param is not None))
              for o in (out, frozenset())])
+        if finite or every:
+            operands, own = of(op).unpremised(op, out, operands), of(op).unpremised(op, frozenset(), own)
+        if every:
+            operands, own = signed(operands), signed(own)
         stated = of(op).rescaling(op).stated
         slots = [*range(len(op.inputs)), *([PARAM] if op.param is not None else [])]
         # a slot inherits the output's reliance where the output's invariance changed what the op derived for it, and
@@ -297,7 +302,7 @@ def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
             uses[t.name].append(kinds)
             relies[t.name] |= read
         if op.param is not None:
-            invariant = ANY in operands[len(op.inputs)] and not (finite and LOCAL in operands[len(op.inputs)])
+            invariant = ANY in operands[len(op.inputs)] and not ((finite or every) and LOCAL in operands[len(op.inputs)])
             null[op.param.name] = null.get(op.param.name, True) and invariant
             reliance.setdefault(op.param.name, {}).update(reads[-1])
             if invariant:
@@ -371,11 +376,12 @@ def untrained(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
 
 
 def _joined(kinds: list[frozenset]) -> frozenset:
-    """A tensor's invariances from its uses': those of every use, `LOCAL` if any use's is only local."""
+    """A tensor's invariances from its uses': those of every use, `LOCAL` if any use's is only local (a meet with a
+    local invariance holds of small changes only)."""
     if not kinds:
         return frozenset()
     every = frozenset.intersection(*kinds)
-    return every | frozenset.union(*kinds) & {LOCAL} if ANY in every else every
+    return every | frozenset.union(*kinds) & {LOCAL} if every - {LOCAL} else every
 
 
 def block_null(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
