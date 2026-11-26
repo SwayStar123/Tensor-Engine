@@ -77,7 +77,7 @@ def test_decoupled_weight_decay_is_null_on_the_readout_and_active_on_a_hidden_gr
     """AdamW's decoupled decay on the limit's line theta0 (1 - c lr wd) + c u: an unconstrained readout's own decay
     leaves every replica row unchanged (its init logits vanish in the limit, and with them theta0's share of the
     logits), a hidden group's moves them (W_in), and W_h's limit kappa under wd 0.5 still holds the executed one at
-    width ratio 16 (the decay's size: `test_decoupled_decay_behind_a_scale_invariant_norm_bends_the_line_by_minus_two_lambda_a`)."""
+    width ratio 16 (the decay's size: the scale-invariant norm test below)."""
     free = _model(mlp(sphere=False), ADAM, MLP_BASE)     # a readout that decays (a sphere's radius replaces decay)
     assert torch.equal(_replica_rows(free, "W_out", 0.0), _replica_rows(free, "W_out", 5.0))
     model = _model(mlp(), ADAM, MLP_BASE)
@@ -136,8 +136,9 @@ def test_decoupled_decay_behind_a_scale_invariant_norm_bends_the_line_by_minus_t
     b_0 - 2 lambda a, lambda = lr wd of the executed AdamW group (`param_groups`), Adam at eps 0. The limit measures
     the decay's own logit curvature (`kappa._replica`); on the same replicas its a and b hold that shift within their
     error estimates, and its kappa holds the executed one at width ratio 16 with decay on, every id in every seed's step
-    batch (no zero-gradient row for the sign step; the held-out ids overlap them), while the undecayed curvature b_0 / a (the term dropped) is excluded. A decay past
-    kappa_0 / 2 leaves no quadratic optimum (b_lambda < 0): refused, saying so."""
+    batch (no zero-gradient row for the sign step; the held-out ids overlap them), while the undecayed curvature b_0 / a
+    (the term dropped) is excluded. A decay past kappa_0 / 2 leaves no quadratic optimum (b_lambda < 0): refused, saying
+    so."""
     from tensor_engine.torch_model import param_groups
     from tensor_engine.torch_optim import DEFAULT_BETAS
     base, seeds = {"vocab": 4, "classes": 8, "d_model": 16}, range(64)
