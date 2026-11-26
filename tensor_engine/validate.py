@@ -626,7 +626,7 @@ def _retraction_share(group: dict, p: torch.Tensor, before: torch.Tensor) -> flo
     EngineOptimizer([{**group, "params": [replay], "sphere": False, "constraint": None}]).step()
     members, rows = EngineOptimizer._members(group, before)
 
-    def norms(t):
+    def norms(t) -> list[torch.Tensor]:
         return [EngineOptimizer._norms(m, group["per"], group["side"]).double()
                 for m in t.detach().reshape(members, rows, -1)]
     return max(float((step / weight).max()) for step, weight in zip(norms(replay - before), norms(before)))
@@ -772,7 +772,7 @@ class _HeldObjective:
         self.generator = torch.Generator().manual_seed(draw)
         self.targets, self.drawn = None, False
 
-    def __call__(self, y: torch.Tensor, features: int, batch: int):
+    def __call__(self, y: torch.Tensor, features: int, batch: int) -> torch.Tensor:
         if self.law is None:
             return y.sum() * self.seed
         if self.law == "cross_entropy" and features != len(self.t.dims):
@@ -1026,7 +1026,7 @@ def _expected_uses(counted: dict[str, ParamGeometry], ratios: Mapping[str, float
 def _rank_caps(counted: dict[str, ParamGeometry], capped, ratios: Mapping[str, float]) -> dict[str, int]:
     """Per ``capped`` parameter (`counted_uses`' third value), the smaller of its read fans at these axis ratios: its
     first step's rank reads its count only below them (`calculus.read_rank`)."""
-    def at(size, base):
+    def at(size, base) -> int:
         return size.count({axis: ratios.get(axis, 1) for axis in size.axes}, base)
     return {name: min(at(g.read_fan_in, g.base_read_fan_in), at(g.fan_out, g.base_fan_out))
             for name, g in counted.items() if name in capped}
@@ -1247,7 +1247,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                             [inputs[op.inputs[0].name]] if op.inputs[0].producer is None else rec[op.inputs[0].name]),
                             lambda dim: shape.size(graph, dim.name))
 
-                        def probe():    # the measured passes' selections and random draws; no loss inputs read
+                        def probe() -> tuple:    # the measured passes' selections and random draws; no loss inputs read
                             _set_rng_states(masks)
                             held.rewind()
                             with torch.no_grad():
@@ -1463,10 +1463,10 @@ def resolved_roundoff(sizes, roundoff, narrow: list[dict[str, list]], wide: list
     return unmeasured
 
 
-def _same_path(narrow: list, wide: list) -> bool:
+def _same_path(narrow: list, wide: list) -> Passed:
     """Whether a step's units in float32 and float64 (`damped_units`) are one execution: every unit float32 resolves
     resolved in float64 and equal to 1e-3, every one it reads zero zero there too (units at roundoff aside)."""
-    def agrees(a, b) -> bool:
+    def agrees(a, b) -> Passed:
         if isinstance(a, AtRoundoff):
             return True
         if a is None:
@@ -1746,7 +1746,7 @@ def damped_bounds(d: Derivation, optimizer, rules, names, executed: Executed, ax
     for name in names:
         slope, r = engine_slope(rules[name].eps, axis, ratios), d.params[name]
 
-        def at(gradient):
+        def at(gradient) -> float:
             return engine_slope(optimizer.eps(replace(r, eps_gradient=gradient), rules[name].multiplier), axis, ratios)
         if read is None or read[1][name] is None:
             found[name] = (Bound(LOWER, "eps is sized on no reading the solver derives"), None,
@@ -2040,7 +2040,7 @@ def _first_gain(d: Derivation, name: str, optimizer: Optimizer, axis: str) -> Mo
     if Structure.SIGN in structures and positions.get(axis) != 0:
         return Undetermined(f"its sign reading's declared P_eff {positions} grows along {axis}")
 
-    def gain(opt, structure):
+    def gain(opt, structure) -> Mono:
         return mono_max(update_gains(r.geometry.read_fan_in, r.param.fan_out, structure, positions=positions,
                                      rank=opt.rank_for(r.param, r.geometry)))
     return gain(first, structures[0]) - gain(optimizer, structures[1])
@@ -4544,7 +4544,7 @@ def first_step_alignment(model: ShippedModel | UserModule, *, seeds: int = 3, fi
     for seed in range(first_seed, first_seed + seeds) if len(unmeasured) < len(stating) else ():
         found = model.executions([op for name in stating for op in ops[name]], seed)
 
-        def inputs(op):
+        def inputs(op) -> list[torch.Tensor]:
             if isinstance(executions := found[op], str):
                 raise UnsupportedMeasurementError(executions)
             return [xs[0] for xs, _, _ in executions]
