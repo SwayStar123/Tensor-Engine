@@ -801,13 +801,14 @@ def _conditioned_stack(shared: bool) -> Graph:
 @pytest.mark.parametrize("scale", ["init", "training"])
 def test_a_shared_input_reads_one_earliest_copy_beside_the_later_copies_sum(scale):
     """`solve.earliest_layer`: a projection computed before the stream and read by every block has one gradient, the
-    sum over the blocks' copies. At the earliest layer it is the larger of the representative's sum and the one
-    earliest copy (the per-layer projection's earliest reading), never the depth sum applied to that copy."""
+    sum over the blocks' copies: the larger of the later copies' sum and the one earliest copy (the per-layer
+    projection's earliest reading, which leads here), never the depth sum applied to that copy. It has no layer
+    readings, so its eps is sized on that one gradient, not on the smaller sum of the later copies."""
     a = Assumptions(gradient_scale=scale)
     shared, own = (derive_for(_conditioned_stack(s), ADAM, a).params["W_c"] for s in (True, False))
-    representative = shared.layer_grads[0] if shared.layer_grads else shared.grad
-    assert own.layer_grads, own         # the per-layer projection's earliest copy reads differently
-    assert shared.grad == mono_max([representative, own.layer_grads[-1]]), (shared, own)
+    assert len(own.layer_grads) == 2 and own.eps_gradient == own.layer_grads[0], own    # one copy per layer
+    assert shared.layer_grads == () and shared.grad == own.layer_grads[-1], (shared, own)
+    assert shared.eps_gradient == shared.grad, shared
 
 
 class _FusedUpBlock(nn.Module):
