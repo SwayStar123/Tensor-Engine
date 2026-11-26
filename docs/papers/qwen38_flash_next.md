@@ -93,11 +93,10 @@ reaches the backbone; MTP's structure.
 
 ### 9b. Repository notes
 
-- The replica `experiments/models/qwen.py` traces with dense attention (the pre-training architecture). Its stand-ins
-  each replace a form the frontend refuses (pinned in `tests/test_qwen_flash_next.py`; docs/todo.md P0.10.3):
-  `bounded_decay` for GDN's $\exp(-e^A\mathrm{softplus}(\cdot))$ (as `experiments/models/llama.py`); per-head
-  parameter stacks for the projections read after GR (a feature split after the branch mean is refused); no n-gram
-  layer (token-id arithmetic is refused). The QSA layer refuses at the block-to-token expansion of its selection.
+- The replica `experiments/models/qwen.py` traces with dense attention (the pre-training architecture) and with QSA
+  (`keymask`'s grouped top-k). GDN's decay, GR's $W_u$, the output gates and the n-gram embedding take their released
+  forms. Per-head stacks render the source's per-head Muon split of q / k / v. What remains open is in docs/todo.md
+  P0.10.3 (pinned in `tests/test_qwen_flash_next.py`).
 - The engine's structural Muon / AdamW assignment (`geometry.BLOCK_UNIT_RMS`, RMS-matched Muon at the source's 0.2)
   agrees with the source on the embedding, the head, every vector and the Muon matrices of Section 3.1. It puts GR's
   $W_d$ / $W_u$ and both output gates on Muon, and the router too while experts grow with width (the replica's experts

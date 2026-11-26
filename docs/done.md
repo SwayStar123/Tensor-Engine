@@ -2191,3 +2191,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   their rules are compared; the recorder gives pass-through nodes their own gradient (findings 2026-11-25).
 - **Qwen3.8-Flash-Next onboarded (2026-11-26).** Paper note, CPU replica (dense form derives with a full depth law),
   its refusals pinned (`tests/test_qwen_flash_next.py`; findings 2026-11-26).
+- **Qwen3.8-Flash-Next's general primitives (2026-11-26).** `keymask`'s grouped top-k (QSA); exp of a structurally
+  nonpositive input (GDN's decay, entry ceilings and signed parameter maps); lookups of window ids (n-gram hashes); a
+  feature split of a standard recorded layout (GR, SD3); three frontend crashes; an exactly-zero input read at no
+  scale. The replica's QSA, decay and n-gram layers are the released forms (findings 2026-11-26).

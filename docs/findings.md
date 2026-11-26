@@ -697,6 +697,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Qwen3.8-Flash-Next's released forms: QSA derives; GDN's decay horizon is not structural](findings_log.md#2026-11-26--qwen38-flash-nexts-released-forms-qsa-derives-gdns-decay-horizon-is-not-structural)
 - [Qwen3.8-Flash-Next: the dense replica derives cleanly; the source's AdamW group is not structural; QSA refuses](findings_log.md#2026-11-26--qwen38-flash-next-the-dense-replica-derives-cleanly-the-sources-adamw-group-is-not-structural-qsa-refuses)
 - [Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses](findings_log.md#2026-11-25--archfuzzs-depth-and-stream-buckets-post-norm-gains-and-a-gainless-pre-norms-embedding-init-were-engine-misses)
 - [Conformance sees a planted ±½ lr on every optimizer family; the release Llama proxy's own rows miss at step 1](findings_log.md#2026-11-25--conformance-sees-a-planted--lr-on-every-optimizer-family-the-release-llama-proxys-own-rows-miss-at-step-1)

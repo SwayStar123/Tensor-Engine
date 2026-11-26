@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-26 — Qwen3.8-Flash-Next's released forms: QSA derives; GDN's decay horizon is not structural
+
+`experiments/models/qwen.py`, `tests/test_qwen_flash_next.py` (follows the onboarding entry below).
+- QSA (`keymask` grouped top-k over the indexer's block scores) derives with the dense form's issues. Its re-selection
+  premise fails at the joint softmax over the window and selected keys, as DeepSeek-V4's conformance graph already did.
+- GDN's exp(-e^A softplus(z + b)) is now read as exp of a nonpositive input: capped in (0, 1], so `bounded_decay` is
+  no longer needed. But the decay reaches 1 as z falls (exactly, in float32), so no rule gives a contraction gap: each
+  delta rule's Theta(1) horizon (`EFFECTIVE_MEMORY`) is unresolved. This is the theory, not a gap to paper over.
+  `bounded_decay`'s horizon is certified only because its gap is built in.
+- The n-gram layer traces (`WINDOW_IDS`). Its derivation stops at the heads' 4-way concat (binary attainment roles).
+  With one head per order, its gate (k . RMSNorm(R)) / sqrt(d) over the full width is infeasible with both norms'
+  gains pinned. Open: the engine's verdict against the source's scale.
+
 ## 2026-11-26 — Qwen3.8-Flash-Next: the dense replica derives cleanly; the source's AdamW group is not structural; QSA refuses
 
 `docs/papers/qwen38_flash_next.md`, `experiments/models/qwen.py`, `tests/test_qwen_flash_next.py`.
