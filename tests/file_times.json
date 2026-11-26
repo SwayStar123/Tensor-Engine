@@ -1011,6 +1011,12 @@
   "fast": 0.4,
   "slow": 73.6
  },
+ "tests/test_kappa_strata.py": {
+  "fast": 13.2
+ },
+ "tests/test_kappa_stream.py": {
+  "fast": 853.5
+ },
  "tests/test_knorm_attained.py": {
   "slow": 44.8
  },
