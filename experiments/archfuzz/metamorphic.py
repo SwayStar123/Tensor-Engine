@@ -110,7 +110,9 @@ def transported(original, rewritten, transfer: Callable):
 
 def _stepped(case, traced, rules, optimizer, model: torch.nn.Module) -> None:
     """`STEPS` executed steps of ``model`` at the trace's base sizes (every rule's factor is 1 there: the step is the
-    optimizer's alone) on a fixed linear loss."""
+    optimizer's alone) on a fixed linear loss, each module whose mode selects its function in its traced mode (setup
+    refuses another forward)."""
+    traced.hold_modes(model)
     base = {axis: traced.bases[axis] for axis in traced.build_axes}
     stepper = EngineOptimizer(traced.param_groups(model, rules, base, 1e-2, BASE_EPS, optimizer=optimizer,
                                                   base_betas=DEFAULT_BETAS))
