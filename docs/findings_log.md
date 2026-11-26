@@ -17,7 +17,8 @@ gradient when its output was read at some positions only (now only the unread po
 or top-k mask can empty proved a value read (`KeyRestriction.empty`, values `unsure`); traced input axes were frozen
 at their sampled length (now the runtime expression; a concatenated parameter token's length is recorded fixed); a
 position table claimed every position for each row (now its row's nonzero entries, an empty row none). Found too, not
-fixed: the `constants` probe is refuted on attend and a position table whose rows can be empty.
+fixed: attend's and a position table's `constants` certified an exact zero where a zero weight multiplies an infinite
+input (0 * inf is NaN; the probe masks an input with -inf): both now count an infinite factor as reaching the term.
 
 ## 2026-11-25 — Read sets as a dataflow domain: a dropped feature part sends none; `zero` reads no input
 

@@ -119,6 +119,8 @@ def _corpus():
     yield "feature halves", _feature_halves, {"d": 8, "e": 8, "joint": 16, "half": 8, "out": 8}, {}, 8
     yield "broadcast mean", _broadcast_mean, {"d": 8, "out": 8}, {}, 8
     yield "position slice", _position_slice, {"d": 8, "out": 8}, {}, 8
+    yield "position table", _position_table, {"d": 8, "out": 8}, {}, 8
+    yield "empty rows", _empty_rows, {"d": 8, "heads": 2, "head_dim": 4, "block": 2, "out": 8}, {}, 8
     yield "one-row members", _one_row_members, {"d": 16, "group": 2, "one": 1, "out": 8}, {}, 8
 
 
@@ -211,6 +213,29 @@ def _plant(value):
     return lambda self, op, *args, **kwargs: value(op) if callable(value) else value
 
 
+def _table_plant(support):
+    """A position table read by ``support`` (a row -> the positions it claims), other reductions their own map."""
+    own = type(PRIMITIVES["position_reduce"]).index_map
+    return lambda self, op: IndexMap((Map(("table", tuple(map(support, op.attrs["table"]))), "reduce"),), None) if (
+        op.attrs["operation"] == "table") else own(self, op)
+
+
+def _zero_times_inf_table(self, op, step):
+    """A table's constants that miss an infinite input reaching an empty row (0 * inf)."""
+    from tensor_engine.primitives.dependence import zero_unless
+    from tensor_engine.primitives.position_reduce import _tabled
+    if op.attrs["operation"] != "table":
+        return None
+    return zero_unless(_tabled(op, step.constants[0] != 0) > 0, step.out_shape)
+
+
+def _zero_times_inf_attend(self, op, step):
+    """Attend's constants that miss infinite values a zero weight row multiplies (0 * inf)."""
+    from tensor_engine.primitives.attend import _factors
+    p, v = _factors(step)
+    return torch.where(((p != 0) & (v != 0)).any(2), float("nan"), 0.0).to(torch.float64)
+
+
 # (fact, kind, Primitive attribute, planted value: a constant or a function of the op): each a wrong declaration
 PLANTED = [
     ("elementwise", "softmax", "elementwise", True),
@@ -270,6 +295,14 @@ PLANTED = [
     ("index_map", "delta_rule", "index_map", _plant(lambda op: IndexMap((Map("prefix"),) * len(op.inputs), None))),
     ("index_map", "keymask", "index_map", _plant(lambda op: IndexMap((Map(),) + (Map(detached=True),) * (
         len(op.inputs) - 1), None))),       # a blocks or top-k row read certain: it may show no key
+    ("index_map", "attend", "index_map", _plant(lambda op: IndexMap((Map(keys="all"), Map(("window", False))),
+                                                                  None))),      # an empty row's values read certain
+    ("index_map", "position_reduce", "index_map", _table_plant(
+        lambda row: frozenset(range(len(row))) if any(row) else frozenset())),   # a sparse row read whole
+    ("index_map", "position_reduce", "index_map", _table_plant(
+        lambda row: frozenset(j for j, e in enumerate(row) if e) or frozenset(range(len(row))))),   # an empty row
+    ("constants", "position_reduce", "constants", _zero_times_inf_table),
+    ("constants", "attend", "constants", _zero_times_inf_attend),
     ("index_map", "attend", "index_map", _plant(lambda op: IndexMap((Map(keys="all"), Map("all")), None))),  # a causal
     ("index_map", "keymask", "index_map", _plant(lambda op: IndexMap((Map(),) * len(op.inputs), None))),  # empty rows
     ("index_map", "pool", "index_map", _plant(lambda op: IndexMap((Map(("pick", 0)),) * 2, None))),   # its blocks
@@ -286,8 +319,8 @@ PLANTED = [
 @pytest.mark.parametrize("fact, kind, attribute, value", PLANTED,
                          ids=[f"{p[0]}-{p[1]}-{i}" for i, p in enumerate(PLANTED)])
 def test_a_planted_wrong_declaration_is_refuted(monkeypatch, fact, kind, attribute, value):
+    of_kind = [site for site in _all_sites() if site.op.kind == kind]     # executed (derived) before the plant
     monkeypatch.setattr(type(PRIMITIVES[kind]), attribute, value)
-    of_kind = [site for site in _all_sites() if site.op.kind == kind]
     assert of_kind
     assert any(isinstance(found := soundness.check(site, (fact,)).get(fact), list) and found for site in of_kind), (
         f"{fact} on {kind} not refuted")
@@ -316,33 +349,6 @@ def test_a_kind_whose_attainment_rows_differ_by_variant_declares_its_variant():
     prefixes = {(kind, m[1]) for kind, *_, role in ATTAINS if (m := re.match(r"(\w+): ", role))}
     prefixed = {kind for kind, prefix in prefixes - operands}
     assert prefixed and all(type(PRIMITIVES[kind]).variant is not Primitive.variant for kind in prefixed)
-
-
-def test_an_empty_attention_row_proves_no_value_read(monkeypatch):
-    """Executed: a blocks keymask's first queries show no key, so their sink-softmax weights are all zero and a loss on
-    such a query reaches no value; the values' read is not certain there (`base.shown_values`), and a map claiming
-    some is refuted. (Not in the corpus: attend's `constants` probe is refuted on this graph, a separate finding.)"""
-    (attend,) = [s for s in _executed(_empty_rows, {"d": 8, "heads": 2, "head_dim": 4, "block": 2, "out": 8}, {}, 8)
-                 if s.op.kind == "attend"]
-    assert soundness.check(attend, ("index_map",))["index_map"] == []
-    monkeypatch.setattr(type(PRIMITIVES["attend"]), "index_map",
-                        _plant(lambda op: IndexMap((Map(keys="all"), Map(("window", False))), None)))
-    assert soundness.check(attend, ("index_map",))["index_map"]
-
-
-def test_a_position_table_reads_its_rows_supports(monkeypatch):
-    """Executed: a fixed table's row reads only the positions its nonzero entries weight, an empty row none; the dense
-    reduction relation is refuted at the sparse row and at the empty one. (Not in the corpus: the `constants` probe is
-    refuted on an empty row, a separate finding.)"""
-    from tensor_engine.index_maps import exactly, reads
-    (site,) = [s for s in _executed(_position_table, {"d": 8, "out": 8}, {}, 8) if s.op.kind == "position_reduce"]
-    assert reads(site.model.graph)[1][(id(site.op), 0)] == exactly(frozenset({0, 1, 2}))
-    assert soundness.check(site, ("index_map",))["index_map"] == []
-    monkeypatch.setattr(type(PRIMITIVES["position_reduce"]), "index_map",
-                        _plant(lambda op: IndexMap((Map(("reduce", len(POSITION_TABLE)), "reduce"),), None)))
-    found = soundness.check(site, ("index_map",))["index_map"]
-    assert any("output position 0 misses" in r for r in found)                  # the sparse row read whole
-    assert any("output position -1 reaches no position" in r for r in found)    # the empty row read at some
 
 
 def test_controls_cover_every_probe():

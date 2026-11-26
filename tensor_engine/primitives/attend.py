@@ -239,8 +239,10 @@ class Attend(Primitive):
 
     def constants(self, op, step):
         import torch
+        # a term is an exact zero where a factor is, the other finite (0 * inf is NaN)
         p, v = _factors(step)
-        return torch.where((p & v).any(2), float("nan"), 0.0).to(torch.float64)
+        reached = (p != 0) & (v != 0) | p.isinf() | v.isinf()
+        return torch.where(reached.any(2), float("nan"), 0.0).to(torch.float64)
 
     def run(self, op, xs, w, ctx):
         return attend(*xs)
@@ -332,8 +334,8 @@ def _shared_weight_noise(op, ctx, score_rms, shared_draw: bool) -> bool:
 
 
 def _factors(step):
-    """The nonzero masks of the weights and values laid out as `attend` multiplies them."""
-    p, v = step.nonzero(0), step.nonzero(1)
+    """The weights' and values' known entries (NaN: not known) laid out as `attend` multiplies them."""
+    p, v = step.constants
     return p.reshape(*p.shape, *[1] * (v.dim() - (p.dim() - 1))), v.unsqueeze(1)
 
 

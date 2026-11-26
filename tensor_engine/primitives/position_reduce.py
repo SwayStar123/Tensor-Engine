@@ -195,8 +195,10 @@ class PositionReduce(Primitive):
 
     def constants(self, op, step):
         from .dependence import reduced_constants, zero_unless
-        if op.attrs["operation"] == "table":     # an exact zero where no nonzero entry of its row reaches it
-            return zero_unless(_tabled(op, step.constants[0] != 0) > 0, step.out_shape)
+        if op.attrs["operation"] == "table":     # an exact zero where no nonzero entry of its row reaches it, and no
+            x = step.constants[0]                # infinite input does (a zero weight times it is NaN)
+            axis = op.attrs["reduce_axes"][0] % x.dim()
+            return zero_unless((_tabled(op, x != 0) > 0) | x.isinf().any(axis, keepdim=True), step.out_shape)
         return reduced_constants(step, op.attrs["reduce_axes"], op.attrs["keepdim"])
 
     def run(self, op, xs, w, ctx):
