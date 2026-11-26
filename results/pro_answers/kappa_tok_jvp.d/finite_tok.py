@@ -3,7 +3,8 @@
 grams: the JVP Gram (1/n) z'^T z' (xi on every occurrence of v), its primal Gram, per seed, at width n.
 ab:    a, b of one replica at width n with the limit readout (seeds r0 = 1/K - e_y, reduced classes), the actual Adam first step on
        tok rows (autograd gradient summed per id, psi = G / (|G| + eps), decoupled decay lam), fdot by one JVP of the
-       held row along it, a and b by `tp.kappa._Classes`' definitions (b from two particle halves and from the whole).
+       held row along it, a and b by `tp.kappa._Classes`' definitions (b from two particle halves and from the whole),
+       and the loss curvature's second-order term g2 = sum_c (pi_c - 1/K) fddot_c (b_loss = b - g2; fddot by a central difference of the JVP).
 """
 from __future__ import annotations
 
@@ -41,12 +42,20 @@ def trunk(n: int, arch: Arch, gen) -> list:
 
 def forward_jvp(blocks, x, dx):
     """(z, z') of the blocks then the final RMS norm at x along dx."""
-    def f(h):
-        for b in blocks:
-            h = b(h)
-        return F.rms_norm(h, (h.shape[-1],))
     with sdpa_kernel(SDPBackend.MATH):      # the fused CPU kernel has no forward AD
-        return torch.func.jvp(f, (x,), (dx,))
+        return torch.func.jvp(lambda h: _final(blocks, h), (x,), (dx,))
+
+
+def _final(blocks, h):
+    for b in blocks:
+        h = b(h)
+    return F.rms_norm(h, (h.shape[-1],))
+
+
+def second(blocks, x, dx, h: float = 1e-4):
+    """z'' of the blocks then the final RMS norm at x along dx (the line x + c dx is straight: fddot = W z''): central
+    difference of the exact JVP at step h, O(h^2) (torch has no forward-over-forward AD for silu)."""
+    return (forward_jvp(blocks, x + h * dx, dx)[1] - forward_jvp(blocks, x - h * dx, dx)[1]) / (2 * h)
 
 
 def grams(rows_ids: torch.Tensor, v: int, n: int, arch: Arch, seed: int):
@@ -92,6 +101,7 @@ def ab(rep: Replica, law: torch.Tensor, n: int, arch: Arch, omega: float, eta: f
     u = -eta * G / (G.abs() + eps) - lam * emb
     with torch.no_grad():
         z, dz = forward_jvp(blocks, emb[rep.held_ids][None], u[rep.held_ids][None])
+        d2z = second(blocks, emb[rep.held_ids][None], u[rep.held_ids][None])[0]
     dz = dz[0]
 
     def shifted(f):
@@ -99,7 +109,7 @@ def ab(rep: Replica, law: torch.Tensor, n: int, arch: Arch, omega: float, eta: f
     pi = law[labels]
     x = shifted(dz @ W.T)
     halves = [shifted((dz * (2.0 * (torch.arange(n) % 2 == j))) @ W.T) for j in (0, 1)]
-    return {"a": float((x @ (pi - 1 / K)).mean()),
+    return {"a": float((x @ (pi - 1 / K)).mean()), "g2": float((shifted(d2z @ W.T) @ (pi - 1 / K)).mean()),
             "b_half": float(((halves[0] * halves[1]).sum(1) - halves[0].sum(1) * halves[1].sum(1) / K).mean() / K),
             "b_full": float(((x * x).sum(1) - x.sum(1) ** 2 / K).mean() / K)}
 

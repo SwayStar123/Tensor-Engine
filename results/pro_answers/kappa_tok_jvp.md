@@ -43,8 +43,19 @@ the trunk, seeds at r0 = 1/K - e_y (`KAPPA_LIMIT_READOUT`).
 ## 2. Decay and T1's exact zero
 
 - **Limit (P):** off the event the held rows only shrink, fdot = W J(-lam x0) with J, x0 independent of W:
-  Var = lam^2 omega^2 (|J x0|^2 / n) / n -> 0. Off-event a = b = 0 in the limit; on the event the decay term adds 0.
-  T1's stratification E[X_inf] = P_c E[X_inf | event] survives because the readout init vanishes.
+  Var = lam^2 omega^2 (|J x0|^2 / n) / n -> 0. Off-event a = b = 0 in the limit; on the event the decay term adds 0
+  to a and to the Gauss-Newton b (fdot^T H fdot). T1's stratification E[X_inf] = P_c E[X_inf | event] survives because
+  the readout init vanishes.
+- **On-event loss curvature (N; CTO re-review): b here is Gauss-Newton only, and decay makes the full curvature
+  negative.** The loss curvature adds g2 = sum_c (pi_c - 1/K) fddot_c (fddot = W z'' along the straight line; same
+  seeds r0 and class contraction as `_Classes`, not the executed K-class loss), b_loss = b - g2. At lam = 0, E[g2] = 0
+  exactly (W -> -W flips psi and W, not z''[psi, psi]). The decay cross term -2 lam W z''[psi, theta0] is even in W and
+  survives. `decay_curvature.py` on check_ab's replica (held 15 = step 3), lam 0 vs 0.1 on the same seeds, z'' by a
+  central difference of the exact JVP (h = 1e-4; h = 1e-5 agrees to 1e-7 relative, h = 1e-3 to 1e-5): paired g2 difference
+  5.6e-4 +- 1.4e-4, 6.2e-4 +- 0.9e-4, 5.0e-4 +- 0.5e-4, 5.0e-4 +- 0.6e-4 at n = 128, 256, 512, 1024 (64, 64, 64, 32
+  seeds), flat in n. That is 1.4-1.7x 2 lam a (the scale-invariant prediction b - 2 lam a; the pre-norm stream is not
+  scale-invariant) and 21x b_GN = 2.4e-5. So b_loss = -4.8e-4 at lam = 0.1 on this replica: the decayed loss line has
+  no quadratic optimum there, and kappa = b / a is the Gauss-Newton kappa, not the loss's. `decay_curvature.log`.
 - **Finite width (P + N):** E[a | trunk] = 0 exactly and E[b_halves | trunk] = 0 exactly off the event (centred
   Gaussian readout, disjoint halves); per replica they are not 0. `decay_check.log` (off-event, K = 50304, 120-400
   seeds): a, a_exec, b_exec, b_half means all 0 within se (a's per-seed sd ~1.4e-3 at n = 256: as large as the on-event

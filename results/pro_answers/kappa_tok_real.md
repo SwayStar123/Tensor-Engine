@@ -1,6 +1,10 @@
 # tok.weight kappa on real tokens at 256 x 32: three Gram passes in place of per-id two-row problems
 
-**kappa_tok (dense proxy, FineWeb-Edu stream, actual next tokens as held targets) = 1.03e-3 +- 5.5% (6 batches).**
+**Gauss-Newton kappa_tok (dense proxy, FineWeb-Edu stream, actual next tokens as held targets) = 1.03e-3 +- 5.5% (6
+batches).** b is the engine's Gauss-Newton curvature, which assumes the decay's second-order term cancels. It does not:
+on a B = 1 replica that term is 21x b and of the opposite sign at wd 0.1 (`kappa_tok_jvp.md` §2). Real batches: not
+measured; if its measured ratio to 2 lam a (1.4-1.7) carries over, the full curvature is about -0.17 to -0.21 against b =
+6.4e-4 (a projection), so the decayed loss line would have no quadratic optimum.
 Each 256 x 32 batch with 32 held rows takes 20 min and 3.2 GB on one core; the per-id route took ~4 CPU-days per held
 row.
 
@@ -66,7 +70,7 @@ Gram of the recursion started from the tangent Gram o_v o_v^T (xi on every occur
 
 ## 4. Real tokens (FineWeb-Edu GPT-2 ids, random 33-token windows; 256 step rows, 32 held rows; S = 64, 64, 256)
 
-**Headline: kappa_tok = 1.03e-3 +- 5.5%** (batch jackknife over 6 batches, distinct seeds) under `DataLaw.stream`:
+**Headline: Gauss-Newton kappa_tok = 1.03e-3 +- 5.5%** (batch jackknife over 6 batches, distinct seeds) under `DataLaw.stream`:
 targets are the inputs shifted, so the held targets are the held rows' actual next tokens (a_real).
 
 | batch seed | a_real | b | kappa_real (held-row se) | a_int | kappa_int (hybrid) |
