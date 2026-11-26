@@ -25,10 +25,12 @@ it is derived, `Diverges` (+oo on a cell) or `Jumps` (a face where they differ),
 parameters. With other variables as parameters only +oo at their least value 0 is decided (the map rises with them:
 `Diverges`); the rest waits for the other variables' elimination (Bekić's lemma holds in any order), and is
 `Unsolved` where every remaining equation waits. With no +oo cell any jump makes it wait: one met on the simplex's
-edges (exact points, no LP) decides that before any cell is found. Inside `bounded` a jump, or the first equation
-where every one waits, raises lower to each undecided group's threshold instead: lower then lies in its set on every
-ray, a pre-fixed point above the least one (a sound upper bound, over-read on the rays where the group would
-constrain nothing). A divergence after substituting a bound is the bound's, not the system's: `Unsolved`."""
+edges (exact points, no LP) decides that before any cell is found, identically wherever the cell search returns, and
+exactly in some cases it refuses (its LP work budget spent, a coefficient its float LP cannot round back). Inside
+`bounded` a jump, or the first equation where every one waits, raises lower to each undecided group's threshold
+instead: lower then lies in its set on every ray, a pre-fixed point above the least one (a sound upper bound,
+over-read on the rays where the group would constrain nothing). A divergence after substituting a bound is the
+bound's, not the system's: `Unsolved`."""
 from __future__ import annotations
 
 from contextlib import contextmanager

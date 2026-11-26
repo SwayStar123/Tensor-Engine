@@ -1,16 +1,19 @@
 """`fixpoint._Cells`, `_least_candidate` and `_by_cells` against their direct definitions on random arrangements: the
 LP-saving split (witness points, points past a hyperplane, reused empty certificates) finds the same cells, in the same
 order, as one exact LP per sign of every key; each cell's least candidate is the per-cell rule's; the first jump is the
-double loop's; stopping at the first +oo cell, or at a jump met on an edge, changes no outcome."""
+double loop's; stopping at the first +oo cell, or at a jump met on an edge, changes no outcome where every cell is
+read, and an edge's jump settles exactly some equations the cell search refuses."""
 import random
+from contextvars import ContextVar
 from fractions import Fraction
 
 import pytest
 
-from tensor_engine import Mono, exponents, fixpoint
-from tensor_engine._parametric_affine import _strict_witness_uncached
+from tensor_engine import Mono, _parametric_affine, exponents, fixpoint
+from tensor_engine._parametric_affine import WorkBudgetExceeded, _strict_witness_uncached
 from tensor_engine.exponents import _groups, mono_max, mono_min, ray_label
 from tensor_engine.fixpoint import _Cells, _least_candidate, _piece
+from tensor_engine.lp import Inexact
 
 AXES = ["a", "b", "c", "d"]
 
@@ -142,6 +145,15 @@ def _outcome(run):
     return found, exponents._steps() - taken
 
 
+def _equation(seed: int, stretch: int = 1) -> Mono:
+    """A random x = max over groups of min over pieces c + a x with y a parameter, axis a's powers times ``stretch``."""
+    rng = random.Random(seed)
+    groups = [[Mono.from_dict({**{a: rng.randint(-2, 2) * (stretch if a == "a" else 1) for a in AXES[:2]},
+                               "y": rng.randint(0, 1), "x": Fraction(rng.choice([0, 1, 2, 3])) / 2})
+               for _ in range(rng.randint(1, 2))] for _ in range(rng.randint(2, 3))]
+    return mono_max([mono_min(g) for g in groups])
+
+
 @pytest.mark.parametrize("edges", [True, False], ids=["edges", "cells only"])
 def test_stopping_at_the_cell_that_decides_changes_nothing(edges, monkeypatch):
     """x = max over groups of min over pieces c + a x, with or without another variable y as a parameter: the outcome
@@ -155,11 +167,7 @@ def test_stopping_at_the_cell_that_decides_changes_nothing(edges, monkeypatch):
         monkeypatch.setattr(_Cells, "jumps_on_edges", lambda self, value: False)
     stops = set()
     for seed in range(60):
-        rng = random.Random(seed)
-        groups = [[Mono.from_dict({**{a: rng.randint(-2, 2) for a in AXES[:2]}, "y": rng.randint(0, 1),
-                                   "x": Fraction(rng.choice([0, 1, 2, 3])) / 2}) for _ in range(rng.randint(1, 2))]
-                  for _ in range(rng.randint(2, 3))]
-        scale = mono_max([mono_min(g) for g in groups])
+        scale = _equation(seed)
         read = []       # the outer call's (cells, candidates, groups)
         real = fixpoint._least_candidate
         monkeypatch.setattr(fixpoint, "_least_candidate", lambda *args: read.append(args) or real(*args))
@@ -197,3 +205,28 @@ def test_stopping_at_the_cell_that_decides_changes_nothing(edges, monkeypatch):
             full.setattr(_Cells, "jumps_on_edges", lambda self, value: False)
             assert early == _outcome(lambda: fixpoint._by_cells("x", scale, frozenset({"x", "y"}), []))
     assert stops == ({"+oo", "edge", "interior"} if edges else {"+oo", "jump"})
+
+
+# a draw whose jump lies on an edge (`_Cells.jumps_on_edges`)
+EDGE_JUMP = 4
+
+
+@pytest.mark.parametrize("refusal", ["work budget", "huge coefficient"])
+def test_an_edge_jump_settles_exactly_where_the_cells_refuse(refusal, monkeypatch):
+    """The edge rule is exact (rational points, no LP), so it also settles equations the cell search refuses: with no
+    LP work left (`WorkBudgetExceeded`), or with a coefficient of 10^400 the float LP cannot round back (`Inexact`).
+    The cells refuse; the edges give the `_Parametric` the cells give at an ordinary size."""
+    if refusal == "work budget":
+        scale, refused = _equation(EDGE_JUMP), WorkBudgetExceeded
+        monkeypatch.setattr(_parametric_affine, "_work_budget", ContextVar("budget", default=[0, 0]))
+    else:
+        scale, refused = _equation(EDGE_JUMP, 10 ** 400), Inexact
+
+    def run():
+        fixpoint._by_cells("x", scale, frozenset({"x", "y"}), [])
+    with pytest.raises(fixpoint._Parametric, match="as parameters, is \\+oo or jumps"):
+        run()
+    with monkeypatch.context() as cells:
+        cells.setattr(_Cells, "jumps_on_edges", lambda self, value: False)
+        with pytest.raises(refused):
+            run()
