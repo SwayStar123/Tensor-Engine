@@ -1769,8 +1769,9 @@ class _ClampedL2(nn.Module):
 
 def test_a_class_probe_reads_the_branch_at_its_own_endpoints(monkeypatch):
     """An isolated class step can move a moment the full update leaves on its side: `_class_changes` reads each
-    probe's endpoints. A step doubling W_in keeps the norm's rows above eps; a decayed step zeroing it puts them on the
-    floor, so only the decay probe records the divisor off its branch."""
+    probe's endpoints. A stubbed step (no real optimizer: the endpoints are what is read) doubling W_in keeps the
+    norm's rows above eps; a decayed step zeroing it puts them on the floor, so only the decay probe records the
+    divisor off its branch."""
     from tensor_engine import validate
     d = derive_for(_scaled_mlp(ONE, 1.0), ADAM)
     model, x = nn.Linear(16, 32, bias=False), torch.randn(8, 16)
@@ -1793,7 +1794,7 @@ def test_a_class_probe_reads_the_branch_at_its_own_endpoints(monkeypatch):
     groups, decayed = ([{"params": [model.weight], "lr": 1e-3, "weight_decay": wd}] for wd in (0.0, 1.0))
     _, _, probed = validate._class_changes(model, {id(model.weight): "W_in"}, parameterize(d, ADAM), groups,
                                            decayed, probe, {}, d.graph)
-    assert probed["step", "W_in"] == probed["own", "W_in"] == set() and probed["decay", "W_in"] == {"norm"}
+    assert probed == {("step", "W_in"): set(), ("decay", "W_in"): {"norm"}}
 
 
 def test_a_class_row_off_its_own_probes_branch_is_not_derived():

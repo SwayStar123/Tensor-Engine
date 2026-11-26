@@ -2026,10 +2026,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
     grads, gradient_regimes = gradient_reading(d, gradient_scale, executed.first_pass)
     off_branch = _off_branch(d, axis, executed.dtype, executed.off_branch)
-
-    def class_branch(quantity: str, name: str) -> dict:
-        found = executed.class_off.get((quantity, name), frozenset())
-        return _off_branch(d, axis, executed.dtype, found) if found else {}
+    class_branch = {key: _off_branch(d, axis, executed.dtype, found) for key, found in executed.class_off.items()
+                    if found}       # by class probe, from its own endpoints
     first = d       # after a step a zero-init parameter is read at its grown size, as every trained one
     if executed.first_pass:     # measured at init whatever the gradient scale: zero-init parameters zero
         first = (grads if GradientScale(gradient_scale) == GradientScale.INIT
@@ -2161,7 +2159,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 f"{violated}")))
             continue
         reads = rows + [("param", name)] * (quantity == "damped")    # its eps is sized on the gradient's row
-        probed = class_branch(quantity, name)       # its own probe's endpoints (`Executed.class_off`)
+        probed = class_branch.get((quantity, name), {})
         if off := list(dict.fromkeys(why for k in reads for why in off_branch.get(k, ()) + probed.get(k, ()))):
             checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
                                 undetermined=f"not derived for this run: {'; '.join(off)}"))
@@ -3055,8 +3053,10 @@ def _class_changes(model, engine: Mapping[int, str], rules, groups, decayed, pro
     changes, skipped, probed = {}, {}, {}
     for cls in dict.fromkeys(engine[id(g["params"][0])] for g in groups if g["lr"]):
         stepped, stepped_uses, recorded = change(groups, cls)
-        off = _evidence(graph, recorded)[0]
-        probed["step", cls] = probed["own", cls] = off
+        off = _evidence(graph, recorded)[0]     # unread rows give no evidence, as in the measured passes
+        probed["step", cls] = off
+        if cls in uses:
+            probed["own", cls] = off
         if before is not None:
             changes["step", cls] = _rms([_change(x, y) for x, y in zip(stepped, before)])
         if cls in uses:     # (an unstepped class's reason: `_unstepped_reasons`)

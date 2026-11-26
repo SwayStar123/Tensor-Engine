@@ -572,8 +572,8 @@ def check_fixed_radius(site: Site):
 
 
 def check_unit_l2_over(site: Site):
-    """`Primitive.unit_l2_over`: unit L2 norm over the declared extents, up to an epsilon (what the declaration's
-    premises read as exact)."""
+    """`Primitive.unit_l2_over`: unit L2 norm over the declared extents, up to an epsilon (its premises are not
+    checked here)."""
     declared = of(site.op).unit_l2_over(site.op)
     if declared is None:
         return _undeclared_unit_norm(site)
