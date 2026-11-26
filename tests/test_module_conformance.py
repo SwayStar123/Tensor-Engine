@@ -1433,7 +1433,7 @@ class RootPreNormStack(nn.Module):
 def test_module_conformance_measures_a_stack_at_the_model_root_along_depth():
     example = lambda model: (torch.randn(2, 4, model.inp.in_features),)  # noqa: E731
     traced = trace(RootPreNormStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)},
-                   objective=CROSS_ENTROPY)
+                   objective=READOUT)
     assert traced.stacks == {"": "depth"} and stack_stream("") in traced.graph.tensors
     derivation = derive(traced.graph)
     checks = module_conformance(RootPreNormStack, example, traced, derivation, parameterize(derivation, ADAM), ADAM,

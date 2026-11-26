@@ -643,8 +643,8 @@ def _objective(graph, t, y, targets, batch: int):
     its feature entries and positions and averaged over the batch: cross-entropy over its classes (its one feature dim)
     against ``targets`` (uniform random classes, drawn now if None; the first positions if ``y`` has fewer, e.g. after a
     `pool`), or, for a pairwise (batch, queries, keys, *dims) tensor such as a top-k selector's scores
-    (`keymask.objective`), over the keys against ``targets``, a visible (finite) key per row (`_visible_rows`; a uniform
-    random one drawn now if None); the squared error against real ``targets`` of its shape; the value itself; or a
+    (`keymask.objective`), over the keys against a uniform random visible (finite) key per row (`_visible_rows`, rows
+    without one left out); the squared error against real ``targets`` of its shape; the value itself; or a
     supplied cotangent law's linear objective, whose gradient is that law."""
     law = objective_law(graph, t)
     if callable(law):
@@ -658,8 +658,7 @@ def _objective(graph, t, y, targets, batch: int):
         return (y - targets).square().sum() / batch
     if y.dim() == 3 + len(t.dims):
         rows, finite = _visible_rows(y)
-        chosen = torch.multinomial(finite.double(), 1).squeeze(1) if targets is None else targets
-        return F.cross_entropy(rows, chosen, reduction="sum") / batch
+        return F.cross_entropy(rows, torch.multinomial(finite.double(), 1).squeeze(1), reduction="sum") / batch
     if len(t.dims) != 1:
         raise UnsupportedMeasurementError(f"cross-entropy over {t.name}'s {len(t.dims)} feature dims")
     if targets is None:
@@ -710,7 +709,11 @@ class _HeldObjective:
                                               f"returned with {features} feature axes")
         if not self.drawn:
             self.targets, self.drawn = self._draw(y), True
-        return _objective(self.graph, self.t, y, self.targets, 1) * self.seed * batch_scale(self.graph, self.t, batch)
+        if self.law == "cross_entropy" and y.dim() == 3 + len(self.t.dims):        # pairwise: its held visible keys
+            loss = F.cross_entropy(_visible_rows(y)[0], self.targets, reduction="sum")
+        else:
+            loss = _objective(self.graph, self.t, y, self.targets, 1)
+        return loss * self.seed * batch_scale(self.graph, self.t, batch)
 
     def _draw(self, y: torch.Tensor) -> torch.Tensor | None:
         if self.law == "mse":
