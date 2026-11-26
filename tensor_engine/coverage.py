@@ -20,7 +20,8 @@ from .parameterization import COEFFICIENTS
 from .sde import Undetermined
 from .verification import Outcome
 from .validate import (DEPARTURE, POWER, SLOPE_ROUNDING, SMALL_SIZES, Finding, ModuleConformance, _structural_zeros,
-                       UNSOLVED, engine_slope, own_change, param_uses, reading)
+                       UNSOLVED, engine_slope, own_change, param_uses)
+from .readings import reading
 
 # coefficient -> the quantities that read it: on a use's output (`ON_USES`) or on the parameter (the rest)
 # (the first displacement, "update", is made effective by the multiplier: the lr and multiplier cells share it)
@@ -86,7 +87,7 @@ def identified(check, moved: Mapping[int, float | None]) -> set[str]:
 
 class _Shifts:
     """Each check's derived exponent with one coefficient of one parameter moved by +-`ALTERNATIVE`, read as the checks
-    read theirs (`validate.reading`, `validate.own_change`), against the unmoved one: how far it moves."""
+    read theirs (`readings.reading`, `validate.own_change`), against the unmoved one: how far it moves."""
 
     def __init__(self, derivation, rules: Mapping, axis: str, ratios):
         self.d, self.rules, self.axis, self.ratios = derivation, rules, axis, ratios
@@ -204,7 +205,8 @@ def _at_regime(cell: Cell, stepped: bool, training: bool) -> Cell:
 def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes, refused: str = "") \
         -> dict[str, dict[str, dict[str, Cell]]]:
     """By parameter, coefficient with a value (`COEFFICIENTS`) and axis, its `Cell`. ``result``: None when conformance
-    refused the module (``refused``: why); an axis missing from it is refused with that reason too."""
+    refused the module (``refused``: why); an axis missing from it is refused with that reason too. A refused rule's
+    (`Rule.refused`) measured cell is `Outcome.NOT_DERIVED` unless it failed."""
     graph = derivation.graph
     zero = _structural_zeros(graph)
     structural = {}
@@ -240,7 +242,9 @@ def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes,
                                  shifts[axis])
                     training = (result.gradient_scale is GradientScale.TRAINING
                                 and GRADIENT_CHECKS & {q for q, _ in keys})
-                    cells[axis] = _at_regime(cell, coefficient in STEP_COEFFICIENTS, training)
+                    cell = _at_regime(cell, coefficient in STEP_COEFFICIENTS, training)
+                    cells[axis] = cell if not rule.refused or cell.status is Outcome.FAILED else Cell(
+                        Outcome.NOT_DERIVED, f"measured, not derived: {rule.refused[0]}", cell.checks, cell.regime)
     return out
 
 

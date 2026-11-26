@@ -18,7 +18,9 @@ import copy
 import dataclasses
 import io
 import itertools
+import json
 import math
+import re
 from dataclasses import replace
 from fractions import Fraction
 
@@ -45,6 +47,7 @@ from tensor_engine.capture import ROW_SPACE_SHARE
 from tensor_engine.claims import SELECTED_RMS, SPENT_LEVEL
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
 from tensor_engine.parameterization import Status, UnitInit, parameterize
+from tensor_engine.verification import Level
 from tensor_engine.sde import TrainingScale, Undetermined, parameter_exposures, parameter_schedules
 from tensor_engine.assumptions import attained_change_uncancelled
 from tensor_engine.graph import Count, Reduction
@@ -52,6 +55,9 @@ from tensor_engine.claims import attainment
 from tensor_engine.claims.route_flips import ROUTE_FLIP
 from tensor_engine.param_geometry import both_fans_grow, fixed_fan_in, is_matrix, is_vector, param_geometry
 from tensor_engine.errors import DerivationError
+from tensor_engine.rules_data import load_rules
+from tensor_engine.torch_bridge import param_groups
+from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.onset import cancelled, loss_ignored, orders, untrained
 from tensor_engine.primitives import of
 from tensor_engine.primitives.grouped import grouped_linear
@@ -73,8 +79,8 @@ from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine import solve
 from tensor_engine.solve import evaluate, evaluate_resolved
-from tensor_engine.validate import (SMALL_SIZES, Check, compare, expected_quantities, gate, held_reading, measure,
-                                     measured, powered_seeds)
+from tensor_engine.validate import (SMALL_SIZES, Check, _unrefused, compare, expected_quantities, gate, held_reading,
+                                     measure, measured, powered_seeds)
 from tests import bands
 from tests import references as ref
 from tests import slope_null
@@ -289,6 +295,143 @@ def test_a_reference_k_of_one_leaves_the_router_untrained_where_k_does_not_grow(
     assert any("k = 1 at the reference" in issue for issue in issues)
     assert not any("k = 1 at the reference" in issue
                    for issue in derive_for(topk_moe(True, growing_topk=True, normalize=True, top=2), ADAM).issues)
+
+
+def test_a_normaliser_eps_keeps_the_router_trained_at_one_member_and_refuses_a_vanishing_mass():
+    """w = s / (S + eps), eps = 0.5. One selected member's weight is not 1, so the router is trained where the eps-free
+    one is not. Sigmoid scores keep S = Theta(k): the eps-free exponents. A softmax's selected mass k / N vanishes along
+    the experts: every parameter upstream of the route or of an op its output reaches is refused, the readout too."""
+    one = _rebased(moe_block(eps=0.5), {"experts": 1, "topk": 1})
+    assert not untrained(one.along({"experts": F_(1)}))
+    assert not any("k = 1 at the reference" in issue for issue in derive_for(one, ADAM).issues)
+
+    def exponents(d):
+        return {name: (r.init_std, r.lr, r.eps) for name, r in parameterize(d, ADAM).items()}
+
+    def refused(d):
+        return [issue for issue in d.issues if isinstance(issue, NotDerived) and "normaliser's eps" in issue]
+    plain, kept = (derive_for(moe_block(eps=eps), ADAM) for eps in (0.0, 0.5))
+    assert exponents(plain) == exponents(kept) and not refused(kept)
+    softmax = derive_for(moe_block("softmax", eps=0.5), ADAM)
+    (vanishing,) = refused(softmax)
+    assert vanishing == ("coefficients not derived: route routed: the selected scores' sum under its normaliser's "
+                         "eps = 0.5 vanishes on some ray: the weights leave s / S for s / eps, which no rule reads")
+    assert vanishing.params == ("W_down", "W_gate", "W_router", "W_shared_down", "W_shared_up", "W_up", "embed", "ln",
+                                "ln_f", "unembed")
+    readout = parameterize(softmax, ADAM)["unembed"].verification
+    assert readout and all(v.level not in (Level.DERIVED, Level.PROVED) and str(vanishing) in v.issues
+                           for v in readout.values())
+    assert not refused(derive_for(moe_block("softmax"), ADAM))
+
+
+def test_no_public_path_yields_an_applicable_refused_rule():
+    """The copies of refused rules a measurement executes stay inside it: no public name of any module reachable from
+    `tensor_engine.__all__` is bound to what makes them (`validate._unrefused`) or returns a model of them
+    (`validate._backward_pass`), and `measure` returns the rendered rules, refusals kept."""
+    import types
+    import tensor_engine
+    from tensor_engine import validate
+    private = {validate._unrefused, validate._backward_pass}
+    seen, stack, bound = {tensor_engine}, [tensor_engine], []
+    while stack:
+        module = stack.pop()
+        for name in getattr(module, "__all__", None) or [n for n in dir(module) if not n.startswith("_")]:
+            value = getattr(module, name, None)
+            if any(value is p for p in private):
+                bound.append(f"{module.__name__}.{name}")
+            if isinstance(value, types.ModuleType) and value.__name__.startswith("tensor_engine") and value not in seen:
+                seen.add(value)
+                stack.append(value)
+    assert bound == [] and validate in seen
+    g = Graph()
+    members = g.dim("members", base_size=4, experts=1)
+    scores = g.feature_softmax(g.input("logits", members, encoding="dense"), members, "scores")
+    values = g.input("values", (members, g.dim("hidden", width=1)), encoding="dense")
+    g.loss(g.linear(g.route(scores, values, members, g.dim("top", base_size=2), "routed", eps=0.5),
+                    g.dim("classes"), "W_out"), CROSS_ENTROPY)
+    _, rules, _, _ = measure(g, ADAM, "experts", (1, 2), {"members": 4, "hidden": 4, "classes": 2, "top": 2}, {},
+                             seeds=1, batch=2, seq=2)
+    assert rules["W_out"].refused
+
+
+def test_a_refusal_naming_no_rule_fails_the_rendering():
+    """A refusal must reach a rule: one naming a parameter without one fails `parameterize` rather than vanishing."""
+    d = derive_for(moe_block(eps=0.5), ADAM)
+    d.issues.append(NotDerived("coefficients not derived: a test refusal", ("absent",)))
+    with pytest.raises(DerivationError, match="a refusal names 'absent', which has no rule"):
+        parameterize(d, ADAM)
+
+
+def test_a_vanishing_selected_mass_refuses_a_readout_of_input_scores_and_values():
+    """Scores (a softmax of input logits) and values are graph inputs, eps = 0.5: no parameter is upstream of the
+    route, but its selected mass k / N vanishes along the experts, so its output scale is not derived and the trainable
+    readout's returned rules carry the refusal (stated, not derived)."""
+    g = Graph()
+    members = g.dim("members", base_size=4, experts=1)
+    scores = g.feature_softmax(g.input("logits", members, encoding="dense"), members, "scores")
+    values = g.input("values", (members, g.dim("hidden", width=1)), encoding="dense")
+    routed = g.route(scores, values, members, g.dim("top", base_size=2), "routed", eps=0.5)
+    g.loss(g.linear(routed, g.dim("classes"), "W_out"))
+    d = derive_for(g, ADAM)
+    (refused,) = [issue for issue in d.issues if isinstance(issue, NotDerived) and "normaliser's eps" in issue]
+    assert refused.params == ("W_out",)
+    rules = parameterize(d, ADAM)
+    found = rules["W_out"].verification
+    assert found and all(v.level not in (Level.DERIVED, Level.PROVED) and str(refused) in v.issues
+                         for v in found.values())
+    loaded = load_rules(json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 4})))).rules
+    assert rules["W_out"].refused == loaded["W_out"].refused == (str(refused),)
+    not_derived = re.escape(f"W_out: its coefficients are not derived: {refused}")
+    with pytest.raises(DerivationError, match=not_derived):          # the optimizer's groups
+        param_groups({"W_out": torch.zeros(2, 4, requires_grad=True)}, loaded, {}, 1e-3, 1e-8, base_betas=(0.9, 0.95))
+    shape = Shape({"members": 4, "hidden": 4, "classes": 2, "top": 2}, {"width": 1, "experts": 1}, {})
+    with pytest.raises(DerivationError, match=not_derived):          # the init and multipliers
+        GraphModel(g, d, rules, shape)
+    assert _unrefused(rules) == {name: replace(rule, refused=()) for name, rule in rules.items()}
+    GraphModel(g, d, _unrefused(rules), shape)                 # validation alone executes it
+
+
+def test_a_selection_bias_without_a_buffer_derives_and_refuses_to_execute():
+    from tensor_engine.primitives.route import executed_bias
+    g = Graph()
+    members = g.dim("members", base_size=4)
+    scores = g.input("scores", members, encoding="dense")
+    values = g.input("values", (members, g.dim("n", width=1)), encoding="dense")
+    top = g.dim("top", base_size=2)
+    plain = g.route(scores, values, members, top, "plain").producer
+    flagged = g.route(scores, values, members, top, "flagged", selection_bias=True).producer
+    assert executed_bias(plain, None) is None
+    with pytest.raises(ValueError) as error:
+        executed_bias(flagged, None)
+    assert str(error.value) == "route flagged: its selection bias names no buffer to execute (`Graph.route`'s " \
+                               "``buffer``)"
+
+
+@pytest.mark.parametrize("bias, refusal", [
+    (torch.zeros(4), None),
+    (torch.tensor([1.0, 0.0, 0.0, 0.0]), "route routed: a nonzero selection bias needs a limit rule for the biased "
+                                         "ranking")])
+def test_the_limit_ranks_by_the_scores_under_a_zero_bias_buffer_only(bias, refusal):
+    from tensor_engine.errors import LimitRefusal
+    from tensor_engine.tp.program import LimitModel
+    g = Graph()
+    x = g.input("x", g.dim("in"), encoding="dense")
+    members, n = g.dim("members", base_size=4), g.dim("n", width=1)
+    scores = g.act(g.linear(x, members, "router"), "sigmoid", "scores")
+    routed = g.route(scores, g.linear(x, (members, n), "V"), members, g.dim("top", base_size=2), "routed",
+                     selection_bias=True, buffer="bias")
+    g.loss(g.linear(routed, g.dim("classes"), "readout"))
+    d = derive_for(g, SGD)
+    model = LimitModel(g, d, parameterize(d, SGD), SGD, {"in": 6, "classes": 3, "n": 2, "members": 4, "top": 2},
+                       buffers={"bias": bias}, virtual=4, sample=16)
+    run = lambda: model.forward(torch.zeros(2, 3, dtype=torch.long),  # noqa: E731
+                                inputs={"x": torch.randn(2, 3, 6, dtype=torch.float64)})
+    if refusal is None:
+        assert run()[("routed", 0)].value.coef(0).shape == (2, 3, 8)
+    else:
+        with pytest.raises(LimitRefusal) as error:
+            run()
+        assert str(error.value) == refusal
 
 
 def test_broadcast_backward_sums_the_members_at_init():
@@ -1459,6 +1602,23 @@ def test_a_vanishing_init_margin_is_a_diagnostic_on_its_ray():
     assert [i for i in d.diagnostic_issues() if "selection margin" in i] and not d.degenerate_issues()
 
 
+def test_a_selection_bias_reads_the_margin_where_the_scores_are_ranked():
+    """A margin is a difference of ranked entries: through a strictly increasing activation (a sigmoid's constant 1/2
+    cancels) it is read at the activation's input, the router's logits, with a selection bias (its own differences are
+    `SELECTION_BIAS`'s) exactly as without one: vanishing on the same ray."""
+    def reads(bias: bool) -> list:
+        g = Graph()
+        vocab, d, members = g.dim("vocab"), g.dim("d", width=1), g.dim("members", base_size=4)
+        x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
+        scores = g.act(g.linear(x, members, "router"), "sigmoid", "scores")
+        routed = g.route(scores, g.grouped(x, members, d, "expert"), members, g.dim("top", base_size=2), "routed",
+                         selection_bias=bias)
+        g.loss(g.linear(g.add(x, routed, "res"), vocab, "head"))
+        return [(read.tensor, ray) for read, ray in _margin_reads(derive_for(g, ADAM)).items()]
+    ((tensor, ray),) = reads(True)
+    assert reads(False) == [(tensor, ray)] and tensor == "router" and ray is not None
+
+
 @pytest.mark.parametrize("graph", [lambda: topk_moe(True), lambda: route_graph(every=True, members_base=2)],
                          ids=["O(1) logits", "k=N"])
 def test_a_margin_kept_at_its_trained_scale_or_no_selection_is_not_reported(graph):
@@ -2279,8 +2439,10 @@ def test_an_nn_module_moe_traces_along_width_and_experts(router):
     route_op = next(op for op in t.graph.ops if op.kind == "route")
     assert route_op.attrs["base_scale"] == 1.5 and route_op.inputs[0].dims[0].size == Mono.of(experts=1)
     assert any(op.kind == "act" and op.attrs["fn"] == router for op in t.graph.ops)
-    # it selects on scores + its balancing buffer: the flip term reads the margin at the scores, stated
-    assert route_op.attrs["selection_bias"] and rules.operands(route_op)[2] is route_op.inputs[0]
+    # it selects on scores + its balancing buffer: the flip term reads the margin where the scores' order is formed (the
+    # logits under a monotone activation), the bias's differences stated
+    assert route_op.attrs["selection_bias"] and rules.operands(route_op)[2] is rules.ranking_tensor(route_op.inputs[0])
+    assert rules.operands(route_op)[2] is not route_op.inputs[0]
     for opt in (ADAM, MUON, HYPERP):
         d = derive_for(t.graph, opt)
         assert not d.issues, (opt.name, d.issues)
@@ -2553,6 +2715,7 @@ def test_granularity_conformance():
     graph = moe_block("sqrt_softplus", shared_act="softplus")
     ratios = (1, 2, 4, 8, 16, 32)
     d, data, checks = _measured(graph, ADAM, "granularity", seeds=12, **{**GRANULARITY, "ratios": ratios})
+    assert any("W_router" in i.params for i in d.issues if isinstance(i, NotDerived))   # measured though refused
     assert measured(list(checks.values())) == expected_quantities(graph, first_step=True)
     rows = [c for key, c in checks.items() if c.quantity in ("forward", "delta") and key not in TWO_GAP]
     assert [str(c) for c in rows if not _holds(c, d, "granularity", ratios, data)] == []
@@ -3271,7 +3434,7 @@ RANK_ONE_STEPS = {"muon": Chain(Orthogonal(rank="one"), "muon_rank_one"),
 @pytest.mark.parametrize("step", sorted(RANK_ONE_STEPS))
 def test_a_rank_one_polar_router_step_is_refused_at_16_positions_per_step(step):
     """The rank check refuses rank-one Muon and two-sided SOAP when the router reads rank 16."""
-    with pytest.raises(ValueError, match="parameter W_router: rank 'one' .* rank 16 at the base"):
+    with pytest.raises(DerivationError, match="parameter W_router: rank 'one' .* rank 16 at the base"):
         _fixed_k_growing_experts(RANK_ONE_STEPS[step])
 
 
@@ -3321,6 +3484,7 @@ def test_granularity_conformance_muon():
     graph = moe_block("sqrt_softplus", shared_act="softplus")
     seeds = MUON_GRANULARITY_SEEDS
     d, _, checks = _measured(graph, MUON, "granularity", seeds=seeds, **GRANULARITY)
+    assert any("W_router" in i.params for i in d.issues if isinstance(i, NotDerived))   # measured though refused
     assert measured(list(checks.values())) == expected_quantities(graph, first_step=True)
     # the displacements and own changes whose first step's crossovers (`step_one_rank`: the routed share of the uses
     # meets the read fan-in) the ratios cross

@@ -2,8 +2,7 @@
 traced, or are refused with their reason."""
 import pytest
 
-from tensor_engine import ADAM, derive_for, parameterize, solve, trace
-from tensor_engine.claims import solver_certificates
+from tensor_engine import ADAM, derive_for, parameterize, trace
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import canonical_graph, node_block, stack_stream, stream_inputs, stream_positions
 from tensor_engine.exponents import mono_min
@@ -61,9 +60,11 @@ def test_a_stack_level_table_read_by_every_block_is_one_tensor_along_depth():
             for c, _ in depth_copy_sums(traced.graph)} == dict.fromkeys(traced.graph.depth_tied, (False, True, None))
 
 
-def test_the_case_with_its_causal_mask_on_the_scores_is_refused_by_its_reason():
-    with pytest.raises(FrontendError, match="unsupported op masked_fill"):
-        trace(lambda width, depth: T5(width, depth, manual=True), t5_example, None, T5_LAYOUTS, axes=AXES)
+def test_a_causal_mask_filled_into_the_scores_is_sdpas_mask():
+    """``scores.masked_fill(~tril, -inf).softmax(-1)`` is SDPA's softmax under the same fixed mask."""
+    manual = derived(lambda width, depth: T5(width, depth, manual=True), t5_example, T5_LAYOUTS)
+    sdpa = derived(lambda width, depth: T5(width, depth), t5_example, T5_LAYOUTS)
+    assert rendered(manual) == rendered(sdpa)
 
 
 @pytest.mark.parametrize("memory_first", [False, True])
@@ -164,25 +165,3 @@ def test_the_fused_qkv_rule_is_each_projections_rule_moved_by_the_optimizers_res
     unmoved = set(separate) - projections - {dense}
     assert set(fused) == unmoved | {dense, f"{layer}query_key_value.weight", f"{layer}query_key_value.bias"}
     assert {name: fused[name] for name in unmoved} == {name: separate[name] for name in unmoved}
-
-
-@pytest.mark.parametrize("case", [lambda: mamba(), lambda: neox("separate")], ids=["mamba", "neox"])
-def test_the_uniqueness_report_captures_only_the_final_solve(case):
-    """The parts check's solves on a sliced copy of the graph (a chunked in_proj, rope's q / k slices) run after the
-    final solve and are not captured as its calls (`Derivation.undetermined` raised on the variables they lacked):
-    every captured call solves the final variables."""
-    d = case()
-    calls = solver_certificates.capture(lambda: solve.derive(d.graph, d.assumptions, *d.derived_with))
-    assert len({tuple(call.variables) for call in calls}) == 1
-
-
-def test_the_uniqueness_report_of_the_case_reads_only_the_final_solve():
-    """`Derivation.undetermined` (which raised on the parts check's variables) names only the final solve's variables,
-    and the case's two equivalent forms of its product report the same trade-offs."""
-    d = mamba()
-    calls = solver_certificates.capture(lambda: solve.derive(d.graph, d.assumptions, *d.derived_with))
-    final = {v for call in calls for v in call.variables}
-    report = d.undetermined()
-    named = {v for t in report for v in (t.objective, t.partner, *t.competitors, *t.comoving)}
-    assert report and named <= final
-    assert sorted(map(str, report)) == sorted(map(str, mamba(drive="broadcast").undetermined()))

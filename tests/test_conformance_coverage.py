@@ -4,6 +4,8 @@ from copy import copy
 from dataclasses import replace
 from functools import cache
 
+from types import SimpleNamespace
+
 import pytest
 import torch
 import torch.nn.functional as F
@@ -19,9 +21,10 @@ from tensor_engine.coverage import (ALTERNATIVE, FIRST_STEP, INIT, STEP_COEFFICI
 from tensor_engine.frontend import canonical_graph, trace
 from tensor_engine.model_zoo import torch_models as zoo
 from tensor_engine.parameterization import COEFFICIENTS
-from tensor_engine.validate import (DEPARTURE, ERROR_RATE, SIGNAL_FLOOR, SMALL_SIZES, Check, HeldSelection,
-                                    _eps_checks, _gradient_signal, _node_positions, engine_slope, fired,
-                                    module_conformance, n_tests, own_bounded, own_change, param_uses)
+from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.validate import (DEPARTURE, ERROR_RATE, SIGNAL_FLOOR, SMALL_SIZES, Check, Finding, HeldSelection,
+                                    _HeldObjective, _eps_checks, _gradient_signal, _node_positions, engine_slope,
+                                    fired, module_conformance, n_tests, own_bounded, own_change, param_uses)
 from tensor_engine.validate import measured as quantities
 from tensor_engine.verification import Level, Outcome, conformed, summary
 from tests import bands
@@ -168,6 +171,26 @@ def test_coverage_of_a_planted_lr_fault_fails_and_lists_it():
     _assert_coverage(False, planted, _measure(False, planted), failing=True)
 
 
+def test_a_refused_rule_is_measured_but_never_credited(measured, post):
+    """A rule the derivation refuses (`Rule.refused`) keeps its measurement but no passing outcome: each cell that
+    passed (or passed at onset) is `Outcome.NOT_DERIVED` naming the refusal, and `conformed` writes that, not PASSED."""
+    _, traced, derivation, rules = _case(post)
+    credited = (Outcome.PASSED, Outcome.ONSET)
+    before = coverage(derivation, rules, measured, traced.build_axes)
+    name = next(n for n, by_coef in before.items() if any(c["depth"].status in credited for c in by_coef.values()))
+    refused = {**rules, name: replace(rules[name], refused=("coefficients not derived: a test refusal",))}
+    after = coverage(derivation, refused, measured, traced.build_axes)
+    for c, by_axis in before[name].items():
+        cell = after[name][c]["depth"]
+        if by_axis["depth"].status in credited:
+            assert (cell.status, cell.reason) == (Outcome.NOT_DERIVED, "measured, not derived: coefficients not "
+                                                  "derived: a test refusal")
+            assert cell.checks == by_axis["depth"].checks
+    statuses = {status for _, status, _ in sum((v.conformance for v in conformed(refused, after)[name]
+                                                .verification.values()), ())}
+    assert not statuses & set(credited)
+
+
 def test_a_refused_module_refuses_every_coefficient_with_the_reason():
     _, _, derivation, rules = _case(False)
     cells = coverage(derivation, rules, None, ("depth",), "UnsupportedMeasurementError: why")
@@ -253,14 +276,16 @@ def _signal(body, w=1.0):
     returned = (returned[0] if isinstance(returned, (list, tuple)) else returned).name
     with HeldSelection() as held:
         found = _gradient_signal(graph, x, _Stub, {_node_positions(graph, {})[returned]: ("batch", "feat")}, held,
-                                 {"w"}, lambda y, features, batch: y.sum(), {})     # `_HeldObjective`'s probe: the sum
+                                 {"w"}, _HeldObjective(SimpleNamespace(objectives={"y": SimpleNamespace(law=None)}),
+                                                       "y", 1.0, 0), {})      # the probe of an undeclared objective
     return None if found is None else found["w"]
 
 
-def test_the_signal_reads_values_that_cancel_under_a_sum_as_real():
-    """Logits (z, -z) sum to zero, so the measured loss (their sum) reads residue; the cross entropy depends on z. The
-    random cotangent reads the real gradient: the outputs depend on it, only the summed loss's slopes are not read."""
-    outputs, loss = _signal(lambda z: torch.cat([z, -z], -1))
+def test_the_signal_reads_values_the_loss_ignores_as_real():
+    """Logits the same at every class shift them, which the measured loss ignores (`_cotangent` is centred over the
+    classes, as the cross entropy ignores the shift), so it reads residue. The random cotangent reads the real
+    gradient: the outputs depend on it, only the loss's slopes are not read."""
+    outputs, loss = _signal(lambda z: z.sum(-1, keepdim=True).repeat(1, 4))
     assert abs(outputs - 1) < 1e-6 and loss < SIGNAL_FLOOR, (outputs, loss)
 
 
@@ -376,8 +401,7 @@ def test_own_carries_its_leading_uses_bound(monkeypatch):
     traced, derivation, rules = _mlp()
     (use,) = [op.output.name for op in param_uses(derivation.graph, "fc2.weight")]
     real = validate.bounds
-    monkeypatch.setattr(validate, "bounds", lambda d, grads, axis, first: {**real(d, grads, axis, first),
-                                                                           ("delta", use): Bound(UPPER, "planted")})
+    monkeypatch.setattr(validate, "bounds", lambda *args: {**real(*args), ("delta", use): Bound(UPPER, "planted")})
     m, bound, _ = own_bounded(derivation, "fc2.weight", "width", (1, 2, 4), None)
     assert m == own_change(derivation, "fc2.weight", "width", [use]) and bound.side == UPPER and "planted" in bound.why
 
@@ -390,8 +414,7 @@ def test_own_is_two_sided_where_an_unbounded_use_ties_its_lead(monkeypatch):
     derivation = derive_for(traced.graph, ADAM)
     first, second = [op.output.name for op in param_uses(derivation.graph, "fc.weight")]
     real = validate.bounds
-    monkeypatch.setattr(validate, "bounds", lambda d, grads, axis, step: {**real(d, grads, axis, step),
-                                                                          ("delta", first): Bound(UPPER, "planted")})
+    monkeypatch.setattr(validate, "bounds", lambda *args: {**real(*args), ("delta", first): Bound(UPPER, "planted")})
     slopes = [engine_slope(own_change(derivation, "fc.weight", "width", [use]), "width", (1, 2, 4))
               for use in (first, second)]
     assert abs(slopes[0] - slopes[1]) < 1e-9, slopes
@@ -534,6 +557,23 @@ def test_verify_sizes_a_fresh_confirmation_from_an_independent_pilot(monkeypatch
     assert "frozen family" in verified.result.unchecked["width"]["forward", "planted"]
 
 
+def test_verify_records_a_step_that_moves_nothing_as_failed_cells(monkeypatch):
+    """Its exactly zero rows are failed `Finding`s: no spread to size the held-out run by, a failure at any count."""
+    import tensor_engine.validate as validate
+    real = EngineOptimizer.step
+
+    def still(self):        # the step runs (its eps statistics recorded) at lr 0: nothing moves
+        for group in self.param_groups:
+            group["lr"] = 0.0
+        return real(self)
+    monkeypatch.setattr(EngineOptimizer, "step", still)
+    verified = validate.verify(BiasedMLP, MLP_EXAMPLE, {"x": "BF"}, ADAM, {"width": (16, 32)}, max_seeds=4)
+    zeros = {(c.quantity, c.name) for c in verified.result["width"] if isinstance(c, Finding) and c.unexpected_zero}
+    assert "delta" in {q for q, _ in zeros}
+    cell = verified.cells["fc2.weight"]["lr"]["width"]
+    assert cell.status is Outcome.FAILED and "exactly zero" in cell.reason, cell
+
+
 @pytest.mark.parametrize("pilot, cap", [(1, 12), (13, 12)])
 def test_verify_refuses_a_pilot_outside_two_to_the_seed_cap(pilot, cap):
     import tensor_engine.validate as validate
@@ -632,6 +672,16 @@ def test_coverage_names_the_regime_and_never_passes_a_step_coefficient_plainly()
     onset = [coefficient for by_coefficient in cells.values() for coefficient, by_axis in by_coefficient.items()
              if by_axis["width"].status is Outcome.ONSET]
     assert onset        # a step coefficient whose checks all pass two-sided: shown as onset, not passed
+
+
+def test_a_zero_gradient_row_leaves_its_eps_unread():
+    """A parameter's gradient row exactly zero (a float32 gradient whose square underflows while the float64 signal
+    check reads it live) is a failed `Finding`: its eps, which tracks that gradient, is unread with why, not a crash."""
+    _, derivation, rules = _mlp()
+    name = next(p for p, r in rules.items() if r.eps is not None and p.endswith("weight"))
+    zero = Finding("param", name, "RMS [0.0, 0.0, 0.0] along width", "exactly zero at every ratio", True)
+    eps, skipped = _eps_checks(derivation, rules, ADAM, "width", RATIOS, [zero], derivation.params)
+    assert eps == [] and "deterministic finding" in skipped["eps", name] and zero.failed
 
 
 def test_an_eps_fault_along_an_axis_its_sizing_gradient_tracks_fires_two_sided():
