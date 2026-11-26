@@ -71,7 +71,7 @@ from tensor_engine.graph import AVERAGED, SUMMED, Dim, Op, Param, Reduction, Ten
 from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.model_zoo import models as M
 from tests import cached, disk_cache
-from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, window
+from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, unreviewed, window
 from tests.child_process import cores
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
 from tests.derivation_grid import (ASSUMPTION_GRAPHS, FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS,
@@ -1634,12 +1634,10 @@ def test_every_branch_of_a_modelled_rule_is_exercised():
     assert taken[GROWN_PART] is True
     files = {arm.file.rsplit("/", 1)[-1] for arm, _ in arms}
     assert "rules.py" in files, files
-    missing = {arm.key: arm for arm, was_taken in arms if not was_taken}
-    unlisted = sorted(set(missing) - set(UNEXERCISED_BRANCHES))
-    assert not unlisted, ("branches of the modelled rules no differential query reaches (add a graph or a query that "
-                          "does, or list them in UNEXERCISED_BRANCHES with a reason):\n"
-                          + "\n".join(f"  {missing[key]}\n    key = {key}" for key in unlisted))
-    stale = sorted(set(UNEXERCISED_BRANCHES) - set(missing))
+    unlisted = unreviewed(arms, UNEXERCISED_BRANCHES)
+    assert unlisted is None, ("branches of the modelled rules no differential query reaches (add a graph or a query "
+                              "that does, or list them in UNEXERCISED_BRANCHES with a reason):\n" + unlisted)
+    stale = sorted(set(UNEXERCISED_BRANCHES) - {arm.key for arm, was_taken in arms if not was_taken})
     assert not stale, f"UNEXERCISED_BRANCHES lists branches that are exercised or gone (remove them): {stale}"
     assert all(UNEXERCISED_BRANCHES.values())
 

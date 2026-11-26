@@ -1,0 +1,372 @@
+"""Planted faults of the frontend's checks: the traced graph against the model and builds it was traced from."""
+from __future__ import annotations
+
+import copy
+import functools
+import threading
+from dataclasses import replace
+from fractions import Fraction
+from types import SimpleNamespace
+from unittest import mock
+
+import torch
+from torch import nn
+
+from tensor_engine import ADAM, Mono, derive, frontend, parameterize
+from tensor_engine.errors import FrontendError
+from tensor_engine.frontend import Axis, _Builder, _data_dependent_branch, checked_key_count, trace
+from tensor_engine.model_zoo.torch_models import MLP
+from tensor_engine.parameterization import UnitInit
+from tensor_engine.torch_model import GraphModel
+from tests.plants import Plant
+from tests.test_codegen import FrozenHidden, MappedGain, mapped_setup
+from tests.test_embedding_max_norm import TOKENS as TABLE_TOKENS, Table, _trace as _table_trace
+from tests.test_frontend import SCENARIOS, MaybeUnused, _tabled
+from tests.test_frontend_refusals import TOKENS, _Stacked
+from tests.test_frontend_third_build import _trace as _hidden_trace
+from tests.test_generality_audit_frontend import TOKENS as PAIRED_TOKENS, _TiedNorms
+
+
+class _Unconvertible(MLP):
+    """An MLP holding what the float64 graph check cannot copy or convert (``what``), read by no op."""
+    def __init__(self, width, what=None):
+        super().__init__(width)
+        if what == "lock":
+            self.lock = threading.Lock()
+        elif what == "integer parameter":
+            self.count = nn.Parameter(torch.zeros(3, dtype=torch.long), requires_grad=False)
+        elif what == "complex buffer":
+            self.register_buffer("phase", torch.zeros(3, dtype=torch.complex64))
+
+
+
+class _TwoInputs(MLP):
+    def forward(self, x, z):
+        return super().forward(x)
+
+
+def _mlp(what=None):
+    return trace(lambda width: _Unconvertible(width, what), lambda m: (torch.randn(2, 32),), (16, 32), {"x": "BF"})
+
+
+def _complex_input():
+    """A second input, complex, that the forward does not read."""
+    return trace(_TwoInputs, lambda m: (torch.randn(2, 32), torch.zeros(2, dtype=torch.complex64)), (16, 32),
+                 {"x": "BF", "z": "B"})
+
+
+def _doubled_executor():
+    """The trace with the engine executor's output doubled (`GraphModel.forward`)."""
+    original = GraphModel.forward
+
+    def doubled(self, *args, **kwargs):
+        outputs, recorded = original(self, *args, **kwargs)
+        return [outputs[0] * 2], recorded
+
+    with mock.patch.object(GraphModel, "forward", doubled):
+        return _mlp()
+
+
+GRAPH_CHECK_FAULTS = (_doubled_executor, lambda: _mlp("lock"), lambda: _mlp("integer parameter"),
+                      lambda: _mlp("complex buffer"), _complex_input)
+
+
+def _forward_without_inputs():
+    """An example with one more input than the module's forward takes."""
+    return trace(MLP, lambda m: (torch.randn(2, 32), torch.randn(2, 32)), (16, 32), {"x": "BF"})
+
+
+@functools.cache
+def _unused_rules():
+    traced = trace(MaybeUnused, lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"}, check=False)
+    return traced, parameterize(derive(traced.graph), ADAM)
+
+
+def _unused_plan(build):
+    traced, rules = _unused_rules()
+    return traced.init_plan(build(), rules, {"width": 128})
+
+
+@functools.cache
+def _stacked_rules():
+    traced = _stacked(1)
+    return traced, parameterize(derive(traced.graph), ADAM)
+
+
+def _stacked_plan(blocks: int):
+    traced, rules = _stacked_rules()
+    return traced.init_plan(_Stacked(8, blocks), rules, {"width": 8, "depth": 1})
+
+
+@functools.cache
+def _frozen(pretrained: bool):
+    traced = trace(FrozenHidden, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"}, pretrained=pretrained,
+                   check=False)
+    d = derive(traced.graph)
+    return traced, d, parameterize(d, ADAM, gauge=UnitInit())
+
+
+def _multipliers(pretrained: bool):
+    traced, d, rules = _frozen(pretrained)
+    return traced.parameter_multipliers(FrozenHidden(64), rules, traced.ratios({"width": 64}), d, 1)
+
+
+def _mapped_multipliers():
+    """A non-unit multiplier on ``g``, read through exp (a value-changing map)."""
+    traced, _, rules = mapped_setup()
+    rules = {**rules, "g": replace(rules["g"], multiplier=Mono.of(width=-1))}
+    return traced.parameter_multipliers(MappedGain(64), rules, traced.ratios({"width": 64}))
+
+
+def _balled_multipliers():
+    """A unit gauge's multiplier on a max_norm table."""
+    traced, _ = _table_trace(max_norm=0.5)
+    d = derive(traced.graph, init={"embed.weight": Mono.of(width=Fraction(-1, 2))})
+    return traced.parameter_multipliers(Table(64, max_norm=0.5), parameterize(d, ADAM, gauge=UnitInit()),
+                                        traced.ratios({"width": 64}), d, TABLE_TOKENS.shape[1])
+
+
+def _families(keys: list[str]):
+    return trace(_tabled(keys), lambda _: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"}, check=False)
+
+
+def _tied(tied):
+    return trace(lambda width: _TiedNorms(width, tied), PAIRED_TOKENS, (16, 32), {"x": "BTF"}, check=False)
+
+
+def _stacked(n: int, stacks=None, inner: int = 0):
+    return trace(lambda width: _Stacked(width, n, inner), TOKENS, (8, 16), {"x": "BTF"},
+                 stacks=stacks or {"blocks": "depth"}, check=False)
+
+
+class _Residual(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.proj = nn.Linear(3, 3)
+
+    def forward(self, x):
+        return x + self.proj(x)
+
+
+# how a build of residual blocks returns: sequential stacking, and faults of it
+RETURNS = {
+    "sequential": lambda m, x: m.blocks(x),
+    "scaled by the depth": lambda m, x: m.blocks(x) * len(m.blocks),
+    "only the first block": lambda m, x: m.blocks[0](x),
+    "every block on the input": lambda m, x: [block(x) for block in m.blocks][-1],
+    "branching on the input's shape": lambda m, x: m.blocks(x) if x.shape[1] > 1 else x,
+}
+
+
+class _Sequential(nn.Module):
+    def __init__(self, depth, how):
+        super().__init__()
+        self.blocks = nn.Sequential(*(_Residual() for _ in range(depth)))
+        self.how = how
+
+    def forward(self, x):
+        return RETURNS[self.how](self, x)
+
+
+def _connected(how: str):
+    return trace(lambda depth: _Sequential(depth, how), lambda _: (torch.randn(2, 3, 3),), None, {"x": "BTF"},
+                 axes={"depth": (1, 2)}, check=False)
+
+
+def _key_count(key_sizes: tuple):
+    """Query and key position axes without an input lineage, at query extents (4, 4, 4)."""
+    return checked_key_count(SimpleNamespace(name="scores"), Axis("pos"), Axis("pos"), (4, 4, 4), key_sizes)
+
+
+def _drift(rms: list[float]):
+    """A feature map's RMS measured in the base build and one built along the width, on the same data."""
+    return _Builder.rms_exponent_drift(SimpleNamespace(build_axes=["width"]), rms)
+
+
+class Branch(MLP):
+    """An MLP whose forward branches on its input's values."""
+    def forward(self, x):
+        return super().forward(x) if x.sum() > 0 else x
+
+
+@functools.cache
+def _export_error(module) -> Exception:
+    """What Dynamo's export of ``module`` at width 16 raised (an MLP's two-input forward called with one input is not a
+    branch)."""
+    try:
+        torch._dynamo.export(module(16), aten_graph=False)(torch.randn(2, 32))
+    except Exception as error:      # the export's failure is the case
+        return error
+    raise AssertionError(f"{module.__name__} exported")
+
+
+class _Shifted(nn.Module):
+    """A linear map, a buffer added to its output, a readout; the buffer and one bias also under a second name."""
+    def __init__(self, width):
+        super().__init__()
+        self.fc = nn.Linear(32, width)
+        self.register_buffer("shift", torch.ones(width))
+        self.register_parameter("bias_alias", self.fc.bias)
+        self.head = nn.Linear(width, 4)
+
+    def forward(self, x):
+        return self.head(self.fc(x) + self.shift)
+
+
+@functools.cache
+def _graph_check():
+    """The arguments of the graph check's run on `_Shifted` (traced, float64 module, engine, inputs, fx graph,
+    records)."""
+    with mock.patch.object(frontend, "_run_check_graph", wraps=frontend._run_check_graph) as spy:
+        trace(_Shifted, lambda m: (torch.randn(2, 32),), (16, 32), {"x": "BF"})
+    return spy.call_args.args
+
+
+def _module(change=lambda model: None) -> nn.Module:
+    """The graph check's float64 copy of `_Shifted`, changed in place by ``change``."""
+    model = copy.deepcopy(_graph_check()[1])
+    change(model)
+    return model
+
+
+def _loaded(load, change=lambda model: None, aliases=None):
+    """``load`` (the graph check's buffer or parameter loader) from `_module(change)`, the trace's ``aliases`` added."""
+    traced, _, engine, *_ = _graph_check()
+    traced = replace(traced, aliases={**traced.aliases, **(aliases or {})})
+    return load(traced, _module(change), engine)
+
+
+def _drop(*names: str):
+    def change(model):
+        for name in names:
+            for table in (model._buffers, model._parameters, model._modules):
+                table.pop(name, None)
+    return change
+
+
+def _aliased(offset: float):
+    """The buffer registered again as ``again``, ``offset`` added."""
+    return lambda model: model.register_buffer("again", model.shift + offset)
+
+
+def _rerun(model=None, inputs=None):
+    traced, checked, engine, given, gm, recorded = _graph_check()
+    return frontend._run_check_graph(traced, model or checked, engine, inputs or given, gm, recorded)
+
+
+def _rerouted(outputs):
+    """The `_Shifted` trace with the graph check's module outputs replaced by ``outputs(model, inputs, outputs)``."""
+    real = frontend._run_check_graph
+
+    def run(traced, model, engine, inputs, gm, recorded):
+        module_outputs, engine_outputs = real(traced, model, engine, inputs, gm, recorded)
+        return outputs(model, inputs, module_outputs), engine_outputs
+    with mock.patch.object(frontend, "_run_check_graph", run):
+        return trace(_Shifted, lambda m: (torch.randn(2, 32),), (16, 32), {"x": "BF"})
+
+
+def _detached_input(model, inputs, outputs):
+    """The module's outputs on its inputs detached: no gradient reaches them."""
+    return [model(*(x.detach() for x in inputs))]
+
+
+def _bent_gradient(model, inputs, outputs):
+    """The module's outputs plus a term zero in value whose gradient in fc.weight is not."""
+    square = model.fc.weight.square().sum()
+    return [outputs[0] + (square - square.detach())]
+
+
+def _spent(model, inputs, outputs):
+    """The module's outputs after a backward pass through them freed their graph's saved tensors."""
+    outputs = [model(*inputs)]
+    outputs[0].sum().backward()
+    return outputs
+
+
+def _balled(change=lambda stored: None):
+    """The max_norm table's trace (`tests.test_embedding_max_norm`), ``change`` applied to the engine's stored rows
+    before the constrained parameters are compared."""
+    real = frontend._compare_check_constrained_parameters
+
+    def compare(traced, parameters, engine, members):
+        with torch.no_grad():
+            change(engine.params["embed.weight__0"])
+        return real(traced, parameters, engine, members)
+    with mock.patch.object(frontend, "_compare_check_constrained_parameters", compare):
+        return _table_trace(max_norm=0.5)
+
+
+VALUE = torch.tensor([[1.0, -2.0], [3.0, 4.0]], dtype=torch.float64)
+
+
+PLANTS = {
+    "tensor_engine.frontend:_check_graph": tuple(Plant(fault=fault, clean=_mlp, raises=FrontendError)
+                                                 for fault in (*GRAPH_CHECK_FAULTS, _forward_without_inputs)),
+    "tensor_engine.frontend:_Builder._check_third_build": Plant(
+        fault=lambda: _hidden_trace(lambda width: max(width, 128), (64, 128)),
+        clean=lambda: _hidden_trace(lambda width: 2 * width, (64, 128)), raises=FrontendError),
+    "tensor_engine.frontend:Traced._check_built_at": (
+        *(Plant(fault=lambda build=build: _unused_plan(build), clean=lambda: _unused_plan(lambda: MaybeUnused(128)),
+                raises=error) for build, _, error in SCENARIOS.values()),
+        Plant(fault=lambda: _stacked_plan(2), clean=lambda: _stacked_plan(1), raises=ValueError)),
+    "tensor_engine.frontend:Traced.check_multiplier": tuple(
+        Plant(fault=fault, clean=lambda: _multipliers(False), raises=FrontendError)
+        for fault in (lambda: _multipliers(True), _mapped_multipliers, _balled_multipliers)),
+    "tensor_engine.frontend:_check_families_consumed": Plant(
+        fault=lambda: _families(["table", "ghost"]), clean=lambda: _families(["table"]), raises=FrontendError),
+    "tensor_engine.frontend:_check_parameter_sharing": Plant(
+        fault=lambda: _tied(lambda width: width == 16), clean=lambda: _tied(lambda width: False),
+        raises=FrontendError),
+    "tensor_engine.frontend:_check_stacks": tuple(
+        Plant(fault=fault, clean=lambda: _stacked(1), raises=FrontendError)
+        for fault in (lambda: _stacked(2), lambda: _stacked(1, {"blocks": "depth", "blocks.0.inner": "depth_inner"}, 1),
+                      lambda: _stacked(1, {"block": "depth"}))),
+    "tensor_engine.frontend:_check_stack_connections": tuple(
+        Plant(fault=lambda how=how: _connected(how), clean=lambda: _connected("sequential"), raises=FrontendError)
+        for how in RETURNS if how != "sequential"),
+    "tensor_engine.frontend:checked_key_count": Plant(
+        fault=lambda: _key_count((6, 6, 6)), clean=lambda: _key_count((4, 4, 4)), raises=FrontendError),
+    "tensor_engine.frontend:_Builder.rms_exponent_drift": (
+        Plant(fault=lambda: _drift([1.0, 1.015]), clean=lambda: _drift([1.0, 1 + 1e-8])),
+        Plant(fault=lambda: _drift([0.0, 1.0]), clean=lambda: _drift([0.0, 0.0]))),
+    "tensor_engine.frontend:_load_check_buffers": (
+        Plant(lambda: _loaded(frontend._load_check_buffers, _drop("shift")),
+              lambda: _loaded(frontend._load_check_buffers), raises=FrontendError),
+        Plant(lambda: _loaded(frontend._load_check_buffers, _aliased(1.0), aliases={"again": "shift"}),
+              lambda: _loaded(frontend._load_check_buffers, _aliased(0.0), aliases={"again": "shift"}),
+              raises=FrontendError)),
+    "tensor_engine.frontend:_load_check_parameters": (
+        Plant(lambda: _loaded(frontend._load_check_parameters, _drop("head")),
+              lambda: _loaded(frontend._load_check_parameters), raises=FrontendError),
+        Plant(lambda: _loaded(frontend._load_check_parameters, lambda model: model.register_parameter(
+            "bias_alias", nn.Parameter(model.fc.bias.detach() + 1))),
+              lambda: _loaded(frontend._load_check_parameters), raises=FrontendError),
+        Plant(lambda: _loaded(frontend._load_check_parameters, lambda model: setattr(
+            model.fc, "weight", nn.Parameter(torch.zeros(17, 32, dtype=torch.float64)))),
+              lambda: _loaded(frontend._load_check_parameters), raises=FrontendError)),
+    "tensor_engine.frontend:_build_check_graph": Plant(
+        lambda: frontend._build_check_graph(_graph_check()[0], _module(_drop("head"))),
+        lambda: frontend._build_check_graph(_graph_check()[0], _module()), raises=FrontendError),
+    "tensor_engine.frontend:_run_check_graph": (
+        Plant(lambda: _rerun(inputs=(torch.zeros(2, 7, dtype=torch.float64),)), _rerun, raises=FrontendError),
+        Plant(lambda: _rerun(model=nn.Linear(5, 5).double()), _rerun, raises=FrontendError)),
+    "tensor_engine.frontend:_compare_check_outputs": (
+        Plant(lambda: frontend._compare_check_outputs([VALUE], [VALUE, VALUE]),
+              lambda: frontend._compare_check_outputs([VALUE], [VALUE.clone()]), raises=FrontendError),
+        Plant(lambda: frontend._compare_check_outputs([VALUE], [2 * VALUE]),
+              lambda: frontend._compare_check_outputs([VALUE], [VALUE.clone()]), raises=FrontendError)),
+    "tensor_engine.frontend:_compare_check_tensor": tuple(
+        Plant(lambda graph=graph: frontend._compare_check_tensor(VALUE, graph, "output", 4.0),
+              lambda: frontend._compare_check_tensor(VALUE, VALUE + 1e-14, "output", 4.0), raises=FrontendError)
+        for graph in (VALUE + 1e-6, VALUE.reshape(1, 4), VALUE.clone().fill_(float("nan")))),
+    "tensor_engine.frontend:_compare_check_gradients": tuple(
+        Plant(lambda outputs=outputs: _rerouted(outputs), lambda: _rerouted(lambda model, inputs, outputs: outputs),
+              raises=FrontendError) for outputs in (_detached_input, _bent_gradient)),
+    "tensor_engine.frontend:_compare_check_gradients.<locals>.module_gradients_of": Plant(
+        lambda: _rerouted(_spent), lambda: _rerouted(lambda model, inputs, outputs: outputs), raises=FrontendError),
+    "tensor_engine.frontend:_compare_check_constrained_parameters": Plant(
+        lambda: _balled(lambda stored: stored.mul_(2)), _balled, raises=FrontendError),
+    "tensor_engine.frontend:_data_dependent_branch": Plant(
+        fault=lambda: _data_dependent_branch(_export_error(Branch)),
+        clean=lambda: _data_dependent_branch(_export_error(_TwoInputs))),
+}

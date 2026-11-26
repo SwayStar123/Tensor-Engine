@@ -1,7 +1,9 @@
 """Gate 1a.1: measured width slopes of every arm against the exponents derived for that arm, on random token batches."""
+from __future__ import annotations
 
 import argparse
 from collections import Counter
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from fractions import Fraction
@@ -23,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, n
 from tensor_engine import ADAM, Mono, crossover
 from tensor_engine.assumptions import GAUSSIAN_GATE_SEEDS
 from tensor_engine.bounds import LOWER, UPPER, Bound
+from tensor_engine.checks import Fired, Passed, Record
 from tensor_engine.claims import SPENT_LEVEL
 from tensor_engine.errors import ScaleTooComplex, UnsupportedMeasurementError
 from tensor_engine.frontend import canonical_graph
@@ -87,14 +90,14 @@ UNSOUND_REPORTED = ("sp",)
 QUANTITIES = ("forward", "delta")
 
 
-def selector_seeds(widths):
+def selector_seeds(widths) -> range:
     """PROTOCOL 1a.1: the selector pilot's seeds (`--selector`, rows and module_conformance; `seeds.py` plans LOOKS
     from it): p_max + 3 from SELECTOR_FIRST_SEED, p_max = widths − 2 the most lack-of-fit df a gated law has (two
     terms), so every row's Hotelling test has at least 3 denominator df (its F's mean finite)."""
     return range(SELECTOR_FIRST_SEED, SELECTOR_FIRST_SEED + widths - 2 + 3)
 
 
-def _config(args, arch, arm, width, seed, widths, layout=None):
+def _config(args, arch, arm, width, seed, widths, layout=None) -> RunConfig:
     """One run's `RunConfig`; ``layout``: a `design.Design` (default: the model's registered one)."""
     layout = layout or design.DESIGN[arch]
     dims = (
@@ -142,7 +145,14 @@ def _config(args, arch, arm, width, seed, widths, layout=None):
             "depth": [1, 2],
             **({"experts": [4, 8]} if arch == "deepseek" else {}),
         },
-        {"batch_seqs": layout.sequences, "tokens": layout.uses * args.steps, "trace_seqs": layout.sequences},
+        {    # the base constants hold at the trace base
+            "width": widths[0],
+            "depth": 1,
+            **({"experts": 4} if arch == "deepseek" else {}),
+            "batch_seqs": layout.sequences,
+            "tokens": layout.uses * args.steps,
+            "trace_seqs": layout.sequences,
+        },
         0,
         128,
         128,
@@ -157,7 +167,7 @@ def _config(args, arch, arm, width, seed, widths, layout=None):
     )
 
 
-def conformance_checks(args, widths, seeds):
+def conformance_checks(args, widths, seeds) -> tuple[list, str | None]:
     """(the engine arm's module_conformance checks over ``seeds``, each named with its axis; the error that stopped the
     measurement, its type and message, instead). PROTOCOL 1a.1 gates the error."""
     cfg = _config(args, args.arch, "engine", widths[0], 1, widths)
@@ -173,7 +183,7 @@ def conformance_checks(args, widths, seeds):
             for check in axis_checks], None
 
 
-def conformance_record(checks, error, level):
+def conformance_record(checks, error, level) -> dict:
     """The selector pilot's module_conformance record for `seeds.py`: each check's slope, spread and side, and whether
     it fails at TOLERANCE plus its margin at ``level`` (`Check.failure`) in the pilot, and the tests they run
     (`n_tests`)."""
@@ -183,7 +193,7 @@ def conformance_record(checks, error, level):
     return {"error": error, "checks": rows, "tests": n_tests(checks)}
 
 
-def gated_positions(cfg, traced):
+def gated_positions(cfg, traced) -> dict:
     """{engine tensor: (structural position, reference-path role or None)} of every stack's stream and every loss
     input, mapped from the trace's base build as `validate._module_measure` maps them."""
     builder, example = _builders(_engine_key(cfg))
@@ -200,7 +210,7 @@ def gated_positions(cfg, traced):
 
 
 @contextmanager
-def _without_indexer_kl(model):
+def _without_indexer_kl(model) -> Iterator[None]:
     """The indexer KL off: a side term of the training loss whose data-dependent branch FX cannot trace; it changes no
     value of the forward."""
     computing = [module for module in model.modules() if getattr(module, "compute_indexer_loss", False)]
@@ -213,7 +223,7 @@ def _without_indexer_kl(model):
             module.compute_indexer_loss = True
 
 
-def _record(model, graph, inputs, traced, positions):
+def _record(model, graph, inputs, traced, positions) -> tuple[dict, int]:
     """(the values at ``positions`` of one eval-mode pass of ``model``'s canonical ``graph``, the number of
     `objective` values it executed)."""
     model.eval()
@@ -225,7 +235,7 @@ def _record(model, graph, inputs, traced, positions):
     return values, len(recorder.objectives)
 
 
-def measure(model, groups, tokens, steps, traced, positions):
+def measure(model, groups, tokens, steps, traced, positions) -> dict:
     """{(quantity, tensor): RMS}: forward at init, delta after ``steps`` AdamW steps on the arms' training loss
     (`train.training_loss`, next-token targets as train.py's batches), which must train every `objective` the forward
     executes; top-k selections held fixed through every pass (`validate.HeldSelection`, as module_conformance holds
@@ -258,13 +268,13 @@ def measure(model, groups, tokens, steps, traced, positions):
     return values
 
 
-def draw_tokens(cfg, device):
+def draw_tokens(cfg, device) -> torch.Tensor:
     """The batch of ``cfg``'s seed: uniform tokens, one step's sequences plus the next-token target."""
     generator = torch.Generator(device=device).manual_seed(cfg.seed)
     return torch.randint(0, cfg.vocab, (cfg.batch_seqs, cfg.seq + 1), generator=generator, device=device)
 
 
-def run_sample(args, cfg, traced, positions):
+def run_sample(args, cfg, traced, positions) -> dict:
     """`measure` of one freshly built model of ``cfg`` on the tokens its seed draws (one model in memory at a time)."""
     # the traced dense MoE (train checks sparse equals it), with the indexer loss train.py builds
     model, groups, _ = build(cfg, fast=False, indexer_loss=cfg.arch == "deepseek")
@@ -280,7 +290,7 @@ def refusal_reasons(refusal) -> list[str]:
     return list(refusal.unsettled) if isinstance(refusal, Unsettled) else [str(refusal)]
 
 
-def reading(cfg):
+def reading(cfg) -> tuple:
     """(traced, ``cfg``'s arm's derivation as `measure` executes it, `held_reading`, its crossovers along width probed;
     or the refusal of the arm's evaluation (`REFUSALS`), which leaves every row of `criteria` undetermined)."""
     try:
@@ -292,11 +302,11 @@ def reading(cfg):
     return traced, derivation
 
 
-def _violations(unsound):
+def _violations(unsound) -> list[dict]:
     return [{"tensor": v.tensor, "quantity": v.quantity, "issue": v.issue} for v in unsound]
 
 
-def _unsound_reason(quantity, unsound):
+def _unsound_reason(quantity, unsound) -> str:
     ops = {}
     for v in unsound:
         ops.setdefault(v.tensor, []).append(v.quantity)
@@ -305,7 +315,7 @@ def _unsound_reason(quantity, unsound):
             f"first: {unsound[0].tensor} {unsound[0].quantity}: {unsound[0].issue}")
 
 
-def lack_of_fit_basis(exponents, ratios, mean):
+def lack_of_fit_basis(exponents, ratios, mean) -> np.ndarray:
     """Q: an orthonormal basis of the complement of the law's term columns r^x relative to ``mean`` (`low_side`'s; x
     numbers or exact strings), so Qᵀ(y / mean) is a seed's lack-of-fit residual."""
     r = np.asarray(ratios, dtype=float)
@@ -313,13 +323,13 @@ def lack_of_fit_basis(exponents, ratios, mean):
     return np.linalg.qr(terms, mode="complete")[0][:, len(exponents):]
 
 
-def lack_map(q, normaliser, mixed):
+def lack_map(q, normaliser, mixed) -> np.ndarray:
     """M = diag(1 / v) Q (an exact law's lack-of-fit coordinates), diag(1 / v) [e_W, Q] for a ``mixed`` row (the
     amplitude beside them), v the ``normaliser``, Q `lack_of_fit_basis`."""
     return (np.column_stack([np.eye(len(q))[-1], q]) if mixed else q) / normaliser[:, None]
 
 
-def family_refusal(atoms_by_factors, widths):
+def family_refusal(atoms_by_factors, widths) -> str | None:
     """Why a family of ``atoms_by_factors`` ({factor count: atoms}, at ``widths`` widths) is refused (a string), or
     None: its `beta_grid` columns (at least one per atom, so this bounds the atoms too) would take more than
     FAMILY_BYTES. Closed form, so nothing is allocated before the check."""
@@ -330,7 +340,7 @@ def family_refusal(atoms_by_factors, widths):
                 f"{widths} widths, past the {FAMILY_BYTES} bytes of floats one copy of them may take")
 
 
-def mix_atoms(reached):
+def mix_atoms(reached) -> dict | str:
     """A one-gap mix's null family (`crossover.PATH_MIX`; p37 Theorems 8, 12): {"rate": p (leading − dropped),
     "atoms": [[(s_k kappa_k / p, ratio_k) per factor]]} as exact strings, one factor per ``reached`` crossover read
     s_k = 1 or 2 times (a path reads each at most once), every subset of them, as multisets (the constant: no factor).
@@ -359,14 +369,14 @@ def mix_atoms(reached):
     return {"rate": str(rate), "atoms": [[list(factor) for factor in atom] for atom in sorted(atoms, key=str)]}
 
 
-def _family(fit):
+def _family(fit) -> tuple[np.ndarray, list]:
     """(u per width, per atom [(exponent, beta bound)] per factor) of a mixed ``fit``'s family in floats."""
     rate = float(Fraction(fit["mix"]["rate"]))
     return (np.asarray(fit["ratios"], dtype=float) ** -rate,
             [[(float(Fraction(a)), ratio ** rate) for a, ratio in atom] for atom in fit["mix"]["atoms"]])
 
 
-def beta_grid(factors):
+def beta_grid(factors) -> np.ndarray:
     """`family_atoms`' betas (points x ``factors``) over [0, 1] of each factor's bound: a product grid of about
     BETA_POINTS points, at least both ends of each factor's range."""
     if not factors:
@@ -375,14 +385,14 @@ def beta_grid(factors):
     return np.stack(np.meshgrid(*[side] * factors, indexing="ij"), axis=-1).reshape(-1, factors)
 
 
-def check_family(fit):
+def check_family(fit) -> None:
     """Raise `family_refusal`'s reason if a mixed ``fit``'s family is too large to build (before building any of it)."""
     sizes = Counter(len(atom) for atom in fit["mix"]["atoms"])
     if refusal := family_refusal(sizes, len(fit["ratios"])):
         raise ValueError(refusal)
 
 
-def family_atoms(fit):
+def family_atoms(fit) -> np.ndarray:
     """The y-space atoms (widths x J) of a mixed ``fit``'s family at `beta_grid` times each factor's bound (floats)."""
     check_family(fit)
     r = np.asarray(fit["ratios"], dtype=float)
@@ -396,14 +406,14 @@ def family_atoms(fit):
     return np.concatenate(columns, axis=1)
 
 
-def cone_generators(fit, mapping):
+def cone_generators(fit, mapping) -> np.ndarray:
     """The numerical null cone of a mixed ``fit`` in Z = ``mapping``ᵀ y: Mᵀ f over `family_atoms`, scaled to amplitude
     1 (an inner approximation of K)."""
     found = np.asarray(mapping, dtype=float).T @ family_atoms(fit)
     return found / found[0]
 
 
-def cone_distance(centre, cov, generators):
+def cone_distance(centre, cov, generators) -> tuple[np.ndarray, np.ndarray]:
     """(d², w) per leading index of ``centre`` (..., 2) and ``cov`` (..., 2, 2) or (2, 2): the squared S⁻¹-distance to
     the wedge of ``generators``' extreme slopes (amplitude 1; None: K = {0}, any dimension) and w = S⁻¹(centre − P),
     P the nearest point (w = 0 inside): wᵀg ≤ 0 on the wedge."""
@@ -415,7 +425,7 @@ def cone_distance(centre, cov, generators):
     return (w * gap).sum(axis=-1), w
 
 
-def _wedge_nearest(centre, cov, low, high):
+def _wedge_nearest(centre, cov, low, high) -> np.ndarray:
     """The S⁻¹-nearest point to each centre of the wedge {a (1, low) + b (1, high) : a, b ≥ 0}: the centre inside it,
     else the nearer of its projections on the two rays (the apex where both clip)."""
     inverse = np.linalg.inv(cov)
@@ -432,35 +442,35 @@ def _wedge_nearest(centre, cov, low, high):
     return np.where(inside[..., None], centre, near)
 
 
-def two_cone_distance(centre, cov, generators):
+def two_cone_distance(centre, cov, generators) -> np.ndarray:
     """p37's T± per seed: min(d²(centre, K), d²(−centre, K)) (`cone_distance`)."""
     centre = np.asarray(centre, dtype=float)
     return np.minimum(cone_distance(centre, cov, generators)[0], cone_distance(-centre, cov, generators)[0])
 
 
-def cross_section(generators):
+def cross_section(generators) -> tuple[float, float]:
     """(low, high): the numerical cone's cross-section at amplitude 1, an interval (p = 1)."""
     return generators[1].min(), generators[1].max()
 
 
-def _fraction(x):
+def _fraction(x) -> Fraction:
     """The exact value of an mpmath number (an interval's endpoint)."""
     return Fraction(*libmp.to_rational(x))
 
 
-def _interval(value):
+def _interval(value) -> iv.mpf:
     """An mpmath interval holding the Fraction ``value``."""
     value = Fraction(value)
     return iv.mpf(value.numerator) / value.denominator
 
 
-def _float_above(value):
+def _float_above(value) -> float:
     """The least float at least the Fraction ``value``."""
     found = float(value)
     return found if Fraction(found) >= value else math.nextafter(found, math.inf)
 
 
-def polar_support(c, fit, budget, limit):
+def polar_support(c, fit, budget, limit) -> tuple[Fraction, bool]:
     """(a certified upper bound (a Fraction) on max c·f / f_W over ``fit``'s atoms and their betas, each in [0, its
     bound] (p37 (24)), c per width as Fractions, for the stated family: rate, exponents, lead and ratios exact, u and
     each bound in outward interval arithmetic (mpmath.iv; beta up to the bound's upper end). Branch and bound on each
@@ -480,7 +490,7 @@ def polar_support(c, fit, budget, limit):
     constant = _interval(c[-1])
     tolerance = SUPPORT_TOLERANCE * sum(abs(_fraction(k._mpi_[1])) for k in [constant, *scale])
 
-    def ends(per_factor):
+    def ends(per_factor) -> tuple[Fraction, Fraction]:
         """(lower, upper) of c·f / f_W from each factor's per-width enclosures, each term's ends summed exactly."""
         terms = [constant]
         for i, k in enumerate(scale):
@@ -489,12 +499,12 @@ def polar_support(c, fit, budget, limit):
             terms.append(k)
         return sum(_fraction(x._mpi_[0]) for x in terms), sum(_fraction(x._mpi_[1]) for x in terms)
 
-    def box_bound(atom):
+    def box_bound(atom) -> tuple:
         """(``upper``: a box's bound, its midpoint's lower end and the factor to split; the atom's root box)."""
         exponents = [_interval(Fraction(a)) for a, _ in atom]
         values, coefficients = {}, {}
 
-        def at(k, beta):
+        def at(k, beta) -> list:
             """Per used width, ((1 + beta u_w) / (1 + beta u_W))^s_k at ``beta`` (a float) for factor k."""
             if (k, beta) not in values:
                 point = iv.mpf(beta)
@@ -502,7 +512,7 @@ def polar_support(c, fit, budget, limit):
                 values[k, beta] = [iv.exp(exponents[k] * (iv.log(1 + point * u[w]) - top)) for w in used]
             return values[k, beta]
 
-        def series(k, w, b1, b2):
+        def series(k, w, b1, b2) -> list:
             """((1 + (centre + t) u_w) / (1 + (centre + t) u_W))^s_k's Taylor coefficients in t to SUPPORT_ORDER,
             centre the interval [b1, b2] (each coefficient enclosed over it): e^(s L), L's series from log(1 + t u /
             (1 + centre u))."""
@@ -518,7 +528,7 @@ def polar_support(c, fit, budget, limit):
             coefficients[k, w, b1, b2] = powers
             return powers
 
-        def taylor(box):
+        def taylor(box) -> Fraction:
             """The upper end of c·f / f_W's Taylor model on ``box``: per term the product of its factors' series at
             the midpoint (thin, so the terms cancel in their sum), its monomials of total degree SUPPORT_ORDER and each
             series' last coefficient (enclosed on the box) bounded over the box as a remainder."""
@@ -527,7 +537,7 @@ def polar_support(c, fit, budget, limit):
 
             powers = [[iv.mpf(1), t] for t in steps]
 
-            def step_power(k, j):
+            def step_power(k, j) -> iv.mpf:
                 """steps[k] ** j (each computed once per box)."""
                 while len(powers[k]) <= j:
                     powers[k].append(powers[k][1] ** len(powers[k]))
@@ -535,13 +545,13 @@ def polar_support(c, fit, budget, limit):
 
             monomials = {(): iv.mpf(1)}
 
-            def monomial(key):
+            def monomial(key) -> iv.mpf:
                 """steps[k] ** key[k] over k (prefixes computed once per box)."""
                 if key not in monomials:
                     monomials[key] = monomial(key[:-1]) * step_power(len(key) - 1, key[-1])
                 return monomials[key]
 
-            def extent(poly):
+            def extent(poly) -> iv.mpf:
                 """An enclosure over the box of the polynomial ``poly`` ({degrees per factor: coefficient})."""
                 return sum((c * monomial(key) for key, c in poly.items()), iv.mpf(0))
 
@@ -561,7 +571,7 @@ def polar_support(c, fit, budget, limit):
                 rest += remainder
             return _fraction((extent(total) + rest)._mpi_[1])
 
-        def upper(box, level):
+        def upper(box, level) -> tuple:
             """(a bound on c·f / f_W over ``box``, (b1, b2) per factor: its hull, or where that exceeds ``level`` the
             smaller of it and the Taylor model; its midpoint's lower end; the factor to split, its widest relative to
             its bound, None where none splits)."""
@@ -601,12 +611,12 @@ def polar_support(c, fit, budget, limit):
     return max(bounds), settled or best > limit
 
 
-def _endpoint(x, end):
+def _endpoint(x, end) -> mp.mpf:
     """An mpmath interval's lower (``end`` 0) or upper (1) end, as an exact mpf."""
     return mp.make_mpf(x._mpi_[end])
 
 
-def family_slopes(fit):
+def family_slopes(fit) -> tuple:
     """((lo⁺, decided), (hi⁺, decided)): certified bounds a lo⁺ ≤ min g and max g ≤ a hi⁺ (exact Fractions of floats)
     on g(f) = M[:, 1]·f / f_W over a mixed ``fit``'s atoms, M ``fit["map"]`` with amplitude column a e_W (a > 0, else
     ValueError): `polar_support` on c = M w for w = (−high, 1) and (low, −1) (the numerical cross-section,
@@ -616,7 +626,7 @@ def family_slopes(fit):
 
 
 @cache
-def _family_slopes(key):
+def _family_slopes(key) -> tuple:
     """`family_slopes` on its fields as JSON."""
     mapping, mix, ratios, _ = json.loads(key)
     amplitude = Fraction(mapping[-1][0])
@@ -630,14 +640,14 @@ def _family_slopes(key):
             (Fraction(_float_above(Fraction(float(high)) + max(above[0], 0) / amplitude)), above[1]))
 
 
-def outer_section(fit):
+def outer_section(fit) -> np.ndarray:
     """Generators (amplitude 1) of a mixed ``fit``'s certified outer wedge K⁺ ⊇ K: slopes [lo⁺, hi⁺]
     (`family_slopes`); an undecided support search only widens K⁺."""
     (low, _), (high, _) = family_slopes(fit)
     return np.array([[1.0, 1.0], [float(low), float(high)]])
 
 
-def polar_direction(fit, direction):
+def polar_direction(fit, direction) -> tuple[list[Fraction], bool]:
     """(c − s e_W polar to K, whether decided) for c = M w (exact; M ``fit["map"]`` as its floats, w ``direction``):
     c·f / f_W = a w0 + w1 g ≤ s = a max(w0 + w1 (hi⁺ if w1 > 0 else lo⁺), 0) on K (`family_slopes`: one data-free
     certificate for every draw, decided where the end used is), so the shifted c is polar (`claims.POLAR_SHIFT`) and
@@ -649,14 +659,14 @@ def polar_direction(fit, direction):
     return [*c[:-1], c[-1] - shift], decided or not w[1]
 
 
-def certified_distance(fit, samples, direction, sign):
+def certified_distance(fit, samples, direction, sign) -> tuple[Fraction, bool]:
     """(an exact lower bound (a Fraction) on d²(sign Z̄, K) per seed from ``direction`` w in Z, whether it is decided):
     `directional` of `polar_direction` (`claims.CERTIFIED_DISTANCE`, `claims.TWO_CONE_LEVEL`)."""
     c, decided = polar_direction(fit, direction)
     return directional(c, samples, sign), decided
 
 
-def directional(c, samples, sign=1):
+def directional(c, samples, sign=1) -> Fraction:
     """mean(x)² / var(x) (ddof 1) over the seeds' x = sign c·y (``samples``, Fractions; c exact) where the mean is
     positive, else 0: for c = M w polar to K, a lower bound on d²(sign Z̄, K) per seed (Mahalanobis
     Cauchy–Schwarz)."""
@@ -666,13 +676,13 @@ def directional(c, samples, sign=1):
     return total * total * (n - 1) / (n * n * spread) if total > 0 and spread > 0 else Fraction(0)
 
 
-def certified_threshold(level, p, seeds):
+def certified_threshold(level, p, seeds) -> Fraction:
     """A Fraction at least Hotelling's T²(p, seeds − 1) quantile at ``level`` (`lack_of_fit_threshold`): the outward
     certified F(p, seeds − p) quantile (`quantiles.f_isf`, cached) times p (seeds − 1) / (seeds − p)."""
     return f_isf(level, p, seeds - p) * Fraction(p * (seeds - 1), seeds - p)
 
 
-def low_side(e, power, drops, ratios, seeds, mix=None):
+def low_side(e, power, drops, ratios, seeds, mix=None) -> dict:
     """The law a row's crossovers declare (`row_law`, `law_drops`), RMS^power = a r^(power e) + sum_i b_i
     r^(power (e − drops_i)), r the width over the base width, fitted per seed (``seeds``: per seed, the RMS at each
     ratio) by least squares relative to the law's leading power v = r^(power e): fixed by design, so each seed's a is
@@ -736,7 +746,7 @@ def low_side(e, power, drops, ratios, seeds, mix=None):
             **({} if mix is None else {"mix": {**mix, "lead": str(exact[0])}})}
 
 
-def _gauss_jordan(matrix, columns):
+def _gauss_jordan(matrix, columns) -> list | None:
     """The solutions X of ``matrix`` X = ``columns`` (lists of `iv` intervals), pivoting on the first entry of each
     column that excludes 0; None where none does."""
     rows = [list(row) + [column[i] for column in columns] for i, row in enumerate(matrix)]
@@ -753,7 +763,7 @@ def _gauss_jordan(matrix, columns):
     return [[row[size + k] for row in rows] for k in range(len(columns))]
 
 
-def _integers(samples):
+def _integers(samples) -> list[list[int]]:
     """The float ``samples`` (seeds × widths) times one power of two that makes every one an exact integer."""
     ratios = [[float(y).as_integer_ratio() for y in seed] for seed in samples]
     scale = max(d for seed in ratios for _, d in seed)
@@ -761,7 +771,7 @@ def _integers(samples):
 
 
 @cache
-def _annihilator(ratios, exponents, bits):
+def _annihilator(ratios, exponents, bits) -> tuple | None:
     """`exact_hotelling`'s B (rows of Bᵀ) enclosed at ``bits``, None where X₁'s enclosure is singular."""
     with iv_precision(bits):
         k = len(exponents)
@@ -774,7 +784,7 @@ def _annihilator(ratios, exponents, bits):
                      for i, solved in enumerate(lead))
 
 
-def exact_hotelling(fit):
+def exact_hotelling(fit) -> Fraction | None:
     """A lower bound (a Fraction) on Hotelling's T² of an exact-law ``fit``'s null E y ∈ span(X) (X's rows r^x at its
     ratios and exponents, each recorded value read as exact), or None where its covariance's enclosure stays singular
     (`lack_of_fit`: undetermined). The annihilator is enclosed, not rounded: Bᵀ = [−X₂X₁⁻¹, I] (X₁ the first k widths'
@@ -806,19 +816,19 @@ def exact_hotelling(fit):
     return bound
 
 
-def _dot(a, b):
+def _dot(a, b) -> iv.mpf:
     """Σ aᵢbᵢ of two `iv` vectors."""
     return sum((x * y for x, y in zip(a, b)), iv.mpf(0))
 
 
-def law_arguments(fit):
+def law_arguments(fit) -> tuple[Fraction, list[Fraction]]:
     """(e, drops) `low_side` was called with to give ``fit``, exact (Fractions) from its exact exponents."""
     power = Fraction(fit["power"])
     e = Fraction(fit["exponents"][0]) / power
     return e, [e - Fraction(x) / power for x in fit["exponents"][1:]]
 
 
-def lack_of_fit(fit, level):
+def lack_of_fit(fit, level) -> Record:
     """{"D2", "D2_threshold", "D2_reading", "D2_rejects", "D2_undetermined"} of ``fit``'s lack-of-fit test at ``level``
     (threshold `lack_of_fit_threshold` at p). An exact law: Hotelling's T², decided by `exact_hotelling`'s certified
     lower bound against `certified_threshold`. A mix: p37's two-cone T± = n min(d²(Z̄, K), d²(−Z̄, K)) (Theorem 9),
@@ -870,7 +880,7 @@ def lack_of_fit(fit, level):
             "D2_rejects": True, "D2_undetermined": False}
 
 
-def row_law(reached):
+def row_law(reached) -> tuple:
     """(direction, power, gaps, None, mixed) of a row the crossovers ``reached`` (`Derivation.crossover_reach`) reach,
     or (None, None, (), why it is undetermined, False). No crossover: direction None (two-sided). All lowering it:
     "lowers" (the slope is one-sided above the derived exponent), all raising it: "raises" (one-sided below); the law
@@ -909,7 +919,7 @@ def row_law(reached):
     return directions.pop(), powers.pop(), tuple(sorted(dict.fromkeys(g for _, g in laws))), None, False
 
 
-def law_drops(gaps, mixed, widths):
+def law_drops(gaps, mixed, widths) -> tuple:
     """(the drops of a row's `low_side` law, its order, why it is undetermined or None): ``gaps`` (`row_law`), order 1;
     for a ``mixed`` row (`crossover.PATH_MIX`) the nonnegative integer combinations of the gaps of orders 1..K, by order
     then value, K the highest order whose whole term set leaves one lack-of-fit df at ``widths`` widths; K < 2 is
@@ -931,7 +941,7 @@ def law_drops(gaps, mixed, widths):
     return tuple(drops), order, None
 
 
-def law_terms(reached, widths):
+def law_terms(reached, widths) -> tuple:
     """(why the low side is undetermined, else None; the law's leading power, its drops, their order, a mix's null
     family (`mix_atoms`)) of a row the crossovers ``reached`` reach one-sidedly (`row_law`) at ``widths`` widths: the
     law to the order `law_drops` reads; a mix of several gaps or an unknown crossover is undetermined."""
@@ -950,22 +960,22 @@ def law_terms(reached, widths):
     return None, power, drops, order, mix
 
 
-def decay_shift(direction):
+def decay_shift(direction) -> Fraction:
     """The shift of e under H_dec, on the side the one-sided slope check leaves open (`slope_check`): −DECAY where the
     crossovers lower the row (RMS times n^−DECAY), +DECAY where they raise it (RMS times n^+DECAY)."""
     return {crossover.LOWERS: -DECAY, crossover.RAISES: DECAY}[direction]
 
 
-def closed_starts_least(direction, power):
-    """Whether the closed side's ρ is K's least end ratio (else its greatest): where the open side's deviation lowers y
-    (q · `decay_shift` < 0) the closed side's does not, and its null needs ρ ≤ every law's end ratio."""
+def closed_starts_least(direction, power) -> Fired:
+    """Fires where the closed side's ρ is K's least end ratio (else its greatest): where the open side's deviation
+    lowers y (q · `decay_shift` < 0) the closed side's does not, and its null needs ρ ≤ every law's end ratio."""
     return Fraction(power) * decay_shift(direction) < 0
 
 
 MAX_VERTICES = 4096    # `family_end_ratio`'s box vertices for an unmixed row (2 per reach of known ratio)
 
 
-def family_end_ratio(power, e, reached, mix, ratios, least):
+def family_end_ratio(power, e, reached, mix, ratios, least) -> Fraction | str:
     """An outward bound (a Fraction) on the end ratio f_W / f_1 of a row's null family K at its least (``least``) or
     greatest, or why there is none (a string). A mix: `polar_support` on ±f_1 / f_W over its atoms (lead power·e), inverted. An
     unmixed row: f = a r^(q e) (1 + Σ_k β_k r^−rate_k), q = ``power``, one term per reach, 0 ≤ β_k ≤ ratio_k^rate_k
@@ -998,7 +1008,7 @@ def family_end_ratio(power, e, reached, mix, ratios, least):
     return (min if least else max)(_fraction(x._mpi_[0 if least else 1]) for x in vertices + limits)
 
 
-def law_fit(reached, engine, ratios, seeds):
+def law_fit(reached, engine, ratios, seeds) -> tuple:
     """(why the low side is undetermined, else None; its fits; whether more seeds can lift it) of a row of derived width
     exponent ``engine`` (a Fraction: a mix's atoms carry it exactly) that the crossovers ``reached`` reach one-sidedly
     (`law_terms`), its RMS per seed at ``ratios`` (``seeds``; `low_side`), and as ``decayed`` the same law with e
@@ -1016,7 +1026,7 @@ def law_fit(reached, engine, ratios, seeds):
     return None, [{**fit, "order": order, "decayed": decayed}], False
 
 
-def decay_exclusion(fit, level):
+def decay_exclusion(fit, level) -> Record:
     """PROTOCOL 1a.1's decay exclusion of a low-side ``fit`` at ``level`` (`lack_of_fit`'s record): reject H_dec: E y
     ∈ d⊙K, the row's null family times d = r^(power·s) per width (s = `decay_shift`: RMS times n^∓DECAY on the open
     side), by the shipped lack-of-fit test of its ``decayed`` fit, `low_side(e + s, power, drops, ratios, seeds, mix)`
@@ -1028,7 +1038,7 @@ def decay_exclusion(fit, level):
     return lack_of_fit(fit["decayed"], level)
 
 
-def contrast_constant(direction, power, e, ratios, side, end):
+def contrast_constant(direction, power, e, ratios, side, end) -> tuple:
     """(q, c, whether the deviation lowers y's end ratio) of a row's decay bound on ``side`` (`decay_contrast`): y =
     RMS^q, q the row's law power (``power``, `row_law`; 1 for a row no crossover reaches, ``direction`` None); c = ρ κ,
     κ = r^(q s) the registered rate's move (s `decay_shift` on the open side, −DECAY for a row no crossover reaches, its
@@ -1046,7 +1056,7 @@ def contrast_constant(direction, power, e, ratios, side, end):
     return q, c * (1 + 1e-12 if lowers else 1 - 1e-12), lowers
 
 
-def decay_contrast(direction, power, e, ratios, seeds, side, end):
+def decay_contrast(direction, power, e, ratios, seeds, side, end) -> dict | None:
     """PROTOCOL 1a.1's decay bound on ``side`` of a row of derived exponent ``e``: {"side", "power", "constant",
     "mean", "se", "df"} of the per-seed contrast x = y_W / c − y_1 (its negative where the deviation raises y's end
     ratio), y = RMS^q at the last and first widths (`contrast_constant`, ``end`` K's extreme end ratio; ``seeds``: per
@@ -1069,7 +1079,7 @@ def decay_contrast(direction, power, e, ratios, seeds, side, end):
             "se": float(x.std(ddof=1) / math.sqrt(len(x))), "df": len(x) - 1}
 
 
-def decay_bound_rejects(bound, level):
+def decay_bound_rejects(bound, level) -> Passed:
     """Whether a row's decay bound (`decay_contrast`; None: no) rejects H_slow at ``level``: mean / se reaches the
     one-sided Student-t quantile (outward certified, `quantiles.t_isf`, rounded up); recorded on ``bound``."""
     if bound is None:
@@ -1081,7 +1091,7 @@ def decay_bound_rejects(bound, level):
     return bound["rejects"]
 
 
-def criteria(arm, derivation, widths, rms, steps):
+def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
     """One row per measured quantity (``rms``: width -> quantity -> its RMS per seed): the derived width exponent e
     (forward: `Derivation.forward`, delta: the one-step `Derivation.delta`, read by `validate.compare`) and the
     measured slope over all widths, the mean of per-seed slopes with its standard error (``slope``; an undetermined
@@ -1208,44 +1218,44 @@ def criteria(arm, derivation, widths, rms, steps):
     return rows
 
 
-def test_level(tests, look):
+def test_level(tests, look) -> float:
     """Each fail-class test's level at ``look`` in a model run of ``tests`` such tests (its slope checks and lack-of-fit
     tests, `n_row_tests`, and its conformance tests, `n_tests`): the look's `look_level` of FAIL_SHARE over both
     models and the tests (Bonferroni), rounded down to a float."""
     return _float_below(look_level(FAIL_SHARE, look) / (len(ARCHS) * max(tests, 1)))
 
 
-def pass_level(look):
+def pass_level(look) -> float:
     """Each pass-class test's level at ``look`` (a row's decay bound, a fit's t-test, its `decay_exclusion`): the
     look's whole `look_level` of PASS_SHARE (passing needs every one to reject, so one true null bounds the pass),
     rounded down to a float."""
     return _float_below(look_level(PASS_SHARE, look))
 
 
-def _float_below(value):
+def _float_below(value) -> float:
     """The greatest float at most the Fraction ``value``."""
     found = float(value)
     return found if Fraction(found) <= value else math.nextafter(found, -math.inf)
 
 
-def n_row_tests(rows):
+def n_row_tests(rows) -> int:
     """The tests of a model run's ``rows``: each slope check and each low-side fit."""
     return sum((row["slope"] is not None) + len(row["low_side"]) for row in rows)
 
 
 @cache
-def lack_of_fit_threshold(level, p, seeds):
+def lack_of_fit_threshold(level, p, seeds) -> float:
     """The lack-of-fit D²'s rejection threshold at ``level`` (`lack_of_fit`): Hotelling's T²(p, seeds − 1) quantile,
     p (seeds − 1) / (seeds − p) times the F(p, seeds − p) quantile."""
     return p * (seeds - 1) / (seeds - p) * float(stats.f.isf(level, p, seeds - p))
 
 
-def lack_of_fit_fails(found):
+def lack_of_fit_fails(found) -> Fired:
     """Whether a `lack_of_fit` result fails its fit's pass (`fit_passes`): a certified rejection or undetermined."""
     return found["D2_rejects"] or found["D2_undetermined"]
 
 
-def fit_passes(fit, fail_level, pass_level):
+def fit_passes(fit, fail_level, pass_level) -> Passed:
     """Whether a low-side fit's law holds: a / se reaches the one-sided Student-t quantile at ``pass_level`` (outward
     certified, `quantiles.t_isf`, rounded up to a float) and the lack-of-fit test at ``fail_level`` neither rejects nor
     is undetermined (`lack_of_fit`; each recorded on ``fit``)."""
@@ -1257,7 +1267,7 @@ def fit_passes(fit, fail_level, pass_level):
     return fit["passed"]
 
 
-def slope_check(row):
+def slope_check(row) -> Check:
     """``row``'s slope (measured, predicted, ``slope``'s se and seeds) as a `validate.Check`, one-sided where its
     crossovers bound it (lowering: open below)."""
     side = {crossover.LOWERS: UPPER, crossover.RAISES: LOWER}.get(row["direction"])
@@ -1265,12 +1275,12 @@ def slope_check(row):
     return Check(row["quantity"], row["tensor"], row["predicted"], row["measured"], **row["slope"], bound=bound)
 
 
-def judge(rows, check_tests, look):
+def judge(rows, check_tests, look) -> list[dict]:
     """`judge_at` look ``look``'s levels (``rows``: one model's run, with ``check_tests`` conformance tests)."""
     return judge_at(rows, test_level(n_row_tests(rows) + check_tests, look), pass_level(look))
 
 
-def judge_at(rows, fail_level, pass_level):
+def judge_at(rows, fail_level, pass_level) -> Record:
     """Set each row's ``passed``: its slope is within SLOPE_TOLERANCE plus its margin at ``fail_level`` of the derived
     exponent (``slope_failure``: why not, `Check.failure`) and powered (`Check.seeds_needed`: a margin above
     SLOPE_TOLERANCE hides a deviation the allowance admits), both its decay bounds reject at ``pass_level``
@@ -1294,7 +1304,7 @@ def judge_at(rows, fail_level, pass_level):
     return rows
 
 
-def decide(rows, gated, missing, conformance, last):
+def decide(rows, gated, missing, conformance, last) -> Record:
     """(verdict, reasons) of one look (PROTOCOL 1a.1, registered looks) of a model's judged ``rows``: "FAIL" on any
     fail-class rejection (a slope check, a lack-of-fit test, a ``conformance`` failure or measurement error), an
     undetermined row (not reported), a ``missing`` row or an arm without ``gated`` tensors; "PASS" where every row
@@ -1327,12 +1337,12 @@ def decide(rows, gated, missing, conformance, last):
     return ("FAIL", [f"underpowered at the cap: {name}" for name in pending]) if last else ("continue", pending)
 
 
-def on_gpu(device):
+def on_gpu(device) -> Passed:
     """Whether ``device`` is a GPU: PROTOCOL 1a.1 never uses a CPU number for the gate."""
     return torch.device(device).type == "cuda"
 
 
-def _publish(path, text):
+def _publish(path, text) -> None:
     """Replace the file ``path`` by ``text`` atomically and durably."""
     partial = path.with_name(path.name + ".tmp")
     _write_durable(partial, text)
@@ -1340,7 +1350,7 @@ def _publish(path, text):
     _sync(path.parent)
 
 
-def load_checkpoint(path, run, parser):
+def load_checkpoint(path, run, parser) -> tuple[dict, dict]:
     """(the samples {(arm, width, seed): {(quantity, tensor): RMS}}, the looks {look: record} (`append_look`)) a killed
     run left in ``path`` (a JSONL: ``run``, then one line per sample or decided look), starting the file if absent or
     cut off before its run line is complete. Refused if they belong to another run (its code included: the commit and
@@ -1362,7 +1372,7 @@ def load_checkpoint(path, run, parser):
     return samples, {entry["look"]: entry for entry in entries if isinstance(entry, dict)}
 
 
-def _append(path, entry):
+def _append(path, entry) -> None:
     """Append ``entry`` as one JSON line to the checkpoint ``path``, durably."""
     with path.open("a") as file:
         file.write(json.dumps(entry) + "\n")
@@ -1370,18 +1380,18 @@ def _append(path, entry):
         os.fsync(file.fileno())
 
 
-def append_sample(path, key, sample):
+def append_sample(path, key, sample) -> None:
     """Append the ``sample`` of ``key`` to the checkpoint ``path``, durably."""
     _append(path, [*key, [[*item, value] for item, value in sample.items()]])
 
 
-def append_look(path, record):
+def append_look(path, record) -> None:
     """Append a decided look's ``record`` (its look, verdict and module_conformance result) to the checkpoint ``path``
     before the decision is reported, so a resumed run replays it instead of measuring conformance again."""
     _append(path, record)
 
 
-def measured(args, arm, widths, seeds, traced, positions, done, checkpoint):
+def measured(args, arm, widths, seeds, traced, positions, done, checkpoint) -> dict:
     """{width: {(quantity, tensor): RMS per seed}} of ``arm`` over ``seeds``, measuring (and checkpointing) only the
     samples ``done`` lacks, so a later look extends the earlier ones."""
     args.log2_lr = LOG2_LR[arm]
@@ -1397,7 +1407,7 @@ def measured(args, arm, widths, seeds, traced, positions, done, checkpoint):
     return rms
 
 
-def report(rows, tag):
+def report(rows, tag) -> None:
     """Print each judged row and its low-side fits."""
     for row in rows:
         if row["passed"]:
@@ -1437,14 +1447,14 @@ def report(rows, tag):
                   f"(`assumptions.GAUSSIAN_GATE_SEEDS`), term cosine {fit['cosine']:.3f}")
 
 
-def _light(row):
+def _light(row) -> dict:
     """``row`` without its per-seed data, as an earlier look records it (the last look's rows keep it)."""
     heavy = ("samples", "map", "sigma", "decayed")
     return {**{key: value for key, value in row.items() if key != "rms"},
             "low_side": [{key: value for key, value in fit.items() if key not in heavy} for fit in row["low_side"]]}
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--arch", choices=ARCHS, required=True)
     parser.add_argument("--widths", help="comma-separated (default: the model's registered `WIDTHS`)")
@@ -1600,7 +1610,7 @@ def main():
     return _exit_code(final, args.skip_conformance)
 
 
-def _exit_code(verdict, skip_conformance):
+def _exit_code(verdict, skip_conformance) -> int:
     """1 for a verdict other than PASS, or one without module_conformance; 0 for PASS or no verdict."""
     return int(verdict is not None and (verdict != "PASS" or skip_conformance))
 

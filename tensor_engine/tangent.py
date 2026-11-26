@@ -14,6 +14,7 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from .checks import Fired
 from .claims import TANGENT_DUALITY
 from .errors import UnsupportedMeasurementError
 from .unit_ball import UnitBall
@@ -65,10 +66,10 @@ def normal(w, constraint: str | None, per: str, side: str) -> Normal:
     return Normal(lambda a: w * ((w * a).sum(1, keepdim=True) / squares), (2 * w.shape[1] + 3) * eps)
 
 
-def _checked(k: int) -> bool:
-    """Whether iteration k (1-based) checks the gap: 1, 2, 4, 8, then every 16th (a check costs about two
-    iterations: the primal's norm and the dual norm)."""
-    return k & (k - 1) == 0 if k < 16 else k % 16 == 0
+def _checked(k: int, iterations: int) -> Fired:
+    """Fires where iteration k (1-based) of ``iterations`` checks the gap: 1, 2, 4, 8, then every 16th (a check costs
+    about two iterations: the primal's norm and the dual norm), and always the last, so no refusal skips its bounds."""
+    return k == iterations or (k & (k - 1) == 0 if k < 16 else k % 16 == 0)
 
 
 def steepest(g, w, ball: UnitBall, constraint: str | None, per: str, side: str, gap: float, iterations: int,
@@ -129,7 +130,7 @@ def steepest(g, w, ball: UnitBall, constraint: str | None, per: str, side: str, 
                                               "tangent_iterations or tangent_gap")
         k += 1
         a, z, u = advance(z, u)
-        if _checked(k) or k == iterations:
+        if _checked(k, iterations):
             record(a, u)
     state.update(tangent_u=u, tangent_gap=(dual - primal) / dual, tangent_iterations=k)
     return best

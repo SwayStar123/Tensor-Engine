@@ -76,7 +76,7 @@ from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, structural_depth, traced_power_law
 from .buffers import BufferFamily
 from .errors import DerivationError, FrontendError, UnsupportedMeasurementError
-from .exponents import ONE, Envelope, Mono
+from .exponents import ONE, Envelope, Mono, moved
 from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
                      Written, identity_root, node_argument, op_key, overwritten, size_read, storages)
@@ -706,8 +706,9 @@ class Traced:
             if self.engine_name(name) not in self.graph.params and parameter_identity(p) in read:
                 self.aliases[self._unstacked_name(name)] = read[parameter_identity(p)]
 
-    def ratios(self, scale: Mapping[str, float], required: set[str] | None = None) -> dict[str, float]:
-        """Ratios for absolute target ``scale`` values against the trace's recorded axis bases."""
+    def ratios(self, scale: Mapping[str, float], required: set[str] | None = None) -> dict[str, Fraction]:
+        """Exact ratios of absolute target ``scale`` values to the trace's recorded axis bases (a float read as the
+        rational it is, as `Mono.value` reads it)."""
         invalid = next((axis for axis, value in scale.items()
                         if isinstance(value, bool) or not isinstance(value, numbers.Real)
                         or not math.isfinite(value) or value <= 0), None)
@@ -721,15 +722,7 @@ class Traced:
         missing = sorted(required - set(scale))
         if missing:
             raise ValueError(f"missing scaling axis {missing[0]!r}; scale needs a target for each of {sorted(required)}")
-        unavailable = sorted(required - set(self.bases))
-        if unavailable:
-            raise ValueError(f"scaling axis {unavailable[0]!r} has no base value recorded by the trace")
         return {axis: Fraction(value) / Fraction(self.bases[axis]) for axis, value in scale.items()}
-
-    @staticmethod
-    def _axes(rules: Mapping[str, Rule], attributes: tuple[str, ...]) -> set[str]:
-        return {axis for rule in rules.values() for attribute in attributes
-                if hasattr((value := getattr(rule, attribute)), "axes") for axis in value.axes}
 
     @staticmethod
     def _numel(dims, sizes: Mapping[str, int]) -> int:
@@ -858,15 +851,17 @@ class Traced:
 
     def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
                      base_eps: float | None = None, optimizer=None, base_weight_decay: float | None = None,
-                     *, base_betas: tuple[float, float], base_steps: float | None = None) -> list[dict]:
+                     *, reference: Mapping[str, float], base_betas: tuple[float, float],
+                     base_steps: float | None = None) -> list[dict]:
         """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its
         engine-scaled lr, betas (``base_betas``, required), eps (``base_eps``, required where the rule scales it) and
         weight decay (0 unless ``base_weight_decay``); with an engine ``optimizer`` descriptor (e.g. a `Sphere`), also
         how it is updated, for `torch_optim.EngineOptimizer`. ``scale`` must be the one the model is built at;
-        ``base_steps`` as `torch_bridge.param_groups` takes it."""
-        built, ratios = self._check_built_at(
-            model, scale, frozenset(self._axes(rules, ("lr", "eps", "weight_decay", "one_minus_beta1",
-                                                       "one_minus_beta2"))))
+        ``base_steps`` as `torch_bridge.param_groups` takes it. The base values are those at ``reference``, the build
+        they were tuned at: each group gets base x F(scale) / F(reference) (`exponents.moved`)."""
+        built, at = self._check_built_at(model, scale, frozenset())
+        tuned = self.ratios(reference, set())
+        ratios = {axis: at[axis] / tuned[axis] for axis in at.keys() & tuned.keys()}
         member_shapes = {name: tuple(built[name][dim.name] for dim in dims)
                          for name, dims in self.storage_member_dims.items()}
         params = dict(model.named_parameters())
@@ -951,7 +946,7 @@ class Traced:
         ``scale`` must be the one the model is built at."""
         law = InitLaw(init_law)
         unit = unit_rules(rules)
-        built, ratios = self._check_built_at(model, scale, frozenset(self._axes(rules, ("init_std",))))
+        built, ratios = self._check_built_at(model, scale, frozenset())
         growing = {op.param.name for op in self.graph.ops if op.param is not None and contracted(op).axes}
 
         plan = []
@@ -970,7 +965,7 @@ class Traced:
             if rule.init_std is None:
                 plan.append((name, "zero", 0.0))
                 continue
-            scaled = rule.init_std.value(ratios, 1.0 if unit else value)
+            scaled = moved(rule.init_std, ratios, f"{engine}.init_std", 1.0 if unit else value)
             if kind == "normal" and law == InitLaw.ORTHOGONAL:
                 numel = functools.partial(self._numel, sizes=built[engine])
                 plan.append((name, "orthogonal", (scaled, *matrices(graph_param, numel, engine in self.transposed))))
@@ -1011,7 +1006,7 @@ class Traced:
             engine_name = self.engine_name(name)
             if engine_name not in self.graph.params:
                 continue                # the graph leaves it out (a frozen zero bias): nothing to multiply
-            value = rules[engine_name].multiplier.value(ratios, unit.get(name, 1.0))
+            value = moved(rules[engine_name].multiplier, ratios, f"{engine_name}.multiplier", unit.get(name, 1.0))
             if value != 1:
                 self.check_multiplier(name, value)
                 multipliers[name] = value
@@ -1029,6 +1024,12 @@ class Traced:
         if derivation is None or seq_len is None:
             raise ValueError("a unit gauge's rules execute as unit scaling: pass the derivation and seq_len, which its "
                              "op constants are computed from")
+        for name, rule in rules.items():      # the constants read these normalised at the traced build
+            for coefficient in ("init_std", "multiplier"):
+                if isinstance((value := getattr(rule, coefficient)), (Mono, Envelope)):
+                    moved(value, ratios, f"{name}.{coefficient}")
+        for name, factor in derivation.factors.items():
+            moved(factor, ratios, name)
         with torch.random.fork_rng(devices=[]), torch.device("meta"):      # read its constants only: no parameters
             engine = self._graph_model(ratios, rules, derivation, init_law, None)
         constants = absorbed(self.graph, engine.unit_op_scales(seq_len))
@@ -1090,9 +1091,7 @@ class Traced:
         module factors (parameterizations live with ``model``).
         """
         factors = dict(factors or {})
-        required = self._axes(rules, ("multiplier",))
-        required.update(axis for factor in factors.values() for axis in factor.axes)
-        _, ratios = self._check_built_at(model, scale, frozenset(required))
+        _, ratios = self._check_built_at(model, scale, frozenset())
 
         registrations = []
         for original, value in self.parameter_multipliers(model, rules, ratios, derivation, seq_len,
@@ -1113,13 +1112,13 @@ class Traced:
         unknown = [name for name in free_names if name not in modules]
         if unknown:
             raise ValueError(f"derived factors name no module of the model: {unknown}")
+        free = {name: moved(factors[name], ratios, name) for name in free_names}
 
         # Validation above is deliberately atomic: no bad late parameter or factor may leave a half-modified model.
         for module, attribute, value in registrations:
             parametrize.register_parametrization(module, attribute, _Scale(value))
-        return [modules[name].register_forward_hook(
-            lambda module, args, output, value=factors[name].value(ratios): output * value)
-                for name in free_names]
+        return [modules[name].register_forward_hook(lambda module, args, output, value=value: output * value)
+                for name, value in free.items()]
 
     def set_multipliers(self, factors: Mapping[str, Mono | Envelope], scale: Mapping[str, float]) -> None:
         """Set derived multipliers (from `multiplier(x, name)` markers) at an absolute target scale."""
@@ -1128,9 +1127,8 @@ class Traced:
         if missing:
             raise ValueError(f"derived factors are missing marker multipliers: {missing}")
         names = [name for name in self.multiplier_names if name in factors]
-        required = {axis for name in names for axis in factors[name].axes}
-        ratios = self.ratios(scale, required)
-        set_multiplier_values({name: factors[name].value(ratios) for name in names})
+        ratios = self.ratios(scale, set())
+        set_multiplier_values({name: moved(factors[name], ratios, name) for name in names})
 
 
 def _manual_seed(seed: int) -> None:
@@ -1226,7 +1224,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     stack_members: dict[str, tuple[str, ...]] = {}
     for a in axes:
         repeated = repeated_blocks(built[None], built[a])
-        order = _validate_stack_connections(built[None], built[a], repeated) if repeated else {}
+        order = _check_stack_connections(built[None], built[a], repeated) if repeated else {}
         for prefix in repeated:
             if axes[a][0] != 1:
                 raise FrontendError(f"depth axis {a!r}: trace one block per stack (base value 1, not {axes[a][0]})")
@@ -2992,7 +2990,7 @@ def repeated_blocks(base: nn.Module, deeper: nn.Module) -> dict[str, frozenset[s
     return found
 
 
-def _validate_stack_connections(base, deeper, outside):
+def _check_stack_connections(base, deeper, outside):
     """Collapse sequential block calls and compare the surrounding connections and returns; each stack's blocks in the
     deeper build's execution order."""
     signatures, order = [], {}
@@ -3196,7 +3194,7 @@ class _Builder:
     # ----- helpers ------------------------------------------------------------------------------
     def exponents(self, values) -> dict[str, Fraction]:
         """Exponent along each axis from a quantity's value in each build (base first): read from the axis's pair and
-        checked at its third build (integers up to one rounding, `_rounds_power_law`; scalars exactly, or as an exact power of a `rounded_extents` integer)."""
+        checked at its third build (`_check_third_build`)."""
         base, out = values[0], {}
         for k, (axis, values_along) in enumerate(self.axes.items()):
             pair, third = values[1 + k], values[self.third_builds[axis]]
@@ -3205,25 +3203,32 @@ class _Builder:
             if any(v == 0 or (v < 0) != (base < 0) for v in (base, pair, third)):
                 raise FrontendError(f"{self.current_node}: cannot scale quantities that vanish or change sign: "
                                     f"{values}")
-            ratio, third_ratio = values_along[1] / values_along[0], values_along[2] / values_along[0]
+            ratio = values_along[1] / values_along[0]
             exponent = _exponent_reading(pair / base, ratio)
             if not math.isclose(ratio ** float(exponent), pair / base, rel_tol=1e-6):
                 raise FrontendError(f"{self.current_node}: {values} is not a power law along {axis} (e.g. a logarithm "
                                     "of a size)")
-            triple = (base, pair, third)
-            if all(isinstance(v, numbers.Integral) for v in triple):
-                fits = _rounds_power_law(triple, values_along, exponent)
-            else:                          # or c * v**p of a rounded extent v, p read from the two pairs
-                fits = math.isclose(third_ratio ** float(exponent), third / base, rel_tol=1e-6) or any(
-                    math.isclose((v[2] / v[0]) ** (math.log(pair / base) / math.log(v[1] / v[0])), third / base,
-                                 rel_tol=1e-6) for v in self.rounded_extents[axis])
-            if not fits:                   # the pair reads a power law the third build is off
-                raise FrontendError(f"{self.current_node}: values {triple} at {axis} = {values_along} are not one "
-                                    f"power law: the pair reads {axis}^{exponent}, which the third build does not "
-                                    "continue (e.g. a clamped size)")
+            self._check_third_build(axis, (base, pair, third), exponent)
             if pair != base:
                 out[axis] = exponent
         return out
+
+    def _check_third_build(self, axis: str, triple: tuple, exponent: Fraction) -> None:
+        """Raise unless ``axis``'s third build continues the power law ``exponent`` its pair reads from ``triple``
+        (values at base, pair, third): integers up to one rounding, scalars exactly or as an exact power of a
+        `rounded_extents` integer."""
+        (base, pair, third), values_along = triple, self.axes[axis]
+        if all(isinstance(v, numbers.Integral) for v in triple):
+            fits = _rounds_power_law(triple, values_along, exponent)
+        else:                          # or c * v**p of a rounded extent v, p read from the two pairs
+            third_ratio = values_along[2] / values_along[0]
+            fits = math.isclose(third_ratio ** float(exponent), third / base, rel_tol=1e-6) or any(
+                math.isclose((v[2] / v[0]) ** (math.log(pair / base) / math.log(v[1] / v[0])), third / base,
+                             rel_tol=1e-6) for v in self.rounded_extents[axis])
+        if not fits:
+            raise FrontendError(f"{self.current_node}: values {triple} at {axis} = {values_along} are not one "
+                                f"power law: the pair reads {axis}^{exponent}, which the third build does not "
+                                "continue (e.g. a clamped size)")
 
     @functools.cached_property
     def rounded_extents(self) -> dict[str, set[tuple[int, int, int]]]:
@@ -4464,6 +4469,8 @@ class _Builder:
 
     def linear_module(self, n, x: Value, mod, path: str) -> Value:
         """`nn.Linear` over the last (feature) axis."""
+        if not x.axes:
+            raise FrontendError(f"{path}: nn.Linear on a constant (a buffer or literal) has no traced feature axis")
         if x.axes[-1].role == "pos":
             raise FrontendError(TOKEN_MIXING.format(f"{path}: nn.Linear over a position axis"))
         if [a.role for a in x.axes].count("feat") != 1 or x.axes[-1].role != "feat":

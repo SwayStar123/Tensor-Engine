@@ -28,6 +28,7 @@ import contextlib
 import functools
 import sys
 import types
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -257,20 +258,20 @@ class BranchRecorder:
             mon.register_callback(self._tool, event, None)
         mon.free_tool_id(self._tool)
 
-    def _on_branch(self, code, offset, destination):
+    def _on_branch(self, code, offset, destination) -> None:
         if self._depth:
             self._branches.add((code, offset, destination))
 
-    def _on_start(self, code, offset):
+    def _on_start(self, code, offset) -> None:
         if self._depth:
             self._entered.add((code.co_filename, code.co_qualname))
 
-    def _on_handled(self, code, offset, exception):
+    def _on_handled(self, code, offset, exception) -> None:
         if self._depth and code in self._watched:
             self._handled.add((code, offset))
 
     @contextlib.contextmanager
-    def window(self):
+    def window(self) -> Iterator[None]:
         """Branches (and entered functions) count while inside."""
         self._depth += 1
         try:
@@ -350,15 +351,19 @@ class BranchRecorder:
         """A function's name without its ``<locals>`` markers (the AST owner and `co_qualname` agree on the rest)."""
         return name.replace(".<locals>", "")
 
-    def missing(self) -> list[Arm]:
-        return [arm for arm, taken in self.arms() if not taken]
+
+def unreviewed(arms: list[tuple[Arm, bool]], reviewed) -> str | None:
+    """The coverage gate's failure: each arm of ``arms`` (`BranchRecorder.arms`) not taken and whose key is not in
+    ``reviewed``, with its key; None when every arm ran or is reviewed."""
+    missing = sorted((arm for arm, taken in arms if not taken and arm.key not in reviewed), key=lambda arm: arm.key)
+    return "\n".join(f"  {arm}\n    key = {arm.key}" for arm in missing) or None
 
 
 _current: BranchRecorder | None = None
 
 
 @contextlib.contextmanager
-def window():
+def window() -> Iterator[None]:
     """The branches run inside count for the active recorder (`BranchRecorder` as a context manager); nothing if none."""
     if _current is None:
         yield

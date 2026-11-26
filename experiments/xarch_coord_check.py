@@ -27,14 +27,14 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
-from experiments.xarch_common import TASKS, dataset, make_arm
+from experiments.xarch_common import TASKS, dataset, make_arm, trace_base
 
-LR = {"sp": 2.0 ** -9, "mup": 2.0 ** -8, "hyperp": 2.0 ** -6}
+LR = {"sp": 2.0 ** -9, "mup": 2.0 ** -8, "hyperp": 2.0 ** -6}    # stated at no build: base lrs at the trace base
 
 
 def measure(task_name, method, width, depth, steps, seed, data, batch_size):
     task = TASKS[task_name]
-    arm = make_arm(task, method, width, depth, seed, LR[method], allow_random_base=True)
+    arm = make_arm(task, method, width, depth, seed, LR[method], trace_base(task), allow_random_base=True)
     model = arm.model
     outputs = {}
     hooks = [m.register_forward_hook(lambda mod, inp, out, name=name: outputs.__setitem__(name, out.detach()))

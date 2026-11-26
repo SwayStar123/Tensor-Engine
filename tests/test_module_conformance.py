@@ -1341,7 +1341,7 @@ def test_engine_optimizer_matches_torch_adam_on_frontend_groups(mlp_case):
     for model in models:
         model(x).sum().backward()
     groups = [traced.param_groups(model, rules, {"width": 32}, 1e-3, 1e-4, optimizer=ADAM,
-                                  base_betas=(0.9, 0.99)) for model in models]
+                                  base_betas=(0.9, 0.99), reference=traced.bases) for model in models]
     EngineOptimizer(groups[0]).step()
     torch.optim.Adam(groups[1]).step()
     for left, right in zip(models[0].parameters(), models[1].parameters()):

@@ -283,7 +283,10 @@ def test_an_envelope_share_is_rendered_at_its_actual_value():
         ratios = _ratios("granularity", ratio)
         lr, wd = run.lr * rule.lr.value(ratios), run.weight_decay * rule.weight_decay.value(ratios)
         inside = holds_at(rule.decay_reading, min(1.0, rule.step_share.value(ratios)), lr, run.lr, wd, run.steps)
-        kw = dict(base_betas=(0.9, 0.99), base_weight_decay=run.weight_decay, base_steps=run.steps)
+        # W_down's lr envelope moves apart along granularity alone (`exponents.moved` refuses it): read every
+        # coefficient normalised at the base, as `GraphModel` does, since the share's range is under test
+        kw = dict(base_betas=(0.9, 0.99), base_weight_decay=run.weight_decay, base_steps=run.steps,
+                  moving=lambda value, ratios, what: value)
         found.append(inside)
         if inside:
             assert param_groups(params, {"W_down": rule}, ratios, run.lr, 1e-8, **kw)[0]["weight_decay"] == wd

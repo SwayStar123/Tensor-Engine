@@ -248,7 +248,8 @@ def registered_checks(case_name, case, configurations, rs, steps, engine=None):
                 checks.append((prediction, NOT_EVALUATED, expected, f"needs step {step}"))
                 continue
             observed = _tail_slope(runs, rs, criterion["key"], step)
-            target = criterion.get("target", engine[criterion["key"].split(":", 1)[1]]["update"][step - 1])
+            target = (criterion["target"] if "target" in criterion    # `get` would read ``engine`` eagerly
+                      else engine[criterion["key"].split(":", 1)[1]]["update"][step - 1])
             passed = abs(observed - target) <= criterion["tol"]
             detail = f"tail slope {observed:+.2f}; target {target:+.2f} +- {criterion['tol']:.2f}"
         elif "steps" in criterion:

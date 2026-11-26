@@ -356,6 +356,9 @@ class Derivation(DesiderataReport):
     attained_own: dict[str, Mono | None] = field(default_factory=dict)     # `attained_delta`'s own channels' part
     # the parameters and tensors whose gradient is only an upper bound (`_attained_by_order`)
     unattained_grads: tuple[frozenset[str], frozenset[str]] = (frozenset(), frozenset())
+    # the (op output name, input index) edges whose backward is cut by an unattained claim, a coherent copy sum or a
+    # weight zero at init (`unattained_paths`)
+    unattained_cuts: frozenset[tuple[str, int]] = frozenset()
     issues: list[str] = field(default_factory=list)       # violated checks after solving
     # (quantity, name) -> the violations of forward and change rules (`Violation.rule`) its exponent rests on
     # (`_unsound`); quantity: forward, delta, grad, param (an own component above its use's input, `_own_fractions`,
@@ -1143,13 +1146,13 @@ def unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[
     update (`Param.mu`) is not attained at its scale: no attained path reaches them (`unattained_paths`). The solve
     reads this; an evaluation also refines it by order (`_attained_by_order`: an attained path below the bound's order
     does not attain it)."""
-    weak, unattained, _, _ = unattained_paths(graph, a, zero)
+    weak, unattained, *_ = unattained_paths(graph, a, zero)
     return set(weak), set(unattained)
 
 
 def unattained_paths(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
     """(parameters and tensors no attained path reaches, the unattained edges (id(op), input index), the unattained
-    uses by output name). An edge (consumer, input) is unattained where the consumer's backward result for that input
+    uses by output name, the edges a weight zero at init cuts). An edge (consumer, input) is unattained where the consumer's backward result for that input
     reads an unattained claim where it fails (`Primitive.unattained_inputs`) or a sum over copies read coherent as a
     bound (`provenance.coherent_copy_sums`: an expand's input); a use where its `param_activation` reads either (a
     broadcast parameter's own gradient). A gradient is reached by an attained path if some path from the loss to it
@@ -1168,6 +1171,7 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
     attained: set[Tensor] = set(graph.loss_inputs)
     strong: set[str] = set()
     edges: set[tuple[int, int]] = set()
+    zeroed: set[tuple[int, int]] = set()
     uses: set[str] = set()
     bounded = {c.site for c in coherent_copy_sums(graph, a)}    # a coherent sum over copies not identical: a bound
     for op in reversed(graph.ops):
@@ -1181,6 +1185,8 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
         cut = _unattained_inputs(graph, op, used) | (frozenset(range(len(op.inputs))) if summed and p is None
                                                       else frozenset())
         edges |= {(id(op), i) for i in cut}
+        if op.param is not None and op.param.name in zero:
+            zeroed |= {(id(op), i) for i, gx in enumerate(gxs) if gx is None}
         attained.update(t for i, (t, gx) in enumerate(zip(op.inputs, gxs))
                         if op.output in attained and i not in cut and gx is not None)
         if p is not None:
@@ -1191,7 +1197,14 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
             elif op.output in attained:
                 strong.add(op.param.name)
     return (frozenset(graph.params) - strong, frozenset(t for t in graph.tensors.values() if t not in attained),
-            frozenset(edges), frozenset(uses))
+            frozenset(edges), frozenset(uses), frozenset(zeroed))
+
+
+def _cut_edges(graph: Graph, a: Assumptions, zero: set[str]) -> frozenset[tuple[str, int]]:
+    """`unattained_paths`' unattained and zero-cut edges by (op output name, input index)."""
+    _, _, edges, _, zeroed = unattained_paths(graph, a, zero)
+    names = {id(op): op.output.name for op in graph.ops}
+    return frozenset((names[o], i) for o, i in edges | zeroed)
 
 
 def unproven_edges(graph: Graph) -> frozenset[tuple[int, int]]:
@@ -1225,7 +1238,7 @@ def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales:
     on every axis: a bounded or unattained path of at least an attained one's order sets the reading, which is then an
     upper bound. Incomparable envelopes read unattained (the conservative side)."""
     weak, unattained = unattained_gradients(graph, ctx.assumptions, zero)     # the structural sets, refined here
-    _, _, edges, cut = unattained_paths(graph, ctx.assumptions, zero)
+    _, _, edges, cut, _ = unattained_paths(graph, ctx.assumptions, zero)
     if not edges and not cut:           # every path attained: nothing to refine
         return weak, unattained
     scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
@@ -2689,11 +2702,13 @@ def _minimal_conflict(elements, n: int, pins: dict[int, Fraction]) -> tuple[list
             return False
         try:
             result = Polyhedron(piece, n).maximize({}, fixed)
-            if not result.optimal:
-                raise ValueError(f"the Farkas system finds rows feasible that HiGHS calls {result.status}")
-            rational_point(piece, fixed, result.x)
+            if result.optimal:
+                rational_point(piece, fixed, result.x)
         except ValueError as error:
             raise ValueError(f"no exact point proves {what} of the conflict needed: {error}") from error
+        if not result.optimal:
+            raise ValueError(f"no exact point proves {what} of the conflict needed: the Farkas system finds rows "
+                             f"feasible that HiGHS calls {result.status}")
         return True
 
     kept = list(range(len(elements)))
@@ -6593,25 +6608,28 @@ def _least_fixed_point(sweep, streams: dict, solved: set, solve: bool = True) ->
         return why
     base = {path: _floor(current[path]) for path in solved}
     state = _with_leaves(streams, {p: base[p] + Mono.of(**{axes[p]: 1}) for p in solved})
+    refused = None      # why the sweep's map is not solved (raised below, outside the renaming of a callee's)
     try:
         with free(axes.values()), rule_memo.suspended():
             swept_ctx, *_, swept_state = sweep(state, False)
         if not swept_ctx.certified_map:
-            raise Unsolved("the sweep is not the engine's propagation: its map is not certified")
-        mapped = _leaves(swept_state)
-        if mapped.keys() != current.keys() or any((mapped[p] is None) != (v is None) for p, v in current.items()):
-            raise Unsolved("the swept map changes which channels carry a change")
-        at_iterate = {axes[p]: current[p] - base[p] for p in solved}
-        if not all(current[p].le(substituted(mapped[p], at_iterate)) for p in solved):
-            raise Unsolved("the iterate is not below its sweep (the sweep falls along the iterates)")
-        system = {axes[p]: mono_max([current[p] - base[p], mapped[p] - base[p]]) for p in solved}
-        if not solve:
-            fixpoint.check_monotone(system)
-            return streams
-        bounds = fixpoint.bounds()
-        mark = None if bounds is None else len(bounds)
-        with free_budget():
-            found = fixpoint._stream_solve(system, base)
+            refused = "the sweep is not the engine's propagation: its map is not certified"
+        else:
+            mapped = _leaves(swept_state)
+            at_iterate = {axes[p]: current[p] - base[p] for p in solved}
+            if mapped.keys() != current.keys() or any((mapped[p] is None) != (v is None) for p, v in current.items()):
+                refused = "the swept map changes which channels carry a change"
+            elif not all(current[p].le(substituted(mapped[p], at_iterate)) for p in solved):
+                refused = "the iterate is not below its sweep (the sweep falls along the iterates)"
+            else:
+                system = {axes[p]: mono_max([current[p] - base[p], mapped[p] - base[p]]) for p in solved}
+                if not solve:
+                    fixpoint.check_monotone(system)
+                    return streams
+                bounds = fixpoint.bounds()
+                mark = None if bounds is None else len(bounds)
+                with free_budget():
+                    found = fixpoint._stream_solve(system, base)
     except CertificateValidationError:
         raise
     except (NotUniform, DerivationError) as error:
@@ -6620,6 +6638,8 @@ def _least_fixed_point(sweep, streams: dict, solved: set, solve: bool = True) ->
             error.args = (why,)
             raise
         raise Unsolved(why) from error
+    if refused is not None:
+        raise Unsolved(f"{named(refused)} (s: a change over its floor {base})")
     if mark is not None:
         with message():
             bounds[mark:] = [f"{named(why)} (s: a change over its floor {base})" for why in bounds[mark:]]
@@ -6827,8 +6847,8 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     param_grads = {name: mono_max(values.values()) for name, values in uses.items()}
     crossovers.update(_param_crossovers(graph, ctx))
     proven = _proven_grads(graph, acts, scales, ctx, symmetry, param_grads, seen)
-    weak = _attained_by_order(graph, grad, uses, acts, scales, ctx, symmetry,
-                              {n for n, p in graph.params.items() if p.zero_init}, seen)
+    zero = {n for n in graph.params if _zero_init(scales.get(n))}     # the effective init (an init= override too)
+    weak = _attained_by_order(graph, grad, uses, acts, scales, ctx, symmetry, zero, seen)
     if weak != (ctx.weak_params, ctx.unattained):       # the attained changes re-read at the refined sets
         refined = _sweep(graph, scales, assumptions, factors, weak=weak)[0]
         ctx.attained_change, ctx.unattained_change, ctx.attained_own = (
@@ -6862,6 +6882,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    attained_delta=ctx.attained_change, unattained_delta=ctx.unattained_change,
                    attained_own=ctx.attained_own,
                    unattained_grads=(frozenset(ctx.weak_params), frozenset(t.name for t in ctx.unattained)),
+                   unattained_cuts=_cut_edges(graph, assumptions, zero),
                    own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                    grad={t.name: v for t, v in grad.items()},
                    gradient_uses=frozenset(use for by in uses.values() for use in by) | broken,
@@ -6964,16 +6985,13 @@ def forward_scales(d: Derivation, scales: dict[str, ParamScales],
                    a: Assumptions) -> tuple[dict[str, Mono], list[Violation]]:
     """Forward scales by name of ``d``'s graph with its parameters at ``scales`` (a zero-init one read at its grown part,
     `claims.LINEAR_ZERO_INIT_GROWN`), propagated by the forward rules alone (`_propagate`'s forward: an update op's
-    stream read imposes requirements only), and the requirements failing there (the caller reads them at its state);
-    any other issue raises."""
+    stream read imposes requirements only), and the requirements failing there (the caller reads them at its state;
+    every issue of a forward rule is such a failed requirement)."""
     ctx = _EvalContext(d.graph, a, d.evaluated_factors)
     fwd = {t: ONE for t in d.graph.tensors.values() if t.producer is None}
     for op in d.graph.ops:
         with ctx.rule(op, "forward"):
             fwd[op.output] = mono_max(_evaluated_forward(d.graph, op, fwd, scales, ctx))
-    failed = {v.issue for v in ctx.violations}
-    if other := [issue for issue in ctx.issues if issue not in failed]:
-        raise InvalidState("invalid forward state: " + "; ".join(other))
     return {t.name: v for t, v in fwd.items()}, ctx.violations
 
 
@@ -8676,40 +8694,48 @@ def _gated_reads(graph: Graph) -> tuple[frozenset[tuple[int, int]], frozenset[tu
     (`Primitive.backward_zero`) and which varies along every growing dim of that input (a matrix, a per-feature gain;
     a growing key dim counts too, the conservative reading). Built: every path reaches a gate through no random
     parameter and no stream op. Behind: some path reaches one past a random parameter (`RANDOM_READER_CLT`)."""
-    from .provenance import cached, zero_at_init     # cycle: provenance imports solve
+    from .provenance import cached     # cycle: provenance imports solve
 
     def compute():
-        consumers: dict[int, list[tuple[Op, int]]] = {}
-        for op in graph.ops:
-            for i, t in enumerate(op.inputs):
-                consumers.setdefault(id(t), []).append((op, i))
-        memo: dict[int, str | None] = {}
-
-        def reach(op: Op, i: int) -> str | None:
-            """"built", "behind" or None (no gate, or a zero parameter that does not gate this input: conservative)."""
-            p = op.param
-            if _in_stream(op):
-                return None
-            if p is not None and zero_at_init(p):
-                growing = {d.name for d in op.inputs[i].dims if d.size.powers}
-                gate = (p.trainable and p.name not in graph.depth_tied
-                        and primitives.of(op).backward_zero(op, [False] * len(op.inputs), True)[0][i]
-                        and (p.is_matrix or growing <= {d.name for d in p.shape}))
-                return "built" if gate else None
-            if id(op) not in memo:
-                found = [reach(c, j) for c, j in consumers.get(id(op.output), ())]
-                random = p is not None and primitives.differs_at_init(op)
-                memo[id(op)] = ("behind" if any(found) else None) if random else (
-                    "built" if found and all(f == "built" for f in found) else "behind" if "behind" in found else None)
-            return memo[id(op)]
-
+        consumers, memo = _consumers(graph), {}
         out = {"built": set(), "behind": set()}
         for block, reads in _block_reads(graph):
             start = block.stream.producer
             if rules.sum_grows(primitives.of(start).stream_depth(start)):
                 for op in block.ops:
                     for i in range(len(op.inputs)):
-                        if (id(op), i) in reads and (found := reach(op, i)) is not None:
+                        if (id(op), i) in reads and (found := _gate_reach(graph, consumers, memo, op, i)) is not None:
                             out[found].add((id(op), i))
         return frozenset(out["built"]), frozenset(out["behind"])
     return cached(("gated reads",), graph, compute)
+
+
+def _consumers(graph: Graph) -> dict[int, list[tuple[Op, int]]]:
+    """By tensor id, the (op, input index) pairs reading it."""
+    consumers: dict[int, list[tuple[Op, int]]] = {}
+    for op in graph.ops:
+        for i, t in enumerate(op.inputs):
+            consumers.setdefault(id(t), []).append((op, i))
+    return consumers
+
+
+def _gate_reach(graph: Graph, consumers: dict[int, list[tuple[Op, int]]], memo: dict[int, str | None], op: Op,
+                i: int) -> str | None:
+    """What input ``i`` of ``op`` reaches (`_gated_reads`): "built", "behind" or None (no gate, or a zero parameter that
+    does not gate this input: conservative); ``memo``: by op id, what its output reaches."""
+    from .provenance import zero_at_init     # cycle: provenance imports solve
+    p = op.param
+    if _in_stream(op):
+        return None
+    if p is not None and zero_at_init(p):
+        growing = {d.name for d in op.inputs[i].dims if d.size.powers}
+        gate = (p.trainable and p.name not in graph.depth_tied
+                and primitives.of(op).backward_zero(op, [False] * len(op.inputs), True)[0][i]
+                and (p.is_matrix or growing <= {d.name for d in p.shape}))
+        return "built" if gate else None
+    if id(op) not in memo:
+        found = [_gate_reach(graph, consumers, memo, c, j) for c, j in consumers.get(id(op.output), ())]
+        random = p is not None and primitives.differs_at_init(op)
+        memo[id(op)] = ("behind" if any(found) else None) if random else (
+            "built" if found and all(f == "built" for f in found) else "behind" if "behind" in found else None)
+    return memo[id(op)]
