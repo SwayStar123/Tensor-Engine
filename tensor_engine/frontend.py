@@ -4327,6 +4327,11 @@ class _Builder:
         self.stream_input = {key[0]: chain[0].name for key, chain in chains.items()}
         self.carried = {key[0]: {n.name for n in chain} for key, chain in chains.items()}
         missing = set(self.stacks) - set(self.stream_input)
+        unread = sorted(missing - {self.stack_of(n) for n in nodes if any(self.stack_of(u) != self.stack_of(n)
+                                                                          for u in n.users)})
+        if unread:
+            raise FrontendError(f"stacks {unread}: nothing outside them reads a value their blocks compute, so no "
+                                "residual stream leaves them")
         if missing:
             raise FrontendError(f"no residual add found in stacks {sorted(missing)}")
 
