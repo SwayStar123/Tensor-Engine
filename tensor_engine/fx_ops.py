@@ -147,12 +147,15 @@ def extent_term(node, axis: int, record):
         sizes = sizes if isinstance(sizes, (tuple, list)) else node.args[first:]
         return _scalar_extent(sizes[axis], record)
     module = node.graph.owning_module.get_submodule(node.target) if node.op == "call_module" else None
-    weight = module.weight if type(module) is torch.nn.Linear else node_argument(node, "weight", 1) \
-        if key == "linear" else None
-    held = record[weight.name] if isinstance(weight, fx.Node) else weight
-    linear = isinstance(held, torch.Tensor) and held.dim() == 2      # a matrix weight's rows replace the last axis
-    if linear and axis == value.dim() - 1:
-        return held.shape[0] if module is not None else extent_term(weight, 0, record)
+    if type(module) is torch.nn.Linear:
+        linear, rows = True, module.out_features
+    elif key == "linear" and isinstance(weight := node_argument(node, "weight", 1), fx.Node) \
+            and record[weight.name].dim() == 2:
+        linear, rows = True, extent_term(weight, 0, record)
+    else:
+        linear, rows = False, None                  # no linear map of a matrix weight
+    if linear and axis == value.dim() - 1:          # the weight's rows replace the last axis
+        return rows
     if (key in SHAPE_KEEPING or linear) and isinstance(source, fx.Node):
         return extent_term(source, axis, record)
     if key in ARITHMETIC:

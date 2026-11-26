@@ -116,7 +116,7 @@ class Rule:
     # by coefficient with a value, how it is verified (`verification.statuses`); None: not rendered by `parameterize`
     verification: Mapping[str, Verification] | None = field(default=None, kw_only=True, compare=False)
     # the derivation's refusals naming it (`NotDerived`): its coefficients are not derived, so `rule_for` refuses it
-    refused: tuple[str, ...] = field(default=(), kw_only=True, compare=False)
+    refused: tuple[str, ...] = field(default=(), kw_only=True)
     # one copy's step over what it stores (`decay_reading.step_shares`); None: not stepped
     step_share: Mono | Envelope | Undetermined | None = field(default=None, kw_only=True)
     # where the step share is below 1 and a run is declared: the reading its weight decay takes (None: undetermined

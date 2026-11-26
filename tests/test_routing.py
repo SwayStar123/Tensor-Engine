@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import contextlib
 import copy
-import dataclasses
 import io
 import itertools
 import json
@@ -77,8 +76,7 @@ from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine import solve
 from tensor_engine.solve import evaluate, evaluate_resolved
-from tensor_engine.validate import (SMALL_SIZES, compare, expected_quantities, held_reading, measure,
-                                     powered_seeds)
+from tensor_engine.validate import (SMALL_SIZES, compare, expected_quantities, held_reading, measure)
 from tests import bands
 from tests import references as ref
 from tests import slope_null
@@ -319,6 +317,14 @@ def test_a_normaliser_eps_keeps_the_router_trained_at_one_member_and_refuses_a_v
     assert readout and all(v.level not in (Level.DERIVED, Level.PROVED) and str(vanishing) in v.issues
                            for v in readout.values())
     assert not refused(derive_for(moe_block("softmax"), ADAM))
+
+
+def test_a_refusal_naming_no_rule_fails_the_rendering():
+    """A refusal must reach a rule: one naming a parameter without one fails `parameterize` rather than vanishing."""
+    d = derive_for(moe_block(eps=0.5), ADAM)
+    d.issues.append(NotDerived("coefficients not derived: a test refusal", ("absent",)))
+    with pytest.raises(DerivationError, match="a refusal names 'absent', which has no rule"):
+        parameterize(d, ADAM)
 
 
 def test_a_vanishing_selected_mass_refuses_a_readout_of_input_scores_and_values():
@@ -2651,20 +2657,20 @@ def _scores_frozen(graph):
 GRANULARITY = dict(ratios=(1, 2, 4), base=MOE_BASE, batch=2, seq=16)
 
 
-ROUTER_HELD = "W_router: its coefficients are not derived: coefficients not derived: W_router's init is held"
-
-
-def test_granularity_conformance():
-    """Fine-grained experts (N and k grow, each expert's hidden width shrinks), Adam, at the init reading: the
-    derivation refuses W_router's held init (it exceeds the largest stable init of its uses on some ray), so the
-    measured run refuses to initialise it (`parameterization.rule_for`) rather than execute a refused rule."""
-    with pytest.raises(DerivationError, match=re.escape(ROUTER_HELD)):
-        _measured(moe_block("sqrt_softplus", shared_act="softplus"), ADAM, "granularity", seeds=12,
-                  **{**GRANULARITY, "ratios": (1, 2, 4, 8, 16, 32)})
-
-
-
-
+@pytest.mark.parametrize("graph, optimizer, base", [
+    (moe_block("sqrt_softplus", shared_act="softplus"), ADAM, MOE_BASE),
+    (moe_block("sqrt_softplus", shared_act="softplus"), MUON, MOE_BASE),
+    (moe_block(shared_act=None, normalize=False), ADAM, {**MOE_BASE, "d_model": 2})],
+    ids=["adam", "muon", "unnormalised"])
+def test_a_measured_moe_whose_router_init_is_refused_does_not_run(graph, optimizer, base):
+    """Along granularity at the init reading the derivation refuses W_router's held init (it exceeds the largest stable
+    init of its uses on some ray), so measuring it (granularity conformance, the routed product's member count) refuses
+    to initialise it (`parameterization.rule_for`) rather than execute a refused rule."""
+    (refused,) = [issue for issue in derive_for(graph, optimizer, INIT).issues
+                  if isinstance(issue, NotDerived) and "W_router" in issue.params]
+    with pytest.raises(DerivationError, match=re.escape(f"W_router: its coefficients are not derived: {refused}")):
+        measure(graph, optimizer, "granularity", (1, 2), base, {}, seeds=1, assumptions=INIT,
+                batch=GRANULARITY["batch"], seq=GRANULARITY["seq"])
 
 
 def test_granularity_conformance_scores_frozen():
@@ -2707,46 +2713,6 @@ def _held_weights(call, selecting):
     held = torch.zeros_like(scores).scatter(-1, selecting[0].topk(k, dim=-1).indices, 1.0)
     weights = scores * held / ((scores * held).sum(-1, keepdim=True) if normalize else 1)
     return weights * scale, values.reshape(*scores.shape, -1)
-
-
-def _product_counts(graph, base: dict, base_lr: float, seeds: int, ratios, monkeypatch):
-    """The derivation and, per seed, the slope along granularity of half the log effective member count
-    |sum_e x_e|^2 / sum_e |x_e|^2 (over the positions) of the routed product x_e = dw_e dv_e (MUL_DELTA's da db) over
-    the selected members, read off the scores and values the shipped route op receives around `measure`'s first step.
-    The second slopes are the statistic's null at the same operating point: each term's sign drawn at random (per
-    position and member), which makes the terms uncorrelated with mean zero and keeps their sizes."""
-    calls = []
-    with monkeypatch.context() as patch:
-        _watch_routes(patch, lambda call: calls.append(_route_snapshot(call)))
-        d, _, _, _ = measure(graph, ADAM, "granularity", ratios, base, {}, seeds=seeds, base_lr=base_lr,
-                             assumptions=INIT, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"])
-    assert len(calls) == 2 * len(ratios) * seeds       # per seed: the passes before and after the step
-    halves, nulls = np.empty((len(ratios), seeds)), np.empty((len(ratios), seeds))
-    generator = torch.Generator().manual_seed(0)
-    for i, (before, after) in enumerate(zip(calls[::2], calls[1::2])):
-        (w0, v0), (w1, v1) = _held_weights(before, before), _held_weights(after, before)
-        x = (w1 - w0).unsqueeze(-1) * (v1 - v0)                                     # (..., N, D)
-        signs = torch.randint(0, 2, x.shape[:-1], generator=generator).double().mul(2).sub(1).unsqueeze(-1)
-        for out, terms in ((halves, x), (nulls, signs * x)):
-            out.flat[i] = 0.5 * math.log(terms.sum(-2).pow(2).sum().item() / x.pow(2).sum().item())
-    return d, *(np.polyfit(np.log(ratios), h, 1)[0] for h in (halves, nulls))
-
-
-def _subexpressions(expr):
-    """``expr`` and every rule-language expression below it."""
-    yield expr
-    if dataclasses.is_dataclass(expr):
-        for field in dataclasses.fields(expr):
-            for child in (value if isinstance(value := getattr(expr, field.name), tuple) else (value,)):
-                yield from _subexpressions(child)
-
-
-def test_unnormalised_routed_product_is_not_uncorrelated(monkeypatch):
-    """Unnormalised weights at d_model 2 along granularity: the derivation refuses W_router's held init, so the routed
-    product's member count is not measured on a refused rule (`parameterization.rule_for`)."""
-    with pytest.raises(DerivationError, match=re.escape(ROUTER_HELD)):
-        _product_counts(moe_block(shared_act=None, normalize=False), {**MOE_BASE, "d_model": 2}, 1e-1, 24,
-                        (1, 2, 4, 8, 16, 32), monkeypatch)
 
 
 def test_aligned_routed_product_is_stated_where_the_product_is_read():
@@ -3328,18 +3294,6 @@ def test_auto_muon_reads_the_router_on_its_selected_rows_at_16_fixed_positions()
     assert (reading.rank, reading.base) == (ExactRank(ONE), 16)
 
 
-# seeds giving every check of the Muon granularity run k se within the allowance (`validate.gate`'s power rule)
-MUON_GRANULARITY_SEEDS = powered_seeds(13)
-
-
-def test_granularity_conformance_muon():
-    """Muon along granularity, at the init reading: the derivation refuses W_router's held init, so the measured run
-    refuses to initialise it (`parameterization.rule_for`) rather than execute a refused rule."""
-    with pytest.raises(DerivationError, match=re.escape(ROUTER_HELD)):
-        _measured(moe_block("sqrt_softplus", shared_act="softplus"), MUON, "granularity",
-                  seeds=MUON_GRANULARITY_SEEDS, **GRANULARITY)
-
-
 # ----- router-score activations -------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("fn", ["softplus", "sqrt_softplus"])
@@ -3645,7 +3599,6 @@ def _limit_gap(case: str, selected: tuple[int, ...], sign: float, optimizer: str
 
 
 COUNTEREXAMPLE_CASES = [(case, sign) for case in "abcd" for sign in (1.0, -1.0)]
-
 
 
 @pytest.mark.parametrize("optimizer", ["sgd", "adam"])
