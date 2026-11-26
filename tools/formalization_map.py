@@ -338,8 +338,8 @@ ASSUMPTION_DISPOSITIONS = {
                               "only where that run redraws them Gaussian",
     "kappa limit readout": "transfer reading, approximation, stated — `tp.kappa` reads the readout in its width limit "
                            "(the logits' own curvature on the undecayed line vanishing is given, decoupled decay's "
-                           "share measured); the finite-K term b_perp is 0 behind a fixed-gain producer the step "
-                           "reaches coordinatewise, read for an input affine in a pure sign step, refused otherwise",
+                           "share measured); the finite-K term b_perp splits exactly at the step residuals' span, "
+                           "its in-span part read off the run's rows, O(1/n) where the step couples z to W",
     "kappa stream strata": "estimator component, stated — `tp.kappa` post-stratifies a stream's held positions on "
                            "their bigram and input counts in the step batch, the strata's weights enumerated from the "
                            "stream within a proved truncation radius",

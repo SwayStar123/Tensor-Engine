@@ -32,12 +32,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     attention / delta-rule layer statistics at finite T leave the particle bias uncertified (`KAPPA_PARTICLE_BIAS`, open
     gap 1) unless a derived width certificate bounds a mean (`tp.width`, `first_steps(certificates=)`: no caller; lead
     16385d90's limit-direct derivation from the graph, PR #453, feeds it; no hand-entered intervals);
-    `_perp` adds the readout's finite-K term b_⊥ (0 behind the final norm; the final gain's, dominant at the proxy).
-    The sphere's zero b_⊥ refuses a group reaching z through a dense mix, a scan or a regroup (`kappa._mixed`). Open: a
-    coordinate-locality rule apart from `local_along`'s position locality, for the delta rule and head merges.
+    `_self_weight` adds the readout's finite-K term b_⊥, split exactly at the step residuals' span (the final gain's
+    dominant at the proxy; behind the final norm only its in-span covariance, O(1/n) like the dropped finite-n terms).
     `_slices` returns views since #260, so the export's copies are gone; it stays blocked at Ĉ^L through O(1)-score
-    attention and the delta rule. Open: the step constants' W_in gain ~5% below the limit's (same entry,
-    `tests/known_misses.py` "kappa first-order gain").
+    attention and the delta rule. The step constants' W_in gain, ~5% below the integrated SGD limit's, agrees with the
+    sampled one (W_in moves the readout's input, so its targets are sampled since the b_perp split); cause undiagnosed.
     Exact a / b̊ controls, the P77b Gram-floor check (‖Ĝ−G‖ ≤ λ/2) and Rao–Blackwellisation need the kernel statistics.
   - GDN / KDA: the order-0 delta output norm keeps positive ε. Its low-order rows are read under
     `FIXED_EPS_PARTICLES` (finite, uncertified moments, screened by the paired variance per doubling of V, P151).

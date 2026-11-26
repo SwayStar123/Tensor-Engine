@@ -156,7 +156,7 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   The readout's rows outside the step residuals' span add $b_\perp=\frac{K-1-D}{2K}v\,\partial_c^2\|z\|^2$ ($z$ the
   readout's input, $v$ its entry variance, $D$ the step's distinct targets) at the model's own $n$, $K$: exactly 0
   behind an ε-free norm of uniform fixed gain, $(K-1-D)vn\eta^2/K$ for that norm's gain under sign, where it
-  dominates κ at $K\gtrsim n$ (`KAPPA_LIMIT_READOUT`, `_perp`).
+  dominates κ at $K\gtrsim n$ (`KAPPA_LIMIT_READOUT`, `_self_weight`).
 - *Theorem S's premise.* $\kappa_g/\kappa_h$ at init gives $c^*_{B,h}/c^*_{A,g}$ (with $e_h,\rho_h$) only under (Q)'s
   additive block risk (Proposition 1), a matched pair whose risks differ by a rate rescale alone (same $\mu,\nu$
   shapes, $\alpha$, $b$, $T$), and that rescale persisting: each group keeps its init alignment and preconditioner

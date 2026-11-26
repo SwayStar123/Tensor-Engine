@@ -96,13 +96,9 @@ def test_the_limit_bounds_the_executed_first_step_on_a_periodic_stream_and_an_in
     """On the periodic stream the executed first step (held-out loss on the drawn next tokens) at width ratio 16 lies
     within the limit's error bounds plus Z of its own standard errors, in a and kappa. Negative control: the limit
     under the same unigram laws with independent targets puts a outside that band. W sits behind the spherical
-    readout's norm: Adam at eps 0."""
+    readout's norm; Adam at eps 0."""
     probe = {**COVERED, "run": kappa.Run(eps=0.0)}
-    if optimizer is SGD:
-        (refused,) = first_steps(_model(_lookup_net(), SGD, BASE), SGD, **{**probe, "data": PERIODIC},
-                                 replicas=2, groups={"W"}).values()
-        assert "column response 1" in refused.reason, refused
-    for group in ("W", "unembed") if optimizer is ADAM else ("unembed",):     # disjoint seeds: independent estimates
+    for group in ("W", "unembed"):     # disjoint seeds: independent estimates
         found = _limit(optimizer, PERIODIC, group, probe=probe)
         independent = _limit(optimizer, _independent(PERIODIC), group, 2000, probe)
         run = executed(_model(_lookup_net(), optimizer, BASE, 16.0), optimizer, group, **{**probe, "data": PERIODIC},

@@ -9,17 +9,16 @@ virtual width) matches the executed E[b] (`kappa.executed`) within `bands.z` sta
 (the reading K - 1 - D), dropping b_perp and, at K = 8, a one-fixed-direction reading (K - 2) miss it. Calibrated on
 three further seed sets s = 1, 2, 3: engine replica seeds and executed seeds each offset by 100000 s (K = 8: 512
 replicas, 1024 executed seeds; else 96, 512); z = (executed - engine) / hypot of their se's, per set s = 1 / 2 / 3:
-  K = 8:   match -1.47 / -0.77 / -1.94, (K - 2) +6.3 / +7.0 / +5.9, in-span +43.5 / +44.0 / +43.2,
+  K = 8:   match -1.79 / -0.93 / -1.74, (K - 2) +5.6 / +6.6 / +5.6, in-span +43.2 / +44.0 / +42.9,
            none +52.9 / +53.7 / +53.0
-  K = 64:  match +0.00 / +0.30 / +1.00, (K - 2) +2.5 / +2.6 / +3.3, in-span +24.0 / +24.1 / +23.9,
+  K = 64:  match +0.17 / +0.38 / +0.82, (K - 2) +2.5 / +2.6 / +3.1, in-span +23.0 / +24.0 / +23.3,
            none +154.9 / +144.7 / +147.4
-  K = 512: match +0.71 / -0.49 / -0.55, (K - 2) +2.0 / +0.7 / +0.7, in-span +16.8 / +15.5 / +15.6,
+  K = 512: match +0.73 / -0.41 / -0.60, (K - 2) +2.0 / +0.8 / +0.6, in-span +16.6 / +15.5 / +15.0,
            none +648.6 / +632.4 / +652.1
 (keep K = 8's seeds and replicas: its (K - 2) margin over the band is about 2; (K - 2) is asserted at K = 8 only).
 
-Groups refused before the split are checked at K = 8 against the executed b: two reaching the sphere through mixed
-coordinates, each with a planted in-span term read on the tangent alone (zdot_j^2 for (1/2) d^2 z_j^2) that misses
-it, and the gain under a damped step.
+At K = 8 against the executed b: two groups reaching the sphere through mixed coordinates, each with a planted in-span
+term read on the tangent alone (zdot_j^2 for (1/2) d^2 z_j^2) that misses it, and the gain under a damped step.
 """
 import math
 from dataclasses import replace
@@ -38,7 +37,7 @@ from tests import bands
 pytestmark = pytest.mark.torch_threads(1)
 
 WIDTH = 32
-BATCH, SEQ = 4, 4       # 16 step rows: D <= 16, the previous R = D's miss resolved
+BATCH, SEQ = 4, 4       # 16 step rows: D <= 16
 SEEDS = 512             # executed seeds
 REPLICAS = 96           # engine replicas (`SMALL_K_*` at K = 8, where the one-direction reading is b_perp / 7)
 SMALL_K_REPLICAS, SMALL_K_SEEDS = 512, 1024
@@ -75,7 +74,7 @@ def _tangent(line, step: float, weight) -> float:
     ends = []
     for c in (step, -step):
         line.forward(c)
-        ends.append(line.held_input()[0])
+        ends.append(line.held_input())
     zdot = (ends[0] - ends[1]) / (2 * step)
     return line.squared(zdot * zdot * weight).mean().item()
 
@@ -92,10 +91,11 @@ def engine(m: GraphModel, group: str, settings: dict, replicas: int = REPLICAS, 
 
         def spy(line, step, weight):
             found = shipped(line, step, weight)
-            planted.append(_tangent(line, step, weight))
+            planted[-1] = _tangent(line, step, weight)
             return found
         monkeypatch.setattr(kappa, "_replica", spy)
     for seed in range(offset, offset + replicas):
+        planted.append(None)        # stays None for a replica `_run` returns without `_replica` (unread)
         gen = torch.Generator().manual_seed(seed)
         batches = [kappa.probe(m.graph, m.shape.base, settings["batch"], settings["seq_len"], data, gen)
                    for _ in range(2)]
@@ -106,7 +106,7 @@ def engine(m: GraphModel, group: str, settings: dict, replicas: int = REPLICAS, 
                                  torch.Generator())
         row, perp = replica.row.mean(0), [p.mean().item() for p in replica.perp]
         out.append(((4 * row[3] - row[1]).item() / 3, (4 * perp[1] - perp[0]) / 3, len(classes.labels),
-                    planted[-1] if planted else None))
+                    planted[-1]))
     return out
 
 
@@ -154,12 +154,12 @@ def test_the_calibration_sets_reproduce(k, s):
 
 
 def test_the_readout_itself_has_no_b_perp_and_a_group_behind_the_norm_matches_the_executed_b():
-    """out (z fixed: no tangent) has b_perp exactly 0 on every replica; W, behind the norm's sphere, reads only its
+    """out's step leaves z fixed (`kappa._moves_input`), so it reads no b_perp; W, behind the norm's sphere, reads only its
     in-span part (the out-of-span part sums to 0 on the sphere), and at K = 64 its engine E[b] matches the executed one
     within `bands.z` standard errors (out's executed b carries a finite-n excess that closes with width, findings
-    2026-11-19, so only its zero term is asserted)."""
+    2026-11-19, so only its absence is asserted)."""
     m = model(64)
-    assert all(perp == 0 for _, perp, _, _ in engine(m, "out", probe(64)))
+    assert not kappa._moves_input(m, "out", m.graph.tensors[m.graph.loss_inputs[0].name].producer)
     rows = engine(m, "W", probe(64))
     found = kappa.executed(m, ADAM, "W", **probe(64), seeds=range(SEEDS))
     b, b_se = mean_se([r[0] for r in rows])
@@ -193,8 +193,7 @@ def test_a_gain_mixed_along_a_fixed_head_axis_before_the_sphere_matches_the_exec
 
 
 def test_a_gain_behind_a_dense_mix_before_the_sphere_matches_the_executed_b(monkeypatch):
-    """A gain s, a dense n x n matrix, tanh and an eps-free norm (refused before the split as mixing coordinates): s's
-    tangent at z_j reads its own column through the matrix's Z-dot term. One step row of two positions keeps the
+    """A gain s, a dense n x n matrix, tanh and an eps-free norm, which mixes the coordinates: s's tangent at z_j reads its own column through the matrix's Z-dot term. One step row of two positions keeps the
     run's Z-dot regressions few for V = 128 particles (its particle bias: `KAPPA_PARTICLE_BIAS`). K = 8."""
     g = Graph()
     n = g.dim("hidden", width=1)
@@ -206,8 +205,7 @@ def test_a_gain_behind_a_dense_mix_before_the_sphere_matches_the_executed_b(monk
 
 
 def test_a_damped_gain_step_matches_the_executed_b():
-    """The norm gain at Adam's default eps (refused before the split: the damped step's zdot_j^2 reads |g_j|, so its
-    readout column): the split's E[b] matches the executed one within `bands.z` standard errors. K = 8 (the mean
+    """The norm gain at Adam's default eps (the damped step's zdot_j^2 reads |g_j|, so its readout column): the split's E[b] matches the executed one within `bands.z` standard errors. K = 8 (the mean
     reading v (K - 1) / K lies within the band too: the in-span covariance is below its resolution here)."""
     m, settings = model(8), probe(8, kappa.Run())
     b, b_se = mean_se([r[0] for r in engine(m, "norm", settings, 256)])

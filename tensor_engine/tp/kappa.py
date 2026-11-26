@@ -9,8 +9,7 @@ The readout is taken to its width limit before any particle (P115 §1, `KAPPA_LI
 the residual is r0 = 1/K - e_y and the Hessian H0 = I/K - 1 1^T/K^2, and b = fdot^T H0 fdot (the network-curvature term
 vanishes on theta0 + c u; decoupled decay's share r0^T (fddot - fddot_0) is measured, `_replica`), plus the finite-K
 self-terms b_perp, split exactly at the step residuals' span (`_self_weight`: the part outside it at its mean, the part
-inside read off the run's reduced rows). The
-class contractions are exact (r_c^T r_d = [c = d] - 1/K, r_c^T H0 r_d = ([c = d] - 1/K) / K); the held-out targets
+inside read off the run's reduced rows). The class contractions are exact (r_c^T r_d = [c = d] - 1/K, r_c^T H0 r_d = ([c = d] - 1/K) / K); the held-out targets
 are integrated over a law's targets, or are a stream's actual next tokens (`DataLaw.stream`: the targets the inputs
 shifted, so dependent on them; its replicas post-stratified, `_pooled`). A run carries no K-sized
 array: its readout writes a reduced class space (`_classes`) on which every hidden backward is exact. Under a step
@@ -287,9 +286,10 @@ def _reclassed(graph, readout: Op, classes: int) -> tuple:
 
 
 def _moves_input(model, group: str, op: Op) -> bool:
-    """Whether ``group``'s step moves the readout ``op``'s input z (its b_perp, `_self_weight`, is 0 where it does not:
-    the readout's own step's finite-n excess is dropped, `KAPPA_LIMIT_READOUT`)."""
-    return group in upstream_params([op.inputs[0]])
+    """Whether ``group``'s step moves the readout ``op``'s input z under a drawn readout: b_perp (`_self_weight`) is 0
+    where it does not (a zero readout has no self-terms; the readout's own step's finite-n excess is dropped,
+    `KAPPA_LIMIT_READOUT`)."""
+    return not op.param.zero_init and group in upstream_params([op.inputs[0]])
 
 
 def _self_weight(model, op: Op, line: _Line) -> torch.Tensor:
@@ -304,6 +304,7 @@ def _self_weight(model, op: Op, line: _Line) -> torch.Tensor:
     classes, limit, key = line.readout.classes, line.limit, line.readout.key
     node = limit.params[key]
     run = line.readout.op
+    # the draw's std: base value x init (multiplier folded in), as `LimitModel._init` draws a one-sided matrix
     rows = dense(limit.param_init[key].coef(limit.init[run.param.name].exp)) / stored_std(run, limit.ctx)
     names = [d.name for d in node.axes]
     rows = rows.permute(*(names.index(d.name) for d in line._input().axes[2:]),
@@ -575,14 +576,18 @@ class _Line:
         r = self.readout
         return self.limit.values[self.limit._key(r.op.inputs[0], r.layer, None)]
 
-    def held_input(self) -> tuple[torch.Tensor, torch.Tensor]:
-        """The held-out rows of the readout's input z at the last forward (0 where z is) and their rounding estimate
-        (`KAPPA_ROUNDING_ESTIMATE`)."""
+    def held_input(self) -> torch.Tensor:
+        """The held-out rows of the readout's input z at the last forward (0 where z is)."""
         coef = self._input().value.coef(0)
-        if coef is None:
-            return (torch.zeros((), dtype=self.limit.dtype),) * 2
-        z = coef[self.held:].clone()
-        return z, ROUNDING * z.abs().flatten(2).amax(2).reshape(*z.shape[:2], *[1] * (z.dim() - 2)).expand_as(z)
+        return torch.zeros((), dtype=self.limit.dtype) if coef is None else coef[self.held:].clone()
+
+    def curve(self, weight: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Per held-out row G = sum_j weight_j z_j^2 (`squared`) at the last forward, and its own sum's rounding share
+        (`KAPPA_ROUNDING_ESTIMATE`): b_perp is G''(0) / 2 (`_replica`)."""
+        z = self.held_input()
+        if not z.dim():
+            return z, z
+        return self.squared(weight * z * z), ROUNDING * self.squared(weight.abs() * z * z)
 
     def squared(self, x: torch.Tensor) -> torch.Tensor:
         """sum_j x_j / n of entrywise products x (e.g. z^2) of held-out rows laid out as the readout's input
@@ -821,8 +826,8 @@ def _replica(line: _Line, step: float, weight: torch.Tensor | None) -> _Replica:
     mean, b of their product (`_Classes`), after checking that the forward at c = 0 gives the init (vanishing) logits;
     under decoupled decay b adds the decay's own logit curvature r0^T (fddot - fddot_0) (`KAPPA_LIMIT_READOUT`;
     fddot_0 on theta0 + c u, both by second differences: -2 lambda a behind a scale-invariant map, b_0 - 2 lambda a);
-    b adds b_perp = sum_j (1/2) d^2/dc^2 z_j^2 ``weight``_j (`_self_weight`; None: z unmoved, b_perp 0), each z_j^2 by
-    its second difference, exact where z is affine in c (the readout's input, `_Line.squared`). Each stencil's
+    b adds b_perp = G''(0) / 2, G = sum_j ``weight``_j z_j^2 per row (`_self_weight`, `_Line.curve`; None: z unmoved,
+    b_perp 0), by its second difference. Each stencil's
     rounding is estimated (`KAPPA_ROUNDING_ESTIMATE`): per entry the larger of the final readout's share and
     sqrt(2) / 2c times the larger of the logits' ECnoise level (`_noise`) and their running error (`_Line.running`),
     both read at h (after every stencil forward: the running error's backward reads nothing a stencil does) and reused
@@ -833,22 +838,23 @@ def _replica(line: _Line, step: float, weight: torch.Tensor | None) -> _Replica:
     if _rms(line.forward(0.0)) > 0:
         raise LimitRefusal("the forward at the init parameters does not reproduce the init logits (a random op draws "
                        "afresh): the loss is not a smooth function of c")
-    z0, ez0 = line.held_input() if weight is not None else (0.0, 0.0)
+    read = None if weight is None else (lambda: line.curve(weight)[0])
+    g0, eg0 = (0.0, 0.0) if weight is None else line.curve(weight)
     beta, beta_rounding = line.update_part()
     decaying = any(line.decay.values())
     stencils, reach = [], 0.0
     for c in (step, step / 2):
-        (plus, r_plus, e_plus, (z_plus, ez_plus)), (minus, r_minus, e_minus, (z_minus, ez_minus)) = [
-            (*_admissible(line, s), line.resolution(), line.held_input() if weight is not None else (0.0, 0.0))
+        (plus, r_plus, e_plus, (g_plus, eg_plus)), (minus, r_minus, e_minus, (g_minus, eg_minus)) = [
+            (*_admissible(line, s), line.resolution(), (0.0, 0.0) if weight is None else line.curve(weight))
             for s in (c, -c)]
         if c == step:
-            noise, noise_z = _noise(line, c, plus - minus, None if weight is None else z_plus - z_minus)
+            noise, noise_g = _noise(line, c, plus - minus, None if read is None else (read, g_plus - g_minus))
         bent, e_bent = plus + minus, e_plus + e_minus      # f(c) + f(-c), f(0) = 0: the second difference's
         if decaying:
             for s in (c, -c):
                 undecayed, r_s = _admissible(line, s, decayed=False)
                 bent, e_bent, reach = bent - undecayed, e_bent + line.resolution(), max(reach, r_s)
-        stencils.append((c, plus - minus, e_plus + e_minus, ((z_plus, ez_plus), (z_minus, ez_minus)), bent, e_bent))
+        stencils.append((c, plus - minus, e_plus + e_minus, ((g_plus, eg_plus), (g_minus, eg_minus)), bent, e_bent))
         reach = max(reach, r_plus, r_minus)
     noise = max(noise, line.running(step))
     row, rounding, perps = [], [], []
@@ -868,14 +874,12 @@ def _replica(line: _Line, step: float, weight: torch.Tensor | None) -> _Replica:
             rounding[-1] = rounding[-1] + _first_order(lambda d: classes.gain(d.mean(0), zero), (bend,), (e_bend,), 1)
         if weight is None:
             perps.append(torch.zeros((), dtype=limit.dtype))
-        else:           # |(z + d)^2 - z^2| <= 2 |z| e + e^2 at each end, |d| <= e: exact, no difference
-            terms = [(z, torch.clamp(ez, min=noise_z), w) for (z, ez), w in zip(((z0, ez0), *ends), (-2, 1, 1))]
-            curved = sum(w * z * z for z, _, w in terms) / (2 * c ** 2)
-            e_curved = sum(abs(w) * (2 * z.abs() * ez + ez * ez) for z, ez, w in terms) / (2 * c ** 2)
-            _resolved(curved, e_curved, c, "readout input")
-            perps.append(line.squared(curved * weight))
+        else:           # G(c) + G(-c) - 2 G(0) over 2c^2, each end's estimate at least G's noise level
+            terms = [(g, torch.clamp(e_g, min=noise_g), w) for (g, e_g), w in zip(((g0, eg0), *ends), (-2, 1, 1))]
+            perps.append(sum(w * g for g, _, w in terms) / (2 * c ** 2))
+            e_perp = sum(abs(w) * e_g for _, e_g, w in terms) / (2 * c ** 2)       # b's: a sphere's b_perp may be ~0
             row[-1] = row[-1] + perps[-1]
-            rounding[-1] = rounding[-1] + line.squared(e_curved * weight.abs())
+            rounding[-1] = rounding[-1] + e_perp
     unreached = take_unreached()
     if unreached:
         raise LimitRefusal("; ".join(f"a damping regime starts only beyond width ratio {x:g}" for x in unreached))
@@ -883,8 +887,9 @@ def _replica(line: _Line, step: float, weight: torch.Tensor | None) -> _Replica:
                     step, reach, tuple(perps))
 
 
-def _noise(line: _Line, c: float, change: torch.Tensor, input_change: torch.Tensor | None) -> tuple[float, float]:
-    """The computed held-out logits' (and, given the readout input's stencil ``input_change``, its) noise level near c,
+def _noise(line: _Line, c: float, change: torch.Tensor, curve=None) -> tuple[float, float]:
+    """The computed held-out logits' (and, given ``curve`` = (a reading of the last forward, its stencil change), that
+    reading's: `_Line.curve`) noise level near c,
     by ECnoise (Moré and Wild 2011): from the order-k differences of the forward at c (1 + j `NOISE_STEP`), j = 0..k
     (k = `NOISE_ORDER`; k + 1 forwards), sqrt(gamma_k mean (Delta^k)^2), gamma_k = (k!)^2 / (2k)!, pooled over the
     entries (an RMS floor, not each entry's): an estimate derived from ECnoise at a fixed order, the smooth part's
@@ -894,8 +899,8 @@ def _noise(line: _Line, c: float, change: torch.Tensor, input_change: torch.Tens
     logits, inputs = [], []
     for j in range(NOISE_ORDER + 1):
         logits.append(line.forward(c * (1 + j * NOISE_STEP)))
-        if input_change is not None:
-            inputs.append(line.held_input()[0])
+        if curve is not None:
+            inputs.append(curve[0]())
 
     def level(values, change, what) -> float:
         d = torch.stack(values)
@@ -905,8 +910,8 @@ def _noise(line: _Line, c: float, change: torch.Tensor, input_change: torch.Tens
         for _ in range(NOISE_ORDER):
             d = d[1:] - d[:-1]
         return math.sqrt(math.factorial(NOISE_ORDER) ** 2 / math.factorial(2 * NOISE_ORDER) * d.pow(2).mean().item())
-    z = 0.0 if input_change is None else level(inputs, input_change, "readout input")
-    return level(logits, change, "logits"), z
+    read = 0.0 if curve is None else level(inputs, curve[1], "readout input's square")
+    return level(logits, change, "logits"), read
 
 
 def _resolved(x: torch.Tensor, e: torch.Tensor, c: float, what: str) -> None:

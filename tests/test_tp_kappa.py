@@ -591,14 +591,16 @@ def _cancelling(offset: float | None) -> Graph:
     "#446: the 100 sqrt(N) band was measured on one draw; present_ids keys each id column's draw, and at 1e8 the "
     "estimate is 2104x its move. Over seeds 0-9 the ratio reaches 29165 here and the move is exactly 0 on master "
     "at seeds 1-9 (0 < m fails): the band is not a property of the estimate"))), 1e10, 1e12, 1e13, 1e14, 1e16])
-def test_the_rounding_estimate_sees_an_upstream_cancellation_or_refuses_it(offset):
+def test_the_rounding_estimate_sees_an_upstream_cancellation_or_refuses_it(offset, monkeypatch):
     """`KAPPA_ROUNDING_ESTIMATE` sees the whole forward: through relu(u + offset) - offset the replica at the clean
     model's step moves a and b off the clean ones, and each estimate covers that move within 100 sqrt(N) times
     (measured 64-1040 at N ~ 290: sqrt(N) from the running error's per-entry reading of row-local rounding,
     `_Line.running`, the 100 from first-order worst-case sums over a node's entries; the final
     readout's 1e-10 share alone was 70-170 times below it at 1e8); from 1e12 the stencil no longer resolves the logits'
     change (the noise against `RESOLUTION`, or from 1e14 a window held in one rounding cell, ECnoise's blind spot) and
-    refuses. Control: the clean model passes with estimates below 1e-8 of a and b."""
+    refuses. Control: the clean model passes with estimates below 1e-8 of a and b. The logits' estimate alone: b_perp's
+    second difference (`_Line.curve`, its own sum's share) is stubbed off (`kappa._moves_input`)."""
+    monkeypatch.setattr(kappa, "_moves_input", lambda *args: False)
     probe = (ADAM, *(PROBE[k] for k in ("betas", "batch", "seq_len", "data", "run")), 8, 0)
     clean, _, _ = kappa._seed_row(_model(_cancelling(None), ADAM, MLP_BASE), "W", *probe, None)
     assert all(0 < r < 1e-8 * abs(x) for r, x in zip(clean.rounding.mean(0).tolist(), clean.row.mean(0).tolist())), clean
@@ -623,6 +625,7 @@ def test_a_branch_rounded_away_behind_a_skip_is_seen_by_the_running_error_and_re
     `RESOLUTION` of the stencil's change, below 1e-9 of it without the branch) and the stencil refuses, by the running
     error alone where ECnoise is silenced (here the sum's 2^-4 steps also freeze its window). Control: without the
     branch it passes."""
+    monkeypatch.setattr(kappa, "_moves_input", lambda *args: False)     # the logits' estimate alone
     def skip(offset):
         g = Graph()
         n = g.dim("hidden", width=1)
@@ -658,6 +661,7 @@ def test_a_straight_through_branch_rounded_away_is_seen_through_its_detach_and_r
     (`Tape.through_detach`), so with ECnoise enabled the stencil refuses. With the detach cutting the rounding pass too,
     nothing refuses and the row is the clean model's to the bit, though the true slope along Z is twice it. Control:
     without the branch it passes, its running error below 1e-9 of the stencil's change."""
+    monkeypatch.setattr(kappa, "_moves_input", lambda *args: False)     # the logits' estimate alone
     def straight_through(offset):
         g = Graph()
         x, n = g.input("x", g.dim("in")), g.dim("hidden", width=1)
@@ -1096,14 +1100,14 @@ def test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_off_its_radial
     assert _not_crossing(found["W_v"]) and _not_crossing(found["W_out"]), (found["W_v"], found["W_out"])
 
 
-def test_the_value_path_behind_a_scan_and_a_regroup_refuses_b_perp_and_the_query_path_is_eps_dominated():
-    """W_v reaches the readout's sphere through the delta-rule scan and the head merge, which `kappa._mixed` does not
-    read as coordinatewise (no coordinate-locality rule for either): its sphere zero is not derived, so refused. W_q's
-    executed kappa, refused in the limit, scatters over 10 times as widely at eps 1e-12 as at 1e-3 (its b reads the
-    eps-scale rows: 1250 +- 1180 against 13 +- 52)."""
+def test_the_value_path_behind_a_scan_and_a_regroup_is_estimated_and_the_query_path_is_eps_dominated():
+    """W_v reaches the readout's sphere through the delta-rule scan and the head merge, which mix coordinates: its
+    b_perp is the in-span part read off the run's rows (`kappa._self_weight`), so it is estimated (unbounded at two
+    replicas). W_q's executed kappa, refused in the limit, scatters over 10 times as widely at eps 1e-12 as at 1e-3
+    (its b reads the eps-scale rows: 1250 +- 1180 against 13 +- 52)."""
     found = first_steps(_model(_delta_readout(), ADAM, DELTA_BASE), ADAM, **PROBE, replicas=2, virtual=16,
                         groups={"W_v"})["W_v"]
-    assert "but merge mixes its input's coordinates along hv" in found.reason, found
+    assert isinstance(found, kappa.Unbounded), found
     tail, smooth = (executed(_model(_delta_readout(eps), ADAM, DELTA_BASE), ADAM, "W_q", **PROBE, seeds=range(SEEDS))
                     for eps in (1e-12, 1e-3))
     assert tail.se > 10 * smooth.se, (tail, smooth)
@@ -1149,7 +1153,7 @@ def test_a_step_moving_sub_eps_particles_at_order_0_is_not_refused_for_them(virt
 
 def test_the_query_path_over_sub_eps_particles_is_not_refused_by_the_tail_guard():
     """At eps `SUB_EPS` (order 0: the limit keeps it) W_q is no longer refused by the tail guard, but its kappa stays
-    undetermined (here by the scan's unread coordinates, `kappa._mixed`, or its step past sub-eps heads' singularity)."""
+    undetermined (here by its step past sub-eps heads' singularity, or its bound at two replicas)."""
     query = first_steps(_model(_delta_readout(SUB_EPS), ADAM, DELTA_BASE), ADAM, **PROBE, replicas=2, virtual=16,
                         groups={"W_q"})["W_q"]
     assert not isinstance(query, FirstStep) and "E ||x||^-2" not in query.reason, query
@@ -1532,7 +1536,7 @@ def test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_e
         u, w = torch.rand(2, generator=torch.Generator().manual_seed(seed + virtual), dtype=torch.float64).tolist()
         a, b, h = 1 + 0.3 * u, 2 + 0.5 * w, 0.3
         row = torch.tensor([[a + 3 * h * h, b + 5 * h * h, a + 0.75 * h * h, b + 1.25 * h * h]], dtype=torch.float64)
-        return kappa._Replica(row, torch.zeros_like(row), stated, h, 0.0, (0.0, 0.0), (0.0, 0.0))
+        return kappa._Replica(row, torch.zeros_like(row), stated, h, 0.0, (0.0, 0.0))
 
     def screen(x):
         screened.append(x)
@@ -1589,9 +1593,9 @@ def test_the_limit_readout_reduces_classes_across_the_old_particle_cutoff():
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
 def test_a_run_at_a_full_vocabulary_holds_no_class_sized_array(optimizer):
-    """K = 50304 classes on the MLP: a stepped run's readout writes the reduced class space (2 rows integrated under
-    SGD, the step's D <= 32 target classes plus the rest under Adam), so no parameter, activation or reduced logit has
-    an axis of K entries."""
+    """K = 50304 classes on the MLP: a stepped run's readout writes the reduced class space (W_h moves the readout's
+    input, so its b_perp reads the step's D <= 32 target classes plus the rest under either step), so no parameter,
+    activation or reduced logit has an axis of K entries."""
     k = 50304
     model = _model(mlp(), optimizer, {**MLP_BASE, "out": k})
     data = DataLaw.zipf(k)
@@ -1599,7 +1603,7 @@ def test_a_run_at_a_full_vocabulary_holds_no_class_sized_array(optimizer):
     batches = [kappa.probe(model.graph, model.shape.base, BATCH, SEQ, data, gen) for _ in range(2)]
     rules = {n: r if n == "W_h" else replace(r, lr=None) for n, r in model.rules.items()}
     line = kappa._stepped(model, "W_h", rules, optimizer, DEFAULT_BETAS, 4, 0, data, *batches, kappa.Run())
-    classes = 2 if optimizer is SGD else len(torch.unique(batches[0][1])) + 1
+    classes = len(torch.unique(batches[0][1])) + 1
     shapes = [n.shape for n in line.limit.params.values() if hasattr(n, "shape")]
     shapes += [n.shape for n in line.limit.values.values()]
     assert shapes and max(max(s, default=0) for s in shapes) < k
