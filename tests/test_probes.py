@@ -23,6 +23,7 @@ from tensor_engine.probes import (
     soap_rotated_spread,
 )
 from tensor_engine.torch_optim import EngineOptimizer
+from tests import bands
 
 
 def _z(comparisons: int) -> float:
@@ -353,7 +354,7 @@ def test_sign_transform_states_gaussian_coherence_assumption():
     assert Elementwise().assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
 
 
-STATES, WIDTHS, MIX = 512, 3, 0.1
+STATES, MIX = 512, 0.1
 RESOLUTION = 0.35       # the relative error the incoherent response's band must resolve (its 1 / width, against 0.2)
 
 
@@ -383,12 +384,12 @@ def test_optimizer_response_detects_nonlinear_rademacher_incoherence(width):
     gradient_ms = 1 + (4 + 2 * MIX ** 2) / (1 + MIX ** 2)
     # allowance: the ratio's second-order bias, a's overlap with the gradient having variance (gradient_ms - 1) / width
     finite_width = (gradient_ms - 1) / width / gradient_ms
-    band = _z(2 * WIDTHS) * overlaps.std() / math.sqrt(STATES)
+    band = bands.mean(overlaps.numpy(), tests=2)
     assert abs(covariance_prediction - 1 / gradient_ms) < finite_width + band
     # the response is the mean over states of each state's response: its standard error from their spread
     each = torch.tensor([float(optimizer_response_fraction([state], Elementwise(), betas=(0.0, 0.0), eps=0.0))
                          for state in states], dtype=torch.float64)
-    response_band = _z(2 * WIDTHS) * float(each.std()) / math.sqrt(STATES)
+    response_band = bands.mean(each.numpy(), tests=2)
     assert response_band < RESOLUTION / width, (response_band, width)
     assert abs(response - 1 / width) < response_band
     # the gate fires on a linear update, whose response is the covariance prediction

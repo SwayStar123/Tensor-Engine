@@ -14,6 +14,7 @@ from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import ERROR_RATE
+from tests import bands
 
 
 def _stack(depth: Mono) -> Graph:
@@ -192,7 +193,7 @@ def test_a_bias_declared_random_starts_random_at_its_rule_scale():
         d = derive_for(g, ADAM)
         rules = parameterize(d, ADAM)
         torch.manual_seed(0)
-        model = GraphModel(g, d, rules, Shape({"in": 16, "hidden": 256, "out": 8}, {"width": 1.0}, {}))
+        model = GraphModel(g, d, rules, Shape({"in": 16, "hidden": 256, "out": 256}, {"width": 1.0}, {}))
         biases = [(name, p) for name, p in model.params.items() if not g.params[name.rsplit("__", 1)[0]].is_matrix]
         assert biases
         for name, p in biases:
@@ -200,7 +201,8 @@ def test_a_bias_declared_random_starts_random_at_its_rule_scale():
             if zero:
                 assert torch.count_nonzero(p) == 0
             else:
-                assert p.std().item() == pytest.approx(rule.init_std.value({"width": 1.0}), rel=0.3)
+                low, high = bands.std_ratio(p.numel(), tests=len(biases))
+                assert low <= p.std().item() / rule.init_std.value({"width": 1.0}) <= high, name
 
 
 _SEQ, _BATCH, _INITS = 4, 4, 300
@@ -290,8 +292,10 @@ def test_a_random_bias_enters_the_first_step_forward_statistics():
         across = stat.rho if stat.rho_across is None else stat.rho_across
         _assert_within_sampling(measured[name], (ms, stat.rho * ms, across * ms), name)
     assert np.array_equal(forward["b0"][0].uses.within, np.ones((_SEQ, _SEQ)))
-    for name in ("b", "b0"):            # its stored init std (a sphere's radius); 64 drawn entries: 9% sampling error
-        assert model.params[f"{name}__0"].std().item() == pytest.approx(steps.params[(name, 0)].law.stored_std, rel=0.3)
+    for name in ("b", "b0"):            # its stored init std (a sphere's radius), read from its drawn entries
+        drawn = model.params[f"{name}__0"]
+        low, high = bands.std_ratio(drawn.numel(), tests=2)
+        assert low <= drawn.std().item() / steps.params[(name, 0)].law.stored_std <= high, name
 
 
 def test_a_zero_init_bias_leaves_the_statistics_unchanged():

@@ -23,6 +23,7 @@ from tensor_engine.claims import (LINEAR_INIT_FORWARD, MLP_GAUSSIAN_PROCESS_LIMI
                                   NETSOR_MASTER_THEOREM)
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.primitives.linear import read_fans
+from tests import bands
 from tests.patching import patch_claim
 from tests.quadrature import gauss_avg
 
@@ -138,9 +139,8 @@ def test_layer_concentration_numeric():
     v = sigma ** 2 * a.pow(2).mean().item()
     ms = h.pow(2).mean(-1)
     mean, second = ms.mean().item(), (ms - v).pow(2).mean().item()
-    se = ms.std().item() / math.sqrt(samples)
-    assert abs(mean - v) < 5 * se
-    assert abs(second / (2 * v ** 2 / m) - 1) < 0.03
+    assert abs(mean - v) < bands.gaussian_mean(samples, v * math.sqrt(2 / m), tests=2)    # ms / v: chi^2_m / m
+    assert abs(second / (2 * v ** 2 / m) - 1) < bands.second_moment_rel(samples, 3 + 12 / m, tests=2)
 
 
 _NUMPY_ACT = {"relu": lambda z: np.maximum(z, 0.0), "tanh": np.tanh}
