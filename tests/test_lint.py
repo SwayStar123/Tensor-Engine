@@ -985,6 +985,7 @@ def _unscaled(mid):
 
 @pytest.mark.parametrize("mid, where, law, params", [
     (lambda w: nn.LayerNorm(w, eps=1.0 / w), "mid.eps", "width^-1", ("mid.weight",)),
+    # a slope off leaky_relu's default 0.01 at the base: at the default the base build selects no option
     (lambda w: Act(0.02 * w / 4), "leaky_relu negative_slope", "width^1", ("fc.weight",)),
     (lambda w: nn.LeakyReLU(0.02 * w / 4), "mid negative_slope", "width^1", ("fc.weight",)),
     # an integer scalar equal to the width at every build is no extent: no shape consumes it
@@ -996,8 +997,7 @@ def test_size_dependent_forward_scalar_is_flagged(mid, where, law, params):
     (record,) = traced.unscaled
     assert record.where == where and dict(record.law.exponents) == {"width": Fraction(law.split("^")[1])}
     assert finding.params == params
-    assert f"a power law {law}, but a rule reads it off the base build only" in finding.reason
-    assert f"the graph holds {record.law.values[0]!r} at every size" in finding.reason
+    assert f"a power law {law}, but the graph holds {record.law.values[0]!r} at every size" in finding.reason
     assert "the derivation holds the base value while the forward (and setup's target check) follows the law" \
         in finding.scaling
 

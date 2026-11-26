@@ -437,8 +437,8 @@ def _size_scalars(model, graph) -> list[Finding]:
         values = ", ".join(map(repr, u.law.values))
         found.append(Finding(
             "size_scalar", nearest_params(graph, *u.tensors),
-            f"the forward reads {u.where} = {values} over the probe builds, a power law {law}, but a rule reads it off "
-            f"the base build only: the graph holds {u.law.values[0]!r} at every size",
+            f"the forward reads {u.where} = {values} over the probe builds, a power law {law}, but the graph holds "
+            f"{u.law.values[0]!r} at every size",
             "the derivation holds the base value while the forward (and setup's target check) follows the law: off "
             "the base, the coefficients are for a different function",
             "hold it fixed across builds (e.g. a constant eps or slope), or write its size dependence as an operation "
