@@ -200,11 +200,14 @@ def _arithmetic(digits: int) -> Arithmetic:
 
 
 def _precisions():
+    """START digits, doubled while at most CAP: a caller still undecided after the last refuses (`UNDECIDED`)."""
     digits = START
     while digits <= CAP:
         yield _arithmetic(digits)
         digits *= 2
-    raise ValueError(f"undecided at precision {digits // 2} digits")
+
+
+UNDECIDED = f"undecided at precision {START << (CAP // START).bit_length() - 1} digits"    # the last tried
 
 
 def _same(below: float, above: float) -> bool:
@@ -240,6 +243,7 @@ def nearest(value: Callable[[Arithmetic], Interval],
                 if abs(middle) == BEYOND - Fraction(2) ** 970:     # the overflow threshold rounds half-even to inf
                     raise ValueError("the value exceeds the float range")
                 return float(middle)
+    raise ValueError(UNDECIDED)
 
 
 def _toward(x, up: bool) -> float:
@@ -268,6 +272,7 @@ def directed(value: Callable[[Arithmetic], Interval], up: bool,
         if (is_value is not None and ends[1] == math.nextafter(ends[0], math.inf) and low <= candidate <= high
                 and is_value(Fraction(candidate))):
             return candidate
+    raise ValueError(UNDECIDED)
 
 
 Term = tuple[Fraction, Fraction]      # (x, g): the factor x^g, x > 0
@@ -358,6 +363,8 @@ def _floor(terms: list[Term]) -> int:
         below, above = math.floor(low) - 1, math.floor(high) + 1       # value >= below (or below < 1), value < above
         if above - below <= 4:
             break
+    else:
+        raise ValueError(UNDECIDED)
     while above - below > 1:
         middle = (below + above) // 2
         if middle <= 0 or sign_of_log([*terms, (Fraction(middle), Fraction(-1))]) >= 0:
@@ -404,3 +411,4 @@ def sign(value: Callable[[Arithmetic], Interval]) -> int:
         low, high = value(a)
         if low > 0 or high < 0:
             return 1 if low > 0 else -1
+    raise ValueError(UNDECIDED)

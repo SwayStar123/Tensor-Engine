@@ -1,7 +1,8 @@
 """Which derived exponents are one-sided bounds along an axis, on which side, and what each rests on.
 
 A derived exponent is a two-sided prediction unless the rule that produced it took a bound the derivation does not
-claim attained. Four such places, all read from the derivation's structure:
+claim attained, or a measurement pooling a row's block copies reads more than its representative block. Four such
+places, and a first step's unbuilt alignment, all read from the derivation's structure:
   * an unattained claim (`Claim.unattained`): a change resting on it above its attained part
     (`Derivation.attained_delta`) and a gradient no attained backward path reaches at its order
     (`Derivation.unattained_grads`) are upper bounds, the gradient only along the axes on which its reading is the
@@ -13,6 +14,10 @@ claim attained. Four such places, all read from the derivation's structure:
     broadcast copies x the layers a depth-tied one runs in, a rank-one gradient): where its rank-one total gain
     differs from its resolved gain it moves above or below its rule by that ratio; its output's change and every
     change downstream are lower or upper bounds respectively;
+  * an early read: along an axis a depth stack grows on, a read of it at block l is its state over l, so the forward of
+    a read in the stack's repeated block and of what carries its scale there (up to a normaliser) is the
+    representative block's (l = L) and the copies pooled over the blocks are at least it: a lower bound
+    (`depth_stack.EARLY_READS`). A read run once after the stack is two-sided;
   * a first step's unbuilt activation alignment: a contraction reads its change aligned through its own output's
     gradient (dq ~ sum_k dS k); where that gradient is below its steady order at step 1, the first step has not built
     the alignment, so a change that re-reading only those contractions independently puts lower (their term leads it)
@@ -20,6 +25,7 @@ claim attained. Four such places, all read from the derivation's structure:
 """
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -28,11 +34,11 @@ from .assumptions import ACTIVATION_ALIGNMENT, GROWN_MAP_ATTAINMENT, Coherence, 
 from .errors import REFUSALS, DerivationError, UnsupportedMeasurementError
 from .exponents import ONE, Mono, mono_max
 from .primitives.base import use_positions
+from .provenance import change_coherence
 from .readings import reading, step_one_orders
 from .rules import Channel, gradient_common, update_gains
 from .sde import Undetermined
-from .provenance import change_coherence
-from .solve import unattained_below
+from .solve import _history_reads, unattained_below
 
 UPPER, LOWER = "upper", "lower"     # the measured slope may fall below / rise above the exponent
 UNDETERMINED = "undetermined"       # its sides cannot be read: the check is undetermined, ``why`` its reason
@@ -44,17 +50,23 @@ class Bound:
     why: str
     stated: Stated | None = None    # the assumption whose failure the open side allows
     floor: Mono | None = None       # an UPPER bound's attained part, its rest shown smaller: a lower bound (or None)
+    slack: float = 0.0              # a measured excess's reach past the closed side, beyond the allowance
 
 
-def bounds(d, grads, axis: str, first_step, source=None, stepped=None) -> dict[tuple[str, str], Bound]:
+def bounds(d, grads, axis: str, first_step, pooled: Collection | None = None, source=None,
+           stepped=None) -> dict[tuple[str, str], Bound]:
     """(quantity, name) -> its `Bound` along ``axis``: the exponents that are one-sided there, changes of ``d`` (at a
     first step its step-1 reading, `validate.first_step_reading`) and gradients of ``grads`` (``d`` at the gradient
     scale compared). ``first_step``: the executed optimizer where the update compared is the first (None: a later
-    one). ``source``: the model's derivation whose step-1 gradient orders `_unbuilt` reads (default ``d``);
-    ``stepped``: the executed optimizer where the update compared is step 1 at any counts (default ``first_step``:
-    `validate.Executed.stepped`)."""
+    one). ``pooled``: the measured rows pooling copies whose count grows along ``axis`` (`Executed.varying`), the only
+    ones an early read lifts; None: the derivation's rows, unmeasured. ``source``: the model's derivation whose step-1
+    gradient orders `_unbuilt` reads (default ``d``); ``stepped``: the executed optimizer where the update compared is
+    step 1 at any counts (default ``first_step``: `validate.Executed.stepped`)."""
     found: dict[tuple[str, str], Bound] = {}
-    for more in (_gradients(grads, axis), _depth_sums(d, axis), _unattained(d, axis),
+    reads = _early_reads(d.graph, axis)
+    if pooled is not None:
+        reads = {key: bound for key, bound in reads.items() if key in pooled}
+    for more in (_gradients(grads, axis), _depth_sums(d, axis), _unattained(d, axis), reads,
                  _rank_one_lift(d, axis, first_step) if first_step is not None else {}):
         for key, bound in more.items():
             found[key] = _merged(key, found[key], bound) if key in found else bound
@@ -79,11 +91,11 @@ def _merged(key, a: Bound, b: Bound, axis: str | None = None) -> Bound:
     stated = a.stated if a.stated is not None else b.stated
     if axis is not None:
         floor = None if None in (a.floor, b.floor) else min(a.floor, b.floor, key=lambda f: f.get(axis))
-        return Bound(a.side, f"{a.why}; {b.why}", stated, floor)
+        return Bound(a.side, f"{a.why}; {b.why}", stated, floor, a.slack + b.slack)
     for field in ("stated", "floor"):
         if None not in (getattr(a, field), getattr(b, field)) and getattr(a, field) != getattr(b, field):
             raise DerivationError(f"{key}: two {field}s ({getattr(a, field)}; {getattr(b, field)})")
-    return Bound(a.side, f"{a.why}; {b.why}", stated, a.floor if a.floor is not None else b.floor)
+    return Bound(a.side, f"{a.why}; {b.why}", stated, a.floor if a.floor is not None else b.floor, a.slack + b.slack)
 
 
 def _aligned_contractions(d) -> list[str]:
@@ -212,6 +224,31 @@ def _depth_sums(d, axis: str) -> dict[tuple[str, str], Bound]:
                 UPPER, "the stream's change is its blocks' grown channel summed aligned over depth (`rules."
                        "depth_coherence`), the triangle inequality's bound", GROWN_MAP_ATTAINMENT)
     return out
+
+
+def _early_reads(graph, axis: str) -> dict[tuple[str, str], Bound]:
+    """The forward rows pooling a depth stack's early reads along ``axis``: a read of a stack growing along it inside
+    the stack's repeated block (`roles.blocks`), and every tensor of a repeated block whose output rises with an input
+    that does (`Primitive.rescaling`: the slot's degree, summed over the slots a tie moves with it, is positive; a
+    normaliser's 0 or a denominator's negative degree stops it). A read run once outside its block (a final read) has
+    no early copies: two-sided. A sum's other addend may lead: the row is then still at least the prediction, only less
+    sharply checked."""
+    pooled = roles.containing(graph)
+    carried = {op.output.name for op, _, start in _history_reads(graph)
+               if start.output.name in pooled.get(id(op), ()) and primitives.of(start).stream_depth(start).get(axis) > 0}
+    for op in graph.ops:
+        rule = primitives.of(op).rescaling(op)
+        if id(op) in pooled and any(t.name in carried and _joint_degree(rule, i) > 0 for i, t in enumerate(op.inputs)):
+            carried.add(op.output.name)
+    why = ("a read of a depth stack at block l is its state over l (`depth_stack.EARLY_READS`): the row is the "
+           "representative block's, the copies pooled over the blocks at least it")
+    return {("forward", name): Bound(LOWER, why) for name in carried}
+
+
+def _joint_degree(rule, slot) -> Fraction:
+    """The output's degree when ``slot`` is rescaled with every slot a tie moves along with it."""
+    moved = {slot} | {s for tie in rule.ties if tie.get(slot) for s, x in tie.items() if x}
+    return sum((rule.degrees.get(s, 0) for s in moved), Fraction(0))
 
 
 def forward_reach(graph, marks) -> dict[str, tuple]:

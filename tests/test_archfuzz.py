@@ -47,14 +47,14 @@ def _held_slope(error: float, seeds: int = gate.CONFIRM) -> gate.Look:
 
 
 def test_an_unexpected_zero_row_is_judged_by_its_held_out_row():
-    """Zero again at the held-out seeds: a miss, no scale-up read. Zero at some ratios only: a failed finding, not a
-    pass. A slope: judged as any suspect (a miss failing at both windows, a pass within the band). Unmeasured: not
-    judged."""
+    """Zero again at the held-out seeds: a miss, no scale-up read. Zero at some ratios only: a failed deterministic check,
+    a miss (as `measure`'s `DeterministicMiss`), not a pass. A slope: judged as any suspect (a miss failing at both
+    windows, a pass within the band). Unmeasured: not judged."""
     verdict = gate.judge(_zero(gate.PILOT), lambda: _zero(gate.CONFIRM), _never, 0.25)
     assert verdict.kind == "miss" and [f.key for f in verdict.of("miss")] == [("width", "delta", "z")]
     assert (verdict.checks, verdict.ungated) == (2, 1)
     partly = _zero(gate.CONFIRM, "zero at ratios [2] only", everywhere=False)
-    assert gate.judge(_zero(gate.PILOT), lambda: partly, _never, 0.25).kind == "finding"
+    assert gate.judge(_zero(gate.PILOT), lambda: partly, _never, 0.25).kind == "miss"
     missed = gate.judge(_zero(gate.PILOT), lambda: _held_slope(-0.6), lambda: _held_slope(-0.6), 0.25)
     assert [(f.key, f.verdict) for f in missed.findings] == [(("width", "delta", "z"), "miss")]
     assert gate.judge(_zero(gate.PILOT), lambda: _held_slope(0.05), _never, 0.25).kind == "pass"
@@ -62,10 +62,21 @@ def test_an_unexpected_zero_row_is_judged_by_its_held_out_row():
     assert gate.judge(_zero(gate.PILOT, None, everywhere=False), _never, _never, 0.25).kind == "pass"
 
 
-def test_any_other_failed_finding_is_reported_as_a_finding_never_a_miss():
-    """A zero at some ratios only (or a signal at rounding residue) has no calibrated null: nothing more is measured."""
-    verdict = gate.judge(_zero(gate.PILOT, "zero at ratios [2] only", everywhere=False), _never, _never, 0.25)
-    assert verdict.kind == "finding" and not verdict.of("miss")
+class _Result(dict):
+    unobservable = ()
+
+
+def test_measure_raises_a_failed_deterministic_check_and_keeps_an_unexpected_zero_row_for_the_judge(monkeypatch):
+    """A zero at some ratios only (or a signal at rounding residue) has no slope to confirm: a `DeterministicMiss`. An
+    unexpected zero row (zero at every ratio) stays in the look, for `judge` to confirm at held-out seeds."""
+    def measured(found):
+        monkeypatch.setattr(gate, "module_conformance", lambda *args, **kwargs: _Result(width=[found]))
+        return gate.measure(SimpleNamespace(build=None, example=None, ratios={"width": (1, 2)}), None, None, None,
+                            None, seeds=1, first_seed=0)
+    with pytest.raises(gate.DeterministicMiss):
+        measured(Finding("delta", "z", "RMS [0.0, 1.0]", "zero at ratios [1] only", False))
+    zero = Finding("delta", "z", "RMS [0.0, 0.0]", "exactly zero", True)
+    assert measured(zero) == {("width", "delta", "z"): zero}
 
 
 def test_a_seed_zero_row_refused_by_validate_is_read_as_a_zero_row():
@@ -177,10 +188,8 @@ def test_the_root_of_a_miss_is_the_earliest_forward_else_the_gradient_nearest_th
     assert run.signature(traced, derivation, grads) == "miss:grad:norm:width:-0.5"
     forward = [*grads, finding("depth", "forward", "b", 1.1), finding("depth", "forward", "c", 0.3)]
     assert run.signature(traced, derivation, forward, "drifting") == "drifting:forward:act:depth:+1.0"
-    zero = gate.Failed(("width", "delta", "b"), "miss", "exactly zero", True)
+    zero = gate.Failed(("width", "delta", "b"), "miss", "exactly zero")
     assert run.signature(traced, derivation, [zero]) == "zero_row:delta:act:width"
-    partly = gate.Failed(("width", "forward", "c"), "finding", "zero at ratios [2] only", False)
-    assert run.signature(traced, derivation, [partly], "finding") == "finding:forward:norm:width"
 
 
 def _talk(send, pause):
@@ -466,24 +475,38 @@ def test_the_referee_fires_on_planted_controls_and_not_on_the_null(monkeypatch):
     assert still["kind"] == "miss" and still["signature"] == "zero_row:step:linear:width", still
 
 
-def test_a_later_optimizer_reuses_the_looks_its_init_time_suspects_already_have():
-    """The same init-time suspects on the same seeds are one measurement: measured once, judged per optimizer; a
-    suspect update is measured again."""
+def test_each_optimizer_measures_its_own_looks_though_its_pilot_slopes_equal_anothers(monkeypatch):
+    """A module's optimizers in the fuzzer's order (`run.stages`): equal init-time pilot slopes are no evidence of one
+    measurement (each look runs its optimizer's step and deterministic checks), so every optimizer's suspect is
+    confirmed on its own measurement."""
     calls = []
 
-    def at_init(*args, seeds, first_seed, scale=1):
-        calls.append((seeds, scale))
-        return _checks(0.5, seeds=seeds)
+    def conformance(build, example, traced, derivation, rules, optimizer, *, seeds, **rest):
+        calls.append((optimizer, seeds))
+        error = 0.5 if seeds == gate.PILOT else 0.0        # a pilot suspect the confirmation clears
+        checks = {"width": [Check("forward", "h", 0.0, error, 0.01, seeds)]}
+        return SimpleNamespace(items=checks.items, unobservable=())
+    monkeypatch.setattr(gate, "module_conformance", conformance)
+    monkeypatch.setattr(run, "model", lambda spec: ({"kind": "ok"}, (SimpleNamespace(build=None, example=None,
+                                                                                       ratios={"width": (1, 2)}),
+                                                                      SimpleNamespace(graph=None))))
+    monkeypatch.setattr(run.synth, "from_json", lambda spec_json: spec_json)
+    monkeypatch.setattr(run, "derive_for", lambda graph, optimizer: None)
+    monkeypatch.setattr(run, "parameterize", lambda derivation, optimizer: {})
+    sent = []
+    run.stages(sent.append, "spec", ("adam", "muon"), {})
+    assert [(name, outcome["kind"]) for name, outcome in sent if name in ("adam", "muon")] == [("adam", "pass"),
+                                                                                             ("muon", "pass")]
+    assert calls == [(gate.OPTIMIZERS[name], seeds) for name in ("adam", "muon") for seeds in (gate.PILOT, gate.CONFIRM)]
 
-    def stepped(*args, seeds, first_seed, scale=1):
-        calls.append((seeds, scale))
-        return gate.Look({("width", "delta", "h"): Check("delta", "h", 0.0, 0.5, 0.01, seeds)})
-    looks = []
-    verdicts = [gate.referee(None, None, None, None, None, band=0.25, earlier=looks, look=at_init) for _ in range(2)]
-    assert [v.kind for v in verdicts] == ["miss", "miss"]
-    assert calls == [(gate.PILOT, 1), (gate.CONFIRM, 1), (gate.CONFIRM, gate.SCALE_UP), (gate.PILOT, 1)]
-    gate.referee(None, None, None, None, None, band=0.25, earlier=looks, look=stepped)
-    assert len(calls) == 4 + 3
+
+def test_a_null_unit_records_a_deterministic_miss_as_the_referees_verdict(monkeypatch):
+    """A failed deterministic check is the referee's miss (`run.optimizer_outcome`), recorded, not an abort."""
+    def measure(case, traced, derivation, rules, optimizer, **window):
+        raise gate.DeterministicMiss([("width", "planted finding")])
+    monkeypatch.setattr(gate, "measure", measure)
+    row = null.unit(next(u for u in null.units() if u[1] == "mlp"))
+    assert {kind for kinds in row["kinds"].values() for kind in kinds.values()} == {"miss"}
 
 
 def test_a_zero_row_is_never_confirmed_on_another_optimizers_looks():
@@ -495,9 +518,7 @@ def test_a_zero_row_is_never_confirmed_on_another_optimizers_looks():
         look = _checks(0.1, seeds=seeds)
         look["width", "forward", "z"] = Finding("forward", "z", "RMS [0.0, 0.0]", "exactly zero", True)
         return look
-    looks = []
-    verdicts = [gate.referee(None, None, None, None, None, band=0.25, earlier=looks, look=zero_at_init)
-                for _ in range(2)]
+    verdicts = [gate.referee(None, None, None, None, None, band=0.25, look=zero_at_init) for _ in range(2)]
     assert [v.kind for v in verdicts] == ["miss", "miss"]
     assert calls == [(gate.PILOT, 1), (gate.CONFIRM, 1)] * 2
 

@@ -13,7 +13,7 @@ import torch
 import experiments.hf_pergroup as hp
 import experiments.hf_transfer as h
 from experiments.release.arms import ROLES, TUNED_ROLES
-from tests.test_hf_transfer import TOY, InlinePool, fill, synthetic_source
+from tests.test_hf_transfer import TOY, InlinePool, fill, proxy_factor, synthetic_source
 
 INF = math.inf
 P = h.Protocol(**h.FOLLOWUP)
@@ -74,14 +74,14 @@ def test_engine_roles_are_the_release_protocol_roles(model):
 @pytest.mark.corpus
 def test_a_role_multiplier_reaches_exactly_that_roles_groups(model):
     traced, _, rules = h.engine(model, TOY)
-    ratios = traced.ratios({"width": 64, "depth": 2})
+    moved = proxy_factor(traced, {"width": 64, "depth": 2})
     base_net, base = h.make_arm(TOY, model, "engine", 64, 2, -9.0, 1)
     for role in VIT_ROLES if model == "vit" else LLAMA_ROLES:
         net, scaled = h.make_arm(TOY, model, "engine", 64, 2, -9.0, 1, {role: 4.0})
         assert all(torch.equal(x, y) for x, y in zip(base_net.parameters(), net.parameters())), role   # init untouched
         hit = 0
         for group, plain in zip(scaled.param_groups, base.param_groups):
-            engine_lr = 2.0 ** -9 * rules[traced.engine_name(group["name"])].lr.value(ratios)
+            engine_lr = 2.0 ** -9 * moved(rules[traced.engine_name(group["name"])].lr)
             is_role = expected_role(model, group["name"]) == role
             hit += is_role
             assert plain["lr"] == pytest.approx(engine_lr), group["name"]

@@ -1,8 +1,10 @@
 """Statistics over the batch (BatchNorm in training, an l2 norm over the batch): the derivation states the examples'
 coupling exactly where a norm's statistic sums over the batch, the batch rules carry it, the constants that read the
 statistic refuse, and the width exponents hold on the user's module (`validate.module_conformance`)."""
+from tensor_engine.objectives import CROSS_ENTROPY
 from dataclasses import replace
 from fractions import Fraction
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -22,7 +24,7 @@ from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import norm
 from tensor_engine.torch_optim import DEFAULT_BETAS
-from tensor_engine.validate import (CLASS_QUANTITIES, SMALL_SIZES, _returned_loss, expected_quantities, fired, measured,
+from tensor_engine.validate import (CLASS_QUANTITIES, SMALL_SIZES, _HeldObjective, expected_quantities, fired, measured,
                                     module_conformance)
 from tests.cached import cache
 from tests.slope_null import Mean, predicted, shifted, slopes
@@ -100,7 +102,7 @@ CASES = {
 
 
 def _derived(build, example, layout, widths=(16, 32)):
-    traced = trace(build, example, widths, {"x": layout})
+    traced = trace(build, example, widths, {"x": layout}, objective=CROSS_ENTROPY)
     return traced, derive_for(traced.graph, ADAM)
 
 
@@ -387,7 +389,7 @@ READOUTS = {"pooled": (PooledReadout, _images(4), "BCHW"), "gated": (GatedReadou
 def test_a_batch_statistic_before_a_linear_readout_keeps_the_stem_live(case):
     """BatchNorm's output sums to zero over the batch (and positions) per channel and the readout's logits are linear
     in it, so a cotangent the same at every example (a plain sum of the logits) back-propagates to a float64
-    cancellation residue: the stem's first step rounds to exactly zero. The module loss's cotangent (`_returned_loss`)
+    cancellation residue: the stem's first step rounds to exactly zero. The module loss's probe (`_HeldObjective`, no law)
     varies over the batch, so the stem's gradient is O(1), as the derivation (every parameter stepped) has it, and the
     module's conformance measures every expected quantity with no check failing."""
     build, example, layout = READOUTS[case]
@@ -395,7 +397,8 @@ def test_a_batch_statistic_before_a_linear_readout_keeps_the_stem_live(case):
     model = build(16).double()
     (x,) = example(model)
     grads = {}
-    for name, loss in (("sum", torch.sum), ("module", lambda y: _returned_loss(y, ("batch", "feat"), 0))):
+    probe = _HeldObjective(SimpleNamespace(objectives={"y": SimpleNamespace(law=None)}), "y", 1.0, 0)
+    for name, loss in (("sum", torch.sum), ("module", lambda y: probe(y.unsqueeze(1), 1, 1))):
         model.zero_grad()
         loss(model(x.double())).backward()
         grads[name] = model.stem.weight.grad.norm().item()

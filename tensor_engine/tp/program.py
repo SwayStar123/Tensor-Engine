@@ -45,6 +45,7 @@ import hashlib
 import math
 from dataclasses import dataclass, field
 from fractions import Fraction
+from typing import NamedTuple
 
 import numpy
 import torch
@@ -57,6 +58,8 @@ from ..buffers import BufferFamily
 from ..calculus import Transform, with_settings
 from ..errors import LimitRefusal
 from ..exponents import is_envelope
+from ..objectives import law as objective_law
+from ..objectives import batch_scale, seed as objective_seed
 from ..graph import Dim, Graph, Op, Tensor
 from ..param_geometry import param_geometry
 from ..parameterization import rule_for
@@ -79,6 +82,19 @@ from .updates import Hyper, take_unreached
 
 SATURATED = ("a Gaussian basis spans all of a side's particles: its Z-dot regressions fit any input in-sample, so "
              "their coefficients are Monte Carlo noise (`GaussianMatrix.fill`); the limit needs more particles")
+
+
+class RankSaturation(NamedTuple):
+    """A Gaussian basis that came to span all of its side's particles (`SATURATED`)."""
+    param: str          # the parameter the matrix is of
+    matrix: str         # `GrownMatrix.key`
+    side: str           # "W x" (the input side's particles) or "W^T y" (the output side's)
+    basis: str          # "conditioning" or "regression"
+    step: int           # the first step by whose forward or backward pass it is full
+    rank: int           # the retained rank, equal to ``particles``
+    particles: int      # the side's coordinate count
+    bound: int          # the most the run's offered columns can span, repeats and the last product counted
+    clearing: int       # the smallest `virtual` (at the run's rounding, `Layout.space`) whose particles exceed ``bound``
 
 
 INDEPENDENT_COORDINATES = Stated(
@@ -181,6 +197,7 @@ class Trace:
     its loss gradient at step t. updates[t][param key]: (exponent, RMS coefficient) of the effective
     weight's change at update t+1. fluctuations[(tensor, layer)]: (exponent, RMS coefficient) of the
     init fluctuation of moments whose LLN limit is zero."""
+    source: Graph | None = None                    # the graph the run is of (as given, before `split`)
     values: list = field(default_factory=list)
     grads: list = field(default_factory=list)
     updates: list = field(default_factory=list)
@@ -196,6 +213,7 @@ class Trace:
     resolution: Resolution | None = None           # the run's null tests of law-of-large-numbers sums (`nulltest`)
     crossover: float | None = None                 # smallest reported impractical optimizer or norm-eps crossover
     fill: float = 0.0                              # the largest `GaussianMatrix.fill` of the run
+    rank_saturated: dict = field(default_factory=dict)   # (matrix, side, basis) -> `RankSaturation`, the first step full
     zdot_raw_moment_standard_errors: dict = field(default_factory=dict)  # pre-whitening cross-product mean SEMs
 
     def movement_rms(self, key: tuple[str, int], start: int, end: int, width_ratio: float = 1.0) -> float:
@@ -210,12 +228,13 @@ class Trace:
 class GrownMatrix:
     """A weight whose two sides grow: Gaussian init (never materialised) plus a list of updates."""
 
-    def __init__(self, key: str, layout: Layout, out_dims, in_dims, columns, scale: Scalar | None, hyper: Hyper,
-                 gen: torch.Generator, dtype, sample: int, resolution: Resolution | None = None):
-        self.key, self.hyper, self.gen, self.sample, self.resolution = key, hyper, gen, sample, resolution
+    def __init__(self, param: str, key: str, layout: Layout, out_dims, in_dims, columns, scale: Scalar | None,
+                 hyper: Hyper, gen: torch.Generator, dtype, sample: int, resolution: Resolution | None = None):
+        self.param, self.key, self.hyper, self.gen, self.sample, self.resolution = param, key, hyper, gen, sample, resolution
         self.c_out, self.base_out, self.grow_out = layout.space(out_dims)
         self.c_in, self.base_in, self.grow_in = layout.space(in_dims)
         self.scale = scale
+        self.layout, self.dims = layout, {False: in_dims, True: out_dims}     # per side (transpose): its dims
         self.members = 1                          # members of a stack that a per-member rule treats on their own
         self.sampled = False                      # whether the last `act` read a sampled moment
         self.read: frozenset[str] = frozenset()   # the refusals the last `act` read (`act`)
@@ -278,6 +297,28 @@ class GrownMatrix:
         self.read = self.refused | conditioned | ({f"{self.key}: {SATURATED}"} if saturated else frozenset())
         return out.prune()
 
+    def saturations(self, t: int) -> list[RankSaturation]:
+        """The full bases of both sides, as of step ``t``. A conditioning basis holds at most the columns offered to it; a
+        regression basis at most its side's controls (conditioning directions) plus the other side's conditioning ones."""
+        if self.gauss is None:
+            return []
+        found = []
+        for transpose in (False, True):
+            offered = {side: self.gauss.side_bases(side, ("basis",))["basis"].offered
+                       for side in (transpose, not transpose)}
+            dims = self.dims[transpose]
+            for name, b in self.gauss.side_bases(transpose).items():
+                if b.size < b.cols.data.shape[0]:
+                    continue
+                bound = offered[transpose] + (offered[not transpose] if name == "regression" else 0)
+                virtual = self.layout.virtual
+                while self.layout.space(dims, virtual)[0] <= bound:
+                    virtual += 1
+                found.append(RankSaturation(self.param, self.key, "W^T y" if transpose else "W x",
+                                            "conditioning" if name == "basis" else name, t, b.size,
+                                            b.cols.data.shape[0], bound, virtual))
+        return found
+
     def discard(self) -> None:
         """Forget this step's gradient factors (a frozen weight is never updated)."""
         self.pairs, self.uses = [], []
@@ -305,11 +346,11 @@ class GroupedMatrix:
     `GrownMatrix` per member, each with its own Gaussian init, gradient factors and update (per-member Muon, per-member
     sphere). Members read the shared input (broadcast) or each its own slice of the input (batched)."""
 
-    def __init__(self, key: str, layout: Layout, group_dims, out_dims, in_dims, columns, scale: Scalar | None,
-                 hyper: Hyper, stream, dtype, sample: int, resolution: Resolution | None = None):
+    def __init__(self, param: str, key: str, layout: Layout, group_dims, out_dims, in_dims, columns,
+                 scale: Scalar | None, hyper: Hyper, stream, dtype, sample: int, resolution: Resolution | None = None):
         """``stream``: a member's key -> its random stream (`LimitModel.stream`)."""
         self.out_dims = out_dims
-        self.members = [GrownMatrix(f"{key}[{g}]", layout, out_dims, in_dims, columns, scale, hyper,
+        self.members = [GrownMatrix(param, f"{key}[{g}]", layout, out_dims, in_dims, columns, scale, hyper,
                                     stream(f"{key}[{g}]"), dtype, sample, resolution)
                         for g in range(math.prod(layout.vsize(d) for d in group_dims))]
 
@@ -392,6 +433,7 @@ class LimitModel:
         if any(p.ball is not None for p in graph.params.values()):
             raise LimitRefusal("a parameter with a norm ball: the limit does not execute the forward-time "
                                "renormalisation")
+        self.source = graph
         graph, base = split(graph, base)        # one dim per index space: the layout reads dims by name
         self.graph, self.rules, self.optimizer = graph, rules, optimizer
         self.layout = Layout(graph, base, virtual)
@@ -510,10 +552,10 @@ class LimitModel:
                        for t in (*o.inputs, o.output) for d in t.dims if self.layout.grows(d)}
             columns = tuple(columns - set(out_dims) - set(p.in_dims))
             if group and not stacked:
-                return GroupedMatrix(key, self.layout, group, p.out_dims, p.in_dims, columns, scale, h,
+                return GroupedMatrix(p.name, key, self.layout, group, p.out_dims, p.in_dims, columns, scale, h,
                                      lambda member: self.stream(f"param {member}"), self.dtype, self.sample,
                                      self.update_resolution)
-            matrix = GrownMatrix(key, self.layout, out_dims, p.in_dims, columns, scale, h, self.stream(f"param {key}"),
+            matrix = GrownMatrix(p.name, key, self.layout, out_dims, p.in_dims, columns, scale, h, self.stream(f"param {key}"),
                                  self.dtype, self.sample, self.update_resolution)
             if stacked:         # the members of the stack: their own matrices to a per-member rule (Muon)
                 matrix.members = math.prod(self.layout.vsize(d) for d in group)
@@ -876,8 +918,6 @@ class LimitModel:
 
     def _run(self, op: Op, values: dict, layer: int, block: str | None) -> None:
         primitive = of(op)
-        if not primitive.executed:
-            raise LimitRefusal(f"op kind {op.kind!r} is not executed (its primitive has no `run`)")
         xs = [values[self._key(t, layer, block)] for t in op.inputs]
         for tensor, node in zip(op.inputs, xs):
             if tensor.physical_layout is not None:
@@ -1136,17 +1176,19 @@ class LimitModel:
         """Seed every loss input and differentiate the tape once. A loss input's seed is its loss gradient expanded over
         its full logits series (`series.smooth`, ``all_orders``), so the logits' fluctuations reach the backward; a
         window whose exact Taylor degree exceeds `series.DIRECTIONAL_JVP_DEGREE` raises LimitRefusal. Explicit
-        ``loss_grads`` (fixed cotangents per loss input, the same at every step) replace the cross-entropy seed;
-        otherwise a loss input is the cross-entropy over its classes against ``targets`` (the first positions if it has
-        fewer, e.g. after a pooling), or, for a pairwise (batch, queries, keys, *dims) tensor (an auxiliary objective
-        such as a top-k selector's, `keymask.objective`), the cross-entropy over its visible keys against a uniformly
-        random visible key per row; the loss is their sum divided by B T, T the loss inputs' common position count (a
-        pairwise input's: its queries), as `validate.mean_loss` (different counts raise, as there). ``weights`` (batch,
-        positions), summing to 1: the loss is instead the weighted sum of the positions' cross-entropies (renormalised
-        over the positions a loss input reads), and ``targets`` may then be target distributions (batch, positions,
-        classes): a batch of repeated examples given by their counts, at the cost of its distinct ones; not with
-        ``loss_grads`` or a pairwise input. ``release``: the activations' gradient arrays are dropped as consumed
-        (`Tape.backward`); the parameters' stay."""
+        ``loss_grads`` (fixed cotangents per loss input, the same at every step, unscaled) replace the law's seed;
+        otherwise a loss input's objective law (`objectives.law`) seeds it: a cross-entropy over its classes against
+        ``targets`` (the first positions if it has fewer, e.g. after a pooling), or, for a pairwise (batch, queries,
+        keys, *dims) tensor (an auxiliary objective such as a top-k selector's, `keymask.objective`), over its visible
+        keys against a uniformly random visible key per row; a squared error against real ``targets`` in its physical
+        layout; its value; or a supplied cotangent law. Each is times its objective's seed (`objectives.seed`); the loss
+        is their sum divided by B T, T the loss inputs' common position count (a pairwise input's: its queries), as
+        `validate.mean_loss` (different counts raise, as there). ``weights`` (batch, positions), summing to 1: the loss
+        is instead the weighted sum of the positions' cross-entropies (renormalised over the positions a loss input
+        reads), and ``targets`` may then be target distributions (batch, positions, classes): a batch of repeated
+        examples given by their counts, at the cost of its distinct ones; not with ``loss_grads`` or a pairwise input.
+        ``release``: the activations' gradient arrays are dropped as consumed (`Tape.backward`); the parameters'
+        stay."""
         expected_losses = {t.name for t in self.graph.loss_inputs}
         if loss_grads is not None and set(loss_grads) != expected_losses:
             raise ValueError(f"loss gradients name {set(loss_grads)}, expected {expected_losses}")
@@ -1166,16 +1208,20 @@ class LimitModel:
                 parities = [p for term in node.value.terms.values() for _, p, _ in term.parts()]
                 seeds.append((node, Series.of(grad, 0, par_generic(*parities))))      # a caller's gradient: any logit source
                 continue
-            if "K" in node.axes:
-                if weights is not None:
-                    raise LimitRefusal(f"position weights on the pairwise loss input {t.name!r}")
-                batch, positions = self._loss_rows(node)
-                counts.add(positions)
-                fn = self._objective_seed(node, batch * positions)
-            else:
+            law = objective_law(self.graph, t)
+            if "K" in node.axes or law == "cross_entropy":
+                if "K" in node.axes and law != "cross_entropy":
+                    raise LimitRefusal(f"the pairwise loss input {t.name!r} under law {law!r}: its seed is a "
+                                       "cross-entropy over the keys")
                 fn = self._cross_entropy_seed(t, node, base, targets, weights, counts)
-            seeds.append((node, series_smooth(fn, [node.value], [None], like=[base], all_orders=True,
-                                              name=f"{t.name} loss gradient")))
+            else:
+                if weights is not None:
+                    raise LimitRefusal(f"position weights on {t.name!r} under law {law!r}: they weight cross-entropies")
+                fn = self._law_seed(law, node, base, targets, counts)
+            seed = series_smooth(fn, [node.value], [None], like=[base], all_orders=True, name=f"{t.name} loss gradient")
+            # times the objective's seed (`objectives.seed`), r^e in the limit, and its batch reduction's factor
+            seeds.append((node, seed.times(to_scalar(objective_seed(self.graph, t), self.ratios))
+                          .scale(batch_scale(self.graph, t, self._loss_rows(node)[0]))))
             node.grad_refused |= node.refused       # the cross-entropy gradient reads the logits
         if len(counts) > 1:
             raise LimitRefusal(f"a mean loss over loss inputs of different position counts {sorted(counts)}")
@@ -1196,9 +1242,31 @@ class LimitModel:
                               if axis == "P" or isinstance(axis, tuple) and axis[0] == "P")
         return node.shape[node.axes.index("B")], positions
 
+    def _law_seed(self, law, node: Node, base: torch.Tensor, targets: torch.Tensor | None, counts: set):
+        """The mean loss's gradient under ``law`` as a function of the loss input's values in its physical layout (see
+        `backward`): a squared error's 2 (y - targets), the value's one, or a supplied cotangent law's, over B T."""
+        batch, positions = self._loss_rows(node)
+        counts.add(positions)
+        if law == "mse" and (targets is None or targets.shape != base.shape):
+            raise ValueError(f"a squared error's targets: shape {None if targets is None else tuple(targets.shape)}, "
+                             f"expected the loss input's {tuple(base.shape)}")
+        goal = None if targets is None else targets.to(self.dtype)
+
+        def gradient(values: torch.Tensor) -> torch.Tensor:
+            grad = (2 * (values - goal) if law == "mse" else torch.ones_like(values) if law == "value"
+                    else law(values, goal))
+            return grad / (batch * positions)
+        return gradient
+
     def _cross_entropy_seed(self, t: Tensor, node: Node, base: torch.Tensor, targets: torch.Tensor,
                             weights: torch.Tensor | None, counts: set):
         """The cross-entropy gradient of loss input ``t`` as a function of its logits (see `backward`)."""
+        if "K" in node.axes:
+            if weights is not None:
+                raise LimitRefusal(f"position weights on the pairwise loss input {t.name!r}")
+            batch, positions = self._loss_rows(node)
+            counts.add(positions)
+            return self._objective_seed(node, batch * positions)
         if len(t.dims) != 1 or t.dims[0] not in node.axes:
             raise LimitRefusal(f"cross-entropy over {t.name!r} requires one traced class axis")
         class_axis = node.axes.index(t.dims[0])
@@ -1319,8 +1387,16 @@ class LimitModel:
     @_kept
     def train(self, tokens: torch.Tensor, targets: torch.Tensor, steps: int, inputs: dict | None = None,
               loss_grads: dict[str, torch.Tensor] | None = None) -> Trace:
-        trace = Trace()
+        trace = Trace(self.source)
         take_unreached()
+        matrices = [m for p in self.params.values()
+                    for m in (p.members if isinstance(p, GroupedMatrix) else [p]) if isinstance(m, GrownMatrix)]
+
+        def record(t: int) -> None:
+            for m in matrices:
+                for found in m.saturations(t):      # the first step full, the columns offered through the last record
+                    key = (found.matrix, found.side, found.basis)
+                    trace.rank_saturated[key] = found._replace(step=trace.rank_saturated.get(key, found).step)
         self.fluctuations = trace.fluctuations
         self.stated, self.tape.refusals = trace.stated, trace.refusals
         for t in range(steps + 1):
@@ -1330,6 +1406,7 @@ class LimitModel:
             except Saturated as e:       # the run left the regime of bounded maps: report it and stop
                 trace.saturated, trace.saturation, trace.saturation_refused = t, f"step {t}: {e}", e.refused
                 break
+            record(t)
             trace.values.append({k: v.value for k, v in values.items()})
             if t:
                 trace.refused.update({("delta", t, k): self.tape.refusal(f"{k[0]}@{k[1]} (change {t}): {UNDETERMINED}")
@@ -1340,6 +1417,7 @@ class LimitModel:
             if t == steps:
                 break
             self.backward(targets, loss_grads=loss_grads)
+            record(t)
             trace.grads.append({k: v.cotangent() for k, v in values.items() if v.cotangent() is not None})
             trace.refused.update({("grad", t, k): v.grad_refused for k, v in values.items() if v.grad_refused})
             trace.updates.append(self.step(t + 1))
@@ -1347,12 +1425,11 @@ class LimitModel:
                                   for k, p in self.params.items() if p.refused or k in self.update_refused})
             for v in values.values():
                 v.clear()
+        record(t)       # a run stopped by `Saturated`: its last update's products (a full run: a repeat, no change)
         self.tape.clear()
         trace.resolution = self.resolution
         unreached = take_unreached()
         trace.crossover = min(unreached, default=None)
-        matrices = [m for p in self.params.values()
-                    for m in (p.members if isinstance(p, GroupedMatrix) else [p]) if isinstance(m, GrownMatrix)]
         trace.fill = max((m.gauss.fill for m in matrices if m.gauss is not None), default=0.0)
         trace.zdot_raw_moment_standard_errors = {
             m.key: m.gauss.zdot_raw_moment_standard_errors for m in matrices

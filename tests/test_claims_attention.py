@@ -8,6 +8,7 @@ say.
     using the claims) and fail until it is integrated.
 """
 from tensor_engine.primitives.softmax import causal_softmax
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.attend import attend
 
 from fractions import Fraction as F
@@ -78,7 +79,7 @@ def _block(self_contract: bool = False) -> Graph:
     scores = g.contract(q, q if self_contract else k, over=head_dim, name="scores", scale=None)
     o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "attn"), (d,), "merge")
     h = g.add(h, g.linear(o, d, "W_o"), "res")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -427,7 +428,7 @@ def _shared_block() -> Graph:
     scores = g.contract(q, k, over=head_dim, name="scores", scale=None)
     o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "attn"), (d,), "merge")
     h = g.add(h, g.linear(o, d, "W_o"), "res")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -717,7 +718,7 @@ def test_a_weight_reaching_the_other_operand_through_the_stream_keeps_the_produc
     keys = graph.linear(x, k, "Wk")
     score = graph.contract(graph.linear(graph.norm(h, "ln"), k, "Wq"), keys, k, "score", scale=None)
     out = graph.residual(h, graph.linear(keys, d, "Wwrite"), "res", scale=None)
-    graph.loss(graph.linear(graph.norm(out, "lnf"), d, "head"))
+    graph.loss(graph.linear(graph.norm(out, "lnf"), d, "head"), CROSS_ENTROPY)
     graph.loss(score)
     if tied:
         graph.tie_depth("Wk", "Wq", "Wwrite", "ln")

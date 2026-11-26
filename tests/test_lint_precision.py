@@ -1,4 +1,5 @@
 """`lint`'s precision checks (`precision.lint`): the four analyses' exponents against a run's formats, as findings."""
+from tensor_engine.objectives import CROSS_ENTROPY
 from fractions import Fraction
 
 import pytest
@@ -48,7 +49,7 @@ def _mlp_findings(precision, training=None):
 
 def test_without_precision_nothing_changes():
     """``precision=None`` is today's lint; with formats the other findings are unchanged and only appended, and the
-    precision notes rank below every other kind."""
+    precision notes rank below every other kind but the informational exposure."""
     graph, d = _mlp_adam()
     plain = lint(graph, ADAM, derivation=d)
     assert lint(graph, ADAM, derivation=d, precision=None) == plain
@@ -57,7 +58,7 @@ def test_without_precision_nothing_changes():
     assert [f for f in found if f.kind not in PRECISION_KINDS] == plain
     assert {f.kind for f in found if f.kind in PRECISION_KINDS} == {"stagnation", "range", "accumulation",
                                                                      "precision unchecked"}
-    assert KINDS[-1] == "precision unchecked" and KINDS.index("unchecked") < KINDS.index("dead")
+    assert KINDS[-2:] == ("precision unchecked", "exposure") and KINDS.index("unchecked") < KINDS.index("dead")
 
 
 def test_stagnation_of_the_hidden_weight_only():
@@ -524,7 +525,7 @@ def batch_norm_graph(uses: Mono = Mono.of(seq=1)) -> Graph:
     g = Graph(seq=Mono.of(seq=1), uses=uses)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("hidden", width=1), "W_in")
     over = Reduction.of(g, (Count(Mono.of(batch=1), "batch"), Count(g.seq)), "nrm", ((0, 1), 3))
-    g.loss(g.linear(g.norm(h, "nrm", kind="layer", over=over), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.norm(h, "nrm", kind="layer", over=over), g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 

@@ -55,6 +55,7 @@ from experiments.fuzz.quadratic import (Condition, Measure, Quadratic, engine_ex
                                         path_exponent, render, rule_value, variable)
 from tensor_engine import SGD, Mono
 from tensor_engine.calculus import Chain, Elementwise
+from tensor_engine.checks import Fired, Record
 
 CHAIN = Chain(Elementwise(damped=False, memory_class="slow"))
 QUANTITY = "one_minus_betas"            # SCG's one alpha: both of Lion's betas
@@ -228,7 +229,7 @@ def _absolute_ci(found: Slope) -> tuple[float, float]:
 
 
 def _verdict(found: Slope, exponent, why: str | None, band: float, gated: str | None, weak: str | None,
-             qualifier: str | None = None) -> dict:
+             qualifier: str | None = None) -> Record:
     """A prediction's residual and verdict: its undetermined reason, the row's gate, or the band's call ("consistent"
     only where the base's power is shown and the band is Lion's, else "not rejected" with why; ``qualifier`` also
     tags a mismatch)."""
@@ -249,7 +250,7 @@ def _verdict(found: Slope, exponent, why: str | None, band: float, gated: str | 
 
 
 def _forms_verdict(found: Slope, exponents: dict, why: str, band: float, gated: str | None,
-                   qualifier: str | None) -> dict:
+                   qualifier: str | None) -> Record:
     """A prediction whose `FORMS` give different exponents: a mismatch where every form's residual exceeds the band
     (p the largest of theirs: an intersection-union test), else undetermined; the row's gate first."""
     if gated is not None:
@@ -444,7 +445,7 @@ def brute(measure: Measure, centre: float) -> dict:
             "draws": draws}
 
 
-def _rendered(family: str, kind: str, key: str, index: int):
+def _rendered(family: str, kind: str, key: str, index: int) -> tuple:
     quad, base = FAMILIES[family], CONDITIONS[key]
     conditions = path(kind, base)
     return quad, base, conditions[index], render(CHAIN, quad, conditions[index], base, quad.training(conditions, base))
@@ -464,7 +465,7 @@ def _brute_point(job) -> dict:
     quad, base, condition, rendered = _rendered(family, kind, key, index)
     fixed = {"lr": 2.0 ** lr_log2}
 
-    def at(seeds, seed):
+    def at(seeds, seed) -> Measure:
         return measured(rendered, quad, condition, base, QUANTITY, seeds, seed, fixed)
 
     centre = optimum(at(SEEDS, 0), base_centre(at(SEEDS // 4, 0), QUANTITY), np.random.default_rng(0)).log2_c
@@ -598,7 +599,7 @@ def _transfer_row(job) -> dict:
     mutant = paper_mutant(quad, kind, base, (1, TRANSFER))
     engine, paper = (render(CHAIN, quad, far, base, training, m) for m in (None, mutant))
 
-    def final(rendered, grid, seed=EVAL_SEED):
+    def final(rendered, grid, seed=EVAL_SEED) -> np.ndarray:
         return losses(rendered, quad, far, base, QUANTITY, grid, EVAL_SEEDS, seed, {"lr": 2.0 ** lr})
 
     grid = tuned + np.arange(-6.0, 6.01, 0.5)
@@ -613,7 +614,7 @@ def _transfer_row(job) -> dict:
             "log_ratio_paper_over_best": _mean_ci(np.log(at["paper"]) - np.log(at["best"]))}
 
 
-def _differs(family: str, kind: str, base: Condition) -> bool:
+def _differs(family: str, kind: str, base: Condition) -> Fired:
     """Whether the paper's clock is determined from base to far and moves 1 - beta differently from the engine's."""
     quad, factors = FAMILIES[family], (1, TRANSFER)
     mono = paper_rule(quad, kind, base, factors)[0]
@@ -633,7 +634,7 @@ def main(argv=None) -> None:
     parser.add_argument("--out", type=Path, default=Path("results/fuzz/clocks"))
     args = parser.parse_args(argv)
 
-    def read(name):
+    def read(name) -> dict:
         return json.loads((args.out / f"{name}.json").read_text())
 
     if args.command == "bias":

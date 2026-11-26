@@ -338,7 +338,7 @@ def _snapshot_changes(baseline, changed):
             # The added slow-memory Adam group carries its derived pair of beta clocks.
             *(f"groups.ln_f__0.{field}" for field in (
                 "params", "name", "lr", "eps", "betas", "weight_decay", "transform", "direction", "side",
-                "sphere", "per", "step", "group_ndim", "out_ndim", "verification",
+                "sphere", "per", "step", "group_ndim", "transposed", "out_ndim", "verification",
             )),
         }),
         ("softplus", {"loss"}),

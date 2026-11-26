@@ -10,6 +10,7 @@ from torch import nn
 from torch.nn.utils import parametrize
 
 from tensor_engine.parameterization import coefficient_premises
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, SGD, Sphere, derive, derive_for, torch_ops
 from tensor_engine import frontend
 from tensor_engine.codegen import generate
@@ -51,7 +52,7 @@ def _trace(functional=True, **options):
         built.append(Table(width, functional=functional, **options))
         return built[-1]
 
-    return trace(build, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"}), built[0]
+    return trace(build, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"}, objective=CROSS_ENTROPY), built[0]
 
 
 @pytest.fixture
@@ -122,7 +123,8 @@ def test_a_gauge_multiplier_on_a_balled_table_rejects_on_the_users_module(genera
     with pytest.raises(FrontendError, match="embed.weight: a parameter with a norm ball .* requires a unit multiplier"):
         if generated:
             generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8, premises=coefficient_premises(derivation),
-                     numeric_scales={}, base_betas=(0.9, 0.99), derivation=derivation, seq_len=TOKENS.shape[1])
+                     numeric_scales={}, base_betas=(0.9, 0.99), derivation=derivation, seq_len=TOKENS.shape[1],
+                     reference=traced.bases)
         else:
             traced.apply_multipliers(model, rules, {"width": 64}, derivation=derivation, seq_len=TOKENS.shape[1])
     assert not parametrize.is_parametrized(model.embed) and not parametrize.is_parametrized(model.head)
@@ -243,7 +245,7 @@ def test_tracing_does_not_renormalise_the_callers_module(probe):
         return (TOKENS,)
 
     loss = (lambda out: out.square().mean()) if probe else None
-    traced = trace(build, example, (4, 8), {"tokens": "BT"}, probe_loss=loss)
+    traced = trace(build, example, (4, 8), {"tokens": "BT"}, probe_loss=loss, objective=CROSS_ENTROPY)
     assert all(torch.equal(model.embed.weight.detach(), table) for model, table in zip(built, snapshot))
     assert len(snapshot) == 3          # the base build, its pair and its third (`frontend._third_value`)
     assert any("probed_effective_positions" in op.attrs for op in traced.graph.ops) is probe
@@ -336,10 +338,10 @@ def test_the_callers_table_is_unchanged_after_a_trace_that_renormalises_it(modul
         return built[-1]
 
     if rejected is None:
-        trace(build, lambda _m: inputs, (4, 8), layouts)
+        trace(build, lambda _m: inputs, (4, 8), layouts, objective=CROSS_ENTROPY)
     else:
         with pytest.raises(FrontendError, match=rejected):
-            trace(build, lambda _m: inputs, (4, 8), layouts)
+            trace(build, lambda _m: inputs, (4, 8), layouts, objective=CROSS_ENTROPY)
     assert all(torch.equal(next(model.parameters()).detach(), table) for model, table in zip(built, snapshot))
     assert not torch.equal(torch.embedding_renorm_(snapshot[0].clone(), TOKENS.flatten(), 0.5, 2.0), snapshot[0])
 
@@ -617,7 +619,7 @@ def test_evaluating_a_hand_written_parameterization_reports_a_binding_ball():
 def test_a_fixed_width_table_clips_at_most_a_constant_and_leaves_every_coefficient_unchanged():
     def trace_fixed(max_norm):
         return trace(lambda width: Table(width, dim=5, max_norm=max_norm), lambda _m: (TOKENS,), (4, 8),
-                     {"tokens": "BT"})
+                     {"tokens": "BT"}, objective=CROSS_ENTROPY)
 
     constrained, plain = derive(trace_fixed(3.0).graph), derive(trace_fixed(None).graph)
     assert not _ball_issues(constrained) and constrained.issues == plain.issues
@@ -637,7 +639,7 @@ def test_padding_idx_row_is_renormalised_like_any_looked_up_row():
         built[-1].embed.weight.data[0] = 1.0                 # nn.Embedding zeroes the padding row
         return built[-1]
 
-    traced = trace(build, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"})
+    traced = trace(build, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"}, objective=CROSS_ENTROPY)
     module = built[0]
     before, after = _engine_table_around_forward(traced, module)
     expected = before.clone()
@@ -693,7 +695,8 @@ class ViewedTable(nn.Module):
 def test_f_embedding_of_a_transposed_table_is_a_parameter_view(view):
     """A transposed table is a recorded parameter view (P0.10.1), so the lookup reads the stored parameter through its
     map and passes the default graph check."""
-    traced = trace(lambda width: ViewedTable(width, view), lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"})
+    traced = trace(lambda width: ViewedTable(width, view), lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"},
+                   objective=CROSS_ENTROPY)
     (lookup,) = [op for op in traced.graph.ops if op.param is not None and op.param.name == "weight"]
     assert lookup.attrs["parameter_map"].source_shape == {"transpose": (4, 7), "square transpose": (7, 7)}[view]
 
@@ -714,3 +717,46 @@ def test_a_norm_ball_on_a_parameter_map_rejects():
 
     with pytest.raises(FrontendError, match="parameter map"):
         trace(Mapped, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"})
+
+
+def test_both_precision_replays_start_before_the_forward_and_clip_again(monkeypatch):
+    """The roundoff replays (`_CheckRun.emulated`) start from the module and graph as the native check's forward found
+    them: an over-cap looked-up row planted in the built module, before the check, is clipped again from the untouched
+    snapshot, by the module and by the graph, at both precisions (a copy of either taken after the forward would see
+    it at the cap)."""
+    from tensor_engine import roundoff, torch_ops
+    runs = []
+    original = frontend._compare_check_gradients
+    monkeypatch.setattr(frontend, "_compare_check_gradients", lambda *args: (runs.append(args[-1]), original(*args)))
+
+    def build(width):
+        table = Table(width, max_norm=0.5)
+        with torch.no_grad():
+            table.embed.weight[1] = 3.0      # planted: row 1 is looked up, far over the cap
+        return table
+
+    torch.manual_seed(0)
+    trace(build, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"})
+    run = runs[-1]
+    assert float(run.model.embed.weight[1].norm()) <= 0.5      # the native forward clipped it
+    renorm, columns = torch.embedding_renorm_, torch_ops.renorm_columns_
+    seen = []
+
+    def module_renorm(weight, indices, max_norm, norm_type):
+        seen.append(("module", float(weight[1].norm())))
+        return renorm(weight, indices, max_norm, norm_type)
+
+    def graph_renorm(stored, cols, multiplier, radius, p, axis=-1):
+        seen.append(("graph", float(abs(multiplier) * stored.movedim(axis, -1)[..., 1].norm())))
+        return columns(stored, cols, multiplier, radius, p, axis)
+
+    monkeypatch.setattr(torch, "embedding_renorm_", module_renorm)
+    monkeypatch.setattr(torch_ops, "renorm_columns_", graph_renorm)
+    parameters = list(run.model.parameters())
+    size = sum(output.numel() for output in frontend._module_outputs(copy.deepcopy(run.start[0]), run.inputs))
+    projection = torch.ones(size, dtype=torch.float64) / size
+    for lost in roundoff.PRECISIONS:
+        seen.clear()
+        run.emulated(projection, parameters, roundoff.seeds(lost)[0], lost)
+        assert sorted(kind for kind, _ in seen) == ["graph", "module"]
+        assert all(norm > 0.5 for _, norm in seen), (lost, seen)

@@ -26,7 +26,7 @@ from dataclasses import dataclass
 
 from tensor_engine import ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SOAP
 from tensor_engine.errors import UnsupportedMeasurementError
-from tensor_engine.validate import CLASS_QUANTITIES, Check, Finding as Deterministic, module_conformance, n_tests, t_isf
+from tensor_engine.validate import Check, Finding as Deterministic, module_conformance, n_tests, t_isf
 
 ALPHA = 0.05        # the level of one run's test (a module under one optimizer, every axis)
 PILOT = 4
@@ -44,7 +44,6 @@ CALIBRATED_AXES = ("width", "depth")
 CALIBRATED_OPTIMIZERS = ("adam", "muon", "lion", "adafactor", "sgd")
 
 Key = tuple[str, str, str]      # axis, quantity, name
-STEPPED = ("delta", "own", *CLASS_QUANTITIES)       # the quantities read after the first step
 _ZERO = re.compile(r"(\w+) (\S+): a seed's RMS is zero.* along (\w+)$", re.DOTALL)
 
 
@@ -55,6 +54,15 @@ class ZeroRow(Exception):
     def __init__(self, quantity: str, name: str, axis: str):
         super().__init__(f"{quantity} {name}: a seed exactly zero along {axis}")
         self.quantity, self.name, self.axis = quantity, name, axis
+
+
+class DeterministicMiss(Exception):
+    """A failed deterministic check (`validate.Finding`) other than an unexpected zero row (which `judge` confirms at
+    held-out seeds): a miss without a slope. ``first``: (axis, finding)."""
+
+    def __init__(self, failed: list[tuple[str, Deterministic]]):
+        super().__init__("; ".join(f"{axis} {f}" for axis, f in failed))
+        self.first = failed[0]
 
 
 class Look(dict):
@@ -83,11 +91,10 @@ class Finding:
 
 @dataclass(frozen=True)
 class Failed:
-    """A failed `validate.Finding`'s verdict: a zero suspect's by its held-out row (`judge`), any other's finding."""
+    """An unexpected zero row's verdict, by its held-out row (`judge`)."""
     key: Key
     verdict: str
     reason: str             # the pilot's `validate.Finding.failed`
-    zero: bool              # its `validate.Finding.unexpected_zero`
 
     def __str__(self) -> str:
         axis, quantity, name = self.key
@@ -108,7 +115,7 @@ class Verdict:
     @property
     def kind(self) -> str:
         """The run's verdict: its worst finding's."""
-        return next((v for v in ("miss", "drifting", "underpowered", "finite_size", "finding") if self.of(v)), "pass")
+        return next((v for v in ("miss", "drifting", "underpowered", "finite_size") if self.of(v)), "pass")
 
 
 def failed(checks: Mapping[Key, Check], zero: bool) -> list[Key]:
@@ -124,7 +131,8 @@ def gated(checks: Mapping[Key, Check]) -> dict[Key, Check]:
 
 
 def measure(case, traced, derivation, rules, optimizer, *, seeds: int, first_seed: int, scale: int = 1) -> Look:
-    """One `module_conformance` run at ``case.ratios`` times ``scale``; a seed's exactly zero row raises `ZeroRow`."""
+    """One `module_conformance` run at ``case.ratios`` times ``scale``; a seed's exactly zero row raises `ZeroRow`, any
+    other failed deterministic check than an unexpected zero row `DeterministicMiss`."""
     ratios = {axis: tuple(scale * r for r in rs) for axis, rs in case.ratios.items()}
     try:
         result = module_conformance(case.build, case.example, traced, derivation, rules, optimizer, ratios=ratios,
@@ -134,6 +142,9 @@ def measure(case, traced, derivation, rules, optimizer, *, seeds: int, first_see
         if (zero := _ZERO.match(str(error))) is None:
             raise
         raise ZeroRow(*zero.groups()) from error
+    if missed := [(axis, c) for axis, checks in result.items() for c in checks
+                  if isinstance(c, Deterministic) and c.failed and not c.unexpected_zero]:
+        raise DeterministicMiss(missed)
     look = Look({(axis, c.quantity, c.name): c for axis, checks in result.items() for c in checks})
     look.unobservable = tuple((u.axis, u.quantity, u.name) for u in result.unobservable)
     return look
@@ -179,12 +190,13 @@ def _verdict(c: Check | None, s: Check | None, band: float, level: float) -> str
 def judge(pilot: Look, confirm: Callable[[], Mapping[Key, Check]], scaled: Callable[[], Mapping[Key, Check]],
           band: float) -> Verdict:
     """The sequential procedure on its looks; ``confirm`` and ``scaled`` are measured only when read. The level splits
-    over the suspects' tests (`n_tests`: a floored check is two). A zero suspect is judged by its held-out row: zero
-    again a miss, another failed finding a finding, a slope as any suspect (its test then counted), none unjudged."""
+    over the suspects' tests (`n_tests`: a floored check is two). An unexpected zero row is judged by its held-out row:
+    zero again a miss, a slope as any suspect (its test then counted), none unjudged (any other failed deterministic
+    check is `measure`'s `DeterministicMiss`)."""
     live = gated(pilot)
     keys, zeros = suspects(pilot, band), failed(pilot, zero=True)
     counts = len(live), len(pilot) - len(live), len(pilot.unobservable)
-    deterministic = tuple(Failed(k, "finding", pilot[k].failed, False) for k in failed(pilot, zero=False))
+    deterministic = ()
     if not keys and not zeros:
         return Verdict(*counts, deterministic)
     seen = confirm()
@@ -192,12 +204,11 @@ def judge(pilot: Look, confirm: Callable[[], Mapping[Key, Check]], scaled: Calla
     for k in zeros:
         c = seen.get(k)
         if isinstance(c, Deterministic):
-            verdict = "pass" if c.failed is None else "miss" if c.unexpected_zero else "finding"
-            deterministic += (Failed(k, verdict, c.failed or pilot[k].failed, True),)
+            deterministic += (Failed(k, "pass" if c.failed is None else "miss", c.failed or pilot[k].failed),)
         elif k in confirmed:
             held.append(k)
         else:
-            deterministic += (Failed(k, "underpowered", pilot[k].failed, True),)
+            deterministic += (Failed(k, "underpowered", pilot[k].failed),)
     keys += held
     if not keys:
         return Verdict(*counts, deterministic)
@@ -213,45 +224,13 @@ def judge(pilot: Look, confirm: Callable[[], Mapping[Key, Check]], scaled: Calla
     return Verdict(*counts, deterministic + tuple(findings))
 
 
-@dataclass
-class Looks:
-    """One referee's measurements; the confirmation and scale-up stay None until read."""
-    pilot: Look
-    confirm: Look | None = None
-    scaled: Look | None = None
-
-
-def _donor(pilot: Mapping[Key, Check], keys: list[Key], earlier: list[Looks]) -> Looks | None:
-    """The earlier looks taken to hold this run's later looks: its suspects are all measured at init (before any
-    step) and their pilot checks equal the earlier run's exactly. Inferred, not verified: equal slopes and standard
-    errors on the same seeds are read as the same init and the same measurement. Never with a zero row: equal zeros
-    establish no equal init or gradients."""
-    if failed(pilot, zero=True):
-        return None
-    return next((looks for looks in earlier
-                 if all(k[1] not in STEPPED and looks.pilot.get(k) == pilot[k] for k in keys)), None)
-
-
 def referee(case, traced, derivation, rules, optimizer, *, band: float = BAND, first_seed: int = 0,
-            earlier: list[Looks] | None = None, look: Callable = measure) -> Verdict:
-    """`judge` a traced case under ``optimizer``'s ``rules``, each look measured (by ``look``) on its own seeds.
-    ``earlier``: the looks of the same module's other optimizers (`_donor`); this run's are appended."""
+            look: Callable = measure) -> Verdict:
+    """`judge` a traced case under ``optimizer``'s ``rules``, each look measured (by ``look``) on its own seeds. No
+    look is borrowed from another optimizer's run: each runs this optimizer's step and its deterministic checks
+    (`measure`), so equal init-time slopes are no evidence of one measurement."""
     def run(seeds: int, offset: int, scale: int = 1):
         return look(case, traced, derivation, rules, optimizer, seeds=seeds, first_seed=first_seed + offset,
                     scale=scale)
 
-    looks = Looks(run(PILOT, 0))
-    donor = _donor(looks.pilot, suspects(looks.pilot, band), earlier or [])
-
-    def confirm():
-        looks.confirm = donor.confirm if donor and donor.confirm else run(CONFIRM, PILOT)
-        return looks.confirm
-
-    def scaled():
-        looks.scaled = donor.scaled if donor and donor.scaled else run(CONFIRM, PILOT + CONFIRM, SCALE_UP)
-        return looks.scaled
-
-    verdict = judge(looks.pilot, confirm, scaled, band)
-    if earlier is not None:
-        earlier.append(looks)
-    return verdict
+    return judge(run(PILOT, 0), lambda: run(CONFIRM, PILOT), lambda: run(CONFIRM, PILOT + CONFIRM, SCALE_UP), band)

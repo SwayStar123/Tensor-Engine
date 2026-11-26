@@ -5,6 +5,7 @@ bucket, shrunk: SGD, an un-normed residual attention with d_head growing with th
 import math
 from dataclasses import replace
 from functools import cache
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -19,7 +20,7 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.model_zoo import torch_models as zoo
 from tensor_engine.onset import orders
 from tensor_engine.readings import reading
-from tensor_engine.validate import (CLASS_QUANTITIES, ERROR_RATE, SMALL_SIZES, _cotangent, _returned_loss,
+from tensor_engine.validate import (CLASS_QUANTITIES, ERROR_RATE, SMALL_SIZES, _cotangent, _HeldObjective,
                                     engine_slope, first_step_reading, first_updates, module_conformance, n_tests,
                                     own_bounded, own_change, param_uses)
 
@@ -199,7 +200,7 @@ def test_a_first_steps_unread_change_leaves_its_change_and_class_rows_undetermin
     checks = validate._checks(d.graph, d, None, "width", (1, 2, 4), _rows(d), d.assumptions.gradient_scale,
                               validate.Executed(tuple(np.log([1, 2, 4])), first_step, stepped=SGD, probed=SGD,
                                                 probed_first=first_step),
-                              step=1, forward_step=1)
+                              step=1)
     assert checks and all(math.isnan(c.engine) and reason in c.undetermined for c in checks), checks
 
 
@@ -221,12 +222,14 @@ def test_own_refuses_a_leading_use_whose_bound_is_undetermined(monkeypatch):
 
 
 def test_the_module_loss_drops_minus_infinity_entries_and_propagates_nan():
+    """The probe of a boundary declaring no objective law (`_HeldObjective`): a -inf entry carries no loss."""
     roles = ("batch", "pos", "feat")
     x = torch.randn(2, 3, 4, dtype=torch.float64, requires_grad=True)
     masked = torch.where(torch.arange(4) == 1, float("-inf"), x)
-    loss = _returned_loss(masked, roles, 0)
+    probe = _HeldObjective(SimpleNamespace(objectives={"y": SimpleNamespace(law=None)}), "y", 1.0, 0)
+    loss = probe(masked, 1, 2)
     loss.backward()
     expected = (torch.where(torch.arange(4) == 1, 0, x) * _cotangent(x.shape, roles, 0)).sum()
     assert torch.isfinite(loss) and torch.allclose(loss, expected)
     assert (x.grad[..., 1] == 0).all() and (x.grad[..., 0] != 0).all()
-    assert torch.isnan(_returned_loss(x.detach().index_fill(2, torch.tensor([2]), math.nan), roles, 0))
+    assert torch.isnan(probe(x.detach().index_fill(2, torch.tensor([2]), math.nan), 1, 2))

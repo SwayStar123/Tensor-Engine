@@ -22,9 +22,9 @@ from . import run
 # a record's outcome classes (`run`'s and `metamorphic`'s kinds), worst first; the unjudged ones last: a record is
 # one of those only if nothing of it was judged
 CLASSES = ("crash", "miss", "mismatch", "asymmetry", "zero_row", "timeout", "drifting", "noncommuting", "split",
-           "underpowered", "finite_size", "finding", "pass", "uncalibrated", "refusal", "skipped")
+           "underpowered", "finite_size", "pass", "uncalibrated", "refusal", "skipped")
 # the verdicts: the referee's, and a rewrite comparison's
-JUDGED = ("pass", "miss", "drifting", "finite_size", "underpowered", "finding", "mismatch", "split", "noncommuting")
+JUDGED = ("pass", "miss", "drifting", "finite_size", "underpowered", "mismatch", "split", "noncommuting")
 STAGES = ("derive", "rules", "measure", "gate")
 # why a run was not judged: (label, the signature prefix it is recognised by), the first match
 CAUSES = (("frontend graph check fails", "refusal:trace:FrontendError:graph check"),
@@ -65,9 +65,8 @@ def causes(records: list[dict]) -> str:
     for record in records:
         for unit, outcomes in (("modules", [record["model"]]), ("runs", record["optimizers"].values())):
             for outcome in outcomes:
-                if "signature" in outcome and outcome["kind"] not in ("miss", "drifting", "finding", "mismatch",
-                                                                      "asymmetry", "split", "noncommuting",
-                                                                      "uncalibrated"):
+                if "signature" in outcome and outcome["kind"] not in ("miss", "drifting", "mismatch", "asymmetry",
+                                                                      "split", "noncommuting", "uncalibrated"):
                     label = next(label for label, prefix in CAUSES if outcome["signature"].startswith(prefix))
                     counts[unit][label] += 1
     lines = ["| not judged because | modules | runs |", "|---|---|---|"]

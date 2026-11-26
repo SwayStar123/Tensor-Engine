@@ -1,5 +1,7 @@
 """Conformance of rules on ordinary frontend modules, rather than GraphModel."""
 import math
+import operator
+import weakref
 from copy import deepcopy
 from dataclasses import replace
 from functools import partial
@@ -12,17 +14,21 @@ from torch import nn
 
 from tests import bands
 from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
-from tensor_engine.assumptions import GROWING_CLASS_PROBE, MODULE_LOSS_PROBE
+from tensor_engine.assumptions import GradientScale
+from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
+from tensor_engine.exponents import ONE
 from tensor_engine.frontend import Traced, _Builder, _MULTIPLIERS, canonical_graph, multiplier, stack_stream, trace
 from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, PROBS, REFERENCES, SCORES, SUBTRAHEND,
                                            UNBIASED, VALUE_SHARED, linear, matmul, reverse_subtract, sdpa, subtract,
                                            usable_roles)
 from tensor_engine.fx_ops import node_argument
 from tensor_engine.graph import Graph
-from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import (BASE_EPS, Finding, HeldSelection, ModuleConformance, _change, _corresponds,
-                                    _ModuleRecorder, _cotangent, _module_measure, _node_layout, _node_positions, _rms,
+from tensor_engine.onset import init_reading
+from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
+from tensor_engine.validate import (BASE_EPS, Finding, HeldSelection, ModuleConformance, _HeldObjective, _auxiliary,
+                                    _change, _checks, _corresponds, _cotangent, _ModuleRecorder, _module_measure,
+                                    _node_layout, _node_positions, _rms, _structural_zeros, _visible_rows,
                                     expected_quantities, fired, measured, module_conformance, off, powered_seeds)
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.keymask import keymask, objective
@@ -32,7 +38,10 @@ from tensor_engine.primitives.keymask import keymask, objective
 # subleading 1/sqrt(n) terms bend the fitted slope.
 MODULE_SIZES = 0.4
 # Seeds giving every check of these runs k se within MODULE_SIZES (`validate.off`'s power rule).
-MODULE_SEEDS = 10
+MODULE_SEEDS = powered_seeds(9)     # the subtracting MLP's damped mid.weight at 8
+# Growing features read out linearly: the outputs' sum, a unit loss gradient per entry (a cross-entropy over them is
+# classes^-1/2 per entry, `assumptions.UNIT_LOSS_GRADIENT`)
+READOUT = Objective("value", "sum", "mean", "mean")
 
 
 class BiaslessMLP(nn.Module):
@@ -392,6 +401,39 @@ def test_a_class_zero_at_init_has_its_decay_listed_unchecked_and_the_others_meas
     assert {c.name for c in result["width"] if c.quantity == "decay"} == {"up.weight", "down.weight"}
 
 
+class ZeroBiasResidualMLP(nn.Module):
+    """A residual ReLU MLP of fixed hidden width whose biases are zero at init (as `torch_bridge` initialises them)."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.stem, self.head = nn.Linear(16, width, bias=False), nn.Linear(width, 2, bias=False)
+        self.up, self.down = nn.Linear(width, 16), nn.Linear(16, width)
+        for bias in (self.up.bias, self.down.bias):
+            nn.init.zeros_(bias)
+
+    def forward(self, x):
+        h = self.stem(x)
+        return self.head(h + self.down(torch.relu(self.up(h))))
+
+
+def test_rows_downstream_of_a_zero_init_bias_are_compared_at_their_first_pass_size():
+    """The derivation reads a zero-init bias at its grown size (O(1) under Adam), above up's n^-1/2 output; the first
+    pass, which the forward and gradient rows measure, has the bias zero: relu and down's output at n^-1/2, down's
+    gradient (relu times its output gradient) at n^-3/2 (`onset.init_reading`)."""
+    traced = trace(ZeroBiasResidualMLP, EXAMPLE, (16, 32), {"x": "BF"})
+    derivation = derive_for(traced.graph, ADAM)
+    first = init_reading(derivation)
+    assert derivation.forward["relu"] == ONE
+    assert first.forward["relu"] == first.forward["down.weight"] == Mono.of(width="-1/2")
+    assert first.params["down.weight"].grad == Mono.of(width="-3/2")
+    result = module_conformance(ZeroBiasResidualMLP, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
+                                seeds=MODULE_SEEDS)
+    rows = {("forward", "relu"): -0.5, ("forward", "down.weight"): -0.5, ("param", "down.weight"): -1.5}
+    checks = [c for c in result["width"] if (c.quantity, c.name) in rows]
+    assert {(c.quantity, c.name): c.engine for c in checks} == pytest.approx(rows)
+    assert off(checks, MODULE_SIZES) == []
+
+
 class FlooredLM(nn.Module):
     """Token embedding, a hidden width the builder floors (Llama's ``int(8 * width / 3)``), a head."""
 
@@ -414,7 +456,7 @@ def test_use_counts_read_an_embeddings_ids_and_a_floored_dim_at_their_built_size
     traced = trace(FlooredLM, example, (32, 64), {"idx": "BT"})
     derivation = derive_for(traced.graph, SOAP)
     rules = parameterize(derivation, SOAP)
-    assert {"emb.weight", "down.weight"} <= set(validate.counted_uses(derivation, SOAP, {}))
+    assert {"emb.weight", "down.weight"} <= set(validate.counted_uses(derivation, SOAP, {}, first=False)[0])
     module_conformance(FlooredLM, example, traced, derivation, rules, SOAP, seeds=1)
     expected = validate._expected_uses
     monkeypatch.setattr(validate, "_expected_uses", lambda counted, ratios: {
@@ -510,9 +552,8 @@ def test_a_class_probe_that_moves_nothing_reads_exactly_zero(monkeypatch):
     found, probed = [], validate._class_changes
     monkeypatch.setattr(EngineOptimizer, "step", lambda self: None)
     monkeypatch.setattr(validate, "_class_changes", lambda *a: found.append(probed(*a)) or found[-1])
-    _, result = _conformance(SharedHeadsAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=2)
-    zeros = [c for c in result["width"] if isinstance(c, Finding) and c.failed and "exactly zero" in c.failed]
-    assert {c.quantity for c in zeros} >= {"delta", "own", "step"}
+    with pytest.raises(ValueError, match=r"damped statistics measured for \[\]"):     # a step that adds no eps
+        _conformance(SharedHeadsAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=2)
     assert found and all(value == 0 for changes, _ in found for value in changes.values())
 
 
@@ -537,7 +578,7 @@ BIASED_INTERNALS = {"up.weight": ("up", UNBIASED), "norm.weight": ("norm", UNBIA
 
 
 def test_the_pre_bias_tensors_of_biased_ops_are_measured_by_a_reference_path_and_conform():
-    traced, result = _conformance(BiasedMLP, EXAMPLE, {"x": "BF"}, seeds=12)    # at 8 two param checks are underpowered
+    traced, result = _conformance(BiasedMLP, EXAMPLE, {"x": "BF"}, seeds=powered_seeds(17))  # norm.weight's damped row
     assert traced.internal_nodes == BIASED_INTERNALS
     _assert_internals_measured_and_conform(traced, result, list(BIASED_INTERNALS))
     assert expected_quantities(traced.graph) <= measured(result["width"])
@@ -813,27 +854,37 @@ class SharedKeyAlsoOutput(SharedHeadsAttention):
 
 def _projection_values(cls, name):
     """The measured values at three widths, and the output of projection ``name`` at each width's three passes."""
-    captured = []
+    captured, live = [], weakref.WeakSet()
+    kind = type(getattr(cls(16), name))
 
-    def build(width):
+    class Kept(kind):
+        """Keeps its output when it is a measured model's own (not a hook: setup refuses those)."""
+
+        def forward(self, *inputs):
+            output = super().forward(*inputs)
+            if self in live and not (torch.compiler.is_compiling() or torch.fx._symbolic_trace.is_fx_tracing()):
+                if output.requires_grad:
+                    output.retain_grad()
+                captured.append((self, torch.is_grad_enabled(), self.training, output))
+            return output
+
+    def made(width, measured):
         model = cls(width)
-
-        def keep(module, inputs, output):
-            if output.requires_grad:
-                output.retain_grad()
-            captured.append((module, torch.is_grad_enabled(), module.training, output))
-        getattr(model, name).register_forward_hook(keep)
+        getattr(model, name).__class__ = Kept
+        if measured:
+            live.add(getattr(model, name))
         return model
 
-    traced = trace(cls, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
+    traced = trace(lambda width: made(width, False), SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     derivation = derive(traced.graph)
-    values, *_ = _module_measure(build, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                                "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, base_betas=(0.9, 0.99), seeds=1,
-                                steps=1, device="cpu", stack_sizes={})
+    values, *_ = _module_measure(lambda width: made(width, True), SDPA_EXAMPLE, traced, derivation,
+                                 parameterize(derivation, ADAM), ADAM, "width", (1, 2, 4), base_lr=1e-3,
+                                 base_eps=BASE_EPS, base_betas=(0.9, 0.99), seeds=1, steps=1, device="cpu",
+                                 stack_sizes={})
     passes = {}     # per measured instance (one per width; the base build's records have no gradient): its passes
     for module, grad, training, output in captured:
         passes.setdefault(module, []).append((grad, training, output))
-    # the measured instances' (not the gradient signal's copies, which never step): probe, step, after
+    # the instances that step (not the probe-only ones): probe, step, after
     return traced, values, [(next(x for grad, training, x in run if grad and not training),
                              next(x for grad, training, x in run if grad and training), run[-1][2])
                             for run in passes.values() if any(grad and training for grad, training, _ in run)]
@@ -998,8 +1049,9 @@ def test_module_conformance_holds_each_top_k_selection_fixed_through_the_measure
 
 
 def test_the_module_loss_is_the_mean_over_batch_and_positions_with_pairwise_scores_counting_queries():
-    """Over the 2 x 6 rows: each visible objective score's gradient is 1/12 (a masked one's 0); the returned logits' is
-    a cotangent over 12 that sums to zero over the classes, the loss linear in them."""
+    """Over the 2 x 6 rows: the selector's declared cross-entropy over its visible keys, held targets, which a uniform
+    shift of a row moves by nothing; the returned logits (no objective law) read against a class-centred cotangent
+    over 12, the loss linear in them."""
     traced = trace(TopKAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     model = TopKAttention(16)
     inputs = SDPA_EXAMPLE(model)
@@ -1010,12 +1062,18 @@ def test_the_module_loss_is_the_mean_over_batch_and_positions_with_pairwise_scor
     assert traced.loss_roles[index] == ("batch", "pos", "key")
     assert recorder.rows(roles_at) == (2, 6)
     scores = recorder.values[index]
-    loss = recorder.loss(roles_at)
-    logits, score = torch.autograd.grad(loss, [out, scores])
-    visible = ~torch.isneginf(scores)
-    assert torch.equal(score, torch.where(visible, 1 / 12, 0.0).to(score))
+    probe = _HeldObjective(traced.graph, traced.graph.return_inputs[0], 1.0, 0)      # no law declared: the probe
+    auxiliary = _auxiliary(traced.graph, traced, recorder.positions, None, 0)
+    loss = recorder.loss(roles_at, probe, auxiliary)
+    (held,) = auxiliary.values()            # the selector's declared cross-entropy over its visible keys, held targets
+    cotangent = _cotangent(out.shape, ("batch", "pos", "feat"), 0).to(out)
+    total = (out * cotangent).sum() + F.cross_entropy(_visible_rows(scores)[0], held.targets, reduction="sum")
+    assert loss.item() == pytest.approx(total.item() / 12, rel=1e-6)
+    logits, grad = torch.autograd.grad(loss, [out, scores])
     assert torch.allclose(12 * logits.sum(-1), torch.zeros_like(logits[..., 0]), atol=1e-5)
-    assert loss.item() == pytest.approx((logits * out).sum().item() + scores[visible].sum().item() / 12, rel=1e-5)
+    # a uniform shift of an auxiliary row's visible logits moves its cross-entropy by nothing (a sum would by 1 / 12)
+    rows = grad.where(torch.isfinite(scores), 0).sum(-1)
+    assert rows.abs().max() < 1e-6 * grad.abs().max(), rows
 
 
 @pytest.mark.parametrize("roles, shape", [(("batch", "feat"), (4096, 8)), (("batch", "pos", "feat"), (64, 64, 8))])
@@ -1086,15 +1144,11 @@ def _shift_conformance(build):
     return derivation, result, [c for c in result["width"] if not isinstance(c, Finding)]
 
 
-def _reads_gradient(c) -> bool:
-    return c.quantity not in ("forward", "init")
-
-
 def test_a_scalar_added_to_every_class_is_not_read_as_a_silent_zero():
     """The probe's centring cancels a shift the same at every class, as the cross-entropy does, so the shift's readout
     has a zero gradient there but a live one under an uncentred cotangent (an MSE's). The derivation leaves it
-    unstepped (`LOSS_INVARIANT_PARAMETER`); conformance leaves its gradient unmeasured naming the probe's premise, which
-    the rows reading the centred gradient state (`MODULE_LOSS_PROBE`), the forward and init rows not."""
+    unstepped (`LOSS_INVARIANT_PARAMETER`); conformance leaves its gradient unmeasured, and states the probe it read
+    (`ModuleConformance.loss`: no objective law declared)."""
     model = ChannelShift(16).double()
     logits = model(torch.randn(4, 16, dtype=torch.float64))
     centred = _cotangent(logits.shape, ("batch", "feat"), 0)
@@ -1104,26 +1158,8 @@ def test_a_scalar_added_to_every_class_is_not_read_as_a_silent_zero():
         assert (grad.norm().item() < 1e-12) is zero, grad.norm()
     derivation, result, checks = _shift_conformance(ChannelShift)
     assert "shift.weight" in derivation.unstepped
-    assert MODULE_LOSS_PROBE.name in result.unchecked["width"][("grad", "shift.weight")]
-    assert {_reads_gradient(c) for c in checks} == {True, False}
-    assert all((MODULE_LOSS_PROBE in c.stated) is _reads_gradient(c) and GROWING_CLASS_PROBE not in c.stated
-               for c in checks)
-
-
-def test_a_module_whose_loss_input_is_not_centred_states_no_probe():
-    """One class: `_cotangent` does not centre, so no check rests on the probe."""
-    _, _, checks = _shift_conformance(lambda width: ChannelShift(width, classes=1))
-    assert checks and not any({MODULE_LOSS_PROBE, GROWING_CLASS_PROBE} & set(c.stated) for c in checks)
-
-
-@pytest.mark.parametrize("split", [False, True], ids=["one-dim", "two-dims"])
-def test_a_class_count_growing_along_the_axis_is_scoped_to_the_probe(split):
-    """Classes as wide as the model, on one feature dim or two: a cross-entropy's seed per entry would be C^-1/2, not
-    the probe's O(1), so every check states the scope (`GROWING_CLASS_PROBE`); the centring premise only where
-    `_cotangent` centres (one feature dim) and the row reads the gradient."""
-    _, _, checks = _shift_conformance(lambda width: ChannelShift(width, classes=width, split=split))
-    assert checks and all(GROWING_CLASS_PROBE in c.stated for c in checks)
-    assert all((MODULE_LOSS_PROBE in c.stated) is (not split and _reads_gradient(c)) for c in checks)
+    assert ("grad", "shift.weight") in result.unchecked["width"] and checks
+    assert "class-centred Gaussian cotangent" in result.loss
 
 
 class FlatScores(nn.Module):
@@ -1348,11 +1384,11 @@ def test_user_module_conformance_covers_grouped_convolution(groups):
             return self.conv(x)
 
     example = lambda model: (torch.randn(2, model.conv.in_channels, 4, 4),)  # noqa: E731
-    traced = trace(GroupedConv, example, (8, 16), {"x": "BCHW"})
+    traced = trace(GroupedConv, example, (8, 16), {"x": "BCHW"}, objective=READOUT)
     derivation = derive(traced.graph)
     checks = module_conformance(GroupedConv, example, traced, derivation,
-                                parameterize(derivation, ADAM), ADAM, seeds=MODULE_SEEDS)
-    assert expected_quantities(traced.graph) <= measured(checks["width"])
+                                parameterize(derivation, ADAM), ADAM, seeds=powered_seeds(17))   # 17 needed at 12
+    assert expected_quantities(traced.graph) <= measured(checks["width"])     # (the depthwise kernel's damped row)
     assert off(checks["width"], MODULE_SIZES) == []
 
 
@@ -1407,7 +1443,8 @@ def test_user_module_conformance_rejects_unequal_stack_blocks():
 @pytest.mark.slow
 def test_user_module_conformance_measures_depth_stream_and_detects_wrong_multiplier():
     example = lambda model: (torch.randn(2, 4, model.blocks[0].proj.in_features),)  # noqa: E731
-    traced = trace(ReluStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)})
+    traced = trace(ReluStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)},
+                   objective=CROSS_ENTROPY)
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     checks = module_conformance(ReluStack, example, traced, derivation, rules, ADAM,
@@ -1429,8 +1466,10 @@ def test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent():
     example = lambda model: (torch.randn(2, 4, model.blocks[0].proj.in_features),)  # noqa: E731
     marked = partial(ReluStack, block=MarkedReluBlock)
     axes = {"width": (8, 16), "depth": (1, 2)}
-    traced = trace(marked, example, None, {"x": "BTF"}, axes=axes)
-    plain = parameterize(derive(trace(ReluStack, example, None, {"x": "BTF"}, axes=axes).graph), ADAM)
+    traced = trace(marked, example, None, {"x": "BTF"}, axes=axes, objective=CROSS_ENTROPY)
+    plain = parameterize(derive(trace(ReluStack, example, None, {"x": "BTF"}, axes=axes,
+                                      objective=CROSS_ENTROPY).graph),
+                       ADAM)
     derivation = derive(traced.graph, init_independent_of=("depth",))
     rules = parameterize(derivation, ADAM)
     factor, proj = derivation.factors["branch"], rules["blocks.0.proj.weight"]
@@ -1459,7 +1498,7 @@ def test_engine_optimizer_matches_torch_adam_on_frontend_groups(mlp_case):
     for model in models:
         model(x).sum().backward()
     groups = [traced.param_groups(model, rules, {"width": 32}, 1e-3, 1e-4, optimizer=ADAM,
-                                  base_betas=(0.9, 0.99)) for model in models]
+                                  base_betas=(0.9, 0.99), reference=traced.bases) for model in models]
     EngineOptimizer(groups[0]).step()
     torch.optim.Adam(groups[1]).step()
     for left, right in zip(models[0].parameters(), models[1].parameters()):
@@ -1506,7 +1545,8 @@ PRENORM_EXAMPLE = lambda model: (torch.randn(2, 4, model.blocks[0].up.in_feature
 
 
 def _prenorm_case():
-    traced = trace(PreNormStack, PRENORM_EXAMPLE, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)})
+    traced = trace(PreNormStack, PRENORM_EXAMPLE, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)},
+                   objective=CROSS_ENTROPY)
     derivation = derive(traced.graph)
     return traced, derivation, parameterize(derivation, ADAM)
 
@@ -1515,7 +1555,7 @@ def _prenorm_case():
 def test_module_conformance_measures_a_pre_norm_stack_along_depth_from_two_blocks():
     traced, derivation, rules = _prenorm_case()
     checks = module_conformance(PreNormStack, PRENORM_EXAMPLE, traced, derivation, rules, ADAM,
-                                ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(9))    # the norm gain's pooled rows
+                                ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(10))    # a gain's damped row
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], MODULE_SIZES) == []
 
@@ -1541,11 +1581,14 @@ class RootPreNormStack(nn.Module):
 @pytest.mark.slow
 def test_module_conformance_measures_a_stack_at_the_model_root_along_depth():
     example = lambda model: (torch.randn(2, 4, model.inp.in_features),)  # noqa: E731
-    traced = trace(RootPreNormStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)})
+    traced = trace(RootPreNormStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)},
+                   objective=READOUT)
     assert traced.stacks == {"": "depth"} and stack_stream("") in traced.graph.tensors
     derivation = derive(traced.graph)
+    # 13 seeds needed: the first-step update and own rows add tests, so each test's share of the level shrinks and its
+    # margin grows; at 12 the input layer's gradient check is underpowered
     checks = module_conformance(RootPreNormStack, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                                ratios={"depth": (2, 4, 8)}, seeds=12)     # 8 leave input-layer checks underpowered
+                                ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(13))
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], MODULE_SIZES) == []
 
@@ -1693,8 +1736,8 @@ class DroppedMLP(nn.Module):
 def test_every_pass_replays_random_draws_and_the_signal_is_unmeasured_where_they_occur(monkeypatch):
     """With every step frozen, a probe or the after-step pass differs from its baseline only through its draws:
     replayed, every change is exactly zero. The gradient signal's two precisions cannot share draws: unmeasured, with
-    why. Each seed's eval and training graphs are checked against the base build. (Traced without dropout: the
-    trace's graph check refuses a forward that draws.)"""
+    why. Each seed's eval and training graphs are checked against the base build. (Traced with the dropout setup
+    checks the measured builds against, without the trace's graph check, which refuses a forward that draws.)"""
     import tensor_engine.validate as validate
     checked, corresponds = [], validate._corresponds
 
@@ -1708,10 +1751,10 @@ def test_every_pass_replays_random_draws_and_the_signal_is_unmeasured_where_they
 
     monkeypatch.setattr(validate, "EngineOptimizer", Frozen)
     monkeypatch.setattr(validate, "_corresponds", spy)
-    traced = trace(DroppedMLP, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
+    traced = trace(partial(DroppedMLP, p=0.5), SDPA_EXAMPLE, (16, 32), {"x": "BTF"}, check=False)
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
-    data, _, unchecked, signal = _module_measure(partial(DroppedMLP, p=0.5), SDPA_EXAMPLE, traced, derivation, rules,
+    data, _, unchecked, signal, _ = _module_measure(partial(DroppedMLP, p=0.5), SDPA_EXAMPLE, traced, derivation, rules,
                                                  ADAM, "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS,
                                                  base_betas=(0.9, 0.99), seeds=2, steps=1, device="cpu",
                                                  stack_sizes={})
@@ -1722,6 +1765,200 @@ def test_every_pass_replays_random_draws_and_the_signal_is_unmeasured_where_they
     stepped = {name for name, rule in rules.items() if rule.lr is not None}
     assert signal == {} and all("random numbers" in unchecked["signal", name] for name in stepped), unchecked
     assert len(checked) == 2 * 2 * 3 and {w.split(", ")[-1] for w in checked} == {"eval mode", "training mode"}
+
+
+class LayerScaleDropoutBlock(nn.Module):
+    """``x + gain * dropout(x)``: the measured steps run it in eval mode, where it returns its input tensor itself."""
+    def __init__(self, width):
+        super().__init__()
+        self.gain = nn.Parameter(torch.full((width,), 0.1))
+        self.branch = nn.Sequential(nn.Dropout(0.1))
+
+    def forward(self, x):
+        return x + self.gain * self.branch(x)
+
+
+class LayerScaleDropoutStack(ReluStack):
+    def __init__(self, width, depth):
+        super().__init__(width, depth, LayerScaleDropoutBlock)
+        self.head = nn.Linear(width, 8, bias=False)
+
+    def forward(self, x):
+        for block in self.blocks:
+            x = block(x)
+        return self.head(x)
+
+
+def test_an_op_returning_its_input_has_its_own_gradient_measured_not_its_inputs():
+    """Archfuzz's dropout bucket: the retained gradient of eval dropout's output was x's (the skip path included),
+    measured L^0 against the branch's derived L^-1."""
+    example = lambda model: (torch.randn(2, 4, model.head.in_features),)  # noqa: E731
+    traced = trace(LayerScaleDropoutStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)})
+    derivation = derive(traced.graph)
+    checks = module_conformance(LayerScaleDropoutStack, example, traced, derivation, parameterize(derivation, ADAM),
+                                ADAM, ratios={"depth": (2, 4, 8)}, seeds=MODULE_SEEDS)
+    dropped = {op.output.name for op in traced.graph.ops if op.kind == "dropout"}
+    drops = [c for c in checks["depth"] if c.quantity == "grad" and c.name in dropped]
+    assert drops and off(drops, MODULE_SIZES) == []
+
+
+def _returned(x):       # an opaque call returning its input tensor
+    return x
+
+
+def _packed(x):         # an opaque call returning its input tensor in a container
+    return (x,)
+
+
+torch.fx.wrap("_returned")
+torch.fx.wrap("_packed")
+
+
+def _direct(x):
+    return 2 * x + 3 * _returned(x)
+
+
+def _contained(x):
+    return 2 * x + 3 * _packed(x)[0]
+
+
+def _chained(x):
+    y = _returned(x)
+    return 2 * x + 3 * y + 5 * _returned(y)
+
+
+def _siblings(x):
+    return 2 * x + 3 * _returned(x) + 5 * _returned(x)
+
+
+@pytest.mark.parametrize("forward,cotangents", [(_direct, [5, 3]), (_contained, [5, 3]), (_chained, [10, 8, 5]),
+                                                (_siblings, [10, 3, 5])], ids=["direct", "container", "chained",
+                                                                                "siblings"])
+def test_every_recorded_pass_through_has_the_gradient_of_its_own_uses(forward, cotangents):
+    """Under loss sum(out), the input's and each pass-through's (in graph order) recorded gradient is the sum of the
+    coefficients of its own uses and of the pass-throughs of it."""
+    module = torch.fx.symbolic_trace(forward)
+    x = torch.randn(3, 4, requires_grad=True)
+    recorder = _ModuleRecorder(module, Traced(Graph(), {}))
+    recorder.run(x).sum().backward()
+    passed = [node.name for node in module.graph.nodes if node.target in (_returned, operator.getitem)]
+    grads = [recorder.values[name].grad for name in ["x", *passed]]
+    for grad, cotangent in zip(grads, cotangents, strict=True):
+        assert torch.equal(grad, torch.full_like(x, cotangent))
+
+
+def pre_norm_stack(bias, pooled, gain=False, second=False, head_bias=False):
+    """Archfuzz seed 430's grid: ``x + Linear(LN(x))`` blocks (a branch bias, a LayerNorm gain, a second gained RMSNorm
+    sublayer); its head reads every token, or the last one (a parameter-free read of the stream's last update)."""
+    class Block(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.norm, self.proj = nn.LayerNorm(width, elementwise_affine=gain), nn.Linear(width, width, bias=bias)
+            if second:
+                self.norm2, self.proj2 = nn.RMSNorm(width), nn.Linear(width, width, bias=False)
+
+        def forward(self, x):
+            x = x + self.proj(self.norm(x))
+            return x + self.proj2(self.norm2(x)) if second else x
+
+    class Stack(nn.Module):
+        def __init__(self, width=16, depth=1):
+            super().__init__()
+            self.embed = nn.Embedding(32, width)
+            self.blocks = nn.ModuleList(Block(width) for _ in range(depth))
+            self.head = nn.Linear(width, 8, bias=head_bias)
+
+        def forward(self, ids):
+            x = self.embed(ids)
+            for block in self.blocks:
+                x = block(x)
+            return self.head(x[:, -1] if pooled else x)
+    return Stack
+
+
+POOLED_SEEDS = powered_seeds(12)    # the biased pooled stack's step and decay rows' `Check.seeds_needed` (11, 12)
+
+
+@pytest.mark.parametrize("bias, pooled, seeds", [(False, False, MODULE_SEEDS), (True, True, POOLED_SEEDS)])
+def test_a_gainless_pre_norm_stack_conforms_along_depth(bias, pooled, seeds):
+    """Archfuzz seed 430: the stream start's change reaches every view of the stream (a gainless norm, a pooled
+    read), so the embedding's init has no depth factor (it was L^-1/2: the norms' changes grew like L^1/2)."""
+    model = pre_norm_stack(bias, pooled)
+    example = lambda model: (torch.randint(0, 32, (4, 6)),)  # noqa: E731
+    traced = trace(model, example, None, {"ids": "BT"}, axes={"width": (16, 32), "depth": (1, 2)})
+    derivation = derive_for(traced.graph, ADAM)
+    assert derivation.params["embed.weight"].sigma.get("depth") == 0
+    checks = module_conformance(model, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
+                                ratios={"depth": (2, 4, 8)}, seeds=seeds)
+    norms = {op.output.name for op in traced.graph.ops if op.kind == "norm"}
+    assert [c for c in checks["depth"] if c.quantity == "delta" and c.name in norms]
+    assert off(checks["depth"], MODULE_SIZES) == []
+
+
+class FrozenEmbeddingPreNormStack(PreNormStack):
+    def __init__(self, width, depth):
+        super().__init__(width, depth)
+        self.embed = nn.Embedding(32, width).requires_grad_(False)
+        self.head = nn.Linear(width, 8, bias=False)
+
+    def forward(self, ids):
+        return self.head(super().forward(self.embed(ids)))
+
+
+ONE_BLOCK_EXAMPLE = lambda model: (torch.randint(0, 32, (4, 6)),)  # noqa: E731
+STREAM = stack_stream("blocks")
+
+
+def _stream_start_run(cls, ratios, steps):
+    """(derivation, rules, `_module_measure`'s result) of ``cls`` along depth from one block, at one seed."""
+    traced = trace(cls, ONE_BLOCK_EXAMPLE, None, {"ids": "BT"}, axes={"width": (16, 32), "depth": (1, 2)})
+    derivation = derive_for(traced.graph, ADAM)
+    assert _structural_zeros(derivation.graph)("delta", STREAM)
+    rules = parameterize(derivation, ADAM)
+    return derivation, rules, _module_measure(cls, ONE_BLOCK_EXAMPLE, traced, derivation, rules, ADAM, "depth", ratios,
+                                              base_lr=1e-3, base_eps=BASE_EPS, base_betas=DEFAULT_BETAS, seeds=1,
+                                              steps=steps, device="cpu", stack_sizes={"depth": 1})
+
+
+@pytest.mark.parametrize("steps", [1, 2])
+def test_a_frozen_stream_start_is_its_one_block_rows_exact_zero_at_every_step(steps):
+    """`test_conformance`'s frozen stream input, on a module: the stream row pools every block's input, so at one block
+    it is the literal start alone, which no stepped parameter computes: exactly zero at every step, its delta row left
+    unchecked with why and out of the fit, every expected row measured."""
+    derivation, rules, (data, executed, unchecked, *_) = _stream_start_run(FrozenEmbeddingPreNormStack, (1, 2, 4),
+                                                                           steps)
+    assert all(("delta", STREAM) not in by_key for by_key in data.values())
+    assert "no stepped parameter computes it" in unchecked["delta", STREAM]
+    checks = _checks(derivation.graph, derivation, rules, "depth", (1, 2, 4), data, GradientScale.INIT, executed,
+                     step=steps)
+    assert ("delta", STREAM) not in measured(checks)
+    assert expected_quantities(derivation.graph) <= measured(checks)
+    assert {("forward", STREAM), ("grad", STREAM)} <= measured(checks) & executed.varying     # pooled
+
+
+def test_deeper_builds_pool_the_moved_inputs_of_the_blocks_after_a_frozen_stream_start():
+    data = _stream_start_run(FrozenEmbeddingPreNormStack, (2, 4, 8), 1)[2][0]
+    assert all(by_key["delta", STREAM][0] > 0 for by_key in data.values())
+
+
+class ZeroHeadPreNormStack(FrozenEmbeddingPreNormStack):
+    """A zero-init head leaves the trained embedding (the stream start) still at the first step only."""
+    def __init__(self, width, depth):
+        super().__init__(width, depth)
+        self.embed.requires_grad_(True)
+        nn.init.zeros_(self.head.weight)
+
+
+def test_a_stream_start_still_at_the_first_step_is_its_one_block_rows_exact_zero_at_one_step():
+    data, _, unchecked, _, _ = _stream_start_run(ZeroHeadPreNormStack, (1, 2, 4), 1)[2]
+    assert all(("delta", STREAM) not in by_key for by_key in data.values())
+    assert "onset predicts it at the first step" in unchecked["delta", STREAM]
+
+
+def test_a_stream_start_still_at_the_first_step_only_is_measured_moved_after_two():
+    data, _, unchecked, _, _ = _stream_start_run(ZeroHeadPreNormStack, (1, 2, 4), 2)[2]
+    assert ("delta", STREAM) not in unchecked
+    assert all(by_key["delta", STREAM][0] > 0 for by_key in data.values())
 
 
 class PassThrough(nn.Module):

@@ -8,6 +8,7 @@ from scipy.stats import f
 from torch import nn
 
 from tensor_engine.parameterization import coefficient_premises
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.codegen import generate
 from tensor_engine.errors import FrontendError
@@ -36,7 +37,7 @@ def example(model):
 
 @pytest.fixture(scope="module")
 def setup():
-    traced = trace(Tables, example, (16, 32), {"x": "BF"})
+    traced = trace(Tables, example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
     derivation = derive(traced.graph)
     return traced, derivation, parameterize(derivation, ADAM)
 
@@ -86,7 +87,7 @@ def test_codegen_runtime_matches_init(setup):
     traced, derivation, rules = setup
     model = Tables(64)
     code = generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8, premises=coefficient_premises(derivation),
-                    numeric_scales=derivation.numeric_scales, base_betas=(0.9, 0.99))
+                    numeric_scales=derivation.numeric_scales, base_betas=(0.9, 0.99), reference=traced.bases)
     assert {name for name, kind, _ in code.init if kind == "rescaled"} == set(KEPT)
     assert code.stated == traced.init_(Tables(64), rules, {"width": 64})
     engine, generated = Tables(64), Tables(64)
@@ -106,7 +107,7 @@ def test_kept_init_of_a_zero_tensor_is_refused(setup):
         model.slopes.zero_()
     before = {key: value.clone() for key, value in model.state_dict().items()}
     code = generate(traced, Tables(32), rules, {"width": 32}, 1e-3, 1e-8, premises=coefficient_premises(derivation),
-                    numeric_scales=derivation.numeric_scales, base_betas=(0.9, 0.99))
+                    numeric_scales=derivation.numeric_scales, base_betas=(0.9, 0.99), reference=traced.bases)
     for init in (lambda: traced.init_(model, rules, {"width": 32}), lambda: code.load()["init_"](model)):
         with pytest.raises(ValueError, match="slopes"):
             init()
@@ -126,7 +127,7 @@ class Shifted(nn.Module):
 
 
 def test_kept_init_of_a_growing_fan_in_is_refused():
-    traced = trace(Shifted, example, (16, 32), {"x": "BF"})
+    traced = trace(Shifted, example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     assert traced.base_init["lin.weight"][0] == "rescaled"
@@ -134,7 +135,7 @@ def test_kept_init_of_a_growing_fan_in_is_refused():
         traced.init_(Shifted(32), rules, {"width": 32})
     with pytest.raises(FrontendError, match="lin.weight: a use sums over a growing fan-in"):
         generate(traced, Shifted(32), rules, {"width": 32}, 1e-3, 1e-8, premises=coefficient_premises(derivation),
-                 numeric_scales=derivation.numeric_scales, base_betas=(0.9, 0.99))
+                 numeric_scales=derivation.numeric_scales, base_betas=(0.9, 0.99), reference=traced.bases)
 
 
 def test_a_build_that_names_parameters_differently_per_call_is_refused():

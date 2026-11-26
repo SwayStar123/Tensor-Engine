@@ -68,7 +68,8 @@ class UnitBall:
         """The radius rows^a cols^b on a (rows, cols) view."""
         return rows ** self.radius[0] * cols ** self.radius[1]
 
-    def _lines(self, x):
+    def lines(self, x):
+        """Each line's (vector block's) norm, kept as a broadcastable axis."""
         return x.norm(dim=self.axis, keepdim=True)
 
     def norm(self, x):
@@ -78,7 +79,7 @@ class UnitBall:
         elif self.blocks == "entries":
             top = x.abs().max()
         else:
-            top = self._lines(x).max()
+            top = self.lines(x).max()
         return top / self.r(*x.shape)
 
     def dual(self, x):
@@ -90,7 +91,7 @@ class UnitBall:
         elif self.blocks == "entries":
             total = x.abs().sum()
         else:
-            total = self._lines(x).sum()
+            total = self.lines(x).sum()
         return self.r(*x.shape) * total
 
     def lmo(self, x, eps: float = 0.0):
@@ -107,7 +108,7 @@ class UnitBall:
             return r * (u[:, :rank] @ vh[:rank])
         if self.blocks == "entries":
             return r * torch.sign(x)
-        norms = self._lines(x) + eps
+        norms = self.lines(x) + eps
         return x * (r / torch.where(norms > 0, norms, 1))
 
     def project(self, y):
@@ -120,4 +121,4 @@ class UnitBall:
             return (u * s.clamp(max=r)) @ vh
         if self.blocks == "entries":
             return y.clamp(-r, r)
-        return y * (r / self._lines(y).clamp_min(r))
+        return y * (r / self.lines(y).clamp_min(r))

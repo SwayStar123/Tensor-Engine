@@ -6,9 +6,10 @@ optimizer's rules by measurement (`gate.referee`); one JSON line per module.
 
 A record holds an outcome for the model (synth, trace) and for each optimizer (derive, rules, measure, gate): its
 ``kind``, the ``stage`` it ended at and a root-cause ``signature`` that `report` buckets by. Kinds: the referee's
-(pass / miss / drifting / finite_size / underpowered / finding: `gate`), uncalibrated (an optimizer the null does
-not cover), zero_row (one seed's measured row exactly zero), refusal, crash, timeout and skipped (after a timeout).
-Each module runs in a child process the parent stops when a stage runs over `LIMIT`.
+(pass / miss / drifting / finite_size / underpowered: `gate`), uncalibrated (an optimizer the null does not cover),
+zero_row (an exactly zero measured row: one seed's, or a seed mean's confirmed at held-out seeds), refusal, crash,
+timeout and skipped (after a timeout). Each module runs in a child process the parent stops when a stage runs over
+`LIMIT`.
 """
 from __future__ import annotations
 
@@ -93,15 +94,15 @@ def error_signature(stage: str, error: BaseException) -> tuple[str, str]:
 
 
 def _root(findings, order: dict[str, int]):
-    """The miss the others most plausibly follow from: an init or forward miss before a gradient's before an
-    update's; the earliest tensor of a forward or update miss, the latest (nearest the loss) of a gradient's."""
-    stage = dict.fromkeys(("init", "forward"), 0) | dict.fromkeys(("grad", "param", "signal", "eps"), 1)
-    stage |= dict.fromkeys(gate.STEPPED, 2)
+    """The miss the others most plausibly follow from: an init or forward miss before a gradient's (or a damped row's)
+    before an update's (any other quantity); the earliest tensor of a forward or update miss, the latest (nearest the
+    loss) of a gradient's."""
+    stage = dict.fromkeys(("init", "forward"), 0) | dict.fromkeys(("grad", "param", "signal", "eps", "damped"), 1)
 
     def rank(f):
         _, quantity, name = f.key
         position = order.get(name, len(order))
-        return stage[quantity], -position if stage[quantity] == 1 else position
+        return stage.get(quantity, 2), -position if stage.get(quantity) == 1 else position
     return min(findings, key=rank)
 
 
@@ -120,12 +121,12 @@ def _row(traced, derivation, axis: str, quantity: str, name: str) -> str:
 
 
 def signature(traced, derivation, findings, kind: str = "miss") -> str:
-    """A miss's, a drift's or a finding's root cause: the root finding's row (`_row`) and its error to the nearest
-    half; a failed `validate.Finding`'s (`gate.Failed`) row alone, a zero_row if it is an unexpected zero."""
+    """A miss's or a drift's root cause: the root finding's row (`_row`) and its error to the nearest half; an
+    unexpected zero row's (`gate.Failed`) row alone, a zero_row."""
     root = _root(findings, {name: i for i, name in enumerate(derivation.graph.tensors)})
     row = _row(traced, derivation, *root.key)
     if isinstance(root, gate.Failed):
-        return f"{'zero_row' if root.zero else 'finding'}:{row}"
+        return f"zero_row:{row}"
     size = "nan" if root.error != root.error else f"{round(2 * root.error) / 2:+.1f}"
     return f"{kind}:{row}:{size}"
 
@@ -164,10 +165,14 @@ def optimizer_outcome(case, traced, name: str, *, edit: Callable | None = None,
         verdict = gate.referee(case, traced, derivation, rules, optimizer, **referee)
         outcome = {"kind": verdict.kind, "stage": "gate", "checks": verdict.checks, "ungated": verdict.ungated,
                    "unobservable": verdict.unobservable, "findings": [str(f) for f in verdict.findings]}
-        if verdict.kind in ("miss", "drifting", "finding"):
+        if verdict.kind in ("miss", "drifting"):
             outcome["signature"] = signature(traced, derivation, verdict.of(verdict.kind), verdict.kind)
         if name not in gate.CALIBRATED_OPTIMIZERS:
             outcome |= {"kind": "uncalibrated", "verdict": verdict.kind}
+    except gate.DeterministicMiss as miss:
+        axis, finding = miss.first
+        return {"kind": "miss", "stage": "gate", "detail": str(miss),
+                "signature": f"miss:{_row(traced, derivation, axis, finding.quantity, finding.name)}:deterministic"}
     except gate.ZeroRow as zero:
         row = _row(traced, derivation, zero.axis, zero.quantity, zero.name)
         return {"kind": "zero_row", "stage": stage, "detail": str(zero), "signature": f"zero_row:{row}:seed"}
@@ -182,10 +187,8 @@ def stages(send: Callable, spec_json: str, optimizers: tuple[str, ...], referee:
     send((STAGE, "trace"))
     outcome, traced = model(synth.from_json(spec_json))
     send((None, outcome))
-    looks = []      # the looks the module's optimizers share (`gate.referee`)
     for name in optimizers if traced else ():
-        send((name, optimizer_outcome(*traced, name, earlier=looks, mark=lambda stage: send((STAGE, stage)),
-                                      **referee)))
+        send((name, optimizer_outcome(*traced, name, mark=lambda stage: send((STAGE, stage)), **referee)))
 
 
 def cut(ended: str, stage: str, limit: float = LIMIT) -> dict:

@@ -270,10 +270,11 @@ def _split_regimes(slices: Slices, evaluated: solve.Derivation, params) -> ReadR
                                evaluated.assumptions.gradient_scale, [n for n in owner if owner[n] in params], owner)
 
 
-def slice_steps(d, optimizer, slices: Slices | None = None) -> dict[str, list[Mono]]:
+def slice_steps(d, optimizer, slices: Slices | None = None) -> dict[str, list]:
     """Each sliced parameter's slices' gradients at every step of the undamped onset recurrence on the split graph
-    (`onset.orders`, aligned and not), a step before a slice's onset left out. Refused (`solve.DerivationError`) where
-    the split graph's evaluation or either recurrence is, or one is cut before its fixed point."""
+    (`onset.orders`, both brackets), as `solve.EpsReading`s, a step before a slice's onset left out. Refused
+    (`solve.DerivationError`) where the split graph's evaluation or either recurrence is, or one is cut before its fixed
+    point."""
     slices = slices or slices_of(d.graph)
     if slices.graph is None:
         return {}
@@ -282,11 +283,13 @@ def slice_steps(d, optimizer, slices: Slices | None = None) -> dict[str, list[Mo
     run = orders(at, optimizer, damping=False)
     if not run.bracketed:
         raise solve.DerivationError("the split graph's onset recurrence: a bracket refused or cut early")
-    found: dict[str, list[Mono]] = {}
+    found: dict[str, list] = {}
     for name, part in slices.parts.items():
         if part.param in d.params:
             found.setdefault(part.param, []).extend(
-                step[name] for step in (*run.grad, *run.lower.grad) if step.get(name) is not None)
+                solve.EpsReading(step[name], step=k, bracket=bracket, slice=part.reader)
+                for bracket, steps in (("aligned", run.grad), ("lower", run.lower.grad))
+                for k, step in enumerate(steps, 1) if step.get(name) is not None)
     return found
 
 

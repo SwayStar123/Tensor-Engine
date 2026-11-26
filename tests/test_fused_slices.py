@@ -1116,11 +1116,12 @@ def test_a_per_entry_eps_reads_each_slices_steps(monkeypatch):
     gradient at every step of the split graph's recurrence (`parts.slice_steps`). It sits at or below each, and a slice
     step planted below every other reading lowers it there (read, not merely bounded)."""
     d = _bottlenecked_derivation(ADAM)
-    steps = parts.slice_steps(d, ADAM)["W_ab"]
+    steps = [reading.gradient for reading in parts.slice_steps(d, ADAM)["W_ab"]]
     assert steps and all(d.params["W_ab"].eps_gradient.le(g) for g in steps)
     low = d.params["W_ab"].eps_gradient - Mono.of(width=1)
     real = parts.slice_steps
-    monkeypatch.setattr(parts, "slice_steps", lambda *args: {n: [*g, low] for n, g in real(*args).items()})
+    monkeypatch.setattr(parts, "slice_steps",
+                        lambda *args: {n: [*g, solve.EpsReading(low)] for n, g in real(*args).items()})
     planted = derive_for(bottlenecked_halves(), ADAM)
     assert planted.params["W_ab"].eps_gradient == low and EPS_DAMPED_ONSET not in planted.param_stated["W_ab"]
 
