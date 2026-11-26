@@ -718,16 +718,24 @@ def test_a_norm_ball_on_a_parameter_map_rejects():
 
 def test_both_precision_replays_start_before_the_forward_and_clip_again(monkeypatch):
     """The roundoff replays (`_CheckRun.emulated`) start from the module and graph as the native check's forward found
-    them: a planted over-cap looked-up row is clipped again, by the module and by the graph, at both precisions."""
+    them: an over-cap looked-up row planted in the built module, before the check, is clipped again from the untouched
+    snapshot, by the module and by the graph, at both precisions (a copy of either taken after the forward would see
+    it at the cap)."""
     from tensor_engine import roundoff, torch_ops
     runs = []
     original = frontend._compare_check_gradients
     monkeypatch.setattr(frontend, "_compare_check_gradients", lambda *args: (runs.append(args[-1]), original(*args)))
+
+    def build(width):
+        table = Table(width, max_norm=0.5)
+        with torch.no_grad():
+            table.embed.weight[1] = 3.0      # planted: row 1 is looked up, far over the cap
+        return table
+
     torch.manual_seed(0)
-    traced, _ = _trace(max_norm=0.5)
+    trace(build, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"})
     run = runs[-1]
-    with torch.no_grad():
-        run.start[0].embed.weight[1] = 3.0      # planted: row 1 is looked up, far over the cap
+    assert float(run.model.embed.weight[1].norm()) <= 0.5      # the native forward clipped it
     renorm, columns = torch.embedding_renorm_, torch_ops.renorm_columns_
     seen = []
 

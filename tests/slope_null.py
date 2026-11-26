@@ -117,6 +117,12 @@ class Mean:
                                 f"(se {self.se:.3g}, df {self.df:.3g}); add seed sets")
         return not self.within(exponent)
 
+    def resolves(self, exponent: float, other: float) -> bool:
+        """The band lies wholly on ``exponent``'s side of the midpoint to ``other``: the slope tells the two readings
+        apart (a mixture between them is unresolved, though it may sit inside both allowances)."""
+        mid = (exponent + other) / 2
+        return self.value + self.band < mid if exponent < other else self.value - self.band > mid
+
 
 def planned(pilot: Mean, exponent: float, at: float | None) -> int:
     """The seed sets a test needs for POWER against ``at`` (None: none) within the allowance (`Mean.sets_needed`),

@@ -996,40 +996,39 @@ def test_an_evaluation_of_buffered_writes_states_their_attainment_premise():
     assert "per-layer buffers coincide" in {s.name for s in d.stated} & {s.name for s in e.stated}
 
 
-SHARED = {"bias": "b", "gain": "s", "conditioned": "s"}     # kind -> the parameter shared across depth
+SHARED = {"bias": "b", "gain": "s", "conditioned": "s", "scalar": "s"}     # kind -> the parameter shared across depth
 SHARED_DEPTHS = (2, 4, 8, 16)
 SHARED_STEPS = 2        # Adam steps of the trained weights before the trained reading is measured
-# their base lr: a per-layer gain's step builds a common part eta |G| over the layers against the CLT part's
-# L^-1/2 |G| (its lr L^0), so the coherent reading is visible at L <= 16 only at eta ~ 1
-SHARED_LR = 1.0
-SHARED_SETS = 2 * SETS      # at lr 1 the trained slopes' se rose from 0.015 to 0.07 (measured): twice the seed sets
 # kind, frozen weights, zero-init weights -> (identical copies, a training-built common part): s is odd in W_l (or zero
 # with a zero-init W_l), so only the training of what the layer computes s's input from (W_l, the norm's gain ln, a
-# per-layer gain a after W_l) builds a part common to the layers; the readout's moves only the cotangent they share
+# per-layer gain a after W_l) builds a part common to the layers; a scalar a shared across depth ("scalar") does not
+# (its update sums every layer's); the readout's moves only the cotangent they share
 SHARED_CASES = {("bias", (), ()): (True, False), ("bias", ("W",), ()): (True, False),
                 ("bias", ("head",), ()): (True, False), ("bias", (), ("W",)): (True, False),
                 ("gain", (), ()): (False, True), ("gain", ("W",), ()): (False, True),
                 ("gain", ("W", "ln"), ()): (False, False), ("gain", ("head",), ()): (False, True),
                 ("gain", (), ("W",)): (False, True), ("conditioned", ("W", "ln"), ()): (False, True),
-                ("conditioned", ("W", "ln", "a"), ()): (False, False)}
+                ("conditioned", ("W", "ln", "a"), ()): (False, False), ("scalar", ("W", "ln"), ()): (False, False)}
 
 
 def _shared_parameter_stack(kind: str, tied: bool = True, frozen: tuple[str, ...] = (),
                             zero: tuple[str, ...] = ()) -> Graph:
     """h + L^-1 (W_l norm(h) + b) ("bias": b added on the identity path), h + L^-1 s * W_l norm(h) ("gain": s
     multiplying the layer's own projection) or h + L^-1 s * a_l * W_l norm(h) ("conditioned": a_l the layer's own gain,
-    at one), each layer's W_l, a_l and norm gain ln its own, b or s shared across depth where ``tied``, ``frozen`` held
-    at their init, ``zero`` initialised at zero."""
+    at one; "scalar": a one scalar shared across depth), each layer's W_l, a_l and norm gain ln its own, b or s shared
+    across depth where ``tied``, ``frozen`` held at their init, ``zero`` initialised at zero."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
     h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
     u = g.linear(g.norm(h, "ln"), d, "W")
-    if kind == "conditioned":
-        u = g.gain(u, "a", (d,))
+    if kind in ("conditioned", "scalar"):
+        u = g.gain(u, "a", (d,) if kind == "conditioned" else ())
     h = g.residual(h, g.bias(u, "b") if kind == "bias" else g.gain(u, "s", (d,)), "res", scale=Mono.of(depth=-1))
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"))
     if tied:
         g.tie_depth(SHARED[kind])
+    if kind == "scalar":
+        g.tie_depth("a")
     g.freeze(*frozen)
     for name in zero:
         g.params[name].zero_init = True
@@ -1051,16 +1050,17 @@ def _shared_gain(kind: str, frozen: tuple[str, ...], zero: tuple[str, ...], scal
 def test_a_shared_parameters_gradient_adds_over_depth_as_its_copies_do(kind, frozen, zero):
     """b's use reads no input and its write reaches the stream unweighted, so every layer's contribution is the stream's
     cotangent, which the identity path carries alike to every write: identical copies, coherent (L). s multiplies each
-    layer's own projection, odd in W_l: mean zero at init, a CLT sum (sqrt L), and at the training scale too unless W_l
-    trains, whose update, built from the cotangent the layers share, gives them a common part (coherent); a zero-init
-    W_l likewise, its value being that update; that coherent reading is an upper bound, stated on the shared parameter.
-    The gain is the shared gradient's over one layer's (the untied graph's)."""
+    layer's own projection, odd in W_l: mean zero at init, a CLT sum (sqrt L), and at the training scale too unless a
+    parameter of the layer's own it is computed from trains (W_l, ln, a_l), whose update, built from the cotangent the
+    layers share, gives them a common part (coherent); a zero-init W_l likewise, its value being that update; a scalar
+    shared across depth does not. The coherent reading is an upper bound, stated on the shared parameter. The gain is
+    the shared gradient's over one layer's (the untied graph's)."""
     from tensor_engine import provenance
     from tensor_engine.exponents import mono_max
     identical, common = SHARED_CASES[kind, frozen, zero]
     tied, untied = _shared_parameter_stack(kind, frozen=frozen, zero=zero), _shared_parameter_stack(kind, False, frozen,
                                                                                                     zero)
-    (c, updates), = provenance.depth_copy_sums(tied)
+    (c, updates), = [(c, u) for c, u in provenance.depth_copy_sums(tied) if c.site == SHARED[kind]]
     assert (c.site, c.identical, c.common, c.bound, updates) == (SHARED[kind], identical, common, None, ("res",))
     for scale in GradientScale:
         bounded = common and scale == GradientScale.TRAINING      # coherent, an upper bound on the common part
@@ -1136,7 +1136,7 @@ def _shared_contribution_gains(kind: str, frozen: tuple[str, ...], zero: tuple[s
     torch.manual_seed(seed)
     shape = Shape({"vocab": 32, "d": 256}, _ratios("depth", depth / SHARED_DEPTHS[0]), {"stream": SHARED_DEPTHS[0]})
     model = GraphModel(graph, d, rules_, shape)
-    groups = param_groups(model, SHARED_LR, BASE_EPS, optimizer=ADAM, base_betas=DEFAULT_BETAS)
+    groups = param_groups(model, 1e-2, BASE_EPS, optimizer=ADAM, base_betas=DEFAULT_BETAS)
     for group in groups:
         group["lr"] *= group["name"].rsplit("__", 1)[0] != SHARED[kind]
     opt = EngineOptimizer(groups)
@@ -1159,23 +1159,31 @@ def _shared_contribution_gains(kind: str, frozen: tuple[str, ...], zero: tuple[s
 
 @pytest.mark.parametrize("kind, frozen, zero", list(SHARED_CASES))
 def test_measured_shared_parameter_gradient_gains_are_the_derived_ones(kind, frozen, zero):
-    """The shared parameter's gradient over one layer's contribution at L = 2 .. 16, at init and after training steps:
-    each last slope along depth passes the conformance gate at the engine's gain at that gradient scale (`validate.gate`
-    at its finite-size allowance: a coherent sum is L (1 - O(1/L))) and rejects the competing reading (the other
-    coherence's gain) with power. A gain behind a zero-init W_l has an exactly zero gradient at init: its trained
-    reading alone is measured."""
+    """The shared parameter's gradient over one layer's contribution at L = 2 .. 16, at init and after training steps.
+    Where the engine's gain at that gradient scale is exact (identical copies, or a CLT sum) the last slope along depth
+    passes the conformance gate at it (`validate.gate` at its finite-size allowance: a coherent sum is L (1 - O(1/L))),
+    rejects the competing reading with power and resolves the two (`Mean.resolves`: a mixture between them fails).
+    Where it is the coherent upper bound on a training-built common part (`CopySum.common`), the slope does not exceed
+    it: that part's size is not derived (a per-layer gain's, eta |G| against the CLT part's L^-1/2 |G|, overtakes it
+    only at L ~ eta^-2). A gain behind a zero-init W_l has an exactly zero gradient at init: its trained reading alone
+    is measured."""
     from tensor_engine.exponents import mono_max
     from tensor_engine.validate import SMALL_SIZES, Check, gate
+    from tensor_engine.provenance import depth_copy_sums
+    copies, = [c for c, _ in depth_copy_sums(_shared_executor(kind, frozen, zero)[0]) if c.site == SHARED[kind]]
     runs = [[[_shared_contribution_gains(kind, frozen, zero, depth, SEEDS_PER_SET * k + s)
-              for s in range(SEEDS_PER_SET)] for depth in SHARED_DEPTHS] for k in range(SHARED_SETS)]
+              for s in range(SEEDS_PER_SET)] for depth in SHARED_DEPTHS] for k in range(SETS)]
     for i, scale in enumerate((GradientScale.INIT, GradientScale.TRAINING)):
         if scale == GradientScale.INIT and kind == "gain" and zero:
             continue
         curves = [[sum(seed[i] for seed in at) / SEEDS_PER_SET for at in run] for run in runs]
         last = slope_null.windows(curves, SHARED_DEPTHS)[-1]
         derived = float(_shared_gain(kind, frozen, zero, scale).get("depth"))
+        if scale == GradientScale.TRAINING and copies.common:
+            assert last.value - last.band <= derived, (scale, last, derived)
+            continue
         other, = {float(mono_max(rules.sum_gains(Mono.of(depth=1), how)).get("depth"))
                   for how in ("aligned", "independent")} - {derived}
-        assert last.rejects(other, at=derived), (scale, last, derived, other)
+        assert last.rejects(other, at=derived) and last.resolves(derived, other), (scale, last, derived, other)
         assert gate([Check(slope_null.SLOPE, "gain", derived, last.value, last.se, round(last.df) + 1)],
                     SMALL_SIZES) == ([], []), (scale, last, derived)
