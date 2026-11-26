@@ -1,5 +1,7 @@
 """Kappa's first-step estimates, refusal paths, and statistical controls."""
+import gc
 import math
+import weakref
 from collections import Counter
 from itertools import product
 import sys
@@ -1447,3 +1449,37 @@ def test_the_integrated_curvature_matches_the_exact_kernels_over_replicas():
         found.append(lines[1].readout.classes.curvature(f[0], f[1], 0, 0).item())
     gap = torch.tensor(found) - torch.tensor(exact)
     assert abs(gap.mean().item()) <= Z * gap.std().item() / math.sqrt(len(gap)), (found, exact)
+
+
+@pytest.mark.parametrize("graph, optimizer, base, group", [
+    (mlp, SGD, MLP_BASE, "W_h"),
+    (mlp, ADAM, MLP_BASE, "W_h"),
+    (_delta_readout, ADAM, DELTA_BASE, "W_v"),
+], ids=["mlp-sgd", "mlp-adam", "delta-adam"])
+def test_a_replica_run_is_freed_by_refcount_when_its_replica_returns(monkeypatch, graph, optimizer, base, group):
+    """No two runs are alive at once without a collection: with the collector off, the run's LimitModel is dead as soon
+    as `kappa._run` returns (a reference cycle through the run would keep it)."""
+    limits, alive = [], []
+    stepped, run = kappa._stepped, kappa._run
+
+    def record(*args):
+        line = stepped(*args)
+        limits.append(weakref.ref(line.limit))
+        return line
+
+    def check(*args):
+        replica = run(*args)
+        alive.append(limits[-1]() is not None)
+        return replica
+
+    model = _model(graph(), optimizer, base)
+    first_steps(model, optimizer, **PROBE, replicas=2, groups={group}, virtual=16)    # first use builds caches (cycles)
+    monkeypatch.setattr(kappa, "_stepped", record)
+    monkeypatch.setattr(kappa, "_run", check)
+    gc.collect()
+    gc.disable()
+    try:
+        first_steps(model, optimizer, **PROBE, replicas=2, groups={group}, virtual=16)
+    finally:
+        gc.enable()
+    assert alive and not any(alive)
