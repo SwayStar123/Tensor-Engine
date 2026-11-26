@@ -367,7 +367,7 @@ def test_own_carries_its_leading_uses_bound(monkeypatch):
     real = validate.bounds
     monkeypatch.setattr(validate, "bounds", lambda d, grads, axis, first: {**real(d, grads, axis, first),
                                                                            ("delta", use): Bound(UPPER, "planted")})
-    m, bound = own_bounded(derivation, "fc2.weight", "width", (1, 2, 4), None)
+    m, bound = own_bounded(derivation, "fc2.weight", "width", (1, 2, 4), None, {})
     assert m == own_change(derivation, "fc2.weight", "width", [use]) and bound.side == UPPER and "planted" in bound.why
 
 
@@ -384,7 +384,7 @@ def test_own_is_two_sided_where_an_unbounded_use_ties_its_lead(monkeypatch):
     slopes = [engine_slope(own_change(derivation, "fc.weight", "width", [use]), "width", (1, 2, 4))
               for use in (first, second)]
     assert abs(slopes[0] - slopes[1]) < 1e-9, slopes
-    assert own_bounded(derivation, "fc.weight", "width", (1, 2, 4), None)[1] is None
+    assert own_bounded(derivation, "fc.weight", "width", (1, 2, 4), None, {})[1] is None
 
 
 def test_a_bias_masked_on_its_use_is_not_passed_and_its_init_execution_still_fails_a_fault():

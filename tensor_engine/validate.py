@@ -40,7 +40,7 @@ from scipy import stats
 from . import roles
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION, NORM_EPS_DOMINANCE,
                           SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, GradientScale, Stated)
-from .bounds import LOWER, UPPER, Bound, _merged, bounds, rank_one_lifts
+from .bounds import LOWER, UPPER, Bound, _merged, bounds, first_step_shortfalls, rank_one_lifts
 from .calculus import Optimizer
 from .errors import REFUSALS, FrontendError, UnsupportedMeasurementError
 from .exponents import ONE, Mono, is_mono, mono_max
@@ -1235,6 +1235,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
     grads, gradient_regimes = gradient_reading(d, gradient_scale)
     derived, d = d, held_reading(d)
+    short = {} if executed.first_step is None else first_step_shortfalls(
+        derived, grads if GradientScale(gradient_scale) is GradientScale.INIT else gradient_reading(derived, "init")[0],
+        axis, executed.first_step)
     x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)
     ray = {axis: Fraction(1)}
@@ -1243,7 +1246,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     crossed = {key: found for source, kinds in ((d, ("forward", "delta")), (grads, ("param",)))
                for key, found in source.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES).items()
                if key[0] in kinds}
-    one_sided = bounds(d, grads, axis, executed.first_step)
+    one_sided = bounds(d, grads, axis, executed.first_step, short)
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
@@ -1280,7 +1283,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             m = mono_max([d.delta[t.name] for t in graph.loss_inputs if d.delta.get(t.name) is not None])
         elif quantity == "own":
             try:
-                m, own_bound = own_bounded(derived, name, axis, ratios, executed.first_step)
+                m, own_bound = own_bounded(derived, name, axis, ratios, executed.first_step, short)
             except UNSOLVED as error:
                 checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
                                     undetermined=f"its own change's derived exponent does not evaluate, or is "
@@ -1356,10 +1359,10 @@ def own_change(d: Derivation, name: str, axis: str, uses, scales: Mapping | None
     return mono_max([e.delta[t] for t in uses if e.delta.get(t) is not None])
 
 
-def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step) -> tuple:
+def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step, short: Mapping[str, Fraction]) -> tuple:
     """(`own_change` at ``name``'s uses, the `Bound` it carries along ``axis``): none where a use leading it over
     ``ratios`` is two-sided, else the leading uses' bounds (`bounds`: unattained claims, depth sums, a first step's
-    rank-one lift) merged; opposite sides refuse (`bounds._merged`)."""
+    rank-one lift or shortfall, ``short``) merged; opposite sides refuse (`bounds._merged`)."""
     e = _own_reading(d, name, axis)
     rows = {op.output.name: e.delta[op.output.name] for op in param_uses(d.graph, name)
             if e.delta.get(op.output.name) is not None}
@@ -1367,7 +1370,7 @@ def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step) -> tupl
     if m is None:
         return None, None
     top = engine_slope(m, axis, ratios)
-    found = bounds(e, e, axis, first_step)
+    found = bounds(e, e, axis, first_step, short)
     leading = [found.get(("delta", t)) for t, row in rows.items()
                if engine_slope(row, axis, ratios) >= top - SLOPE_ROUNDING]
     if None in leading:         # a two-sided use attains the lead
@@ -1428,13 +1431,24 @@ class _ModuleRecorder(torch.fx.Interpreter):
         return rows.pop()
 
     def loss(self, roles_at):
-        """The mean loss (`mean_loss`'s convention) over the batch and positions (`rows`) of the summed returned values
-        plus every auxiliary objective's visible entries (O(1) sensitivity each, as the graph puts them among its loss
-        inputs); a mask's -inf scores carry no loss."""
+        """The mean loss (`mean_loss`'s convention) over the batch and positions (`rows`) of the returned values (a
+        value with one feature axis, logits: the derivation's cross-entropy over it, `_objective`, against fixed uniform
+        random classes; any other: its sum) plus every auxiliary objective's visible entries (O(1) sensitivity each, as
+        the graph puts them among its loss inputs); a mask's -inf scores carry no loss. A sum of logits would not do:
+        its gradient is the same at every row and along the class shift the cross-entropy ignores, so a statistic
+        centred over the batch (training BatchNorm) cancels it exactly."""
         batch, positions = self.rows(roles_at)
-        total = (sum(self.values[name].sum() for name in self.returned)
+        total = (sum(map(partial(self._returned_loss, roles_at), self.returned))
                  + sum((x := self.values[name])[~torch.isneginf(x)].sum() for name in self.objectives))
         return total / (batch * positions)
+
+    def _returned_loss(self, roles_at, name: str):
+        x, roles = self.values[name], roles_at[self.positions[name]]
+        if roles.count("feat") != 1:
+            return x.sum()
+        rows = x.movedim(roles.index("feat"), -1).reshape(-1, x.shape[roles.index("feat")])
+        classes = torch.randint(0, rows.shape[1], (rows.shape[0],), generator=torch.Generator().manual_seed(0))
+        return F.cross_entropy(rows, classes.to(rows.device), reduction="sum")
 
     def stream_nodes(self, prefix: str) -> list[str]:
         """The node of the stream value entering each block of stack ``prefix``, in execution order."""
@@ -2540,8 +2554,9 @@ class UserModule:
     undeclared = ShippedModel.undeclared
 
     def surrogate(self) -> str | None:
-        """Why the loss a `GradientPass` backpropagates (`_ModuleRecorder.loss`: the returned values' mean) is not the
-        user's: a returned value with feature axes (logits, not a loss) or none located; None: it is."""
+        """Why the loss a `GradientPass` backpropagates (`_ModuleRecorder.loss`) is not the user's: a returned value with
+        feature axes (logits, not a loss: read through a cross-entropy at fixed random classes, or summed) or none
+        located; None: it is."""
         if found := [node for node, roles in self.traced.loss_roles.items() if "feat" in roles]:
             return f"the module returns {found[0]} with feature axes: the backward reads a surrogate, not its loss"
         return None if self.traced.loss_roles else "no returned value is located: the backward reads no loss"

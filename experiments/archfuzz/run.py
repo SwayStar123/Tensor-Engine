@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, n
 
 from tensor_engine import derive_for, parameterize, trace
 from tensor_engine.errors import DerivationError, FrontendError, LimitRefusal, UnsupportedMeasurementError
-from tensor_engine.validate import param_uses
+from tensor_engine.validate import STEP_QUANTITIES, param_uses
 
 from . import gate, synth
 
@@ -93,9 +93,9 @@ def error_signature(stage: str, error: BaseException) -> tuple[str, str]:
 
 
 def _root(findings, order: dict[str, int]):
-    """The miss the others most plausibly follow from: a forward miss before a gradient's before an update's; the
-    earliest tensor of a forward or update miss, the latest (nearest the loss) of a gradient's."""
-    stage = {"forward": 0, "grad": 1, "param": 1, "delta": 2}
+    """The miss the others most plausibly follow from: an init or forward miss before a gradient's before an update's
+    (a delta, or a class's own step, decay or eps); the earliest tensor of a forward or update miss, the latest (nearest the loss) of a gradient's."""
+    stage = {"init": 0, "forward": 0, "grad": 1, "param": 1} | dict.fromkeys(("own", "delta", "step", "decay", "eps"), 2)
 
     def rank(f):
         _, quantity, name = f.key
@@ -105,8 +105,8 @@ def _root(findings, order: dict[str, int]):
 
 
 def _op(graph, quantity: str, name: str) -> str:
-    """The op kind producing a tensor, or using a parameter."""
-    if quantity == "param":
+    """The op kind producing a tensor, or using a parameter (a parameter's quantity)."""
+    if quantity in (*STEP_QUANTITIES, "init"):
         return "+".join(sorted({use.kind for use in param_uses(graph, name)}))
     return graph.tensors[name].producer.kind
 

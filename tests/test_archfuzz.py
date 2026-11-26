@@ -136,6 +136,18 @@ def test_the_root_of_a_miss_is_the_earliest_forward_else_the_gradient_nearest_th
     assert run.signature(traced, derivation, forward, "drifting") == "drifting:forward:act:depth:+1.0"
 
 
+def test_a_class_quantity_ranks_with_the_updates_and_is_named_by_its_parameters_uses():
+    """A parameter's own step (or step, decay, eps) is an update after the forward and gradient misses, and its op is
+    the kind of the ops using the parameter (the measured quantity v44's conformance added: once a KeyError)."""
+    use = SimpleNamespace(param=SimpleNamespace(name="w"), kind="linear", attrs={})
+    graph = SimpleNamespace(tensors={"b": SimpleNamespace(producer=SimpleNamespace(kind="act"))}, ops=[use])
+    derivation, traced = SimpleNamespace(graph=graph), SimpleNamespace(stacks={})
+    own = gate.Finding(("width", "own", "w"), "miss", -0.25, -0.8, 0.01)
+    assert run.signature(traced, derivation, [own]) == "miss:own:linear:width:-1.0"
+    forward = gate.Finding(("width", "forward", "b"), "miss", 0.0, 0.6, 0.01)
+    assert run.signature(traced, derivation, [own, forward]) == "miss:forward:act:width:+0.5"
+
+
 def _talk(send, pause):
     send(("stage", "trace"))
     send((None, {"kind": "ok"}))
@@ -170,7 +182,8 @@ def test_the_stage_a_child_was_cut_in_is_a_timeout_or_a_crash_and_the_optimizers
 
 
 class _ZeroStep(torch.nn.Module):
-    """A conv before a BatchNorm, pooled and read out: under SGD its first step measures exactly zero."""
+    """A conv before a BatchNorm, pooled and read out: a sum of the logits (the referee's surrogate before the fix) has
+    the same gradient at every row, which the batch centring cancels, so its first step measured exactly zero."""
 
     def __init__(self, width):
         super().__init__()
@@ -181,11 +194,26 @@ class _ZeroStep(torch.nn.Module):
         return self.head(self.norm(self.embed(x)).mean((2, 3)))
 
 
-def test_an_exactly_zero_row_is_told_apart_from_a_slope_and_from_a_crash():
-    """`validate` raises a zero row as a plain error; the referee names its quantity, op and axis."""
+def _zero_step_case():
     case = synth.Case(_ZeroStep, lambda model: (torch.randn(4, 3, 8, 8),), {"x": "BCHW"}, {"width": (8, 16)},
                       {"width": (2, 4, 8)})
-    traced = trace(case.build, case.example, None, case.layouts, axes=case.axes)
+    return case, trace(case.build, case.example, None, case.layouts, axes=case.axes)
+
+
+def test_a_conv_before_batchnorm_is_measured_through_the_cross_entropy_and_misses_nothing():
+    """The zero-first-step fixtures' cause: under the derivation's cross-entropy (`validate._ModuleRecorder.loss`) the
+    logits' gradient differs across rows, so the batch centring keeps it: the conv's first step is measured (a
+    verdict, not a zero row) and misses nothing."""
+    case, traced = _zero_step_case()
+    assert run.optimizer_outcome(case, traced, "sgd")["kind"] in ("pass", "underpowered")
+
+
+def test_an_exactly_zero_row_is_told_apart_from_a_slope_and_from_a_crash(monkeypatch):
+    """`validate` raises a zero row as a plain error; the referee names its quantity, op and axis."""
+    def zero(*args, **kwargs):
+        raise ValueError("delta embed.weight: unexpected zero RMS [0.0, 0.0, 0.0] along width")
+    case, traced = _zero_step_case()
+    monkeypatch.setattr(gate, "module_conformance", zero)
     outcome = run.optimizer_outcome(case, traced, "sgd")
     assert (outcome["kind"], outcome["signature"]) == ("zero_row", "zero_row:delta:linear:width:mean"), outcome
 
@@ -572,3 +600,42 @@ def test_a_rewrite_whose_comparison_is_cut_is_a_timeout_record(monkeypatch):
                                                                         "timeout"))
     (record,) = metamorphic.of_spec(synth.sample(0), ("adam",))
     assert (record["rewrite"], record["model"]["kind"]) == ("a->b", "timeout")
+
+
+def _fixture_case(name: str):
+    fixture = next(f for f in fixtures.FIXTURES if f.name == name)
+    case = synth.case(synth.from_json(fixture.spec))
+    return case, trace(case.build, case.example, None, case.layouts, axes=case.axes)
+
+
+def test_an_sgd_first_step_short_of_its_training_gradient_bounds_the_attention_scores_from_above():
+    """The attention-scores fixture: q and k's lr is sized at their training-scale gradient n^-3/4, but a first step
+    reads the init-scale one, n^-5/4 (the scores start vanishing, so the probs' gradient has no training-built part
+    yet), so SGD moves them n^-1/2 short of their rule and every change they reach is an upper bound; a normalised step
+    is never short."""
+    from tensor_engine import ADAM, SGD, derive_for
+    from tensor_engine.bounds import UPPER, bounds, first_step_shortfalls
+    from tensor_engine.validate import gradient_reading
+    _, traced = _fixture_case("attention scores, update along width")
+    for optimizer, short in ((SGD, Fraction(-1, 2)), (ADAM, None)):
+        d = derive_for(traced.graph, optimizer)
+        init = gradient_reading(d, "init")[0]
+        found = first_step_shortfalls(d, init, "width", optimizer)
+        assert found == ({} if short is None else {name: short for name in d.params if name.endswith(("q.weight",
+                                                                                                     "k.weight"))})
+        if short is not None:
+            sided = bounds(d, init, "width", optimizer, found)
+            for row in ("scaled_dot_product_attention_scores", "scaled_dot_product_attention_probs"):
+                assert sided["delta", row].side == UPPER and "init-scale gradient" in sided["delta", row].why
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name, optimizer", [("attention scores, update along width", "sgd"),
+                                             ("conv before BatchNorm, zero first step", "sgd"),
+                                             ("zero-init gate before BatchNorm, zero first step", "adafactor")])
+def test_the_fixed_fixtures_are_judged_without_a_miss(name, optimizer):
+    """The shrunk repros of the attention-scores and zero-first-step buckets, refereed on fresh seeds: a verdict, not a
+    zero row, and no miss (the scores' first step is bounded above by its shortfall; the zero rows were the sum
+    surrogate's)."""
+    case, traced = _fixture_case(name)
+    assert run.optimizer_outcome(case, traced, optimizer, first_seed=2000)["kind"] in ("pass", "underpowered")

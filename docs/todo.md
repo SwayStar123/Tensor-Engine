@@ -361,8 +361,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   per optimizer; equivalent rewrites must get equal rules. Confirmed buckets: 14 fixtures
   (`experiments/archfuzz/fixtures.py`); findings 2026-11-25.
   - Each fixture lands as a passing test with its fix: 64ef9156 (post-norm and normalised-stream stacks along depth),
-    1976ea9b (attention scores, GLU, zero first steps, the MHA KeyError, MHA / fused qkv rules), 3a058f61 (the ReLU
+    1976ea9b (MHA KeyError and in_proj eps: #450's), 3a058f61 (the ReLU
     MLP forward, the normalised-stream layer before an MLP, Conv1d layout (2), the concat certificate).
+  - Open from 1976ea9b (findings 2026-11-26): the contract's change coherence reads an operand's propagated change as
+    aligned; the GLU gate's crossover (hidden x pooled positions) is not located; per-slice rules for a fused qkv.
   - An lr referee (validate lead): the planted-lr control (`null.plant`) fires 7 / 19 at ±½; plug it in when it lands.
   - Switch `gate.measure` to `validate.verify` when #426 lands.
   - No referee for SOAP / Shampoo (use counts refused), MoE dispatch, a hand-written RMS norm; heads, hidden and

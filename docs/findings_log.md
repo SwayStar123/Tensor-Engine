@@ -3,6 +3,30 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-26 — The fuzzer's attention, GLU and zero-first-step buckets: no coefficient was wrong; two readings were
+
+Fix lead 1976ea9b's buckets (findings 2026-11-25), each fixture refereed on seeds 2000+ (the fuzzer's three looks).
+- **Zero first steps** (conv, or a zero-init gate, before BatchNorm): a referee artefact. `module_conformance` summed
+  the returned logits, a cotangent equal at every row and lying along the class shift the cross-entropy ignores; a
+  training BatchNorm centres it to exactly zero. Under the derivation's cross-entropy (`_objective`) the gradient
+  differs per row: the module now backpropagates that at fixed random classes, and both fixtures pass.
+- **Attention scores under SGD** (scores −0.9 below Θ(1); q / k own step −1.0 below n^-1/4): a first-step reading.
+  The rules size q / k's lr at their training-scale gradient n^-3/4, but a first step reads the init-scale n^-5/4:
+  the scores start vanishing (q, k at n^-3/4), so the training-built part of the probs' gradient lies along the
+  softmax's key shift and cancels until the scores grow (measured: the q gradient stays n^-1.1 over four steps). SGD's
+  first step is n^-1/2 short; onset's recurrence already had it (`_peak_onset`), the referee compared the steady rows.
+  `bounds.first_step_shortfalls` now makes every change it reaches an upper bound, as a rank-one lift does. Open: the
+  contract's change coherence reads q's whole change as aligned with k (`Contract.change_coherence`), its propagated
+  part W_q Δx included, so onset's step-one score change is Θ(1) where measurement gives n^-0.9.
+- **GLU at a fixed hidden width under Muon** (gate / up −0.5, product / down −1): exponents right, crossover not
+  located. The gate's own step is flat in n to n = 4096; the input's change through W0 (n^-1/2) leads below
+  n ≈ hidden × pooled positions ≈ 2000 (the stem bias's step is coherent over the 64 pooled positions, the pooled
+  forward is not). No crossover is recorded for the gate's change (`unit crossover constant` reads it at n ≈ hidden).
+  Under SGD the gate's first step is short too (bounded), and its class step rounds to zero in float32: a zero row.
+- **Fused qkv** (out projection n^-1/4 vs n^-1/2): one rule per parameter puts v on q / k's init n^-3/4; the out
+  projection compensates along the v / out rescaling, `out · v` unchanged. Per-slice rules would remove it.
+- The fuzzer's `_root` lacked the `own`, `step`, `decay` and `eps` quantities (v44): the attention fixture crashed.
+
 ## 2026-11-24 — A concrete oracle and review refute primitive declarations and asserting defaults
 
 `tensor_engine.soundness` probes declared primitive facts on each op's own `run` (`tests/test_soundness.py`). Refuted on

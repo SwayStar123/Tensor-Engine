@@ -12,10 +12,13 @@ claim attained. Three such places, all read from the derivation's structure:
   * a first step (no history) of a matrix with one declared outer-product use (`ParamGeometry.uses`: batch x sequence x
     broadcast copies x the layers a depth-tied one runs in, a rank-one gradient): where its rank-one total gain
     differs from its resolved gain it moves above or below its rule by that ratio; its output's change and every
-    change downstream are lower or upper bounds respectively.
+    change downstream are lower or upper bounds respectively;
+  * a first step growing with its gradient (`first_step_shortfalls`): it reads the init-scale gradient, so where that
+    is below the gradient its lr is sized at it moves below its rule, and every change downstream is an upper bound.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -39,13 +42,13 @@ class Bound:
     floor: Mono | None = None       # an UPPER bound's attained part, its rest shown smaller: a lower bound (or None)
 
 
-def bounds(d, grads, axis: str, first_step) -> dict[tuple[str, str], Bound]:
+def bounds(d, grads, axis: str, first_step, short: Mapping[str, Fraction]) -> dict[tuple[str, str], Bound]:
     """(quantity, name) -> its `Bound` along ``axis``: the exponents that are one-sided there, changes of ``d`` and
     gradients of ``grads`` (``d`` at the gradient scale compared). ``first_step``: the executed optimizer where the
-    update compared is the first (None: a later one)."""
+    update compared is the first (None: a later one); ``short``: its `first_step_shortfalls`."""
     found: dict[tuple[str, str], Bound] = {}
     for more in (_gradients(grads, axis), _depth_sums(d, axis), _unattained(d, axis),
-                 _rank_one_lift(d, axis, first_step) if first_step is not None else {}):
+                 _first_step(d, axis, first_step, short) if first_step is not None else {}):
         for key, bound in more.items():
             found[key] = _merged(key, found[key], bound) if key in found else bound
     return found
@@ -266,20 +269,40 @@ def _damping_change(name, r, optimizer, one_optimizer, axis: str) -> str | None:
     return None
 
 
-def _rank_one_lift(d, axis: str, optimizer) -> dict[tuple[str, str], Bound]:
+def first_step_shortfalls(d, init, axis: str, optimizer) -> dict[str, Fraction]:
+    """Per stepped parameter whose first step under ``optimizer`` falls below its derived update along ``axis``, the
+    (negative) exponent by which it does. A step of gradient degree e (`Optimizer.noise_powers`) sized at P
+    (`Optimizer.step_gradient`) moves (g / P)^e of its update, and a first step's g is the init-scale gradient
+    (``init``: ``d`` read at `GradientScale.INIT`): no earlier step has correlated the sums training correlates (onset's
+    recurrence reads the same, exactly at step 1: `solve._peak_onset`). A normalised step (e = 0) is never short."""
+    short = {}
+    for name, r in d.params.items():
+        degree = optimizer.noise_powers(r.param, r.geometry)[0] if r.mu is not None else 0
+        first = init.params[name].grad
+        if degree and first is not None and (shift := (degree * (first - optimizer.step_gradient(r))).get(axis)) < 0:
+            short[name] = shift
+    return short
+
+
+def _first_step(d, axis: str, optimizer, short: Mapping[str, Fraction]) -> dict[tuple[str, str], Bound]:
+    """The changes a first step's shifted update gains reach (a rank-one lift, `rank_one_lifts`; a shortfall, ``short``):
+    lower bounds where they rise, upper where they fall."""
     lifted = rank_one_lifts(d, axis, optimizer)
 
-    def lift(op):
-        return ((op.param.name, lifted[op.param.name]),) if op.param is not None and op.param.name in lifted else ()
+    def marks(op):
+        name = None if op.param is None else op.param.name
+        shift = lifted.get(name, 0) + short.get(name, 0)
+        return ((name, shift),) if shift else ()
     found = {}
-    for name, marks in forward_reach(d.graph, lift).items():
-        sides = {LOWER if value > 0 else UPPER for _, value in marks}
+    for name, reached in forward_reach(d.graph, marks).items():
+        sides = {LOWER if value > 0 else UPPER for _, value in reached}
         if len(sides) != 1:
-            raise UnsupportedMeasurementError(f"{name}: rank-one steps shift its upstream gains in opposite directions along {axis}")
-        readings = (optimizer.rank_reading(d.params[p].param, d.params[p].geometry) for p, _ in marks)
+            raise UnsupportedMeasurementError(f"{name}: first steps shift its upstream gains in opposite directions along {axis}")
+        readings = (optimizer.rank_reading(d.params[p].param, d.params[p].geometry) for p, _ in reached if p in lifted)
         premises = next((reading.premises for reading in readings if reading is not None and reading.premises), ())
-        found["delta", name] = Bound(
-            sides.pop(), "a rank-one first step changes the resolved update gain of "
-                         f"{', '.join(f'{p} by {value}' for p, value in marks)} along {axis}",
-            premises[0] if premises else None)
+        why = "; ".join(f"{p} by {value}" + (" (rank one)" if p in lifted else "") + (
+            f" (its init-scale gradient below the one its lr is sized at, short {short[p]})" if p in short else "")
+            for p, value in reached)
+        found["delta", name] = Bound(sides.pop(), f"a first step changes the resolved update gain of {why} along {axis}",
+                                     premises[0] if premises else None)
     return found
