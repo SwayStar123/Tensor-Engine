@@ -444,8 +444,8 @@ def fired(checks: Sequence[Check], allowance: float) -> list[str]:
 def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str) -> list[Check]:
     """New checks: ``checks`` with each `Deviation` that applies along ``axis`` (and to the check's derivation:
     `Deviation.rests_on`) attached; one naming no check raises (a misspelt expectation; a damped one of a parameter
-    measured without eps does not apply), as does one on a derived bound's side (the derivation already allows it) and a
-    derived offset whose premises the run does not state. An open side of a parameter's gradient row opens its damped
+    measured without eps does not apply), as does one on a derived bound's side (the derivation already allows it; a
+    derived damped offset there is left off) and a derived offset whose premises the run does not state. An open side of a parameter's gradient row opens its damped
     row's too: eps is sized on that gradient (`solve.eps_readings`; an offset or cap scales with the damped quantity's
     degree, so a case states those itself)."""
     by_key = {(c.quantity, c.name): c for c in checks}
@@ -460,6 +460,8 @@ def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str) 
         if dev.rests_on is not None and dev.rests_on not in check.stated:
             continue
         if check.bound is not None and check.bound.side == dev.side:
+            if dev.derived and dev.quantity == "damped":
+                continue        # eps sized on a reading the run does not execute: its bound covers the offset
             raise ValueError(f"deviation {dev.quantity} {dev.name}: the derivation marks it ({check.bound.why})")
         if missing := [p.name for p in dev.premises if p not in check.stated]:
             raise ValueError(f"deviation {dev.quantity} {dev.name}: its offset is derived under {missing}, which "

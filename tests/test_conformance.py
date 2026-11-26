@@ -1572,6 +1572,11 @@ def test_expect_returns_new_checks_and_refuses_a_misplaced_deviation():
     assert expect(checks, [Deviation("forward", "x", LOWER, "along depth only", axis="depth")], "width") == checks
     with pytest.raises(ValueError, match="the derivation marks it"):
         expect([_check(-1.0, side=UPPER)], [Deviation("forward", "x", UPPER, "already a bound")], "width")
+    # a derived damped offset is left off where eps is bounded on its side (sized on a reading the run does not make)
+    damped = [replace(_check(1.0, side=LOWER), quantity="damped")]
+    assert expect(damped, [Deviation("damped", "x", LOWER, "derived", offset=0.5, derived=True)], "width") == damped
+    with pytest.raises(ValueError, match="the derivation marks it"):
+        expect(damped, [Deviation("damped", "x", LOWER, "a known miss", offset=0.5)], "width")
     with pytest.raises(ValueError, match="no such check"):
         expect([_check(0.0)], [Deviation("grad", "x", UPPER, "misspelt")], "width")
 
