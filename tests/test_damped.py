@@ -257,16 +257,20 @@ def test_only_a_read_of_its_own_growing_history_sizes_eps_at_the_smallest_layer(
 def test_a_pools_merged_gradients_leave_their_mean_open_one_sided():
     """claims.SUM_OF_MEAN_PLUS_NOISE: a mean of K terms is max(m, s K^-1/2), m not derived. Every parameter whose
     gradient terms the pool merges into its T / r blocks (`solve.merged_counts`: its maps, its bias, the readout after
-    it) has a row one-sided at the coherent reading, naming that open mean, and passing."""
+    it) has a row one-sided at the coherent reading, naming that open mean, and passing; one whose gradient rests on the
+    block softmax's upper-bounded derivative (`block_softmax_derivative`) is undetermined, naming it."""
     from tensor_engine.primitives.pool import Pool
     case = Pool().conformance_case()
     checks = case.measure("compression", ADAM)
     merged = ("W_in", "W_v", "W_z", "W_v2", "W_z2", "pooled_bias", "pooled_overlap_bias", "W_out")
     rows = {c.name: c for c in _damped(checks)}
     assert set(rows) == set(merged)
-    assert all(rows[name].bound.side == "lower" and "is not derived" in rows[name].incomplete for name in merged)
+    upper = {"W_z", "W_z2", "pooled_bias", "pooled_overlap_bias"}
+    assert all("`block_softmax_derivative`" in rows[name].undetermined for name in upper)
+    assert all(rows[name].bound.side == "lower" and "is not derived" in rows[name].incomplete
+               for name in set(merged) - upper)
     level = ERROR_RATE / n_tests(checks)
-    assert all(c.failure(case.allowance, level) is None for c in rows.values())
+    assert all(rows[name].failure(case.allowance, level) is None for name in set(merged) - upper)
 
 
 def _pooled(squash: bool = False, twice: bool = False, offset: bool = False):
@@ -316,27 +320,30 @@ SQUASHED = dict(base={"feats": 16, "d": 32, "block": 8, "classes": 8}, ratios=(1
 
 def test_a_logit_maps_eps_is_not_the_noise_where_its_mean_is_nonzero():
     """Behind a sigmoid the classifier sends the pooled output a gradient g with a mean, and the logits' map reads its
-    input's covariance with the values (they share h): its gradient's mean over the blocks is nonzero. Its eps keeps
-    the coherent reading, a lower bound that passes; the noise reading (+1/2 along compression) fails the same run."""
+    input's covariance with the values (they share h): its gradient's mean over the blocks is nonzero. Its gradient
+    rests on the block softmax's upper-bounded derivative, so its eps is undetermined (no reading, coherent or noise,
+    is a prediction); the noise reading (+1/2 along compression) fails the same run all the same."""
     from dataclasses import replace
     checks = conformance(_pooled(squash=True), ADAM, "compression", **SQUASHED)
     level = ERROR_RATE / n_tests(checks)
     (z,) = [c for c in _damped(checks) if c.name == "W_z"]
-    assert z.bound.side == "lower" and z.engine == 0 and z.failure(SMALL_SIZES, level) is None
-    noise = replace(z, engine=z.engine + 0.5, bound=None, incomplete=None)
+    assert "`block_softmax_derivative`" in z.undetermined
+    noise = replace(z, engine=0.5, bound=None, incomplete=None, undetermined=None)
     assert noise.failure(SMALL_SIZES, level) is not None, noise
 
 
 def test_an_eps_on_an_upper_bounded_gradient_names_the_claims_it_rests_on():
-    """`solve.unattained_reasons`: the parameters only bounded above (`Derivation.unattained_grads`) name unattained
-    claims on their own use or downstream of it, as the damped row's undetermined reason does."""
+    """`solve.unattained_reasons`: the parameters only bounded above (`Derivation.unattained_grads`) name the claims
+    read unattained on their own use or downstream of it, as the damped row's undetermined reason does."""
     from tensor_engine.claims import CLAIMS
+    from tensor_engine.claims.core import Bounds
     from tensor_engine.primitives.hyper_residual import conformance_graph
     from tensor_engine.solve import unattained_reasons
     d = derive_for(conformance_graph(), ADAM, init_independent_of=())
     weak = d.unattained_grads[0]
     assert weak and all(unattained_reasons(d, name) for name in weak)
-    assert all(CLAIMS[claim].unattained for name in weak for claim in unattained_reasons(d, name))
+    assert all(CLAIMS[claim].unattained or CLAIMS[claim].bounds is Bounds.UPPER
+               for name in weak for claim in unattained_reasons(d, name))
 
 
 def test_a_unit_at_roundoff_is_reported_in_the_verdict():

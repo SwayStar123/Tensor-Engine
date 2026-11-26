@@ -98,8 +98,9 @@ def test_blocks_fading_with_depth():
     assert [(f.kind, f.params) for f in found] == [
         ("fading", ("W_down", "W_up", "ln_mlp")),
         ("fading", ("W_k", "W_o", "W_q", "W_v", "k_norm", "ln_attn", "q_norm")),
+        ("one_sided", ("k_norm", "q_norm")),    # their gain gradient reading is upper-only (`gain_param_gradient`)
         *(("gauge", params) for params, _ in DEEP_TRANSFORMER_GAUGES)]
-    assert [f.reason for f in found[2:]] == [reason for _, reason in DEEP_TRANSFORMER_GAUGES]
+    assert [f.reason for f in found[3:]] == [reason for _, reason in DEEP_TRANSFORMER_GAUGES]
     attn = found[1]
     assert attn.reason == ("the L blocks of residual 'res_attn' (writing 'W_o') vanish from the trained stream "
                            "'stream'")

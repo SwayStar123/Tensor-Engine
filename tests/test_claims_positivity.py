@@ -680,17 +680,18 @@ def test_an_aliased_input_keeps_its_slots_symbol():
 def test_symmetric_input_lower_bounds_state_their_reading(fn):
     """The activations whose attained forward or backward row pairs phi(z) with phi(-z) (`positivity.READINGS`) state
     the symmetric input reading on a shifted input (an offset breaks every sign flip); on a fresh random map's output,
-    odd under its flip, only those proved for a Gaussian alone stay stated (`positivity.SYMMETRIC_READS`): relu6's (a
-    Gaussian's fourth moment) and the backward pairings (relu's P(z > 0) = 1/2 needs no atom at 0)."""
+    odd under its flip, only those proved for a Gaussian alone stay stated (`positivity.SYMMETRIC_READS`): relu6's, relu's
+    and sin's forwards (a Gaussian's moments) and the backward pairings (relu's P(z > 0) = 1/2 needs no atom at 0)."""
     from tensor_engine.assumptions import SYMMETRIC_ACT_INPUT
     readings = {key: reading for key, reading in positivity.READINGS.items() if reading is SYMMETRIC_ACT_INPUT}
     paired = {key[4].split(":")[0] for key in readings}
-    assert paired == {"gelu", "gelu_tanh", "silu", "relu6", "hardswish", "hardsigmoid", "relu"}
+    assert paired == {"gelu", "gelu_tanh", "silu", "relu6", "hardswish", "hardsigmoid", "relu", "sin"}
     backward = {key[4].split(":")[0] for key in readings if key[1] == "backward"}
     assert backward == {"relu", "silu", "gelu"}
+    gaussian = {"relu6", "relu", "sin"}
     assert positivity.SYMMETRIC_READS == {key for key in readings if key[1] == "forward" and key[4].split(":")[0]
-                                          != "relu6"}
-    assert all((SYMMETRIC_ACT_INPUT in _activation_statements(_act_name(fn, before))) == (fn in {"relu6", *backward})
+                                          not in gaussian}
+    assert all((SYMMETRIC_ACT_INPUT in _activation_statements(_act_name(fn, before))) == (fn in {*gaussian, *backward})
                for before in _act_inputs(fn))
     if fn in paired:
         shifted = _divided(lambda g, h: g.act(g.offset(h, "shift", value=1.0), fn, "act"))

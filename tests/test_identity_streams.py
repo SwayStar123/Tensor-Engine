@@ -109,23 +109,27 @@ def roll(x):
     return torch.roll(x, 1, -2)
 
 
+# the parameter-free nonlinearity passing a change on: leaky_relu (its change has a lower bound,
+# `act_leaky_relu_change_lower`); relu's drops the inactive half's and is only an upper bound, so it ends a chain
+act = torch.nn.functional.leaky_relu
 BEFORE = {    # between the embedding and the stream
     "none": lambda stack, e, ids: e,
     "scale": lambda stack, e, ids: e * stack.factor,
     "roll": lambda stack, e, ids: roll(e),
     "difference": lambda stack, e, ids: e - roll(e),
-    "relu_difference": lambda stack, e, ids: torch.relu(e) - e,
-    "linear": lambda stack, e, ids: stack.pre(torch.relu(e)),
+    "relu_difference": lambda stack, e, ids: act(e) - e,
+    "linear": lambda stack, e, ids: stack.pre(act(e)),
     "tied": lambda stack, e, ids: e - stack.embed(torch.roll(ids, 1, -1)),     # one table read twice
 }
 BODIES = {    # between the stream and the block's write `proj`
     "norm": lambda block, x: block.norm(x),
-    "chain": lambda block, x: roll(torch.relu(x)),
-    "parameterised": lambda block, x: torch.relu(block.inner(torch.relu(x))),
+    "chain": lambda block, x: roll(act(x)),
+    "relu_chain": lambda block, x: roll(torch.relu(x)),
+    "parameterised": lambda block, x: act(block.inner(act(x))),
     "masked": lambda block, x: x * block.mask,
     "concat": lambda block, x: block.wide(torch.cat([x, x], -1)),
     "difference": lambda block, x: x - roll(x),
-    "relu_difference": lambda block, x: torch.relu(x) - x,
+    "relu_difference": lambda block, x: act(x) - x,
     "again": lambda block, x: (x - roll(x)) + roll(x),
     "square": lambda block, x: x * x,
 }
@@ -173,8 +177,8 @@ def carried_kinds(body):
 
 
 @pytest.mark.parametrize("body, kinds", [
-    ("chain", ["act", "reshape", "spatial_transform"]),   # a relu, then a roll (its layout and its shift)
-    ("parameterised", ["act"]),                           # the relu after `inner` reads no start change
+    ("chain", ["act", "reshape", "spatial_transform"]),   # an act, then a roll (its layout and its shift)
+    ("parameterised", ["act"]),                           # the act after `inner` reads no start change
     ("masked", ["scale"]),                                # a fixed mask: a scale of the start's change
     ("concat", ["concat"]),                               # both copies, in disjoint slots
     # two copies of one start's change meet at the difference (they can cancel: ``h - h``), which reads none
@@ -183,6 +187,11 @@ def carried_kinds(body):
 ])
 def test_a_start_change_flows_through_parameter_free_ops_until_a_parameter_or_a_meeting(body, kinds):
     assert carried_kinds(body) == (kinds, ["blocks.stream"])
+
+
+def test_an_upper_bounded_change_ends_the_chain():
+    """relu's change is only bounded above (`act_lipschitz`): nothing after it reads the start's change."""
+    assert carried_kinds("relu_chain") == ([], [])
 
 
 def test_an_op_reading_an_unattained_claim_ends_the_chain(monkeypatch):
@@ -239,11 +248,11 @@ MEETINGS = {
     ("none", "difference", "last"): {"sub": (STREAM, EMBED)},
     ("none", "again", "last"): {"sub": (STREAM, EMBED), "add": (STREAM, EMBED)},
     ("none", "square", "last"): {"mul": (STREAM, EMBED)},
-    ("none", "views", "last"): {"sub": (STREAM, EMBED)},
+    ("none", "views", "last"): {},      # the sub reads the partial writes (`propagation_split`'s bound): no carry
     ("difference", "norm", "last"): {"sub": (EMBED,), "blocks_0_norm": (EMBED,)},
     ("relu_difference", "norm", "last"): {"sub": (EMBED,), "blocks_0_norm": (EMBED,)},
     ("tied", "norm", "last"): {"sub": (EMBED,), "blocks_0_norm": (EMBED,)},
-    ("none", "norm", "skip"): {"sub": (EMBED,)},
+    ("none", "norm", "skip"): {},       # likewise: x_L is partial
     ("none", "concat", "last"): {},
     ("none", "norm", "last"): {},
 }
@@ -264,12 +273,14 @@ def test_where_copies_of_one_change_meet_every_rule_is_left_unresolved(case):
 
 @pytest.mark.parametrize("before", ["scale", "roll", "linear"])
 def test_a_transform_before_the_stream_passes_the_start_change_on(before):
-    """A fixed per-position scale or a roll between the embedding and the stream is exact in its input's change, and
-    a linear map's own update starts a change of its own: the start's change reaches the norm, init 1 (was L^-1/2)."""
+    """A fixed per-position scale or a roll between the embedding and the stream is exact in its input's change: the
+    start's change reaches the norm, init 1 (was L^-1/2). A linear map's change is partial (its input-change term is
+    `propagation_split`'s upper bound), so it seeds none; the init is 1 all the same."""
     graph = stack(before)
     derivation = derive_for(graph, ADAM)
     assert derivation.params["embed.weight"].sigma.get("depth") == 0 and derivation.met == {}
-    assert set(derivation.carried_reads) == {op.output.name for op in graph.ops if op.kind == "norm"}
+    norms = {op.output.name for op in graph.ops if op.kind == "norm"}
+    assert set(derivation.carried_reads) == (set() if before == "linear" else norms)
 
 
 def test_a_meeting_is_unresolved_whether_or_not_its_row_binds():
