@@ -19,6 +19,7 @@ import dataclasses
 import io
 import itertools
 import math
+import re
 from dataclasses import replace
 from fractions import Fraction
 
@@ -52,6 +53,7 @@ from tensor_engine.claims import attainment
 from tensor_engine.claims.route_flips import ROUTE_FLIP
 from tensor_engine.param_geometry import both_fans_grow, fixed_fan_in, is_matrix, is_vector, param_geometry
 from tensor_engine.errors import DerivationError
+from tensor_engine.torch_bridge import param_groups
 from tensor_engine.onset import cancelled, loss_ignored, orders, untrained
 from tensor_engine.primitives import of
 from tensor_engine.primitives.grouped import grouped_linear
@@ -330,9 +332,13 @@ def test_a_vanishing_selected_mass_refuses_a_readout_of_input_scores_and_values(
     d = derive_for(g, ADAM)
     (refused,) = [issue for issue in d.issues if isinstance(issue, NotDerived) and "normaliser's eps" in issue]
     assert refused.params == ("W_out",)
-    found = parameterize(d, ADAM)["W_out"].verification
+    rules = parameterize(d, ADAM)
+    found = rules["W_out"].verification
     assert found and all(v.level not in (Level.DERIVED, Level.PROVED) and str(refused) in v.issues
                          for v in found.values())
+    assert rules["W_out"].refused == (str(refused),)
+    with pytest.raises(DerivationError, match=re.escape(f"W_out: its coefficients are not derived: {refused}")):
+        param_groups({"W_out": torch.zeros(2, 4, requires_grad=True)}, rules, {}, 1e-3, 1e-8, base_betas=(0.9, 0.95))
 
 
 def test_a_selection_bias_without_a_buffer_derives_and_refuses_to_execute():
