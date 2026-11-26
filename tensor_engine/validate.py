@@ -1123,7 +1123,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     """Per ratio along ``axis``: every quantity at each seed (an RMS; a parameter gradient's mean square, `_POWER`).
     Returns (derivation, rules, {ratio: {(quantity, name): (value per seed, ...)}}, `Executed`).
 
-    ``base_weight_decay``: the executed steps decay too (each group's base value times its rule's; default none).
+    ``base_weight_decay``: the executed steps decay too (each group's base value times its rule's; default none), and
+    no update rows are recorded.
     ``gauge``: how the derivation is rendered (`parameterize`). ``edit_rules``: maps the rendered rules to the ones run
     (e.g. one weight's init changed to test a rule against the derived one).
 
@@ -1262,7 +1263,9 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                                 pooled.setdefault(key, set()).add((ratio, sum(len(rec[t]) for t in uses[key[1]])))
                     opt.step()
                     trained.append(damped_sizes(opt, _layer_name))
-                    if first is not None:   # each stepped class's stored displacement, pooled as its gradient
+                    # each stepped class's stored displacement, pooled as its gradient; none under a decay (the
+                    # displacement then holds the decay beside the step the update row compares)
+                    if first is not None and base_weight_decay is None:
                         steps: dict[str, dict[int, float]] = {}
                         group = {id(p): g for g in groups for p in g["params"]}
                         for key, before_step in stored.items():
