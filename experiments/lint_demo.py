@@ -4,6 +4,7 @@
 
 Prints every finding per case, or the exact `FrontendError` of a model the frontend rejects.
 """
+import functools
 import os
 from pathlib import Path
 
@@ -109,12 +110,15 @@ def hf_vit(heads: Callable[[int], int]) -> Callable[..., nn.Module]:
     return build
 
 
-def timm_vit(heads: Callable[[int], int], **options) -> Callable[..., nn.Module]:
-    """A timm ViT (``options``: more `VisionTransformer` fields, e.g. the init)."""
+def timm_vit(heads: Callable[[int], int], eps: Callable[[int], float] | None = None,
+             **options) -> Callable[..., nn.Module]:
+    """A timm ViT with ``heads(width)`` heads (LayerNorm eps ``eps(width)``, timm's 1e-6 if None; ``options``: more
+    `VisionTransformer` fields, e.g. the init)."""
     def build(width: int, depth: int = 1) -> nn.Module:
         from timm.models.vision_transformer import VisionTransformer
+        norm = {} if eps is None else {"norm_layer": functools.partial(nn.LayerNorm, eps=eps(width))}
         return Image(VisionTransformer(img_size=8, patch_size=4, embed_dim=width, depth=depth, num_heads=heads(width),
-                                       mlp_ratio=2, num_classes=3, **options))
+                                       mlp_ratio=2, num_classes=3, **norm, **options))
     return build
 
 
@@ -202,6 +206,7 @@ CASES = {
     "timm_vit_fixed_heads": Case(timm_vit(fixed), image_batch, PIXELS, DEPTH),
     # the JAX init zeroes the head: every gradient upstream of it is one-sided at init
     "timm_vit_zero_head": Case(timm_vit(growing, weight_init="jax"), image_batch, PIXELS, DEPTH),
+    "timm_vit_scaled_eps": Case(timm_vit(growing, lambda width: 1e-6 * 8 / width), image_batch, PIXELS, DEPTH),
     "sd3_cropped_table": Case(sd3_mmdit(8), latent_batch, MMDIT, {"widths": WIDTHS}),
     "sd3_sincos_table": Case(sd3_mmdit(None), latent_batch, MMDIT, {"widths": WIDTHS}),
 }

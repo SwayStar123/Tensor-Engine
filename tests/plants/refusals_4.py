@@ -154,7 +154,7 @@ CALCULUS = {
     "tensor_engine.calculus:Chain.__init__": Plant(
         lambda: Chain(Identity(), coupled_decay=0.1),
         lambda: Chain(Identity(), gradient_coupled_l2=True, coupled_decay=0.1), raises=ValueError),
-    "tensor_engine.calculus:Chain.lr": Plant(
+    "tensor_engine.calculus:Chain.step_entry": Plant(
         lambda: Chain(Clipped(Identity())).lr(replace(hidden()[2], grad_peak=W), ONE),
         lambda: Chain(Clipped(Identity())).lr(hidden()[2], ONE), raises=DerivationError),
     "tensor_engine.calculus:Elementwise.__post_init__": tuple(
@@ -184,9 +184,9 @@ CALCULUS = {
                                                          lambda: _first_step(Kronecker()), raises=FirstStepRefused),
     "tensor_engine.calculus:Manifold.__post_init__": Plant(lambda: Manifold(per="planted"),
                                                            lambda: Manifold(per="row"), raises=ValueError),
-    "tensor_engine.calculus:Manifold.lr": Plant(lambda: Manifold().lr(replace(hidden()[2], sigma=None), lambda: ONE),
-                                                lambda: Manifold().lr(hidden()[2], lambda: ONE),
-                                                raises=DerivationError),
+    "tensor_engine.calculus:Manifold.step_entry": Plant(
+        lambda: Manifold().step_entry(replace(hidden()[2], sigma=None), ONE, lambda: ONE),
+        lambda: Manifold().step_entry(hidden()[2], ONE, lambda: ONE), raises=DerivationError),
     "tensor_engine.calculus:Optimizer.assumptions_for": Plant(
         lambda: _assumptions(Chain(_user_transforms()[1](HALF, HALF))), lambda: _assumptions(Chain(Kronecker(HALF, HALF))),
         raises=DerivationError),

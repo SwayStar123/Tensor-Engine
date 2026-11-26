@@ -58,6 +58,8 @@ from ..buffers import BufferFamily
 from ..calculus import Transform, with_settings
 from ..errors import LimitRefusal
 from ..exponents import is_envelope
+from ..objectives import law as objective_law
+from ..objectives import batch_scale, seed as objective_seed
 from ..graph import Dim, Graph, Op, Tensor
 from ..param_geometry import param_geometry
 from ..parameterization import rule_for
@@ -1174,17 +1176,19 @@ class LimitModel:
         """Seed every loss input and differentiate the tape once. A loss input's seed is its loss gradient expanded over
         its full logits series (`series.smooth`, ``all_orders``), so the logits' fluctuations reach the backward; a
         window whose exact Taylor degree exceeds `series.DIRECTIONAL_JVP_DEGREE` raises LimitRefusal. Explicit
-        ``loss_grads`` (fixed cotangents per loss input, the same at every step) replace the cross-entropy seed;
-        otherwise a loss input is the cross-entropy over its classes against ``targets`` (the first positions if it has
-        fewer, e.g. after a pooling), or, for a pairwise (batch, queries, keys, *dims) tensor (an auxiliary objective
-        such as a top-k selector's, `keymask.objective`), the cross-entropy over its visible keys against a uniformly
-        random visible key per row; the loss is their sum divided by B T, T the loss inputs' common position count (a
-        pairwise input's: its queries), as `validate.mean_loss` (different counts raise, as there). ``weights`` (batch,
-        positions), summing to 1: the loss is instead the weighted sum of the positions' cross-entropies (renormalised
-        over the positions a loss input reads), and ``targets`` may then be target distributions (batch, positions,
-        classes): a batch of repeated examples given by their counts, at the cost of its distinct ones; not with
-        ``loss_grads`` or a pairwise input. ``release``: the activations' gradient arrays are dropped as consumed
-        (`Tape.backward`); the parameters' stay."""
+        ``loss_grads`` (fixed cotangents per loss input, the same at every step, unscaled) replace the law's seed;
+        otherwise a loss input's objective law (`objectives.law`) seeds it: a cross-entropy over its classes against
+        ``targets`` (the first positions if it has fewer, e.g. after a pooling), or, for a pairwise (batch, queries,
+        keys, *dims) tensor (an auxiliary objective such as a top-k selector's, `keymask.objective`), over its visible
+        keys against a uniformly random visible key per row; a squared error against real ``targets`` in its physical
+        layout; its value; or a supplied cotangent law. Each is times its objective's seed (`objectives.seed`); the loss
+        is their sum divided by B T, T the loss inputs' common position count (a pairwise input's: its queries), as
+        `validate.mean_loss` (different counts raise, as there). ``weights`` (batch, positions), summing to 1: the loss
+        is instead the weighted sum of the positions' cross-entropies (renormalised over the positions a loss input
+        reads), and ``targets`` may then be target distributions (batch, positions, classes): a batch of repeated
+        examples given by their counts, at the cost of its distinct ones; not with ``loss_grads`` or a pairwise input.
+        ``release``: the activations' gradient arrays are dropped as consumed (`Tape.backward`); the parameters'
+        stay."""
         expected_losses = {t.name for t in self.graph.loss_inputs}
         if loss_grads is not None and set(loss_grads) != expected_losses:
             raise ValueError(f"loss gradients name {set(loss_grads)}, expected {expected_losses}")
@@ -1204,16 +1208,20 @@ class LimitModel:
                 parities = [p for term in node.value.terms.values() for _, p, _ in term.parts()]
                 seeds.append((node, Series.of(grad, 0, par_generic(*parities))))      # a caller's gradient: any logit source
                 continue
-            if "K" in node.axes:
-                if weights is not None:
-                    raise LimitRefusal(f"position weights on the pairwise loss input {t.name!r}")
-                batch, positions = self._loss_rows(node)
-                counts.add(positions)
-                fn = self._objective_seed(node, batch * positions)
-            else:
+            law = objective_law(self.graph, t)
+            if "K" in node.axes or law == "cross_entropy":
+                if "K" in node.axes and law != "cross_entropy":
+                    raise LimitRefusal(f"the pairwise loss input {t.name!r} under law {law!r}: its seed is a "
+                                       "cross-entropy over the keys")
                 fn = self._cross_entropy_seed(t, node, base, targets, weights, counts)
-            seeds.append((node, series_smooth(fn, [node.value], [None], like=[base], all_orders=True,
-                                              name=f"{t.name} loss gradient")))
+            else:
+                if weights is not None:
+                    raise LimitRefusal(f"position weights on {t.name!r} under law {law!r}: they weight cross-entropies")
+                fn = self._law_seed(law, node, base, targets, counts)
+            seed = series_smooth(fn, [node.value], [None], like=[base], all_orders=True, name=f"{t.name} loss gradient")
+            # times the objective's seed (`objectives.seed`), r^e in the limit, and its batch reduction's factor
+            seeds.append((node, seed.times(to_scalar(objective_seed(self.graph, t), self.ratios))
+                          .scale(batch_scale(self.graph, t, self._loss_rows(node)[0]))))
             node.grad_refused |= node.refused       # the cross-entropy gradient reads the logits
         if len(counts) > 1:
             raise LimitRefusal(f"a mean loss over loss inputs of different position counts {sorted(counts)}")
@@ -1234,9 +1242,31 @@ class LimitModel:
                               if axis == "P" or isinstance(axis, tuple) and axis[0] == "P")
         return node.shape[node.axes.index("B")], positions
 
+    def _law_seed(self, law, node: Node, base: torch.Tensor, targets: torch.Tensor | None, counts: set):
+        """The mean loss's gradient under ``law`` as a function of the loss input's values in its physical layout (see
+        `backward`): a squared error's 2 (y - targets), the value's one, or a supplied cotangent law's, over B T."""
+        batch, positions = self._loss_rows(node)
+        counts.add(positions)
+        if law == "mse" and (targets is None or targets.shape != base.shape):
+            raise ValueError(f"a squared error's targets: shape {None if targets is None else tuple(targets.shape)}, "
+                             f"expected the loss input's {tuple(base.shape)}")
+        goal = None if targets is None else targets.to(self.dtype)
+
+        def gradient(values: torch.Tensor) -> torch.Tensor:
+            grad = (2 * (values - goal) if law == "mse" else torch.ones_like(values) if law == "value"
+                    else law(values, goal))
+            return grad / (batch * positions)
+        return gradient
+
     def _cross_entropy_seed(self, t: Tensor, node: Node, base: torch.Tensor, targets: torch.Tensor,
                             weights: torch.Tensor | None, counts: set):
         """The cross-entropy gradient of loss input ``t`` as a function of its logits (see `backward`)."""
+        if "K" in node.axes:
+            if weights is not None:
+                raise LimitRefusal(f"position weights on the pairwise loss input {t.name!r}")
+            batch, positions = self._loss_rows(node)
+            counts.add(positions)
+            return self._objective_seed(node, batch * positions)
         if len(t.dims) != 1 or t.dims[0] not in node.axes:
             raise LimitRefusal(f"cross-entropy over {t.name!r} requires one traced class axis")
         class_axis = node.axes.index(t.dims[0])

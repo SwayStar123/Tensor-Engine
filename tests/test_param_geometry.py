@@ -6,6 +6,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, Graph, Mono, Sphere, derive_for, parameterize
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.calculus import Assignment, Manifold
 from tensor_engine.compounding import exponents
 from tensor_engine.geometry import DEEPSEEK_V41, HYPERP, NGPT, SYNTHESIS
@@ -62,7 +63,7 @@ def test_deepseek_balances_class_rows_and_lookup_columns_at_growing_vocab(tied):
     classes, width = graph.dim("classes", vocab=1), graph.dim("width", width=1)
     x = graph.linear(graph.input("ids", classes), width, "table")
     x = graph.linear(graph.linear(x, classes, "intermediate"), width, "hidden")
-    graph.loss(graph.linear(x, classes, "logits", shared="table" if tied else None))
+    graph.loss(graph.linear(x, classes, "logits", shared="table" if tied else None), CROSS_ENTROPY)
     geometry = param_geometry(graph)
     assert {name for name, p in graph.params.items() if is_class_readout(p, geometry[name])} == (
         {"table"} if tied else {"logits"})
@@ -138,7 +139,7 @@ def _concat(head, zero: bool) -> Graph:
     rest = g.zero(x, "z") if zero else g.act(g.linear(x, n, "W_b"), "tanh", "b")
     cat = g.concat([g.act(g.linear(x, g.dim("k", base_size=16), "W_a"), "tanh", "a"), rest],
                    (g.dim("cat", width=1, base_size=80),), "cat")
-    g.loss(g.linear(head(g, cat), g.dim("out", base_size=8), "W_out"))
+    g.loss(g.linear(head(g, cat), g.dim("out", base_size=8), "W_out"), CROSS_ENTROPY)
     return g
 
 

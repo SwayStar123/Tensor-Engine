@@ -135,7 +135,7 @@ def _summed(dtype):
 
 
 FRONTEND = {
-    "tensor_engine.frontend:canonical_graph": guards(_canonical, ((1, 1),), [((1, True),)], raises=FrontendError),
+    "tensor_engine.frontend:_canonical": guards(_canonical, ((1, 1),), [((1, True),)], raises=FrontendError),
     "tensor_engine.frontend:stream_positions": Plant(
         lambda: stream_positions(_nodes(2, mixed=True), block_of), lambda: stream_positions(_nodes(2), block_of),
         raises=FrontendError),

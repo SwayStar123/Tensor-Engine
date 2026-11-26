@@ -8,6 +8,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize, provenance
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import engine_slope, fired, off
 
@@ -54,7 +55,7 @@ def _graph(kind: str, fn: str, encoding: str, origin: str):
         k = _map(g, g.input("k", f, encoding="dense"), fn)
         out = g.delta_rule(g.scale(g.input("q", f, encoding="dense"), Mono.of(seq=-1), "q / T"), k, v, None, None,
                            "out", erase=False)
-    g.loss(out)
+    g.loss(out, CROSS_ENTROPY)
     return g, "compression" if kind == "pool" else "seq"
 
 
