@@ -98,7 +98,7 @@ def test_kronecker_entries_and_eps(g, fans):
     fi, fo = fans
     frob = _scalar(RANK_ONE_FROBENIUS, entry=g, fan_in=fi, fan_out=fo)
     sing = _scalar(FLAT_SINGULAR_VALUE, frob=frob, rank=fi.min(fo))
-    for e_left, e_right in ((0.25, 0.25), (0.5, 0.5), (0.25, 0.5)):
+    for e_left, e_right in ((F(1, 4), F(1, 4)), (F(1, 2), F(1, 2)), (F(1, 4), F(1, 2))):
         e = e_left + e_right
         one = Kronecker(e_left, e_right, rank="one")
         lam = _scalar(GRAM_EIGENVALUE, sing=frob)
@@ -128,7 +128,7 @@ def test_counted_rank_paths_read_their_claims(g, fans, rank, block):
     r = b_in.min(b_out).min(rank)
     sing = _scalar(FLAT_SINGULAR_VALUE, frob=_scalar(RANK_ONE_FROBENIUS, entry=g, fan_in=b_in, fan_out=b_out), rank=r)
     lam = _scalar(GRAM_EIGENVALUE, sing=sing)
-    for e_left, e_right in ((0.25, 0.25), (0.5, 0.5), (0.25, 0.5)):
+    for e_left, e_right in ((F(1, 4), F(1, 4)), (F(1, 2), F(1, 2)), (F(1, 4), F(1, 2))):
         shampoo = Kronecker(e_left, e_right, block=block, rank=rank)
         mapped = _scalar(KRONECKER_SINGULAR_MAP, sing=sing, lam_power=lam * (e_left + e_right))
         assert shampoo.eps(g, fi, fo) == _scalar(KRONECKER_DAMPING, lam=lam)
@@ -148,7 +148,7 @@ def test_counted_rank_one_is_the_rank_one_path(g, fans, block):
     def read(t):
         return t.entry(g, fi, fo), t.eps(g, fi, fo), t.structure, t.assumes
 
-    for e_left, e_right in ((0.25, 0.25), (0.5, 0.5), (0.25, 0.5)):
+    for e_left, e_right in ((F(1, 4), F(1, 4)), (F(1, 2), F(1, 2)), (F(1, 4), F(1, 2))):
         general, one = (Kronecker(e_left, e_right, block=block, rank=rank) for rank in (ONE, "one"))
         assert general.rank == "one" and read(general) == read(one)
     general, one = (Rotated(True, True, block=block, rank=rank) for rank in (ONE, "one"))
@@ -277,7 +277,7 @@ def test_executed_shampoo_root_on_a_rank_one_gradient():
     G = torch.outer(a, b)
     lam = G.pow(2).sum().item()
     for eps in (1e-6, 0.3, 5.0):
-        for e_left, e_right in ((0.25, 0.25), (0.5, 0.5), (0.25, 0.5)):
+        for e_left, e_right in ((0.25, 0.25), (0.5, 0.5), (0.25, 0.5)):     # the executed roots' float powers
             Q = Kronecker.inverse_root(G @ G.T, e_left, eps) @ G @ Kronecker.inverse_root(G.T @ G, e_right, eps)
             assert torch.allclose(Q, (lam + eps) ** -(e_left + e_right) * G, rtol=1e-8), (eps, e_left, e_right)
             # damping must track lambda (degree 2): (c G, c^2 eps) gives c^(1 - 2e) Q
@@ -495,7 +495,7 @@ def test_orthogonal_comes_from_its_claims(monkeypatch):
 # needs rule integration
 def test_kronecker_comes_from_its_claims(monkeypatch):
     g, fi, fo = Mono.of(width=-1), N, Mono.of(width=F(1, 2))
-    shampoo, full = Kronecker(0.25, 0.25, rank="one"), Kronecker(0.25, 0.25, rank="full")
+    shampoo, full = Kronecker("1/4", "1/4", rank="one"), Kronecker("1/4", "1/4", rank="full")
     lam = g * 2 + fi + fo
     _patch(monkeypatch, "KRONECKER_RANK_ONE", KRONECKER_RANK_ONE, entry=1, lam_power=-2)
     assert shampoo.entry(g, fi, fo) == g - lam
@@ -795,16 +795,22 @@ def test_executed_soap_first_step_counts_rotated_entries():
         S = transform_named("soap").execute(G, {}, 1, (0.9, 0.99), 1e-9)
         assert abs(S.pow(2).sum().item() - r) < 1e-4
     # flat spectrum of rank r: G = U V^T, a repeated singular value; between r and r^2 rotated entries
-    many = 0
+    many, flat_eps = 0, 1e-9
     for r in (2, 3, 4):
         U, V = _semi_orthogonal(m, r, 30 + r), _semi_orthogonal(n, r, 40 + r)
         G = U @ V.T
         state = {}
-        S = transform_named("soap").execute(G, state, 1, (0.9, 0.99), 1e-9)
+        S = transform_named("soap").execute(G, state, 1, (0.9, 0.99), flat_eps)
         R = state["QL"].T @ G @ state["QR"]
-        count = int((R.abs() > 1e-6).sum())
+        magnitude = R.abs()
+        counted = magnitude > 1e-6
+        count = int(counted.sum())
         assert r <= count <= r * r
-        assert abs(S.pow(2).sum().item() - count) < 1e-3
+        # Phi(R)^2 = (|R| / (|R| + eps))^2 lies within 2 eps / |R| of 1, and below min(1, (|R| / eps)^2) on the uncounted ones;
+        # the rotated product S = QL Phi QR^T adds float64 round-off of (m + n) ulps per squared entry
+        truncation = (2 * flat_eps / magnitude[counted]).sum() + ((magnitude[~counted] / flat_eps) ** 2).clamp(max=1.0).sum()
+        roundoff = 2 * (m + n) * count * torch.finfo(torch.float64).eps
+        assert abs(S.pow(2).sum().item() - count) <= truncation.item() + roundoff
         many = max(many, count - r)
     assert many > 0                                           # unpaired bases occur: more than r entries
 

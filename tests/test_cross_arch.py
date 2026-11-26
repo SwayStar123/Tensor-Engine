@@ -74,6 +74,29 @@ def test_a_multiplicative_gate_is_a_gate_not_a_share():
     assert found["W_down"] == ("embed",)       # the branch and the embedding write one stream
 
 
+def test_a_delta_rules_keys_queries_and_gates_gate_its_values():
+    from tensor_engine.primitives.delta_rule import conformance_graph
+    gates = parameter_roles(conformance_graph())["W_v"].gates
+    assert {"W_q", "W_k", "W_beta", "W_decay"} <= set(gates)
+
+
+@pytest.mark.parametrize("bias", [False, True])
+def test_a_pools_logits_gate_its_values_which_write_the_mode_beside_its_bias(bias):
+    """The pool's softmax weights gate its values: the logits' group and the bias added to the logits are gates, not
+    writers; the values' group writes the sum the pool feeds."""
+    g = Graph()
+    d, block = g.dim("d", width=1), g.dim("block")
+    x = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_x")
+    pooled = g.pool(g.linear(x, d, "W_v"), g.linear(x, d, "W_z"), block, "pooled", bias=bias)
+    g.loss(g.linear(g.add(pooled, g.linear(g.pool(x, x, block, "skip", bias=False), d, "W_s"), "sum"),
+                    g.dim("out"), "head"))
+    found, gates = shares(g), parameter_roles(g)["W_v"].gates
+    assert "W_z" in gates
+    assert "W_s" in found["W_v"] and "W_z" not in found["W_v"] and found["W_z"] == ()
+    if bias:
+        assert "pooled_bias" in gates and "pooled_bias" not in found["W_v"] and found["pooled_bias"] == ()
+
+
 def test_every_write_into_one_stream_is_one_mode():
     """Two blocks' attention and MLP writes (and the embeddings the skip adds start from) into one residual stream are
     one mode, a declared stream's start and its block's write too; a plain sum of two readouts is its own mode."""
@@ -328,7 +351,7 @@ def test_matching_without_first_steps_is_the_matching_with_them():
     source, target = (_model(_gated_blocks(order, 2), base) for order in (["mixer", "glu"], ["extra", "mixer", "glu"]))
     with_steps = _part_for_models(source, target, seq_len=4)
     without = architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=4,
-                                data=_kappa(source)["data"], kappa=False)
+                                data=_kappa(source)["data"], run=_kappa(source)["run"], kappa=False)
     def matching(part):
         return {name: ([m.name for m in g.matches], g.unmatched, g.gates, g.shares, g.share, g.factors)
                 for name, g in part.groups.items()}, part.unmatched_sources
@@ -476,7 +499,7 @@ def test_a_refused_first_step_only_marks_its_group_undetermined(monkeypatch):
     gen = torch.Generator().manual_seed(0)
     replicas = 1 + 0.05 * torch.randn(16, 12, generator=gen, dtype=torch.float64)
     sides = [FirstStep(2.0, 0.1, 1.0, 0.05, 0.1, 2.0, 0.1, 0.1, 0.01, 0.0, 0.5, (), 0.0, tuple(range(16)), 8, x,
-                       torch.zeros(16, 3, dtype=torch.float64))
+                       torch.zeros(16, 3, dtype=torch.float64), torch.zeros_like(x), {})
              for x in (replicas, replicas * (1 + 0.05 * torch.randn(16, 12, generator=gen, dtype=torch.float64)))]
     calls = iter(sides)
     monkeypatch.setattr("tensor_engine.cross_arch.first_steps",

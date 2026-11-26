@@ -73,7 +73,7 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
     """y[t, r] = scale sum_o w[o, t] x[o, r] from second moments (`STREAM_MOMENTS`): w over (over, targets) and x over
     (over) carry their `along.Along`, x's ``rest`` other coordinates are independent. Returns the output's `Stat` and
     the backward map g -> (dw, dx); ``op`` is the op its refusals name."""
-    from ..step_constants import Stat, _correlation, inherited_atoms, product_stat, scaled, varies
+    from ..step_constants import UNPROJECTED, Stat, _correlation, inherited_atoms, product_stat, scaled, varies
     from ..use_kernels import Uses
     mw, mx = w.along.mean, x.along.mean
     w2 = w.along.second(over * targets).reshape(over, targets, over, targets)
@@ -122,7 +122,7 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
             raise UnsupportedFirstStepError(op.kind, op, "a gradient whose orthogonality to the weighted sum (a later "
                                             "normalisation's, through summands of underived means or per group) is not "
                                             "derived")
-        if g.oblique and g.radial != 1.0:
+        if g.oblique:
             raise UnsupportedFirstStepError(op.kind, op, "a gradient whose orthogonality was lost along another "
                                             "direction than the weighted sum (`Stat.oblique`): its share along it is "
                                             "not derived")
@@ -140,9 +140,9 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
         energy = rest * targets / (rest * targets - (2 * a - a * a) * shared / trace)     # g's energy over h's
         ms_w, dw_along = of_second(dw2, 0.0)
         dw = product_stat(sc, op.inputs[0], g, replace(x, rms=x.rms * math.sqrt(energy * ms_w)), rest)
-        return (replace(scaled(dw, abs(scale)), along=dw_along, radial=1.0),
+        return (replace(scaled(dw, abs(scale)), along=dw_along, **UNPROJECTED),
                 replace(scaled(dx, abs(scale)), along=dx_along,
-                        radial=g.radial if over == 1 or g.radial == 1.0 else None))
+                        radial=g.radial if over == 1 or not g.projected else None))
     return out, backward
 
 
@@ -167,7 +167,7 @@ def annihilated(seen):
 def _laid_out(op, step):
     """The weights' and values' nonzero masks laid out as `mix_values` multiplies them, and the summed axes."""
     pairs, order = op.attrs.get("keys") is not None, op.attrs.get("values_order")
-    n_over, n_targets = len(op.attrs["over"]), len(op.attrs.get("targets", ()))
+    n_over, n_targets = len(op.attrs["over"]), len(op.attrs["targets"])
     w = step.nonzero(0).unsqueeze(2) if pairs else step.nonzero(0)
     x = step.nonzero(1) if order is None else step.nonzero(1).permute(order)
     lead = w.dim() - n_targets - n_over
@@ -276,7 +276,7 @@ class Mix(Primitive):
         sums = (product_sum("forward", size, term, op, d, assumes),)
         if gradient_formed(op, d, 0):
             sums += (backward_sum("weights gradient", semantics.quantity(SUMMED, op), d),)
-        if op.attrs.get("targets") and gradient_formed(op, d, 1):
+        if op.attrs["targets"] and gradient_formed(op, d, 1):
             sums += (backward_sum("values gradient", semantics.quantity(Var("targets_size"), op), d),)
         return sums
 
@@ -320,7 +320,7 @@ class Mix(Primitive):
         rescales the output (one sum, without targets), so read up to a rescaling the weights do not matter; with
         weights whose sums over the summed dim stay fixed (`Primitive.fixed_sums`) the output does not depend on them."""
         identical = set(range(len(op.attrs["over"]))) <= copies[1]          # the values: (*over, *rest)
-        null = identical and (fixes_sums(op, 0, AXIS) or (SCALE in out and not op.attrs.get("targets")))
+        null = identical and (fixes_sums(op, 0, AXIS) or (SCALE in out and not op.attrs["targets"]))
         return [ALL if null else passes(out), passes(out)]
 
     def unattained_inputs(self, op, claim, graph):
@@ -343,7 +343,7 @@ class Mix(Primitive):
         grads = rules.backward(op, xs, g, p, factor, a)
         cen = copies.centered(self, op, xs, grads, p, factor, a, sym)
         over = {d.name for d in op.attrs["over"]}
-        targets = {d.name for d in op.attrs.get("targets", ())}
+        targets = {d.name for d in op.attrs["targets"]}
         count = semantics.quantity(SUMMED, op)
         common = rules.gradient_common(count, a)       # backward's reading of the same gradient, under its regime
         for axis in sym.axes[0]:
@@ -459,7 +459,7 @@ class Mix(Primitive):
         if "values_order" in op.attrs:
             values = values.permute(op.attrs["values_order"])
         return mix_values(xs[0], values, len(op.attrs["over"]), ctx.factor(op), pairs=op.attrs.get("keys") is not None,
-                          n_targets=len(op.attrs.get("targets", ())))
+                          n_targets=len(op.attrs["targets"]))
 
     def predict(self, op, xs, ctx):
         """Orthogonal terms (CLT): sqrt(n) w x; correlations across positions multiply. Terms that share a source
@@ -492,7 +492,7 @@ class Mix(Primitive):
             return StepRule(backward, rms=out.rms, abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
                             structured=True, along=out.along, gated=out.gated, atom=out.atom,
                             row_atom=out.row_atom, random_gram=xs[1].random_gram)
-        if op.attrs.get("targets"):
+        if op.attrs["targets"]:
             raise FirstStepRefused("first-step coefficients of mix with target dims: each value feeds every target")
         w, x = xs
         s = sc.ctx.factor(op)

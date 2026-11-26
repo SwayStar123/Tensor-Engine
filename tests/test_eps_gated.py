@@ -17,6 +17,7 @@ from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.validate import BASE_EPS, _inputs, _ratios, at_measurement, mean_loss
 from tests.conftest import torch_threads
+from tests.slope_null import SETS, Mean
 
 BASE = {"c_in": 8, "in": 8, "hidden": 16, "out": 4}
 STREAMS = {"enc": 1, "dec": 1}
@@ -116,16 +117,18 @@ def test_a_gate_is_built_only_along_every_growing_dim(gain, built):
     assert len(reads) == 2 and (reads <= found if built else not reads & found), (reads, found)
 
 
-def slopes(graph: Graph, name: str, axis: str) -> tuple[float, float]:
+def slopes(graph: Graph, name: str, axis: str) -> tuple[float, Mean]:
     """The log-log slopes along ``axis`` (`RUNS`) of ``name``'s executed eps and, after `STEPS` steps, of the quantity
-    Adam adds it to (the RMS of sqrt(v_hat) over entries and seeds), on the shipped path."""
+    Adam adds it to (the RMS of sqrt(v_hat) over entries, averaged over the seeds of each of `SETS` disjoint seed sets;
+    the `Mean` of the sets' slopes), on the shipped path."""
     hidden, ratios, seeds = RUNS[axis]
+    per_set = seeds // SETS
     base = BASE | {"hidden": hidden}
     d = derived(graph, base)
     rules = parameterize(d, ADAM)
     eps, q = [], []
     for ratio in ratios:
-        shape, v = Shape(base, _ratios(axis, ratio), STREAMS), 0.0
+        shape, v = Shape(base, _ratios(axis, ratio), STREAMS), np.zeros(SETS)
         for seed in range(seeds):
             torch.manual_seed(seed)
             model = GraphModel(d.graph, d, rules, shape)
@@ -137,11 +140,12 @@ def slopes(graph: Graph, name: str, axis: str) -> tuple[float, float]:
                 mean_loss(d.graph, model(None, inputs=inputs)[0], (inputs["x"] @ TEACHER).argmax(-1), BATCH).backward()
                 opt.step()
             states, _ = group_states(opt, group)
-            v += torch.cat([(s["v"] / (1 - s["v_beta_product"])).flatten() for s in states]).mean().item() / seeds
+            second = torch.cat([(s["v"] / (1 - s["v_beta_product"])).flatten() for s in states]).mean().item()
+            v[seed // per_set] += second / per_set
         eps.append(math.log(group["eps"]))
-        q.append(0.5 * math.log(v))
+        q.append(0.5 * np.log(v))
     x = np.log(ratios)
-    return np.polyfit(x, eps, 1)[0], np.polyfit(x, q, 1)[0]
+    return np.polyfit(x, eps, 1)[0], Mean.of([np.polyfit(x, curve, 1)[0] for curve in np.array(q).T])
 
 
 @pytest.mark.slow
@@ -153,8 +157,8 @@ def test_executed_gradient_exponents_match_the_derived_eps(name, axis):
     with torch_threads(1):
         eps, measured = slopes(conditioned(True), name, axis)
         random_eps, random_measured = slopes(conditioned(False), name, axis)
-    assert abs(measured - eps) < TOL, (eps, measured)
-    assert random_eps - TOL < random_measured < eps - TOL, (random_eps, random_measured)
+    assert measured.conforms(eps), (eps, measured)
+    assert random_eps - TOL < random_measured.value < eps - TOL, (random_eps, random_measured)
 
 
 @pytest.mark.slow
@@ -166,4 +170,4 @@ def test_executed_clt_controls_fall_with_depth(case):
     flat = derived(conditioned(True)).params["W_c"].eps_gradient.get("depth")     # the zero gates' reading
     with torch_threads(1):
         eps, measured = slopes(graph, "W_c", "depth")
-    assert eps - TOL < measured < flat - TOL, (eps, measured, flat)
+    assert eps - TOL < measured.value < flat - TOL, (eps, measured, flat)

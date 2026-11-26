@@ -63,8 +63,8 @@ class SpatialTransform(Gather, Primitive):
         transform = op.attrs["transform"]
         if transform[0] == "roll":      # a bijection of entries: of features within a position, or of positions
             features = all(isinstance(op.attrs["input_shape"][d], Dim) for d in transform[2])
-            return POSITION_WISE if features else PositionMap(gathers=True)
-        return PositionMap(changes=True)
+            return POSITION_WISE if features else PositionMap(gathers=True, keeps=True)
+        return PositionMap()
 
     def layout_map(self, op, layout):
         # a constant resize, or a pad or crop by fixed amounts, shifts an extent by a constant factor or offset: the

@@ -20,6 +20,7 @@ import numpy as np
 import torch
 
 from tensor_engine import torch_ops
+from tests import bands
 from tests.cached import cache
 from tests.quadrature import normal_nodes
 from tests.test_claims_programs import _limit_t, _prog_t
@@ -44,8 +45,8 @@ def test_stein_univariate_monte_carlo():
             lhs = z * f(z)
             rhs = v * df(z)
             diff = lhs - rhs                      # same samples: the difference has mean 0
-            se = diff.std() / math.sqrt(diff.size)
-            assert abs(diff.mean()) < 5 * se, (v, diff.mean(), se)
+            band = bands.mean(diff, tests=len(funcs) * 3)
+            assert abs(diff.mean()) < band, (v, diff.mean(), band)
     # v = 0 (Dirac case of the Lean statement): both sides are 0
     assert 0.0 * np.tanh(0.0) == 0.0 * (1 - np.tanh(0.0) ** 2)
 
@@ -69,8 +70,8 @@ def test_stein_multivariate_monte_carlo():
     (grad,) = torch.autograd.grad(f.sum(), xi)
     for j in range(3):
         diff = (xi[:, j] * f - grad[:, j]).detach().numpy()
-        se = diff.std() / math.sqrt(diff.size)
-        assert abs(diff.mean()) < 5 * se, (j, diff.mean(), se)
+        band = bands.mean(diff, tests=3)
+        assert abs(diff.mean()) < band, (j, diff.mean(), band)
 
 
 # ----- Yang's Z-dot formula on the stage-3 test programs ----------------------------------------------
@@ -91,9 +92,10 @@ def _limit_map_torch(kind, theta, xi):
     return z
 
 
-def _zdot_check(kind, samples=2_000_000):
+def _zdot_check(kind, tests, samples=2_000_000):
     """For each transposed use t with forward partner s: (b*_t, E[d x~^t / d xi_s] / a*_s,
-    E[Z_s x~^t] and a*_s E[d x~^t / d xi_s] on the same samples)."""
+    E[Z_s x~^t] and a*_s E[d x~^t / d xi_s] on the same samples), the band (``tests`` of them asserted) of the expected
+    derivative, and the per-sample numerator and denominator of b*_t's estimator E[Z_s x~^t] / E[x~^s^2]."""
     mat, tr, sig, inputs = _prog_t(kind)
     theta, _ = _limit_t(kind)
     gen = torch.Generator().manual_seed(11)
@@ -110,8 +112,9 @@ def _zdot_check(kind, samples=2_000_000):
         dfds = grad[s].detach().numpy()                          # d x~^t / d xi_s, per sample
         a_s = theta[s][0]
         num = (z[s] * x_t).detach().numpy()                       # Z_s x~^t(Z)
-        out.append(dict(t=t, s=s, b=theta[t][1], pred=dfds.mean() / a_s, num=num, stein=a_s * dfds,
-                        se=dfds.std() / math.sqrt(samples) / a_s))
+        den = (sig[s] * inputs(z, s, samples, torch)).detach().numpy() ** 2
+        out.append(dict(t=t, s=s, b=theta[t][1], pred=dfds.mean() / a_s, num=num, den=den, stein=a_s * dfds,
+                        pred_band=bands.mean(dfds / a_s, tests)))
     return out
 
 
@@ -119,27 +122,29 @@ def test_zdot_formula_reuse():
     """Loss 1/2 |g1|^2: b*_2 = E[d x~^2/d xi_1]/a*_1 = sigma_2 = 0.9 exactly (x~^2 = sigma_2 Z_1), and for W0^T
     the Z-dot coefficient is the expected derivative of x~^3 = 1.1 (1 - tanh^2 Z_0) Z_2 through Z_0 = a*_0 xi_0,
     nonzero (GIA fails)."""
-    res = _zdot_check("reuse")
+    res = _zdot_check("reuse", tests=4)
     assert [r["t"] for r in res] == [2, 3]
     r2, r3 = res
     assert abs(r2["pred"] - 0.9) < 1e-12                          # derivative is the constant 0.9 a*_1
-    assert abs(r2["b"] - 0.9) < 5e-3
+    assert abs(r2["b"] - 0.9) < bands.ratio(r2["num"], r2["den"], 0.9, tests=4)
     assert abs(r3["pred"]) > 0.05                                 # nonzero Z-dot for W0^T
-    assert abs(r3["b"] - r3["pred"]) < 6 * r3["se"] + 3e-3, (r3["b"], r3["pred"], r3["se"])
+    # two independent estimates of one coefficient: b*'s band about the other (its delta method) beside pred's
+    gap = math.hypot(r3["pred_band"], bands.ratio(r3["num"], r3["den"], r3["pred"], tests=4))
+    assert abs(r3["b"] - r3["pred"]) < gap, (r3["b"], r3["pred"], gap)
     for r in res:                                                 # Stein numerator, same samples
         diff = r["num"] - r["stein"]
-        assert abs(diff.mean()) < 5 * diff.std() / math.sqrt(diff.size), (r["t"], diff.mean())
+        assert abs(diff.mean()) < bands.mean(diff, tests=4), (r["t"], diff.mean())
 
 
 def test_zdot_formula_fresh_gia():
     """Fresh readout: every expected derivative E[d x~^t/d xi_s] vanishes, so every b*_t = 0 (GIA holds)."""
-    res = _zdot_check("fresh")
+    res = _zdot_check("fresh", tests=6)
     assert [r["t"] for r in res] == [3, 4]
     for r in res:
-        assert abs(r["pred"]) < 5 * r["se"] + 1e-12, (r["t"], r["pred"], r["se"])
-        assert abs(r["b"]) < 5e-3
+        assert abs(r["pred"]) <= r["pred_band"], (r["t"], r["pred"], r["pred_band"])   # band 0: exactly 0 derivative
+        assert abs(r["b"]) < bands.ratio(r["num"], r["den"], 0.0, tests=6)
         diff = r["num"] - r["stein"]
-        assert abs(diff.mean()) < 5 * diff.std() / math.sqrt(diff.size), (r["t"], diff.mean())
+        assert abs(diff.mean()) < bands.mean(diff, tests=6), (r["t"], diff.mean())
 
 
 # ----- K4: the used-once theorem as a special case ------------------------------------------------------
@@ -154,8 +159,11 @@ def _used_once_program():
     return sig, phi
 
 
+LIMIT_SAMPLES = 2_000_000
+
+
 @cache
-def _limits_both_ways(samples=2_000_000, seed=3):
+def _limits_both_ways(samples=LIMIT_SAMPLES, seed=3):
     """(i) progVar (the used-once recursion, independent Z^m ~ N(0, v_m)) and (ii) the Cholesky limit
     (limStage: rows from the limit Gram matrix of the inputs; off-diagonal entries only for a shared matrix,
     here none), both by Monte Carlo over the same xi."""
@@ -189,7 +197,7 @@ def test_k4_executed_program_matches_both_limits():
     G-vars match progVar = limStage^2 and the G-vars are uncorrelated (diagonal limit)."""
     sig, phi = _used_once_program()
     v, _ = _limits_both_ways()
-    n, seeds = 4096, 4
+    n, seeds = 4096, 24
     gen = torch.Generator().manual_seed(5)
     moments = []
     for _ in range(seeds):
@@ -201,6 +209,11 @@ def test_k4_executed_program_matches_both_limits():
         G = torch.stack(g)
         moments.append((G @ G.T / n).numpy())
     m = np.mean(moments, axis=0)
-    assert np.allclose(np.diag(m), v, rtol=0.05), (np.diag(m), v)
+    diagonal = np.array([np.diag(each) for each in moments])
+    for k in range(4):
+        # the seeds' own spread (the layers' sampling noise compounds along the program), and v's: a product of a
+        # Gaussian and a bounded factor has kurtosis at most 3 * 3, the other G-vars' fewer
+        band = math.hypot(bands.mean(diagonal[:, k], tests=4), v[k] * bands.second_moment_rel(LIMIT_SAMPLES, 9, tests=4))
+        assert abs(m[k, k] - v[k]) < band, (k, m[k, k], v[k], band)
     off = m - np.diag(np.diag(m))
     assert np.abs(off).max() < 0.05 * v.max(), off

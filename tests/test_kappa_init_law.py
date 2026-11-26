@@ -1,6 +1,8 @@
-"""The κ limit's init and decay against the trained proxy's, both from the trace (`Traced.init_plan`,
-`Traced.base_values`, the rules): dense, GDN and KDA at the demos' proxy (nn.Linear's uniform base read as a draw of
-variance 1/(3 fan_in) and redrawn Gaussian, GDN / KDA's decay_bias a kept constant, AdamW's decoupled weight decay)."""
+"""The κ limit's init, eps and decay against the trained proxy's, both from the trace (`Traced.init_plan`,
+`Traced.base_values`, the rules) and read off the limit the shipped κ path builds (`tp.kappa._stepped`): dense, GDN and
+KDA at the demos' proxy (nn.Linear's uniform base read by its recorded sample std, about 1/sqrt(3 fan_in), and redrawn
+Gaussian; GDN / KDA's decay_bias a kept constant; AdamW's decoupled weight decay). The chi-square interval is a scale
+check of each draw (its second moment at the stated std), not a test of its law."""
 from dataclasses import replace
 
 import pytest
@@ -12,7 +14,9 @@ from experiments.release import arms
 from tensor_engine import ADAM
 from tensor_engine.frontend import original_parameter_name
 from tensor_engine.torch_model import GraphModel
-from tensor_engine.tp.kappa import _decay
+from tensor_engine.primitives.base import base_value
+from tensor_engine.tp import kappa
+from tensor_engine.tp.kappa import line_decay
 from tensor_engine.tp.program import GroupedMatrix, GrownMatrix, LimitModel
 
 pytestmark = [pytest.mark.slow, pytest.mark.usefixtures("one_thread")]
@@ -20,7 +24,7 @@ ALPHA = 1e-9    # each variance test's two-sided false-alarm rate (entries N(0, 
 
 
 def _gaussian(x: torch.Tensor, std: float) -> bool:
-    """Whether x's entries pass as N(0, std^2): sum x^2 / std^2 inside chi^2_n's two-sided ALPHA interval."""
+    """The scale check: sum x^2 / std^2 inside chi^2_n's two-sided ALPHA interval (entries of second moment std^2)."""
     n, q = x.numel(), float(x.double().pow(2).sum()) / std ** 2
     return stats.chi2.ppf(ALPHA / 2, n) <= q <= stats.chi2.isf(ALPHA / 2, n)
 
@@ -60,25 +64,55 @@ def test_trained_proxy_runs_the_trace_init(proxy):
     assert all(_matches(stored[name], kind, value) for name, (kind, value) in plan_.items() if kind != "zero")
 
 
-def _limit(model, cfg) -> LimitModel:
-    """The limit as `tp.kappa._stepped` builds it at base lr 1, under the run's eps (`architecture_part.run`)."""
-    shape = model.shape
-    return LimitModel(model.graph, model.derivation, model.rules, ADAM, dict(shape.base), dict(shape.base_depth),
-                      dict(shape.ratios), base_lr=1.0, base_eps=architecture_part.run(cfg).eps, betas=tuple(cfg.betas),
-                      virtual=2, base_init=model.base_init)
+class _Built(Exception):
+    """Stops `tp.kappa._stepped` once its limit is built."""
+
+
+def _shipped_limit(model, cfg, group: str, monkeypatch) -> LimitModel:
+    """The `LimitModel` `tp.kappa._stepped` builds for ``group`` stepping alone on one probe batch (stopped once
+    built: its init, eps and decay are read, not its run), at base lr 1 under the run's eps and decay."""
+    built = []
+
+    class Captured(LimitModel):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            built.append(self)
+            raise _Built
+    monkeypatch.setattr(kappa, "LimitModel", Captured)
+    data = architecture_part.data_law(model)
+    gen = torch.Generator().manual_seed(0)
+    batches = [kappa.probe(model.graph, model.shape.base, 1, cfg.seq, data, gen) for _ in range(2)]
+    with pytest.raises(_Built):
+        kappa._stepped(model, group, kappa._alone(model, group), ADAM, tuple(cfg.betas), 2, 0, data, *batches,
+                       architecture_part.run(cfg))
+    return built[0]
+
+
+POWER = 1 - 1e-6    # the variance test's power a base change must have to be required to fire
+
+
+def _detectable(kind: str, ratio: float, n: int) -> bool:
+    """Whether the scale check (or a constant's equality) rejects a base off by ``ratio`` surely: a constant at any
+    difference; a draw of n entries when its power under the scaled alternative (sum x^2 / std^2 ~ ratio^2 chi^2_n)
+    is at least `POWER`."""
+    if kind == "const":
+        return ratio != 1
+    lo, hi = stats.chi2.ppf(ALPHA / 2, n), stats.chi2.isf(ALPHA / 2, n)
+    return stats.chi2.sf(hi / ratio ** 2, n) + stats.chi2.cdf(lo / ratio ** 2, n) >= POWER
 
 
 def _misses(stored: dict, plan_: dict) -> set[str]:
     return {name for name, (kind, value) in plan_.items() if kind != "zero" and not _matches(stored[name], kind, value)}
 
 
-def test_graph_model_and_limit_init_are_the_trained_proxys(proxy):
-    """`architecture_part.graph_model` and the `LimitModel` built from it start where the trained proxy does, parameter
-    by parameter (the limit's effective weights, multiplier folded in); the model without the trace's base values (the
-    law the limit ran before) fails the same tests on every hidden matrix and decay_bias."""
+def test_graph_model_and_limit_init_are_the_trained_proxys(proxy, monkeypatch):
+    """`architecture_part.graph_model` and the `LimitModel` the shipped κ path builds from it (`kappa._stepped`) start
+    where the trained proxy does, parameter by parameter (the limit's effective weights, multiplier folded in; the
+    readout's rows on its reduced class space); the model without the trace's base values (the law the limit ran
+    before) fails the same checks wherever its base differs surely (power `POWER`: every hidden matrix, decay_bias)."""
     cfg, _, plan_, _, _ = proxy
     model = architecture_part.graph_model(cfg)
-    limit = _limit(model, cfg)
+    limit = _shipped_limit(model, cfg, kappa._readout(model.graph).param.name, monkeypatch)
     stored = {key.rsplit("__", 1)[0]: p.detach() for key, p in model.params.items()}
     assert not _misses(stored, plan_)
     misses = []
@@ -94,19 +128,40 @@ def test_graph_model_and_limit_init_are_the_trained_proxys(proxy):
             misses.append(name)
     assert not misses, misses
     master = GraphModel(model.graph, model.derivation, model.rules, model.shape)
-    fired = _misses({key.rsplit("__", 1)[0]: p.detach() for key, p in master.params.items()}, plan_)
-    assert {name for name in plan_ if name.endswith(("wq.weight", "decay_bias"))} <= fired
+    ops = {op.param.name: op for op in reversed(model.graph.ops) if op.param is not None}
+    stored = {key.rsplit("__", 1)[0]: p.detach() for key, p in master.params.items()}
+    differs = {name for name, (kind, value) in plan_.items() if kind != "zero" and _detectable(
+        kind, base_value(ops[name], master.ctx) / model.base_init[name], stored[name].numel())}
+    fired = _misses(stored, plan_)
+    assert differs and differs <= fired, sorted(differs - fired)
 
 
-def test_limit_eps_and_decay_are_the_trained_proxys(proxy):
-    """The limit's Adam eps is the proxy's groups' at width ratio 1 (base 1e-8 times the rule's), and along the line
-    it decays each parameter by c lr wd, AdamW's decoupled decay there at base lr 1 (wd 0.1 times the rule's):
-    Theta(1) in the width on every parameter here."""
+def test_limit_eps_and_decay_are_the_trained_proxys(proxy, monkeypatch):
+    """Rule-level: in the limit the shipped κ path builds for a group stepping alone (one group per distinct lr, eps
+    and decay rule), its Adam eps is the proxy's group's at width ratio 1 (base 1e-8 times the rule's), and along
+    the line it decays the group by c lr wd, AdamW's decoupled decay there at base lr 1 (wd 0.1 times the rule's):
+    Theta(1) in the width on every rule here."""
     cfg, traced, _, _, groups = proxy
-    limit = _limit(architecture_part.graph_model(cfg), cfg)
+    model = architecture_part.graph_model(cfg)
     assert (cfg.eps, cfg.weight_decay) == (1e-8, 0.1)
-    found = {g["name"]: (g["eps"], limit.hyper[traced.engine_name(g["name"])].eps,
-                         g["lr"] * g["weight_decay"], _decay(limit, traced.engine_name(g["name"]), cfg.weight_decay))
-             for g in groups}
+    by_rule = {}
+    for g in groups:
+        rule = model.rules[traced.engine_name(g["name"])]
+        by_rule.setdefault((str(rule.lr), str(rule.eps), str(rule.weight_decay)), g)
+    found = {}
+    for g in by_rule.values():
+        name = traced.engine_name(g["name"])
+        limit = _shipped_limit(model, cfg, name, monkeypatch)
+        found[name] = (g["eps"], limit.hyper[name].eps, g["lr"] * g["weight_decay"],
+                       line_decay(limit, name, cfg.weight_decay))
     assert all(abs(eps.coef / trained_eps - 1) < 1e-12 and decay > 0 and abs(lam / decay - 1) < 1e-12
                for trained_eps, eps, decay, lam in found.values()), found
+
+
+def test_paired_parts_refuse_runs_that_differ():
+    """`architecture_part._parts` passes one run's eps and decay to both sides: A and B differing in them refuses."""
+    def configure(variant):
+        cfg = architecture_part.proxy(variant)
+        return replace(cfg, weight_decay=0.2) if variant == plan.SOURCE else cfg
+    with pytest.raises(ValueError, match="eps or weight decay"):
+        architecture_part._parts("gdn", configure)

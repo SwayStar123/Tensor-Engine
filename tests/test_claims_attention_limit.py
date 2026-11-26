@@ -48,6 +48,7 @@ from tensor_engine.claims import (ATTENTION_ADAM_FIRST_STEP, ATTENTION_BACKWARD_
                                   ATTENTION_T_STEPS_LIMIT)
 from tensor_engine.graph import Graph
 
+from . import bands
 from .lean_runner import build_exe, decode, failure, floats, requires_lean
 from .tp_helpers import _limit_exact, _limit_m, _moment
 
@@ -266,6 +267,14 @@ class AttnProgram:
         return mat, tr, (1.0,) * self.K, self.inputs, self.moments
 
 
+def _moment_draws(ap, z, m, tag):
+    """The per-sample terms whose mean is the limit moment at ``tag`` (the draws ``_limit_m`` ran on)."""
+    b = ap.idx[tag]
+    draws = ap.moments(z[:b], m[:b], b, np)
+    ap.m = m
+    return draws
+
+
 def _setup(S, d, T, seed=0):
     gen = torch.Generator().manual_seed(seed)
     x = torch.randn(S, d, generator=gen, dtype=D).numpy()
@@ -298,7 +307,7 @@ def _train_torch(ap: AttnProgram, g, W, gauge, n):
     """Torch autograd SGD of the network from the program's arrays. gauge 'mult': weights iid N(0, 1), multiplier 1/√n
     and readout multiplier 1/n, lr η n on every weight (the Lean network). gauge 'engine': the engine's gauge
     (W~ = W/√n with init n^-1/2 and lr η, v~ = v/n with init 1/n and lr η/n)."""
-    S, T = ap.S, ap.T
+    T = ap.T
     U = torch.stack([g[ap.idx[("emb", c)]] for c in range(ap.d)], 1)
     H = torch.tensor(ap.x, dtype=D) @ U.T                                  # S x n
     y = torch.tensor(ap.y, dtype=D)
@@ -456,10 +465,16 @@ def test_init_scores_vanish():
     ap = AttnProgram(S, d, T, x, ETA, y)
     c, L, z, m = _limit_m(ap.prog(), samples=40_000)
     ap.m = m
+    tests = S * S + sum(range(2, S + 1))        # every score, and the entries of each attention row (row 0 is exactly 1)
     for p in range(S):
+        draws = [_moment_draws(ap, z, m, ("sc", 0, p, q)) for q in range(S)]
         for q in range(S):
-            assert abs(m[ap.idx[("sc", 0, p, q)]]) < 0.08, (p, q, m[ap.idx[("sc", 0, p, q)]])
-        assert np.allclose(ap.pw(0, p)[: p + 1], 1 / (p + 1), atol=0.04)
+            assert abs(m[ap.idx[("sc", 0, p, q)]]) < bands.mean(draws[q], tests), (p, q, m[ap.idx[("sc", 0, p, q)]])
+        # softmax of scores that are 0 +- their SE: the delta method's covariance of the p + 1 unmasked scores
+        uniform = 1 / (p + 1)
+        jacobian = uniform * (np.eye(p + 1) - uniform)
+        se = np.sqrt(np.diag(jacobian @ np.atleast_2d(np.cov(draws[: p + 1])) @ jacobian.T) / len(draws[0]))
+        assert np.all(np.abs(ap.pw(0, p)[: p + 1] - uniform) <= bands.z(tests) * se)
     # the executed scores at init are O(n^-1/2) (variance |H_p|^2 |H_q|^2 / n): their rms shrinks like the root of the width
     rms = []
     for width in (64, 512):
@@ -652,7 +667,7 @@ def test_adam_first_step_algebra():
     """`attention_adam_first_step`: the executed Adam recursion at count 1 is g / (|g| + eps), the sign for eps = 0 (scale
     invariant), at most |g| / eps for eps > 0; a rank-one gradient a b_j moves sum_j u_j b_j by sign(a) sum |b_j|."""
     rng = np.random.default_rng(0)
-    b1, b2 = 0.9, 0.99
+    b1, b2, damped = 0.9, 0.99, 0.5
 
     def adam1(g, eps):
         m = (1 - b1) * g / (1 - b1)
@@ -663,7 +678,7 @@ def test_adam_first_step_algebra():
         for eps in (0.0, 1e-3, 1.0):
             assert abs(adam1(g, eps) - g / (abs(g) + eps)) < 1e-12 * max(1.0, abs(g))
         assert abs(adam1(g, 0.0) - np.sign(g)) < 1e-12 and abs(adam1(10 * g, 0.0) - adam1(g, 0.0)) < 1e-12
-        assert abs(adam1(g, 0.5)) <= abs(g) / 0.5 + 1e-12
+        assert abs(adam1(g, damped)) <= abs(g) / damped    # |g| / (|g| + eps) < |g| / eps, by far more than round-off
     b = rng.standard_normal(500)
     for a in (1e-9, -1e-4, 3.0):
         coherent = float((adam1(a * b, 0.0) * b).sum())
