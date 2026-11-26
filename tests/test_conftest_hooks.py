@@ -1,6 +1,7 @@
 """conftest's per-test and per-module cleanup: a test's own torch thread count is undone (`_marked_torch_threads`; the
-first two tests run in file order); a run's end unfreezes what its module boundaries froze, and a run started with
-objects already frozen leaves them so."""
+first two tests run in file order); a boundary rescans the frozen survivors once the RSS has grown; a run's end
+unfreezes what its module boundaries froze, and a run started with objects already frozen leaves them so."""
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -39,6 +40,38 @@ def test_a_cycle_frozen_at_a_boundary_is_collected_after_the_run():
     pytest_unconfigure(config)
     gc.collect()
     assert alive() is None
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="off Linux every boundary rescans (no RSS reading)")
+def test_a_cycle_released_among_the_frozen_is_collected_once_the_rss_has_grown(monkeypatch):
+    """`conftest.module_boundary` leaves the frozen survivors unscanned while the RSS stays within `RESCAN_GROWTH` of
+    its last rescan, and rescans them (collecting a cycle released among them) once it grows past that."""
+    import gc
+    import weakref
+    from tests import conftest
+
+    class Node:
+        pass
+
+    rss = [1.0]
+    monkeypatch.setattr(conftest, "proc_gib", lambda path, field: rss[0])
+    config = SimpleNamespace(stash=pytest.Stash())
+    config.stash[conftest.FREEZING] = True
+    try:
+        conftest.module_boundary(config)        # the first boundary rescans: its RSS is the baseline
+        node = Node()
+        node.self = node
+        alive = weakref.ref(node)
+        conftest.module_boundary(config)        # frozen
+        del node
+        rss[0] += conftest.RESCAN_GROWTH
+        conftest.module_boundary(config)
+        assert alive() is not None
+        rss[0] += 0.01
+        conftest.module_boundary(config)
+        assert alive() is None
+    finally:
+        conftest.pytest_unconfigure(config)
 
 
 @pytest.mark.parametrize("collect_only", [False, True], ids=["run", "collect-only"])
