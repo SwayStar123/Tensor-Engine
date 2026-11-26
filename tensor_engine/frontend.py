@@ -299,7 +299,22 @@ class ParameterMap:
     value_changing: bool = field(default=False, repr=False)
     storage_shape: tuple[Dim | int, ...] = field(default=(), repr=False)
     axes: tuple[int | None, ...] = field(default=(), repr=False)
+    sign: int | None = None      # of every mapped value at every parameter value: +1 (>= 0), -1 (<= 0) (`_map_sign`)
 
+
+CONSTANT_PARAMETER_MAP = Stated(
+    "regular map of a constant parameter",
+    "a value-changing elementwise map f of one parameter is represented by that parameter when its initial value is a "
+    "fixed O(1) constant (`Graph.fixed_inits`: init held at one, steps O(1)), its gauge multiplier is one, and f and "
+    "f' are finite and nonzero there; consequently its forward, chain-rule and step exponents are unchanged")
+BOUNDED_PARAMETER_MAP = Stated(
+    "regular map of a bounded parameter",
+    "a value-changing elementwise map f of one parameter whose initial entries are not all equal (e.g. A_log = "
+    "log U(1, 16)) is represented by that parameter as for a constant one (`Graph.fixed_inits`: init scale O(1), steps "
+    "O(1), gauge multiplier one): its initial entries are taken to follow one O(1) law at every size (the init plan "
+    "keeps or redraws them at the base build's scale), and f and f' are finite and nonzero at each traced entry "
+    "(checked); so f(w) and f'(w) are O(1) per entry and its forward, chain-rule and step exponents are unchanged. "
+    "Per-entry constants read the map at one representative entry (an approximation)")
 
 # what traces to each activation (`activations.ACTIVATIONS`)
 ACTIVATION_MODULES = traced_modules()
@@ -572,23 +587,45 @@ def _view_of(node, leaf) -> bool:
     return all(_view_of(m, leaf) for m in first) if isinstance(first, (list, tuple)) else _view_of(first, leaf)
 
 
+def _activation_names(m, modules: dict) -> list[str]:
+    """The registry activations fx node ``m`` may execute (a shifted one's; any options), none for another op."""
+    if m.op == "call_module":
+        return list(ACTIVATION_MODULES.get(kind_of(modules[m.target]), {}).values())
+    if m.op == "call_function":
+        shifted = SHIFTED_FUNCTIONS.get(m.target)
+        return [shifted.activation] if shifted else list(ACTIVATION_FUNCTIONS.get(m.target, {}).values())
+    if m.op == "call_method":
+        name = getattr(SHIFTED_METHODS.get(m.target), "activation", ACTIVATION_METHODS.get(m.target))
+        return [name] if name else []
+    return []
+
+
 def _capped_node(node, modules: dict) -> bool:
     """Whether every entry of fx ``node``'s value lies in a fixed range at every size, from its last ops: an activation
     with a cap (`Activation.magnitude`; a shifted one's), or a view, cast, sign flip or join of such values."""
     def leaf(m):
-        if m.op == "call_module":
-            names = ACTIVATION_MODULES.get(kind_of(modules[m.target]), {}).values()
-        elif m.op == "call_function":
-            shifted = SHIFTED_FUNCTIONS.get(m.target)
-            names = [shifted.activation] if shifted else ACTIVATION_FUNCTIONS.get(m.target, {}).values()
-        elif m.op == "call_method":
-            name = getattr(SHIFTED_METHODS.get(m.target), "activation", ACTIVATION_METHODS.get(m.target))
-            names = [name] if name else []
-        else:
-            return False
+        names = _activation_names(m, modules)
         return bool(names) and all((c := ACTIVATIONS[name].magnitude) is not None and c[2] is not None
                                    for name in names)
     return _view_of(node, leaf)
+
+
+def _map_sign(node, modules: dict, previous: int | None) -> int | None:
+    """The sign at every parameter value (+1: >= 0, -1: <= 0, None: not derived) of a parameter map after its step
+    ``node``, the map before it of sign ``previous``: a nonnegative activation (exp) is +1 whatever its input, a
+    negation flips the sign, a product or quotient with a nonzero number keeps or flips it."""
+    names = _activation_names(node, modules)
+    if names and all(ACTIVATIONS[name].nonnegative for name in names):
+        return 1
+    if previous is None or node.kwargs:
+        return None
+    if op_key(node) == "neg":
+        return -previous
+    scalars = [a for a in node.args if not isinstance(a, fx.Node)]
+    if op_key(node) in ("mul", "truediv", "div") and len(node.args) == 2 and len(scalars) == 1 \
+            and isinstance(scalars[0], numbers.Real) and scalars[0] != 0:
+        return previous if scalars[0] > 0 else -previous
+    return None
 
 
 def _placeholder_view(node) -> bool:
@@ -3382,22 +3419,24 @@ def _parameter_operation(node, record, source_node, source, output, modules, par
     if not torch.isfinite(source).all():
         raise FrontendError(f"{node.name}: operation {target_name} "
                             f"on parameter {parameter!r} has non-finite initial values")
-    if not (flat.numel() and torch.all(flat == flat[0])):
-        raise FrontendError(f"{node.name}: value-changing map {target_name} "
-                            f"of parameter {parameter!r} requires a fixed O(1) initial constant")
+    if not flat.numel():
+        raise FrontendError(f"{node.name}: value-changing map {target_name} of parameter {parameter!r} has no entries")
     if not torch.isfinite(output).all():
         raise FrontendError(f"{node.name}: operation {target_name} "
                             f"on parameter {parameter!r} has non-finite output at its real dtype")
+    # one scalar function f of every entry, probed at a constant (the first entry's value everywhere); a non-constant
+    # init is then read at each of its entries
+    constant = torch.full_like(probe, float(flat[0]))
     positions = sorted({0, flat.numel() // 2, flat.numel() - 1})
     derivatives = []
-    baseline = evaluate(probe)
+    baseline = evaluate(constant)
     if not isinstance(baseline, torch.Tensor) or baseline.shape != source.shape or not baseline.is_floating_point():
         raise FrontendError(f"{node.name}: operation {target_name} "
                             f"on parameter {parameter!r} is not an elementwise map")
     finfo = max((torch.finfo(torch.float64), torch.finfo(baseline.dtype)), key=lambda info: info.eps)
-    step = math.sqrt(finfo.eps) * max(1.0, abs(float(flat[0])))
+    step = math.sqrt(finfo.eps) * max(1.0, float(flat.abs().max()))
     for position in positions:
-        replacement = probe.clone(memory_format=torch.contiguous_format)
+        replacement = constant.clone(memory_format=torch.contiguous_format)
         replacement.reshape(-1)[position] += step
         changed = evaluate(replacement)
         if not isinstance(changed, torch.Tensor) or changed.shape != source.shape:
@@ -3412,17 +3451,19 @@ def _parameter_operation(node, record, source_node, source, output, modules, par
         derivatives.append(delta[position] / step)
     generator = torch.Generator(device=probe.device).manual_seed(0)
     perturbation = torch.rand(probe.shape, dtype=probe.dtype, device=probe.device, generator=generator).add_(0.5)
-    changed = evaluate(probe + step * perturbation)
-    slopes = (changed - baseline) / (step * perturbation)
+    slopes = (evaluate(constant + step * perturbation) - baseline) / (step * perturbation)
     if not torch.allclose(slopes, torch.full_like(slopes, derivatives[0]),
                           rtol=max(1e-4, 16 * math.sqrt(finfo.eps)), atol=1e-6):
         raise FrontendError(f"{node.name}: operation {target_name} "
                             f"on parameter {parameter!r} is a non-uniform elementwise map (dense perturbation)")
-    if not (torch.isfinite(baseline).all() and torch.all(baseline != 0)
-            and all(torch.isfinite(d) and d != 0 for d in derivatives)):
+    at_init, entry_slopes = baseline, slopes
+    if not torch.all(flat == flat[0]):
+        at_init = evaluate(probe)
+        entry_slopes = (evaluate(probe + step * perturbation) - at_init) / (step * perturbation)
+    if not (torch.isfinite(at_init).all() and torch.all(at_init != 0)
+            and torch.isfinite(entry_slopes).all() and torch.all(entry_slopes != 0)):
         raise FrontendError(f"{node.name}: value-changing map {target_name} "
-                            f"of parameter {parameter!r} requires a fixed "
-                            "O(1) initial constant and finite, nonzero f and f' there")
+                            f"of parameter {parameter!r} requires finite, nonzero f and f' at its initial values")
     result = ("value", float(sum(derivatives) / len(derivatives)))
     return result if details else result[0]
 
@@ -5131,7 +5172,8 @@ class _Builder:
                 parameter_map = ParameterMap(
                     previous.value, previous.derivative,
                     lambda value, previous=previous, apply=apply: apply(previous.apply(value)),
-                    previous.source_shape, previous.value_changing, previous.storage_shape, tuple(axes))
+                    previous.source_shape, previous.value_changing, previous.storage_shape, tuple(axes),
+                    previous.sign)
                 return replace(p, parameter_map=parameter_map)
             signatures = [_parameter_map_signature(node, source_node, record, modules)
                           for node, record, modules in zip(self.groups[n1.name], self.records, self.modules)]
@@ -5141,10 +5183,10 @@ class _Builder:
             if any(kind != "value" for kind in classifications):
                 raise FrontendError(f"{n1.name}: operation {target_name} on parameter {p.param!r} changes structure")
             constants = [x.detach().reshape(-1) for x in sources]
-            fixed = all(float(x[0]) == float(constants[0][0]) for x in constants[1:])
-            if not fixed:
-                raise FrontendError(f"{n1.name}: value-changing map {target_name} of parameter {p.param!r} requires "
-                                    "a fixed O(1) initial constant and finite, nonzero f and f' there")
+            uniform = all(torch.all(x == x[0]) for x in constants)
+            if uniform and any(float(x[0]) != float(constants[0][0]) for x in constants[1:]):
+                raise FrontendError(f"{n1.name}: value-changing map {target_name} of parameter {p.param!r}: its "
+                                    "constant initial value changes with a scaling axis")
             derivatives = [item[1] for item in classified]
             previous = p.parameter_map or ParameterMap(
                 float(constants[0][0]), 1.0, lambda value: value, tuple(sources[0].shape), False,
@@ -5158,13 +5200,9 @@ class _Builder:
                                          source_node=source_node, modules=modules, parameter=p.param:
                                          _apply_parameter_operation(node, record, source_node, modules,
                                                                     previous.apply(value), parameter),
-                                         previous.source_shape, True, previous.storage_shape, previous.axes)
-            assumption = Stated(
-                "regular map of a constant parameter",
-                "a value-changing elementwise map f of one parameter is represented by that parameter when its "
-                "initial value is a fixed O(1) constant (`Graph.fixed_inits`: init held at one, steps O(1)), its "
-                "gauge multiplier is one, and f and f' are finite and nonzero there; consequently its forward, "
-                "chain-rule and step exponents are unchanged")
+                                         previous.source_shape, True, previous.storage_shape, previous.axes,
+                                         _map_sign(node, modules, previous.sign))
+            assumption = CONSTANT_PARAMETER_MAP if uniform else BOUNDED_PARAMETER_MAP
             if assumption not in self.g.stated:
                 self.g.stated.append(assumption)
             return replace(p, parameter_map=parameter_map)

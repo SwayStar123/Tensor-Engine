@@ -211,9 +211,19 @@ def _subgaussian_claims() -> tuple[str, ...]:
                                for c in subgaussian_claims(fn)))
 
 
+def _nonpositive_claims() -> tuple[str, ...]:
+    """The claims on a nonpositive input of every activation with them, which that input premise cites
+    (`primitives.act.nonpositive_claims`)."""
+    from tensor_engine.activations import ACTIVATIONS
+    from tensor_engine.primitives.act import nonpositive_claims
+    return tuple(dict.fromkeys(c for fn, a in ACTIVATIONS.items() if a.nonpositive is not None
+                               for c in nonpositive_claims(fn)))
+
+
 # `Stated(...)` sites whose linked claims the call computes: site -> the claims it can link, read from the registry
 COMPUTED_LINKS = {"assumptions.bounded_input_range": _range_claims, "assumptions.positive_input_floor": _floor_claims,
-                  "assumptions.subgaussian_input": _subgaussian_claims}
+                  "assumptions.subgaussian_input": _subgaussian_claims,
+                  "assumptions.nonpositive_input": _nonpositive_claims}
 
 # Audited dispositions keyed by assumption name; tests require complete coverage.
 ASSUMPTION_DISPOSITIONS = {
@@ -246,6 +256,10 @@ ASSUMPTION_DISPOSITIONS = {
     "positive input floor at " + PREFIX_MARK: ("structural, derived from the graph (`primitives.base.entry_floor`): a "
                                                "floored activation's input is a.s. at least a positive constant m, m "
                                                "not derived (its claims are proved on [m, inf))"),
+    "nonpositive input at " + PREFIX_MARK: ("structural at every step, derived from the graph "
+                                            "(`primitives.base.entry_ceiling`, in Python, not Lean): an on-range "
+                                            "activation's input is a.s. <= 0; its claims are proved on (-inf, 0] "
+                                            "(change and gradient as upper bounds only)"),
     "sub-Gaussian input at " + PREFIX_MARK: ("conditional modelling assumption, its consequences proved given it: "
                                              "per-entry MGF bounds at fixed lambda, change kurtosis and gradient "
                                              "independence; the sub-Gaussian law is derived in Python, not Lean; "
@@ -996,6 +1010,10 @@ ASSUMPTION_DISPOSITIONS = {
                                    "on the ops by `frontend._probe_effective_positions`; no rule reads it"),
     "regular map of a constant parameter": ("frontend representation — an elementwise map of a constant-initialised "
                                             "parameter (f, f' finite and nonzero there) is read as that parameter"),
+    "regular map of a bounded parameter": ("frontend representation, approximation for per-entry constants — an "
+                                           "elementwise map of a parameter with O(1) non-constant initial entries (f, "
+                                           "f' finite and nonzero at each) is read as that parameter; the init law's "
+                                           "O(1) scale at every size is stated, held by the init plan"),
     "transform response degree": ("conditional transfer regime — the executed step's grade (`grades.Expression`) read "
                                   "as its centred response degree, which homogeneity does not fix (P47 4); it feeds "
                                   "the stated centred fixed-memory response law"),

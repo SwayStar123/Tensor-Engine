@@ -84,6 +84,8 @@ structure OpInfo where
   privateInput : Bool := false       -- linear / grouped: routed, its input member-private (`route.member_private`)
   -- act: reads its input under assumptions.subgaussian_input (`act.subgaussian_read`)
   subgaussianInput : Bool := false
+  -- act: reads its input under assumptions.nonpositive_input (`act.nonpositive_read`)
+  nonpositiveInput : Bool := false
   sameInputs : Bool := false         -- op.inputs[0] is op.inputs[1]
   inputSizes : List Exp := []        -- [t.size for t in op.inputs]
   inFeatures : List (Option Exp) := []   -- [t.dims[-1].size for t in op.inputs] (none: an input without dims)

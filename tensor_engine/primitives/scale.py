@@ -11,8 +11,9 @@ from ..graph import Graph, Tensor
 from ..lipschitz import const, factor, scaled
 from ..netsor import Combine, Outside
 from ..rulelang import DX, G, K, X, claim, present
-from .base import (CARRIES, KEPT, KEYS, MASKED, POSITION, Dependence, OwnGains, PositionMap, Primitive, Sums,
-                   every_entry, loaded_table_stated, loaded_table_tail, passes, rescaled, same_axes)
+from .base import (CARRIES, KEPT, KEYS, MASKED, NONNEGATIVE, POSITION, Dependence, OwnGains, PositionMap, Primitive,
+                   Sums, every_entry, loaded_table_stated, loaded_table_tail, multiplied_ceiling, passes, rescaled,
+                   same_axes)
 from .offset import _constant, table_rows
 
 
@@ -33,6 +34,18 @@ def _known_scale(op) -> bool:
     selection reads only its entries (`frontend.table_source`), so its bounds hold at every size."""
     return "buffer" not in op.attrs and all(every_entry(op.attrs.get(key, 1.0), _nonzero_finite)
                                             for key in ("base_factor", "table_value"))
+
+
+def _one_signed(table) -> int | None:
+    """+1 / -1 when every entry of a recorded constant is >= 0 / <= 0, else None."""
+    return next((sign for sign in (1, -1) if every_entry(table, lambda c: c * sign >= 0)), None)
+
+
+def _multiplier_sign(op) -> int | None:
+    """The sign of every multiplier entry (the base factor times a recorded table's entry; a derived factor is
+    positive), None for a loaded buffer or entries of both signs."""
+    signs = [_one_signed(op.attrs.get(key, 1.0)) for key in ("base_factor", "table_value")]
+    return None if "buffer" in op.attrs or None in signs else signs[0] * signs[1]
 
 
 class Scale(Primitive):
@@ -88,6 +101,13 @@ class Scale(Primitive):
 
     def keeps_entries(self, op):
         return True
+
+    def entry_floor(self, op, floors):
+        # c x >= 0 for a nonnegative multiplier of a nonnegative x (a positive floor may shrink with a derived c)
+        return NONNEGATIVE if _multiplier_sign(op) == 1 and floors[0] is not None else None
+
+    def entry_ceiling(self, op, floors, ceilings):
+        return multiplied_ceiling(_multiplier_sign(op), floors[0], ceilings[0])
 
     def hidden_after(self, op, hidden):
         # a finite recorded multiplier keeps 0 (a derived factor is positive); -inf only a positive one (a negative or

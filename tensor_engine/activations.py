@@ -40,7 +40,9 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   execution dtype's largest finite value (exp: 11.09 in float16, 88.72 in float32, 709.78 in float64), which a known
   range M must stay below (`primitives.act.Act.lipschitz`). ``subgaussian_claims``: its forward, change and backward
   claims on a sub-Gaussian input (`assumptions.subgaussian_input`), which its rules cite there; without them such an
-  input is refused.
+  input is refused. ``nonpositive``: (sup |phi|, sup |phi'|) over x <= 0 and its forward, change and backward claims
+  there, read on an input the graph keeps nonpositive at every step (`assumptions.nonpositive_input`): exp of a
+  nonpositive input lies in (0, 1].
 * ``floored``: for an activation Lipschitz and bounded below only on inputs at least a positive m (sqrt), in place of
   ``lipschitz`` / ``magnitude``; the derivation states `assumptions.positive_input_floor` or refuses.
 * ``positive_floor``: "always" when phi is at least a positive constant (the decay gate), or "bounded_input" when
@@ -277,6 +279,7 @@ class Activation:
     floored: bool = False                    # Lipschitz only on inputs bounded below by a positive constant (sqrt)
     reaches: Callable | None = None          # on_range: magnitude -> the input where |phi| reaches it (exp: log)
     subgaussian_claims: tuple[str, str, str] | None = None   # on_range: forward, change, backward on a sub-Gaussian
+    nonpositive: tuple[float, float, tuple[str, str, str]] | None = None   # on_range, x <= 0: sup |phi|, |phi'|, claims
     positive_floor: str | None = None        # bounded below by a positive constant: "always", or on a "bounded_input"
     _float32_contraction: Float32Contraction | None = field(init=False, repr=False, default=None)
 
@@ -287,7 +290,8 @@ class Activation:
         bounds = (self.lipschitz is not None, self.on_range is not None, self.floored)
         paired = ((self.lipschitz is None) == (self.magnitude is None)
                   and (self.on_range is None) == (self.reaches is None))
-        if sum(bounds) != 1 or not paired or self.subgaussian_claims is not None and self.on_range is None:
+        regimes = self.subgaussian_claims is not None or self.nonpositive is not None
+        if sum(bounds) != 1 or not paired or regimes and self.on_range is None:
             raise ValueError("an activation states its Lipschitz constant and magnitude bound, or (only) their bound "
                              "on a range with where it reaches a magnitude, or that it is floored")
         if self.positive_floor and not self.nonnegative or self.nonnegative and not self.one_signed:
@@ -476,7 +480,9 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                       positive_floor="bounded_input", strictly_positive=True,
                       gaussian_mean_nonzero=True, on_range=lambda m: m.exp(),
                       reaches=math.log, subgaussian_claims=("ACT_EXP_SUBGAUSSIAN_FORWARD", "ACT_EXP_SUBGAUSSIAN_CHANGE",
-                                                            "ACT_EXP_SUBGAUSSIAN_BACKWARD")),
+                                                            "ACT_EXP_SUBGAUSSIAN_BACKWARD"),
+                      nonpositive=(1.0, 1.0, ("ACT_EXP_NONPOSITIVE_FORWARD", "ACT_EXP_NONPOSITIVE_CHANGE",
+                                              "ACT_EXP_NONPOSITIVE_BACKWARD"))),
     # |sin z| <= min(|z|, 1), |sin'| <= 1: the bounds the bounded-input rules use for tanh (output ~ input for an O(1)
     # input, 1-Lipschitz, derivative O(1)); for a large input it is not even monotone, hence the O(1)-input requirement.
     # No forward claim (output ~ input); on z ~ N(0, v), E sin(z)^2 = (1 - e^(-2v))/2 is in [v/4, v] for v <= 1

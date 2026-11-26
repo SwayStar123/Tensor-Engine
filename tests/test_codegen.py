@@ -590,20 +590,27 @@ def test_constant_map_assumption_and_initialization_survive_randomized_model():
     assert torch.equal(model.g, torch.ones_like(model.g))
 
 
-@pytest.mark.parametrize("init,message", [("random", r"fixed O\(1\) initial constant"),
+@pytest.mark.parametrize("init,message", [("width", "constant initial value changes with a scaling axis"),
                                          (float("nan"), "non-finite initial values"),
                                          (float("inf"), "non-finite initial values")])
 def test_invalid_mapped_initialization_is_rejected(init, message):
+    with pytest.raises(FrontendError, match=message):
+        trace(lambda width: MappedGain(width, 1.0 / width if init == "width" else init), lambda m: (torch.ones(2, 8),),
+              (16, 32), {"x": "BF"})
 
+
+def test_random_mapped_initialization_is_a_bounded_parameter_map():
+    """exp of a randomly initialised gain (O(1) entries, exp and exp' finite and nonzero at each) is represented by the
+    parameter under the stated bounded-map assumption, its init held at O(1) like a constant one's."""
     def build(width):
-        model = MappedGain(width, 1.0 if init == "random" else init)
-        if init == "random":
-            with torch.no_grad():
-                model.g.normal_()
+        model = MappedGain(width)
+        with torch.no_grad():
+            model.g.normal_()
         return model
 
-    with pytest.raises(FrontendError, match=message):
-        trace(build, lambda m: (torch.ones(2, 8),), (16, 32), {"x": "BF"})
+    traced = trace(build, lambda m: (torch.ones(2, 8),), (16, 32), {"x": "BF"})
+    assert traced.graph.fixed_inits == {"g"}
+    assert [s.name for s in traced.graph.stated if "regular map" in s.name] == ["regular map of a bounded parameter"]
 
 
 class _DeadMarker(nn.Module):

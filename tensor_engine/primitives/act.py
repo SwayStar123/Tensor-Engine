@@ -11,7 +11,8 @@ import numpy as np
 from .. import claims, provenance, rulelang, rules
 from ..along import INDEPENDENT, Along
 from ..activations import ACTIVATIONS, key, member
-from ..assumptions import Stated, bounded_data, bounded_input_range, positive_input_floor, subgaussian_input
+from ..assumptions import (Stated, bounded_data, bounded_input_range, nonpositive_input, positive_input_floor,
+                           subgaussian_input)
 from ..capture import Law
 from ..errors import DerivationError
 from ..exponents import ONE, mono_max
@@ -21,12 +22,14 @@ from ..netsor import Nonlin, Outside
 from ..overlap import Carry, Role
 from ..rulelang import Case, Input, Str, Var, claim, present
 from ..uniform_value import ZERO_VALUE
-from .base import (ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITION_WISE, POSITIVE, ZERO, Dependence, Primitive, Sums,
-                   Tail, bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled, subgaussian,
-                   same_axes)
+from .base import (ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, NONPOSITIVE, POSITION_WISE, POSITIVE, ZERO, Dependence,
+                   Primitive, Sums, Tail, bounded, data_premises, entry_ceiling, entry_floor, entry_tail, own_first,
+                   passes, rescaled, subgaussian, same_axes)
 
 FN = Str("fn")
 SUBGAUSSIAN_INPUT = rulelang.Flag("subgaussian_input")     # `subgaussian_read`
+NONPOSITIVE_INPUT = rulelang.Flag("nonpositive_input")     # `nonpositive_read`
+BOUNDED_RANGE, NONPOSITIVE_RANGE, SUBGAUSSIAN_LAW = "bounded", "nonpositive", "subgaussian"    # `input_regime`
 
 
 def executed(op) -> str:
@@ -52,31 +55,62 @@ def subgaussian_claims(fn: str) -> tuple[str, ...]:
     return tuple(getattr(claims, c).name for c in ACTIVATIONS[fn].subgaussian_claims)
 
 
+def nonpositive_claims(fn: str) -> tuple[str, ...]:
+    """The names of an on-range ``fn``'s forward, change and backward claims on a nonpositive input
+    (`Activation.nonpositive`), which its rules cite there (`_by_fn`)."""
+    return tuple(getattr(claims, c).name for c in ACTIVATIONS[fn].nonpositive[2])
+
+
+def input_regime(fn: str, x: Tensor) -> str | None:
+    """The input law an on-range ``fn``'s rules read ``x`` under, lightest first: a bounded range at init
+    (`entry_tail`), entries nonpositive at every step (`entry_ceiling`, where ``fn`` has claims there), a sub-Gaussian
+    law at init (where it has claims for one); None for any other input, which no rule reads."""
+    a, tail = ACTIVATIONS[fn], entry_tail(x)
+    if bounded(tail):
+        return BOUNDED_RANGE
+    if a.nonpositive is not None and entry_ceiling(x) == NONPOSITIVE:
+        return NONPOSITIVE_RANGE
+    return SUBGAUSSIAN_LAW if subgaussian(tail) and a.subgaussian_claims is not None else None
+
+
 def _range_premises(name: str, fn: str, x: Tensor) -> tuple[Stated, ...] | None:
-    """The premises an on-range activation's rules read its input under (`Activation.on_range`): a bounded range, or a
-    sub-Gaussian law at init (`entry_tail`), with the data assumptions that rests on (`data_premises`); a floored one's
-    (`Activation.floored`): a positive floor (`entry_floor`). None for any other input, which no rule reads
-    (`_unranged`)."""
+    """The premises an on-range activation's rules read its input under (`Activation.on_range`, `input_regime`): a
+    bounded range or a sub-Gaussian law at init, with the data assumptions that rests on (`data_premises`), or entries
+    nonpositive at every step; a floored one's (`Activation.floored`): a positive floor (`entry_floor`). None for any
+    other input, which no rule reads (`_unranged`)."""
     if ACTIVATIONS[fn].floored:
         return (positive_input_floor(name, fn, range_claims(fn)),) if entry_floor(x) == POSITIVE else None
-    tail = entry_tail(x)
-    if tail is None or subgaussian(tail) and ACTIVATIONS[fn].subgaussian_claims is None:
+    regime = input_regime(fn, x)
+    if regime is None:
         return None
-    premise = (bounded_input_range if bounded(tail) else subgaussian_input)(name, fn, range_claims(fn))
+    if regime == NONPOSITIVE_RANGE:
+        return (nonpositive_input(name, fn, nonpositive_claims(fn)),)
+    premise = (bounded_input_range if regime == BOUNDED_RANGE else subgaussian_input)(name, fn, range_claims(fn))
     return (premise, *map(bounded_data, data_premises(x)))
+
+
+def _read(op, regime: str) -> bool:
+    return ACTIVATIONS[op.attrs["fn"]].on_range is not None and input_regime(op.attrs["fn"], op.inputs[0]) == regime
 
 
 def subgaussian_read(op) -> bool:
     """Whether an act op reads its input under `assumptions.subgaussian_input` (`_range_premises`): its rules then cite
     its sub-Gaussian claims in place of its range claims, whose statements hypothesise a bounded range (`_by_fn`)."""
-    return ACTIVATIONS[op.attrs["fn"]].on_range is not None and subgaussian(entry_tail(op.inputs[0]))
+    return _read(op, SUBGAUSSIAN_LAW)
+
+
+def nonpositive_read(op) -> bool:
+    """Whether an act op reads its input under `assumptions.nonpositive_input`: its rules then cite its claims on a
+    nonpositive input (`Activation.nonpositive`, `_by_fn`)."""
+    return _read(op, NONPOSITIVE_RANGE)
 
 
 def capped(x: Tensor) -> bool:
-    """Whether an activation with a cap (`Activation.magnitude`) produces ``x``: its entries are bounded at every size
-    and step, whatever its input's training does (a bounded range at init, `entry_tail`, may drift)."""
+    """Whether an activation with a cap (`Activation.magnitude`), or an on-range one of an input kept nonpositive
+    (`nonpositive_read`), produces ``x``: its entries are bounded at every size and step, whatever its input's training
+    does (a bounded range at init, `entry_tail`, may drift)."""
     op = x.producer
-    return op is not None and op.kind == Act.kind and _cap(op.attrs["fn"]) is not None
+    return op is not None and op.kind == Act.kind and (_cap(op.attrs["fn"]) is not None or nonpositive_read(op))
 
 
 def _cap(fn: str) -> float | None:
@@ -96,8 +130,9 @@ def _unranged(name: str, fn: str, x: Tensor) -> str:
             "infinite at small sizes, at every size for three), of a tied linear map, of a product of two unbounded "
             "factors, of a loaded buffer or a fixed projection by one, or of a growing sum of entries not independent "
             "along it: bounded data, a random parameter broadcast over the summed dims, or a sum or product of "
-            "operands that share a random source), so no rule reads it; bound "
-            "the input first (e.g. through a tanh or a sigmoid)")
+            "operands that share a random source), nor entries kept nonpositive at every step "
+            "(`primitives.base.entry_ceiling`), so no rule reads it; bound the input first (e.g. through a tanh or a "
+            "sigmoid) or keep it nonpositive (e.g. exp(-softplus(x)))")
 
 
 def _ranged(fn: str) -> bool:
@@ -107,15 +142,19 @@ def _ranged(fn: str) -> bool:
 
 def _by_fn(table: tuple, read, body, which: int) -> Case:
     """One case per claim the activations name (``read(activation)``), each listing the activations that name it; an
-    on-range one's reads its sub-Gaussian claim ``which`` (`Activation.subgaussian_claims`) instead on a sub-Gaussian
-    input, where its range claims do not hold (`subgaussian_read`)."""
+    on-range one's reads its sub-Gaussian claim ``which`` (`Activation.subgaussian_claims`) on a sub-Gaussian input and
+    its nonpositive one (`Activation.nonpositive`) on a nonpositive input instead, where its range claims do not hold
+    (`subgaussian_read`, `nonpositive_read`)."""
     groups: dict = {}
     for fn, activation in table:
-        sg = activation.subgaussian_claims
-        groups.setdefault((read(activation), None if sg is None else sg[which]), []).append(fn)
-    return Case(FN, tuple((tuple(fns), body(name) if sg is None
-                           else rulelang.If(SUBGAUSSIAN_INPUT, body(sg), body(name)))
-                          for (name, sg), fns in groups.items()))
+        sg, np_ = activation.subgaussian_claims, activation.nonpositive
+        groups.setdefault((read(activation), None if sg is None else sg[which],
+                           None if np_ is None else np_[2][which]), []).append(fn)
+
+    def cases(name, sg, np_):
+        out = body(name) if sg is None else rulelang.If(SUBGAUSSIAN_INPUT, body(sg), body(name))
+        return out if np_ is None else rulelang.If(NONPOSITIVE_INPUT, body(np_), out)
+    return Case(FN, tuple((tuple(fns), cases(*key)) for key, fns in groups.items()))
 
 
 def _lipschitz_claim(fn: str):
@@ -242,7 +281,9 @@ class Act(Primitive):
         return Law.MEAN if a.gaussian_mean_nonzero else Law.UNKNOWN
 
     def variant(self, op):
-        return op.attrs["fn"] + (" (subgaussian)" if subgaussian_read(op) else "")     # its rules differ (`_by_fn`)
+        # its rules differ (`_by_fn`)
+        return op.attrs["fn"] + (" (subgaussian)" if subgaussian_read(op) else " (nonpositive)" if nonpositive_read(op)
+                                 else "")
 
     def own_stated(self, op, assumptions=None):
         fn = op.attrs["fn"]
@@ -266,11 +307,11 @@ class Act(Primitive):
         return NONNEGATIVE if a.nonnegative else None
 
     def entry_tail(self, op, tails):
-        # |phi(x)| <= cap is bounded, independent as the input is (one scalar function per entry); |phi(x)| <= a + b |x|
-        # keeps the input's tail; an on-range phi keeps only a bounded range (exp of a sub-Gaussian entry is
-        # lognormal-like)
+        # |phi(x)| <= cap is bounded, independent as the input is (one scalar function per entry), as is an on-range phi
+        # of a nonpositive input (exp x <= 1); |phi(x)| <= a + b |x| keeps the input's tail; an on-range phi keeps only
+        # a bounded range otherwise (exp of a sub-Gaussian entry is lognormal-like)
         a = ACTIVATIONS[op.attrs["fn"]]
-        if _cap(op.attrs["fn"]) is not None:
+        if _cap(op.attrs["fn"]) is not None or nonpositive_read(op):
             return Tail(BOUNDED, frozenset() if tails[0] is None else tails[0].along)
         if a.on_range is not None:
             return tails[0] if bounded(tails[0]) else None
@@ -379,6 +420,10 @@ class Act(Primitive):
             return no_rule(op, f"{op.attrs['fn']}'s constant 1 / (2 sqrt m) needs its input floor m, which the "
                                "certificate does not track")
         norm = "max" if x.norm == "max" else "rms"        # an entrywise bound holds in either; l1 is read as rms
+        if nonpositive_read(op):
+            # on x <= 0: |phi| and |phi'| at most their sups there (`Activation.nonpositive`)
+            magnitude, slope, _ = act.nonpositive
+            return OpBound((norm,), (const(slope),), const(magnitude), norm, also={"max": const(magnitude)})
         if act.on_range is not None:
             # the value-range certificate: on the ball |x| <= M of the input's max-norm bound, |phi| and |phi'| <= c(M)
             m = x.size_in("max")

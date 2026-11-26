@@ -1274,6 +1274,21 @@ def positive_input_floor(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         consequence=claims)
 
 
+def nonpositive_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
+    """An on-range activation's input the graph bounds above by 0 at every step (`primitives.base.entry_ceiling`) but
+    not in range; ``claims``: its claims on a nonpositive input (`Activation.nonpositive_claims`), which its rules
+    cite there."""
+    return Stated(
+        f"nonpositive input at {op}",
+        f"{op} is {fn} of an input whose entries the graph's structure keeps <= 0 at every size and step "
+        "(`primitives.base.entry_ceiling`, derived in Python, not formalised in Lean: e.g. -exp(w) softplus(z), a "
+        "nonpositive parameter map times a nonnegative activation), with O(1) mean square (the bounded-input "
+        f"requirement) but no derived range below. Its rules cite {', '.join(claims)}: the forward is Theta(1) "
+        "from the mean square alone, the change and gradient are bounded above by the input's (exp <= 1 and "
+        "1-Lipschitz there); their lower bounds are not derived (entries can sink toward -inf).",
+        consequence=claims)
+
+
 def subgaussian_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
     """An on-range activation's input the graph derives sub-Gaussian at init but does not bound; ``claims`` as
     `bounded_input_range`'s. Its rules cite its sub-Gaussian claims (`primitives.act.subgaussian_claims`), whose

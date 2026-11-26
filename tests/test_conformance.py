@@ -31,7 +31,7 @@ from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.bounds import LOWER, UPPER, Bound, rank_one_lifts
 from tensor_engine import primitives
 from tensor_engine.primitives import PRIMITIVES, forward_homogeneity_certificates, of
-from tensor_engine.primitives.act import range_claims
+from tensor_engine.primitives.act import nonpositive_claims, range_claims
 from tensor_engine.primitives.depth_read import HEAD_CHANGE
 from tensor_engine.validate import (Check, Deviation, conformance, expect, expected_quantities, gate, measured, off,
                                     powered_seeds, stale)
@@ -40,7 +40,7 @@ from tensor_engine.onset import orders
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Count
 from tensor_engine.assumptions import (FIRST_STEP_ALIGNMENT, UNIFORM_IDS, GradientScale, bounded_input_range,
-                                       positive_input_floor, subgaussian_input)
+                                       nonpositive_input, positive_input_floor, subgaussian_input)
 from tensor_engine.solve import evaluate, evaluate_resolved
 
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
@@ -721,6 +721,33 @@ def test_mlp_width_exp_on_a_bounded_range(opt):
     assert _exp_premises(_ranged_exp()) == {bounded_input_range(f"e{i}", "exp", claims) for i in range(2)}
     checks = conformance(_ranged_exp(), opt, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(_ranged_exp(), first_step=True)
+    assert off(checks, MLP_SIZES) == []
+
+
+def _nonpositive_exp(depth: int = 2) -> Graph:
+    """An MLP whose hidden layers are exp(-softplus(.)): exp's input is nonpositive at every step, unbounded below
+    (`assumptions.nonpositive_input`)."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.input("x", d_in)
+    for i in range(depth):
+        soft = g.act(g.bias(g.linear(h, n, f"W{i}"), f"b{i}"), "softplus", name=f"s{i}")
+        h = g.act(g.scale(soft, Mono(), f"n{i}", base_factor=-1.0), "exp", name=f"e{i}")
+    g.loss(g.bias(g.linear(h, d_out, "W_out"), "b_out"), CROSS_ENTROPY)
+    return g
+
+
+@pytest.mark.parametrize("opt", [ADAM, SGD], ids=lambda o: o.name)
+def test_mlp_width_exp_of_a_nonpositive_input(opt):
+    """exp of a negated softplus reads its claims on (-inf, 0] (`assumptions.nonpositive_input`, stated at each exp in
+    place of a range or sub-Gaussian premise, with no data premise) and is measured as derived (forward 0, change dx,
+    gradient g)."""
+    graph = _nonpositive_exp()
+    premises = {s for s in derive(graph).stated
+                if s.name.startswith(("nonpositive input", "bounded input range", "sub-Gaussian input", "bounded data"))}
+    assert premises == {nonpositive_input(f"e{i}", "exp", nonpositive_claims("exp")) for i in range(2)}
+    checks = conformance(graph, opt, "width", **MLP_KWARGS)
+    assert measured(checks) == expected_quantities(graph, first_step=True)
     assert off(checks, MLP_SIZES) == []
 
 

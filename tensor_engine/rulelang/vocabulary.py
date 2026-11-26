@@ -81,6 +81,11 @@ def _subgaussian_input(env):
     return subgaussian_read(env.op)
 
 
+def _nonpositive_input(env):
+    from ..primitives.act import nonpositive_read
+    return nonpositive_read(env.op)
+
+
 def _dominant_input_size(env):
     """The leading order of the inputs' summed sizes (`leading`)."""
     return leading([t.size for t in env.op.inputs], f"{env.op.kind} {env.op.output.name}")
@@ -233,4 +238,6 @@ FLAGS: dict[str, Callable] = {
     "held_selection": lambda env: env.a.held_selection,
     # act: an on-range activation reads its input under `assumptions.subgaussian_input` (`act.subgaussian_read`)
     "subgaussian_input": _subgaussian_input,
+    # act: an on-range activation reads its input under `assumptions.nonpositive_input` (`act.nonpositive_read`)
+    "nonpositive_input": _nonpositive_input,
 }

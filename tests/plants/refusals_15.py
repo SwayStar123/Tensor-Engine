@@ -20,7 +20,8 @@ FAULTS = {}
 for fact, kind, attribute, value in PLANTED:
     FAULTS.setdefault(fact, (kind, attribute, value))
 # corpus graphs searched first: the only one executing the planted kind, or the one declaring the fact
-FIRST = {"noise_channel": ("conformance dropout",), "fixed_radius": ("eps-free norms",)}
+FIRST = {"noise_channel": ("conformance dropout",), "fixed_radius": ("eps-free norms",),
+         "entry_ceiling": ("nonpositive entries",)}
 
 
 @functools.cache

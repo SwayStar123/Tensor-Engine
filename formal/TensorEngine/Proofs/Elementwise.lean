@@ -609,6 +609,70 @@ theorem act_exp_backward_identity_holds : act_exp_backward_identity := by
   · exact pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (neg_le_of_abs_le (hx i))) 2
   · exact pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (le_of_abs_le (hx i))) 2
 
+/-! ### exp on a nonpositive input (`assumptions.nonpositive_input`): exp ≤ 1 and 1-Lipschitz there -/
+
+lemma exp_le_one_of_nonpos {z : ℝ} (hz : z ≤ 0) : Real.exp z ≤ 1 :=
+  (Real.exp_le_exp.mpr hz).trans_eq Real.exp_zero
+
+/-- exp is 1-Lipschitz on `(−∞, 0]`: `exp' = exp ≤ 1` there. -/
+lemma abs_exp_sub_exp_le_of_nonpos {a b : ℝ} (ha : a ≤ 0) (hb : b ≤ 0) :
+    |Real.exp a - Real.exp b| ≤ |a - b| := by
+  wlog hab : b ≤ a generalizing a b
+  · rw [abs_sub_comm, abs_sub_comm a]
+    exact this hb ha (le_of_not_ge hab)
+  have hd := exp_sub_one_le_mul_exp (a - b)
+  have e : Real.exp a - Real.exp b = Real.exp b * (Real.exp (a - b) - 1) := by
+    rw [mul_sub, ← Real.exp_add, add_sub_cancel, mul_one]
+  have hea : Real.exp b * Real.exp (a - b) = Real.exp a := by rw [← Real.exp_add, add_sub_cancel]
+  rw [abs_of_nonneg (sub_nonneg.mpr (Real.exp_le_exp.mpr hab)), abs_of_nonneg (sub_nonneg.mpr hab), e]
+  calc Real.exp b * (Real.exp (a - b) - 1) ≤ Real.exp b * ((a - b) * Real.exp (a - b)) :=
+        mul_le_mul_of_nonneg_left hd (Real.exp_pos b).le
+    _ = (a - b) * Real.exp a := by rw [← hea]; ring
+    _ ≤ a - b := mul_le_of_le_one_right (sub_nonneg.mpr hab) (exp_le_one_of_nonpos ha)
+
+theorem act_exp_nonpositive_forward_scaling_holds : act_exp_nonpositive_forward_scaling := by
+  intro N hN
+  simp
+
+theorem act_exp_nonpositive_forward_identity_holds : act_exp_nonpositive_forward_identity := by
+  unfold act_exp_nonpositive_forward_identity
+  simp only [exp_real]
+  refine ⟨fun z hz => ⟨Real.exp_pos z, exp_le_one_of_nonpos hz⟩, fun n M x hn hx hM => ⟨?_, ?_⟩⟩
+  · refine half_le_meanSquare_of_meanSquare_le x Real.exp M _ hn (by positivity) hM fun z hz => ?_
+    have hs : |z| ≤ Real.sqrt (2 * M + 1) := Real.abs_le_sqrt hz
+    exact pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (by linarith [neg_abs_le z])) 2
+  · refine meanSquare_le_one _ fun i => ?_
+    show Real.exp (x i) ^ 2 ≤ 1
+    have h0 := Real.exp_pos (x i)
+    have h1 := exp_le_one_of_nonpos (hx i)
+    nlinarith
+
+theorem act_exp_nonpositive_change_scaling_holds : act_exp_nonpositive_change_scaling := by
+  intro N δ hN
+  simp
+
+theorem act_exp_nonpositive_change_identity_holds : act_exp_nonpositive_change_identity := by
+  intro n x d hx
+  simp only [exp_real]
+  refine (meanSquare_le_mul _ d 1 fun i => ?_).trans_eq (one_mul _)
+  have h := abs_exp_sub_exp_le_of_nonpos (hx i).2 (hx i).1
+  rw [add_sub_cancel_left] at h
+  have := pow_le_pow_left₀ (abs_nonneg _) h 2
+  simpa only [one_mul, sq_abs] using this
+
+theorem act_exp_nonpositive_backward_scaling_holds : act_exp_nonpositive_backward_scaling := by
+  intro N γ hN
+  simp
+
+theorem act_exp_nonpositive_backward_identity_holds : act_exp_nonpositive_backward_identity := by
+  refine ⟨expVjp_real, fun n dy x hx => ?_⟩
+  simp only [expVjp_real]
+  refine ((meanSquare_mul_bounds 0 1 dy fun i => Real.exp (x i)).2 fun i => ?_).trans_eq (one_mul _)
+  show Real.exp (x i) ^ 2 ≤ 1
+  have h0 := Real.exp_pos (x i)
+  have h1 := exp_le_one_of_nonpos (hx i)
+  nlinarith
+
 /-! ### exp on a sub-Gaussian input (in expectation per entry, under the MGF bound at a fixed λ) -/
 
 theorem act_exp_subgaussian_forward_scaling_holds : act_exp_subgaussian_forward_scaling := by
