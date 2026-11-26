@@ -954,7 +954,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     out, executed = {}, {}
     earliest = earliest_layer(graph)
     flags, residues, pooled = _null_flags(d, step), {}, {}
-    off, below = set(), set()
+    off, below, unread = set(), set(), set()
     for ratio in ratios:
         shape = Shape(base, _ratios(axis, ratio), base_depth)
         T = executed[ratio] = _positions(seq, positions, shape.ratios)
@@ -1011,14 +1011,14 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                     ms = _live_blocks(("param", name), by_layer, flags, residues)
                     acc.setdefault(("param", name), []).append(float(_first_nonzero(ms) if name in earliest else np.mean(ms)))
                     pooled.setdefault(("param", name), set()).add((ratio, 1 if name in earliest else len(ms)))
-                _gather(graph, rec, off, below)
+                _gather(graph, rec, off, below, unread)
                 before = {n: [x.detach().clone() for x in xs] for n, xs in rec.items()}
                 opt.step()
                 _set_rng_states(masks)
                 held.rewind()
                 with torch.no_grad():
                     _, rec2 = model(None, record=True, inputs=inputs)
-                _gather(graph, rec2, off, below)       # the update's other end
+                _gather(graph, rec2, off, below, unread)       # the update's other end
             for name, xs in rec2.items():
                 # entries masked (-inf) before or after the step are left out of the change
                 diffs = [torch.where(torch.isneginf(a) | torch.isneginf(b), float("-inf"), a - b)
@@ -1035,7 +1035,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     checked = _cancellations(residues, tuple(range(seed_offset, seed_offset + seeds)), (axis, tuple(ratios), step),
                              lambda: rerun()[3], nulls)
     return d, rules, out, Executed(tuple(x), first, checked, _varying(pooled), torch.get_default_dtype(),
-                                      _floored(graph) - off, _floored(graph) - below, frozenset(off))
+                                      _floored(graph) - off - unread, _floored(graph) - below - unread,
+                                      frozenset(off))
 
 
 def earliest_layer(graph) -> frozenset[str]:
@@ -1111,33 +1112,33 @@ def _moments(op: Op, recorded: Mapping[str, list]) -> list[tuple] | None:
     return found
 
 
-def _evidence(graph, recorded: Mapping[str, list]) -> tuple[set[str], set[str]]:
+def _evidence(graph, recorded: Mapping[str, list]) -> tuple[set[str], set[str], set[str]]:
     """From one executed pass's recorded tensors, of every floored divisor of ``graph``: (those whose rows are off the
     side of eps their rule reads, `floor_bound`, the mean moment against the executed eps as `floor_branch` compares
     it; those with a row at or below its executed or its traced eps, the larger, which a premised location was
-    placed against). Unread: counted in both."""
-    off, below = set(), set()
+    placed against; those whose rows it cannot read, `_moments`)."""
+    off, below, unread = set(), set(), set()
     for op in graph.ops:
         if of(op).eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is None:
             continue
         found = _moments(op, recorded)
         if found is None:
-            off.add(op.output.name)
-            below.add(op.output.name)
+            unread.add(op.output.name)
             continue
         mean = sum(float(m.sum()) for m, *_ in found) / sum(m.numel() for m, *_ in found)
         if (mean > found[0][1]) if floor_bound(op) else (mean <= found[0][1]):
             off.add(op.output.name)
         if any(bool((m <= max(eps, traced)).any()) for m, eps, traced in found):
             below.add(op.output.name)
-    return off, below
+    return off, below, unread
 
 
-def _gather(graph, recorded: Mapping[str, list], off: set, below: set) -> None:
-    """Add one pass's `_evidence` to ``off`` and ``below``."""
+def _gather(graph, recorded: Mapping[str, list], off: set, below: set, unread: set) -> None:
+    """Add one pass's `_evidence` to ``off``, ``below`` and ``unread``."""
     found = _evidence(graph, recorded)
     off |= found[0]
     below |= found[1]
+    unread |= found[2]
 
 
 def _floored(graph) -> frozenset[str]:
@@ -1831,7 +1832,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     out, rows, unchecked, signal, unmatched = {}, set(), {}, {}, set()
     flags, residues, pooled = _null_flags(d, 1), {}, {}        # the gradients are read at init
     zero = _structural_zeros(d.graph)
-    off, below = set(), set()
+    off, below, unread = set(), set(), set()
     # measured sizes may lie past a crossover: running them there is the check (`_evidenced`), not an application
     rules = {name: replace(rule, past_crossover=()) for name, rule in rules.items()}
     run = replace(d, crossovers={key: tuple(c for c in cs if c.claim != FLOORED_DIVISOR)
@@ -1875,7 +1876,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         if ("grad", name) not in traced.unobservable and all(x.grad is not None for x in xs):
                             acc.setdefault(("grad", name), []).append(batch * T * _rms([x.grad for x in xs], xs))
                             pooled.setdefault(("grad", name), set()).add((ratio, len(xs)))
-                    _gather(d.graph, recorded, off, below)
+                    _gather(d.graph, recorded, off, below, unread)
                     before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
                     groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
                                                  base_betas=base_betas)
@@ -1972,7 +1973,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         after.run(*inputs)
                     recorded = {name: _recorded_values(after, name, position, role)
                                 for name, (position, role) in positions.items()}
-                    _gather(d.graph, recorded, off, below)       # the update's other end
+                    _gather(d.graph, recorded, off, below, unread)       # the update's other end
                     for name, xs in recorded.items():
                         if len(xs) != len(before[name]):
                             raise ValueError(f"{name}: depth-stack recording changed across the optimizer step")
@@ -1997,7 +1998,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                            lambda: rerun()[1], None)
     floored = _floored(d.graph)
     return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, nulls, _varying(pooled),
-                         on_branch=floored - off, above_eps=floored - below, off_branch=frozenset(off)), unchecked, signal
+                         on_branch=floored - off - unread, above_eps=floored - below - unread,
+                         off_branch=frozenset(off)), unchecked, signal
 
 
 def _rng_state() -> tuple:
