@@ -815,7 +815,8 @@ def _transformer_width(opt, init_law):
 
 # the diagnosed first-step misses of `test_transformer_width`, by optimizer
 WIDTH_MISSES = {"adamuon": lr_miss("own rows -0.31 .. -0.66 vs 0: the polar of Sign(M), k=4 sign terms, is unaligned "
-                                   "below R_K(k), its gain ∝ n^-1/2 (SIGN_TERM_COUNT)")}
+                                   "below R_K(k), its gain ∝ n^-1/2 (SIGN_TERM_COUNT)",
+                                   *(("own", name) for name in ("W_q", "W_k", "W_v", "W_o", "W_gate", "W_up")))}
 
 
 @pytest.mark.parametrize("opt,init_law", [
