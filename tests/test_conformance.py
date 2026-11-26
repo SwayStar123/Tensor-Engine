@@ -22,7 +22,7 @@ from scipy import stats
 from torch import nn
 
 from tensor_engine import ADAMUON, DUAL, NORMUON, Graph, Mono, derive, parameterize
-from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine import measurable, solve, validate
 from tensor_engine.calculus import (ADAM, MUON, SGD, Assignment, Chain, Manifold, Orthogonal, Stiefel,
@@ -56,6 +56,9 @@ TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 
 MLP_SIZES = 0.15            # hidden widths 64-1024, fixed in / out: a one-hidden map's subleading 1/sqrt(n) terms
 TRANSFORMER_SIZES = 0.3     # d_model 32-256, two heads: a pre-norm block's subleading terms (norms, softmax rows)
 DEPTH_SIZES = 0.25          # 2-16 blocks: a residual stream's slopes over few blocks
+# Growing channels read out linearly: the outputs' sum, a unit loss gradient per entry (a cross-entropy over them is
+# classes^-1/2 per entry, `assumptions.UNIT_LOSS_GRADIENT`)
+READOUT = Objective("value", "sum", "mean", "mean")
 CONVOLUTION_SIZES = 0.3     # 8-32 channels through 3-tap kernels: the taps' constant fan factor still bends the fit
 L2_SIZES = 0.15             # 4-16 entries normalised: the norm's 1/count correction
 BRACKET_SIZES = 0.1         # 16-256 positions at d_model 64: the q, k, v gradients against the CLT / coherent bracket
@@ -809,7 +812,7 @@ def test_frontend_convolution_padding_mode_conformance(padding_mode, rank):
 
     axes = {"fan_in": (8, 16), "fan_out": (8, 16)}
     traced = trace(Convolution, example, None, {"x": ("BCT", "BCHW")[rank - 1]}, axes=axes, check=True,
-                   objective=CROSS_ENTROPY)
+                   objective=READOUT)
     derivation = derive(traced.graph)
     checks = validate.module_conformance(
         Convolution, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
@@ -1017,7 +1020,7 @@ def test_frontend_strided_convolution_conformance(rank):
         return (torch.randn(2, model.conv.in_channels, *[6] * rank),)
 
     axes = {"fan_in": (8, 16), "fan_out": (8, 16)}
-    traced = trace(Strided, example, None, {"x": layout}, axes=axes, check=True, objective=CROSS_ENTROPY)
+    traced = trace(Strided, example, None, {"x": layout}, axes=axes, check=True, objective=READOUT)
     derivation = derive(traced.graph)
     checks = validate.module_conformance(
         Strided, example, traced, derivation, parameterize(derivation, ADAM), ADAM,

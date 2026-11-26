@@ -11,7 +11,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
-from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
 from tensor_engine.frontend import Traced, _Builder, _MULTIPLIERS, canonical_graph, multiplier, stack_stream, trace
 from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, PROBS, REFERENCES, SCORES, SUBTRAHEND,
@@ -32,6 +32,9 @@ from tensor_engine.primitives.keymask import keymask, objective
 MODULE_SIZES = 0.4
 # Seeds giving every check of these runs k se within MODULE_SIZES (`validate.off`'s power rule).
 MODULE_SEEDS = 10
+# Growing features read out linearly: the outputs' sum, a unit loss gradient per entry (a cross-entropy over them is
+# classes^-1/2 per entry, `assumptions.UNIT_LOSS_GRADIENT`)
+READOUT = Objective("value", "sum", "mean", "mean")
 
 
 class BiaslessMLP(nn.Module):
@@ -1232,7 +1235,7 @@ def test_user_module_conformance_covers_grouped_convolution(groups):
             return self.conv(x)
 
     example = lambda model: (torch.randn(2, model.conv.in_channels, 4, 4),)  # noqa: E731
-    traced = trace(GroupedConv, example, (8, 16), {"x": "BCHW"}, objective=CROSS_ENTROPY)
+    traced = trace(GroupedConv, example, (8, 16), {"x": "BCHW"}, objective=READOUT)
     derivation = derive(traced.graph)
     checks = module_conformance(GroupedConv, example, traced, derivation,
                                 parameterize(derivation, ADAM), ADAM, seeds=MODULE_SEEDS)
