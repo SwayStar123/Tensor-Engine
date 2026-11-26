@@ -1,13 +1,14 @@
-"""Confirmed architecture-fuzzer conformance misses not yet fixed: each is a strict xfail on a plain-PyTorch module
-(PR #464's fixtures) that passes once the miss is fixed."""
+"""Architecture-fuzzer misses at a fixed hidden width (PR #464's fixtures): their first-step delta rows missed along
+width; the engine now refuses that reading (`OpenBranchConstants`), so each test pins the refusal and fails once the
+module can be read along width alone again."""
 import pytest
 import torch
 import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, MUON, derive_for, parameterize, trace, validate
+from tensor_engine.errors import OpenBranchConstants
 
-BAND = 0.25     # the fuzzer's gate band (`experiments.archfuzz.gate.BAND`), tighter than the init-law module band (0.4)
 SEEDS, FIRST_SEED = 24, 100
 RATIOS = (2, 4, 8)
 
@@ -55,35 +56,10 @@ def _width_checks(model, example, layout, optimizer):
     return checks["width"]
 
 
-class PoweredMiss(Exception):
-    """An intended delta row failing below its exponent with power: the one failure each strict xfail admits."""
-
-
-def _powered_miss(model, example, layout, optimizer, names):
-    """Raise `PoweredMiss` where one of the delta rows ``names`` fails below its exponent at `BAND` (`gate`'s level);
-    any other outcome (a row missing, undetermined or underpowered, a failure above) is a hard error."""
-    rows = [c for c in _width_checks(model, example, layout, optimizer) if c.quantity == "delta" and c.name in names]
-    assert {c.name for c in rows} == names
-    level = validate.ERROR_RATE / validate.n_tests(rows)
-    for c in rows:
-        assert c.undetermined is None, c
-        assert c.seeds_needed(BAND, level) is None, f"{c}: underpowered"
-    failing = [c for c in rows if c.failure(BAND, level) is not None]
-    assert all(c.error < 0 for c in failing), failing
-    if failing:
-        raise PoweredMiss("; ".join(map(str, failing)))
-
-
-@pytest.mark.slow
-@pytest.mark.xfail(strict=True, raises=PoweredMiss, reason="fix lead 1976ea9b (attention, GLU, first step); todo "
-                   "'Fixed position counts in crossovers': the pool's position count delays the W0·dx vs dW·x0 "
-                   "crossover to width ~2000, which the engine reads at a unit constant")
-def test_glu_at_a_fixed_hidden_width_conforms_in_its_delta_rows_along_width():
-    _powered_miss(_Glu, (4, 3, 8, 8), "BCHW", MUON, {"up.weight", "mul", "down.weight"})
-
-
-@pytest.mark.slow
-@pytest.mark.xfail(strict=True, raises=PoweredMiss, reason="fix lead 1976ea9b; todo 'Architecture fuzzer': ReLU MLP "
-                   "(fixed hidden) first-step delta rows -0.4 vs 0 at the referee's widths")
-def test_relu_mlp_at_a_fixed_hidden_width_conforms_in_its_delta_rows_along_width():
-    _powered_miss(_ReluResidual, (4, 12, 8), "BCT", ADAM, {"up.weight", "down.weight"})
+@pytest.mark.parametrize("model, example, layout, optimizer", [(_Glu, (4, 3, 8, 8), "BCHW", MUON),
+                                                             (_ReluResidual, (4, 12, 8), "BCT", ADAM)])
+def test_a_fixed_hidden_width_refuses_conformance_along_width_alone(model, example, layout, optimizer):
+    """``up``'s init is min(hidden^1/2 n^-1, n^-1/2) (readout-like along width at a fixed hidden width): its branches
+    move apart along width with hidden held, so its factor rests on constants the theory leaves open."""
+    with pytest.raises(OpenBranchConstants, match="relative constants"):
+        _width_checks(model, example, layout, optimizer)

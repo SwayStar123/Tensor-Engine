@@ -395,8 +395,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Switch `gate.measure` to `validate.verify` when #426 lands.
   - No referee for SOAP / Shampoo (use counts refused), MoE dispatch, a hand-written RMS norm; heads, hidden and
     experts axes have no null. 30 unreplicated miss signatures stay candidates (`results/`, `shrink`).
-  - ReLU MLP (fixed hidden) first-step delta rows -0.4 vs 0 at the referee's widths: a crossover the derivation
-    does not mark (`tests/test_fuzz_open_misses.py`).
+  - ReLU MLP and GLU at a fixed hidden width: their first-step delta rows missed (-0.4 vs 0); the engine now refuses
+    them along width alone (`OpenBranchConstants`, `tests/test_fuzz_open_misses.py`): re-read once that refusal lifts.
 - **P0.10.3 Frontend reach.** The largest gap between "any architecture" and what traces today.
   → `research/library.md` "Reach roadmap" and "P0.10.3"
   - the metamorphic suite's open pairs (`tests/metamorphic_known.json`; findings 2026-11-23 "Metamorphic

@@ -369,12 +369,12 @@ class PooledReadout(nn.Module):
 
 
 class GatedReadout(nn.Module):
-    """A stem, x + x sigmoid(W x) with W zero at init, a BatchNorm1d and a linear readout."""
+    """A stem, x + x sigmoid(W x) with W zero at init, a BatchNorm1d and a linear readout (no bias)."""
     def __init__(self, width):
         super().__init__()
         self.stem, self.gate = nn.Linear(16, width, bias=False), nn.Linear(width, width, bias=False)
         nn.init.zeros_(self.gate.weight)
-        self.bn, self.head = nn.BatchNorm1d(width), nn.Linear(width, 8)
+        self.bn, self.head = nn.BatchNorm1d(width), nn.Linear(width, 8, bias=False)
 
     def forward(self, x):
         h = self.stem(x)
@@ -406,6 +406,7 @@ def test_a_batch_statistic_before_a_linear_readout_keeps_the_stem_live(case):
     traced = trace(build, example, (16, 32), {"x": layout})
     derivation = derive_for(traced.graph, ADAM)
     assert not derivation.unstepped
-    checks = module_conformance(build, example, traced, derivation, parameterize(derivation, ADAM), ADAM)
+    checks = module_conformance(build, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
+                                seeds=8)       # the first-step alignment verdict (`aligned_rows`) is powered there
     assert expected_quantities(traced.graph) <= measured(checks["width"])
     assert fired(checks["width"], SMALL_SIZES) == []
