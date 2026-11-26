@@ -1,0 +1,120 @@
+373f82e83189420d71d76aca007c98347971f8d0
+Thu Nov 26 14:14:42 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [1495 items]
+
+........................................................................ [  4%]
+.......................................................................x [  9%]
+xxx..................................................................... [ 14%]
+........................................................................ [ 19%]
+........................................................................ [ 24%]
+........................................................................ [ 28%]
+........................................................................ [ 33%]
+............................................................x........... [ 38%]
+........................................................................ [ 43%]
+........................................................................ [ 48%]
+...........x............................................................ [ 52%]
+................................................................x....... [ 57%]
+...................................F.................................... [ 62%]
+......................................................................x. [ 67%]
+...F.x.................................................................. [ 72%]
+........................................................................ [ 77%]
+........................................................................ [ 81%]
+........................................................................ [ 86%]
+........................................................................ [ 91%]
+........................................................................ [ 96%]
+.......................................................                  [100%]
+=================================== FAILURES ===================================
+_________________ test_executed_depth_slopes_hold_under_decay __________________
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+decayed_depth_checks = [Check(quantity='forward', name='W_e', engine=0.0, measured=-0.009226390635436526, se=0.024451797176060178, seeds=13, ...), undetermined=None, ceiling=None, incomplete=None, unmeasured=None, uncalibrated=None, share=1.0, pooled=False), ...]
+
+    def test_executed_depth_slopes_hold_under_decay(decayed_depth_checks):
+>       assert off(decayed_depth_checks, SMALL_SIZES) == []
+E       AssertionError: assert ['update  ln1... seed scale)'] == []
+E         
+E         Left contains 2 more items, first extra item: 'update  ln1              engine -1.00 measured -0.00 se 0.000 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)'
+E         Use -v to get more diff
+
+tests/test_stream_map_decay.py:84: AssertionError
+__________ test_limit_parameter_map_runs_forward_backward_and_update ___________
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_limit_parameter_map_runs_forward_backward_and_update():
+        graph = Graph()
+        d = graph.dim("d")
+        output = graph.gain(graph.input("x", d, encoding="dense"), "gain", (d,))
+        op = output.producer
+        op.attrs["parameter_map"] = ParameterMap(1.0, 2.0, lambda value: value.square())
+        graph.loss(output, CROSS_ENTROPY)
+        derivation = derive_for(graph, SGD)
+        model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
+                           {"d": 3}, base_lr=0.1, virtual=8, sample=16)
+        parameter = model.params["gain__0"]
+        parameter.value = model.param_init["gain__0"] = Series.of(torch.full((3,), 4.0, dtype=torch.float64))
+        x = torch.tensor([[[1.0, 2.0, 3.0]]], dtype=torch.float64)
+        values = model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": x})
+        torch.testing.assert_close(values[("gain", 0)].value.coef(0), 16 * x)
+        model.backward(torch.zeros(1, 1, dtype=torch.long))
+        upstream = torch.softmax(16 * x, -1)
+        upstream[..., 0] -= 1
+        expected_gradient = (upstream * x * 8).reshape(-1)
+>       torch.testing.assert_close(parameter.grad.coef(0), expected_gradient)
+                                   ^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'coef'
+
+tests/test_tp_review_regressions.py:69: AttributeError
+=============================== warnings summary ===============================
+tests/test_first_step_mhc_latent.py: 8 warnings
+tests/test_first_step_mhc_shared.py: 2 warnings
+  /home/user/Tensor-Engine/tensor_engine/step_constants.py:109: RuntimeWarning: overflow encountered in square
+    inverse_square = 1.0 / np.where(series, s, 1.0) ** 2
+
+tests/test_first_step_mhc_latent.py::test_a_statistic_of_positive_per_use_factors_is_derived_from_the_latent[adam-mixed_biased_written]
+tests/test_sinkhorn_quadrature.py::test_the_quadrature_at_the_largest_admitted_size_is_a_doubly_stochastic_map_with_the_shift_invariance
+tests/test_tp_review_regressions.py::test_radial_normalizer_backward_keeps_the_later_matrix_dependency
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_first_step_norm_statistic.py::test_at_most_two_entries_at_the_eps_boundary_are_averaged[1-adam]
+tests/test_first_step_norm_statistic.py::test_at_most_two_entries_at_the_eps_boundary_are_averaged[1-sgd]
+  /home/user/Tensor-Engine/tensor_engine/step_constants.py:564: IntegrationWarning: The integral is probably divergent, or slowly convergent.
+    return sum(integrate.quad(f, a, b, epsabs=0.0, epsrel=1e-11, limit=400)[0] for a, b in zip(bounds, bounds[1:]))
+
+tests/test_embedding_max_norm.py::test_both_precision_replays_start_before_the_forward_and_clip_again
+  /home/user/Tensor-Engine/tests/test_embedding_max_norm.py:741: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    assert float(run.model.embed.weight[1].norm()) <= 0.5      # the native forward clipped it
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 1
+============================= slowest 15 durations =============================
+46.17s call     tests/test_recurrence.py::test_the_derived_memory_is_the_measured_read_growth[erase-seq-dk^2]
+43.98s call     tests/test_first_step_mhc_latent.py::test_a_statistic_of_positive_per_use_factors_is_derived_from_the_latent[sgd-written_two]
+40.94s call     tests/test_first_step_mhc_latent.py::test_a_statistic_of_positive_per_use_factors_is_derived_from_the_latent[adam-mixed_biased_written]
+35.38s call     tests/test_first_step_mhc_shared.py::test_mixed_law_reads_a_shared_sigmoid_gate_scale
+35.21s call     tests/test_frontier_replicas_deepseek_v41_muon.py::test_every_layers_indexer_is_live_through_its_own_objective[deepseek_v41_headwise]
+34.41s call     tests/test_first_step_mhc_latent.py::test_a_statistic_of_positive_per_use_factors_is_derived_from_the_latent[sgd-mixed_biased_written]
+31.23s call     tests/test_recurrence.py::test_heads_regime_conforms[muon]
+30.43s call     tests/test_first_step_mhc_shared.py::test_gates_whose_inputs_share_a_component_across_uses_derive_within_budget[adam]
+29.54s call     tests/test_first_step_mhc_shared.py::test_gates_whose_inputs_share_a_component_across_uses_derive_within_budget[sgd]
+28.65s call     tests/test_first_step_mhc_latent.py::test_a_statistic_of_positive_per_use_factors_is_derived_from_the_latent[adam-shifted_read_tanh]
+27.94s call     tests/test_first_step_mhc_latent.py::test_a_statistic_of_positive_per_use_factors_is_derived_from_the_latent[adam-written_whole]
+25.72s call     tests/test_first_step_mhc_latent.py::test_a_statistic_of_positive_per_use_factors_is_derived_from_the_latent[adam-written_two]
+24.05s call     tests/test_first_step_mhc_latent.py::test_a_statistic_of_positive_per_use_factors_is_derived_from_the_latent[adam-bias_before_norm]
+23.42s call     tests/test_first_step_mhc_latent.py::test_values_of_sources_with_different_use_correlations_are_refused
+23.32s call     tests/test_first_step_mhc_latent.py::test_a_statistic_of_positive_per_use_factors_is_derived_from_the_latent[sgd-shifted_read_tanh]
+=========================== short test summary info ============================
+FAILED tests/test_stream_map_decay.py::test_executed_depth_slopes_hold_under_decay
+FAILED tests/test_tp_review_regressions.py::test_limit_parameter_map_runs_forward_backward_and_update
+====== 2 failed, 1484 passed, 9 xfailed, 16 warnings in 472.21s (0:07:52) ======
+EXIT=1
+Thu Nov 26 14:22:39 UTC 2026
