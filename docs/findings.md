@@ -697,6 +697,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The replica's routed W_down lr is open along width: its branches meet at a crossover near P_eff](findings_log.md#2026-11-26--the-replicas-routed-w_down-lr-is-open-along-width-its-branches-meet-at-a-crossover-near-p_eff)
 - [Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses](findings_log.md#2026-11-25--archfuzzs-depth-and-stream-buckets-post-norm-gains-and-a-gainless-pre-norms-embedding-init-were-engine-misses)
 - [Conformance sees a planted ±½ lr on every optimizer family; the release Llama proxy's own rows miss at step 1](findings_log.md#2026-11-25--conformance-sees-a-planted--lr-on-every-optimizer-family-the-release-llama-proxys-own-rows-miss-at-step-1)
 - [Fuzzer buckets: two coefficient bugs from one stale non-lazy row; the forward misses were the grown reading](findings_log.md#2026-11-25--fuzzer-buckets-two-coefficient-bugs-from-one-stale-non-lazy-row-the-forward-misses-were-the-grown-reading)

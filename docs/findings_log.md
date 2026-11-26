@@ -3,6 +3,24 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-26 — The replica's routed W_down lr is open along width: its branches meet at a crossover near P_eff
+
+The DeepSeek-V4.1 replica's conformance crash (`OpenBranchConstants`, `enc.0.moe.body.w_down.lr` at the width ratio)
+predates train v48: its lr, min(L^-1 g^(1/2) n^(-1/2), L^-1 g n^-1), is identical and certified as coupled over
+(granularity, width) at a3499d07 and at every v48 commit. Module conformance raises at a3499d07 too. It started with
+#448 (2a525d4, train v47), whose `exponents.joint` refuses a factor that rests on branch constants.
+- **Theory.** A sign update over the expert fan-in ff = n/(2g) moves an output by η sqrt(ff + ff(ff - 1)μ²)
+  (`sign_response_sum`). μ² ~ 1/P_eff and P_eff is not a trace axis, so the branches cross at an O(1) ff* ~ P_eff.
+  On this trace that is ≈ 64 positions per expert, against ff = 32 → 64. Between widths 64 and 128 the lr's factor
+  lies in [1/2, 1/√2] (times depth's), set by μ, which the theory leaves open. Asymptotically along width it is 1/2.
+  The release trace (g fixed) collapses to L^-1 n^-1, stating the `sign_update_coherence` crossover ("above").
+- **Refuted fix.** Restricting coupled cones to rays where no stored dim shrinks breaks the zoo MoE's certificate
+  (the per-axis granularity solve certifies mu[W_down] = g^(1/2)). It would also drop a regime the builds reach: the
+  listed granularity step-share miss (-0.104 against -1/2) sits between the branches.
+- **Change.** Conformance executes an open coefficient at its base value. Every row its first update reaches is
+  undetermined, naming the envelope (`validate._rows_reached`); later steps still refuse it. The release rules
+  (#473's 581 rows) are byte-identical at a3499d07 and v48.
+
 ## 2026-11-25 — Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses
 
 The random-architecture fuzzer's (#464, master 36fae2e) buckets with residual streams, post-norm or stacks, adjudicated
