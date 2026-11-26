@@ -18,7 +18,7 @@ from numpy.lib.stride_tricks import sliding_window_view
 from scipy import sparse
 from scipy.special import bdtrc, erfcx, gammaln, xlog1py, xlogy
 
-from .assumptions import INDEPENDENT_TOKENS, Check, Stated, Unverifiable
+from .assumptions import INDEPENDENT_TOKENS, POOLED_ROWS, Check, Stated, Unverifiable
 from .graph import ONE_HOT, Graph
 from .primitives import differs_at_init, of
 from .provenance import init_provenance, zero_params
@@ -55,8 +55,9 @@ SIGN_LAW = Stated(
     "coordinates, independent across coordinates, cotangents independent of the inputs, the tested use uniform over "
     "the batch's uses; A^2 = n<s>(1 + (2/pi)(n - 1)/P_eff). Checked at init at the base build on declared data and "
     "loss (`premise_checks.sign_response`): each read's distinct input rows against i.i.d. Gaussian coordinates (the "
-    "scale-free `LAW_TESTS`), and the cosine of its two half-batches' gradients, of mean 0 over the seeds where the "
-    "cotangents are independent of the inputs (`mean_test`).",
+    "scale-free `LAW_TESTS`; " + POOLED_ROWS + "), and the cosine of its two half-batches' gradients, of mean 0 over "
+    "the seeds where the cotangents are independent of the inputs (`mean_test`): a rejection refutes a zero mean "
+    "cosine, which independence implies but which does not imply it.",
     check=SIGN_RESPONSE, remainder=SIGN_LAW_BEYOND_SAMPLE)
 
 

@@ -12,7 +12,6 @@ import numpy as np
 from scipy import stats
 import pytest
 import torch
-from scipy.linalg import hadamard
 
 from tensor_engine import ADAM, ADAM_MINI, MUON, SHAMPOO, Sphere, derive, derive_for, premise_checks
 from tensor_engine.assumptions import (BOUNDED_CENTRED_SHARE, DECAY_STEP_STATIONARITY, NORM_EPS_DOMINANCE,
@@ -574,18 +573,11 @@ def signed(planted: bool) -> ShippedModel:
     return sign_read(2, edit=coupled_head, batch=16) if planted else sign_read()
 
 
-def hadamard_head(model):
-    """The head's columns 64 zero-sum columns of a 128 Hadamard matrix at its init's sd: each logit's cotangent enters
-    every row of W1 at one size, so W1's rows share one gradient variance."""
-    head = model.params["head__0"]
-    head.copy_(torch.from_numpy(hadamard(128)[:, 1:65]).to(head.dtype) * head.std())
-
-
 def damped(u: float) -> ShippedModel:
-    """`sign_read` at 128 classes with `hadamard_head`, eps half the rms of W1's gradient at a seed no check reads, u
+    """`sign_read` with eps half the rms of W1's gradient at a seed no check reads (its rows' variances differ), u
     declared: 0.5 matches it."""
-    probe = sign_read(128, edit=hadamard_head).step(["W1"], 1000)["W1"][0].grad
-    return sign_read(128, u, edit=hadamard_head, stepping=Stepping(base_eps=0.5 * float(probe.square().mean().sqrt())))
+    probe = sign_read().step(["W1"], 1000)["W1"][0].grad
+    return sign_read(damping=u, stepping=Stepping(base_eps=0.5 * float(probe.square().mean().sqrt())))
 
 
 # check function -> (its planted violation, its clean control: monkeypatch -> (its reading, the sites)), whether it
@@ -1388,3 +1380,21 @@ def test_a_first_step_read_registers_no_transform():
     registered = list(calculus._TRANSFORMS)
     reading = premise_checks.saturated_newton_schulz_branch(model)
     assert reading.margins["mid.up"] and calculus._TRANSFORMS == registered
+
+
+@pytest.mark.parametrize("eps, outcome", [(0.0, Outcome.HELD), (1e-40, Outcome.HELD), (1e-12, Outcome.REFUTED)])
+def test_the_sign_limit_holds_where_eps_moves_no_moment_the_law_resolves(eps, outcome):
+    """u = 0 declares eps negligible: held where eps / rms(g) moves the law's moments by less than their evaluation
+    precision (a zero eps exactly, derived), refuted where it moves them more (Adam's measured default)."""
+    reading = premise_checks.declared_damping(sign_read(stepping=Stepping(base_eps=eps)), seeds=3)
+    assert reading.outcomes == {"W1": outcome} and ("W1" in reading.derived) == (eps == 0)
+
+
+def test_two_dampings_declared_on_one_read_are_unmeasured():
+    model = sign_read(damping=0.5)
+    d = model.derivation
+    first = next(key for key, found in d.crossovers.items() if any(c.damping is not None for c in found))
+    crossovers = {**d.crossovers, first: tuple(replace(c, damping=0.25) if c.damping is not None else c
+                                               for c in d.crossovers[first])}
+    reading = premise_checks.declared_damping(replace(model, derivation=replace(d, crossovers=crossovers)))
+    assert reading.unmeasured == {"W1": "its crossovers are declared at dampings [0.25, 0.5]: no one u to read"}

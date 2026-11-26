@@ -839,6 +839,8 @@ GAUSSIAN_BACKWARD_LAW = Stated(
 # the one reading every ratio statistic's premise check makes (`premise_checks.mean_test` of a normalised ratio): its
 # mean stands for the cross moment's, exact where the numerator's sign is independent of the norms
 RATIO_READING = "read as a normalised ratio's mean, exact where the numerator's sign is independent of the norms"
+POOLED_ROWS = ("a law test pools the rows a seed draws, read independent under the null: rows sharing the seed's init "
+               "may correlate beyond it")
 UNCORRELATED_COPY_GRADIENTS_BEYOND_SAMPLE = Stated(
     "uncorrelated copy gradients beyond the sample",
     "The copies' gradients stay pairwise uncorrelated at init on the inputs, targets and rows the init check does not "
@@ -854,7 +856,8 @@ REPEATED_SELECTION = Stated(
     "the executed backward): at most r times the injective scatter's mean square (Cauchy-Schwarz, r the table's largest "
     "multiplicity, fixed), so the scatter's exponent is an upper bound, read as attained: the copies' gradients are read "
     "as not cancelling. Checked at init at the base build on declared data and loss: the scatter's square over its "
-    "copies' squares, less 1, has mean at least 0 over the seeds (`premise_checks.selection_noncancellation`).",
+    "copies' squares, less 1, has mean at least 0 over the seeds (`premise_checks.selection_noncancellation`); "
+    + RATIO_READING + ".",
     consequence=("reshape_backward_scatter",), check=Check("selection_noncancellation"),
     remainder=REPEATED_SELECTION_BEYOND_SAMPLE
 )

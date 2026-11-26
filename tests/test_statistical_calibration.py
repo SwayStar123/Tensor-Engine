@@ -21,11 +21,12 @@ from tensor_engine import ADAM, ADAM_MINI, premise_checks
 from tensor_engine.assumptions import DataLaw
 from tensor_engine.graph import Graph
 from tensor_engine.model_zoo import models as M
-from tensor_engine.premise_checks import (ALTERNATIVE, COSINE, EXCESS_OVER_ONE, LAW_TESTS, POWER, RowScaleTest,
+from tensor_engine.premise_checks import (ALTERNATIVE, COSINE, EXCESS_OVER_ONE, LAW_TESTS, POWER,
                                           block_second_moment, coherence_bounds, dense_gradient_support,
-                                          excess_bounds, gaussian_inputs, law_test, mean_test, sign_flip_test,
-                                          spread_attention, uncorrelated_coordinates, uncorrelated_copy_gradients,
-                                          uncorrelated_writes, uniform_ids, use_sum_noncancellation)
+                                          excess_bounds, gaussian_inputs, law_test, mean_test, scatter_bounds,
+                                          sign_flip_test, spread_attention, uncorrelated_coordinates,
+                                          uncorrelated_copy_gradients, uncorrelated_writes, uniform_ids,
+                                          use_sum_noncancellation)
 from tensor_engine.primitives import of
 from tensor_engine.validate import BATCH, ERROR_RATE, SEQ, CheckReading, Outcome, ShippedModel
 from tests import test_assumption_checks as planted
@@ -184,13 +185,14 @@ CASES = {
     # a head at its init over 50 classes; a saturated one over 2
     "sign_response": Case(premise_checks.sign_response, lambda mp: planted.signed(False),
                           lambda mp: planted.signed(True)),
-    # rows of one gradient variance at the declared u; u declared twice it
+    # the declared u at the executed gradient's rms; u declared twice it
     "declared_damping": Case(premise_checks.declared_damping, lambda mp: planted.damped(0.5),
                              lambda mp: planted.damped(1.0)),
 }
 POWERED = [statistic for statistic in LAW_TESTS if statistic != "anisotropy"]     # anisotropy's is `CASES`'
 # per check reading its seeds by `mean_test`: its sides and a seed's bounds as the check forms them (a copy excess's
-# at two executions of two copies, a coherence's at 16 units per example)
+# at two executions of two copies, a coherence's at 16 units per example, a scatter's at one execution of the clean
+# control's 3 output positions, multiplicity 2)
 TWO_BY_TWO, SIXTEEN = [np.eye(2)] * 2, [np.eye(16)]
 MEAN_SITES = {"uncorrelated_writes": (2, COSINE), "writes_across_blocks": (2, COSINE),
               "uncorrelated_copy_gradients": (2, excess_bounds(TWO_BY_TWO)),
@@ -198,8 +200,8 @@ MEAN_SITES = {"uncorrelated_writes": (2, COSINE), "writes_across_blocks": (2, CO
               "use_sum_noncancellation": (1, coherence_bounds(SIXTEEN)),
               "spread_attention": (1, EXCESS_OVER_ONE), "balanced_exposure": (1, EXCESS_OVER_ONE),
               "uncorrelated_coordinates": (2, COSINE), "uncorrelated_terms": (2, COSINE),
-              "selection_noncancellation": (1, (1.0 - 2, 1.0)),       # negated excess, multiplicity 2, one unit
-              "sign_response": (1, COSINE)}
+              "selection_noncancellation": (1, scatter_bounds([np.eye(3)], 2)),
+              "sign_response": (1, COSINE), "declared_damping": (1, EXCESS_OVER_ONE)}
 # zero-mean laws on [-0.9, 0.9], in units of a seed's lower bound: a two-point one (+0.1 w.p. 0.9, -0.9 otherwise),
 # a centred Beta(2, 5), and their mirrors
 SKEWED = {"two-point": lambda rng, shape: np.where(rng.random(shape) < 0.9, 0.1, -0.9),
@@ -296,14 +298,16 @@ def test_each_mean_test_is_tight_at_its_extremal_law_and_fires_at_its_alternativ
         assert mean_test(alternative, [(lower, upper)] * seeds, [0.0] * seeds, sides).p_value(level) < level
 
 
-def test_the_row_scale_test_keeps_its_level_on_rows_at_their_declared_variance():
-    """`declared_damping`'s test at its default seeds on the clean control's rows (64 rows of 32 entries a seed), each
-    a chi^2 draw: fired at most within the binomial bound of each level."""
+def test_the_damping_mean_test_keeps_its_level_on_heteroscedastic_rows():
+    """`declared_damping`'s test at its default seeds on rows of Gaussian entries whose variances are a scale mixture
+    (chi^2_4 / 4 times the declared one, 64 rows of 32 entries a seed), the pooled mean square's mean the declared
+    variance: fired at most within the binomial bound of each level."""
     seeds = premise_checks.declared_damping.__kwdefaults__["seeds"]
     rng = np.random.default_rng(0)
     for level in SIZE_LEVELS:
-        fired = sum(RowScaleTest(tuple(rng.chisquare(32, 64 * seeds)), (32,) * 64 * seeds).p_value(level) < level
-                    for _ in range(SIZE_TRIALS))
+        squares = (rng.chisquare(4, (SIZE_TRIALS, seeds, 64)) / 4 * rng.chisquare(32, (SIZE_TRIALS, seeds, 64)) / 32)
+        fired = sum(mean_test(x, [EXCESS_OVER_ONE] * seeds, [0.0] * seeds, 1).p_value(level) < level
+                    for x in squares.mean(-1) - 1)
         assert fired <= stats.binom.ppf(CONFIDENCE, SIZE_TRIALS, level)
 
 

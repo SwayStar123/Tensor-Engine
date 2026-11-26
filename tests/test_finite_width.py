@@ -465,8 +465,7 @@ def test_declare_records_the_supplied_damping():
     for u in (0.0, 0.5):
         read = fw.declare(d, ADAM, declared(40.0, "a test's declared P_eff"), damping=u)
         first = {c for found in read.crossovers.values() for c in found if c.exact}
-        assert first and all(fw.damping_premise(u) in c.under and fw.damping_of(fw.damping_premise(u)) == u
-                             for c in first)
+        assert first and all(fw.damping_premise(u) in c.under and c.damping == u for c in first)
         assert all(fw.FIRST_STEP_SIGN_LAW in c.under for c in first)
         (r,) = (x for x in fw.report(d, ADAM, declared(40.0, "x"), "width", (1,), damping=u) if x.tensor == "W1")
         assert f"damping u = {u:g}" in str(r)

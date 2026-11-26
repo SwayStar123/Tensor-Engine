@@ -45,30 +45,39 @@ FIRST_STEP_SIGN_LAW = Stated(
 DECLARED_DAMPING = Check("declared_damping")
 DAMPING_ALONG_AXIS = Stated(
     "declared damping along the axis",
-    "The declared u is eps / sqrt(Var G) of every row at every size along the axis (the law reads it fixed there), "
-    "and on the inputs, rows and seeds the base-build check does not read.", unverifiable=Unverifiable.LIMIT)
+    "The declared u is eps / sqrt(Var G) at every size along the axis (the law reads it fixed there), one value for "
+    "every row (the law's), not above it (a mean square below the declared one has no bounded mean test), and on the "
+    "inputs and seeds the base-build check does not read.", unverifiable=Unverifiable.LIMIT)
 
 
 def damping_premise(u: float) -> Stated:
-    """The declared damping ``u`` as `SignAction.stated` states it; `damping_of` reads it back."""
-    return Stated("declared damping", f"u = {float(u)!r} = eps / sqrt(Var G) of each row's gradient entries at init, "
-                  "one value for every row (its entries' mean square about the law's zero mean): checked on the "
-                  "first step at the base build (`premise_checks.declared_damping`).",
+    """The declared damping ``u`` as `SignAction.stated` states it; its crossovers carry u (`Crossover.damping`)."""
+    return Stated("declared damping", f"u = {float(u)!r} = eps / sqrt(Var G), Var G the mean square of the read's "
+                  "gradient entries at init: on the first step at the base build, u^2 / eps^2 times their mean square "
+                  "has mean at most 1 over the seeds, and u = 0 (the sign limit) leaves the law's moments within their "
+                  "evaluation precision (`premise_checks.declared_damping`).",
                   check=DECLARED_DAMPING, remainder=DAMPING_ALONG_AXIS)
-
-
-def damping_of(stated: Stated) -> float:
-    """The u a `damping_premise` states."""
-    return float(stated.statement.split(" = ", 2)[1])
 
 
 BEFORE, AFTER, UNDETERMINED_SIDE = "before", "after", "undetermined side"
 
 
+MOMENT_PRECISION = 1e-13      # the relative precision the law's moments are evaluated to (`sign_moments`)
+
+
 def _moment(f, u: float) -> float:
     """E f(|Z|, u) over Z ~ N(0, 1), by quadrature."""
-    value, _ = integrate.quad(lambda z: f(z, u) * math.exp(-z * z / 2), 0, math.inf, epsabs=0, epsrel=1e-13)
+    value, _ = integrate.quad(lambda z: f(z, u) * math.exp(-z * z / 2), 0, math.inf, epsabs=0,
+                              epsrel=MOMENT_PRECISION)
     return value * math.sqrt(2 / math.pi)
+
+
+def sign_moments(u: float) -> tuple[float, float, float]:
+    """(m1, m2, m3) = (E[Z F], E[F^2], E[Z^2 F^2]) at damping ``u``, F = Z / (|Z| + u)."""
+    if u == 0:
+        return math.sqrt(2 / math.pi), 1.0, 1.0
+    return (_moment(lambda z, v: z * z / (z + v), u), _moment(lambda z, v: (z / (z + v)) ** 2, u),
+            _moment(lambda z, v: z ** 4 / (z + v) ** 2, u))
 
 
 class Onsets(NamedTuple):
@@ -96,12 +105,8 @@ class SignAction:
 
     @cached_property
     def moments(self) -> tuple[float, float, float]:
-        """(m1, m2, m3) = (E[Z F], E[F^2], E[Z^2 F^2])."""
-        if self.damping == 0:
-            return math.sqrt(2 / math.pi), 1.0, 1.0
-        return (_moment(lambda z, u: z * z / (z + u), self.damping),
-                _moment(lambda z, u: (z / (z + u)) ** 2, self.damping),
-                _moment(lambda z, u: z ** 4 / (z + u) ** 2, self.damping))
+        """`sign_moments` at its damping."""
+        return sign_moments(self.damping)
 
     @property
     def coherent(self) -> float:
@@ -365,7 +370,8 @@ def _declared(c: Crossover, law, fan_in: BaseCount) -> tuple[Crossover, ...]:
     base = tuple(BaseCount(law.reads, f"{c.tensor}'s {law.what}", b.size, upper.count) if b.input == law.reads else b
                  for b in c.base)
     first = replace(c, base=base, crossover=high, constant=Fraction(upper.constant), conservative=low != high,
-                    under=tuple(dict.fromkeys(c.under + law.stated)), regime="step one", span=(low, high))
+                    under=tuple(dict.fromkeys(c.under + law.stated)), regime="step one", span=(low, high),
+                    damping=law.damping)
     return first, replace(c, regime="past step one")
 
 

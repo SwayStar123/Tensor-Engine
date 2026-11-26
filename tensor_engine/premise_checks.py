@@ -30,7 +30,7 @@ from .copies import computed
 from .errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
 from .effective_positions import SIGN_RESPONSE
 from .filter_transforms import ADEMAMIX_SLOW_BOUND
-from .finite_width import DECLARED_DAMPING, damping_of
+from .finite_width import DECLARED_DAMPING, MOMENT_PRECISION, sign_moments
 from .frontend import REGULAR_PARAMETER_MAP
 from .graph import AVERAGED, Dim, Graph, Op
 from .input_set import further_uses
@@ -2998,6 +2998,12 @@ def _scatter_grams(found: GradientPass, op) -> tuple[list[np.ndarray], int] | st
     return (grams, most) if grams else "its copies' gradients are zero at every execution read"
 
 
+def scatter_bounds(grams: Sequence, most: int) -> tuple[float, float]:
+    """The negated `copy_excess`'s bounds over one seed's ``grams`` at a table's largest multiplicity ``most``: each
+    execution's scatter ratio lies in [0, most] (Cauchy-Schwarz)."""
+    return (1.0 - most) * len(grams), float(len(grams))
+
+
 @checks(REPEATED_SELECTION.check)
 def selection_noncancellation(model: ShippedModel | UserModule, *, seeds: int = MEAN_SEEDS,
                               first_seed: int = 0) -> CheckReading:
@@ -3028,8 +3034,7 @@ def selection_noncancellation(model: ShippedModel | UserModule, *, seeds: int = 
                 unmeasured.setdefault(op.output.name, reading)
             else:
                 found_grams[op].append(reading)
-    tests = {op.output.name: mean_test([-copy_excess(g) for g, _ in found], [((1.0 - r) * len(g), float(len(g)))
-                                                                         for g, r in found],
+    tests = {op.output.name: mean_test([-copy_excess(g) for g, _ in found], [scatter_bounds(g, r) for g, r in found],
                                        [(1 - 1 / ALTERNATIVE) * len(g) for g, _ in found], 1)
              for op, found in found_grams.items() if found}
     margins, inconclusive = _tested(tests)
@@ -3532,10 +3537,9 @@ def _batched(t, x: torch.Tensor) -> torch.Tensor | str:
 
 
 def half_cosine(cotangents: Sequence[torch.Tensor], inputs: Sequence[torch.Tensor]) -> float | None:
-    """<G_1, G_2> / (||G_1|| ||G_2||) pooled over executions, G_h = sum_u d_u x_u^T over the uses of half h of the
-    examples (each (examples, uses, features)): halves independent given the init, so <G_1, G_2> has mean
-    ||E[d x^T]||^2 times their uses, 0 exactly where the cotangents are independent of sign-symmetric inputs (flipping
-    one half's inputs negates it), raised by the mean a dependence gives the gradient; None where a half's is zero."""
+    """<G_1, G_2> / (||G_1|| ||G_2||) pooled over executions, G_h = sum_u d_u x_u^T over half h of the examples (each
+    (examples, uses, features)): mean 0 where the cotangents are independent of sign-symmetric inputs (flipping one
+    half's inputs negates it), raised by a mean gradient; None where a half's is zero."""
     inner = first = second = 0.0
     for d, x in zip(cotangents, inputs):
         half = len(x) // 2
@@ -3572,14 +3576,11 @@ def _sign_reads(found: GradientPass, op) -> tuple[list, list, torch.Tensor] | st
 
 @checks(SIGN_RESPONSE)
 def sign_response(model: ShippedModel | UserModule, *, seeds: int = MEAN_SEEDS, first_seed: int = 0) -> CheckReading:
-    """`effective_positions.SIGN_LAW` and `finite_width.FIRST_STEP_SIGN_LAW` checked at init on declared data: per read
-    stating them (`crossover_premises`), its input rows over its first `LAW_SEEDS` seeds read, deduplicated (a lookup's
-    repeated ids read one row of its table), against i.i.d. Gaussian coordinates by the `SCALE_FREE` statistics
-    (`law_test`: the law reads the input in units of its own mean square), and each seed with distinct data one
-    independent unit of `half_cosine`, against seeds of mean at most 0 (`mean_test`, one-sided, within [-1, 1];
-    alternative: each half's gradient square `ALTERNATIVE` times its mean-free part's): one family over the sites'
-    tests, margin p / level. The cotangents' law is the data's and the loss's: read only where inputs and targets are
-    declared data and the loss is the user's (`model.surrogate`)."""
+    """`effective_positions.SIGN_LAW` and `finite_width.FIRST_STEP_SIGN_LAW` checked at init on declared data and loss
+    (`model.surrogate`): per read stating them, its distinct input rows over `LAW_SEEDS` seeds by the `SCALE_FREE`
+    `law_test`s, and per seed with distinct data its `half_cosine` against mean at most 0 (`mean_test`, one-sided,
+    within `COSINE`; alternative: a mean gradient's square (`ALTERNATIVE` - 1) times the rest's): one family, margin
+    p / level."""
     if seeds < 1:
         raise ValueError(f"sign_response reads the gradients of at least 1 seed, not {seeds}")
     d = model.derivation
@@ -3609,7 +3610,7 @@ def sign_response(model: ShippedModel | UserModule, *, seeds: int = MEAN_SEEDS, 
             unmeasured.setdefault(name, "no seed's two half-batches both carry a gradient: no cross moment is read")
     tests = {(name, s): law_test(torch.unique(torch.cat(found), dim=0).numpy()[None, None], s)
              for name, found in rows.items() if found for s in SCALE_FREE}
-    tests |= {(name, "cross"): mean_test(found, [(-1.0, 1.0)] * len(found), [1 - 1 / ALTERNATIVE] * len(found), 1)
+    tests |= {(name, "cross"): mean_test(found, [COSINE] * len(found), [1 - 1 / ALTERNATIVE] * len(found), 1)
               for name, found in cosines.items() if found}
     keys = {name: [key for key in tests if key[0] == name] for name in premises}
     margins, inconclusive, reads = _by_site(*_tested(tests), keys, {key: test.units for key, test in tests.items()})
@@ -3617,86 +3618,85 @@ def sign_response(model: ShippedModel | UserModule, *, seeds: int = MEAN_SEEDS, 
                         reads=reads)
 
 
-class RowScaleTest(NamedTuple):
-    """Rows' sums of squares ``values`` in units of their declared variance, each over ``entries`` i.i.d. Gaussian
-    entries under the declaration (chi^2 with that many degrees): each row's two-sided chi^2 p-value, Bonferroni over
-    the rows (exact whatever their dependence). Its alternative: independent rows at `ALTERNATIVE` times the declared
-    variance."""
-    values: tuple
-    entries: tuple
-
-    @property
-    def units(self) -> int:
-        return len(self.values)
-
-    def p_value(self, level: float) -> float:
-        v, n = np.asarray(self.values), np.asarray(self.entries)
-        rows = 2 * np.minimum(stats.chi2.cdf(v, n), stats.chi2.sf(v, n))
-        return float(min(1.0, rows.min() * len(rows)))
-
-    def power(self, level: float) -> float:
-        n = np.asarray(self.entries)
-        tail = level / (2 * len(n))
-        low, high = stats.chi2.ppf(tail, n), stats.chi2.isf(tail, n)
-        rows = stats.chi2.cdf(low / ALTERNATIVE, n) + stats.chi2.sf(high / ALTERNATIVE, n)
-        return float(1 - np.prod(1 - rows))
+def _mean_square(copies) -> tuple[float, float] | str:
+    """(the mean square of the moving rows' entries of ``copies``' first-step gradients, as their transform reads them
+    (`_step_reads`: the loss gradient plus, under coupled L2, the decay times the weight; a member's out rows), their
+    group's eps), or why none is read."""
+    squares = entries = 0.0
+    eps = None
+    for copy in copies:
+        read = _step_reads(copy)
+        if isinstance(read, str):
+            return read
+        members, rows = EngineOptimizer.members(copy.group, copy.before)
+        g = read[0].double().reshape(members * rows, -1)
+        moving = g[g.any(1)]
+        squares, entries = squares + float(moving.square().sum()), entries + moving.numel()
+        eps = copy.group.get("eps") or 0.0
+    return (squares / entries, eps) if entries else "its gradient is zero: no row to read"
 
 
-def _damped_rows(copy: Stepped, u: float) -> tuple[np.ndarray, int] | bool | str:
-    """Per moving row of ``copy``'s first-step gradient (`_step_reads`, a member's out rows), its sum of squares over
-    (eps / u)^2, and the entries of a row; where eps or u is zero, whether both are; or why none is read."""
-    read = _step_reads(copy)
-    if isinstance(read, str):
-        return read
-    eps = copy.group.get("eps") or 0.0
-    if eps == 0 or u == 0:
-        return eps == u
-    members, rows = EngineOptimizer.members(copy.group, copy.before)
-    g = read[0].double().reshape(members * rows, -1)
-    moving = g[g.any(1)]
-    if not len(moving):
-        return f"{copy.label}: its gradient is zero: no row to read"
-    return (moving.square().sum(1) * (u / eps) ** 2).numpy(), moving.shape[1]
+def sign_limit_margin(u: float) -> float:
+    """`finite_width.MOMENT_PRECISION` over the largest relative change of the law's moments from the sign limit's at
+    damping ``u`` (inf at u = 0): at least 1 where declaring u = 0 drops nothing the law resolves."""
+    change = max(abs(m / limit - 1) for m, limit in zip(sign_moments(u), sign_moments(0.0)))
+    return math.inf if change == 0 else MOMENT_PRECISION / change
 
 
 @checks(DECLARED_DAMPING)
-def declared_damping(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
-    """`finite_width.damping_premise` checked on the first step from init at the base build: per read stating it
-    (`crossover_premises`), its parameter's moving rows over its copies and seeds (`_damped_rows`) against one variance
-    (eps / u)^2 for every row, each row's entries Gaussian (the law's): its chi^2 band (`RowScaleTest`), one family over
-    the sites, margin p / level. A zero eps or u is read exactly: the declaration holds where both are zero. The
+def declared_damping(model: ShippedModel | UserModule, *, seeds: int = MEAN_SEEDS, first_seed: int = 0) -> CheckReading:
+    """`finite_width.damping_premise` checked on the first step from init at the base build: per read stating it, the
+    u its crossovers carry (`Crossover.damping`) and each seed's mean square m of its parameter's moving gradient
+    entries (`_mean_square`). For u > 0: u^2 m / eps^2 - 1 against seeds of mean at most 0 (`mean_test`, one-sided,
+    within `EXCESS_OVER_ONE`; alternative: m `ALTERNATIVE` times (eps / u)^2), margin p / level. For u = 0 (the sign
+    limit), each seed's `sign_limit_margin` at eps / sqrt(m). A zero eps is read exactly: u must be zero too. The
     gradient's law is the data's and the loss's: read only where inputs and targets are declared data and the loss is
     the user's (`model.surrogate`)."""
     if seeds < 1:
         raise ValueError(f"declared_damping reads the step of at least 1 seed, not {seeds}")
     d = model.derivation
     premises = crossover_premises(d, DECLARED_DAMPING)
-    params = {op.output.name: op.param.name for op in d.graph.ops if op.output.name in premises}
+    dampings = {name: sorted({c.damping for found in d.crossovers.values() for c in found
+                              if c.tensor == name and c.damping is not None}) for name in premises}
+    params = {op.output.name: op.param.name for op in d.graph.ops if op.output.name in premises and op.param}
     why = "inputs and targets are not declared data" if not model.inputs_are_data else model.surrogate()
     unmeasured = dict.fromkeys(premises, why) if why is not None else {}
+    for name, found in dampings.items():
+        if name not in params:
+            unmeasured.setdefault(name, "it reads no parameter: no step to read")
+        elif len(found) != 1:
+            unmeasured.setdefault(name, f"its crossovers are declared at dampings {found}: no one u to read")
     read = [name for name in premises if name not in unmeasured]
-    rows: dict[str, list] = {name: [] for name in read}
-    zeros: dict[str, list[bool]] = {name: [] for name in read}
+    squares: dict[str, list[float]] = {name: [] for name in read}
+    exact: dict[str, list[float]] = {name: [] for name in read}
+    undamped: dict[str, int] = dict.fromkeys(read, 0)      # seeds read at eps = 0
     for seed in _seeds(first_seed, seeds, read):
         stepped = model.step(sorted({params[name] for name in read}), seed)
         for name in read:
-            u = damping_of(next(s for s in premises[name] if s.check == DECLARED_DAMPING))
-            copies = stepped[params[name]]
-            for found in [copies] if isinstance(copies, str) else [_damped_rows(c, u) for c in copies] or [NO_COPY]:
-                if isinstance(found, str):
-                    unmeasured.setdefault(name, found)
-                elif isinstance(found, bool):
-                    zeros[name].append(found)
-                else:
-                    rows[name].append(found)
-    tests = {name: RowScaleTest(tuple(np.concatenate([v for v, _ in found])),
-                                tuple(n for v, n in found for _ in v)) for name, found in rows.items() if found}
+            (u,), copies = dampings[name], stepped[params[name]]
+            if isinstance(copies, str) or not copies:
+                unmeasured.setdefault(name, copies or NO_COPY)
+                continue
+            found = _mean_square(copies)
+            if isinstance(found, str):
+                unmeasured.setdefault(name, found)
+                continue
+            square, eps = found
+            if eps == 0:
+                undamped[name] += 1
+                exact[name].append(math.inf if u == 0 else 0.0)
+            elif u == 0:
+                exact[name].append(sign_limit_margin(eps / math.sqrt(square)))
+            else:
+                squares[name].append(u * u * square / eps ** 2 - 1)
+    tests = {name: mean_test(found, [EXCESS_OVER_ONE] * len(found), [ALTERNATIVE - 1] * len(found), 1)
+             for name, found in squares.items() if found}
     margins, inconclusive = _tested(tests)
-    refuted = {name: (0.0,) for name, found in zeros.items() if found and not all(found)}
-    return CheckReading(DECLARED_DAMPING, premises, {name: (m,) for name, m in margins.items()} | refuted, unmeasured,
-                        failures={name: "eps or the declared u is zero and the other is not" for name in refuted},
-                        tested=True, inconclusive=inconclusive,
+    held = {name: "eps and the declared u are both zero: no row is damped" for name, found in exact.items()
+            if found and undamped[name] == len(found) and dampings[name] == [0.0]}
+    return CheckReading(DECLARED_DAMPING, premises, {name: (m,) for name, m in margins.items()} | {
+                            name: tuple(found) for name, found in exact.items() if found and name not in held},
+                        unmeasured, tested=bool(tests), inconclusive=inconclusive,
                         reads={name: test.units for name, test in tests.items()} | {
-                            name: len(zeros[name]) for name in refuted},
-                        derived={name: "eps and the declared u are both zero: no row is damped"
-                                 for name, found in zeros.items() if found and all(found) and name not in tests})
+                            name: len(found) for name, found in exact.items() if found and name not in held},
+                        derived=held)

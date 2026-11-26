@@ -60,8 +60,8 @@ import numpy as np
 from scipy.special import gammaln
 
 from . import constants
-from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, GAUSSIAN_INPUTS, USE_TRACE_ROUNDING,
-                          DataLaw, SpectralProbe, Stated, Unverifiable, beside)
+from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, GAUSSIAN_INPUTS, POOLED_ROWS,
+                          USE_TRACE_ROUNDING, DataLaw, SpectralProbe, Stated, Unverifiable, beside)
 from . import init_law, measurable
 from .along import INDEPENDENT, Along, structured
 from .exponents import ONE, Mono
@@ -1454,8 +1454,8 @@ class StepConstants:
                               unverifiable=Unverifiable.UNSAMPLED)
             return Stated("dense input law", f"{name}: independent zero-mean Gaussian coordinates; {moments}. On "
                           "declared data at the base build, its sampled batches are not rejected against it (their "
-                          "RMS, features' second moments, mean absolute value, kurtosis and sums over positions)",
-                          check=GAUSSIAN_INPUTS, remainder=DENSE_INPUT_LAW_BEYOND_SAMPLE)
+                          "RMS, features' second moments, mean absolute value, kurtosis and sums over positions); "
+                          + POOLED_ROWS, check=GAUSSIAN_INPUTS, remainder=DENSE_INPUT_LAW_BEYOND_SAMPLE)
         return {name: input_statement(name, law) for name, law in self.input_laws.items()}
 
     @property
