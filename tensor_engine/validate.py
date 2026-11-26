@@ -1004,7 +1004,7 @@ def first_step_reads_counts(optimizer, r) -> bool:
 def _open_at_base(opened: dict[tuple[str, str], str]) -> Callable:
     """`torch_bridge.param_groups`' ``moving``: a coefficient whose branches move apart (`OpenBranchConstants`)
     executes at its base value, recorded in ``opened`` by (class, coefficient) so the rows it reaches are unread."""
-    def moving(value, ratios, what: str):
+    def moving(value, ratios, what: str) -> Mono:
         try:
             return joint(value, ratios, what)
         except OpenBranchConstants as error:
