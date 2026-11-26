@@ -204,11 +204,17 @@ def test_target_center_is_architecture_specific():
     for arch, slope in (("llama", 0.5), ("deepseek", -0.5)):
         for k, width in enumerate(sweep.PROTOCOL["widths"]):
             optimum = sweep.PROTOCOL["centres"][arch]["sp"] + slope * min(k, 2)
-            for config in sweep.phase_configs("small", "W", "grid", []):
-                if (config["arch"], config["arm"], config["width"]) == (arch, "sp", width):
-                    config["name"] = sweep.run_name(config)
-                    rows.append({**config, "config": config, "val_loss": (config["log2_lr"] - optimum) ** 2,
-                                 "finished": True, "nonembedding_params": width * width})
+
+            def run(config, optimum=optimum, width=width):
+                config = {**config, "name": sweep.run_name(config)}
+                return {**config, "config": config, "val_loss": (config["log2_lr"] - optimum) ** 2, "finished": True,
+                        "nonembedding_params": width * width}
+
+            curve = [c for c in sweep.phase_configs("small", "W", "grid", [])
+                     if (c["arch"], c["arm"], c["width"]) == (arch, "sp", width)]
+            rows += [run(c) for c in curve]
+            rows += [run({**curve[0], "log2_lr": lr, "seed": seed})    # the seeds phase's follow-ups
+                     for lr, seed in sweep.follow_points(rows, "W", arch, "sp", width=width)]
     assert sweep.target_sp_center(rows, "llama", 2**20) > sweep.target_sp_center(rows, "deepseek", 2**20)
 
 
@@ -1184,20 +1190,15 @@ def test_exact_llama_grid_and_target_matrices(tmp_path, variant, dw, target):
     }
     assert actual == expected
     results = []
+    w_loss = lambda config: (config["log2_lr"] + 10 + 0.5 * math.log2(config["width"] / 256)) ** 2
     for arch in ("llama", "deepseek"):
         depth = 8 if arch == "llama" else 2
         for width in (256, 512, 1024, 2048):
             for lr in (-12.5, -12, *sweep.stage_grid("W", arch, "sp")):    # the grid, and d2048's low extension
                 config = sweep.base_config(variant, "W", arch, "sp", width, depth, lr, 1)
                 config["name"] = sweep.run_name(config)
-                results.append(
-                    {
-                        **config,
-                        "val_loss": (lr + 10 + 0.5 * math.log2(width / 256)) ** 2,
-                        "nonembedding_params": width * width,
-                        "finished": True,
-                    }
-                )
+                results.append({**config, "val_loss": w_loss(config), "nonembedding_params": width * width,
+                                "finished": True})
         for arm, best in (("sp", -10), ("mup", -10), ("engine", -8)):
             for lr in (best + 0.5 * i for i in range(-4, 5)):    # P's seed-1 grid, the first look's seeds at its best ± 1 (the spread)
                 for seed in SEEDS if abs(lr - best) <= 0.5 else (1,):
@@ -1207,6 +1208,9 @@ def test_exact_llama_grid_and_target_matrices(tmp_path, variant, dw, target):
                     results.append({**config, "val_loss": loss, "finished": True})
     for row in results:
         _write_run(tmp_path, row)
+    for config in sweep.generate(variant, "W", "seeds", tmp_path / "runs"):    # W SP's follow-ups
+        _write_run(tmp_path, {**config, "val_loss": w_loss(config), "nonembedding_params": config["width"] ** 2,
+                              "finished": True})
     target_rows = [
         r
         for r in sweep.generate(variant, "T", "target", tmp_path / "runs")

@@ -315,13 +315,15 @@ def test_xtarget_refuses_when_no_transfer_qualifies(tmp_path, proxy):
 
 
 def _proxy_and_width_landscapes(tmp_path):
-    """W and P's grids, and P's seeds 2 and 3 and first look with a seed spread: everything the target phase derives from."""
+    """W and P's grids, W SP's follow-ups, P's seeds 2 and 3 and first look with a seed spread: everything the target
+    phase derives from."""
     for stage in ("W", "P"):
         _finish(tmp_path, sweep.generate("small", stage, "grid", tmp_path / "runs"))
     _finish(tmp_path, sweep.generate("small", "P", "seeds", tmp_path / "runs"), jitter=0.01)
     _finish(tmp_path, due_looks("small", "P", tmp_path / "runs"), jitter=0.01)
     for config in sweep.generate("small", "P", "grid", tmp_path / "runs"):    # seed 1 sits at -jitter at its own points too
         _finish(tmp_path, [config], jitter=0.01)
+    _finish(tmp_path, [c for c in sweep.generate("small", "W", "seeds", tmp_path / "runs") if c["arm"] == "sp"])
 
 
 def test_target_sp_followup_adds_the_best_point_seeds_up_to_the_derived_count(tmp_path):
@@ -406,25 +408,30 @@ def test_the_target_phase_is_not_generated_without_a_seed_count(tmp_path, monkey
 def test_target_sp_center_skips_a_diverged_w_edge(tmp_path):
     configs = sweep.generate("small", "W", "grid", tmp_path / "runs")
     _finish(tmp_path, configs)
+    _finish(tmp_path, [c for c in sweep.generate("small", "W", "seeds", tmp_path / "runs") if c["arm"] == "sp"])
     rows = sweep._results(tmp_path / "runs")
     clean = sweep.target_sp_center(rows, "llama", 2**28)
     _diverge(tmp_path, [curve[-1] for curve in _curves(configs) if curve[0]["arm"] == "sp"])
     assert sweep.target_sp_center(sweep._results(tmp_path / "runs"), "llama", 2**28) == clean    # the parabola uses only the optimum's neighbours
 
 
-def _w_sp(seed_1, seeds_2_3):
-    """Registered W SP curves at every width: seed 1's losses {lr: loss} (its grid, and an extension where given), seeds
-    2 and 3 at the given {lr: loss}."""
+def _w_sp(seed_1, others=None):
+    """Registered W SP curves at every width: seed 1's losses {lr: loss} (its grid, and an extension where given), and
+    unless ``others`` is None every follow-up point the seeds phase registers from them (`sweep.follow_points`), at
+    ``others``' loss for its lr, else seed 1's."""
     rows = []
+
+    def run(config, loss):
+        config = {**config, "name": sweep.run_name(config)}
+        return {**config, "config": config, "val_loss": loss, "finished": True, "nonembedding_params": config["width"] ** 2}
+
     for template in sweep.phase_configs("small", "W", "grid", []):
         if (template["arch"], template["arm"]) != ("llama", "sp") or template["log2_lr"] != -10.0:
             continue
-        for seed, losses in ((1, seed_1), (2, seeds_2_3), (3, seeds_2_3)):
-            for lr, loss in losses.items():
-                config = {**template, "log2_lr": lr, "seed": seed}
-                config["name"] = sweep.run_name(config)
-                rows.append({**config, "config": config, "val_loss": loss, "finished": True,
-                             "nonembedding_params": config["width"] ** 2})
+        rows += [run({**template, "log2_lr": lr, "seed": 1}, loss) for lr, loss in seed_1.items()]
+        if others is not None:
+            points = sweep.follow_points(rows, "W", "llama", "sp", width=template["width"])
+            rows += [run({**template, "log2_lr": lr, "seed": seed}, others.get(lr, seed_1[lr])) for lr, seed in points]
     return rows
 
 
@@ -439,10 +446,12 @@ def test_target_sp_center_requires_the_seed_1_best_and_the_seed_averaged_minimum
     with pytest.raises(ValueError, match="lacks a finite interior optimum"):    # seeds 2 and 3 move the averaged minimum to the edge
         sweep.target_sp_center(_w_sp(low, {-11.5: 0.1, -11.0: 1.0, -10.5: 1.1}), "llama", 2**20)
     falling = {**dict(zip(GRID, (1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6))), -12.5: 0.8, -12.0: 0.9}    # extended, still an edge
+    with pytest.raises(ValueError, match="a registered follow-up point has no terminal run"):    # no follow-up in
+        sweep.target_sp_center(_w_sp(falling), "llama", 2**20)
     with pytest.raises(ValueError, match="lacks a finite interior optimum"):
         sweep.target_sp_center(_w_sp(falling, {}), "llama", 2**20)
     with pytest.raises(ValueError, match="seed 1's registered points are not all terminal"):    # the extension not run
-        sweep.target_sp_center(_w_sp({lr: loss for lr, loss in falling.items() if lr in GRID}, {}), "llama", 2**20)
+        sweep.target_sp_center(_w_sp({lr: loss for lr, loss in falling.items() if lr in GRID}), "llama", 2**20)
     with pytest.raises(ValueError, match="lacks a finite interior optimum"):    # a diverged neighbour of the seed-1 best
         sweep.target_sp_center(_w_sp(seed_1, {-10.5: None, -10.0: 1.0, -9.5: 1.1}), "llama", 2**20)
 

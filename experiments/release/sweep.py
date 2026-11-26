@@ -588,20 +588,24 @@ def look_points(walks, rows, stage, arch, arm, look, **coordinates):
         block = {lr for lr, _ in follow_points(rows, stage, arch, arm, **coordinates)}
         return {(lr, seed) for lr in block for seed in w_look_seeds(walks, rows, arch, look)}
     if (stage, arm) == ("P", "engine"):
-        try:
-            walked = analyze.kappa_walk(rows, arch)
-            lrs = analyze.anchor(rows, arch, "engine")[0] if max(walked.due or 0, walked.last) >= look else []
-        except ValueError:    # no anchor (seed 1's best an edge, a duplicate): κ registers nothing; gate 2.5 judges it
-            return set()
+        walked = analyze.kappa_walk(rows, arch)
+        lrs = analyze.anchor(rows, arch, "engine")[0] if max(walked.due or 0, walked.last) >= look else []
         return {(lr, seed) for lr in lrs for seed in kappa_seeds(look)}
     return set()
 
 
 def registered_points(rows, stage, arch, arm, **coordinates):
-    """Every follow-up point a curve registers at the looks reached so far (`look_points`)."""
+    """Every follow-up point a curve registers at the looks reached so far (`look_points`; ValueError while look 0's
+    are undetermined). A later look that cannot derive its points (κ without an anchor: its phase fails with the
+    reason) adds none, so the curve is judged on the points it has."""
     walks = {}
-    return set().union(*(look_points(walks, rows, stage, arch, arm, look, **coordinates)
-                         for look in range(LOOKS.get(stage, 1))))
+    points = look_points(walks, rows, stage, arch, arm, 0, **coordinates)
+    for look in range(1, LOOKS.get(stage, 1)):
+        try:
+            points |= look_points(walks, rows, stage, arch, arm, look, **coordinates)
+        except ValueError:
+            continue
+    return points
 
 
 def in_variant(variant, row):
