@@ -421,16 +421,19 @@ def test_module_conformance_measures_the_declared_reduction():
 
 
 def test_a_module_backward_reads_its_declared_objective_and_the_probe_only_where_none_is():
-    """`UserModule.gradients` (`_ModuleRecorder.loss`): under the declared cross-entropy the boundary's gradient rows
-    sum to zero over the classes, so a uniform shift of the logits gets none and the readout's gradient sums to zero
-    over its outputs; with no law declared, the stated probe (the outputs' sum) is not centred."""
-    for objective, centred in ((CROSS_ENTROPY, True), (Objective(None, "sum", "mean", "mean"), False)):
+    """`UserModule.gradients` (`_ModuleRecorder.loss`): under the declared cross-entropy, and under the stated probe
+    with no law declared (`validate._cotangent`, class-centred), the boundary's gradient rows sum to zero over the
+    classes, so the readout's gradient sums to zero over its outputs; the two read different gradients."""
+    grads = []
+    for objective in (CROSS_ENTROPY, Objective(None, "sum", "mean", "mean")):
         traced, derivation, rules = _derived(_Regressor, objective=objective, optimizer=ADAM)
         found = validate.UserModule(_Regressor, _Regressor.example, traced, derivation, rules).gradients(
             [], ["fc2.weight"], 0)
         ((_, weight),) = found.stored["fc2.weight"]
         outputs = weight.grad.sum(0)
-        assert (outputs.abs().max() < 1e-6 * weight.grad.abs().max()) == centred, outputs
+        assert outputs.abs().max() < 1e-6 * weight.grad.abs().max(), outputs
+        grads.append(weight.grad)
+    assert not torch.allclose(*grads), grads
 
 
 def test_module_conformance_steps_on_the_declared_objective(monkeypatch):
