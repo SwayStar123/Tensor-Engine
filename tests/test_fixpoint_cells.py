@@ -149,7 +149,8 @@ def test_stopping_at_the_cell_that_decides_changes_nothing(edges, monkeypatch):
     jump exits off, values by the per-cell rule): with y, a +oo cell runs the check at y = 0, then refuses, and a jump
     refuses when no cell is +oo (every group with a piece of slope below 1 or slope 1 and constant 0); without, the
     first +oo cell diverges. Some draws stop at a +oo cell; with a jump, the others stop at one met on the simplex's
-    edges before any cell is found (`_Cells.jumps_on_edges`), or with that off, at one met among the cells."""
+    edges before any cell is found (`_Cells.jumps_on_edges`), or at one met among the cells (every jump with that off;
+    with it on, those on no edge)."""
     if not edges:
         monkeypatch.setattr(_Cells, "jumps_on_edges", lambda self, value: False)
     stops = set()
@@ -174,8 +175,10 @@ def test_stopping_at_the_cell_that_decides_changes_nothing(edges, monkeypatch):
         if read_early == 0:
             stops.add("edge")
             assert cells.jump(values) is not None and None not in values
-        elif read_early < len(cells.signs):
-            stops.add("+oo" if None in values[:read_early] else "jump")
+        elif None in values[:read_early]:
+            stops.add("+oo")
+        elif early[0][0] == "_Parametric":     # a jump among the cells (some draws: none on an edge)
+            stops.add("jump")
         parameter = "y" in cells.axes
         if parameter and (None in values or cells.jump(values)):     # master reads the equation at y = 0
             least = []
@@ -193,4 +196,4 @@ def test_stopping_at_the_cell_that_decides_changes_nothing(edges, monkeypatch):
             full.setattr(_Cells, "jumps_at", lambda self, values: False)
             full.setattr(_Cells, "jumps_on_edges", lambda self, value: False)
             assert early == _outcome(lambda: fixpoint._by_cells("x", scale, frozenset({"x", "y"}), []))
-    assert stops == {"+oo", "edge" if edges else "jump"}
+    assert stops == ({"+oo", "edge", "jump"} if edges else {"+oo", "jump"})

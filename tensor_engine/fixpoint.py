@@ -308,7 +308,7 @@ def _by_cells(v: str, scale: Scale, variables: frozenset[str], eliminated: list[
     parameters = sorted(w for w in variables - {v} if w in axes)
     # each group with a piece holding every v above its threshold (a < 1) or every v (a = 1, c = 0): no cell is +oo
     finite = all(any(a < 1 or (a == 1 and c == ONE) for a, c in g) for g in groups)
-    # with parameters and no +oo cell any jump decides, wherever it is: one met on the simplex's edges skips the cells
+    # with parameters and no +oo cell, an edge's jump decides (the module docstring)
     jumped = bool(parameters) and finite and cells.jumps_on_edges(value)
     values = []     # the cells in order, up to one that decides: a +oo, or a jump with parameters and no +oo cell
     while not jumped and cells.more():
@@ -522,18 +522,13 @@ class _Cells:
                     yield from walk(node[t], depth + 1)
         return walk(self._trie, 0)
 
-    def _differ(self, values: list, cell: int, face: int) -> bool:
-        """Whether the cells' ``values`` differ on the face ``face`` of ``cell``."""
-        return self._differs(values[cell], values[face], self.signs[face])
-
-    def _differs(self, value: Mono, at_face: Mono, face: tuple[int, ...]) -> bool:
+    def _differ(self, value: Mono, at_face: Mono, face: tuple[int, ...]) -> bool:
         """Whether a cell's ``value`` differs from its face ``face``'s value ``at_face`` on that face."""
         return value != at_face and bool(self.sign(face, value - at_face))
 
     def jumps_on_edges(self, value) -> bool:
-        """Whether ``value`` (a sign -> its finite value) jumps between a cell and a face of it met along an edge of the
-        simplex: its points and the open pieces between them are cells, each piece holding its two ends as faces (then
-        `jump` finds a jump among all cells: no LP decides it, no cell need be found)."""
+        """Whether ``value`` (a sign -> its value, never None there) jumps between a cell and a face of it on an edge
+        of the simplex: the edge's points and the open pieces between them are cells, each piece holding its ends."""
         n = len(self.axes)
         for i in range(n):
             for j in range(i + 1, n):
@@ -543,8 +538,10 @@ class _Cells:
                 points = [self._edge_sign(i, j, t) for t in ts]
                 for k, (low, high) in enumerate(zip(ts, ts[1:])):
                     piece = self._edge_sign(i, j, (low + high) / 2)
-                    inside = value(piece)
-                    if any(self._differs(inside, value(face), face) for face in points[k:k + 2]):
+                    inside, ends = value(piece), [value(face) for face in points[k:k + 2]]
+                    if None in (inside, *ends):
+                        raise RuntimeError(f"a +oo cell on an edge: {piece} (`jumps_on_edges` reads finite values)")
+                    if any(self._differ(inside, end, face) for end, face in zip(ends, points[k:k + 2])):
                         return True
         return False
 
@@ -555,8 +552,8 @@ class _Cells:
     def jumps_at(self, values: list) -> bool:
         """Whether the values (finite) of the cells found differ on a face held by the last found or one of its."""
         last = len(values) - 1
-        return (any(self._differ(values, i, last) for i in self._holding(self.signs[last]))
-                or any(self._differ(values, last, j) for j in self._holding(self.signs[last], True)))
+        return (any(self._differ(values[i], values[last], self.signs[last]) for i in self._holding(self.signs[last]))
+                or any(self._differ(values[last], values[j], self.signs[j]) for j in self._holding(self.signs[last], True)))
 
     def jump(self, values: list) -> tuple[int, int] | None:
         """The first (a cell, a face of it) on which the cells' ``values`` (finite) differ, or None: continuity."""
@@ -565,7 +562,7 @@ class _Cells:
             for i in self._holding(face):
                 if best is not None and i >= best[0]:
                     break
-                if self._differ(values, i, j):
+                if self._differ(values[i], values[j], self.signs[j]):
                     best = i, j
                     break
         return best
