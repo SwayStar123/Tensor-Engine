@@ -250,6 +250,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     n^(-0.43 ± 0.02) against 0 (8 seeds, widths 64 .. 256); the derived sign-coherence crossover gives -0.30. The seven
     mHC alpha uses change like n^-0.40 .. n^-0.51 against 0: a small alpha_0 is a hypothesis, the amplitudes and the
     crossover's place are not derived. All eight cells are listed misses (`tests/known_misses.py`).
+  - **O22 First-step change after a zero-init branch (archfuzz, owner: PR 489's lead).** A readout's first change
+    reads its input at init (n^-1/2), not the grown branch's n^0 (measured -0.24); no first-step change reading is
+    derived (`TRANSIENT_PROPAGATION` orders are not bounds). Strict xfail on the one row (`test_conformance.py`).
+  - **O23 Crossovers between a change rule's alternatives (archfuzz, owner: PR 489's lead).** The ReLU MLP fixture's
+    up / down first-step changes measure -0.4 against 0: own-update and propagated terms cross at fixed counts near
+    10-60x the base width; no constant is derived. Strict xfails on the two rows (`test_archfuzz_fixtures.py`).
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
@@ -362,10 +368,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   (`experiments/archfuzz/fixtures.py`); findings 2026-11-25.
   - Each fixture lands as a passing test with its fix: 64ef9156 (post-norm and normalised-stream stacks along depth),
     1976ea9b (attention scores, GLU, zero first steps, the MHA KeyError, MHA / fused qkv rules); 3a058f61's five
-    are fixed but for two strict xfails (findings 2026-11-25 "Fuzzer buckets"):
-    - crossovers between a change rule's alternatives (own update vs propagated term) at fixed counts
-      (`test_archfuzz_fixtures.py`, the ReLU MLP's first-step changes);
-    - a readout's first step reads a zero-init branch's input at init (`test_conformance.py`, readout xfail).
+    are fixed but for O22 and O23 (findings 2026-11-25 "Fuzzer buckets").
   - A Linear as a kernel-1 Conv1d drops the "dense gradient support" assumptions from its stated list.
   - An lr referee (validate lead): the planted-lr control (`null.plant`) fires 7 / 19 at ±½; plug it in when it lands.
   - Switch `gate.measure` to `validate.verify` when #426 lands.

@@ -2300,9 +2300,11 @@ def test_a_decay_reaching_the_loss_only_through_a_zero_weight_is_a_structural_ze
     assert not any(zero(q, "W_out") for q in ("step", "own"))     # a zero weight's decay is not measured
 
 
+@copied
 def _grown_branch_checks() -> dict:
     """y = h + W_down relu(W_up h), h unit-L2 (coordinates n^-1/2), W_down zero at init, read out by W_out (archfuzz
-    "normalised-stream layer before a residual MLP"): its checks by (quantity, name)."""
+    "normalised-stream layer before a residual MLP"), measured at the referee's init gradient scale
+    (`gate.GRADIENT_SCALE`): its checks by (quantity, name)."""
     g = Graph()
     n = g.dim("n", width=1)
     h = g.norm(g.linear(g.input("x", g.dim("in")), n, "W_in"), "h", gain=False, kind="l2")
@@ -2310,23 +2312,25 @@ def _grown_branch_checks() -> dict:
     g.loss(g.linear(y, g.dim("out"), "W_out"))
     assert derive(g).forward["y"] == ONE        # W_down's grown branch
     return {(c.quantity, c.name): c for c in conformance(g, ADAM, "width", ratios=(2, 8, 32),
-                                                         base={"in": 32, "n": 32, "out": 32}, batch=1, seq=1, seeds=4)}
+                                                         base={"in": 32, "n": 32, "out": 32}, batch=1, seq=1, seeds=4,
+                                                         gradient_scale="init")}
 
 
 def test_a_forward_led_by_a_zero_init_weights_grown_part_is_compared_at_init():
     """The derived forward of y is W_down's grown branch, n^0; measured at init y = h, so the referee compares
-    `onset.init_reading`'s n^-1/2, and the readout's n^-1 below it, which the measurement attains."""
-    checks = [_grown_branch_checks()["forward", name] for name in ("y", "W_out")]
-    assert [c.engine for c in checks] == pytest.approx([-0.5, -1.0])
-    assert off(checks, MLP_SIZES) == []
-
-
-@pytest.mark.xfail(strict=True, reason="lead 3a058f61-fuzzer: the first step's readout gradient and change read the "
-                                       "readout's input at init (n^-1/2 below the grown branch's n^0); the referee "
-                                       "compares them with the steady exponents (measured 0.5 / 0.24 below)")
-def test_a_readout_of_a_zero_init_weights_grown_part_is_compared_at_its_first_step():
+    `onset.init_reading`'s n^-1/2, the readout's n^-1 below it, and the readout's gradient reading y at init (n^-1/2),
+    which the measurement attains."""
     checks = _grown_branch_checks()
-    assert off([checks["param", "W_out"], checks["delta", "W_out"]], MLP_SIZES) == []
+    rows = [checks[key] for key in (("forward", "y"), ("forward", "W_out"), ("param", "W_out"))]
+    assert [c.engine for c in rows] == pytest.approx([-0.5, -1.0, -0.5])
+    assert off(rows, MLP_SIZES) == []
+
+
+@pytest.mark.xfail(strict=True, reason="owner: lead of PR 489 (todo O22): the readout's first-step change reads its "
+                                       "input at init, n^-1/2 below the grown branch's n^0 (measured -0.24); no "
+                                       "first-step change reading is derived")
+def test_a_readout_of_a_zero_init_weights_grown_part_changes_as_derived_at_its_first_step():
+    assert off([_grown_branch_checks()["delta", "W_out"]], MLP_SIZES) == []
 
 
 @pytest.mark.parametrize("ratio", [2, 32])

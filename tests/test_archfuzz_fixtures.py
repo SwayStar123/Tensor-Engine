@@ -2,7 +2,9 @@
 minimal module now gets the outcome its fix derives."""
 import pytest
 
-from experiments.archfuzz import fixtures, metamorphic, shrink, synth
+from experiments.archfuzz import fixtures, gate, metamorphic, run, synth
+from tensor_engine import derive_for, parameterize
+from tests.cached import cache
 
 
 OPTIMIZERS = ("adam", "sgd", "muon")
@@ -51,14 +53,34 @@ def test_concat_then_linear_written_as_a_sum_derives_the_concats_rules():
     assert {name: o["kind"] for name, o in record["optimizers"].items()} == dict.fromkeys(OPTIMIZERS, "pass"), record
 
 
-@pytest.mark.xfail(strict=True, reason="no crossover is derived between a change rule's own-update and propagated "
-                                       "terms at fixed counts (lead 3a058f61, todo 'Architecture fuzzer')")
-def test_the_relu_mlp_with_a_fixed_hidden_width_passes_the_referee():
-    """The ReLU MLP fixture under Adam along width (referee seeds 0..). Its forward rows pass since the first pass reads
-    zero-init parameters at zero (`onset.init_reading`); the first-step changes of up and down still measure about
-    -0.4 against their (asymptotically right) 0: each is the larger of an own-update and a propagated term whose
-    constants, set by fixed counts, cross near 10-60x the base width, and no crossover between rule alternatives is
-    derived."""
-    fixture = _fixture("ReLU MLP on an un-normed residual, forward along width")
-    [outcome] = shrink.outcomes(synth.from_json(fixture.spec), fixture.optimizer, None, first_seed=0)
-    assert outcome["kind"] == "pass", outcome
+RELU_FIXTURE = "ReLU MLP on an un-normed residual, forward along width"
+# the rows the ReLU fixture's diagnosis covers: the first-step changes of its MLP's two linears
+RELU_DIAGNOSED = tuple(("width", "delta", f"blocks.0.layers.0.branch.0.{name}.weight") for name in ("up", "down"))
+
+
+@cache
+def _relu_findings() -> dict:
+    """The ReLU MLP fixture refereed under its optimizer along width (seeds 0..): each suspect's verdict by key."""
+    fixture = _fixture(RELU_FIXTURE)
+    _, (case, traced) = run.model(synth.from_json(fixture.spec))
+    optimizer = gate.OPTIMIZERS[fixture.optimizer]
+    derivation = derive_for(traced.graph, optimizer)
+    verdict = gate.referee(case, traced, derivation, parameterize(derivation, optimizer), optimizer, first_seed=0)
+    return {f.key: f.verdict for f in verdict.findings}
+
+
+def test_the_relu_mlp_with_a_fixed_hidden_width_passes_the_referee_but_its_diagnosed_rows():
+    """Its forward rows pass since the first pass reads zero-init parameters at zero (`onset.init_reading`); no row
+    but the diagnosed first-step changes misses."""
+    assert {key: v for key, v in _relu_findings().items()
+            if key not in RELU_DIAGNOSED and v in ("miss", "drifting")} == {}
+
+
+@pytest.mark.xfail(strict=True, reason="owner: lead of PR 489 (todo O23): no crossover is derived between a change "
+                                       "rule's own-update and propagated terms at fixed counts")
+@pytest.mark.parametrize("key", RELU_DIAGNOSED, ids=lambda key: key[2])
+def test_the_relu_mlps_first_step_change_passes_the_referee(key):
+    """The first-step changes of up and down measure about -0.4 against their (asymptotically right) 0: each is the
+    larger of an own-update and a propagated term whose constants, set by fixed counts, cross near 10-60x the base
+    width."""
+    assert _relu_findings().get(key, "pass") not in ("miss", "drifting")

@@ -13,8 +13,9 @@ The five unowned archfuzz buckets on train v44, over three referee seeds each:
   embed init is L^-1 and the derivation non-lazy.
 - Referee artefacts: first-pass rows were read with zero-init parameters at their grown size; a decay reaching the
   loss only through a zero-init weight was not a structural zero. Graph check: dropout masks followed memory order.
-- Open (strict xfails): first-step change rows whose own-update and propagated terms cross at fixed counts, and a
-  readout's first step behind a zero-init branch. Their exponents hold asymptotically.
+- Open (strict xfails, one per row): first-step change rows whose own-update and propagated terms cross at fixed
+  counts (O23), and a readout's first-step change behind a zero-init branch (O22). Their exponents hold
+  asymptotically. The readout's gradient conforms at the referee's init gradient scale.
 ## 2026-11-25 — Derived Monte Carlo bands: many hand tolerances were over-confident, some hid engine approximations
 
 Every Monte Carlo tolerance in the tests is now z(level, Bonferroni) x the statistic's standard error at the test's
