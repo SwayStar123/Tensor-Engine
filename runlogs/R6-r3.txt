@@ -1,0 +1,36 @@
+038e4b1da78ee4cc2592be1de17348abac343838
+Thu Nov 26 15:13:54 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [579 items]
+
+........................................................................ [ 12%]
+........................................................................ [ 24%]
+........................................................................ [ 37%]
+........................................................................ [ 49%]
+........................................................................ [ 62%]
+........................................................................ [ 74%]
+........................................................................ [ 87%]
+........................................................................ [ 99%]
+...                                                                      [100%]
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 1
+============================= slowest 10 durations =============================
+69.02s call     tests/test_fuzz_understate.py::test_the_hunt_confirms_exactly_the_known_under_statements_and_a_plant_adds_its_own
+47.56s setup    tests/test_fuzz_understate.py::test_a_hunt_writes_consistent_records_and_resumes
+21.00s call     tests/test_fuzz_understate.py::test_a_flagged_recipe_is_confirmed_minimised_and_reconfirmed_on_fresh_seeds
+16.20s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[deep_normalized_alpha_half-adam]
+16.10s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[deep_normalized_alpha_half-hyperp]
+15.64s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[deep_normalized_alpha_half-muon]
+15.62s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[deep_normalized_alpha_half-ngpt]
+15.48s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[deep_normalized_alpha_half-sgd]
+12.10s call     tests/test_exchange.py::test_the_certificate_drops_the_grid_models_statement_and_keeps_their_rules[deep_normalized_alpha_half-hyperp]
+11.75s call     tests/test_exchange.py::test_the_certificate_drops_the_grid_models_statement_and_keeps_their_rules[deep_normalized_alpha_half-ngpt]
+======================= 579 passed in 284.01s (0:04:44) ========================
+EXIT=0
+Thu Nov 26 15:18:41 UTC 2026
