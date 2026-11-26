@@ -49,7 +49,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Recurrence.lean`,
 each statement), no `Ops.*`."""
 from __future__ import annotations
 
-from ..assumptions import ATTAINED_GATE_CHANGE, ATTAINED_MEMORY_SUM, ATTAINED_SCAN_GRADIENT
+from ..assumptions import ATTAINED_GATE_CHANGE, ATTAINED_GATE_GRADIENT, ATTAINED_MEMORY_SUM, ATTAINED_SCAN_GRADIENT
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 
 AREA = "Recurrence"
@@ -666,7 +666,7 @@ _GROWN_TAPS = "a training statement: the accumulated tap updates aligned with th
 
 ATTAINS_ENTRIES: dict = {
     ('act', 'backward', 'act_backward', 0, 'bounded_decay: in0: g'):
-        'lower: act_bounded_decay_backward_lower',
+        f'conditional: act_bounded_decay_backward_lower given {ATTAINED_GATE_GRADIENT.name}',
     ('act', 'delta', 'act_lipschitz', 0, 'bounded_decay: dx0'):
         f'conditional: act_lipschitz given {ATTAINED_GATE_CHANGE.name}',
     ('act', 'forward', 'bounded_decay_forward', 0, 'bounded_decay: 1'):
@@ -856,6 +856,7 @@ ATTAINS_ENTRIES.update({(kind, direction, source, term, new): how
 
 # what the conditional rows rest on (`positivity.READINGS`)
 READINGS = {**{key: _READ_BY_CLAIM[key[2]] for key in ATTAINS_ENTRIES if key[2] in _READ_BY_CLAIM},
+            ('act', 'backward', 'act_backward', 0, 'bounded_decay: in0: g'): ATTAINED_GATE_GRADIENT,
             ('act', 'delta', 'act_lipschitz', 0, 'bounded_decay: dx0'): ATTAINED_GATE_CHANGE}
 
 # the claims, exported by name from `tensor_engine.claims`

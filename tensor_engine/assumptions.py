@@ -1955,6 +1955,14 @@ ATTAINED_GATE_CHANGE = Stated(
     "(act_bounded_decay_backward_lower's bound; mean value theorem)",
     consequence=("act_lipschitz",))
 
+ATTAINED_GATE_GRADIENT = Stated(
+    "attained gate gradient",
+    "a decay gate's input x has mean square at most 1 and its incoming gradient is independent of x, so its backward "
+    "reaches the [g] term (act_bounded_decay_backward_lower: E[g^2 phi'(x)^2] >= c (1 - E x^2 / 4) E g^2). The "
+    "BOUNDED_INPUT requirement fixes only x's exponent (<= 0), not this constant: an O(1) input on the gate's cap "
+    "(x <= -19, e.g. tanh(.) - 25) has phi' = 0 there and passes no gradient",
+    consequence=("act_bounded_decay_backward_lower",))
+
 ATTAINED_SCAN_GRADIENT = Stated(
     "attained scan gradient",
     "a delta rule's key, write-strength and decay gradients reach the larger of their write- and erasure-path "

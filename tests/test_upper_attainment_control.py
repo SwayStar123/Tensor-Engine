@@ -1,16 +1,19 @@
-"""Executed negative control for the upper-only guard (`attainment.Unattained`): relu6's backward entry is upper_only,
-and a frozen pretrained bias (`Graph.freeze`) that puts every pre-activation below 0 makes the gradient reaching the layer upstream vanish,
-far below the exponent the (two-sided) reading would predict. The engine must list those parameters as one-sided."""
+"""Executed negative controls for the attainment guard (`attainment.Unattained`): a frozen pretrained bias
+(`Graph.freeze`) that puts every pre-activation where the activation's derivative vanishes (relu6 below 0, the decay
+gate on its cap) kills the gradient reaching the layer upstream, far below the exponent a two-sided reading would
+predict. The engine must list those parameters as one-sided, or state the premise the attained reading rests on."""
 import numpy as np
 import torch
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize
+from tensor_engine.assumptions import ATTAINED_GATE_GRADIENT
 from tensor_engine.claims.attainment import attains_table
 from tensor_engine.torch_model import GraphModel, Shape
 from tests.slope_null import SETS, Mean, log_slope
 
 WIDTHS = (64, 256, 1024)
 SHIFT = -8.0            # P(N(0, O(1)) > 8) ~ 1e-15: relu6' vanishes on the input's whole support
+CAP_SHIFT = -25.0       # tanh(.) - 25 lies in [-26, -24], where the decay gate sits on its cap (x <= -19): phi' = 0
 
 
 def relu6_net() -> Graph:
@@ -18,6 +21,16 @@ def relu6_net() -> Graph:
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.bias(g.linear(g.input("x", d_in, encoding="dense"), n, "W"), "b", zero_init=False)
     g.loss(g.linear(g.act(h, "relu6", name="a"), d_out, "W_out"))
+    g.freeze("b", pretrained=True)
+    return g
+
+
+def capped_gate_net() -> Graph:
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    t = g.act(g.linear(g.input("x", d_in, encoding="dense"), n, "W"), "tanh", name="t")
+    h = g.bias(t, "b", zero_init=False)
+    g.loss(g.linear(g.act(h, "bounded_decay", name="a"), d_out, "W_out"))
     g.freeze("b", pretrained=True)
     return g
 
@@ -51,3 +64,17 @@ def test_the_engine_flags_the_gradients_a_vanishing_derivative_kills():
         measured = [log_slope(WIDTHS, [grad_rms(g, d, w, None, seed)[name] for w in WIDTHS]) for seed in range(SETS)]
         assert Mean.of(measured).conforms(log_slope(WIDTHS, predicted))
         assert all(killed[w][name] < 1e-6 * predicted[i] * reference[WIDTHS[0]][name] for i, w in enumerate(WIDTHS))
+
+
+def test_the_decay_gates_attained_backward_rests_on_a_stated_premise():
+    """An O(1) input on the gate's cap passes exactly no gradient to W, at every width: its [g] term is attained only
+    under `attained gate gradient` (E x^2 <= 1, gradient independent of x), which the derivation must state."""
+    g = capped_gate_net()
+    d = derive_for(g, ADAM)
+    assert attains_table()[("act", "backward", "act_backward", 0, "bounded_decay: in0: g")] == (
+        "conditional", f"act_bounded_decay_backward_lower given {ATTAINED_GATE_GRADIENT.name}")
+    assert "W" in d.unattained_grads[0] or ATTAINED_GATE_GRADIENT in d.stated
+    predicted = [d.grad["W"].value({"width": w / WIDTHS[0]}) for w in WIDTHS]
+    measured = [log_slope(WIDTHS, [grad_rms(g, d, w, None, seed)["W"] for w in WIDTHS]) for seed in range(SETS)]
+    assert Mean.of(measured).conforms(log_slope(WIDTHS, predicted))
+    assert all(grad_rms(g, d, w, CAP_SHIFT)["W"] == 0.0 for w in WIDTHS)

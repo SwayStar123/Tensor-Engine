@@ -265,7 +265,8 @@ ACT_LEAKY_RELU_CHANGE_LOWER = Claim(
 ACT_BOUNDED_DECAY_BACKWARD_LOWER = Claim(
     name="act_bounded_decay_backward_lower",
     bounds=Bounds.LOWER,
-    used_by="ATTAINS (act backward, bounded_decay: the [g] term of `act_backward` is attained for an input x <= 0)",
+    used_by="ATTAINS (act backward, bounded_decay: the [g] term of `act_backward` is attained given "
+             "`attained gate gradient`: E x^2 <= 1, gradient independent of x)",
     statement=("The executed decay gate's backward (`Ops.boundedDecayVjp`, torch autograd of min(exp(-5 sigmoid x), "
                "1 - 2^-24)) is dy * phi'(x), so (1) for an incoming gradient G independent of the pre-activation X, "
                "E[vjp(G, X)^2] = E[G^2] E[phi'(X)^2]; (2) pointwise phi'(x)^2 >= c (1 - x^2 / 4), c = 25 e^-10 / 121 "
