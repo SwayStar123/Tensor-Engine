@@ -8,6 +8,7 @@ import torch.nn.functional as F
 from torch import nn
 from torch.nn.utils import parametrize
 
+from tensor_engine import ADAM, derive_for
 from tensor_engine.errors import FrontendError
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.frontend import _canonical_rms_norms, _record, _symbolic_trace, trace
@@ -420,6 +421,18 @@ def test_a_norm_shape_read_off_the_traced_shape_is_its_trailing_axes(axes):
     assert read == norm(read=False) and [op[0] for op in read].count("norm") == 1
 
 
+def test_unflatten_sizes_read_off_a_traced_shape_split_features_as_written():
+    """``y.unflatten(-1, r.shape[-2:])`` traces as the sizes written out (it raised TypeError); position sizes refuse."""
+    def split(read):
+        def body(m, q, k):
+            r = k.unflatten(-1, (2, m.width // 2))
+            return (q.unflatten(-1, r.shape[-2:] if read else (2, m.width // 2)) * r).flatten(-2)
+        return _ops(_trace(body).graph)
+    assert split(read=True) == split(read=False)
+    with pytest.raises(FrontendError, match="unflatten sizes read off a traced shape split a pos axis"):
+        _trace(lambda m, q, k: q[:, :4].unflatten(1, q.new_zeros(2, 2).shape).flatten(1, 2))
+
+
 class _BlockAverage(nn.Module):
     def __init__(self, width, logits):
         super().__init__()
@@ -433,11 +446,14 @@ class _BlockAverage(nn.Module):
 
 def test_zero_pool_logits_are_a_zero_tensor_of_the_values_layout():
     """``pool(v, torch.zeros_like(v), r)``, the block average, pools over an exact zero of v's layout (it raised
-    AttributeError)."""
-    graph = trace(lambda width: _BlockAverage(width, torch.zeros_like), TOKENS, (8, 16), {"x": "BTF"}).graph
+    AttributeError); exactly zero at every step, the logits are read at no scale (no degenerate read)."""
+    graph = trace(lambda width: _BlockAverage(width, torch.zeros_like), TOKENS, (8, 16), {"x": "BTF"},
+                  objective=CROSS_ENTROPY).graph
     (pooled,) = [op for op in graph.ops if op.kind == "pool"]
     values, logits = pooled.inputs
     assert logits.producer.kind == "zero" and logits.producer.inputs == (values,)
+    derivation = derive_for(graph, ADAM)
+    assert not derivation.unresolved and not [r for r in derivation.reads if r.tensor == logits.name]
 
 
 def test_nonzero_fixed_pool_logits_are_refused():

@@ -7794,7 +7794,13 @@ class _Builder:
         if len(shape_args) == 1 and isinstance(shape_args[0], (tuple, list)):
             shape_args = shape_args[0]
         if unflattened is not None:
-            dim, sizes = unflattened[0] % len(x.axes), tuple(unflattened[1])
+            dim, sizes = unflattened[0] % len(x.axes), unflattened[1]
+            if isinstance(sizes, fx.Node):      # read off a traced shape (``y.shape[-2:]``): features have no runtime extent
+                if x.axes[dim].role != "feat":
+                    raise FrontendError(f"{n.name}: unflatten sizes read off a traced shape split a {x.axes[dim].role} "
+                                        "axis; give them as ints")
+                sizes = (None,) * (len(self.shapes(n)[0]) - len(x.axes) + 1)
+            sizes = tuple(sizes)
             shape_args = (None,) * dim + sizes + (None,) * (len(x.axes) - dim - 1)
 
         def runtime_expression(value):

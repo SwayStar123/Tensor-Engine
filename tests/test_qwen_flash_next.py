@@ -12,7 +12,6 @@ from tensor_engine.activations import bounded_decay
 from tensor_engine.depth_law import OP_FACTOR, depth_factors
 from tensor_engine.geometry import BLOCK_UNIT_RMS
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.parameterization import PRODUCT_COEFFICIENTS
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
@@ -36,20 +35,14 @@ class _Probe(nn.Module):
         self.proj = nn.Linear(width, width, bias=False)
         self.A_log = nn.Parameter(torch.empty(self.heads).uniform_(0.01, 16).log())
         self.bias = nn.Parameter(torch.ones(self.heads))
-        self.per_head = nn.Parameter(torch.randn(self.heads, 16, width) / width ** 0.5)
         self.head = nn.Linear(width, 256, bias=False)
 
     def forward(self, idx):
         x = self.read(self.embed(idx).unsqueeze(2).expand(-1, -1, BRANCHES, -1))
-        B, T, d = x.shape
         if self.part == "decay":            # GDN's exp(-e^A softplus(W_a x + b)) against `bounded_decay`
             a = self.proj(x)[..., :self.heads] + self.bias
             decay = torch.exp(-torch.exp(self.A_log) * F.softplus(a)) if self.faithful else bounded_decay(a)
             x = x * decay.mean(-1, keepdim=True)
-        elif self.part == "split":          # a per-head view after GR's mean against a per-head stack
-            heads = (self.proj(x).view(B, T, self.heads, 16) if self.faithful else
-                     grouped_linear(x, self.per_head))
-            x = heads.reshape(B, T, d)
         else:                               # the n-gram layer's shifted token ids against no n-gram layer
             if self.faithful:
                 x = x + self.embed(F.pad(idx, (1, 0))[:, :-1])
@@ -58,7 +51,6 @@ class _Probe(nn.Module):
 
 @pytest.mark.parametrize("part, refusal", [
     ("decay", "requires a fixed O(1) initial constant"),
-    ("split", "reshape changes the features of a tensor whose positions come from a conv or flatten"),
     ("ngram", "integer ids have no tensor to lay out; they enter the network only through an embedding"),
 ])
 def test_each_stand_in_replaces_a_refused_form(part, refusal):
@@ -162,8 +154,9 @@ def test_structural_split_puts_the_sources_adamw_matrices_on_muon():
     graph = _traced().graph
     geometry = param_geometry(graph)
     transform = {name: BLOCK_UNIT_RMS._update(p, geometry[name])[0].name for name, p in graph.params.items()}
-    source_adamw = [n for n in graph.params if n.endswith(("gr.down.weight", "gr.up", "read.down.weight", "read.up",
-                                                           ".wz", ".wg", "router.weight"))]
+    source_adamw = [n for n in graph.params if n.endswith(("gr.down.weight", "gr.up.weight", "read.down.weight",
+                                                           "read.up.weight", ".wz.weight", ".wg.weight",
+                                                           "router.weight"))]
     assert source_adamw and {transform[n] for n in source_adamw} == {"muon_rms"}
     vectors = [n for n, p in graph.params.items() if not p.is_matrix]
     assert {transform[n] for n in vectors + ["embed.weight", "head.weight"]} == {"adam"}

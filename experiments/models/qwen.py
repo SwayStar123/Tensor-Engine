@@ -22,12 +22,12 @@ model stay fixed: head dims, the indexer's heads, block size and token budget, n
   a write before the head (no final norm).
 
 Stand-ins, each for a frontend refusal (docs/todo.md P0.10.3): `bounded_decay(W_a x + b)` (b = -4, as
-`experiments.models.llama`) for GDN's exp(-e^A softplus(W_a x + b)) (A dropped, b = 1 in HF); per-head stacks for the
-projections read after a GR read, W_u included (a feature split after the mean over branches is refused); QSA's
-parameter-free block average as `pool` over zero-initialised logits (an extra map); the window's keys may repeat
+`experiments.models.llama`) for GDN's exp(-e^A softplus(W_a x + b)) (A dropped, b = 1 in HF); the window's keys may repeat
 selected ones (QSA attends to each once), and a block is selectable once the next begins (QSA: once complete). Head
 counts grow with width at fixed head dims (KV heads half the query heads); inits are the engine's to derive, not HF's
-N(0, 0.02). Left out: the n-gram embedding (token-id arithmetic is refused), MTP (not in the released code), vision.
+N(0, 0.02). The q / k / v projections the source fuses but splits per head before Muon (report Section 3.1) are
+per-head stacks, the structure the engine reads that split from (`param_geometry`); GR's W_u, the output gates and
+the indexer's key are plain linears as in the source. Left out: the n-gram embedding (token-id arithmetic is refused), MTP (not in the released code), vision.
 """
 from __future__ import annotations
 
@@ -83,7 +83,7 @@ class GatedDeltaNet(nn.Module):
         self.v_conv = nn.Parameter(torch.randn(hv, LINEAR_DIM, KERNEL) / KERNEL ** 0.5)
         self.b_proj, self.a_proj = nn.Linear(d, hv, bias=False), nn.Linear(d, hv, bias=False)
         self.decay_bias = nn.Parameter(torch.full((hv,), DECAY_BIAS))
-        self.wz = per_head(d, hv, LINEAR_DIM)
+        self.wz = nn.Linear(d, hv * LINEAR_DIM, bias=False)
         self.norm = nn.Parameter(torch.ones(LINEAR_DIM))
         self.o_proj = nn.Linear(hv * LINEAR_DIM, d, bias=False)
 
@@ -96,7 +96,7 @@ class GatedDeltaNet(nn.Module):
         beta = torch.sigmoid(self.b_proj(x))
         decay = bounded_decay(self.a_proj(x) + self.decay_bias)        # stands in for exp(-e^A softplus(.))
         y = F.rms_norm(delta_rule(q, k, v, decay, beta), (LINEAR_DIM,)) * self.norm
-        gate = torch.sigmoid(grouped_linear(x, self.wz))
+        gate = torch.sigmoid(self.wz(x).view(B, T, self.v_heads, LINEAR_DIM))
         return self.o_proj((gate * y).reshape(B, T, self.v_heads * LINEAR_DIM))
 
 
@@ -114,14 +114,13 @@ class Indexer(nn.Module):
         super().__init__()
         self.wq = per_head(d, INDEX_HEADS, INDEX_DIM)
         self.wk = nn.Linear(d, INDEX_DIM, bias=False)
-        self.wk_pool = nn.Linear(d, INDEX_DIM, bias=False)
-        nn.init.zeros_(self.wk_pool.weight)          # real: a fixed average (AvgPool); equal logits at init
         self.q_norm, self.k_norm = nn.Parameter(torch.zeros(INDEX_DIM)), nn.Parameter(torch.zeros(INDEX_DIM))
 
     def forward(self, x):
         q = zero_centred(grouped_linear(x, self.wq), self.q_norm)
         q = partial_rope(q, INDEX_ROTARY).transpose(1, 2)                             # (B, H_I, T, d_I)
-        k = pool(self.wk(x), self.wk_pool(x), BLOCK)        # the block average at init (B, T / r, d_I)
+        k = self.wk(x)
+        k = pool(k, torch.zeros_like(k), BLOCK)                     # the block average (B, T / r, d_I)
         k = partial_rope(zero_centred(k, self.k_norm), INDEX_ROTARY, position_scale=BLOCK)
         scores = (q @ k[:, None].transpose(-1, -2)).relu().sum(dim=1) * INDEX_DIM ** -0.5     # (B, T, T / r)
         return objective(keymask(scores, "blocks", block=BLOCK))
@@ -132,7 +131,7 @@ class Attention(nn.Module):
         super().__init__()
         self.heads = d // HEAD_DIM
         self.kv_heads = self.heads // KV_GROUP
-        self.wq, self.wg = per_head(d, self.heads, HEAD_DIM), per_head(d, self.heads, HEAD_DIM)
+        self.wq, self.wg = per_head(d, self.heads, HEAD_DIM), nn.Linear(d, self.heads * HEAD_DIM, bias=False)
         self.wk, self.wv = per_head(d, self.kv_heads, HEAD_DIM), per_head(d, self.kv_heads, HEAD_DIM)
         self.q_norm, self.k_norm = nn.Parameter(torch.zeros(HEAD_DIM)), nn.Parameter(torch.zeros(HEAD_DIM))
         self.o_proj = nn.Linear(self.heads * HEAD_DIM, d, bias=False)
@@ -151,7 +150,7 @@ class Attention(nn.Module):
             near = keymask(scores, "window", count=BLOCK)
             far = keymask(scores, "topk", count=BUDGET // BLOCK, block=BLOCK, selector=self.indexer(x))
             y = torch.softmax(torch.cat([near, far], dim=-1), dim=-1) @ torch.cat([v, v], dim=-2)
-        gate = torch.sigmoid(grouped_linear(x, self.wg))
+        gate = torch.sigmoid(self.wg(x).view(B, T, self.heads, HEAD_DIM))
         return self.o_proj((gate * y.transpose(1, 2)).reshape(B, T, self.heads * HEAD_DIM))
 
 
@@ -186,13 +185,13 @@ class GatedResidual(nn.Module):
         nd = BRANCHES * d
         self.gain = nn.Parameter(torch.zeros(BRANCHES, d))
         self.down = nn.Linear(nd, d // 8, bias=False)
-        self.up = nn.Parameter(torch.randn(BRANCHES, d, d // 8) / (d // 8) ** 0.5)     # W_u's rows, one block per branch
+        self.up = nn.Linear(d // 8, nd, bias=False)
         self.write = nn.Linear(nd, BRANCHES, bias=False) if write else None
 
     def forward(self, R):
         normed = zero_centred(R, self.gain)
         flat = normed.flatten(-2)
-        gate = torch.sigmoid(grouped_linear(F.silu(self.down(flat) / BRANCHES), self.up))
+        gate = torch.sigmoid(self.up(F.silu(self.down(flat) / BRANCHES))).unflatten(-1, R.shape[-2:])
         x = (gate * normed).mean(dim=-2)
         return x if self.write is None else (x, 2 * torch.sigmoid(self.write(flat) / BRANCHES))
 
