@@ -929,7 +929,7 @@ def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, firs
 
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = SEQ, batch: int = BATCH,
             base_lr: float = 1e-3, base_eps: float = BASE_EPS, base_betas: tuple[float, float] = DEFAULT_BETAS,
-            seeds: int = 3, assumptions=None,
+            seeds: int = 3, assumptions=None, gradient_scale: GradientScale | str = GradientScale.TRAINING,
             init_independent_of=("depth",), derivation: Derivation | None = None, positions: Mono = ONE,
             gauge: Gauge = MultiplierFree(), edit_rules: Callable[[dict], dict] | None = None, step: int = 1,
             seed_offset: int = 0, init_law: InitLaw | str = InitLaw.GAUSSIAN, nulls: NullCheck | None = None):
@@ -945,7 +945,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     over the batch and positions; with several loss inputs (an auxiliary objective, `Graph.loss`), the sum of each
     one's (`mean_loss`). ``step`` selects the optimizer update to measure: preceding updates use deterministic fresh
     batches, and the reported forward, gradients and delta use one fresh batch immediately before and after the
-    selected update. ``init_law``: how the random parameters are drawn (`init_law`). ``base_eps``: as the module
+    selected update. A gradient row is measured at the layer its reading at ``gradient_scale`` selects (`earliest_on`).
+    ``init_law``: how the random parameters are drawn (`init_law`). ``base_eps``: as the module
     docstring's; ``base_betas``: the optimizer's (`param_groups`). Without a ``derivation`` it derives and runs the
     graph at the measurement's counts (`at_measurement`). The declared use count of every parameter whose rules rest
     on it (a first-step lift, a rank read off the counts: `counted_uses`) is checked against the recorded matrix
@@ -972,7 +973,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             raise ValueError(f"edit_rules changed the rule keys: dropped {sorted(map(str, rendered - rules.keys()))}, "
                              f"added {sorted(map(str, rules.keys() - rendered))}")
     out, executed = {}, {}
-    earliest = d.earliest_read
+    earliest = earliest_on(gradient_reading(d, gradient_scale)[0], axis, ratios)
     flags, residues, pooled = _null_flags(d, step), {}, {}
     blocks, keyed, unread = slice_rows(d), set(), {}
     for ratio in ratios:
@@ -1069,11 +1070,12 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
         x = np.log(np.array([executed[r] for r in ratios], dtype=float)) / float(positions.get(axis))
     rerun = partial(measure, graph, optimizer, axis, ratios, base, base_depth, seq=seq, batch=batch, base_lr=base_lr,
                     base_eps=base_eps, base_betas=base_betas, seeds=1, derivation=d, positions=positions, gauge=gauge,
-                    edit_rules=edit_rules, step=step, seed_offset=seed_offset, init_law=init_law)
+                    edit_rules=edit_rules, step=step, seed_offset=seed_offset, init_law=init_law,
+                    gradient_scale=gradient_scale)
     checked = _cancellations(residues, tuple(range(seed_offset, seed_offset + seeds)), (axis, tuple(ratios), step),
                              lambda: rerun()[3], nulls)
     return d, rules, out, Executed(tuple(x), first, checked, _varying(pooled), row_keyed=frozenset(keyed),
-                                   optimizer=optimizer, steps=step, unmeasured=_unmeasured(unread))
+                                   optimizer=optimizer, steps=step, unmeasured=_unmeasured(unread), earliest=earliest)
 
 
 def slice_rows(d: Derivation) -> dict[str, list[tuple[Fraction, Fraction]] | str]:
@@ -1264,6 +1266,17 @@ def _varying(pooled: Mapping) -> frozenset:
     return frozenset(key for key, counts in pooled.items() if len({count for _, count in counts}) > 1)
 
 
+def earliest_on(grads: Derivation, axis: str, ratios) -> frozenset[str]:
+    """The tensors and parameters whose gradient in the reading ``grads`` (`gradient_reading`) is, along ``axis`` over
+    ``ratios``, an earliest layer's above the representative's (`solve.earliest_layer`): measured at their earliest live
+    copy, every other one over its copies."""
+    def leads(layers) -> bool:
+        representative = engine_slope(layers[0], axis, ratios)
+        return any(engine_slope(g, axis, ratios) > representative + 1e-9 for g in layers[1:])
+    found = [*grads.tensor_layers.items(), *((name, r.layer_grads) for name, r in grads.params.items())]
+    return frozenset(name for name, layers in found if layers and leads(layers))
+
+
 def _first_nonzero(values: list[float]) -> float:
     """The first nonzero value (0 if none): block 1's read of one source has a fixed weight, so its query gets no
     gradient, the earliest nondegenerate copy is block 2's."""
@@ -1284,6 +1297,7 @@ class Executed:
     optimizer: Optimizer | None = None      # the optimizer executed (its eps is what the damped rows check)
     steps: int = 1          # the steps the damped statistic is the smallest over
     unmeasured: Mapping[str, str] = field(default_factory=dict)     # a damped row's units not read (`Check.unmeasured`)
+    earliest: frozenset[str] = frozenset()      # the gradient rows measured at their earliest live copy (`earliest_on`)
 
 
 def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
@@ -1316,7 +1330,8 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
     training has correlated those sums, which a measurement at init cannot confirm. Stream starts are recorded
     literally, whereas onset models a typical layer including earlier residual updates: freezing the stream input
     can raise unexpected zero RMS for its delta (see ``expected_quantities``)."""
-    d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
+    d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step,
+                                      gradient_scale=gradient_scale, **kwargs)
     return _checks(d.graph, d, rules, axis, ratios, data, gradient_scale, executed, step=step)
 
 
@@ -1501,6 +1516,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             raise ValueError(f"quantities not measured at every ratio {tuple(ratios)} along {axis}: "
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
     grads, gradient_regimes = gradient_reading(d, gradient_scale)
+    if executed.earliest != (earliest := earliest_on(grads, axis, ratios)):
+        raise ValueError(f"the gradient rows were measured at the earliest layer for {sorted(executed.earliest)}, but "
+                         f"the reading compared selects {sorted(earliest)} along {axis}")
     derived, d = d, held_reading(d)
     x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)
@@ -1971,9 +1989,11 @@ def _initialised(model, example: Callable, traced, d: Derivation, rules, scale: 
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
                     ratios, *, base_lr: float, base_eps: float, base_betas: tuple[float, float], seeds: int,
                     steps: int, device, stack_sizes: Mapping[str, int], first_seed: int = 0,
-                    init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None):
+                    init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None,
+                    gradient_scale: GradientScale | str = GradientScale.INIT):
     """Measure one scaling axis on fresh instances of the user's module, the other stack axes at ``stack_sizes``:
-    `measure`'s data and `Executed`."""
+    `measure`'s data and `Executed`, a gradient row at the layer its reading at ``gradient_scale`` selects
+    (`earliest_on`)."""
     base = {name: traced.bases[name] for name in traced.build_axes}
     fixed_scale = {name: value for name, value in traced.bases.items() if name not in traced.build_axes}
 
@@ -1998,6 +2018,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out, rows, unchecked, signal, unmatched = {}, set(), {}, {}, set()
     flags, residues, pooled = _null_flags(d, 1), {}, {}        # the gradients are read at init
+    earliest = earliest_on(gradient_reading(d, gradient_scale)[0], axis, ratios)
     zero = _structural_zeros(d.graph)
     previous_multipliers = dict(_MULTIPLIERS)
     try:
@@ -2036,8 +2057,10 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                             acc.setdefault(("forward", name), []).append(_rms(xs))
                             pooled.setdefault(("forward", name), set()).add((ratio, len(xs)))
                         if ("grad", name) not in traced.unobservable and all(x.grad is not None for x in xs):
-                            acc.setdefault(("grad", name), []).append(batch * T * _rms([x.grad for x in xs], xs))
-                            pooled.setdefault(("grad", name), set()).add((ratio, len(xs)))
+                            rms = (_first_nonzero([_rms([x.grad], [x]) for x in xs]) if name in earliest
+                                   else _rms([x.grad for x in xs], xs))
+                            acc.setdefault(("grad", name), []).append(batch * T * rms)
+                            pooled.setdefault(("grad", name), set()).add((ratio, 1 if name in earliest else len(xs)))
                     before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
                     groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
                                                  base_betas=base_betas)
@@ -2080,15 +2103,19 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                         block, p.grad.pow(2).mean().item())
                             for name, copies in layers.items():
                                 ms = [v for _, v in copies.values()]
-                                if ("param", name) in flags:    # pooled over its live blocks, one copy each
+                                # pooled over its live blocks, one copy each; its earliest live one where it is read
+                                # there (`earliest_on`)
+                                if ("param", name) in flags or name in earliest:
                                     by_block = dict(copies.values())
                                     if None in by_block or len(by_block) != len(copies):
                                         raise UnsupportedMeasurementError(
                                             f"{name}: copies {sorted(copies)} are not one per block of a stack, so its "
-                                            "null blocks (`onset.null_blocks`) cannot be left out")
+                                            "null blocks (`onset.null_blocks`) and earliest live block cannot be read")
                                     ms = _live_blocks(("param", name), by_block, flags, residues)
-                                acc.setdefault(("param", name), []).append(float(np.mean(ms)))
-                                pooled.setdefault(("param", name), set()).add((ratio, len(ms)))
+                                acc.setdefault(("param", name), []).append(
+                                    float(_first_nonzero(ms) if name in earliest else np.mean(ms)))
+                                pooled.setdefault(("param", name), set()).add(
+                                    (ratio, 1 if name in earliest else len(ms)))
                             stepped = {n for n in layers if rules[n].lr is not None and not zero("param", n)}
                             found_signal = _gradient_signal(graph, inputs, traced, roles_at, held, stepped)
                             if found_signal is None:
@@ -2160,12 +2187,13 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                         "cannot be matched draw for draw" for name in unmatched})
     rerun = partial(_module_measure, build, example, traced, d, rules, optimizer, axis, ratios, base_lr=base_lr,
                     base_eps=base_eps, base_betas=base_betas, seeds=1, steps=1, device=device,  # init: one step
-                    stack_sizes=stack_sizes, first_seed=first_seed, init_law=init_law, seq_len=seq_len)
+                    stack_sizes=stack_sizes, first_seed=first_seed, init_law=init_law, seq_len=seq_len,
+                    gradient_scale=gradient_scale)
     nulls = _cancellations(residues, tuple(range(first_seed, first_seed + seeds)), (axis, tuple(ratios), 1),
                            lambda: rerun()[1], None)
     return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, nulls, _varying(pooled),
                          row_keyed=frozenset(keyed), optimizer=optimizer, steps=steps,
-                         unmeasured=_unmeasured(unread)), unchecked, signal
+                         unmeasured=_unmeasured(unread), earliest=earliest), unchecked, signal
 
 
 def _rng_state() -> tuple:
@@ -2427,7 +2455,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         data, executed, unchecked, result.signal[axis] = _module_measure(
             build, example, traced, derivation, rules, optimizer, axis, executed_ratios, base_lr=base_lr,
             base_eps=base_eps, base_betas=base_betas, seeds=seeds, first_seed=first_seed, steps=steps, device=device,
-            stack_sizes=stack_sizes, init_law=init_law, seq_len=seq_len)
+            stack_sizes=stack_sizes, init_law=init_law, seq_len=seq_len, gradient_scale=gradient_scale)
         result.ratios[axis] = executed_ratios
         # a class whose gradient is rounding residue has no slope to fit in what its gradient drives: where the outputs
         # do not depend on it its finding fails; where only the measured loss (their sum) cancels it, it is unmeasured

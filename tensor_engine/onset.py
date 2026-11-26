@@ -660,6 +660,9 @@ class Orders:
     lower: Orders | None = None
     # False: cut at the round limit while still changing (a fractional slope converges only geometrically)
     converged: bool = True
+    # by step, each parameter's gradient at the representative layer then each differing earliest one, where its stream
+    # blocks' layers read it differently (`solve.state`): ``grad`` holds their largest
+    layer_grad: list[dict[str, tuple]] = field(default_factory=list)
 
     def at(self, quantity: str, name: str, k: int) -> Mono | None:
         """The order of ``quantity`` of ``name`` at step k >= 1 (past the fixed point, the fixed point's)."""
@@ -862,19 +865,20 @@ def _exceeds_in_limit(excess: Scale, zetas: set[str]) -> bool:
     return bool(kept) and not normal(kept).le(ONE)
 
 
-def _forward_at(derivation, now: dict, a, zero: set[str], live: set[str]) -> dict[str, Scale]:
+def _forward_at(derivation, now: dict, a, zero: set[str], live: set[str], held: dict | None = None) -> dict[str, Scale]:
     """Forward scales at a state: each parameter at ``now``, those in ``zero`` exactly zero, which no exponent is: each
     is read at its steady grown part times zeta^-1 on a fresh axis of its own, and every ``live`` tensor (nonzero at the
     state) is the limit zeta -> infinity of its forward (`_vanishing`; a rule's comparison is read on every ray, the
     zetas' included; requirements are read in that limit too). A tensor still zero keeps its forward at the steady
     grown parts (zeta at rate 0), the bound the steady forward reads it at, where its requirements must hold as well:
     its own gradient and change rows are masked by its onset; a rule multiplying by it over-reads the step (orders stay
-    above); one dividing by it (a norm of a zero input) is `Onset.eps_dominated`."""
+    above); one dividing by it (a norm of a zero input) is `Onset.eps_dominated`. ``held``: tensors read at a given
+    scale (`solve.forward_scales`)."""
     zetas = {p: f"zero[{p}]" for p in zero}
     axes = set(zetas.values())
     at = {p: replace(s, grown=derivation.scales[p].grown - Mono.from_dict({zetas[p]: 1})) if p in zero else s
           for p, s in now.items()}
-    forward, violations = forward_scales(derivation, at, a)
+    forward, violations = forward_scales(derivation, at, a, held)
     failed = [v.issue for v in violations if _exceeds_in_limit(v.excess, axes)
               or v.tensor not in live and not _at_rate_zero(v.excess, axes).le(ONE)]
     if failed:
@@ -1030,7 +1034,7 @@ def _start(derivation, reading) -> tuple:
                   *(joint_rule(Checked.BOUNDED, note.reason) for note in evaluated.joint_optimality_unchecked
                     if note.kind is Checked.BOUNDED),
                   *(s for s in evaluated.stated if s.name == NESTED_BUILT_SHARE))
-    return read, shares, *state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING))
+    return read, shares, *state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING), layers=False)[:3]
 
 
 def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple], peak: dict[str, Scale],
@@ -1081,9 +1085,13 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         # ``reading`` too: it changes how changes and gradients are read, not the forward)
         still_zero = {p for p in zero_init if grown[p] is None}
         nonzero = {t for t in graph.tensors if on.nonzero[t] is not None and on.nonzero[t] < k}
-        forward = (derivation.forward if not dormant and all(grown[p] == scales[p].grown for p in zero_init) else
-                   _forward_at(derivation, now, before, still_zero | dormant, nonzero))
-        _, tensor_grad, grads = state(derivation, now, before, forward)
+        plain = not dormant and all(grown[p] == scales[p].grown for p in zero_init)
+        forward = derivation.forward if plain else _forward_at(derivation, now, before, still_zero | dormant, nonzero)
+
+        def forward_at(a, held):        # the same state's forward at a block's earliest layer (`solve.earliest_layer`)
+            return _forward_at(derivation, now, a, still_zero | dormant, nonzero, held)
+        _, tensor_grad, grads, layers = state(derivation, now, before, forward,
+                                              forward_at=None if plain else forward_at)
         grads = {p: grads.get(p) if on.update[p] is not None and on.update[p] <= k else None for p in trained}
         update = {p: _step_order(optimizer, graph.params[p], geometry[p], scales[p].mu, grads[p], sized[p], eps_at[p])
                   for p in trained}
@@ -1100,8 +1108,9 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
                 for p, value in over.items()))
         step = {p: replace(s, mu=update[p], grown=grown[p]) if p in grown else s for p, s in scales.items()}
         changed = GradientScale.TRAINING if aligned else GradientScale.INIT
-        change = state(derivation, step, built_by(k, changed), forward)[0]
+        change = state(derivation, step, built_by(k, changed), forward, layers=False)[0]
         out.grad.append(grads)
+        out.layer_grad.append({p: found for p, found in layers.items() if grads.get(p) is not None})
         out.update.append(update)
         out.tensor_grad.append({t: v if on.grad[t] is not None and on.grad[t] <= k else None
                                 for t, v in tensor_grad.items()})

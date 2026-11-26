@@ -140,7 +140,7 @@ def test_the_graph_executor_reads_varying_exactly_the_rows_whose_executed_copies
     d, counts = _graph_copies(axis, ratios)
     *_, data, executed = validate.measure(d.graph, ADAM, axis, ratios, BASE, {"stream": 2}, batch=2, seq=4, seeds=2,
                                           derivation=d)
-    earliest = d.earliest_read
+    earliest = executed.earliest
     expected = {key for key in data[ratios[0]] if key[0] != "damped" and len(counts[key]) > 1
                 and not (key[0] in ("grad", "param") and key[1] in earliest)}
     assert executed.varying == expected and (bool(expected) == (axis == "depth")), executed.varying ^ expected

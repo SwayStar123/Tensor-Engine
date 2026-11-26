@@ -429,16 +429,17 @@ def test_a_read_whose_scale_the_loss_sees_breaks_the_earliest_layer(scale):
         broken = any(issue.startswith(EARLIEST_ISSUE) for issue in d.issues)
         raised = {name for name, r in d.params.items() if r.layer_grads and not r.layer_grads[1].le(r.layer_grads[0])}
         assert broken == (not norm) and (raised == set()) == norm, (norm, d.issues, raised)
-        assert raised <= d.earliest_read and all(d.params[name].grad == d.params[name].layer_grads[1]
-                                                 for name in raised), norm
+        assert all(d.params[name].grad == d.params[name].layer_grads[1] for name in raised), norm
 
 
 def test_normed_reads_need_no_earliest_entry_reading():
     """Block AttnRes reads its stack only through norms: no gradient is its earliest layer's above the
-    representative's (`Derivation.earliest_read` is empty, so the conformance case measures its layers' average), and
-    only the queries, whose earliest layer reads one block's writes, read differently there."""
+    representative's on either axis (`validate.earliest_on` is empty, so the conformance case measures its layers'
+    average), and only the queries, whose earliest layer reads one block's writes, read differently there."""
+    from tensor_engine.validate import earliest_on
     d = derive_for(attnres_graph(), ADAM, Assumptions(gradient_scale="init"))
-    assert d.earliest_read == frozenset() and not any(i.startswith(EARLIEST_ISSUE) for i in d.issues)
+    assert not any(earliest_on(d, axis, (1, 2, 4)) for axis in ("width", "depth"))
+    assert not any(i.startswith(EARLIEST_ISSUE) for i in d.issues)
     queries = {op.param.name for block in roles.blocks(d.graph).values() for op in block.ops if op.kind == "depth_read"}
     assert {name for name, r in d.params.items() if r.layer_grads} == queries
 
@@ -777,6 +778,127 @@ def test_executed_query_gradients_are_their_sources_parts_orthogonal_to_the_stat
         assert abs(writes.value - keys) <= ATTNRES_SIZES + writes.band, (name, writes, keys)
         assert abs(state.value - share) <= ATTNRES_SIZES + state.band, (name, state, share)
         assert state.rejects(keys - ATTNRES_SIZES, at=share), (name, state)
+
+
+def _conditioned_stack(shared: bool) -> Graph:
+    """A depth stack whose block multiplies its read by a projection of a conditioning input: computed once before the
+    stream (``shared``, read by every block) or inside the block (one per layer)."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+
+    def projection():
+        return g.linear(g.input("cond", vocab), d, "W_c")
+    c = projection() if shared else None
+    stack = g.depth_stack(g.linear(g.input("tokens", vocab), d, "embed"), "stack", depth=L(1))
+    h = g.mul(g.depth_read(stack, "read"), c if shared else projection(), "mix")
+    stack = g.depth_push(stack, g.linear(h, d, "W_out"), "push")
+    g.loss(g.linear(g.norm(g.depth_read(stack, "read_out"), "ln_f"), vocab, "unembed"))
+    return g
+
+
+@pytest.mark.parametrize("scale", ["init", "training"])
+def test_a_shared_input_reads_one_earliest_copy_beside_the_later_copies_sum(scale):
+    """`solve.earliest_layer`: a projection computed before the stream and read by every block has one gradient, the
+    sum over the blocks' copies. At the earliest layer it is the larger of the representative's sum and the one
+    earliest copy (the per-layer projection's earliest reading), never the depth sum applied to that copy."""
+    a = Assumptions(gradient_scale=scale)
+    shared, own = (derive_for(_conditioned_stack(s), ADAM, a).params["W_c"] for s in (True, False))
+    representative = shared.layer_grads[0] if shared.layer_grads else shared.grad
+    assert shared.grad == mono_max([representative, own.layer_grads[-1]]), (shared, own)
+
+
+class _FusedUpBlock(nn.Module):
+    """A block reading the stack with no norm after it into a fused projection split into two slices."""
+
+    def __init__(self, width: int):
+        super().__init__()
+        self.width = width
+        self.q = nn.Parameter(torch.zeros(width))
+        self.up = nn.Linear(width, 2 * width, bias=False)
+        self.down = nn.Linear(width, width, bias=False)
+
+    def forward(self, stack):
+        a, b = self.up(depth_read(stack, self.q, None)).split(self.width, dim=2)
+        return depth_push(stack, self.down(F.gelu(a) + b))
+
+
+class _FusedUpStack(nn.Module):
+    def __init__(self, width: int, depth: int):
+        super().__init__()
+        self.wte = nn.Embedding(64, width)
+        self.blocks = nn.ModuleList([_FusedUpBlock(width) for _ in range(depth)])
+        self.q_out = nn.Parameter(torch.zeros(width))
+        self.ln_f = nn.RMSNorm(width)
+        self.head = nn.Linear(width, 64, bias=False)
+
+    def forward(self, idx):
+        stack = depth_stack(self.wte(idx))
+        for block in self.blocks:
+            stack = block(stack)
+        return self.head(self.ln_f(depth_read(stack, self.q_out, None)))
+
+
+def test_a_row_slice_keeps_each_layers_reading_for_its_eps():
+    """`parts.slice_gradients`: a sliced block parameter whose layers read it differently keeps every layer's reading
+    per slice, so a per-entry eps reads each slice's smallest (its largest alone would size eps above it)."""
+    from tensor_engine.exponents import mono_min
+    from tensor_engine.frontend import trace
+    from tensor_engine.parts import sliced, slice_gradients
+    from tensor_engine.solve import executed_eps_readings
+    traced = trace(lambda width, depth: _FusedUpStack(width, depth), lambda m: (torch.randint(0, 64, (2, 16)),), None,
+                   {"idx": "BT"}, axes={"width": (32, 64), "depth": (1, 2)})
+    d = derive_for(traced.graph, ADAM)
+    (s,) = sliced(d.graph)
+    slices = slice_gradients(d)[0][s.param]
+    assert all(len(found) > 1 for found in slices), slices      # the layers read every slice differently
+    readings = executed_eps_readings(d, ADAM, [s.param], frozenset({s.param}))[0][s.param]
+    by_slice = [{r.gradient for r in readings if r.slice is not None and r.step is None and r.slice == reader}
+                for reader in dict.fromkeys(r.slice for r in readings if r.slice is not None)]
+    assert len(by_slice) == len(slices) and all(mono_min(found) in at for found, at in zip(slices, by_slice))
+
+
+def test_both_executors_measure_the_layer_the_compared_reading_selects():
+    """`validate.earliest_on`: an un-normed stack's block rows lead at their earliest layer along depth. The graph and
+    module executors measure exactly the rows the compared reading selects at their earliest live copy (one copy, not
+    a pool of the layers that would dilute it by L^1/2), and `_checks` refuses a measurement made under another
+    selection."""
+    from dataclasses import replace as replaced
+    from tensor_engine import validate
+    from tensor_engine.frontend import trace
+    ratios = (2, 4, 8)
+    traced = trace(lambda width, depth: _FusedUpStack(width, depth), lambda m: (torch.randint(0, 64, (2, 16)),), None,
+                   {"idx": "BT"}, axes={"width": (32, 64), "depth": (1, 2)})
+    d = derive_for(traced.graph, ADAM)
+    earliest = validate.earliest_on(validate.gradient_reading(d, "init")[0], "depth", ratios)
+    data, executed, *_ = validate._module_measure(
+        lambda width, depth: _FusedUpStack(width, depth), lambda m: (torch.randint(0, 64, (2, 16)),), traced, d,
+        parameterize(d, ADAM), ADAM, "depth", ratios, base_lr=1e-3, base_eps=validate.BASE_EPS,
+        base_betas=validate.DEFAULT_BETAS, seeds=2, steps=1, device="cpu", stack_sizes={"depth": 2},
+        gradient_scale="init")
+    assert executed.earliest == earliest and any(("param", name) in data[ratios[0]] for name in earliest), earliest
+    assert not {("param", name) for name in earliest} & executed.varying
+    graph = _plain_stack(norm=False)
+    g, rules_, measured, graph_executed = validate.measure(graph, ADAM, "depth", ratios, dict(ATTNRES_BASE),
+                                                           {"stack": 2}, batch=2, seq=4, seeds=2,
+                                                           gradient_scale="init")
+    selected = validate.earliest_on(validate.gradient_reading(g, "init")[0], "depth", ratios)
+    assert graph_executed.earliest == selected != frozenset()
+    with pytest.raises(ValueError, match="measured at the earliest layer"):
+        validate._checks(g.graph, g, rules_, "depth", ratios, measured, "init",
+                         replaced(graph_executed, earliest=frozenset()), step=1)
+
+
+def test_each_onset_step_reads_every_layer():
+    """`onset.Orders.layer_grad`: the AttnRes queries' step readings carry their earliest layer, so the damping gate
+    sees the smallest live reading at the steps it executes: step 1's sizes their eps."""
+    from tensor_engine.exponents import mono_min
+    from tensor_engine.solve import executed_eps_readings
+    d = derive_for(attnres_graph(), ADAM, Assumptions(gradient_scale="init"), init_independent_of=())
+    queries = [op.param.name for block in roles.blocks(d.graph).values() for op in block.ops if op.kind == "depth_read"]
+    readings, sizes = executed_eps_readings(d, ADAM, queries, frozenset())[:2]
+    for name in queries:
+        first = [r.gradient for r in readings[name] if r.step == 1]
+        assert any(r.earliest for r in readings[name] if r.step == 1) and mono_min(first) == sizes[name], name
 
 
 def test_readings_not_derived_are_stated():
