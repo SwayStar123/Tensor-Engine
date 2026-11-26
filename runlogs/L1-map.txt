@@ -1,0 +1,60 @@
+info: TensorEngine/Proofs/LearningRateTransfer/Instance/OrderOne.lean:716:0: 'TensorEngine.LearningRateTransfer.Instance.order_one_window_root_selector' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+ℹ [3386/3500] Replayed TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Reduce
+info: TensorEngine/Proofs/LearningRateTransfer/Instance/TwoStep/Reduce.lean:476:0: 'TensorEngine.LearningRateTransfer.Instance.k0_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Proofs/LearningRateTransfer/Instance/TwoStep/Reduce.lean:477:0: 'TensorEngine.LearningRateTransfer.Instance.kh_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Proofs/LearningRateTransfer/Instance/TwoStep/Reduce.lean:478:0: 'TensorEngine.LearningRateTransfer.Instance.mB_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Proofs/LearningRateTransfer/Instance/TwoStep/Reduce.lean:479:0: 'TensorEngine.LearningRateTransfer.Instance.Q2_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Proofs/LearningRateTransfer/Instance/TwoStep/Reduce.lean:480:0: 'TensorEngine.LearningRateTransfer.Instance.mN_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Proofs/LearningRateTransfer/Instance/TwoStep/Reduce.lean:481:0: 'TensorEngine.LearningRateTransfer.Instance.column_envelope' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Proofs/LearningRateTransfer/Instance/TwoStep/Reduce.lean:482:0: 'TensorEngine.LearningRateTransfer.Instance.integrable_column3_reduce' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: TensorEngine/Proofs/LearningRateTransfer/Instance/TwoStep/Reduce.lean:483:0: 'TensorEngine.LearningRateTransfer.Instance.integrable_mN_reduce' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: TensorEngine/Proofs/LearningRateTransfer/Instance/TwoStep/Reduce.lean:484:0: 'TensorEngine.LearningRateTransfer.Instance.v2_nonneg' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Proofs/LearningRateTransfer/Instance/TwoStep/Reduce.lean:485:0: 'TensorEngine.LearningRateTransfer.Instance.planeRot_measurePreserving' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: TensorEngine/Proofs/LearningRateTransfer/Instance/TwoStep/Reduce.lean:486:0: 'TensorEngine.LearningRateTransfer.Instance.f2_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Proofs/LearningRateTransfer/Instance/TwoStep/Reduce.lean:487:0: 'TensorEngine.LearningRateTransfer.Instance.integrable_f2Int' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Proofs/LearningRateTransfer/Instance/TwoStep/Reduce.lean:488:0: 'TensorEngine.LearningRateTransfer.Instance.f2Int_envelope' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [3387/3500] Replayed TensorEngine.Proofs.LearningRateTransfer.Instance.IdentifyTwo.Output
+info: TensorEngine/Proofs/LearningRateTransfer/Instance/IdentifyTwo/Output.lean:340:0: 'TensorEngine.LearningRateTransfer.Instance.limitingOutput_two_step' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+ℹ [3434/3500] Replayed TensorEngine.Proofs.LearningRateTransfer.Instance.TransferTwoStep
+info: TensorEngine/Proofs/LearningRateTransfer/Instance/TransferTwoStep.lean:123:0: 'TensorEngine.LearningRateTransfer.Instance.tanh_two_step_order_one_displacement_of_bounds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+ℹ [3442/3500] Replayed TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Tilt
+info: TensorEngine/Proofs/LearningRateTransfer/Instance/TwoStep/Tilt.lean:509:0: 'TensorEngine.LearningRateTransfer.Instance.tilt' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Proofs/LearningRateTransfer/Instance/TwoStep/Tilt.lean:510:0: 'TensorEngine.LearningRateTransfer.Instance.tilt_identities' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Proofs/LearningRateTransfer/Instance/TwoStep/Tilt.lean:511:0: 'TensorEngine.LearningRateTransfer.Instance.row_moment' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Proofs/LearningRateTransfer/Instance/TwoStep/Tilt.lean:512:0: 'TensorEngine.LearningRateTransfer.Instance.rho_mix' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Proofs/LearningRateTransfer/Instance/TwoStep/Tilt.lean:513:0: 'TensorEngine.LearningRateTransfer.Instance.s11_mix' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Proofs/LearningRateTransfer/Instance/TwoStep/Tilt.lean:514:0: 'TensorEngine.LearningRateTransfer.Instance.tau_mix' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Proofs/LearningRateTransfer/Instance/TwoStep/Tilt.lean:515:0: 'TensorEngine.LearningRateTransfer.Instance.eps_mix' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [3443/3500] Replayed TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Ledger
+info: TensorEngine/Proofs/LearningRateTransfer/Instance/TwoStep/Ledger.lean:544:0: 'TensorEngine.LearningRateTransfer.Instance.row_ledger' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Proofs/LearningRateTransfer/Instance/TwoStep/Ledger.lean:545:0: 'TensorEngine.LearningRateTransfer.Instance.column_ledger' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Proofs/LearningRateTransfer/Instance/TwoStep/Ledger.lean:546:0: 'TensorEngine.LearningRateTransfer.Instance.final_ledger' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [3446/3500] Replayed TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Approx
+info: TensorEngine/Proofs/LearningRateTransfer/Instance/TwoStep/Approx.lean:23:0: 'TensorEngine.LearningRateTransfer.Instance.approx_two_step' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [3497/3500] Replayed TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Final
+info: TensorEngine/Proofs/LearningRateTransfer/Instance/TwoStep/Check/Final.lean:85:0: 'TensorEngine.LearningRateTransfer.Instance.TwoStep.Check.two_step_bounds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+ℹ [3499/3500] Replayed TensorEngine.Axioms.LrTransferTwoStepCert
+info: TensorEngine/Axioms/LrTransferTwoStepCert.lean:9:0: 'TensorEngine.tanh_two_step_order_one_displacement_identity_holds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+Build completed successfully (3500 jobs).
+lean cache: uploaded 0 objects, 0 bytes (107s)
+lean cache: 3025 modules fetched, 0 objects uploaded
+BUILD2=0
+wrote /home/user/Tensor-Engine/docs/formalization_map.md and /home/user/Tensor-Engine/tensor_engine/claims/credit.py
+EXIT=0
+ M docs/formalization_map.md
