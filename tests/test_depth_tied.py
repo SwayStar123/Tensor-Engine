@@ -1058,6 +1058,7 @@ def test_a_shared_parameters_gradient_adds_over_depth_as_its_copies_do(kind, fro
     the shared gradient's over one layer's (the untied graph's)."""
     from tensor_engine import provenance
     from tensor_engine.exponents import mono_max
+    from tensor_engine.solve import unattained_paths
     identical, common = SHARED_CASES[kind, frozen, zero]
     tied, untied = _shared_parameter_stack(kind, frozen=frozen, zero=zero), _shared_parameter_stack(kind, False, frozen,
                                                                                                     zero)
@@ -1070,20 +1071,46 @@ def test_a_shared_parameters_gradient_adds_over_depth_as_its_copies_do(kind, fro
         assert _shared_gain(kind, frozen, zero, scale) == mono_max(rules.sum_gains(Mono.of(depth=1), how))
         own = {s.name for s in d.param_stated.get(SHARED[kind], ())}
         assert (f"common part of depth copies at {SHARED[kind]}" in own) == bounded
+        assert (SHARED[kind] in unattained_paths(tied, d.assumptions, set())[3]) == bounded     # one-sided
         assert d.params[SHARED[kind]].grad == u.params[SHARED[kind]].grad + _shared_gain(kind, frozen, zero, scale)
 
 
-def test_a_depth_tied_source_is_decided_by_its_step():
-    """s * a * W_l norm(h), a a scalar shared across depth: a's update sums every layer's contributions S, so it builds
-    a part ~ da S over the layers, of the CLT sum's order under a scale-invariant step (Adam: stated on s) and coherent
-    under a linear one (SGD: s not derived)."""
-    from tensor_engine import SGD
+def _tied_source_stack(order: str) -> Graph:
+    """h + L^-1 (shared s and a) W_l norm(h), W_l and ln frozen: "before": s * (a * u), "after": a * (s * u) (a a scalar
+    shared across depth), "matrix": s * (A u) (A a matrix shared across depth)."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
+    u = g.linear(g.norm(h, "ln"), d, "W")
+    if order == "after":
+        written = g.gain(g.gain(u, "s", (d,)), "a", ())
+    else:
+        written = g.gain(g.gain(u, "a", ()) if order == "before" else g.linear(u, d, "A"), "s", (d,))
+    g.loss(g.linear(g.norm(g.residual(h, written, "res", scale=Mono.of(depth=-1)), "ln_f"), vocab, "head"))
+    g.tie_depth("s", "A" if order == "matrix" else "a")
+    g.freeze("W", "ln")
+    return g
+
+
+@pytest.mark.parametrize("order, optimizer, refused", [
+    ("before", "ADAM", False), ("before", "SGD", True), ("after", "ADAM", False), ("after", "SGD", True),
+    ("matrix", "SHAMPOO2", False), ("matrix", "SGD", True)])
+def test_a_depth_tied_source_is_decided_by_its_steps_gradient_degree(order, optimizer, refused):
+    """A source shared across depth sums every layer's contributions S into its update, of gradient degree e: the part
+    it builds over the layers is ~ S^(e+1) ~ L^((e+1)/2), at most the CLT sum's for e <= 0 (Adam's 0, SHAMPOO2's -1
+    on a matrix: stated on s with the degree), coherent for SGD's 1 (s not derived), whichever side of s it sits."""
+    from tensor_engine import calculus
     from tensor_engine.assumptions import NotDerived
-    g = _shared_parameter_stack("scalar", frozen=("W", "ln"))
-    adam, sgd = (derive_for(g, opt, Assumptions(gradient_scale=GradientScale.TRAINING)) for opt in (ADAM, SGD))
-    assert "scale-invariant depth-tied source at s" in {s.name for s in adam.param_stated["s"]}
-    assert not any(isinstance(i, NotDerived) and "depth-tied a" in i for i in adam.issues)
-    assert [i.params for i in sgd.issues if isinstance(i, NotDerived) and "depth-tied a" in i] == [("s",)]
+    from tensor_engine.solve import param_geometry
+    g, opt = _tied_source_stack(order), getattr(calculus, optimizer)
+    source = "A" if order == "matrix" else "a"
+    degree = opt.homogeneity_for(g.params[source], param_geometry(g)[source]).gradient
+    assert degree == {"ADAM": 0, "SHAMPOO2": -1, "SGD": 1}[optimizer]
+    d = derive_for(g, opt, Assumptions(gradient_scale=GradientScale.TRAINING))
+    stated = [s.statement for s in d.param_stated["s"] if s.name == "depth-tied source of degree at most 0 at s"]
+    unresolved = [i.params for i in d.issues if isinstance(i, NotDerived) and f"depth-tied {source} " in i]
+    assert (unresolved, stated == []) == (([("s",)], True) if refused else ([], False))
+    assert refused or f"{source} (gradient degree {degree})" in stated[0]
 
 
 def test_a_trainable_gain_after_the_shared_one_makes_its_depth_sum_a_stated_bound():
@@ -1177,8 +1204,9 @@ def test_measured_shared_parameter_gradient_gains_are_the_derived_ones(kind, fro
     Where the engine's gain at that gradient scale is exact (identical copies, or a CLT sum) the last slope along depth
     passes the conformance gate at it (`validate.gate` at its finite-size allowance: a coherent sum is L (1 - O(1/L))),
     rejects the competing reading with power and resolves the two (`Mean.resolves`: a mixture between them fails).
-    Where it is the coherent upper bound on a training-built common part (`CopySum.common`), the slope lies between
-    the CLT sum, which that part adds to, and the bound: the part's size is not derived (a per-layer gain's, eta |G| against the CLT part's L^-1/2 |G|, overtakes it
+    Where it is the coherent upper bound on a training-built common part (`CopySum.common`), the slope, its band within
+    the allowance (`Mean.narrow`), lies between the CLT sum, which that part adds to, and the bound: the part's size is
+    not derived (a per-layer gain's, eta |G| against the CLT part's L^-1/2 |G|, overtakes it
     only at L ~ eta^-2). A gain behind a zero-init W_l has an exactly zero gradient at init: its trained reading alone
     is measured."""
     from tensor_engine.exponents import mono_max
@@ -1196,7 +1224,7 @@ def test_measured_shared_parameter_gradient_gains_are_the_derived_ones(kind, fro
         other, = {float(mono_max(rules.sum_gains(Mono.of(depth=1), how)).get("depth"))
                   for how in ("aligned", "independent")} - {derived}
         if scale == GradientScale.TRAINING and copies.common:      # between the CLT sum and its coherent bound
-            assert last.value - last.band <= derived and last.value + last.band >= other, (scale, last, derived)
+            assert last.narrow().value - last.band <= derived and last.value + last.band >= other, (last, derived)
             continue
         assert last.rejects(other, at=derived) and last.resolves(derived, other), (scale, last, derived, other)
         assert gate([Check(slope_null.SLOPE, "gain", derived, last.value, last.se, round(last.df) + 1)],

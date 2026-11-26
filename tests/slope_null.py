@@ -117,9 +117,22 @@ class Mean:
                                 f"(se {self.se:.3g}, df {self.df:.3g}); add seed sets")
         return not self.within(exponent)
 
+    def resolution_power(self, exponent: float, other: float) -> float:
+        """The chance a slope whose mean is ``exponent`` has its band wholly on that side of the midpoint to ``other``
+        (`resolves`), at the measured spread: the normal's tail below the midpoint's shift less the band, integrated
+        over the spread's chi law (as `power`)."""
+        quantile, shift = stats.t.ppf((1 + LEVEL) / 2, self.df), abs(other - exponent) / 2 / self.se
+        support = stats.chi.ppf([CHI_TAIL, 1 - CHI_TAIL], self.df)
+        return integrate.quad(lambda u: stats.norm.cdf(shift - quantile * u / math.sqrt(self.df))
+                              * stats.chi.pdf(u, self.df), *support, points=[math.sqrt(self.df)], limit=200)[0]
+
     def resolves(self, exponent: float, other: float) -> bool:
         """The band lies wholly on ``exponent``'s side of the midpoint to ``other``: the slope tells the two readings
-        apart (a mixture between them is unresolved, though it may sit inside both allowances)."""
+        apart (a mixture between them is unresolved, though it may sit inside both allowances), from a test with at
+        least POWER of doing so at ``exponent`` (`resolution_power`)."""
+        power = self.resolution_power(exponent, other)
+        assert power >= POWER, (f"underpowered: resolution power {power:.3f} < {POWER} at {exponent} against {other} "
+                                f"(se {self.se:.3g}, df {self.df:.3g}); add seed sets")
         mid = (exponent + other) / 2
         return self.value + self.band < mid if exponent < other else self.value - self.band > mid
 

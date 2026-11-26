@@ -1192,8 +1192,9 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
     strong: set[str] = set()
     edges: set[tuple[int, int]] = set()
     uses: set[str] = set()
-    # a coherent sum over copies not identical, over depth or not: a bound
-    bounded = {c.site for c in coherent_copy_sums(graph, a)} | {c.site for c in _depth_copy_sums(graph, a) if c.bound}
+    # a coherent sum over copies not identical, over depth or not (a training-built common part included): a bound
+    bounded = {c.site for c in coherent_copy_sums(graph, a)} | {
+        c.site for c in _depth_copy_sums(graph, a) if c.bound or c.common and a.gradient_scale == GradientScale.TRAINING}
     for op in reversed(graph.ops):
         ones = [ONE] * len(op.inputs)
         p = None
@@ -7295,9 +7296,10 @@ def _depth_copy_stated(c: CopySum, a: Assumptions) -> Stated:
 
 def _tied_sources_stated(graph: Graph, d: Derivation, optimizer, geometry) -> dict[str, tuple[Stated, ...]]:
     """A depth sum read as a CLT sum at the training scale whose copies are computed from a trained depth-tied
-    parameter q (`CopySum.tied`): q's update sums every layer's contributions S, so it builds sum_l dq T_l ~ dq S, of
-    the CLT part's order sqrt L where q's step is scale-invariant in its gradient (dq ~ sign S: stated), but ~ S^2 ~ L,
-    coherent, where it is linear (dq ~ S): that sum's size is not derived (`NotDerived` on its parameter)."""
+    parameter q (`CopySum.tied`): q's update sums every layer's contributions S ~ sqrt L, so at its step's gradient
+    degree e (`Optimizer.homogeneity_for`, eps scaled with the gradient) it builds sum_l dq T_l ~ dq S ~ S^(e+1) ~
+    L^((e+1)/2): at most the CLT sum's sqrt L for e <= 0 (stated), above it otherwise, and of no one degree on a
+    manifold (that sum's size is not derived: `NotDerived` on its parameter)."""
     if d.assumptions.gradient_scale != GradientScale.TRAINING:
         return {}
     result: dict[str, tuple[Stated, ...]] = {}
@@ -7305,17 +7307,19 @@ def _tied_sources_stated(graph: Graph, d: Derivation, optimizer, geometry) -> di
         if not c.tied or c.identical or c.common or c.bound is not None:
             continue
         name = graph.tensors[c.site].producer.param.name
-        linear = [q for q in c.tied if optimizer.gradient_linear(graph.params[q], geometry[q])]
-        if linear:
+        degrees = {q: optimizer.homogeneity_for(graph.params[q], geometry[q]) for q in c.tied}
+        above = [q for q, h in degrees.items() if h is None or h.gradient > 0]
+        if above:
             d.issues.append(NotDerived(
-                f"unresolved: {name}'s depth sum at {c.site}: the depth-tied {', '.join(linear)} it is computed from "
-                "steps linearly in its gradient, so its update builds a part coherent over the layers (premise: a "
-                "scale-invariant step of a depth-tied source)", (name,)))
+                f"unresolved: {name}'s depth sum at {c.site}: the depth-tied {', '.join(above)} it is computed from "
+                "steps at a gradient degree above 0 (or of none), so its update builds a part above the CLT sum's "
+                "order over the layers (premise: a depth-tied source's step of gradient degree at most 0)", (name,)))
         else:
             result[name] = result.get(name, ()) + (Stated(
-                f"scale-invariant depth-tied source at {c.site}", f"{', '.join(c.tied)}, shared across depth, step "
-                "invariantly to their gradient's scale: the part their update builds over the layers is of the CLT "
-                "sum's order (sqrt L)"),)
+                f"depth-tied source of degree at most 0 at {c.site}", ", ".join(
+                    f"{q} (gradient degree {h.gradient})" for q, h in degrees.items())
+                + ", shared across depth, step at a gradient degree e <= 0: the part their update builds over the "
+                "layers, ~ L^((e+1)/2), is at most the CLT sum's order (sqrt L)"),)
     return result
 
 
