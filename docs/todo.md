@@ -123,8 +123,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O0 Arm (d) κ precision.** (a) exact a_h by a deterministic kernel recursion (`cl-kappa-exact-a`); (b) shared
     random draws across architectures, control variates, Rao–Blackwellised elementwise parts, per-row handling of the
     delta rule's ε-dominated position-0 rows (`cl-kappa-variance`); (c) b_h's recursion (P77, gpt-6-pro). (d) a stream's
-    bins (`strata.bins`) bound coverage by each replica's first held position alone, so 12 replicas keep one bin; a
-    bound from all held positions (the per-replica law of a bin's count) would keep the strata.
+    bins (`strata.bins`) bound coverage by each replica's first held position and the worst split of its positions, so
+    1 x 32 keeps one bin below 192 replicas; the per-replica law of a bin's count would keep the strata at fewer.
   - **Certified κ for arm (d)** (future work; arm (d) runs on estimated κ, owner 2026-11-24). Needs a derived
     width certificate per mean (`tp.width`; `KAPPA_PARTICLE_BIAS` bounds nothing, P410 §6.4), the sampling interval of
     #430, an operating point past the hybrids' gate saturation (1 sequence at V = 64, P411), freed stencil values and a fast

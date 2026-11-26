@@ -8,6 +8,7 @@ import torch
 from scipy import stats
 
 from tensor_engine.assumptions import DataLaw
+from tensor_engine.errors import LimitRefusal
 from tensor_engine.tp import strata
 
 from .tp_kappa_helpers import zipf_stream
@@ -115,61 +116,109 @@ def test_counts_on_every_bin_edge_land_in_their_bins(n_bg, bg):
             assert found.tolist() == [bg * len(strata.INPUTS) + inputs], (n_bg, n_in)
 
 
-def test_the_pseudo_rows_mean_is_the_post_stratified_estimate_and_empty_strata_collapse_and_say_so():
+def _post(rows: list[torch.Tensor], labels: list[torch.Tensor], weight: np.ndarray) -> torch.Tensor:
+    """sum_s w_s T_s / n_s over the given replicas, from scratch."""
+    x, s = torch.cat(rows), torch.cat(labels)
+    w = torch.as_tensor(weight.reshape(-1))
+    return sum(w[c] * x[s == c].mean(0) for c in torch.unique(s).tolist() if w[c] > 0)
+
+
+def _weight(**cells) -> np.ndarray:
     weight = np.zeros((len(strata.BIGRAMS), len(strata.INPUTS)))
-    weight[0, 0], weight[0, 2], weight[1, 1] = 0.5, 0.3, 0.2       # [0, 2] never sampled: onto [0, 0], its row's
-    rows = [torch.tensor([[1.0], [3.0]], dtype=torch.float64), torch.tensor([[5.0], [4.0]], dtype=torch.float64)]
-    labels = [torch.tensor([0, len(strata.INPUTS) + 1])] * 2
-    found, moved, parts, _ = strata.pseudo(rows, labels, weight)
-    assert moved == pytest.approx(0.3)
-    assert found.mean(0).item() == pytest.approx(0.8 * (1 + 5) / 2 + 0.2 * (3 + 4) / 2)
-    assert parts[:, 0].tolist() == pytest.approx([0.8, 0, 0, 0, 0, 0, 0, 0.2] + [0] * 28)   # [0, 2] onto [0, 0]
-    assert parts[:, 1].sum().item() == pytest.approx(found.mean(0).item()) and parts[2, 1].item() == 0
+    for cell, w in cells.items():
+        weight.reshape(-1)[int(cell[1:])] = w
+    return weight
+
+
+def test_the_pseudo_values_are_the_delete_one_replica_jackknife_of_the_post_stratified_mean():
+    """Replicas of random strata and two-column rows: each pseudo-value is R theta - (R - 1) theta_(-r), theta_(-r)
+    the post-stratified mean recomputed without replica r; the strata's parts sum to their mean, and the reported
+    correction is its distance from theta in standard errors."""
+    gen = torch.Generator().manual_seed(0)
+    weight = _weight(c0=0.4, c1=0.3, c2=0.2, c7=0.1)
+    live = torch.tensor([0, 1, 2, len(strata.INPUTS) + 1])
+    labels = [live[torch.randint(0, 4, (int(torch.randint(3, 9, (1,), generator=gen)),), generator=gen)]
+              for _ in range(40)]
+    rows = [torch.randn(len(s), 2, generator=gen, dtype=torch.float64) + s[:, None] for s in labels]
+    found, parts, bound, correction = strata.pseudo(rows, labels, weight, 0.0)
+    theta = _post(rows, labels, weight)
+    left = torch.stack([_post(rows[:r] + rows[r + 1:], labels[:r] + labels[r + 1:], weight) for r in range(40)])
+    assert torch.allclose(found, 40 * theta - 39 * left, rtol=0, atol=1e-12) and bound is None
+    assert torch.allclose(parts[:, 1:].sum(0), found.mean(0), rtol=0, atol=1e-12)
+    assert parts[:, 0].tolist() == pytest.approx(weight.reshape(-1).tolist())
+    assert correction == pytest.approx(((found.mean(0) - theta).abs() / (found.std(0) / math.sqrt(40))).max().item())
     with pytest.raises(ValueError, match="recorded stream"):
         strata.weights(DataLaw(stream=DataLaw(stream=BURSTY, vocab=3).stream.record, vocab=3), 3, 2)
     with pytest.raises(ValueError, match="windows of 7 pairs"):
         strata.weights(DataLaw(stream=BURSTY, vocab=3), 3, 7)
 
 
-def test_the_pseudo_rows_are_the_delta_method_influence_of_the_post_stratified_mean():
-    """Replicas of random strata and two-column rows: the rows' variance / R is the delta-method variance of
-    sum_s w_s T_s / n_s (T_s, n_s the replica means of a stratum's row sum and count), their mean the estimate."""
-    gen = torch.Generator().manual_seed(0)
-    weight = np.zeros((len(strata.BIGRAMS), len(strata.INPUTS)))
-    weight[0, :3], weight[1, 1] = torch.tensor([0.4, 0.3, 0.2]).numpy(), 0.1
-    live = torch.tensor([0, 1, 2, len(strata.INPUTS) + 1])
-    labels = [live[torch.randint(0, 4, (int(torch.randint(3, 9, (1,), generator=gen)),), generator=gen)]
-              for _ in range(40)]
-    rows = [torch.randn(len(s), 2, generator=gen, dtype=torch.float64) + s[:, None] for s in labels]
-    found, moved, parts, _ = strata.pseudo(rows, labels, weight)
-    w = torch.as_tensor(weight.reshape(-1))[live]
-    counts = torch.stack([(s[:, None] == live).sum(0) for s in labels]).to(torch.float64)
-    totals = torch.stack([(s[:, None] == live).to(torch.float64).T @ x for x, s in zip(rows, labels)])
-    n_s, t_s = counts.mean(0), totals.mean(0)
-    for column in range(2):
-        gradient = torch.cat((w / n_s, -w * t_s[:, column] / n_s ** 2))
-        delta = gradient @ torch.cov(torch.cat((totals[:, :, column], counts), 1).T) @ gradient / len(rows)
-        assert (torch.var(found[:, column]) / len(rows)).item() == pytest.approx(delta.item(), rel=1e-10)
-    assert moved == 0.0
-    assert torch.allclose(found.mean(0), (w[:, None] * t_s / n_s[:, None]).sum(0), rtol=0, atol=1e-12)
-
-
-def test_the_pseudo_rows_rounding_bounds_their_shift_and_can_exceed_every_rows_own():
-    """Per-position shifts bounded by ``rounding`` move each replica's pseudo row by at most its bound (random sign
-    patterns), and a stratum of large weight and few positions scales a row's shift beyond any position's own bound,
-    so the largest row's rounding would understate it."""
-    weight = np.zeros((len(strata.BIGRAMS), len(strata.INPUTS)))
-    weight[0, 0], weight[1, 1] = 0.1, 0.9          # stratum 7 holds 0.9 of the weight and three of eight positions
-    gen = torch.Generator().manual_seed(0)
-    rows = [torch.randn(4, 2, generator=gen, dtype=torch.float64) for _ in range(2)]
-    labels = [torch.tensor([0, 0] + [len(strata.INPUTS) + 1] * 2), torch.tensor([0, 0, 0, len(strata.INPUTS) + 1])]
+def test_the_pseudo_values_rounding_bounds_their_shift_and_can_exceed_every_rows_own():
+    """Per-position shifts bounded by ``rounding`` move each pseudo-value by at most its bound (random sign patterns),
+    and a heavy stratum held unevenly scales a pseudo-value's shift beyond any position's own bound."""
+    weight = _weight(c0=0.1, c7=0.9)
+    gen, seven = torch.Generator().manual_seed(0), len(strata.INPUTS) + 1
+    labels = [torch.tensor([0, 0, 0, seven]), torch.tensor([0, seven, seven, seven]), torch.tensor([0, 0, 0, seven])]
+    rows = [torch.randn(4, 2, generator=gen, dtype=torch.float64) for _ in labels]
     delta = [torch.full((4, 2), 1e-3, dtype=torch.float64) for _ in rows]
-    found, _, _, bound = strata.pseudo(rows, labels, weight, delta)
+    found, _, bound, _ = strata.pseudo(rows, labels, weight, 0.0, delta)
     for _ in range(200):
         shifted = [x + d * torch.randint(0, 2, x.shape, generator=gen) * 2 - d for x, d in zip(rows, delta)]
-        assert ((strata.pseudo(shifted, labels, weight)[0] - found).abs() <= bound * (1 + 1e-12)).all()
-    assert bound[0].min().item() > 1e-3        # replica 0 reads its two stratum-7 positions at scale 0.6 each
-    assert bound[0].min().item() > 1e-3        # replica 0 reads its two stratum-7 positions at 0.3 R each
+        assert ((strata.pseudo(shifted, labels, weight, 0.0)[0] - found).abs() <= bound * (1 + 1e-12)).all()
+    assert bound.min().item() > 1e-3 and bound[1].min().item() > 2e-3
+
+
+def test_the_jackknife_removes_the_pooled_ratio_bias_at_several_positions_per_replica():
+    """Two held positions per replica, 50 replicas: a replica is A (probability 1/3: both in stratum 0, rows 1) or B
+    (one in stratum 0, one in stratum 7, rows 0), so w = (2/3, 1/3), mu_0 = 1/2, E[row] = 1/3. Given M B-replicas,
+    stratum 0's pooled mean is 2(50 - M) / (100 - M), concave in M: the post-stratified mean is biased by -2.5e-3 given
+    coverage (M >= 2); the jackknife's mean, exact over M, by below 1e-5 (O(1/R^2))."""
+    weight, seven, replicas = _weight(c0=2 / 3, c7=1 / 3), len(strata.INPUTS) + 1, 50
+    plain = jackknifed = mass = 0.0
+    for m in range(2, replicas + 1):
+        p = stats.binom.pmf(m, replicas, 2 / 3)
+        rows = [torch.ones(2, 1, dtype=torch.float64)] * (replicas - m) + [torch.zeros(2, 1, dtype=torch.float64)] * m
+        labels = [torch.tensor([0, 0])] * (replicas - m) + [torch.tensor([0, seven])] * m
+        theta = _post(rows, labels, weight).item()
+        assert theta == pytest.approx(2 / 3 * 2 * (replicas - m) / (2 * replicas - m), abs=1e-15)
+        plain, jackknifed, mass = (plain + p * theta, jackknifed + p * strata.pseudo(rows, labels, weight, 0.0)[0]
+                                   .mean().item(), mass + p)
+    assert plain / mass - 1 / 3 < -2e-3
+    assert abs(jackknifed / mass - 1 / 3) < 1e-5
+
+
+def test_a_bin_one_replica_dominates_refuses_however_many_replicas_hold_it():
+    """64 replicas of 32 positions; a 5% stratum held by 32 positions of one replica and one of another. Its pooled
+    mean is the first replica's, whose residual the pooled mean cancels: its effective replicas n^2 / sum n_r^2 are
+    33^2 / (32^2 + 1) = 1.06, so the estimate refuses; held by one replica, however many positions, or by none, it
+    refuses too: no neighbour's mean stands in for it."""
+    weight, seven = _weight(c0=0.95, c7=0.05), len(strata.INPUTS) + 1
+    rows = [torch.ones(32, 1, dtype=torch.float64) for _ in range(64)]
+    labels = [torch.full((32,), seven), torch.tensor([seven] + [0] * 31)] + [torch.zeros(32, dtype=torch.int64)] * 62
+    with pytest.raises(LimitRefusal, match="bins of weight 0.05 had fewer than 2 effective replicas.*0.25"):
+        strata.pseudo(rows, labels, weight, 0.25)
+    with pytest.raises(LimitRefusal, match="bins of weight 0.05"):
+        strata.pseudo(rows, [labels[0]] + labels[2:] + [labels[2]], weight, 0.25)
+    with pytest.raises(LimitRefusal, match="bins of weight 0.05"):
+        strata.pseudo(rows, labels[2:] + labels[2:4], weight, 0.25)        # held by none
+    balanced = [torch.tensor([seven] * 16 + [0] * 16)] * 2 + labels[2:]
+    assert strata.pseudo(rows, balanced, weight, 0.25)[0].mean().item() == pytest.approx(1.0)
+
+
+def test_the_jackknife_standard_error_is_calibrated_on_unevenly_held_clustered_bins():
+    """400 draws of 64 replicas of 8 positions, each replica's rows sharing a cluster effect: a third of the replicas
+    put all their positions in stratum 7, the rest each with probability 0.05. Over the draws the estimate's error in
+    jackknife standard errors falls within 2 of them at the normal rate (0.954, binomial 3-sigma band)."""
+    weight, seven = _weight(c0=0.75, c7=0.25), len(strata.INPUTS) + 1
+    gen, inside = torch.Generator().manual_seed(0), []
+    for _ in range(400):
+        heavy = torch.rand(64, generator=gen) < 1 / 3
+        labels = [torch.where(h | (torch.rand(8, generator=gen) < 0.05), seven, 0) for h in heavy]
+        rows = [(torch.randn(1, generator=gen) + (s == seven) * 2.0 + 0.5 * torch.randn(8, generator=gen)
+                 ).to(torch.float64)[:, None] for s in labels]
+        found = strata.pseudo(rows, labels, weight, 0.0)[0][:, 0]
+        inside.append(abs(found.mean().item() - 0.25 * 2.0) < 2 * found.std().item() / 8)
+    assert 0.954 - 3 * 0.0105 < np.mean(inside) < 0.954 + 3 * 0.0105, np.mean(inside)
 
 
 def test_a_bin_joins_its_nearest_cell_of_weight_same_n_bg_bin_first_until_every_bin_is_covered():
@@ -177,25 +226,26 @@ def test_a_bin_joins_its_nearest_cell_of_weight_same_n_bg_bin_first_until_every_
     one n_bg bin away; the bin is named by its heavier cell and holds both weights."""
     weight = np.zeros((len(strata.BIGRAMS), len(strata.INPUTS)))
     weight[0, 0], weight[0, 3], weight[1, 1], weight[1, 3] = 0.3, 0.2, 0.49, 0.01
-    of, binned, failure = strata.bins(weight, 0.0, 200)
+    of, binned, failure = strata.bins(weight, 0.0, 200, 1)
     cell = len(strata.INPUTS)
     assert of.tolist() == [cell + 1 if c == cell + 3 else c for c in range(weight.size)]
     assert binned[1, 1] == pytest.approx(0.5) and binned[1, 3] == 0 and binned[0, 3] == 0.2
-    tails = stats.binom.cdf(strata.CONTRIBUTORS - 1, 200, binned[binned > 0])
+    tails = stats.binom.cdf(strata.needed(1) - 1, 200, binned[binned > 0])
     assert failure == pytest.approx(tails.sum()) and tails.max() <= strata.FAILURE / 4
 
 
-def test_bins_cover_a_zipf_stream_over_the_gpt2_vocabulary_at_64_replicas():
+def test_bins_cover_a_zipf_stream_over_the_gpt2_vocabulary_at_192_replicas_and_merge_to_one_at_64():
     """Arm (d)'s operating point, 1 window of 32 positions over K = 50304 (an i.i.d. Zipf stream, p_i ~ 1 / i): 12
-    cells, the lightest below 1e-6, so covering each cell by two replicas at the shipped failure would take over 1e7
-    replicas; at 64 the bins (a coarsening of the cells, weight kept) are each covered except with probability below
-    FAILURE / 12, and 64 sampled replicas (32 held positions each) cover every bin: nothing collapses."""
+    cells, the lightest below 1e-6. A bin needs 15 replicas holding it before every split of 32 positions gives it two
+    effective replicas, so at 64 replicas the cells merge into one bin (the plain mean); at 192 into two bins (a
+    coarsening of the cells, weight kept), each covered except with probability below FAILURE / 12, and 192 sampled
+    replicas cover both."""
     data = zipf_stream()
     weight, radius = strata.weights(data, 1, 32)
     w = weight.reshape(-1)
-    assert (w > 0).sum() == 12 and w[w > 0].min() < 1e-6
-    assert stats.binom.cdf(strata.CONTRIBUTORS - 1, 10 ** 7, w[w > 0].min()) > strata.FAILURE / 12
-    of, binned, failure = strata.bins(weight, radius, 64)
+    assert (w > 0).sum() == 12 and w[w > 0].min() < 1e-6 and strata.needed(32) == 15
+    assert (strata.bins(weight, radius, 64, 32)[1] > 0).sum() == 1
+    of, binned, failure = strata.bins(weight, radius, 192, 32)
     b = binned.reshape(-1)
     assert np.allclose([w[of.numpy() == h].sum() for h in np.flatnonzero(b)], b[b > 0], rtol=0, atol=1e-15)
     assert (of.numpy()[np.flatnonzero(b)] == np.flatnonzero(b)).all() and (b[w == 0] == 0).all()
@@ -204,33 +254,31 @@ def test_bins_cover_a_zipf_stream_over_the_gpt2_vocabulary_at_64_replicas():
     def window(start):
         at = (start + torch.arange(33)) % len(ids)
         return ids[at[:-1]][None], ids[at[1:]][None]
-    labels = [of[strata.cells(*window(s), *window(t), 50304)] for s, t in gen.integers(0, len(ids), (64, 2))]
+    labels = [of[strata.cells(*window(s), *window(t), 50304)] for s, t in gen.integers(0, len(ids), (192, 2))]
     rows = [torch.randn(32, 1, dtype=torch.float64) for _ in labels]
-    assert strata.pseudo(rows, labels, binned)[1] == 0.0
+    assert strata.pseudo(rows, labels, binned, failure)[1][:, 0].sum().item() == pytest.approx(1)
 
 
-def test_a_bin_held_by_one_replica_is_uncovered_however_many_positions_it_holds():
-    """A 5% stratum hit by eight positions of one replica: its pooled mean is that replica's, its centred influence
-    sums to zero and it would enter with no spread. It collapses onto the covered stratum, so its weight counts as
-    uncovered."""
-    weight = np.zeros((len(strata.BIGRAMS), len(strata.INPUTS)))
-    weight[0, 0], weight[1, 1] = 0.95, 0.05
-    rows = [torch.ones(8, 1, dtype=torch.float64) for _ in range(10)]
-    labels = [torch.zeros(8, dtype=torch.int64) for _ in range(9)] + [torch.full((8,), len(strata.INPUTS) + 1)]
-    found, moved, parts, _ = strata.pseudo(rows, labels, weight)
-    assert moved == pytest.approx(0.05)
-    assert parts[:, 0].tolist() == pytest.approx([1.0] + [0] * 35)
+def test_the_effective_replicas_floor_holds_at_every_split_once_needed_replicas_hold_a_bin():
+    """`needed`: k replicas each holding 1..P of a bin's positions have n^2 / sum n_r^2 >= 2 at k = needed(P) for every
+    split (enumerated), and some split falls below 2 at needed(P) - 1."""
+    for positions in (1, 2, 4, 8, 16):
+        k = strata.needed(positions)
+        def least(k):
+            return min(sum(n) ** 2 / sum(v * v for v in n)
+                       for n in itertools.combinations_with_replacement(range(1, positions + 1), k))
+        assert least(k) >= strata.CONTRIBUTORS and (k == strata.CONTRIBUTORS or least(k - 1) < strata.CONTRIBUTORS)
 
 
 def test_post_stratifying_on_the_bins_is_unbiased_given_coverage_against_every_placement():
     """One held position per replica, four replicas, the row an arbitrary function of the (step, held) starts, the
     bins the rule draws at 30 replicas (any partition fixed before sampling): over every placement, the bins'
-    estimate averaged over the covered draws is E[row], the exact strata's sum_c w_c mu_c; the estimate over all
-    draws, whose collapse merges whichever bins the sample left uncovered, is not."""
+    jackknifed estimate averaged over the covered draws is E[row], the exact strata's sum_c w_c mu_c (given the bins'
+    counts each bin's mean, with or without one replica, is an average of draws from it); the others refuse."""
     ids, replicas = (0, 1, 1, 2, 0, 2, 1), 4
     n, data = len(ids), DataLaw(stream=(0, 1, 1, 2, 0, 2, 1), vocab=3)
     weight, radius = strata.weights(data, 1, 2)
-    of, binned, _ = strata.bins(weight, radius, 30)
+    of, binned, _ = strata.bins(weight, radius, 30, 1)
     assert (weight > 0).sum() > (binned > 0).sum() > 1
     value = np.random.default_rng(0).integers(0, 3, (n, n)).astype(float)     # per (step start, held start)
     pair = lambda t: (torch.tensor([[ids[t % n]]]), torch.tensor([[ids[(t + 1) % n]]]))
@@ -248,15 +296,15 @@ def test_post_stratifying_on_the_bins_is_unbiased_given_coverage_against_every_p
     truth = value.mean()
     assert (means[cells > 0] / cells[cells > 0]) @ cells[cells > 0] == pytest.approx(truth, abs=1e-12)
     outcomes = list(draws.items())
-    covered = mass = total = 0.0
+    covered = mass = 0.0
     for chosen in itertools.combinations_with_replacement(range(len(outcomes)), replicas):
         p = math.factorial(replicas) / math.prod(math.factorial(chosen.count(c)) for c in set(chosen))
         p *= math.prod(outcomes[c][1] for c in chosen)
         labels = [of[torch.tensor([outcomes[c][0][0]])] for c in chosen]
-        found, moved, _, _ = strata.pseudo([torch.tensor([[outcomes[c][0][1]]]) for c in chosen], labels, binned)
-        total += p * found.mean().item()
-        if moved == 0:
-            covered, mass = covered + p * found.mean().item(), mass + p
+        try:
+            found = strata.pseudo([torch.tensor([[outcomes[c][0][1]]]) for c in chosen], labels, binned, 0.0)[0]
+        except LimitRefusal:
+            continue
+        covered, mass = covered + p * found.mean().item(), mass + p
     assert 0 < mass < 1
     assert covered / mass == pytest.approx(truth, abs=1e-12)
-    assert abs(total - truth) > 1e-3

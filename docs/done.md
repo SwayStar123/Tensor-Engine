@@ -1,8 +1,12 @@
 # Done
 - **Stream strata merge into covered bins before sampling (2026-11-26).** `strata.bins` merges rare (n_bg, n_in)
-  cells from the exact weights alone until each bin is held by two replicas except with a stated probability (FAILURE 1e-3,
-  union of binomial tails); a bin held by one replica counts as uncovered. K = 50304, 1 x 32: 12 cells (lightest
-  7.5e-7) give 2 bins at 64 replicas (failure 1.8e-5), 1 at arm (d)'s 12.
+  cells from the exact weights alone until each bin has two effective replicas (n^2 / sum n_r^2, by leverage) except
+  with a stated probability (FAILURE 1e-3; `needed(P)` replicas holding a bin guarantee it at P positions each, 15 at
+  P = 32). Each replica is a cluster: the estimate is the delete-one-replica jackknife's (pseudo-values), which removes
+  the pooled ratio's O(1/R) bias (-2.5e-3 to 6e-6 on a 50-replica case) and reads leverage; a thin bin refuses, never
+  read at a neighbour's mean; `executed` refuses repeated seeds. K = 50304, 1 x 32 (12 cells, lightest 7.5e-7): one
+  bin up to 128 replicas, two from 192; kappa is bounded at 96 (0.0242, error 0.0189) and 192 (0.0256, error 0.0114,
+  coverage failure 2.6e-6), not at 64 (0.0225, error 0.0232).
 - **Fuzz gates judge crossover rows beyond their derived range (2026-11-24).** A row crossovers reach is tested past the
   range their dropped terms add to its slope on the gate's grid (`crossover.slope_shift`); known-miss runs leave both
   halves (`gate.null`); held-out seeds from 48. Understate (0.08, 0.09), mismatch 0.14 (findings 2026-11-24).

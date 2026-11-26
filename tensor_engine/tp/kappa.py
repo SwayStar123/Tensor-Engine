@@ -128,9 +128,9 @@ class FirstStep:
     variates (`_controls`) and ``rounding`` its estimated rounding (`_Replica.rounding`): what `ratio` pairs across
     models; ``limits`` the width limits of "a", "b" and "kappa" under the means' derived certificates
     (`width.Bounded`, or why undetermined); ``doubling`` the detector's reading under `FIXED_EPS_PARTICLES`;
-    ``strata`` under a stream per stratum (`tp.strata`) its bin's exact weight at the bin's heaviest cell (after
-    `strata.collapsed`) and its contributions to a and b at 2V before control variates (Richardson in the step; they
-    sum to the replicas' post-stratified a and b), None under a law."""
+    ``strata`` under a stream per stratum (`tp.strata`) its bin's exact weight at the bin's heaviest cell and its
+    contributions to a and b at 2V before control variates (Richardson in the step; they sum to the replicas'
+    jackknifed a and b), None under a law."""
     kappa: float
     se: float
     a: float
@@ -1019,25 +1019,22 @@ def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: i
 
 def _pooled(rows: list[torch.Tensor], batches: list, data: DataLaw, rounding: list[torch.Tensor] | None = None,
             covered: bool = True):
-    """(per replica the row whose replica mean estimates E[row]: its held positions' ``rows`` averaged under a law,
-    or, under a stream, post-stratified on its (step, held-out) ``batches`` with the strata's exact weights, binned
-    before sampling (`tp.strata`); what that stated; under a stream per stratum its weight after `strata.collapsed`
-    and its contribution to each column (strata x (1 + columns)), else None; per replica the rounding its row carries
-    from its rows' ``rounding`` through the same linear map, absolute (None without it)). ``covered``: refused where the
-    strata with no sampled position weigh more than the weights' error, their enclosure radius plus their estimated
-    rounding (`series.ROUNDING` of their unit sum, `KAPPA_ROUNDING_ESTIMATE`'s cancellation share): `strata.uncovered`;
-    a pilot's rows, which fix no estimate, need not cover and state nothing."""
-    if data.stream is None:
+    """(per replica the row whose replica mean estimates E[row]: its held positions' ``rows`` averaged under a law or
+    in a pilot (each held position drawn from the stream's law), else post-stratified on its (step, held-out)
+    ``batches`` with the strata's exact weights, binned before sampling, as jackknife pseudo-values (`tp.strata`);
+    what that stated; per stratum its weight and its part of the estimate (strata x (1 + columns)), else None; per
+    replica the rounding its row carries from its rows' ``rounding`` through the same linear map, absolute (None
+    without it)). ``covered`` (production): refused where a bin of weight has too few effective replicas
+    (`strata.uncovered`)."""
+    if data.stream is None or not covered:
         mean = None if rounding is None else torch.stack([d.mean(0) for d in rounding])
         return torch.stack([x.mean(0) for x in rows]), (), None, mean
     weight, radius = strata.weights(data, *batches[0][0][0].shape)
-    of, weight, failure = strata.bins(weight, radius, len(batches))
+    positions = batches[0][1][0].numel()
+    of, weight, failure = strata.bins(weight, radius, len(batches), positions)
     labels = [of[strata.cells(*step[:2], *held[:2], data.vocab)] for step, held in batches]
-    found, moved, by_stratum, bound = strata.pseudo(rows, labels, weight, rounding)
-    if covered and moved > radius + ROUNDING:
-        raise LimitRefusal(strata.uncovered(moved, failure))
-    stated = (strata.enclosed(radius, len(batches), failure),) + ((strata.collapsed(moved),) if moved else ())
-    return found, stated if covered else (), by_stratum, bound
+    found, by_stratum, bound, correction = strata.pseudo(rows, labels, weight, failure, rounding)
+    return found, (strata.enclosed(radius, len(batches), positions, failure, correction),), by_stratum, bound
 
 
 def _richardson(m: torch.Tensor) -> torch.Tensor:
@@ -1608,9 +1605,13 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
     stream's the drawn next tokens per position, post-stratified as there, `_pooled`), kappa Richardson-extrapolated
     and adjusted by the same controls (`_controls`); refused (`UnsupportedMeasurementError`: the finite network, not
     the limit) without a quadratic optimum, a step moving the logits, a stream's bin left uncovered
-    (`strata.uncovered`), or under uniform targets with class-constant init logits (`_NO_GRADIENT`)."""
+    (`strata.uncovered`), or under uniform targets with class-constant init logits (`_NO_GRADIENT`); a repeated seed
+    is a ValueError."""
     from ..torch_model import GraphModel, param_groups
     from ..torch_optim import EngineOptimizer
+    if len(set(seeds := tuple(seeds))) < len(seeds):
+        raise ValueError(f"seeds {seeds}: a repeated seed redraws one replica, which coverage and the standard error "
+                         "would count as independent")
     rows, drawn, h = [], [], None
     law = _laws(model.graph, model.shape.base, data)[1]
     for seed in seeds:

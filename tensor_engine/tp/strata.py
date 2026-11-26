@@ -1,8 +1,8 @@
 """Post-stratification of a stream's first-step replicas (`tp.kappa` under `DataLaw.stream`): a held position's stratum
 is its bigram's count among the step batch's (input, target) pairs and its input id's count among the step inputs,
 binned as #466's text strata (`BIGRAMS`, `INPUTS`). The weights are the strata's law under window sampling, enumerated
-from the stream (`enclosed`); before sampling, rare cells merge into bins the replicas cover (`bins`); within each bin
-the mean stays a replica average."""
+from the stream (`enclosed`); before sampling, rare cells merge into bins the replicas cover (`bins`); each replica a
+cluster, the estimate's error is the delete-one-replica jackknife's (`pseudo`)."""
 from __future__ import annotations
 
 import functools
@@ -13,6 +13,7 @@ import torch
 from scipy import stats
 
 from ..assumptions import DataLaw, Stated
+from ..errors import LimitRefusal
 
 BIGRAMS = (0, 1, 2, 4, 8, 16)       # lower edges of the n_bg bins, the last open
 INPUTS = (0, 1, 3, 9, 33, 129)      # lower edges of the n_in bins, the last open
@@ -21,11 +22,12 @@ CHUNK = 1 << 22                     # occurrences per pass
 IDS = 4096                          # input ids per pass
 BATCH = 1 << 15                     # bigrams per expansion
 FAILURE = 1e-3                      # the chosen bound on the probability that some bin is not covered
-CONTRIBUTORS = 2                    # replicas a bin's positions must come from: one gives its mean no sampling spread
+CONTRIBUTORS = 2                    # a bin's effective replicas (n_B^2 / sum_r n_rB^2): one leaves it no spread
 
-def enclosed(radius: float, replicas: int, failure: float) -> Stated:
-    """What the strata's weights rest on, with their proved L1 enclosure ``radius`` (`weights`), and the bins (`bins`)
-    at ``replicas`` with their coverage ``failure`` bound."""
+def enclosed(radius: float, replicas: int, positions: int, failure: float, correction: float) -> Stated:
+    """What the strata's weights rest on, with their proved L1 enclosure ``radius`` (`weights`), the bins (`bins`) at
+    ``replicas`` of ``positions`` held positions with their coverage ``failure`` bound, and the estimator (`pseudo`)
+    whose bias ``correction`` moved its columns by at most that many standard errors."""
     return Stated(
         "kappa stream strata",
         "`tp.kappa` under a token stream post-stratifies the held positions on (n_bg, n_in), their bigram's count among "
@@ -34,47 +36,50 @@ def enclosed(radius: float, replicas: int, failure: float) -> Stated:
         "independent of the R step windows, each adding its (c_x, c_xy) at a uniform start (every start enumerated), "
         "the R-fold convolution exact. A rare bigram's expansion in the part of its window law touching (x, y) stops "
         f"where the proved tail sum_k C(R, k) (2q)^k (q that part's mass) is below {TOLERANCE:g}: the weights are exact "
-        f"within the pi-weighted sum of those tails ({radius:.2g}, L1) and float rounding. A bin is covered when held "
-        f"positions of at least {CONTRIBUTORS} of the N = {replicas} replicas fall in it (one replica's positions give "
-        "its mean no sampling spread). Before sampling, the cells merge into bins from these weights alone: while the "
-        f"lightest bin's P(Bin(N, w_B - radius) < {CONTRIBUTORS}) is above {FAILURE:g} / (the cells of positive "
-        "weight), it joins the bin of the nearest other cell of positive weight (same n_bg bin first). Each "
-        "replica's first held position falls in B with probability w_B, independently (seeded pseudo-random) across "
-        f"replicas, so some bin goes uncovered with probability at most the sum of those tails, {failure:.2g}. Any "
-        "partition fixed "
-        "before sampling keeps sum_B w_B E[row | B] = E[row], so the estimate, the weighted sum of the bins' sampled "
-        "conditional means, keeps its target: unbiased given the bins' counts at one held position per replica, a "
-        "ratio estimator otherwise")
+        f"within the pi-weighted sum of those tails ({radius:.2g}, L1) and float rounding. Each replica is a cluster: "
+        "a bin B's estimate is its pooled mean m_B = T_B / n_B over the N = "
+        f"{replicas} replicas, the estimate sum_B w_B m_B, and its standard error and O(1/N) ratio bias the "
+        "delete-one-replica jackknife's (pseudo-values N theta - (N - 1) theta_(-r), their mean bias-corrected: the "
+        f"correction moved a column by at most {correction:.2g} standard errors; the remainder is O(1/N^2), not "
+        f"bounded). A bin is covered when its effective replicas n_B^2 / sum_r n_rB^2 (by leverage) reach "
+        f"{CONTRIBUTORS}; with {positions} held positions per replica that holds wherever {needed(positions)} replicas "
+        "hold one. Before sampling, the cells merge into bins from these weights alone: while the lightest bin's "
+        f"P(Bin(N, w_B - radius) < {needed(positions)}) is above {FAILURE:g} / (the cells of positive weight), it joins "
+        "the bin of the nearest other cell of positive weight (same n_bg bin first). Each replica's first held "
+        "position falls in B with probability w_B, independently (seeded pseudo-random) across replicas, so some bin "
+        f"goes uncovered with probability at most the sum of those tails, {failure:.2g}, and then the estimate refuses. "
+        "Any partition fixed before sampling keeps sum_B w_B E[row | B] = E[row]")
 
 
-def collapsed(moved: float) -> Stated:
-    """The estimate component of bins with weight but not covered."""
-    return Stated("kappa stream strata collapsed",
-                  f"bins of weight {moved:.3g} had held positions in fewer than {CONTRIBUTORS} replicas: each is read "
-                  "at the mean of the covered bin whose heaviest cell is nearest its own (same n_bg bin first), an "
-                  "estimate of that component, not its own mean")
+def uncovered(thin: float, failure: float) -> str:
+    """Why a post-stratified estimate refuses: some bin of weight has too few effective replicas."""
+    return (f"bins of weight {thin:.3g} had fewer than {CONTRIBUTORS} effective replicas (n_B^2 / sum_r n_rB^2), an "
+            f"event of probability at most {failure:.3g} (`bins`): their means carry no measured sampling spread, and "
+            "reading them at a neighbour's mean would shift the estimate by an unbounded w_B (mu_neighbour - mu_B)")
 
 
-def uncovered(moved: float, failure: float) -> str:
-    """Why a post-stratified estimate refuses: uncovered bins outweigh the weights' own error."""
-    return (f"bins of weight {moved:.3g} (above the weights' enclosure and estimated rounding) had held positions in "
-            f"fewer than {CONTRIBUTORS} replicas, an event of probability at most {failure:.3g} (`bins`): their means "
-            "carry no measured sampling spread, and a collapsed estimate carries no bound on them (another draw of "
-            "the replicas covers them)")
+def needed(positions: int) -> int:
+    """The fewest replicas holding positions in a bin that give it `CONTRIBUTORS` effective replicas however each
+    splits its ``positions``: the effective count is quasi-concave, so its least is at j replicas holding all of them
+    and the rest one."""
+    k = CONTRIBUTORS
+    while any((j * positions + k - j) ** 2 < CONTRIBUTORS * (j * positions ** 2 + k - j) for j in range(1, k)):
+        k += 1
+    return k
 
 
-def bins(weight: np.ndarray, radius: float, replicas: int) -> tuple[torch.Tensor, np.ndarray, float]:
+def bins(weight: np.ndarray, radius: float, replicas: int, positions: int) -> tuple[torch.Tensor, np.ndarray, float]:
     """(each flat cell's bin, named by its heaviest cell; the bins' weights on those cells; the bound on the chance
-    that some bin is not covered at ``replicas``), the rule of `enclosed`: a function of the exact ``weight`` and its
-    enclosure ``radius`` alone, fixed before any sample."""
+    that some bin is not covered at ``replicas`` of ``positions`` held positions), the rule of `enclosed`: a function
+    of the exact ``weight`` and its enclosure ``radius`` alone, fixed before any sample."""
     w = weight.reshape(-1)
     live = np.flatnonzero(w > 0)
     of = np.arange(len(w))
     row, col = of // len(INPUTS), of % len(INPUTS)
     def mass(heads):
         return np.array([w[of == h].sum() for h in heads])
-    def miss(heads):        # per bin, P(fewer than CONTRIBUTORS replicas' first held positions fall in it), bounded
-        return stats.binom.cdf(CONTRIBUTORS - 1, replicas, np.maximum(0.0, mass(heads) - radius))
+    def miss(heads):        # per bin, P(fewer than `needed` replicas' first held positions fall in it), bounded
+        return stats.binom.cdf(needed(positions) - 1, replicas, np.maximum(0.0, mass(heads) - radius))
     while len(heads := np.unique(of[live])) > 1 and (miss(heads) > FAILURE / len(live)).any():
         light = heads[np.argmin(mass(heads))]
         inside, outside = live[of[live] == light], live[of[live] != light]
@@ -277,39 +282,38 @@ def cells(step_tokens: torch.Tensor, step_targets: torch.Tensor, held_tokens: to
     return torch.as_tensor(_bin(BIGRAMS, n_bg.numpy()) * len(INPUTS) + _bin(INPUTS, n_in.numpy()))
 
 
-def pseudo(rows: list[torch.Tensor], strata: list[torch.Tensor], weight: np.ndarray,
-           rounding: list[torch.Tensor] | None = None) -> tuple[torch.Tensor, float, torch.Tensor, torch.Tensor | None]:
-    """(per replica its influence row sum_s w_s (R / n_s)(T_rs - n_rs m_s) + sum_s w_s m_s, whose replica mean is the
-    post-stratified estimate: m_s the pooled mean of stratum s over the R replicas' held positions ``rows`` (positions
-    x columns) labelled ``strata``, n_s its pooled count, n_rs and T_rs replica r's count and row sum in it; the
-    weight of strata held by fewer than `CONTRIBUTORS` replicas, `collapsed` onto the nearest covered one (none
-    without one); per stratum its weight w_s after the collapse and its contribution w_s m_s, strata x (1 + columns);
-    per replica the bound that map puts on its row's shift under per-position shifts bounded by ``rounding`` (same
-    shapes as ``rows``): sum_x |c_x| delta_x over every position x the row reads, or None without ``rounding``)."""
-    w = torch.as_tensor(weight.reshape(-1)).clone()
-    labels = torch.cat(strata)
-    count = torch.bincount(labels, minlength=len(w)).to(torch.float64)
-    rows_of, cols = torch.arange(len(w)) // len(INPUTS), torch.arange(len(w)) % len(INPUTS)
-    contributors = sum((torch.bincount(s, minlength=len(w)) > 0).to(torch.int64) for s in strata)
-    live = torch.nonzero(contributors >= CONTRIBUTORS).reshape(-1)
-    uncovered = (contributors < CONTRIBUTORS) & (w > 0)
-    moved = w[uncovered].sum().item()
-    for j in torch.nonzero(uncovered).reshape(-1).tolist() if len(live) else ():
-        target = live[torch.argmin((rows_of[live] - rows_of[j]).abs() * len(w) + (cols[live] - cols[j]).abs())]
-        w[target] += w[j]
-        w[j] = 0.0
-    def pooled(values):     # per stratum the mean of ``values`` over its pooled positions
-        total = torch.zeros(len(w), values[0].shape[1], dtype=values[0].dtype).index_add_(0, labels, torch.cat(values))
-        return total / count.clamp(min=1)[:, None]
-    mean = pooled(rows)
-    scale = torch.where(count > 0, w / count.clamp(min=1), torch.zeros_like(w)) * len(rows)
-    parts = w[:, None] * mean
-    estimate = parts.sum(0)
-    found = torch.stack([(scale[s][:, None] * (x - mean[s])).sum(0) + estimate for x, s in zip(rows, strata)])
+def pseudo(rows: list[torch.Tensor], strata: list[torch.Tensor], weight: np.ndarray, failure: float,
+           rounding: list[torch.Tensor] | None = None) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None, float]:
+    """(per replica r its jackknife pseudo-value N theta - (N - 1) theta_(-r), theta = sum_s w_s T_s / n_s the
+    post-stratified mean of the N replicas' held positions ``rows`` (positions x columns) labelled ``strata`` (T_s, n_s
+    stratum s's pooled row sum and count), theta_(-r) the same without replica r; per stratum its weight w_s and its
+    part of the pseudo-values' mean, strata x (1 + columns); per replica the bound on its pseudo-value's shift under
+    per-position shifts bounded by ``rounding`` (same shapes as ``rows``; None without it); the largest bias
+    correction, mean less theta, in standard errors of the mean). Refused (`uncovered`, at coverage ``failure``) where
+    a stratum of weight has fewer than `CONTRIBUTORS` effective replicas."""
+    w = torch.as_tensor(weight.reshape(-1))
+    replicas = len(rows)
+    def summed(values):     # replicas x strata x columns: each replica's sums per stratum
+        return torch.stack([torch.zeros(len(w), v.shape[1], dtype=v.dtype).index_add_(0, s, v)
+                            for v, s in zip(values, strata)])
+    n_r = torch.stack([torch.bincount(s, minlength=len(w)) for s in strata]).to(torch.float64)
+    n = n_r.sum(0)
+    thin = (w > 0) & ~(n.square() >= CONTRIBUTORS * n_r.square().sum(0).clamp(min=1))     # none held: thin
+    if thin.any():
+        raise LimitRefusal(uncovered(w[thin].sum().item(), failure))
+    t_r = summed(rows)
+    scale = w / n.clamp(min=1)                                      # theta's coefficient on a position of s
+    rest = w / (n - n_r).clamp(min=1)                               # theta_(-r)'s, on another replica's
+    held = replicas * scale * t_r.sum(0).T                          # columns x strata: N w_s m_s
+    left = (rest[:, :, None] * (t_r.sum(0) - t_r)).sum(1)           # replicas x columns: theta_(-r)
+    found = held.sum(1) - (replicas - 1) * left
+    parts = (held - (replicas - 1) * (rest[:, :, None] * (t_r.sum(0) - t_r)).mean(0).T).T
+    bias = found.mean(0) - (scale[:, None] * t_r.sum(0)).sum(0)
+    se = found.std(0) / math.sqrt(replicas)
+    correction = (bias.abs() / se).nan_to_num(0.0, posinf=math.inf).max().item()
     bound = None
-    if rounding is not None:    # row r reads its own x with scale_s and every x of s through m_s, (w_s - n_rs scale_s)
-        spread = pooled(rounding)
-        bound = torch.stack([(scale[s][:, None] * d).sum(0) + ((w - torch.bincount(s, minlength=len(w)) * scale).abs()
-                                                               [:, None] * spread).sum(0)
-                             for d, s in zip(rounding, strata)])
-    return found, moved, torch.cat([w[:, None], parts], 1), bound
+    if rounding is not None:    # row r reads its own positions at N scale_s, another's at |N scale_s - (N - 1) rest_rs|
+        d_r = summed(rounding)
+        bound = ((replicas * scale)[:, None] * d_r
+                 + (replicas * scale - (replicas - 1) * rest).abs()[:, :, None] * (d_r.sum(0) - d_r)).sum(1)
+    return found, torch.cat([w[:, None], parts], 1), bound, correction

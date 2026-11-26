@@ -342,11 +342,9 @@ ASSUMPTION_DISPOSITIONS = {
                            "reaches coordinatewise, read for an input affine in a pure sign step, refused otherwise",
     "kappa stream strata": "estimator component, stated — `tp.kappa` post-stratifies a stream's held positions on "
                            "their bigram and input counts in the step batch, the strata's weights enumerated from the "
-                           "stream within a proved truncation radius, merged before sampling into bins two "
-                           "replicas cover except with a stated probability",
-    "kappa stream strata collapsed": "estimate component, stated — bins of weight held by fewer than two replicas "
-                                     "read at a neighbour's mean; a first step, executed comparator or paired "
-                                     "estimate refuses where that weight exceeds the weights' own error",
+                           "stream within a proved truncation radius, merged before sampling into bins of two "
+                           "effective replicas except with a stated probability (refused otherwise), each replica a "
+                           "cluster under a delete-one jackknife whose O(1/R) bias correction is reported",
     "kappa sampling normal": "estimator premise, stated — `tp.kappa`'s replica means are read within a Student-t "
                              "quantile of their expectations, as if the replicas were normal (they are skewed)",
     "factorised rate split":"transfer policy, stated — role matching's first-order flat split of one group's rate "
