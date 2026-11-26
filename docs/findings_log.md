@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-26 — AdamW decay bends κ's line: b_λ = b_0 − 2λa behind a scale-invariant map
+
+κ's b dropped the logits' own curvature r0ᵀf̈, which the limit takes as vanishing on θ0 + c·u. Decoupled decay's
+part of f̈ does not vanish: behind an ε-free norm L_λ(c) = L_0(c/(1 − cλ)), so b_λ = b_0 − 2λa. `kappa._replica`
+now measures r0ᵀ(f̈ − f̈_0) from second differences of the decayed and undecayed lines on the same run.
+- Embedding → RMSNorm → readout, Adam, wd 0.5 (λ = 0.5): limit κ 2.544 → 1.544, a shift of exactly 2λ.
+  Executed at width ratio 16 with overlapping ids: 1.465 ± 0.092 (no decay: 2.465). The dropped term would read
+  2.544 (`test_tp_kappa_conformance`).
+- In the MLP fixture, W_in at wd 5 now has no quadratic optimum (b < 0). At wd 0.5 its κ goes 3.13 → 2.15
+  (two-replica estimates, unbounded).
+
 ## 2026-11-25 — Derived Monte Carlo bands: many hand tolerances were over-confident, some hid engine approximations
 
 Every Monte Carlo tolerance in the tests is now z(level, Bonferroni) x the statistic's standard error at the test's
