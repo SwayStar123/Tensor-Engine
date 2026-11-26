@@ -613,6 +613,72 @@ def test_a_later_block_reads_the_traced_output_and_every_slot_runs(wiring, match
     _refused_unchanged(traced, *_rules(traced), Slots(32, 4, wiring), {"width": 32, "depth": 4}, match)
 
 
+class Pair(nn.Module):
+    """A block taking and returning (stream, update)."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.conv = nn.Conv2d(width, width, 3, padding=1)
+
+    def forward(self, pair):
+        r = torch.relu(self.conv(pair[0]))
+        return pair[0] + r, r
+
+
+class Carried(nn.Module):
+    """A stack of `Pair` blocks, both outputs read after it. Past two blocks every later block may be fed the block
+    before's update in the stream's place ("update"); ``tied``: the blocks' convolutions share one weight past two
+    blocks."""
+
+    def __init__(self, width, depth, wiring="serial", tied=False):
+        super().__init__()
+        self.stem, self.head = nn.Conv2d(3, width, 3, padding=1), nn.Conv2d(width, 3, 3, padding=1)
+        self.blocks = nn.ModuleList(Pair(width) for _ in range(depth))
+        if tied and depth > 2:
+            for block in self.blocks[1:]:
+                block.conv.weight = self.blocks[0].conv.weight
+        self.update = wiring == "update" and depth > 2
+
+    def forward(self, x):
+        h = self.stem(x)
+        pair = (h, h)
+        for block in self.blocks:
+            pair = block(pair)
+            if self.update:
+                pair = (pair[1], pair[1])
+        return self.head(pair[0] + pair[1])
+
+
+@pytest.mark.parametrize("wiring, match", [
+    ("serial", None),
+    ("update", r"blocks_1_conv \(blocks\.0\.conv of relu\) runs where the trace has blocks_0_conv \(blocks\.0\.conv "
+               r"of stem\)")])
+def test_a_later_block_reads_the_output_the_deeper_build_carries(wiring, match):
+    """The traced block's two outputs are both read after the stack: only the deeper build shows which one a later
+    block reads as its stream."""
+    traced = trace(lambda width, depth: Carried(width, depth, wiring), lambda _: (torch.randn(2, 3, 8, 8),), None,
+                   {"x": "BCHW"}, axes={"width": (8, 16), "depth": (1, 2)})
+    derivation, rules = _rules(traced)
+    model, scale = Carried(32, 4, wiring), {"width": 32, "depth": 4}
+    if match is None:
+        _trains(traced, derivation, rules, model, scale)
+    else:
+        _refused_unchanged(traced, derivation, rules, model, scale, match)
+
+
+def test_a_weight_tied_across_blocks_is_refused():
+    """Distinct modules in different blocks sharing one weight: each fold holds one block, so the whole target is
+    checked; ALBERT-style sharing in every build is refused at the trace."""
+    traced = trace(lambda width, depth: Carried(width, depth), lambda _: (torch.randn(2, 3, 8, 8),), None,
+                   {"x": "BCHW"}, axes={"width": (8, 16), "depth": (1, 2)})
+    _refused_unchanged(traced, *_rules(traced), Carried(32, 4, tied=True), {"width": 32, "depth": 4},
+                       r"parameter 'blocks\.\*\.conv\.weight' is its own tensor in the base build but one tensor "
+                       r"with (blocks\.\*\.conv\.weight, ){3}blocks\.\*\.conv\.weight in the target")
+    with pytest.raises(FrontendError, match=r"parameter .blocks\.1\.conv\.weight. is shared between repeated blocks"):
+        trace(lambda width, depth: Carried(width, depth, tied=True), lambda _: (torch.randn(2, 3, 8, 8),), None,
+              {"x": "BCHW"}, axes={"width": (8, 16), "depth": (1, 3)})
+
+
 def test_a_target_with_a_hook_is_refused():
     """A hook runs code the trace does not see."""
     traced, derivation, rules = _denoiser(capped=False)
@@ -918,6 +984,27 @@ def test_a_callback_receivers_class_state_changed_after_a_passing_check_is_check
         _setup(traced, derivation, rules, model, {"width": 64}, "param_groups")
 
 
+class ModuleGain(nn.Module):
+    """A callback's receiver that is a module the target never registers."""
+
+    def __init__(self):
+        super().__init__()
+        self.k = 0.5
+
+    def apply(self, h):
+        return h * self.k
+
+
+def test_an_unregistered_module_receivers_state_changed_after_a_passing_check_is_checked_again():
+    traced = trace(lambda width: Called(width, ModuleGain), lambda _: (torch.randn(4, 8),), (16, 32), {"x": "BF"})
+    derivation, rules = _rules(traced)
+    model = Called(64, ModuleGain)
+    _setup(traced, derivation, rules, model, {"width": 64}, "param_groups")
+    model.gain.__self__.k = 2.0
+    with pytest.raises(FrontendError, match=r"mul: the target reads 2\.0, where the trace predicts 0\.5 "):
+        _setup(traced, derivation, rules, model, {"width": 64}, "param_groups")
+
+
 class Slotted:
     """A callback's receiver keeping its scale in a slot, outside any ``__dict__`` the fingerprint encodes."""
     __slots__ = ("k",)
@@ -931,7 +1018,7 @@ class Slotted:
 
 @pytest.mark.xfail(strict=True, raises=pytest.fail.Exception,
                    reason="contract limit (README, 'Setup check'): state a fingerprint cannot encode, such as a "
-                          "slotted callback receiver's, is a premise")
+                          "slotted callback receiver's, is a premise; owner: todo P0.10.1")
 def test_a_slotted_callback_receivers_state_changed_after_a_passing_check_is_checked_again():
     traced = trace(lambda width: Called(width, Slotted), lambda _: (torch.randn(4, 8),), (16, 32), {"x": "BF"})
     derivation, rules = _rules(traced)
@@ -958,7 +1045,7 @@ class ClassStored(nn.Module):
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
                    reason="contract limit (README, 'Setup check'): setup copies a target's own tensors; a write to "
-                          "storage its class shares reaches the caller's")
+                          "storage its class shares reaches the caller's; owner: todo P0.10.1")
 def test_a_forward_writing_class_storage_leaves_it_as_it_was(monkeypatch):
     """(A fresh class table per run.)"""
     monkeypatch.setattr(ClassStored, "table", torch.zeros(4))

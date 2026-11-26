@@ -80,7 +80,8 @@ from .assumptions import IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, structu
 from .buffers import BufferFamily
 from .errors import DerivationError, FrontendError, UnsupportedMeasurementError
 from .read_log import Reads, kind_of
-from .forward_check import REMEDY, Fold, Law, Rounded, TracedForward, check, entries, qualified, rounds_power_law
+from .forward_check import (REMEDY, Fold, Law, Rounded, TracedForward, check, entries, links, qualified,
+                            rounds_power_law)
 from .exponents import ONE, Envelope, Mono
 from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
@@ -903,11 +904,14 @@ class Traced:
         registered = {prefix: tuple(name for name, block in isolated.get_submodule(prefix)._modules.items()
                                     if block is not None and name not in self.stack_outside[prefix])
                       for prefix in self.stacks}      # every slot, one block object in two included
-        fold = check(self.forward.entries, target, streams, registered, refuse)
+        fold = check(self.forward.entries, self.forward.links, target, streams, registered, refuse)
         try:       # the folds draw their own selections, outside any caller's chooser (e.g. `validate.HeldSelection`)
             with _fixed_rng(0), torch.inference_mode(False), torch.enable_grad(), ops.selection_chooser(None):
                 self._check_folds(isolated, gm, _placed(inputs, isolated, self.forward.probes.dtype), target, fold,
                                   scale)
+            # a fold holds one block per stack: a tensor its blocks share is checked on the whole target
+            _check_parameter_sharing({"the base build": self.forward.probes.models[0], "the target": isolated},
+                                     self.forward.probes.outside)
         except FrontendError as error:
             refuse(str(error))
         self.checked[model] = (key, fold.blocks)
@@ -1403,13 +1407,14 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     exact_records = [_exact_record(gm, inputs) for gm, inputs in zip(gms, examples)]
     # where a deeper build's blocks carry the stream: in its trace as `Traced.check_forward` reads a target's, and in
     # the canonical graph the builder reads and the module measurements execute
-    traced_carried, carried = {}, {}
+    traced_carried, carried, traced_links = {}, {}, {}
     for a in dict.fromkeys(found.values()):
         with _fixed_rng(3):
             inputs = example(built[a])
         with torch.enable_grad():
             deeper = _symbolic_trace(built[a], inputs, use_export=use_export)
         traced_carried |= stream_positions(deeper.graph.nodes, block_of)
+        traced_links |= links(entries(deeper, block_of))
         _canonical(deeper, built[a], inputs)
         carried |= stream_positions(deeper.graph.nodes, block_of)
     probes = Probes(dict(axes), models, gms, records, exact_records, dict(layouts), dict(free or {}), dict(stacks),
@@ -1420,7 +1425,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     builder.result.use_export = use_export
     builder.result.reads = tuple(builder.reads)
     _check_families_consumed(models, builder.attached)
-    builder.result.forward = TracedForward(tuple(forward), probes, example, use_export)
+    builder.result.forward = TracedForward(tuple(forward), traced_links, probes, example, use_export)
     builder.g.stated.extend(traced_power_law(a, v) for a, v in axes.items() if v[2] != v[1])
     builder.g.stated.extend(structural_depth(a) for a in sorted(set(stacks.values())))
     if probe_loss is not None:
@@ -2356,8 +2361,10 @@ def _forward_state(model: nn.Module) -> bytes | None:
     return hashlib.sha256(structure + repr(contents).encode()).digest()
 
 
-def _state(model: nn.Module, contents: list | None) -> bytes:
-    digest, memo = hashlib.sha256(), {}
+def _state(model: nn.Module, contents: list | None, memo: dict | None = None) -> bytes:
+    digest, memo = hashlib.sha256(), {} if memo is None else memo
+    for _, module in model.named_modules(remove_duplicate=False):    # encoded here: met again, only their index
+        memo.setdefault(id(module), (len(memo), module))
     encode = functools.partial(_encoded, memo=memo, contents=contents)
     for path, module in model.named_modules(remove_duplicate=False):
         if "parametrizations" in path.split("."):
@@ -2433,8 +2440,8 @@ def _encoded(value, memo: dict | None = None, contents: list | None = None):
             entries = repr(value.tolist()).encode() if value.dtype.hasobject else np.ascontiguousarray(value).tobytes()
             contents.append(hashlib.sha256(entries).hexdigest())
         return "array", value.dtype.str, value.shape
-    if isinstance(value, nn.Module):
-        return "module", qualified(type(value))
+    if isinstance(value, nn.Module):      # one ``memo``'s state does not register (e.g. a bound method's receiver)
+        return "module", _state(value, contents, memo)
     if isinstance(value, ModuleType):
         return "python module", value.__name__
     if isinstance(value, (staticmethod, classmethod)):
