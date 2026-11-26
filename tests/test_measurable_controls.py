@@ -1,8 +1,11 @@
 """Executed negative controls of the readings `measurable` and `route.spreads` discharge (the assumption-removal bar):
 for each, a graph just outside the guard where the assumption really fails, measured through the shipped ops
 (`GraphModel`), on which the engine still states it."""
+import math
+
 import pytest
 import torch
+from scipy import integrate
 
 from tensor_engine import ADAM, measurable
 from tensor_engine.assumptions import SYMMETRIC_ACT_INPUT, VANISHING_Z_DOT
@@ -10,6 +13,7 @@ from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import of
 from tensor_engine.primitives.route import SPREAD_ROUTING
 from tensor_engine.solve import derive_for
+from tests import bands
 from tests.test_claims_positivity import _divided
 from tests.test_measurable import build
 from tests.test_routing import _fixed_route
@@ -56,14 +60,27 @@ def test_symmetric_input_control_a_shifted_pre_activation(fn):
     assert SYMMETRIC_ACT_INPUT in derive_for(graph(), ADAM).stated
 
 
+def _nan_share_band(width: int, vocab: int, positions: int, tests: int) -> float:
+    """Half-width for the share of positions where both scores w_j . x of a fresh router are <= 0, x on the sphere. Given
+    the router, a position does so with probability p = 1/2 - theta / (2 pi), theta the angle of the two score vectors
+    (density sin^(width - 2)), mean 1/4; positions draw one of ``vocab`` tokens each, a token fixing its x, so the share's
+    variance is p (1 - p) ((1 - 1 / vocab) / positions + 1 / vocab) over routers, plus the routers' own Var(p)."""
+    def moment(f):
+        return integrate.quad(lambda t: f(t) * math.sin(t) ** (width - 2), 0, math.pi)[0]
+    var_p = moment(lambda t: (t - math.pi / 2) ** 2) / moment(lambda t: 1.0) / (2 * math.pi) ** 2
+    clustering = (1 - 1 / vocab) / positions + 1 / vocab
+    return bands.gaussian_mean(1, math.sqrt((3 / 16 - var_p) * clustering + var_p), tests)
+
+
 def test_spread_routing_control_relu_scores_can_select_a_zero_normaliser():
     """Two fixed members, both selected, relu scores of a fresh router: both scores are 0, S = 0 and the executed route
-    is NaN at a position with probability 1/4 at every width (the fraction of NaN positions over 512 positions is
-    within 6 binomial deviations of 1/4 at widths 16 and 256); the engine states spread routing there."""
+    is NaN at a position with probability 1/4 at every width (the share of NaN positions over 512 positions is within
+    the band of `_nan_share_band` of 1/4 at widths 16 and 256); the engine states spread routing there."""
     graph = lambda: _fixed_route(("relu",), False, 2, 2)      # noqa: E731
+    vocab = 4096        # so positions rarely repeat a token
     for n in (16, 256):
-        out = _recorded(graph(), {"d_model": n, "ff": n}, batch=64, seq=8)["routed"][0]
-        nan = out.isnan().any(-1).double().mean().item()
-        assert abs(nan - 0.25) <= 6 * (0.25 * 0.75 / 512) ** 0.5, (n, nan)
+        out = _recorded(graph(), {"d_model": n, "ff": n, "vocab": vocab}, batch=64, seq=8)["routed"][0]
+        nan = out.isnan().any(-1).double()
+        assert abs(nan.mean().item() - 0.25) <= _nan_share_band(n, vocab, nan.numel(), tests=2), (n, nan.mean().item())
     route = next(op for op in graph().ops if op.kind == "route")
     assert SPREAD_ROUTING in of(route).stated(route)

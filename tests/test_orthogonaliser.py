@@ -15,6 +15,7 @@ from tensor_engine.calculus import (ATTAINED_STEP_MAGNITUDE, MUON, ORTHOGONAL_IN
 from tensor_engine.newton_schulz import (EXACT_POLAR_SPECTRUM, NEWTON_SCHULZ, POLAR_MONOTONICITY, NEWTON_SCHULZ_STEPS, QUINTIC_DECREASING_AT,
                                          QUINTIC_WITNESS, Orthogonaliser, correlation_map, orthogonal_map, polar)
 from tensor_engine.torch_optim import EngineOptimizer
+from tests import bands
 from tensor_engine.unit_ball import UnitBall
 from tensor_engine.dual import DUAL, Dual
 from tensor_engine.update_norms import SignOrthogonal
@@ -217,10 +218,14 @@ def test_exact_polar_cites_no_newton_schulz_certificate():
 def test_exact_polar_correlation_map_is_its_simulated_map():
     """The exact polar factor's stated correlation map (its derived c1 and tabulated h) against a simulation of the
     executed op at the table's shape."""
-    simulated = orthogonal_map((128, 128), (0.5, 0.9), samples=200, seed=3, orthogonaliser=POLAR)
+    rhos, samples, table_samples, table_digits = (0.5, 0.9), 25, 1500, 5e-5     # newton_schulz.py: POLAR_HIGHER
+    runs = [orthogonal_map((128, 128), rhos, samples=samples, seed=seed, orthogonaliser=POLAR) for seed in range(3, 11)]
     stated = correlation_map(128, 128, POLAR)
-    for rho, f, _ in simulated:
-        assert stated(rho) == pytest.approx(f, abs=0.01), rho
+    for i, rho in enumerate(rhos):
+        f = np.array([run[i][1] for run in runs])
+        # the table's own noise: a replicate's spread at the table's sample count; its digits round h by <= 5e-5
+        table = bands.t(len(f) - 1, tests=len(rhos)) * f.std(ddof=1) * math.sqrt(samples / table_samples)
+        assert abs(f.mean() - stated(rho)) < math.hypot(bands.mean(f, tests=len(rhos)), table) + table_digits, rho
 
 
 def test_polar_runs_under_vmap():

@@ -2,14 +2,16 @@
 against the executed init gradient of a trunk behind two small-init heads (blind wave 7, N1). Public API only."""
 import math
 
+import numpy as np
 import pytest
 import torch
 from torch import nn
 
 from tensor_engine import ADAM, derive_for, parameterize, trace
+from tensor_engine.validate import SMALL_SIZES
+from tests import bands
 
-BASE, WIDTHS, SEEDS, BATCH, STD, BOUND = 32, (32, 64, 128, 256, 512, 1024), 4, 64, 0.02, 5.0
-TOLERANCE = 0.25        # the repro's band; slopes' standard errors are <= 0.05
+BASE, WIDTHS, SEEDS, BATCH, STD, BOUND = 32, (32, 64, 128, 256, 512, 1024), 32, 64, 0.02, 5.0
 LOSSES = {"exp(u) - u": lambda u, m: torch.exp(u) - u,             # order 1: u's gradient ~ u
           "u - tanh(u)": lambda u, m: u - torch.tanh(u),           # order 2
           "1 + u - m ** 2 - exp(u)": lambda u, m: 1 + u - m ** 2 - torch.exp(u),    # through an add reading m
@@ -56,28 +58,34 @@ def slope(points):
     return sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sum((x - mx) ** 2 for x in xs)
 
 
+def tolerance(seed_slopes, tests: int) -> float:
+    """The finite-size allowance plus the t band of the seeds' mean slope (`validate.Check.failure`'s gate)."""
+    return SMALL_SIZES + bands.mean(seed_slopes, tests)
+
+
 @pytest.mark.parametrize("loss", LOSSES)
 def test_eps_sits_at_the_executed_init_gradient(loss):
     rules = parameterize(derive_for(traced(loss).graph, ADAM), ADAM)
     init = {name: 0 if r.init_std is None else r.init_std.get("width") for name, r in rules.items()}
-    runs = [(n, gradient_rms(loss, n, s, init)) for n in WIDTHS for s in range(SEEDS)]
+    runs = [[(n, gradient_rms(loss, n, s, init)) for n in WIDTHS] for s in range(SEEDS)]
+    read = [name for name in rules if name in runs[0][0][1]]
     for name, r in rules.items():
-        if name not in runs[0][1]:      # the head a loss does not read
+        if name not in read:      # the head a loss does not read
             assert r.eps is None, (name, r.eps)
             continue
-        measured = slope([(n, run[name]) for n, run in runs])
-        assert abs(measured - float(r.eps.get("width"))) <= TOLERANCE, (name, r.eps, measured)
+        slopes = np.array([slope([(n, run[name]) for n, run in seed]) for seed in runs])
+        assert abs(slopes.mean() - float(r.eps.get("width"))) <= tolerance(slopes, len(read)), (name, r.eps, slopes)
 
 
 def engine_and_measured(build, shape, layout, names):
     """The derivation of ``build(width)`` and, per parameter of ``names``, its derived eps width exponent and its
-    executed init gradient's width slope (at the derived inits)."""
+    executed init gradient's width slope per seed (at the derived inits)."""
     traced = trace(build, lambda model: (torch.randn(8, *shape[1:]),), None, {"x": layout},
                    axes={"width": (BASE, 2 * BASE)})
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM)
     init = {name: 0 if r.init_std is None else r.init_std.get("width") for name, r in rules.items()}
-    points = {name: [] for name in names}
+    points = {(name, seed): [] for name in names for seed in range(SEEDS)}
     for width in WIDTHS:
         for seed in range(SEEDS):
             torch.manual_seed(seed)
@@ -87,8 +95,9 @@ def engine_and_measured(build, shape, layout, names):
                     p *= (width / BASE) ** float(init[name])
             model(torch.randn(BATCH, *shape[1:], dtype=torch.float64)).mean().backward()
             for name in names:
-                points[name].append((width, model.get_parameter(name).grad.pow(2).mean().sqrt().item()))
-    return d, {name: (float(rules[name].eps.get("width")), slope(points[name])) for name in names}
+                points[name, seed].append((width, model.get_parameter(name).grad.pow(2).mean().sqrt().item()))
+    return d, {name: (float(rules[name].eps.get("width")), np.array([slope(points[name, s]) for s in range(SEEDS)]))
+               for name in names}
 
 
 class PositionRead(nn.Module):
@@ -119,8 +128,9 @@ def test_a_cone_the_sweep_does_not_sum_keeps_exactly_the_stated_path_max():
     assert any(s.name == "uncancelled entrywise paths" and "head.bias" in s.statement for s in d.stated)
     for name in names:
         (eps, measured), (control_eps, control_measured) = cancelled[name], control[name]
-        assert eps == control_eps and abs(control_measured - control_eps) <= TOLERANCE, (name, control[name])
-        assert measured < eps - TOLERANCE, (name, cancelled[name])
+        assert eps == control_eps and abs(control_measured.mean() - control_eps) <= tolerance(
+            control_measured, 2 * len(names)), (name, control[name])
+        assert measured.mean() < eps - tolerance(measured, 2 * len(names)), (name, cancelled[name])
 
 
 class Scaled(nn.Module):
@@ -144,7 +154,7 @@ def test_a_scaled_tensors_cancelling_paths_take_their_order_downstream_of_the_sc
     for name in names:
         assert cancelled[name][0] == control[name][0] - 1, (name, cancelled[name], control[name])
         for eps, measured in (cancelled[name], control[name]):
-            assert abs(measured - eps) <= TOLERANCE, (name, eps, measured)
+            assert abs(measured.mean() - eps) <= tolerance(measured, 2 * len(names)), (name, eps, measured)
 
 
 class ExitFed(nn.Module):
@@ -169,5 +179,5 @@ def test_a_cone_whose_exit_feeds_it_keeps_exactly_the_stated_path_max():
     _, control = engine_and_measured(lambda width: ExitFed(width, 1.0), (8, 16), "BF", names)
     assert any(s.name == "uncancelled entrywise paths" for s in d.stated)
     (eps, measured), (control_eps, control_measured) = cancelled["head.weight"], control["head.weight"]
-    assert eps == control_eps and abs(control_measured - control_eps) <= TOLERANCE, control
-    assert measured < eps - TOLERANCE, cancelled
+    assert eps == control_eps and abs(control_measured.mean() - control_eps) <= tolerance(control_measured, 2), control
+    assert measured.mean() < eps - tolerance(measured, 2), cancelled

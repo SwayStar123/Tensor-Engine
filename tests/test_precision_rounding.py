@@ -21,6 +21,7 @@ from tensor_engine.precision.rounding import (RoundingNoise, expected_variance, 
 from tensor_engine.precision.stagnation import StepLaw
 from tensor_engine.sde import STEP_DIFFUSION_RESPONSE, StationaryResponse, TrainingScale, Undetermined, schedule
 from tensor_engine.torch_optim import EngineOptimizer
+from tests import bands
 
 DTYPES = {BF16.name: torch.bfloat16, FP16.name: torch.float16}
 SAMPLES = 20000
@@ -117,7 +118,7 @@ def test_round_to_nearest_null_drops_small_updates_and_sr_keeps_them(fmt):
 def test_expected_variance_against_monte_carlo(law, step):
     """Gaussian weights (RMS 0.05) on the bf16 grid, independent steps from ``law``: the small-update (|Δ| << ulp),
     crossover and large-update regimes (the last for the Gaussian law only: `ROUNDING_POSITION`). The tolerance is
-    5 SE of the entry mean."""
+    the band of the entry mean."""
     gen = torch.Generator().manual_seed(5)
     n = 400_000
     w = stochastic_round(torch.randn(n, generator=gen) * 0.05, BF16, gen)
@@ -126,7 +127,7 @@ def test_expected_variance_against_monte_carlo(law, step):
     x = (w + signs * magnitude * step).float()
     var = rounding_variance(x, BF16)
     expected = expected_variance(BF16, 0.05, step, law)
-    assert abs(float(var.mean()) - expected) <= 5 * float(var.std()) / math.sqrt(n)
+    assert abs(float(var.mean()) - expected) <= bands.mean(var.numpy())
     u = float(BF16.unit_roundoff)
     assert expected <= min(2 * u * 0.05 * step, (u * 0.05) ** 2)
 
