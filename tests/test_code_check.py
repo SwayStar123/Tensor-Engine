@@ -52,7 +52,10 @@ SUPPORT = {"tensor_engine/solve.py": SOLVE, "tensor_engine/rules.py": "def rule(
            "tensor_engine/sampling.py": "import numpy\ndef draw():\n    return numpy.random.standard_normal(9)[0]\n",
            "tensor_engine/torch_model.py": "import torch\n", BASE: PRIMITIVE,
            "tensor_engine/helpers.py": "from importlib import import_module\nfrom torch.func import grad\n"
-                                       "from fractions import Fraction\nfrom math import gcd\n"}
+                                       "from fractions import Fraction\nfrom math import gcd\n",
+           "tests/slope_null.py": "LEVEL = 0.997\n",
+           "tests/bands.py": "from tests.slope_null import LEVEL\ndef z(tests=1, level=LEVEL):\n    return tests\n"
+                             "def mean(draws, tests=1, level=LEVEL):\n    return z(tests, level)\n"}
 SLOPE = "import torch as th\nfrom torch.autograd import grad\nfrom .base import Primitive\n" \
         "def inner(x):\n    return th.func.grad(x)\ndef middle(x):\n    return inner(x)\n" \
         "def drawn(x):\n    return grad(x, x)\n"
@@ -444,6 +447,55 @@ CASES = [
     ("bare-tolerance", "tests/test_a.py",
      "from tensor_engine.sampling import draw\ndef test_x():\n    assert abs(draw() - 1) < 0.05\n",
      "from tensor_engine.sampling import draw\ndef test_x():\n    assert abs(draw() - 1) < 1e-9\n"),
+    # bare-tolerance: a hand-set z, relative slack or level inside a non-constant band; bands and round-off pass
+    ("bare-tolerance", "tests/test_a.py",
+     "import math\nfrom tensor_engine.sampling import draw\ndef test_x(xs):\n    se = xs.std() / math.sqrt(len(xs))\n"
+     "    assert abs(draw() - 1) < 5 * se\n",
+     "import math\nfrom tests import bands\nfrom tensor_engine.sampling import draw\ndef test_x(xs):\n"
+     "    se = xs.std() / math.sqrt(len(xs))\n    assert abs(draw() - 1) < bands.z(2) * se\n"),
+    ("bare-tolerance", "tests/test_a.py",
+     "from tensor_engine.sampling import draw\ndef test_x(want):\n    assert abs(draw() - want) < 0.02 * want\n",
+     "from tests.bands import mean\nfrom tensor_engine.sampling import draw\ndef test_x(xs):\n"
+     "    assert abs(draw() - xs.mean()) < mean(xs)\n"),
+    ("bare-tolerance", "tests/test_a.py",
+     "from scipy import stats\nfrom tensor_engine.sampling import draw\nZ = stats.norm.isf(0.0015)\n"
+     "def test_x(se):\n    assert abs(draw() - 1) < Z * se\n",
+     "import sys\nfrom tensor_engine.sampling import draw\nEPS = sys.float_info.epsilon\ndef test_x(x):\n"
+     "    assert abs(draw() - x) < 8 * EPS * max(1.0, abs(x)) and abs(draw() - x) < 1e-12 * x ** 0.5\n"),
+    ("bare-tolerance", "tests/test_a.py",             # a band excuses no slack; a computed-with parameter, a budget
+     "from tests import bands\nfrom tensor_engine.sampling import draw\nBAND = 0.05\ndef test_x(xs):\n"
+     "    assert abs(draw() - 1) < BAND * xs.mean() + bands.mean(xs)\n    assert abs(draw()) < BAND * xs.max()\n",
+     "import math\nfrom tensor_engine.sampling import draw, step\nB1 = 0.9\nUNVERIFIED_SIGNAL_BUDGET = 0.1  # budget: "
+     "engine error (findings 2026-11-06)\ndef test_x(xs):\n    bound = (1 - B1) / math.sqrt(xs.mean())\n    step(B1)\n"
+     "    assert abs(draw()) <= bound\n    assert abs(draw() - 1) <= UNVERIFIED_SIGNAL_BUDGET * xs.mean()\n"
+     "    assert abs(draw() - 1) <= UNVERIFIED_SIGNAL_BUDGET\n"),
+    ("bare-tolerance", "tests/test_a.py",             # a budget's cited entry must name it
+     "from tests import bands\nfrom tensor_engine.sampling import draw\nSLACK = 0.1  # budget: engine (findings 2026-11-06)\n"
+     "def test_x(xs):\n    assert bands.mean(xs) + SLACK * xs.mean() > abs(draw() - 1) and draw() > 0\n",
+     "from tests import bands\nfrom tensor_engine.sampling import draw\n"
+     "UNVERIFIED_SIGNAL_BUDGET = 0.1  # budget: engine error (findings 2026-11-06)\ndef test_x(xs):\n"
+     "    assert bands.mean(xs) + UNVERIFIED_SIGNAL_BUDGET * xs.mean() > abs(draw() - 1) and draw() > 0\n"),
+    ("bare-tolerance", "tests/test_a.py",             # 2 x a standard error, a slack factor, divisor or exponent on a band
+     "from tests import bands\nfrom tensor_engine.sampling import draw\ndef test_x(xs, se):\n"
+     "    assert abs(draw() - 1) < 2 * se\n    assert abs(draw() - 1) < 1.5 * bands.mean(xs)\n"
+     "    assert abs(draw() - 1) < 3 * xs.std() / n ** 0.5\n"
+     "    assert abs(draw() - 1) < bands.mean(xs) / 0.1\n    assert abs(draw() - 1) < bands.mean(xs) ** 0.1\n",
+     "from tests import bands\nfrom tensor_engine.sampling import draw\ndef test_x(xs, n):\n"
+     "    assert abs(draw() - 1) < bands.mean(xs) / 2 + (xs.var() / n) ** 0.5 * bands.z()\n"),
+    ("bare-tolerance", "tests/test_a.py",             # a band at a hand-picked level
+     "from tests import bands\nfrom tensor_engine.sampling import draw\ndef test_x(xs):\n"
+     "    assert abs(draw() - 1) < bands.mean(xs, level=0.9)\n    assert abs(draw() - 1) < bands.z(1, 0.9) * xs.std()\n",
+     "from tests import bands\nfrom tests.slope_null import LEVEL\nfrom tensor_engine.sampling import draw\n"
+     "def test_x(xs):\n    assert abs(draw() - 1) < bands.mean(xs, level=LEVEL) + bands.mean(xs, 2)\n"),
+    ("bare-tolerance", "tests/test_a.py",             # a hand z on a band; a unit conversion of a band is derived
+     "from tests import bands\nfrom tensor_engine.sampling import draw\ndef test_x(xs):\n"
+     "    assert abs(draw() - 1) < 3 * bands.mean(xs)\n",
+     "import math\nfrom tests import bands\nfrom tensor_engine.sampling import draw\ndef test_x(xs, ys, n):\n"
+     "    assert abs(draw() - 1) < 0.5 * bands.ratio_rel(xs, ys, 1.0) + math.sqrt((math.pi / 2 - 1.5) / n)\n"),
+    ("bare-tolerance", "tests/test_a.py",             # an engine-stated allowance and a unit roundoff are not hand-set
+     "from tensor_engine.sampling import draw\ndef test_x(se):\n    assert abs(draw() - 1) < 0.3 + 2 * se\n",
+     "from mpmath import mp\nfrom tensor_engine.depth_read import ALLOWANCE\nfrom tensor_engine.sampling import draw\n"
+     "def test_x(m):\n    assert abs(draw() - 1) <= ALLOWANCE + m.band and abs(draw()) <= 16 * mp.mpf(2) ** -53\n"),
     # float-equality: folded constants, membership, the absence default only in a single comparison
     ("float-equality", "tensor_engine/a.py",
      "import math\ndef f(x):\n    return x == float(1) or x == math.pi or x == 2 * 0.5 or x in (0.5, 1.0)\n",

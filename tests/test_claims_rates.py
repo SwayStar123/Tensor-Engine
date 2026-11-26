@@ -26,6 +26,7 @@ from tensor_engine import torch_ops
 from tensor_engine.claims import rates
 from tensor_engine.claims.rates import (EMBED_LAW, FIRST_LAYER_RATE, MLP_INIT_RATE, MLP_INIT_RATE_HOMOGENEOUS,
                                         MLP_PAIR_RATE, RESIDUAL_INIT_RATE, RMS_WINDOW, USED_ONCE_INIT_RATE)
+from tests import bands
 from tests.quadrature import gauss_avg, gauss_pair_avg
 
 # (activation, Lipschitz constant L, sigma)
@@ -165,8 +166,8 @@ def test_mean_square_rate_numeric():
 
 
 def test_first_layer_mse_numeric():
-    """mlp_init_rate (1) at the first layer, where the bound is tight (exact E = 2 q²/n vs 4 q²/n + ...): 64 seeds."""
-    seeds, widths = 64, (64, 256, 1024)
+    """mlp_init_rate (1) at the first layer, where the bound is tight (exact E = 2 q²/n vs 4 q²/n + ...): 256 seeds."""
+    seeds, widths = 256, (64, 256, 1024)
     x = torch.randn(10, generator=torch.Generator().manual_seed(1), dtype=torch.float64)
     q0 = x.pow(2).mean().item()
     for act, lip, sigma in _ACTS:
@@ -177,7 +178,11 @@ def test_first_layer_mse_numeric():
             mse = np.mean((sims - q[0]) ** 2)
             bound = _constants(sigma, act, lip, q, width)[0][0] / width
             assert mse <= bound, (act, width, mse / bound)
-            assert abs(mse / (2 * q[0] ** 2 / width) - 1) < 0.6, (act, width)   # the exact value 2 q²/n
+            # the exact value 2 q²/n; ms is q chi²_n / n, so ms - q has kurtosis 3 + 12 / n and sixth moment ratio
+            # 15 + 260 / n + 480 / n² over the seeds (chi²'s cumulants)
+            band = bands.second_moment_rel(seeds, 3 + 12 / width, tests=len(_ACTS) * len(widths),
+                                           sixth=15 + 260 / width + 480 / width ** 2)
+            assert abs(mse / (2 * q[0] ** 2 / width) - 1) < band, (act, width)
 
 
 def test_lipschitz_test_functions_numeric():

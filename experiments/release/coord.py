@@ -533,10 +533,17 @@ def polar_support(c, fit, budget, limit):
                     powers[k].append(powers[k][1] ** len(powers[k]))
                 return powers[k][j]
 
+            monomials = {(): iv.mpf(1)}
+
+            def monomial(key):
+                """steps[k] ** key[k] over k (prefixes computed once per box)."""
+                if key not in monomials:
+                    monomials[key] = monomial(key[:-1]) * step_power(len(key) - 1, key[-1])
+                return monomials[key]
+
             def extent(poly):
                 """An enclosure over the box of the polynomial ``poly`` ({degrees per factor: coefficient})."""
-                return sum((c * math.prod((step_power(k, j) for k, j in enumerate(key)), start=iv.mpf(1))
-                            for key, c in poly.items()), iv.mpf(0))
+                return sum((c * monomial(key) for key, c in poly.items()), iv.mpf(0))
 
             total, rest = {}, constant
             for scaled, w in zip(scale, used):
@@ -753,6 +760,20 @@ def _integers(samples):
     return [[m * (scale // d) for m, d in seed] for seed in ratios]
 
 
+@cache
+def _annihilator(ratios, exponents, bits):
+    """`exact_hotelling`'s B (rows of Bᵀ) enclosed at ``bits``, None where X₁'s enclosure is singular."""
+    with iv_precision(bits):
+        k = len(exponents)
+        logs = [iv.log(_interval(Fraction(r))) for r in ratios]
+        rows = [[iv.exp(_interval(Fraction(x)) * log) for x in exponents] for log in logs]
+        lead = _gauss_jordan([list(column) for column in zip(*rows[:k])], rows[k:])
+        if lead is None:
+            return None
+        return tuple(tuple([-c for c in solved] + [iv.mpf(int(i == j)) for j in range(len(lead))])
+                     for i, solved in enumerate(lead))
+
+
 def exact_hotelling(fit):
     """A lower bound (a Fraction) on Hotelling's T² of an exact-law ``fit``'s null E y ∈ span(X) (X's rows r^x at its
     ratios and exponents, each recorded value read as exact), or None where its covariance's enclosure stays singular
@@ -761,20 +782,16 @@ def exact_hotelling(fit):
     normaliser or a common scale of y; the seeds' sums and scatter are exact from the recorded floats, B in `iv`,
     raised through HOTELLING_BITS until the bound is within 2⁻⁴⁰ of the upper one."""
     ints = _integers(fit["samples"])
-    n, k = len(ints), len(fit["exponents"])
+    n = len(ints)
     total = [sum(column) for column in zip(*ints)]
     scatter = [[n * sum(x[i] * x[j] for x in ints) - total[i] * total[j] for j in range(len(total))]
                for i in range(len(total))]                                        # n (n − 1) S
     bound = None
     for bits in HOTELLING_BITS:
         with iv_precision(bits):
-            logs = [iv.log(_interval(Fraction(r))) for r in fit["ratios"]]
-            rows = [[iv.exp(_interval(Fraction(x)) * log) for x in fit["exponents"]] for log in logs]
-            lead = _gauss_jordan([list(column) for column in zip(*rows[:k])], rows[k:])
-            if lead is None:
+            annihilator = _annihilator(tuple(fit["ratios"]), tuple(fit["exponents"]), bits)
+            if annihilator is None:
                 continue
-            annihilator = [[-c for c in solved] + [iv.mpf(int(i == j)) for j in range(len(lead))]
-                           for i, solved in enumerate(lead)]
             moment = [_dot(b, [iv.mpf(t) for t in total]) for b in annihilator]
             spread = [[iv.mpf(c) for c in row] for row in scatter]
             gram = [[_dot(b, [_dot(row, other) for row in spread]) for other in annihilator] for b in annihilator]
