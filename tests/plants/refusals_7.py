@@ -34,6 +34,7 @@ from tensor_engine.formats import E4M3
 from tensor_engine.frontend import _symbolic_trace, trace
 from tensor_engine.intervals import I
 from tensor_engine.model_zoo import models as M
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import parameterize
 from tensor_engine.rulelang import X
 from tensor_engine.score_clip import clip_plan
@@ -619,7 +620,7 @@ def _mixed(width: int = 1, targets: bool = True, keys=None, copies: bool = True)
     weights = g.act(g.linear(tokens, (n, n) if targets else (n,), "W_res"), "sigmoid", name="B")
     values = (g.expand(g.linear(tokens, d, "embed"), (n, d), "copies", new=(0,)) if copies else
               g.linear(tokens, (n, d), "V"))
-    g.loss(g.linear(g.mix(weights, values, n, "mixed", keys=keys), vocab, "head"))
+    g.loss(g.linear(g.mix(weights, values, n, "mixed", keys=keys), vocab, "head"), CROSS_ENTROPY)
     derivation = derive_for(g, ADAM, init_independent_of=("depth",))
     model = GraphModel(g, derivation, parameterize(derivation, ADAM), Shape(MHC_BASE, V._ratios_of({"width": 1}), {}))
     return step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
