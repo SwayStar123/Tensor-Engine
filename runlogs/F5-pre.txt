@@ -1,0 +1,993 @@
+472b5ce8e196bac4458d1ff44747bd73f6e38e65
+Thu Nov 26 12:48:42 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [5132 items]
+
+........................................................................ [  1%]
+........................................................................ [  2%]
+.............................................xxxxxx..................... [  4%]
+........................................................................ [  5%]
+.........................................F.......................F..F... [  7%]
+........................................................................ [  8%]
+........................................................................ [  9%]
+.......................................F...........F.................... [ 11%]
+....................................................................F... [ 12%]
+........................................................................ [ 14%]
+..........................F............................................. [ 15%]
+........................................................................ [ 16%]
+......................................F................................. [ 18%]
+...................................................F......F............. [ 19%]
+....................................F...................F............... [ 21%]
+............F......F.................................................... [ 22%]
+........................................................................ [ 23%]
+.............................................................F.......... [ 25%]
+..........F............................................................. [ 26%]
+......................FF................................................ [ 28%]
+....................................................F................... [ 29%]
+.........................................F.............................. [ 30%]
+......................................F......F.......................... [ 32%]
+........................................................................ [ 33%]
+........................................................................ [ 35%]
+...........F.............F.............F................................ [ 36%]
+........................................................................ [ 37%]
+..................................F..................................... [ 39%]
+........................................................................ [ 40%]
+........................................................................ [ 42%]
+.....................................................F.....F...FF....... [ 43%]
+...........F............................................................ [ 44%]
+.................................................F...................... [ 46%]
+..................F..........................F.......................... [ 47%]
+...F.................................................................... [ 49%]
+.................F.........FF...F.......F.......FF....F.......F..F...... [ 50%]
+.......F.......FF........F.............................................. [ 51%]
+...................F.................................................... [ 53%]
+........................................................................ [ 54%]
+........................................................................ [ 56%]
+........................................................................ [ 57%]
+........................................................................ [ 58%]
+........................................................................ [ 60%]
+........................................................................ [ 61%]
+........................................................................ [ 63%]
+........................................................................ [ 64%]
+........................................................................ [ 65%]
+........................................................................ [ 67%]
+........................................................................ [ 68%]
+.................................F...................................... [ 70%]
+........................................................................ [ 71%]
+........................................................................ [ 72%]
+........................................................................ [ 74%]
+........................................................................ [ 75%]
+........................................................................ [ 77%]
+........................................................................ [ 78%]
+...................................................................x.... [ 79%]
+........................................................................ [ 81%]
+........................................................................ [ 82%]
+........................................................................ [ 84%]
+........................................................................ [ 85%]
+........................................................................ [ 86%]
+........................................................................ [ 88%]
+........................................................................ [ 89%]
+........................................................................ [ 91%]
+........................................................................ [ 92%]
+........................................................................ [ 93%]
+........................................................................ [ 95%]
+........................................................................ [ 96%]
+........................................................................ [ 98%]
+........................................................................ [ 99%]
+....................                                                     [100%]
+=================================== FAILURES ===================================
+_____________ test_every_check_has_a_plant_and_every_plant_a_check _____________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_every_check_has_a_plant_and_every_plant_a_check():
+        checks = discovered().keys() - NOT_CHECKS.keys()
+>       assert not (missing := sorted(checks - PLANTS.keys())), f"{len(missing)} checks without a plant: {missing}"
+E       AssertionError: 62 checks without a plant: ['experiments.lr_power:excluded_reason', 'tensor_engine.assumptions:DataLaw.mse_targets', 'tensor_engine.calculus:Chain.step_entry', 'tensor_engine.calculus:Manifold.step_entry', 'tensor_engine.forward_check:check', 'tensor_engine.forward_check:links', 'tensor_engine.frontend:Traced._check_folds', 'tensor_engine.frontend:Traced.check_forward', 'tensor_engine.frontend:Traced.check_forward.<locals>.refuse', 'tensor_engine.frontend:_Builder.boundary_objective', 'tensor_engine.frontend:_Builder.check_reads', 'tensor_engine.frontend:_Builder.compare', 'tensor_engine.frontend:_Builder.continuation', 'tensor_engine.frontend:_Builder.law', 'tensor_engine.frontend:_Builder.objective_reduction', 'tensor_engine.frontend:_Builder.observed_extent', 'tensor_engine.frontend:_Builder.probe_law', 'tensor_engine.frontend:_Builder.refuse_other_feedback', 'tensor_engine.frontend:_canonical', 'tensor_engine.frontend:_check_stack_edges', 'tensor_engine.frontend:_engine_outputs', 'tensor_engine.frontend:_isolated', 'tensor_engine.frontend:_module_outputs', 'tensor_engine.frontend:_refuse_hooks', 'tensor_engine.frontend:_stream_leaves', 'tensor_engine.graph:Graph.loss', 'tensor_engine.linting:_size_scalars', 'tensor_engine.objectives:Objective.__post_init__', 'tensor_engine.objectives:_count', 'tensor_engine.objectives:at_shape', 'tensor_engine.objectives:batch_scale', 'tensor_engine.objectives:law', 'tensor_engine.primitives.stream_map:StreamMap.stream_map', 'tensor_engine.read_log:Reads.capturing', 'tensor_engine.roles:map_refusal', 'tensor_engine.roles:maps_stream', 'tensor_engine.roles:unmapped_composition', 'tensor_engine.sde:_objective_batch', 'tensor_engine.solve:_bypass', 'tensor_engine.solve:_check_admitted', 'tensor_engine.step_constants:population_gradient', 'tensor_engine.torch_ops:_pre_padded', 'tensor_engine.torch_optim:_polar', 'tensor_engine.tp.program:LimitModel._law_seed', 'tensor_engine.validate:_HeldObjective.__call__', 'tensor_engine.validate:_HeldObjective._draw', 'tensor_engine.validate:_ModuleRecorder.laid_out', 'tensor_engine.validate:_ModuleRecorder.loss', 'tensor_engine.validate:_by_ratio', 'tensor_engine.validate:_copies_pooled', 'tensor_engine.validate:_seeded', 'tensor_engine.validate:_structural_zeros.<locals>.moves_loss', 'tensor_engine.validate:_structural_zeros.<locals>.moves_uses', 'tensor_engine.validate:_update_checks', 'tensor_engine.validate:_zero_init_use', 'tensor_engine.validate:aligned_rows', 'tensor_engine.validate:draw_targets', 'tensor_engine.validate:first_step_alignment', 'tensor_engine.validate:first_step_alignment.<locals>.inputs', 'tensor_engine.validate:first_step_reads_counts', 'tensor_engine.validate:first_step_rows', 'tensor_engine.validate:states_first_step_alignment']
+E       assert not ['experiments.lr_power:excluded_reason', 'tensor_engine.assumptions:DataLaw.mse_targets', 'tensor_engine.calculus:Chai...or_engine.calculus:Manifold.step_entry', 'tensor_engine.forward_check:check', 'tensor_engine.forward_check:links', ...]
+
+tests/test_plants.py:395: AssertionError
+______________ test_every_def_of_the_layer_states_its_return_type ______________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_every_def_of_the_layer_states_its_return_type():
+        """There a decision cannot hide in an unannotated bool or record."""
+        bare = sorted(found.key for found in defs() if found.module in LAYER and isinstance(found.node, ast.FunctionDef)
+                      and found.node.returns is None and found.qualname.rpartition(".")[2] != "__init__")
+>       assert not bare, f"{len(bare)} defs without a return annotation: {bare}"
+E       AssertionError: 6 defs without a return annotation: ['tensor_engine.validate:_HeldObjective.__call__', 'tensor_engine.validate:_first_gain.<locals>.gain', 'tensor_engine.validate:_rank_caps.<locals>.at', 'tensor_engine.validate:_retraction_share.<locals>.norms', 'tensor_engine.validate:first_step_alignment.<locals>.inputs', 'tensor_engine.validate:measure.<locals>.probe']
+E       assert not ['tensor_engine.validate:_HeldObjective.__call__', 'tensor_engine.validate:_first_gain.<locals>.gain', 'tensor_engine....norms', 'tensor_engine.validate:first_step_alignment.<locals>.inputs', 'tensor_engine.validate:measure.<locals>.probe']
+
+tests/test_plants.py:420: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[experiments.archfuzz.gate:_donor] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'experiments.archfuzz.gate:_donor'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+                                            ^^^^^^^^^^^^^^^^^
+E       KeyError: 'experiments.archfuzz.gate:_donor'
+
+tests/test_plants.py:426: KeyError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.calculus:Chain.lr] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.calculus:Chain.lr'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+                                            ^^^^^^^^^^^^^^^^^
+E       KeyError: 'tensor_engine.calculus:Chain.lr'
+
+tests/test_plants.py:426: KeyError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.calculus:Manifold.lr] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.calculus:Manifold.lr'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+                                            ^^^^^^^^^^^^^^^^^
+E       KeyError: 'tensor_engine.calculus:Manifold.lr'
+
+tests/test_plants.py:426: KeyError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.codegen:generate] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.codegen:generate'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check']
+E       assert not ['fault never called the check']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:Traced.apply_multipliers] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.frontend:Traced.apply_multipliers'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ["fault raised FrontendError('fc1: torch parametrizations are not traced; check and set up a freshly built target'), n...'raises and asserts at lines [1265, 1272] of /home/user/Tensor-Engine/tensor_engine/frontend.py have no planted fault']
+E       assert not ["fault raised FrontendError('fc1: torch parametrizations are not traced; check and set up a freshly built target'), n...'raises and asserts at lines [1265, 1272] of /home/user/Tensor-Engine/tensor_engine/frontend.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_Builder.exponents] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.frontend:_Builder.exponents'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+                                            ^^^^^^^^^^^^^^^^^
+E       KeyError: 'tensor_engine.frontend:_Builder.exponents'
+
+tests/test_plants.py:426: KeyError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_Builder.reduction] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.frontend:_Builder.reduction'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check']
+E       assert not ['fault never called the check']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_Builder.repeat] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.frontend:_Builder.repeat'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault raised AttributeError("\'dict\' object has no attribute \'add\'"), not FrontendError', 'clean case raised Attr...'")', 'raises and asserts at lines [8393] of /home/user/Tensor-Engine/tensor_engine/frontend.py have no planted fault']
+E       assert not ['fault raised AttributeError("\'dict\' object has no attribute \'add\'"), not FrontendError', 'clean case raised Attr...'")', 'raises and asserts at lines [8393] of /home/user/Tensor-Engine/tensor_engine/frontend.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_Builder.visit_materialized] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.frontend:_Builder.visit_materialized'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['raises and asserts at lines [4793] of /home/user/Tensor-Engine/tensor_engine/frontend.py have no planted fault']
+E       assert not ['raises and asserts at lines [4793] of /home/user/Tensor-Engine/tensor_engine/frontend.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_check_graph] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.frontend:_check_graph'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'raises and asserts at lines [2278] of /home/user/Tensor-Engine/tensor_engine/frontend.py have no planted fault']
+E       assert not ['fault never called the check', 'raises and asserts at lines [2278] of /home/user/Tensor-Engine/tensor_engine/frontend.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:canonical_graph] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.frontend:canonical_graph'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+                                            ^^^^^^^^^^^^^^^^^
+E       KeyError: 'tensor_engine.frontend:canonical_graph'
+
+tests/test_plants.py:426: KeyError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:trace] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.frontend:trace'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['raises and asserts at lines [1495] of /home/user/Tensor-Engine/tensor_engine/frontend.py have no planted fault']
+E       assert not ['raises and asserts at lines [1495] of /home/user/Tensor-Engine/tensor_engine/frontend.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.concat:Concat._features_first_step] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.primitives.concat:Concat._features_first_step'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case neve... and asserts at lines [387, 391] of /home/user/Tensor-Engine/tensor_engine/primitives/concat.py have no planted fault']
+E       assert not ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case neve... and asserts at lines [387, 391] of /home/user/Tensor-Engine/tensor_engine/primitives/concat.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.concat:Concat._features_first_step.<locals>.backward] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.primitives.concat:Concat._features_first_step.<locals>.backward'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'clean case never called the check', 'raises and asserts at lines [414] of /home/user/Tensor-Engine/tensor_engine/primitives/concat.py have no planted fault']
+E       assert not ['fault never called the check', 'clean case never called the check', 'raises and asserts at lines [414] of /home/user/Tensor-Engine/tensor_engine/primitives/concat.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.concat:Concat.limit] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.primitives.concat:Concat.limit'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'raises and asserts at lines [427] of /home/user/Tensor-Engine/tensor_engine/primitives/concat.py have no planted fault']
+E       assert not ['fault never called the check', 'raises and asserts at lines [427] of /home/user/Tensor-Engine/tensor_engine/primitives/concat.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.concat:Concat.validate_shape] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.primitives.concat:Concat.validate_shape'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault raised ValueError("W_out: its objective\'s law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or...aises and asserts at lines [274] of /home/user/Tensor-Engine/tensor_engine/primitives/concat.py have no planted fault']
+E       assert not ['fault raised ValueError("W_out: its objective\'s law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or...aises and asserts at lines [274] of /home/user/Tensor-Engine/tensor_engine/primitives/concat.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.mix:Mix.first_step] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.primitives.mix:Mix.first_step'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case never called the check', ...]
+E       assert not ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case never called the check', ...]
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.pool:Pool.first_step.<locals>.backward] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.primitives.pool:Pool.first_step.<locals>.backward'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'raises and asserts at lines [372] of /home/user/Tensor-Engine/tensor_engine/primitives/pool.py have no planted fault']
+E       assert not ['fault never called the check', 'raises and asserts at lines [372] of /home/user/Tensor-Engine/tensor_engine/primitives/pool.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.sinkhorn:Sinkhorn.first_step] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.primitives.sinkhorn:Sinkhorn.first_step'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case never called the check', ...]
+E       assert not ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case never called the check', ...]
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.sinkhorn:Sinkhorn.first_step.<locals>.backward] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.primitives.sinkhorn:Sinkhorn.first_step.<locals>.backward'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case neve...nd asserts at lines [317, 332] of /home/user/Tensor-Engine/tensor_engine/primitives/sinkhorn.py have no planted fault']
+E       assert not ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case neve...nd asserts at lines [317, 332] of /home/user/Tensor-Engine/tensor_engine/primitives/sinkhorn.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_________ test_first_step_gradients_are_compared_with_the_init_reading _________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_first_step_gradients_are_compared_with_the_init_reading():
+        """Grouped keys and values start below their trained size, so the training reading of the q / k gradients sits
+        above the first step's (the zoo Llama's failed cell). At the default (init) reading the powered gradient and eps
+        checks agree, the eps two-sided; the same observations compared through the training reading fail."""
+>       _, derivation, rules = _grouped()
+                               ^^^^^^^^^^
+
+tests/test_conformance_coverage.py:548: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_conformance_coverage.py:532: in _grouped
+    traced = trace(GroupedQuery, GROUPED_EXAMPLE, (32, 64), {"tokens": "BT"})
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1442: in trace
+    builder = probes.built(models, gms, records, exact_records)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:2440: in built
+    builder.run()
+tensor_engine/frontend.py:4563: in run
+    value = self.visit(n1)
+            ^^^^^^^^^^^^^^
+tensor_engine/frontend.py:4684: in visit
+    value = self.visit_materialized(n1)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:5155: in visit_materialized
+    return self.call_function(n1)
+           ^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:6407: in call_function
+    return self.repeat(n1, args[0])
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:8390: in repeat
+    self.carry(n, *(("kwargs", "repeats") if "repeats" in n.kwargs else ("args", 1)))   # the copies' sizes
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tensor_engine.frontend._Builder object at 0x7f7c4415a5d0>
+n = repeat_interleave, path = ('args', 1)
+
+    def carry(self, n: fx.Node, *path) -> None:
+        """Log that the lowering of ``n`` carries its argument at ``path`` into the graph through every build's sizes,
+        so the graph does not hold its base value."""
+>       self.carried.add(("arg", n.name, path))
+        ^^^^^^^^^^^^^^^^
+E       AttributeError: 'dict' object has no attribute 'add'
+
+tensor_engine/frontend.py:5456: AttributeError
+__ test_coverage_names_the_regime_and_never_passes_a_step_coefficient_plainly __
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_coverage_names_the_regime_and_never_passes_a_step_coefficient_plainly():
+        """Every check observes the init or the first step: an init or multiplier cell covers the init; an lr, eps or
+        decay cell is at best passed at its onset, saying its trained regime is unchecked; a gradient compared with the
+        training reading says that reading is not confirmed, and its multiplier cell is not plainly passed either."""
+>       traced, derivation, rules = _grouped()
+                                    ^^^^^^^^^^
+
+tests/test_conformance_coverage.py:571: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_conformance_coverage.py:532: in _grouped
+    traced = trace(GroupedQuery, GROUPED_EXAMPLE, (32, 64), {"tokens": "BT"})
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1442: in trace
+    builder = probes.built(models, gms, records, exact_records)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:2440: in built
+    builder.run()
+tensor_engine/frontend.py:4563: in run
+    value = self.visit(n1)
+            ^^^^^^^^^^^^^^
+tensor_engine/frontend.py:4684: in visit
+    value = self.visit_materialized(n1)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:5155: in visit_materialized
+    return self.call_function(n1)
+           ^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:6407: in call_function
+    return self.repeat(n1, args[0])
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:8390: in repeat
+    self.carry(n, *(("kwargs", "repeats") if "repeats" in n.kwargs else ("args", 1)))   # the copies' sizes
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tensor_engine.frontend._Builder object at 0x7f7c45ad1f90>
+n = repeat_interleave, path = ('args', 1)
+
+    def carry(self, n: fx.Node, *path) -> None:
+        """Log that the lowering of ``n`` carries its argument at ``path`` into the graph through every build's sizes,
+        so the graph does not hold its base value."""
+>       self.carried.add(("arg", n.name, path))
+        ^^^^^^^^^^^^^^^^
+E       AttributeError: 'dict' object has no attribute 'add'
+
+tensor_engine/frontend.py:5456: AttributeError
+__ test_an_eps_fault_along_an_axis_its_sizing_gradient_tracks_fires_two_sided __
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_an_eps_fault_along_an_axis_its_sizing_gradient_tracks_fires_two_sided():
+        """The zoo Llama's q eps is sized at the init gradient, which differs from the training reading along the width
+        only. Compared with the training reading its eps check is bounded along the width, but along the depth the two
+        gradients scale alike, so the eps is tested two-sided there: an emitted eps off by L^-2 fires (the side is read
+        from the eps law at the sizing gradient, not from the emitted eps, which would open the check on its own fault)."""
+>       traced = trace(lambda width, depth: zoo.Llama(width, n_layer=depth, block_size=8),
+                       lambda model: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
+                       axes={"width": (32, 64), "depth": (1, 2)})
+
+tests/test_conformance_coverage.py:601: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1442: in trace
+    builder = probes.built(models, gms, records, exact_records)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:2440: in built
+    builder.run()
+tensor_engine/frontend.py:4563: in run
+    value = self.visit(n1)
+            ^^^^^^^^^^^^^^
+tensor_engine/frontend.py:4684: in visit
+    value = self.visit_materialized(n1)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:5155: in visit_materialized
+    return self.call_function(n1)
+           ^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:6407: in call_function
+    return self.repeat(n1, args[0])
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:8390: in repeat
+    self.carry(n, *(("kwargs", "repeats") if "repeats" in n.kwargs else ("args", 1)))   # the copies' sizes
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tensor_engine.frontend._Builder object at 0x7f7c4415a5d0>
+n = repeat_interleave, path = ('args', 1)
+
+    def carry(self, n: fx.Node, *path) -> None:
+        """Log that the lowering of ``n`` carries its argument at ``path`` into the graph through every build's sizes,
+        so the graph does not hold its base value."""
+>       self.carried.add(("arg", n.name, path))
+        ^^^^^^^^^^^^^^^^
+E       AttributeError: 'dict' object has no attribute 'add'
+
+tensor_engine/frontend.py:5456: AttributeError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.solve:_pretraining] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.solve:_pretraining'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault raised ValueError("W_out\'s feature entries grow as n: declare how its objective reduces them, Graph.loss(t, O... how its objective reduces them, Graph.loss(t, Objective(...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE")', ...]
+E       assert not ['fault raised ValueError("W_out\'s feature entries grow as n: declare how its objective reduces them, Graph.loss(t, O... how its objective reduces them, Graph.loss(t, Objective(...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE")', ...]
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.step_constants:StepContext.lookup_columns] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.step_constants:StepContext.lookup_columns'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case neve...ses and asserts at lines [942, 950] of /home/user/Tensor-Engine/tensor_engine/step_constants.py have no planted fault']
+E       assert not ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case neve...ses and asserts at lines [942, 950] of /home/user/Tensor-Engine/tensor_engine/step_constants.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.step_constants:_compose] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.step_constants:_compose'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'raises and asserts at lines [1768] of /home/user/Tensor-Engine/tensor_engine/step_constants.py have no planted fault']
+E       assert not ['fault never called the check', 'raises and asserts at lines [1768] of /home/user/Tensor-Engine/tensor_engine/step_constants.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.step_constants:_input_positions] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.step_constants:_input_positions'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'clean case never called the check', 'raises and asserts at lines [2053] of /home/user/Tensor-Engine/tensor_engine/step_constants.py have no planted fault']
+E       assert not ['fault never called the check', 'clean case never called the check', 'raises and asserts at lines [2053] of /home/user/Tensor-Engine/tensor_engine/step_constants.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.step_constants:_input_stat] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.step_constants:_input_stat'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'clean case never called the check', 'raises and asserts at lines [2041] of /home/user/Tensor-Engine/tensor_engine/step_constants.py have no planted fault']
+E       assert not ['fault never called the check', 'clean case never called the check', 'raises and asserts at lines [2041] of /home/user/Tensor-Engine/tensor_engine/step_constants.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.step_constants:step_constants] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.step_constants:step_constants'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['raises and asserts at lines [1582] of /home/user/Tensor-Engine/tensor_engine/step_constants.py have no planted fault']
+E       assert not ['raises and asserts at lines [1582] of /home/user/Tensor-Engine/tensor_engine/step_constants.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.torch_ops:convolution] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.torch_ops:convolution'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+                                            ^^^^^^^^^^^^^^^^^
+E       KeyError: 'tensor_engine.torch_ops:convolution'
+
+tests/test_plants.py:426: KeyError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.tp.kappa:_readout] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.tp.kappa:_readout'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault raised ValueError("tanh(W_out): its objective\'s law is undeclared: declare it, Graph.loss(t, Objective(law=.....and asserts at lines [219, 224, 231, 234] of /home/user/Tensor-Engine/tensor_engine/tp/kappa.py have no planted fault']
+E       assert not ['fault raised ValueError("tanh(W_out): its objective\'s law is undeclared: declare it, Graph.loss(t, Objective(law=.....and asserts at lines [219, 224, 231, 234] of /home/user/Tensor-Engine/tensor_engine/tp/kappa.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.tp.program:LimitModel._cross_entropy_seed] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.tp.program:LimitModel._cross_entropy_seed'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case never called the check', ...]
+E       assert not ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case never called the check', ...]
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.tp.program:LimitModel.backward] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.tp.program:LimitModel.backward'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['clean case raised ValueError("W_out: its objective\'s law is undeclared: declare it, Graph.loss(t, Objective(law=......w is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE")', ...]
+E       assert not ['clean case raised ValueError("W_out: its objective\'s law is undeclared: declare it, Graph.loss(t, Objective(law=......w is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE")', ...]
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:ConformanceCase.measure] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.validate:ConformanceCase.measure'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ["clean case is not silent: [Check(quantity='forward', name='W_in', engine=0.0, measured=0.0064933707520343, se=0.0085... gradient sums batch x uses / size terms (at uses ~ size the largest carries a log factor) and its mean-loss gradient"]
+E       assert not ["clean case is not silent: [Check(quantity='forward', name='W_in', engine=0.0, measured=0.0064933707520343, se=0.0085... gradient sums batch x uses / size terms (at uses ~ size the largest carries a log factor) and its mean-loss gradient"]
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:UserModule.surrogate] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.validate:UserModule.surrogate'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault stayed silent: None']
+E       assert not ['fault stayed silent: None']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_ModuleRecorder.__init__] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.validate:_ModuleRecorder.__init__'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault did not raise UnsupportedMeasurementError', 'raises and asserts at lines [1783] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+E       assert not ['fault did not raise UnsupportedMeasurementError', 'raises and asserts at lines [1783] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_ModuleRecorder.rows] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.validate:_ModuleRecorder.rows'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault did not raise UnsupportedMeasurementError', 'raises and asserts at lines [1798] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+E       assert not ['fault did not raise UnsupportedMeasurementError', 'raises and asserts at lines [1798] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_checks] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.validate:_checks'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ["clean case is not silent: [Check(quantity='forward', name='W_in', engine=0.0, measured=0.0064933707520343, se=0.0085... gradient sums batch x uses / size terms (at uses ~ size the largest carries a log factor) and its mean-loss gradient"]
+E       assert not ["clean case is not silent: [Check(quantity='forward', name='W_in', engine=0.0, measured=0.0064933707520343, se=0.0085... gradient sums batch x uses / size terms (at uses ~ size the largest carries a log factor) and its mean-loss gradient"]
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_eps_checks] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.validate:_eps_checks'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'clean case never called the check']
+E       assert not ['fault never called the check', 'clean case never called the check']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_expected_objective] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.validate:_expected_objective'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case neve...ises and asserts at lines [793, 799, 801] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+E       assert not ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case neve...ises and asserts at lines [793, 799, 801] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_mean] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.validate:_mean'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'clean case never called the check', 'raises and asserts at lines [819] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+E       assert not ['fault never called the check', 'clean case never called the check', 'raises and asserts at lines [819] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_module_measure] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.validate:_module_measure'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['raises and asserts at lines [2079, 2277] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+E       assert not ['raises and asserts at lines [2079, 2277] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_objective] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.validate:_objective'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case neve...ises and asserts at lines [708, 715, 720] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+E       assert not ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case neve...ises and asserts at lines [708, 715, 720] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:compare] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.validate:compare'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ["clean case is not silent: [Check(quantity='forward', name='W_in', engine=0.0, measured=0.0064933707520343, se=0.0085... gradient sums batch x uses / size terms (at uses ~ size the largest carries a log factor) and its mean-loss gradient"]
+E       assert not ["clean case is not silent: [Check(quantity='forward', name='W_in', engine=0.0, measured=0.0064933707520343, se=0.0085... gradient sums batch x uses / size terms (at uses ~ size the largest carries a log factor) and its mean-loss gradient"]
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:conformance] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.validate:conformance'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ["clean case is not silent: [Check(quantity='forward', name='W_in', engine=0.0, measured=0.0064933707520343, se=0.0085... gradient sums batch x uses / size terms (at uses ~ size the largest carries a log factor) and its mean-loss gradient"]
+E       assert not ["clean case is not silent: [Check(quantity='forward', name='W_in', engine=0.0, measured=0.0064933707520343, se=0.0085... gradient sums batch x uses / size terms (at uses ~ size the largest carries a log factor) and its mean-loss gradient"]
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:counted_uses] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.validate:counted_uses'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+                                            ^^^^^^^^^^^^^^^^^
+E       KeyError: 'tensor_engine.validate:counted_uses'
+
+tests/test_plants.py:426: KeyError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:measure] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.validate:measure'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['raises and asserts at lines [1132, 1197] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+E       assert not ['raises and asserts at lines [1132, 1197] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:module_conformance] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.validate:module_conformance'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'fault never called the check', 'raises and asserts at lines [2682, 2702, 2747, 2754] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+E       assert not ['fault never called the check', 'fault never called the check', 'raises and asserts at lines [2682, 2702, 2747, 2754] of /home/user/Tensor-Engine/tensor_engine/validate.py have no planted fault']
+
+tests/test_plants.py:426: AssertionError
+____ test_a_traced_mse_and_declared_reductions_transfer_to_the_same_update _____
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_a_traced_mse_and_declared_reductions_transfer_to_the_same_update():
+        """Trainer A means squared errors over the n features and the batch, traced in the module or declared (MSE);
+        trainer B sums them over the features and divides by the fixed n0. A's gradient is n0 / n times B's, so A's lr is
+        n / n0 times B's (B's n0 / n times A's) and one step moves both alike (exact chain rule)."""
+        traced = _derived(_SquaredError, _SquaredError)
+        declared = _derived(_Regressor, objective=MSE)
+        summed = _derived(_Regressor, objective=Objective("mse", "sum", "mean", "mean"))
+        (t,) = traced[0].graph.loss_inputs
+        assert traced[0].graph.objectives[t] == Objective("value", "mean", None, "mean")
+        assert UNIT_LOSS_GRADIENT in declared[1].stated and UNIT_LOSS_GRADIENT in summed[1].stated
+        for name, rule in traced[2].items():
+            mean, total = declared[2][name], summed[2][name]
+            assert (rule.init_std, rule.multiplier, rule.lr) == (mean.init_std, mean.multiplier, mean.lr), name
+            assert (rule.init_std, rule.multiplier) == (total.init_std, total.multiplier), name
+            assert rule.lr - total.lr == Mono.of(width=1), name
+        torch.manual_seed(0)
+        state = {k: v.double() for k, v in _Regressor(TARGET).state_dict().items()}
+        x, y = torch.randn(16, 8, dtype=torch.float64), torch.randn(16, TARGET, dtype=torch.float64)
+>       after_traced, lr_traced = _stepped(_SquaredError, *traced, state, lambda m, x, y: m(x, y), x, y)
+                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_objectives.py:98: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+module = <class 'tests.test_objectives._SquaredError'>
+traced = Traced(graph=<tensor_engine.graph.Graph object at 0x7f7c3fb5ab70>, bases={'width': 4}, base_init={'fc1.weight': ('norm..._grad', (True, True, True), None), ('fc2.weight tied', ('fc2.weight', 'fc2.weight', 'fc2.weight'), None)), unscaled=())
+derivation = Derivation(graph=<tensor_engine.graph.Graph object at 0x7f7c3fb5ab70>, assumptions=Assumptions(update_alignment='align...=(), proof_forms_capped=(), exchanges=(), exchange_certificates=(), uncertified_exchanges={}, carried_reads={}, met={})
+rules = {'fc1.weight': Rule(param='fc1.weight', shape='n4 x f8', multiplier=1, init_std=1, lr=n, eps=None, weight_decay=n^-1, ...y', 'decay equilibrium'), issues=(), misses=(), conformance=())}, step_share=1, decay_reading=None, decay_readings=())}
+state = {'fc1.weight': tensor([[-0.0026,  0.1897, -0.2910, -0.2602, -0.1362,  0.0948, -0.0070,  0.2803],
+        [-0.0314,  0....  0.0033,  0.0982],
+        [-0.1033,  0.0615, -0.0930,  ...,  0.1111, -0.0909,  0.1084]],
+       dtype=torch.float64)}
+loss = <function test_a_traced_mse_and_declared_reductions_transfer_to_the_same_update.<locals>.<lambda> at 0x7f7c3b3dea20>
+x = tensor([[-0.3682, -0.3146,  2.2984, -2.1084,  0.4511, -0.7032, -1.1338, -2.1388],
+        [ 1.2706,  0.8702,  0.6805, ...0.6350],
+        [-1.2916,  0.1639, -1.1584, -1.1968,  0.5604,  0.2552, -0.9127, -0.4620]],
+       dtype=torch.float64)
+y = tensor([[-0.8669,  1.6785,  1.0799,  ..., -0.1614, -1.1453, -0.1869],
+        [ 0.8120,  1.0553,  0.8801,  ..., -0.959..., -0.3493, -0.6091],
+        [ 0.0309, -0.8331,  0.4007,  ...,  0.5883,  0.6823, -0.9459]],
+       dtype=torch.float64)
+
+    def _stepped(module, traced, derivation, rules, state, loss, x, y):
+        """The parameters after one float64 SGD step of ``loss`` from ``state`` at width TARGET, and its lr per group."""
+        model, scale = module(TARGET).double(), {"width": TARGET}
+        model.load_state_dict(state)
+        traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
+>       groups = traced.param_groups(model, rules, scale, base_lr=0.1, base_eps=1e-8, base_betas=(0.9, 0.99),
+                                     optimizer=SGD)
+E       TypeError: Traced.param_groups() missing 1 required keyword-only argument: 'reference'
+
+tests/test_objectives.py:72: TypeError
+=============================== warnings summary ===============================
+tests/test_first_step_mhc_latent.py: 8 warnings
+tests/test_plants.py: 2 warnings
+  /home/user/Tensor-Engine/tensor_engine/step_constants.py:109: RuntimeWarning: overflow encountered in square
+    inverse_square = 1.0 / np.where(series, s, 1.0) ** 2
+
+tests/test_first_step_mhc_latent.py::test_a_statistic_of_positive_per_use_factors_is_derived_from_the_latent[adam-mixed_biased_written]
+tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[experiments.tp_engine_check:check]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[experiments.damping_regime:registered_checks]
+  /home/user/Tensor-Engine/experiments/damping_regime.py:284: RuntimeWarning: divide by zero encountered in scalar divide
+    values.append(float(np.mean([sample[f"dg:{name}"][2] / sample[f"dg:{name}"][1]
+
+tests/test_release_tools.py: 16 warnings
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to save in a single process.
+    return func(*args, **kwargs)
+
+tests/test_release_tools.py::test_gate_1a3_ignores_wall_clock_fields_of_trainer_records
+tests/test_release_tools.py::test_gate_1a3_ignores_wall_clock_fields_of_trainer_records
+tests/test_release_tools.py::test_gate_1b3_accepts_the_trainers_stop_and_resume
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to load in a single process.
+    return func(*args, **kwargs)
+
+tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_Builder.softmax]
+  /usr/local/lib/python3.13/site-packages/torch/fx/interpreter.py:377: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+    return target(*args, **kwargs)
+
+tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_Builder.softmax]
+  /home/user/Tensor-Engine/tensor_engine/frontend.py:2243: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+    result = func(*args, **kwargs)
+
+tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.structural:_Interpreter.__torch_dispatch__]
+  /home/user/Tensor-Engine/tensor_engine/structural.py:272: UserWarning: The PyTorch API of nested tensors is in prototype stage and will change in the near future. We recommend specifying layout=torch.jagged when constructing a nested tensor, as this layout receives active development, has better operator coverage, and works with torch.compile. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/NestedTensorImpl.cpp:177.)
+    out = func(*args, **(kwargs or {}))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 2
+=========================== short test summary info ============================
+FAILED tests/test_plants.py::test_every_check_has_a_plant_and_every_plant_a_check
+FAILED tests/test_plants.py::test_every_def_of_the_layer_states_its_return_type
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[experiments.archfuzz.gate:_donor]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.calculus:Chain.lr]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.calculus:Manifold.lr]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.codegen:generate]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:Traced.apply_multipliers]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_Builder.exponents]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_Builder.reduction]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_Builder.repeat]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_Builder.visit_materialized]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_check_graph]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:canonical_graph]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:trace]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.concat:Concat._features_first_step]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.concat:Concat._features_first_step.<locals>.backward]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.concat:Concat.limit]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.concat:Concat.validate_shape]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.mix:Mix.first_step]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.pool:Pool.first_step.<locals>.backward]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.sinkhorn:Sinkhorn.first_step]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.sinkhorn:Sinkhorn.first_step.<locals>.backward]
+FAILED tests/test_conformance_coverage.py::test_first_step_gradients_are_compared_with_the_init_reading
+FAILED tests/test_conformance_coverage.py::test_coverage_names_the_regime_and_never_passes_a_step_coefficient_plainly
+FAILED tests/test_conformance_coverage.py::test_an_eps_fault_along_an_axis_its_sizing_gradient_tracks_fires_two_sided
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.solve:_pretraining]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.step_constants:StepContext.lookup_columns]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.step_constants:_compose]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.step_constants:_input_positions]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.step_constants:_input_stat]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.step_constants:step_constants]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.torch_ops:convolution]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.tp.kappa:_readout]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.tp.program:LimitModel._cross_entropy_seed]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.tp.program:LimitModel.backward]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:ConformanceCase.measure]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:UserModule.surrogate]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_ModuleRecorder.__init__]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_ModuleRecorder.rows]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_checks]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_eps_checks]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_expected_objective]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_mean]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_module_measure]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:_objective]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:compare]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:conformance]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:counted_uses]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:measure]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:module_conformance]
+FAILED tests/test_objectives.py::test_a_traced_mse_and_declared_reductions_transfer_to_the_same_update
+===== 51 failed, 5074 passed, 7 xfailed, 35 warnings in 1178.75s (0:19:38) =====
+EXIT=1
+Thu Nov 26 13:08:26 UTC 2026
