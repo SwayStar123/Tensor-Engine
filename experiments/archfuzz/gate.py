@@ -12,8 +12,7 @@ Null: the engine's exponent is the asymptotic slope, so an error is seed noise p
     its error shrinking; a significantly smaller error there is drifting (a decaying bias or a crossover).
 A suspect neither failing nor powered is underpowered; a zero suspect is a miss if it is zero again at the
 confirmation seeds (no seed noise makes a nonzero row exactly zero at every size), else it passes. Any other failed
-`validate.Finding` (a signal at rounding residue, a zero at some ratios only) has no calibrated null: reported as a
-finding, never a miss. Only slope checks along axes the null covers, and
+`validate.Finding` is a miss without a slope (`DeterministicMiss`). Only slope checks along axes the null covers, and
 runs under optimizers it covers, are judged (`CALIBRATED_AXES`, `CALIBRATED_OPTIMIZERS`); `BAND` is `null`'s frozen
 selection.
 """
@@ -25,6 +24,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from tensor_engine import ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SOAP
+from tensor_engine.checks import Passed
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.validate import Check, Finding as Deterministic, module_conformance, n_tests, t_isf
 
@@ -164,7 +164,7 @@ def suspects(pilot: Mapping[Key, Check], band: float) -> list[Key]:
     return [k for k, c in gated(pilot).items() if excess(c) > band]
 
 
-def _powered(check: Check, band: float, level: float) -> bool:
+def _powered(check: Check, band: float, level: float) -> Passed:
     return math.isfinite(check.se) and check.seeds_needed(band, level) is None
 
 

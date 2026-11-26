@@ -1899,7 +1899,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     structural_zero = _structural_zeros(graph)
     ray = {axis: Fraction(1)}
 
-    def read(optimizer, through: int):
+    def read(optimizer, through: int) -> tuple:
         """(change rows, their delta-kind unsoundness and crossings, why unread): step 1's under ``optimizer``, else
         ``d``'s, measured through step ``through``."""
         reading, why = d, None
