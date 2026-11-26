@@ -1,0 +1,77 @@
+# d6 makeup test on a pre-norm Adam GPT: pre-registration
+
+Frozen before any confirmation run (commit of this file). Harness: `experiments/d6_makeup.py` (the shipped user-module
+path: `GPT` traced with blocks stacked along depth, `Traced.init_` / `param_groups` with the engine's Adam rules at
+the coherent end, base depth L0 = 4; torch Adam). CPU only.
+
+## Question
+
+Does the tuned optimum's makeup ratio m* = s*/d* = c*H*^½ agree across L ∈ {4, 8, 16, 32} (G1, P150), so that d6's
+factor H^-½ is exact on this model? Secondary: P142 §4's three signs; the through-training validation hypergradient at
+d6's predicted factor (P151); the coherence model (P151); the denominator floor (H) (P153); ρ_1 against ρ_T.
+
+## Fixed protocol
+
+- GPT width 64, head dim 16, vocab 256, context 64, batch 16, 1000 steps, 5 % linear warmup then cosine to 0,
+  Adam (0.9, 0.99), base eps 1e-8, base lr 2^-7 at L0 = 4 (chosen on pilots at seeds 800–822, never reused).
+- Data: bytes of the Python standard library; train on files with path crc32 % 20 ≥ 2, validate on the rest (16 fixed
+  batches); probes on a fixed held-out batch of 32.
+- Knob: k = log2 of the branch factor over the engine's coherent-end transfer: every branch-output parameter (c_proj,
+  c_out, weight and bias) has init, lr and eps × 2^k (the P134c gauge; the engine certifies the reduction's optimizer
+  half and derives the gauge for this graph: `depth_factors` states no d6 structure premise).
+- Seeds: confirmation seeds 0–23, one init and batch stream per seed shared across (L, k) (paired).
+- A diverged run counts at val = ln 256; its makeup statistics are missing.
+
+## Measured (per run)
+
+s = ‖ΣW‖/‖E‖, ρ_T (Gram ratio of the blocks' whole writes), dt = √(D/L)/‖E‖ in the centred metric ln_f reads (raw
+kept), the same after step one (ρ_1), the lag-resolved Gram, val loss, and (H): the held-out tokens' ln_f input RMS
+(centred), its minimum and 0.1 / 1 / 10 % quantiles over its median, and the median. m = s·c/dt with c = 2^k (L/L0)^e_coh,
+e_coh the engine's coherent-end branch exponent (−1, read from the derivation).
+
+## Estimators
+
+- Per depth, k* = vertex of the quadratic through the seed-mean val curve's three grid points around its minimum
+  (clamped to them); log2 m*, log2 s*, ρ_T* linear in k there. Uncertainty: 2000 whole-seed bootstrap draws.
+- Slopes on log2 L of log2 m*, log2 s*, k* over the four depths.
+
+## Frozen predictions and decision rules
+
+1. **G1 (primary).** d6 predicts slope(log2 m*) = 0. Rejected if the 95 % interval excludes 0. Supported if the
+   interval lies inside ±δ, δ = half the distance from d6's predicted k*-slope to the nearer end's (computed from the
+   measured ρ_T* by `predicted_shift`; with ρ_T ≈ 0.1–0.2 this is about ±0.1). Otherwise inconclusive.
+2. **Factor predictions.** k*(L) − k*(4): d6 at the measured ρ_T*, the ρ = 0 end ½ log2(L/4), the ρ = 1 end 0
+   (`predicted_shift`). Reported with each deviation in bootstrap SE; no claim beyond the primary rule.
+3. **P142 §4 three signs** on (L = 4: u, u + h) and (L = 32: v − h, v) with u, v, h fixed below: F_4(u+h) < F_4(u),
+   F_32(v−h) < F_32(v), log s_4(u) > log s_32(v), each at a one-sided 0.05/3 bootstrap bound. All three resolved rejects
+   flat makeup s* under unimodality and monotone makeup; anything else is inconclusive.
+4. **Hypergradient (stage B).** At d6's predicted factor k̂(L) = k*(4) + d6's shift (ρ_T(L) for L > 32 taken as
+   ρ_T*(32), g = 0), runs at k̂ ± 0.25 for L ∈ {16, 32, 64, 128}, seeds 0–7: R'(L) = (F(k̂+¼) − F(k̂−¼))/½ per
+   unit log2 factor, seed-paired. d6 stationary at L if the 95 % interval contains 0.
+5. **Coherence model.** Plateau a + b/L, power ρ0 (L/4)^-g, and α = ½ a/L, each fitted to ρ_T*(4…32); their
+   ρ_T(64), ρ_T(128) frozen by `coherence_models` before stage B is read, then compared with stage B's ρ_T at k̂ (the
+   model with the smallest squared error in SE units is reported, not claimed, if within 2 SE of another). P151's
+   numbers for #351's harness (plateau 0.0409 / 0.0399, g = 0.22 0.0369 / 0.0317, α = ½ 0.0212 / 0.0105 at L = 64 /
+   128) belong to that model; this harness gets its own from the fits.
+6. **(H).** Bounded below on this model if the 0.1 % quantile of the ln_f input RMS over its median at each depth's
+   grid point nearest k* does not fall with L: the slope of its log2 on log2 L has a 95 % interval above −0.1.
+7. **ρ_1.** Reported against ρ_T*; no prediction (ρ_1 is not ρ_T; the floor ρ_t ≥ ρ_1 is refuted under Adam).
+
+## Grids (from the 1000-step pilot)
+
+Pilot (seeds 820–821, 1000 steps): L = 4 falls to k = 3 (2.09), L = 32 is lowest near k = 1 (2.08), L = 8 and 16 are
+flat within seed noise (~0.02–0.03 nats per run) over k = 1–5. ρ_T ≈ 0.05–0.12, ρ_1 ≈ 0.01–0.04.
+
+| L | k grid (stage A, seeds 0–23) |
+|---|---|
+| 4 | 1, 2, 3, 4, 5 |
+| 8 | 1, 2, 3, 4, 5 |
+| 16 | 0, 1, 2, 3, 4 |
+| 32 | −1, 0, 1, 2, 3 |
+
+A vertex clamped at a grid edge is reported as such; the grid is not grown (no optional stopping).
+Three signs: u = 2, h = 1 at L = 4; v − h = 1, v = 2 at L = 32. Stage B's k̂ is computed by `predicted_shift` from stage
+A's k*(4) and ρ_T* and frozen in a commit before its runs.
+
+Commands: `python -m experiments.d6_makeup run results/d6_makeup/stageA.jsonl --depths L --ks=GRID --seeds 0:24
+--steps 1000 --log2-lr=-7`, then `analyze results/d6_makeup/stageA.jsonl --pair 4:2:3,32:1:2`.

@@ -11,7 +11,7 @@ import pytest
 from tensor_engine import ADAM, SGD, Beta, Coherence, RunCoherence, depth_factors, derive_for
 from tensor_engine import depth_law
 from tensor_engine.assumptions import ASSERTED_DEPTH_COHERENCE
-from tensor_engine.depth_law import (CONSTANT_MAKEUP_RATIO, INTERMEDIATE_READ, OP_FACTOR, REDUCTION_SCOPE,
+from tensor_engine.depth_law import (CONSTANT_MAKEUP_RATIO, DENOMINATOR_FLOOR, INTERMEDIATE_READ, OP_FACTOR, REDUCTION_SCOPE,
                                      RUN_DEPTH_COHERENCE, SCALE_DEPENDENT_STEP, SHALLOW_BASE_BIAS,
                                      UNNORMED_STREAM_READ, _solution)
 from tensor_engine.errors import DerivationError
@@ -345,7 +345,7 @@ def test_a_factor_rests_on_d6_only_where_it_moves_with_rho(case):
     derivation, optimizer, _ = case
     law = depth_factors(derivation, optimizer, L0, L, RunCoherence(Fraction(1, 7), 0))
     d6 = tuple(s for s in law.rests_on if s in (CONSTANT_MAKEUP_RATIO, RUN_DEPTH_COHERENCE) or s.name.startswith("d6"))
-    assert d6[:4] == (CONSTANT_MAKEUP_RATIO, SHALLOW_BASE_BIAS, REDUCTION_SCOPE, RUN_DEPTH_COHERENCE)
+    assert d6[:5] == (CONSTANT_MAKEUP_RATIO, DENOMINATOR_FLOOR, SHALLOW_BASE_BIAS, REDUCTION_SCOPE, RUN_DEPTH_COHERENCE)
     moving = {k for k, f in law.factors.items() if f.independent != f.coherent}
     assert moving and moving != set(law.factors)
     for key, factor in law.factors.items():

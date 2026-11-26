@@ -61,6 +61,11 @@ CONSTANT_MAKEUP_RATIO = Stated(
     "A user can check it by m-collapse (each depth's loss profile over m, m monotone in c, collapsing), a loss scan "
     "the engine does not ship.")
 
+DENOMINATOR_FLOOR = Stated(
+    "d6 denominator floor",
+    "(H) (P153): every RMS-norm input on the training and held-out streams has RMS at least r0 > 0, uniformly in "
+    "depth; without it d6's error can be O(L^-1/2), not O(L^-1), at ordinary Gaussian init. Supplied, never derived.")
+
 SHALLOW_BASE_BIAS = Stated(
     "d6 shallow-base bias",
     "The transfer from the base depth L0 carries a relative error m*(L) / m*(L0) - 1, generically O(1/L0) even in a "
@@ -333,7 +338,7 @@ def depth_factors(derivation, optimizer, base_depth: int, target_depth: int, coh
     @functools.cache
     def bound(e: Fraction) -> float:
         return product([(ratio, e)])
-    d6 = (CONSTANT_MAKEUP_RATIO, SHALLOW_BASE_BIAS, REDUCTION_SCOPE) + (
+    d6 = (CONSTANT_MAKEUP_RATIO, DENOMINATOR_FLOOR, SHALLOW_BASE_BIAS, REDUCTION_SCOPE) + (
         () if coherence is None else (RUN_DEPTH_COHERENCE,)) + _structure(derivation.graph, optimizer)
     half = _optimizer_half({how: ends[how][0] for how in (Coherence.ALIGNED, Coherence.INDEPENDENT)}, optimizer)
     out = {}

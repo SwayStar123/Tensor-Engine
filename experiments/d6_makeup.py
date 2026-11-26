@@ -35,6 +35,7 @@ from tensor_engine.model_zoo.torch_models import GPT
 
 WIDTH, HEAD, SEQ, BATCH, PROBE = 64, 16, 64, 16, 32
 L0, EPS, BETAS, WARMUP = 4, 1e-8, (0.9, 0.99), 0.05
+FLOOR_QUANTILES = ("0.001", "0.01", "0.1")    # of the held-out tokens' ln_f input RMS, over its median
 VAL_BATCHES = 16                    # validation: VAL_BATCHES x BATCH fixed windows of the held-out files
 BRANCH = ("c_proj", "c_out")        # the branch-output modules of each block
 
@@ -151,12 +152,19 @@ def run(depth: int, k: float, seed: int, steps: int, log2_lr: float) -> dict:
         if t == 0:
             first = makeup(model, val.batch(torch.Generator().manual_seed(4242), PROBE)[0])
     vgen = torch.Generator().manual_seed(999)
+    floors = []                         # (H): the RMS of each held-out token's centred input to ln_f
+    hook = model.ln_f.register_forward_pre_hook(lambda m, a: floors.append(centred(a[0]).pow(2).mean(-1).sqrt()))
     with torch.no_grad():
         losses = [F.cross_entropy(model(x).flatten(0, 1), y.flatten()).item()
                   for x, y in (val.batch(vgen, BATCH) for _ in range(VAL_BATCHES))]
+    hook.remove()
+    floor = torch.cat([f.flatten() for f in floors]).double()
+    median = float(floor.median())
+    floor = floor / median
     probe, _ = val.batch(torch.Generator().manual_seed(4242), PROBE)
     return {"depth": depth, "k": k, "seed": seed, "steps": steps, "log2_lr": log2_lr, "status": status,
             "val": float(np.mean(losses)) if status == "complete" else None,
+            "floor": {q: float(floor.quantile(float(q))) for q in FLOOR_QUANTILES} | {"min": float(floor.min()), "median": median},
             "secs": round(time.time() - start, 1), **makeup(model, probe),
             **{"step1_" + key: v for key, v in first.items()}}
 
@@ -240,11 +248,27 @@ def analyze(rows: list[dict], pair: tuple[tuple[int, float, float], tuple[int, f
         out["per_depth"][d] = {key: summary([f[d][key] for f in [point] + sampled])
                                for key in ("k*", "log2 m", "log2 s", "rho")}
         out["per_depth"][d]["cells"] = {f"{k:+g}": {key: float(np.nanmean(c[d, k][key])) for key in
-                                                    ("val", "s", "rho", "dt", "step1_rho", "log2 m")}
+                                                    ("val", "s", "rho", "dt", "step1_rho", "log2 m") if key in c[d, k]}
                                         for k in grid[d]}
         shifts = [f[d]["k*"] - f[L0]["k*"] for f in [point] + sampled]
         out["per_depth"][d]["k* - k*(L0)"] = summary(shifts)
         out["per_depth"][d]["predicted k* - k*(L0)"] = predicted_shift(d, point[d]["rho"], point[L0]["rho"])
+    floors = {}
+    for d in depths:                    # at the grid point nearest k*: the lag-resolved Gram and (H)'s floor
+        near = float(grid[d][np.argmin(abs(grid[d] - point[d]["k*"]))])
+        at = {r["seed"]: r for r in rows if (r["depth"], r["k"]) == (d, near) and r["seed"] in seeds}
+        if all("lag" in r for r in at.values()):
+            lags = np.array([at[s]["lag"] for s in seeds]).mean(0)
+            out["per_depth"][d][f"lag Gram at k={near:+g}"] = [round(float(x), 4) for x in lags]
+        if all("floor" in r for r in at.values()):
+            floors[d] = np.log2([at[s]["floor"]["0.001"] for s in seeds])
+            out["per_depth"][d]["(H) at k*"] = {q: float(np.mean([at[s]["floor"][q] for s in seeds]))
+                                                for q in (*FLOOR_QUANTILES, "min", "median")}
+    if len(floors) == len(depths):
+        out["slope log2 floor(0.001) on log2 L"] = summary(
+            [float(np.polyfit(x, [floors[d][idx].mean() for d in depths], 1)[0])
+             for idx in [np.arange(len(seeds)), *boots]])
+    out["coherence models"] = coherence_models(depths, [point[d]["rho"] for d in depths], (64, 128))
     for key in ("log2 m", "log2 s", "k*"):
         out[f"slope {key} on log2 L"] = summary([float(np.polyfit(x, [f[d][key] for d in depths], 1)[0])
                                                  for f in [point] + sampled])
@@ -260,9 +284,42 @@ def analyze(rows: list[dict], pair: tuple[tuple[int, float, float], tuple[int, f
     return out
 
 
+COHERENCE_MODELS = {                # rho_T(L) (P151's regular regimes and the shipped drift): the model, its p0
+    "plateau": (lambda L, a, b: a + b / L, (0.1, 0.0)),
+    "power g": (lambda L, a, g: a * (L / L0) ** -g, (0.1, 0.1)),
+    "alpha=1/2 (1/L)": (lambda L, a: a / L, (1.0,)),
+}
+
+
+def coherence_models(depths: list[int], rhos: list[float], at: tuple[int, ...]) -> dict:
+    """Each `COHERENCE_MODELS` member fitted to rho_T(depths) by least squares, and its rho_T at ``at``."""
+    from scipy.optimize import curve_fit
+    out = {}
+    for name, (f, p0) in COHERENCE_MODELS.items():
+        fit, _ = curve_fit(f, np.array(depths, float), np.array(rhos), p0=p0)
+        out[name] = {"fit": [float(x) for x in fit], **{f"rho_T({L})": float(f(L, *fit)) for L in at}}
+    return out
+
+
+def hypergradient(rows: list[dict], draws: int = 2000) -> dict:
+    """Per depth with two factors k - delta, k + delta: the seed-paired through-training validation hypergradient
+    (F(k + delta) - F(k - delta)) / (2 delta) per unit log2 factor, its seed-bootstrap 95 % interval, and rho_T."""
+    seeds, c = cells(rows)
+    boots = np.random.default_rng(1).integers(0, len(seeds), (draws, len(seeds)))
+    out = {}
+    for d in sorted({d for d, _ in c}):
+        lo, hi = sorted(k for e, k in c if e == d)
+        g = (c[d, hi]["val"] - c[d, lo]["val"]) / (hi - lo)
+        boot = g[boots].mean(1)
+        out[d] = {"k": (lo + hi) / 2, "R'": float(g.mean()), "ci95": [float(np.quantile(boot, 0.025)),
+                                                                     float(np.quantile(boot, 0.975))],
+                  "rho_T": float(np.mean([c[d, k]["rho"].mean() for k in (lo, hi)]))}
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=("run", "analyze"))
+    ap.add_argument("cmd", choices=("run", "analyze", "hypergradient"))
     ap.add_argument("out")
     ap.add_argument("--depths")
     ap.add_argument("--ks")
@@ -272,6 +329,10 @@ def main():
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--pair", help="L_a:u:u+h,L_b:v-h:v")
     a = ap.parse_args()
+    if a.cmd == "hypergradient":
+        print(json.dumps(hypergradient([json.loads(line) for line in Path(a.out).read_text().splitlines()]),
+                         indent=1))
+        return
     if a.cmd == "analyze":
         pair = tuple((int(d), float(x), float(y)) for d, x, y in (p.split(":") for p in a.pair.split(",")))
         rows = [json.loads(line) for line in Path(a.out).read_text().splitlines()]
