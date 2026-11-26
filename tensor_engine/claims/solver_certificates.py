@@ -174,6 +174,10 @@ def _desiderata_rows(call: LexSolve, index: dict[Var, int], levels: list[Fractio
     return plain, whys, disjunctions, reasons
 
 
+class NoAlternatives(ValueError):
+    """No choice of the desiderata's alternatives is feasible at the point (`_carriers`)."""
+
+
 def _carriers(rows: list[Row], n: int, fixed: dict[int, Fraction], disjunctions: list[list[Row]]) -> list[Row]:
     """One alternative of each disjunction such that the rows with the fixed variables fixed and these alternatives
     are feasible (depth-first): where x*'s bound variables can sit. Each feasibility is decided exactly (an exact point
@@ -216,7 +220,7 @@ def _carriers(rows: list[Row], n: int, fixed: dict[int, Fraction], disjunctions:
         return False
 
     if not go(0):
-        raise ValueError("no choice of alternatives of the desiderata is feasible at the engine's point")
+        raise NoAlternatives("no choice of alternatives of the desiderata is feasible at the engine's point")
     return chosen
 
 
@@ -285,10 +289,12 @@ def certify(call: LexSolve, label: str) -> Certificate:
     levels = [Fraction(0)] * len(call.desiderata)
     try:        # the usual case: x* satisfies every desideratum
         plain, plain_whys, disjunctions, reasons = _desiderata_rows(call, index, levels)
-        if not Polyhedron(_exact_rows(call, index) + plain, n).maximize({}, fixed).optimal:
-            raise ValueError("x* violates a desideratum that is a row")
-        _carriers(_exact_rows(call, index) + plain, n, fixed, disjunctions)
-    except ValueError:
+        held = Polyhedron(_exact_rows(call, index) + plain, n).maximize({}, fixed).optimal
+        if held:
+            _carriers(_exact_rows(call, index) + plain, n, fixed, disjunctions)
+    except NoAlternatives:      # no alternative of some desideratum holds at x*
+        held = False
+    if not held:
         levels = _levels(call)
         plain, plain_whys, disjunctions, reasons = _desiderata_rows(call, index, levels)
     rows = _exact_rows(call, index) + plain

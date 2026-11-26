@@ -16,7 +16,7 @@ from operator import attrgetter
 from typing import Iterable, Mapping, Union
 
 from . import certified
-from .errors import DerivationError, ScaleTooComplex, SearchExhausted
+from .errors import DerivationError, OpenBranchConstants, ScaleTooComplex, SearchExhausted
 
 Number = Union[int, Fraction, str]
 
@@ -662,6 +662,42 @@ def without_axes(x: Scale, prefix: str) -> Scale:
     swept axes not so named."""
     return normal(tuple(tuple(Mono(tuple((a, p) for a, p in m._powers if not a.startswith(prefix))) for m in g)
                         for g in _groups(x)))
+
+
+def joint(x: Scale, ratios: Mapping[str, float | Fraction], what: str) -> Mono:
+    """A monomial of ``x`` that moves by ``x``'s factor between two builds (``ratios``: each axis's end / start size,
+    read exactly) whatever its branches' O(1) constants: every monomial of its normal form moves by the same factor,
+    compared in exact arithmetic (a common factor pulls through every min and max). Refused (`OpenBranchConstants`)
+    where two differ."""
+    exact = {}
+    for axis in sorted(x.axes):      # read, not listed: a mapping may give unlisted axes (`torch_model.AxisRatios`)
+        try:
+            exact[axis] = Fraction(ratios[axis])
+        except KeyError:
+            raise ValueError(f"missing scaling axis {axis!r}: {what} = {x} reads it") from None
+    first, *others = (m for g in _groups(x) for m in g)
+    if any(not _same_factor(first, m, exact) for m in others):
+        factors = [m.value(ratios) for g in _groups(x) for m in g]
+        shown = {axis: str(ratio) for axis, ratio in ratios.items()}
+        raise OpenBranchConstants(f"{what} = {x}: its branches move by different factors ({min(factors):.6g} to "
+                                  f"{max(factors):.6g}) at size ratios {shown}, so its factor rests on their relative "
+                                  "constants, which the theory leaves open; move along builds where every branch "
+                                  "scales alike")
+    return first
+
+
+def moved(x: Scale, ratios: Mapping[str, float | Fraction], what: str, scale: float | Fraction = 1) -> float:
+    """``scale`` times the factor ``x`` moves by (`joint`), rounded once (`Mono.value`)."""
+    return joint(x, ratios, what).value(ratios, scale)
+
+
+def _same_factor(a: Mono, b: Mono, ratios: Mapping[str, Fraction]) -> bool:
+    """a(r) == b(r) exactly: prod_i r_i^(a_i - b_i) = 1 iff its power with integer exponents (times the exponents'
+    common denominator) is 1."""
+    differences = {axis: a.get(axis) - b.get(axis) for axis in ratios}
+    common = lcm(*(d.denominator for d in differences.values()))
+    return reduce(lambda product, axis: product * ratios[axis] ** int(differences[axis] * common), ratios,
+                  Fraction(1)) == 1
 
 
 def axes_carried(x: Scale, prefix: str) -> frozenset[str]:

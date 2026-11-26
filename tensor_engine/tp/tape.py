@@ -325,9 +325,9 @@ class Layout:
             raise LimitRefusal(f"a sum over {sorted(names)} reads one source through {shared[0]}: the "
                                "correlation of a CLT fluctuation with its own summands is not represented")
 
-    def vsize(self, d: Dim) -> int:
+    def vsize(self, d: Dim, virtual: int | None = None) -> int:
         if self.grows(d):
-            return round(self.base[d.name] * self.virtual)
+            return round(self.base[d.name] * (self.virtual if virtual is None else virtual))
         return self.physical.get(d.name, self.base[d.name])
 
     def shape(self, axes, batch: int, positions: int) -> tuple:
@@ -377,9 +377,9 @@ class Layout:
         """The number of particles a sum over these dims has: the terms of one entry of its gradient."""
         return math.prod(self.vsize(d) for d in dims if isinstance(d, Dim))
 
-    def space(self, dims) -> tuple[int, float, int]:
-        """(virtual size, base size, number of growing dims) of the flattened dims."""
-        c = math.prod(self.vsize(d) for d in dims)
+    def space(self, dims, virtual: int | None = None) -> tuple[int, float, int]:
+        """(virtual size, base size, number of growing dims) of the flattened dims, at ``virtual`` (default: the run's)."""
+        c = math.prod(self.vsize(d, virtual) for d in dims)
         b = math.prod(self.base[d.name] for d in dims)
         return c, b, sum(1 for d in dims if self.grows(d))
 

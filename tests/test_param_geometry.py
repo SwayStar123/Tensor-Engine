@@ -6,6 +6,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, Graph, Mono, Sphere, derive_for, parameterize
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.calculus import Assignment, Manifold
 from tensor_engine.compounding import exponents
 from tensor_engine.geometry import DEEPSEEK_V41, HYPERP, NGPT, SYNTHESIS
@@ -62,7 +63,7 @@ def test_deepseek_balances_class_rows_and_lookup_columns_at_growing_vocab(tied):
     classes, width = graph.dim("classes", vocab=1), graph.dim("width", width=1)
     x = graph.linear(graph.input("ids", classes), width, "table")
     x = graph.linear(graph.linear(x, classes, "intermediate"), width, "hidden")
-    graph.loss(graph.linear(x, classes, "logits", shared="table" if tied else None))
+    graph.loss(graph.linear(x, classes, "logits", shared="table" if tied else None), CROSS_ENTROPY)
     geometry = param_geometry(graph)
     assert {name for name, p in graph.params.items() if is_class_readout(p, geometry[name])} == (
         {"table"} if tied else {"logits"})
@@ -138,7 +139,7 @@ def _concat(head, zero: bool) -> Graph:
     rest = g.zero(x, "z") if zero else g.act(g.linear(x, n, "W_b"), "tanh", "b")
     cat = g.concat([g.act(g.linear(x, g.dim("k", base_size=16), "W_a"), "tanh", "a"), rest],
                    (g.dim("cat", width=1, base_size=80),), "cat")
-    g.loss(g.linear(head(g, cat), g.dim("out", base_size=8), "W_out"))
+    g.loss(g.linear(head(g, cat), g.dim("out", base_size=8), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -332,9 +333,8 @@ def test_preset_assignments_equal_the_sphere_constructor(preset, graph):
 @pytest.mark.parametrize("eps", [0.0, 1e-5])
 def test_an_invariance_resting_on_a_statement_proves_nothing(eps):
     """A scalar gain before a norm: the loss ignores its scale exactly without eps, and only while eps is negligible
-    with one (`NORM_EPS_DOMINANCE`: an eps-sized gradient remains). Liveness reads it invariant either way; only the
-    exact invariance is a proof (`Liveness.proved`)."""
-    from tensor_engine.assumptions import NORM_EPS_DOMINANCE
+    with one (`NORM_EPS_DOMINANCE`: an eps-sized gradient remains). Liveness takes exact invariances only: the gain is
+    dead by invariance without eps and live with it."""
     from tensor_engine.liveness import executed, liveness
 
     g = Graph()
@@ -344,9 +344,8 @@ def test_an_invariance_resting_on_a_statement_proves_nothing(eps):
     g.loss(g.linear(g.norm(y, "ln", kind="rms", eps=eps), g.dim("out", base_size=4), "W_out"))
     model, inputs = executed(g, {name: dim.base_size for name, dim in g.dims.items()})
     live = liveness(model, inputs=inputs)
-    assert not live.params["scalar__0"].any()
-    assert NORM_EPS_DOMINANCE in live.relies["scalar__0"] if eps else live.relies["scalar__0"] == ()
-    assert bool(live.proved("scalar__0").all()) is (not eps)
+    assert bool(live.params["scalar__0"].all()) is bool(eps)
+    assert ("scalar__0" in live.invariant) is (not eps)
 
 
 def test_projected_uses_per_example_read_the_recorded_batch():

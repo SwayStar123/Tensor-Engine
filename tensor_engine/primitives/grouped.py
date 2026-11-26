@@ -24,6 +24,7 @@ import functools
 from .. import rulelang
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
+from ..objectives import CROSS_ENTROPY
 from ..rulelang import NOTHING, G, K, Absent, Cat, Do, Flag, If, Need, Sum, Var, claim
 from . import linear
 from .base import declared_positions
@@ -176,7 +177,7 @@ class Grouped(MatrixUse):
             graph=grouped_block, allowance=SMALL_SIZES, axes=("width", "groups"), optimizers=("adam", "muon"),
             kwargs=kwargs,
             deviations=functools.cache(lambda: (Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width"),
-                                                final_gain_mean(grouped_block(), ADAM, dict(kwargs)))))
+                                                *final_gain_mean(grouped_block(), ADAM, dict(kwargs)))))
 
 
 GROUPED_BASE = {"vocab": 64, "d_model": 32, "heads": 4, "head_dim": 16, "merged": 64}
@@ -195,7 +196,7 @@ def grouped_block():
     q = g.act(g.grouped(g.norm(h, "ln"), heads, head_dim, "W_q"), "silu", "q_act")
     o = g.reshape(g.grouped(q, heads, head_dim, "W_block"), (merged,), "merge")
     h = g.add(h, g.linear(o, d, "W_o"), "res")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 

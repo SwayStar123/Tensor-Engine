@@ -2,6 +2,7 @@
 from fractions import Fraction
 
 from tensor_engine import Graph, Mono
+from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.buffers import AlibiSlopes
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import DENSE, POSITION_INDEX
@@ -22,7 +23,7 @@ def mlp(depth: int = 2, act: str = "relu", biases: bool = True, zero_bias: bool 
     y = g.linear(h, d_out, "W_out")
     if biases:
         y = g.bias(y, "b_out", zero_init=zero_bias)
-    g.loss(y)
+    g.loss(y, CROSS_ENTROPY)
     return g
 
 
@@ -33,7 +34,7 @@ def mlp_with_positions() -> Graph:
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu")
     h = g.act(g.linear(h, n, "W_h"), "relu")
-    g.loss(g.linear(h, d_out, "W_out"))
+    g.loss(g.linear(h, d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -69,7 +70,7 @@ def transformer(n_layers: int = 2, scale_heads: bool = False, qk_norm: bool = Fa
         if glu:
             u = g.mul(u, g.linear(m, d_ff, f"W_gate{l}"), f"glu{l}")
         h = g.add(h, g.linear(u, d, f"W_down{l}"), f"res_mlp{l}")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -145,10 +146,10 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
     h = add(h, lin(u, d, "W_down"), "res_mlp")
     final = g.norm(h, "ln_f") if final_norm and not normalized else h
     if tied:
-        g.loss(g.linear(final, vocab, "unembed", shared="embed", scale=None, free_axes=("width",)))
+        g.loss(g.linear(final, vocab, "unembed", shared="embed", scale=None, free_axes=("width",)), CROSS_ENTROPY)
     else:
         logits = g.linear(final, vocab, "unembed")
-        g.loss(g.gain(logits, "logit_scale", dims=(vocab,)) if logit_scale else logits)
+        g.loss(g.gain(logits, "logit_scale", dims=(vocab,)) if logit_scale else logits, CROSS_ENTROPY)
     if tied_depth:
         from tensor_engine import roles
         g.tie_depth(*{op.param.name for b in roles.blocks(g).values() for op in b.ops if op.param is not None})
@@ -181,7 +182,7 @@ def completep_transformer(branch_scale=None) -> Graph:
     m = layer_norm(h, "ln_mlp")
     u = g.act(lin(m, d_ff, "W_up"), "relu", name="act")
     h = add(h, lin(g.mul(u, u, "act_squared"), d, "W_down"), "res_mlp")
-    g.loss(g.linear(layer_norm(h, "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(layer_norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -217,7 +218,7 @@ def attention_block(output: str = "plain", unit: bool = False, grow: str = "head
     if unit:
         g.require_unit(o)
     h = g.add(h, g.linear(o, d, "W_o"), "res")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -267,7 +268,7 @@ def hdit_graph(outer_scale=None, mid_scale=None) -> Graph:
     up = g.slice(g.linear(mid, folded, "split"), (w[0],), "unfold")
     dec = g.stream(g.lerp(enc, up, "skip", "fac"), "dec", depth=Mono.of(depth_outer=1))
     dec = layer(dec, 0, "dec", outer_scale, "depth_outer")
-    g.loss(g.linear(g.norm(dec, "out_norm"), patch, "patch_out"))
+    g.loss(g.linear(g.norm(dec, "out_norm"), patch, "patch_out"), MSE)       # a denoiser's regression
     return g
 
 
@@ -283,7 +284,7 @@ def slow_stream(start=-5):
     n, mid = g.dim("hidden", width=1), g.dim("mid", width=Fraction(1, 2))
     h = g.stream(g.linear(g.input("x", g.dim("in")), n, "W_e"), "stream", depth=Mono.of(depth=1))
     b = g.linear(g.norm(g.linear(h, mid, "W_a"), "nb", gain=False), n, "W_b")
-    g.loss(g.linear(g.residual(h, b, "res", scale=Mono.of(depth=-1)), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.residual(h, b, "res", scale=Mono.of(depth=-1)), g.dim("out"), "W_out"), CROSS_ENTROPY)
     tiny = Mono.of(width=-100)
     scales = {"W_e": ParamScales(Mono(), Mono.of(width=start)), "W_a": ParamScales(Mono.of(width="-3/2"), tiny),
               "W_b": ParamScales(Mono.of(width="-3/8"), tiny), "W_out": ParamScales(Mono.of(width=-1), tiny)}
@@ -295,7 +296,7 @@ def cat_norm() -> Graph:
     g = Graph()
     n, x = g.dim("hidden", width=1), g.input("x", g.dim("in"))
     cat = g.concat([g.linear(x, n, "W_1"), g.linear(x, n, "W_2")], (g.dim("cat", width=1),), "cat")
-    g.loss(g.linear(g.norm(cat, "ln", gain=False), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.norm(cat, "ln", gain=False), g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -318,7 +319,7 @@ def parallel_block() -> Graph:
     scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
     probs = g.softmax(g.keymask(scores, "window", "window", count=4), "probs", mask="none")
     o = g.linear(g.reshape(g.attend(probs, v, "attn"), (d,), "merge"), d, "W_o")
-    g.loss(g.linear(g.norm(g.add(g.add(h, o, "res_attn"), mlp, "res_mlp"), "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(g.add(g.add(h, o, "res_attn"), mlp, "res_mlp"), "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -332,7 +333,7 @@ def dropout_mlp(depth: int = 2, p: float = 0.1, ratio=ONE, per: str = "coordinat
         h = g.act(g.linear(h, n, "W_in" if i == 0 else f"W_h{i}"), "relu", name=f"h{i}")
         if dropout:
             h = g.dropout(h, p, name=f"drop{i}", ratio=ratio, per=per)
-    g.loss(g.linear(h, d_out, "W_out"))
+    g.loss(g.linear(h, d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -351,7 +352,7 @@ def dropout_stack(alpha, p: float = 0.1, ratio=ONE, per: str = "coordinate", dro
     if dropout:
         b = g.dropout(b, p, name="drop", ratio=ratio, per=per)
     h = g.residual(h, b, "res", scale=Mono.of(depth=-alpha))
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -369,9 +370,9 @@ def lookup_mlp(vocab_grows: bool = True, positions: bool = False, tied: bool = F
         x = g.add(x, table, "embed+pos")
     h = g.act(g.linear(x, n, "W_h"), "relu", name="h")
     if tied:
-        g.loss(g.linear(h, vocab, "readout", shared="embed", scale=None, free_axes=("width",)))
+        g.loss(g.linear(h, vocab, "readout", shared="embed", scale=None, free_axes=("width",)), CROSS_ENTROPY)
     else:
-        g.loss(g.linear(h, out, "W_out"))
+        g.loss(g.linear(h, out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -399,7 +400,7 @@ def prenorm_mlp_stack(branch_scale=None, gain: bool = False, final_gain: bool = 
         b = g.norm(b, "branch_norm", gain=False)
     h = g.residual(h, b, "res", scale=branch_scale, normalized="step" if normalized else None)
     final = h if normalized else g.norm(h, "ln_f", gain=final_gain)
-    g.loss(g.linear(final, d_out, "W_out"))
+    g.loss(g.linear(final, d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -411,7 +412,7 @@ def two_heads(detach: bool = False) -> Graph:
     h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu", name="h0")
     h = g.act(g.linear(h, n, "W_h"), "relu", name="h1")
     side_in = g.stop_gradient(h, "h1_detached") if detach else h
-    g.loss(g.add(g.linear(h, d_out, "W_main"), g.linear(side_in, d_out, "W_side"), "logits"))
+    g.loss(g.add(g.linear(h, d_out, "W_main"), g.linear(side_in, d_out, "W_side"), "logits"), CROSS_ENTROPY)
     return g
 
 
@@ -430,7 +431,7 @@ def tied_roundtrip(tied: bool = True) -> Graph:
     a = g.linear(c, n, "Wt", shared="W" if tied else None)       # W^T c: the opposite orientation
     z2 = g.linear(g.stop_gradient(a, "a_detached"), code, "Wf", shared="W")   # W on a detached W^T c
     z3 = g.linear(a, code, "R")                                  # trains V1 (a's change flows to the loss)
-    g.loss(g.add(g.add(z1, z2, "s12"), z3, "logits"))
+    g.loss(g.add(g.add(z1, z2, "s12"), z3, "logits"), CROSS_ENTROPY)
     return g
 
 
@@ -441,7 +442,7 @@ def prenorm_tanh_stack(alpha) -> Graph:
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.stream(g.linear(g.input("x", d_in), n, "U"), "stream", depth=Mono.of(depth=1))
     b = g.linear(g.act(g.norm(h, "ln", gain=False), "tanh", name="a"), n, "W")
-    g.loss(g.linear(g.residual(h, b, "res", scale=Mono.of(depth=-Fraction(alpha))), d_out, "v"))
+    g.loss(g.linear(g.residual(h, b, "res", scale=Mono.of(depth=-Fraction(alpha))), d_out, "v"), CROSS_ENTROPY)
     return g
 
 
@@ -465,7 +466,7 @@ def gpt(n_layers: int = 2) -> Graph:
         m = g.bias(g.norm(x, f"ln2_{i}"), f"ln2_b{i}")
         u = g.act(g.bias(g.linear(m, d_ff, f"W_up{i}"), f"b_up{i}"), "gelu", name=f"act{i}")
         x = g.add(x, g.bias(g.linear(u, d, f"W_down{i}"), f"b_down{i}"), f"res_mlp{i}")
-    g.loss(g.linear(g.bias(g.norm(x, "ln_f"), "ln_f_b"), vocab, "head"))
+    g.loss(g.linear(g.bias(g.norm(x, "ln_f"), "ln_f_b"), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -484,7 +485,7 @@ def dropout_attention(p: float = 0.1, per: str = "coordinate", dropout: bool = T
         probs = g.dropout(probs, p, name="probs_drop", per=per)
     o = g.attend(probs, v, "attn")
     h = g.add(h, g.linear(g.reshape(o, (d,), "merge"), d, "W_o"), "res")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -501,7 +502,7 @@ def copy_sum(trainable: bool = True, grow_slot: bool = False) -> Graph:
     v = g.linear(g.input("x", d_in), slot, "V")
     vr = g.expand(v, (heads, slot), "v_rep", new=(0,))
     z = g.act(g.linear(vr, n, "W_c"), "relu", name="z")
-    g.loss(g.linear(z, d_out, "W_out"))
+    g.loss(g.linear(z, d_out, "W_out"), CROSS_ENTROPY)
     if not trainable:
         g.freeze("W_c", "W_out")
     return g
@@ -534,7 +535,7 @@ def multi_stream(blocks: int = 3, mixing: str = "sinkhorn", eps: float = 1e-6, i
         X = g.add(g.mix(B, X, n, f"mixed{l}"), write, f"X{l + 1}")
     xf = g.norm(X, "xf", gain=False)
     pre = g.act(g.bias(g.linear(xf, (n,), "W_head_pre"), "S_head_pre"), "sigmoid", name="head_pre")
-    g.loss(g.linear(g.norm(g.mix(pre, X, n, "collapse"), "ln_f"), vocab, "head"))
+    g.loss(g.linear(g.norm(g.mix(pre, X, n, "collapse"), "ln_f"), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -550,7 +551,7 @@ def gated_residual(broadcast: bool = False) -> Graph:
     if broadcast:
         gate = g.expand(g.reshape(gate, (), "scalar"), (d,), "gate_d", new=(0,))
     h = g.residual(h, g.mul(gate, f, "gated"), "res")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -561,7 +562,7 @@ def hourglass() -> Graph:
     outer, inner, d_in, d_out = g.dim("a", outer=1), g.dim("b", inner=1), g.dim("in"), g.dim("out")
     h = g.act(g.linear(g.act(g.linear(g.input("x", d_in), outer, "W_in"), "tanh"), outer, "W_a"), "tanh")
     m = g.act(g.linear(g.act(g.linear(h, inner, "merge"), "tanh"), inner, "W_b"), "tanh")
-    g.loss(g.linear(g.act(g.add(g.linear(m, outer, "split"), h, "skip"), "tanh"), d_out, "W_out"))
+    g.loss(g.linear(g.act(g.add(g.linear(m, outer, "split"), h, "skip"), "tanh"), d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -580,7 +581,7 @@ def readout_into_stack(final_norm: bool = False, zero_writes: bool = True, froze
     write = g.linear(u, inner, "mid.down", zero_init=zero_writes)
     m = g.residual(m, write, "mid.res", scale=None, free_axes=("depth",))
     read = g.norm(m, "final", gain=False) if final_norm else g.act(g.linear(m, outer, "split"), "tanh")
-    g.loss(g.linear(read, d_out, "W_out"))
+    g.loss(g.linear(read, d_out, "W_out"), CROSS_ENTROPY)
     if frozen:
         g.freeze("W_in", "W_a", "merge")
     return g
@@ -599,7 +600,7 @@ def two_stage_stack() -> Graph:
     m = g.stream(g.linear(g.norm(h, "a.final", gain=False), inner, "merge"), "b", depth=Mono.of(depth_b=1))
     u = g.act(g.linear(g.norm(m, "b.norm", gain=False), ff_b, "b.up"), "gelu")
     m = g.residual(m, g.linear(u, inner, "b.down", zero_init=True), "b.res", scale=None, free_axes=("depth_b",))
-    g.loss(g.linear(g.norm(m, "b.final", gain=False), d_out, "head"))
+    g.loss(g.linear(g.norm(m, "b.final", gain=False), d_out, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -620,7 +621,7 @@ def topk_moe(growing_experts: bool, names=None, growing_topk: bool = False, norm
     values = g.grouped(hidden, experts, d, names["expert_down"])
     routed = g.route(scores, values, experts, topk, "routed", normalize=normalize)
     h = g.add(h, routed, "res")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, names["head"]))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, names["head"]), CROSS_ENTROPY)
     return g
 
 
@@ -636,5 +637,5 @@ def prenorm_attention_block() -> Graph:
     o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "attn"), (d,), "merge")
     o = g.gain(g.bias(g.linear(o, d, "W_o"), "b_o"), "gate", (d,))
     h = g.lerp(h, g.add(h, o, "res"), "mix", "mix_w", (d,))
-    g.loss(g.linear(g.norm(h, "ln_f", kind="layer"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(h, "ln_f", kind="layer"), vocab, "unembed"), CROSS_ENTROPY)
     return g

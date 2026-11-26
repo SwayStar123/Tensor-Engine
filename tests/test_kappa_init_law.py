@@ -50,8 +50,10 @@ def proxy(request):
     info = arms.initialize(cfg, module)
     groups = arms.make_groups(cfg, module, info)
     traced, rules = info["traced"], info["rules"]
-    plan_ = {traced.engine_name(name): (kind, value) for name, kind, value in
-             traced.init_plan(arms.construct(cfg), rules, arms.target_scale(cfg))}
+    built = arms.construct(cfg)
+    with arms.reference_executors(built):     # the traced function, as `arms.initialize` reads it
+        plan_ = {traced.engine_name(name): (kind, value) for name, kind, value in
+                 traced.init_plan(built, rules, arms.target_scale(cfg))}
     stored = {traced.engine_name(original_parameter_name(name)): p.detach() for name, p in module.named_parameters()}
     return cfg, traced, plan_, stored, groups
 
