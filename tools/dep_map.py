@@ -63,14 +63,15 @@ if __name__ == "__main__":
     sys.path[0] = str(ROOT)     # this checkout, as `python -m pytest` from it sees it
 
 from tests.child_process import cores  # noqa: E402
-from tools import test_select  # noqa: E402
+from tools import dep_map_names, test_select  # noqa: E402
 
 # a change to these selects every test file: the map's recorder and reader, the pins, pytest's configuration, and the
 # suite's configuration with what it reaches only in a train (xdist, `--shard`, `--select-from-map`), not in a recording
 EVERYTHING = frozenset({  # test-select: paths compared, not run
-    "tools/dep_map.py", "tools/test_select.py", "tests/requirements-corpus.txt", "pyproject.toml",
+    "tools/dep_map.py", "tools/dep_map_names.py", "tools/test_select.py", "tests/requirements-corpus.txt", "pyproject.toml",
     "pytest.ini", ".pytest.ini", "pytest.toml", ".pytest.toml", "tox.ini", "setup.cfg", "tests/conftest.py",
     "tests/prebuild.py", "tests/prebuild_watchdog.py", "tests/child_process.py", "tests/disk_cache.py"})
+FORMAT = 2     # the records' format (part of `environment`: a map of another format selects everything)
 MAX_BEHIND = 20     # first-parent commits from a map's commit to HEAD beyond which `map_select` selects everything
 STAT = os.stat     # unrecorded
 MACHINERY = tuple(str(Path(module.__file__).parent) + os.sep for module in (pytest, pluggy, _pytest))
@@ -115,7 +116,7 @@ def environment(workers: int) -> str:
     paths = [path for path in sys.path if path and not Path(path).resolve().is_relative_to(ROOT)]
     distributions = sorted({f"{d.metadata['Name']}=={d.version}" for d in importlib.metadata.distributions(path=paths)})
     variables = sorted((k, v) for k, v in os.environ.items() if k == "PYTHONHASHSEED" or k.startswith("TE_"))
-    facts = [sys.version, sys.platform, platform.machine(), platform.processor(), shutil.which("lake") is not None,
+    facts = [FORMAT, sys.version, sys.platform, platform.machine(), platform.processor(), shutil.which("lake") is not None,
              threads(workers), distributions, variables]
     return hashlib.sha256(json.dumps(facts).encode()).hexdigest()
 
@@ -182,9 +183,62 @@ class Recorder:
             self.patch(os, name, self.probing)
         import multiprocessing.util
         self.patch(multiprocessing.util, "spawnv_passfds", self.spawning)
+        self.owners = {}     # class -> whether the repository defines it or a base
+        self.watched = self.watching()
+        self.patch(bootstrap, "_new_module", lambda original: lambda name: (
+            self.watched(name) if name.partition(".")[0] in self.tops else original(name)))
+        for module in list(sys.modules.values()):
+            if repository_file(getattr(module, "__file__", None)) not in (None, OWN):
+                module.__class__ = self.watched
+        for name in ("getattr", "hasattr", "setattr", "delattr"):
+            self.patch(builtins, name, self.attribute)
+        for name in ("vars", "dir"):
+            self.patch(builtins, name, self.enumerating)
 
     def patch(self, owner, name, wrap):
         setattr(owner, name, wrap(getattr(owner, name)))
+
+    def watching(self) -> type:
+        """The class of the repository's modules: an attribute read is a read of that global name, and `__dict__`
+        (`vars`, `dir`, a star import without `__all__`; not the import system's) reads all of them."""
+        recorder, read = self, types.ModuleType.__getattribute__
+
+        class Watched(types.ModuleType):
+            def __getattribute__(self, name):
+                if recorder.recording and (file := recorder.file(read(self, "__dict__").get("__file__"))) and (
+                        name != "__dict__" or not sys._getframe(1).f_code.co_filename.startswith("<frozen ")):
+                    recorder.found["globals"].add(f"{file}:{'*' if name == '__dict__' else name}")
+                return read(self, name)
+        return Watched
+
+    def owned(self, value) -> bool:
+        """Whether ``value`` is a class or an instance of one the repository defines (or derives from)."""
+        cls = value if isinstance(value, type) else type(value)
+        if cls not in self.owners:
+            self.owners[cls] = any(self.file(getattr(sys.modules.get(c.__module__), "__file__", None))
+                                   for c in cls.__mro__)
+        return self.owners[cls]
+
+    def attribute(self, original):
+        def call(value, name, *args):
+            if self.recording and isinstance(name, str) and not isinstance(value, types.ModuleType) and \
+                    self.owned(value):
+                self.found["attrs"].add(name)
+            return original(value, name, *args)
+        return call
+
+    def enumerating(self, original):
+        """`vars` / `dir` of a repository class or instance read every attribute; without an argument they read the
+        caller's names (a module's: its `__dict__`, `dep_map_names.WHOLE`)."""
+        def call(*args):
+            if not args:
+                frame = sys._getframe(1)
+                names = frame.f_locals if frame.f_locals is frame.f_globals else dict(frame.f_locals)
+                return names if original.__name__ == "vars" else sorted(names)
+            if self.recording and not isinstance(args[0], types.ModuleType) and self.owned(args[0]):
+                self.found["wholesale"].add("attrs")
+            return original(*args)
+        return call
 
     def file(self, path) -> str | None:
         """The repository-relative path of a code object's or module's file, or None."""
@@ -379,11 +433,22 @@ class Recorder:
     def part(self, status: int) -> dict:
         sys.monitoring.set_events(self.tool, 0)
         self.recording = False
+        static = dep_map_names.reads(sorted(self.found["functions"]), index(ROOT))
+        for kind, values in static.items():
+            self.found[kind].update(values)
         found = {kind: sorted(values) for kind, values in self.found.items()
-                 if kind in ("functions", "imports", "missed", "written", "trees", "everything")}
+                 if kind in ("functions", "imports", "missed", "written", "trees", "everything", "globals", "attrs",
+                             "wholesale")}
         for kind in ("opened", "probed", "listed"):
             found[kind] = {file: digest(ROOT / file, kind) for file in sorted(self.found[kind])}
         return {"status": status, **found}
+
+
+def index(root: Path, read=None) -> dep_map_names.Index:
+    """The repository's modules in ``root``'s tree (read from ``read``, else the files)."""
+    files = [path.relative_to(root).as_posix() for package in test_select.PACKAGES  # test-select: parsed, not run
+             for path in (root / package).rglob("*.py")]
+    return dep_map_names.Index(files, read or (lambda rel: (root / rel).read_text(encoding="utf-8")))
 
 
 def test_files(root: Path = ROOT) -> list[str]:
@@ -391,46 +456,42 @@ def test_files(root: Path = ROOT) -> list[str]:
     return sorted(path.relative_to(root).as_posix() for path in found)
 
 
-def code_changes(old: str, new: str) -> set[str] | None:
-    """The qualified names (CPython's) of the functions whose bodies alone differ between two versions of a module, or
-    None when anything else differs: module-level code, a class body, a signature, a decorator, a docstring."""
-    try:
-        (old_skeleton, old_bodies), (new_skeleton, new_bodies) = _split(ast.parse(old)), _split(ast.parse(new))
-    except SyntaxError:
-        return None
-    if old_skeleton != new_skeleton:
-        return None
+def code_changes(old: str, new: str) -> set[str]:
+    """The qualified names (CPython's) of the functions whose bodies (docstrings left out) differ between two versions
+    of a module; what differs outside them is `dep_map_names`'."""
+    old_bodies, new_bodies = _split(ast.parse(old)), _split(ast.parse(new))
     return {name for name in old_bodies.keys() | new_bodies.keys() if old_bodies.get(name) != new_bodies.get(name)}
 
 
-def _split(tree: ast.Module) -> tuple[str, dict[str, list[str]]]:
-    """A module's dump without its function bodies (docstrings kept), and each function's body dump by qualified name
-    (a function's dump holds the functions it defines)."""
+def _split(tree: ast.Module) -> dict[str, list[str]]:
+    """Each function's body dump (docstring left out) by qualified name (a function's dump holds the functions it
+    defines)."""
     bodies = collections.defaultdict(list)
 
     def visit(node, prefix):
         for child in ast.iter_child_nodes(node):
             if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 body = child.body
-                docstring = isinstance(body[0], ast.Expr) and isinstance(getattr(body[0].value, "value", None), str)
-                kept = body[:1] if docstring else []
-                bodies[prefix + child.name].append(ast.dump(ast.Module(body[len(kept):], [])))
+                bodies[prefix + child.name].append(ast.dump(ast.Module(body[dep_map_names.docstring(body[0]):], [])))
                 visit(child, f"{prefix}{child.name}.<locals>.")
-                child.body = kept
             else:
                 visit(child, f"{prefix}{child.name}." if isinstance(child, ast.ClassDef) else prefix)
     visit(tree, "")
-    return ast.dump(tree), bodies
+    return bodies
 
 
 class Change:
-    """The change from a commit to the working tree, as the map rule reads it."""
+    """The change from a commit to the working tree, as the map rule reads it: functions whose bodies changed
+    (`code_changes`), removed or unparsable modules (`whole`), added modules (`added`), and what the changes of
+    top-level code change (`dep_map_names.Delta`, flowed through ``modules``: the files whose top-level code the
+    records ran)."""
 
-    def __init__(self, commit: str, root: Path):
+    def __init__(self, commit: str, root: Path, modules: set[str]):
         self.root, self.paths = root, test_select.changed_since(commit, root)
-        self.whole, self.bodies, self.added = set(), {}, set()     # see `hit`
+        self.whole, self.bodies, self.added = set(), {}, set()
         existed = set(git(root, "ls-tree", "-r", "--name-only", commit).split("\n"))
         self.moved = {path for path in self.paths if path not in existed or not (root / path).exists()}
+        old_sources = {}
         for path in sorted(p for p in self.paths if p.endswith(".py")):
             old = subprocess.run(["git", "show", f"{commit}:{path}"], cwd=root, capture_output=True, text=True,
                                  encoding="utf-8")
@@ -438,11 +499,20 @@ class Change:
             if old.returncode and now.exists():
                 self.added.add(test_select.module_name(path))
                 continue
-            found = code_changes(old.stdout, now.read_text(encoding="utf-8")) if now.exists() else None
-            if found is None:
+            try:
+                self.bodies[path] = code_changes(old.stdout, now.read_text(encoding="utf-8"))
+                old_sources[path] = old.stdout
+            except (OSError, SyntaxError):
                 self.whole.add(path)
-            else:
-                self.bodies[path] = found
+        self.delta = dep_map_names.Delta()
+        if old_sources:
+            new = index(root)
+            old = index(root, lambda rel: old_sources.get(rel) or new.read(rel))
+            for path in old_sources:
+                dep_map_names.changes(old, new, path, self.delta)
+            dep_map_names.flow(new, sorted(modules | old_sources.keys()), self.delta)
+        self.names = {name.partition(":")[2] for name in self.delta.names} | self.delta.attrs
+        self.touched = {name.partition(":")[0] for name in self.delta.names}    # modules with a changed name
         self.seen = {}
 
     def digest(self, path: str, kind: str) -> str:
@@ -466,12 +536,26 @@ class Change:
             if any(name == module or name.startswith(module + ".") or (name in missed and module.startswith(name + "."))
                    for module in self.added):
                 return f"imports {name}, now a repository module"
+        delta = self.delta
         for entry in record.get("functions", ()):
             file, _, name = entry.partition(":")
             if file in self.whole:
-                return f"runs code of {file}, changed outside function bodies or removed"
+                return f"runs code of {file}, removed or unparsable"
+            if name == "<module>" and file in delta.effects:
+                return f"runs {file}, whose top-level code with effects changed"
             if any(name == changed or name.startswith(changed + ".") for changed in self.bodies.get(file, ())):
                 return f"runs {entry}"
+            if file in self.bodies and any(name == d or name.startswith(d + ".") for d in delta.defs):
+                return f"runs {entry}, whose definition changed"
+        for name in record.get("globals", ()):
+            file, _, short = name.partition(":")
+            if name in delta.names or short == "*" and file in self.touched:
+                return f"reads {name}, changed"
+        if found := sorted(self.names.intersection(record.get("attrs", ()))):
+            return f"reads the attribute {found[0]}, changed"
+        wholesale = record.get("wholesale", ())
+        if "*" in wholesale and delta.names or "attrs" in wholesale and (delta.attrs or delta.names):
+            return "reads names dynamically (`__globals__` / `__dict__`), and names changed"
         return None
 
 
@@ -495,7 +579,8 @@ def map_select(dep_map: dict, workers: int, root: Path = ROOT, sample: bool = Fa
         return dict.fromkeys(tests, f"the map's commit is not among HEAD's last {MAX_BEHIND} first-parent commits")
     if dep_map["environment"] != environment(workers):
         return dict.fromkeys(tests, "the environment differs from the map's")
-    change = Change(commit, root)
+    change = Change(commit, root, {entry.partition(":")[0] for record in files.values()
+                                   for entry in record.get("functions", ()) if entry.endswith(":<module>")})
     on_path = {parent for test in tests for parent in PurePosixPath(test).parents}     # pytest looks for these there
     if hit := sorted(change.paths & EVERYTHING) or sorted(
             path for path in change.moved
