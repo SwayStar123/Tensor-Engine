@@ -156,9 +156,9 @@ def test_the_tables_name_rewrites_and_cases():
 
 
 def test_the_lists_only_shrink():
-    """From the merge base with origin/master along every first-parent commit to the working tree, a known pair may
-    disappear or lose mismatches, never appear or otherwise change; a gauged pair (a waiver), once listed, may only
-    disappear. A shallow clone, a missing origin/master or no version to compare against fails."""
+    """From the merge base with origin/master along the first-parent commits that contain it to the working tree, a
+    known pair may disappear or lose mismatches, never appear or otherwise change; a gauged pair (a waiver), once
+    listed, may only disappear. A shallow clone, a missing origin/master or no version to compare against fails."""
     root = KNOWN_FILE.parents[1]
     path = KNOWN_FILE.relative_to(root).as_posix()
 
