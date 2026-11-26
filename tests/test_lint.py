@@ -1409,7 +1409,7 @@ class SeqMlp(nn.Module):
 @cache
 def _seq_trace():
     return trace(SeqMlp, lambda model: (torch.randn(16, model.seq, 8),), widths=None,
-                 axes={"width": (8, 16), "seq": (16, 32)}, layouts={"x": "BTF"})
+                 axes={"width": (8, 16), "seq": (16, 32)}, layouts={"x": "BTF"}, objective=CROSS_ENTROPY)
 
 
 def test_an_omitted_axis_is_read_at_its_base():
