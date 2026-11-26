@@ -113,7 +113,7 @@ def _stepped(case, traced, rules, optimizer, model: torch.nn.Module) -> None:
     optimizer's alone) on a fixed linear loss."""
     base = {axis: traced.bases[axis] for axis in traced.build_axes}
     stepper = EngineOptimizer(traced.param_groups(model, rules, base, 1e-2, BASE_EPS, optimizer=optimizer,
-                                                  base_betas=DEFAULT_BETAS))
+                                                  base_betas=DEFAULT_BETAS, reference=base))
     for step in range(STEPS):
         torch.manual_seed(step)
         y = model(*case.example(model))

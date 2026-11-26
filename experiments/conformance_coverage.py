@@ -33,15 +33,15 @@ class Case:
     name: str
     build: Callable
     example: Callable
-    freeze: Callable        # () -> (traced, derivation, rules, optimizer)
+    freeze: Callable        # (optimizer=ADAM) -> (traced, derivation, rules, optimizer)
     seq_len: Callable = lambda: None    # a unit gauge's (`validate.module_conformance`)
 
 
 def _zoo(name, build, example, layouts, axes):
-    def freeze():
+    def freeze(optimizer=ADAM):
         traced = trace(build, example, None, layouts, axes=axes)
-        derivation = derive_for(traced.graph, ADAM)
-        return traced, derivation, parameterize(derivation, ADAM), ADAM
+        derivation = derive_for(traced.graph, optimizer)
+        return traced, derivation, parameterize(derivation, optimizer), optimizer
     return Case(name, build, example, freeze)
 
 

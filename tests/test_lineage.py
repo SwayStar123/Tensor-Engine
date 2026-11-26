@@ -14,6 +14,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine.errors import DerivationError
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, derive_for, lineage, parameterize, provenance, validate
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
@@ -60,7 +61,8 @@ def _trace(body, setup=None, **options):
         def forward(self, x):
             return self.out(body(self, self.inp(x)))
 
-    return trace(Model, lambda _: (torch.randint(0, VOCAB, (2, 4)),), (8, 16), {"x": "BT"}, **options)
+    return trace(Model, lambda _: (torch.randint(0, VOCAB, (2, 4)),), (8, 16), {"x": "BT"}, **options,
+                 objective=CROSS_ENTROPY)
 
 
 def _trace_inputs(body, fan_in=None):
@@ -490,7 +492,7 @@ def test_a_sum_of_attends_sharing_their_weights_keeps_its_moment_and_rejects_its
     probs = g.softmax(g.contract(q, k, over=head, name="scores"), "probs", mask="causal")
     dense = g.linear(g.input("y", width, encoding="dense"), head, "W_v2")
     g.loss(g.linear(g.add(g.attend(probs, v, "attended"), g.attend(probs, dense, "attended2"), "sum"), classes,
-                    "W_out"))
+                    "W_out"), CROSS_ENTROPY)
     (found,) = correlated_operands(g)[0]
     assert str(found) == _correlated("sum", "add", "attended", "attended2", "W_k", "W_q") and found.uncorrelated
     derivation = derive_for(g, ADAM)
@@ -765,7 +767,7 @@ def _quarter_stream(width: int, step: int, read):
 def test_a_source_reaching_one_operand_within_the_budget_is_undetermined_for_both():
     """W_e's lineage reaches the last quarter only after the budget, its parity at once: the product of the quarters
     is found (constants reject) whichever its lineage has reached."""
-    graph = _quarter_stream(128, 1, lambda g, quarter: g.loss(g.mul(quarter(1), quarter(4), "prod")))
+    graph = _quarter_stream(128, 1, lambda g, quarter: g.loss(g.mul(quarter(1), quarter(4), "prod"), CROSS_ENTROPY))
     with provenance.memoized({}):
         found = {c.op: c for c in correlated_operands(graph)[0]}
         assert set(provenance.init_provenance(graph).lineage["x4"]) == set()     # W_e not reached by lineage
@@ -795,7 +797,7 @@ def test_a_lineage_fed_through_a_transposed_use_is_undetermined_off_the_stream()
     def read(g, quarter):
         hf = g.tensors["ln_f"]
         x = g.linear(g.linear(g.input("other", g.dims["vocab"]), hf.dims[0], "W_o"), hf.dims[0], "Wz")
-        g.loss(g.linear(hf, hf.dims[0], "u", shared="Wz"))
+        g.loss(g.linear(hf, hf.dims[0], "u", shared="Wz"), CROSS_ENTROPY)
         y = g.linear(x, hf.dims[0], "y", shared="Wz", parameter_transpose=True)
         q = quarter(1).dims[0]
         y1, y4 = (g.slice(y, (q,), f"y{i}", select={0: (Fraction(i - 1, 4), Fraction(i, 4))}) for i in (1, 4))
@@ -811,7 +813,7 @@ def test_an_even_product_of_a_stream_reading_an_unsettled_source_is_undetermined
     reads W_e through the stream (found, constants reject), as it does once W_e reaches both quarters."""
     def read(g, quarter):
         x3, x4 = quarter(3), quarter(4)
-        g.loss(g.mul(g.mul(x3, x3, "x3sq"), g.mul(x4, x4, "x4sq"), "prod"))
+        g.loss(g.mul(g.mul(x3, x3, "x3sq"), g.mul(x4, x4, "x4sq"), "prod"), CROSS_ENTROPY)
     graph = _quarter_stream(128, 1, read)
     with provenance.memoized({}):
         found = {c.op: c for c in correlated_operands(graph)[0]}
@@ -963,7 +965,7 @@ def test_an_average_of_correlated_operands_over_a_growing_count_is_coherent():
 
     def traced(lengths):
         return trace(Shared, lambda m: (torch.randn(2, 4 * m.length, m.a.in_features),), None, {"x": "BTF"},
-                     axes={"width": (8, 16), "length": lengths})
+                     axes={"width": (8, 16), "length": lengths}, objective=CROSS_ENTROPY)
     growing = traced((1, 2))
     derivation = derive_for(growing.graph, ADAM)
     assert coherent_average_names(derivation.assumptions) == ("scaled_dot_product_attention",)
@@ -1081,7 +1083,7 @@ def test_a_sum_over_pretrained_operands_is_coherent_naming_them(kind):
     x = g.linear(g.input("tokens", vocab), d, "embed")
     a, b = g.linear(x, d, "A"), g.linear(x, d, "B")
     if kind == "delta_rule":
-        g.loss(g.delta_rule(a, b, g.linear(x, d, "V"), None, None, "scan"))
+        g.loss(g.delta_rule(a, b, g.linear(x, d, "V"), None, None, "scan"), CROSS_ENTROPY)
         subject = "q and k"
     else:
         g.loss(g.mix(a, b, d, "sum"))
@@ -2328,7 +2330,7 @@ def _recurrence():
     beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
     decay = g.act(g.linear(h, (heads, dk), "W_decay"), "bounded_decay", "decay")
     o = g.delta_rule(q, k, v, decay, beta, "o", memory=Mono.of(seq=1), erase=False)
-    g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"))
+    g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -2407,7 +2409,7 @@ def _weighted_read(kind: str, zero_logits: bool = False, shared: bool = True):
     else:
         read = g.pool(v, g.linear(h, d, "W_z", zero_init=zero_logits), g.dim("block", compression=1), "read",
                       bias=False)
-    g.loss(g.linear(read, out, "W_out"))
+    g.loss(g.linear(read, out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -2481,7 +2483,7 @@ def _mla(*zero: str, own_values: bool = False):
     v = g.linear(cv, (heads, hd), "W_vb", zero_init="W_vb" in zero)
     q = g.linear(h, (heads, hd), "W_q", zero_init="W_q" in zero)
     probs = g.softmax(g.contract(q, k, over=hd, name="scores"), "probs", mask="none" if own_values else "causal")
-    g.loss(g.linear(g.add(x, g.linear(g.attend(probs, v, "o"), width, "W_o"), "res"), g.dim("out"), "R"))
+    g.loss(g.linear(g.add(x, g.linear(g.attend(probs, v, "o"), width, "W_o"), "res"), g.dim("out"), "R"), CROSS_ENTROPY)
     return g
 
 

@@ -1,5 +1,6 @@
 """Module conformance's class checks (a class's own step, its decay, its eps against the measured gradient) and the
 coverage map of every emitted coefficient (`tensor_engine.coverage`, `verification.conformed`)."""
+from copy import copy
 from dataclasses import replace
 from functools import cache
 
@@ -23,7 +24,6 @@ from tensor_engine.validate import (DEPARTURE, ERROR_RATE, SIGNAL_FLOOR, SMALL_S
 from tensor_engine.validate import measured as quantities
 from tensor_engine.verification import Level, Outcome, conformed, summary
 from tests import bands
-from tests.known_misses import listed
 
 # finite-size allowance of these tiny stacks (2 .. 8 blocks of width 32): as tests/test_module_conformance.py's
 ALLOWANCE = 0.4
@@ -113,11 +113,10 @@ def test_every_stepped_class_gets_a_step_an_eps_and_a_decay_check(post, measured
     assert all({c.name for c in measured["depth"] if c.quantity == q} == stepped for q in CLASS_CHECKS)
 
 
-def test_class_checks_fire_on_pre_norm_blocks_nowhere_and_on_post_norm_ones_only_where_listed(post, measured):
-    """The null: on the pre-norm stack no class's own step or decay outgrows the whole step's change, and every eps
-    tracks its measured gradient. The post-norm stack's are known misses (P420 B1)."""
-    expected = set(listed("post-norm stack class checks")) if post else set()
-    assert _fired(measured, CLASS_CHECKS) == expected
+def test_class_checks_fire_nowhere_on_pre_norm_or_post_norm_blocks(post, measured):
+    """The null: no class's own step or decay outgrows the whole step's change, and every eps tracks its measured
+    gradient (P420 B1's post-norm stack since `stream_map`)."""
+    assert _fired(measured, CLASS_CHECKS) == set()
 
 
 @pytest.mark.parametrize("coefficient", FAULTS)
@@ -137,10 +136,10 @@ def test_a_too_small_decay_is_at_best_consistent():
     assert cell.status in (Outcome.CONSISTENT, Outcome.UNDERPOWERED), cell
 
 
-def test_coverage_names_every_coefficient_and_conformed_rules_list_the_unpassed(post, measured):
+def _assert_coverage(post, rules, measured, failing):
     """Every emitted coefficient gets a cell; a failed one is a miss on every coefficient (`verification.failed`), each
     keeping its own cell; the summary names the cells not passed."""
-    _, traced, derivation, rules = _case(post)
+    _, traced, derivation, _ = _case(post)
     cells = coverage(derivation, rules, measured, traced.build_axes)
     assert {name: set(by_coef) for name, by_coef in cells.items()} == {
         name: {c for c in COEFFICIENTS if getattr(rule, c) is not None}
@@ -151,12 +150,21 @@ def test_coverage_names_every_coefficient_and_conformed_rules_list_the_unpassed(
     assert all(set(v.misses) == failed and (v.level is Level.CONFORMANCE_FAILED) == bool(failed)
                and v.conformance == tuple((a, cell.status, cell.reason) for a, cell in cells[name][c].items())
                for name, rule in out.items() for c, v in rule.verification.items())
-    assert bool(failed) == post
+    assert bool(failed) == failing
     text = summary(out)
     for name, by_coef in cells.items():
         for c, by_axis in by_coef.items():
             cell = by_axis["depth"]
             assert (f"{name} {c} (depth)" in text) == (cell.status is not Outcome.PASSED or bool(cell.reason))
+
+
+def test_coverage_names_every_coefficient_and_fails_none_on_either_stack(post, measured):
+    _assert_coverage(post, _case(post)[3], measured, failing=False)
+
+
+def test_coverage_of_a_planted_lr_fault_fails_and_lists_it():
+    planted = _planted("lr", 2)
+    _assert_coverage(False, planted, _measure(False, planted), failing=True)
 
 
 def test_a_refused_module_refuses_every_coefficient_with_the_reason():
@@ -198,7 +206,8 @@ def test_a_class_the_loss_ignores_fails_its_step_coefficients_through_the_gate()
     derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM)
     assert rules["side.weight"].lr is not None
-    result = module_conformance(SharedInput, example, traced, derivation, rules, ADAM, seeds=3)
+    # 6 seeds confirm fc.weight's first-step alignment premise (3 leave it undecided, its own row undetermined)
+    result = module_conformance(SharedInput, example, traced, derivation, rules, ADAM, seeds=6)
     signal = dict(result.signal["width"])
     assert max(signal.pop("side.weight")) < SIGNAL_FLOOR / 1e3, result.signal
     assert all(abs(r - 1) < 1e-3 for ratios in signal.values() for r in ratios), signal
@@ -243,7 +252,7 @@ def _signal(body, w=1.0):
     returned = (returned[0] if isinstance(returned, (list, tuple)) else returned).name
     with HeldSelection() as held:
         found = _gradient_signal(graph, x, _Stub, {_node_positions(graph, {})[returned]: ("batch", "feat")}, held,
-                                 {"w"})
+                                 {"w"}, lambda y, features, batch: y.sum(), {})     # `_HeldObjective`'s probe: the sum
     return None if found is None else found["w"]
 
 
@@ -368,7 +377,7 @@ def test_own_carries_its_leading_uses_bound(monkeypatch):
     real = validate.bounds
     monkeypatch.setattr(validate, "bounds", lambda d, grads, axis, first: {**real(d, grads, axis, first),
                                                                            ("delta", use): Bound(UPPER, "planted")})
-    m, bound = own_bounded(derivation, "fc2.weight", "width", (1, 2, 4), None)
+    m, bound, _ = own_bounded(derivation, "fc2.weight", "width", (1, 2, 4), None)
     assert m == own_change(derivation, "fc2.weight", "width", [use]) and bound.side == UPPER and "planted" in bound.why
 
 
@@ -415,21 +424,60 @@ def test_a_shifted_reading_that_does_not_evaluate_credits_nothing_and_says_so(mo
     assert cell.status is Outcome.CONSISTENT and "does not evaluate (ValueError" in cell.reason, cell
 
 
-def test_a_wrong_rank_in_soaps_singular_value_eps_is_at_best_consistent(monkeypatch):
+# widths 16 to 256: a slope band powered for an eps planted half a power of width off
+SOAP_RATIOS = (1, 4, 16)
+
+
+def test_a_wrong_rank_in_soaps_singular_value_eps_fails_its_damped_row(monkeypatch):
     """SOAP's eps on the singular values (`calculus._singular`) with its counted rank planted one power of width too
-    large: fc2's emitted eps moves (its rank grows with width), and its cell is not passed or bounded (the eps check
-    reads the planted law too)."""
+    large: fc2's emitted eps moves n^-1/2. The measured damped statistic does not, so the planted eps fails its damped
+    row and its cell (the eps law check reads the planted law too and passes); the derived eps passes on the same run."""
     traced = trace(BiasedMLP, MLP_EXAMPLE, (16, 32), {"x": "BF"})
-    right = parameterize(derive_for(traced.graph, SOAP), SOAP)
+
+    def run():
+        derivation = derive_for(traced.graph, SOAP)
+        rules = parameterize(derivation, SOAP)
+        result = module_conformance(BiasedMLP, MLP_EXAMPLE, traced, derivation, rules, SOAP, SOAP_RATIOS,
+                                    seeds=MLP_SEEDS)
+        (damped,) = [c for c in result["width"] if (c.quantity, c.name) == ("damped", "fc2.weight")]
+        cell = coverage(derivation, rules, result, traced.build_axes)["fc2.weight"]["eps"]["width"]
+        return rules["fc2.weight"].eps, damped.failure(SMALL_SIZES, result.level), cell
+    right, sound, cell = run()
+    assert sound is None and cell.status is not Outcome.FAILED, cell
     singular = calculus._singular
     monkeypatch.setattr(calculus, "_singular", lambda g, b_in, b_out, rank: singular(g, b_in, b_out,
                                                                                     rank + Mono.of(width=1)))
-    derivation = derive_for(traced.graph, SOAP)
-    rules = parameterize(derivation, SOAP)
-    assert rules["fc2.weight"].eps != right["fc2.weight"].eps
-    result = module_conformance(BiasedMLP, MLP_EXAMPLE, traced, derivation, rules, SOAP, seeds=MLP_SEEDS)
-    cell = coverage(derivation, rules, result, traced.build_axes)["fc2.weight"]["eps"]["width"]
-    assert cell.status in (Outcome.FAILED, Outcome.CONSISTENT), cell
+    planted, fault, cell = run()
+    assert planted != right and fault is not None
+    assert cell.status is Outcome.FAILED and fault in cell.reason, cell
+
+
+def test_the_damped_row_decides_the_eps_cell_and_the_rules_recorded_conformance():
+    """fc2's damped row reads eps against the statistic it is added to, one for one (`coverage.DIRECT`): passing, it
+    credits the eps cell beyond consistency; a measured damping failure fails the cell and the rule's recorded
+    conformance though the eps law check passes; with units the run could not read (`Check.unmeasured`) the cell is
+    undetermined, as `gate` leaves the row unresolved."""
+    traced, derivation, rules = _mlp()
+    result = module_conformance(BiasedMLP, MLP_EXAMPLE, traced, derivation, rules, ADAM, seeds=MLP_SEEDS)
+    name = "fc2.weight"
+    (damped,) = [c for c in result["width"] if (c.quantity, c.name) == ("damped", name)]
+    (law,) = [c for c in result["width"] if (c.quantity, c.name) == ("eps", name)]
+    assert damped.failure(SMALL_SIZES, result.level) is None and law.failure(SMALL_SIZES, result.level) is None
+
+    def verdict(row):
+        edited = copy(result)
+        edited["width"] = [row if c is damped else c for c in result["width"]]
+        cells = coverage(derivation, rules, edited, traced.build_axes)
+        return cells[name]["eps"]["width"], conformed(rules, cells)[name].verification["eps"]
+    cell, recorded = verdict(damped)
+    assert cell.status in (Outcome.ONSET, Outcome.BOUNDED) and str(damped) in cell.checks, cell
+    failing = replace(damped, measured=damped.engine + 2 * SMALL_SIZES)
+    assert failing.failure(SMALL_SIZES, result.level) is not None
+    cell, recorded = verdict(failing)
+    assert cell.status is Outcome.FAILED and str(failing) in cell.reason, cell
+    assert recorded.level is Level.CONFORMANCE_FAILED and ("width", Outcome.FAILED, cell.reason) in recorded.conformance
+    cell, recorded = verdict(replace(damped, unmeasured="unmeasured: unit 0 at roundoff at ratio 2"))
+    assert cell.status is Outcome.UNDETERMINED and ("width", Outcome.UNDETERMINED, cell.reason) in recorded.conformance
 
 
 # ----- power: underpowered means short of `POWER` against `DEPARTURE` beyond the allowance ---------------------------

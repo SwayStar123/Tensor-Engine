@@ -696,6 +696,21 @@ def gradients(run, inputs: list, param, demanded: torch.Tensor, same=lambda i, j
     return found[:len(inputs)], found[len(inputs)] if param is not None else None
 
 
+def reads(run, inputs: list, param_shape: tuple | None, entries: list) -> torch.Tensor:
+    """The output entries the forward of ``run`` varies with, given which entries of each operand vary (``entries``:
+    per operand, the inputs, ``inputs`` as for `gradients`, then the parameter; None: none), the rest held at a generic
+    point: a read, whatever the backward does. No `_Guard`: it would make a custom `autograd.Function`'s output vary
+    everywhere."""
+    ip = _Interpreter()
+    operands = [*inputs, *([] if param_shape is None else [(param_shape, None)])]
+    leaves = [generic(shape, fixed, k)[0] for k, (shape, fixed) in enumerate(operands)]
+    for leaf, varies in zip(leaves, entries):
+        ip.set(leaf, torch.zeros(leaf.shape, dtype=torch.bool) if varies is None else varies)
+    with torch.no_grad(), ip:
+        y = run(leaves[:len(inputs)], None if param_shape is None else leaves[-1])
+    return ip.mask(y)
+
+
 def _fields(v: Verdict) -> tuple:
     return v.zero, v.cancelled, v.nonzero
 

@@ -162,6 +162,7 @@ def split(graph: Graph, base: dict) -> tuple[Graph, dict]:
     out = copy.copy(graph)
     out.dims, out.params, out.tensors, out.ops = dims, params, tensors, new_ops
     out.loss_inputs = [tensors[t.name] for t in graph.loss_inputs]
+    out.objectives = {tensors[t.name]: objective for t, objective in graph.objectives.items()}
     out.return_inputs = [tensors[t.name] for t in graph.return_inputs]
     out.unit_tensors = [tensors[t.name] for t in graph.unit_tensors]
     return out, base

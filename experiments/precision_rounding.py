@@ -153,6 +153,36 @@ def run(graph, d, rules, width, batch, max_batch, steps_at_max, seed, draws, rou
     return out
 
 
+def cell_check(key, sel) -> list[str]:
+    """One (param, width, batch) cell's failures over its seeds: the Monte Carlo SR variance off the exact law, a
+    nonzero replayed-batch diffusion, the SR variance above its bound."""
+    z = float(np.max(np.abs([r["mc_z"] for r in sel])))     # a NaN propagates: Python's max can skip it
+    gates = ((z < 5, f"{key}: Monte Carlo SR variance off the exact law (|z| = {z:.1f})"),
+             (all(r["null"] == 0 for r in sel), f"{key}: replayed batch has nonzero step diffusion"),
+             (all(r["sr_exact"] <= r["sr_bound"] for r in sel), f"{key}: SR variance above the bound"))
+    return [what for ok, what in gates if not ok]
+
+
+def level_check(n, label, mean, se, kurtosis, step_abs) -> str | None:
+    """A level's failure: its mean log(measured / predicted) beyond 3 SE of 0."""
+    if abs(mean) <= 3 * se:
+        return None
+    return (f"{n} {label} level: log {mean:+.3f} +- {se:.3f}; stated Gaussian laws vs measured weight kurtosis "
+            f"{kurtosis:.2f}, step mean|Δ|/RMS {step_abs:.2f}")
+
+
+def slope_check(n, axis, measured, top, mean_to_noise) -> str | None:
+    """A ratio slope's failure: off its prediction by more than 3 SE plus 0.05 (``measured``: quantity -> (slope, se,
+    predicted); ``mean_to_noise`` at the axis' ``top`` value)."""
+    got, se, pred = measured["ratio"]
+    if abs(got - pred) <= 3 * se + 0.05:
+        return None
+    return (f"{n} ratio slope along {axis}: {got:+.2f} +- {se:.2f} vs {pred:+.2f}; measured slopes of its inputs "
+            + ", ".join(f"{q} {measured[q][0]:+.2f} vs {measured[q][2]:+.2f}"
+                        for q in ("weight", "update", "diffusion"))
+            + f"; |A|/sigma_B at {axis} {top}: {mean_to_noise:.2f}")
+
+
 def main(quick: bool, sweep: str, label_noise: float) -> int:
     sizes = {"full": ((64, 128, 256, 512), (16, 64, 256)), "batch": ((128,), (4, 16, 64)),
              "width": ((64, 128, 256, 512), (64,))}
@@ -181,11 +211,6 @@ def main(quick: bool, sweep: str, label_noise: float) -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / f"rows_{sweep}_noise{label_noise:g}.json").write_text(json.dumps(rows, indent=1))
     failures = []
-
-    def check(ok: bool, what: str):
-        if not ok:
-            failures.append(what)
-
     print("constant-lr ratio exponents (small-update, large-update):",
           {n: tuple(map(str, records[0][n].exponents)) for n in names})
     print(f"{'param':6s} {'width':>5s} {'batch':>5s} {'regime':>6s} {'max|MC z|':>9s} {'exact/expected':>14s} "
@@ -193,10 +218,8 @@ def main(quick: bool, sweep: str, label_noise: float) -> int:
     for key in sorted({(r["param"], r["width"], r["batch"]) for r in rows}):
         sel = [r for r in rows if (r["param"], r["width"], r["batch"]) == key]
         mean = lambda f: float(np.mean([f(r) for r in sel]))
-        z = max(abs(r["mc_z"]) for r in sel)
-        check(z < 5, f"{key}: Monte Carlo SR variance off the exact law (|z| = {z:.1f})")
-        check(all(r["null"] == 0 for r in sel), f"{key}: replayed batch has nonzero step diffusion")
-        check(all(r["sr_exact"] <= r["sr_bound"] for r in sel), f"{key}: SR variance above the bound")
+        z = float(np.max(np.abs([r["mc_z"] for r in sel])))
+        failures += cell_check(key, sel)
         print(f"{key[0]:6s} {key[1]:5d} {key[2]:5d} {sel[0]['regime']:>6s} {z:9.2f} "
               f"{mean(lambda r: r['sr_exact'] / r['sr_expected']):14.3f} "
               f"{mean(lambda r: r['sr_exact'] / r['sr_bound']):11.3f} "
@@ -214,8 +237,8 @@ def main(quick: bool, sweep: str, label_noise: float) -> int:
             step_abs = np.mean([r["step_abs"] for r in rows if r["param"] == n])
             print(f"  {n:6s} {label:14s} {mean:+.3f} +- {se:.3f}  (weight kurtosis {kurtosis:.2f}, "
                   f"step mean|Δ|/RMS {step_abs:.2f})")
-            check(abs(mean) <= 3 * se, f"{n} {label} level: log {mean:+.3f} +- {se:.3f}; stated Gaussian laws vs "
-                                       f"measured weight kurtosis {kurtosis:.2f}, step mean|Δ|/RMS {step_abs:.2f}")
+            if failure := level_check(n, label, mean, se, kurtosis, step_abs):
+                failures.append(failure)
     exponent = {"weight": lambda rec: rec.weight.exponent, "update": lambda rec: rec.update.exponent,
                 "diffusion": lambda rec: rec.diffusion.exponent}
     for axis, values, fixed in (("width", widths, ("batch", max_batch)), ("batch", batches, ("width", widths[-1]))):
@@ -242,14 +265,10 @@ def main(quick: bool, sweep: str, label_noise: float) -> int:
                 measured[quantity] = (float(np.mean(slopes)), se, pred)
                 parts.append(f"{quantity} {np.mean(slopes):+.2f}+-{se:.2f} | {pred:+.2f}")
             print(f"  {n:6s} " + "   ".join(parts))
-            got, se, pred = measured["ratio"]
             top = [r["mean_to_noise"] for r in rows if r["param"] == n and r[fixed[0]] == fixed[1]
                    and r[axis] == values[-1]]
-            check(abs(got - pred) <= 3 * se + 0.05,
-                  f"{n} ratio slope along {axis}: {got:+.2f} +- {se:.2f} vs {pred:+.2f}; measured slopes of its inputs "
-                  + ", ".join(f"{q} {measured[q][0]:+.2f} vs {measured[q][2]:+.2f}" for q in ("weight", "update",
-                                                                                         "diffusion"))
-                  + f"; |A|/sigma_B at {axis} {values[-1]}: {np.mean(top):.2f}")
+            if failure := slope_check(n, axis, measured, values[-1], float(np.mean(top))):
+                failures.append(failure)
     print("\nFAILED:" if failures else "\nall checks passed")
     for failure in failures:
         print("  " + failure)

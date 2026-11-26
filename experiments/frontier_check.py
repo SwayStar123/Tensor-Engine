@@ -16,7 +16,6 @@ from __future__ import annotations
 import argparse
 import functools
 import json
-import math
 from pathlib import Path
 import re
 import sys
@@ -31,6 +30,7 @@ import torch.nn.functional as F
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
+from experiments.xarch_coord_check import canonical
 from tensor_engine import ADAM, MUON, derive_for
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
@@ -93,12 +93,13 @@ def make(model: str, arm: str, sizes: dict, seed: int, lr: float):
     traced.init_(net, rules, {**widths, **depths})
     net = net.to(DEVICE)
     if arm == "adam":
-        groups = traced.param_groups(net, rules, {**widths, **depths}, lr, ADAM_EPS, base_betas=(0.9, 0.99))
+        groups = traced.param_groups(net, rules, {**widths, **depths}, lr, ADAM_EPS, base_betas=(0.9, 0.99),
+                                     reference=traced.bases)
         opt = torch.optim.AdamW([g for g in groups if g["params"][0].requires_grad], betas=(0.9, 0.99),
                                 weight_decay=0.0)
     else:
         groups = traced.param_groups(net, rules, {**widths, **depths}, lr, ENGINE_EPS, optimizer=_optimizer(arm),
-                                     base_betas=(0.9, 0.99))
+                                     base_betas=(0.9, 0.99), reference=traced.bases)
         opt = EngineOptimizer([g for g in groups if g["params"][0].requires_grad])
     return net, opt
 
@@ -152,19 +153,6 @@ def _predicted(traced, derivation, module: str, axis: str) -> dict:
         if m is not None:
             out[what] = float(m.get(axis))
     return out
-
-
-def canonical(name: str, depth: int, axis: str) -> str | None:
-    """Along depth, a block index becomes first / last (others dropped)."""
-    if axis != "depth":
-        return name
-    m = re.match(r"^(\w+)\.(\d+)\.(.*)$", name)
-    if not m:
-        return name
-    i = int(m.group(2))
-    if i not in (0, depth - 1):
-        return None
-    return f"{m.group(1)}.{'first' if i == 0 else 'last'}.{m.group(3)}"
 
 
 def run(model: str, axis: str, values: list[int], arm: str, steps: int, seeds: int, batch: int, out=None):

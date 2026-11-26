@@ -2,6 +2,7 @@
 training-built alignment (`onset.alignment_params`). Each counterexample fails, with its mechanism; the negative control
 (a gradient-coupled L2 decay, which keeps the statement) passes. Executed through the shipped path (`derive_for`,
 `parameterize`, `GraphModel`, `param_groups`, `EngineOptimizer`), beta1 = 0 so step k reads g_k alone."""
+from tensor_engine.objectives import CROSS_ENTROPY
 import functools
 import math
 from fractions import Fraction
@@ -114,7 +115,7 @@ def normalised_projection_zero_readout() -> Graph:
     vocab, d, k = g.dim("vocab"), g.dim("d_model", width=1), g.dim("k")
     h = g.linear(g.input("tokens", vocab), d, "embed")
     y = g.norm(g.linear(g.norm(h, "ln"), k, "W_r"), "ln_r")
-    g.loss(g.linear(y, vocab, "unembed", zero_init=True))
+    g.loss(g.linear(y, vocab, "unembed", zero_init=True), CROSS_ENTROPY)
     return g
 
 

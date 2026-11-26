@@ -1,0 +1,569 @@
+"""Planted faults of the exponent reads' and budgets', the stream and cell solves', the solver's sweeps, probes and
+memo, the built parts', the reshape selection's, the structural interpreter's and a few other refusals."""
+from __future__ import annotations
+
+import contextlib
+import contextvars
+import math
+from fractions import Fraction
+from functools import cache
+from types import SimpleNamespace
+from unittest import mock
+
+import numpy as np
+import torch
+
+from tensor_engine import (ADAM, SGD, Mono, derive_for, exponents, fixpoint, lipschitz as L, liveness,
+                           nondegeneracy, onset, provenance, rule_memo, solve, step_damping, structural)
+from tensor_engine import _parametric_affine as PA
+from tensor_engine.assumptions import Assumptions, GradientScale
+from tensor_engine.calculus import (Chain, DecayRadius, Elementwise, Identity, Kronecker, Orthogonal, _lifted_crossings,
+                                    _MissingLagResponse)
+from tensor_engine.claims.core import claim_reads, gradient_of, read_under, regimes_read
+from tensor_engine.constants import _scaled_corr
+from tensor_engine.crossover import BaseCount
+from tensor_engine.decay_reading import DecayRun
+from tensor_engine.errors import DerivationError, OpenBranchConstants
+from tensor_engine.exponents import ONE, NotUniform, SearchExhausted, mono_max
+from tensor_engine.graph import Graph
+from tensor_engine.latent import LATENT_QUADRATURE
+from tensor_engine.lipschitz_growth import _affine, _NotDerived, _recurrence
+from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack
+from tensor_engine.parameterization import MultiplierFree, _rendered
+from tensor_engine.primitives import PRIMITIVES, install, traced_functions
+from tensor_engine.primitives.base import UnsupportedFirstStepError
+from tensor_engine.primitives.unfold import _require_layouts
+from tensor_engine.rules import _PureForwardContext
+from tensor_engine.step_constants import Stat
+from tensor_engine.symbolic_betas import _divide
+from tensor_engine.torch_model import MissingBaseDepth, Shape
+from tensor_engine.tp import series
+from tensor_engine.tp.series import Families, Origin, Saturated, Series, base_points
+from tensor_engine.use_kernels import Uses
+from tensor_engine import validate as V
+from tests.plants import Plant, calls, guards, raiser
+from tests.plants.engine import product, vjp
+from tests.test_batch_duration import ranged
+from tests.plants.refusals_2 import stack_ops
+from tests.plants.refusals_3 import BOX, EMPTY, A, B
+from tests.plants.refusals_7 import A as DA, B as DB, RESHAPE, reshape_op
+from tests.test_crossovers import head
+
+NOT_CHECKS = {
+    "tensor_engine.errors:reraise_prefixed": "unplantable clean case: it raises on every call (`NoReturn`)",
+    "tensor_engine.rules:_PureForwardContext.__setattr__": "unplantable clean case: a pure forward rule's context "
+                                                          "refuses every write",
+    "tensor_engine.physical_layout:fixed_extent.<locals>.unknown": "unplantable clean case: a runtime leaf's value "
+                                                                   "always raises (`fixed_extent` catches it)",
+}
+
+
+def _in(var: contextvars.ContextVar, value, call):
+    """``call()`` with ``var`` set to ``value``, in a copy of the context."""
+    def run():
+        var.set(value)
+        return call()
+    return contextvars.copy_context().run(run)
+
+
+def _inside(manager, setting, check):
+    """``check`` called inside ``manager(setting)`` (axes swept or free, a search budget)."""
+    def run(*args):
+        with manager(setting):
+            return check(*args)
+    return run
+
+
+# ---- exponents: reads along swept axes, budgets ---------------------------------------------------------------------
+N, H1, H2 = Mono.of(n=1), Mono.of(h1=1), Mono.of(h2=1)
+
+
+def _ray(lies: bool):
+    """`_positive_ray` of n, uncached; ``lies``: every row's value on a ray read as 0, its LP's answer contradicted."""
+    with mock.patch.object(Mono, "at", lambda self, ray: Fraction(0)) if lies else contextlib.nullcontext():
+        return exponents._positive_ray.__wrapped__((N,))
+
+
+EXPONENTS = {
+    "tensor_engine.exponents:_read": guards(_inside(exponents.swept, {"n"}, exponents._read), (False, H1),
+                                            [(False, N)], NotUniform),
+    "tensor_engine.exponents:_unswept": guards(_inside(exponents.swept, {"n"}, exponents._unswept), (((H1,),),),
+                                               [(((N,),),)], NotUniform),
+    "tensor_engine.exponents:axes_carried": guards(_inside(exponents.swept, {"h1"}, exponents.axes_carried),
+                                                   (mono_max([H1, H1 * 2]), "h"), [(mono_max([H1, H2]), "h")],
+                                                   NotUniform),
+    "tensor_engine.exponents:carries_axis": guards(_inside(exponents.swept, {"n"}, exponents.carries_axis),
+                                                   (mono_max([H1, H2]), "h"), [(mono_max([H1, N]), "h")], NotUniform),
+    "tensor_engine.exponents:is_mono": guards(_inside(exponents.free, {"n"}, exponents.is_mono), (H1,), [(N,)],
+                                              NotUniform),
+    "tensor_engine.exponents:_spend": guards(_inside(exponents.search_budget, 0, exponents._spend), (0,), [(1,)],
+                                             SearchExhausted),
+    "tensor_engine.exponents:_positive_ray": guards(_ray, (False,), [(True,)], ArithmeticError),
+    # an envelope whose branches move alike, then one read without an axis, then one whose branches move apart
+    "tensor_engine.exponents:joint": guards(exponents.joint, (mono_max([N, H1]), {"n": 2, "h1": 2}, "x"), [
+        (mono_max([N, H1]), {"n": 2}, "x"), (mono_max([N, H1]), {"n": 2, "h1": 3}, "x")],
+        (ValueError, OpenBranchConstants)),
+    "tensor_engine._parametric_affine:_charge_work": guards(lambda done: _in(PA._work_budget, [done, 1], (
+        PA._charge_work)), (0,), [(1,)], PA.WorkBudgetExceeded),
+}
+
+
+# ---- claims, constants, lag lifts, small helpers --------------------------------------------------------------------
+def _read_under(inputs: int, index: int | None):
+    with regimes_read(inputs), gradient_of(index) if index is not None else contextlib.nullcontext():
+        return read_under(LATENT_QUADRATURE, over=N)
+
+
+COUNTS = (BaseCount("uses", "uses", Mono.of(width=1), 2 ** 20),
+          BaseCount("fan_in", "fan", Mono.of(width=Fraction(5, 4)), 2 ** 12))
+
+
+def _lift(transform):
+    """Uncached: a cached call runs no lift."""
+    return _lifted_crossings.__wrapped__("width", Fraction(5, 4), COUNTS, transform, 1)
+
+
+def _pure_context(attribute: str):
+    return getattr(_PureForwardContext(mlp().ops[0], "a planted theorem"), attribute)
+
+
+def _traced(twice: bool):
+    with mock.patch.dict(PRIMITIVES, {"rope again": PRIMITIVES["rope"]} if twice else {}):
+        return traced_functions()
+
+
+@cache
+def _response_args():
+    """`_response_degree`'s (parameter, geometry) in the MLP's damping under Adam."""
+    (args, _), *_ = calls(step_damping, "_response_degree", lambda: step_damping.damping(derive_for(mlp(), ADAM), ADAM))
+    return args[1:]
+
+
+SHAPE = Shape({}, {}, {"h": 2})
+
+HELPERS = {
+    "tensor_engine.claims.core:read_under": guards(_read_under, (1, None), [(2, None), (1, 3)],
+                                                   (RuntimeError, IndexError)),
+    "tensor_engine.constants:_scaled_corr": guards(lambda f: _scaled_corr("planted", "f", (), f, 1.0, 0.5, 0.8, 1.0),
+                                                   (np.tanh,), [(lambda x: math.inf,)], RuntimeError),
+    "tensor_engine.calculus:_lifted_crossings.<locals>.lift": guards(_lift, (Orthogonal(),), [(Identity(),)],
+                                                                     _MissingLagResponse),
+    "tensor_engine.rules:_PureForwardContext.__getattribute__": guards(_pure_context, ("message",), [("graph",)],
+                                                                       RuntimeError),
+    "tensor_engine.torch_model:Shape.base_blocks": guards(SHAPE.base_blocks, ("h",), [("missing",)],
+                                                          MissingBaseDepth),
+    "tensor_engine.primitives:install": guards(lambda attrs: install(type("Built", (), attrs)), ({},),
+                                               [({"linear": None},)], RuntimeError),
+    "tensor_engine.primitives:traced_functions": guards(_traced, (False,), [(True,)], RuntimeError),
+    "tensor_engine.symbolic_betas:_divide": guards(_divide, ({(1,): 2.0}, {(1,): 1.0}), [({(0,): 1.0}, {(1,): 1.0})],
+                                                   ArithmeticError),
+    "tensor_engine.step_damping:_response_degree": guards(lambda optimizer: step_damping._response_degree(
+        optimizer, *_response_args()), (ADAM,), [(Chain(Kronecker(Fraction(1, 4), Fraction(1, 4), block=2), "blocked shampoo"),)],
+        RuntimeError),
+    "tensor_engine.primitives.unfold:_require_layouts": guards(lambda layout: _require_layouts(
+        SimpleNamespace(output=SimpleNamespace(name="u")), ("batch",), layout), (("batch",),), [(None,)],
+        DerivationError),
+}
+
+
+# ---- the stream and cell solves, the Lipschitz recurrence ------------------------------------------------------------
+def _cell_ray(*extra):
+    """The first cell's ray of the arrangement of a - b, ``extra`` rows added to the cell (a corrupted cell)."""
+    cells = fixpoint._Cells(["a", "b"], [Mono.of(a=1, b=-1)])
+    cells.more()
+    cells._rows_of[cells.signs[0]] = [*cells._rows_of[cells.signs[0]], *extra]
+    return cells.ray(0)
+
+
+def _stream_solve(term):
+    """x's least fixed point of max(1, ``term``), through the stream solves' memo."""
+    with fixpoint.memoized():
+        return fixpoint._stream_solve({"x": mono_max([ONE, term])}, {})
+
+
+STREAM = L.symbol(L.STREAM)
+MEASURED = L.Measured("rms", STREAM, L.const(1.0))
+
+
+def _stack(exit: L.Measured):
+    return _recurrence(L.Stack("s", Mono.of(depth=1), 4, MEASURED, exit, frozenset(), {"size": "s_size"}))
+
+
+SOLVES = {
+    "tensor_engine.fixpoint:_Cells.ray": guards(_cell_ray, (), [
+        (((Fraction(1), Fraction(1)), Fraction(-1), False),), (((Fraction(-1), Fraction(1)), Fraction(0), True),)],
+        RuntimeError),
+    "tensor_engine.fixpoint:_stream_solve": guards(_stream_solve, (Mono.of(width=1),),
+                                                   [(Mono.of(x=1, width=1),)], fixpoint.Diverges),
+    "tensor_engine.lipschitz_growth:_affine": guards(_affine, (STREAM * L.const(2.0) + L.const(1.0),),
+                                                     [(STREAM * STREAM,)], _NotDerived),
+    "tensor_engine.lipschitz_growth:_recurrence": guards(_stack, (MEASURED,), [
+        (L.Measured("max", STREAM, L.const(1.0)),),
+        (L.Measured("rms", STREAM, L.const(1.0), sources={L.LAYER: STREAM}),)], _NotDerived),
+}
+
+
+# ---- the solver: its memo, sweeps, probes and the derivation --------------------------------------------------------
+def _conflict(find):
+    return solve.Infeasible("planted", "width", find).conflict
+
+
+def _memo_axis(rows, again: bool):
+    """`_solve_axis_unlogged` of ``rows`` in a fresh memo; ``again``: a second time, the first's outcome remembered."""
+    token = solve._solve_memo.set({})
+    try:
+        if again:
+            with contextlib.suppress(solve.Infeasible):
+                solve._solve_axis_unlogged(rows, [A, B], [A], "width", {})
+        return solve._solve_axis_unlogged(rows, [A, B], [A], "width", {})
+    finally:
+        solve._solve_memo.reset(token)
+
+
+def _grow(state):
+    return {"x": state["x"] + Mono.of(width=1)}
+
+
+def _jump(run):
+    """`_jump` at step 1 of a sweep growing x by width each step, ``run`` the capped run's step."""
+    return solve._jump(run, _grow, {"x": Mono.of(width=1)}, {"x": Mono.of(width=2)}, 1, 10)
+
+
+@cache
+def _head():
+    """The head graph and its derivation under Adam."""
+    g = head()
+    return g, derive_for(g, ADAM)
+
+
+def _crossovers(given: bool):
+    """`_crossovers` of the head's sweep; ``given``: one at the derivation's forward scales, so no forward rule ran."""
+    g, d = _head()
+    ctx, fwd, _, _ = solve._sweep(g, d.scales, d.assumptions, d.evaluated_factors, forward=d.forward if given else None)
+    return solve._crossovers(g, ctx, d.assumptions, fwd)
+
+
+def _reach(misread: bool):
+    """`_reach` of the head along width, the unprobed re-run's rows given one the derivation lacks if ``misread``."""
+    real = solve._probed_rows
+
+    def probed(along, probe, *args):
+        rows, settled = real(along, probe, *args)
+        return (rows | {("forward", "planted"): Fraction(7)} if misread and probe is None else rows), settled
+    with mock.patch.object(solve, "_probed_rows", probed):
+        return solve._reach(_head()[1], "width")
+
+
+def _fixed_point(hop=None):
+    """`_fixed_point` of the head on the width ray, ``hop`` (if given) replacing `_hop`."""
+    with mock.patch.object(solve, "_hop", hop) if hop else contextlib.nullcontext():
+        return solve._fixed_point(provenance.along_ray(_head()[1], {"width": Fraction(1)}))
+
+
+@cache
+def _recorded(name: str):
+    """The first call's arguments of solve's ``name`` in the stack's derivation under Adam."""
+    return calls(solve, name, lambda: derive_for(prenorm_mlp_stack(), ADAM))[0][0]
+
+
+def _in_solve(call, patches):
+    """``call()`` with ``patches`` ((attribute, value) of solve) planted."""
+    with contextlib.ExitStack() as stack:
+        for attribute, value in patches:
+            stack.enter_context(mock.patch.object(solve, attribute, value))
+        return call()
+
+
+def _in_proof(name: str, *patches, proof: bool = True):
+    """Solve's ``name`` at its recorded arguments, ``patches`` planted, inside a swept ``proof`` (whose map the solve
+    does not certify)."""
+    with exponents.swept({"planted"}) if proof else contextlib.nullcontext():
+        return _in_solve(lambda: getattr(solve, name)(*_recorded(name)), patches)
+
+
+AT_ONCE, ONE_SWEEP = ("SOLVE_AFTER", 0), ("SOLVE_AFTER", 1)
+
+
+@cache
+def _uncertified_args():
+    """`derive_uncertified`'s arguments for the MLP under SGD, its steps sized at the init-scale gradient."""
+    return calls(solve, "derive_uncertified", lambda: derive_for(mlp(), SGD, Assumptions(gradient_scale="init")))[0][0]
+
+
+def _training_refused(real):
+    """`evaluate_resolved` refusing the training-scale gradient."""
+    def evaluate(graph, scales, assumptions, *args, **kwargs):
+        if assumptions.gradient_scale == GradientScale.TRAINING:
+            raise DerivationError("planted: the training-scale gradient is not derived")
+        return real(graph, scales, assumptions, *args, **kwargs)
+    return evaluate
+
+
+def _uncertified(*patches):
+    return _in_solve(lambda: solve.derive_uncertified(*_uncertified_args()), patches)
+
+
+SOLVER = {
+    "tensor_engine.solve:Infeasible.conflict": guards(_conflict, (lambda: solve.Conflict(("planted",)),), [
+        (raiser(solve.CertificateValidationError("a planted witness fails")),)], solve.CertificateValidationError),
+    "tensor_engine.solve:_solve_axis_unlogged": guards(_memo_axis, (BOX, False), [(EMPTY, False), (EMPTY, True)],
+                                                       solve.Infeasible),
+    "tensor_engine.solve:_jump": guards(_jump, (lambda state: (_grow(state),),), [(lambda state: (state,),)],
+                                        RuntimeError),
+    "tensor_engine.solve:_crossovers": guards(_crossovers, (False,), [(True,)], RuntimeError),
+    "tensor_engine.solve:_reach": guards(_reach, (False,), [(True,)], RuntimeError),
+    "tensor_engine.solve:_fixed_point": guards(_fixed_point, (), [(lambda along, start, ctx: (None, None, None),)],
+                                               RuntimeError),
+    "tensor_engine.solve:_backward": (
+        Plant(lambda: _in_proof("_backward", ("_backward_sweep", raiser(solve.ScaleTooComplex("planted"))),
+                                proof=False),
+              lambda: _in_proof("_backward", proof=False), raises=solve.ScaleTooComplex),
+        Plant(lambda: _in_proof("_backward", AT_ONCE), lambda: _in_proof("_backward", AT_ONCE, proof=False),
+              raises=NotUniform)),
+    "tensor_engine.solve:_sweep_changes.<locals>.solved": Plant(
+        lambda: _in_proof("_sweep_changes", ONE_SWEEP), lambda: _in_proof("_sweep_changes", ONE_SWEEP, proof=False),
+        raises=NotUniform),
+    "tensor_engine.solve:derive_uncertified": guards(_uncertified, (), [
+        (("evaluate_resolved", _training_refused(solve.evaluate_resolved)),)], DerivationError),
+}
+
+
+# ---- built parts, the rule memo, onset sweeps, liveness, witnesses, rendering ----------------------------------------
+def _outgrown(budget):
+    raise solve.ScaleTooComplex(f"planted: {budget} monomials")
+
+
+def _coarsened(read):
+    return provenance._coarsened(read, lambda key, value: value, "whole", start=4)
+
+
+def _built_sweep():
+    """The first use's `built_sweep` in the MLP's built parts under Adam, nothing swept yet, and its first (key, scales)
+    (every `_coarsened` refused unrun, so each use is read at its bound)."""
+    found = []
+
+    def unrun(read, run, whole, start, refused):
+        found.append((run, read(start)))
+        raise solve.ScaleTooComplex("planted: not run")
+    with mock.patch.object(provenance, "_coarsened", unrun):
+        provenance.built_parts(_adam_mlp())
+    run, (key, scaled) = found[0]
+    return lambda *patches: _in_solve(lambda: run(key, scaled), patches)
+
+
+def _swept_twice():
+    """A sweep refused past the scale cap, then the same scales swept again: the first refusal raised."""
+    sweep = _built_sweep()
+    with contextlib.suppress(solve.ScaleTooComplex):
+        sweep(OUTGROWN)
+    return sweep()
+
+
+OUTGROWN = ("_sweep", raiser(solve.ScaleTooComplex("planted: past the scale cap")))
+
+
+def _replay(reading: bool):
+    """A computation's logs recorded outside `claim_reads`, replayed inside one if ``reading``."""
+    with claim_reads() if reading else contextlib.nullcontext():
+        return rule_memo.Logs((), None, frozenset()).replay()
+
+
+def _flipped(real):
+    """`_blocks` whose stream starts never repeat: one more block, every tensor's zero flag flipped."""
+    def blocks(graph, pzero, every_step=False):
+        found = real(graph, pzero, every_step)
+        zero, copies = found[-1]
+        return [*found, ({t: not z for t, z in zero.items()}, copies)]
+    return blocks
+
+
+def _invariant_layers(blocks=None):
+    with mock.patch.object(onset, "_blocks", blocks(onset._blocks)) if blocks else contextlib.nullcontext():
+        return onset.invariant_layers(prenorm_mlp_stack())
+
+
+def _forward_sweep(rule):
+    return onset.forward_sweep(mlp(), rule, lambda name: False, lambda value, previous, op, ops: value)
+
+
+def _concats(kind: str) -> Graph:
+    """Concatenations fixing c = a + b ("clean"), and also c = a + a ("conflict": b is not a's size), or c = a + d and
+    d = a + c ("cycle")."""
+    g = Graph()
+    a, b, c, d = g.dim("a"), g.dim("b"), g.dim("c"), g.dim("d")
+    x = g.input("x", (a,), encoding="dense")
+    if kind == "cycle":
+        g.loss(g.concat([x, g.input("w", (d,), encoding="dense")], (c,), "cd"))
+        g.loss(g.concat([x, g.input("v", (c,), encoding="dense")], (d,), "dc"))
+        return g
+    g.loss(g.concat([x, g.input("y", (b,), encoding="dense")], (c,), "ab"))
+    if kind == "conflict":
+        g.loss(g.concat([x, x], (c,), "aa"))
+    return g
+
+
+def _witnesses(dual=None):
+    """`witnesses` of the MLP under Adam, ``dual`` replacing every preferred dual."""
+    with mock.patch.object(nondegeneracy, "_preferred_dual", dual) if dual else contextlib.nullcontext():
+        return nondegeneracy.witnesses(lambda: derive_for(mlp(), ADAM))
+
+
+@cache
+def _adam_mlp():
+    return derive_for(mlp(), ADAM)
+
+
+REST = {
+    "tensor_engine.provenance:_coarsened": guards(_coarsened, (lambda budget: ("key", budget),), [(_outgrown,)],
+                                                  solve.ScaleTooComplex),
+    "tensor_engine.provenance:built_parts.<locals>.built_sweep": (
+        Plant(lambda: _built_sweep()(OUTGROWN), lambda: _built_sweep()(), raises=solve.ScaleTooComplex),
+        Plant(_swept_twice, lambda: _built_sweep()(), raises=solve.ScaleTooComplex)),
+    "tensor_engine.rule_memo:Logs.replay": guards(_replay, (False,), [(True,)], RuntimeError),
+    "tensor_engine.rule_memo:_exact": guards(rule_memo._exact, (("planted", 1),), [
+        (("planted", ["a list"]),), (solve.Conflict(["planted"]),), (["planted"],)], rule_memo._Unkeyable),
+    "tensor_engine.onset:forward_sweep": guards(_forward_sweep, (lambda op, flags: False,), [
+        (lambda op, flags: not flags.get(op.output.name, False),)], RuntimeError),
+    "tensor_engine.onset:invariant_layers.<locals>.compute": guards(_invariant_layers, (), [(_flipped,)],
+                                                                    RuntimeError),
+    "tensor_engine.liveness:executed": guards(lambda kind: liveness.executed(_concats(kind), {"b": 3}), ("clean",), [
+        ("conflict",), ("cycle",)], liveness.Unexecuted),
+    "tensor_engine.nondegeneracy:witnesses": guards(_witnesses, (), [(lambda *args: {},)], RuntimeError),
+    "tensor_engine.parameterization:_rendered": guards(
+        lambda optimizer, radius=DecayRadius.UPDATE, run=None, training=None: _rendered(
+            _adam_mlp(), optimizer, MultiplierFree(), training, radius, run), (ADAM,), [
+            (Chain(Elementwise(), "adam with coupled l2", gradient_coupled_l2=True),),
+            (ADAM, DecayRadius.INIT, DecayRun(1e-2, 0.1, 40)),
+            (ADAM, DecayRadius.UPDATE, DecayRun(1e-2, 0.1, 40), ranged(Mono.of(tokens="-1/2")))]),
+}
+
+
+# ---- reshape selections ----------------------------------------------------------------------------------------------
+def _numel(dims) -> int:
+    return math.prod(d.base_size for d in dims)
+
+
+def _selection(uses):
+    return SimpleNamespace(ctx=SimpleNamespace(size=lambda d: d.base_size, numel=_numel), uses_of=lambda stat: uses)
+
+
+SELECTION = _selection(Uses(np.eye(4), np.zeros((4, 4))))
+SELECT_A = {"select": {0: (0, 0.5)}}
+
+
+def _kept(attrs, after=(DA, DB), layout=None):
+    return RESHAPE._kept_features(reshape_op(attrs, (DA, DB), after, layout), SELECTION)
+
+
+def _first_step(attrs, after=(DA, DB), positions=4, uses=SELECTION):
+    return RESHAPE.first_step(reshape_op(attrs, (DA, DB), after), [Stat(1.0, positions=positions)], None, uses)
+
+
+def _backward(attrs, after, gradient):
+    return _first_step(attrs, after).backward(gradient)
+
+
+RESHAPE_PLANTS = {
+    "tensor_engine.primitives.reshape:Reshape._kept_features": guards(_kept, (SELECT_A, (DB,)), [
+        ({"physical_index": (0, 0)},), (SELECT_A, (DB,), ("batch", DB, DA)), ({}, (DA,)), (SELECT_A,)],
+        UnsupportedFirstStepError),
+    "tensor_engine.primitives.reshape:Reshape.first_step": guards(_first_step, ({"position_index": (1, [0, 2])},), [
+        ({"position_index": (2, 0)},), ({"position_index": (1, np.array([True, False, True, False]))},),
+        ({"position_index": (1, 0)}, (DA, DB), None),
+        ({"position_index": (1, 0)}, (DA, DB), 4, _selection(Uses(np.zeros((4, 4)), np.zeros((4, 4)))))],
+        UnsupportedFirstStepError),
+    "tensor_engine.primitives.reshape:Reshape.first_step.<locals>.features": guards(
+        _backward, (SELECT_A, (DB,), Stat(1.0)), [
+            ({"order": (0, 1, 2, 3)}, (DA, DB), Stat(1.0, profile=np.ones(6))),
+            (SELECT_A, (DB,), Stat(1.0, score_rows=SimpleNamespace()))], UnsupportedFirstStepError),
+}
+
+
+# ---- the structural interpreter, the series' shape kernels and Taylor coefficients -----------------------------------
+def _destroyed(library):
+    library._destroy()
+    return library
+
+
+def _shape_kernels(*patches):
+    with contextlib.ExitStack() as stack:
+        for owner, name, value in patches:
+            stack.enter_context(mock.patch.object(owner, name, value))
+        return _destroyed(series._register_shape_kernels())
+
+
+def _coefficients(fn):
+    correction = (Fraction(-1), 0, torch.ones(2, dtype=torch.float64), {}, Families(), Origin.ALGEBRAIC)
+    return series._directional_coefficients(fn, [torch.ones(2, dtype=torch.float64)], [correction], [1], ["smooth"],
+                                            1, "planted")
+
+
+def _guarded(read):
+    """``read`` of a varying tensor under the interpreter and its autograd guard."""
+    ip = structural._Interpreter()
+    x = torch.ones(2, dtype=torch.float64)
+    ip.set(x, torch.ones(2, dtype=torch.bool))
+    with structural._Guard(ip, True), ip:
+        return read(x)
+
+
+ADD = torch.ops.aten.add.Tensor
+INTERPRETED = {
+    "tensor_engine.structural:_Guard.__torch_function__": guards(_guarded, (lambda x: x * 2,), [
+        (lambda x: x.sum().item(),)], structural.Refused),
+    "tensor_engine.structural:_Interpreter.__torch_dispatch__": guards(vjp, (product,), [
+        (lambda xs, w: xs[0] * torch.nonzero(xs[1]).sum(),),
+        (lambda xs, w: torch.nested.as_nested_tensor([xs[0], xs[1]]).to_padded_tensor(0.0)[0],),
+        (lambda xs, w: xs[0] * torch.ops.aten.is_same_size(xs[0], xs[1]),)], structural.Refused),
+    "tensor_engine.structural:_storage": guards(structural._storage, (torch.zeros(2),), [
+        (torch.zeros(2).to_sparse(),)], structural.Refused),
+    "tensor_engine.tp.series:base_points": guards(lambda exponent: base_points(
+        [Series.of(torch.ones(2), exponent)], [None]), (0,), [(1,)], Saturated),
+    "tensor_engine.tp.series:_register_shape_kernels": guards(_shape_kernels, (), [
+        ((ADD, "py_kernels", {}),), ((series, "_shape_kernel", raiser(RuntimeError("planted: a kernel not made"))),)],
+        RuntimeError),
+    "tensor_engine.tp.series:_directional_coefficients": guards(_coefficients, (lambda x: x * x,), [
+        (lambda x: torch.as_tensor(x.numpy()),)], RuntimeError),
+}
+
+
+# ---- validate: held top-k selections, lead entries, the eps margin ---------------------------------------------------
+def _passes(*counts):
+    """A `HeldSelection` making ``counts`` top-k selections in successive passes, each pass rewound."""
+    held = V.HeldSelection()
+    for count in counts:
+        for _ in range(count):
+            held.mask(lambda: torch.ones(2, dtype=torch.bool))
+        held.rewind()
+    return held
+
+
+@cache
+def _leaf():
+    """`_lead_entries`' leaf counter for an input laid out (batch * its first axis, a)."""
+    g = Graph()
+    x = g.input("x", (g.dim("a", base_size=2),), encoding="dense")
+    x.layout = (("mul", "batch", ("input", "x", 0)), x.dims[0])
+    found = {}
+    with mock.patch("tensor_engine.graph.count_value", lambda axis, leaf: found.setdefault("leaf", leaf) and 1):
+        V._lead_entries(g, x, 2, 3)
+    return found["leaf"]
+
+
+def _smallest_ratio(plain: bool, x0):
+    """The eps margin of the stack's renormalised residual, or of a ``plain`` one (which states none), at ``x0``."""
+    op = next(op for op in prenorm_mlp_stack().ops if op.kind == "residual") if plain else stack_ops()[0]
+    return V._smallest_ratio(op, [([x0, torch.randn(2, 4)], torch.tensor(0.1), SimpleNamespace(factor=lambda op: 0.5))])
+
+
+VALIDATE = {
+    "tensor_engine.validate:HeldSelection.mask": guards(_passes, (1, 1), [(1, 2)], RuntimeError),
+    "tensor_engine.validate:HeldSelection.rewind": guards(_passes, (1, 1), [(1, 0)], RuntimeError),
+    "tensor_engine.validate:_lead_entries.<locals>.leaf": guards(lambda atom: _leaf()(atom), ("batch",), [
+        (("input", "x", 0),)], V._Uncounted),
+    "tensor_engine.validate:_smallest_ratio": guards(_smallest_ratio, (False, torch.randn(2, 4)), [
+        (True, torch.randn(2, 4)), (False, torch.full((2, 4), math.inf))],
+        (AssertionError, FloatingPointError)),
+}
+
+PLANTS = {**EXPONENTS, **HELPERS, **SOLVES, **SOLVER, **REST, **RESHAPE_PLANTS, **INTERPRETED, **VALIDATE}

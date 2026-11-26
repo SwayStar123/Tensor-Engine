@@ -10,6 +10,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from tensor_engine import ADAM, derive_for, parameterize, roles
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import UNIT_BASE_RATIOS
 from tensor_engine.errors import DerivationError, FirstStepRefused
 from tensor_engine.frontend import (_concrete_stack_members, _load_check_buffers, _load_check_parameters, _record,
@@ -73,7 +74,8 @@ def _module(traced, d, rules, case):
     stated = traced.init_(model, rules, scale)
     traced.apply_multipliers(model, rules, scale, d.factors, derivation=d, seq_len=seq_len)
     model.double()
-    groups = traced.param_groups(model, rules, scale, LR, EPS, base_betas=BETAS, base_weight_decay=DECAY)
+    groups = traced.param_groups(model, rules, scale, LR, EPS, base_betas=BETAS, base_weight_decay=DECAY,
+                                 reference=traced.bases)
     return model, torch.optim.AdamW(groups), stated
 
 
@@ -186,7 +188,7 @@ class _ActivationOut(nn.Module):
 @pytest.mark.parametrize("build, message", [(_SkipActivation, "ties or pins the slot"),
                                             (_ActivationOut, "returned or loss tensor")])
 def test_an_op_constant_that_does_not_move_exactly_is_refused(build, message):
-    traced = trace(build, lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"})
+    traced = trace(build, lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"}, objective=CROSS_ENTROPY)
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM, UnitInit())
     with pytest.raises(DerivationError, match=message):

@@ -213,7 +213,7 @@ def _first_steps(model, first_seed=0, perturbed=(), seeds=STEP_SEEDS, only=()) -
     the groups stepped (default all)."""
     from tests.slope_null import alone, evaluated
     r = _release(model, perturbed)
-    graph, d = r.traced.graph, r.derivation    # release_derivation: todo O22 (#418's declared P_eff at this shape)
+    graph, d = r.traced.graph, r.derivation    # release_derivation: todo O25 (#418's declared P_eff at this shape)
     batch, seq = r.example(None)[0].shape
     groups = [g for g in _stepped(r) if not only or g in only]
     assert [g for g in groups if r.rules[g].lr is None] == [], "a group the derivation steps has no rendered lr"
@@ -275,8 +275,9 @@ def _first_steps(model, first_seed=0, perturbed=(), seeds=STEP_SEEDS, only=()) -
         one_sided = bounds(e, e, "width", ADAM)
         for t, f in slopes.items():
             key = ("delta", t)
-            check = compared(key, e.delta[t], f, seeds, "width", WIDTH_RATIOS, rows=[key], unsound=unsound,
-                             crossed=crossed, bound=one_sided.get(key), stated=e.stated)
+            check = compared(key, e.delta[t], f, seeds, "width", WIDTH_RATIOS,
+                             violated=[v.issue for v in unsound.get(key, ())], crossings=crossed.get(key, []),
+                             bound=one_sided.get(key), stated=e.stated)
             checks["width", "delta", f"{g} -> {t}"] = replace(check, name=f"{g} -> {t}")
     if only:        # a part's level is its caller's (`_missed`)
         return checks
