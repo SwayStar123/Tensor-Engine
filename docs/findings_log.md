@@ -3,6 +3,28 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-26 — Quickstart trip-ups: stock torch optimizers run engine-specific rules silently; five refusals still name no remedy
+
+A new-user audit of the library path (trace → `derive_for` → `parameterize` → `param_groups` → `EngineOptimizer`).
+Refusals that now say what to do (`tests/test_quickstart_errors.py`): `widths` not a pair or given with `axes`, an
+objective passed by name, a scale passed as a number, a `Traced` or a torch optimizer where a graph or descriptor goes,
+`format_table(derivation)`, a library loss inside the module, a hand-written `-inf` score mask. Open, ranked:
+- **Engine-specific rules through a stock optimizer.** `param_groups` without `optimizer=` returns lr / eps / betas for
+  Muon, SOAP, Shampoo or SGD rules; `torch.optim.AdamW(groups)` then runs Adam at Muon's lrs with no warning (README
+  sections 2-3 use AdamW). Codegen refuses this case (`Rule.plain_step`); `param_groups` should too.
+- **Mismatched optimizers accepted**: SGD rules with `param_groups(optimizer=ADAM)`; an Adam derivation rendered by
+  `parameterize(d, SGD)`. A `Derivation` does not record its optimizer.
+- **`reference` missing an axis of `scale`** (depth): "missing scaling axis 'depth'" does not say to add it to
+  `reference`.
+- **`widths=(4, 4)`** traces; setup at another width then refuses with "build the model at the scale you pass".
+- **A builder not taking the width first** fails inside torch with a shape mismatch.
+- **`__all__`** holds about 25 names nothing imports from the package root and the README never mentions (the
+  cross-architecture dataclasses, `Decay*`, `Depth*`, `LoadedRules`, `Finding`, `ParamResult`, `MemoryClass`,
+  `Optimizer`, `Transform`, `Wrapper`, five presets reachable through `PRESETS`), internal-sounding names
+  (`NO_JOINT_DRIFT_DIFFUSION_SCALING`, `ManifoldPer`, `ManifoldStep`, `BufferFamily`, `RunCoherence`), and confusing
+  pairs (`ADEMAMIX` / `AdEMAMix`, `SHAMPOO` / `SHAMPOO2`, `derive` / `derive_for`). The quickstart prints 18 stated
+  assumptions of several hundred characters each.
+
 ## 2026-11-25 — Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses
 
 The random-architecture fuzzer's (#464, master 36fae2e) buckets with residual streams, post-norm or stacks, adjudicated

@@ -366,6 +366,7 @@ class SkewBatchRegime(Choice):
 
 
 class EpsilonResponse(Choice):
+    """`TrainingScale.epsilon_response`: eps co-scaled with what it is added to, fixed and dominant, or open."""
     CO_SCALED = "co_scaled"
     FIXED_DOMINANT = "fixed_dominant"
     UNDETERMINED = "undetermined"
