@@ -11,8 +11,9 @@ callables (their key functions too); its decorators are such calls or names; a c
   its name too; a changed dunder or annotated attribute changes the class's name;
 - a difference in the parts with effects, in the order of the common units or in the `__future__` features is a change
   *with effects* of the module;
-- a change in what the module imports, or in what order, binds the moved submodules on their packages and records
-  the moved modules with effects (`Index.loud`, lazy packages' exports included) for the per-test load-order check.
+- a change in what the module imports, or in what order, records the moved modules with effects (`Index.loud`, lazy
+  packages' exports included) and the moved submodules (an attribute of their package) for the per-test load-order
+  check.
 A change flows through the top-level code of every module (`flow`): a unit reading a changed name (a class body's own
 names are attributes) changes what it binds, and its module with effects when it is not binding-only.
 
@@ -497,12 +498,11 @@ def changes(old_index: Index, new_index: Index, rel: str, delta: Delta):
     common = set(before) & set(after)
     moved = set(before) ^ set(after) | (common if [m for m in before if m in common] != [
         m for m in after if m in common] else set())
-    if loud := {found for name in moved for index in (old_index, new_index) for found in index.loud(name)}:
+    loud = {found for name in moved for index in (old_index, new_index) for found in index.loud(name)}
+    loud |= {index.modules[name] for name in moved for index in (old_index, new_index)    # bound on its package
+             if name in index.modules and name.rpartition(".")[0] in index.modules}
+    if loud:
         delta.loads[rel] = loud
-    for name in moved:     # an import binds a submodule on its package
-        package, _, sub = name.rpartition(".")
-        if package in new_index.modules and name in new_index.modules | old_index.modules:
-            delta.names.add(f"{new_index.modules[package]}:{sub}")
     if future(old) != future(new):
         delta.effects.add(rel)
 

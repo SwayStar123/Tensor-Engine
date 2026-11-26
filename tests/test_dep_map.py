@@ -514,12 +514,12 @@ LAZY = {"pkg/__init__.py": "_EXPORTS = {'eff': ('B',)}\n\n\ndef __getattr__(name
      "from pkg.eff import B as register\n\n\nclass C:\n    y = 2\n    x = register(y)\n", ("effects", {"m.py"})),
     ("import torch.nn as nn\n\n\nclass B(nn.Module):\n    forward = 1\n",
      "import torch.nn as nn\n\n\nclass B(nn.Module):\n    forward = 2\n", ("names", {"m.py:B"})),
-    ("X = 1\n", "import pkg.sub\n\nX = 1\n", ("names", {"pkg/__init__.py:sub", "m.py:pkg"})),
+    ("X = 1\n", "import pkg.sub\n\nX = 1\n", ("loads", {"m.py": {"pkg/sub.py"}})),
     ("X = 1\n", "from __future__ import annotations\n\nX = 1\n", ("effects", {"m.py"})),
     ("from pkg import sub\n", "from pkg import sub, B\n", ("loads", {"m.py": {"pkg/eff.py"}})),
     ("def f():\n    return 1\n", "def f():\n    return 1\n\n\ndef g():\n    return 2\n", ("names", {"m.py:g"})),
 ], ids=["class-body-names-are-attributes", "class-body-effect-reads-a-changed-attribute", "base-outside-the-repository",
-        "submodule-bound-on-its-package", "future-feature", "lazy-export-loads-its-module", "added-function"])
+        "submodule-loaded-and-bound-on-its-package", "future-feature", "lazy-export-loads-its-module", "added-function"])
 def test_the_name_rule_changes_what_a_change_reaches(old, new, expected):
     kind, value = expected
     found = getattr(delta({**LAZY, "m.py": old}, {**LAZY, "m.py": new}), kind)

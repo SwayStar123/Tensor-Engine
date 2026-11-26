@@ -39,7 +39,8 @@ audit event (C readers such as mmap or safetensors) and the stats of `os.scandir
 not depend on line numbers of code it does not read as text, nor on a path's times, owner or permissions but the
 executable bit; the checkout is reached by its own path; code outside the repository reads a module's globals only
 through the module object, and a plain class's attributes only through the recorded builtins, by their protocol
-(dunders) or as `__doc__`, which only `__doc__` / `getdoc` / `cleandoc` read; module-level operators, attribute reads
+(dunders) or as `__doc__`, which only `__doc__` / `getdoc` / `cleandoc` read, and `dataclasses` building a class
+reads only the annotations' names; module-level operators, attribute reads
 (but a lazy package's), hashing and formatting act only on their operands; creating a class with bases outside the
 repository runs no code of its own beyond building the class; the order of a cycle's modules does not change what a
 binding-only unit binds; a python child's finalizers after its `atexit` handlers read
@@ -52,6 +53,8 @@ import builtins
 import collections
 import concurrent.futures
 import contextlib
+import dataclasses
+import dis
 import functools
 import gzip
 import hashlib
@@ -98,6 +101,8 @@ EVERYTHING = frozenset({  # test-select: paths compared, not run
 FORMAT = 2     # the records' format (part of `environment`: a map of another format selects everything)
 MAX_BEHIND = 20     # first-parent commits from a map's commit to HEAD beyond which `map_select` selects everything
 STAT = os.stat     # unrecorded
+DATACLASS_BUILD = dataclasses._process_class.__code__
+STAR = bytes([dis.opmap["CALL_INTRINSIC_1"], 2])     # `from M import *` (INTRINSIC_IMPORT_STAR)
 MACHINERY = tuple(str(Path(module.__file__).parent) + os.sep for module in (pytest, pluggy, _pytest))
 OWN = "tools/dep_map.py"
 TEST_FILE = re.compile(r"tests/test_\w+\.py")
@@ -264,14 +269,14 @@ class Recorder:
         class Watched(types.ModuleType):
             def __getattribute__(self, name):
                 if recorder.recording and (file := recorder.file(read(self, "__dict__").get("__file__"))) and (
-                        name != "__dict__" or not sys._getframe(1).f_code.co_filename.startswith("<frozen ")):
+                        name != "__dict__" or not import_time(sys._getframe(1))):
                     recorder.found["globals"].add(f"{file}:{'*' if name == '__dict__' else name}")
                 return read(self, name)
         return Watched
 
     def owned(self, value) -> bool:
         """Whether ``value`` is a class or an instance of one the repository defines (or derives from)."""
-        cls = value if isinstance(value, type) else type(value)
+        cls = value if issubclass(type(value), type) else type(value)     # (`isinstance` reads `__class__`)
         if cls not in self.owners:
             self.owners[cls] = any(self.file(getattr(sys.modules.get(c.__module__), "__file__", None))
                                    not in (None, OWN) for c in cls.__mro__)
@@ -282,9 +287,12 @@ class Recorder:
         one: `__dict__`)."""
         @functools.wraps(original)
         def call(value, name, *args):
-            if self.recording and isinstance(name, str) and not isinstance(value, types.ModuleType) and \
+            if self.recording and type(name) is str and not issubclass(type(value), types.ModuleType) and \
                     self.owned(value):
-                self.found["wholesale" if name == "__dict__" else "attrs"].add("attrs" if name == "__dict__" else name)
+                if name != "__dict__":
+                    self.found["attrs"].add(name)
+                elif not dataclass_building():
+                    self.found["wholesale"].add("attrs")
             return original(value, name, *args)
         return call
 
@@ -297,7 +305,8 @@ class Recorder:
                 frame = sys._getframe(1)
                 names = dict(frame.f_locals) if frame.f_code.co_flags & inspect.CO_OPTIMIZED else frame.f_locals
                 return names if original.__name__ == "vars" else sorted(names)
-            if self.recording and not isinstance(args[0], types.ModuleType) and self.owned(args[0]):
+            if self.recording and not issubclass(type(args[0]), types.ModuleType) and self.owned(args[0]) and \
+                    not dataclass_building():
                 self.found["wholesale"].add("attrs")
             return original(*args)
         return call
@@ -595,6 +604,24 @@ def index(root: Path, read=None) -> dep_map_names.Index:
     files = [path.relative_to(root).as_posix() for package in test_select.PACKAGES  # test-select: parsed, not run
              for path in (root / package).rglob("*.py")]
     return dep_map_names.Index(files, read or (lambda rel: (root / rel).read_text(encoding="utf-8")))
+
+
+def import_time(frame) -> bool:
+    """Whether a module's `__dict__` read by ``frame`` is the import system's, a star import's (`dep_map_names.flow`
+    reads it) or `dataclasses`'."""
+    code = frame.f_code
+    return code.co_filename.startswith("<frozen ") or code.co_code[frame.f_lasti:frame.f_lasti + 2] == STAR or \
+        dataclass_building()
+
+
+def dataclass_building() -> bool:
+    """Whether `dataclasses` is building a class (it reads its module's and the class's `__dict__` for annotations)."""
+    frame = sys._getframe(2)
+    while frame is not None:
+        if frame.f_code is DATACLASS_BUILD:
+            return True
+        frame = frame.f_back
+    return False
 
 
 def test_files(root: Path = ROOT) -> list[str]:
