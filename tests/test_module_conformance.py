@@ -1034,6 +1034,18 @@ def test_the_module_loss_cotangent_is_the_derivation_seed(roles, shape):
     assert not torch.equal(first, other) and not torch.equal(first, reseeded)
 
 
+@pytest.mark.parametrize("seed", [4, 5])
+def test_two_returned_values_read_unrelated_cotangents(seed):
+    """Values 0 and 1 of a seed (keys one bit apart at an even seed) share no entries, not even with the first index's
+    low bit flipped: each correlation is a unit Gaussian's over sqrt(n) (once, a permuted copy at correlation 1)."""
+    torch.manual_seed(seed)
+    first, second = (_cotangent((4096, 8), ("batch", "pos"), index) for index in (0, 1))
+    flipped = first[torch.arange(4096) ^ 1]
+    n = first.numel()
+    for other in (first, flipped):
+        assert abs(torch.corrcoef(torch.stack((other.flatten(), second.flatten())))[0, 1].item()) <= Z / math.sqrt(n)
+
+
 def test_the_module_loss_cotangent_reads_one_value_per_entry_at_every_size():
     """Common random numbers across the ratios: before centring (no single feature axis), a smaller size's cotangent is
     the leading block of a larger one's along every axis, and its entries are standard Gaussians."""
