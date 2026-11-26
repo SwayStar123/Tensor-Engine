@@ -39,6 +39,7 @@ from experiments.hf_transfer import (BETAS, COLORS, EPS, LOG2_STEP, MARKERS, SEE
                                      seed_shift_line, seed_shifts, spawn_pool, transfer_indices, transfer_table,
                                      tree_hash, tuned_row, verdict_text, width_role, write_atomic)
 from tensor_engine import DerivationError, format_table
+from tensor_engine.parameterization import factor_branches
 
 AXES = tuple(BASES)                         # a condition is the tuple of these four values, in this order
 WIDTH_AXES = (0, 1)                         # indices of the width axes in a condition
@@ -256,6 +257,7 @@ REPORT_SECTIONS = ("Traced axes (base values)", "Base init (the seeded trace's i
 class Derived(NamedTuple):
     rules: dict
     factors: dict
+    branches: dict                          # each factor's crossovers (`factor_branches`): a worker checks it by them
     report: str                             # engine.txt: what the sweep rests on
     refused: Refused = {}                   # refused.json: the protocol's conditions the engine refuses (`refusals`)
 
@@ -263,6 +265,7 @@ class Derived(NamedTuple):
 class Setup(NamedTuple):
     traced: object                          # the seeded trace (identical in every process)
     factors: dict
+    branches: dict
     rules: dict
 
 
@@ -286,7 +289,8 @@ def derive_engine(p: Protocol) -> Derived:
     engine that refuses its setup at the proxy."""
     traced, derivation, rules = hdit_engine(engine_bases(p))
     check_adamw_executable(rules)
-    refused = refusals(p, Setup(traced, derivation.factors, rules))
+    branches = factor_branches(derivation)
+    refused = refusals(p, Setup(traced, derivation.factors, branches, rules))
     stated = "\n".join(f"- {item}" for item in derivation.stated)
     coupled = "\n".join(f"- {name}: {how.text()}" for name, how in derivation.coupled.items()) or "-"
     unchecked = "\n".join(f"- {note.text()}" for note in derivation.joint_optimality_unchecked) or "-"
@@ -295,7 +299,7 @@ def derive_engine(p: Protocol) -> Derived:
     axes = ", ".join(f"{axis} {value}" for axis, value in traced.bases.items())
     bodies = (axes, init, stated, coupled, unchecked, factors, format_table(rules))
     report = "\n\n".join(f"{header}\n{body}" for header, body in zip(REPORT_SECTIONS, bodies)) + "\n"
-    return Derived(rules, derivation.factors, report, refused)
+    return Derived(rules, derivation.factors, branches, report, refused)
 
 
 def refusals(p: Protocol, setup: Setup) -> Refused:
@@ -366,12 +370,12 @@ def untraced(p: Protocol, traced, cond: tuple) -> list[str]:
 def engine_groups(p: Protocol, setup: Setup, net: nn.Module, cond: tuple, lr: float) -> list[dict]:
     """The rules' init, multipliers and AdamW groups at `cond` (on the CPU, where setup checks the forward), then
     `net` moved to `p.device`; 1-D tensors do not decay (the matched policy)."""
-    traced, factors, rules = setup
+    traced, factors, branches, rules = setup
     scale = {axis: v for axis, v in zip(AXES, cond) if axis in traced.bases}
     if moved := untraced(p, traced, cond):
         raise ValueError(f"the engine did not trace {moved}, which differ from the proxy in {cond}")
     traced.init_(net, rules, scale)
-    traced.apply_multipliers(net, rules, scale, factors=factors)
+    traced.apply_multipliers(net, rules, scale, factors=factors, branches=branches)
     proxy = {axis: v for axis, v in zip(AXES, p.proxy) if axis in traced.bases}     # where the base lr is tuned
     groups = traced.param_groups(net, rules, scale, lr, base_eps=EPS, base_weight_decay=WEIGHT_DECAY, base_betas=BETAS,
                                  reference=proxy)
@@ -474,7 +478,7 @@ def evaluate(net: nn.Module, chunks: list) -> float:
     return sum(float(loss_fn(net(*inputs), eps)) * len(eps) for inputs, eps in chunks) / sum(len(e) for _, e in chunks)
 
 
-def train(p: Protocol, point: Point, root: str, rules: dict, factors: dict) -> dict:
+def train(p: Protocol, point: Point, root: str, rules: dict, factors: dict, branches: dict) -> dict:
     """One run: p.steps of the arm's AdamW, then val and test loss (None if non-finite).
 
     `diverged`: the training or val loss went non-finite; a non-finite test loss alone does not void val.
@@ -482,7 +486,7 @@ def train(p: Protocol, point: Point, root: str, rules: dict, factors: dict) -> d
     torch.set_float32_matmul_precision(p.matmul)
     data = load_data(root, p.val_images, p.test_images, p.device)
     start = time.time()
-    setup = Setup(trace_engine(p), factors, rules) if point.arm == "engine" else None
+    setup = Setup(trace_engine(p), factors, branches, rules) if point.arm == "engine" else None
     net, optimizer = make_arm(p, point.arm, point.cond, point.k * LOG2_STEP, point.seed, setup)
     peaks = [g["lr"] for g in optimizer.param_groups]
     val, test, blew_up = None, None, False
@@ -517,10 +521,10 @@ def run_key(point: Point) -> tuple:
 
 def execute_job(job) -> tuple:
     """One job on a worker; refuses to run if the worker's `tensor_engine` files are not the driver's (`tree`)."""
-    p, root, rules, factors, out, point, tree = job
+    p, root, rules, factors, branches, out, point, tree = job
     if tree_hash() != tree:
         raise RuntimeError(f"worker's tensor_engine tree {tree_hash()} is not the driver's {tree}")
-    record = train(p, point, root, rules, factors)
+    record = train(p, point, root, rules, factors, branches)
     write_atomic(run_path(Path(out), point), json.dumps(record))
     return point, record
 
@@ -601,7 +605,7 @@ def execute(pool, p: Protocol, out, root, derived: Derived) -> None:
     runs = load_runs(out, p)
     tree = tree_hash()
     check_trees(runs, tree)
-    job = lambda point: (p, str(root), derived.rules, derived.factors, str(out), point, tree)  # noqa: E731
+    job = lambda point: (p, str(root), derived.rules, derived.factors, derived.branches, str(out), point, tree)  # noqa: E731
     drive(pool, runs, lambda: phase_points("proxy", runs, p, refused), execute_job, job, "proxy grid", run_key)
     budget = write_budget(out, runs, p)
     drive(pool, runs, lambda: phase_points("sweeps", runs, p, refused, budget), execute_job, job, "sweeps", run_key)

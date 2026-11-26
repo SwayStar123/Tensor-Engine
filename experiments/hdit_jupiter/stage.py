@@ -235,7 +235,7 @@ def smoke(root, data, python: str) -> dict:
     for name, p in parity.items():
         prepare(p, root / name, derived)
         lines += task_lines(p, root / name, data, [parity_points()], python)
-    prepare(REQUEUE, root / "requeue", ht.Derived({}, {}, "no engine arm\n"))
+    prepare(REQUEUE, root / "requeue", ht.Derived({}, {}, {}, "no engine arm\n"))
     requeue = task_lines(REQUEUE, root / "requeue", data, [requeue_points()], python)
     (root / "hdit-smoke.tasks").write_text("\n".join(lines) + "\n")
     (root / "hdit-requeue.tasks").write_text("\n".join(requeue) + "\n")

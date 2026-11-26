@@ -12,6 +12,7 @@ import pytest
 import torch
 from torch import nn
 
+from tensor_engine.parameterization import factor_branches
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, LION, SGD, derive, derive_for, parameterize, roles, torch_ops
 from tensor_engine.assumptions import CHECKS, FLOOR_SIDES, Rung, floor_attained
@@ -1537,7 +1538,7 @@ def test_the_release_application_path_refuses_a_target_past_a_rules_branch(monke
         arms.make_groups(cfg, arms.construct(cfg), info)
     with pytest.raises(DerivationError, match=f"{name} at ratios"):
         traced.apply_multipliers(arms.construct(cfg), edited, arms.target_scale(cfg), factors=derivation.factors,
-                                 derivation=derivation, seq_len=cfg.seq)
+                                 branches=factor_branches(derivation), derivation=derivation, seq_len=cfg.seq)
 
 
 class _Premised(nn.Module):
@@ -1786,9 +1787,9 @@ def test_a_derived_factor_past_a_crossover_is_refused():
     g.loss(g.linear(g.scale(g.norm(h, "norm", eps=1e-1), None, "free"), d_out, "W_out"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     assert "free" in d.factors
-    require_factor_branch(d, ["free"], {"width": 2})
+    require_factor_branch(factor_branches(d), ["free"], {"width": 2})
     with pytest.raises(DerivationError, match="free: "):
-        require_factor_branch(d, ["free"], {"width": 100})
+        require_factor_branch(factor_branches(d), ["free"], {"width": 100})
 
 
 def test_an_unbounded_branch_end_exports_as_strict_json():

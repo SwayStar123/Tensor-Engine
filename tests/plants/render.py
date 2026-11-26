@@ -18,7 +18,7 @@ from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.frontend import multiplier, trace
 from tensor_engine.model_zoo.models import mlp, slow_stream
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, refusal, unit_rules
+from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches, refusal, unit_rules
 from tensor_engine.rules_data import LINKS, _load_verification, base_gains
 from tensor_engine.sde import TrainingScale, horizon_bound_record
 from tensor_engine.torch_bridge import param_groups
@@ -145,7 +145,7 @@ def _alias_generated(factor_premises: tuple = ()):
     premises["blocks.1.fc.weight"] += factor_premises
     return generate(traced, _AliasMarked(8, 2), rules, {"width": 8, "depth": 2}, 1e-3, 1e-8, factors=d.factors,
                     premises=premises, numeric_scales=d.numeric_scales, base_betas=(0.9, 0.99), reference=traced.bases,
-                    derivation=d)
+                    branches=factor_branches(d), derivation=d)
 
 
 GENERATE_FAULTS = (

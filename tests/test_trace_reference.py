@@ -15,7 +15,7 @@ from tensor_engine.errors import OpenBranchConstants
 from tensor_engine.exponents import ONE, Envelope, mono_max, mono_min, moved
 from tensor_engine import frontend
 from tensor_engine.frontend import multiplier
-from tensor_engine.parameterization import UnitInit
+from tensor_engine.parameterization import UnitInit, factor_branches
 
 # (outer, inner) = merge's (fan-in, fan-out): A a first trace, B the tuning proxy, C the target
 A, B, C = {"outer": 16, "inner": 16}, {"outer": 16, "inner": 256}, {"outer": 256, "inner": 256}
@@ -146,10 +146,10 @@ def test_derived_factors_move_from_the_traced_build(monkeypatch):
     monkeypatch.setattr(frontend, "_MULTIPLIERS", {})
     traced, d = _traced(**A)
     apart = {"merged": mono_max([Mono.of(outer=1), Mono.of(inner=1)]), "split_out": ONE}
-    traced.set_multipliers(apart, {"outer": 32, "inner": 32}, d)
+    traced.set_multipliers(apart, {"outer": 32, "inner": 32}, factor_branches(d))
     assert frontend._MULTIPLIERS["merged"] == pytest.approx(2)
     with pytest.raises(OpenBranchConstants, match="merged"):
-        traced.set_multipliers(apart, B, d)
+        traced.set_multipliers(apart, B, factor_branches(d))
 
 
 def test_generate_renders_groups_from_a_reference_off_the_trace():
@@ -159,7 +159,7 @@ def test_generate_renders_groups_from_a_reference_off_the_trace():
     rules = parameterize(d, ADAM)
     code = generate(traced, Hourglass(64, 64), rules, {"width": 64}, 3e-3, 1e-8, reference={"width": 32},
                     premises=coefficient_premises(d), numeric_scales=d.numeric_scales, base_betas=BETAS,
-                    factors=d.factors, derivation=d)
+                    factors=d.factors, branches=factor_branches(d), derivation=d)
     assert {g["name"]: g["lr"] for g in code.groups}["W_a.weight"] == pytest.approx(1.5e-3, rel=1e-12)
     init = {name: value for name, _, value in code.init}
     assert rules["W_a.weight"].init_std == Mono.of(width="-1/2")

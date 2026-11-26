@@ -30,7 +30,7 @@ from tensor_engine.exponents import ONE
 from tensor_engine.frontend import original_parameter_name
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.parameterization import Status
+from tensor_engine.parameterization import Status, factor_branches
 from tensor_engine.roles import stream_contacts
 from tensor_engine.rules import ParamScales
 from tensor_engine.sde import parameter_exposures
@@ -89,7 +89,7 @@ def initialize(cfg, model):
     if cfg.nested_init:
         nest_(cfg, model, info)
     with reference_executors(model):
-        traced.apply_multipliers(model, rules, scale, factors=derivation.factors, derivation=derivation,
+        traced.apply_multipliers(model, rules, scale, factors=derivation.factors, branches=factor_branches(derivation), derivation=derivation,
                                  seq_len=cfg.seq)
     return info
 

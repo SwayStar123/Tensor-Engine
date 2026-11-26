@@ -66,7 +66,7 @@ def landscape_train(test_shift=0.0, diverge=(), sp_flat_below=False, engine_widt
     `seed_shift[arm]` moves seed s's optimum by (s-2) * shift."""
     seed_shift = seed_shift or {}
 
-    def train(p, point, root, rules, factors):
+    def train(p, point, root, rules, factors, branches):
         wo, wm, lo, lm = octaves(point.cond)
         width, depth = max(wo, wm, key=abs), max(lo, lm, key=abs)
         if sp_flat_below and width < 0:
@@ -99,7 +99,7 @@ def anchor_noise(train, amount=0.01):
     return noisy
 
 
-SYNTHETIC = ht.Derived({}, {}, "synthetic engine report\n")
+SYNTHETIC = ht.Derived({}, {}, {}, "synthetic engine report\n")
 
 
 def synthetic_cifar(root):

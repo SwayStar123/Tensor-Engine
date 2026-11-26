@@ -2085,7 +2085,9 @@ def test_an_in_block_reads_lower_bound_holds_only_on_a_measurement_pooling_its_c
     high = float(d.forward["read_attn0"].get("depth")) + 0.5
     noise = np.random.default_rng(0).standard_normal((len(ratios), 8))
     data = {r: {key: tuple(r ** high * (1 + 0.01 * noise[i]))} for i, r in enumerate(ratios)}
-    executed = validate.Executed(tuple(np.log(ratios)), None, True, varying=frozenset({key} if pooled else ()))
+    floored = validate._floored(d.graph)        # the synthetic rows stand for runs on every divisor's branch
+    executed = validate.Executed(tuple(np.log(ratios)), None, True, varying=frozenset({key} if pooled else ()),
+                                 on_branch=floored, above_eps=floored)
     [check] = validate.compare(d.graph, d, "depth", ratios, data, executed=executed)
     assert (check.side == LOWER) is pooled
     assert (check.failure(0.1, 0.05) is None) is pooled

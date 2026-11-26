@@ -12,7 +12,7 @@ from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
 from tensor_engine.measurable import EVERY, rows
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.parameterization import STEP_FIELDS, require_branch, require_factor_branch
+from tensor_engine.parameterization import STEP_FIELDS, factor_branches, require_branch, require_factor_branch
 from tensor_engine.primitives.base import floor_certificate, other_eps
 from tensor_engine.validate import ShippedModel, floor_branch, upstream_floor_rows
 from tests import test_norm_eps_dominance as eps
@@ -140,7 +140,7 @@ PLANTS = {
     "tensor_engine.parameterization:require_branch": guards(
         lambda width: require_branch(_ended(), {"width": width}, STEP_FIELDS), (64,), [(128,)], raises=DerivationError),
     "tensor_engine.parameterization:require_factor_branch": guards(
-        lambda width: require_factor_branch(_free(), ["free"], {"width": width}), (2,), [(100,)],
+        lambda width: require_factor_branch(factor_branches(_free()), ["free"], {"width": width}), (2,), [(100,)],
         raises=DerivationError),
     "tensor_engine.validate:floor_branch": Plant(lambda: _branch(1e3), _branch),
     "tensor_engine.validate:upstream_floor_rows": Plant(lambda: _upstream(1e-5), lambda: _upstream(1.0)),

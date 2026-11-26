@@ -33,7 +33,7 @@ from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack, topk_moe
 from tensor_engine.model_zoo.torch_models import MLP
 from tensor_engine.norm_ball import NormBall
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.parameterization import UnitInit
+from tensor_engine.parameterization import UnitInit, factor_branches
 from tensor_engine.primitives.attend import ATTEND_DEGREE, Attend, attend_output_correlation, mean_cosine
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.softmax import row_law
@@ -771,7 +771,7 @@ def _marked():
 
 def _set_multipliers(missing: bool):
     traced, d = _marked()
-    return traced.set_multipliers({} if missing else d.factors, SCALE, d)
+    return traced.set_multipliers({} if missing else d.factors, SCALE, factor_branches(d))
 
 
 class _Apart(dict):

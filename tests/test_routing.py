@@ -44,7 +44,7 @@ from tensor_engine.calculus import RANK_READING, Assignment, Chain, Elementwise,
 from tensor_engine.capture import ROW_SPACE_SHARE
 from tensor_engine.claims import SELECTED_RMS, SPENT_LEVEL
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
-from tensor_engine.parameterization import Status, UnitInit, parameterize
+from tensor_engine.parameterization import Status, UnitInit, factor_branches, parameterize
 from tensor_engine.sde import TrainingScale, Undetermined, parameter_exposures, parameter_schedules
 from tensor_engine.assumptions import attained_change_uncancelled
 from tensor_engine.graph import Count, Reduction
@@ -1699,7 +1699,7 @@ def _never_selected_rows(model_class, opt):
         traced.init_(model, rendered, scale)
         groups = traced.param_groups(model, rendered, scale, base_lr=1e-2, base_eps=1e-8, base_betas=route_flips.BETAS,
                                      optimizer=opt, reference=traced.bases)
-        traced.apply_multipliers(model, rendered, scale, factors=d.factors, derivation=d)
+        traced.apply_multipliers(model, rendered, scale, factors=d.factors, branches=factor_branches(d), derivation=d)
         optimizer = EngineOptimizer(groups)
         x, y = torch.randn(1, 1, route_flips.INPUTS), torch.randint(0, route_flips.CLASSES, (1, 1))
         w0, selected = route_flips.router_weight(model).detach().clone(), set()

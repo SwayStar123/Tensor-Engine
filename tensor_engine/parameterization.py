@@ -169,13 +169,22 @@ def past_crossovers(d: Derivation, name: str) -> tuple[PastCrossover, ...]:
     return _past(d, rows | {("delta", t.name): STEP_FIELDS for t in uses} | {("param", name): STEP_FIELDS})
 
 
-def require_factor_branch(d: Derivation, names, ratios: Mapping[str, float],
+def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...]]:
+    """Per derived factor (`Derivation.factors`), the floored divisors' crossovers on the forward rows it feeds: what
+    applying it is checked against (`require_factor_branch`), carried as data beside the factors as
+    `Rule.past_crossover` is beside a rule."""
+    return {name: _past(d, {("forward", t.name): ("factor",) for t in _downstream(d, [d.graph.tensors[name]])})
+            for name in d.factors}
+
+
+def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...]], names, ratios: Mapping[str, float],
                           confirmed: frozenset[str] = frozenset()) -> None:
-    """Refuse applying derived factors ``names`` (`Derivation.factors`) at ``ratios`` where a build there may lie off
-    the branch of a floored divisor on a forward row they feed (``confirmed``: as `require_branch`)."""
-    off = [f"{name}: {p}" for name in names
-           for p in _past(d, {("forward", t.name): ("factor",) for t in _downstream(d, [d.graph.tensors[name]])})
-           if p.excludes(ratios, confirmed)]
+    """Refuse applying derived factors ``names`` at ``ratios`` where a build there may lie off the branch of a floored
+    divisor on a forward row they feed (``branches``: their derivation's `factor_branches`; ``confirmed``: as
+    `require_branch`)."""
+    if unknown := [name for name in names if name not in branches]:
+        raise ValueError(f"derived factors {unknown} have no branches: pass their derivation's `factor_branches`")
+    off = [f"{name}: {p}" for name in names for p in branches[name] if p.excludes(ratios, confirmed)]
     if off:
         raise DerivationError(f"derived factors at ratios {dict(ratios)}: {'; '.join(off)}")
 

@@ -45,6 +45,7 @@ from experiments import verdicts
 from experiments.reporting import quadratic_vertex
 from experiments.tinystories import path as default_shard
 from experiments.tinystories import splits, windows
+from tensor_engine.parameterization import factor_branches
 from tensor_engine import ADAM, Undetermined, derive_for, format_table, parameterize, trace
 
 MODELS = ("llama", "vit")
@@ -605,7 +606,7 @@ def _engine_groups(p: Protocol, arm: str, net: nn.Module, setup: tuple, scale: d
                    role_lr: dict | None) -> list[dict]:
     traced, derivation, rules = setup
     traced.init_(net, rules, scale)
-    traced.apply_multipliers(net, rules, scale, factors=derivation.factors, derivation=derivation)
+    traced.apply_multipliers(net, rules, scale, factors=derivation.factors, branches=factor_branches(derivation), derivation=derivation)
     groups = traced.param_groups(net, rules, scale, lr, base_eps=EPS, base_weight_decay=WEIGHT_DECAY,
                                  base_betas=BETAS, reference=dict(zip(("width", "depth"), p.proxy)))    # tuned there
     for group in groups:

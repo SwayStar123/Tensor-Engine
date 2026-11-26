@@ -64,7 +64,7 @@ from .liveness import Liveness, Unexecuted, executed, liveness
 from .onset import (changed_alone, gradient_tracked, init_reading, invariant_layers, null_blocks, onset,
                     zero_init_params)
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input, member_share, param_geometry
-from .parameterization import Gauge, MultiplierFree, parameterize
+from .parameterization import Gauge, MultiplierFree, factor_branches, parameterize
 from .primitives import of
 from .primitives.base import branch_stated, floor_bound, floored_sources, other_eps, weights_logits
 from .primitives.softmax import plain_rows
@@ -2017,7 +2017,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 if unread is None:
                     # no first step: the first step's rank, rank one included, is in its scales (`_first_gain`); the
                     # use counts the lifts rest on are checked for every class in `measure` (`rank_one_lifts`)
-                    m, own_bound, own_crossed = own_bounded(derived, name, axis, ratios, None, scales, step=step)
+                    m, own_bound, own_crossed = own_bounded(derived, name, axis, ratios, None, scales, step=step,
+                                                             executed=executed)
                     if first_step is not None:
                         own_crossed += first_step_crossings(derived, name, first_step, axis, ratios)
             except UNSOLVED as error:
@@ -2118,12 +2119,14 @@ def own_change(d: Derivation, name: str, axis: str, uses, scales: Mapping | None
 
 
 def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step, scales: Mapping | None = None, *,
-                step: int = 1) -> tuple:
+                step: int = 1, executed: "Executed | None" = None) -> tuple:
     """(`own_change` at ``name``'s uses read at ``scales``, the `Bound` it carries along ``axis``, the own reading's
-    crossovers of optimizer step ``step`` its uses cross over ``ratios``): no bound where a use leading it is
-    two-sided, else the leading uses' bounds (`bounds`: unattained claims, depth sums, a first step's rank-one lift)
-    merged; opposite sides refuse (`bounds._merged`)."""
+    crossovers of optimizer step ``step`` its uses cross over ``ratios``, read with ``executed``'s evidence
+    (`_evidenced`): the reading re-derives its crossovers): no bound where a use leading it is two-sided, else the
+    leading uses' bounds (`bounds`: unattained claims, depth sums, a first step's rank-one lift) merged; opposite sides
+    refuse (`bounds._merged`)."""
     e = _own_reading(d, name, axis, scales)
+    e = e if executed is None else _evidenced(e, executed)
     rows = {op.output.name: e.delta[op.output.name] for op in param_uses(d.graph, name)
             if e.delta.get(op.output.name) is not None}
     m = mono_max(list(rows.values()))
@@ -2499,9 +2502,11 @@ def _initialised(model, example: Callable, traced, d: Derivation, rules, scale: 
                  init_law: InitLaw | str, seq_len: int | None = None) -> tuple:
     """The user's ``model`` at ``scale`` initialised by ``rules`` with its multipliers set (a unit gauge's at
     ``seq_len``, `Traced.apply_multipliers`), and its example inputs."""
-    traced.set_multipliers(d.factors, scale, d)
+    branches = factor_branches(d)
+    traced.set_multipliers(d.factors, scale, branches)
     traced.init_(model, rules, scale, init_law=init_law)
-    traced.apply_multipliers(model, rules, scale, d.factors, derivation=d, seq_len=seq_len, init_law=init_law)
+    traced.apply_multipliers(model, rules, scale, d.factors, branches=branches, derivation=d, seq_len=seq_len,
+                             init_law=init_law)
     return model, tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
 
 

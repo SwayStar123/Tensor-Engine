@@ -211,15 +211,15 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
              *, reference: Mapping[str, float], base_betas: tuple[float, float],
              numeric_scales: Mapping[tuple[str, str], tuple[Mono, str]], base_steps: float | None = None,
              init_law: InitLaw | str = InitLaw.GAUSSIAN,
-             premises: Mapping[str, tuple[Stated, ...]], derivation=None, seq_len: int | None = None,
-             confirmed: frozenset[str] = frozenset()) -> Generated:
+             premises: Mapping[str, tuple[Stated, ...]], branches=None, derivation=None,
+             seq_len: int | None = None, confirmed: frozenset[str] = frozenset()) -> Generated:
     """Render a traced model's initialization, multipliers, numeric constants, and optimizer groups at one shape.
 
     ``numeric_scales`` must be the corresponding derivation's complete mapping; unsupported transforms are rejected.
     ``reference``, ``base_betas``: as `Traced.param_groups`'s; ``init_law``: as `Traced.init_`'s. ``premises``: the
     derivation's `parameterization.coefficient_premises` (or `rules_data.LoadedRules.premises`), read for every
-    coefficient rendered. ``derivation``: the one ``factors`` come from (their crossovers, `require_factor_branch`);
-    with ``seq_len``, for a unit gauge's rules, what its op constants are computed from
+    coefficient rendered. ``branches``: ``factors``' derivation's `parameterization.factor_branches`, checked at
+    ``scale`` (`require_factor_branch`). ``derivation`` with ``seq_len``, for a unit gauge's rules, what its op constants are computed from
     (`Traced.parameter_multipliers`). ``confirmed``: as `parameterization.require_branch` reads it at ``scale``.
     """
     unsupported = [name for name, rule in rules.items() if rule.lr is not None and not rule.plain_step]
@@ -243,9 +243,9 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     if unknown := [name for name in factors if name not in markers and name not in modules]:
         raise ValueError(f"derived factors {unknown} name no module of the model: codegen applies factors to modules")
     if factors:
-        if derivation is None:
-            raise ValueError("derived factors are checked against the derivation's crossovers: pass derivation=")
-        require_factor_branch(derivation, list(factors), ratios, confirmed)
+        if branches is None:
+            raise ValueError("derived factors are checked against their crossovers: pass branches=factor_branches(d)")
+        require_factor_branch(branches, list(factors), ratios, confirmed)
     multipliers = {name: moved(factors[name], ratios, name) for name in markers}
     free = {name: moved(factor, ratios, name) for name, factor in factors.items() if name not in markers}
 

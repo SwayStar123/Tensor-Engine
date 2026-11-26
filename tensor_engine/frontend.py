@@ -1247,12 +1247,13 @@ class Traced:
 
     def apply_multipliers(self, model: nn.Module, rules: Mapping[str, Rule],
                           scale: Mapping[str, float],
-                          factors: Mapping[str, Mono | Envelope] | None = None, *, derivation=None,
+                          factors: Mapping[str, Mono | Envelope] | None = None, *, branches=None, derivation=None,
                           seq_len: int | None = None, init_law: InitLaw | str = InitLaw.GAUSSIAN,
                           confirmed: frozenset[str] = frozenset()) -> list:
         """Apply gauge multipliers to every parameter use and derived ``free`` module factors (``scale``: the one the
-        model is built at); a unit gauge's rules need the ``derivation``, the ``seq_len`` its op constants are
-        computed at and the ``init_law`` given to `init_` (not checked: another law's own-row constants differ).
+        model is built at); free factors need ``branches`` (their derivation's `parameterization.factor_branches`), a
+        unit gauge's rules the ``derivation``, the ``seq_len`` its op constants are computed at and the ``init_law``
+        given to `init_` (not checked: another law's own-row constants differ).
 
         Parameterizations retain the unscaled parameter as the optimizer's leaf, so autograd includes the
         multiplier in both the forward pass and its gradient. Registering each named use also handles tied weights.
@@ -1286,18 +1287,19 @@ class Traced:
         free = {name: moved(factors[name], ratios, name) for name in free_names}
 
         if free_names:
-            if derivation is None:
-                raise ValueError("derived factors are checked against the derivation's crossovers: pass derivation=")
-            require_factor_branch(derivation, free_names, ratios, confirmed)
+            if branches is None:
+                raise ValueError("derived factors are checked against their crossovers: pass "
+                                 "branches=factor_branches(d)")
+            require_factor_branch(branches, free_names, ratios, confirmed)
         # Validation above is deliberately atomic: no bad late parameter or factor may leave a half-modified model.
         for module, attribute, value in registrations:
             parametrize.register_parametrization(module, attribute, _Scale(value))
         return [modules[name].register_forward_hook(_FactorHook(value)) for name, value in free.items()]
 
-    def set_multipliers(self, factors: Mapping[str, Mono | Envelope], scale: Mapping[str, float], derivation,
+    def set_multipliers(self, factors: Mapping[str, Mono | Envelope], scale: Mapping[str, float], branches,
                         confirmed: frozenset[str] = frozenset()) -> None:
-        """Set derived multipliers (from `multiplier(x, name)` markers) at an absolute target scale; ``derivation``:
-        the one ``factors`` come from, whose crossovers they are checked against (`require_factor_branch`, with
+        """Set derived multipliers (from `multiplier(x, name)` markers) at an absolute target scale; ``branches``:
+        their derivation's `parameterization.factor_branches`, checked (`require_factor_branch`, with
         ``confirmed``)."""
         reached = self.reached.tensors
         missing = [name for name in self.multiplier_names if name in reached and name not in factors]
@@ -1305,7 +1307,7 @@ class Traced:
             raise ValueError(f"derived factors are missing marker multipliers: {missing}")
         names = [name for name in self.multiplier_names if name in factors]
         ratios = self.ratios(scale, set())
-        require_factor_branch(derivation, names, ratios, confirmed)
+        require_factor_branch(branches, names, ratios, confirmed)
         set_multiplier_values({name: moved(factors[name], ratios, name) for name in names})
 
 
