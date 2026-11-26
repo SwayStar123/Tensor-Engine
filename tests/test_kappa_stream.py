@@ -137,14 +137,11 @@ def test_a_streams_first_step_reports_each_strata_weight_and_contribution():
 def test_a_partition_left_uncovered_refuses_the_limit_and_the_executed_step(monkeypatch):
     """At two replicas the walk's cells merge into one bin both replicas hold, and the limit computes (unbounded at
     two replicas, by its own error, not refused). Kept unmerged (its strata include weights near 4e-7 and 7e-5), some
-    go uncovered; even with the weights' error radius taken as 1, far above that weight, no neighbour's mean stands
-    in for them: the limit's first step and the executed comparator refuse, naming the uncovered weight
-    (`strata.uncovered`)."""
+    go uncovered and no neighbour's mean stands in for them: the limit's first step and the executed comparator
+    refuse, naming the uncovered weight (`strata.uncovered`)."""
     probe = {**PROBE, "run": kappa.Run(eps=0.0), "data": WALK}
     (found,) = first_steps(_model(_lookup_net(), ADAM, BASE), ADAM, **probe, replicas=2, groups={"unembed"}).values()
     assert isinstance(found, kappa.Unbounded) and (found.estimate.strata[:, 0] > 0).sum() == 1, found
-    weights = strata.weights
-    monkeypatch.setattr(strata, "weights", lambda data, rows, seq_len: (weights(data, rows, seq_len)[0], 1.0))
     monkeypatch.setattr(strata, "bins", lambda weight, *_: (torch.arange(weight.size), weight, 1.0))
     (found,) = first_steps(_model(_lookup_net(), ADAM, BASE), ADAM, **probe, replicas=2, groups={"unembed"}).values()
     assert "fewer than 2 effective replicas" in found.reason, found

@@ -41,21 +41,21 @@ def enclosed(radius: float, replicas: int, positions: int, failure: float, corre
         f"{replicas} replicas, the estimate sum_B w_B m_B, and its standard error and O(1/N) ratio bias the "
         "delete-one-replica jackknife's (pseudo-values N theta - (N - 1) theta_(-r), their mean bias-corrected: the "
         f"correction moved a column by at most {correction:.2g} standard errors; the remainder is O(1/N^2), not "
-        f"bounded). A bin is covered when its effective replicas n_B^2 / sum_r n_rB^2 (by leverage) reach "
-        f"{CONTRIBUTORS}; with {positions} held positions per replica that holds wherever {needed(positions)} replicas "
+        "bounded; both asymptotic in the replicas holding each bin, uncalibrated near the floor). A bin is covered "
+        f"when its effective replicas n_B^2 / sum_r n_rB^2 (by leverage) reach {CONTRIBUTORS}, which makes its "
+        "spread defined, not calibrated; with {positions} held positions per replica that holds wherever {needed(positions)} replicas "
         "hold one. Before sampling, the cells merge into bins from these weights alone: while the lightest bin's "
         f"P(Bin(N, w_B - radius) < {needed(positions)}) is above {FAILURE:g} / (the cells of positive weight), it joins "
         "the bin of the nearest other cell of positive weight (same n_bg bin first). Each replica's first held "
         "position falls in B with probability w_B, independently (seeded pseudo-random) across replicas, so some bin "
-        f"goes uncovered with probability at most the sum of those tails, {failure:.2g}, and then the estimate refuses. "
-        "Any partition fixed before sampling keeps sum_B w_B E[row | B] = E[row]")
+        f"goes uncovered with probability at most the sum of those tails, {failure:.2g}, and then the estimate refuses: "
+        "it is read given coverage. Any partition fixed before sampling keeps sum_B w_B E[row | B] = E[row]")
 
 
 def uncovered(thin: float, failure: float) -> str:
     """Why a post-stratified estimate refuses: some bin of weight has too few effective replicas."""
     return (f"bins of weight {thin:.3g} had fewer than {CONTRIBUTORS} effective replicas (n_B^2 / sum_r n_rB^2), an "
-            f"event of probability at most {failure:.3g} (`bins`): their means carry no measured sampling spread, and "
-            "reading them at a neighbour's mean would shift the estimate by an unbounded w_B (mu_neighbour - mu_B)")
+            f"event of probability at most {failure:.3g} (`bins`): their means carry no measured sampling spread")
 
 
 def needed(positions: int) -> int:
@@ -302,13 +302,14 @@ def pseudo(rows: list[torch.Tensor], strata: list[torch.Tensor], weight: np.ndar
     if thin.any():
         raise LimitRefusal(uncovered(w[thin].sum().item(), failure))
     t_r = summed(rows)
+    t = t_r.sum(0)
     scale = w / n.clamp(min=1)                                      # theta's coefficient on a position of s
     rest = w / (n - n_r).clamp(min=1)                               # theta_(-r)'s, on another replica's
-    held = replicas * scale * t_r.sum(0).T                          # columns x strata: N w_s m_s
-    left = (rest[:, :, None] * (t_r.sum(0) - t_r)).sum(1)           # replicas x columns: theta_(-r)
-    found = held.sum(1) - (replicas - 1) * left
-    parts = (held - (replicas - 1) * (rest[:, :, None] * (t_r.sum(0) - t_r)).mean(0).T).T
-    bias = found.mean(0) - (scale[:, None] * t_r.sum(0)).sum(0)
+    held = replicas * scale[:, None] * t                            # strata x columns: N w_s m_s
+    left = rest[:, :, None] * (t - t_r)                             # replicas x strata x columns: theta_(-r)'s parts
+    found = held.sum(0) - (replicas - 1) * left.sum(1)
+    parts = held - (replicas - 1) * left.mean(0)
+    bias = found.mean(0) - held.sum(0) / replicas
     se = found.std(0) / math.sqrt(replicas)
     correction = (bias.abs() / se).nan_to_num(0.0, posinf=math.inf).max().item()
     bound = None
