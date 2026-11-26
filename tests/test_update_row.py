@@ -18,6 +18,7 @@ from tensor_engine.model_zoo.models import mlp, parallel_block
 from tensor_engine.solve import derive_for
 from tensor_engine.verification import Outcome
 from tensor_engine import validate
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.validate import (SMALL_SIZES, conformance, engine_slope, expected_quantities, first_scales,
                                     first_update, measured, module_conformance, own_change, param_uses)
@@ -363,7 +364,8 @@ def _full_moe():
     scores = g.act(g.linear(x, experts, "W_router"), "sigmoid", "scores")
     gate = g.act(g.grouped(x, experts, ff, "W_gate"), "silu", "gate")
     y = g.grouped(g.mul(gate, g.grouped(x, experts, ff, "W_up"), "glu"), experts, d, "W_down")
-    g.loss(g.linear(g.route(scores, y, experts, g.dim("topk", base_size=4), "routed"), vocab, "unembed"))
+    g.loss(g.linear(g.route(scores, y, experts, g.dim("topk", base_size=4), "routed"), vocab, "unembed"),
+           CROSS_ENTROPY)
     return g
 
 

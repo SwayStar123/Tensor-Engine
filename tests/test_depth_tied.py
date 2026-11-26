@@ -19,6 +19,7 @@ import pytest
 
 from tensor_engine.errors import DerivationError
 from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, roles, rules
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import Decision, GradientScale, NotMaximal
 from tensor_engine.solve import DerivationError, evaluate
 from tensor_engine.model_zoo import models as M
@@ -1025,7 +1026,7 @@ def _shared_parameter_stack(kind: str, tied: bool = True, frozen: tuple[str, ...
     if kind in ("conditioned", "scalar"):
         u = g.gain(u, "a", (d,) if kind == "conditioned" else ())
     h = g.residual(h, g.bias(u, "b") if kind == "bias" else g.gain(u, "s", (d,)), "res", scale=Mono.of(depth=-1))
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"), CROSS_ENTROPY)
     if tied:
         g.tie_depth(SHARED[kind])
     if kind == "scalar":
