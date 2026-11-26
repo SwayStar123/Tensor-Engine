@@ -115,7 +115,7 @@ def _eps_run(exponent: int):
     off by width^``exponent``."""
     _, d, rules = _mlp()
     rules = {**rules, NAME: replace(rules[NAME], eps=rules[NAME].eps + Mono.of(width=exponent))}
-    compared = V.gradient_reading(d, GradientScale.INIT)[0].params
+    compared = V.gradient_reading(d, GradientScale.INIT, True)[0].params
     slope = V.engine_slope(rules[NAME].multiplier + compared[NAME].grad, "width", DEFAULT_RATIOS)
     return V._eps_checks(d, rules, ADAM, "width", DEFAULT_RATIOS, [Check("param", NAME, slope, slope, 0.01, 8)],
                          compared)

@@ -53,9 +53,9 @@ def _mlp_fired(checks) -> bool:
 
 
 def _clean(allowance: float, graph):
-    """A clean reading of checks: every expected quantity of ``graph()`` measured, and `gate` neither failing nor
-    underpowered at ``allowance``."""
-    return lambda checks: (bool(checks) and measured(checks) == expected_quantities(graph())
+    """A clean reading of checks: every expected quantity of ``graph()`` measured (first-step rows included), and `gate`
+    neither failing nor underpowered at ``allowance``."""
+    return lambda checks: (bool(checks) and measured(checks) == expected_quantities(graph(), first_step=True)
                            and gate(checks, allowance) == ([], []))
 
 
@@ -108,16 +108,19 @@ BROKEN = ((_h0(lambda i, r, v: None if i == 0 else v), ValueError),             
           (_h0(lambda i, r, v: (float("nan"),) * len(v)), UnsupportedMeasurementError),
           (_h0(lambda i, r, v: (0.0,) * len(v)), ValueError),                        # an unpredicted zero RMS
           (_h0(lambda i, r, v: (0.0, *v[1:])), UnsupportedMeasurementError),         # one seed's zero: no log-slope
-          (lambda data: {r: {**found, ("grad", "ghost"): found[H0]} for r, found in data.items()}, ValueError))
+          (lambda data: {r: {**found, ("grad", "ghost"): found[H0]} for r, found in data.items()}, ValueError),
+          (lambda data: {r: {k: v for k, v in found.items() if k != ("damped", "W_in")}      # W_in's eps unmeasured
+                         for r, found in data.items()}, ValueError))
 LONE = _h0(lambda i, r, v: (v[0], *(0.0,) * (len(v) - 1)) if i == 0 else v)     # one nonzero seed: no jackknife
 
 
-def _fitted(edit=lambda data: data, measured=_mlp_measured, varying=frozenset()) -> list[Check]:
-    """`_checks` of ``measured``'s data through ``edit``, the rows ``varying`` read as pooling a varying copy count."""
+def _fitted(edit=lambda data: data, measured=_mlp_measured, varying=frozenset(), **executed_fields) -> list[Check]:
+    """`_checks` of ``measured``'s data through ``edit``, the rows ``varying`` read as pooling a varying copy count, its
+    `Executed` with ``executed_fields`` replaced."""
     d, rules, data, executed = measured()
     data = edit(data)
     return _checks(d.graph, d, rules, "width", tuple(data), data, GradientScale.TRAINING,
-                   replace(executed, varying=executed.varying | varying), step=1)
+                   replace(executed, varying=executed.varying | varying, **executed_fields), step=1)
 
 
 @contextmanager
@@ -338,7 +341,8 @@ PLANTS = {
         *(Plant(lambda edit=edit: _fitted(edit, _cheap), lambda: _fitted(measured=_cheap), raises=error)
           for edit, error in BROKEN),
         Plant(lambda: _fitted(LONE, _cheap, frozenset({H0})), lambda: _fitted(measured=_cheap),
-              raises=UnsupportedMeasurementError)),
+              raises=UnsupportedMeasurementError),
+        Plant(lambda: _fitted(measured=_cheap, optimizer=None), lambda: _fitted(measured=_cheap), raises=ValueError)),
     "tensor_engine.validate:_ModuleRecorder.check_reference": Plant(lambda: _sdpa_run(True), lambda: _sdpa_run(False),
                                                                     raises=AssertionError),
     "tensor_engine.validate:law_free": Plant(

@@ -47,9 +47,9 @@ from tensor_engine.tp.series import Series
 from tensor_engine.validate import UPPER, Check, Deviation, GradientPass, Use, UserModule, _ModuleRecorder
 from tests.first_step_mhc_cases import BASE as MHC_BASE, _predict as mhc_predict
 from tests.plants import Plant, guards
-from tests.plants.refusals_6 import mlp_derivation, routed_derivation
+from tests.plants.refusals_6 import mlp_derivation
 from tests.plants.validate import AT
-from tests.test_bounds_rank import FEEDS, _fed, _measured
+from tests.test_bounds_rank import AUTO_MUON, FEEDS, _fed, _measured
 from tests.test_crossovers import _coverage as coverage_crossover
 from tests.test_frontend_moe import TOKENS as MOE_TOKENS, _Selection as Selection, _trace as moe_trace
 from tests.test_kappa_radial import model as radial_model
@@ -169,6 +169,27 @@ def _tiny_measure(**kwargs):
     return V.measure(M.mlp(), ADAM, "width", (1,), MLP_BASE, {}, batch=1, seq=1, seeds=1, **kwargs)
 
 
+def _routed_measure():
+    """`measure` of a MoE block whose routed expert's rules read its count (auto-rank Muon): no one step shows it."""
+    from tensor_engine.primitives.route import moe_block
+    g = moe_block()
+    base = {name: dim.base_size or 16 for name, dim in g.dims.items()}
+    d = derive_for(V.at_measurement(g, base, {}, batch=2, seq=8), AUTO_MUON)
+    return V.measure(d.graph, AUTO_MUON, "width", (1, 2), base, {}, batch=2, seq=8, seeds=1, derivation=d)
+
+
+def _unfed(missed: bool):
+    """`measure` of a block whose first layer's tanh reads the untracked stream start (no gradient there); with
+    ``missed``, `unfed_first_layer` missing it, so its gradient is read at every layer."""
+    g = Graph()
+    n = g.dim("n", width=1, base_size=16)
+    h = g.stream(g.input("x", n, encoding="dense"), "stream", depth=Mono.of(depth=1))
+    h = g.residual(h, g.linear(g.act(h, "tanh", "a"), n, "B"), "res")
+    g.loss(g.linear(h, g.dim("out", base_size=8), "head"), CROSS_ENTROPY)
+    with mock.patch.object(V, "unfed_first_layer", lambda graph: frozenset()) if missed else contextlib.nullcontext():
+        return V.measure(g, ADAM, "width", (1, 2), {"n": 16, "out": 8}, {"stream": 2}, batch=1, seq=2, seeds=1)
+
+
 def _distinct(start: bool, recorded: int):
     """`_distinct_inputs` of W's input in the looped block of `test_bounds_rank._fed` (``start``: the stream, else the
     graph input c), ``recorded`` values recorded for its four executions, none for the block's output."""
@@ -234,13 +255,12 @@ VALIDATE = {
     "tensor_engine.validate:_structural_position": guards(
         lambda name, positions: V._structural_position(TRACED, positions, name), ("t", {"x": ("outside", 0)}),
         [("u", {}), ("t", {})], U),
-    "tensor_engine.validate:counted_uses": Plant(
-        lambda: V.counted_uses(routed_derivation(), ADAM, set(routed_derivation().params)),
-        lambda: V.counted_uses(mlp_derivation(), ADAM, {}), raises=U),
     "tensor_engine.validate:draw_inputs": guards(_drawn, (), [([2, 3],)], U),
     "tensor_engine.validate:measure": guards(lambda kw: _tiny_measure(**kw), ({},), [
         ({"step": 0},), ({"edit_rules": list},), ({"edit_rules": lambda rules: {}},)]) + (
-        Plant(lambda: _measured(_fed(FEEDS["untied ones gain"][0]), 4, 8), _tiny_measure, raises=U),),
+        Plant(lambda: _measured(_fed(FEEDS["untied ones gain"][0]), 4, 8), _tiny_measure, raises=U),
+        Plant(_routed_measure, _tiny_measure, raises=U),
+        Plant(lambda: _unfed(True), lambda: _unfed(False), raises=U)),
     "tensor_engine.validate:measure_first_step": guards(_first_step, (False,), [(True,)], U),
     "tensor_engine.validate:measure_noise": guards(_noise, ("mean",), [("first",)]),
     "tensor_engine.validate:measure_spectra.<locals>.eigenvalues": guards(_spectra, (False,), [(True,)], U),
