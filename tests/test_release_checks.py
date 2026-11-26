@@ -423,20 +423,20 @@ def _same_rules(checked: dict, released: dict) -> None:
     assert {name: replace(rule, shape=released[name].shape) for name, rule in checked.items()} == released
 
 
-@pytest.mark.slow       # three CPU-size derivations of DeepSeek-V4.1, one at 8 x 1024 positions
+@pytest.mark.slow       # four CPU-size derivations of DeepSeek-V4.1, up to 8 x 512 and 1 x 1024 positions
 def test_the_v41_rules_do_not_depend_on_the_traced_batch_and_sequence():
     """At the CPU sizes, V4.1's rules traced at the checks' batch, at 1 x V41_TRACE_SEQ (the release-size trace's,
-    `test_the_checked_rules_are_the_traced_release_rules`) and at the release arm's own (`release_models.trained`:
-    TRACE_BATCH x its training sequence, whose release-size trace exceeds the memory budget) agree but for shape
-    labels. Evidence for the release-size substitution, not a proof: the release width is traced at 1 x 512 only."""
-    shipped = trained(cpu=True)
+    `test_the_checked_rules_are_the_traced_release_rules`), at the release arm's own sequences (`release_models.trained`:
+    TRACE_BATCH) x V41_TRACE_SEQ and at 1 x its training sequence agree but for shape labels. Evidence for the
+    release-size substitution, not a proof: the release width is traced at 1 x 512 only, and the arm's TRACE_BATCH x
+    its training sequence exceeds the memory budget even at the CPU sizes, so batch and sequence move one at a time."""
+    shipped, arm = trained(cpu=True), trained()
     rules = []
     for sequences, seq in ((None, CPU_ARCH["deepseek"]["seq"]), (1, V41_TRACE_SEQ),
-                           (trained().reference.get("trace_seqs", arms.TRACE_BATCH), trained().seq)):
+                           (arm.reference.get("trace_seqs", arms.TRACE_BATCH), V41_TRACE_SEQ), (1, arm.seq)):
         reference = {**shipped.reference, **({} if sequences is None else {"trace_seqs": sequences})}
         rules.append(arms.derived(replace(shipped, seq=seq, reference=reference))[2])
         arms._cached_engine.cache_clear()
-    assert rules[1].keys() == rules[0].keys() == rules[2].keys()
     for other in rules[1:]:
         _same_rules(other, rules[0])
 
