@@ -402,9 +402,9 @@ def topology(cfg, world):
 
 def main(path):
     cfg = RunConfig.load(path)
-    if refusal := authorize(asdict(cfg), _root()):    # the config this run executes, before any side effect
-        raise SystemExit(f"no training: {refusal}")
     root = _root()
+    if refusal := authorize(asdict(cfg), root):    # the config this run executes, before any side effect
+        raise SystemExit(f"no training: {refusal}")
     run = root / "runs" / cfg.name
     if (run / "final.json").exists():    # killed while pruning: prune before topology or collectives
         if int(os.environ.get("RANK", "0")) == 0:

@@ -588,8 +588,11 @@ def look_points(walks, rows, stage, arch, arm, look, **coordinates):
         block = {lr for lr, _ in follow_points(rows, stage, arch, arm, **coordinates)}
         return {(lr, seed) for lr in block for seed in w_look_seeds(walks, rows, arch, look)}
     if (stage, arm) == ("P", "engine"):
-        walked = analyze.kappa_walk(rows, arch)
-        lrs = analyze.anchor(rows, arch, "engine")[0] if max(walked.due or 0, walked.last) >= look else []
+        try:
+            walked = analyze.kappa_walk(rows, arch)
+            lrs = analyze.anchor(rows, arch, "engine")[0] if max(walked.due or 0, walked.last) >= look else []
+        except ValueError:    # no anchor (seed 1's best an edge, a duplicate): κ registers nothing; gate 2.5 judges it
+            return set()
         return {(lr, seed) for lr in lrs for seed in kappa_seeds(look)}
     return set()
 
@@ -1068,13 +1071,16 @@ def phase_configs(variant, stage, phase, rows, archs=ARCHS):
                 if {r["log2_lr"] for r in first} != set(grid):
                     raise ValueError(f"{stage} {arch} {arm} {coordinates}: seed 1's grid is not all terminal")
                 points = {(lr, 1) for lr in extension_lrs(stage, arch, arm, first)}    # every point diverged: raises
+            elif phase == "seeds":
+                points = look_points(walks, rows, stage, arch, arm, 0, **coordinates)
+            elif stage == "W":    # a W look: no other stage's curve
+                points = look_points(walks, rows, stage, arch, arm, int(phase.removeprefix("w-seeds-")), **coordinates)
             else:
-                look = 0 if phase == "seeds" else int(phase.removeprefix("w-seeds-"))
-                points = look_points(walks, rows, stage, arch, arm, look, **coordinates)
+                continue
             configs += [{**template, "log2_lr": lr, "seed": seed, "name": ""} for lr, seed in sorted(points)]
     elif phase.startswith("kappa-seeds-"):    # P's Engine arm: look k's seeds at the seed-1 anchor, once k is reached
         look = int(phase.removeprefix("kappa-seeds-"))
-        for arch in ("llama", "deepseek"):
+        for arch in ("llama", "deepseek") if stage == "P" else ():
             for lr, seed in sorted(look_points({}, rows, "P", arch, "engine", look)):
                 configs.append(base_config(variant, "P", arch, "engine", *PROTOCOL["proxy"][arch], lr, seed))
     elif phase == "target":

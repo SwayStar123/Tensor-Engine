@@ -486,8 +486,8 @@ def landscapes(runs, variant):
     registered points only (`_required`): every required curve holds a terminal run at each registered seed-1 point (its
     extension included once the grid is in) and at each follow-up point its phases register (W / L / D / P: at every
     look reached, `sweep.registered_points`; T and the retuned transfer: their compared seeds at the best); the
-    single-lr exploratory curves hold their seeds. Stable: every required curve's seed-1 best is interior with finite neighbours, and its
-    seed-averaged curve (over the points read) has a finite interior minimum."""
+    single-lr exploratory curves hold their seeds. Stable: every required curve's seed-1 best is interior with finite
+    neighbours, and its seed-averaged curve (over the points read) has a finite interior minimum."""
     terminal = [row for row in runs if analyze.terminal(row)]
     try:
         counts = {arch: analyze.arch_seed_count(terminal, arch) for arch in ARCHS}

@@ -203,7 +203,7 @@ def _run_sbatch(cluster, tmp_path, script, args, **env):
 
 
 def _run_list(tmp_path, name="demo", **changes):
-    _, config = _tiny_config(tmp_path, name, **changes)    # a complete config: run.sbatch hands a finished run to the trainer
+    _, config = _tiny_config(tmp_path, name, **changes)    # complete: run.sbatch hands a finished run to the trainer
     task_list = tmp_path / "configs.list"
     task_list.write_text(f"{config.as_posix()}\n")
     return task_list, tmp_path / "root" / "runs" / name
@@ -1129,7 +1129,8 @@ def test_stage1a_trainers_run_the_topology_their_configs_name(stage1a_dry_run, m
     """pack.sbatch starts each stage1a trainer as one process on one node (no torchrun): every config it queues names
     that topology, so the trainer's check admits it."""
     _, task_file, _ = stage1a_dry_run
-    configs = [shlex.split(task)[-1] for task in task_file.read_text().splitlines() if "experiments.release.train" in task]
+    tasks = task_file.read_text().splitlines()
+    configs = [shlex.split(task)[-1] for task in tasks if "experiments.release.train" in task]
     assert configs
     monkeypatch.setenv("SLURM_JOB_NUM_NODES", "1")
     monkeypatch.delenv("LOCAL_WORLD_SIZE", raising=False)

@@ -2577,6 +2577,27 @@ def test_gate_25_reads_every_registered_w_look(tmp_path, planted, monkeypatch):
     assert _statuses(tmp_path)["2.5"][0] == "FAIL"
 
 
+def _no_anchor(rows, arch, arm):
+    raise ValueError("seed 1's best is a grid edge")
+
+
+def test_a_later_look_registers_only_on_its_own_stage_and_never_without_an_anchor(tmp_path, planted, monkeypatch):
+    """With both walks due at look 1: W's look registers nothing on P and κ's nothing on W; a P Engine curve with no
+    anchor registers no κ point, so its follow-ups stay the seeds phase's and gate 2.5 judges the curve, not waits."""
+    planted(tmp_path, _passing_small_run)
+    rows = collect_runs(tmp_path)
+    monkeypatch.setattr(analyze, "regret_walk", lambda rows, arch: analyze.RegretWalk("MISSING", 1, "due", None, None))
+    monkeypatch.setattr(analyze, "kappa_walk", lambda rows, arch: verdicts.Walk(None, None, 0, 0, 1, None))
+    assert {c["stage"] for c in sweep.phase_configs("small", "W", "w-seeds-1", rows)} == {"W"}
+    assert {c["stage"] for c in sweep.phase_configs("small", "P", "kappa-seeds-1", rows)} == {"P"}
+    assert sweep.phase_configs("small", "P", "w-seeds-1", rows) == []
+    assert sweep.phase_configs("small", "W", "kappa-seeds-1", rows) == []
+    seeds = sweep.look_points({}, rows, "P", "llama", "engine", 0)
+    assert sweep.registered_points(rows, "P", "llama", "engine") > seeds
+    monkeypatch.setattr(analyze, "anchor", _no_anchor)
+    assert sweep.registered_points(rows, "P", "llama", "engine") == seeds
+
+
 def test_tuned_sp_waits_for_every_registered_w_sp_follow_up(tmp_path, planted):
     """One registered W SP follow-up without an outcome (a crashed seed-2 run) leaves tuned SP's target grid
     undetermined: Llama's T registration (what authorize admits) loses every tuned SP run it held before."""
