@@ -1,0 +1,111 @@
+diff --git a/tests/file_memory.json b/tests/file_memory.json
+index f046a252c..86a7cd8e0 100644
+--- a/tests/file_memory.json
++++ b/tests/file_memory.json
+@@ -233,6 +233,7 @@
+  "tests/test_frontend_gather.py": 1.4,
+  "tests/test_frontend_init_law.py": 1.3,
+  "tests/test_frontend_moe.py": 1.6,
++ "tests/test_frontend_postnorm.py": 0.8,
+  "tests/test_frontend_reach.py": 1.6,
+  "tests/test_frontend_refusals.py": 1.6,
+  "tests/test_frontend_scan.py": 1.3,
+@@ -296,6 +297,7 @@
+  "tests/test_hf_pergroup.py": 1.4,
+  "tests/test_hf_transfer.py": 1.4,
+  "tests/test_hyper_depth_tied.py": 1.1,
++ "tests/test_identity_streams.py": 0.8,
+  "tests/test_import_root.py": 1.5,
+  "tests/test_imposed_scale.py": 1.3,
+  "tests/test_init.py": 1.5,
+@@ -461,6 +463,7 @@
+  "tests/test_release_tree.py": 1.6,
+  "tests/test_require_lean.py": 1.5,
+  "tests/test_reverse_audit.py": 1.5,
++ "tests/test_roundoff.py": 0.8,
+  "tests/test_route_flips.py": 1.6,
+  "tests/test_routed_product_rho.py": 1.9,
+  "tests/test_router_gradient_alignment.py": 1.0,
+@@ -521,6 +524,9 @@
+  "tests/test_storage_covariance.py": 1.3,
+  "tests/test_stream_fixed_point.py": 1.3,
+  "tests/test_stream_gradient_fixed_point.py": 1.0,
++ "tests/test_stream_map.py": 0.8,
++ "tests/test_stream_map_decay.py": 0.8,
++ "tests/test_stream_map_premises.py": 0.8,
+  "tests/test_stream_sweeps.py": 1.3,
+  "tests/test_streammix.py": 1.3,
+  "tests/test_structural.py": 1.0,
+diff --git a/tests/file_times.json b/tests/file_times.json
+index bbe59a697..9667eaa57 100644
+--- a/tests/file_times.json
++++ b/tests/file_times.json
+@@ -669,12 +669,6 @@
+  "tests/test_eps_cancelling_paths.py": {
+   "fast": 6.0
+  },
+- "tests/test_entrywise_cones.py": {
+-  "fast": 9.0
+- },
+- "tests/test_eps_cancelling_paths.py": {
+-  "fast": 6.0
+- },
+  "tests/test_eps_damped_onset.py": {
+   "fast": 21.1
+  },
+@@ -786,6 +780,9 @@
+  "tests/test_frontend_moe.py": {
+   "fast": 11.5
+  },
++ "tests/test_frontend_postnorm.py": {
++  "fast": 696.8
++ },
+  "tests/test_frontend_reach.py": {
+   "fast": 81.3,
+   "slow": 22.3
+@@ -998,6 +995,9 @@
+   "fast": 7.8,
+   "slow": 132.1
+  },
++ "tests/test_identity_streams.py": {
++  "fast": 32.2
++ },
+  "tests/test_import_root.py": {
+   "fast": 7.2
+  },
+@@ -1540,6 +1540,9 @@
+  "tests/test_reverse_audit.py": {
+   "fast": 0.1
+  },
++ "tests/test_roundoff.py": {
++  "fast": 2.3
++ },
+  "tests/test_route_flips.py": {
+   "slow": 159.0
+  },
+@@ -1741,6 +1744,15 @@
+  "tests/test_stream_gradient_fixed_point.py": {
+   "fast": 0.1
+  },
++ "tests/test_stream_map.py": {
++  "fast": 45.3
++ },
++ "tests/test_stream_map_decay.py": {
++  "fast": 28.6
++ },
++ "tests/test_stream_map_premises.py": {
++  "fast": 4.8
++ },
+  "tests/test_stream_sweeps.py": {
+   "fast": 36.7
+  },
+@@ -1894,9 +1906,6 @@
+  "tests/test_unread_positions.py": {
+   "fast": 8.0
+  },
+- "tests/test_unread_positions.py": {
+-  "fast": 8.0
+- },
+  "tests/test_update_norms.py": {
+   "fast": 32.2,
+   "slow": 148.7
