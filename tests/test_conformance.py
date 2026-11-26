@@ -2056,7 +2056,8 @@ def test_attnres_query_eps_holds_from_eight_blocks():
     two-sided), conform along depth from 8 blocks (8-32), where that O(1) block is separated from the representative's
     L; the case's 2-8 blocks are a finite-depth miss (`depth_read.EARLIEST_DEPTH`). An eps exponent shifted by
     L^(+-1/2) fails there: the rows detect a change of the eps's depth exponent itself."""
-    kwargs = {**dict(ATTNRES_KWARGS), "ratios": (4, 8, 16), "seeds": SEEDS_FROM_EIGHT}     # the case's models
+    # the case's models (base 2 blocks) at 8-32 blocks, a larger batch: the limiting unit is one block's copy
+    kwargs = {**dict(ATTNRES_KWARGS), "ratios": (4, 8, 16), "batch": 16, "seeds": SEEDS_FROM_EIGHT}
     checks = conformance(attnres_graph(), ADAM, "depth", **kwargs)
     rows = [c for c in checks if c.quantity == "damped" and c.name in ATTNRES_QUERIES]
     assert sorted(c.name for c in rows) == sorted(ATTNRES_QUERIES)
