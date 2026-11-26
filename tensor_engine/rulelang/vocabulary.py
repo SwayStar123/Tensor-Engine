@@ -86,15 +86,17 @@ def _dominant_input_size(env):
     return leading([t.size for t in env.op.inputs], f"{env.op.kind} {env.op.output.name}")
 
 
-def earliest(op, a) -> bool:
-    """Whether the op is read at its stream block's earliest layer (`Assumptions.earliest`)."""
-    return a is not None and op.output.name in a.earliest
+def earliest(op, t, a) -> bool:
+    """Whether the op is read at the earliest layer of the block of the stream ``t`` is a view of
+    (`Assumptions.earliest`: the op and the stream's start)."""
+    from ..graph import Graph
+    return a is not None and op.output.name in a.earliest and Graph.stream_of(t).name in a.earliest
 
 
 def attr(op, name: str, a):
     """An op's attribute as the evaluation reads it: a stream op's ``depth`` (its stream's blocks so far) is O(1) at its
     block's earliest layer."""
-    return ONE if name == "depth" and earliest(op, a) else op.attrs.get(name)
+    return ONE if name == "depth" and earliest(op, op.output, a) else op.attrs.get(name)
 
 
 def _stack_depth(env):
@@ -105,7 +107,7 @@ def _stack_depth(env):
         depth = stack_depth(env.op.inputs[0])
     except ValueError:
         return None
-    return ONE if earliest(env.op, env.a) else depth
+    return ONE if earliest(env.op, env.op.inputs[0], env.a) else depth
 
 
 def current_item(env) -> int:

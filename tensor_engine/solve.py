@@ -8635,7 +8635,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             if gx is None or (id(op), i) in cut:   # none reaches it (e.g. a stopped one), or its cone's exits send it
                 continue
             gains, start = repeated.get((id(op), i), (None, None))
-            if start is not None and op.output.name in ctx.assumptions.earliest:     # one copy: the earliest layer's
+            if start is not None and {op.output.name, start.output.name} <= set(ctx.assumptions.earliest):  # one copy
                 gains = None
                 reads.setdefault(start, []).append(gx)
             contributions[t].extend([gx] if gains is None else [gx + gain for gain in gains])
@@ -8715,7 +8715,7 @@ def state_reads(graph: Graph, d) -> dict[tuple[int, int], tuple[Op, Mono | None,
                 f"{op.output.name}: no source survives the projection off the read's direction (no update op writes "
                 f"to the stream {start.output.name}, and the read has no other input), so the gradient of its "
                 f"parameter {op.param.name} sees none: freeze the parameter or write through an update")
-        first = op.output.name in d.assumptions.earliest
+        first = op.output.name in d.assumptions.earliest and start.output.name in d.assumptions.earliest
         if block is not None and (start, first) not in writes:
             shares = [primitives.of(update).depth_share(update, d) for update in block.updates]
             writes[(start, first)] = [trained(s.each, s.each_change) if first else

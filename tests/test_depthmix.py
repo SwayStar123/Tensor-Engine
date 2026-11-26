@@ -530,9 +530,11 @@ def test_block_one_queries_follow_their_earliest_layer_on_the_joint_ray(coherenc
 
 
 def _query_gradient_gap(d, read: str, sources: Mono) -> Mono:
-    """The derived gradient of ``read``'s query over its rule's at the stack read at ``sources``."""
-    op = d.graph.tensors[read].producer
-    return d.params[read].grad - d.grad[read] - rules.param_activation(op, [sources], d.assumptions)
+    """The derived gradient of ``read``'s query at its representative layer over its rule's at the stack read at
+    ``sources``."""
+    op, r = d.graph.tensors[read].producer, d.params[read]
+    return (r.layer_grads[0] if r.layer_grads else r.grad) - d.grad[read] - rules.param_activation(
+        op, [sources], d.assumptions)
 
 
 def _writes_and_state(d, scale: str) -> tuple[Mono, Mono]:
@@ -625,15 +627,19 @@ def test_a_stack_whose_update_keeps_no_depth_sum_is_read_at_its_state():
 def test_the_init_query_gradient_records_its_keys_crossover():
     """`depth_read.ORTHOGONAL_KEYS`: each query's init gradient carries claims.PROPAGATION_SPLIT's crossover on its
     "param" row, along depth (the keys' mean term leads; the CLT one holds below) where the sources, the base blocks
-    and the start, reach the features, along width its mirror. Adam's rule has it through its eps, sized at the init
-    reading; SGD's, the training gradient's alone, reads no keys' term."""
+    and the start, reach the features, along width its mirror. Adam's eps is sized at the earliest layer, whose O(1)
+    sources have no such term (`solve.earliest_layer`); SGD's rule, the training gradient's alone, reads no keys'
+    term."""
     from tensor_engine import validate
     from tensor_engine.calculus import SGD
+    from tensor_engine.exponents import mono_min
+    from tensor_engine.solve import executed_eps_readings
     from tensor_engine.claims import PROPAGATION_SPLIT
     blocks, features = 2, dict(ATTNRES_BASE)["d_model"]
     g = validate.at_measurement(attnres_graph(), dict(ATTNRES_BASE), {"stack": blocks}, batch=4, seq=16)
     d = derive_for(g, ADAM, init_independent_of=())
     queries = [op.param.name for op in g.ops if op.kind == "depth_read"]
+    readings, sizes = executed_eps_readings(d, ADAM, queries, frozenset())[:2]
     for name in queries:
         depth, width = sorted(d.crossovers["param", name], key=lambda c: c.axis)
         assert (depth.axis, width.axis) == ("depth", "width") and depth.claim == width.claim == PROPAGATION_SPLIT.name
@@ -643,8 +649,14 @@ def test_the_init_query_gradient_records_its_keys_crossover():
         for found in (depth, width):
             ray = {found.axis: Fraction(1)}
             assert (found.leading, found.dropped) == (keys.at(ray), min(t.at(ray) for t in keys.terms)), name
-        eps = d.params[name].eps_gradient           # its two readings are the keys' two terms
-        assert {a - b for a in eps.terms for b in eps.terms} == {a - b for a in keys.terms for b in keys.terms}, name
+        earliest = [r.gradient for r in readings[name] if r.earliest]
+        if earliest:        # a block's query: sized at its earliest layer, O(1) sources, no keys' crossover there
+            assert sizes[name] == mono_min(earliest), name
+        else:               # one layer: its two readings are the keys' two terms
+            eps = d.params[name].eps_gradient
+            assert {a - b for a in eps.terms for b in eps.terms} == {a - b for a in keys.terms for b in keys.terms}
+    assert {name for name in queries if any(r.earliest for r in readings[name])} == {
+        op.param.name for block in roles.blocks(g).values() for op in block.ops if op.kind == "depth_read"}
     assert not [key for key in derive_for(g, SGD, init_independent_of=()).crossovers if key[0] == "param"]
 
 
