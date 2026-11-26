@@ -651,9 +651,9 @@ HARDTANH_BOUNDS = (-1.0, 1.0)
 
 def canonical_maps(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
     """Rewrite floating-point elementwise maps to the identical composition of calls the builder reads:
-    ``log_sigmoid(x)`` to ``-softplus(-x)``, ``addcmul(a, b, c, value=v)`` to ``a + b * c * v`` and a clamp with
-    one constant bound on its side of 0 (``clamp``, ``clip``, ``clamp_min``, ``clamp_max``) to `clamped`, refusing
-    any other (``hardtanh`` included); an in-place clamp (``clamp_``, ``inplace=True``) likewise where no other node
+    ``log_sigmoid(x)`` to ``-softplus(-x)``, ``addcmul(a, b, c, value=v)`` to ``a + b * c * v`` and a clamp to the
+    one bound 0 (``clamp``, ``clip``, ``clamp_min``, ``clamp_max``) to ``relu(x)`` or ``-relu(-x)``, refusing any other
+    (``hardtanh`` included); an in-place clamp (``clamp_``, ``inplace=True``) likewise where no other node
     sees its write (`fx_ops.overwritten`). An integer one (a clamp of token ids: `frontend._Builder.relabel`) is left
     as is. Returns whether it rewrote."""
     seen = set(overwritten(list(gm.graph.nodes), record).values())
@@ -672,7 +672,7 @@ def canonical_maps(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
             elif key == "addcmul":
                 last = _addcmul(gm.graph, node)
             else:
-                last = _clamp(gm.graph, node, clamp, node in seen, record[node.name].dtype)
+                last = _clamp(gm.graph, node, clamp, node in seen)
         inherit_inserted(start, node)
         _computed_by(node, last)
         rewritten = True
@@ -692,8 +692,8 @@ def _addcmul(graph: fx.Graph, node: fx.Node) -> fx.Node:
     return (fx.Proxy(a, tracer) + _times(fx.Proxy(b, tracer) * fx.Proxy(c, tracer), value)).node
 
 
-def _clamp(graph: fx.Graph, node: fx.Node, key: str, seen: bool, dtype: torch.dtype) -> fx.Node:
-    """``seen``: whether another node reads the value an in-place spelling writes; ``dtype``: the traced one."""
+def _clamp(graph: fx.Graph, node: fx.Node, key: str, seen: bool) -> fx.Node:
+    """``seen``: whether another node reads the value an in-place spelling writes."""
     if "out" in node.kwargs:
         raise FrontendError(f"{node.name}: {key} with out= is not traced")
     if seen:
@@ -712,35 +712,13 @@ def _clamp(graph: fx.Graph, node: fx.Node, key: str, seen: bool, dtype: torch.dt
     lo, hi = (None if bound is None or math.isinf(bound) else bound for bound in (lo, hi))   # open side's inf: none
     if lo is None and hi is None:
         raise FrontendError(f"{node.name}: {key} with neither (finite) bound")
-    if lo is not None and hi is not None or (lo if hi is None else -hi) < 0:
-        raise FrontendError(f"{node.name}: {key} to [{lo}, {hi}] has no rule: a clamp with both bounds, or with its "
-                            "one bound past 0 (below for a lower bound, above for an upper one), passes a vanishing "
-                            "input's scale, which relus around offsets read as Theta(1), and no relu composition has "
-                            "torch's clamp backward at every input of every dtype (clamp_min to lo >= 0 and clamp_max "
-                            "to hi <= 0 trace; a clamp rule is in docs/todo.md)")
-    for dtype in {dtype, torch.float64}:          # the graph check runs in float64
-        bound = torch.tensor(lo if hi is None else hi, dtype=dtype, requires_grad=True)
-        native, lowered = (torch.autograd.grad(f(bound), bound)[0]
-                           for f in (lambda t: t.clamp(lo, hi), lambda t: clamped(t, lo, hi)))
-        if not torch.equal(native, lowered):
-            raise FrontendError(f"{node.name}: {key} to [{lo}, {hi}] lowered has gradient {lowered.item()} at its "
-                                f"bound in {dtype}, torch's clamp {native.item()}")
-    return clamped(fx.Proxy(node_argument(node, "input", 0), fx.proxy.GraphAppendingTracer(graph)), lo, hi).node
-
-
-def clamped(x, lo: float | None, hi: float | None):
-    """``x`` clamped below at lo >= 0 (hi None) or above at hi <= 0 (lo None) as ``relu(x - lo) + lo`` or ``hi -
-    relu(hi - x)``: x - lo and hi - x keep their sign, so the gradient is torch's clamp's (0 at the bound) wherever
-    the bound is the one the dtype compares against (`_clamp` checks it), and the offsets are Theta(1) only where the
-    output is (at least lo > 0, or at most hi < 0)."""
-    if hi is None:
-        return _plus(F.relu(_plus(x, -lo)), lo)
-    return _plus(-F.relu(_plus(-x, hi)), hi)
-
-
-def _plus(x, c):
-    """``x + c``, or ``x`` itself for c = 0."""
-    return x if c == 0 else x + c
+    if lo is not None and hi is not None or lo or hi:
+        raise FrontendError(f"{node.name}: {key} to [{lo}, {hi}] has no rule: only clamp_min(x, 0) = relu(x) and "
+                            "clamp_max(x, 0) = -relu(-x) are identities of maps the engine reads; any other bound "
+                            "shifts values by rounding, passes a vanishing input's scale below a cap, or rounds the "
+                            "bound in low precision (a clamp rule is in docs/todo.md)")
+    x = fx.Proxy(node_argument(node, "input", 0), fx.proxy.GraphAppendingTracer(graph))
+    return (F.relu(x) if hi is None else -F.relu(-x)).node
 
 
 def _times(x, c):

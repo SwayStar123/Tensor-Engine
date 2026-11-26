@@ -1,14 +1,15 @@
 """Value-changing elementwise maps (`tests/frontend_cases_maps.py`) trace to the rules of an equal form the engine
 already traced, with the exponent law their reading rests on stated, or are refused with their reason."""
+import math
 import re
 
 import pytest
 import torch
+import torch.nn.functional as F
 
 from tensor_engine import ADAM, derive_for, trace
 from tensor_engine.errors import FrontendError
 from tensor_engine.exponents import ONE
-from tensor_engine.fx_rewrites import clamped
 from tests.cached import cache
 from tests.frontend_cases_maps import (AXES, NORMALISED_MISUSES, ClampedIds, Decay, Gated, LogVariance, Modulate,
                                        Normalised, PrefixDecay, Stacked, TiedGated, VanishingGate, cancelling_example,
@@ -118,8 +119,8 @@ def test_expand_as_read_by_a_sum_is_refused():
         trace(lambda width: Modulate(width, "expand_as_read"), modulate_example, None, dict(MODULATE), axes=AXES)
 
 
-@pytest.mark.parametrize("form, equal", [("clamp_min", "relu_shifted"), ("clamp_max", "relu_reflected"),
-                                         ("clamp_min_inf", "relu_shifted"), ("logsigmoid", "neg_softplus")])
+@pytest.mark.parametrize("form, equal", [("clamp_min", "relu"), ("clamp_max", "relu_reflected"),
+                                         ("clamp_min_inf", "relu"), ("logsigmoid", "neg_softplus")])
 def test_a_map_has_the_rules_of_the_composition_it_equals(form, equal):
     assert rendered(derived(Gated, form)) == rendered(derived(Gated, equal))
 
@@ -135,15 +136,17 @@ def test_a_clamp_spelling_has_the_rules_of_the_clamp_with_its_bound(form, equal,
     assert rendered(derivation(form)) == rendered(derivation(equal))
 
 
-CLAMP_REFUSAL = "has no rule: a clamp with both bounds, or with its one bound past 0"
+CLAMP_REFUSAL = "has no rule: only clamp_min\\(x, 0\\) = relu\\(x\\) and clamp_max\\(x, 0\\) = -relu\\(-x\\)"
 
 
 @pytest.mark.parametrize("use_export", [False, True], ids=["fx", "dynamo"])
 @pytest.mark.parametrize("form", ["clamp", "clip_method", "hardtanh", "clamp_unit", "hardtanh_default",
                                   "hardtanh_inplace", "hardtanh_module", "clamp_", "clamp_min_below_zero",
-                                  "clamp_max_above_zero"])
-def test_a_clamp_that_passes_a_vanishing_input_s_scale_is_refused(form, use_export):
-    """Both bounds, or one past 0: the clamp is the identity near 0, which relus around offsets read as Theta(1)."""
+                                  "clamp_max_above_zero", "clamp_min_positive", "clamp_min_tiny",
+                                  "clamp_max_negative"])
+def test_a_clamp_to_a_nonzero_bound_is_refused(form, use_export):
+    """Both bounds, or one nonzero: no relu composition is the clamp (values shift by rounding, a vanishing input's
+    scale passes below a cap, a bound rounds to 0 in float16)."""
     with pytest.raises(FrontendError, match=CLAMP_REFUSAL):
         trace(lambda width: Gated(width, form), tokens_example, None, TOKENS, axes=AXES, use_export=use_export)
 
@@ -161,24 +164,30 @@ def test_a_vanishing_gate_is_not_read_at_the_scale_of_one():
 
 
 @pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float16, torch.float32, torch.float64])
-@pytest.mark.parametrize("lo, hi", [(0.0, None), (0.5, None), (0.1, None), (None, 0.0), (None, -0.5), (None, -0.1)])
-def test_a_traced_clamp_has_torch_s_gradient_at_every_value_of_its_dtype(lo, hi, dtype):
-    """bfloat16 and float16: every value in [-4, 4]; float32 and float64: the bound and its 64 neighbours each side.
-    The lowering's gradient is torch's clamp's, interior points next to the bound included."""
+@pytest.mark.parametrize("lo, hi, lowered", [(0.0, None, lambda x: F.relu(x)), (None, 0.0, lambda x: -F.relu(-x))],
+                         ids=["clamp_min", "clamp_max"])
+def test_a_traced_clamp_is_torch_s_at_every_value_of_its_dtype(lo, hi, lowered, dtype):
+    """The lowering's value and gradient are torch's clamp's: at every bfloat16 and float16 value, and in float32 and
+    float64 at 0, at 4096 ulps stepped outward on each side and at every power of two."""
     if dtype in (torch.float32, torch.float64):
-        bound = torch.tensor(lo if hi is None else hi, dtype=dtype)
-        x = torch.stack([torch.nextafter(bound, bound + step * (k + 1)) for k in range(64) for step in (1, -1)])
-        x = torch.cat([x, bound[None]])
+        steps = [torch.zeros((), dtype=dtype)]
+        for _ in range(4096):
+            steps.append(torch.nextafter(steps[-1], torch.tensor(1.0, dtype=dtype)))
+        info = torch.finfo(dtype)
+        powers = 2.0 ** torch.arange(math.floor(math.log2(info.smallest_normal)) - info.bits,
+                                     math.floor(math.log2(info.max)), dtype=torch.float64).to(dtype)
+        x = torch.cat([torch.stack(steps), powers]).unique()
+        x = torch.cat([x, -x])
     else:
         bits = torch.arange(-2 ** 15, 2 ** 15, dtype=torch.int32).to(torch.int16).view(dtype)
-        x = bits[bits.isfinite() & (bits.abs() <= 4)]
+        x = bits[bits.isfinite()]
     x = x.clone().requires_grad_(True)
-    native, = torch.autograd.grad(x.clamp(lo, hi).sum(), x)
-    lowered, = torch.autograd.grad(clamped(x, lo, hi).sum(), x)
-    assert torch.equal(native, lowered)
+    native, mapped = x.clamp(lo, hi), lowered(x)
+    assert torch.equal(native, mapped)
+    assert torch.equal(*(torch.autograd.grad(y.sum(), x)[0] for y in (native, mapped)))
 
 
-@pytest.mark.parametrize("form", ["clamp_min_zero", "clamp_max_zero"])
+@pytest.mark.parametrize("form", ["clamp_min", "clamp_max"])
 def test_a_clamp_input_at_its_bound_keeps_torch_s_gradient(form):
     """Half the tokens put the gate exactly at a bound of 0 through a nonzero input, where torch's clamp passes no
     gradient; the graph check compares the gate's gradient there."""
