@@ -1,8 +1,9 @@
 """Rewrites of a traced fx graph into the calls the frontend's builder reads, each computing what it replaces:
 augmented assignment out of place where no other node sees the write, ``torch.stack`` as ``torch.cat``, einsums as
-batched matmuls, a parameter matmul or ``addmm`` as ``F.linear``, a hand-written activation formula as its call, a
-pixel shuffle or non-overlapping fold as the reshape, permute and reshape it computes, and elementwise maps as
-compositions of registered ones."""
+batched matmuls, a parameter matmul or ``addmm`` as ``F.linear``, a keyword shape as a positional one, a hand-written
+activation formula as its call, a pixel shuffle or non-overlapping fold as the reshape, permute and reshape it
+computes, slice writes tiling a fresh tensor as ``torch.cat``, and elementwise maps as compositions of registered
+ones."""
 from __future__ import annotations
 
 import functools
@@ -19,7 +20,8 @@ import torch.nn.functional as F
 
 from .activations import ACTIVATIONS, resolve, traced_formulas
 from .errors import FrontendError
-from .fx_ops import ARITHMETIC, IN_PLACE_OPERATORS, node_argument, op_key, overwritten
+from .fx_ops import (ARITHMETIC, IN_PLACE_OPERATORS, extent_term, fixed_extent, node_argument, op_key, overwritten,
+                     storages)
 
 
 class AugmentedProxy(fx.Proxy):
@@ -44,6 +46,99 @@ def out_of_place_augmented(gm: fx.GraphModule, record: Mapping[str, Any]) -> boo
     if augmented:
         gm.recompile()
     return bool(augmented)
+
+
+FRESH = {"empty", "empty_like", "new_empty", "zeros", "zeros_like", "new_zeros"}
+
+
+def _sliced_axis(index, rank: int) -> tuple[int, slice] | None:
+    """The one axis ``x[index]`` slices (the rest kept whole, an Ellipsis leading) and its slice, or None."""
+    items = list(index) if isinstance(index, tuple) else [index]
+    if items[:1] == [Ellipsis]:
+        items = [slice(None)] * (rank - len(items) + 1) + items[1:]
+    cut = [(axis, item) for axis, item in enumerate(items) if item != slice(None)]
+    if len(items) > rank or Ellipsis in items or len(cut) != 1 or not isinstance(cut[0][1], slice):
+        return None
+    bounds = cut[0][1]
+    if bounds.step not in (None, 1) or isinstance(bounds.start, fx.Node) or isinstance(bounds.stop, fx.Node):
+        return None
+    return cut[0]
+
+
+def _unproven_axis(destination, source, cut: tuple[int, slice], record) -> int | None:
+    """The first axis on which ``source`` does not provably share, at every input shape (`extent_term`), the extent of
+    ``destination`` (on the sliced axis, of its slice ``cut``), or None: a size-1 source broadcasts where a longer
+    destination or slice is written."""
+    shape = record[destination.name].shape
+    for axis in range(len(shape)):
+        if axis == cut[0]:
+            term = len(range(*cut[1].indices(shape[axis])))
+        else:
+            term = extent_term(destination, axis, record)
+        if term is None or term != extent_term(source, axis, record):
+            return axis
+    return None
+
+
+def slice_writes_as_cat(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
+    """Rewrite a fresh tensor filled by ``copy_`` of same-shaped tensors (equal to their slices on every axis at every
+    input shape: `extent_term`) into literal slices tiling one axis of fixed extent (`fixed_extent`: they tile it at every
+    input shape), read only after its last write, no source written in between, to ``torch.cat`` of the sources (e.g.
+    keys written as an unrotated and a rotated part); refuse any other ``copy_`` into a slice of a fresh tensor.
+    Returns whether it rewrote."""
+    order = list(gm.graph.nodes)
+    position = {node: k for k, node in enumerate(order)}
+    rewritten = False
+    for fresh in [node for node in order if op_key(node) in FRESH]:
+        shape = tuple(record[fresh.name].shape)
+        writes, reads, copied = [], [], False
+        for user in fresh.users:
+            (write,) = user.users if op_key(user) == "getitem" and len(user.users) == 1 else (None,)
+            copied |= op_key(user) == "getitem" and any(op_key(reader) == "copy_" for reader in user.users)
+            cut = _sliced_axis(user.args[1], len(shape)) if write is not None else None
+            if cut is not None and op_key(write) == "copy_" and write.args[0] is user and len(write.args) == 2 \
+                    and not write.kwargs and not write.users and isinstance(write.args[1], fx.Node) \
+                    and tuple(record[write.args[1].name].shape) == tuple(record[user.name].shape) \
+                    and record[write.args[1].name].dtype == record[fresh.name].dtype:
+                unproven = _unproven_axis(fresh, write.args[1], cut, record)
+                if unproven is not None:
+                    raise FrontendError(f"{fresh.name}: copy_ into a slice of a fresh tensor needs a source whose "
+                                        f"extent on axis {unproven} provably equals the tensor's (the slice's, on "
+                                        "the sliced axis) at every input shape, which is not proven (a size-1 source "
+                                        "would broadcast)")
+                writes.append((cut, write))
+            else:
+                reads.append(user)
+        axes = {axis for (axis, _), _ in writes}
+        spans = sorted(((cut.indices(shape[axis])[:2], write) for (axis, cut), write in writes), key=lambda s: s[0])
+        end = max((position[write] for _, write in writes), default=0)
+        if not writes or len(axes) != 1 or any(position[read] < end for read in reads) \
+                or [start for (start, _), _ in spans] != [0, *(stop for (_, stop), _ in spans[:-1])] \
+                or spans[-1][0][1] != shape[min(axes)] or not fixed_extent(fresh, min(axes), record) \
+                or any(later.meta.get("writes", frozenset()) & storages(record[write.args[1].name])
+                       for _, write in writes for later in order[position[write] + 1:end + 1]):
+            if copied:
+                raise FrontendError(f"{fresh.name}: slices of a fresh tensor written by copy_ trace only as copies of "
+                                    "same-shaped tensors tiling one axis of fixed extent, read after the last write, "
+                                    "no source written before it (their torch.cat)")
+            continue
+        (axis,) = axes
+        with gm.graph.inserting_after(order[end]):
+            joined = gm.graph.call_function(torch.cat, ([write.args[1] for _, write in spans], axis - len(shape)))
+        joined.meta = dict(fresh.meta)
+        for read in reads:
+            read.replace_input_with(fresh, joined)
+        for _, write in writes:
+            view = write.args[0]
+            gm.graph.erase_node(write)
+            gm.graph.erase_node(view)
+        name = fresh.name
+        gm.graph.erase_node(fresh)
+        joined._rename(name)
+        rewritten = True
+    if rewritten:
+        gm.recompile()
+    return rewritten
 
 
 def _pair(value) -> tuple:
@@ -537,6 +632,20 @@ def canonical_addmm(gm: fx.GraphModule) -> None:
         node.replace_all_uses_with(linear)
         gm.graph.erase_node(node)
         rewritten = True
+    if rewritten:
+        gm.recompile()
+
+
+def positional_shapes(gm: fx.GraphModule) -> None:
+    """Rewrite ``x.reshape(shape=s)`` and ``x.view(size=s)`` to the identical positional ``x.reshape(s)``."""
+    keywords = {"reshape": "shape", "view": "size"}
+    rewritten = False
+    for node in gm.graph.nodes:
+        keyword = keywords.get(op_key(node))
+        if keyword in node.kwargs and len(node.args) == 1:
+            node.args = (*node.args, node.kwargs[keyword])
+            node.kwargs = {key: value for key, value in node.kwargs.items() if key != keyword}
+            rewritten = True
     if rewritten:
         gm.recompile()
 

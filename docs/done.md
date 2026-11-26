@@ -2096,6 +2096,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `EngineOptimizer` holds the uses to the declared quantities, and conformance gates each eps exponent against the
   limiting unit's statistic (findings 2026-11-24).
 - **Blind wave 7 eps classes (2026-11-24).** Eps at init now reads cancelling backward paths' sum (`entrywise_cones`: VAE KL), SOAP's fused-matrix share (`Rotated.row_blocks`) and the unread positions' depth sum (`solve.position_reads`: ViT class-token read); 20 of 21 cells, each repro a regression test.
+- **DeepSeek-V3, GLM-4-MoE and SD3 MMDiT trace (2026-11-24).** Biased and group-masked top-k selection, a normaliser eps on `route`, slice-written keys as `cat`, head splits and feature-reordering permutes on a recorded layout; lint liveness reads the buffers a trace keeps (SD3's dead last-block text queries); the lint demo pins all three.
+- **Routing and slice-write certificates hold at every input shape (2026-11-25).** A group mask and a slice tiling need a fixed extent (`fx_ops.fixed_extent`); the route loads its selection bias as a buffer; a normaliser eps drops the eps-free exact identities and refuses a vanishing selected mass.
 - **Adam eps along batch / duration (2026-11-23).** An emitted eps states its response (`co-scaled eps`,
   `dominant eps`, generated from the grade records: lr * eps^p, p = -1/2 for eps on g^2); Complete(d)P's eps
   recorded as a differing assumption (Malladi's rule with kappa = m_B/m_D; theorem in

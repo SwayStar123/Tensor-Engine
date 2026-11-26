@@ -528,10 +528,11 @@ def final_gain_bend(graph, optimizer, gain: str, base: dict, base_depth: dict, b
     and n the gain's size at each width."""
     import numpy as np
     from ..parameterization import parameterize
+    from ..validate import _unrefused
     from ..solve import derive_for
     from ..torch_model import AxisRatios, GraphModel, Shape
     d = derive_for(graph, optimizer, init_independent_of=init_independent_of)
-    rules = parameterize(d, optimizer)
+    rules = _unrefused(parameterize(d, optimizer))
     (logits,) = graph.loss_inputs
     (op,) = (op for op in graph.ops if op.param is not None and op.param.name == gain)
     bend = []
@@ -672,13 +673,14 @@ def state_direction_bends(graph, optimizer, kwargs: dict) -> dict[str, float]:
     from dataclasses import replace
     from ..assumptions import GradientScale
     from ..parameterization import parameterize
+    from ..validate import _unrefused
     from ..solve import derive_for, evaluate_resolved
     from ..torch_model import AxisRatios, GraphModel, Shape
     from ..validate import DEFAULT_RATIOS
     d = derive_for(graph, optimizer, init_independent_of=kwargs.get("init_independent_of", ("depth",)))
     init = evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT),
                              d.evaluated_factors)
-    rules_, ratios = parameterize(d, optimizer), kwargs.get("ratios", DEFAULT_RATIOS)
+    rules_, ratios = _unrefused(parameterize(d, optimizer)), kwargs.get("ratios", DEFAULT_RATIOS)
     models = [GraphModel(graph, d, rules_, Shape(kwargs["base"], AxisRatios({"depth": float(ratio)}),
                                                  kwargs.get("base_depth", {}))) for ratio in ratios]
     bends = {}

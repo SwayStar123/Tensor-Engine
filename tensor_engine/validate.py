@@ -63,7 +63,7 @@ from .liveness import Liveness, Unexecuted, executed, liveness
 from .onset import (changed_alone, gradient_tracked, init_reading, invariant_layers, null_blocks, onset,
                     zero_init_params)
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input, member_share, param_geometry
-from .parameterization import Gauge, MultiplierFree, parameterize
+from .parameterization import Gauge, MultiplierFree, Rule, parameterize
 from .primitives import of
 from .primitives.base import weights_logits
 from .primitives.softmax import plain_rows
@@ -1113,6 +1113,12 @@ def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, firs
     return frozenset(uncounted)
 
 
+def _unrefused(rules: Mapping[str, Rule]) -> dict[str, Rule]:
+    """Copies of ``rules`` with their refusals (`Rule.refused`) cleared, to execute what a refusal leaves open inside a
+    measurement; never returned: what a validation reports keeps its refusals."""
+    return {name: replace(rule, refused=()) for name, rule in rules.items()}
+
+
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = SEQ, batch: int = BATCH,
             base_lr: float = 1e-3, base_eps: float = BASE_EPS, base_betas: tuple[float, float] = DEFAULT_BETAS,
             base_weight_decay: float | None = None, seeds: int = 3, assumptions=None,
@@ -1186,7 +1192,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             runs, by_run = [torch.get_default_dtype()], []
             for again, dtype in enumerate(runs):     # a float64 rerun is appended when a unit reads at roundoff
                 torch.manual_seed(seed)             # drawn in float32, then cast: the same init
-                model = GraphModel(graph, d, rules, shape, init_law=init_law).to(dtype)
+                model = GraphModel(graph, d, _unrefused(rules), shape, init_law=init_law).to(dtype)
                 groups = param_groups(model, base_lr, base_eps / seq, optimizer=optimizer,
                                       base_weight_decay=base_weight_decay, base_betas=base_betas)
                 opt = EngineOptimizer(groups, record_damping=True)
@@ -3152,7 +3158,7 @@ def verify_traced(build: Callable, example: Callable, traced, derivation: Deriva
     ratios = {axis: STACK_RATIOS for axis in traced.stacks.values()} if ratios is None else ratios
     result, seeds, refused = None, pilot_seeds, ""
     try:
-        result, seeds = confirmed(build, example, traced, derivation, rules, optimizer, ratios,
+        result, seeds = confirmed(build, example, traced, derivation, _unrefused(rules), optimizer, ratios,
                                   pilot_seeds=pilot_seeds, max_seeds=max_seeds, **{"allow_unobservable": True, **options})
     except REFUSALS as error:
         refused = f"{type(error).__name__}: {error}"
@@ -3471,8 +3477,8 @@ class ShippedModel:
         """`GraphModel.predicted_rms` at the base build (read after `executions` found one)."""
         base, base_depth = self._base_build()
         d = self.derivation
-        model = GraphModel(d.graph, d, parameterize(d, self.optimizer), Shape(base, _ratios_of({}), base_depth),
-                           init_law=self.init_law)
+        model = GraphModel(d.graph, d, _unrefused(parameterize(d, self.optimizer)),
+                           Shape(base, _ratios_of({}), base_depth), init_law=self.init_law)
         return model.predicted_rms(seq, batch=batch)
 
 
@@ -4636,7 +4642,7 @@ def _model_and_inputs(graph, optimizer, base: dict, ratios: Mapping, *, batch: i
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
     shape = Shape(base, _ratios_of(ratios), base_depth or {})
     torch.default_generator.manual_seed(int(seed))     # see `measure_signals_batched`
-    model = GraphModel(graph, d, parameterize(d, optimizer), shape, init_law=init_law).double()
+    model = GraphModel(graph, d, _unrefused(parameterize(d, optimizer)), shape, init_law=init_law).double()
     return model, draw_inputs(model, batch, seq, data)
 
 
@@ -4649,7 +4655,7 @@ def _record_pass(graph, model, inputs, *, batch: int, seq: int, data) -> tuple:
     return logits, rec, t_out
 
 
-def backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int,
+def _backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int,
                    base_depth: dict | None, data, derivation: Derivation | None, init_independent_of,
                    init_law: InitLaw | str = InitLaw.GAUSSIAN) -> tuple:
     """`_model_and_inputs` and one `_record_pass`: (model, inputs, logits, recording, loss input)."""
@@ -4683,9 +4689,9 @@ def draw_targets(graph, data, logits: torch.Tensor, batch: int, seq: int) -> tor
 def measure_signals(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int = 0,
                     base_depth: dict | None = None, data=None, derivation: Derivation | None = None,
                     init_independent_of=("depth",)) -> dict[str, list[np.ndarray]]:
-    """The backward signals of one pass (`backward_pass`): for every tensor with a position axis, per layer, the loss
+    """The backward signals of one pass (`_backward_pass`): for every tensor with a position axis, per layer, the loss
     gradient with respect to it as a (batch, positions, features) array."""
-    _, _, _, rec, _ = backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
+    _, _, _, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
                                         base_depth=base_depth, data=data, derivation=derivation,
                                         init_independent_of=init_independent_of)
     return {name: [x.grad.detach().numpy() for x in values
@@ -4705,14 +4711,15 @@ def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, ba
     inputs)."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
     # one pass: which outputs `measure_signals` reports, their shapes and the class count
-    _, _, logits, rec, _ = backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seeds[0],
+    _, _, logits, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seeds[0],
                                              base_depth=base_depth, data=data, derivation=d,
                                              init_independent_of=init_independent_of)
     signals = [(name, layer, x.shape) for name, values in rec.items() for layer, x in enumerate(values)
                if x.grad is not None and x.dim() == 2 + len(graph.tensors[name].dims)]
-    model = GraphModel(graph, d, parameterize(d, optimizer), Shape(base, _ratios_of(ratios), base_depth or {}))
+    model = GraphModel(graph, d, _unrefused(parameterize(d, optimizer)),
+                       Shape(base, _ratios_of(ratios), base_depth or {}))
     drawn = []
-    for seed in seeds:                              # `backward_pass`'s draws, in its order
+    for seed in seeds:                              # `_backward_pass`'s draws, in its order
         torch.default_generator.manual_seed(int(seed))    # the CPU's alone: a caller's CUDA draws stay as they are
         params = model.initial_params()
         inputs = draw_inputs(model, batch, seq, data)
@@ -4746,7 +4753,7 @@ def measure_spectra(graph, optimizer, base: dict, ratios: Mapping, *, batch: int
     float64, the loss of `measure_first_step`), recording for every tensor with a position axis the eigenvalues of the
     second-moment matrix of its feature vectors over the batch's uses (activations, and loss gradients with respect to
     them), for the tensors with at most as many features as the batch has uses."""
-    _, _, _, rec, _ = backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
+    _, _, _, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
                                         base_depth=base_depth, data=data, derivation=derivation,
                                         init_independent_of=init_independent_of)
 

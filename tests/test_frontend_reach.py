@@ -143,11 +143,244 @@ def test_copies_over_a_runtime_extent_stay_ambiguous():
         _trace(body)
 
 
-def test_check_computes_through_explicit_float32_casts():
+@pytest.mark.parametrize("cast", ["to", "type"])
+def test_check_computes_through_explicit_float32_casts(cast):
     """The module computes in float32 inside a float64 check; the graph models casts as identity."""
     def body(self, y):
-        return torch.tanh(y.to(torch.float32) * 0.3).to(y.dtype)
+        return getattr(torch.tanh(getattr(y, cast)(torch.float32) * 0.3), cast)(y.dtype)
     _trace(body)
+
+
+def test_a_parameter_cast_reads_like_to():
+    """transformers' routers read ``weight.type(torch.float32)``: the same use as ``weight.to(torch.float32)``."""
+    def body(cast):
+        return lambda self, y: F.linear(y, getattr(self.proj.weight, cast)(torch.float32))
+    uses = [[(op.kind, sorted(op.attrs)) for op in _trace(body(cast)).graph.ops if op.param is not None]
+            for cast in ("to", "type")]
+    assert uses[0] == uses[1]
+
+
+class _Latent(_Block):
+    """Multi-head latent attention (DeepSeek-V3's MLA): keys and values up-projected from a normed low-rank latent,
+    split per head (``split_first``: before the heads are moved ahead of the positions) into an unrotated key part and
+    the value; a key part shared by every head, joined to the keys by ``join``."""
+
+    def __init__(self, width, join, split_first=False):
+        super().__init__(width, _Latent.attend)
+        self.down = nn.Linear(width, 8 + 4, bias=False)         # the latent and the shared key part
+        self.gain = nn.Parameter(torch.ones(8))                 # the latent's RMS norm, as transformers writes it
+        self.up = nn.Linear(8, width // 8 * 12, bias=False)      # per head: a key part of 4, a value of 8
+        self.join, self.split_first = join, split_first
+
+    @staticmethod
+    def attend(self, y):
+        b, t, _ = y.shape
+        q = y.view(b, t, -1, 8).transpose(1, 2)
+        latent, shared = self.down(y).split([8, 4], dim=-1)
+        latent = self.gain * (latent * torch.rsqrt(latent.pow(2).mean(-1, keepdim=True) + 1e-6))
+        kv = self.up(latent).view(b, t, -1, 12)
+        if self.split_first:
+            key, value = (part.transpose(1, 2) for part in kv.split([4, 8], dim=-1))
+        else:
+            key, value = kv.transpose(1, 2).split([4, 8], dim=-1)
+        keys = self.join(key, shared.view(b, 1, t, 4).expand(-1, key.shape[1], -1, -1))
+        return F.scaled_dot_product_attention(q, keys, value).transpose(1, 2).reshape(b, t, -1)
+
+
+def _written(key, shared):
+    """transformers' DeepSeek-V3 ``expand_kv``: both parts copied into slices of a fresh tensor."""
+    keys = key.new_empty(*key.shape[:-1], 8)
+    keys[..., :4].copy_(key)
+    keys[..., 4:].copy_(shared)
+    return keys
+
+
+def _joined(key, shared):
+    return torch.cat([key, shared], dim=-1)
+
+
+def _latent_rules(join, split_first=False):
+    from tensor_engine import ADAM, parameterize
+    traced = trace(lambda width: _Latent(width, join, split_first), TOKENS, (16, 32), {"x": "BTF"})
+    rules = {name: (r.init_std, r.lr, r.eps) for name, r in parameterize(derive(traced.graph), ADAM).items()}
+    return _kinds(traced), rules
+
+
+class _Extents(nn.Module):
+    """Tensors whose extents are literals, or follow the input's shape."""
+
+    def forward(self, x):
+        rows = x.shape[0]
+        grouped = x.view(-1, 2, 3)
+        best = grouped.topk(2, dim=-1)[0].sum(dim=-1)
+        return {"viewed": grouped, "summed": best, "like": torch.zeros_like(best).bool(),
+                "kept": grouped.amax(1, keepdim=True), "paired": x.view((rows, 2, -1)).max(dim=1).values,
+                "sized": x.new_empty((rows, 6)), "sliced": x[:, :rows], "stored": x.new_zeros(4)}
+
+
+@pytest.mark.parametrize("name, axis, fixed", [
+    ("viewed", 1, True), ("viewed", -1, True), ("viewed", 0, False),      # a reshape's literal sizes, not its -1
+    ("summed", 1, True), ("summed", -2, False), ("like", -1, True),        # through a top-k, a reduction, a like, a cast
+    ("kept", 1, True), ("kept", 2, True), ("kept", 0, False),              # a kept reduced axis is 1
+    ("paired", 0, False), ("paired", 1, False),                           # a size read from the input, a -1
+    ("sized", 1, True), ("sized", 0, False), ("sliced", 1, False), ("stored", 0, True)])
+def test_an_extent_is_fixed_only_where_a_literal_or_a_stored_shape_sets_it(name, axis, fixed):
+    from tensor_engine.frontend import _Recorder
+    from tensor_engine.fx_ops import fixed_extent
+    gm = _symbolic_trace(_Extents(), (torch.randn(4, 6),))
+    recorder = _Recorder(gm)
+    recorder.run(torch.randn(4, 6))
+    (output,) = [node for node in gm.graph.nodes if node.op == "output"]
+    assert fixed_extent(output.args[0][name], axis, recorder.values) is fixed
+
+
+def test_keys_written_into_slices_of_a_fresh_tensor_trace_as_their_concatenation():
+    assert _latent_rules(_written) == _latent_rules(_joined)
+
+
+def test_heads_split_after_moving_them_ahead_of_the_positions_keep_their_storage():
+    """The value split off after the transpose is stored as before it: the attention reads it as split first."""
+    assert _latent_rules(_joined)[1] == _latent_rules(_joined, split_first=True)[1]
+
+
+def test_slices_written_with_an_overlap_are_not_a_concatenation():
+    def overlapping(key, shared):
+        keys = key.new_empty(*key.shape[:-1], 8)
+        keys[..., :5].copy_(torch.cat([key, shared[..., :1]], dim=-1))
+        keys[..., 4:].copy_(shared)
+        return keys
+    with pytest.raises(FrontendError) as error:
+        _latent_rules(overlapping)
+    assert str(error.value) == SLICE_WRITES
+
+
+def _scalar_written(key, shared):
+    keys = key.new_empty(*key.shape[:-1], 8)
+    keys[..., :4].copy_(1.0)
+    keys[..., 4:].copy_(shared)
+    return keys
+
+
+def _written_twice(key, shared):
+    keys = key.new_empty(*key.shape[:-1], 8)
+    keys[..., :4].copy_(key)
+    keys[..., :4].copy_(key * 2)
+    keys[..., 4:].copy_(shared)
+    return keys
+
+
+def _slice_read_too(key, shared):
+    keys = key.new_empty(*key.shape[:-1], 8)
+    part = keys[..., :4]
+    part.copy_(key)
+    keys[..., 4:].copy_(shared + part)
+    return keys
+
+
+def _cast_by_the_write(key, shared):
+    keys = key.new_empty(*key.shape[:-1], 8)
+    keys[..., :4].copy_(key.double())
+    keys[..., 4:].copy_(shared)
+    return keys
+
+
+def _extent_from_the_input(key, shared):
+    keys = key.new_zeros(*key.shape[:-1], 2 * key.shape[-2])        # 8 at the traced 4 positions, a zero tail past them
+    keys[..., :4].copy_(key)
+    keys[..., 4:8].copy_(shared)
+    return keys
+
+
+def _source_written_between(key, shared):
+    keys, key = key.new_empty(*key.shape[:-1], 8), key.clone()
+    keys[..., :4].copy_(key)
+    key.mul_(2)                                                     # the concatenation would read the doubled keys
+    keys[..., 4:].copy_(shared)
+    return keys
+
+
+SLICE_WRITES = ("keys: slices of a fresh tensor written by copy_ trace only as copies of same-shaped tensors "
+                "tiling one axis of fixed extent, read after the last write, no source written before it (their "
+                "torch.cat)")
+
+
+@pytest.mark.parametrize("join", [_scalar_written, _written_twice, _slice_read_too, _cast_by_the_write,
+                                  _extent_from_the_input, _source_written_between])
+def test_slice_writes_that_are_no_tiling_by_tensors_reject(join):
+    """A scalar source, a span written twice, a written slice also read, a source the write casts, an extent the input
+    sets (tiled at the traced length only), a source written before the last write: no concatenation."""
+    with pytest.raises(FrontendError) as error:
+        _latent_rules(join)
+    assert str(error.value) == SLICE_WRITES
+
+
+def _halves(parts):
+    """Both halves of a fresh (batch, positions, 2 width) tensor written from ``parts(y)``, then summed."""
+    def body(self, y):
+        w = self.width
+        halves = y.new_zeros(y.shape[0], y.shape[1], 2 * w)
+        first, second = parts(y)
+        halves[..., :w].copy_(first)
+        halves[..., w:].copy_(second)
+        return halves[..., :w] + halves[..., w:]
+    return body
+
+
+def test_slices_written_from_tokens_trace_as_a_concatenation_at_every_length():
+    """Sources with the destination's extent on every axis (the tokens, a linear map of them) are its tiles at any
+    length, not only the traced one."""
+    body = _halves(lambda y: (y, y * 2))
+    joined = lambda self, y: (lambda halves: halves[..., :self.width] + halves[..., self.width:])(  # noqa: E731
+        torch.cat([y, y * 2], dim=-1))
+    traced = trace(lambda width: _Block(width, body), TOKENS, (8, 16), {"x": "BTF"})
+    assert _kinds(traced) == _kinds(trace(lambda width: _Block(width, joined), TOKENS, (8, 16), {"x": "BTF"}))
+    for positions in (1, 3, 6):
+        _check_at(_Block(8, body), (torch.randn(2, positions, 8),), traced)
+
+
+@pytest.mark.parametrize("use_export", [False, True])
+def test_pooled_features_written_into_every_position_are_not_a_concatenation(use_export):
+    """Two (batch, 1, width) features copied into a (batch, positions, 2 width) tensor pass the shape checks at one
+    position; at more, copy_ broadcasts them over the positions where the concatenation stays one position long."""
+    body = _halves(lambda y: (y.mean(1, keepdim=True), y.amax(1, keepdim=True)))
+    one_position = lambda m: (torch.randn(2, 1, m.width),)  # noqa: E731
+    with pytest.raises(FrontendError, match="copy_ into a slice .* on axis 1 provably equals"):
+        trace(lambda width: _Block(width, body), one_position, (8, 16), {"x": "BTF"}, use_export=use_export)
+
+
+@pytest.mark.parametrize("use_export", [False, True])
+def test_tokens_written_into_fixed_length_slices_are_not_a_concatenation(use_export):
+    """(B, T, D) tokens and twice them copied into two length-2 token slices of a fresh (B, 4, D) tensor tile it at
+    T = 2; at T = 1, copy_ broadcasts each over its slice where the concatenation is two tokens long."""
+    def body(self, y):
+        tiles = y.new_zeros(y.shape[0], 4, y.shape[2])
+        tiles[:, :2].copy_(y)
+        tiles[:, 2:].copy_(2 * y)
+        return tiles.sum(1, keepdim=True) + y
+    two_positions = lambda m: (torch.randn(2, 2, m.width),)  # noqa: E731
+    with pytest.raises(FrontendError, match="copy_ into a slice .* on axis 1 provably equals the tensor's \\(the "
+                                            "slice's"):
+        trace(lambda width: _Block(width, body), two_positions, (8, 16), {"x": "BTF"}, use_export=use_export)
+
+
+@pytest.mark.parametrize("from_input", [False, True], ids=["literal_destination", "destination_from_the_input"])
+def test_a_token_axis_dynamo_keeps_static_is_not_proven_to_tile_the_slices(from_input):
+    """With the token axis static at T = 2, Dynamo records T (and a destination length written from it) as integers: a
+    specialisation of the traced input, not a literal of the module; at T = 1, copy_ broadcasts each source."""
+    def body(self, y):
+        tiles = y.new_zeros(y.shape[0], 2 * y.shape[1] if from_input else 4, y.shape[2])
+        tiles[:, :2].copy_(y)
+        tiles[:, 2:].copy_(2 * y)
+        return tiles.sum(1, keepdim=True) + y
+
+    def static_tokens(m):
+        tokens = torch.randn(2, 2, m.width)
+        torch._dynamo.mark_static(tokens, 1)
+        return (tokens,)
+
+    with pytest.raises(FrontendError, match="copy_ into a slice .* on axis 1 provably equals the tensor's \\(the "
+                                            "slice's"):
+        trace(lambda width: _Block(width, body), static_tokens, (8, 16), {"x": "BTF"}, use_export=True)
 
 
 def test_one_element_buffer_is_a_scalar_constant():
@@ -1489,11 +1722,42 @@ def test_einsum_over_a_summed_label_is_rope_only_at_size_one(expanded):
         trace(lambda width: _Rotary(width, angles=angles), TOKENS, (8, 16), {"x": "BTF"}, use_export=True)
 
 
-def test_lint_states_why_a_buffer_loading_graph_is_unchecked():
+class _OwnRotary(nn.Module):
+    """Each block holds its own frequency buffer."""
+
+    class Block(_RotaryBlock):
+        def __init__(self, width):
+            super().__init__(width)
+            self.register_buffer("inv_freq", 1.0 / (10000.0 ** (torch.arange(0, width // 2, 2).float() / (width // 2))))
+
+        def forward(self, x):
+            freqs = torch.arange(x.shape[1])[:, None].float() * self.inv_freq
+            emb = torch.cat((freqs, freqs), dim=-1)
+            return super().forward(x, emb.cos()[None, None], emb.sin()[None, None])
+
+    def __init__(self, width, depth):
+        super().__init__()
+        self.width = width
+        self.blocks = nn.ModuleList(self.Block(width) for _ in range(depth))
+        self.out = nn.Linear(width, 3, bias=False)
+
+    def forward(self, x):
+        for block in self.blocks:
+            x = block(x)
+        return self.out(x)
+
+
+def test_lint_checks_liveness_with_the_buffers_a_trace_keeps():
+    """A trace keeps the loaded buffers outside its stacks (the values liveness executes with); a bare graph holds
+    none, and a block's buffer has a value per layer of which the trace holds one: both stay unchecked, with why."""
     from tensor_engine import lint
+    unchecked = lambda model: [f.reason for f in lint(model) if f.kind == "unchecked"]  # noqa: E731
+    why = "liveness: the graph loads module buffers ['{}'], whose values it does not hold"
     traced, _ = _rope()
-    (finding,) = [f for f in lint(traced) if f.kind == "unchecked"]
-    assert "the graph loads module buffers ['inv_freq'], which a trace does not keep" in finding.reason
+    assert list(traced.buffers) == ["inv_freq"] and unchecked(traced) == []
+    assert unchecked(traced.graph) == [why.format("inv_freq")]
+    own = trace(_OwnRotary, TOKENS, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)})
+    assert not own.buffers and unchecked(own) == [why.format("blocks.0.inv_freq")]
 
 
 class _TwoRotations(_Rotary):

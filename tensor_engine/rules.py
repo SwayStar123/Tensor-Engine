@@ -595,10 +595,11 @@ def ranked(op: Op) -> Tensor | None:
 
 
 def operands(op: Op) -> tuple:
-    """The tensors op's rules read (``xs``, ``dxs``): its inputs, then the `ranking_tensor` of a ranked input (the input
-    itself under ``selection_bias``), then the weights' logits of a `RuleSet.reads_logits` rule."""
+    """The tensors op's rules read (``xs``, ``dxs``): its inputs, then the `ranking_tensor` of a ranked input (a margin is
+    a difference of the ranked entries, read where their order is formed; a selection bias's own differences are
+    `route.SELECTION_BIAS`'s), then the weights' logits of a `RuleSet.reads_logits` rule."""
     x, rs = ranked(op), primitives.of(op).rule_set
-    ranking = () if x is None else (x if op.attrs.get("selection_bias") else ranking_tensor(x),)
+    ranking = () if x is None else (ranking_tensor(x),)
     logits = (primitives.of(op).dependence(op).logits,) if rs is not None and rs.reads_logits else ()
     return (*op.inputs, *ranking, *logits)
 

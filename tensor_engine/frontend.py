@@ -92,15 +92,15 @@ from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENT
 from .fx_rewrites import (CLAMPS, AugmentedProxy, canonical_activations, canonical_addmm, canonical_depth_to_space,
                           canonical_functionals, canonical_maps, einsums_as_matmul, inherit_inserted, inherit_meta,
                           narrows_as_slices, out_of_place_augmented, parameter_matmuls_as_linear,
-                          parameter_repeats_as_broadcast, parameter_splits_as_indexing, stacks_as_cat,
-                          summed_stacks_promote_nothing)
+                          parameter_repeats_as_broadcast, parameter_splits_as_indexing, positional_shapes,
+                          slice_writes_as_cat, stacks_as_cat, summed_stacks_promote_nothing)
 from .objectives import REDUCTIONS, Objective
 from .graph import DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, Op, Param, Reduction, Tensor, count_value
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
 from .param_geometry import contracted
 from . import roundoff
-from .parameterization import Rule, Status, qualified_stated, unit_rules, unit_stated, unreached_stated
+from .parameterization import Rule, Status, qualified_stated, rule_for, unit_rules, unit_stated, unreached_stated
 from .primitives import PRIMITIVES, of
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
 from .primitives.offset import selected_table, slot_rows, table_axes
@@ -693,6 +693,9 @@ class Traced:
     # target module -> the scale its forward was checked at (`check_forward`; setup's own parametrizations come after)
     checked: weakref.WeakKeyDictionary = field(default_factory=weakref.WeakKeyDictionary, init=False, repr=False,
                                                compare=False)
+    # engine name -> (the base build's value before any forward, each axis' extent: fixed, a graph dim's name, or None
+    # growing as no dim) of each module buffer the graph loads from outside every stack
+    buffers: dict[str, tuple[torch.Tensor, tuple[int | str | None, ...]]] = field(default_factory=dict)
 
     def _unstacked_name(self, torch_name: str) -> str:
         torch_name = original_parameter_name(torch_name)
@@ -1122,7 +1125,7 @@ class Traced:
             if kind == "const" and value == 0:
                 plan.append((name, "zero", 0.0))
                 continue
-            rule = rules[engine]
+            rule = rule_for(rules, engine, graph_param is None or graph_param.trainable)
             if rule.init_std is None:
                 plan.append((name, "zero", 0.0))
                 continue
@@ -1167,7 +1170,8 @@ class Traced:
             engine_name = self.engine_name(name)
             if engine_name not in self.graph.params:
                 continue                # the graph leaves it out (a frozen zero bias): nothing to multiply
-            value = moved(rules[engine_name].multiplier, ratios, f"{engine_name}.multiplier", unit.get(name, 1.0))
+            rule = rule_for(rules, engine_name, self.graph.params[engine_name].trainable)
+            value = moved(rule.multiplier, ratios, f"{engine_name}.multiplier", unit.get(name, 1.0))
             if value != 1:
                 self.check_multiplier(name, value)
                 multipliers[name] = value
@@ -1373,6 +1377,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         build_with_keywords = True
     base = {a: v[0] for a, v in axes.items()}
     built = {None: call(base)} | {a: call({**base, a: v[1]}) for a, v in axes.items()}
+    initial = {name: value.detach().clone() for name, value in built[None].named_buffers(remove_duplicate=False)}
     probes = {"the base build": built[None]} | {f"the {a}={v[1]} build": built[a] for a, v in axes.items()}
     path, module = next(((path, module) for model in built.values() for path, module in model.named_modules()
                          if parametrize.is_parametrized(module)), (None, None))
@@ -1472,6 +1477,11 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
                                   if builder.result.engine_name(name) not in builder.g.params)
     builder.result.stored_shapes = {builder.result.engine_name(name): tuple(p.shape)
                                     for name, p in models[0].named_parameters(remove_duplicate=False)}
+    loaded = {op.attrs["buffer"] for op in builder.g.ops if "buffer" in op.attrs and "buffer_family" not in op.attrs}
+    builder.result.buffers = {engine: (initial[name], builder.extents(
+                                  [dict(model.named_buffers(remove_duplicate=False))[name].shape for model in models]))
+                              for name in initial if (engine := builder.result.engine_name(name)) in loaded
+                              and stack_member(outside, name) is None}
     stack_bases = {axis: 1 for axis in stacks.values()}
     extra_bases = dict(scale_bases or {})
     overlap = set(extra_bases) & (set(builder.result.bases) | set(stack_bases))
@@ -1647,6 +1657,7 @@ def _canonical(gm: fx.GraphModule, model: nn.Module, inputs: tuple) -> dict[str,
     _refold_convolutions(gm, model)
     canonical_functionals(gm)
     canonical_addmm(gm)
+    positional_shapes(gm)
     parameter_matmuls_as_linear(gm)
     canonical_activations(gm)
     for node in gm.graph.nodes:
@@ -1656,7 +1667,7 @@ def _canonical(gm: fx.GraphModule, model: nn.Module, inputs: tuple) -> dict[str,
                 raise FrontendError(f"{node.name}: F.pad requires integer padding")
     with _state_restored(model):      # its record passes leave running statistics and route state as they were
         record = _record(gm, inputs)
-        for canonical in (canonical_maps, out_of_place_augmented):
+        for canonical in (canonical_maps, out_of_place_augmented, slice_writes_as_cat):
             if canonical(gm, record):
                 record = _record(gm, inputs)
         summed_stacks_promote_nothing(gm, record)
@@ -2225,7 +2236,8 @@ class _FloatDtype(torch.overrides.TorchFunctionMode):
     """Compute in one floating dtype through explicit floating casts and dtypes (e.g. a norm computed in float32):
     the graph models casts as identity, so a float64 check compares the function, not the module's rounding. Inside a
     leaf function (`_leaf_functions`, executed whole by the graph, e.g. a certified float32 cap) dtypes are kept."""
-    CASTS = {torch.Tensor.to, torch.Tensor.float, torch.Tensor.half, torch.Tensor.bfloat16, torch.Tensor.type_as}
+    CASTS = {torch.Tensor.to, torch.Tensor.float, torch.Tensor.half, torch.Tensor.bfloat16, torch.Tensor.type,
+             torch.Tensor.type_as}
 
     def __init__(self, dtype: torch.dtype = torch.float64):
         super().__init__()
@@ -4294,6 +4306,12 @@ class _Builder:
         self.traced.base_bounds[name] = (max(lo for lo, _ in bounds), min(hi for _, hi in bounds))
         return d
 
+    def extents(self, shapes: list[torch.Size]) -> tuple[int | str | None, ...]:
+        """Each axis of a tensor of these per-build ``shapes``: its fixed extent, else the name of the dim it grows as
+        (None: none)."""
+        return tuple(sizes[0] if len(set(sizes)) == 1 else self.dims[sizes].name if sizes in self.dims else None
+                     for sizes in zip(*shapes))
+
     def split_blocks(self, sizes: tuple[int, ...]) -> str:
         """Why an axis of the current node with these ``sizes`` is refused where every read of it splits it into blocks
         (a fused projection's rows): which block is no power law, else that the blocks need a dim of their sum."""
@@ -5393,8 +5411,10 @@ class _Builder:
         features = self.dim(*self.sizes(node, 1))
         origin = ("data" if _placeholder_view(node) else "capped_map" if _capped_node(node, self.modules[0])
                   else "fixed_map")
-        return Value(self.g.input(node.name, (features,), encoding=DENSE, origin=origin),
-                     [Axis("batch"), Axis("feat", features)])
+        value = Value(self.g.input(node.name, (features,), encoding=DENSE, origin=origin),
+                      [Axis("batch"), Axis("feat", features)])
+        self.record_layout(value)
+        return value
 
     def rms_exponent_drift(self, rms: list[float]) -> str | None:
         """The first axis along which RMS values measured in each build (base first) vanish or differ from the base

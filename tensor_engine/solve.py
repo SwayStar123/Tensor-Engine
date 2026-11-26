@@ -3910,10 +3910,16 @@ def _concat_built(d: Derivation, optimizer, geometry, op: Op) -> list | None:
 
 def _state_upstream_premises(d: Derivation, optimizer) -> None:
     """State each op's `Primitive.upstream_stated` premises, at any gradient scale, on the trainable parameters
-    upstream of it, and record its decided obligations."""
+    upstream of it, and record its decided obligations and its refusals (with or without a parameter upstream: a
+    refusal names the parameters it concerns)."""
     for op in d.graph.ops:
         names = upstream_params(list(primitives.of(op).premise_reach(op, d.graph))) & d.params.keys()
-        for premise in primitives.of(op).upstream_stated(op, d, optimizer) if names else ():
+        for premise in primitives.of(op).upstream_stated(op, d, optimizer):
+            if isinstance(premise, NotDerived):
+                d.issues.append(premise)
+                continue
+            if not names:
+                continue
             if isinstance(premise, Decided):
                 decide(d, premise, premise.outcome, premise.reason)
                 continue
