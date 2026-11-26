@@ -3,8 +3,7 @@
 default models, refutes exactly the sites a structural zero or a magnitude-only consumer breaks (on the shipped model
 and on a user's module), and stays inside its null: chance zeros are never refuted, an exactly radial gradient sits
 below its rounding floor and a random one far above it."""
-import dataclasses
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable
 
 import numpy as np
@@ -120,7 +119,7 @@ def claims_one_dead(model, inputs):
     params = {key: mask.clone() for key, mask in live.params.items()}
     for key, mask in params.items():
         mask.view(-1)[-1] &= not key.startswith("W_in")
-    return dataclasses.replace(live, params=params)
+    return replace(live, params=params)
 
 
 def test_a_proof_the_seeds_contradict_raises(monkeypatch):

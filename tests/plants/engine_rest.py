@@ -344,6 +344,7 @@ PLANTS = {
         for tree in (_split(leaf=0.0), _split(node="leaf"), _split(form_width=2))),
     "tensor_engine.linting:lint": (
         Plant(fault=lambda: lint(_dead_chain()),
+              # zero writes would make mid.up's gradient one-sided, a true finding
               clean=lambda: lint(readout_into_stack(frozen=True, zero_writes=False)),
               fired=lambda found: any(f.kind == "dead" for f in found), silent=lambda found: found == []),
         Plant(fault=lambda: lint(mlp(), scale={"width": 64}), clean=LINTED["batch 256"], raises=ValueError),
