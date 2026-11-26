@@ -249,13 +249,13 @@ class FeatureSoftmax(Primitive):
         from ..calculus import ADAM, FLAT_SPECTRUM
         from ..validate import SMALL_SIZES, ConformanceCase, Deviation, powered_seeds
         from .depth_read import final_gain_mean
-        from .route import MEMBER_CHANGE, MEMBER_CHANGE_CAP, MOE_BASE, ROUTER_RANK, ROUTER_RANK_CAP, moe_block
+        from .route import MOE_BASE, ROUTER_RANK, ROUTER_RANK_CAP, moe_block
         predicted = (("forward", "routed"), ("grad", "gate"), ("grad", "glu"), ("grad", "W_router"),
                      *((q, name) for q in ("grad", "param") for name in ("W_gate", "W_up", "W_down")))
         along = (("delta", "routed", ROUTED_CHANGE), ("delta", "scores", WEIGHTS_CHANGE),
                  ("param", "W_router", ROUTER_SUM), *((q, name, SELECTED_WEIGHTS) for q, name in predicted))
-        kwargs = (("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", powered_seeds(13)),
-                  ("gradient_scale", "init"))   # 13 seeds needed: ln_f's parameter gradient along experts
+        kwargs = (("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", powered_seeds(46)),
+                  ("gradient_scale", "init"))   # 46 needed: the experts' damped W_gate along experts
 
         def graph():
             return moe_block("softmax", shared_act="softplus", normalize=False)
@@ -264,9 +264,7 @@ class FeatureSoftmax(Primitive):
             return (*(Deviation(q, name, "lower", why, axis="experts") for q, name, why in along),
                     Deviation("delta", "W_router", "lower", ROUTER_RANK, axis="experts", rests_on=FLAT_SPECTRUM,
                               cap=ROUTER_RANK_CAP),
-                    *(Deviation("delta", name, "upper", MEMBER_CHANGE, axis="experts", rests_on=FLAT_SPECTRUM,
-                                cap=MEMBER_CHANGE_CAP) for name in ("glu", "W_down")),
-                    final_gain_mean(graph(), ADAM, dict(kwargs)))
+                    *final_gain_mean(graph(), ADAM, dict(kwargs)))
         return ConformanceCase(graph=graph, allowance=SMALL_SIZES, axes=("width", "experts"),
                                optimizers=("adam", "muon"), kwargs=kwargs, deviations=cache(deviations))
 

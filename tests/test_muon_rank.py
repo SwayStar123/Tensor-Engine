@@ -28,6 +28,7 @@ import pytest
 import torch
 
 from tensor_engine import Graph, Mono, MultiplierFree, derive_for, format_table, parameterize
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import NOMINAL_SHAPE_RMS, ExactRank, Structure
 from tensor_engine.calculus import (CAPPED_RANK_GRADIENT, FLAT_SPECTRUM, LAG_LIFT, MUON, RANK_READING, Chain,
                                     Elementwise, Grafted, Identity, Kronecker, MemoryClass, MemoryClocks, Momentum,
@@ -105,7 +106,7 @@ def test_shared_incomparable_use_counts_resolve_on_the_requested_ray():
     inp, out = graph.dim("in", width=1), graph.dim("out", width=1)
     x = graph.input("x", inp)
     first = graph.linear(x, out, "weight", uses=Mono.of(batch=1))
-    graph.loss(graph.linear(first, inp, "tied", shared="weight", uses=Mono.of(seq=1)))
+    graph.loss(graph.linear(first, inp, "tied", shared="weight", uses=Mono.of(seq=1)), CROSS_ENTROPY)
     with pytest.raises(DerivationError, match="parameter 'weight'.*hard use counts.*incomparable"):
         param_geometry(graph)
 

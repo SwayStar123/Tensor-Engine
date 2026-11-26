@@ -17,6 +17,7 @@ from tensor_engine.assumptions import (BOUNDED_RADIAL_SHARE, BOUNDED_RADIAL_SHAR
                                        DENSE_GRADIENT_SUPPORT, Rung)
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Graph
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.model_zoo.models import deep_transformer, mlp, readout_into_stack, transformer
 from tensor_engine.primitives import of
 from tensor_engine.validate import (ERROR_RATE, ShippedModel, Use, UserModule, _chance_tail, _deciding,
@@ -77,7 +78,7 @@ def _dense_mlp(act: str = "tanh", radial: bool = False) -> Graph:
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.linear(g.input("x", d_in, encoding="dense"), n, "W_in")
     h = g.mul(y := g.norm(h, "norm"), y, "square") if radial else g.act(h, act, name="h")
-    g.loss(g.linear(h, d_out, "W_out"))
+    g.loss(g.linear(h, d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 

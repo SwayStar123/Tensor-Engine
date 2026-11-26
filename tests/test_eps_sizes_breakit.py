@@ -2,6 +2,7 @@
 reading), executed through the shipped path (`GraphModel`, `parameterize`, `param_groups`, `EngineOptimizer`): a
 parameter whose executed eps / Q grows with width at a fixed step beyond the same run's undamped parameters must carry
 `EPS_DAMPED_ONSET`. Q is the damped quantity read off the optimizer state (`experiments.eps_onset_check`)."""
+from tensor_engine.objectives import CROSS_ENTROPY
 import math
 
 import numpy as np
@@ -38,7 +39,7 @@ def bottleneck(between: str | None = None) -> Graph:
         y = g.norm(y, "between")
     elif between is not None:
         y = g.act(y, between, "between")
-    g.loss(g.linear(g.act(g.linear(y, n, "W_mix"), "relu", "y"), out, "W_out"))
+    g.loss(g.linear(g.act(g.linear(y, n, "W_mix"), "relu", "y"), out, "W_out"), CROSS_ENTROPY)
     return g
 
 

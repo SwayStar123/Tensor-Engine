@@ -14,6 +14,7 @@ from torch import nn
 from tensor_engine import ADAM, SGD, Chain, Elementwise, Graph, Mono, TrainingScale, derive_for, lint, linting, trace
 from tensor_engine.assumptions import (EXACT_CANCELLATION, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE,
                                        ONE_SIDED, Coherence)
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT, MUL_DELTA, RESIDUAL_DEPTH_BOUND
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.findings import KINDS
@@ -1087,7 +1088,7 @@ def routed_experts_graph(growing_topk: bool, dense_scores: bool = False):
     routed = g.add(g.route(scores, values, experts, top, "routed"), shared, "moe")
     if dense_scores:
         routed = g.add(routed, g.linear(scores, d, "score_readout"), "moe_scores")
-    g.loss(g.linear(g.norm(g.add(h, routed, "res"), "ln_f"), vocab, "head"))
+    g.loss(g.linear(g.norm(g.add(h, routed, "res"), "ln_f"), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -1168,7 +1169,7 @@ def test_a_parameter_with_two_exposures_raises():
     values = g.grouped(g.act(g.grouped(x, experts, ff, "expert_up"), "relu", "hidden"), experts, d, "expert_down")
     tied = g.linear(x, experts, "router_dense", shared="router")
     g.loss(g.add(g.route(scores, values, experts, g.dim("top", base_size=3), "routed"), g.linear(tied, d, "readout"),
-                 "out"))
+                 "out"), CROSS_ENTROPY)
     with pytest.raises(DerivationError, match="router: parameter uses have different data exposures"):
         lint(g, sizes=EXPERT_SIZES)
 
@@ -1408,7 +1409,7 @@ class SeqMlp(nn.Module):
 @cache
 def _seq_trace():
     return trace(SeqMlp, lambda model: (torch.randn(16, model.seq, 8),), widths=None,
-                 axes={"width": (8, 16), "seq": (16, 32)}, layouts={"x": "BTF"})
+                 axes={"width": (8, 16), "seq": (16, 32)}, layouts={"x": "BTF"}, objective=CROSS_ENTROPY)
 
 
 def test_an_omitted_axis_is_read_at_its_base():
@@ -1514,3 +1515,173 @@ def test_an_init_override_to_zero_is_read_like_a_zero_init_weight():
     assert overridden.unattained_grads[0] == flagged.unattained_grads[0] == {"W"}
     assert overridden.unattained_cuts == flagged.unattained_cuts
     assert [f.kind for f in lint(g, ADAM, derivation=overridden) if f.kind == "one_sided"] == ["one_sided"]
+
+
+class Scalars(nn.Module):
+    """A linear map, then ``mid`` of the width, then a read-out."""
+
+    def __init__(self, width, mid):
+        super().__init__()
+        self.fc = nn.Linear(8, width, bias=False)
+        self.mid = mid(width)
+        self.head = nn.Linear(width, 4, bias=False)
+
+    def forward(self, x):
+        return self.head(self.mid(self.fc(x)))
+
+
+class Act(nn.Module):
+    def __init__(self, slope):
+        super().__init__()
+        self.slope = slope
+
+    def forward(self, h):
+        return nn.functional.leaky_relu(h, self.slope)
+
+
+class Scaled(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.width = width
+
+    def forward(self, h):
+        return h * self.width ** 0.5
+
+
+class Resized(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.width = width
+
+    def forward(self, h):
+        return h.reshape(-1, 2, self.width // 2).reshape(-1, self.width)
+
+
+class TwoAxes(nn.Module):
+    """Two independent axes: ``mid`` of the second."""
+
+    def __init__(self, a, b, mid):
+        super().__init__()
+        self.fc = nn.Linear(8, a, bias=False)
+        self.fc2 = nn.Linear(a, b, bias=False)
+        self.mid = mid(b)
+        self.head = nn.Linear(b, 4, bias=False)
+
+    def forward(self, x):
+        return self.head(self.mid(self.fc2(self.fc(x))))
+
+
+def _unscaled(mid):
+    traced = trace(lambda width: Scalars(width, mid), lambda model: (torch.randn(2, 8),), widths=(4, 8),
+                   layouts={"x": "BF"})
+    return traced, [f for f in lint(traced) if f.kind == "size_scalar"]
+
+
+@pytest.mark.parametrize("mid, where, law, params", [
+    (lambda w: nn.LayerNorm(w, eps=1.0 / w), "mid.eps", "width^-1", ("mid.weight",)),
+    # a slope off leaky_relu's default 0.01 at the base: at the default the base build selects no option
+    (lambda w: Act(0.02 * w / 4), "leaky_relu negative_slope", "width^1", ("fc.weight",)),
+    (lambda w: nn.LeakyReLU(0.02 * w / 4), "mid negative_slope", "width^1", ("fc.weight",)),
+    # an integer scalar equal to the width at every build is no extent: no shape consumes it
+    (lambda w: nn.LayerNorm(w, eps=w), "mid.eps", "width^1", ("mid.weight",))])
+def test_size_dependent_forward_scalar_is_flagged(mid, where, law, params):
+    """A scalar the forward changes with the width that a rule reads off the base build alone is recorded with its
+    power law, and linted as the derivation of a different function."""
+    traced, (finding,) = _unscaled(mid)
+    (record,) = traced.unscaled
+    assert record.where == where and dict(record.law.exponents) == {"width": Fraction(law.split("^")[1])}
+    assert finding.params == params
+    assert f"a power law {law}, but the graph holds {record.law.values[0]!r} at every size" in finding.reason
+    assert "the derivation holds the base value while the forward (and setup's target check) follows the law" \
+        in finding.scaling
+
+
+def test_a_scalar_of_a_second_axis_is_flagged_by_its_axis():
+    """The kind covers every scaling axis: the law names the axis the number follows."""
+    traced = trace(lambda a, b: TwoAxes(a, b, lambda n: nn.LayerNorm(n, eps=1.0 / n)),
+                   lambda model: (torch.randn(2, 8),), None, {"x": "BF"}, axes={"a": (4, 8), "b": (4, 8)})
+    (record,) = traced.unscaled
+    assert record.where == "mid.eps" and dict(record.law.exponents) == {"b": Fraction(-1)}
+    (finding,) = [f for f in lint(traced) if f.kind == "size_scalar"]
+    assert finding.params == ("mid.weight",) and "a power law b^-1" in finding.reason
+
+
+@pytest.mark.parametrize("mid", [lambda w: nn.LayerNorm(w, eps=1e-5), lambda w: Act(0.01), lambda w: Scaled(w),
+                                 lambda w: Resized(w), lambda w: nn.Identity()])
+def test_fixed_scalars_carried_scales_and_extents_are_not_flagged(mid):
+    """A constant eps or slope, a width multiplier the trace reads in every build, and the width-sized extents
+    (normalized shape, reshape sizes) are not unscaled."""
+    traced, found = _unscaled(mid)
+    assert not traced.unscaled and not found
+
+
+class Repeated(nn.Module):
+    """A fixed four-feature stem repeated ``width`` times per feature, then a read-out of the 4 * width copies."""
+
+    def __init__(self, width, keyword):
+        super().__init__()
+        self.width, self.keyword = width, keyword
+        self.stem = nn.Linear(8, 4, bias=False)
+        self.head = nn.Linear(4 * width, 4, bias=False)
+
+    def forward(self, x):
+        h = self.stem(x)
+        h = h.repeat_interleave(repeats=self.width, dim=-1) if self.keyword else h.repeat_interleave(self.width, -1)
+        return self.head(h)
+
+
+@pytest.mark.parametrize("keyword", [False, True])
+def test_a_repeat_count_the_lowering_carries_is_not_flagged(keyword):
+    """repeat_interleave's count moves with the width, but its lowering carries it into the graph (the copies' size in
+    every build), so the graph does not hold its base value."""
+    traced = trace(lambda width: Repeated(width, keyword), lambda model: (torch.randn(2, 8),), widths=(4, 8),
+                   layouts={"x": "BF"})
+    assert not traced.unscaled and not [f for f in lint(traced) if f.kind == "size_scalar"]
+
+
+class NamedReshape(nn.Module):
+    """A width-dependent LayerNorm eps whose module is named like the tensor method beside it."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.width = width
+        self.fc = nn.Linear(8, width, bias=False)
+        self.reshape = nn.LayerNorm(width, eps=1.0 / width)
+        self.head = nn.Linear(width, 4, bias=False)
+
+    def forward(self, x):
+        return self.head(self.reshape(self.fc(x).reshape(-1, self.width)))
+
+
+def test_a_setting_is_read_by_its_module_call_only():
+    """A module setting belongs to its module's call sites: a shape op that the trace names like the module (here
+    ``reshape``) does not make it an extent."""
+    traced = trace(NamedReshape, lambda model: (torch.randn(2, 8),), widths=(4, 8), layouts={"x": "BF"})
+    assert any(n.op == "call_method" and n.name == "reshape" for n in traced.forward.probes.gms[0].graph.nodes)
+    (record,) = traced.unscaled
+    assert record.where == "reshape.eps"
+    (finding,) = [f for f in lint(traced) if f.kind == "size_scalar"]
+    assert finding.params == ("reshape.weight",)
+
+
+class DetachedNorm(nn.Module):
+    """A width-dependent eps on detached features read by a live head."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.stem = nn.Linear(8, width, bias=False)
+        self.norm = nn.LayerNorm(width, eps=width, elementwise_affine=False)
+        self.head = nn.Linear(width, 4, bias=False)
+
+    def forward(self, x):
+        return self.head(self.norm(self.stem(x).detach()))
+
+
+def test_a_size_scalar_is_kept_when_its_parameters_are_dead():
+    """The eps changes the features the live head reads, so its finding stays when the parameter it names (the
+    detached stem) is dead."""
+    traced = trace(DetachedNorm, lambda model: (torch.randn(2, 8),), widths=(4, 8), layouts={"x": "BF"})
+    found = lint(traced)
+    assert ("dead", ("stem.weight",)) in [(f.kind, f.params) for f in found]
+    (finding,) = [f for f in found if f.kind == "size_scalar"]
+    assert finding.params == () and "norm.eps = 4, 8" in finding.reason

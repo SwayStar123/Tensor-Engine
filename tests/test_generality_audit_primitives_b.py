@@ -1,4 +1,5 @@
 """Generality audit 2, primitives_b, ids GA2-Q-n: strict xfails asserting the general behaviour."""
+from tensor_engine.objectives import CROSS_ENTROPY
 import numpy as np
 import pytest
 import torch
@@ -41,7 +42,7 @@ def _pooled_graph(pooled: bool = True, joined: bool = False) -> Graph:
     out = g.linear(v, d, "W_post")
     if joined:
         out = g.concat([out, g.linear(h, d, "W_full")], (d,), "joined", along="positions")
-    g.loss(g.linear(out, g.dim("classes"), "W_out"))
+    g.loss(g.linear(out, g.dim("classes"), "W_out"), CROSS_ENTROPY)
     return g
 
 

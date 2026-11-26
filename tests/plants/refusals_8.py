@@ -32,6 +32,7 @@ from tensor_engine.graph import Count, Dim, Graph, Reduction, _unreserved, count
 from tensor_engine.init_law import InitLaw
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.norm_ball import NormBall
+from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.parametric import (ParameterRegion, ParametricAtlas, ParametricFamily, ParametricPin, ParametricRow,
                                       RegionalCertificate)
@@ -280,16 +281,17 @@ def _limit(g: Graph, grown: str | None = None, **settings) -> LimitModel:
                       **settings)
 
 
-def _mlp(fault: str | None = None) -> Graph:
-    """x (dense) -> W_in -> tanh -> scale -> W_out -> the loss, with a planted misuse or corrupted layout."""
+def _mlp(fault: str | None = None, objective: Objective = CROSS_ENTROPY) -> Graph:
+    """x (dense) -> W_in -> tanh -> scale -> W_out -> the loss under ``objective``, with a planted misuse or corrupted
+    layout."""
     g = Graph()
     fixed, d, out = g.dim("in", base_size=2), g.dim("d", width=1, base_size=2), g.dim("out", base_size=2)
     h = g.linear(g.input("x", d if fault == "grows" else fixed, encoding="dense"), d, "W_in")
     y = g.scale(g.act(h, "tanh", "y"), Mono(), "s")
     logits = g.linear(y, (out, g.dim("more", base_size=2)) if fault == "classes" else out, "W_out")
-    g.loss(logits)
+    g.loss(logits, objective)
     if fault == "counts":
-        g.loss(g.position_reduce(logits, "pooled", keepdim=True))
+        g.loss(g.position_reduce(logits, "pooled", keepdim=True), objective)
     if fault == "unverified":
         h.layout, y.producer.inputs[0].layout = (h.layout[0], d, h.layout[1]), None
     if fault == "order":
@@ -315,14 +317,15 @@ def _mapped(fault: str | None = None) -> Graph:
     return g
 
 
-def _scores(masked: bool = False) -> Graph:
-    """Token embeddings' pairwise attention scores (masked to a window) as a loss input, through tanh if ``masked``."""
+def _scores(masked: bool = False, objective: Objective = CROSS_ENTROPY) -> Graph:
+    """Token embeddings' pairwise attention scores (masked to a window) as a loss input under ``objective``, through
+    tanh if ``masked``."""
     g = Graph()
     vocab, d = g.dim("vocab", base_size=4), g.dim("d", width=1, base_size=2)
     x = g.linear(g.input("tokens", vocab), d, "embed")
     q, k = (g.linear(x, d, f"W_{name}") for name in "qk")
     scores = g.contract(q, k, over=d, name="scores", scale=Mono.of(width=-1))
-    g.loss(g.act(g.keymask(scores, "masked", "window", count=2), "tanh", "y") if masked else scores)
+    g.loss(g.act(g.keymask(scores, "masked", "window", count=2), "tanh", "y") if masked else scores, objective)
     return g
 
 
@@ -330,8 +333,8 @@ def _forward(fault=None, build=_mlp, grown=None, inputs=DENSE, keep=None):
     return _limit(build(fault), grown).forward(TOKENS, inputs=inputs, keep=keep)
 
 
-def _backward(fault=None, build=_mlp, grown=None, targets=TOKENS, **how):
-    model = _limit(build(fault), grown)
+def _backward(fault=None, build=_mlp, grown=None, targets=TOKENS, objective=CROSS_ENTROPY, **how):
+    model = _limit(build(fault, objective), grown)
     model.forward(TOKENS, inputs=DENSE if build is _mlp else None)
     return model.backward(targets, **how)
 
@@ -408,6 +411,7 @@ def _keyed(check, faults, raises=ValueError) -> tuple[Plant, ...]:
 
 
 LOSS_GRADS = {"W_out": torch.zeros(2, 3, 2)}
+VALUE = Objective("value", "sum", "mean", "mean")       # a loss input whose entries are the loss terms
 LIMIT = {
     "tensor_engine.tp.program:LimitModel.__init__": (
         Plant(lambda: LimitModel(_balled(), None, {}, None, {}), lambda: _limit(_mlp()), raises=LimitRefusal),
@@ -424,9 +428,13 @@ LIMIT = {
                                                                            "weights": torch.ones(2, 3)},
                             {"loss_grads": {"W_out": torch.zeros(1)}}]),
         *_keyed(_backward, [{"grown": "W_out"}], LogitsGrow),
-        *_keyed(_backward, [{"fault": "counts"}, {"build": _scores, "weights": torch.ones(2, 3)}], LimitRefusal)),
+        *_keyed(_backward, [{"fault": "counts"}, {"build": _scores, "objective": VALUE},
+                            {"objective": MSE, "weights": torch.ones(2, 3)}], LimitRefusal)),
+    "tensor_engine.tp.program:LimitModel._law_seed": Plant(
+        lambda: _backward(objective=MSE), lambda: _backward(objective=MSE, targets=LOSS_GRADS["W_out"]),
+        raises=ValueError),
     "tensor_engine.tp.program:LimitModel._cross_entropy_seed": (
-        *_keyed(_backward, [{"fault": "classes"}], LimitRefusal),
+        *_keyed(_backward, [{"fault": "classes"}, {"build": _scores, "weights": torch.ones(2, 3)}], LimitRefusal),
         *_keyed(_backward, [{"targets": torch.zeros(5, dtype=torch.long)}, {"weights": torch.ones(1)},
                             {"weights": torch.zeros(2, 3)}])),
     "tensor_engine.tp.program:LimitModel.param": _keyed(lambda fault=None: _forward(fault, _mapped),

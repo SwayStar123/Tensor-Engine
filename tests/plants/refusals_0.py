@@ -32,6 +32,7 @@ from tensor_engine.min_width import _stated, min_widths
 from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack, topk_moe
 from tensor_engine.model_zoo.torch_models import MLP
 from tensor_engine.norm_ball import NormBall
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import UnitInit
 from tensor_engine.primitives.attend import ATTEND_DEGREE, Attend, attend_output_correlation, mean_cosine
 from tensor_engine.primitives.base import UnsupportedFirstStepError
@@ -47,10 +48,12 @@ from tensor_engine.working_precision import working_dtype
 from tests.plants import Plant, calls, guards
 from tests.plants.frontend import Branch
 from tests.step_constants_cases import ATTENTION_BASE, _attention_graph
+from tests.test_batch_norm_statistics import Stack as BatchNormStack, _rows
 from tests.test_frontend import InputReadingStackNet, _tabled
 from tests.test_frontend_reach import (TOKENS as REACH_TOKENS, GrowingAttribute, _Block as _ReachBlock, _Cropped,
                                        _IndexedTable, _Rotary, _scalar_trace)
 from tests.test_frontend_refusals import TOKENS as STACK_TOKENS, _Residual, _Stacked
+from tests.test_forward_check import Side
 from tests.test_min_width import dense_mlp, model_of
 from tests.test_tp_limit import dense_tanh_mlp
 
@@ -276,6 +279,20 @@ class _Unparameterized(nn.Module):
         return x + torch.relu(x)
 
 
+def _deeper_at_base_ratios():
+    """A checked depth stack whose deeper build the graph runs at the base build's depth: one block of its two."""
+    real = frontend.Traced.ratios
+
+    def at_base_depth(self, scale, required=None):
+        return real(self, {**scale, "depth": self.bases["depth"]}, required)
+    with mock.patch.object(frontend.Traced, "ratios", at_base_depth):
+        return _batch_norm_stack()
+
+
+def _batch_norm_stack():
+    return trace(BatchNormStack, _rows(8), None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
+
+
 def _stack(block=_Residual):
     def build(width):
         model = _Stacked(width)
@@ -351,6 +368,7 @@ VISITED = {   # a fault of each refusal of `_Builder.visit_materialized`: (body,
     "a map structure varying with the build": (lambda self, y: y * (self.gain * 2 + torch.arange(self.width)), _gain()),
     "a layout in one build, a value map in another": (lambda self, y: y * _doubled_past_the_base(self.gain), _gain()),
     "a map of a width-dependent constant": (lambda self, y: y * self.gain.exp(), _gain(lambda width: 1 / width)),
+    "an operation reading the module's objective": (lambda self, y: y * y.mean(), None),
 }
 MAPPED = {    # a fault of each refusal of `_parameter_operation`: (map of the gain, its fill)
     "a comparison": (lambda w: (w > 0).float(), 1.0),
@@ -419,6 +437,12 @@ def _selected():
 
 def _based(**bases):
     return _block(scale_bases=bases)
+
+
+def _unread_stack():
+    """A declared stack whose blocks feed only each other: no stream leaves it (`tests.test_forward_check.Side`)."""
+    return trace(lambda width: Side(width, 1), lambda _: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"},
+                 stacks={"blocks": "depth"})
 
 
 def _faults(check_thunks, clean, raises=FrontendError) -> tuple[Plant, ...]:
@@ -712,15 +736,17 @@ class _TiedHead(MLP):
 
 def _unfactored():
     """The tied head's derived multiplier applied without the derivation's factors."""
-    traced = trace(_TiedHead, MLP_INPUTS, (16, 32), {"x": "BF"}, free={"head": ("width",)}, check=False)
+    traced = trace(_TiedHead, MLP_INPUTS, (16, 32), {"x": "BF"}, free={"head": ("width",)}, check=False,
+                   objective=CROSS_ENTROPY)
     return traced.apply_multipliers(_TiedHead(64), parameterize(derive(traced.graph), ADAM), SCALE)
 
 
 def _applied(factors=None, registered=False):
+    """``registered``: the multipliers applied once already."""
     traced = _mlp()[0]
     model = MLP(64)
     if registered:
-        parametrize.register_parametrization(model.fc1, "weight", nn.Identity())
+        traced.apply_multipliers(model, _scaled_rules(), SCALE, factors)
     return traced.apply_multipliers(model, _scaled_rules(), SCALE, factors)
 
 
@@ -954,7 +980,7 @@ PLANTS = {
     "tensor_engine.frontend:_Builder.parameter_use": _faults(
         (lambda: _block(lambda self, y: F.linear(y, self.square * 2), _ones_square),),
         lambda: _mapped(lambda w: w * 2)),
-    "tensor_engine.frontend:_Builder.exponents": _faults(
+    "tensor_engine.frontend:_Builder.probe_law": _faults(
         (lambda: _block(lambda self, y: y * math.log(self.width)),
          lambda: _block(lambda self, y: y * (self.width - 8))),
         _block),
@@ -966,7 +992,7 @@ PLANTS = {
     "tensor_engine.frontend:_Builder.reject_runtime_literal": _faults(
         (lambda: _block(lambda self, y: F.dropout(y, 0.0 * y.shape[1])),),
         lambda: _block(lambda self, y: F.dropout(y, 0.0))),
-    "tensor_engine.frontend:_Builder.find_stream_inputs": _faults((lambda: _stack(_Plain),), _stack),
+    "tensor_engine.frontend:_Builder.find_stream_inputs": _faults((lambda: _stack(_Plain), _unread_stack), _stack),
     "tensor_engine.frontend:_Builder.start_stream": _faults(
         (lambda: _input_stack(_early),), lambda: _input_stack(lambda width: InputReadingStackNet(width, "embedding"))),
     "tensor_engine.frontend:_Builder.refuse_zero_gain": _faults(
@@ -1010,7 +1036,8 @@ PLANTS = {
                   lambda: _block(lambda self, y: F.pad(y, (True, False))),
                   lambda: _stack(_Unparameterized), lambda: _block(free={"ghost": ("a",)})),
                  _block),
-        *_faults((lambda: _based(width=3), lambda: _based(batch=0)), _block, ValueError)),
+        *_faults((lambda: _based(width=3), lambda: _based(batch=0)), _block, ValueError),
+        Plant(_deeper_at_base_ratios, _batch_norm_stack, raises=FrontendError)),
     "tensor_engine.frontend:_rotary_candidates": _faults(
         (lambda: _built(lambda width: _Rotary(width, tables=(torch.cos, lambda e: torch.sin(2 * e)))),),
         lambda: _built(_Rotary)),

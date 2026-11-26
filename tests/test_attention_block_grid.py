@@ -2,6 +2,7 @@
 of the execution grid (`tools.behaviour_dump`): its weights and values meet across positions through the ids' Gram, which
 attend's init moment carries through the values' position correlation (`Dependence.across_moment`,
 `provenance.GRAM_ACROSS_POSITIONS`); the unit constant set from it is unit in execution, and dropping that term is not."""
+from tensor_engine.objectives import CROSS_ENTROPY
 import math
 from itertools import product
 
@@ -76,7 +77,7 @@ def _pool_over_tokens() -> Graph:
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
     h = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "h")
     pooled = g.pool(g.linear(h, d, "W_v"), g.linear(h, d, "W_z"), g.dim("block", compression=1), "pooled", bias=False)
-    g.loss(g.linear(pooled, vocab, "W_out"))
+    g.loss(g.linear(pooled, vocab, "W_out"), CROSS_ENTROPY)
     return g
 
 

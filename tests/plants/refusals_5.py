@@ -31,6 +31,7 @@ from tensor_engine.graph import Graph
 from tensor_engine.lp import FeasibleRows
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.newton_schulz import _quintic_record
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.param_geometry import ParamGeometry, param_geometry
 from tensor_engine.parameterization import MultiplierFree
 from tensor_engine.physical_layout import PhysicalLayout
@@ -503,7 +504,8 @@ def _both(width=1):
 
 def _features():
     graph, parts = _parts(a=0, b=0)
-    graph.loss(graph.linear(graph.concat(parts, (graph.dim("both"),), "both"), graph.dim("classes"), "W_out"))
+    graph.loss(graph.linear(graph.concat(parts, (graph.dim("both"),), "both"), graph.dim("classes"), "W_out"),
+               CROSS_ENTROPY)
     return graph
 
 
