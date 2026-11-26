@@ -304,8 +304,8 @@ def _gaussian_pair(f, r: float, rho: float, kinks) -> float:
     return cross / _gaussian(lambda z: f(z) ** 2, r, kinks)
 
 
-def _measured_rms(model, batch: int = 512, positions: int = POSITIONS) -> dict[str, list[float]]:
-    """The executed module's RMS of every tensor at init (per layer), over a random batch."""
+def _measured_rms(model, batch: int = 512, positions: int = POSITIONS, names=None) -> dict[str, list[float]]:
+    """The executed module's RMS of every tensor at init (per layer), or of those in ``names``, over a random batch."""
     from tensor_engine.validate import draw_inputs
     model.tape = []
     with torch.no_grad():
@@ -314,7 +314,8 @@ def _measured_rms(model, batch: int = 512, positions: int = POSITIONS) -> dict[s
               draw_inputs(model, batch, positions))
     out = {}
     for op, _, _, value in model.tape:
-        out.setdefault(op.output.name, []).append(value.double().pow(2).mean().sqrt().item())
+        if names is None or op.output.name in names:
+            out.setdefault(op.output.name, []).append(value.double().pow(2).mean().sqrt().item())
     model.tape = None
     return out
 
@@ -1440,16 +1441,18 @@ def _growth_squares(g, derivation, out: str, ref: str, sizes: dict, const: dict 
     """Per width in ``ratios`` (base c = 16), the squared rms(out) / rms(ref) of ``draws`` draws of the weights (one
     draw of W: a sum's mean square over 64 entries is 18% off at C = 32); ``const``: parameters filled with a value (a
     "const" init law, which the executor does not draw)."""
-    squares = []
+    squares, rules = [], parameterize(derivation, ADAM)
     for ratio in ratios:
         squares.append([])
+        model = GraphModel(g, derivation, rules,
+                           Shape({"vocab": 256, "d": EMBED_DIM, "c": 16, **sizes}, {"width": ratio}, {})).double()
         for seed in range(draws):
-            torch.manual_seed(seed)
-            model = GraphModel(g, derivation, parameterize(derivation, ADAM),
-                               Shape({"vocab": 256, "d": EMBED_DIM, "c": 16, **sizes}, {"width": ratio}, {})).double()
+            torch.default_generator.manual_seed(seed)       # torch.manual_seed's CPU stream, without its device seeding
+            for key, value in model.initial_params().items():     # the draws of a model built at this seed
+                model.params[key].data.copy_(value)
             for name, value in (const or {}).items():
                 model.params[model.key(name, 0)].data.fill_(value)
-            measured = _measured_rms(model, batch=4)
+            measured = _measured_rms(model, batch=4, names=(out, ref))
             squares[-1].append((measured[out][0] / measured[ref][0]) ** 2)
     return [np.array(values) for values in squares]
 
@@ -1489,6 +1492,24 @@ def _grows_as(expected: float, g, derivation, out: str, ref: str, sizes: dict, c
     growth = large.mean() / small.mean()
     low, high = bands.ratio_bootstrap(large, small, squared)
     assert low / squared - rounding <= growth / squared <= high / squared + rounding, (math.sqrt(growth), low, high)
+
+
+def test_growth_squares_redraws_execute_as_models_built_at_each_seed():
+    """`_growth_squares` redraws one model's parameters per seed (`GraphModel.initial_params`, construction's draws in
+    its order: no init reads the model's dtype) and reads only out and ref: bit for bit the squares of a model built
+    at each seed."""
+    g = _over_two("mix", "shared_mean")
+    derivation = derive_for(g, ADAM)
+    sizes = {"b": 16, "a": 16, "h": 2, "o": 16}
+    built = []
+    for seed in range(3):
+        torch.manual_seed(seed)
+        model = GraphModel(g, derivation, parameterize(derivation, ADAM),
+                           Shape({"vocab": 256, "d": EMBED_DIM, "c": 16, **sizes}, {"width": 2}, {})).double()
+        measured = _measured_rms(model, batch=4)
+        built.append((measured["summed"][0] / measured["t"][0]) ** 2)
+    (redrawn,) = _growth_squares(g, derivation, "summed", "t", sizes, None, 3, (2,))
+    assert redrawn.tolist() == built
 
 
 def test_an_axis_one_weight_is_applied_along_is_a_copy_axis_of_it_where_its_input_correlates():
