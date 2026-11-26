@@ -137,7 +137,7 @@ def _solution(derivation, optimizer, gauge: Gauge, how):
     d = derivation if how == derivation.assumptions.depth_coherence else derive(
         derivation.source, replace(derivation.assumptions, depth_coherence=how), independent, init, optimizer)
 
-    def depth(value, refused):
+    def depth(value, refused=()):
         return (ABSENT if value is None else None if refused else
                 Fraction(value.get("depth")) if isinstance(value, (Mono, Envelope)) else None)
     exponents = {(name, f): depth(getattr(rule, f), rule.refused)        # a refused rule's: undetermined
