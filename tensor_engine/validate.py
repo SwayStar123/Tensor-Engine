@@ -940,7 +940,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     first = optimizer if step == 1 and positions.get(axis) == 0 else None
     lifted = rank_one_lifts(d, axis, first) if first is not None else {}
     counted = counted_uses(d, optimizer, lifted)
-    rules = validation_rules(parameterize(d, optimizer, gauge))
+    rules = parameterize(d, optimizer, gauge)
     if edit_rules is not None:
         rendered = frozenset(rules)         # before the edit: it may change ``rules`` in place
         rules = edit_rules(rules)
@@ -958,7 +958,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
         acc: dict[tuple[str, str], list[float]] = {}
         for seed in range(seed_offset, seed_offset + seeds):
             torch.manual_seed(seed)
-            model = GraphModel(graph, d, rules, shape, init_law=init_law)
+            model = GraphModel(graph, d, validation_rules(rules), shape, init_law=init_law)
             single = len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
             opt = EngineOptimizer(param_groups(model, base_lr, base_eps / seq, optimizer=optimizer,
                                                base_betas=base_betas))
@@ -2210,8 +2210,8 @@ def verify(build: Callable, example: Callable, layouts: Mapping, optimizer, axes
     (`verify_traced`)."""
     traced = trace(build, example, None, layouts, axes=axes)
     derivation = derive_for(traced.graph, optimizer)
-    rules = validation_rules(parameterize(derivation, optimizer))
-    return verify_traced(build, example, traced, derivation, rules, optimizer, **options)
+    return verify_traced(build, example, traced, derivation, parameterize(derivation, optimizer), optimizer,
+                         **options)
 
 
 def verify_traced(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping, optimizer, *,
@@ -2225,7 +2225,7 @@ def verify_traced(build: Callable, example: Callable, traced, derivation: Deriva
     ratios = {axis: STACK_RATIOS for axis in traced.stacks.values()} if ratios is None else ratios
     result, seeds, refused = None, pilot_seeds, ""
     try:
-        result, seeds = confirmed(build, example, traced, derivation, rules, optimizer, ratios,
+        result, seeds = confirmed(build, example, traced, derivation, validation_rules(rules), optimizer, ratios,
                                   pilot_seeds=pilot_seeds, max_seeds=max_seeds, **{"allow_unobservable": True, **options})
     except REFUSALS as error:
         refused = f"{type(error).__name__}: {error}"

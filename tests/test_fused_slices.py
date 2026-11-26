@@ -964,8 +964,10 @@ def test_slices_move_at_their_realised_steps(float64, optimizer, tokens, seeds, 
     with one token: the bracket's ratio end) or at the rule (Adam with its eps at the hidden slice; Muon over several
     tokens: the bracket's fill end); the other end lies outside the band."""
     traced, d, (a, z) = pooled(optimizer, tokens)
-    found = slopes(Pooled, features(tokens), traced, d, validation_rules(parameterize(d, optimizer)), optimizer,
-                   ratios=RATIOS, seeds=seeds, base_eps=base_eps)
+    rendered = parameterize(d, optimizer)
+    assert any(rule.refused for rule in rendered.values()) == (optimizer is MUON)      # Muon's: measured though refused
+    found = slopes(Pooled, features(tokens), traced, d, validation_rules(rendered), optimizer, ratios=RATIOS,
+                   seeds=seeds, base_eps=base_eps)
     engine, slope = found["delta", a]
     ends = {"ratio": engine + (d.grad[a] - d.grad[z]).get("width"), "fill": engine}
     expected, other = ends[end], ends["fill" if end == "ratio" else "ratio"]

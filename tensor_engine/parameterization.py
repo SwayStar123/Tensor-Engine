@@ -175,8 +175,8 @@ def rule_for(rules: Mapping[str, Rule], name: str, trainable: bool) -> Rule:
 
 
 def validation_rules(rules: Mapping[str, Rule]) -> dict[str, Rule]:
-    """The rules validation executes: refused ones too (`Rule.refused`), since what a refusal leaves open is what a
-    measurement of it reads; nothing measured is rendered for training."""
+    """Copies of ``rules`` with their refusals (`Rule.refused`) cleared, for validation to execute what a refusal leaves
+    open; never returned or applied: the rules a validation reports keep their refusals."""
     return {name: replace(rule, refused=()) for name, rule in rules.items()}
 
 

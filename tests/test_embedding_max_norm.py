@@ -14,7 +14,7 @@ from tensor_engine import ADAM, SGD, Sphere, derive, derive_for, torch_ops
 from tensor_engine import frontend
 from tensor_engine.codegen import generate
 from tensor_engine.exponents import Mono
-from tensor_engine.errors import FrontendError
+from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import _build_check_graph, trace
 from tensor_engine.graph import Graph, Param
 from tensor_engine.parameterization import UnitInit, parameterize
@@ -113,13 +113,15 @@ def test_the_engine_renormalises_the_effective_weight_under_a_multiplier(norm_ty
 
 @pytest.mark.parametrize("generated", [False, True])
 def test_a_gauge_multiplier_on_a_balled_table_rejects_on_the_users_module(generated):
-    """torch's max_norm would renormalise the multiplier's temporary, not the stored table the engine clips."""
+    """torch's max_norm would renormalise the multiplier's temporary, not the stored table the engine clips; under the
+    unit gauge the fixed ball binds along width, so the derivation already refuses the table's coefficients."""
     torch.manual_seed(0)
     traced, _ = _trace(max_norm=0.5)
     derivation = derive(traced.graph, init={"embed.weight": Mono.of(width=Fraction(-1, 2))})
     rules = parameterize(derivation, ADAM, gauge=UnitInit())
     model = Table(64, max_norm=0.5)
-    with pytest.raises(FrontendError, match="embed.weight: a parameter with a norm ball .* requires a unit multiplier"):
+    with pytest.raises(DerivationError, match="embed.weight: its coefficients are not derived: .* norm ball, which "
+                                               "binds along width"):
         if generated:
             generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8, premises=coefficient_premises(derivation),
                      numeric_scales={}, base_betas=(0.9, 0.99), derivation=derivation, seq_len=TOKENS.shape[1])
