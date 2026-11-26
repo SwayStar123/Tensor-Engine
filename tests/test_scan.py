@@ -13,9 +13,11 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.primitives import of
 from tensor_engine.primitives.scan import PREFIX_PRODUCT_ROWS
 from tensor_engine.rules import Assumptions
+from tests import bands
 
 SCALES = (8, 32, 128)       # N: the input's entries have size N^e
 EXTENT = 4                  # the scanned positions (fixed)
+SEED_SETS = 16              # independent draws of every measured slope: its band is read from their spread
 E = Fraction(-1, 2)
 T = Mono.of(seq=1)
 
@@ -38,6 +40,15 @@ def _slope(measure):
     return float(np.polyfit(np.log(SCALES), np.log([measure(n) for n in SCALES]), 1)[0])
 
 
+def _slopes(measure):
+    """One slope per seed set of ``measure(n, seed_set)``."""
+    return np.array([_slope(lambda n: measure(n, seed_set)) for seed_set in range(SEED_SETS)])
+
+
+def _agree(slopes, expected, tests):
+    assert abs(slopes.mean() - float(expected)) <= bands.mean(slopes, tests)
+
+
 def _rms(x):
     return x.square().mean().sqrt().item()
 
@@ -53,8 +64,9 @@ def _run(op, x):
     return of(op).run(op, [x], None, None)
 
 
-def _entries(n, e=E):
-    return torch.randn(4096, EXTENT, 4, generator=torch.Generator().manual_seed(n)) * n ** float(e)
+def _entries(n, e=E, seed_set=0):
+    generator = torch.Generator().manual_seed(n + 10_000 * seed_set)
+    return torch.randn(4096, EXTENT, 4, generator=generator) * n ** float(e)
 
 
 def test_fixed_prefix_sum_rules():
@@ -66,12 +78,12 @@ def test_fixed_prefix_sum_rules():
     for scale in GradientScale:
         assert rules.backward(op, [Mono()], x, None, None, replace(Assumptions(), gradient_scale=scale)) == [x]
 
-    def gradient(n):
+    def gradient(n, seed_set):
         inputs = torch.randn(4096, EXTENT, 4, requires_grad=True)
-        return _rms(torch.autograd.grad(_run(op, inputs), inputs, _entries(n))[0])
+        return _rms(torch.autograd.grad(_run(op, inputs), inputs, _entries(n, seed_set=seed_set))[0])
 
-    for measure in (lambda n: _rms(_run(op, _entries(n))), gradient):
-        assert _slope(measure) == pytest.approx(float(E), abs=0.03)
+    for measure in (lambda n, seed_set: _rms(_run(op, _entries(n, seed_set=seed_set))), gradient):
+        _agree(_slopes(measure), E, tests=2)
 
 
 def test_fixed_prefix_product_rows():
@@ -84,9 +96,10 @@ def test_fixed_prefix_product_rows():
         ctx = _Context()
         (forward,) = rules.forward(op, [Mono.of(seq=e)], None, ctx)
         assert ctx.reads == [(0, "input", True)] and ctx.required == [(Mono.of(seq=e), Mono())]
-        rows = [_slope(lambda n: _rms(_run(op, _entries(n, e))[:, q])) for q in range(EXTENT)]
-        assert rows == pytest.approx([float((q + 1) * e) for q in range(EXTENT)], abs=0.05)
-        assert rows[0] == pytest.approx(float(forward.get("seq")), abs=0.05)
+        rows = [_slopes(lambda n, seed_set: _rms(_run(op, _entries(n, e, seed_set))[:, q])) for q in range(EXTENT)]
+        for q, slopes in enumerate(rows):
+            _agree(slopes, (q + 1) * e, tests=2 * (EXTENT + 1))
+        _agree(rows[0], forward.get("seq"), tests=2 * (EXTENT + 1))
     total = _prefix("sum")
     assert PREFIX_PRODUCT_ROWS in of(op).stated(op) and PREFIX_PRODUCT_ROWS not in of(total).stated(total)
     assert attains("scan", "forward", "passthrough", 0, "prod: x0")[0] == "upper_only"

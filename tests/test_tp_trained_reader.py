@@ -1,21 +1,28 @@
 """The trained reader's first step in the limit when the loss derivative vanishes at the LLN logits (balanced targets:
 one token twice with opposite targets), so the step is driven by the logits' r^-1/2 fluctuation."""
 import dataclasses
+import math
 from fractions import Fraction
 
+import numpy as np
 import pytest
 import torch
+from scipy import stats
 
 from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.validate import mean_loss
+from tests import bands
+from tests.slope_null import LEVEL
 
 BASE = {"vocab": 4, "d": 1, "classes": 2}
 TOKENS, TARGETS = torch.tensor([[0], [0]]), torch.tensor([[0], [1]])
 DIRECTION = torch.tensor([-1.0, 1.0], dtype=torch.float64) / 2 ** 0.5     # the logit the loss depends on
 FLUCTUATION = Fraction(-1, 2)
+VIRTUAL = 256           # the limit's particles per unit of base size
+SGD_LR, SGD_SEEDS = 2.0, 40
 
 
 def _graph(grown: bool = False) -> Graph:
@@ -39,7 +46,7 @@ def _limit_logits(optimizer, base_lr: float, base_eps, seeds: int, grown: bool =
     rules = parameterize(derivation, optimizer)
     out = []
     for seed in range(seeds):
-        model = LimitModel(g, derivation, rules, optimizer, BASE, base_lr=base_lr, base_eps=base_eps, virtual=256,
+        model = LimitModel(g, derivation, rules, optimizer, BASE, base_lr=base_lr, base_eps=base_eps, virtual=VIRTUAL,
                            sample=256, seed=seed)
         trace = model.train(TOKENS, TARGETS, 1)
         out.append(tuple({e: _logit(t.coef) for e, t in trace.values[step][("head", 0)].terms.items()}
@@ -75,34 +82,58 @@ def _transcript_terms(g: Graph, derivation, base_lr: float, width: float) -> tup
     return terms, {name: (actual[name], lln[name], n) for name in ops}
 
 
+def _curvature(g: Graph) -> float:
+    """c2: the mean loss's curvature along the logit at the LLN logits."""
+    return float(torch.func.hessian(lambda f: mean_loss(g, [(f * DIRECTION).expand(2, 1, 2)], TARGETS, 2))(
+        torch.zeros((), dtype=torch.float64)))
+
+
 def test_sgd_balanced_step_has_the_transcript_coefficient_on_the_init_fluctuation():
     """`claims.TRAINED_READER_TRANSCRIPT` at c = l'(0) = 0: sqrt(n) f_1 = (1 - (eta_u + eta_v) g c2) sqrt(n) f_0 + o(1).
     In the executed network's effective units the claim's eta_u g Q(v) + eta_v Q(h) (Q(v) -> 1, Q(h) -> g) is
     lr_E |head row|^2 |xi|^2 + lr_head |h|^2, read from the rules; c2 is the mean loss's curvature along the logit."""
     g = _graph()
     derivation = derive_for(g, SGD)
-    base_lr = 2.0
-    terms, _ = _transcript_terms(g, derivation, base_lr, 1.0)
-    wide, norms = _transcript_terms(g, derivation, base_lr, 2.0 ** 16)
+    terms, _ = _transcript_terms(g, derivation, SGD_LR, 1.0)
+    wide, norms = _transcript_terms(g, derivation, SGD_LR, 2.0 ** 16)
     for name in terms:      # the mapping is width-free, and the executed init's squared norms are its LLN values
         assert wide[name] == pytest.approx(terms[name], rel=1e-12)
         actual, lln, n = norms[name]
-        assert abs(actual / lln - 1) < 4 * (2 / n) ** 0.5      # a chi-square mean: relative sd sqrt(2 / n)
-    curvature = torch.func.hessian(lambda f: mean_loss(g, [(f * DIRECTION).expand(2, 1, 2)], TARGETS, 2))(
-        torch.zeros((), dtype=torch.float64))
-    expected = 1 - sum(terms.values()) * float(curvature)
+        assert abs(actual / lln - 1) < bands.second_moment_rel(n, 3, tests=len(terms) + 1)      # a chi-square mean
+    expected = 1 - sum(terms.values()) * _curvature(g)
 
-    # Each seed's ratio is 1 - c2 (lr_E |a|^2 + lr_head |h|^2) with the particles' empirical norms (relative sd
-    # sqrt(2 / V) each at V = 256): the regression's standard error is that noise's.
-    pairs = _limit_logits(SGD, base_lr, 1e-2, 40)
-    x = torch.tensor([before[FLUCTUATION] for before, _ in pairs])
-    y = torch.tensor([after.get(FLUCTUATION, 0.0) for _, after in pairs])
-    xc = x - x.mean()
-    slope = float((xc * (y - y.mean())).sum() / (xc ** 2).sum())
-    residual = y - y.mean() - slope * xc
-    standard_error = float((residual.pow(2).sum() / (len(x) - 2) / (xc ** 2).sum()).sqrt())
-    assert standard_error > 0
-    assert abs(slope - expected) < 4 * standard_error, (slope, expected, standard_error)
+    # Each seed's ratio f_1 / f_0 is 1 - c2 (lr_E m_head + lr_head m_E), m the particles' mean squares (`_null_ratios`):
+    # iid over seeds with mean `expected`, read by a t band (an OLS slope through the pairs would weight seeds by f_0^2,
+    # which correlates with m, and its residuals are heteroskedastic).
+    ratios = torch.tensor([after.get(FLUCTUATION, 0.0) / before[FLUCTUATION]
+                           for before, after in _limit_logits(SGD, SGD_LR, 1e-2, SGD_SEEDS)])
+    band = bands.mean(ratios.numpy(), tests=len(terms) + 1)
+    assert abs(ratios.mean().item() - expected) < band, (ratios.mean().item(), expected, band)
+
+
+def _null_ratios(reps: int, seed: int = 0) -> tuple[np.ndarray, float]:
+    """(reps x SGD_SEEDS ratios, their mean) drawn from the limit's per-seed law: 1 - c2 (lr_E (m_a + m_b) / 2 +
+    lr_head m_E), m the mean squares of VIRTUAL particles (chi^2_V / V): the E step meets the mean of the head's two
+    rows (a regression of the limit's ratios on the particles' m_a, m_b, m_E fits these weights to rounding)."""
+    g = _graph()
+    terms, _ = _transcript_terms(g, derive_for(g, SGD), SGD_LR, 1.0)
+    c2 = _curvature(g)
+    rng = np.random.default_rng(seed)
+
+    def m():
+        return rng.chisquare(VIRTUAL, (reps, SGD_SEEDS)) / VIRTUAL
+    return 1 - c2 * (terms["E"] * (m() + m()) / 2 + terms["head"] * m()), 1 - c2 * sum(terms.values())
+
+
+def test_sgd_balanced_step_band_holds_its_level_on_the_limit_particle_law():
+    """The band above at its operating point (SGD_SEEDS seeds, V particles, its share of the test's three bands):
+    on 10^6 replicates of the ratios' law it rejects at the allotted rate, inside the exact binomial interval."""
+    reps, tests = 10 ** 6, 3
+    ratios, mean = _null_ratios(reps)
+    half = bands.t(SGD_SEEDS - 1, tests) * ratios.std(1, ddof=1) / math.sqrt(SGD_SEEDS)
+    rejected = int((np.abs(ratios.mean(1) - mean) >= half).sum())
+    interval = stats.binomtest(rejected, reps).proportion_ci(1 - 1e-4, "exact")
+    assert interval.low <= (1 - LEVEL) / tests <= interval.high, (rejected / reps, interval)
 
 
 @pytest.mark.parametrize("optimizer, grown, width, seeds", [
@@ -131,7 +162,8 @@ def test_a_scale_invariant_balanced_step_moves_the_logits_at_order_one_as_execut
 
     executed = torch.tensor([executed_seed(seed) for seed in range(seeds)])
     standard_error = float((limit.var() / len(limit) + executed.var() / len(executed)).sqrt())
-    assert abs(float(limit.mean() - executed.mean())) < 4 * standard_error, (limit.mean(), executed.mean())
+    # Welch's degrees of freedom are at least the smaller sample's seeds - 1
+    assert abs(float(limit.mean() - executed.mean())) < bands.t(seeds - 1) * standard_error, (limit.mean(), executed.mean())
 
 
 def test_a_grown_matrix_balanced_muon_step_is_finite_and_moves_the_logits_at_order_one():

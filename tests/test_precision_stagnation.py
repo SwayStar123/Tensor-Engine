@@ -14,6 +14,7 @@ from tensor_engine.precision.stagnation import (STEP_SCALE, StepLaw, fixes, guar
                                                 schedule_tail, stagnation, stall_ratio, stays, unchanged_fraction)
 from tensor_engine.rules import ParamScales
 from tensor_engine.sde import TrainingScale, schedule
+from tests import bands
 
 DTYPES = {BF16: torch.bfloat16, FP16: torch.float16}
 FIXED_ADAM = Chain(Elementwise(memory_class="fixed"), "adam_fixed")
@@ -90,8 +91,8 @@ def test_unchanged_fraction_matches_monte_carlo(fmt, ratio_to_u, law):
     n = 400_000
     predicted = unchanged_fraction(fmt, weight_rms, lambda x: law.cdf(x / rms))
     measured = _monte_carlo(fmt, weight_rms, _steps(law, rms), n, seed=0)
-    # 5 binomial standard errors (double rounding through float32 moves a fraction ~2^-16 of the tie band only)
-    assert abs(measured - predicted) <= 5 * math.sqrt(predicted * (1 - predicted) / n) + 1 / n
+    # the binomial band (double rounding through float32 moves a fraction ~2^-16 of the tie band only)
+    assert abs(measured - predicted) <= bands.proportion(n, predicted) + 1 / n
 
 
 @pytest.mark.parametrize("fmt", [BF16, FP16])
@@ -119,7 +120,7 @@ def test_guaranteed_fraction_matches_monte_carlo(law):
     d = _steps(law, r)(gen, n)
     measured = (d < bound * w.abs()).double().mean().item()
     predicted = guaranteed_fraction(bound, r, law)
-    assert abs(measured - predicted) <= 5 * math.sqrt(predicted * (1 - predicted) / n)
+    assert abs(measured - predicted) <= bands.proportion(n, predicted)
 
 
 @pytest.mark.parametrize("law", list(StepLaw))
@@ -134,8 +135,9 @@ def test_stall_ratio_is_where_the_level_of_entries_stall(law, level):
     assert guaranteed_fraction(float(BF16.unit_roundoff) / 2, r, law) <= fraction(r)
     n = 400_000
     # just below r: a constant step at r sits on a tie, and float32 resolves 2^-16 of a bf16 spacing only
-    measured = _monte_carlo(BF16, weight_rms, _steps(law, r * weight_rms * (1 - 1e-3)), n, seed=2)
-    assert abs(measured - fraction(r)) <= 5 * math.sqrt(level * (1 - level) / n)
+    just_below = r * (1 - 1e-3)
+    measured = _monte_carlo(BF16, weight_rms, _steps(law, just_below * weight_rms), n, seed=2)
+    assert abs(measured - fraction(just_below)) <= bands.proportion(n, fraction(just_below))
 
 
 def test_unchanged_fraction_limits():

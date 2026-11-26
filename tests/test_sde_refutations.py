@@ -240,8 +240,8 @@ def test_the_executed_lion_step_at_a_mixed_clock_follows_the_slow_state_not_a_pa
     ou = 1 - 2 * (1 - math.exp(-1)) + (1 - math.exp(-2)) / 2
     limit = 2 / math.pi * ou
     # budget: Riemann error of a monotone summand <= h per unit time, (1-d)^n vs exp(-n d) <= n d^2 / 2 per factor
-    # (twice for the square), and b1 = 1 - h^p1 in the coefficient (relative 2 h^p1)
-    budget = limit * 2 * h ** p1 + h * (1 + 1)
+    # (twice for the square, n <= steps), and the coefficient's b1^2 against 1 (relative 1 - b1^2)
+    budget = limit * (1 - b1 ** 2) + h + steps * d ** 2
     assert drift_variance == pytest.approx(limit, rel=0, abs=budget)
     assert steps * lr ** 2 < 1e-2 * limit              # the per-step noise's own variance (|u| <= 1) is negligible
     refused = schedule(transform_rule_data(Elementwise(damped=False, memory_class="slow"),
