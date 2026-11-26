@@ -1676,3 +1676,6 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   seed-1 curve, diagnostics must be registered, and the calibration, verdicts and GO_MEDIUM carry their inputs' hash
   ("Content addressing", "Persisted prerequisites"). The trainer authorizes a config by its experiment's registry
   (`train.AUTHORIZE`: the release's gates, the demos' plan).
+  Pre-train review (CTO, 2026-11-26): gate 2.5 and tuned SP's target fit read a curve's follow-ups at every look
+  reached (`sweep.registered_points`: gate 2.1's later W looks, κ's P looks) and wait until each has an outcome; Stage
+  1a's packed trainers name one rank per node, and a finished run prunes before the topology check.

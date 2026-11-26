@@ -16,7 +16,8 @@ from pathlib import Path
 import pytest
 
 from experiments.p06_jupiter import staged_inputs
-from experiments.release import advance, analyze, check_env, gates, sweep
+from experiments.release import advance, analyze, check_env, gates, sweep, train
+from experiments.release.config import RunConfig
 from experiments.release.pack import commands, outcome
 from tests.release_fixtures import planted_result, write_planted, write_run
 from tests.test_release_tools import _stage2_fixture
@@ -201,8 +202,8 @@ def _run_sbatch(cluster, tmp_path, script, args, **env):
     )
 
 
-def _run_list(tmp_path, name="demo"):
-    _, config = _tiny_config(tmp_path, name)    # a complete config: run.sbatch hands a finished run to the trainer
+def _run_list(tmp_path, name="demo", **changes):
+    _, config = _tiny_config(tmp_path, name, **changes)    # a complete config: run.sbatch hands a finished run to the trainer
     task_list = tmp_path / "configs.list"
     task_list.write_text(f"{config.as_posix()}\n")
     return task_list, tmp_path / "root" / "runs" / name
@@ -347,9 +348,10 @@ def test_requeue_cap_covers_the_longest_planned_run():
     assert cap + 1 >= jobs_at_a_third_of_the_assumed_mfu + 2    # two spare requeues for preemption and node failures
 
 
+@pytest.mark.parametrize("ranks", [1, 4])    # 4: a release config, whose torchrun the finished path does not start
 @pytest.mark.parametrize("finished", [True, False])
-def test_run_sbatch_skips_a_completed_run_and_drops_only_a_finished_runs_checkpoint(cluster, tmp_path, finished):
-    task_list, run = _run_list(tmp_path)
+def test_run_sbatch_skips_a_completed_run_and_drops_only_a_finished_runs_checkpoint(cluster, tmp_path, finished, ranks):
+    task_list, run = _run_list(tmp_path, ranks_per_node=ranks)
     (run / "ckpt" / "step_10").mkdir(parents=True)    # left by a kill between final.json and the pruning
     (run / "final.json").write_text(json.dumps({"diverged": None if finished else 3}))
     result = _run_sbatch(cluster, tmp_path, "run.sbatch", [task_list], SRUN_STUB="exit 9", RUN=run.as_posix())
@@ -1121,6 +1123,18 @@ def test_stage1a_queues_one_coord_chain_per_model_and_no_bare_coord_run(stage1a_
     assert [task for task in tasks if "experiments.release.train" not in task] == [
         f"bash experiments/release/slurm/coord_chain.sh {arch} {env['RELEASE_ROOT']}/coord {python}"
         for arch in ("llama", "deepseek")]
+
+
+def test_stage1a_trainers_run_the_topology_their_configs_name(stage1a_dry_run, monkeypatch):
+    """pack.sbatch starts each stage1a trainer as one process on one node (no torchrun): every config it queues names
+    that topology, so the trainer's check admits it."""
+    _, task_file, _ = stage1a_dry_run
+    configs = [shlex.split(task)[-1] for task in task_file.read_text().splitlines() if "experiments.release.train" in task]
+    assert configs
+    monkeypatch.setenv("SLURM_JOB_NUM_NODES", "1")
+    monkeypatch.delenv("LOCAL_WORLD_SIZE", raising=False)
+    for config in configs:
+        assert train.topology(RunConfig.load(config), 1) is None
 
 
 def _chain(tmp_path, code):

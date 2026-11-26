@@ -131,5 +131,9 @@ def test_small_then_medium_ladder_in_one_root_gates_each_variant(tmp_path, monke
                                                               tmp_path)["2.1"].components if item.name.endswith("regret")]
         assert regret and "MISSING" not in regret
         assert "## Failed runs" not in summary
-    assert f"tok{tokens['small']}" in summaries["2"] and f"tok{tokens['medium']}" not in summaries["2"]    # diverged runs
-    assert f"tok{tokens['medium']}" in summaries["3"] and f"tok{tokens['small']}" not in summaries["3"]
+    diverged = {variant: {row["name"] for row in rows if row.get("diverged") is not None
+                          and sweep.in_variant(variant, row) and not sweep.in_variant(other, row)}
+                for variant, other in (("small", "medium"), ("medium", "small"))}
+    for stage, own, other in (("2", "small", "medium"), ("3", "medium", "small")):    # each lists its own diverged runs
+        assert diverged[own] and all(f"`{name}`" in summaries[stage] for name in diverged[own])
+        assert not any(name in summaries[stage] for name in diverged[other])

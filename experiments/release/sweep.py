@@ -574,6 +574,33 @@ def follow_points(rows, stage, arch, arm, **coordinates):
     return {(lr, seed) for lr in (optimum - 0.5, optimum, optimum + 0.5) for seed in PROTOCOL["seeds"][1:]}
 
 
+LOOKS = {"W": len(verdicts.DRIFT_LOOKS), "P": len(verdicts.LOOKS) + 1}
+"""Each stage's sequential looks, look 0 (the seeds phase) included: gate 2.1's on W, κ's on P; one elsewhere."""
+
+
+def look_points(walks, rows, stage, arch, arm, look, **coordinates):
+    """The (log2 lr, seed) points a curve's ``look`` registers (ValueError while seed 1 cannot derive them): look 0 the
+    seeds phase's (`follow_points`); a later one gate 2.1's new seeds on the Engine's W block once its walk (cached in
+    ``walks``) reaches it, or κ's at P's Engine anchor once its walk does; none on any other curve."""
+    if look == 0:
+        return follow_points(rows, stage, arch, arm, **coordinates)
+    if (stage, arm) == ("W", "engine"):
+        block = {lr for lr, _ in follow_points(rows, stage, arch, arm, **coordinates)}
+        return {(lr, seed) for lr in block for seed in w_look_seeds(walks, rows, arch, look)}
+    if (stage, arm) == ("P", "engine"):
+        walked = analyze.kappa_walk(rows, arch)
+        lrs = analyze.anchor(rows, arch, "engine")[0] if max(walked.due or 0, walked.last) >= look else []
+        return {(lr, seed) for lr in lrs for seed in kappa_seeds(look)}
+    return set()
+
+
+def registered_points(rows, stage, arch, arm, **coordinates):
+    """Every follow-up point a curve registers at the looks reached so far (`look_points`)."""
+    walks = {}
+    return set().union(*(look_points(walks, rows, stage, arch, arm, look, **coordinates)
+                         for look in range(LOOKS.get(stage, 1))))
+
+
 def in_variant(variant, row):
     """Whether a W/L/D/P/T/X/XT run is ``variant``'s: one of its shapes at its tokens (W and L differ between the
     variants only there). P, D and X are shared by every variant; other fields (micro-batch, compile, ...) may be edited
@@ -627,15 +654,18 @@ def target_grid(rows, arch, label, variant):
 
 def target_sp_center(rows, arch, target_params):
     """The W SP optima's linear fit of log2 lr* vs log2 non-embedding params, at ``target_params``: every W width's
-    registered SP curve at its registered points only (`seed_one`, `follow_points`), complete at seed 1."""
+    registered SP curve at its registered points only (`seed_one`, `registered_points`), every one terminal
+    (ValueError before)."""
     points = []
     for width in PROTOCOL["widths"]:
         try:
-            follow = follow_points(rows, "W", arch, "sp", width=width)
+            follow = registered_points(rows, "W", arch, "sp", width=width)
         except ValueError as error:
             raise ValueError(f"{arch} W SP curve at width {width}: {error}") from error
-        values = seed_one(rows, "W", arch, "sp", width=width)[1]
-        values += [r for r in curve_runs(rows, "W", arch, "sp", follow, width=width) if analyze.terminal(r)]
+        terminal = [r for r in curve_runs(rows, "W", arch, "sp", follow, width=width) if analyze.terminal(r)]
+        if {(r["log2_lr"], r["seed"]) for r in terminal} != follow:
+            raise ValueError(f"{arch} W SP curve at width {width}: a registered follow-up point has no terminal run")
+        values = seed_one(rows, "W", arch, "sp", width=width)[1] + terminal
         by_lr = {}
         for row in values:
             by_lr.setdefault(row["log2_lr"], []).append(analyze.measured_loss(row))
@@ -962,6 +992,7 @@ def phase_configs(variant, stage, phase, rows, archs=ARCHS):
                             tokens=2000 * 64 * 1024,
                             compile=False,
                             nodes=1,
+                            ranks_per_node=1,    # stage1a.sh packs one single-process trainer per GPU
                             reference={"batch_seqs": 64, "tokens": 2000 * 64 * 1024},
                             head_dim=32,
                             micro_seqs=4,
@@ -1003,6 +1034,7 @@ def phase_configs(variant, stage, phase, rows, archs=ARCHS):
                         deterministic=deterministic,
                         stop_at_step=30 if stopped else None,
                         nodes=1,
+                        ranks_per_node=1,    # stage1a.sh packs one single-process trainer per GPU
                     )
                     configs.append(config)
     elif phase == "grid":
@@ -1036,23 +1068,15 @@ def phase_configs(variant, stage, phase, rows, archs=ARCHS):
                 if {r["log2_lr"] for r in first} != set(grid):
                     raise ValueError(f"{stage} {arch} {arm} {coordinates}: seed 1's grid is not all terminal")
                 points = {(lr, 1) for lr in extension_lrs(stage, arch, arm, first)}    # every point diverged: raises
-            elif phase == "seeds":
-                points = follow_points(rows, stage, arch, arm, **coordinates)
-            elif stage == "W" and arm == "engine":
-                look = int(phase.removeprefix("w-seeds-"))
-                block = {lr for lr, _ in follow_points(rows, stage, arch, arm, **coordinates)}
-                points = {(lr, seed) for lr in block for seed in w_look_seeds(walks, rows, arch, look)}
             else:
-                continue
+                look = 0 if phase == "seeds" else int(phase.removeprefix("w-seeds-"))
+                points = look_points(walks, rows, stage, arch, arm, look, **coordinates)
             configs += [{**template, "log2_lr": lr, "seed": seed, "name": ""} for lr, seed in sorted(points)]
     elif phase.startswith("kappa-seeds-"):    # P's Engine arm: look k's seeds at the seed-1 anchor, once k is reached
         look = int(phase.removeprefix("kappa-seeds-"))
         for arch in ("llama", "deepseek"):
-            walked = analyze.kappa_walk(rows, arch)
-            lrs = analyze.anchor(rows, arch, "engine")[0] if max(walked.due or 0, walked.last) >= look else []
-            for lr in lrs:
-                for seed in kappa_seeds(look):
-                    configs.append(base_config(variant, "P", arch, "engine", *PROTOCOL["proxy"][arch], lr, seed))
+            for lr, seed in sorted(look_points({}, rows, "P", arch, "engine", look)):
+                configs.append(base_config(variant, "P", arch, "engine", *PROTOCOL["proxy"][arch], lr, seed))
     elif phase == "target":
         for arch in archs:
             count = analyze.arch_seed_count(rows, arch)

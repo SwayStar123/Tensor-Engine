@@ -404,6 +404,12 @@ def main(path):
     cfg = RunConfig.load(path)
     if refusal := authorize(asdict(cfg), _root()):    # the config this run executes, before any side effect
         raise SystemExit(f"no training: {refusal}")
+    root = _root()
+    run = root / "runs" / cfg.name
+    if (run / "final.json").exists():    # killed while pruning: prune before topology or collectives
+        if int(os.environ.get("RANK", "0")) == 0:
+            _prune(run, json.loads((run / "final.json").read_text()))
+        return 0
     if cfg.deterministic:
         os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
         torch.use_deterministic_algorithms(True)
@@ -418,12 +424,6 @@ def main(path):
         raise ValueError(
             f"batch_seqs {cfg.batch_seqs} must divide exactly by world*micro_seqs {world * cfg.micro_seqs}"
         )
-    root = _root()
-    run = root / "runs" / cfg.name
-    if (run / "final.json").exists():
-        if rank == 0:
-            _prune(run, json.loads((run / "final.json").read_text()))    # a kill between final.json and the pruning
-        return 0
     run.mkdir(parents=True, exist_ok=True)
     stop = run / "STOP"
     signal_stop = False

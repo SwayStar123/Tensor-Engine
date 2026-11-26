@@ -431,7 +431,7 @@ def _required(runs, variant):
                 templates = [c for c in sweep.phase_configs(variant, stage, "grid", []) if c["arch"] == arch
                              and c["arm"] == arm and all(c[k] == v for k, v in coordinates.items())][:1]
                 return [{**t, "log2_lr": x, "seed": seed} for t in templates
-                        for x, seed in sweep.follow_points(runs, stage, arch, arm, **coordinates)]
+                        for x, seed in sweep.registered_points(runs, stage, arch, arm, **coordinates)]
             return Curve(label, lambda runs: sweep.seed_one(runs, stage, arch, arm, **coordinates), follow, lr)
 
         for arm in ("sp", "mup", "engine"):
@@ -484,9 +484,9 @@ def _required(runs, variant):
 def landscapes(runs, variant):
     """Gate 2.5's input as (missing reason or None, stable, whether two read runs share a recipe), on terminal runs at
     registered points only (`_required`): every required curve holds a terminal run at each registered seed-1 point (its
-    extension included once the grid is in) and at each follow-up point its phases register from seed 1 (W / L / D /
-    P: `sweep.follow_points`; T and the retuned transfer: their compared seeds at the best); the single-lr exploratory
-    curves hold their seeds. Stable: every required curve's seed-1 best is interior with finite neighbours, and its
+    extension included once the grid is in) and at each follow-up point its phases register (W / L / D / P: at every
+    look reached, `sweep.registered_points`; T and the retuned transfer: their compared seeds at the best); the
+    single-lr exploratory curves hold their seeds. Stable: every required curve's seed-1 best is interior with finite neighbours, and its
     seed-averaged curve (over the points read) has a finite interior minimum."""
     terminal = [row for row in runs if analyze.terminal(row)]
     try:

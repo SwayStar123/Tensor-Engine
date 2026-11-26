@@ -2548,6 +2548,55 @@ def test_gate_25_fails_a_w_curve_that_diverged_without_waiting(tmp_path, planted
     assert _statuses(tmp_path)["2.5"][0] == "FAIL"
 
 
+def _diverge(row):
+    path = row["path"] / "final.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "finished": False, "diverged": 7, "val_loss": None,
+                                "test_loss": None}))
+
+
+def test_gate_25_reads_every_registered_w_look(tmp_path, planted, monkeypatch):
+    """Llama's walk due at look 1: 2.5 waits for that look's new Engine W seeds; with them in it passes, and one of
+    them diverging next to seed 1's best fails it, although the seeds phase's points alone are stable."""
+    planted(tmp_path, _passing_small_run)
+    _clear_pending(monkeypatch)
+    monkeypatch.setattr(analyze, "regret_walk", lambda rows, arch: analyze.RegretWalk(
+        "MISSING", 1 if arch == "llama" else 0, "due", None, None))
+    assert _statuses(tmp_path)["2.5"][0] == "MISSING"
+    later = due_looks("small", "W", tmp_path / "runs")
+    assert later and {(c["arch"], c["arm"]) for c in later} == {("llama", "engine")}
+    write_planted(tmp_path, later, noise=False)
+    assert _statuses(tmp_path)["2.5"][0] == "PASS"
+    curve = [row for row in collect_runs(tmp_path) if row["stage"] == "W" and row["arch"] == "llama"
+             and row["arm"] == "engine" and row["width"] == 256 and row["seed"] == 1]
+    neighbour = analyze.best_lr(curve) + verdicts.STEP
+    names = {c["name"] for c in later if c["width"] == 256 and c["log2_lr"] == neighbour}
+    assert names
+    for row in collect_runs(tmp_path):
+        if row["name"] in names:
+            _diverge(row)
+    assert _statuses(tmp_path)["2.5"][0] == "FAIL"
+
+
+def test_tuned_sp_waits_for_every_registered_w_sp_follow_up(tmp_path, planted):
+    """One registered W SP follow-up without an outcome (a crashed seed-2 run) leaves tuned SP's target grid
+    undetermined: Llama's T registration (what authorize admits) loses every tuned SP run it held before."""
+    planted(tmp_path, _passing_small_run)
+
+    def tuned():
+        return {sweep.recipe_id(c) for c in sweep.registered_configs("small", "T", collect_runs(tmp_path))
+                if c["arch"] == "llama" and analyze.target_arm(c) == "tuned sp"}
+
+    before = tuned()
+    assert before
+    (crashed, *_) = [row for row in collect_runs(tmp_path) if row["stage"] == "W" and row["arch"] == "llama"
+                     and row["arm"] == "sp" and row["width"] == 256 and row["seed"] == 2]
+    path = crashed["path"] / "final.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "finished": False}))
+    with pytest.raises(ValueError, match="width 256: a registered follow-up point has no terminal run"):
+        sweep.target_grid(collect_runs(tmp_path), "llama", "tuned sp", "small")
+    assert tuned() == set()
+
+
 def test_a_duplicated_seed_fails_only_the_gate_reading_its_arm(tmp_path, planted, monkeypatch):
     """A second run of a β-control seed fails 2.4, the gate that reads that arm, and leaves 2.3 as it was."""
     planted(tmp_path, _stage2_fixture)
