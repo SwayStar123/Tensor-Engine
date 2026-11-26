@@ -1020,17 +1020,18 @@ def _pooled(rows: list[torch.Tensor], batches: list, data: DataLaw, rounding: li
     or, under a stream, post-stratified on its (step, held-out) ``batches`` with the strata's exact weights
     (`tp.strata`); what that stated; under a stream per stratum its weight after `strata.collapsed` and its
     contribution to each column (strata x (1 + columns)), else None; per replica the rounding its row carries from
-    its rows' ``rounding`` through the same linear map, absolute (None without it)). ``covered``: refused where a
-    stratum of weight above its enclosure radius plus the estimated rounding (`series.ROUNDING` of the weights' unit
-    sum) has no sampled position (`strata.uncovered`); a pilot's rows, which fix no estimate, need not cover."""
+    its rows' ``rounding`` through the same linear map, absolute (None without it)). ``covered``: refused where the
+    strata with no sampled position weigh more than the weights' error, their enclosure radius plus their estimated
+    rounding (`series.ROUNDING` of their unit sum, `KAPPA_ROUNDING_ESTIMATE`'s cancellation share): `strata.uncovered`;
+    a pilot's rows, which fix no estimate, need not cover."""
     if data.stream is None:
         mean = None if rounding is None else torch.stack([d.mean(0) for d in rounding])
         return torch.stack([x.mean(0) for x in rows]), (), None, mean
     labels = [strata.cells(*step[:2], *held[:2], data.vocab) for step, held in batches]
     weight, radius = strata.weights(data, *batches[0][0][0].shape)
-    found, moved, missing, by_stratum, bound = strata.pseudo(rows, labels, weight, rounding, radius + ROUNDING)
-    if covered and missing:
-        raise LimitRefusal(strata.uncovered(missing))
+    found, moved, by_stratum, bound = strata.pseudo(rows, labels, weight, rounding)
+    if covered and moved > radius + ROUNDING:
+        raise LimitRefusal(strata.uncovered(moved))
     return found, (strata.enclosed(radius),) + ((strata.collapsed(moved),) if moved else ()), by_stratum, bound
 
 
@@ -1064,8 +1065,8 @@ def _delta(f, x: torch.Tensor) -> tuple[float, torch.Tensor, float]:
 
 def _first_order(f, xs: tuple, rs: tuple, axis: int) -> torch.Tensor:
     """Per held row a of f's output, sum |df_a / dx| r over the tensors ``xs`` (their held rows on ``axis``) and their
-    deviation bounds ``rs``: its shift at first order. f maps each row from that row alone (`_Classes`' per-row a and b),
-    so the gradient of f's sum holds every row's own derivatives: memory of the inputs' size, no dense
+    deviation bounds ``rs``: its shift at first order. f gives one scalar per row from that row alone (`_Classes`' a
+    and b), so the gradient of f's sum holds every row's own derivatives: memory of the inputs' size, no dense
     (rows x rows x classes) Jacobian."""
     xs = [x.detach().requires_grad_() for x in xs]
     grads = torch.autograd.grad(f(*xs).sum(), xs, allow_unused=True)
