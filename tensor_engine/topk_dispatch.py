@@ -247,7 +247,8 @@ class _Region:
     def selection(self, ranked: fx.Node) -> tuple[fx.Node, fx.Node | None]:
         """The scores the top-k ranks and their selection bias (None: none), through a -inf mask certified empty."""
         if op_key(ranked) == "masked_fill":
-            if self.number(ranked, 2, "value") != -math.inf or not self.empty(node_argument(ranked, "mask", 1)):
+            fill = float(self.number(ranked, 2, "value"))
+            if not (math.isinf(fill) and fill < 0) or not self.empty(node_argument(ranked, "mask", 1)):
                 raise self.reject(ranked, "a selection restricted to the members a mask allows has no route rule; a "
                                           "mask is read as allowing every member only where it is a top-k of literal "
                                           "k over an axis of that fixed extent, scattered into zeros (e.g. a "
