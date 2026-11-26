@@ -355,6 +355,16 @@ def test_a_kind_whose_attainment_rows_differ_by_variant_declares_its_variant():
     assert prefixed and all(type(PRIMITIVES[kind]).variant is not Primitive.variant for kind in prefixed)
 
 
+def test_a_value_read_claimed_at_a_key_no_row_shows_is_refuted(monkeypatch):
+    """The every-position lower bound alone: attend's values claimed read at every key, refuted where the executed
+    backward misses a key every row hides (the keymask conformance graph's last), not by any single-position check."""
+    planted = _plant(lambda op: IndexMap((Map(keys="all"), Map("all")), None))
+    monkeypatch.setattr(type(PRIMITIVES["attend"]), "index_map", planted)
+    found = [r for site in sites()["conformance keymask"] if site.op.kind == "attend"
+             for r in soundness.check_index_map(site) or ()]
+    assert found and all("output position every misses input 1" in r for r in found), found
+
+
 def test_controls_cover_every_probe():
     assert {fact for fact, *_ in PLANTED} == set(soundness.CHECKS)
 
