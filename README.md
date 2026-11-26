@@ -645,14 +645,17 @@ python tools/shard_run.py collect --sha SHA --tier full --shards 12 --invocation
 python tools/shard_run.py rerun --sha SHA --tier full --shards 12 --invocation ID [--at origin/master]   # bar (b) / bar (a)
 ```
 
-Bars: (a) every failure passes on rerun or fails identically on master (`rerun --at`: same phase and crash
-`file:line: Type`); (b) the failed and affected tests (every test in a failed id's file) pass on rerun (`rerun`, which
-keeps pytest's exit code; an unrun target fails, a skip passes only for a listed id that did not fail).
+Bars: (a) every failure passes on rerun or fails identically on master (`rerun --at`: same phase, crash
+`file:line: Type` and normalised message); (b) every failed id and the affected tests (every test in a failed id's file)
+pass on rerun (`rerun`, which keeps pytest's exit code; an unrun or uncalled target fails, a skip passes only for a
+listed id that did not fail).
 
 A shard expects only the failures in its own files. Each machine uploads its summary line, elapsed time, failures,
 collected and ran ids and table rows (full tier only: the fast tier's `-m` forbids `--write-file-times`). `collect`
-fails a shard where a collected id has no or more than one JUnit outcome or skips an id not in `tests/expected_skips.txt`,
-checks that the shards together are `--collect-only -q`'s, each test once, classifies each failure against a complete
+fails a shard where a collected id has no or more than one JUnit outcome, never ran its test function (an
+`xfail(run=False)`; the conftest's `called` property) or skips an id not in `tests/expected_skips.txt`, checks that the
+shards together are `--collect-only -q`'s without the ini `addopts`, each test once (`PYTEST_ADDOPTS` and
+`PYTEST_PLUGINS` are refused), classifies each failure against a complete
 base run, and `--write-times` (refused unless the run is complete, clean and every shard wrote tables) merges the rows.
 
 A file above 300 s (`SPLIT_SECONDS`) is split into units for `--shard` and `--dist loadfile` (`split_units`): its

@@ -1,7 +1,9 @@
 """`tools/shard_run.py`: partition and failure bookkeeping over a local store, JUnit parsing with a real pytest run."""
+import inspect
 import json
 import os
 import subprocess
+import sys
 from datetime import datetime
 
 import pytest
@@ -22,11 +24,12 @@ PHASES = ("import pytest\n\n"
           "def test_both(bad_teardown):\n    assert 0\n\n"
           "@pytest.mark.skipif(True, reason='never')\ndef test_skipped():\n    pass\n\n"
           "@pytest.mark.xfail(strict=True)\ndef test_xfailed():\n    assert 0\n\n"
-          "def test_golden():\n    pytest.fail('execution.txt dump differs from its golden (3 lines)')\n")
+          "def test_golden():\n    pytest.fail('execution.txt dump differs from its golden (3 lines)')\n\n"
+          "@pytest.mark.xfail(run=False)\ndef test_notrun():\n    pass\n")
 A, B, C, D = (f"tests/test_a.py::{name}" for name in ("test_ok", "test_param[2]", "TestC::test_m", "test_gone"))
 ALL = ["tests/test_a.py::test_ok", "tests/test_a.py::test_param[1]", B, C, "tests/test_a.py::test_odd[a/b]",
        "tests/test_a.py::test_odd[x::y]", "tests/test_a.py::test_odd[\\xe9]"]
-PHASE_IDS = [f"tests/test_b.py::test_{name}" for name in ("setup", "both", "skipped", "xfailed", "golden")]
+PHASE_IDS = [f"tests/test_b.py::test_{name}" for name in ("setup", "both", "skipped", "xfailed", "golden", "notrun")]
 INV = "inv1"
 
 
@@ -49,18 +52,19 @@ def head():
 
 
 def failure(nodeid, message, crash="t.py:1: AssertionError", phase="call"):
-    return {"id": nodeid, "outcome": "failed", "phase": phase, "message": message, "crash": crash}
+    return {"id": nodeid, "outcome": "failed", "called": phase != "setup", "phase": phase, "message": message,
+            "crash": crash}
 
 
 def fake_result(sha, index, count, collected, failures=(), tier="fast", ran=None, exit_code=None, invocation=INV,
-                skipped=(), repeated=()):
+                skipped=(), repeated=(), uncalled=()):
     """``failures``: (id, message) pairs or `failure` dicts."""
     failures = [case if isinstance(case, dict) else failure(*case) for case in failures]
     return {"sha": sha, "tier": tier, "invocation": invocation, "index": index, "count": count, "collected": collected,
             "elapsed": 10.0 * index, "ran": collected if ran is None else ran, "root": "/co", "basetemp": "/bt",
             "junit_problem": None, "summary": f"{len(failures)} failed in {index}.00s", "lean_skips": "lean skips: 0",
             "exit_code": int(bool(failures)) if exit_code is None else exit_code, "failures": failures,
-            "skipped": list(skipped), "repeated": list(repeated), "file_times": {}, "file_memory": {}}
+            "skipped": list(skipped), "repeated": list(repeated), "uncalled": list(uncalled), "file_times": {}, "file_memory": {}}
 
 
 def store_results(store, sha, count, results, tier="fast", invocation=INV):
@@ -76,6 +80,8 @@ def project(tmp_path):
         (root / name).parent.mkdir(exist_ok=True)
         (root / name).write_text(source)
     (root / "pytest.ini").write_text("[pytest]\n")     # the project, not an enclosing checkout, is the rootdir
+    (root / "conftest.py").write_text(f"import pytest\nCALLED = {tests.conftest.CALLED!r}\n\n\n"
+                                      + inspect.getsource(tests.conftest.pytest_pyfunc_call))    # the shipped hook
     (root / "test_outside.py").write_text("def test_outside():\n    pass\n")
     return root
 
@@ -107,18 +113,21 @@ def failures_of(*cases):
     return shard_run.failure_map([fake_result("s", 1, 1, [], cases)])
 
 
-def test_failures_are_classified_against_the_base_by_phase_exception_and_location_not_message():
-    here = failures_of(failure("t::same", "boom 1", "t.py:3: ValueError"), failure("t::type", "boom", "t.py:3: KeyError"),
-                       failure("t::line", "boom", "t.py:4: ValueError"),
+def test_failures_are_classified_against_the_base_by_phase_exception_location_and_normalised_message():
+    here = failures_of(failure("t::same", "<A at 0x7f> boom", "t.py:3: ValueError"),
+                       failure("t::message", "boom 1", "t.py:3: ValueError"),
+                       failure("t::type", "boom", "t.py:3: KeyError"), failure("t::line", "boom", "t.py:4: ValueError"),
                        failure("t::phase", "boom", "t.py:3: ValueError", "setup"),
                        failure("t::bare", "boom", None), ("t::passes", "x"), ("t::new", "x"))
-    base = failures_of(*(failure(nodeid, "boom 2", "t.py:3: ValueError") for nodeid in
-                         ("t::same", "t::type", "t::line", "t::phase", "t::bare")))
-    base_ids = {"t::same", "t::type", "t::line", "t::phase", "t::bare", "t::passes"}
+    base = failures_of(failure("t::same", "<A at 0x55> boom", "t.py:3: ValueError"),
+                       failure("t::message", "boom 2", "t.py:3: ValueError"),
+                       *(failure(nodeid, "boom", "t.py:3: ValueError") for nodeid in
+                         ("t::type", "t::line", "t::phase", "t::bare")))
+    base_ids = {"t::same", "t::message", "t::type", "t::line", "t::phase", "t::bare", "t::passes"}
     assert {nodeid: classify(nodeid, cases, base, base_ids) for nodeid, cases in here.items()} == {
-        "t::same": "same on base", "t::type": "differs on base", "t::line": "differs on base",
-        "t::phase": "differs on base", "t::bare": "unidentified (no crash line)", "t::passes": "passes on base",
-        "t::new": "base not run"}
+        "t::same": "same on base", "t::message": "differs on base", "t::type": "differs on base",
+        "t::line": "differs on base", "t::phase": "differs on base", "t::bare": "unidentified (no crash line)",
+        "t::passes": "passes on base", "t::new": "base not run"}
 
 
 def collect_args(tmp_path, sha, shards, *extra, invocation=INV):
@@ -180,7 +189,7 @@ def test_collect_fails_a_shard_that_did_not_run_everything_or_exited_unexplained
     assert out.count("INCOMPLETE") == 2
 
 
-def test_a_skip_is_incomplete_unless_baselined_and_a_repeated_id_always(tmp_path, monkeypatch, capsys, skips):
+def test_a_skip_is_incomplete_unless_baselined_and_a_repeated_or_uncalled_id_always(tmp_path, monkeypatch, capsys, skips):
     sha, store = head(), DirStore(tmp_path / "store")
     ids = ["t.py::a", "t.py::b"]
     store_results(store, sha, 1, [fake_result(sha, 1, 1, ids, skipped=["t.py::a"])])
@@ -192,6 +201,10 @@ def test_a_skip_is_incomplete_unless_baselined_and_a_repeated_id_always(tmp_path
     store_results(store, sha, 1, [fake_result(sha, 1, 1, ids, repeated=["t.py::b"])])
     assert shard_run.main(collect_args(tmp_path, sha, 1)) == 1
     assert "INCOMPLETE: 1 ids have more than one outcome (first: t.py::b)" in capsys.readouterr().out
+    skips.write_text("# approved\nt.py::b\n")     # an approved skip does not excuse an uncalled id
+    store_results(store, sha, 1, [fake_result(sha, 1, 1, ids, uncalled=["t.py::b"])])
+    assert shard_run.main(collect_args(tmp_path, sha, 1)) == 1
+    assert "INCOMPLETE: 1 ids never ran their test function (first: t.py::b)" in capsys.readouterr().out
 
 
 def test_the_committed_skip_baseline_lists_ids_only():
@@ -291,6 +304,31 @@ def test_collected_ids_keep_the_test_node_ids_only(project):
     assert not any("outside" in nodeid for nodeid in ids)
 
 
+def test_the_inventory_collects_without_the_ini_addopts(project):
+    (project / "pytest.ini").write_text("[pytest]\naddopts = -k test_ok\n")
+    assert sorted(shard_run.collected_ids("fast", cwd=project)) == sorted(ALL)
+
+
+@pytest.mark.parametrize("name", shard_run.INHERITED)
+def test_an_inherited_pytest_option_is_refused_by_the_inventory_and_the_shard_run(project, tmp_path, monkeypatch, name,
+                                                                                  four_cores):
+    monkeypatch.setenv(name, "--ignore=tests/test_a.py")
+    with pytest.raises(SystemExit, match=f"refusing to run: {name}"):
+        shard_run.collected_ids("fast", cwd=project)
+    patch_run(monkeypatch, tmp_path, 0, "")
+    with pytest.raises(SystemExit, match=f"refusing to run: {name}"):
+        shard_run.main(run_args(tmp_path))
+    assert shard_run.MARKER.read_text() == "1"
+
+
+def test_the_repos_conftest_marks_a_called_test_in_junit(tmp_path):
+    argv = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", f"--junitxml={tmp_path / 'j.xml'}",
+            "tests/test_shard_run.py::test_changed_rows_keep_new_and_changed_rows_only"]
+    subprocess.run(argv, cwd=shard_run.ROOT, env=shard_run.environment("fast"), capture_output=True, check=True)
+    nodeid = "tests/test_shard_run.py::test_changed_rows_keep_new_and_changed_rows_only"
+    assert shard_run.parse_junit(tmp_path / "j.xml", [nodeid]) == {nodeid: [{"outcome": "passed", "called": True}]}
+
+
 def test_junit_parse_maps_ids_failures_and_crash_lines_for_special_characters(project, tmp_path):
     code, records = shard_run.pytest_run("fast", ["tests/test_a.py"], ALL, project, tmp_path)
     assert code == 1 and set(records) == set(ALL)
@@ -304,13 +342,14 @@ def test_junit_parse_maps_ids_failures_and_crash_lines_for_special_characters(pr
 def test_junit_outcomes_are_phase_aware(project, tmp_path):
     (project / "tests/test_b.py").write_text(PHASES)
     code, records = shard_run.pytest_run("fast", ["tests/test_b.py"], PHASE_IDS, project, tmp_path)
-    setup, both, skipped, xfailed, golden = PHASE_IDS
-    failures, skipped_ids, repeated = outcomes(records)
+    setup, both, skipped, xfailed, golden, notrun = PHASE_IDS
+    failures, skipped_ids, repeated, uncalled = outcomes(records)
     assert code == 1 and set(records) == set(PHASE_IDS) and skipped_ids == [skipped] and repeated == []
+    assert uncalled == [notrun] and records[notrun] == [{"outcome": "xfailed", "called": False, "message": "[NOTRUN] "}]
     assert [(case["id"], case["phase"], case["crash"]) for case in failures] == [
         (setup, "setup", "tests/test_b.py:5: RuntimeError"), (both, "call", "tests/test_b.py:16: AssertionError"),
         (both, "teardown", "tests/test_b.py:10: OSError"), (golden, "call", "tests/test_b.py:27: Failed")]
-    assert records[xfailed] == [{"outcome": "xfailed", "message": ""}]
+    assert records[xfailed] == [{"outcome": "xfailed", "called": True, "message": ""}]
     assert shard_run.excused({"tier": "full"}, {**failures[-1], "id": shard_run.EXPECTED})
     assert not shard_run.excused({"tier": "full"}, {**failures[0], "id": shard_run.EXPECTED})
 
@@ -319,7 +358,7 @@ def test_a_duplicated_junit_testcase_is_repeated(tmp_path):
     (tmp_path / "j.xml").write_text('<testsuite><testcase classname="tests.test_a" name="test_ok"/>'
                                     '<testcase classname="tests.test_a" name="test_ok"/></testsuite>')
     records = shard_run.parse_junit(tmp_path / "j.xml", [A])
-    assert outcomes(records) == ([], [], [A])
+    assert outcomes(records) == ([], [], [A], [A])     # and no `called` property
 
 
 def test_a_junit_testcase_of_no_collected_id_raises(project, tmp_path):
@@ -363,7 +402,8 @@ def fake_rerun(monkeypatch, records, code, calls=None):
         (files, ids))) or (code, records))
 
 
-PASSED, SKIPPED = [{"outcome": "passed"}], [{"outcome": "skipped", "message": "later"}]
+PASSED, SKIPPED = [{"outcome": "passed", "called": True}], [{"outcome": "skipped", "called": False, "message": "later"}]
+NOTRUN = [{"outcome": "xfailed", "called": False, "message": "[NOTRUN] "}]
 
 
 def test_a_rerun_runs_the_failed_ids_files_lists_the_flaky_ids_and_keeps_pytests_exit_code(tmp_path, monkeypatch,
@@ -402,6 +442,23 @@ def test_a_skipped_rerun_target_is_not_passed(tmp_path, monkeypatch, capsys, ski
     fake_rerun(monkeypatch, {A: PASSED, B: PASSED + PASSED, C: SKIPPED}, 0)
     assert shard_run.main(rerun_args(tmp_path, sha)) == 1
     assert f"ran 2 times: {B}" in capsys.readouterr().out
+    fake_rerun(monkeypatch, {A: NOTRUN, B: PASSED, C: PASSED}, 0)
+    assert shard_run.main(rerun_args(tmp_path, sha)) == 1
+    assert f"test function not called: {A}" in capsys.readouterr().out
+
+
+def test_a_rerun_needs_every_failed_id_even_one_no_longer_collected(tmp_path, monkeypatch, capsys, skips):
+    sha, store, calls = head(), DirStore(tmp_path / "store"), []
+    store_results(store, sha, 1, [fake_result(sha, 1, 1, [A, D], [(A, "x"), (D, "y")])])
+    fake_rerun(monkeypatch, {A: PASSED, B: PASSED, C: PASSED}, 0, calls)
+    assert shard_run.main(rerun_args(tmp_path, sha)) == 1
+    assert calls == [(["tests/test_a.py"], [A, D, B, C])]
+    assert f"not run: {D}" in capsys.readouterr().out
+    gone = "tests/test_gone.py::test_x"
+    store_results(store, sha, 1, [fake_result(sha, 1, 1, [gone], [(gone, "y")])])
+    calls.clear()
+    assert shard_run.main(rerun_args(tmp_path, sha)) == 1
+    assert calls == [] and f"not run: {gone}" in capsys.readouterr().out
 
 
 def fake_worktree_git(sha, calls):
@@ -419,7 +476,7 @@ def test_rerun_at_a_base_fetches_it_and_matches_failure_identity(tmp_path, monke
         (A, "x"), failure(B, "boom", "tests/test_a.py:8: AssertionError"),
         failure(C, "ValueError: boom", "tests/test_a.py:12: ValueError"), (D, "gone")])])
     monkeypatch.setattr(shard_run, "git", fake_worktree_git(sha, calls))
-    fake_rerun(monkeypatch, {A: PASSED, B: [failure(B, "boom 2", "tests/test_a.py:8: AssertionError")],
+    fake_rerun(monkeypatch, {A: PASSED, B: [failure(B, "boom", "tests/test_a.py:8: AssertionError")],
                              C: [failure(C, "ValueError: boom", "tests/test_a.py:12: KeyError")]}, 1, calls)
     assert shard_run.main(rerun_args(tmp_path, sha, "--at", "origin/master")) == 1
     assert ("fetch", "origin", "master") in calls and (["tests/test_a.py"], [A, B, C]) in calls
@@ -451,10 +508,10 @@ def test_the_result_holds_the_run_the_tables_the_machine_and_the_raw_lines(proje
                                     tmp_path / "base")
     assert {key: result[key] for key in ("sha", "tier", "invocation", "index", "count", "elapsed", "exit_code",
                                          "summary", "lean_skips", "collected", "ran", "skipped", "repeated",
-                                         "file_times", "file_memory", "junit_problem", "basetemp")} == {
+                                         "uncalled", "file_times", "file_memory", "junit_problem", "basetemp")} == {
         "sha": "sha", "tier": "fast", "invocation": INV, "index": 2, "count": 5, "elapsed": 90.0, "exit_code": 1,
         "summary": "1 failed, 1 passed in 0.12s", "lean_skips": "lean skips: 3", "collected": ALL,
-        "ran": sorted(ALL), "skipped": [], "repeated": [], "file_times": {"f": {"fast": 1.0}}, "file_memory": {"f": 2.0},
+        "ran": sorted(ALL), "skipped": [], "repeated": [], "uncalled": [], "file_times": {"f": {"fast": 1.0}}, "file_memory": {"f": 2.0},
         "junit_problem": None, "basetemp": str(tmp_path / "base")}
     assert {failure["id"] for failure in result["failures"]} == {B, C, "tests/test_a.py::test_odd[x::y]"}
     assert result["nproc"] >= 1 and result["mem_total_kb"] > 0

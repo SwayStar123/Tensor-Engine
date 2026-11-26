@@ -72,6 +72,7 @@ MEMORY_PLAN = pytest.StashKey[tuple[float | None, dict[str, float], set[str]]]()
 RSS_RESET = pytest.StashKey[bool]()
 CLEAR_REFS = Path("/proc/self/clear_refs")
 PEAK_RSS = "file_peak_rss_gb"
+CALLED = "called"     # a test's user property: its function ran (`tools/shard_run.py` reads it from JUnit)
 CORPUS_REQUIREMENTS = Path(__file__).with_name("requirements-corpus.txt")
 
 # tests that take more than ~10 s, measured under `-n 4 --dist loadfile` on 4 cores in the full run and in the run
@@ -717,6 +718,12 @@ def pytest_runtest_protocol(item, nextitem):
     if last:
         module_boundary(config)
     return result
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_pyfunc_call(pyfuncitem):
+    pyfuncitem.user_properties.append((CALLED, True))
+    return (yield)
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
