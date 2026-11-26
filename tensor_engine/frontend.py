@@ -909,8 +909,8 @@ class Traced:
             with _fixed_rng(0), torch.inference_mode(False), torch.enable_grad(), ops.selection_chooser(None):
                 self._check_folds(isolated, gm, _placed(inputs, isolated, self.forward.probes.dtype), target, fold,
                                   scale)
-            # a fold holds one block per stack: a tensor its blocks share is checked on the whole target
-            _check_parameter_sharing({"the base build": self.forward.probes.models[0], "the target": isolated},
+            # a fold holds one block per stack, and the copy one Parameter per Parameter: checked on the target itself
+            _check_parameter_sharing({"the base build": self.forward.probes.models[0], "the target": model},
                                      self.forward.probes.outside)
         except FrontendError as error:
             refuse(str(error))
@@ -1475,11 +1475,13 @@ def _sharing_key(outside: Mapping[str, frozenset[str]], name: str) -> str:
     return name if member is None else child_path(member[0], "*") + name[len(child_path(*member)):]
 
 
-def _sharing(model: nn.Module, outside: Mapping[str, frozenset[str]]) -> dict[str, set[tuple[str, ...]]]:
-    """Each parameter name (`_sharing_key`) -> the name tuples of the tensors it names."""
-    tensors: dict[tuple, list[str]] = {}
+def _sharing(model: nn.Module, outside: Mapping[str, frozenset[str]],
+             identity: Callable) -> dict[str, set[tuple[str, ...]]]:
+    """Each parameter name (`_sharing_key` of its name before parametrization) -> the name tuples of the tensors it
+    names, a tensor by ``identity`` (its storage, or with `id` the `nn.Parameter` object)."""
+    tensors: dict[Any, list[str]] = {}
     for name, parameter in model.named_parameters(remove_duplicate=False):
-        tensors.setdefault(parameter_identity(parameter), []).append(_sharing_key(outside, name))
+        tensors.setdefault(identity(parameter), []).append(_sharing_key(outside, original_parameter_name(name)))
     out: dict[str, set[tuple[str, ...]]] = {}
     for names in tensors.values():
         for name in names:
@@ -1500,20 +1502,22 @@ def _parameter_fact(model: nn.Module, sharing: Mapping[str, set], common: set, o
 
 
 def _check_parameter_sharing(builds: Mapping[str, nn.Module], outside: Mapping[str, frozenset[str]]) -> None:
-    """Every build reads the same parameter names as one tensor (aliases and owners are derived from the base build);
-    names in a stack block are compared with the block index elided."""
-    def shown(tensor: tuple[str, ...]) -> str:
-        return "its own tensor" if len(tensor) == 1 else f"one tensor with {', '.join(tensor)}"
+    """Every build reads the same parameter names as one storage and as one `nn.Parameter` (aliases and owners are
+    derived from the base build); names in a stack block are compared with the block index elided."""
+    def shown(tensors: set[tuple[str, ...]], kind: str) -> str:
+        return " and ".join(f"its own {kind}" if len(names) == 1 else f"one {kind} with {', '.join(names)}"
+                            for names in sorted(tensors))
 
     (base_label, base), *others = builds.items()
-    reference = _sharing(base, outside)
-    for label, model in others:
-        found = _sharing(model, outside)
-        name = next((n for n in sorted(reference.keys() & found.keys()) if reference[n] != found[n]), None)
-        if name is not None:
-            raise FrontendError(f"parameter {name!r} is {' and '.join(map(shown, sorted(reference[name])))} in "
-                                f"{base_label} but {' and '.join(map(shown, sorted(found[name])))} in {label}: "
-                                "parameter sharing must be the same in every build")
+    for identity, kind in ((parameter_identity, "storage"), (id, "parameter")):
+        reference = _sharing(base, outside, identity)
+        for label, model in others:
+            found = _sharing(model, outside, identity)
+            name = next((n for n in sorted(reference.keys() & found.keys()) if reference[n] != found[n]), None)
+            if name is not None:
+                raise FrontendError(f"parameter {name!r} is {shown(reference[name], kind)} in {base_label} but "
+                                    f"{shown(found[name], kind)} in {label}: parameter sharing must be the same in "
+                                    "every build")
 
 
 def canonical_graph(model: nn.Module, inputs: tuple, *,
@@ -2325,7 +2329,9 @@ def _state_digest(model: nn.Module, contents: list | None = None) -> bytes:
                                                   parameter.storage_offset(), parameter.is_contiguous())
                   for name, parameter in model.named_parameters(remove_duplicate=False)}
     digest.update(repr(sorted(parameters.items())).encode())
-    digest.update(repr(sorted((name, sorted(tensors)) for name, tensors in _sharing(model, {}).items())).encode())
+    for identity in (parameter_identity, id):
+        digest.update(repr(sorted((name, sorted(tensors)) for name, tensors in _sharing(model, {}, identity).items()))
+                      .encode())
     return digest.digest()
 
 
@@ -4987,7 +4993,7 @@ class _Builder:
         law (`law`), a sequence entry by entry, anything else to the base build's value (logged in `reads`). A reading
         made in every build is its rule's to compare."""
         builds, outside = len(self.models), self.traced.stack_outside
-        sharing = [_sharing(self.raw_modules[k][""], outside) for k in range(builds)]
+        sharing = [_sharing(self.raw_modules[k][""], outside, parameter_identity) for k in range(builds)]
         common = set.intersection(*(set(names) for names in sharing))
         found: dict[tuple, set] = {}
         for kind, where, slot, build in self.read_log.seen:

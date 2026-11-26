@@ -626,27 +626,27 @@ class Pair(nn.Module):
 
 
 class Carried(nn.Module):
-    """A stack of `Pair` blocks, both outputs read after it. Past two blocks every later block may be fed the block
-    before's update in the stream's place ("update"); ``tied``: the blocks' convolutions share one weight past two
-    blocks."""
+    """A stack of `Pair` blocks, the last one's both outputs read after it. Past two blocks every later block may be fed
+    the block before's update in the stream's place ("update"); ``tied``: past two blocks the blocks' convolutions
+    share block 0's weight ("parameter") or its storage ("storage")."""
 
-    def __init__(self, width, depth, wiring="serial", tied=False):
+    def __init__(self, width, depth, wiring="serial", tied=None):
         super().__init__()
         self.stem, self.head = nn.Conv2d(3, width, 3, padding=1), nn.Conv2d(width, 3, 3, padding=1)
         self.blocks = nn.ModuleList(Pair(width) for _ in range(depth))
         if tied and depth > 2:
+            first = self.blocks[0].conv.weight
             for block in self.blocks[1:]:
-                block.conv.weight = self.blocks[0].conv.weight
+                block.conv.weight = first if tied == "parameter" else nn.Parameter(first.detach())
         self.update = wiring == "update" and depth > 2
 
     def forward(self, x):
         h = self.stem(x)
-        pair = (h, h)
+        fed = (h, h)
         for block in self.blocks:
-            pair = block(pair)
-            if self.update:
-                pair = (pair[1], pair[1])
-        return self.head(pair[0] + pair[1])
+            out = block(fed)
+            fed = (out[1], out[1]) if self.update else out
+        return self.head(out[0] + out[1])
 
 
 @pytest.mark.parametrize("wiring, match", [
@@ -674,16 +674,41 @@ def test_a_declared_stack_with_two_outputs_read_after_it_and_no_deeper_build_is_
                        r"\(\[\d+, \d+\]\) a later block reads; trace its depth axis")
 
 
-def test_a_weight_tied_across_blocks_is_refused():
-    """Distinct modules in different blocks sharing one weight: each fold holds one block, so the whole target is
-    checked; ALBERT-style sharing in every build is refused at the trace."""
+class Side(nn.Module):
+    """A declared stack whose blocks feed only each other: nothing outside it reads a block."""
+
+    def __init__(self, width, depth):
+        super().__init__()
+        self.stem, self.head = nn.Conv2d(3, width, 3, padding=1), nn.Conv2d(width, 3, 3, padding=1)
+        self.blocks = nn.ModuleList(Leaky(width) for _ in range(depth))
+
+    def forward(self, x):
+        h = side = self.stem(x)
+        for block in self.blocks:
+            side = block(side)
+        return self.head(h)
+
+
+def test_a_declared_stack_no_operation_outside_reads_is_refused_past_one_block():
+    traced = trace(lambda width: Side(width, 1), lambda _: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"},
+                   stacks={"blocks": "depth"})
+    _refused_unchanged(traced, *_rules(traced), Side(32, 4), {"width": 32, "depth": 4},
+                       r"stack 'blocks': no deeper build shows which of its traced block's outputs read outside it "
+                       r"\(\[\]\) a later block reads")
+
+
+@pytest.mark.parametrize("tied", ["parameter", "storage"])
+def test_a_weight_tied_across_blocks_is_refused(tied):
+    """Distinct modules in different blocks sharing one weight (or its storage): each fold holds one block and setup's
+    copy one storage per parameter, so the target itself is checked; ALBERT-style sharing in every build is refused at
+    the trace."""
     traced = trace(lambda width, depth: Carried(width, depth), lambda _: (torch.randn(2, 3, 8, 8),), None,
                    {"x": "BCHW"}, axes={"width": (8, 16), "depth": (1, 2)})
-    _refused_unchanged(traced, *_rules(traced), Carried(32, 4, tied=True), {"width": 32, "depth": 4},
-                       r"parameter 'blocks\.\*\.conv\.weight' is its own tensor in the base build but one tensor "
+    _refused_unchanged(traced, *_rules(traced), Carried(32, 4, tied=tied), {"width": 32, "depth": 4},
+                       r"parameter 'blocks\.\*\.conv\.weight' is its own storage in the base build but one storage "
                        r"with (blocks\.\*\.conv\.weight, ){3}blocks\.\*\.conv\.weight in the target")
     with pytest.raises(FrontendError, match=r"parameter .blocks\.1\.conv\.weight. is shared between repeated blocks"):
-        trace(lambda width, depth: Carried(width, depth, tied=True), lambda _: (torch.randn(2, 3, 8, 8),), None,
+        trace(lambda width, depth: Carried(width, depth, tied=tied), lambda _: (torch.randn(2, 3, 8, 8),), None,
               {"x": "BCHW"}, axes={"width": (8, 16), "depth": (1, 3)})
 
 
@@ -866,14 +891,15 @@ def test_a_setting_that_selects_another_member_at_the_target_is_refused():
 
 
 class Twin(nn.Module):
-    """Two same-shaped projections, ``b`` tied to ``a`` or its own, ``a`` frozen or trained."""
+    """Two same-shaped projections, ``b`` tied to ``a`` (``tied``: True, or "storage": its own parameter on ``a``'s
+    storage) or its own, ``a`` frozen or trained."""
 
     def __init__(self, width, tied=True, frozen=False):
         super().__init__()
         self.inp, self.a, self.b, self.head = (nn.Linear(8, width), nn.Linear(width, width), nn.Linear(width, width),
                                                nn.Linear(width, 8))
         if tied:
-            self.b.weight = self.a.weight
+            self.b.weight = self.a.weight if tied is True else nn.Parameter(self.a.weight.detach())
         self.a.weight.requires_grad_(not frozen)
 
     def forward(self, x):
@@ -883,11 +909,13 @@ class Twin(nn.Module):
 @pytest.mark.parametrize("change, target, match", [
     ("untied", dict(tied=False), r"a\.weight tied: the target reads \('a\.weight',\), the base build \('a\.weight', "),
     ("tied", dict(tied=True), r"a\.weight tied: the target reads \('a\.weight', 'b\.weight'\), the base build "),
+    ("storage", dict(tied="storage"),
+     r"a\.weight tied: the target reads \('a\.weight',\), the base build \('a\.weight', "),
     ("unfrozen", dict(frozen=False), r"a\.weight requires_grad: the target reads True, the base build False"),
     ("frozen", dict(frozen=True), r"a\.weight requires_grad: the target reads False, the base build True")])
 def test_parameter_sharing_and_trainability_are_the_probes_at_the_target(change, target, match):
     """Proxy and target trained with different frozen sets, or one tying what the other unties."""
-    probes = {"untied": dict(tied=True), "tied": dict(tied=False), "unfrozen": dict(frozen=True),
+    probes = {"untied": dict(tied=True), "tied": dict(tied=False), "storage": dict(tied=True), "unfrozen": dict(frozen=True),
               "frozen": dict(frozen=False)}[change]
     traced = trace(lambda width: Twin(width, **probes), lambda _: (torch.randn(4, 8),), (16, 32), {"x": "BF"})
     _refused_unchanged(traced, *_rules(traced), Twin(64, **{**probes, **target}), {"width": 64}, match)
@@ -1011,6 +1039,25 @@ def test_an_unregistered_module_receivers_state_changed_after_a_passing_check_is
     model.gain.__self__.k = 2.0
     with pytest.raises(FrontendError, match=r"mul: the target reads 2\.0, where the trace predicts 0\.5 "):
         _setup(traced, derivation, rules, model, {"width": 64}, "param_groups")
+
+
+class Shift(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.k = 0.5
+
+    def forward(self, weight):
+        return weight + self.k
+
+
+def test_a_parametrization_steps_state_is_in_the_fingerprint():
+    """Setup refuses a parametrized target, so its step is only fingerprinted: a changed step reads as a changed
+    state."""
+    model = nn.Linear(4, 4)
+    parametrize.register_parametrization(model, "weight", Shift())
+    before = _forward_state(model)
+    model.parametrizations.weight[0].k = 2.0
+    assert _forward_state(model) != before
 
 
 class Slotted:
