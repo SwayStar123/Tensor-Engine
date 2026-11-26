@@ -19,7 +19,7 @@ import math
 from dataclasses import dataclass, replace
 from fractions import Fraction
 
-from .assumptions import ASSERTED_DEPTH_COHERENCE, Beta, Coherence, Stated
+from .assumptions import ASSERTED_DEPTH_COHERENCE, Beta, Coherence, NotDerived, Stated
 from .certified import Arithmetic, Interval, exact_power, product, product_is_one, rounded, sign_of_log
 from .errors import DerivationError
 from .exponents import Envelope, Mono
@@ -114,11 +114,12 @@ class DepthFactor:
 @dataclass(frozen=True)
 class DepthLaw:
     """Per (parameter, coefficient) and per (op, `OP_FACTOR`) of a derived multiplier, the depth factor; the
-    coefficients some end leaves undetermined (no law); what the law rests on: `DEPTH_FREE_MAKEUP` (without it every
-    factor, bounds included, is undetermined), the run premise (when rho is asserted) and the premises the re-derived
-    ends state beyond the user's derivation; and those ends' issues beyond its own, each labelled by its end. The
-    user's `TRAINED_DEPTH_COHERENCE` is replaced (it is the L >> L* limit) and the ends' `ASSERTED_DEPTH_COHERENCE`
-    left out (the law, not the user, sets their coherence)."""
+    coefficients some end leaves undetermined (no law), a refused rule's (`Rule.refused`) among them; what the law
+    rests on: `DEPTH_FREE_MAKEUP` (without it every factor, bounds included, is undetermined), the run premise (when
+    rho is asserted) and the premises the re-derived ends state beyond the user's derivation; and the derivation's
+    refusals (`NotDerived`) and the ends' issues beyond its own, each labelled by its end. The user's
+    `TRAINED_DEPTH_COHERENCE` is replaced (it is the L >> L* limit) and the ends' `ASSERTED_DEPTH_COHERENCE` left out
+    (the law, not the user, sets their coherence)."""
     factors: dict[tuple[str, str], DepthFactor]
     undetermined: tuple[tuple[str, str], ...]
     rests_on: tuple[Stated, ...]
@@ -136,10 +137,10 @@ def _solution(derivation, optimizer, gauge: Gauge, how):
     d = derivation if how == derivation.assumptions.depth_coherence else derive(
         derivation.source, replace(derivation.assumptions, depth_coherence=how), independent, init, optimizer)
 
-    def depth(value):
-        return (Fraction(value.get("depth")) if isinstance(value, (Mono, Envelope)) else
-                ABSENT if value is None else None)
-    exponents = {(name, f): depth(getattr(rule, f))
+    def depth(value, refused):
+        return (ABSENT if value is None else None if refused else
+                Fraction(value.get("depth")) if isinstance(value, (Mono, Envelope)) else None)
+    exponents = {(name, f): depth(getattr(rule, f), rule.refused)        # a refused rule's: undetermined
                  for name, rule in parameterize(d, optimizer, gauge).items() for f in PRODUCT_COEFFICIENTS}
     exponents |= {(name, OP_FACTOR): depth(factor) for name, factor in d.factors.items()}
     return d, {k: e for k, e in exponents.items() if e is not ABSENT}
@@ -222,7 +223,8 @@ def depth_factors(derivation, optimizer, base_depth: int, target_depth: int, coh
     own = set(map(str, derivation.issues))
     extra = tuple(dict.fromkeys(s for d, _ in ends.values() for s in d.stated
                                 if s not in derivation.stated and s != ASSERTED_DEPTH_COHERENCE))
-    issues = tuple(dict.fromkeys(f"at depth coherence {how}: {issue}" for how, (d, _) in ends.items()
-                                 for issue in d.issues if str(issue) not in own))
+    refused = tuple(str(issue) for issue in derivation.issues if isinstance(issue, NotDerived))
+    issues = refused + tuple(dict.fromkeys(f"at depth coherence {how}: {issue}" for how, (d, _) in ends.items()
+                                           for issue in d.issues if str(issue) not in own))
     return DepthLaw(out, undetermined, (DEPTH_FREE_MAKEUP,) + (() if coherence is None else (RUN_DEPTH_COHERENCE,))
                     + extra, issues)
