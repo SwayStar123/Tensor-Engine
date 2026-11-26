@@ -1010,7 +1010,8 @@ RANDOM_READER_CLT = Stated(
 
 GROWN_MAP_ATTAINMENT = Stated(
     "grown-map attainment",
-    "Nondegeneracy reads the coherent grown-map (PROP_GROWN) depth sum as attained.",
+    "Nondegeneracy and non-laziness read the coherent grown-map (PROP_GROWN) depth sum as attained: the blocks' "
+    "writes do not cancel.",
 )
 
 GROWN_MAP_NEAR_IDENTITY = Stated(

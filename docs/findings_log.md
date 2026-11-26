@@ -14,8 +14,12 @@ here took L^-1/2 as closing the forms' disagreement: that was the wrong side. Tw
   update itself rests on the training statement linear's own update does, which cuts nothing. Both rows now read
   conditional.
 - Master bug in the rewrite: a parameter-free norm reading the stream got a non-lazy row on its init-map change alone,
-  infeasible along depth, which dropped the desiderata there; the row now reads the whole inherited change, as `lazy`.
-Outputs no longer exempt now state `attained change not cancelled` where their change has an unattained part.
+  infeasible along depth, which dropped the desiderata there.
+An op no update reaches is non-lazy through its inherited change, read only where witnessed: no term reading the
+change of an input with an unattained part (a partial stream's grown sum is only its writes' coherent bound), the
+stream's grown sum under `grown-map attainment` (now charged for non-laziness too); with none, the tensor stays open.
+Executed control: equal and opposite writes cancel at the read, which gets no row. The bias's L^-1 rests on its own
+update. No derivation-grid exponent moved.
 
 ## 2026-11-25 — The solver read upper-bound claims as attained
 

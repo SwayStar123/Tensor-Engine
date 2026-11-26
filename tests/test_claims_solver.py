@@ -554,13 +554,14 @@ def _assert_formal_at_zero(system, built, call):
 @pytest.mark.parametrize("name", CERTIFIED)
 def test_fixed_point_certificates_are_greatests(name):
     """Where `frozen_reads.greatest` certified the final solve's frozen reads (the derivation then states no fixed
-    point), the emitted data is its formal build and final build, the checker Lean runs accepts it, the data is the
-    certified LP's rows and splits, the lowered minimums are no solve's variables, and the returned point is in the
-    formal system at t = 0."""
+    point; uncertified frozen reads are stated), the emitted data is its formal build and final build, the checker
+    Lean runs accepts it, the data is the certified LP's rows and splits, the lowered minimums are no solve's
+    variables, and the returned point is in the formal system at t = 0."""
     _, derivation, calls, _ = certificates(name)
-    assert not any(s.name == "previous-solve fixed point" for s in derivation.stated)
     found = _fixed_point(name)
     assert (found is not None) == (name in solver._WITH_FIXED_POINTS)
+    stated = any(s.name == "previous-solve fixed point" for s in derivation.stated)
+    assert not (stated and found is not None), name
     if found is None:
         return
     cert, system, built = found
@@ -591,7 +592,7 @@ def test_fixed_point_certificates_are_greatests(name):
         f"{name}/FixedPoint.lean"]
 
 
-@pytest.mark.parametrize("name", ["AttentionScaledAdam", "AdapterPinnedAdam"])
+@pytest.mark.parametrize("name", ["AttentionScaledAdam", "AttentionUnitScoresAdam"])
 def test_a_flipped_read_sign_is_rejected(name):
     """Negative controls: a piece that shrinks as its read falls fails `greatest`'s sign table and the checker Lean runs
     (Lean: `fixed_point_rejects_flipped`); so does a solved row pointed at the wrong formal row."""
