@@ -351,3 +351,29 @@ def test_first_step_crossings_are_the_counted_rank_crossovers(batch, ratios, cro
         if (at := _counted_crossover(name, base, batch)) is not None and min(ratios) < at < max(ratios):
             expected[name] = [("width", "rank reading", pytest.approx(at))]
     assert found == expected and any(found.values()) == crossing
+
+
+def _full_moe():
+    """An MoE whose route selects every expert (k = N = 4) at every size (`route.selects_every_member`)."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
+    experts = g.dim("experts", base_size=4)
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
+    scores = g.act(g.linear(x, experts, "W_router"), "sigmoid", "scores")
+    gate = g.act(g.grouped(x, experts, ff, "W_gate"), "silu", "gate")
+    y = g.grouped(g.mul(gate, g.grouped(x, experts, ff, "W_up"), "glu"), experts, d, "W_down")
+    g.loss(g.linear(g.route(scores, y, experts, g.dim("topk", base_size=4), "routed"), vocab, "unembed"))
+    return g
+
+
+@pytest.mark.parametrize("sign", [0, 1, -1])
+def test_a_full_exposure_experts_lr_is_gated_under_muon(sign):
+    """Every expert sees every row: its count is every use, verified, so no row is undetermined and a planted ±1/2 on
+    W_up's lr fires its update and own rows (none fires unplanted)."""
+    base = {"vocab": 64, "d_model": 32, "ff": 32, "experts": 4, "topk": 4}
+    checks = conformance(_full_moe(), MUON, "width", (1, 2, 4), base, batch=2, seq=16, seeds=6,
+                         gradient_scale="init", edit_rules=_planted("W_up", sign))
+    assert [c for c in checks if c.undetermined is not None] == []
+    fired = {tuple(line.split()[:2]) for line in validate.fired(checks, SMALL_SIZES)}
+    assert fired >= {("update", "W_up"), ("own", "W_up")} if sign else fired == set()

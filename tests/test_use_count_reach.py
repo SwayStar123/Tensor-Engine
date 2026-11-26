@@ -1,14 +1,17 @@
 """The executed use counts `module_conformance` verifies for SOAP and Shampoo (`validate.counted_uses`): windowed (conv)
-uses counted on their output positions, a planted wrong declared count fired, a routed class's count left unverified."""
+uses counted on their output positions, a planted wrong declared count fired, a routed class's count left unverified
+(its rows undetermined, as `measure`'s; under Muon too, whose first step alone reads it)."""
 from dataclasses import replace
 
 import pytest
 import torch
 from torch import nn
 
-from tensor_engine import SHAMPOO, SOAP, derive_for, parameterize
+from tensor_engine import MUON, SHAMPOO, SOAP, derive_for, parameterize
+from tensor_engine.coverage import coverage
 from tensor_engine.frontend import trace
 from tensor_engine.validate import SMALL_SIZES, counted_uses, fired, module_conformance
+from tensor_engine.verification import Outcome
 from tests.test_frontend_moe import TOKENS, _MoE
 
 OPTIMIZERS = [pytest.param(SOAP, id="soap"), pytest.param(SHAMPOO, id="shampoo")]
@@ -161,47 +164,54 @@ def test_a_wrong_declared_count_fires(case, optimizer):
         _run(case, optimizer, plant=True)
 
 
-def _routed(build, example, axes, ratios):
+def _routed(build, example, axes, ratios, optimizer=SOAP):
     traced = trace(build, example, None, {"tokens": "BT"}, axes=axes)
-    derivation = derive_for(traced.graph, SOAP)
-    result = module_conformance(build, example, traced, derivation, parameterize(derivation, SOAP), SOAP, seeds=2,
-                                ratios=ratios)
-    return counted_uses(derivation, SOAP, {}, first=False)[1], result
+    derivation = derive_for(traced.graph, optimizer)
+    rules = parameterize(derivation, optimizer)
+    result = module_conformance(build, example, traced, derivation, rules, optimizer, seeds=2, ratios=ratios)
+    return counted_uses(derivation, optimizer, {}, first=True)[1], result, coverage(derivation, rules, result, axes)
 
 
 UNVERIFIED_ROW = "is not verified"
 PLAIN_DELTAS = {"silu_1", "getitem_11", "getitem_12", "mul_2", "route", "add", "head.weight"}
 
 
-def test_a_routed_class_is_left_unchecked_not_refused():
-    unverified, result = _routed(lambda width: _MoE(width), TOKENS, {"width": (8, 16)}, (1, 2, 4))
+def _undetermined(checks) -> dict:
+    return {(c.quantity, c.name): c.undetermined for c in checks if c.undetermined is not None}
+
+
+@pytest.mark.parametrize("optimizer", [SOAP, MUON], ids=lambda o: o.name)
+def test_a_routed_class_is_left_undetermined_not_refused(optimizer):
+    """SOAP's rules read the routed count; default Muon's first step alone does (its rank): either way the rows its
+    update reaches are undetermined, the rest gated, and its lr cell is undetermined."""
+    unverified, result, cells = _routed(lambda width: _MoE(width), TOKENS, {"width": (8, 16)}, (1, 2, 4), optimizer)
     assert set(unverified) == {"up", "down"}
-    unchecked = result.unchecked["width"]
-    update_rows = {key for key in unchecked if key[0] in ("own", "delta", "step", "decay")}
-    classes = ("embed.weight", "router.weight", "head.weight", *unverified)     # the loss is downstream: all unchecked
-    assert update_rows == {*(("own", n) for n in unverified), *(("delta", t) for t in (*unverified, *PLAIN_DELTAS)),
-                           *((q, cls) for q in ("step", "decay") for cls in classes)}
-    assert all(UNVERIFIED_ROW in unchecked[key] for key in update_rows)
-    measured = {(c.quantity, c.name) for c in result["width"]}
-    assert not measured & update_rows
-    assert {("delta", "embed.weight"), ("forward", "up"), ("init", "up"), ("param", "up")} <= measured
-    assert fired(result["width"], SMALL_SIZES) == []
+    undetermined = _undetermined(result["width"])
+    classes = ("embed.weight", "router.weight", "head.weight", *unverified)     # the loss is downstream: all of them
+    assert undetermined.keys() == {*((q, n) for q in ("own", "update") for n in unverified),
+                                   *(("delta", t) for t in (*unverified, *PLAIN_DELTAS)),
+                                   *((q, cls) for q in ("step", "decay") for cls in classes)}
+    assert all(UNVERIFIED_ROW in why for why in undetermined.values())
+    assert not undetermined.keys() & result.unchecked["width"].keys()
+    determined = [c for c in result["width"] if c.undetermined is None]
+    assert {("delta", "embed.weight"), ("forward", "up"), ("init", "up"), ("param", "up")} <= {
+        (c.quantity, c.name) for c in determined}
+    assert fired(determined, SMALL_SIZES) == []
+    assert all(cells[name]["lr"]["width"].status is Outcome.UNDETERMINED for name in unverified)
 
 
-def test_a_routed_class_in_a_stack_leaves_the_streams_accumulated_change_unchecked():
-    unverified, result = _routed(MoEStack, TOKENS, {"width": (8, 16), "depth": (1, 2)}, {"depth": (2, 4, 8)})
+def test_a_routed_class_in_a_stack_leaves_the_streams_accumulated_change_undetermined():
+    unverified, result, _ = _routed(MoEStack, TOKENS, {"width": (8, 16), "depth": (1, 2)}, {"depth": (2, 4, 8)})
     assert set(unverified) == {"blocks.0.up", "blocks.0.down"}
-    unchecked = result.unchecked["depth"]
+    undetermined = _undetermined(result["depth"])
     # a block's write reaches the stream (its change accumulates every block's), then everything that reads the stream
     stream = {("delta", t) for t in ("blocks.stream", "sigmoid", "blocks.0.router.weight", *unverified, *PLAIN_DELTAS)}
     stepped = {(q, cls) for q in ("step", "decay") for cls in ("head.weight", "embed.weight", "blocks.0.router.weight",
                                                                  *unverified)}
-    update_rows = {key for key in unchecked if key[0] in ("own", "delta", "step", "decay")}
-    assert update_rows == stream | stepped | {("own", n) for n in unverified}
-    measured = {(c.quantity, c.name) for c in result["depth"]}
-    assert ("delta", "embed.weight") in measured
-    assert not measured & update_rows
-    assert fired(result["depth"], SMALL_SIZES) == []
+    assert undetermined.keys() == stream | stepped | {(q, n) for q in ("own", "update") for n in unverified}
+    determined = [c for c in result["depth"] if c.undetermined is None]
+    assert ("delta", "embed.weight") in {(c.quantity, c.name) for c in determined}
+    assert fired(determined, SMALL_SIZES) == []
 
 
 @pytest.mark.slow

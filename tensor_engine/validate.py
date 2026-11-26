@@ -56,11 +56,12 @@ from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
 from .onset import gradient_tracked, invariant_layers, null_blocks, onset, zero_init_params
-from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input, param_geometry
+from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input, member_share, param_geometry
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
 from .primitives.base import weights_logits
 from .primitives.softmax import plain_rows
+from .primitives.route import selects_every_member
 from .rules import reselects, update_gains
 from .primitives.keymask import objective
 from .provenance import backward_regimes_at, scoped, zero_set
@@ -858,7 +859,8 @@ def counted_uses(d: Derivation, optimizer, lifted, *, first: bool
     `bounds.rank_one_lifts`) or a rank read off the counts (`calculus.read_rank`: a reading with a uses term; the
     full-rank premise's checks only the distinct-input cap); with ``first``, also those whose first-step rows read it
     (`first_step_reads_counts`), named apart as the third value (read below the fans only: `_rank_caps`). A routed
-    member's count is its routing share, which no one step shows: returned apart, with why, as unverifiable."""
+    member's count is its routing share, which no one step shows (unless its route selects every member: then it is
+    every use): returned apart, with why, as unverifiable."""
     def reads_uses(r) -> bool:
         reading = optimizer.rank_reading(r.param, r.geometry)
         return reading is not None and any(term.input == "uses" for term in reading.terms)
@@ -871,7 +873,8 @@ def counted_uses(d: Derivation, optimizer, lifted, *, first: bool
     out = {name: d.params[name].geometry for name in sorted(steady | stepped)}
     unverifiable = {name: "a routed member's rank rests on its routing share of the step's uses, which one executed "
                           "step does not show"
-                    for name, g in out.items() if any(share is not None for share in g.routed)}
+                    for name in out if any(member_share(op) is not None and not selects_every_member(op)
+                                           for op in param_uses(d.graph, name))}
     return ({name: g for name, g in out.items() if name not in unverifiable}, unverifiable,
             frozenset(out.keys() - steady))
 
@@ -1961,7 +1964,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out, rows, signal, unmatched, retraction, alignment = {}, set(), {}, set(), {}, {}
     unverified = _unverified_rows(d, unverified)
-    unchecked = dict(unverified)
+    unchecked = {}
     flags, residues, pooled = _null_flags(d, 1), {}, {}        # the gradients are read at init
     zero = _structural_zeros(d.graph)
     previous_multipliers = dict(_MULTIPLIERS)
@@ -2124,8 +2127,12 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
         _MULTIPLIERS.clear()
         _MULTIPLIERS.update(previous_multipliers)
     first = optimizer if steps == 1 and len(rows) == 1 else None
+    # the measured rows resting on an unverified count are undetermined (`Executed.unread`, as `measure`'s)
+    unread = {key: why for key, why in unverified.items() if any(key in by_key for by_key in out.values())}
+    unchecked.update({key: why for key, why in unverified.items() if key not in unread})
     # a class probe unread at some seed is unread at all (`_class_changes`)
-    out = {ratio: {key: v for key, v in by_key.items() if key not in unchecked} for ratio, by_key in out.items()}
+    out = {ratio: {key: v for key, v in by_key.items() if key not in unchecked and key not in unread}
+           for ratio, by_key in out.items()}
     if first is None:       # no first-step displacement rows: a later step's, or builds of differing rows
         out = {ratio: {key: v for key, v in by_key.items() if key[0] != "update"} for ratio, by_key in out.items()}
         unchecked.update(dict.fromkeys((("update", name) for name in uses), (
@@ -2142,7 +2149,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     nulls = _cancellations(residues, tuple(range(first_seed, first_seed + seeds)), (axis, tuple(ratios), 1),
                            lambda: rerun()[1], None)
     return (out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, nulls, _varying(pooled),
-                          _by_ratio(retraction, ratios), alignment=_alignment_by_ratio(alignment, ratios)), unchecked,
+                          _by_ratio(retraction, ratios), MappingProxyType(unread), _alignment_by_ratio(alignment, ratios)),
+            unchecked,
             signal, unverified)
 
 

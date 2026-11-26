@@ -770,25 +770,29 @@ def lr_miss(diagnosis: str, *rows: tuple[str, str]) -> LrMiss:
 
 
 def gate_rows(checks, allowance: float, miss: LrMiss | None = None) -> None:
-    """`gate` at one level over every check, a hard failure on any row but ``miss``'s; ``miss``'s rows each missing are
-    a strict expected failure (`expected_miss`), any of them conforming fails (XPASS)."""
+    """`gate` at one level over every check, a hard failure on any row but ``miss``'s; ``miss``'s rows each detected
+    (failing, not only underpowered) are a strict expected failure (`expected_miss`); any of them conforming fails
+    (XPASS), any only underpowered fails."""
     level = validate.ERROR_RATE / max(validate.n_tests(checks), 1)
-    missed = {}
+    failed, underpowered = {}, {}
     for c in checks:
-        failing, underpowered = gate([c], allowance, level)
-        if failing or underpowered:
-            missed.setdefault((c.quantity, c.name), []).extend(failing + underpowered)
+        failing, weak = gate([c], allowance, level)
+        failed.setdefault((c.quantity, c.name), []).extend(failing)
+        underpowered.setdefault((c.quantity, c.name), []).extend(weak)
     rows = frozenset() if miss is None else miss.rows
-    assert {key: found for key, found in missed.items() if key not in rows} == {}
+    assert {key: found + underpowered[key] for key, found in failed.items()
+            if key not in rows and (found or underpowered[key])} == {}
     if miss is not None:
-        if conforming := sorted(rows - missed.keys()):
+        if conforming := sorted(key for key in rows if not failed.get(key) and not underpowered.get(key)):
             pytest.fail(f"XPASS(strict): {conforming} conform: {miss.diagnosis}")
-        expected_miss([m for key in sorted(rows) for m in missed[key]], miss.diagnosis)
+        assert not (weak := sorted(key for key in rows if not failed.get(key))), \
+            f"underpowered, the diagnosed miss not detected: {weak}"
+        expected_miss([m for key in sorted(rows) for m in failed[key]], miss.diagnosis)
 
 
 def test_a_diagnosed_miss_excuses_its_rows_alone():
     """`gate_rows`: a diagnosed row missing xfails; a miss on any other row is a hard failure beside it; a diagnosed row
-    conforming fails as XPASS."""
+    conforming fails as XPASS, one only underpowered fails."""
     miss = lr_miss("planted", ("own", "W"))
     hit, wrong, ok = (Check("own", "W", 0.0, 1.0, 0.01, 4), Check("forward", "h", 0.0, 1.0, 0.01, 4),
                       Check("forward", "h", 0.0, 0.0, 0.01, 4))
@@ -798,6 +802,8 @@ def test_a_diagnosed_miss_excuses_its_rows_alone():
         gate_rows([hit, wrong], validate.SMALL_SIZES, miss)
     with pytest.raises(pytest.fail.Exception, match=r"XPASS\(strict\): \[\('own', 'W'\)\]"):
         gate_rows([replace(hit, measured=0.0), ok], validate.SMALL_SIZES, miss)
+    with pytest.raises(AssertionError, match="underpowered, the diagnosed miss not detected"):
+        gate_rows([replace(hit, measured=0.0, se=1.0), ok], validate.SMALL_SIZES, miss)
 
 
 WIDTH_OPTIMIZERS = {o.name: o for o in (ADAM, *map(_reading, (MUON, DUAL, NORMUON, ADAMUON)))}
