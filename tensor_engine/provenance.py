@@ -1572,11 +1572,6 @@ def built_ceilings():
         _CEILINGS.reset(token)
 
 
-def ceilings_kept() -> bool:
-    """Whether a `built_ceilings` block is open: `built_parts` then reads the refusals before it."""
-    return _CEILINGS.get() is not None
-
-
 def built_parts(d) -> list[BuiltPart]:
     """The built part of every contraction's input change, for the parameterization of a `solve.Derivation` ``d``.
 

@@ -227,9 +227,7 @@ def test_no_mutable_container_of_a_derivation_sits_below_what_own_copy_copies():
     """`solve._own_copy` copies `_OWN_DEPTH` container levels and the parameter results (not their fields); everything
     beneath must be immutable (a frozen dataclass, a tuple or frozenset of such, an atom)."""
     derivation = _evaluated_case()[2]()
-    # the graph's own nodes, not copied by anyone; the readings memo its copies share (`Derivation.readings`: it hands
-    # out each reading copied, `validate.reading`)
-    shared = (solve.Graph, solve.Param, solve.Tensor, solve.Op, rule_memo.OnceMemo)
+    shared = (solve.Graph, solve.Param, solve.Tensor, solve.Op)      # the graph's own nodes, not copied by anyone
 
     def walk(value, depth, where):
         if isinstance(value, (list, dict, set)):
@@ -812,7 +810,7 @@ class _Holding:
 
 
 def test_a_token_refuses_a_value_without_an_exact_key():
-    """`rule_memo.representation` keys only atoms, tuples, value dataclasses and identity-compared objects: a field compared by
+    """`rule_memo._exact` keys only atoms, tuples, value dataclasses and identity-compared objects: a field compared by
     an arbitrary `__eq__` raises rather than merging assumptions it cannot tell apart by representation."""
     with rule_memo.scope():
         assert rule_memo.token(_Holding((1, "a", MONO))) is rule_memo.token(_Holding((1, "a", MONO)))

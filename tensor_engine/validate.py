@@ -37,13 +37,13 @@ import torch
 import torch.nn.functional as F
 from scipy import stats
 
-from . import fixpoint, roles, rule_memo
+from . import fixpoint, roles
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION, NORM_EPS_DOMINANCE,
                           SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, GradientScale, Stated)
 from .bounds import LOWER, UPPER, Bound, _merged, bounds, rank_one_lifts
 from .calculus import Optimizer
 from .errors import REFUSALS, FrontendError, UnsupportedMeasurementError
-from .exponents import ONE, Mono, exact_key, is_mono, mono_max, scale_context_key, search_steps_remaining
+from .exponents import ONE, Mono, is_mono, mono_max
 from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
@@ -55,9 +55,9 @@ from .primitives.base import weights_logits
 from .primitives.softmax import plain_rows
 from .rules import reselects
 from .primitives.keymask import objective
-from .provenance import backward_regimes_at, ceilings_kept, memoized_state, scoped, zero_params, zero_set
+from .provenance import backward_regimes_at, scoped, zero_set
 from .sde import Undetermined
-from .solve import Derivation, _own_copy, derive_for, evaluate, evaluate_resolved, profiled_reads
+from .solve import Derivation, derive_for, evaluate, evaluate_resolved, profiled_reads
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -1328,31 +1328,11 @@ OWN_SUPPRESSION = 8
 
 def reading(d: Derivation, scales: Mapping) -> Derivation:
     """``d``'s rows with ``scales`` in place of its own, its propagation and grown starts re-derived at them, read in its
-    zero set with top-k selections held (as `held_reading`); a stream solve its sweeps repeat is reused. Read once per
-    everything it reads (`Derivation.readings`: `_checks`' own readings serve `coverage`), refusal included, unless an
-    enclosing zero set or `built_ceilings` block steers it."""
+    zero set with top-k selections held (as `held_reading`); a stream solve its sweeps repeat is reused."""
     assumptions = replace(d.assumptions, propagation=None, grown_starts=None,
                           held_selection=d.assumptions.held_selection or any(map(reselects, d.graph.ops)))
-
-    def read():
-        with scoped(zero_set(d)), fixpoint.memoized():
-            return evaluate(d.graph, scales, assumptions, d.evaluated_factors)
-    if memoized_state() is not None or ceilings_kept():
-        return read()
-
-    def attempt():
-        try:
-            return read(), None
-        except UNSOLVED as error:
-            return None, error
-    key = (id(d.graph), rule_memo.representation(assumptions),
-           tuple((name, rule_memo.param_key(s)) for name, s in scales.items()),
-           tuple((name, exact_key(m)) for name, m in d.evaluated_factors.items()),
-           zero_params(d.graph, zero_set(d)), scale_context_key())
-    found, error = d.readings.call(key, d.graph, attempt, remaining_steps=search_steps_remaining())
-    if error is not None:
-        raise error.with_traceback(None)
-    return _own_copy(found)
+    with scoped(zero_set(d)), fixpoint.memoized():
+        return evaluate(d.graph, scales, assumptions, d.evaluated_factors)
 
 
 # how a reading at other scales fails (`reading`): a refusal, or the LP not solving at those scales

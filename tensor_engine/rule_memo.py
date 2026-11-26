@@ -65,7 +65,7 @@ _ATOMS = (str, int, Fraction, type(None))       # (`Choice`, `Beta` are str; boo
 
 
 class _Unkeyable(TypeError):
-    """A value `representation` cannot key; the path to it is found only on the way out."""
+    """A value `_exact` cannot key; the path to it is found only on the way out."""
 
     def __init__(self, value):
         self.value, self.current, self.path = value, value, []
@@ -83,7 +83,7 @@ class _Unkeyable(TypeError):
                 "_ATOMS if it compares by value, or make it a frozen value dataclass")
 
 
-def representation(value):
+def _exact(value):
     """``value`` as a key of its representation: `exact_key` on envelopes, tuples and frozen value dataclasses item by
     item, monomials and atoms (`_ATOMS`) by value, identity-compared objects (a graph's tensors) by identity; anything
     else raises, naming the field."""
@@ -93,12 +93,12 @@ def representation(value):
         return type(value), value
     if isinstance(value, tuple):
         try:
-            return tuple, tuple(map(representation, value))
+            return tuple, tuple(map(_exact, value))
         except _Unkeyable as error:
             raise error.within(value, ((f"[{i}]", item) for i, item in enumerate(value))) from None
     if is_dataclass(value) and type(value).__eq__ is not object.__eq__:
         try:
-            return type(value), tuple(representation(getattr(value, f.name)) for f in fields(value))
+            return type(value), tuple(_exact(getattr(value, f.name)) for f in fields(value))
         except _Unkeyable as error:
             raise error.within(value, ((f".{f.name}", getattr(value, f.name)) for f in fields(value))) from None
     if type(value).__eq__ is object.__eq__:
@@ -110,7 +110,7 @@ _memoized_state = None      # `provenance.memoized_state`, bound on first use (p
 
 
 def token(assumptions) -> tuple:
-    """The object whose id stands for ``assumptions`` in memo keys: one per `representation` and enclosing
+    """The object whose id stands for ``assumptions`` in memo keys: one per representation (`_exact`) and enclosing
     `provenance.memoized` state object, kept alive by the scope (outside one: one per call)."""
     global _memoized_state
     if _memoized_state is None:
@@ -122,7 +122,7 @@ def token(assumptions) -> tuple:
     found = by_id.get((id(assumptions), id(state)))
     if found is None:
         found = by_id[id(assumptions), id(state)] = assumptions, state, by_value.setdefault(
-            (id(state), representation(assumptions)), (state, assumptions))
+            (id(state), _exact(assumptions)), (state, assumptions))
     return found[2]
 
 

@@ -9,7 +9,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, Mono, derive_for, parameterize
-from tensor_engine import calculus, provenance, validate
+from tensor_engine import calculus
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import SOAP
 from tensor_engine.coverage import (ALTERNATIVE, FIRST_STEP, INIT, STEP_COEFFICIENTS, TRAINED_UNCHECKED,
@@ -17,9 +17,8 @@ from tensor_engine.coverage import (ALTERNATIVE, FIRST_STEP, INIT, STEP_COEFFICI
 from tensor_engine.frontend import canonical_graph, trace
 from tensor_engine.model_zoo import torch_models as zoo
 from tensor_engine.parameterization import COEFFICIENTS
-from tensor_engine.rule_memo import OnceMemo
 from tensor_engine.validate import (DEPARTURE, ERROR_RATE, SIGNAL_FLOOR, SMALL_SIZES, Check, HeldSelection,
-                                    _eps_checks, _gradient_signal, _node_positions, _own_reading, engine_slope, fired,
+                                    _eps_checks, _gradient_signal, _node_positions, engine_slope, fired,
                                     module_conformance, n_tests, own_bounded, own_change, param_uses)
 from tensor_engine.validate import measured as quantities
 from tensor_engine.verification import Level, Outcome, conformed, summary
@@ -136,44 +135,6 @@ def test_a_too_small_decay_is_at_best_consistent():
     planted = _planted("weight_decay", -2)
     cell = coverage(derivation, planted, _measure(False, planted), traced.build_axes)[PLANTED]["weight_decay"]["depth"]
     assert cell.status in (Outcome.CONSISTENT, Outcome.UNDERPOWERED), cell
-
-
-def _rows(e) -> str:
-    return repr((e.issues, e.forward, e.delta, e.attained_delta, e.stated, e.scales, e.assumptions, e.unsound,
-                 e.crossovers, e.joint_optimality_unchecked))
-
-
-def test_a_reading_is_shared_only_where_everything_it_reads_is_the_same():
-    """`validate.reading` (an own check's, and coverage's unmoved one) is read once per derivation and everything it
-    reads: a repeat gives the fresh reading's rows; other scales or assumptions, another graph sharing the memo, or an
-    enclosing zero set read anew."""
-    d = replace(_case(False)[2], readings=OnceMemo())
-    fresh = _rows(_own_reading(replace(d, readings=OnceMemo()), PLANTED, "depth"))
-    assert _rows(_own_reading(d, PLANTED, "depth")) == _rows(_own_reading(d, PLANTED, "depth")) == fresh
-    assert (d.readings.calls, d.readings.hits) == (2, 1)
-    _own_reading(d, "blocks.0.f1.0.weight", "depth")
-    _own_reading(replace(d, assumptions=replace(d.assumptions, held_selection=True)), PLANTED, "depth")
-    _own_reading(replace(_case(True)[2], readings=d.readings), PLANTED, "depth")
-    with provenance.memoized({}):
-        _own_reading(d, PLANTED, "depth")
-    assert (d.readings.calls, d.readings.hits) == (5, 1)
-
-
-def test_a_shared_refusal_is_the_fresh_one(monkeypatch):
-    """A refused reading is shared with its refusal's text, the reading not run again."""
-    d = replace(_case(False)[2], readings=OnceMemo())
-    runs = []
-
-    def refused(*args):
-        runs.append(args)
-        raise ValueError(f"refused reading {len(runs)}")
-    monkeypatch.setattr(validate, "evaluate", refused)
-    texts = []
-    for _ in range(2):
-        with pytest.raises(ValueError) as error:
-            _own_reading(d, PLANTED, "depth")
-        texts.append(str(error.value))
-    assert texts == ["refused reading 1"] * 2 and len(runs) == 1
 
 
 def test_coverage_names_every_coefficient_and_conformed_rules_list_the_unpassed(post, measured):
