@@ -481,8 +481,8 @@ def _route(fault=None):
 
 def _routed(fault=None) -> Graph:
     """A dense MoE layer (router, expert stack, route, readout); ``fault`` "wide" / "mono": its top count a Mono growing
-    with width / with the experts, "declared": its expert stack declaring a support over another group, "biased": selecting
-    on scores + the buffer "bias"."""
+    with width / with the experts, "declared": its expert stack declaring a support over another group, "biased":
+    selecting on scores + the buffer "bias"."""
     g = Graph()
     over = g.dim("experts", base_size=4, **{"wide": {"width": 1}, "mono": {"experts": 1}}.get(fault, {}))
     x = g.input("x", g.dim("in", base_size=2), encoding="dense")
@@ -524,7 +524,7 @@ def _selections(fault=None):
 
 class _Routing(nn.Module):
     """`route` of its inputs at its build's width; ``fault`` "configured" / "normalize" / "eps": a routing
-    configuration, a normalize flag or an eps differing between builds, "bias": a selection bias that is a parameter, no buffer."""
+    configuration, a normalize flag or an eps differing between builds, "bias": a selection bias that is a parameter."""
 
     def __init__(self, width: int, fault: str | None):
         super().__init__()

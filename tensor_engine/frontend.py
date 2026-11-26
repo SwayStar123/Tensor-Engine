@@ -5656,7 +5656,9 @@ class _Builder:
                                     "by it; write torch.randn_like(x)")
             source = source.args[0]
         if key.endswith("_like") or key == "normal_":
-            axes = self.axes_of(source) or [None]       # (None: not traced data or an activation)
+            axes = self.axes_of(source)
+            if axes is None:                            # not traced data or an activation
+                axes = [None]
         else:
             sizes = n1.args or (n1.kwargs.get("size"),)
             axes = self.shape_axes(sizes[0]) if len(sizes) == 1 else None

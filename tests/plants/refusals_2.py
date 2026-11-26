@@ -442,7 +442,8 @@ def _float_index(args):
 def _wide_table(args):
     """An edit of `multiply`'s recorded builder to records holding its fixed table with two extra leading axes."""
     builder, n = args[:2]
-    table = next(node for node in n.args if isinstance(node, torch.fx.Node) and builder.records[0][node.name].dim() == 2)
+    table = next(node for node in n.args
+                 if isinstance(node, torch.fx.Node) and builder.records[0][node.name].dim() == 2)
     return [_Overridden(builder, records=[{**record, table.name: record[table.name][None, None]}
                                           for record in builder.records]), *args[1:]]
 
@@ -510,7 +511,8 @@ BUILDER = {
         F_ + "test_fixed_table_products_execute_or_reject_reciprocal[2.0-False-reverse_div]",
         _a("multiply", TABLE_PRODUCT, _overridden(fixed_table_values=lambda real, n, node: [torch.ones(5, 1),
                                                                                            torch.ones(1, 1)])),
-        _a("multiply", TABLE_PRODUCT, _wide_table), _b(lambda m, q, k: q / torch.zeros(5, 1)), _b(lambda m, q, k: q * torch.full((5, 1), float("inf"))),
+        _a("multiply", TABLE_PRODUCT, _wide_table), _b(lambda m, q, k: q / torch.zeros(5, 1)),
+        _b(lambda m, q, k: q * torch.full((5, 1), float("inf"))),
         _b(lambda m, q, k: q * torch.ones(3, 1, 1, 1)), _b(lambda m, q, k: q / m.q.bias),
         P_ + "test_a_view_of_a_gain_over_two_feature_axes_of_a_physical_layout_is_refused",
         _b(lambda m, q, k: q / k), F_ + "test_a_constant_divided_by_a_tensor_is_not_a_scale",

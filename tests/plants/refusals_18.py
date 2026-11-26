@@ -1,4 +1,4 @@
-"""Planted faults of the frontend's refusals of draws, a fixed score mask, a regroup of a recorded layout and an inserted head."""
+"""Planted faults of the frontend's refusals of draws, a score mask, a layout regroup and an inserted head."""
 from __future__ import annotations
 
 import torch
@@ -17,7 +17,7 @@ WIDTHS = (32, 64)
 
 
 class _Drawn(nn.Module):
-    """A linear map whose forward draws as ``form`` says, where the draw is refused (``clean``: noise like its input)."""
+    """A linear map whose forward draws as ``form`` says (``clean``: noise like its input)."""
     def __init__(self, width, form):
         super().__init__()
         self.form = form
@@ -82,7 +82,7 @@ def _conv(form: str):
 
 
 class _Heads(nn.Module):
-    """Attention over tokens whose q / k / v gain an inserted size-1 axis: after the (real) heads ("heads"), or alone."""
+    """Attention whose q / k / v gain an inserted size-1 axis: after the real heads ("heads"), or alone."""
     def __init__(self, width, heads):
         super().__init__()
         self.heads = heads
