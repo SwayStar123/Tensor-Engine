@@ -19,8 +19,9 @@ An un-normed read (`_plain_stack`) drives block 1's maps to Θ(L): the derived p
 representative read's 1/L. This was formerly stated as `EARLY_READS`; it is now reported as an issue.
 The step-1 earliest reading now sizes the AttnRes case's query eps, so the damped rows are two-sided. Their limiting
 unit is block 2's copy. At the case's 2 .. 8 blocks it slopes −0.73, −1.39, −1.53, −0.96 against −2. At 8 .. 32 blocks
-it slopes −2.15, −2.12, −1.88, −1.83. `query_moments` predicts that copy's finite-depth bend (+0.82, +0.36, +0.53,
-+0.78; +0.03 .. +0.07 at 8 .. 32). The case carries it as a derived offset (`depth_read.EARLIEST_SHARE`).
+it slopes −2.15, −2.12, −1.88, −1.83. The engine's claim is the asymptotic exponent, so the case's depth runs measure
+8 .. 32 blocks. The 2 .. 8 bend is a finite-depth limit, not part of the gate. `query_moments` models it (+0.82, +0.36,
++0.53, +0.78; +0.03 .. +0.07 at 8 .. 32), but for its first nonzero copy's RMS, not the gate's limiting unit.
 
 ## 2026-11-25 — Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses
 

@@ -1572,11 +1572,6 @@ def test_expect_returns_new_checks_and_refuses_a_misplaced_deviation():
     assert expect(checks, [Deviation("forward", "x", LOWER, "along depth only", axis="depth")], "width") == checks
     with pytest.raises(ValueError, match="the derivation marks it"):
         expect([_check(-1.0, side=UPPER)], [Deviation("forward", "x", UPPER, "already a bound")], "width")
-    # a derived damped offset is left off where eps is bounded on its side (sized on a reading the run does not make)
-    damped = [replace(_check(1.0, side=LOWER), quantity="damped")]
-    assert expect(damped, [Deviation("damped", "x", LOWER, "derived", offset=0.5, derived=True)], "width") == damped
-    with pytest.raises(ValueError, match="the derivation marks it"):
-        expect(damped, [Deviation("damped", "x", LOWER, "a known miss", offset=0.5)], "width")
     with pytest.raises(ValueError, match="no such check"):
         expect([_check(0.0)], [Deviation("grad", "x", UPPER, "misspelt")], "width")
 
@@ -2046,20 +2041,19 @@ def test_primitive_case_misses_are_listed():
     assert {key: cap for key, cap in misses.items() if known[key] != cap} == {}, "caps differ from the list's"
 
 
-@pytest.mark.parametrize("earliest", [False, True])
-def test_state_direction_bends_are_the_same_under_each_case_optimizer(earliest):
-    """A case's `depth_read.STATE_SHARE` (gradient) and `EARLIEST_SHARE` (damped) offsets render Adam's init for all
-    its runs: each query's bend is the same under each optimizer the case runs."""
-    from tensor_engine.primitives.depth_read import EARLIEST_SHARE, STATE_SHARE, state_direction_bends
-    why = EARLIEST_SHARE if earliest else STATE_SHARE
+def test_state_direction_bends_are_the_same_under_each_case_optimizer():
+    """A case's `depth_read.STATE_SHARE` offsets render Adam's init for all its runs: each query's bend is the same
+    under each optimizer the case runs."""
+    from tensor_engine.primitives.depth_read import STATE_SHARE, state_direction_bends
     checked = 0
     for kind, case in sorted(_cases().items()):
-        offsets = {} if case.deviations is tuple else {d.name: d.offset for d in case.deviations() if d.why == why}
+        offsets = {} if case.deviations is tuple else {d.name: d.offset for d in case.deviations()
+                                                       if d.why == STATE_SHARE}
         for opt in case.optimizers if offsets else ():
             checked += 1
             with _deriving(_plain_derivation(case), solve):
-                assert state_direction_bends(case.graph(), _optimizer(opt), dict(case.kwargs),
-                                             earliest=earliest) == pytest.approx(offsets, abs=1e-9), (kind, opt)
+                assert state_direction_bends(case.graph(), _optimizer(opt), dict(case.kwargs)) == pytest.approx(
+                    offsets, abs=1e-9), (kind, opt)
     assert checked, "no case carries a query's finite-depth bend"
 
 
