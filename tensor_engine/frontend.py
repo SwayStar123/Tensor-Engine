@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import enum
 import functools
 import hashlib
 import inspect
@@ -3954,14 +3955,14 @@ def _check_stack_connections(base, deeper, outside, concrete):
 
         def target(node):
             if node.op == "get_attr" and node.target not in tensors:      # a constant the trace lifted: fx numbers it
-                return _encoded(_fetch(gm, node.target), None)
+                return _fx_key(_fetch(gm, node.target), None)
             member = node_block(node, outside)
             if member is not None and isinstance(node.target, str) and node.target.startswith(child_path(*member)):
                 return member[0] + ":" + node.target[len(child_path(*member)):]
             return node.target
 
         signatures.append([(node.name, (node.op, target(node),
-                                        *(_encoded(value, lambda n: ("node", indices[stands.get(n, n)]))
+                                        *(_fx_key(value, lambda n: ("node", indices[stands.get(n, n)]))
                                           for value in (node.args, node.kwargs)))) for node in kept])
     differs = next((name for (name, one), (_, other) in zip(*signatures) if one != other), None)
     if differs is not None or len(signatures[0]) != len(signatures[1]):
@@ -3970,23 +3971,18 @@ def _check_stack_connections(base, deeper, outside, concrete):
     return order
 
 
-def _fetch(root: nn.Module, target: str):
-    """The attribute of ``root`` at dotted path ``target``."""
-    return functools.reduce(getattr, target.split("."), root)
-
-
-def _encoded(value, node: Callable | None):
+def _fx_key(value, node: Callable | None):
     """An fx argument or attribute as a comparable key: a node by ``node``, a tensor by dtype, shape and values."""
     if isinstance(value, fx.Node):
         return node(value)
     if isinstance(value, torch.Tensor):
         return (str(value.dtype), tuple(value.shape), value.detach().cpu().tolist())
     if isinstance(value, slice):
-        return ("slice", *(_encoded(part, node) for part in (value.start, value.stop, value.step)))
+        return ("slice", *(_fx_key(part, node) for part in (value.start, value.stop, value.step)))
     if isinstance(value, (tuple, list)):
-        return tuple(_encoded(item, node) for item in value)
+        return tuple(_fx_key(item, node) for item in value)
     if isinstance(value, dict):
-        return tuple((key, _encoded(item, node)) for key, item in sorted(value.items()))
+        return tuple((key, _fx_key(item, node)) for key, item in sorted(value.items()))
     return value
 
 
@@ -4011,7 +4007,7 @@ def _block_graph(gm: fx.GraphModule, path: str, nodes: list, buffers: set[str]) 
         return slots[key]
 
     def encode(value):      # a node of the block by its place; which outside node is read, `_check_stack_connections`
-        return _encoded(value, lambda n: ("node", indices[n]) if n in indices else ("outside",))
+        return _fx_key(value, lambda n: ("node", indices[n]) if n in indices else ("outside",))
 
     def bind(parameter) -> tuple:
         identity = parameter_identity(parameter)
@@ -4029,12 +4025,12 @@ def _block_graph(gm: fx.GraphModule, path: str, nodes: list, buffers: set[str]) 
         elif node.op == "get_attr":
             # a tensor the trace lifted (a constant) is not the user's attribute: compared by value, named by none
             named = relative(target) if target in buffers else None
-            target = ("tensor", slot(("tensor", target), named), _encoded(_fetch(gm, target), None))
+            target = ("tensor", slot(("tensor", target), named), _fx_key(_fetch(gm, target), None))
         elif node.op == "call_module":
             child = gm.get_submodule(target)
             held = tuple((name, tuple(value.shape), str(value.dtype)) for name, value in child.named_buffers())
             target = (slot(("module", target), relative(target)), type(child),
-                      _encoded({key: value for key, value in vars(child).items() if not key.startswith("_")}, None),
+                      _fx_key({key: value for key, value in vars(child).items() if not key.startswith("_")}, None),
                       held, tuple((name, *bind(parameter))
                                   for name, parameter in child.named_parameters(remove_duplicate=False)))
         args, kwargs = node.args, node.kwargs
