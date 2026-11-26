@@ -318,6 +318,8 @@ class Concat(Gather, Primitive):
         if op.attrs.get("along") == "positions":
             return torch.cat(xs, dim=_joined_axis(op, xs[0].dim()))
         lead = xs[0].dim() - len(op.inputs[0].dims)
+        rows = torch.broadcast_shapes(*(x.shape[:lead] for x in xs))      # a part copied along positions
+        xs = [x.expand(*rows, *x.shape[lead:]) for x in xs]
         return torch.cat(xs, dim=lead + attr_axes(self, op, None, "axis")[0])
 
     def predict(self, op, xs, ctx):

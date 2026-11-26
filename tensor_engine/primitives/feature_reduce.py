@@ -16,8 +16,8 @@ from ..rulelang import Var, linear_reduction
 from ..rulelang import semantics
 from ..tp.claim_bridge import sum_power
 from ..index_maps import position_wise
-from .base import (NONNEGATIVE, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive, Sums, Tail, attr_axes,
-                   bounded, derived_factor, independent_along, passes, rescaled, restricted, scaled_tail,
+from .base import (NONNEGATIVE, NORMALISED, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive, Sums, Tail,
+                   attr_axes, bounded, derived_factor, independent_along, passes, rescaled, restricted, scaled_tail,
                    feature_axis, grown_attr_axes)
 
 
@@ -156,6 +156,8 @@ class FeatureReduce(Primitive):
         # give none. A mean (multiplier O(1/count)) of bounded entries stays bounded; a freed multiplier keeps no
         # bound. Each output slice sums disjoint input slices: independent along the rest
         over = op.attrs["over"]
+        if tails[0] is not None and tails[0].law == NORMALISED:
+            return None                     # a mean-square bound per group, not per summed entry
         kept = restricted(tails[0], frozenset(op.output.dims) - frozenset(over))
         if not provenance.count_grows(total_size(over)):
             return scaled_tail(op, kept)

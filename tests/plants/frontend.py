@@ -26,7 +26,6 @@ from tests.test_frontend import SCENARIOS, MaybeUnused, _tabled
 from tests.test_frontend_refusals import TOKENS, _Stacked
 from tests.test_frontend_postnorm import (DECLARED, Early, GatedBlock, LaterGated, MixedStream, PostNorm, TupleStack,
                                          example as postnorm_example, stack)
-from tests.test_frontend_third_build import _trace as _hidden_trace
 from tests.test_generality_audit_frontend import TOKENS as PAIRED_TOKENS, _TiedNorms
 from tests.test_lint import _unscaled
 
@@ -47,6 +46,38 @@ class _Unconvertible(MLP):
 class _TwoInputs(MLP):
     def forward(self, x, z):
         return super().forward(x)
+
+
+class _Scaled(nn.Module):
+    """A linear map times 1/width, clamped at 1/32 when ``clamped`` (a scalar the third build leaves the pair's law)."""
+    def __init__(self, width, clamped):
+        super().__init__()
+        self.width, self.clamped = width, clamped
+        self.fc, self.head = nn.Linear(32, width), nn.Linear(width, 4)
+
+    def forward(self, x):
+        return self.head(self.fc(x) * (max(1 / self.width, 1 / 32) if self.clamped else 1 / self.width))
+
+
+def _scaled(clamped: bool):
+    return trace(lambda width: _Scaled(width, clamped), lambda _: (torch.randn(4, 32),), (16, 32), {"x": "BF"})
+
+
+class _Noisy(nn.Module):
+    """Noise added to the input, when ``draws``."""
+    def __init__(self, draws):
+        super().__init__()
+        self.draws = draws
+
+    def forward(self, x):
+        return x + torch.randn(2, 3) if self.draws else x
+
+
+def _replayed(draws: bool):
+    """`_module_outputs` of a module that makes its random draw only if ``draws``, on the trace of one that makes it."""
+    inputs = (torch.zeros(2, 3),)
+    gm = frontend._symbolic_trace(_Noisy(True), inputs)
+    return frontend._module_outputs(_Noisy(draws), inputs, gm, frontend._record(gm, inputs))
 
 
 def _mlp(what=None):
@@ -118,11 +149,13 @@ def _mapped_multipliers():
 
 
 def _balled_multipliers():
-    """A unit gauge's multiplier on a max_norm table."""
-    traced, _ = _table_trace(max_norm=0.5)
-    d = derive(traced.graph, init={"embed.weight": Mono.of(width=Fraction(-1, 2))})
-    return traced.parameter_multipliers(Table(64, max_norm=0.5), parameterize(d, ADAM, gauge=UnitInit()),
-                                        traced.ratios({"width": 64}), d, TABLE_TOKENS.shape[1])
+    """A multiplier on a max_norm table of fixed width (its ball does not bind, so the derivation accepts it)."""
+    traced, _ = _table_trace(dim=8, max_norm=0.5)
+    d = derive(traced.graph)
+    rules = parameterize(d, ADAM)
+    rules["embed.weight"] = replace(rules["embed.weight"], multiplier=Mono.of(width=Fraction(1, 2)))
+    return traced.parameter_multipliers(Table(64, dim=8, max_norm=0.5), rules, traced.ratios({"width": 64}), d,
+                                        TABLE_TOKENS.shape[1])
 
 
 def _families(keys: list[str]):
@@ -139,21 +172,41 @@ def _stacked(n: int, stacks=None, inner: int = 0):
 
 
 class _Residual(nn.Module):
+    """A residual block gated by its buffer, or by ``held``; ``h``: its projection, where not made here; ``scale``: the
+    output scaled."""
     def __init__(self):
         super().__init__()
         self.proj = nn.Linear(3, 3)
+        self.register_buffer("memory", torch.zeros(3, 3))
 
-    def forward(self, x):
-        return x + self.proj(x)
+    def forward(self, x, held=None, scale=None, h=None):
+        h = self.proj(x) if h is None else h
+        memory = self.memory
+        y = x + h + memory * (x if held is None else held)
+        return y if scale is None else y * scale
 
 
-# how a build of residual blocks returns: sequential stacking, and faults of it
+def _interleaved(m, x):
+    """The second block's projection and its sum with the third block's projection, which comes between."""
+    a = m.blocks[0](x)
+    p1 = m.blocks[1].proj(a)
+    p2 = m.blocks[2].proj(p1)
+    return m.blocks[2](m.blocks[1](a, h=p2), h=p2)
+
+
+# how a build of residual blocks returns: sequential stacking, and faults of it (the fault, its depth)
 RETURNS = {
-    "sequential": lambda m, x: m.blocks(x),
-    "scaled by the depth": lambda m, x: m.blocks(x) * len(m.blocks),
-    "only the first block": lambda m, x: m.blocks[0](x),
-    "every block on the input": lambda m, x: [block(x) for block in m.blocks][-1],
-    "branching on the input's shape": lambda m, x: m.blocks(x) if x.shape[1] > 1 else x,
+    "sequential": (lambda m, x: m.blocks(x), 2),
+    "scaled by the depth": (lambda m, x: m.blocks(x) * len(m.blocks), 2),
+    "only the first block": (lambda m, x: m.blocks[0](x), 2),
+    "every block on the input": (lambda m, x: [block(x) for block in m.blocks][-1], 2),
+    "branching on the input's shape": (lambda m, x: m.blocks(x) if x.shape[1] > 1 else x, 2),
+    "a block of another structure": (lambda m, x: m.blocks[1](m.blocks[0](x), scale=2.0), 2),
+    "a block reading a later block": (_interleaved, 3),
+    "a block reading a tensor computed from an earlier block": (
+        lambda m, x: m.blocks[1](a := m.blocks[0](x), a * 2), 2),
+    "an interior block's output read outside": (lambda m, x: m.blocks[1](a := m.blocks[0](x)) + a, 2),
+    "the stream entering also read by every block": (lambda m, x: m.blocks[1](m.blocks[0](x, x), x), 2),
 }
 
 
@@ -164,12 +217,16 @@ class _Sequential(nn.Module):
         self.how = how
 
     def forward(self, x):
-        return RETURNS[self.how](self, x)
+        return RETURNS[self.how][0](self, x) if len(self.blocks) > 1 else self.blocks(x)    # the base is one block
 
 
 def _connected(how: str):
-    return trace(lambda depth: _Sequential(depth, how), lambda _: (torch.randn(2, 3, 3),), None, {"x": "BTF"},
-                 axes={"depth": (1, 2)}, check=False)
+    """`_check_stack_connections` of the one-block and the deeper build of `_Sequential`, the stack declared."""
+    def concrete(model):
+        return frontend._symbolic_trace(model, (torch.randn(2, 3, 3),))
+
+    return frontend._check_stack_connections(_Sequential(1, how), _Sequential(RETURNS[how][1], how),
+                                             {"blocks": frozenset()}, concrete)
 
 
 def _key_count(key_sizes: tuple):
@@ -354,8 +411,7 @@ PLANTS = {
     + (Plant(lambda: _graph_checked(torch.zeros(2, 32, dtype=torch.float64)), _graph_checked,
              raises=FrontendError),),
     "tensor_engine.frontend:_Builder._check_third_build": Plant(
-        fault=lambda: _hidden_trace(lambda width: max(width, 128), (64, 128)),
-        clean=lambda: _hidden_trace(lambda width: 2 * width, (64, 128)), raises=FrontendError),
+        fault=lambda: _scaled(True), clean=lambda: _scaled(False), raises=FrontendError),
     "tensor_engine.frontend:Traced._check_built_at": (
         *(Plant(fault=lambda build=build: _unused_plan(build), clean=lambda: _unused_plan(lambda: MaybeUnused(128)),
                 raises=error) for build, _, error in SCENARIOS.values()),
@@ -419,8 +475,9 @@ PLANTS = {
         lambda: _balled(lambda stored: stored.mul_(2)), _balled, raises=FrontendError),
     "tensor_engine.frontend:_engine_outputs": Plant(
         lambda: _rerun(inputs=(torch.zeros(2, 7, dtype=torch.float64),)), _rerun, raises=FrontendError),
-    "tensor_engine.frontend:_module_outputs": Plant(
-        lambda: _rerun(model=nn.Linear(5, 5).double()), _rerun, raises=FrontendError),
+    "tensor_engine.frontend:_module_outputs": (
+        Plant(lambda: _rerun(model=nn.Linear(5, 5).double()), _rerun, raises=FrontendError),
+        Plant(lambda: _replayed(False), lambda: _replayed(True), raises=FrontendError)),
     "tensor_engine.frontend:_Builder.objective_reduction": tuple(
         Plant(lambda body=body: _returned(body), lambda: _returned(lambda y: y.mean()), raises=FrontendError)
         for body in (lambda y: y.mean(0), lambda y: y.sum((0, 1, 2), keepdim=True))),

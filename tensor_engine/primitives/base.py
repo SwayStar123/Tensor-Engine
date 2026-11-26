@@ -91,6 +91,7 @@ MASKED, ZERO = "-inf", "zero"      # how a key restriction holds its hidden keys
 HELD = {MASKED: "masked logits at -inf", ZERO: "zero weights at 0"}
 KEPT, RELEASED = "kept", "released"     # what an op does to a key restriction (`Primitive.hidden_after`)
 BOUNDED, SUBGAUSSIAN = "bounded", "subgaussian"     # entry laws at init (`Tail`), lighter first
+NORMALISED = "normalised"       # a mean-square bound only (`Tail`): lighter than none, incomparable with SUBGAUSSIAN
 POSITIVE, NONNEGATIVE = "positive", "nonnegative"    # entry floors, stronger first (`entry_floor`)
 
 
@@ -101,9 +102,14 @@ class Tail(NamedTuple):
     feature dims whose coordinates index slices of the tensor (over every position) independent given the inputs of
     the ops producing them, each entry's bound holding given them; a parameter shared across a dim's coordinates
     (broadcast over it) leaves that dim out, as does a join of operands sharing a random source (`heavier`). Lighter:
-    a lighter law and a superset ``along``."""
+    a lighter law and a superset ``along``. NORMALISED (a normalisation's output, `Norm.entry_tail`) bounds no entry,
+    only the mean square of each slice made of whole groups of the dims ``over`` (at most a fixed multiple of the
+    entries' squared scale, almost surely): what a random linear map summing over those dims reads
+    (`Linear.entry_tail`). One-input ops keeping entries in place or mapping each by |phi(x)| <= a + b |x| keep it;
+    every join drops it (`heavier`)."""
     law: str
     along: frozenset = frozenset()
+    over: frozenset = frozenset()
 
 
 class PairCounts(NamedTuple):
@@ -589,9 +595,10 @@ class Primitive:
         """Assumptions used by parameters in the repeated block containing this op."""
         return ()
 
-    def upstream_stated(self, op: Op, d, optimizer) -> tuple[Stated | Decided, ...]:
+    def upstream_stated(self, op: Op, d, optimizer) -> tuple[Stated | Decided | NotDerived, ...]:
         """Premises this op's rules rest on in the derivation ``d`` under ``optimizer``, carried by the trainable
-        parameters upstream of it (`param_stated`), and obligations it decided there (`Derivation.decided`)."""
+        parameters upstream of it (`param_stated`), obligations it decided there (`Derivation.decided`) and the
+        coefficients its solved scales refuse (`Derivation.issues`)."""
         return ()
 
     def premise_reach(self, op: Op, graph) -> tuple[Tensor, ...]:
@@ -1778,6 +1785,8 @@ def heavier(op: Op, *tails: Tail | None) -> Tail | None:
     of the other operand's own entries, tanh(h) h, would keep it)."""
     if None in tails:
         return None
+    if any(t.law == NORMALISED for t in tails):
+        return tails[0] if len(tails) == 1 else None
     law = SUBGAUSSIAN if any(t.law == SUBGAUSSIAN for t in tails) else BOUNDED
     if not independent_operands(op, len(tails) > len(op.inputs)):
         return Tail(law)
@@ -1827,7 +1836,7 @@ def _draws(op: Op) -> frozenset:
 
 def restricted(tail: Tail | None, dims) -> Tail | None:
     """``tail`` independent only along those of its dims in ``dims``."""
-    return None if tail is None else Tail(tail.law, tail.along & frozenset(dims))
+    return None if tail is None else tail._replace(along=tail.along & frozenset(dims))
 
 
 def param_along(op: Op, dims) -> frozenset:
@@ -1839,6 +1848,12 @@ def param_along(op: Op, dims) -> frozenset:
 def bounded(tail: Tail | None) -> bool:
     """Whether entries of tail ``tail`` are bounded (`Tail`)."""
     return tail is not None and tail.law == BOUNDED
+
+
+def normalised_over(tail: Tail | None, dims) -> bool:
+    """Whether each slice of entries of tail ``tail`` over ``dims`` has a mean square at most a fixed multiple of their
+    squared scale almost surely: bounded entries, or a `NORMALISED` tail whose groups ``dims`` cover."""
+    return bounded(tail) or tail is not None and tail.law == NORMALISED and tail.over <= frozenset(dims)
 
 
 def subgaussian(tail: Tail | None) -> bool:
@@ -1862,8 +1877,11 @@ def scaled_tail(op: Op, tail: Tail | None) -> Tail | None:
 
 def derived_scale_tail(tail: Tail | None) -> Tail | None:
     """The tail of entries of tail ``tail`` times a derived, possibly growing scale: no longer a bounded range, but
-    sub-Gaussian at its scale (a bounded entry is, ||x||_psi2 <= M / sqrt(ln 2)), independent along the same dims."""
-    return None if tail is None else Tail(SUBGAUSSIAN, tail.along)
+    sub-Gaussian at its scale (a bounded entry is, ||x||_psi2 <= M / sqrt(ln 2)), independent along the same dims; a
+    mean-square bound is homogeneous, so a `NORMALISED` tail is kept."""
+    if tail is None or tail.law == NORMALISED:
+        return tail
+    return Tail(SUBGAUSSIAN, tail.along)
 
 
 def entry_tail(t, unassumed=None) -> Tail | None:

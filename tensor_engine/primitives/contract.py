@@ -258,7 +258,7 @@ class Contract(Primitive):
         derived = Coherence.ALIGNED if (trained[q.name] or trained[k.name]) else Coherence.INDEPENDENT
         reason = "dq ~ sum_k dS k, dk ~ sum_q dS q" if derived == Coherence.ALIGNED else "operands not trained"
         return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
-                                          assumptions.activation_alignment, reason)
+                                          rules.activation_alignment(op, assumptions), reason)
 
     def lipschitz(self, op, xs, weight, ctx):
         # per score entry |c a_h . b_h| <= |c| ||a_h|| ||b_h|| (Cauchy-Schwarz over the n contracted features; a head's

@@ -61,8 +61,8 @@ def _range_premises(name: str, fn: str, x: Tensor) -> tuple[Stated, ...] | None:
     if ACTIVATIONS[fn].floored:
         return (positive_input_floor(name, fn, range_claims(fn)),) if entry_floor(x) == POSITIVE else None
     tail = entry_tail(x)
-    if tail is None or subgaussian(tail) and ACTIVATIONS[fn].subgaussian_claims is None:
-        return None
+    if not (bounded(tail) or subgaussian(tail) and ACTIVATIONS[fn].subgaussian_claims is not None):
+        return None             # a normalised input bounds only its mean square
     premise = (bounded_input_range if bounded(tail) else subgaussian_input)(name, fn, range_claims(fn))
     return (premise, *map(bounded_data, data_premises(x)))
 

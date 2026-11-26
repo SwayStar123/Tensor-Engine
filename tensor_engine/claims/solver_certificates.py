@@ -42,11 +42,14 @@ class LexSolve:
 # ----- capture -------------------------------------------------------------------------------------
 
 def capture(run) -> list[LexSolve]:
-    """Every certified `_solve_axis` call of the final `_solve` of ``run()`` (a call of `derive` / `derive_for`): not
-    the uncertified probes of its order (`solve._order_choices`), nor the re-derives that certify an exchange
-    (`exchange.certify`: `solve.SolveLog`)."""
-    with solve.solve_log() as log:
-        run()
+    """Every certified `_solve_axis` call of the `_solve` whose derivation ``run()`` (a call of `derive` /
+    `derive_for`) returns: not the uncertified probes of its order (`solve._order_choices`), the re-derives that
+    certify an exchange (`exchange.certify`), nor a solve made after it returned (`solve.SolveLog`)."""
+    with solve.solve_log() as logged:
+        returned = run()
+    log = logged.of(returned)
+    if log is None:
+        raise ValueError("the derivation returned is of no logged solve")
     calls = [LexSolve(c.rows, c.variables, c.order, c.axis, c.pinned, c.solution, c.desiderata,
                       requested=c.desiderata, enforced=bool(c.desiderata)) for c in log.calls]
     # Each solve once, the last of its repeats. A solve with desiderata is `derive`'s attempt to do better than the order

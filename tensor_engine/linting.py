@@ -133,15 +133,17 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
     from .param_geometry import param_geometry
     graph, base = (model, {}) if isinstance(model, Graph) else (model.graph, model.base_sizes)
     unused = _unused(model)
-    # a buffer with a declared width family is sampled by the executor; only a loaded one has no values without a trace
-    buffers = sorted({op.attrs["buffer"] for op in graph.ops
-                      if "buffer" in op.attrs and "buffer_family" not in op.attrs})
-    if buffers:
-        return [*unused, Finding("unchecked", (), f"liveness: the graph loads module buffers {buffers}, which a trace "
-                                 "does not keep", "dead parameters not checked", "none yet: liveness of a graph that "
-                                 "loads module buffers is open (docs/todo.md)")], set()
+    # a buffer with a declared width family is sampled by the executor; a loaded one's values are a trace's to hold
+    kept, layouts = ({}, None) if isinstance(model, Graph) else (model.buffers, model.executed_layouts)
+    missing = sorted({op.attrs["buffer"] for op in graph.ops
+                      if "buffer" in op.attrs and "buffer_family" not in op.attrs} - set(kept))
+    if missing:
+        return [*unused, Finding("unchecked", (), f"liveness: the graph loads module buffers {missing}, whose values "
+                                 "it does not hold", "dead parameters not checked", "lint the trace, which keeps the "
+                                 "buffers outside its stacks (a block's buffer has a value per layer, a trace one "
+                                 "block's)")], set()
     try:
-        executable, inputs = executed(graph, {**base, **(sizes or {})}, seq=seq)
+        executable, inputs = executed(graph, {**base, **(sizes or {})}, seq=seq, buffers=kept, layouts=layouts)
         live = liveness(executable, inputs=inputs)
     except Unexecuted as error:
         return [*unused, Finding("unchecked", (), f"liveness: {error}", "dead parameters not checked",

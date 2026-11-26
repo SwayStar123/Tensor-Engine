@@ -31,10 +31,15 @@ from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain
 
 
 def _grows_apart(grows, fixed) -> bool:
-    """Some axis grows the size ``grows`` while ``fixed`` stays fixed along it. Sizes only: a factor between the
-    contraction and the softmax (a scale, a per-head gain, a softcap) has entries on one scale exponent; their spread
-    across heads is what `HEAD_AVERAGED_SCORES` assumes."""
-    return any(power > 0 and fixed.get(axis) == 0 for axis, power in grows.powers)
+    """Some ray grows the size ``grows`` while ``fixed`` stays fixed along it: an axis ``fixed`` lacks, or a pair it
+    grows along one of and shrinks along the other at its fixed product (heads at a fixed head_dim = width / heads),
+    the edges of the cone ``fixed`` is fixed on. Sizes only: a factor between the contraction and the softmax (a scale,
+    a per-head gain, a softcap) has entries on one scale exponent; their spread across heads is what
+    `HEAD_AVERAGED_SCORES` assumes."""
+    axes = set(grows.axes) | set(fixed.axes)
+    edges = [{axis: 1} for axis in axes if fixed.get(axis) == 0]
+    edges += [{a: -fixed.get(b), b: fixed.get(a)} for a in axes for b in axes if fixed.get(a) > 0 > fixed.get(b)]
+    return any(grows.at(edge) > 0 for edge in edges)
 
 
 SUMMED = Sub(Var("output_size"), Var("input_size"))     # the output has the values' dims: those the probabilities lack

@@ -87,7 +87,9 @@ def noise_assumptions(a: Assumptions, channel: Channel) -> Assumptions:
     independent = dict(propagation=Propagation(default=None))
     if channel == Channel.NOISE:
         independent.update(update_alignment=Structure.INDEPENDENT, activation_alignment=Coherence.INDEPENDENT,
-                           structures=tuple((name, Structure.INDEPENDENT) for name, _ in a.structures))
+                           structures=tuple((name, Structure.INDEPENDENT) for name, _ in a.structures),
+                           activation_alignments=tuple((name, Coherence.INDEPENDENT)
+                                                       for name, _ in a.activation_alignments))
     return replace(a, **independent)
 
 
@@ -329,9 +331,8 @@ def _common_size(effective: Mono) -> Mono:
 
 
 def aligned_gain(size: Mono, how: Coherence | str) -> Mono:
-    """Single-term `sum_gains` ("aligned" or "independent")."""
-    (gain,) = sum_gains(size, how)
-    return gain
+    """The max of `sum_gains`: one term unless ``size`` grows on one ray and shrinks on another."""
+    return mono_max(sum_gains(size, how))
 
 
 def value_change_gains(size: Mono, a: Assumptions) -> list[Mono]:
@@ -441,6 +442,12 @@ def propagation_gain(fi: Mono, fo: Mono, share: Mono | None, part: str = "whole"
         return fi * LINEAR_INIT_FORWARD.coef(0, "fan_in")             # claims.LINEAR_INIT_FORWARD (input independent of W)
     terms = PROPAGATION_SPLIT.exponent(sigma=ONE, fan_in=fi, fan_out=fo, dx=ONE, factor=ONE, share=share)
     return mono_max(terms) if part == "whole" else terms[0 if part == "built" else 1]
+
+
+def activation_alignment(op: Op, a: Assumptions) -> Coherence:
+    """How op's activation changes contract with what they meet: its own entry of `Assumptions.activation_alignments`,
+    else the global one."""
+    return dict(a.activation_alignments).get(op.output.name, a.activation_alignment)
 
 
 def param_structure(op: Op, a: Assumptions) -> Structure | str:
@@ -596,10 +603,11 @@ def ranked(op: Op) -> Tensor | None:
 
 
 def operands(op: Op) -> tuple:
-    """The tensors op's rules read (``xs``, ``dxs``): its inputs, then the `ranking_tensor` of a ranked input (the input
-    itself under ``selection_bias``), then the weights' logits of a `RuleSet.reads_logits` rule."""
+    """The tensors op's rules read (``xs``, ``dxs``): its inputs, then the `ranking_tensor` of a ranked input (a margin is
+    a difference of the ranked entries, read where their order is formed; a selection bias's own differences are
+    `route.SELECTION_BIAS`'s), then the weights' logits of a `RuleSet.reads_logits` rule."""
     x, rs = ranked(op), primitives.of(op).rule_set
-    ranking = () if x is None else (x if op.attrs.get("selection_bias") else ranking_tensor(x),)
+    ranking = () if x is None else (ranking_tensor(x),)
     logits = (primitives.of(op).dependence(op).logits,) if rs is not None and rs.reads_logits else ()
     return (*op.inputs, *ranking, *logits)
 
