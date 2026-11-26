@@ -102,13 +102,14 @@ def _tried(monkeypatch) -> list:
 
 
 def _sweeps(monkeypatch) -> list:
-    """The streams each `_pass` returns, but `solve._least_fixed_point`'s swept one."""
+    """The streams each representative-layer `_pass` returns (`solve.earliest_layer` sweeps its own), but
+    `solve._least_fixed_point`'s swept one."""
     states = []
     sweep = solve._pass
 
     def recorded(*args, **kwargs):
         result = sweep(*args, **kwargs)
-        if not sweeping():
+        if not sweeping() and not result[0].assumptions.earliest:
             states.append(result[3])
         return result
     monkeypatch.setattr(solve, "_pass", recorded)

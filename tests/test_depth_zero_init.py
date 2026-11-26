@@ -131,8 +131,8 @@ def test_a_near_identity_check_skipped_by_an_unaligned_grown_sum_is_stated_unche
     fired = []
     require = semantics._EVALUATORS[Require]
 
-    def record(node, env):
-        if isinstance(node.bound, Change) and node.bound.index == 0:
+    def record(node, env):        # the representative layer's: the earliest one sums one block (`solve.earliest_layer`)
+        if isinstance(node.bound, Change) and node.bound.index == 0 and not env.a.earliest:
             fired.append(node)
         return require(node, env)
 
@@ -158,8 +158,8 @@ def test_a_grown_response_is_checked_near_identity_or_stated_unchecked(monkeypat
     checked, excessive, stored = [], [], []
     require = semantics._EVALUATORS[Require]
 
-    def record(node, env):
-        if isinstance(node.bound, Change) and node.bound.index == 0:
+    def record(node, env):        # the representative layer's: the earliest one sums one block (`solve.earliest_layer`)
+        if isinstance(node.bound, Change) and node.bound.index == 0 and not env.a.earliest:
             (stream,) = semantics.evaluate(node.bound, env)
             pairs = [(t, stream) for t in semantics.evaluate(node.e, env)
                      if isinstance(t, Mono) and isinstance(stream, Mono)]
