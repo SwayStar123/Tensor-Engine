@@ -1,4 +1,4 @@
-"""Plants of the kappa stack's checks: the readout's draw, the line's decay, the limit's init and the bias's constant reading."""
+"""Plants of the kappa stack's checks: the readout's draw, the line's decay, lookup-dim compaction, the limit's init and the bias's constant reading."""
 from __future__ import annotations
 
 from dataclasses import replace
@@ -15,7 +15,15 @@ from tensor_engine.tp import kappa
 from tensor_engine.tp.program import LimitModel
 from tests.plants import guards
 from tests.test_init_law import _Shifted as Shifted
+from tests.test_tp_kappa import _lookup_net as compacted_net
 from tests.tp_kappa_helpers import MLP_BASE, _model, mlp
+
+
+def present(ids: torch.Tensor) -> LimitModel:
+    """The compacted lookup net's limit at ``ids`` present."""
+    g, base = compacted_net(), {"vocab": 32, "classes": 8, "d_model": 8}
+    d = derive_for(g, SGD)
+    return LimitModel(g, d, parameterize(d, SGD), SGD, base, virtual=4, present_ids=ids)
 
 
 def const_readout() -> Graph:
@@ -31,6 +39,10 @@ def _decayed(edit: dict):
     limit = LimitModel(model.graph, model.derivation, model.rules, ADAM, MLP_BASE, virtual=4)
     limit.rules = {**limit.rules, "W_h": replace(limit.rules["W_h"], **edit(limit.rules["W_h"]))}
     return kappa.line_decay(limit, "W_h", 0.1)
+
+
+def _compacted(tokens: torch.Tensor):
+    return present(torch.tensor([3, 7])).forward(tokens)
 
 
 def _matrix_init(law: str | None):
@@ -63,5 +75,7 @@ PLANTS = {
         _decayed, (lambda rule: {},),
         [(lambda rule: {"gradient_coupled_l2": True},),
          (lambda rule: {"weight_decay": Mono.of(width=5)},)], LimitRefusal),     # lr wd grows like n^4
+    "tensor_engine.tp.program:LimitModel._ids": guards(_compacted, (torch.tensor([[3, 7]]),),
+                                                       [(torch.tensor([[3, 20]]),)]),
     "tensor_engine.tp.program:LimitModel._init": guards(_matrix_init, (None,), [("const",)], LimitRefusal),
 }

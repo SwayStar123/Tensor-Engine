@@ -54,6 +54,7 @@ from tensor_engine.torch_routing import AuxFreeBias
 from tensor_engine.tp.program import LimitModel, LogitsGrow, Trace, to_scalar, transform_of
 from tensor_engine.tp.series import Saturated, Series
 from tests.plants import Plant, calls, guards
+from tests.plants.kappa_stack import present
 from tests.plants.engine_rest import CHOSEN, EITHER, INFEASIBLE, SYMBOLIC, UNBOUNDED, form
 from tests.plants.refusals_3 import context
 from tests.test_delta_rule_gate_laws import BASE as GATE_BASE, RATIO, T, graph as gated
@@ -415,7 +416,8 @@ VALUE = Objective("value", "sum", "mean", "mean")       # a loss input whose ent
 LIMIT = {
     "tensor_engine.tp.program:LimitModel.__init__": (
         Plant(lambda: LimitModel(_balled(), None, {}, None, {}), lambda: _limit(_mlp()), raises=LimitRefusal),
-        Plant(lambda: _limit(_mlp(), momentum=0.9), lambda: _limit(_mlp()), raises=ValueError)),
+        Plant(lambda: _limit(_mlp(), momentum=0.9), lambda: _limit(_mlp()), raises=ValueError),
+        Plant(lambda: present(torch.tensor([7, 3])), lambda: present(torch.tensor([3, 7])), raises=ValueError)),
     "tensor_engine.tp.program:LimitModel.forward": (
         *_keyed(_forward, [{"fault": "grows"}], LimitRefusal),
         *_keyed(_forward, [{"inputs": None}, {"inputs": {"x": torch.ones(2, 3)}}, {"keep": set()}])),
