@@ -9,7 +9,7 @@ import torch.nn.functional as F
 from torch import nn
 from torch.nn.utils import parametrize
 
-from tensor_engine import ADAM, EngineOptimizer, derive_for, parameterize, trace
+from tensor_engine import ADAM, CROSS_ENTROPY, EngineOptimizer, derive_for, parameterize, trace
 from tensor_engine.errors import FrontendError
 from tensor_engine.forward_check import Law
 from tensor_engine.frontend import _forward_state, _state_of
@@ -615,7 +615,9 @@ def test_a_later_block_reads_the_traced_output_and_every_slot_runs(wiring, match
 
 
 class Pair(nn.Module):
-    """A block taking and returning (stream, update)."""
+    """A block taking (stream, gate) and returning (stream, a per-position gate of its update): the gate lacks the
+    stream's shape and features, which a second output read after the stack must (`_check_stack_edges`,
+    `refuse_other_feedback`)."""
 
     def __init__(self, width):
         super().__init__()
@@ -623,13 +625,13 @@ class Pair(nn.Module):
 
     def forward(self, pair):
         r = torch.relu(self.conv(pair[0]))
-        return pair[0] + r, r
+        return pair[0] + r, r.mean(1, keepdim=True)
 
 
 class Carried(nn.Module):
     """A stack of `Pair` blocks, the last one's both outputs read after it. Past two blocks every later block may be fed
-    the block before's update in the stream's place ("update"); ``tied``: past two blocks the blocks' convolutions
-    share block 0's weight ("parameter") or its storage ("storage")."""
+    the stream the block before read, skipping its update ("stale"); ``tied``: past two blocks the blocks'
+    convolutions share block 0's weight ("parameter") or its storage ("storage")."""
 
     def __init__(self, width, depth, wiring="serial", tied=None):
         super().__init__()
@@ -639,24 +641,24 @@ class Carried(nn.Module):
             first = self.blocks[0].conv.weight
             for block in self.blocks[1:]:
                 block.conv.weight = first if tied == "parameter" else nn.Parameter(first.detach())
-        self.update = wiring == "update" and depth > 2
+        self.stale = wiring == "stale" and depth > 2
 
     def forward(self, x):
         h = self.stem(x)
-        fed = (h, h)
-        for block in self.blocks:
+        fed = (h, h.mean(1, keepdim=True))
+        for layer, block in enumerate(self.blocks):
             out = block(fed)
-            fed = (out[1], out[1]) if self.update else out
-        return self.head(out[0] + out[1])
+            fed = fed if self.stale and layer >= 2 else out
+        return self.head(out[0] * torch.sigmoid(out[1]))
 
 
 @pytest.mark.parametrize("wiring, match", [
     ("serial", None),
-    ("update", r"blocks_1_conv \(blocks\.0\.conv of relu\) runs where the trace has blocks_0_conv \(blocks\.0\.conv "
-               r"of stem\)")])
+    ("stale", r"blocks_3_conv \(blocks\.0\.conv of add_1\) runs where the trace has blocks_0_conv \(blocks\.0\.conv "
+              r"of stem\)")])
 def test_a_later_block_reads_the_output_the_deeper_build_carries(wiring, match):
     """The traced block's two outputs are both read after the stack: only the deeper build shows which one a later
-    block reads as its stream."""
+    block reads as its stream (without one, `test_a_declared_stack_with_two_outputs_...` is refused)."""
     traced = trace(lambda width, depth: Carried(width, depth, wiring), lambda _: (torch.randn(2, 3, 8, 8),), None,
                    {"x": "BCHW"}, axes={"width": (8, 16), "depth": (1, 2)})
     derivation, rules = _rules(traced)
@@ -690,12 +692,11 @@ class Side(nn.Module):
         return self.head(h)
 
 
-def test_a_declared_stack_no_operation_outside_reads_is_refused_past_one_block():
-    traced = trace(lambda width: Side(width, 1), lambda _: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"},
-                   stacks={"blocks": "depth"})
-    _refused_unchanged(traced, *_rules(traced), Side(32, 4), {"width": 32, "depth": 4},
-                       r"stack 'blocks': no deeper build shows which of its traced block's outputs read outside it "
-                       r"\(\[\]\) a later block reads")
+def test_a_declared_stack_no_operation_outside_reads_is_refused_at_the_trace():
+    with pytest.raises(FrontendError, match=r"stacks \['blocks'\]: nothing outside them reads a value their blocks "
+                                            r"compute, so no residual stream leaves them"):
+        trace(lambda width: Side(width, 1), lambda _: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"},
+              stacks={"blocks": "depth"})
 
 
 @pytest.mark.parametrize("tied", ["parameter", "storage"])
@@ -957,7 +958,7 @@ def test_a_class_level_buffer_family_carries_to_the_target(monkeypatch):
 
     family = BufferFamily("linspace profile", lambda op, ctx: torch.linspace(1.0, 2.0, ctx.size(op.inputs[0].dims[-1])))
     monkeypatch.setattr(ClassTabled, "tensor_engine_buffer_families", {"table": family})
-    traced = trace(ClassTabled, lambda _: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
+    traced = trace(ClassTabled, lambda _: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
     derivation, rules = _rules(traced)
     for step in SETUP:
         _setup(traced, derivation, rules, ClassTabled(64), {"width": 64}, step)
