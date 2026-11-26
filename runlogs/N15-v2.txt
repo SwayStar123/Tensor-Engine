@@ -1,0 +1,70 @@
+373f82e83189420d71d76aca007c98347971f8d0
+Thu Nov 26 14:15:01 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [1853 items]
+
+........................................................................ [  3%]
+........................................................................ [  7%]
+........................................................................ [ 11%]
+........................................................................ [ 15%]
+........................................................................ [ 19%]
+........................................................................ [ 23%]
+........................................................................ [ 27%]
+........................................................................ [ 31%]
+........................................................................ [ 34%]
+........................................................................ [ 38%]
+........................................................................ [ 42%]
+........................................................................ [ 46%]
+........................................................................ [ 50%]
+........................................................................ [ 54%]
+........................................................................ [ 58%]
+........................................................................ [ 62%]
+........................................................................ [ 66%]
+........................................................................ [ 69%]
+........................................................................ [ 73%]
+........................................................................ [ 77%]
+........................................................................ [ 81%]
+........................................................................ [ 85%]
+........................................................................ [ 89%]
+........................................................................ [ 93%]
+........................................................................ [ 97%]
+.....................................................                    [100%]
+=============================== warnings summary ===============================
+tests/test_tp_trained_reader.py::test_sgd_balanced_step_has_the_transcript_coefficient_on_the_init_fluctuation
+tests/test_tp_claim_bridge.py::test_the_particle_fluctuation_contraction_is_applied_after_step_zero
+tests/test_typed_refusals.py::test_fast_executor_and_limit_stages_refuse_with_a_reason[mlp-adam]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_lint_gauge.py::test_rules_hold_on_the_executed_ops[0]
+  /home/user/Tensor-Engine/tensor_engine/torch_ops.py:112: UserWarning: Using padding='same' with even kernel lengths and odd dilation may require a zero-padded copy of the input be created (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/Convolution.cpp:1104.)
+    return convolve(x, weight, stride=stride, padding=padding, dilation=dilation, groups=groups) * factor
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 1
+============================= slowest 15 durations =============================
+276.98s call     tests/test_frontend_postnorm.py::test_module_conformance_along_depth
+133.50s call     tests/test_frontend_postnorm.py::test_a_map_off_its_streams_start_scale_leaves_the_stacks_depth_rows_undetermined
+130.05s call     tests/test_frontend_postnorm.py::test_the_fuzzed_post_norm_stack_conforms_along_depth_under_muon
+40.92s call     tests/test_frontier_replicas_kimi_k3_attnres_adam.py::test_liveness_matches_the_replica_modules_gradients[kimi_k3]
+39.44s call     tests/test_conformance_coverage.py::test_a_wrong_rank_in_soaps_singular_value_eps_fails_its_damped_row
+36.48s call     tests/test_conformance_coverage.py::test_first_step_gradients_are_compared_with_the_init_reading
+34.77s call     tests/test_uniqueness.py::test_S_contains_every_exact_solution_so_its_bounds_hold_on_the_exact_set[DeepTransformerAdam]
+34.33s call     tests/test_uniqueness.py::test_the_cached_pure_order_transformer_equals_a_fresh_derivation
+29.80s call     tests/test_conformance_coverage.py::test_a_bias_masked_on_its_use_is_not_passed_and_its_init_execution_still_fails_a_fault
+27.16s call     tests/test_test_select.py::test_changed_since_runs_only_the_selected_files[xdist]
+24.36s call     tests/test_conformance_coverage.py::test_coverage_names_the_regime_and_never_passes_a_step_coefficient_plainly
+24.13s call     tests/test_library_api.py::test_readme_library_python_blocks_run
+23.58s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[deep_normalized_alpha_half-hyperp]
+21.95s call     tests/test_exchange.py::test_a_certified_step_is_covariant_when_executed[deep_normalized_alpha_half-sgd]
+21.35s call     tests/test_frozen_reads.py::test_an_attained_change_minimum_joins_the_formal_build
+================ 1853 passed, 4 warnings in 1088.11s (0:18:08) =================
+EXIT=0
+Thu Nov 26 14:33:59 UTC 2026
