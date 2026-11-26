@@ -30,7 +30,8 @@ def _setup(traced, derivation, rules, model, scale, step):
     elif step == "apply_multipliers":
         traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
     else:
-        traced.param_groups(model, rules, scale, base_lr=1e-3, base_eps=1e-8, base_betas=(0.9, 0.99), optimizer=ADAM)
+        traced.param_groups(model, rules, scale, base_lr=1e-3, base_eps=1e-8, base_betas=(0.9, 0.99), optimizer=ADAM,
+                            reference=traced.bases)
 
 
 def _refused_unchanged(traced, derivation, rules, model, scale, match):
@@ -65,7 +66,7 @@ def _trains(traced, derivation, rules, model, scale):
     traced.init_(model, rules, scale)
     traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
     optimizer = EngineOptimizer(traced.param_groups(model, rules, scale, base_lr=1e-3, base_eps=1e-8,
-                                                    base_betas=(0.9, 0.99), optimizer=ADAM))
+                                                    base_betas=(0.9, 0.99), optimizer=ADAM, reference=traced.bases))
     before = [p.detach().clone() for p in model.parameters()]
     model(torch.randn(2, 3, 8, 8)).square().mean().backward()
     optimizer.step()

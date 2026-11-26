@@ -70,7 +70,7 @@ def _stepped(module, traced, derivation, rules, state, loss, x, y):
     model.load_state_dict(state)
     traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
     groups = traced.param_groups(model, rules, scale, base_lr=0.1, base_eps=1e-8, base_betas=(0.9, 0.99),
-                                 optimizer=SGD)
+                                 optimizer=SGD, reference=traced.bases)
     optimizer = EngineOptimizer(groups)
     loss(model, x, y).backward()
     optimizer.step()

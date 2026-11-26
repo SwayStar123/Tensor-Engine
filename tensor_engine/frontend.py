@@ -3958,7 +3958,7 @@ class _Builder:
         self.g = Graph()
         self.dims: dict[tuple[int, ...], Dim] = {}
         self.unscaled: list[tuple] = []            # `Unscaled`'s (where, the nodes reading it, law)
-        self.carried: set[tuple] = set()           # readings a lowering carries into the graph (`carry`)
+        self.carried_readings: set[tuple] = set()  # readings a lowering carries into the graph (`carry`)
         self.values: dict[str, Any] = {}
         self.groups: dict[str, tuple] = {}         # node name -> the node in every build (base first)
         self.lookup_balls: dict[str, set] = {}     # parameter -> its lookups' norm balls (None: none)
@@ -5417,7 +5417,7 @@ class _Builder:
                                     if kind == "parameter"
                                     else self.read_log.value(kind, where, slot, k, self.raw_modules)
                                     for k in range(builds)],
-                             None if (kind, where, slot) in self.carried else self.reading_nodes(kind, where),
+                             None if (kind, where, slot) in self.carried_readings else self.reading_nodes(kind, where),
                              kind == "arg" and len(slot) > 2)
 
     def compare(self, name: str, values: list, readers: list[fx.Node] | None = None, nested: bool = False) -> None:
@@ -5453,7 +5453,7 @@ class _Builder:
     def carry(self, n: fx.Node, *path) -> None:
         """Log that the lowering of ``n`` carries its argument at ``path`` into the graph through every build's sizes,
         so the graph does not hold its base value."""
-        self.carried.add(("arg", n.name, path))
+        self.carried_readings.add(("arg", n.name, path))
 
     def node_tensors(self, nodes: list[fx.Node]) -> tuple[str, ...]:
         values = (self.values.get(n.name) for n in nodes)

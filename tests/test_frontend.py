@@ -6313,7 +6313,8 @@ def test_declared_buffer_family_is_verified_against_the_recorded_table(consumer,
     rules, model, scale = parameterize(derive_for(traced.graph, ADAM), ADAM), Tabled(64), {"width": 64}
     traced.init_(model, rules, scale)
     traced.apply_multipliers(model, rules, scale)
-    assert traced.param_groups(model, rules, scale, 1e-3, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99))
+    assert traced.param_groups(model, rules, scale, 1e-3, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99),
+                               reference=traced.bases)
 
 
 def _tabled(families):
