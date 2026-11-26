@@ -1,0 +1,53 @@
+373f82e83189420d71d76aca007c98347971f8d0
+Thu Nov 26 14:14:43 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [975 items]
+
+........................................................................ [  7%]
+........................................................................ [ 14%]
+........................................................................ [ 22%]
+........................................................................ [ 29%]
+........................................................................ [ 36%]
+........................................................................ [ 44%]
+........................................................................ [ 51%]
+........................................................................ [ 59%]
+........................................................................ [ 66%]
+........................................................................ [ 73%]
+........................................................................ [ 81%]
+........................................................................ [ 88%]
+........................................................................ [ 96%]
+.......................................                                  [100%]
+=============================== warnings summary ===============================
+tests/test_tp_kappa.py::test_a_backward_skips_what_only_frozen_parameters_feed_and_changes_nothing[False-mlp]
+tests/test_copies.py::test_sinkhorn_first_step_annihilates_only_an_exactly_row_constant_cotangent
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 1
+============================= slowest 15 durations =============================
+149.55s call     tests/test_tp_kappa.py::test_the_first_order_gain_matches_the_step_constants_across_groups
+113.11s call     tests/test_tp_kappa.py::test_the_radial_value_path_matches_the_executed_step_and_the_refused_query_path_is_eps_dominated
+106.91s call     tests/test_tp_kappa.py::test_the_value_path_over_sub_eps_particles_matches_the_executed_step
+97.21s call     tests/test_tp_kappa.py::test_a_top_k_selection_the_step_moves_is_refused_and_a_step_leaving_the_scores_is_not
+80.63s call     tests/test_frontier_replicas_kimi_k3.py::test_known_reads_name_the_full_replicas_ops[kimi_k3_residual]
+77.48s call     tests/test_tp_kappa.py::test_a_pass_keeping_its_logits_resolves_a_deep_chain_without_recursion
+59.46s call     tests/test_delta_rule_value.py::test_a_hidden_value_rule_is_detected_and_the_exchanged_point_is_not
+41.33s call     tests/test_delta_rule_value.py::test_a_deeper_unnormalised_erasing_key_measures_its_derived_slopes
+40.56s call     tests/test_delta_rule_value.py::test_an_unnormalised_erasing_key_is_kept_a_contraction_once_trained
+40.47s call     tests/test_tp_kappa.py::test_a_replica_reaching_past_rho2_3_7_leaves_first_steps_undetermined
+39.39s call     tests/test_tp_kappa.py::test_a_stencil_inside_the_smooth_region_widens_the_step_error_by_its_remainder
+31.16s call     tests/test_frontier_replicas_kimi_k3.py::test_liveness_matches_the_replica_modules_gradients[kimi_k3_residual]
+22.65s call     tests/test_tp_kappa.py::test_the_ratio_estimates_se_is_calibrated_with_active_controls_at_r_12
+21.80s setup    tests/test_delta_rule_value.py::test_value_and_mixer_slopes_match_the_engine
+21.20s call     tests/test_fuzz_optim.py::test_the_cli_writes_json
+================= 975 passed, 2 warnings in 863.61s (0:14:23) ==================
+EXIT=0
+Thu Nov 26 14:29:10 UTC 2026
