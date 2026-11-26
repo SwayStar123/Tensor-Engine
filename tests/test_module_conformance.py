@@ -12,6 +12,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from tests import bands
 from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
@@ -25,10 +26,10 @@ from tensor_engine.fx_ops import node_argument
 from tensor_engine.graph import Graph
 from tensor_engine.onset import init_reading
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
-from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, _HeldObjective, _auxiliary, _change,
-                                    _checks, _corresponds, _ModuleRecorder, _module_measure, _node_layout,
-                                    _node_positions, _rms, _structural_zeros, _visible_rows, expected_quantities, fired,
-                                    measured, module_conformance, off, powered_seeds)
+from tensor_engine.validate import (BASE_EPS, Finding, HeldSelection, ModuleConformance, _HeldObjective, _auxiliary,
+                                    _change, _checks, _corresponds, _cotangent, _ModuleRecorder, _module_measure,
+                                    _node_layout, _node_positions, _rms, _structural_zeros, _visible_rows,
+                                    expected_quantities, fired, measured, module_conformance, off, powered_seeds)
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.keymask import keymask, objective
 
@@ -796,7 +797,8 @@ def test_the_recorded_roles_are_the_attention_tensors_of_the_engine_graph(cls, s
 
 
 def test_a_fixed_window_mask_of_a_fused_sdpa_is_measured_and_conforms():
-    traced, result = _conformance(WindowAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=MODULE_SEEDS)
+    # 12: the key_shared gradient's seed SE (0.11 at 10, the loss's random cotangent) needs ~12 for MODULE_SIZES
+    traced, result = _conformance(WindowAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=12)
     names = [SDPA + part for part in ("scores", "mask", "probs", "key_shared", "value_shared")]
     assert [traced.internal_nodes[name][1] for name in names] == [SCORES, MASKED, PROBS, KEY_SHARED, VALUE_SHARED]
     _assert_internals_measured_and_conform(traced, result, names)
@@ -1047,6 +1049,9 @@ def test_module_conformance_holds_each_top_k_selection_fixed_through_the_measure
 
 
 def test_the_module_loss_is_the_mean_over_batch_and_positions_with_pairwise_scores_counting_queries():
+    """Over the 2 x 6 rows: the selector's declared cross-entropy over its visible keys, held targets, which a uniform
+    shift of a row moves by nothing; the returned logits (no objective law) read against a class-centred cotangent
+    over 12, the loss linear in them."""
     traced = trace(TopKAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     model = TopKAttention(16)
     inputs = SDPA_EXAMPLE(model)
@@ -1057,16 +1062,104 @@ def test_the_module_loss_is_the_mean_over_batch_and_positions_with_pairwise_scor
     assert traced.loss_roles[index] == ("batch", "pos", "key")
     assert recorder.rows(roles_at) == (2, 6)
     scores = recorder.values[index]
-    probe = _HeldObjective(traced.graph, traced.graph.return_inputs[0], 1.0, 0)      # no law declared: the outputs' sum
+    probe = _HeldObjective(traced.graph, traced.graph.return_inputs[0], 1.0, 0)      # no law declared: the probe
     auxiliary = _auxiliary(traced.graph, traced, recorder.positions, None, 0)
     loss = recorder.loss(roles_at, probe, auxiliary)
     (held,) = auxiliary.values()            # the selector's declared cross-entropy over its visible keys, held targets
-    total = out.sum() + F.cross_entropy(_visible_rows(scores)[0], held.targets, reduction="sum")
+    cotangent = _cotangent(out.shape, ("batch", "pos", "feat"), 0).to(out)
+    total = (out * cotangent).sum() + F.cross_entropy(_visible_rows(scores)[0], held.targets, reduction="sum")
     assert loss.item() == pytest.approx(total.item() / 12, rel=1e-6)
+    logits, grad = torch.autograd.grad(loss, [out, scores])
+    assert torch.allclose(12 * logits.sum(-1), torch.zeros_like(logits[..., 0]), atol=1e-5)
     # a uniform shift of an auxiliary row's visible logits moves its cross-entropy by nothing (a sum would by 1 / 12)
-    (grad,) = torch.autograd.grad(loss, scores)
     rows = grad.where(torch.isfinite(scores), 0).sum(-1)
     assert rows.abs().max() < 1e-6 * grad.abs().max(), rows
+
+
+@pytest.mark.parametrize("roles, shape", [(("batch", "feat"), (4096, 8)), (("batch", "pos", "feat"), (64, 64, 8))])
+def test_the_module_loss_cotangent_is_the_derivation_seed(roles, shape):
+    """`_cotangent`: centred over the classes (the shift the cross-entropy ignores) with the centred variance of unit
+    entries, (C - 1) / C; the same at both passes of a seed, different at another seed and for another returned
+    value."""
+    torch.manual_seed(3)
+    first, again, other = _cotangent(shape, roles, 0), _cotangent(shape, roles, 0), _cotangent(shape, roles, 1)
+    torch.manual_seed(4)
+    reseeded = _cotangent(shape, roles, 0)
+    assert torch.allclose(first.sum(-1), torch.zeros_like(first[..., 0]), atol=1e-12)
+    free = first.numel() // 8 * 7      # a centred row of C = 8 unit Gaussians: its sum of squares is chi^2 with C - 1 df
+    lo, hi = bands.variance_ratio(free + 1)
+    assert lo <= first.pow(2).sum().item() / free <= hi
+    assert torch.equal(first, again)
+    assert not torch.equal(first, other) and not torch.equal(first, reseeded)
+
+
+@pytest.mark.parametrize("seed", [4, 5])
+def test_two_returned_values_read_unrelated_cotangents(seed):
+    """Values 0 and 1 of a seed (keys one bit apart at an even seed) share no entries, not even with the first index's
+    low bit flipped: each correlation is an independent pair's (once, a permuted copy at correlation 1)."""
+    torch.manual_seed(seed)
+    first, second = (_cotangent((4096, 8), ("batch", "pos"), index) for index in (0, 1))
+    lo, hi = bands.correlation(first.numel(), tests=2)
+    for other in (first, first[torch.arange(4096) ^ 1]):
+        assert lo <= torch.corrcoef(torch.stack((other.flatten(), second.flatten())))[0, 1].item() <= hi
+
+
+def test_the_module_loss_cotangent_reads_one_value_per_entry_at_every_size():
+    """Common random numbers across the ratios: before centring (no single feature axis), a smaller size's cotangent is
+    the leading block of a larger one's along every axis, and its entries are standard Gaussians."""
+    torch.manual_seed(5)
+    roles = ("batch", "pos", "feat", "feat")
+    large = _cotangent((64, 48, 32, 5), roles, 2)
+    for axis in range(4):
+        shape = [64, 48, 32, 5]
+        shape[axis] //= 2 if axis < 3 else 5
+        assert torch.equal(_cotangent(tuple(shape), roles, 2), large[tuple(slice(0, n) for n in shape)])
+    n, draws = large.numel(), large.flatten().numpy()
+    lo, hi = bands.variance_ratio(n, tests=3)
+    assert abs(draws.mean()) <= bands.mean(draws, tests=3) and lo <= large.var().item() <= hi
+    assert abs((large ** 4).mean().item() / 3 - 1) <= bands.moment_rel(n, 4, tests=3)
+
+
+class ChannelShift(nn.Module):
+    """Logits plus one per-example scalar added to every class (a width-wide readout expanded over the classes);
+    ``split``: the classes laid out over two feature dims."""
+
+    def __init__(self, width, classes=8, split=False):
+        super().__init__()
+        self.classes, self.split = classes, split
+        self.up, self.head = nn.Linear(16, width, bias=False), nn.Linear(width, classes, bias=False)
+        self.shift = nn.Linear(width, 1, bias=False)
+
+    def forward(self, x):
+        h = torch.relu(self.up(x))
+        logits = self.head(h) + self.shift(h).expand(-1, self.classes)
+        return logits.view(x.shape[0], 2, -1) if self.split else logits
+
+
+def _shift_conformance(build):
+    example = lambda model: (torch.randn(4, 16),)  # noqa: E731
+    traced = trace(build, example, (16, 32), {"x": "BF"})
+    derivation = derive_for(traced.graph, ADAM)
+    result = module_conformance(build, example, traced, derivation, parameterize(derivation, ADAM), ADAM, seeds=3)
+    return derivation, result, [c for c in result["width"] if not isinstance(c, Finding)]
+
+
+def test_a_scalar_added_to_every_class_is_not_read_as_a_silent_zero():
+    """The probe's centring cancels a shift the same at every class, as the cross-entropy does, so the shift's readout
+    has a zero gradient there but a live one under an uncentred cotangent (an MSE's). The derivation leaves it
+    unstepped (`LOSS_INVARIANT_PARAMETER`); conformance leaves its gradient unmeasured, and states the probe it read
+    (`ModuleConformance.loss`: no objective law declared)."""
+    model = ChannelShift(16).double()
+    logits = model(torch.randn(4, 16, dtype=torch.float64))
+    centred = _cotangent(logits.shape, ("batch", "feat"), 0)
+    row_mean = torch.randn(4, 1, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    for c, zero in ((centred, True), (centred + row_mean, False)):
+        (grad,) = torch.autograd.grad((logits * c).sum(), model.shift.weight, retain_graph=True)
+        assert (grad.norm().item() < 1e-12) is zero, grad.norm()
+    derivation, result, checks = _shift_conformance(ChannelShift)
+    assert "shift.weight" in derivation.unstepped
+    assert ("grad", "shift.weight") in result.unchecked["width"] and checks
+    assert "class-centred Gaussian cotangent" in result.loss
 
 
 class FlatScores(nn.Module):

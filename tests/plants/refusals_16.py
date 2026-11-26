@@ -11,7 +11,7 @@ from tensor_engine.errors import LimitRefusal
 from tensor_engine.tp import kappa, nulltest
 from tensor_engine.tp.series import Saturated
 from tensor_engine.tp.width import Limit
-from tensor_engine.validate import Check
+from tensor_engine.validate import Check, Finding
 from tests.plants import Plant, guards
 from tests.test_archfuzz import _checks
 
@@ -53,6 +53,10 @@ GATE = {
     "experiments.archfuzz.gate:suspects": Plant(lambda: gate.suspects(_checks(0.5, seeds=gate.PILOT), gate.BAND),
                                                 lambda: gate.suspects(_checks(0.1, seeds=gate.PILOT), gate.BAND),
                                                 fired=bool),
+    "experiments.archfuzz.gate:failed": Plant(
+        lambda: gate.failed({KEY: Finding("forward", "h", "RMS 0 along width", "zero", True)}, zero=True),
+        lambda: gate.failed({KEY: Finding("forward", "h", "RMS 0 along width", None, True)}, zero=True), fired=bool,
+        silent=lambda keys: not keys),
     "experiments.archfuzz.gate:_powered": Plant(lambda: gate._powered(_confirmed(0.0, float("nan")), gate.BAND, LEVEL),
                                                 lambda: gate._powered(_confirmed(0.0), gate.BAND, LEVEL)),
     "experiments.archfuzz.gate:_verdict": Plant(

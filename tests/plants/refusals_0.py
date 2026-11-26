@@ -21,7 +21,7 @@ from tensor_engine.capture import factor_scale, require_input_laws
 from tensor_engine.claims import act_lower
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.exponents import Mono
-from tensor_engine.frontend import (Axis, _activation, _apply_parameter_operation, _block_graph, _fx_trace,
+from tensor_engine.frontend import (Axis, _activation, _apply_parameter_operation, _fx_trace,
                                     _permutation_order, _record, _third_value, _validate_gqa_heads, finite_key_count,
                                     position_axis, repeated_blocks, trace)
 from tensor_engine.fx_ops import ACTIVATION_FUNCTIONS
@@ -49,7 +49,7 @@ from tests.plants import Plant, calls, guards
 from tests.plants.frontend import Branch
 from tests.step_constants_cases import ATTENTION_BASE, _attention_graph
 from tests.test_batch_norm_statistics import Stack as BatchNormStack, _rows
-from tests.test_frontend import InputReadingStackNet, _tabled
+from tests.test_frontend import InputReadingStackNet, LastToken, _tabled
 from tests.test_frontend_reach import (TOKENS as REACH_TOKENS, GrowingAttribute, _Block as _ReachBlock, _Cropped,
                                        _IndexedTable, _Rotary, _scalar_trace)
 from tests.test_frontend_refusals import TOKENS as STACK_TOKENS, _Residual, _Stacked
@@ -223,6 +223,18 @@ class _IdFeature(_ReachBlock):
 
     def forward(self, x, ids):
         return self.out(self.proj(x) * (ids[:, None].float() * self.frequencies)[:, None, :])
+
+
+class _Dropped(nn.Module):
+    """A convolution's feature map (a physical layout) through a live dropout, then flattened to tokens."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.conv = nn.Conv2d(3, width, 1)
+        self.drop = nn.Dropout(0.2)
+
+    def forward(self, x):
+        return self.drop(self.conv(x)).flatten(2).transpose(1, 2)
 
 
 class _Lerped(_ReachBlock):
@@ -583,6 +595,21 @@ def _two_stacks():
     return nn.Sequential(_linear(), pair()), nn.Sequential(_linear(), pair(), _linear(), pair())
 
 
+class _FirstOnly(nn.Module):
+    """A stack whose forward runs its first child only."""
+
+    def __init__(self, depth: int):
+        super().__init__()
+        self.blocks = nn.Sequential(*(_linear() for _ in range(depth)))
+
+    def forward(self, x):
+        return self.blocks[0](x)
+
+
+def _concrete(model: nn.Module):
+    return frontend._symbolic_trace(model, (torch.randn(2, 4),))
+
+
 REPEATED = (    # (base, deeper) builds each refusal of `repeated_blocks` stops
     lambda: (_linear(), _linear(bias=False)),
     lambda: (_linear(bias=False), _linear()),
@@ -593,6 +620,7 @@ REPEATED = (    # (base, deeper) builds each refusal of `repeated_blocks` stops
     lambda: (nn.Sequential(_Named("w")), nn.Sequential(_Named("w"), _Named("v"))),
     _shared_with_head,
     _shared_between_blocks,
+    lambda: (_FirstOnly(1), _FirstOnly(2)),
 )
 
 
@@ -981,7 +1009,11 @@ PLANTS = {
          lambda: _built(lambda width: _Returned(width, None)), _id_feature,
          lambda: _built(lambda width: _IndexedTable(width, 0, False),
                         example=lambda m: (torch.randn(4, 5, m.proj.in_features),)),
-         lambda: _sliced(lambda width: width // 3), lambda: _sliced(lambda width: 8)), _block),
+         lambda: _sliced(lambda width: width // 3), lambda: _sliced(lambda width: 8),
+         lambda: _block(lambda self, y: torch.sort(y, dim=-1)[0]),
+         lambda: _built(LastToken, {"tokens": "BT", "lengths": "B"},
+                        lambda m: (torch.randint(0, 10, (2, 5)), torch.tensor([4, 2]))),
+         lambda: _built(_Dropped, {"x": "BCHW"}, lambda m: (torch.randn(2, 3, 4, 4),))), _block),
     "tensor_engine.frontend:_parameter_operation": _faults(
         (*(lambda f=f, fill=fill: _mapped(f, fill) for f, fill in MAPPED.values()), lambda: _random_gain(torch.exp),
          lambda: _block(lambda self, y: y * (self.gain * self.ramp), _ramped),
@@ -1033,7 +1065,7 @@ PLANTS = {
         lambda: _scalar_trace(lambda self, sig: (1 + sig)[:, None] * torch.ones(self.width)[None])),
     "tensor_engine.frontend:_Builder.selected_table_use": _faults(
         (lambda: _cropped(lambda self, y: y + self.table[: y.shape[1]].to(torch.float16)),
-         lambda: _cropped(lambda self, y: y + self.table[: y.shape[1]].reshape(shape=(-1, 1))),
+         lambda: _cropped(lambda self, y: y + self.table[: y.shape[1]].unsqueeze(dim=0)),
          lambda: _cropped(lambda self, y: y + self.table[: y.shape[1]] * 2)),
         lambda: _cropped(lambda self, y: y + self.table[: y.shape[1]])),
     "tensor_engine.frontend:_Builder.selector_expression": _faults(
@@ -1119,11 +1151,9 @@ PLANTS = {
     "tensor_engine.frontend:_permutation_order.<locals>.axis": guards(
         _permuted, ("transpose", (0, 1)), [("transpose", ("a", 1)), ("transpose", (5, 0))], raises=FrontendError),
     "tensor_engine.frontend:repeated_blocks": tuple(
-        Plant(lambda builds=builds: repeated_blocks(*builds()),
-              lambda: repeated_blocks(nn.Sequential(_linear()), nn.Sequential(_linear(), _linear())),
+        Plant(lambda builds=builds: repeated_blocks(*builds(), _concrete),
+              lambda: repeated_blocks(nn.Sequential(_linear()), nn.Sequential(_linear(), _linear()), _concrete),
               raises=FrontendError) for builds in REPEATED),
-    "tensor_engine.frontend:_block_graph": guards(_block_graph, (_linear(),), [(Branch(16),)],
-                                                  raises=FrontendError),
     "tensor_engine.frontend:_fx_trace": _faults(
         (lambda: _without_duck_shapes(lambda: _fx_trace(Branch(16), (torch.randn(2, 32),))),
          lambda: _fx_trace(Branch(16), (torch.randn(2, 32),)), lambda: _fx_trace(Branch(16)),

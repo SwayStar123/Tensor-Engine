@@ -245,7 +245,7 @@ theorem delta_contract_sound (op : OpInfo) (hk : op.kind = "contract") (o ag k :
       = ((fun ts => ts.map (·.add k)) <$> productDelta (some a) da (some b) db ag).run s := by
     rw [productDelta_eq]
     cases da <;> cases db <;>
-      simp [delta, hk, ho, hf, hsg, nth, need, Claim.present, flatMap_singleton_map, List.map_map, Function.comp_def]
+      simp [delta, hk, ho, hf, hsg, maxList, nth, need, Claim.present, flatMap_singleton_map, List.map_map, Function.comp_def]
   rw [heq] at h
   obtain ⟨ts0, h0', rfl⟩ := run_map_ok _ _ _ _ _ h
   have hinner := productDelta_sound (some a) (some b) da db ag s ts0 s' h0' (fun N => G N * (qda N * qb N + qa N * qdb N
@@ -422,7 +422,7 @@ theorem delta_attend_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind =
       = (averagedProductDelta a [da] b db kx ctx.assumptions).run s := by
     obtain ⟨gv, hsv, rfl⟩ := sumGains_of_valueChangeGains hsg hvg
     cases da <;> cases db <;>
-      simp [delta, hk, hkeys, hsg, hsv, hag, valueChangeGains, averagedProductDelta, productDelta, nth, need,
+      simp [delta, hk, hkeys, hsg, maxList, hsv, hag, valueChangeGains, averagedProductDelta, productDelta, nth, need,
         Claim.present, Gen.softmaxVisible, flatMap_singleton_map]
   rw [heq] at h
   obtain ⟨na, nb, nda, ndb, nG, nG'⟩ := h0
