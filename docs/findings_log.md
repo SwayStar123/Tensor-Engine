@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-26 — κ under a stream needs strata coverage; an i.i.d. stream's rare strata need many replicas
+
+A post-stratified κ now refuses when unsampled strata weigh more than the weights' own error (`strata.uncovered`); it
+used to read them at a neighbour's mean with no uncertainty. At 8 windows of 4 the periodic test stream has a stratum
+of weight 1.5e-4, and an i.i.d. 8-token stream has strata near 1e-7: 64 replicas miss them, so both refuse. The tests
+now use batches whose strata all weigh ≥ 1% (periodic at 4 windows, a two-token i.i.d. stream at 1). Long or skewed
+streams will need either many replicas or a bound on a stratum's mean.
+
 ## 2026-11-25 — The gain's b_⊥ is the readout's whole self-term, (K−1)/K, whatever D
 
 `kappa._perp` read b_⊥ = (K−1−D)v/(2K)·∂²_c‖z‖², as if the step fixed each readout column's D in-span directions. The
