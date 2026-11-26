@@ -83,7 +83,7 @@ def read_files(records: list[dict], count: int) -> list[str]:
 
 @contextlib.contextmanager
 def applied(rel: str, content: bytes | None):
-    """``rel`` holding ``content`` (created with its directories, or overwritten; None: removed), restored afterwards."""
+    """``rel`` holding ``content`` (created with its directories, or overwritten; None: removed), then restored."""
     path = REPO / rel
     original = path.read_bytes() if path.exists() else None
     created = next((parent for parent in reversed(path.relative_to(REPO).parents) if not (REPO / parent).exists()),

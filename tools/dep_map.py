@@ -11,15 +11,15 @@ Then it runs each file as `pytest FILE -p no:xdist` in a child, with a worker's 
 repository path, and those that saw one, again one at a time). The child records from its start, so everything that
 process does belongs to that file: the functions it ran (file and qualified name, `sys.monitoring`; a module's import
 runs its `<module>`, and a change to a module's syntax tree selects every file that imported it), the module names it
-imported or tried to (`missed`: not loaded; for one added later), where its `find_spec` probes of repository names
-pointed (`specs`, answered again by `select`), the repository paths it opened to read, or stat'd or `os.access`ed as
-files (content digests), asked only whether and what they are or stat'd as directories (`probed`) or listed (name
-digests), and the processes it started: a `lake` / `lean` one depends on `formal/`, a `tests.disk_cache` build on its
-entry's key sources (the cache's contract), a package's at its own import is the environment's, any other on everything.
-The map also holds each file's exit status (a pass without a call phase is refused); `map_select` reads it; a MAP named
-*.gz is compressed. A map whose commit is not an ancestor of HEAD within `MAX_BEHIND` first-parent commits selects
-everything: a test failing at a map's commit is always selected, so a miss lasts until the next recording.
-`tools/dep_map_store.py` keeps maps in the R2 bucket and fetches the newest (`newest`).
+imported or tried to (`missed`: not loaded; for one added later), where its `importlib.util.find_spec` probes of
+repository names pointed (`specs`, answered again by `select`), the repository paths it opened to read, or stat'd or
+`os.access`ed as files (content digests), asked only whether and what they are or stat'd as directories (`probed`) or
+listed (name digests), and the processes it started: a `lake` / `lean` one depends on `formal/`, a `tests.disk_cache`
+build on its entry's key sources (the cache's contract), a package's at its own import is the environment's, any other
+on everything. The map also holds each file's exit status (a pass without a call phase is refused); `map_select` reads
+it; a MAP named *.gz is compressed. A map whose commit is not an ancestor of HEAD within `MAX_BEHIND` first-parent
+commits selects everything: a test failing at a map's commit is always selected, so a miss lasts until the next
+recording. `tools/dep_map_store.py` keeps maps in the R2 bucket and fetches the newest (`newest`).
 
 Assumed: test files are order-independent at run time (a file's outcome in a full run equals its outcome alone after
 the flagged imports; e.g. a session fixture's value one file fills and another reads is not seen); a collection's side
@@ -410,10 +410,11 @@ def located(spec) -> str:
     return ",".join(sorted({repository_file(os.path.abspath(place)) or "outside" for place in places})) or "outside"
 
 
-def resolutions(out: str, names: list[str]):
-    """`located` for each of ``names`` in a fresh process, as a recording's `find_spec` answered ("raises" too)."""
+def resolutions(out: str):
+    """`located` for each name on stdin (a JSON list) in a fresh process, as a recording's `find_spec` answered
+    ("raises" too)."""
     found = {}
-    for name in names:
+    for name in json.load(sys.stdin):
         try:
             found[name] = located(importlib.util.find_spec(name))
         except Exception:
@@ -439,7 +440,7 @@ class Change:
 
     def __init__(self, commit: str, root: Path, probed: list[str]):
         self.root, self.paths = root, test_select.changed_since(commit, root)
-        self.specs = subcommand(root, "resolve", *probed) if probed else {}     # the probed names' answers now
+        self.specs = subcommand(root, "resolve", json.dumps(probed)) if probed else {}    # the probed names' answers
         self.modules, self.added = set(), set()     # see `hit`
         existed = set(git(root, "ls-tree", "-r", "--name-only", commit).split("\n"))
         self.moved = {path for path in self.paths if path not in existed or not (root / path).exists()}
@@ -633,12 +634,12 @@ def collection(out: str):
     Path(out).write_text(json.dumps({"seconds": round(time.monotonic() - start, 1), "flagged": plugin.flagged}))
 
 
-def subcommand(root: Path, name: str, *args: str, env: dict | None = None) -> dict:
+def subcommand(root: Path, name: str, stdin: str = "", env: dict | None = None) -> dict:
     """What this script's ``name`` subcommand (`collection`, `resolve`) writes, run in ``root``."""
     with tempfile.TemporaryDirectory(prefix="dep-map-") as scratch:
         out = Path(scratch, "out.json")
-        command = [sys.executable, str(root / "tools/dep_map.py"), name, str(out), *args]  # test-select: this script
-        subprocess.run(command, cwd=root, check=True, capture_output=True, env=env)
+        command = [sys.executable, str(root / "tools/dep_map.py"), name, str(out)]  # test-select: this script
+        subprocess.run(command, cwd=root, check=True, capture_output=True, text=True, input=stdin, env=env)
         return json.loads(out.read_text())
 
 
@@ -811,9 +812,7 @@ def main():
     merging.add_argument("parts", nargs="+")
     merging.add_argument("--out", required=True)
     commands.add_parser("collection").add_argument("out")     # the collection pass, started by `record` and `select`
-    resolving = commands.add_parser("resolve")      # the probed names' `find_spec` answers, started by `select`
-    resolving.add_argument("out")
-    resolving.add_argument("names", nargs="+")
+    commands.add_parser("resolve").add_argument("out")      # the probed names' `find_spec` answers, by `select`
     one = commands.add_parser("child")      # one file's process, started by `record`
     for name in ("out", "file", "basetemp"):
         one.add_argument(name)
@@ -830,7 +829,7 @@ def main():
     elif options.command == "collection":
         collection(options.out)
     elif options.command == "resolve":
-        resolutions(options.out, options.names)
+        resolutions(options.out)
     else:
         child(options.out, options.file, options.basetemp)
 

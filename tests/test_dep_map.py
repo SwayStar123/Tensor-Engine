@@ -121,6 +121,9 @@ FILES = {
     "tests/test_where.py": "import importlib.util\n\n\ndef test_where():\n"
                            "    assert importlib.util.find_spec('pkg.where') is not None\n",
     "rw/state.txt": "1\n",
+    "rw/flags.txt": "1\n",
+    "tests/test_rdwr.py": "import os\n\n\ndef test_rdwr():\n    fd = os.open('rw/flags.txt', os.O_RDWR)\n"
+                          "    assert os.read(fd, 8) == b'1\\n'\n    os.close(fd)\n",
     "tests/test_rplus.py": "def test_rplus():\n    with open('rw/state.txt', 'r+') as file:\n"
                            "        assert file.read() == '1\\n'\n",
 }
@@ -173,7 +176,7 @@ def selected(root) -> dict[str, str]:
 
 @pytest.fixture
 def changed(repository):
-    """Apply ``{path: text}`` (None: removed) to the working tree, return the selection; the tree is reset afterwards."""
+    """Apply ``{path: text}`` (None: removed) to the working tree, return the selection; the tree is reset after."""
     def change(files):
         for rel, text in files.items():
             if text is None:
@@ -224,12 +227,14 @@ def test_the_driver_maps_every_file_with_its_status_and_no_change_selects_none(r
     ({"pkg/maybe.py": ""}, {"tests/test_findspec.py"}),
     ({"pkg/where.py": None}, {"tests/test_where.py"}),
     ({"rw/state.txt": "2\n"}, {"tests/test_rplus.py"}),
+    ({"rw/flags.txt": "2\n"}, {"tests/test_rdwr.py"}),
 ], ids=["read-and-probed-file", "ignored-input", "listed-directory", "cache-and-weak-cache-in-each-file",
         "linecache-source", "imported-unrun-function", "session-fixture-and-getfixturevalue", "conftest-hook",
         "fixture-value", "module-level", "imported-function-not-run", "comment-only", "own-change", "new-test",
         "new-module", "another-files-import-side-effect", "nested-side-effect", "lazy-package-monkeypatched",
         "stat-same-size", "module-at-a-failed-import", "namespace-under-a-failed-import",
-        "module-at-a-missed-find-spec", "find-spec-target-removed", "read-write-open"])
+        "module-at-a-missed-find-spec", "find-spec-target-removed", "read-write-open",
+        "read-write-os-open"])
 def test_each_dependency_selects_its_files_and_nothing_else(changed, files, expected):
     found = changed(files)
     assert found.keys() == expected | ALWAYS, found
@@ -383,8 +388,8 @@ def test_the_mutation_check_misses_nothing_and_each_kind_of_mutant_fails_a_test(
     tests_ = ["tests/test_cached_a.py", "tests/test_probe.py", "tests/test_findspec.py", "tests/test_stat.py",
               "tests/test_where.py", "tests/test_rplus.py"]
     command = [sys.executable, "tools/dep_map_mutation.py", "--map", str(repository.parent / "map.json.gz"),
-               "--files", "pkg/helper.py", "--functions", "1", "--missed", "9", "--specs", "9", "--data", "9", "--tests", *tests_,
-               "--", "-p", "no:xdist"]
+               "--files", "pkg/helper.py", "--functions", "1", "--missed", "9", "--specs", "9", "--data", "9",
+               "--tests", *tests_, "--", "-p", "no:xdist"]
     done = subprocess.run(command, cwd=repository, capture_output=True, text=True)
     assert done.returncode == 0 and "missed failures: 0" in done.stdout, done.stdout + done.stderr
     failing = {label: int(count) for label, count in re.findall(r"^(.*): (\d+) failing, ", done.stdout, re.MULTILINE)}
