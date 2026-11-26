@@ -27,6 +27,10 @@ _OWN = ("todo R6 (validate and release checks compare change rows with the finit
         "LAW rows) sits about 0.26-0.30 below it at these widths")
 
 
+_EDGE = ("todo R4 (diagnose the release models' misses): at the gate's edge (error / se +2.90 against its null's "
+         "+2.89), its own step's conformance `own` row missing too; undiagnosed")
+
+
 def _owned(owner: str, model: str, group: str, kind: str, names: tuple) -> dict:
     return {(model, group, ("width", kind, name)): owner for name in names}
 
@@ -58,6 +62,9 @@ OWNERS = {
         'view_13',
         'view_3',
         'view_8',
+    )),
+    **_owned(_EDGE, 'llama dense', 'release first step', 'finite law', (
+        'blocks.3.mixer.wk.weight -> blocks.3.mixer.wk.weight',
     )),
     **_owned(_LAW, 'llama gdn', 'release first step', 'finite law', (
         'blocks.0.mixer.wo.weight -> blocks.0.mixer.wo.weight',

@@ -705,8 +705,9 @@ def test_a_planted_miss_fires_the_checks_and_the_release_gate(tmp_path, monkeypa
     for checks in groups.values():
         clean, faulty = checks(model), checks(model, perturbed=targets)
         assert clean.keys() == faulty.keys()
-        moved = [k for k in clean if not (math.isclose(clean[k].engine, faulty[k].engine, abs_tol=1e-9)
-                                          or math.isnan(clean[k].engine) and math.isnan(faulty[k].engine))]
+        moved = [k for k in clean if not isinstance(clean[k], Finding)     # a finding predicts nothing
+                 and not (math.isclose(clean[k].engine, faulty[k].engine, abs_tol=1e-9)
+                          or math.isnan(clean[k].engine) and math.isnan(faulty[k].engine))]
         assert moved == [], f"the renderer fault moved these predictions: {moved}"
     fired = {group: _missed(checks(model, perturbed=targets)) for group, checks in groups.items()}
     for group, checks in groups.items():
