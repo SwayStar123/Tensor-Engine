@@ -1204,6 +1204,34 @@ def test_a_meeting_whose_count_moves_along_another_scaled_axis_leaves_the_target
                                  "the meeting is placed at the base only)")
 
 
+class SeqMlp(nn.Module):
+    def __init__(self, width, seq):
+        super().__init__()
+        self.seq, self.a, self.b = seq, nn.Linear(8, width), nn.Linear(width, 4)
+
+    def forward(self, x):
+        return self.b(torch.relu(self.a(x)))
+
+
+@cache
+def _seq_trace():
+    return trace(SeqMlp, lambda model: (torch.randn(16, model.seq, 8),), widths=None,
+                 axes={"width": (8, 16), "seq": (16, 32)}, layouts={"x": "BTF"})
+
+
+def test_an_omitted_axis_is_read_at_its_base():
+    """Scaling only the use-count axis (seq: the uses per step, so P_eff's bound) reads width at its base: the width
+    crossover is reported exactly as with width given at its base, the target only possibly before the meeting
+    (its count moves along seq); a target at seq's base is the width-only one."""
+    traced = _seq_trace()
+    (seq_only,) = _finite_width(traced, scale={"seq": 64})
+    assert seq_only == _finite_width(traced, scale={"seq": 64, "width": 8})[0]
+    assert seq_only.reason.endswith("fan-in 8 at the base and 8 at the target (width 1x the base): the base and the "
+                                    "target may lie before it (its counts move along seq too: the meeting is placed "
+                                    "at the base only)")
+    assert _finite_width(traced, scale={"seq": 16, "width": 8}) == _finite_width(traced, scale={"width": 8})
+
+
 def test_a_declared_input_law_places_the_crossover_and_says_it_is_conditional():
     traced = _mlp_trace(256)
     declared = finite_width.declare(derive_for(traced.graph, ADAM), ADAM, effective_positions.declared(256, "iid"),

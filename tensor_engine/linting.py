@@ -434,20 +434,22 @@ def _finite_width(graph, derivation, ratios) -> list[Finding]:
     (every axis in ``ratios`` scaled at once) in fan-in: before the meeting the derived lr exponent does not hold.
     Only at a target. A meeting whose counts (its P_eff bound) move along another scaled axis is placed at the base
     only: the target end is then at most "may"."""
+    if not ratios:
+        return []
     reads = {}
     for c in dict.fromkeys(c for cs in derivation.crossovers.values() for c in cs):
         op = graph.tensors[c.tensor].producer
         count = None if op is None or op.param is None else fan_in(op, graph)
         rate = None if count is None else count.size.at({c.axis: 1})
         not_a_sign_read = c.claim != SignAction.claim or c.holds != "above" or c.regime == "past step one"
-        if not_a_sign_read or not rate or c.axis not in ratios:      # rate 0: a fixed fan-in never meets it
+        if not_a_sign_read or not rate:      # rate 0: a fixed fan-in never meets it; an omitted axis is at its base
             continue
         # the meeting is surely after r below `low`, may be after it up to `high`; a hard count only bounds it above
         low = 0 if c.crossover is None or c.conservative and c.span is None else c.crossover
         high = math.inf if c.crossover is None else c.crossover
         if c.span:
             low, high = c.span
-        moved = {a for b in c.base for a in b.size.axes if a in ratios and a != c.axis}
+        moved = {a for b in c.base for a in b.size.axes if ratios.get(a, 1) != 1 and a != c.axis}
         read = reads.setdefault(c.tensor, (op, count, [], set()))
         read[2].append((c, count.base * low ** rate, count.base * high ** rate))
         read[3].update(moved)
@@ -462,7 +464,7 @@ def _finite_width(graph, derivation, ratios) -> list[Finding]:
             sure.remove("target")
             maybe.append("target")
         if sure or maybe:
-            scaled = ", ".join(f"{a} {r:g}x" for a, r in ratios.items() if a in count.size.axes)
+            scaled = ", ".join(f"{a} {ratios.get(a, 1):g}x" for a in sorted(count.size.axes))
             found.append(_finite_width_finding(op.param.name, count, meetings, target, scaled, sure, maybe, moved))
     return found
 
