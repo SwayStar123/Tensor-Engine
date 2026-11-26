@@ -252,7 +252,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     crossover's place are not derived. All eight cells are listed misses (`tests/known_misses.py`).
   - **O22 First-step change after a zero-init branch (archfuzz, owner: PR 489's lead).** A readout's first change
     reads its input at init (n^-1/2), not the grown branch's n^0 (measured -0.24); no first-step change reading is
-    derived (`TRANSIENT_PROPAGATION` orders are not bounds). Strict xfail on the one row (`test_conformance.py`).
+    derived (`TRANSIENT_PROPAGATION` orders are not bounds); at the training gradient scale its first-pass gradient
+    reads y at its trained size (n^0, measured n^-1/2). Strict xfails per row (`test_conformance.py`).
   - **O23 Crossovers between a change rule's alternatives (archfuzz, owner: PR 489's lead).** The ReLU MLP fixture's
     up / down first-step changes measure -0.4 against 0: own-update and propagated terms cross at fixed counts near
     10-60x the base width; no constant is derived. Strict xfails on the two rows (`test_archfuzz_fixtures.py`).

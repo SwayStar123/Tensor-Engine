@@ -1240,9 +1240,13 @@ def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales:
     for why in scratch.unsettled:       # no attainment is read off an unsettled sweep
         ctx.unsettle(f"attained gradients: {why}")
 
-    def reaches(part, whole) -> bool:       # a representation mismatch of equal scales errs unattained
+    def reaches(part, whole) -> bool:       # a representation mismatch of equal scales, or no limit, errs unattained
+        from .onset import NoLimit      # cycle: onset imports solve
         if limit is not None:
-            part, whole = (None if v is None else limit(v) for v in (part, whole))
+            try:
+                part, whole = (None if v is None else limit(v) for v in (part, whole))
+            except NoLimit:
+                return False
         return whole is None or (part is not None and mono_max([part, whole]) == mono_max([part]))
     own = _param_uses(graph, attained, acts, scratch, seen)
     params = {name for name, by in uses.items()

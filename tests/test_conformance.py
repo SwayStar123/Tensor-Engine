@@ -1834,7 +1834,7 @@ def test_a_depth_reads_forward_is_a_lower_bound_along_the_stacks_depth_only():
     """A zero-query read at block l is the stack's state over l (L^-1 at the representative l = L); its copies pooled
     over the blocks are at least that (L^-1/2 measured): a lower bound along depth, stopped by the norm after it, and
     two-sided along width, where the blocks' reads scale alike. The final read runs once, at l = L: two-sided, so a
-    final read missing its depth divisor fails."""
+    final read measured half a power off its exponent fails."""
     from tensor_engine.bounds import bounds
     from tensor_engine.primitives.depth_read import attnres_graph
     d = derive_for(attnres_graph(), ADAM, init_independent_of=())
@@ -1842,7 +1842,9 @@ def test_a_depth_reads_forward_is_a_lower_bound_along_the_stacks_depth_only():
     forward = {axis: {name: b.side for (q, name), b in bounds(d, d, axis, None).items() if q == "forward"}
                for axis in ("depth", "width")}
     assert forward == {"depth": dict.fromkeys(reads, LOWER), "width": {}}
-    assert len(reads) == 4
+    final = bounds(d, d, "depth", None).get(("forward", "read_out"))
+    high = Check("forward", "read_out", -1.0, -0.5, 0.01, 8, bound=final)
+    assert high.failure(0.1, 0.05) is not None
 
 
 def test_an_early_reads_lower_bound_crosses_only_a_rising_slot():
@@ -2301,10 +2303,9 @@ def test_a_decay_reaching_the_loss_only_through_a_zero_weight_is_a_structural_ze
 
 
 @copied
-def _grown_branch_checks() -> dict:
+def _grown_branch_checks(gradient_scale: str) -> dict:
     """y = h + W_down relu(W_up h), h unit-L2 (coordinates n^-1/2), W_down zero at init, read out by W_out (archfuzz
-    "normalised-stream layer before a residual MLP"), measured at the referee's init gradient scale
-    (`gate.GRADIENT_SCALE`): its checks by (quantity, name)."""
+    "normalised-stream layer before a residual MLP"): its checks by (quantity, name)."""
     g = Graph()
     n = g.dim("n", width=1)
     h = g.norm(g.linear(g.input("x", g.dim("in")), n, "W_in"), "h", gain=False, kind="l2")
@@ -2313,24 +2314,33 @@ def _grown_branch_checks() -> dict:
     assert derive(g).forward["y"] == ONE        # W_down's grown branch
     return {(c.quantity, c.name): c for c in conformance(g, ADAM, "width", ratios=(2, 8, 32),
                                                          base={"in": 32, "n": 32, "out": 32}, batch=1, seq=1, seeds=4,
-                                                         gradient_scale="init")}
+                                                         gradient_scale=gradient_scale)}
 
 
 def test_a_forward_led_by_a_zero_init_weights_grown_part_is_compared_at_init():
     """The derived forward of y is W_down's grown branch, n^0; measured at init y = h, so the referee compares
-    `onset.init_reading`'s n^-1/2, the readout's n^-1 below it, and the readout's gradient reading y at init (n^-1/2),
-    which the measurement attains."""
-    checks = _grown_branch_checks()
-    rows = [checks[key] for key in (("forward", "y"), ("forward", "W_out"), ("param", "W_out"))]
-    assert [c.engine for c in rows] == pytest.approx([-0.5, -1.0, -0.5])
-    assert off(rows, MLP_SIZES) == []
+    `onset.init_reading`'s n^-1/2 and the readout's n^-1 below it, at either gradient scale; at the init scale (the
+    archfuzz referee's) the readout's gradient reads y at init (n^-1/2). The measurement attains each."""
+    for scale in ("training", "init"):
+        checks = _grown_branch_checks(scale)
+        rows = [checks["forward", "y"], checks["forward", "W_out"]] + ([checks["param", "W_out"]] if scale == "init"
+                                                                       else [])
+        assert [c.engine for c in rows] == pytest.approx([-0.5, -1.0, -0.5][:len(rows)]), scale
+        assert off(rows, MLP_SIZES) == [], scale
 
 
 @pytest.mark.xfail(strict=True, reason="owner: lead of PR 489 (todo O22): the readout's first-step change reads its "
                                        "input at init, n^-1/2 below the grown branch's n^0 (measured -0.24); no "
                                        "first-step change reading is derived")
 def test_a_readout_of_a_zero_init_weights_grown_part_changes_as_derived_at_its_first_step():
-    assert off([_grown_branch_checks()["delta", "W_out"]], MLP_SIZES) == []
+    assert off([_grown_branch_checks("training")["delta", "W_out"]], MLP_SIZES) == []
+
+
+@pytest.mark.xfail(strict=True, reason="owner: lead of PR 489 (todo O22): at the training gradient scale the "
+                                       "first-pass readout gradient reads y at its trained size (n^0); measured at "
+                                       "init it is n^-1/2")
+def test_a_readout_of_a_zero_init_weights_grown_part_has_its_training_scale_gradient_at_the_first_pass():
+    assert off([_grown_branch_checks("training")["param", "W_out"]], MLP_SIZES) == []
 
 
 @pytest.mark.parametrize("ratio", [2, 32])

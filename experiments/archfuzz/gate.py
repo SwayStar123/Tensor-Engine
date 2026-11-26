@@ -184,7 +184,7 @@ def judge(pilot: Look, confirm: Callable[[], Mapping[Key, Check]], scaled: Calla
 
 
 def referee(case, traced, derivation, rules, optimizer, *, band: float = BAND, first_seed: int = 0,
-             look: Callable = measure) -> Verdict:
+            look: Callable = measure) -> Verdict:
     """`judge` a traced case under ``optimizer``'s ``rules``, each look measured (by ``look``) on its own seeds. No
     look is borrowed from another optimizer's run: each runs this optimizer's step and its deterministic checks
     (`measure`), so equal init-time slopes are no evidence of one measurement."""

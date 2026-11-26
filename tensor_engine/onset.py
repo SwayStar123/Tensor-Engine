@@ -918,9 +918,9 @@ def init_forward(derivation) -> dict[str, Scale | None]:
 def init_reading(derivation, gradient_scale=GradientScale.INIT):
     """``derivation``'s forward, gradient and parameter-gradient rows under ``gradient_scale`` with each
     `zero_init_params` one exactly zero (`_zeroed`), each the limit zeta -> infinity (`_vanishing`; None where it
-    vanishes), the gradients' attainment read in the same limit. Unlike `init_forward` it keeps the trained
-    parameters' grown parts and the derivation's requirement verdicts: it reads the derivation's claims at init, not
-    the literal init state. Raises `NoLimit` where a row has none."""
+    vanishes), their attainment too. Unlike `init_forward` it keeps the trained parameters' grown parts and the
+    derivation's requirement verdicts: it reads the derivation's claims at init, not the literal init state. Raises
+    `NoLimit` where a row has none."""
     zero = zero_init_params(derivation)
     a = replace(derivation.assumptions, gradient_scale=gradient_scale)
     if not zero and a == derivation.assumptions:
@@ -929,6 +929,7 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
 
     def limit(v):
         return None if v is None else _vanishing(v, axes)[0]
+
     with provenance.scoped(provenance.zero_set(derivation)):
         e = evaluate_resolved(derivation.graph, at, a, derivation.evaluated_factors, limit=limit)
     return replace(e, forward={t: limit(v) for t, v in e.forward.items()},
