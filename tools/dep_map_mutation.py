@@ -1,11 +1,11 @@
 """Mutation check of the map rule: every test file that fails under a mutant (and passes unmutated) must be among those
 `map_select` selects. A mutant is one fault: a raise inserted as a line in one function's body or at the top of a
 module (the rest of the file as it is), a raising module added at a name the tests' records tried and missed inside a
-repository package, or a line appended to a non-Python repository file they opened or stat'd. Run at the map's commit
-on a clean tree:
+repository package, a repository module their `find_spec` probes found removed, or a line appended to a non-Python
+repository file they opened or stat'd. Run at the map's commit on a clean tree:
 
     python tools/dep_map_mutation.py --map MAP --files tensor_engine/a.py ... --tests tests/test_x.py ... \\
-        [--functions 4] [--missed 2] [--data 2] [--workers 4] [-- PYTEST ARGS]
+        [--functions 4] [--missed 2] [--specs 2] [--data 2] [--workers 4] [-- PYTEST ARGS]
 
 Exits 1 on a missed failure.
 """
@@ -67,6 +67,13 @@ def missed_modules(records: list[dict], count: int) -> list[str]:
     return spread(sorted(found), count)
 
 
+def found_modules(records: list[dict], count: int) -> list[str]:
+    """Up to ``count`` repository modules the records' `find_spec` probes found."""
+    found = {where for record in records for where in record.get("specs", {}).values()
+             if where.endswith(".py") and (REPO / where).is_file()}
+    return spread(sorted(found), count)
+
+
 def read_files(records: list[dict], count: int) -> list[str]:
     """Up to ``count`` non-Python repository files the records opened or stat'd."""
     found = {path for record in records for path in record.get("opened", {})
@@ -75,14 +82,17 @@ def read_files(records: list[dict], count: int) -> list[str]:
 
 
 @contextlib.contextmanager
-def applied(rel: str, content: bytes):
-    """``rel`` holding ``content`` (created with its directories, or overwritten), restored afterwards."""
+def applied(rel: str, content: bytes | None):
+    """``rel`` holding ``content`` (created with its directories, or overwritten; None: removed), restored afterwards."""
     path = REPO / rel
     original = path.read_bytes() if path.exists() else None
     created = next((parent for parent in reversed(path.relative_to(REPO).parents) if not (REPO / parent).exists()),
                    None)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(content)
+    if content is None:
+        path.unlink()
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
     try:
         yield
     finally:
@@ -112,6 +122,7 @@ def main() -> None:
     parser.add_argument("--tests", nargs="+", required=True, help="test files to run under each mutant")
     parser.add_argument("--functions", type=int, default=4, help="single-function mutants per file")
     parser.add_argument("--missed", type=int, default=2, help="modules added at names the tests missed")
+    parser.add_argument("--specs", type=int, default=2, help="modules the tests' find_spec probes found, removed")
     parser.add_argument("--data", type=int, default=2, help="files the tests read or stat'd, appended to")
     parser.add_argument("--workers", type=int, default=4, help="the map's recording --workers")
     parser.add_argument("pytest_args", nargs="*", help="after --: extra pytest arguments (e.g. -n 4 --dist loadfile)")
@@ -123,6 +134,7 @@ def main() -> None:
     cases = [(f"{rel} {where}", rel, text.encode()) for rel in args.files
              for where, text in mutants(REPO / rel, args.functions).items()]
     cases += [(f"added {rel}", rel, FAULT.encode() + b"\n") for rel in missed_modules(records, args.missed)]
+    cases += [(f"removed {rel}", rel, None) for rel in found_modules(records, args.specs)]
     cases += [(f"appended to {rel}", rel, (REPO / rel).read_bytes() + b"\ndep-map mutant\n")
               for rel in read_files(records, args.data)]
     baseline = failing(args.tests, args.pytest_args)

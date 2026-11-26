@@ -117,6 +117,12 @@ FILES = {
                           "    assert os.stat('data').st_mode and os.stat('data/sized.txt').st_size == 2\n"
                           "    assert os.access('data/sized.txt', os.R_OK)\n",
     "tests/test_exists.py": "import os\n\n\ndef test_exists():\n    assert os.path.exists('data/table.txt')\n",
+    "pkg/where.py": "",
+    "tests/test_where.py": "import importlib.util\n\n\ndef test_where():\n"
+                           "    assert importlib.util.find_spec('pkg.where') is not None\n",
+    "rw/state.txt": "1\n",
+    "tests/test_rplus.py": "def test_rplus():\n    with open('rw/state.txt', 'r+') as file:\n"
+                           "        assert file.read() == '1\\n'\n",
 }
 COPIED = ("tools/dep_map.py", "tools/test_select.py", "tools/dep_map_mutation.py", "tests/child_process.py")
 TESTS = sorted(name for name in FILES if name.startswith("tests/test_"))
@@ -138,6 +144,14 @@ def built(root, files):
     return root
 
 
+@pytest.fixture(scope="module", autouse=True)
+def unshared():
+    """No xdist worker's OMP_NUM_THREADS: recording and selection (in process too) compute one thread share."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.delenv("OMP_NUM_THREADS", raising=False)
+        yield
+
+
 @pytest.fixture(scope="module")
 def repository(tmp_path_factory):
     """The repository, committed (with an ignored input), and its map recorded by the driver, two files at once."""
@@ -152,17 +166,19 @@ def repository(tmp_path_factory):
 
 
 def selected(root) -> dict[str, str]:
-    env = {key: value for key, value in os.environ.items() if key != "OMP_NUM_THREADS"}    # select sets the share
     out = subprocess.run([sys.executable, "tools/dep_map.py", "select", str(root.parent / "map.json.gz")], cwd=root,
-                         check=True, capture_output=True, text=True, env=env).stdout.splitlines()
+                         check=True, capture_output=True, text=True).stdout.splitlines()
     return dict(line.split("  ", 1) for line in out[:-1])
 
 
 @pytest.fixture
 def changed(repository):
-    """Apply ``{path: text}`` to the working tree, return the selection; the tree is reset afterwards."""
+    """Apply ``{path: text}`` (None: removed) to the working tree, return the selection; the tree is reset afterwards."""
     def change(files):
         for rel, text in files.items():
+            if text is None:
+                Path(repository, rel).unlink()
+                continue
             Path(repository, rel).parent.mkdir(parents=True, exist_ok=True)
             Path(repository, rel).write_text(text)
         return selected(repository)
@@ -206,12 +222,14 @@ def test_the_driver_maps_every_file_with_its_status_and_no_change_selects_none(r
     ({"pkg/optional.py": "X = 1\n"}, {"tests/test_probe.py"}),
     ({"pkg/optional/sub.py": "X = 1\n"}, {"tests/test_probe.py"}),
     ({"pkg/maybe.py": ""}, {"tests/test_findspec.py"}),
+    ({"pkg/where.py": None}, {"tests/test_where.py"}),
+    ({"rw/state.txt": "2\n"}, {"tests/test_rplus.py"}),
 ], ids=["read-and-probed-file", "ignored-input", "listed-directory", "cache-and-weak-cache-in-each-file",
         "linecache-source", "imported-unrun-function", "session-fixture-and-getfixturevalue", "conftest-hook",
         "fixture-value", "module-level", "imported-function-not-run", "comment-only", "own-change", "new-test",
         "new-module", "another-files-import-side-effect", "nested-side-effect", "lazy-package-monkeypatched",
         "stat-same-size", "module-at-a-failed-import", "namespace-under-a-failed-import",
-        "module-at-a-missed-find-spec"])
+        "module-at-a-missed-find-spec", "find-spec-target-removed", "read-write-open"])
 def test_each_dependency_selects_its_files_and_nothing_else(changed, files, expected):
     found = changed(files)
     assert found.keys() == expected | ALWAYS, found
@@ -319,7 +337,7 @@ def test_a_rename_is_a_write_and_a_recording_that_changes_the_tree_is_refused(tm
                                                                                                  "data/b.txt", "data/c.txt"]
 
 
-def test_a_narrowed_recording_or_one_whose_items_differ_from_a_plain_collection_is_refused(tmp_path):
+def test_a_narrowed_recording_a_pass_without_a_call_phase_or_items_not_a_plain_collections_are_refused(tmp_path):
     files = {"tests/__init__.py": "", "tools/__init__.py": "",
              "tests/test_items.py": "import os\n\nimport pytest\n\n"
                                     "X = [1, 2] if 'DEP_MAP_PREIMPORT' in os.environ else [1]\n\n\n"
@@ -337,6 +355,9 @@ def test_a_narrowed_recording_or_one_whose_items_differ_from_a_plain_collection_
     assert "PYTEST_ADDOPTS is set" in record("tests/test_plain.py", PYTEST_ADDOPTS="-k plain").stderr
     (root / "pytest.ini").write_text("[pytest]\naddopts = -x\n")     # untracked: the tree stays clean
     assert "narrowed by ['maxfail']" in record("tests/test_plain.py").stderr
+    (root / "pytest.ini").write_text("[pytest]\naddopts = --setup-only\n")
+    assert "passed without running ['tests/test_plain.py::test_plain'] (no call phase)" in record(
+        "tests/test_plain.py").stderr
     (root / "pytest.ini").unlink()
     assert "are not its plain collection's" in record("tests/test_items.py").stderr
 
@@ -359,15 +380,16 @@ def test_the_writers_and_what_saw_their_paths_are_recorded_again_alone():
 
 
 def test_the_mutation_check_misses_nothing_and_each_kind_of_mutant_fails_a_test(repository):
-    tests_ = ["tests/test_cached_a.py", "tests/test_probe.py", "tests/test_findspec.py", "tests/test_stat.py"]
+    tests_ = ["tests/test_cached_a.py", "tests/test_probe.py", "tests/test_findspec.py", "tests/test_stat.py",
+              "tests/test_where.py", "tests/test_rplus.py"]
     command = [sys.executable, "tools/dep_map_mutation.py", "--map", str(repository.parent / "map.json.gz"),
-               "--files", "pkg/helper.py", "--functions", "1", "--missed", "9", "--data", "9", "--tests", *tests_,
+               "--files", "pkg/helper.py", "--functions", "1", "--missed", "9", "--specs", "9", "--data", "9", "--tests", *tests_,
                "--", "-p", "no:xdist"]
     done = subprocess.run(command, cwd=repository, capture_output=True, text=True)
     assert done.returncode == 0 and "missed failures: 0" in done.stdout, done.stdout + done.stderr
     failing = {label: int(count) for label, count in re.findall(r"^(.*): (\d+) failing, ", done.stdout, re.MULTILINE)}
     for label in ("pkg/helper.py <module>", "pkg/helper.py helper@2", "added pkg/optional.py", "added pkg/maybe.py",
-                  "appended to data/sized.txt"):
+                  "appended to data/sized.txt", "removed pkg/where.py", "appended to rw/state.txt"):
         assert failing.get(label, 0) > 0, done.stdout
     assert not git(repository, "status", "--porcelain")
 

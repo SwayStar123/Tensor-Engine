@@ -11,14 +11,15 @@ Then it runs each file as `pytest FILE -p no:xdist` in a child, with a worker's 
 repository path, and those that saw one, again one at a time). The child records from its start, so everything that
 process does belongs to that file: the functions it ran (file and qualified name, `sys.monitoring`; a module's import
 runs its `<module>`, and a change to a module's syntax tree selects every file that imported it), the module names it
-imported or tried to (`missed`: not loaded; for one added later), the repository paths it opened, or stat'd or
-`os.access`ed as files (content digests), asked only whether and what they are or stat'd as directories (`probed`) or
-listed (name digests), and the processes it started: a `lake` / `lean` one depends on `formal/`, a `tests.disk_cache`
-build on its entry's key sources (the cache's contract), a package's at its own import is the environment's, any other
-on everything. The map also holds each file's exit status; `map_select` reads it; a MAP named *.gz is compressed. A map
-whose commit is not an ancestor of HEAD within `MAX_BEHIND` first-parent commits selects everything: a test failing at a
-map's commit is always selected, so a miss lasts until the next recording. `tools/dep_map_store.py` keeps maps in the R2
-bucket and fetches the newest (`newest`).
+imported or tried to (`missed`: not loaded; for one added later), where its `find_spec` probes of repository names
+pointed (`specs`, answered again by `select`), the repository paths it opened to read, or stat'd or `os.access`ed as
+files (content digests), asked only whether and what they are or stat'd as directories (`probed`) or listed (name
+digests), and the processes it started: a `lake` / `lean` one depends on `formal/`, a `tests.disk_cache` build on its
+entry's key sources (the cache's contract), a package's at its own import is the environment's, any other on everything.
+The map also holds each file's exit status (a pass without a call phase is refused); `map_select` reads it; a MAP named
+*.gz is compressed. A map whose commit is not an ancestor of HEAD within `MAX_BEHIND` first-parent commits selects
+everything: a test failing at a map's commit is always selected, so a miss lasts until the next recording.
+`tools/dep_map_store.py` keeps maps in the R2 bucket and fetches the newest (`newest`).
 
 Assumed: test files are order-independent at run time (a file's outcome in a full run equals its outcome alone after
 the flagged imports; e.g. a session fixture's value one file fills and another reads is not seen); a collection's side
@@ -164,6 +165,7 @@ class Recorder:
     def __init__(self):
         self.files: dict[str, str | None] = {}
         self.found = collections.defaultdict(set)
+        self.specs: dict[str, str] = {}     # a repository name's first `find_spec` answer (`located`)
         self.building = False
         self.recording = True
         self.running = False    # pytest's own reads, probes and listings before its test loop decide collection
@@ -241,11 +243,17 @@ class Recorder:
 
     def finding(self, original):
         def find_spec(name, package=None):
+            answer = "raises"
             try:
-                return original(name, package)
+                spec = original(name, package)
+                answer = located(spec)
+                return spec
             finally:
                 if not name.startswith(".") or package:
-                    self.touched(importlib.util.resolve_name(name, package))
+                    full = importlib.util.resolve_name(name, package)
+                    self.touched(full)
+                    if self.recording and full.partition(".")[0] in self.tops:
+                        self.specs.setdefault(full, answer)
         return find_spec
 
     def probing(self, original):
@@ -307,8 +315,10 @@ class Recorder:
                 return
             if file == ".git" or file.startswith(".git/"):
                 self.found["everything"].add("reads git metadata")
-            write = any(c in mode for c in "wax+") if mode else bool(flags & WRITE_FLAGS)
-            self.found["written" if write else "opened"].add(file)
+            if any(c in mode for c in "wax+") if mode else flags & WRITE_FLAGS:
+                self.found["written"].add(file)
+            if ("r" in mode or "+" in mode) if mode else not flags & os.O_WRONLY:     # `r+`, `w+`, O_RDWR read too
+                self.found["opened"].add(file)
         elif event in CHANGES:
             for path in map(args.__getitem__, CHANGES[event]):
                 if (file := self.path(path)) is not None and not self.machinery():
@@ -388,7 +398,27 @@ class Recorder:
                  if kind in ("functions", "imports", "missed", "written", "trees", "everything")}
         for kind in ("opened", "probed", "listed"):
             found[kind] = {file: digest(ROOT / file, kind) for file in sorted(self.found[kind])}
-        return {"status": status, **found}
+        return {"status": status, **found, "specs": dict(sorted(self.specs.items()))}
+
+
+def located(spec) -> str:
+    """Where a `find_spec` answer points: the repository file, or a namespace package's directories, else "outside";
+    "absent" for none."""
+    if spec is None:
+        return "absent"
+    places = [spec.origin] if spec.has_location else list(spec.submodule_search_locations or ())
+    return ",".join(sorted({repository_file(os.path.abspath(place)) or "outside" for place in places})) or "outside"
+
+
+def resolutions(out: str, names: list[str]):
+    """`located` for each of ``names`` in a fresh process, as a recording's `find_spec` answered ("raises" too)."""
+    found = {}
+    for name in names:
+        try:
+            found[name] = located(importlib.util.find_spec(name))
+        except Exception:
+            found[name] = "raises"
+    Path(out).write_text(json.dumps(found))
 
 
 def test_files(root: Path = ROOT) -> list[str]:
@@ -407,8 +437,9 @@ def code_differs(old: str, new: str) -> bool:
 class Change:
     """The change from a commit to the working tree, as the map rule reads it."""
 
-    def __init__(self, commit: str, root: Path):
+    def __init__(self, commit: str, root: Path, probed: list[str]):
         self.root, self.paths = root, test_select.changed_since(commit, root)
+        self.specs = subcommand(root, "resolve", *probed) if probed else {}     # the probed names' answers now
         self.modules, self.added = set(), set()     # see `hit`
         existed = set(git(root, "ls-tree", "-r", "--name-only", commit).split("\n"))
         self.moved = {path for path in self.paths if path not in existed or not (root / path).exists()}
@@ -439,6 +470,9 @@ class Change:
             for path, seen in record.get(kind, {}).items():
                 if self.digest(path, kind) != seen:
                     return f"{verb} {path or '.'}"
+        for name, seen in record.get("specs", {}).items():
+            if self.specs[name] != seen:
+                return f"finds {name} {self.specs[name]}, not {seen}"
         missed = set(record.get("missed", ()))
         for name in record.get("imports", ()):
             if any(name == module or name.startswith(module + ".") or (name in missed and module.startswith(name + "."))
@@ -471,14 +505,14 @@ def map_select(dep_map: dict, workers: int, root: Path = ROOT, sample: bool = Fa
         return dict.fromkeys(tests, f"the map's commit is not among HEAD's last {MAX_BEHIND} first-parent commits")
     if dep_map["environment"] != environment(workers):
         return dict.fromkeys(tests, "the environment differs from the map's")
-    change = Change(commit, root)
+    change = Change(commit, root, sorted({name for record in files.values() for name in record.get("specs", ())}))
     on_path = {parent for test in tests for parent in PurePosixPath(test).parents}     # pytest looks for these there
     if hit := sorted(change.paths & EVERYTHING) or sorted(
             path for path in change.moved
             if PurePosixPath(path).name in ("conftest.py", "__init__.py") and PurePosixPath(path).parent in on_path):
         return dict.fromkeys(tests, f"{hit[0]} changed")
     flagged = dep_map["collection"]["flagged"]
-    if change.paths and (now := collection_pass(root, thread_env(workers))["flagged"]) != flagged:
+    if change.paths and (now := subcommand(root, "collection", env=thread_env(workers))["flagged"]) != flagged:
         return dict.fromkeys(tests, f"the test modules' import side effects changed: {now}")
     selected = {}
     for test in tests:
@@ -599,10 +633,11 @@ def collection(out: str):
     Path(out).write_text(json.dumps({"seconds": round(time.monotonic() - start, 1), "flagged": plugin.flagged}))
 
 
-def collection_pass(root: Path, env: dict | None = None) -> dict:
+def subcommand(root: Path, name: str, *args: str, env: dict | None = None) -> dict:
+    """What this script's ``name`` subcommand (`collection`, `resolve`) writes, run in ``root``."""
     with tempfile.TemporaryDirectory(prefix="dep-map-") as scratch:
-        out = Path(scratch, "collection.json")
-        command = [sys.executable, str(root / "tools/dep_map.py"), "collection", str(out)]  # test-select: this script
+        out = Path(scratch, "out.json")
+        command = [sys.executable, str(root / "tools/dep_map.py"), name, str(out), *args]  # test-select: this script
         subprocess.run(command, cwd=root, check=True, capture_output=True, env=env)
         return json.loads(out.read_text())
 
@@ -629,10 +664,11 @@ class Preimport:
 
 
 class Inventory:
-    """A child's narrowing options, if any (its run then stops), and its collected node ids."""
+    """A child's narrowing options, if any (its run then stops), its collected node ids, and those whose outcome its run
+    reported (a call phase, or a setup that skipped or failed: not `--setup-only`'s or `--collect-only`'s)."""
 
     def __init__(self):
-        self.narrowed, self.items = [], []
+        self.narrowed, self.items, self.decided = [], [], set()
 
     @pytest.hookimpl(trylast=True)
     def pytest_configure(self, config):
@@ -645,6 +681,10 @@ class Inventory:
     def pytest_collection_finish(self, session):
         self.items = sorted(item.nodeid for item in session.items)
 
+    def pytest_runtest_logreport(self, report):
+        if report.when == "call" or (report.when == "setup" and not report.passed):
+            self.decided.add(report.nodeid)
+
 
 def child(out: str, file: str, basetemp: str):
     recorder, inventory = Recorder(), Inventory()
@@ -653,6 +693,8 @@ def child(out: str, file: str, basetemp: str):
                           f"--basetemp={basetemp}"], plugins=[recorder, Preimport(file, flagged), inventory])
     if inventory.narrowed:
         sys.exit(f"dep_map record: {file}'s run is narrowed by {inventory.narrowed}")
+    if not status and (undecided := sorted(set(inventory.items) - inventory.decided)):
+        sys.exit(f"dep_map record: {file} passed without running {undecided[:3]} (no call phase)")
     Path(out).write_text(json.dumps(recorder.part(int(status)) | {"items": inventory.items}))
 
 
@@ -703,7 +745,7 @@ def record(out: str, jobs: int, workers: int, part: str | None, files: list[str]
     sample = files is not None and part is None
     files = files or test_files()
     env = thread_env(workers)
-    found = collection_pass(ROOT, env)
+    found = subcommand(ROOT, "collection", env=env)
     with tempfile.TemporaryDirectory(prefix="dep-map-") as scratch:
         def run(file):
             work = Path(tempfile.mkdtemp(prefix=file.replace("/", "_"), dir=scratch))
@@ -769,6 +811,9 @@ def main():
     merging.add_argument("parts", nargs="+")
     merging.add_argument("--out", required=True)
     commands.add_parser("collection").add_argument("out")     # the collection pass, started by `record` and `select`
+    resolving = commands.add_parser("resolve")      # the probed names' `find_spec` answers, started by `select`
+    resolving.add_argument("out")
+    resolving.add_argument("names", nargs="+")
     one = commands.add_parser("child")      # one file's process, started by `record`
     for name in ("out", "file", "basetemp"):
         one.add_argument(name)
@@ -784,6 +829,8 @@ def main():
         write_map(options.out, merge([read_map(path) for path in options.parts]))
     elif options.command == "collection":
         collection(options.out)
+    elif options.command == "resolve":
+        resolutions(options.out, options.names)
     else:
         child(options.out, options.file, options.basetemp)
 
