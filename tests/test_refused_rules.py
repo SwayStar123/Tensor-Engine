@@ -10,12 +10,18 @@ import torch
 
 from tensor_engine import ADAM, EngineOptimizer, Graph, derive_for, export_rules, load_rules, parameterize
 from tensor_engine.assumptions import NotDerived
+from tensor_engine.claims.coefficient_certificates import certify_derivation
 from tensor_engine.codegen import generate
+from tensor_engine.compounding import exponents
 from tensor_engine.depth_law import depth_factors
 from tensor_engine.errors import DerivationError
 from tensor_engine.frontend import trace
+from tensor_engine.min_width import min_widths_module
 from tensor_engine.model_zoo.torch_models import MLP
-from tensor_engine.parameterization import coefficient_premises, format_table
+from tensor_engine.parameterization import MultiplierFree, coefficient_premises, format_table
+from tensor_engine.rescaling import NoPlacement, placements
+from tensor_engine.sde import Undetermined
+from tensor_engine.seeded import escape_scaling
 from tensor_engine.torch_model import GraphModel, Shape
 
 TEST_REFUSAL = "coefficients not derived: a test refusal"
@@ -115,3 +121,34 @@ def test_format_table():
     _, d, refused = _routed()
     lines = format_table(parameterize(d, ADAM)).splitlines()
     assert lines[2].startswith("W_out!") and f"! W_out: not derived, not to be applied: {refused}" in lines
+
+
+def test_rescaling_placements():
+    _, d, refused = _routed()
+    assert placements(d, ADAM) == NoPlacement(f"W_out: its coefficients are not derived: {refused}", False)
+
+
+def test_compounding_exponents():
+    _, d, refused = _routed()
+    found = exponents(d, ADAM)["W_out"]
+    undetermined = Undetermined(f"W_out: its coefficients are not derived: {refused}")
+    assert (found.update, found.freeze, found.flush, found.eps) == (undetermined,) * 4
+
+
+def test_seeded_escape_scaling():
+    traced, d, rules = _traced()
+    with pytest.raises(DerivationError, match=re.escape(f"head.bias: lambda is undetermined: its coefficients are not "
+                                                        f"derived: {TEST_REFUSAL}")):
+        escape_scaling(d, ADAM, "fc2.weight", "head.bias", rules)
+
+
+def test_min_widths():
+    traced, d, rules = _traced()
+    _raises("head.bias", TEST_REFUSAL, lambda: min_widths_module(traced, SCALE, 2.0, 0.1, rules, d))
+
+
+def test_coefficient_certificates():
+    g, _, refused = _routed()
+    _, targets, certificate = certify_derivation(lambda: derive_for(g, ADAM), ADAM, MultiplierFree())
+    assert targets and all(t.reason == f"not derived: W_out: {refused}" and not t.entries for t in targets)
+    assert certificate.coefs == []

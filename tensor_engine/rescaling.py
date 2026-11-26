@@ -291,6 +291,9 @@ def _difference(derivation, free, optimizer, fixed: dict[str, Mono], derived: di
                                "does not model (`Primitive.output_factor`)", False)
     difference = {(FACTOR, name): factor - derived[name] for name, factor in multipliers.items()}
     rules, free_rules = parameterize(derivation, optimizer), parameterize(free, optimizer)
+    refused = [(n, r.refused[0]) for found in (rules, free_rules) for n, r in found.items() if r.refused]
+    if refused:
+        return NoPlacement(f"{refused[0][0]}: its coefficients are not derived: {refused[0][1]}", False)
     for name, r in derivation.params.items():
         other = free.params[name]
         if (r.sigma is None) != (other.sigma is None) or (r.mu is None) != (other.mu is None):
