@@ -763,8 +763,7 @@ secrets and local paths out of the tree at every commit.
 
 1. Set the version in `tensor_engine/_version.py`.
 2. `python tools/release_tree.py <empty dir>`: fix every blocker it lists, commit, rerun until it writes the tree.
-   It also refuses while a release model has a known conformance miss (`tests/known_misses.py`); the working logs
-   (`docs/todo.md`, `docs/done.md`, `docs/findings_log.md`) gather new process mentions between releases.
+   It also refuses while a release model has a known conformance miss (`tests/known_misses.py`).
 3. In the exported tree (`git init`, one commit), on Linux: the full suite
    (`pip install -r tests/requirements-corpus.txt`, then `python -m pytest -n auto --dist loadfile`),
    `python tools/package_check.py` (builds the sdist and wheel twice, checks they reproduce, installs each into fresh

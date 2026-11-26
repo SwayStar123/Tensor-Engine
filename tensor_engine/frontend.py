@@ -318,9 +318,8 @@ RANDOM_OPS = {torch.rand, torch.rand_like, torch.randn, torch.randn_like, torch.
               torch.randperm, torch.normal, torch.multinomial, torch.bernoulli, "bernoulli", "bernoulli_",
               "uniform_", "normal_", "random_", "exponential_"}
 # library losses: the module returns its prediction and the trace declares the loss (`objectives.Objective`)
-LOSS_FUNCTIONS = {F.cross_entropy, F.nll_loss, F.mse_loss, F.l1_loss, F.smooth_l1_loss, F.huber_loss,
-                  F.binary_cross_entropy, F.binary_cross_entropy_with_logits, F.kl_div}
-MASK_HINT = "mask attention scores through F.scaled_dot_product_attention's attn_mask or is_causal"
+LOSS_FUNCTIONS = {F.cross_entropy: "CROSS_ENTROPY", F.mse_loss: "MSE"}
+MASK_HINT = "if this masks attention scores, mask them through F.scaled_dot_product_attention's attn_mask or is_causal"
 FEATURE_MAP_USE = ("a feature map of integer or per-sample scalar inputs (e.g. a sinusoidal timestep embedding) enters "
                    "the network only through a linear map")
 EMBEDDED_FEATURE_MAP = ("a reshape or arithmetic left these integer ids out of the canonical (batch, position) layout "
@@ -1324,7 +1323,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
           scale_bases: Mapping[str, float] | None = None,
           pretrained: object = None, check: bool = True, use_export: bool = False,
           probe_loss: Callable[[Any], torch.Tensor] | None = None, objective: Objective | None = None) -> Traced:
-    """Trace ``build(width)`` at the two ``widths`` (and a derived third) into an engine graph.
+    """Trace ``build(width)`` from the two ``widths`` (low, high) into an engine graph.
 
     Several independent width-like axes: pass ``axes={"width_outer": (32, 64), "width_mid": (64, 128)}``
     (and ``widths=None``); ``build`` is then called with keyword arguments. The model is built at the
@@ -1381,7 +1380,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     if (widths is None) == (axes is None):
         raise TypeError("pass widths=(low, high) for one width axis, or widths=None and axes={axis: (low, high)}")
     pairs = {"width": widths} if axes is None else axes
-    bad = next((a for a, v in pairs.items() if not isinstance(v, Sequence) or len(v) != 2), None)
+    bad = next((a for a, v in pairs.items() if isinstance(v, str) or not hasattr(v, "__len__") or len(v) != 2), None)
     if bad is not None:
         raise ValueError(f"axis {bad!r}: pass two sizes (low, high), e.g. (32, 64), not {pairs[bad]!r}; the third "
                          "build is derived")
@@ -4901,7 +4900,7 @@ class _Builder:
         target = getattr(n1.target, "__name__", n1.target)
         if n1.target in LOSS_FUNCTIONS:
             raise FrontendError(f"unsupported op {_unsupported(n1.target, n1)}: return the prediction and pass "
-                                "trace(..., objective=CROSS_ENTROPY or MSE), or write the loss from tensor ops")
+                                f"trace(..., objective={LOSS_FUNCTIONS[n1.target]}), or write the loss from tensor ops")
         if any(v.kind == "gathered" for v in values):
             if all(v.kind in ("gathered", "const") for v in values):
                 return self.gathered_view(n1, operand_nodes)

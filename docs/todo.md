@@ -93,8 +93,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   One clipping proof: derive #270's square `MomBdd` (`SquareMom`, `VardimReal/Square`) from
   `ClipMom.momBdd_of_clippable` via the NETSOR⊤⁺ embedding, and fold VardimPL's clipping chain into `ClipMom`.
   → `cloud_leads/136.md`
-- **R4 Release readiness (task 135).** Export, licence audit, quickstart test and checklist done. Open: the export's
-  blockers (`tests/known_misses.py`; the working logs' process mentions, scrubbed at release); demo results and
+- **R4 Release readiness (task 135).** Open: the export's blockers (`tests/known_misses.py`; the working logs' process mentions, scrubbed at release); demo results and
   the Lean status (task 136); the quickstart trip-ups (findings 2026-11-26), first the stock-optimizer silent path.
   Owner actions: licence (Apache-2.0 placeholder), borderline paper rows, PyPI, the public push. → `cloud_leads/135.md`
 - **R5 The review queue.** Open: #189 → #201 → #208 (fixing), #238 (merging master), #233 + exact κ (final merge),

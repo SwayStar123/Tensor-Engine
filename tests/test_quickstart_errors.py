@@ -55,13 +55,17 @@ def test_trace_names_the_widths_it_takes(widths, axes, error, match):
         trace(MLP, example, widths, {"x": "BF"}, axes=axes, objective=MSE)
 
 
+def test_trace_takes_a_list_of_widths():
+    assert trace(MLP, example, [4, 8], {"x": "BF"}, objective=MSE).bases == {"width": 4}
+
+
 def test_trace_takes_an_objective_not_its_name():
     with pytest.raises(TypeError, match="tensor_engine.MSE"):
         trace(MLP, example, (4, 8), {"x": "BF"}, objective="mse")
 
 
 def test_a_library_loss_names_the_objective_route():
-    with pytest.raises(FrontendError, match=r"return the prediction and pass trace\(\.\.\., objective="):
+    with pytest.raises(FrontendError, match=r"return the prediction and pass trace\(\.\.\., objective=MSE\)"):
         trace(OwnLoss, lambda model: (torch.randn(2, 8), torch.randn(2, 2)), (4, 8), {"x": "BF", "y": "BF"})
 
 

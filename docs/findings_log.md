@@ -18,12 +18,10 @@ objective passed by name, a scale passed as a number, a `Traced` or a torch opti
   `reference`.
 - **`widths=(4, 4)`** traces; setup at another width then refuses with "build the model at the scale you pass".
 - **A builder not taking the width first** fails inside torch with a shape mismatch.
-- **`__all__`** holds about 25 names nothing imports from the package root and the README never mentions (the
-  cross-architecture dataclasses, `Decay*`, `Depth*`, `LoadedRules`, `Finding`, `ParamResult`, `MemoryClass`,
-  `Optimizer`, `Transform`, `Wrapper`, five presets reachable through `PRESETS`), internal-sounding names
-  (`NO_JOINT_DRIFT_DIFFUSION_SCALING`, `ManifoldPer`, `ManifoldStep`, `BufferFamily`, `RunCoherence`), and confusing
-  pairs (`ADEMAMIX` / `AdEMAMix`, `SHAMPOO` / `SHAMPOO2`, `derive` / `derive_for`). The quickstart prints 18 stated
-  assumptions of several hundred characters each.
+- **`__all__`** (117 names) holds about 25 that nothing imports from the package root and the README never mentions
+  (e.g. `LoadedRules`, `ParamResult`, `Transform`, presets reachable through `PRESETS`), internal-sounding names
+  (`NO_JOINT_DRIFT_DIFFUSION_SCALING`, `ManifoldPer`) and confusing pairs (`SHAMPOO` / `SHAMPOO2`, `derive` /
+  `derive_for`).
 
 ## 2026-11-25 — Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses
 
