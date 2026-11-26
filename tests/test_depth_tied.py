@@ -1092,10 +1092,9 @@ def _tied_source_stack(order: str) -> Graph:
     return g
 
 
-@pytest.mark.parametrize("order, optimizer, refused", [
-    ("before", "ADAM", False), ("before", "SGD", True), ("after", "ADAM", False), ("after", "SGD", True),
-    ("matrix", "SHAMPOO2", False), ("matrix", "SGD", True)])
-def test_a_depth_tied_source_is_decided_by_its_steps_gradient_degree(order, optimizer, refused):
+@pytest.mark.parametrize("order, optimizer", [("before", "ADAM"), ("before", "SGD"), ("after", "ADAM"), ("after", "SGD"),
+                                              ("matrix", "SHAMPOO2"), ("matrix", "SGD")])
+def test_a_depth_tied_source_is_decided_by_its_steps_gradient_degree(order, optimizer):
     """A source shared across depth sums every layer's contributions S into its update, of gradient degree e: the part
     it builds over the layers is ~ S^(e+1) ~ L^((e+1)/2), at most the CLT sum's for e <= 0 (Adam's 0, SHAMPOO2's -1
     on a matrix: stated on s with the degree), coherent for SGD's 1 (s not derived), whichever side of s it sits."""
@@ -1105,7 +1104,8 @@ def test_a_depth_tied_source_is_decided_by_its_steps_gradient_degree(order, opti
     g, opt = _tied_source_stack(order), getattr(calculus, optimizer)
     source = "A" if order == "matrix" else "a"
     degree = opt.homogeneity_for(g.params[source], param_geometry(g)[source]).gradient
-    assert degree == {"ADAM": 0, "SHAMPOO2": -1, "SGD": 1}[optimizer]
+    assert degree == {"ADAM": 0, "SHAMPOO2": -1, "SGD": 1}[optimizer]      # the cases cover e = 0, e < 0, e > 0
+    refused = degree > 0
     d = derive_for(g, opt, Assumptions(gradient_scale=GradientScale.TRAINING))
     stated = [s.statement for s in d.param_stated["s"] if s.name == "depth-tied source of degree at most 0 at s"]
     unresolved = [i.params for i in d.issues if isinstance(i, NotDerived) and f"depth-tied {source} " in i]

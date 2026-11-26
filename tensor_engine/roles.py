@@ -444,7 +444,7 @@ def _contribution_mean(graph: Graph, block: Block, use: Op, means: dict[int, _Me
             xs, key=lambda x: x == WHOLE) == [ZERO_MEAN] + [WHOLE] * (len(xs) - 1):
         mean, sources = _odd_input(graph, block, next(use.inputs[i] for i, x in zip(reads, xs) if x == ZERO_MEAN),
                                    local, found)
-        return mean, sources | odd if mean == ZERO_MEAN else sources
+        return mean, (sources | odd) if mean == ZERO_MEAN else sources
     whys = [m.rest for m in (j, *xs) if m.rest not in (None, MEAN_ZERO)]
     return _Mean(False, "; ".join(dict.fromkeys(whys)) or f"{use.kind} {use.output.name}: its gradient's mean over "
                  "the blocks is not derived from its Jacobian's and its read inputs'"), frozenset()
@@ -485,10 +485,10 @@ def _same_in_every_block(op: Op, graph: Graph) -> bool:
 def _jacobian_mean(op: Op, path: list[tuple[_Mean, frozenset[str]]], means: dict[int, _Mean], graph: Graph,
                    draws: set[str]) -> tuple[_Mean, frozenset[str]]:
     """The mean over the blocks of the Jacobian from a use's output to ``op``'s, from its inputs' on the path
-    (``path``), with the draws it is odd in and the trained depth-tied factors on it: their sum carried by a factor identical in every block (an affine op
-    whose factor reads nothing of its own per block, or one reading only identical operands); mean zero, odd in it too,
-    where an affine op's factor is linear in a block's own sign-symmetric draw no other op reads (``draws``); else not
-    derived."""
+    (``path``), with the draws it is odd in and the trained depth-tied factors on it: their sum carried by a factor
+    identical in every block (an affine op whose factor reads nothing of its own per block, or one reading only
+    identical operands); mean zero, odd in it too, where an affine op's factor is linear in a block's own
+    sign-symmetric draw no other op reads (``draws``); else not derived."""
     mean = _Mean(any(m.carries for m, _ in path), _worst(m.rest for m, _ in path))
     odd = frozenset().union(*(o for _, o in path))
     p, fixed = op.param, "buffer" not in op.attrs and of(op).noise_channel(op) is None

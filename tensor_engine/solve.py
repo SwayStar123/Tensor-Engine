@@ -7296,10 +7296,10 @@ def _depth_copy_stated(c: CopySum, a: Assumptions) -> Stated:
 
 def _tied_sources_stated(graph: Graph, d: Derivation, optimizer, geometry) -> dict[str, tuple[Stated, ...]]:
     """A depth sum read as a CLT sum at the training scale whose copies are computed from a trained depth-tied
-    parameter q (`CopySum.tied`): q's update sums every layer's contributions S ~ sqrt L, so at its step's gradient
-    degree e (`Optimizer.homogeneity_for`, eps scaled with the gradient) it builds sum_l dq T_l ~ dq S ~ S^(e+1) ~
-    L^((e+1)/2): at most the CLT sum's sqrt L for e <= 0 (stated), above it otherwise, and of no one degree on a
-    manifold (that sum's size is not derived: `NotDerived` on its parameter)."""
+    parameter q (`CopySum.tied`): q's update eta S^e, S its gradient summed over the layers (~ sqrt L) and e its step's
+    gradient degree (`Optimizer.homogeneity_for`), builds sum_l dq T_l ~ eta S^(e+1) ~ L^((e+1)/2) at an eta not
+    growing with depth: at most the CLT sum for e <= 0 (stated), above it otherwise or with no one degree (not
+    derived)."""
     if d.assumptions.gradient_scale != GradientScale.TRAINING:
         return {}
     result: dict[str, tuple[Stated, ...]] = {}
@@ -7312,14 +7312,15 @@ def _tied_sources_stated(graph: Graph, d: Derivation, optimizer, geometry) -> di
         if above:
             d.issues.append(NotDerived(
                 f"unresolved: {name}'s depth sum at {c.site}: the depth-tied {', '.join(above)} it is computed from "
-                "steps at a gradient degree above 0 (or of none), so its update builds a part above the CLT sum's "
-                "order over the layers (premise: a depth-tied source's step of gradient degree at most 0)", (name,)))
+                "steps at a gradient degree above 0, or at none (a manifold step or a non-homogeneous update), so its "
+                "update's part over the layers is not shown at most the CLT sum's (premise: a depth-tied source's "
+                "step of gradient degree at most 0)", (name,)))
         else:
             result[name] = result.get(name, ()) + (Stated(
                 f"depth-tied source of degree at most 0 at {c.site}", ", ".join(
                     f"{q} (gradient degree {h.gradient})" for q, h in degrees.items())
-                + ", shared across depth, step at a gradient degree e <= 0: the part their update builds over the "
-                "layers, ~ L^((e+1)/2), is at most the CLT sum's order (sqrt L)"),)
+                + ": its update's part over the layers is at most the CLT sum's (sqrt L), given its lr does not grow "
+                "with depth and its own gradient sums the layers' as a CLT sum"),)
     return result
 
 
