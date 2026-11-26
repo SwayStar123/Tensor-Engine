@@ -1,0 +1,98 @@
+038e4b1da78ee4cc2592be1de17348abac343838
+Thu Nov 26 15:34:56 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [2984 items]
+
+.....................................x.................................. [  2%]
+........................................................................ [  4%]
+........................................................................ [  7%]
+..........F............................................................. [  9%]
+........................................................................ [ 12%]
+........................................................................ [ 14%]
+........................................................................ [ 16%]
+........................................................................ [ 19%]
+........................................................................ [ 21%]
+........................................................................ [ 24%]
+........................................................................ [ 26%]
+........................................................................ [ 28%]
+........................................................................ [ 31%]
+........................................................................ [ 33%]
+........................................................................ [ 36%]
+........................................................................ [ 38%]
+........................................................................ [ 41%]
+........................................................................ [ 43%]
+........................................................................ [ 45%]
+........................................................................ [ 48%]
+........................................................................ [ 50%]
+........................................................................ [ 53%]
+........................................................................ [ 55%]
+........................................................................ [ 57%]
+........................................................................ [ 60%]
+........................................................................ [ 62%]
+........................................................................ [ 65%]
+........................................................................ [ 67%]
+........................................................................ [ 69%]
+........................................................................ [ 72%]
+........................................................................ [ 74%]
+........................................................................ [ 77%]
+........................................................................ [ 79%]
+........................................................................ [ 82%]
+........................................................................ [ 84%]
+........................................................................ [ 86%]
+........................................................................ [ 89%]
+........................................................................ [ 91%]
+........................................................................ [ 94%]
+........................................................................ [ 96%]
+........................................................................ [ 98%]
+................................                                         [100%]
+=================================== FAILURES ===================================
+_____________ test_every_test_file_has_a_positive_recorded_weight ______________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_every_test_file_has_a_positive_recorded_weight():
+        """Else `--shard` and `--dist loadfile` balance it at a guess: record its times (`--write-file-times`)."""
+        times = json.loads(FILE_TIMES.read_text())
+        unweighed = sorted(file for file in suite_files() if not math.fsum(times.get(file, {}).values()) > 0)
+>       assert unweighed == [], f"no recorded weight: {unweighed}"
+E       AssertionError: no recorded weight: ['tests/test_frontend_postnorm.py', 'tests/test_identity_streams.py', 'tests/test_roundoff.py', 'tests/test_stream_map.py', 'tests/test_stream_map_decay.py', 'tests/test_stream_map_premises.py']
+E       assert ['tests/test_..._premises.py'] == []
+E         
+E         Left contains 6 more items, first extra item: 'tests/test_frontend_postnorm.py'
+E         Use -v to get more diff
+
+tests/test_shard.py:135: AssertionError
+=============================== warnings summary ===============================
+tests/test_first_step_mhc.py::test_a_sinkhorn_mixing_of_copies_matches_the_executed_step[adam]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 15 durations =============================
+168.00s setup    tests/test_claims_positivity.py::test_attains_has_no_stale_entries
+93.29s call     tests/test_first_step_mhc.py::test_one_stream_hands_its_values_the_output_gradient_s_share[adam-multi_stream_1]
+92.49s call     tests/test_rule_memo.py::test_the_representative_optimizers_cover_every_exported_optimizers_rule_branches
+88.46s call     tests/test_first_step_mhc.py::test_one_stream_hands_its_values_the_output_gradient_s_share[adam-hyper_1]
+83.02s call     tests/test_first_step_mhc.py::test_one_stream_hands_its_values_the_output_gradient_s_share[sgd-multi_stream_1]
+81.02s call     tests/test_first_step_mhc.py::test_one_stream_hands_its_values_the_output_gradient_s_share[sgd-hyper_1]
+61.97s call     tests/test_claims_no_rank.py::test_mlp_sgd_step_degree_three_averages_with_zero_loss_derivative
+53.15s call     tests/test_shard.py::test_the_shard_option_collects_what_select_shard_selects[selection0]
+49.05s call     tests/test_stream_sweeps.py::test_a_real_graph_s_streams_are_derived_to_diverge
+45.61s call     tests/test_programs_stein_k4.py::test_k4_executed_program_matches_both_limits
+45.13s call     tests/test_first_step_mhc.py::test_a_vocabulary_of_two_no_longer_crashes_the_latent_reading
+23.83s call     tests/test_bounds_rank.py::test_a_routed_members_first_step_count_leaves_its_rows_undetermined
+19.63s call     tests/test_rule_memo.py::test_the_built_parts_sweep_memo_is_exercised_and_transparent[sgd]
+18.84s call     tests/test_claims_no_rank.py::test_spiky_direction_zdot_term_has_bounded_fourth_moment
+18.10s call     tests/test_rule_memo.py::test_the_built_parts_sweep_memo_is_not_replayed_while_regimes_are_read
+=========================== short test summary info ============================
+FAILED tests/test_shard.py::test_every_test_file_has_a_positive_recorded_weight
+======= 1 failed, 2982 passed, 1 xfailed, 1 warning in 623.07s (0:10:23) =======
+EXIT=1
+Thu Nov 26 15:46:02 UTC 2026
