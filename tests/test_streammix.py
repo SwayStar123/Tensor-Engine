@@ -356,7 +356,7 @@ def test_exact_sinkhorn_backward_is_the_identity_on_the_weighted_gauge_complemen
 def test_sinkhorn_column_defect_passes_each_balanced_mode_at_eps_times_its_rate():
     """At a doubly stochastic input P = J/3 + s u v^T the column sums' logit gradient along a right singular mode is
     eps (s^2 + eps)^(K-1) up to K-fixed constants, for eps across the crossover eps ~ s^2 = 9e-4; along the zero mode
-    it is eps^K (gpt-6.2-astra's mode law; `SINKHORN_STEP_DERIVATIVE.unattained`). The bound 4 on the ratio's spread
+    it is eps^K (the mode law; `SINKHORN_STEP_DERIVATIVE.unattained`). The bound 4 on the ratio's spread
     over eps: the executed op gives 2.03, 2.50, 3.24 at K = 2, 3, 4 (deterministic), while the eps-only and eps^K
     readings spread by at least 54 and 180, which the test also requires."""
     n, s = 3, 0.03
