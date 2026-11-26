@@ -328,8 +328,6 @@ MISSES: tuple[Miss, ...] = (
            "W_in's shifted gradient stays within the allowance and margin"),
           (("depth_read", "delta", -1), "zero checked exponent shifts under -1/2",
            "the derivation changes its own-change exponents, which the case does not check"),
-          (("sink_softmax", "param_activation", -1), "no detection at 44 seeds; about 55 needed",
-           "the shifted parameter-gradient exponent stays within the allowance and margin"),
           (("sinkhorn", "delta", 1), "no detection under +1/2; W_logits forward still matches",
            "the raised change rule re-derives a self-consistent init"))),
     Miss("sequence beta half read", "attn / W_v out", "-0.21 vs the engine's flat 0 (slack 0.1)",

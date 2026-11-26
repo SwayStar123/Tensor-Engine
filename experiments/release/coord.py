@@ -30,7 +30,7 @@ from tensor_engine.claims import SPENT_LEVEL
 from tensor_engine.errors import ScaleTooComplex, UnsupportedMeasurementError
 from tensor_engine.frontend import canonical_graph
 from tensor_engine.solve import Unsettled
-from tensor_engine.validate import (STACK_RATIOS, Check, HeldSelection, _change,
+from tensor_engine.validate import (STACK_RATIOS, Check, Executed, HeldSelection, _change,
                                     _ModuleRecorder, _node_positions, _recorded_values, _rms,
                                     _structural_position, compare, gate, held_reading, n_tests)
 
@@ -1152,9 +1152,9 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
             comparable.append((quantity, name))
     data = {ratio: {key: rms[width][key] for key in comparable} for ratio, width in zip(ratios, widths)}
     checks = {(check.quantity, check.name): check
-              for check in compare(derivation.graph, derivation, "width", ratios, data, step=steps,
-                                   first_step=ADAM if steps == 1 else None,     # AdamW, as `measure` runs
-                                   varying=frozenset())     # width at a fixed depth: no pooled copy count varies
+              for check in compare(derivation.graph, derivation, "width", ratios, data, executed=Executed(
+                  tuple(np.log(np.array(ratios, dtype=float))), ADAM if steps == 1 else None,  # AdamW, as `measure` runs
+                  steps=steps))     # width at a fixed depth: no pooled copy count varies
               } if comparable else {}
     rows = []
     for key in keys:

@@ -37,7 +37,7 @@ from tensor_engine.primitives.keymask import keymask, objective
 # subleading 1/sqrt(n) terms bend the fitted slope.
 MODULE_SIZES = 0.4
 # Seeds giving every check of these runs k se within MODULE_SIZES (`validate.off`'s power rule).
-MODULE_SEEDS = 10
+MODULE_SEEDS = powered_seeds(9)     # the subtracting MLP's damped mid.weight at 8
 # Growing features read out linearly: the outputs' sum, a unit loss gradient per entry (a cross-entropy over them is
 # classes^-1/2 per entry, `assumptions.UNIT_LOSS_GRADIENT`)
 READOUT = Objective("value", "sum", "mean", "mean")
@@ -551,7 +551,7 @@ def test_a_class_probe_that_moves_nothing_reads_exactly_zero(monkeypatch):
     found, probed = [], validate._class_changes
     monkeypatch.setattr(EngineOptimizer, "step", lambda self: None)
     monkeypatch.setattr(validate, "_class_changes", lambda *a: found.append(probed(*a)) or found[-1])
-    with pytest.raises(ValueError, match="unexpected zero RMS"):
+    with pytest.raises(ValueError, match=r"damped statistics measured for \[\]"):     # a step that adds no eps
         _conformance(SharedHeadsAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=2)
     assert found and all(value == 0 for changes, _ in found for value in changes.values())
 
@@ -577,7 +577,7 @@ BIASED_INTERNALS = {"up.weight": ("up", UNBIASED), "norm.weight": ("norm", UNBIA
 
 
 def test_the_pre_bias_tensors_of_biased_ops_are_measured_by_a_reference_path_and_conform():
-    traced, result = _conformance(BiasedMLP, EXAMPLE, {"x": "BF"}, seeds=12)    # at 8 two param checks are underpowered
+    traced, result = _conformance(BiasedMLP, EXAMPLE, {"x": "BF"}, seeds=powered_seeds(17))  # norm.weight's damped row
     assert traced.internal_nodes == BIASED_INTERNALS
     _assert_internals_measured_and_conform(traced, result, list(BIASED_INTERNALS))
     assert expected_quantities(traced.graph) <= measured(result["width"])
@@ -1294,8 +1294,8 @@ def test_user_module_conformance_covers_grouped_convolution(groups):
     traced = trace(GroupedConv, example, (8, 16), {"x": "BCHW"}, objective=READOUT)
     derivation = derive(traced.graph)
     checks = module_conformance(GroupedConv, example, traced, derivation,
-                                parameterize(derivation, ADAM), ADAM, seeds=MODULE_SEEDS)
-    assert expected_quantities(traced.graph) <= measured(checks["width"])
+                                parameterize(derivation, ADAM), ADAM, seeds=powered_seeds(17))   # 17 needed at 12
+    assert expected_quantities(traced.graph) <= measured(checks["width"])     # (the depthwise kernel's damped row)
     assert off(checks["width"], MODULE_SIZES) == []
 
 
@@ -1462,7 +1462,7 @@ def _prenorm_case():
 def test_module_conformance_measures_a_pre_norm_stack_along_depth_from_two_blocks():
     traced, derivation, rules = _prenorm_case()
     checks = module_conformance(PreNormStack, PRENORM_EXAMPLE, traced, derivation, rules, ADAM,
-                                ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(9))    # the norm gain's pooled rows
+                                ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(10))    # a gain's damped row
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], MODULE_SIZES) == []
 

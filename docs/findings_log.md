@@ -113,6 +113,24 @@ The five unowned archfuzz buckets on train v44, over three referee seeds each:
 - Open (strict xfails, one per row): first-step change rows whose own-update and propagated terms cross at fixed
   counts (O23), and a readout's first-step change behind a zero-init branch (O22). Their exponents hold
   asymptotically. The readout's gradient conforms at the referee's init gradient scale.
+## 2026-11-24 — eps is checked against the statistic it is added to
+
+Every eps use passes through `damped.consumed` with its operand (sqrt(V), g^2, ||M||_F, a Gram's eigenvalues, the
+rotated sqrt(v), line norms); conformance fits the limiting unit's self-weighted mean against the eps exponent
+(`tests/test_damped.py`). On the MLP under Adam, Adafactor, AdEMAMix, Muon, Shampoo, SOAP and NorMuon, 8 held-out seed
+sets per family at steps 1 and 3 stay within the production gate's binomial bound, and an eps planted n^(1/2) per
+degree too large or too small fails exactly the parameters it moves. Found:
+- SOAP past step one: v sums gradients its eigenbasis was not formed from, and its statistic falls to Adam's dense
+  reading (W_h1 n^-1, eps n^0): undetermined under `eigenbasis_diagonal_gradient`.
+- AdaMuon: the transformer's matrices (`SIGN_TERM_COUNT`) and the unembedding, whose fans (width, vocab 512) meet at
+  16x the base width (`FULL_RANK_GRADIENT`): undetermined over 32-256.
+- Wave 7's N1, N2 and N3 (with #442's fixes) and their controls pass their damped rows (`tests/wave7_cases.py`).
+- Along depth (1-16x / 32x base): the AttnRes queries' earliest live block falls L^-1 below the representative
+  block (L^-2.0 against L^-1.0), the law `QUERY_UPDATE` states; eps is now sized there (`Primitive.layer_spread`).
+  hyper_residual's `W_res`, `S_res` settle to L^-2.0 on a gradient the derivation only bounds above: undetermined.
+  Their layer 0 sits at roundoff in float32 and shrinks 1e5-1e17x in float64: exact cancellations of identical copies.
+- Variance: the experts' damped slopes correlate 0.2-0.4 with their parameter or tensor gradient slopes (one member
+  against a pool), so neither is a control worth its cost; the seed counts stay at the power rule's.
 ## 2026-11-25 — Derived Monte Carlo bands: many hand tolerances were over-confident, some hid engine approximations
 
 Every Monte Carlo tolerance in the tests is now z(level, Bonferroni) x the statistic's standard error at the test's

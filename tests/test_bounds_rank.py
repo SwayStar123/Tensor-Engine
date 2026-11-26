@@ -192,7 +192,7 @@ def test_full_rank_post_moment_needs_no_rank_one_control(path, full_rank_post_mo
         _, _, data, executed = measure(graph, optimizer, "width", (1, 2, 4), base, {}, **options)
         assert executed.first_step is optimizer
         for values in data.values():
-            assert set(values) == expected_quantities(graph, first_step=True)
+            assert {key for key in values if key[0] != "damped"} == expected_quantities(graph, first_step=True)
             assert all(np.isfinite(samples).all() for samples in values.values())
     else:
         checks = conformance(graph, optimizer, "width", (1, 2, 4), base, {}, **options)
@@ -862,8 +862,7 @@ def test_a_tied_parameters_measured_change_matches_its_limit_rank(layers, tokens
                                            seq=tokens, seeds=2, seed_offset=2 * seed_set, derivation=d,
                                            edit_rules=edit)
         rows = {ratio: {("delta", "W"): row[("delta", "W")]} for ratio, row in data.items()}
-        (check,) = compare(d.graph, d, "width", ratios, rows, rules, step=1, first_step=executed.first_step,
-                           varying=executed.varying)
+        (check,) = compare(d.graph, d, "width", ratios, rows, rules, executed=replace(executed, optimizer=None))
         return check.error
 
     assert fresh(lambda k: delta_error(seed_set=k), 0.0, None).conforms(0.0)         # the slope's seed-set band

@@ -74,7 +74,7 @@ from tensor_engine.rulelang import semantics
 from tensor_engine import solve
 from tensor_engine.solve import evaluate, evaluate_resolved
 from tensor_engine.validate import (SMALL_SIZES, Check, compare, expected_quantities, gate, held_reading, measure,
-                                     powered_seeds)
+                                     measured, powered_seeds)
 from tests import bands
 from tests import references as ref
 from tests import slope_null
@@ -2445,16 +2445,14 @@ def _measured(graph, optimizer, axis: str, ratios, base: dict, *, seeds: int, ba
     [seeds]}})."""
     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, {}, batch=batch, seq=seq, seeds=seeds,
                                        assumptions=assumptions)
-    checks = compare(d.graph, d, axis, ratios, data, rules, step=1, first_step=executed.first_step,
-                     varying=executed.varying)
+    checks = compare(d.graph, d, axis, ratios, data, rules, executed=executed)
     return d, data, {(c.quantity, c.name): c for c in checks}
 
 
 def _row(graph, derivation, axis: str, ratios, data, key):
     """``key``'s check against another derivation of the same graph, on the same measurement (every one here runs
     batch x positions > 1 uses: not a first one-use step; one layer, so no pooled copies vary: the paired reading)."""
-    (check,) = compare(graph, derivation, axis, ratios, {r: {key: data[r][key]} for r in ratios}, step=1,
-                       first_step=None, varying=frozenset())
+    (check,) = compare(graph, derivation, axis, ratios, {r: {key: data[r][key]} for r in ratios})
     return check
 
 
@@ -2555,7 +2553,7 @@ def test_granularity_conformance():
     graph = moe_block("sqrt_softplus", shared_act="softplus")
     ratios = (1, 2, 4, 8, 16, 32)
     d, data, checks = _measured(graph, ADAM, "granularity", seeds=12, **{**GRANULARITY, "ratios": ratios})
-    assert set(checks) == expected_quantities(graph, first_step=True)
+    assert measured(list(checks.values())) == expected_quantities(graph, first_step=True)
     rows = [c for key, c in checks.items() if c.quantity in ("forward", "delta") and key not in TWO_GAP]
     assert [str(c) for c in rows if not _holds(c, d, "granularity", ratios, data)] == []
     assert gate([c for c in checks.values() if c.quantity in ("grad", "param")], SMALL_SIZES) == ([], [])
@@ -2625,7 +2623,8 @@ def _product_counts(graph, base: dict, base_lr: float, seeds: int, ratios, monke
     position and member), which makes the terms uncorrelated with mean zero and keeps their sizes."""
     calls = []
     with monkeypatch.context() as patch:
-        # the measured passes only: the class probes' (`validate._class_changes`) run while ``probing`` is set
+        # the measured passes only: the class probes' (`validate._class_changes`) run while ``probing`` is set, and a
+        # seed's float64 rerun of a unit at roundoff (`validate.resolved_roundoff`) is not
         probing, real = [False], validate._class_changes
 
         def probed(*args):
@@ -2635,7 +2634,8 @@ def _product_counts(graph, base: dict, base_lr: float, seeds: int, ratios, monke
             finally:
                 probing[0] = False
         patch.setattr(validate, "_class_changes", probed)
-        _watch_routes(patch, lambda call: None if probing[0] else calls.append(_route_snapshot(call)))
+        _watch_routes(patch, lambda call: None if probing[0] or call[0].dtype == torch.float64
+                      else calls.append(_route_snapshot(call)))
         d, _, _, _ = measure(graph, ADAM, "granularity", ratios, base, {}, seeds=seeds, base_lr=base_lr,
                              assumptions=INIT, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"])
     assert len(calls) == 2 * len(ratios) * seeds       # per seed: the passes before and after the step
@@ -3321,7 +3321,7 @@ def test_granularity_conformance_muon():
     graph = moe_block("sqrt_softplus", shared_act="softplus")
     seeds = MUON_GRANULARITY_SEEDS
     d, _, checks = _measured(graph, MUON, "granularity", seeds=seeds, **GRANULARITY)
-    assert set(checks) == expected_quantities(graph, first_step=True)
+    assert measured(list(checks.values())) == expected_quantities(graph, first_step=True)
     # the displacements and own changes whose first step's crossovers (`step_one_rank`: the routed share of the uses
     # meets the read fan-in) the ratios cross
     unread = first_step_crossed(d, MUON, "granularity", GRANULARITY["ratios"])

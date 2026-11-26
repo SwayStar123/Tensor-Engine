@@ -52,6 +52,7 @@ from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS,
                      ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
                      WEIGHT_DECAY_EQUILIBRIUM)
+from .damped import consumed, reused
 from .errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import ONE, Mono, Scale, frac, is_mono, mono_min, ray_label, witness
 from .grades import Expression, Formed, Grade, Homogeneity, Norm, State
@@ -287,6 +288,10 @@ class Optimizer:
         """Whether the step has an eps (damping its size or, normalised, only its direction), read off its transform:
         `eps` reads the fans, which a lookup-only step may refuse ray by ray (`ParamGeometry.read_fan_in`)."""
         return False
+
+    def eps_crossovers(self, param, geometry: ParamGeometry) -> tuple[Crossover, ...]:
+        """Where the reading its eps is sized on holds only past a size (`Transform.eps_crossovers`): none."""
+        return ()
 
     def weight_decay(self, r: ParamResult, lr: Mono, radius: str = "update") -> Mono | None:
         """PyTorch-coupled decay whose equilibrium weight norm is the weight's scale (claim
@@ -615,6 +620,12 @@ class Transform:
         raise NotImplementedError(f"transform {self}: no grade record")
 
     @property
+    def shifted_quantities(self) -> tuple[Expression, ...]:
+        """What its step adds eps to without that eps damping it (an eigendecomposition eps shifts but does not
+        rotate): each use recorded (`damped.consumed`), none gated."""
+        return ()
+
+    @property
     def damping(self) -> tuple[Expression, ...] | None:
         """The quantities of `damped_quantities`."""
         return None if self.damped_quantities is None else tuple(q for q, _ in self.damped_quantities)
@@ -670,6 +681,14 @@ class Transform:
 
     def eps(self, g: Mono, fi: Mono, fo: Mono) -> Mono | None:
         return None
+
+    def eps_crossovers(self, tensor: str, geometry: ParamGeometry) -> tuple[Crossover, ...]:
+        """Where the reading its eps is sized on (`eps`) holds only past a size, at parameter ``tensor``: none."""
+        return ()
+
+    def entry_crossovers(self, tensor: str, geometry: ParamGeometry) -> tuple[Crossover, ...]:
+        """Where its step's entry exponent (`entry`) holds only past a size: none."""
+        return ()
 
     def below_damping_degree(self) -> int | None:
         """Gradient homogeneity where this transform's damping dominates; None when undamped."""
@@ -897,6 +916,7 @@ class Wrapper(Transform):
     second_moment_sized = _inner("second_moment_sized")
     output = _inner("output")
     damped_quantities = _inner("damped_quantities")
+    shifted_quantities = _inner("shifted_quantities")
     centred_response = _inner("centred_response")
     structure = _inner("structure")
     cap = _inner("cap")
@@ -912,6 +932,7 @@ class Wrapper(Transform):
 
     entry = _inner_hook("entry")
     eps = _inner_hook("eps")
+    eps_crossovers = _inner_hook("eps_crossovers")
     below_damping_degree = _inner_hook("below_damping_degree")
     stored_rows = _inner_hook("stored_rows")
     second_moment_statistics = _inner_hook("second_moment_statistics")
@@ -1203,15 +1224,18 @@ class SecondMoment(Choice):
         else:
             state["v"] = torch.zeros_like(self.mean(g))
 
-    def update(self, g, state: dict, b2: float, eps: float | None):
-        """Update the statistics with g (``eps``: added to g^2 first, else None); return the uncorrected V, broadcastable
-        to g."""
+    def update(self, g, state: dict, b2: float, eps: Callable | None):
+        """Update the statistics with g (``eps``: given the operand it is added to, or a thunk for it, the eps added to
+        g^2 first, else None); return the uncorrected V, broadcastable to g."""
         import torch
 
         if self is SecondMoment.ENTRY:
             state["v"].mul_(b2).addcmul_(g, g, value=1 - b2)
-            return state["v"] if eps is None else state["v"].add_(eps * (1 - b2))
-        square = g * g if eps is None else g * g + eps
+            # v + (1 - b2) eps is eps added to this step's g^2 before the average: eps is compared with g^2
+            return state["v"] if eps is None else state["v"].add_(eps(lambda: g * g) * (1 - b2))
+        square = g * g
+        if eps is not None:
+            square = square + eps(square)
         if self is SecondMoment.FACTORED:
             state["r"].mul_(b2).add_(square.sum(1), alpha=1 - b2)
             state["c"].mul_(b2).add_(square.sum(0), alpha=1 - b2)
@@ -1490,11 +1514,14 @@ class Elementwise(Transform):
         if "m" not in state:
             self._new_state(g, state)
         state["m"].mul_(b1).add_(g, alpha=1 - b1)
-        v = self.moment.update(g, state, b2, eps if self.power == 2 else None)
+        on_square = (lambda operand: consumed(eps, self._estimate, operand, rows=True)) if self.power == 2 else None
+        v = self.moment.update(g, state, b2, on_square)
         m_correction = _bias_correction(state, "m", b1)
         v_correction = _bias_correction(state, "v", b2)
         root = (v / v_correction).sqrt()
-        return state["m"] / m_correction, root + eps if self.power == 1 else root
+        if self.power == 2:
+            return state["m"] / m_correction, root
+        return state["m"] / m_correction, root + consumed(eps, self.divisor, root, rows=True)
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
         import torch
@@ -2369,7 +2396,11 @@ class Orthogonal(Transform):
         return Elementwise(memory_class=self.memory_class)
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
-        return self.orthogonaliser(self.filtered(g, state, betas), eps=eps)
+        return self.orthogonalise(self.filtered(g, state, betas), eps)
+
+    def orthogonalise(self, m, eps):
+        """The orthogonaliser's step on the filtered ``m``, its eps consumed on ``_norm`` (`damped.consumed`)."""
+        return self.orthogonaliser(m, eps=eps, quantity=self._norm)
 
     @property
     def monotonicity(self):
@@ -2625,9 +2656,12 @@ class Kronecker(Transform):
         return dataclasses.replace(self, e_left=self.e_right, e_right=self.e_left, block=_swapped(self.block))
 
     @staticmethod
-    def inverse_root(stat, power: float, eps: float):
+    def inverse_root(stat, power: float, eps: float, quantity=None):
+        """(stat + eps I)^-power, eps also the eigenvalues' floor: one use of eps on ``quantity``
+        (`damped.consumed`)."""
         import torch
 
+        eps = consumed(eps, quantity, stat, spectrum=True)
         eye = torch.eye(stat.shape[0], device=stat.device, dtype=stat.dtype)
         vals, vecs = torch.linalg.eigh(stat + eps * eye)
         return (vecs * vals.clamp_min(eps).pow(-power)) @ vecs.T
@@ -2647,9 +2681,15 @@ class Kronecker(Transform):
         stat_correction = _bias_correction(state, "stat", b2)
         m_correction = _bias_correction(state, "m", b1)
         working = working_dtype(self.formed, g.dtype)
+        left, right = self._grams
         if (t - 1) % self.every == 0:
-            state["PL"] = self.inverse_root((state["L"] / stat_correction).to(working), float(self.e_left), eps)  # boundary: float — executed inverse roots
-            state["PR"] = self.inverse_root((state["R"] / stat_correction).to(working), float(self.e_right), eps)  # boundary: float — executed inverse roots
+            state["PL"] = self.inverse_root((state["L"] / stat_correction).to(working), float(self.e_left), eps,  # boundary: float — executed inverse roots
+                                            left)
+            state["PR"] = self.inverse_root((state["R"] / stat_correction).to(working), float(self.e_right), eps,  # boundary: float — executed inverse roots
+                                            right)
+        else:
+            reused(left)
+            reused(right)
         return (state["PL"] @ (state["m"] / m_correction).to(working) @ state["PR"]).to(g.dtype)
 
     def first_step(self, law, betas):
@@ -2756,6 +2796,11 @@ class Rotated(Transform):
     @functools.cached_property
     def _root(self) -> Expression:
         return State("v", Grade(second=2)) ** Fraction(1, 2)
+
+    @functools.cached_property
+    def shifted_quantities(self):
+        # L + eps I and R + eps I before eigh: eps shifts every eigenvalue alike, so it moves no eigenvector
+        return State("L", Grade(second=2)), State("R", Grade(second=2))
 
     @property
     def damped_quantities(self):
@@ -2868,6 +2913,18 @@ class Rotated(Transform):
         (out,) = ROTATED_DAMPING.exponent(grad=g, **self._sides(fi, fo))     # claims.ROTATED_DAMPING
         return out
 
+    def eps_crossovers(self, tensor, geometry):
+        """Its eps reads the gradient diagonal in its statistics' eigenbases; past step one v also sums gradients that
+        basis was not formed from, whose mass spreads over the rotated coordinates by an amount the theory does not fix
+        (up to Adam's dense reading): undetermined there (regime "past step one")."""
+        fi, fo = geometry.read_fan_in, geometry.fan_out
+        own, dense = self.eps(ONE, fi, fo), self.vectors().eps(ONE, fi, fo)
+        steps = BaseCount("accumulated_steps", "steps the rotated second moment sums", ONE, None)
+        return tuple(Crossover(tensor, "damped", axis, ROTATED_DAMPING.name, "alternatives", own.get(axis),
+                               dense.get(axis), (steps,), None, 1, None, (), True, (EIGENBASIS_DIAGONAL_GRADIENT,),
+                               regime="past step one")
+                     for axis in sorted(own.axes | dense.axes) if own.get(axis) != dense.get(axis))
+
     def below_damping_degree(self):
         return 1
 
@@ -2895,18 +2952,20 @@ class Rotated(Transform):
         state["m"].mul_(b1).add_(g, alpha=1 - b1)
         _bias_correction(state, "stat", b2)
         m_correction = _bias_correction(state, "m", b1)
-        if (t - 1) % self.every == 0:
-            working = working_dtype(self.eigenbasis_formed, g.dtype)
-            left_eye = torch.eye(g.shape[0], device=g.device, dtype=working)
-            right_eye = torch.eye(g.shape[1], device=g.device, dtype=working)
-            state["QL"] = torch.linalg.eigh(state["L"].to(working) + eps * left_eye)[1].to(g.dtype)
-            state["QR"] = torch.linalg.eigh(state["R"].to(working) + eps * right_eye)[1].to(g.dtype)
+        for side, key, gram in zip(("QL", "QR"), ("L", "R"), self.shifted_quantities):
+            if (t - 1) % self.every:
+                reused(gram)
+                continue
+            stat = state[key].to(working_dtype(self.eigenbasis_formed, g.dtype))
+            eye = torch.eye(stat.shape[0], device=g.device, dtype=stat.dtype)
+            state[side] = torch.linalg.eigh(stat + consumed(eps, gram, stat, spectrum=True) * eye)[1].to(g.dtype)
         ql, qr = state["QL"], state["QR"]
         rotated = ql.T @ g @ qr
         state["v"].mul_(b2).addcmul_(rotated, rotated, value=1 - b2)
         v_correction = _bias_correction(state, "v", b2)
         m_rotated = ql.T @ (state["m"] / m_correction) @ qr
-        return ql @ (m_rotated / ((state["v"] / v_correction).sqrt() + eps)) @ qr.T
+        root = (state["v"] / v_correction).sqrt()
+        return ql @ (m_rotated / (root + consumed(eps, self._root, root))) @ qr.T     # rotated: not the stored rows
 
     def first_step(self, law, betas):
         """SOAP's first step, two-sided: the rotated gradient Q_L^T G Q_R of the first statistics is diagonal (the singular
@@ -2989,6 +3048,10 @@ class Grafted(Transform):
     def damped_quantities(self):
         parts = tuple(q for part in (self.norm, self.direction) for q in part.damped_quantities or ())
         return parts or None
+
+    @property
+    def shifted_quantities(self):
+        return self.norm.shifted_quantities + self.direction.shifted_quantities
 
     @property
     def clip_premise(self):
@@ -3373,6 +3436,9 @@ class Chain(Optimizer):
     def has_eps(self, param, geometry):
         return self._for(param, geometry).eps(ONE, param.fan_in, param.fan_out) is not None
 
+    def eps_crossovers(self, param, geometry):
+        return self._for(param, geometry).eps_crossovers(param.name, geometry)
+
     def weight_decay(self, r, lr, radius: str = "update"):
         """A weight-relative step shrinks with its weight, so no radius holds at the step's own scale: it takes the
         init reading, whose lr wd = lr^2 matches decay to the step's own growth of ||W||^2, whatever ``radius`` asks.
@@ -3705,6 +3771,9 @@ class Assignment(Optimizer):
         optimizer, manifold = self._update(param, geometry)
         inner = optimizer.has_eps(param, geometry)
         return inner if manifold is None else manifold.eps(lambda: ONE if inner else None) is not None
+
+    def eps_crossovers(self, param, geometry):
+        return self._update(param, geometry)[0].eps_crossovers(param, geometry)
 
     def records_for(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)

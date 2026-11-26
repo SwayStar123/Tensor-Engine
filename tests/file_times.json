@@ -540,6 +540,9 @@
  "tests/test_crossovers.py": {
   "fast": 44.4
  },
+ "tests/test_damped.py": {
+  "fast": 122.0
+ },
  "tests/test_damping.py": {
   "fast": 25.6
  },
@@ -659,6 +662,12 @@
  },
  "tests/test_embedding_max_norm.py": {
   "fast": 2.7
+ },
+ "tests/test_entrywise_cones.py": {
+  "fast": 9.0
+ },
+ "tests/test_eps_cancelling_paths.py": {
+  "fast": 6.0
  },
  "tests/test_entrywise_cones.py": {
   "fast": 9.0
@@ -1881,6 +1890,9 @@
  },
  "tests/test_unit_traced.py": {
   "fast": 9.3
+ },
+ "tests/test_unread_positions.py": {
+  "fast": 8.0
  },
  "tests/test_unread_positions.py": {
   "fast": 8.0

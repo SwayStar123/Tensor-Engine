@@ -236,7 +236,9 @@ trained regime is unchecked), never passed.
 
 `ratios` are ratios of the trace's base size. A stack is measured from 2 blocks (from base depth 1,
 `ratios={"depth": (2, 4, 8)}`; other axes then run at its smallest size); fused SDPA internals are measured on a
-reference path checked equal to the op, and top-k selections are held over the step.
+reference path checked equal to the op, and top-k selections are held over the step. Each eps parameter also gets a
+`damped` row: the slope of what its executed step adds eps to (recorded by the operation that adds it; the limiting
+unit's: layer, member or row slice) against its eps exponent, two-sided where eps is sized on a reading the run makes.
 `validate.SMALL_SIZES` is a stated finite-size allowance for these small sizes, not derived.
 
 `scale` gives the absolute target value of every scaling axis used by the rules; ratios are computed against recorded

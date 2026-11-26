@@ -197,6 +197,7 @@ def test_stream_memo_accounts_for_solver_context():
         "claims.core._REGIMES": "`rule_memo._live` bypasses backward regimes. `Logs` handles change regimes.",
         "claims.core._SHIFT": "`rule_memo._live` bypasses active claim shifts.",
         "claims.core._USED": "The solver reads no claims. `Logs` forwards recorded claim uses.",
+        "damped._SINK": "The solver executes no optimizer step: nothing records a damped quantity.",
         "exchange.exchange_orders": "Alias of `solve.exchange_orders`, used for exchange re-derivations.",
         "exponents._BUDGET": "`scale_context_key` keys the monomial budget.",
         "exponents._EXACT": "`scale_context_key` keys exact arithmetic mode.",

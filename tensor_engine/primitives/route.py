@@ -699,8 +699,8 @@ class Route(Primitive):
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase, powered_seeds
-        kwargs = (("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", powered_seeds(16)),
-                  ("gradient_scale", "init"))   # 16 seeds needed: W_router's parameter gradient along experts
+        kwargs = (("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", powered_seeds(56)),
+                  ("gradient_scale", "init"))   # 56 seeds needed: the experts' damped rows under Muon
 
         def graph():
             return moe_block("sqrt_softplus", shared_act="softplus")
@@ -981,7 +981,7 @@ def moe_deviations(graph, kwargs: dict):
     from ..validate import Deviation
     from .depth_read import final_gain_mean
     return (Deviation("delta", "routed", "lower", ROUTED_POSITIONS, axis="experts", cap=ROUTED_POSITIONS_CAP),
-            final_gain_mean(graph, ADAM, kwargs))
+            *final_gain_mean(graph, ADAM, kwargs))
 
 
 def moe_block(router: str = "sigmoid", shared_act: str | None = "silu", normalize: bool = True,

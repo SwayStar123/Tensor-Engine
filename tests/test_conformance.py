@@ -72,7 +72,10 @@ GRAPH_SIZES = 0.15          # widths 32-128, 6 nodes, MLP_SIZES' value; calibrat
 # GAT's max, delta gelu, is -0.154 / -0.111 / -0.135 se 0.02 on seeds 0 / 1000 / 2000 (+612): pooled 0.133 se 0.011,
 # below the allowance (seeds 0's 0.154 is noise about it); `Check.failure` passes up to the allowance plus k se (0.06)
 # seeds giving every check of a run k se within its allowance (`validate.off`'s power rule)
-MLP_SEEDS, TRANSFORMER_SEEDS, DEPTH_SEEDS, CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 14, 16, 12, 16, 3, 8
+MLP_SEEDS = powered_seeds(29)       # 29 needed at 14 seeds (a relative Adafactor's damped W_in, of degree 2)
+TRANSFORMER_SEEDS = powered_seeds(18)    # 18 needed at 16 seeds (the damped q / k norm gains under the uniform law)
+DEPTH_SEEDS = powered_seeds(13)     # 13 needed at 12 seeds (the damped q norm gain)
+CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 16, 3, 8
 GRAPH_SEEDS = powered_seeds(50)     # 47 needed at 24 seeds (the weakest node-map check), rounded up to 50
 GATE_SEEDS, GRAPH_ATTENTION_SEEDS = 24, validate.powered_seeds(490)     # 487 needed at 163 (GAT's `att`), rounded up
 # the transformer width run's known misses (tests/known_misses.py), open below their exponent
@@ -728,7 +731,7 @@ def test_mlp_width_exp_of_a_sub_gaussian_input():
     graph = mlp(depth=1, act="exp")
     assert _exp_premises(graph) == {subgaussian_input("h0", "exp", range_claims("exp"))}
     assert not [s for s in derive(graph).stated if s.name.startswith("bounded data")]
-    checks = conformance(graph, ADAM, "width", **{**MLP_KWARGS, "seeds": powered_seeds(16)})    # 16 needed
+    checks = conformance(graph, ADAM, "width", **{**MLP_KWARGS, "seeds": powered_seeds(27)})    # 27 needed
     assert measured(checks) == expected_quantities(graph, first_step=True)
     assert off(checks, MLP_SIZES) == []
 
@@ -834,7 +837,15 @@ WIDTH_MISSES = {"adamuon": lr_miss("own rows -0.31 .. -0.66 vs 0: the polar of S
 @pytest.mark.parametrize("opt,init_law", [
     pytest.param(opt, *law.values, marks=law.marks) for opt in WIDTH_OPTIMIZERS for law in SLOW_LAWS])
 def test_transformer_width(opt, init_law):
-    gate_rows(_transformer_width(opt, init_law), TRANSFORMER_SIZES, WIDTH_MISSES.get(opt))
+    """Every row passes but those the derivation leaves undetermined over these widths: AdaMuon's eps, sized on its
+    step's entry, which a read fixed term count fixes only past an undetermined width (`SIGN_TERM_COUNT`, at 4 uses),
+    and the full-rank entry of the unembedding only past width = vocab (`FULL_RANK_GRADIENT`'s fans meeting)."""
+    checks = _transformer_width(opt, init_law)
+    undetermined = [c for c in checks if c.undetermined is not None]
+    assert all(c.quantity == "damped" and ("sign_term_count" in c.undetermined or "full_rank_gradient"
+                                           in c.undetermined) for c in undetermined)
+    assert bool(undetermined) == (opt == "adamuon")
+    gate_rows([c for c in checks if c.undetermined is None], TRANSFORMER_SIZES, WIDTH_MISSES.get(opt))
 
 
 def test_transformer_width_head_change_is_seen():
@@ -1130,7 +1141,8 @@ def test_frontend_integer_power_conformance(power):
     traced = trace(Power, example, (32, 64), {"x": "BF"}, check=True)
     derivation = derive(traced.graph)
     checks = validate.module_conformance(Power, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                                         ratios=(1, 4, 16), seeds=24, allow_unobservable=True)
+                                         ratios=(1, 4, 16), seeds=validate.powered_seeds(25),   # head's damped row
+                                         allow_unobservable=True)
     assert {u.name for u in checks.unobservable} == {f"pow_1_power{i}" for i in range(2, power)}
     assert expected_quantities(traced.graph) - {(u.quantity, u.name) for u in checks.unobservable} \
         <= measured(checks["width"])
@@ -1208,7 +1220,7 @@ def test_attention_sequence_gradients():
     training = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", **kwargs)}
     init = {(c.quantity, c.name): c
             for c in conformance(attention_block(), ADAM, "seq", gradient_scale="init", **kwargs)}
-    assert set(training) == set(init) == expected_quantities(attention_block())
+    assert set(training) == set(init) and measured(list(training.values())) == expected_quantities(attention_block())
     coherent, independent = Bound(UPPER, "the keys' terms read coherent"), Bound(LOWER, "the keys' terms read CLT")
     bracket = [replace(c[("grad", name)], bound=bound) for name in ("W_q", "W_k", "W_v")
                for c, bound in ((training, coherent), (init, independent))]
@@ -1741,8 +1753,11 @@ def test_measure_runs_updates_through_the_selected_step(monkeypatch):
     real_optimizer, real_changes = validate.EngineOptimizer, validate._class_changes
 
     class RecordingOptimizer:
-        def __init__(self, groups):
-            self.optimizer, self.recorded = real_optimizer(groups), not probing[0]
+        def __init__(self, groups, **options):
+            self.optimizer, self.recorded = real_optimizer(groups, **options), not probing[0]
+
+        def __getattr__(self, name):        # the damped records (`validate.damped_sizes`)
+            return getattr(self.optimizer, name)
 
         def zero_grad(self):
             events.append("zero_grad")
@@ -1904,8 +1919,10 @@ def _case_checks(kind, axis, opt):
 def test_primitive_case(kind, axis, opt):
     """The run conforms: no check fails or is underpowered. The only rows without an exponent are the first
     displacements and own changes whose first step crosses a crossover inside the ratios (`first_step_crossed`), the
-    first-step rows resting on a count no one step shows (`first_step_unverified`), and the own rows whose first steps
-    refute or do not decide `FIRST_STEP_ALIGNMENT` (`validate.aligned_rows`; the undecided pinned in `UNDECIDED`)."""
+    first-step rows resting on a count no one step shows (`first_step_unverified`), the own rows whose first steps
+    refute or do not decide `FIRST_STEP_ALIGNMENT` (`validate.aligned_rows`; the undecided pinned in `UNDECIDED`), and
+    the damped rows the engine reports undetermined (an eps sized on a gradient it only bounds above, naming the
+    unattained claims, or across an eps crossover, its premise)."""
     checks, d = _case_run(kind, axis, opt)
     case = _cases()[kind]
     crossed = first_step_crossed(d, _optimizer(opt), axis, dict(case.kwargs).get("ratios", validate.DEFAULT_RATIOS))
@@ -1913,7 +1930,10 @@ def test_primitive_case(kind, axis, opt):
     unaligned = {("own", name) for name, label in labels.items() if label in ("refuted", "undecided")}
     assert {name for name, label in labels.items() if label == "undecided"} == UNDECIDED.get((kind, axis, opt), set())
     unverified = first_step_unverified(d, _optimizer(opt), case.graph())
-    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed | unverified | unaligned
+    damped = [c for c in checks if c.quantity == "damped" and c.undetermined is not None]
+    assert all("rests on the unattained `" in c.undetermined or " under [" in c.undetermined for c in damped)
+    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == \
+        crossed | unverified | unaligned | {(c.quantity, c.name) for c in damped}
     gate_rows([c for c in checks if c.undetermined is None], case.allowance, CASE_MISSES.get((kind, axis, opt)))
 
 
@@ -2065,8 +2085,8 @@ def test_an_in_block_reads_lower_bound_holds_only_on_a_measurement_pooling_its_c
     high = float(d.forward["read_attn0"].get("depth")) + 0.5
     noise = np.random.default_rng(0).standard_normal((len(ratios), 8))
     data = {r: {key: tuple(r ** high * (1 + 0.01 * noise[i]))} for i, r in enumerate(ratios)}
-    [check] = validate.compare(d.graph, d, "depth", ratios, data, step=1, first_step=None,
-                               varying=frozenset({key} if pooled else ()))
+    executed = validate.Executed(tuple(np.log(ratios)), None, True, varying=frozenset({key} if pooled else ()))
+    [check] = validate.compare(d.graph, d, "depth", ratios, data, executed=executed)
     assert (check.side == LOWER) is pooled
     assert (check.failure(0.1, 0.05) is None) is pooled
 
@@ -2086,7 +2106,7 @@ def test_an_early_reads_lower_bound_crosses_only_a_rising_slot():
 
 
 # seeds of the fast routed run: the power rule's need on route experts / Muon
-ROUTED_FAST_SEEDS = powered_seeds(16)
+ROUTED_FAST_SEEDS = powered_seeds(56)
 
 
 def test_routed_experts_run_in_the_fast_tier():
@@ -2114,7 +2134,7 @@ def test_final_gain_bend_is_the_same_under_each_case_optimizer():
             checked += 1
             for opt in case.optimizers:
                 with _deriving(_plain_derivation(case), solve):
-                    bend = final_gain_mean(case.graph(), _optimizer(opt), dict(case.kwargs)).offset
+                    bend = final_gain_mean(case.graph(), _optimizer(opt), dict(case.kwargs))[0].offset
                 assert bend == pytest.approx(dev.offset, abs=1e-9), (kind, opt)
     assert checked, "no case carries the final gain's mean"
 
@@ -2279,7 +2299,8 @@ def _unexplained(label, baseline, base_d, checks, d, allowance) -> str | None:
     entries of identically zero outputs differ, or every exponent it moved is a derived bound open on the side it
     moved to, in the baseline as well. A changed derivation moving no checked exponent is a coverage gap."""
     base = {(c.quantity, c.name): c for c in baseline}
-    moved = {(c.quantity, c.name): c for c in checks if c.engine != base[c.quantity, c.name].engine}
+    moved = {(c.quantity, c.name): c for c in checks if c.undetermined is None is base[c.quantity, c.name].undetermined
+             and c.engine != base[c.quantity, c.name].engine}
     def shape(c):
         return c.engine, c.bound, c.floor, c.undetermined
     differences = _differences(base_d, d)
@@ -2315,9 +2336,10 @@ def _mutation_verdict(kind, rule, sign, axis, allowance, baseline, measure):
         except DerivationError:
             return True, None
     assert measured(checks) == measured(base_checks)
-    # a row without an exponent in the baseline too detects nothing
-    baseline_open = {(c.quantity, c.name) for c in base_checks if c.undetermined is not None}
-    if validate.fired([c for c in checks if (c.quantity, c.name) not in baseline_open], allowance):
+    # a row the unmutated run already leaves undetermined fails either way: it detects nothing
+    open_rows = {(c.quantity, c.name) for c in base_checks if c.undetermined is not None}
+    level = validate.ERROR_RATE / validate.n_tests(checks)       # the full run's threshold, as production gates it
+    if validate.gate([c for c in checks if (c.quantity, c.name) not in open_rows], allowance, level)[0]:
         return True, None
     label = f"{kind} {rule} {sign:+d}/2"
     return False, _unexplained(label, base_checks, base_d, checks, d, allowance)

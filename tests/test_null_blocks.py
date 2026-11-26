@@ -139,12 +139,13 @@ def _graph_copies(axis: str, ratios) -> dict:
 @pytest.mark.parametrize("axis, ratios", [("depth", DEPTHS), ("width", (1, 2, 4))])
 def test_the_graph_executor_reads_varying_exactly_the_rows_whose_executed_copies_vary(axis, ratios):
     """`Executed.varying` along each axis: the rows whose copies a model stores or records change across the ratios
-    (along depth the block rows; along width none), less those read at their earliest layer only (one copy)."""
+    (along depth the block rows; along width none), less those read at their earliest layer only (one copy) and the
+    damped rows (each its limiting unit's, `validate.limiting_unit`: no pool of copies)."""
     d, counts = _graph_copies(axis, ratios)
     *_, data, executed = validate.measure(d.graph, ADAM, axis, ratios, BASE, {"stream": 2}, batch=2, seq=4, seeds=2,
                                           derivation=d)
     earliest = validate.earliest_layer(d.graph)
-    expected = {key for key in data[ratios[0]] if len(counts[key]) > 1
+    expected = {key for key in data[ratios[0]] if key[0] != "damped" and len(counts[key]) > 1
                 and not (key[0] in ("grad", "param", "update") and key[1] in earliest)}
     assert executed.varying == expected and (bool(expected) == (axis == "depth")), executed.varying ^ expected
 

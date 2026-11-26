@@ -177,7 +177,7 @@ class Grouped(MatrixUse):
             graph=grouped_block, allowance=SMALL_SIZES, axes=("width", "groups"), optimizers=("adam", "muon"),
             kwargs=kwargs,
             deviations=functools.cache(lambda: (Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width"),
-                                                final_gain_mean(grouped_block(), ADAM, dict(kwargs)))))
+                                                *final_gain_mean(grouped_block(), ADAM, dict(kwargs)))))
 
 
 GROUPED_BASE = {"vocab": 64, "d_model": 32, "heads": 4, "head_dim": 16, "merged": 64}

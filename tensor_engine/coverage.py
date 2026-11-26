@@ -25,7 +25,7 @@ from .validate import (DEPARTURE, POWER, SLOPE_ROUNDING, SMALL_SIZES, Finding, M
 # coefficient -> the quantities that read it: on a use's output (`ON_USES`) or on the parameter (the rest)
 # (the first displacement, "update", is made effective by the multiplier: the lr and multiplier cells share it)
 READS = {"init_std": ("forward", "init"), "multiplier": ("forward", "init", "own", "param", "update"),
-         "lr": ("delta", "own", "step", "signal", "update"), "eps": ("eps", "signal"),
+         "lr": ("delta", "own", "step", "signal", "update"), "eps": ("eps", "damped", "signal"),
          "weight_decay": ("decay", "signal"), "one_minus_beta1": (), "one_minus_beta2": ()}
 ON_USES = frozenset({"forward", "delta"})
 # the parameter scales a coefficient moves (`rules.ParamScales`; a step's grown part moves with it)
@@ -33,8 +33,7 @@ MOVES = {"init_std": ("sigma",), "lr": ("mu", "grown"), "multiplier": ("sigma", 
 # checks of a coefficient's execution or of the law it follows, never of its value: consistency at best
 CONSISTENCY = {
     "init": "its executed init scale is the derived one (its effect on its uses is not isolated)",
-    "eps": "the emitted eps follows the optimizer's eps law at the measured gradient (the statistic eps is added to "
-           "is not measured)",
+    "eps": "the emitted eps follows the optimizer's eps law at the measured gradient",
     "decay": "the first step's decay is within the whole step's change (the equilibrium radius the rule sizes it at "
              "is not measured)",
     "step": "its own step is within the whole step's change"}
@@ -50,6 +49,8 @@ TRAINED_UNCHECKED = ("trained regime unchecked: its checks observe the first ste
 TRAINING_READING = ("its first-step gradient is compared with the training reading, which a first step cannot "
                     "confirm")
 GRADIENT_CHECKS = frozenset({"param", "eps"})   # the checks comparing the measured gradient with a reading
+# the checks whose derived exponent is a coefficient's plus a reading: moved one for one by it
+DIRECT = {"param": "multiplier", "damped": "eps"}
 
 
 @dataclass(frozen=True)
@@ -65,6 +66,8 @@ def _outcome(check, level: float) -> Outcome:
         return Outcome.UNDETERMINED
     if check.failure(SMALL_SIZES, level) is not None:
         return Outcome.FAILED
+    if check.unmeasured is not None:        # units the run could not read: unresolved, as `gate` leaves it
+        return Outcome.UNDETERMINED
     if not isinstance(check, Finding) and check.power(DEPARTURE, level) < POWER:
         return Outcome.UNDERPOWERED
     return Outcome.BOUNDED if check.side is not None else Outcome.PASSED
@@ -115,8 +118,8 @@ class _Shifts:
         return None if m is None else engine_slope(m, self.axis, self.ratios)
 
     def moved(self, param: str, coefficient: str, quantity: str, name: str) -> dict[int, float | None]:
-        if quantity == "param":         # its derived exponent adds the rule's multiplier: one for one
-            return {1: ALTERNATIVE, -1: -ALTERNATIVE} if coefficient == "multiplier" else {1: None, -1: None}
+        if quantity in DIRECT:
+            return {1: ALTERNATIVE, -1: -ALTERNATIVE} if coefficient == DIRECT[quantity] else {1: None, -1: None}
         if coefficient not in MOVES:
             return {1: None, -1: None}
         if quantity == "update":        # mu plus terms the moved coefficient does not move (`validate.first_update`)
@@ -209,6 +212,8 @@ def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes,
         for q in ON_USES:
             if zero(q, op.output.name):
                 structural[q, op.output.name] = f"its {q} is identically zero at the first step (`onset`)"
+        if op.param is not None and zero("damped", op.param.name):
+            structural["damped", op.param.name] = "its first step is identically zero (`onset`): eps damps nothing"
     shifts = {axis: _Shifts(derivation, rules, axis, result.ratios[axis]) for axis in axes
               if result is not None and axis in result}
     out = {}

@@ -725,7 +725,7 @@ def test_adamuon_step_three_is_flat_only_below_a_width_window():
     assert max(_step_three_ratio(size) for size in (256, 1024)) <= 0.6
     assert _step_three_ratio(4096) >= 0.8
     shipped = newton_schulz.RULES[newton_schulz.Orthogonaliser.NEWTON_SCHULZ]
-    two = replace(shipped, execute=lambda g, eps: newton_schulz.orthogonalise(g, 2, eps))
+    two = replace(shipped, execute=lambda g, eps, quantity: newton_schulz.orthogonalise(g, 2, eps, quantity))
     with mock.patch.dict(newton_schulz.RULES, {newton_schulz.Orthogonaliser.NEWTON_SCHULZ: two}):
         assert _step_three_ratio(1024) / _step_three_ratio(256) == pytest.approx(2.0, rel=0.15)
 
@@ -905,7 +905,8 @@ NORMUON_AUTO = NORMUON.with_settings(rank="auto")
 
 def _momentum_checks(chain, act, **kwargs):
     """The checks at step 4 (one example, one position); the rows measured across a crossover (engine NaN) are
-    exactly the derivation's `crossed_along` at the measurement's counts (`validate.at_measurement`)."""
+    exactly the derivation's `crossed_along` at the measurement's counts (`validate.at_measurement`), and the damped
+    rows across their eps's (`Optimizer.eps_crossovers`, naming the premise)."""
     from tensor_engine.model_zoo.models import mlp as zoo_mlp
     from tensor_engine.validate import at_measurement, conformance, expected_quantities, measured
     checks = conformance(zoo_mlp(act=act), chain, "width", ratios=MOMENTUM_RATIOS, base=MOMENTUM_BASE, batch=1, seq=1,
@@ -913,7 +914,9 @@ def _momentum_checks(chain, act, **kwargs):
     assert measured(checks) == expected_quantities(zoo_mlp(act=act))
     crossed = derive_for(at_measurement(zoo_mlp(act=act), MOMENTUM_BASE, {}, batch=1, seq=1), chain).crossed_along(
         "width", MOMENTUM_RATIOS, step=4)
-    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == set(crossed)
+    undetermined = [c for c in checks if c.undetermined is not None]
+    assert {(c.quantity, c.name) for c in undetermined if c.quantity != "damped"} == set(crossed)
+    assert all(" under [" in c.undetermined for c in undetermined if c.quantity == "damped")
     return [c for c in checks if c.undetermined is None]
 
 

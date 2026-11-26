@@ -117,8 +117,7 @@ LONE = _h0(lambda i, r, v: (v[0], *(0.0,) * (len(v) - 1)) if i == 0 else v)     
 def _compared(edit=lambda data: data, measured=_mlp_measured, rules: bool = True) -> list[Check]:
     d, rendered, data, executed = measured()
     data = edit(data)
-    return compare(d.graph, d, "width", tuple(data), data, rendered if rules else None, step=1,
-                   first_step=executed.first_step, varying=executed.varying)
+    return compare(d.graph, d, "width", tuple(data), data, rendered if rules else None, executed=executed)
 
 
 def _fitted(edit=lambda data: data, measured=_mlp_measured, varying=frozenset()) -> list[Check]:
