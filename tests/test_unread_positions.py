@@ -111,7 +111,7 @@ def test_a_slice_that_may_clamp_places_only_reads_it_cannot_shift():
 @pytest.mark.parametrize("read, selector, reads, placed", [
     ("strided", slice(-7, None, 2), ALL, [SOME]),     # 1 + TOKENS = 5 < 7: the stride shifts
     ("huge", slice(None, 10 ** 12), exactly(frozenset({0})), [exactly(frozenset({0}))]),     # by index, never listed
-    ("huge", slice(None, 10 ** 12), ALL, [exactly(frozenset(range(1 + TOKENS)))]),     # clamped to the exact extent
+    ("huge", slice(None, 10 ** 12), ALL, [SOME]),     # more positions than are listed
     # the stream's extent (1 + TOKENS, at least 2) carried through the residual and its attention branch
     ("slice", slice(None, 1), ALL, [exactly(frozenset({0}))])])
 def test_a_slice_places_what_the_extent_cannot_move(read, selector, reads, placed):
@@ -228,6 +228,31 @@ def test_a_feature_part_a_slice_drops_sends_none_and_eps_reads_the_live_gradient
     assert eps is not None and abs(float(eps.get("width")) - measured) < TOLERANCE, (eps, measured)
 
 
+class FirstTokenHalves(FeatureHalves):
+    """cat([p, q], -1)[:, 0, :w].sum(-1) + w^-1 q[:, 0].sum(-1): the first token's p half alone through the concat."""
+
+    def forward(self, x):
+        p, q = self.p(x), self.q(x)
+        return torch.cat([p, q], -1)[:, 0, :self.width].sum(-1) + q[:, 0].sum(-1) / self.width
+
+
+def test_a_feature_part_dropped_at_a_read_position_sends_none():
+    """The concat output is read at one position only (no stream branch reads the others): q's part, read at no
+    feature, still sends none, so q's eps follows its live n^-1 gradient, two-sided against the measured slope."""
+    traced = trace(FirstTokenHalves, lambda m: (torch.randn(4, 5, FEATURES),), None, {"x": "BTF"},
+                   axes={"width": (32, 64)})
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    points = []
+    for width in (32, 64, 128, 256, 512):
+        for seed in range(SEEDS):
+            torch.manual_seed(seed)
+            model = FirstTokenHalves(width).double()
+            model(torch.randn(8, 5, FEATURES, dtype=torch.float64)).mean().backward()
+            points.append((width, model.q.weight.grad.square().mean().sqrt().item()))
+    eps, measured = rules["q.weight"].eps, slope(points)
+    assert eps is not None and abs(float(eps.get("width")) - measured) < TOLERANCE, (eps, measured)
+
+
 def test_a_repeated_dim_is_read_whole_not_by_one_axis():
     """A select of axis 0 of an (n, n) tensor names n on both axes: its kept part is no part of n, so the input reads n
     whole (a part keyed by the dim would narrow the other axis too)."""
@@ -271,3 +296,33 @@ def test_a_blocks_mask_keeps_the_scores_positions_and_places_no_read():
     for t in (masked, probs, out):
         assert spans[t] == spans[scores] and spans[t].sequence
     assert pulled(g, masked.producer, ALL) == [TOP]
+
+
+class PickJoined(nn.Module):
+    """Position 2 of two inputs' projections joined along the positions."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.proj = nn.Linear(FEATURES, width)
+
+    def forward(self, left, right):
+        return torch.cat((self.proj(left), self.proj(right)), dim=1)[:, 2].sum(-1)
+
+
+@pytest.mark.parametrize("lengths", [(2, 3), (5, 2)])
+def test_a_joined_index_is_placed_at_no_part_its_runtime_extents_can_move(lengths):
+    """Traced at (2, 3), position 2 is the right part's first; run at (5, 2) it is the left part's third. Executed
+    (autograd), each part that the read reaches at either length is not read at none, and no part is read certainly at
+    a position autograd does not reach (`Concat.run` is this `torch.cat`)."""
+    traced = trace(PickJoined, lambda m: (torch.randn(2, 2, FEATURES), torch.randn(2, 3, FEATURES)), None,
+                   {"left": "BTF", "right": "BTF"}, axes={"width": (32, 64)})
+    from tensor_engine.index_maps import reads
+    (concat,) = [op for op in traced.graph.ops if op.kind == "concat"]
+    edges = reads(traced.graph)[1]
+    parts = [torch.randn(2, n, 32, dtype=torch.float64, requires_grad=True) for n in lengths]
+    out = torch.cat(parts, dim=1)[:, 2].sum()
+    for i, (part, grad) in enumerate(zip(parts, torch.autograd.grad(out, parts))):
+        hit = set((grad != 0).any(-1).any(0).nonzero().flatten().tolist())
+        read = edges[(id(concat), i)]
+        assert not (hit and read.unread), (i, hit, read)
+        assert read.must is not None and all(k in hit or k - part.shape[1] in hit for k in read.must), (i, hit, read)

@@ -38,7 +38,7 @@ from ..rulelang import semantics
 from . import softmax
 from ..index_maps import IndexMap, Map
 from .base import (MASKED, NONNEGATIVE, ZERO, ConvexRead, Dependence, KeyRestriction, PairCounts, Primitive, Sums,
-                   UnsupportedFirstStepError, gradient_formed, per_entry_support, same_axes, visible_counts,
+                   UnsupportedFirstStepError, emptied_rows, gradient_formed, per_entry_support, same_axes, visible_counts,
                    visible_keys, weight_gradient, use_positions)
 from .softmax import MASKS, Mask, RowLaw, readable, row_visibility, softmax_pairs, softmax_sums
 from .attend import mean_cosine
@@ -130,7 +130,7 @@ class SinkSoftmax(Primitive):
         return sums
 
     def visible_keys(self, op):
-        return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"]), ZERO)
+        return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"]), ZERO, empty=emptied_rows(op))
 
     def convex_read(self, op, t, weights):
         if weights:

@@ -144,12 +144,8 @@ class Concat(Gather, Primitive):
         layouts = [x.physical_layout for x in op.inputs]
         if any(layout is None for layout in layouts):
             return None
-        lead = len(layouts[0]) - len(op.output.dims)
-        axis = op.attrs.get("physical_axis", {2: 1, 3: 2}.get(lead))
-        if axis is not None and -len(layouts[0]) <= axis < 0:     # torch.cat's negative axis
-            axis += len(layouts[0])
-        if (axis is None or not 0 <= axis < len(layouts[0]) or any(
-                len(layout) != len(layouts[0]) or layout[lead:] != op.output.dims for layout in layouts)):
+        lead, axis = len(layouts[0]) - len(op.output.dims), _joined_axis(op, len(layouts[0]))
+        if axis >= lead or any(len(layout) != len(layouts[0]) or layout[lead:] != op.output.dims for layout in layouts):
             return None
         rest = [layout[:axis] + layout[axis + 1:] for layout in layouts]
         if any(r != rest[0] for r in rest):

@@ -81,6 +81,30 @@ def _position_slice():
     return g
 
 
+def _empty_rows():
+    """A blocks keymask before a sink softmax: the first block's queries show no key, their weights all zero."""
+    g = Graph()
+    d, heads, hd, block = g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim"), g.dim("block")
+    h = g.linear(g.input("x", d, encoding="dense"), d, "W")
+    q, kv = g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_kv")
+    masked = g.keymask(g.contract(q, kv, over=hd, name="scores"), "masked", "blocks", block=block)
+    out = g.attend(g.sink_softmax(masked, "probs"), kv, "attn")
+    g.loss(g.linear(out, g.dim("out"), "head"))
+    return g
+
+
+POSITION_TABLE = ((1,) + (0,) * 7, (0, 1, 1) + (0,) * 5, (0,) * 8)       # a sparse row, a denser one, an empty one
+
+
+def _position_table():
+    """A fixed table over the 8 positions: row 0 reads position 0, row 1 positions 1 and 2, row 2 none."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", d, encoding="dense"), d, "W")
+    g.loss(g.linear(g.position_reduce(h, "rows", operation="table", table=POSITION_TABLE), g.dim("out"), "head"))
+    return g
+
+
 def _corpus():
     """(name, graph builder, base sizes, base depths, positions) of every graph the oracle executes."""
     for name, make in GRAPHS.items():
@@ -98,19 +122,21 @@ def _corpus():
     yield "one-row members", _one_row_members, {"d": 16, "group": 2, "one": 1, "out": 8}, {}, 8
 
 
+def _executed(make, base, depth, seq) -> list:
+    """The executed sites of the graph ``make`` builds (float64, training mode, batch 2)."""
+    d = derive_for(at_measurement(make(), base, depth, batch=2, seq=seq), ADAM)
+    torch.manual_seed(0)
+    model = GraphModel(d.graph, d, parameterize(d, ADAM), Shape(base, AxisRatios(), depth)).double()
+    model.tape = []
+    drawn = _inputs(d.graph, model.shape, 2, seq)
+    model(None, inputs={k: v.double() if v.is_floating_point() else v for k, v in drawn.items()})
+    return soundness.sites(model, model.tape)
+
+
 @functools.cache
 def sites() -> dict[str, list]:
-    """Graph name -> its executed sites (float64, training mode, batch 2)."""
-    found = {}
-    for name, make, base, depth, seq in _corpus():
-        d = derive_for(at_measurement(make(), base, depth, batch=2, seq=seq), ADAM)
-        torch.manual_seed(0)
-        model = GraphModel(d.graph, d, parameterize(d, ADAM), Shape(base, AxisRatios(), depth)).double()
-        model.tape = []
-        drawn = _inputs(d.graph, model.shape, 2, seq)
-        model(None, inputs={k: v.double() if v.is_floating_point() else v for k, v in drawn.items()})
-        found[name] = soundness.sites(model, model.tape)
-    return found
+    """Graph name -> its executed sites."""
+    return {name: _executed(make, base, depth, seq) for name, make, base, depth, seq in _corpus()}
 
 
 def _all_sites():
@@ -290,6 +316,33 @@ def test_a_kind_whose_attainment_rows_differ_by_variant_declares_its_variant():
     prefixes = {(kind, m[1]) for kind, *_, role in ATTAINS if (m := re.match(r"(\w+): ", role))}
     prefixed = {kind for kind, prefix in prefixes - operands}
     assert prefixed and all(type(PRIMITIVES[kind]).variant is not Primitive.variant for kind in prefixed)
+
+
+def test_an_empty_attention_row_proves_no_value_read(monkeypatch):
+    """Executed: a blocks keymask's first queries show no key, so their sink-softmax weights are all zero and a loss on
+    such a query reaches no value; the values' read is not certain there (`base.shown_values`), and a map claiming
+    some is refuted. (Not in the corpus: attend's `constants` probe is refuted on this graph, a separate finding.)"""
+    (attend,) = [s for s in _executed(_empty_rows, {"d": 8, "heads": 2, "head_dim": 4, "block": 2, "out": 8}, {}, 8)
+                 if s.op.kind == "attend"]
+    assert soundness.check(attend, ("index_map",))["index_map"] == []
+    monkeypatch.setattr(type(PRIMITIVES["attend"]), "index_map",
+                        _plant(lambda op: IndexMap((Map(keys="all"), Map(("window", False))), None)))
+    assert soundness.check(attend, ("index_map",))["index_map"]
+
+
+def test_a_position_table_reads_its_rows_supports(monkeypatch):
+    """Executed: a fixed table's row reads only the positions its nonzero entries weight, an empty row none; the dense
+    reduction relation is refuted at the sparse row and at the empty one. (Not in the corpus: the `constants` probe is
+    refuted on an empty row, a separate finding.)"""
+    from tensor_engine.index_maps import exactly, reads
+    (site,) = [s for s in _executed(_position_table, {"d": 8, "out": 8}, {}, 8) if s.op.kind == "position_reduce"]
+    assert reads(site.model.graph)[1][(id(site.op), 0)] == exactly(frozenset({0, 1, 2}))
+    assert soundness.check(site, ("index_map",))["index_map"] == []
+    monkeypatch.setattr(type(PRIMITIVES["position_reduce"]), "index_map",
+                        _plant(lambda op: IndexMap((Map(("reduce", len(POSITION_TABLE)), "reduce"),), None)))
+    found = soundness.check(site, ("index_map",))["index_map"]
+    assert any("output position 0 misses" in r for r in found)                  # the sparse row read whole
+    assert any("output position -1 reaches no position" in r for r in found)    # the empty row read at some
 
 
 def test_controls_cover_every_probe():

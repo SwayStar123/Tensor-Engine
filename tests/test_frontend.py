@@ -7812,7 +7812,7 @@ def test_physical_reshape_tracks_position_slice_and_concat_extents():
     traced = trace(Model, lambda _: (torch.randn(2, 4, 3),), (4, 8), {"x": "BTF"})
     concat = next(op for op in traced.graph.ops if op.kind == "concat")
     assert extents(traced.graph)[concat.output].axis == (
-        "add", ("slice", 4, 1, None, None), ("slice", 4, None, 2, None))
+        "add", ("slice", ("input", "x", 1), 1, None, None), ("slice", ("input", "x", 1), None, 2, None))
     model = Model(4)
     for positions in (6, 9):
         inputs = (torch.randn(2, positions, 3),)
@@ -7839,8 +7839,9 @@ def test_concat_over_batch_or_position_executes_changed_extent_and_gradients(axi
     traced = trace(Model, example, (4, 8), {"left": "BTF", "right": "BTF"}, check=True)
     concat = next(op for op in traced.graph.ops if op.kind == "concat")
     assert concat.attrs["physical_axis"] == axis
-    # the traced position extents do not grow: a batch concat keeps the parts' 4, a positions one adds 2 and 3
-    assert extents(traced.graph)[concat.output].axis == (4 if axis == 0 else ("add", 2, 3))
+    # a batch concat keeps the parts' positions (one runtime extent), a positions one adds theirs
+    assert extents(traced.graph)[concat.output].axis == (
+        ("input", "left", 1) if axis == 0 else ("add", ("input", "left", 1), ("input", "right", 1)))
     assert traced.graph.return_inputs[0].producer is concat
 
     model = Model(4)

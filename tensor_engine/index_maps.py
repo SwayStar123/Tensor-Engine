@@ -89,7 +89,8 @@ def join(a: Reads, b: Reads) -> Reads:
 # ----- the relations an op's `index_map` states -----------------------------------------------------------------------
 # Output position p reads (on a pairwise tensor, its query's): "identity" p; "prefix" p and those before it;
 # "across", "all" every one; "permute", "gather", "regroup" one (a bijection; untracked; an axis order); ("pick", k);
-# ("slice", s); ("part", i) a positions concat's part; ("reduce", n) every one, n kept; ("window", covers) some, every
+# ("slice", s); ("part", i) a positions concat's part; ("reduce", n) every one, n kept; ("table", supports) the
+# positions its row's support holds (a fixed table's nonzero entries per output position); ("window", covers) some, every
 # input position in some window where covers; ("block", dim) a pool's blocks; "top" not known. KEEPS keep its positions.
 KEEPS = frozenset({"identity", "prefix", "across", "permute"})
 FUNCTIONAL = frozenset({"identity", "permute", "gather", "regroup", "pick", "slice", "part"})     # one input position
@@ -223,18 +224,16 @@ def _source(graph: Graph, t: Tensor, analysis) -> Extent:
     count = layout_positions(t, analysis) or Positions(layout_lead(t) or t.name, ONE)
     layout = t.physical_layout
     sequence = layout is None or tuple(layout[:2]) == ("batch", graph.seq) and len(layout) == 2 + len(t.dims)
-    return Extent(FREE if count == POSITION_FREE else _input_axis(graph, t), count, sequence)
+    return Extent(FREE if count == POSITION_FREE else _input_axis(t), count, sequence)
 
 
-def _input_axis(graph: Graph, t: Tensor):
-    """A graph input's position axis extent: its layout's after the batch's, a traced one of no growth its traced
-    extent (`torch_ops.Context.position_count`); None where it has none there."""
+def _input_axis(t: Tensor):
+    """A graph input's position axis extent: its layout's after the batch's (a traced one its runtime extent, which a run
+    may change); None where it has none there."""
     layout = t.physical_layout
     if layout is None or len(layout) < 2 or layout[0] != "batch" or any(layout[1] is d for d in t.dims):
         return None
-    base, scale = graph.position_extents.get(layout[1][1:], (None, None)) if isinstance(layout[1], tuple) else (
-        None, None)
-    return base if scale is not None and not scale.powers else layout[1]
+    return layout[1]
 
 
 def _transfer(op: Op, ins: list, analysis, building: bool) -> Extent:
@@ -280,6 +279,8 @@ def _related(m: IndexMap, ins: list[Extent]) -> tuple:
                 None if kept is None else kept._replace(scale=kept.scale - dim.size), False)
     if kinds == ["reduce"]:
         return m.inputs[0].positions[1], None, False
+    if kinds == ["table"]:
+        return len(m.inputs[0].positions[1]), None, False
     if kinds == ["slice"]:
         index = m.inputs[0].positions[1]
         bounds = (index.start, index.stop, index.step)
@@ -351,12 +352,26 @@ def _positions(m: Map, out: Reads, extent, out_extent, parts, same: bool) -> Rea
         return ALL
     if kind in ("permute", "regroup", "gather", "window", "block"):
         return SOME if out.some else TOP
+    if kind == "table":
+        return _tabled(m.positions[1], out)
     if kind == "pick":
         k = frozenset({m.positions[1]})
         return exactly(k) if out.some else Reads(frozenset(), k, False)
     if kind == "slice":
         return _sliced(m.positions[1], out, extent)
     return _part(m.positions[1], out, parts)
+
+
+def _tabled(supports: tuple, out: Reads) -> Reads:
+    """The input positions a fixed table's output rows ``out`` read: the union of their rows' supports (an empty row
+    reads none)."""
+    n = len(supports)
+
+    def columns(rows):
+        return frozenset().union(*(supports[k % n] for k in rows if -n <= k < n))
+    must = columns(set(range(n)) - out.missing) if out.must is None else columns(out.must)
+    may = columns(range(n)) if out.may is None else columns(out.may)
+    return Reads(must, may, out.some and bool(must)) if may else NONE
 
 
 def _before(may):

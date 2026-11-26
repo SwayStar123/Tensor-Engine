@@ -238,7 +238,7 @@ class Keymask(Primitive):
 
     def pair_restriction(self, op):
         return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"], op.attrs.get("given", (False, False))),
-                              MASKED)
+                              MASKED, empty=op.attrs["mode"] != "window")
 
     def visible_key_extent(self, op):
         return op.attrs["count"]

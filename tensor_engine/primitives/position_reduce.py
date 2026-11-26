@@ -60,8 +60,10 @@ class PositionReduce(Primitive):
         layout, attrs = op.inputs[0].physical_layout, op.attrs
         if 1 not in {axis % len(layout) for axis in attrs["reduce_axes"]}:
             return IndexMap((Map(keys="reduce"),), None)
-        kept = len(attrs["table"]) if attrs["operation"] == "table" else 1 if attrs["keepdim"] else None
-        return IndexMap((Map(("reduce", kept), "reduce"),), None)
+        if attrs["operation"] == "table":     # row i reads the positions its nonzero entries weight
+            return IndexMap((Map(("table", tuple(frozenset(j for j, entry in enumerate(row) if entry)
+                                                 for row in attrs["table"])), "reduce"),), None)
+        return IndexMap((Map(("reduce", 1 if attrs["keepdim"] else None), "reduce"),), None)
 
     def local_along(self, op, dim, index):
         return False      # every position gets the reduced output's gradient

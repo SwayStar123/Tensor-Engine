@@ -22,7 +22,7 @@ from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Nee
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map
 from .base import (NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts,
-                   Primitive, Sums, UnsupportedFirstStepError, backward_sum, count_attrs, finite_keys,
+                   Primitive, Sums, UnsupportedFirstStepError, backward_sum, count_attrs, emptied_rows, finite_keys,
                    gradient_formed, passes, visible_counts, visible_keys, same_axes, unmasked)
 from .keymask import Visibility
 
@@ -133,7 +133,7 @@ class Softmax(Primitive):
 
     def visible_keys(self, op):
         # its weights are spread over these pairs (an attend sums over them)
-        return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"]), ZERO)
+        return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"]), ZERO, empty=emptied_rows(op))
 
     def sum_rule(self, op, d):
         return softmax_sums(semantics.quantity(VISIBLE, op), d, gradient_formed(op, d, 0))

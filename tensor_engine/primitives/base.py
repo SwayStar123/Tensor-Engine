@@ -116,10 +116,11 @@ class PairCounts(NamedTuple):
 class KeyRestriction:
     """The (query, key) pairs a pairwise tensor shows, out of its positions: how their counts grow (``pairs``; None:
     not derived, ``why`` says) and how the others are held (``hidden``: `MASKED` logits a softmax drops, or `ZERO`
-    weights an attend skips)."""
+    weights an attend skips); ``empty``: a row may show no key (a blocks or top-k mask's)."""
     pairs: PairCounts | None
     hidden: str
     why: str = ""
+    empty: bool = False
 
     @property
     def keys(self) -> Mono | None:
@@ -1691,8 +1692,15 @@ _VISIBLE: contextvars.ContextVar = contextvars.ContextVar("visible_keys", defaul
 
 def shown_values(weights) -> Map:
     """How a sum over keys weighted by ``weights`` reads its values (`index_map`): at every key position where each row
-    shows every key, else at those a row shows (some)."""
-    return Map("all") if visible_keys(weights) is None else Map(("window", False))
+    shows every key, else at those a row shows (some, none certain where a row may show none)."""
+    shown = visible_keys(weights)
+    return Map("all") if shown is None else Map(("window", False), unsure=shown.empty or shown.pairs is None)
+
+
+def emptied_rows(op: Op) -> bool:
+    """Whether a row of ``op``'s scores input may show no key (`KeyRestriction.empty`): its weights' rows then may too."""
+    shown = visible_keys(op.inputs[0])
+    return shown is not None and shown.empty
 
 
 def visible_keys(t) -> KeyRestriction | None:
@@ -1915,7 +1923,7 @@ def union_restrictions(parts: list[KeyRestriction], hidden: str) -> KeyRestricti
     if not is_mono(union.keys) or not is_mono(union.queries):
         return KeyRestriction(None, hidden, f"the joined parts' pair counts {[r.pairs for r in parts]} grow "
                                             "differently by direction")
-    return KeyRestriction(union, hidden)
+    return KeyRestriction(union, hidden, empty=all(r.empty for r in parts))
 
 
 def _reached(t, gradient: bool = True):

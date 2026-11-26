@@ -5848,10 +5848,12 @@ class _Builder:
             source = p_node
         dimensions = tuple(k for k, axis in enumerate(like.axes) if axis.role in ("batch", "pos"))
         self.traced.generated_inputs[ids.name] = (source.name, dimensions)
-        # the table's position count, as every other input records its own (a hand-built graph's default is a guess)
-        self.g.position_extents[(ids.name, 1)] = self.extent(tuple(
-            math.prod(s[k] for k in dimensions if like.axes[k].role == "pos") for s in self.shapes(source)))
-        ids.layout = ("batch", self.extent_entry(ids.name, 1), *ids.dims)
+        # the table's position count, as every other input records its own (a hand-built graph's default is a guess);
+        # one read off the parameter itself (a concatenated token) is fixed: no run changes it
+        extents = tuple(math.prod(s[k] for k in dimensions if like.axes[k].role == "pos") for s in self.shapes(source))
+        self.g.position_extents[(ids.name, 1)] = self.extent(extents)
+        fixed = source is p_node and len(set(extents)) == 1
+        ids.layout = ("batch", extents[0] if fixed else self.extent_entry(ids.name, 1), *ids.dims)
         feats = self.feat_dims(like.axes)
         feature_axes = tuple(i for i, axis in enumerate(like.axes) if axis.role == "feat")
         counts = self.use_counts(n.name, feature_axis=feature_axes)

@@ -12,6 +12,12 @@ check refuted attention's values read at every key: under a key restriction a ro
 Corrections, no golden moved: a pool's input is read at some positions (its last block may drop); a reduction without
 keepdim has no position axis (`FREE`). A traced batch concat's layout ("add" of batches) was read as a position
 count, so its extents raised an engine-bug mismatch: `counts.layout_lead` now takes it as the example axis.
+Pre-train review (read-set holes, each with an autograd regression): a feature-unread concat edge sent its direct
+gradient when its output was read at some positions only (now only the unread positions' gradient); a row a blocks
+or top-k mask can empty proved a value read (`KeyRestriction.empty`, values `unsure`); traced input axes were frozen
+at their sampled length (now the runtime expression; a concatenated parameter token's length is recorded fixed); a
+position table claimed every position for each row (now its row's nonzero entries, an empty row none). Found too, not
+fixed: the `constants` probe is refuted on attend and a position table whose rows can be empty.
 
 ## 2026-11-25 — Read sets as a dataflow domain: a dropped feature part sends none; `zero` reads no input
 
