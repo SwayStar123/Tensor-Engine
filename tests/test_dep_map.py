@@ -120,6 +120,10 @@ FILES = {
     "pkg/where.py": "",
     "tests/test_where.py": "import importlib.util\n\n\ndef test_where():\n"
                            "    assert importlib.util.find_spec('pkg.where') is not None\n",
+    "nspkg/maybe.py": "",
+    "nspkg/other.py": "",
+    "tests/test_nsspec.py": "import importlib.util\n\n\ndef test_nsspec():\n"
+                            "    assert importlib.util.find_spec('nspkg.maybe') is not None\n",
     "rw/state.txt": "1\n",
     "rw/flags.txt": "1\n",
     "tests/test_rdwr.py": "import os\n\n\ndef test_rdwr():\n    fd = os.open('rw/flags.txt', os.O_RDWR)\n"
@@ -226,6 +230,7 @@ def test_the_driver_maps_every_file_with_its_status_and_no_change_selects_none(r
     ({"pkg/optional/sub.py": "X = 1\n"}, {"tests/test_probe.py"}),
     ({"pkg/maybe.py": ""}, {"tests/test_findspec.py"}),
     ({"pkg/where.py": None}, {"tests/test_where.py"}),
+    ({"nspkg/maybe.py": None}, {"tests/test_nsspec.py"}),
     ({"rw/state.txt": "2\n"}, {"tests/test_rplus.py"}),
     ({"rw/flags.txt": "2\n"}, {"tests/test_rdwr.py"}),
 ], ids=["read-and-probed-file", "ignored-input", "listed-directory", "cache-and-weak-cache-in-each-file",
@@ -233,7 +238,8 @@ def test_the_driver_maps_every_file_with_its_status_and_no_change_selects_none(r
         "fixture-value", "module-level", "imported-function-not-run", "comment-only", "own-change", "new-test",
         "new-module", "another-files-import-side-effect", "nested-side-effect", "lazy-package-monkeypatched",
         "stat-same-size", "module-at-a-failed-import", "namespace-under-a-failed-import",
-        "module-at-a-missed-find-spec", "find-spec-target-removed", "read-write-open",
+        "module-at-a-missed-find-spec", "find-spec-target-removed",
+        "find-spec-target-removed-in-a-namespace-package", "read-write-open",
         "read-write-os-open"])
 def test_each_dependency_selects_its_files_and_nothing_else(changed, files, expected):
     found = changed(files)
@@ -271,6 +277,7 @@ def test_the_collection_pass_flags_a_module_whose_import_changes_shared_state(tm
              "tests/test_raising.py": "from pkg import cfg\ncfg.SET['other'] = 1\nraise ImportError('late')\n",
              "tests/test_plain.py": "from pkg import cfg\n"}
     built(tmp_path, files)
+    git(tmp_path, "init", "-q")     # the tracked configuration (none)
     subprocess.run([sys.executable, "tools/dep_map.py", "collection", "out.json"], cwd=tmp_path, check=True)
     assert json.loads((tmp_path / "out.json").read_text())["flagged"] == {
         "tests/test_flag.py": ["globals of pkg/cfg.py"], "tests/test_global.py": ["globals of pkg/cfg.py"],
@@ -343,7 +350,10 @@ def test_a_rename_is_a_write_and_a_recording_that_changes_the_tree_is_refused(tm
 
 
 def test_a_narrowed_recording_a_pass_without_a_call_phase_or_items_not_a_plain_collections_are_refused(tmp_path):
-    files = {"tests/__init__.py": "", "tools/__init__.py": "",
+    """Under the tracked configuration only: an untracked one narrowing the recording and its reference alike is not
+    read."""
+    files = {"tests/__init__.py": "", "tools/__init__.py": "", "pyproject.toml": "[tool.pytest.ini_options]\n",
+             "tests/test_kept.py": "def test_kept():\n    pass\n\n\ndef test_other():\n    assert False\n",
              "tests/test_items.py": "import os\n\nimport pytest\n\n"
                                     "X = [1, 2] if 'DEP_MAP_PREIMPORT' in os.environ else [1]\n\n\n"
                                     "@pytest.mark.parametrize('x', X)\ndef test_x(x):\n    pass\n",
@@ -356,14 +366,24 @@ def test_a_narrowed_recording_a_pass_without_a_call_phase_or_items_not_a_plain_c
     def record(test, **env):
         return subprocess.run([sys.executable, "tools/dep_map.py", "record", "--out", "../map.json", "--files", test],
                               cwd=root, capture_output=True, text=True, env={**os.environ, **env})
+
+    def configured(addopts):
+        (root / "pyproject.toml").write_text(f'[tool.pytest.ini_options]\naddopts = "{addopts}"\n')
+        git(root, "commit", "-qam", addopts or "plain")
     assert record("tests/test_plain.py").returncode == 0
     assert "PYTEST_ADDOPTS is set" in record("tests/test_plain.py", PYTEST_ADDOPTS="-k plain").stderr
-    (root / "pytest.ini").write_text("[pytest]\naddopts = -x\n")     # untracked: the tree stays clean
+    (root / "pytest.ini").write_text("[pytest]\npython_functions = test_kept\n")     # untracked
+    assert record("tests/test_kept.py").returncode == 0
+    assert read_map(tmp_path / "map.json")["files"]["tests/test_kept.py"]["status"] == pytest.ExitCode.TESTS_FAILED
+    (root / "pytest.ini").unlink()
+    configured("-x")
     assert "narrowed by ['maxfail']" in record("tests/test_plain.py").stderr
-    (root / "pytest.ini").write_text("[pytest]\naddopts = --setup-only\n")
+    configured("-o python_functions=test_kept")
+    assert "narrowed by ['override_ini']" in record("tests/test_kept.py").stderr
+    configured("--setup-only")
     assert "passed without running ['tests/test_plain.py::test_plain'] (no call phase)" in record(
         "tests/test_plain.py").stderr
-    (root / "pytest.ini").unlink()
+    configured("")
     assert "are not its plain collection's" in record("tests/test_items.py").stderr
 
 

@@ -3,23 +3,24 @@
     python tools/dep_map.py record --out MAP.json.gz [-j N] [--part I/K]     # then: merge PART ... --out MAP
     python tools/dep_map.py select MAP [--workers N]
 
-`record` (clean tree; the map is keyed by HEAD; the full suite at `--replicas full`: refused under PYTEST_ADDOPTS or a
-narrowing option, or when a file's recorded items differ from its plain `--collect-only`) first collects every test file
-as a full run's worker does (`collection`) and flags the modules whose collection changes shared state (`fingerprint`).
-Then it runs each file as `pytest FILE -p no:xdist` in a child, with a worker's thread share, its own temp dir and
-`DISK_CACHE_ROOT`, importing the flagged modules in collection order around its own (then the files that wrote a
-repository path, and those that saw one, again one at a time). The child records from its start, so everything that
-process does belongs to that file: the functions it ran (file and qualified name, `sys.monitoring`; a module's import
-runs its `<module>`, and a change to a module's syntax tree selects every file that imported it), the module names it
-imported or tried to (`missed`: not loaded; for one added later), where its `importlib.util.find_spec` probes of
-repository names pointed (`specs`, answered again by `select`), the repository paths it opened to read, or stat'd or
-`os.access`ed as files (content digests), asked only whether and what they are or stat'd as directories (`probed`) or
-listed (name digests), and the processes it started: a `lake` / `lean` one depends on `formal/`, a `tests.disk_cache`
-build on its entry's key sources (the cache's contract), a package's at its own import is the environment's, any other
-on everything. The map also holds each file's exit status (a pass without a call phase is refused); `map_select` reads
-it; a MAP named *.gz is compressed. A map whose commit is not an ancestor of HEAD within `MAX_BEHIND` first-parent
-commits selects everything: a test failing at a map's commit is always selected, so a miss lasts until the next
-recording. `tools/dep_map_store.py` keeps maps in the R2 bucket and fetches the newest (`newest`).
+`record` (clean tree; the map is keyed by HEAD; the full suite at `--replicas full` under the tracked pytest
+configuration only: refused under PYTEST_ADDOPTS or a narrowing option, or when a file's recorded items differ from its
+plain `--collect-only`) first collects every test file as a full run's worker does (`collection`) and flags the modules
+whose collection changes shared state (`fingerprint`). Then it runs each file as `pytest FILE -p no:xdist` in a child,
+with a worker's thread share, its own temp dir and `DISK_CACHE_ROOT`, importing the flagged modules in collection order
+around its own (then the files that wrote a repository path, and those that saw one, again one at a time). The child
+records from its start, so everything that process does belongs to that file: the functions it ran (file and qualified
+name, `sys.monitoring`; a module's import runs its `<module>`, and a change to a module's syntax tree selects every file
+that imported it), the module names it imported or tried to (`missed`: not loaded; for one added later), where its
+`importlib.util.find_spec` probes of repository names pointed (`specs`, answered again by `select`), the repository
+paths it opened to read, or stat'd or `os.access`ed as files (content digests), asked only whether and what they are or
+stat'd as directories (`probed`) or listed (name digests), and the processes it started: a `lake` / `lean` one depends
+on `formal/`, a `tests.disk_cache` build on its entry's key sources (the cache's contract), a package's at its own
+import is the environment's, any other on everything. The map also holds each file's exit status (a pass without a call
+phase is refused); `map_select` reads it; a MAP named *.gz is compressed. A map whose commit is not an ancestor of HEAD
+within `MAX_BEHIND` first-parent commits selects everything: a test failing at a map's commit is always selected, so a
+miss lasts until the next recording. `tools/dep_map_store.py` keeps maps in the R2 bucket and fetches the newest
+(`newest`).
 
 Assumed: test files are order-independent at run time (a file's outcome in a full run equals its outcome alone after
 the flagged imports; e.g. a session fixture's value one file fills and another reads is not seen); a collection's side
@@ -65,14 +66,16 @@ ROOT = Path(__file__).resolve().parents[1]
 if __name__ == "__main__":
     sys.path[0] = str(ROOT)     # this checkout, as `python -m pytest` from it sees it
 
+from _pytest.config.findpaths import load_config_dict_from_file  # noqa: E402
 from tests.child_process import cores  # noqa: E402
 from tools import test_select  # noqa: E402
 
+# pytest's configuration files, in the order it looks for them (`locate_config`)
+CONFIGS = ("pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini", "pyproject.toml", "tox.ini", "setup.cfg")
 # a change to these selects every test file: the map's recorder and reader, the pins, pytest's configuration, and the
 # suite's configuration with what it reaches only in a train (xdist, `--shard`, `--select-from-map`), not in a recording
 EVERYTHING = frozenset({  # test-select: paths compared, not run
-    "tools/dep_map.py", "tools/test_select.py", "tests/requirements-corpus.txt", "pyproject.toml",
-    "pytest.ini", ".pytest.ini", "pytest.toml", ".pytest.toml", "tox.ini", "setup.cfg", "tests/conftest.py",
+    "tools/dep_map.py", "tools/test_select.py", "tests/requirements-corpus.txt", *CONFIGS, "tests/conftest.py",
     "tests/prebuild.py", "tests/prebuild_watchdog.py", "tests/child_process.py", "tests/disk_cache.py"})
 MAX_BEHIND = 20     # first-parent commits from a map's commit to HEAD beyond which `map_select` selects everything
 STAT = os.stat     # unrecorded
@@ -93,12 +96,21 @@ WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
 # paths they change (a link's source is unchanged)
 CHANGES = {"os.rename": (0, 1), "os.remove": (0,), "os.rmdir": (0,), "os.mkdir": (0,), "shutil.rmtree": (0,),
            "os.truncate": (0,), "os.chmod": (0,), "os.symlink": (1,), "os.link": (1,)}
-# options narrowing a run (pytest's; the suite's, where its conftest adds them): `record` refuses them
+# options narrowing or reconfiguring a run (pytest's; the suite's, where its conftest adds them): `record` refuses them
 NARROWING = ("keyword", "markexpr", "deselect", "maxfail", "lf", "failedfirst", "newfirst", "stepwise", "stepwise_skip",
-             "shard", "changed_since", "select_from_map")
+             "override_ini", "shard", "changed_since", "select_from_map")
 # the standard library's callers of `os.stat` that answer only whether and what a path is (`probed`)
 KIND_QUERIES = frozenset({"exists", "lexists", "_lexists", "isfile", "isdir", "islink", "ismount", "isjunction",
                           "is_file", "is_dir", "is_symlink", "is_mount", "is_junction", "realpath"})
+
+
+def suite_config(root: Path = ROOT) -> list[str]:
+    """pytest options reading only the suite's tracked configuration, as a fresh checkout does: the first tracked file
+    in `CONFIGS` holding a pytest section, else none; an untracked or ignored one is not read."""
+    tracked = set(git(root, "ls-files", *CONFIGS).split())  # test-select: configuration names only
+    found = next((name for name in CONFIGS if name in tracked and load_config_dict_from_file(root / name) is not None),
+                 None)
+    return ["-c", str(root / found) if found else os.devnull, "--rootdir", str(root)]
 
 
 def threads(workers: int) -> str | None:
@@ -169,8 +181,8 @@ class Recorder:
         self.building = False
         self.recording = True
         self.running = False    # pytest's own reads, probes and listings before its test loop decide collection
-        self.tops = {path.stem if path.suffix == ".py" else path.name  # test-select: names only
-                     for path in ROOT.iterdir() if path.suffix == ".py" or (path / "__init__.py").exists()}
+        self.tops = {path.stem if path.suffix == ".py" else path.name  # test-select: names only (namespace ones too)
+                     for path in ROOT.iterdir() if path.suffix == ".py" or path.is_dir()}
         for module in list(sys.modules.values()):     # imported before recording (by this script): their `<module>` ran
             if (file := repository_file(getattr(module, "__file__", None))) not in (None, OWN):
                 self.found["functions"].add(f"{file}:<module>")
@@ -630,7 +642,7 @@ def collection(out: str):
     each file's recording imports them, in collection order around its own, so it starts from that worker's state."""
     start, plugin = time.monotonic(), Collection()
     pytest.main(["--collect-only", "-q", "-p", "no:xdist", "-p", "no:cacheprovider",  # test-select: test modules
-                 "tests"], plugins=[plugin])
+                 *suite_config(), "tests"], plugins=[plugin])
     Path(out).write_text(json.dumps({"seconds": round(time.monotonic() - start, 1), "flagged": plugin.flagged}))
 
 
@@ -688,10 +700,12 @@ class Inventory:
 
 
 def child(out: str, file: str, basetemp: str):
+    config = suite_config()     # before recording: its `git` is no test's
     recorder, inventory = Recorder(), Inventory()
     flagged = list(filter(None, os.environ.get(PREIMPORT, "").split(",")))
     status = pytest.main([file, "-p", "no:xdist", "-p", "no:cacheprovider",  # test-select: this child's file
-                          f"--basetemp={basetemp}"], plugins=[recorder, Preimport(file, flagged), inventory])
+                          *config, f"--basetemp={basetemp}"],
+                         plugins=[recorder, Preimport(file, flagged), inventory])
     if inventory.narrowed:
         sys.exit(f"dep_map record: {file}'s run is narrowed by {inventory.narrowed}")
     if not status and (undecided := sorted(set(inventory.items) - inventory.decided)):
@@ -700,10 +714,10 @@ def child(out: str, file: str, basetemp: str):
 
 
 def plain_items(file: str, env: dict) -> list[str]:
-    """The node ids a plain `--collect-only -q` of ``file`` lists (all markers; `--replicas` at its default, which
-    `Inventory` checks is full)."""
-    command = [  # test-select: this file
-        sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:xdist", "-p", "no:cacheprovider", file]
+    """The node ids a plain `--collect-only -q` of ``file`` under the tracked configuration lists (all markers;
+    `--replicas` at its default, which `Inventory` checks is full)."""
+    command = [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:xdist",  # test-select: this file
+               "-p", "no:cacheprovider", *suite_config(), file]
     listed = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, env=env).stdout
     return sorted(line for line in listed.splitlines() if re.match(r"[^\s:]+\.py::", line))
 
