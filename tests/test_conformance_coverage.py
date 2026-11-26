@@ -13,6 +13,7 @@ from tensor_engine import ADAM, Mono, derive_for, parameterize
 from tensor_engine import calculus
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import SOAP
+from tensor_engine.exponents import is_envelope
 from tensor_engine.coverage import (ALTERNATIVE, FIRST_STEP, INIT, STEP_COEFFICIENTS, TRAINED_UNCHECKED,
                                     TRAINING_READING, UNREAD, coverage, identified)
 from tensor_engine.frontend import canonical_graph, trace
@@ -656,3 +657,38 @@ def test_an_eps_fault_along_an_axis_its_sizing_gradient_tracks_fires_two_sided()
         assert sound.failure(SMALL_SIZES, ERROR_RATE) is None, sound
         assert (fault.failure(SMALL_SIZES, ERROR_RATE) is not None) == (axis == "depth"), fault
     assert sides == {"width": LOWER, "depth": None}
+
+
+class _Narrow(nn.Module):
+    """A down-projection whose fan-in, width / 2 / granularity, crosses the two axes: its lr is the envelope
+    min(granularity^(1/2) n^(-1/2), granularity n^-1) (the incoherent and coherent sign-update branches)."""
+
+    def __init__(self, width=64, granularity=1):
+        super().__init__()
+        self.embed = nn.Embedding(256, width)
+        self.norm = nn.RMSNorm(width)
+        self.up = nn.Linear(width, width // 2 // granularity, bias=False)
+        self.down = nn.Linear(width // 2 // granularity, width, bias=False)
+        self.head = nn.Linear(width, 256, bias=False)
+
+    def forward(self, idx):
+        h = self.embed(idx)
+        return self.head(h + self.down(torch.relu(self.up(self.norm(h)))))
+
+
+def test_an_open_lr_leaves_the_rows_its_step_reaches_undetermined():
+    """Along width the down-projection's lr branches move apart (2^(-1/2) against 2^-1): its factor rests on their
+    open constants, so conformance executes it at its base value and every row its first update reaches is
+    undetermined, naming the open coefficient; rows its step does not reach (the head's update) are still judged."""
+    example = lambda model: (torch.randint(0, 256, (2, 32)),)  # noqa: E731
+    traced = trace(_Narrow, example, None, {"idx": "BT"}, axes={"width": (64, 128), "granularity": (1, 2)})
+    d = derive_for(traced.graph, ADAM)
+    rules = parameterize(d, ADAM)
+    assert is_envelope(rules["down.weight"].lr)
+    result = module_conformance(_Narrow, example, traced, d, rules, ADAM, seeds=2, allow_unobservable=True,
+                                axes=("width",))
+    checks = {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}
+    assert "down.weight's lr is open at ratio 2" in checks["update", "down.weight"].undetermined
+    assert checks["update", "head.weight"].undetermined is None
+    cell = coverage(d, rules, result, ("width",))["down.weight"]["lr"]["width"]
+    assert cell.status is Outcome.UNDETERMINED and any("down.weight's lr is open at ratio 2" in c for c in cell.checks)

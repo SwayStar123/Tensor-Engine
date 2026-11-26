@@ -85,7 +85,7 @@ from .errors import DerivationError, FrontendError, UnsupportedMeasurementError
 from .read_log import Reads, kind_of
 from .forward_check import (REMEDY, Fold, Law, Rounded, TracedForward, Unscaled, check, entries, links, qualified,
                             rounds_power_law)
-from .exponents import ONE, Envelope, Mono, moved
+from .exponents import ONE, Envelope, Mono, joint, moved
 from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
                      Written, identity_root, node_argument, op_key, overwritten, size_read, storages)
@@ -1018,13 +1018,13 @@ class Traced:
     def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
                      base_eps: float | None = None, optimizer=None, base_weight_decay: float | None = None,
                      *, reference: Mapping[str, float], base_betas: tuple[float, float],
-                     base_steps: float | None = None) -> list[dict]:
+                     base_steps: float | None = None, moving=joint) -> list[dict]:
         """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its
         engine-scaled lr, betas (``base_betas``, required), eps (``base_eps``, required where the rule scales it) and
         weight decay (0 unless ``base_weight_decay``); with an engine ``optimizer`` descriptor (e.g. a `Sphere`), also
         how it is updated, for `torch_optim.EngineOptimizer`. ``scale`` must be the one the model is built at;
-        ``base_steps`` as `torch_bridge.param_groups` takes it. The base values are those at ``reference``, the build
-        they were tuned at: each group gets base x F(scale) / F(reference) (`exponents.moved`)."""
+        ``base_steps`` and ``moving`` as `torch_bridge.param_groups` takes them. The base values are those at
+        ``reference``, the build they were tuned at: each group gets base x F(scale) / F(reference) (`exponents.moved`)."""
         built, at = self._check_built_at(model, scale, frozenset())
         tuned = self.ratios(reference, set())
         ratios = {axis: at[axis] / tuned[axis] for axis in at.keys() & tuned.keys()}
@@ -1035,7 +1035,7 @@ class Traced:
                               optimizer=optimizer, graph=self.graph, engine_name=self.engine_name,
                               transposed=self.transposed, base_weight_decay=base_weight_decay,
                               base_betas=base_betas, base_steps=base_steps,
-                              member_shapes=member_shapes)
+                              member_shapes=member_shapes, moving=moving)
         for group in groups:
             group["name"] = original_parameter_name(group["name"])
         return groups
