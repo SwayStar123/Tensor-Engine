@@ -19,6 +19,7 @@ from tensor_engine.along import INDEPENDENT, Along
 from tensor_engine.assumptions import Assumptions, DataLaw
 from tensor_engine.calculus import (SHAMPOO2, Assignment, Chain, Grafted, Identity, ManifoldStep, Orthogonal,
                                     Sphere)
+from tensor_engine.bound_types import _BUILT, Divisors, Lowered, lower, upper_only
 from tensor_engine.claims import solver_certificates as SC
 from tensor_engine.claims.lipschitz import _growth
 from tensor_engine.errors import DerivationError, FrontendError, LimitRefusal, UnsupportedMeasurementError
@@ -56,6 +57,7 @@ from tensor_engine.validate import at_measurement
 from tests.first_step_mhc_cases import _predict
 from tests.plants import Plant, calls, guards
 from tests.step_constants_cases import SIGNAL_CASES, SKEWED_TARGETS, _attention_graph, predict
+from tests.test_bound_types import _summed
 from tests.test_bounds_rank import POLAR_MOMENT, _one_use
 from tests.test_claims_solver import _one_variable_lp
 from tests.test_desiderata import A, _alt, _row
@@ -544,8 +546,10 @@ def _lift_plants(*cases: str) -> tuple[Plant, ...]:
 
 UP, DOWN = bounds.Bound(bounds.UPPER, "up"), bounds.Bound(bounds.LOWER, "down")
 FLOORS = [bounds.Bound(bounds.UPPER, "floored", floor=floor) for floor in (WIDE, Mono())]
+LIFT = bounds.Bound(bounds.LOWER, "lift", lift=Fraction(1))
 BOUNDS = {
-    "tensor_engine.bounds:_merged": guards(bounds._merged, ("k", UP, UP), [("k", UP, DOWN), ("k", *FLOORS)],
+    "tensor_engine.bounds:_merged": guards(bounds._merged, ("k", UP, UP), [("k", UP, DOWN), ("k", *FLOORS),
+                                                                          ("k", LIFT, LIFT), ("k", DOWN, LIFT)],
                                            raises=DerivationError),
     "tensor_engine.bounds:rank_one_lifts": _lift_plants("damped, uses unknown", "uses unknown", "unproved layout"),
     "tensor_engine.bounds:_lift": _lift_plants("tangent", "damped", "coupled"),
@@ -841,10 +845,25 @@ def _absent(d):
     return dataclasses.replace(d, pruning=dataclasses.replace(d.pruning, before=d.pruning.before + (ABSENT,)))
 
 
+@functools.cache
+def _synthetic_call():
+    """A solve whose pruning (`solve._pruned`) takes an alternative, an always and a desideratum step: no certified
+    derivation's does."""
+    mu, sigma, change = (Affine.var(Var(k, "p")) for k in ("mu", "sigma", "Dshared"))
+    weaker = mu - WIDE
+    pruning = solve._pruned([witnessed("non_lazy", (mu, weaker, sigma), "first"),
+                             witnessed("non_lazy", (sigma, change - WIDE), "always"),
+                             witnessed("non_lazy", (weaker, sigma, mu + sigma), "implied by first")])
+    variables = [v for e in (mu, sigma, change) for v, _ in e.coeffs]
+    return SC.LexSolve([(change - Mono(), "bound")], variables, variables, "width", {},
+                       dict.fromkeys(variables, Fraction(0)), pruning=pruning)
+
+
 def _pruned(name: str, kind: str, change=lambda step, call: step, last: bool = False):
-    """The first solve of certified derivation ``name`` pruning a ``kind`` step, its first (``last``: last) such step
-    changed by ``change(step, call)`` (None: dropped)."""
-    call = next(c for c in certificates(name)[2] if c.pruning and any(st.kind == kind for st in c.pruning.steps))
+    """The first solve of certified derivation ``name`` (or the synthetic one) pruning a ``kind`` step, its first
+    (``last``: last) such step changed by ``change(step, call)`` (None: dropped)."""
+    calls = [_synthetic_call()] if name == "Synthetic" else certificates(name)[2]
+    call = next(c for c in calls if c.pruning and any(st.kind == kind for st in c.pruning.steps))
     steps = call.pruning.steps
     k = max(i for i, st in enumerate(steps) if st.kind == kind) if last else next(
         i for i, st in enumerate(steps) if st.kind == kind)
@@ -870,16 +889,16 @@ def _unimplied(step, call):
 PRUNING_FAULTS = (      # (certified derivation, step kind, change, last), the exception
     (("MlpSgd", "always", lambda step, call: dataclasses.replace(step, position=len(call.pruning.before))),
      ValueError),
-    (("DeepTransformerAdam", "alternative", lambda step, call: dataclasses.replace(step, target=None)), AssertionError),
-    (("DeepTransformerAdam", "alternative", lambda step, call: _implying(step, (step.implications[0][0],) * 2)),
+    (("Synthetic", "alternative", lambda step, call: dataclasses.replace(step, target=None)), AssertionError),
+    (("Synthetic", "alternative", lambda step, call: _implying(step, (step.implications[0][0],) * 2)),
      ValueError),
-    (("DeepTransformerAdam", "alternative", _self_implied), ValueError),
+    (("Synthetic", "alternative", _self_implied), ValueError),
     (("MlpSgd", "always", _self_implied), ValueError),
-    (("AttentionScaledAdam", "desideratum", lambda step, call: dataclasses.replace(step, target=None)),
+    (("Synthetic", "desideratum", lambda step, call: dataclasses.replace(step, target=None)),
      AssertionError),
-    (("AttentionScaledAdam", "desideratum", lambda step, call: dataclasses.replace(
+    (("Synthetic", "desideratum", lambda step, call: dataclasses.replace(
         step, target=dataclasses.replace(step.target, why="in no current state"))), ValueError),
-    (("AttentionScaledAdam", "desideratum", lambda step, call: _implying(step, *step.implications[::-1])), ValueError),
+    (("Synthetic", "desideratum", lambda step, call: _implying(step, *step.implications[::-1])), ValueError),
     (("MlpSgd", "always", lambda step, call: dataclasses.replace(step, kind="bogus")), ValueError),
     (("MlpSgd", "always", lambda step, call: None, True), ValueError),
     (("MlpSgd", "always", lambda step, call: _implying(step, *step.implications * 2), True), ValueError),
@@ -965,9 +984,9 @@ SOLVER_CERTIFICATES = {
         *(Plant(lambda fault=fault: _lean_pruning(*fault), _lean_pruning, raises=raises)
           for fault, raises in PRUNING_FAULTS)),
     "tensor_engine.claims.solver_certificates:_lean_pruning.<locals>.removed_index": Plant(
-        lambda: _lean_pruning("DeepTransformerAdam", "alternative",
+        lambda: _lean_pruning("Synthetic", "alternative",
                               lambda step, call: dataclasses.replace(step, target=step.source)),
-        lambda: _lean_pruning("DeepTransformerAdam", "alternative"), raises=ValueError),
+        lambda: _lean_pruning("Synthetic", "alternative"), raises=ValueError),
     "tensor_engine.claims.solver_certificates:fixed_point": guards(_fixed_point, (), [
         (lambda v, read: -Affine.var(v),)]),
     "tensor_engine.claims.solver_certificates:fixed_point.<locals>.row": guards(_fixed_point, (), [
@@ -976,10 +995,46 @@ SOLVER_CERTIFICATES = {
     "tensor_engine.claims.solver_certificates:_lean_search": guards(_lean_search, (False,), [(True,)]),
     "tensor_engine.claims.solver_certificates:_uniqueness_controls.<locals>.rejected": guards(_controls, (False,),
                                                                                              [(True,)]),
+    "tensor_engine.claims.solver_certificates:_lean_columns": guards(
+        SC._lean_columns, ("lp0", ["a", "b"]), [("lp0", ["a", "a"]), ("lp0", ["a»"])]),
     "tensor_engine.claims.solver_certificates:render_lean_modules": _against(
         _render, (lambda: _render("MlpPositionsAdam", lambda certs: [SC.perturbed(c, SC.NEGATIVE_DELTA)
                                                                      for c in certs]), ValueError),
         (lambda: _render(unique=lambda us: us[:-1]), ValueError), (lambda: _render(unique=_unbound), ValueError)),
+}
+
+
+# ---- the bound types --------------------------------------------------------------------------------------------
+def _witnessed_term():
+    return lower([WIDE], "planted", required=True)
+
+
+def _divisor(name: str, value):
+    Divisors()[name] = value
+
+
+def _consumer_sum(branch: str):
+    """What `witness` returned for the sum (the derivation's state of it says): "dominance" or None."""
+    d = derive_for(_summed(branch), ADAM)
+    return None if any(st.name == "consumer-sum noncancellation" for st in d.stated) else "dominance"
+
+
+def _desideratum(witness_terms=None):
+    return (desiderata.Desideratum("non_lazy", (WIDE,), "planted") if witness_terms is None else desiderata.Desideratum(
+        "non_lazy", (WIDE,), "planted", False, lower(witness_terms, "planted", required=True), lambda term: (term,)))
+
+
+BOUND_TYPES = {
+    "tensor_engine.bound_types:Divisors.__setitem__": guards(
+        _divisor, ("W", _witnessed_term()), [("W", WIDE), ("W", lower([WIDE, NARROW], "planted"))], DerivationError),
+    "tensor_engine.bound_types:Lowered.__post_init__": guards(Lowered, ((WIDE,), "planted", _BUILT), [
+        ((WIDE,), "planted")], DerivationError),
+    "tensor_engine.bound_types:lower": guards(lower, ([WIDE], "planted", True), [
+        ([upper_only(WIDE)], "planted", True)], DerivationError),
+    "tensor_engine.desiderata:Desideratum.__post_init__": guards(_desideratum, ([WIDE],), [(None,), ([NARROW],)],
+                                                                 DerivationError),
+    "tensor_engine.solve:_state_consumer_sums.<locals>.witness": Plant(lambda: _consumer_sum("relu"),
+                                                                       lambda: _consumer_sum("gelu_tanh")),
 }
 
 
@@ -1004,4 +1059,4 @@ NOT_CHECKS = {
                                                                    "to refuse), so no clean case returns",
 }
 PLANTS = (SEEDED | LATENT | POOL | SINKHORN | BOUNDS | DEPTH_LAW | FEATURE_SOFTMAX | CONTRACT | SPLIT | RESCALING
-          | SMALL | SOLVER_CERTIFICATES | ROUTING)
+          | SMALL | SOLVER_CERTIFICATES | BOUND_TYPES | ROUTING)

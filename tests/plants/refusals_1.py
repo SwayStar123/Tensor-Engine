@@ -16,7 +16,7 @@ from torch import nn
 
 from tensor_engine import ADAM, DUAL, MUON, Mono, derive_for, overdrive, primitives, step_damping
 from tensor_engine.calculus import Chain, Orthogonal
-from tensor_engine.claims import attainment
+from tensor_engine.claims import CLAIMS, attainment
 from tensor_engine.claims.attainment import InitStructure, Symbolic, concrete, forward_attained, sym
 from tensor_engine.claims.coefficient_certificates import C, Q, theta
 from tensor_engine.claims.shift_exp import _difference
@@ -62,6 +62,12 @@ def _attained(found):
     role = concrete(attributed[0].term, values)
     return forward_attained(run[0], role, values, attributed if found == "attributed" else found,
                             attainment.attains_table(), init)
+
+
+def _upper(direction: str):
+    """`Unattained.upper` of an UPPER claim the linear op's backward rule lists in ATTAINS, read in ``direction``."""
+    (op, *_), init, _ = _linear()
+    return attainment.Unattained(init.graph, lambda: init).upper(CLAIMS["sparse_aligned_sum"], op, direction)
 
 
 def _running():
@@ -186,6 +192,10 @@ PLANTS = {
     "tensor_engine.claims.attainment:Symbolic.run": (
         Plant(lambda: _running().run(*_linear()[0]), lambda: Symbolic().run(*_linear()[0]), raises=DerivationError),
         Plant(lambda: _backward(True), lambda: _backward(False), raises=ValueError)),
+    "tensor_engine.claims.attainment:Unattained.upper": guards(_upper, ("backward",), [("forward",)],
+                                                               DerivationError),
+    "tensor_engine.claims.attainment:_in_slot": Plant(lambda: attainment._in_slot("in0: factor+g"),
+                                                      lambda: attainment._in_slot("factor+g")),
     "tensor_engine.claims.attainment:concrete": guards(
         concrete, (sym("x0"), {"x0": Mono.of(width=1)}), [(sym("x0"), {})], DerivationError),
     "tensor_engine.claims.attainment:forward_attained": guards(

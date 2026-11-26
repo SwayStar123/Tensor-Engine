@@ -553,7 +553,8 @@ SEARCH_CHECK_FAULTS = (*SEARCH_FAULTS.values(),
 
 CERTIFICATES = {
     "tensor_engine.lp:verify": (
-        _problems(lambda: _verified(piece=False), _verified, "piece certificate"),
+        _problems(lambda: _verified(lambda c: replace(c, base_row_count=len(c.rows) - 1), piece=False), _verified,
+                  "piece certificate"),
         _problems(lambda: _verified(rows=_piece().rows[1:]), _verified, "rows differ"),
         _problems(lambda: _verified(lambda c: replace(c, disjunctions=[*c.disjunctions, [({}, Fraction(-1))]])),
                   _verified, "has no satisfied alternative"),
