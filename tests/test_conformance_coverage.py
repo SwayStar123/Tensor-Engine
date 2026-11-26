@@ -1,5 +1,6 @@
 """Module conformance's class checks (a class's own step, its decay, its eps against the measured gradient) and the
 coverage map of every emitted coefficient (`tensor_engine.coverage`, `verification.conformed`)."""
+from copy import copy
 from dataclasses import replace
 from functools import cache
 
@@ -415,10 +416,10 @@ def test_a_shifted_reading_that_does_not_evaluate_credits_nothing_and_says_so(mo
     assert cell.status is Outcome.CONSISTENT and "does not evaluate (ValueError" in cell.reason, cell
 
 
-def test_a_wrong_rank_in_soaps_singular_value_eps_is_at_best_consistent(monkeypatch):
+def test_a_wrong_rank_in_soaps_singular_value_eps_is_not_credited(monkeypatch):
     """SOAP's eps on the singular values (`calculus._singular`) with its counted rank planted one power of width too
     large: fc2's emitted eps moves (its rank grows with width), and its cell is not passed or bounded (the eps check
-    reads the planted law too)."""
+    reads the planted law too; the damped row measures the statistic eps is added to)."""
     traced = trace(BiasedMLP, MLP_EXAMPLE, (16, 32), {"x": "BF"})
     right = parameterize(derive_for(traced.graph, SOAP), SOAP)
     singular = calculus._singular
@@ -429,7 +430,35 @@ def test_a_wrong_rank_in_soaps_singular_value_eps_is_at_best_consistent(monkeypa
     assert rules["fc2.weight"].eps != right["fc2.weight"].eps
     result = module_conformance(BiasedMLP, MLP_EXAMPLE, traced, derivation, rules, SOAP, seeds=MLP_SEEDS)
     cell = coverage(derivation, rules, result, traced.build_axes)["fc2.weight"]["eps"]["width"]
-    assert cell.status in (Outcome.FAILED, Outcome.CONSISTENT), cell
+    assert cell.status not in (Outcome.PASSED, Outcome.ONSET, Outcome.BOUNDED), cell
+
+
+def test_the_damped_row_decides_the_eps_cell_and_the_rules_recorded_conformance():
+    """fc2's damped row reads eps against the statistic it is added to, one for one (`coverage.DIRECT`): passing, it
+    credits the eps cell beyond consistency; a measured damping failure fails the cell and the rule's recorded
+    conformance though the eps law check passes; with units the run could not read (`Check.unmeasured`) the cell is
+    undetermined, as `gate` leaves the row unresolved."""
+    traced, derivation, rules = _mlp()
+    result = module_conformance(BiasedMLP, MLP_EXAMPLE, traced, derivation, rules, ADAM, seeds=MLP_SEEDS)
+    name = "fc2.weight"
+    (damped,) = [c for c in result["width"] if (c.quantity, c.name) == ("damped", name)]
+    (law,) = [c for c in result["width"] if (c.quantity, c.name) == ("eps", name)]
+    assert damped.failure(SMALL_SIZES, result.level) is None and law.failure(SMALL_SIZES, result.level) is None
+
+    def verdict(row):
+        edited = copy(result)
+        edited["width"] = [row if c is damped else c for c in result["width"]]
+        cells = coverage(derivation, rules, edited, traced.build_axes)
+        return cells[name]["eps"]["width"], conformed(rules, cells)[name].verification["eps"]
+    cell, recorded = verdict(damped)
+    assert cell.status in (Outcome.ONSET, Outcome.BOUNDED) and str(damped) in cell.checks, cell
+    failing = replace(damped, measured=damped.engine + 2 * SMALL_SIZES)
+    assert failing.failure(SMALL_SIZES, result.level) is not None
+    cell, recorded = verdict(failing)
+    assert cell.status is Outcome.FAILED and str(failing) in cell.reason, cell
+    assert recorded.level is Level.CONFORMANCE_FAILED and ("width", Outcome.FAILED, cell.reason) in recorded.conformance
+    cell, recorded = verdict(replace(damped, unmeasured="unmeasured: unit 0 at roundoff at ratio 2"))
+    assert cell.status is Outcome.UNDETERMINED and ("width", Outcome.UNDETERMINED, cell.reason) in recorded.conformance
 
 
 # ----- power: underpowered means short of `POWER` against `DEPARTURE` beyond the allowance ---------------------------

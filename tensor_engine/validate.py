@@ -2493,7 +2493,7 @@ class Verified:
 
 
 # the quantities that can identify a coefficient (`coverage.identified`): the ones a confirmation run is sized for
-IDENTIFYING = ("forward", "delta", "own", "param")
+IDENTIFYING = ("forward", "delta", "own", "param", "damped")
 
 
 def confirmed(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping, optimizer,
