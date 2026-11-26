@@ -333,8 +333,12 @@ ASSUMPTION_DISPOSITIONS = {
     "unit base ratios": "transfer policy, stated — executing the unit gauge as unit scaling fixes the k - 1 per-group "
                         "base ratios (lr proportional to the base gain a, eps to 1 / a): a choice of O(1) constants, "
                         "not derived",
+    "kappa gaussian entries": "transfer reading, stated — `tp.kappa`'s limit draws every random parameter Gaussian "
+                              "at its traced base std, a vector-like one's full entry law too: the trained run's law "
+                              "only where that run redraws them Gaussian",
     "kappa limit readout": "transfer reading, approximation, stated — `tp.kappa` reads the readout in its width limit "
-                           "(the logits' own curvature vanishing is given); the finite-K term b_perp is 0 behind a "
+                           "(the logits' own curvature on the undecayed line vanishing is given, decoupled decay's "
+                           "share measured); the finite-K term b_perp is 0 behind a "
                            "fixed-gain producer, read for an input affine in the step, refused otherwise",
     "kappa sampling normal": "estimator premise, stated — `tp.kappa`'s replica means are read within a Student-t "
                              "quantile of their expectations, as if the replicas were normal (they are skewed)",
