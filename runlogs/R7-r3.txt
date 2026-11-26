@@ -1,0 +1,81 @@
+038e4b1da78ee4cc2592be1de17348abac343838
+Thu Nov 26 15:13:54 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [1889 items]
+
+........................................................................ [  3%]
+........................................................................ [  7%]
+........................................................................ [ 11%]
+........................................................................ [ 15%]
+........................................................................ [ 19%]
+........................................................................ [ 22%]
+........................................................................ [ 26%]
+........................................................................ [ 30%]
+........................................................................ [ 34%]
+........................................................................ [ 38%]
+........................................................................ [ 41%]
+........................................................................ [ 45%]
+........................................................................ [ 49%]
+........................................................................ [ 53%]
+........................................................................ [ 57%]
+........................................................................ [ 60%]
+........................................................................ [ 64%]
+........................................................................ [ 68%]
+........................................................................ [ 72%]
+........................................................................ [ 76%]
+........................................................................ [ 80%]
+........................................................................ [ 83%]
+........................................................................ [ 87%]
+........................................................................ [ 91%]
+........................................................................ [ 95%]
+........................................................................ [ 99%]
+.................                                                        [100%]
+=============================== warnings summary ===============================
+tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[experiments.damping_regime:registered_checks]
+  /home/user/Tensor-Engine/experiments/damping_regime.py:284: RuntimeWarning: divide by zero encountered in scalar divide
+    values.append(float(np.mean([sample[f"dg:{name}"][2] / sample[f"dg:{name}"][1]
+
+tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[experiments.tp_engine_check:check]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_Builder.softmax]
+  /usr/local/lib/python3.13/site-packages/torch/fx/interpreter.py:377: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+    return target(*args, **kwargs)
+
+tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_Builder.softmax]
+  /home/user/Tensor-Engine/tensor_engine/frontend.py:2243: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+    result = func(*args, **kwargs)
+
+tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.latent:_quadrature]
+tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.latent:conditioned]
+  /home/user/Tensor-Engine/tensor_engine/step_constants.py:109: RuntimeWarning: overflow encountered in square
+    inverse_square = 1.0 / np.where(series, s, 1.0) ** 2
+
+tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.structural:_Interpreter.__torch_dispatch__]
+  /home/user/Tensor-Engine/tensor_engine/structural.py:272: UserWarning: The PyTorch API of nested tensors is in prototype stage and will change in the near future. We recommend specifying layout=torch.jagged when constructing a nested tensor, as this layout receives active development, has better operator coverage, and works with torch.compile. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/NestedTensorImpl.cpp:177.)
+    out = func(*args, **(kwargs or {}))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 1
+============================= slowest 10 durations =============================
+56.99s call     tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.soundness:check_changes]
+26.18s setup    tests/test_fuzz.py::test_sweep_accounts_for_every_recipe
+26.06s call     tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[experiments.fuzz.understate:above_floor.<locals>.held]
+25.03s call     tests/test_fuzz.py::test_ratios_are_the_gates_default_operating_point
+19.07s call     tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.depth_law:depth_factors]
+14.12s call     tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:module_conformance]
+13.55s call     tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:measure]
+11.86s call     tests/test_plants.py::test_every_check_has_a_plant_and_every_plant_a_check
+9.14s call     tests/test_plants.py::test_importing_the_plants_leaves_the_engine_s_registries_as_they_were
+8.88s call     tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:confirmed]
+================= 1889 passed, 7 warnings in 475.20s (0:07:55) =================
+EXIT=0
+Thu Nov 26 15:21:57 UTC 2026
