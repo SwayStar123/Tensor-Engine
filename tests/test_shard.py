@@ -841,12 +841,15 @@ def test_the_memory_limit_is_the_lowest_of_memtotal_and_the_cgroup_chain(tmp_pat
     (tmp_path / "proc/self").mkdir(parents=True)
     (tmp_path / "proc/meminfo").write_text(f"MemTotal:       {16 * 2**20} kB\n")
     if version == "v1":
-        (tmp_path / "proc/self/cgroup").write_text("5:cpu:/\n4:memory:/outer/inner\n0::/\n")
+        (tmp_path / "proc/self/cgroup").write_text("5:cpu:/outer\n4:memory:/outer/inner\n0::/\n")
         base, name, unlimited = tmp_path / "sys/fs/cgroup/memory", "memory.limit_in_bytes", str(2**63 - 4096)
+        (tmp_path / "sys/fs/cgroup/cpu/outer").mkdir(parents=True)     # another controller's limit is not read
+        (tmp_path / "sys/fs/cgroup/cpu/outer/memory.limit_in_bytes").write_text(f"{2**30}\n")
     else:
         (tmp_path / "proc/self/cgroup").write_text("0::/outer/inner\n")
         base, name, unlimited = tmp_path / "sys/fs/cgroup", "memory.max", "max"
     (base / "outer/inner").mkdir(parents=True)
+    (base.parent / name).write_text(f"{2**30}\n")     # above the hierarchy's root: not an ancestor
     (base / "outer/inner" / name).write_text(unlimited + "\n")
     assert memory_limit_gib(tmp_path) == 16
     (base / "outer" / name).write_text(f"{12 * 2**30}\n")
