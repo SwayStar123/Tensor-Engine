@@ -1,0 +1,1113 @@
+472b5ce8e196bac4458d1ff44747bd73f6e38e65
+Thu Nov 26 12:48:55 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [5132 items]
+
+........................................................................ [  1%]
+.................................x...................................... [  2%]
+........................................................................ [  4%]
+...................................x.................................... [  5%]
+..........................................................xxxx.......... [  7%]
+........................................................................ [  8%]
+........................................................................ [  9%]
+........................................................................ [ 11%]
+........................................................................ [ 12%]
+........................................................................ [ 14%]
+........................................................................ [ 15%]
+........................................................................ [ 16%]
+........................................................................ [ 18%]
+........................................................................ [ 19%]
+........................................................................ [ 21%]
+........................................................................ [ 22%]
+........................................................................ [ 23%]
+........................................................................ [ 25%]
+........................................................................ [ 26%]
+........................................................................ [ 28%]
+........................................................................ [ 29%]
+........................................................................ [ 30%]
+........................................................................ [ 32%]
+........................................................................ [ 33%]
+........................................................................ [ 35%]
+................................................F.F..F.................. [ 36%]
+........................................................................ [ 37%]
+........................................................................ [ 39%]
+........................................................................ [ 40%]
+........................................................................ [ 42%]
+........................................................................ [ 43%]
+........................................................................ [ 44%]
+........................................................................ [ 46%]
+........................................................................ [ 47%]
+........................................................................ [ 49%]
+................F..F...F...F.......F.......................F............ [ 50%]
+..............F......................................................... [ 51%]
+....................................................F..F......F......... [ 53%]
+.....F....F............................................................. [ 54%]
+........................................................................ [ 56%]
+........................................................................ [ 57%]
+........................................................................ [ 58%]
+........................................................................ [ 60%]
+........................................................................ [ 61%]
+........................................................................ [ 63%]
+........................................................................ [ 64%]
+........................................................................ [ 65%]
+........................................................................ [ 67%]
+........................................................................ [ 68%]
+........................................................................ [ 70%]
+........F...............................................F............... [ 71%]
+........................................................................ [ 72%]
+........................................................................ [ 74%]
+........................................................................ [ 75%]
+........................................................................ [ 77%]
+........................................................................ [ 78%]
+........................................................................ [ 79%]
+........................................................................ [ 81%]
+........................................................................ [ 82%]
+........................................................................ [ 84%]
+........................................................................ [ 85%]
+........................................................................ [ 86%]
+........................................................................ [ 88%]
+........................................................................ [ 89%]
+........................................................................ [ 91%]
+........................................................................ [ 92%]
+........................................................................ [ 93%]
+........................................................................ [ 95%]
+........................................................................ [ 96%]
+........................................................................ [ 98%]
+........................................................................ [ 99%]
+....................                                                     [100%]
+=================================== FAILURES ===================================
+____________ test_a_full_exposure_experts_lr_is_gated_under_muon[0] ____________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+sign = 0
+
+    @pytest.mark.parametrize("sign", [0, 1, -1])
+    def test_a_full_exposure_experts_lr_is_gated_under_muon(sign):
+        """Every expert sees every row: its count is every use, verified, so no row is undetermined and a planted ±1/2 on
+        W_up's lr fires its update and own rows (none fires unplanted)."""
+        base = {"vocab": 64, "d_model": 32, "ff": 32, "experts": 4, "topk": 4}
+>       checks = conformance(_full_moe(), MUON, "width", (1, 2, 4), base, batch=2, seq=16, seeds=6,
+                             gradient_scale="init", edit_rules=_planted("W_up", sign))
+
+tests/test_update_row.py:375: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tensor_engine/validate.py:1385: in conformance
+    d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:1157: in measure
+    and objective_law(graph, graph.loss_inputs[0]) == "cross_entropy")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7f80718b45f0>
+t = Tensor(unembed: vocab)
+
+    def law(graph, t) -> str | Callable:
+        """Loss input ``t``'s declared law; undeclared raises (never cross-entropy by default)."""
+        found = graph.objectives[t].law
+        if found is None:
+>           raise ValueError(f"{t.name}: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) "
+                             "or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: unembed: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:42: ValueError
+____________ test_a_full_exposure_experts_lr_is_gated_under_muon[1] ____________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+sign = 1
+
+    @pytest.mark.parametrize("sign", [0, 1, -1])
+    def test_a_full_exposure_experts_lr_is_gated_under_muon(sign):
+        """Every expert sees every row: its count is every use, verified, so no row is undetermined and a planted ±1/2 on
+        W_up's lr fires its update and own rows (none fires unplanted)."""
+        base = {"vocab": 64, "d_model": 32, "ff": 32, "experts": 4, "topk": 4}
+>       checks = conformance(_full_moe(), MUON, "width", (1, 2, 4), base, batch=2, seq=16, seeds=6,
+                             gradient_scale="init", edit_rules=_planted("W_up", sign))
+
+tests/test_update_row.py:375: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tensor_engine/validate.py:1385: in conformance
+    d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:1157: in measure
+    and objective_law(graph, graph.loss_inputs[0]) == "cross_entropy")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7f80719cd6d0>
+t = Tensor(unembed: vocab)
+
+    def law(graph, t) -> str | Callable:
+        """Loss input ``t``'s declared law; undeclared raises (never cross-entropy by default)."""
+        found = graph.objectives[t].law
+        if found is None:
+>           raise ValueError(f"{t.name}: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) "
+                             "or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: unembed: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:42: ValueError
+___________ test_a_full_exposure_experts_lr_is_gated_under_muon[-1] ____________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+sign = -1
+
+    @pytest.mark.parametrize("sign", [0, 1, -1])
+    def test_a_full_exposure_experts_lr_is_gated_under_muon(sign):
+        """Every expert sees every row: its count is every use, verified, so no row is undetermined and a planted ±1/2 on
+        W_up's lr fires its update and own rows (none fires unplanted)."""
+        base = {"vocab": 64, "d_model": 32, "ff": 32, "experts": 4, "topk": 4}
+>       checks = conformance(_full_moe(), MUON, "width", (1, 2, 4), base, batch=2, seq=16, seeds=6,
+                             gradient_scale="init", edit_rules=_planted("W_up", sign))
+
+tests/test_update_row.py:375: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tensor_engine/validate.py:1385: in conformance
+    d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:1157: in measure
+    and objective_law(graph, graph.loss_inputs[0]) == "cross_entropy")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7f80719cce60>
+t = Tensor(unembed: vocab)
+
+    def law(graph, t) -> str | Callable:
+        """Loss input ``t``'s declared law; undeclared raises (never cross-entropy by default)."""
+        found = graph.objectives[t].law
+        if found is None:
+>           raise ValueError(f"{t.name}: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) "
+                             "or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: unembed: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:42: ValueError
+_ test_measured_shared_parameter_gradient_gains_are_the_derived_ones[bias-frozen0-zero0] _
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'bias', frozen = (), zero = ()
+
+    @pytest.mark.parametrize("kind, frozen, zero", list(SHARED_CASES))
+    def test_measured_shared_parameter_gradient_gains_are_the_derived_ones(kind, frozen, zero):
+        """The shared parameter's gradient over one layer's contribution at L = 2 .. 16, at init and after training steps.
+        Where the engine's gain at that gradient scale is exact (identical copies, or a CLT sum) the last slope along depth
+        passes the conformance gate at it (`validate.gate` at its finite-size allowance: a coherent sum is L (1 - O(1/L))),
+        rejects the competing reading with power and resolves the two (`Mean.resolves`: a mixture between them fails).
+        Where it is the coherent upper bound on a training-built common part (`CopySum.common`), the slope, its band within
+        the allowance (`Mean.narrow`), lies between the CLT sum, which that part adds to, and the bound: the part's size is
+        not derived (a per-layer gain's, eta |G| against the CLT part's L^-1/2 |G|, overtakes it
+        only at L ~ eta^-2). A gain behind a zero-init W_l has an exactly zero gradient at init: its trained reading alone
+        is measured."""
+        from tensor_engine.exponents import mono_max
+        from tensor_engine.validate import SMALL_SIZES, Check, gate
+        from tensor_engine.provenance import depth_copy_sums
+        copies, = [c for c, _ in depth_copy_sums(_shared_executor(kind, frozen, zero)[0]) if c.site == SHARED[kind]]
+>       runs = [[[_shared_contribution_gains(kind, frozen, zero, depth, SEEDS_PER_SET * k + s)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                  for s in range(SEEDS_PER_SET)] for depth in SHARED_DEPTHS] for k in range(SETS)]
+
+tests/test_depth_tied.py:1216: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_depth_tied.py:1189: in _shared_contribution_gains
+    mean_loss(graph, logits, targets, 4).backward()
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:839: in mean_loss
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:821: in _mean
+    total = sum(objective(t, y) * _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
+tensor_engine/validate.py:821: in <genexpr>
+    total = sum(objective(t, y) * _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
+                ^^^^^^^^^^^^^^^
+tensor_engine/validate.py:839: in <lambda>
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios)
+                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:701: in _objective
+    law = objective_law(graph, t)
+          ^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7f6f2cbc3c50>
+t = Tensor(head: vocab)
+
+    def law(graph, t) -> str | Callable:
+        """Loss input ``t``'s declared law; undeclared raises (never cross-entropy by default)."""
+        found = graph.objectives[t].law
+        if found is None:
+>           raise ValueError(f"{t.name}: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) "
+                             "or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: head: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:42: ValueError
+_ test_measured_shared_parameter_gradient_gains_are_the_derived_ones[bias-frozen1-zero1] _
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'bias', frozen = ('W',), zero = ()
+
+    @pytest.mark.parametrize("kind, frozen, zero", list(SHARED_CASES))
+    def test_measured_shared_parameter_gradient_gains_are_the_derived_ones(kind, frozen, zero):
+        """The shared parameter's gradient over one layer's contribution at L = 2 .. 16, at init and after training steps.
+        Where the engine's gain at that gradient scale is exact (identical copies, or a CLT sum) the last slope along depth
+        passes the conformance gate at it (`validate.gate` at its finite-size allowance: a coherent sum is L (1 - O(1/L))),
+        rejects the competing reading with power and resolves the two (`Mean.resolves`: a mixture between them fails).
+        Where it is the coherent upper bound on a training-built common part (`CopySum.common`), the slope, its band within
+        the allowance (`Mean.narrow`), lies between the CLT sum, which that part adds to, and the bound: the part's size is
+        not derived (a per-layer gain's, eta |G| against the CLT part's L^-1/2 |G|, overtakes it
+        only at L ~ eta^-2). A gain behind a zero-init W_l has an exactly zero gradient at init: its trained reading alone
+        is measured."""
+        from tensor_engine.exponents import mono_max
+        from tensor_engine.validate import SMALL_SIZES, Check, gate
+        from tensor_engine.provenance import depth_copy_sums
+        copies, = [c for c, _ in depth_copy_sums(_shared_executor(kind, frozen, zero)[0]) if c.site == SHARED[kind]]
+>       runs = [[[_shared_contribution_gains(kind, frozen, zero, depth, SEEDS_PER_SET * k + s)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                  for s in range(SEEDS_PER_SET)] for depth in SHARED_DEPTHS] for k in range(SETS)]
+
+tests/test_depth_tied.py:1216: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_depth_tied.py:1189: in _shared_contribution_gains
+    mean_loss(graph, logits, targets, 4).backward()
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:839: in mean_loss
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:821: in _mean
+    total = sum(objective(t, y) * _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
+tensor_engine/validate.py:821: in <genexpr>
+    total = sum(objective(t, y) * _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
+                ^^^^^^^^^^^^^^^
+tensor_engine/validate.py:839: in <lambda>
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios)
+                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:701: in _objective
+    law = objective_law(graph, t)
+          ^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7f6f2cbc0320>
+t = Tensor(head: vocab)
+
+    def law(graph, t) -> str | Callable:
+        """Loss input ``t``'s declared law; undeclared raises (never cross-entropy by default)."""
+        found = graph.objectives[t].law
+        if found is None:
+>           raise ValueError(f"{t.name}: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) "
+                             "or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: head: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:42: ValueError
+_ test_measured_shared_parameter_gradient_gains_are_the_derived_ones[bias-frozen2-zero2] _
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'bias', frozen = ('head',), zero = ()
+
+    @pytest.mark.parametrize("kind, frozen, zero", list(SHARED_CASES))
+    def test_measured_shared_parameter_gradient_gains_are_the_derived_ones(kind, frozen, zero):
+        """The shared parameter's gradient over one layer's contribution at L = 2 .. 16, at init and after training steps.
+        Where the engine's gain at that gradient scale is exact (identical copies, or a CLT sum) the last slope along depth
+        passes the conformance gate at it (`validate.gate` at its finite-size allowance: a coherent sum is L (1 - O(1/L))),
+        rejects the competing reading with power and resolves the two (`Mean.resolves`: a mixture between them fails).
+        Where it is the coherent upper bound on a training-built common part (`CopySum.common`), the slope, its band within
+        the allowance (`Mean.narrow`), lies between the CLT sum, which that part adds to, and the bound: the part's size is
+        not derived (a per-layer gain's, eta |G| against the CLT part's L^-1/2 |G|, overtakes it
+        only at L ~ eta^-2). A gain behind a zero-init W_l has an exactly zero gradient at init: its trained reading alone
+        is measured."""
+        from tensor_engine.exponents import mono_max
+        from tensor_engine.validate import SMALL_SIZES, Check, gate
+        from tensor_engine.provenance import depth_copy_sums
+        copies, = [c for c, _ in depth_copy_sums(_shared_executor(kind, frozen, zero)[0]) if c.site == SHARED[kind]]
+>       runs = [[[_shared_contribution_gains(kind, frozen, zero, depth, SEEDS_PER_SET * k + s)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                  for s in range(SEEDS_PER_SET)] for depth in SHARED_DEPTHS] for k in range(SETS)]
+
+tests/test_depth_tied.py:1216: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_depth_tied.py:1189: in _shared_contribution_gains
+    mean_loss(graph, logits, targets, 4).backward()
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:839: in mean_loss
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:821: in _mean
+    total = sum(objective(t, y) * _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
+tensor_engine/validate.py:821: in <genexpr>
+    total = sum(objective(t, y) * _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
+                ^^^^^^^^^^^^^^^
+tensor_engine/validate.py:839: in <lambda>
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios)
+                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:701: in _objective
+    law = objective_law(graph, t)
+          ^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7f6f388e2e40>
+t = Tensor(head: vocab)
+
+    def law(graph, t) -> str | Callable:
+        """Loss input ``t``'s declared law; undeclared raises (never cross-entropy by default)."""
+        found = graph.objectives[t].law
+        if found is None:
+>           raise ValueError(f"{t.name}: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) "
+                             "or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: head: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:42: ValueError
+_ test_measured_shared_parameter_gradient_gains_are_the_derived_ones[bias-frozen3-zero3] _
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'bias', frozen = (), zero = ('W',)
+
+    @pytest.mark.parametrize("kind, frozen, zero", list(SHARED_CASES))
+    def test_measured_shared_parameter_gradient_gains_are_the_derived_ones(kind, frozen, zero):
+        """The shared parameter's gradient over one layer's contribution at L = 2 .. 16, at init and after training steps.
+        Where the engine's gain at that gradient scale is exact (identical copies, or a CLT sum) the last slope along depth
+        passes the conformance gate at it (`validate.gate` at its finite-size allowance: a coherent sum is L (1 - O(1/L))),
+        rejects the competing reading with power and resolves the two (`Mean.resolves`: a mixture between them fails).
+        Where it is the coherent upper bound on a training-built common part (`CopySum.common`), the slope, its band within
+        the allowance (`Mean.narrow`), lies between the CLT sum, which that part adds to, and the bound: the part's size is
+        not derived (a per-layer gain's, eta |G| against the CLT part's L^-1/2 |G|, overtakes it
+        only at L ~ eta^-2). A gain behind a zero-init W_l has an exactly zero gradient at init: its trained reading alone
+        is measured."""
+        from tensor_engine.exponents import mono_max
+        from tensor_engine.validate import SMALL_SIZES, Check, gate
+        from tensor_engine.provenance import depth_copy_sums
+        copies, = [c for c, _ in depth_copy_sums(_shared_executor(kind, frozen, zero)[0]) if c.site == SHARED[kind]]
+>       runs = [[[_shared_contribution_gains(kind, frozen, zero, depth, SEEDS_PER_SET * k + s)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                  for s in range(SEEDS_PER_SET)] for depth in SHARED_DEPTHS] for k in range(SETS)]
+
+tests/test_depth_tied.py:1216: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_depth_tied.py:1189: in _shared_contribution_gains
+    mean_loss(graph, logits, targets, 4).backward()
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:839: in mean_loss
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:821: in _mean
+    total = sum(objective(t, y) * _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
+tensor_engine/validate.py:821: in <genexpr>
+    total = sum(objective(t, y) * _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
+                ^^^^^^^^^^^^^^^
+tensor_engine/validate.py:839: in <lambda>
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios)
+                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:701: in _objective
+    law = objective_law(graph, t)
+          ^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7f6f3626f7a0>
+t = Tensor(head: vocab)
+
+    def law(graph, t) -> str | Callable:
+        """Loss input ``t``'s declared law; undeclared raises (never cross-entropy by default)."""
+        found = graph.objectives[t].law
+        if found is None:
+>           raise ValueError(f"{t.name}: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) "
+                             "or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: head: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:42: ValueError
+_ test_measured_shared_parameter_gradient_gains_are_the_derived_ones[gain-frozen4-zero4] _
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'gain', frozen = (), zero = ()
+
+    @pytest.mark.parametrize("kind, frozen, zero", list(SHARED_CASES))
+    def test_measured_shared_parameter_gradient_gains_are_the_derived_ones(kind, frozen, zero):
+        """The shared parameter's gradient over one layer's contribution at L = 2 .. 16, at init and after training steps.
+        Where the engine's gain at that gradient scale is exact (identical copies, or a CLT sum) the last slope along depth
+        passes the conformance gate at it (`validate.gate` at its finite-size allowance: a coherent sum is L (1 - O(1/L))),
+        rejects the competing reading with power and resolves the two (`Mean.resolves`: a mixture between them fails).
+        Where it is the coherent upper bound on a training-built common part (`CopySum.common`), the slope, its band within
+        the allowance (`Mean.narrow`), lies between the CLT sum, which that part adds to, and the bound: the part's size is
+        not derived (a per-layer gain's, eta |G| against the CLT part's L^-1/2 |G|, overtakes it
+        only at L ~ eta^-2). A gain behind a zero-init W_l has an exactly zero gradient at init: its trained reading alone
+        is measured."""
+        from tensor_engine.exponents import mono_max
+        from tensor_engine.validate import SMALL_SIZES, Check, gate
+        from tensor_engine.provenance import depth_copy_sums
+        copies, = [c for c, _ in depth_copy_sums(_shared_executor(kind, frozen, zero)[0]) if c.site == SHARED[kind]]
+>       runs = [[[_shared_contribution_gains(kind, frozen, zero, depth, SEEDS_PER_SET * k + s)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                  for s in range(SEEDS_PER_SET)] for depth in SHARED_DEPTHS] for k in range(SETS)]
+
+tests/test_depth_tied.py:1216: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_depth_tied.py:1189: in _shared_contribution_gains
+    mean_loss(graph, logits, targets, 4).backward()
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:839: in mean_loss
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:821: in _mean
+    total = sum(objective(t, y) * _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
+tensor_engine/validate.py:821: in <genexpr>
+    total = sum(objective(t, y) * _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
+                ^^^^^^^^^^^^^^^
+tensor_engine/validate.py:839: in <lambda>
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios)
+                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:701: in _objective
+    law = objective_law(graph, t)
+          ^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7f6f3626fc50>
+t = Tensor(head: vocab)
+
+    def law(graph, t) -> str | Callable:
+        """Loss input ``t``'s declared law; undeclared raises (never cross-entropy by default)."""
+        found = graph.objectives[t].law
+        if found is None:
+>           raise ValueError(f"{t.name}: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) "
+                             "or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: head: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:42: ValueError
+_ test_measured_shared_parameter_gradient_gains_are_the_derived_ones[gain-frozen5-zero5] _
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'gain', frozen = ('W',), zero = ()
+
+    @pytest.mark.parametrize("kind, frozen, zero", list(SHARED_CASES))
+    def test_measured_shared_parameter_gradient_gains_are_the_derived_ones(kind, frozen, zero):
+        """The shared parameter's gradient over one layer's contribution at L = 2 .. 16, at init and after training steps.
+        Where the engine's gain at that gradient scale is exact (identical copies, or a CLT sum) the last slope along depth
+        passes the conformance gate at it (`validate.gate` at its finite-size allowance: a coherent sum is L (1 - O(1/L))),
+        rejects the competing reading with power and resolves the two (`Mean.resolves`: a mixture between them fails).
+        Where it is the coherent upper bound on a training-built common part (`CopySum.common`), the slope, its band within
+        the allowance (`Mean.narrow`), lies between the CLT sum, which that part adds to, and the bound: the part's size is
+        not derived (a per-layer gain's, eta |G| against the CLT part's L^-1/2 |G|, overtakes it
+        only at L ~ eta^-2). A gain behind a zero-init W_l has an exactly zero gradient at init: its trained reading alone
+        is measured."""
+        from tensor_engine.exponents import mono_max
+        from tensor_engine.validate import SMALL_SIZES, Check, gate
+        from tensor_engine.provenance import depth_copy_sums
+        copies, = [c for c, _ in depth_copy_sums(_shared_executor(kind, frozen, zero)[0]) if c.site == SHARED[kind]]
+>       runs = [[[_shared_contribution_gains(kind, frozen, zero, depth, SEEDS_PER_SET * k + s)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                  for s in range(SEEDS_PER_SET)] for depth in SHARED_DEPTHS] for k in range(SETS)]
+
+tests/test_depth_tied.py:1216: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_depth_tied.py:1189: in _shared_contribution_gains
+    mean_loss(graph, logits, targets, 4).backward()
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:839: in mean_loss
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:821: in _mean
+    total = sum(objective(t, y) * _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
+tensor_engine/validate.py:821: in <genexpr>
+    total = sum(objective(t, y) * _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
+                ^^^^^^^^^^^^^^^
+tensor_engine/validate.py:839: in <lambda>
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios)
+                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:701: in _objective
+    law = objective_law(graph, t)
+          ^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7f6f2ccf3110>
+t = Tensor(head: vocab)
+
+    def law(graph, t) -> str | Callable:
+        """Loss input ``t``'s declared law; undeclared raises (never cross-entropy by default)."""
+        found = graph.objectives[t].law
+        if found is None:
+>           raise ValueError(f"{t.name}: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) "
+                             "or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: head: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:42: ValueError
+_ test_measured_shared_parameter_gradient_gains_are_the_derived_ones[gain-frozen6-zero6] _
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'gain', frozen = ('W', 'ln'), zero = ()
+
+    @pytest.mark.parametrize("kind, frozen, zero", list(SHARED_CASES))
+    def test_measured_shared_parameter_gradient_gains_are_the_derived_ones(kind, frozen, zero):
+        """The shared parameter's gradient over one layer's contribution at L = 2 .. 16, at init and after training steps.
+        Where the engine's gain at that gradient scale is exact (identical copies, or a CLT sum) the last slope along depth
+        passes the conformance gate at it (`validate.gate` at its finite-size allowance: a coherent sum is L (1 - O(1/L))),
+        rejects the competing reading with power and resolves the two (`Mean.resolves`: a mixture between them fails).
+        Where it is the coherent upper bound on a training-built common part (`CopySum.common`), the slope, its band within
+        the allowance (`Mean.narrow`), lies between the CLT sum, which that part adds to, and the bound: the part's size is
+        not derived (a per-layer gain's, eta |G| against the CLT part's L^-1/2 |G|, overtakes it
+        only at L ~ eta^-2). A gain behind a zero-init W_l has an exactly zero gradient at init: its trained reading alone
+        is measured."""
+        from tensor_engine.exponents import mono_max
+        from tensor_engine.validate import SMALL_SIZES, Check, gate
+        from tensor_engine.provenance import depth_copy_sums
+        copies, = [c for c, _ in depth_copy_sums(_shared_executor(kind, frozen, zero)[0]) if c.site == SHARED[kind]]
+>       runs = [[[_shared_contribution_gains(kind, frozen, zero, depth, SEEDS_PER_SET * k + s)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                  for s in range(SEEDS_PER_SET)] for depth in SHARED_DEPTHS] for k in range(SETS)]
+
+tests/test_depth_tied.py:1216: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_depth_tied.py:1189: in _shared_contribution_gains
+    mean_loss(graph, logits, targets, 4).backward()
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:839: in mean_loss
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:821: in _mean
+    total = sum(objective(t, y) * _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
+tensor_engine/validate.py:821: in <genexpr>
+    total = sum(objective(t, y) * _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
+                ^^^^^^^^^^^^^^^
+tensor_engine/validate.py:839: in <lambda>
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios)
+                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:701: in _objective
+    law = objective_law(graph, t)
+          ^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7f6f2ccf0500>
+t = Tensor(head: vocab)
+
+    def law(graph, t) -> str | Callable:
+        """Loss input ``t``'s declared law; undeclared raises (never cross-entropy by default)."""
+        found = graph.objectives[t].law
+        if found is None:
+>           raise ValueError(f"{t.name}: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) "
+                             "or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: head: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:42: ValueError
+_ test_measured_shared_parameter_gradient_gains_are_the_derived_ones[gain-frozen7-zero7] _
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'gain', frozen = ('head',), zero = ()
+
+    @pytest.mark.parametrize("kind, frozen, zero", list(SHARED_CASES))
+    def test_measured_shared_parameter_gradient_gains_are_the_derived_ones(kind, frozen, zero):
+        """The shared parameter's gradient over one layer's contribution at L = 2 .. 16, at init and after training steps.
+        Where the engine's gain at that gradient scale is exact (identical copies, or a CLT sum) the last slope along depth
+        passes the conformance gate at it (`validate.gate` at its finite-size allowance: a coherent sum is L (1 - O(1/L))),
+        rejects the competing reading with power and resolves the two (`Mean.resolves`: a mixture between them fails).
+        Where it is the coherent upper bound on a training-built common part (`CopySum.common`), the slope, its band within
+        the allowance (`Mean.narrow`), lies between the CLT sum, which that part adds to, and the bound: the part's size is
+        not derived (a per-layer gain's, eta |G| against the CLT part's L^-1/2 |G|, overtakes it
+        only at L ~ eta^-2). A gain behind a zero-init W_l has an exactly zero gradient at init: its trained reading alone
+        is measured."""
+        from tensor_engine.exponents import mono_max
+        from tensor_engine.validate import SMALL_SIZES, Check, gate
+        from tensor_engine.provenance import depth_copy_sums
+        copies, = [c for c, _ in depth_copy_sums(_shared_executor(kind, frozen, zero)[0]) if c.site == SHARED[kind]]
+>       runs = [[[_shared_contribution_gains(kind, frozen, zero, depth, SEEDS_PER_SET * k + s)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                  for s in range(SEEDS_PER_SET)] for depth in SHARED_DEPTHS] for k in range(SETS)]
+
+tests/test_depth_tied.py:1216: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_depth_tied.py:1189: in _shared_contribution_gains
+    mean_loss(graph, logits, targets, 4).backward()
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:839: in mean_loss
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:821: in _mean
+    total = sum(objective(t, y) * _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
+tensor_engine/validate.py:821: in <genexpr>
+    total = sum(objective(t, y) * _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
+                ^^^^^^^^^^^^^^^
+tensor_engine/validate.py:839: in <lambda>
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios)
+                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:701: in _objective
+    law = objective_law(graph, t)
+          ^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7f6f2cb759a0>
+t = Tensor(head: vocab)
+
+    def law(graph, t) -> str | Callable:
+        """Loss input ``t``'s declared law; undeclared raises (never cross-entropy by default)."""
+        found = graph.objectives[t].law
+        if found is None:
+>           raise ValueError(f"{t.name}: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) "
+                             "or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: head: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:42: ValueError
+_ test_measured_shared_parameter_gradient_gains_are_the_derived_ones[gain-frozen8-zero8] _
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'gain', frozen = (), zero = ('W',)
+
+    @pytest.mark.parametrize("kind, frozen, zero", list(SHARED_CASES))
+    def test_measured_shared_parameter_gradient_gains_are_the_derived_ones(kind, frozen, zero):
+        """The shared parameter's gradient over one layer's contribution at L = 2 .. 16, at init and after training steps.
+        Where the engine's gain at that gradient scale is exact (identical copies, or a CLT sum) the last slope along depth
+        passes the conformance gate at it (`validate.gate` at its finite-size allowance: a coherent sum is L (1 - O(1/L))),
+        rejects the competing reading with power and resolves the two (`Mean.resolves`: a mixture between them fails).
+        Where it is the coherent upper bound on a training-built common part (`CopySum.common`), the slope, its band within
+        the allowance (`Mean.narrow`), lies between the CLT sum, which that part adds to, and the bound: the part's size is
+        not derived (a per-layer gain's, eta |G| against the CLT part's L^-1/2 |G|, overtakes it
+        only at L ~ eta^-2). A gain behind a zero-init W_l has an exactly zero gradient at init: its trained reading alone
+        is measured."""
+        from tensor_engine.exponents import mono_max
+        from tensor_engine.validate import SMALL_SIZES, Check, gate
+        from tensor_engine.provenance import depth_copy_sums
+        copies, = [c for c, _ in depth_copy_sums(_shared_executor(kind, frozen, zero)[0]) if c.site == SHARED[kind]]
+>       runs = [[[_shared_contribution_gains(kind, frozen, zero, depth, SEEDS_PER_SET * k + s)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                  for s in range(SEEDS_PER_SET)] for depth in SHARED_DEPTHS] for k in range(SETS)]
+
+tests/test_depth_tied.py:1216: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_depth_tied.py:1189: in _shared_contribution_gains
+    mean_loss(graph, logits, targets, 4).backward()
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:839: in mean_loss
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:821: in _mean
+    total = sum(objective(t, y) * _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
+tensor_engine/validate.py:821: in <genexpr>
+    total = sum(objective(t, y) * _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
+                ^^^^^^^^^^^^^^^
+tensor_engine/validate.py:839: in <lambda>
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios)
+                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:701: in _objective
+    law = objective_law(graph, t)
+          ^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7f6f2cb76a80>
+t = Tensor(head: vocab)
+
+    def law(graph, t) -> str | Callable:
+        """Loss input ``t``'s declared law; undeclared raises (never cross-entropy by default)."""
+        found = graph.objectives[t].law
+        if found is None:
+>           raise ValueError(f"{t.name}: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) "
+                             "or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: head: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:42: ValueError
+_ test_measured_shared_parameter_gradient_gains_are_the_derived_ones[conditioned-frozen9-zero9] _
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'conditioned', frozen = ('W', 'ln'), zero = ()
+
+    @pytest.mark.parametrize("kind, frozen, zero", list(SHARED_CASES))
+    def test_measured_shared_parameter_gradient_gains_are_the_derived_ones(kind, frozen, zero):
+        """The shared parameter's gradient over one layer's contribution at L = 2 .. 16, at init and after training steps.
+        Where the engine's gain at that gradient scale is exact (identical copies, or a CLT sum) the last slope along depth
+        passes the conformance gate at it (`validate.gate` at its finite-size allowance: a coherent sum is L (1 - O(1/L))),
+        rejects the competing reading with power and resolves the two (`Mean.resolves`: a mixture between them fails).
+        Where it is the coherent upper bound on a training-built common part (`CopySum.common`), the slope, its band within
+        the allowance (`Mean.narrow`), lies between the CLT sum, which that part adds to, and the bound: the part's size is
+        not derived (a per-layer gain's, eta |G| against the CLT part's L^-1/2 |G|, overtakes it
+        only at L ~ eta^-2). A gain behind a zero-init W_l has an exactly zero gradient at init: its trained reading alone
+        is measured."""
+        from tensor_engine.exponents import mono_max
+        from tensor_engine.validate import SMALL_SIZES, Check, gate
+        from tensor_engine.provenance import depth_copy_sums
+        copies, = [c for c, _ in depth_copy_sums(_shared_executor(kind, frozen, zero)[0]) if c.site == SHARED[kind]]
+>       runs = [[[_shared_contribution_gains(kind, frozen, zero, depth, SEEDS_PER_SET * k + s)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                  for s in range(SEEDS_PER_SET)] for depth in SHARED_DEPTHS] for k in range(SETS)]
+
+tests/test_depth_tied.py:1216: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_depth_tied.py:1189: in _shared_contribution_gains
+    mean_loss(graph, logits, targets, 4).backward()
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:839: in mean_loss
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:821: in _mean
+    total = sum(objective(t, y) * _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
+tensor_engine/validate.py:821: in <genexpr>
+    total = sum(objective(t, y) * _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
+                ^^^^^^^^^^^^^^^
+tensor_engine/validate.py:839: in <lambda>
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios)
+                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:701: in _objective
+    law = objective_law(graph, t)
+          ^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7f6f2cbc3980>
+t = Tensor(head: vocab)
+
+    def law(graph, t) -> str | Callable:
+        """Loss input ``t``'s declared law; undeclared raises (never cross-entropy by default)."""
+        found = graph.objectives[t].law
+        if found is None:
+>           raise ValueError(f"{t.name}: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) "
+                             "or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: head: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:42: ValueError
+_ test_measured_shared_parameter_gradient_gains_are_the_derived_ones[conditioned-frozen10-zero10] _
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'conditioned', frozen = ('W', 'ln', 'a'), zero = ()
+
+    @pytest.mark.parametrize("kind, frozen, zero", list(SHARED_CASES))
+    def test_measured_shared_parameter_gradient_gains_are_the_derived_ones(kind, frozen, zero):
+        """The shared parameter's gradient over one layer's contribution at L = 2 .. 16, at init and after training steps.
+        Where the engine's gain at that gradient scale is exact (identical copies, or a CLT sum) the last slope along depth
+        passes the conformance gate at it (`validate.gate` at its finite-size allowance: a coherent sum is L (1 - O(1/L))),
+        rejects the competing reading with power and resolves the two (`Mean.resolves`: a mixture between them fails).
+        Where it is the coherent upper bound on a training-built common part (`CopySum.common`), the slope, its band within
+        the allowance (`Mean.narrow`), lies between the CLT sum, which that part adds to, and the bound: the part's size is
+        not derived (a per-layer gain's, eta |G| against the CLT part's L^-1/2 |G|, overtakes it
+        only at L ~ eta^-2). A gain behind a zero-init W_l has an exactly zero gradient at init: its trained reading alone
+        is measured."""
+        from tensor_engine.exponents import mono_max
+        from tensor_engine.validate import SMALL_SIZES, Check, gate
+        from tensor_engine.provenance import depth_copy_sums
+        copies, = [c for c, _ in depth_copy_sums(_shared_executor(kind, frozen, zero)[0]) if c.site == SHARED[kind]]
+>       runs = [[[_shared_contribution_gains(kind, frozen, zero, depth, SEEDS_PER_SET * k + s)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                  for s in range(SEEDS_PER_SET)] for depth in SHARED_DEPTHS] for k in range(SETS)]
+
+tests/test_depth_tied.py:1216: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_depth_tied.py:1189: in _shared_contribution_gains
+    mean_loss(graph, logits, targets, 4).backward()
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:839: in mean_loss
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:821: in _mean
+    total = sum(objective(t, y) * _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
+tensor_engine/validate.py:821: in <genexpr>
+    total = sum(objective(t, y) * _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
+                ^^^^^^^^^^^^^^^
+tensor_engine/validate.py:839: in <lambda>
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios)
+                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:701: in _objective
+    law = objective_law(graph, t)
+          ^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7f6f2ccf1040>
+t = Tensor(head: vocab)
+
+    def law(graph, t) -> str | Callable:
+        """Loss input ``t``'s declared law; undeclared raises (never cross-entropy by default)."""
+        found = graph.objectives[t].law
+        if found is None:
+>           raise ValueError(f"{t.name}: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) "
+                             "or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: head: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:42: ValueError
+_ test_measured_shared_parameter_gradient_gains_are_the_derived_ones[scalar-frozen11-zero11] _
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'scalar', frozen = ('W', 'ln'), zero = ()
+
+    @pytest.mark.parametrize("kind, frozen, zero", list(SHARED_CASES))
+    def test_measured_shared_parameter_gradient_gains_are_the_derived_ones(kind, frozen, zero):
+        """The shared parameter's gradient over one layer's contribution at L = 2 .. 16, at init and after training steps.
+        Where the engine's gain at that gradient scale is exact (identical copies, or a CLT sum) the last slope along depth
+        passes the conformance gate at it (`validate.gate` at its finite-size allowance: a coherent sum is L (1 - O(1/L))),
+        rejects the competing reading with power and resolves the two (`Mean.resolves`: a mixture between them fails).
+        Where it is the coherent upper bound on a training-built common part (`CopySum.common`), the slope, its band within
+        the allowance (`Mean.narrow`), lies between the CLT sum, which that part adds to, and the bound: the part's size is
+        not derived (a per-layer gain's, eta |G| against the CLT part's L^-1/2 |G|, overtakes it
+        only at L ~ eta^-2). A gain behind a zero-init W_l has an exactly zero gradient at init: its trained reading alone
+        is measured."""
+        from tensor_engine.exponents import mono_max
+        from tensor_engine.validate import SMALL_SIZES, Check, gate
+        from tensor_engine.provenance import depth_copy_sums
+        copies, = [c for c, _ in depth_copy_sums(_shared_executor(kind, frozen, zero)[0]) if c.site == SHARED[kind]]
+>       runs = [[[_shared_contribution_gains(kind, frozen, zero, depth, SEEDS_PER_SET * k + s)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                  for s in range(SEEDS_PER_SET)] for depth in SHARED_DEPTHS] for k in range(SETS)]
+
+tests/test_depth_tied.py:1216: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_depth_tied.py:1189: in _shared_contribution_gains
+    mean_loss(graph, logits, targets, 4).backward()
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:839: in mean_loss
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:821: in _mean
+    total = sum(objective(t, y) * _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
+tensor_engine/validate.py:821: in <genexpr>
+    total = sum(objective(t, y) * _seeded(graph, t, ratios) * batch_scale(graph, t, batch)
+                ^^^^^^^^^^^^^^^
+tensor_engine/validate.py:839: in <lambda>
+    return _mean(graph, logits, batch, lambda t, y: _objective(graph, t, y, targets, batch), ratios)
+                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:701: in _objective
+    law = objective_law(graph, t)
+          ^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7f6f2cb764e0>
+t = Tensor(head: vocab)
+
+    def law(graph, t) -> str | Callable:
+        """Loss input ``t``'s declared law; undeclared raises (never cross-entropy by default)."""
+        found = graph.objectives[t].law
+        if found is None:
+>           raise ValueError(f"{t.name}: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) "
+                             "or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: head: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:42: ValueError
+_________ test_unit_execution_refuses_what_graph_model_cannot_predict __________
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_unit_execution_refuses_what_graph_model_cannot_predict():
+        """Llama's RoPE multiplies by fixed tables, whose init statistics `GraphModel` does not predict: its op constants,
+        and so unit execution, are refused, as `GraphModel(unit=True, seq_len=...)` refuses them."""
+>       traced = trace(Llama, lambda m: (torch.randint(0, 64, (2, 32)),), (32, 64), {"idx": "BT"})
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_unit_traced.py:150: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:1442: in trace
+    builder = probes.built(models, gms, records, exact_records)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:2440: in built
+    builder.run()
+tensor_engine/frontend.py:4563: in run
+    value = self.visit(n1)
+            ^^^^^^^^^^^^^^
+tensor_engine/frontend.py:4684: in visit
+    value = self.visit_materialized(n1)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:5155: in visit_materialized
+    return self.call_function(n1)
+           ^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:6407: in call_function
+    return self.repeat(n1, args[0])
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:8390: in repeat
+    self.carry(n, *(("kwargs", "repeats") if "repeats" in n.kwargs else ("args", 1)))   # the copies' sizes
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tensor_engine.frontend._Builder object at 0x7faf460d3110>
+n = repeat_interleave, path = ('args', 1)
+
+    def carry(self, n: fx.Node, *path) -> None:
+        """Log that the lowering of ``n`` carries its argument at ``path`` into the graph through every build's sizes,
+        so the graph does not hold its base value."""
+>       self.carried.add(("arg", n.name, path))
+        ^^^^^^^^^^^^^^^^
+E       AttributeError: 'dict' object has no attribute 'add'
+
+tensor_engine/frontend.py:5456: AttributeError
+___________ test_param_groups_check_only_the_coefficients_they_read ____________
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+self = Traced(graph=<tensor_engine.graph.Graph object at 0x7faf51bdc6e0>, bases={'outer': 16, 'inner': 16}, base_init={'W_in....it.weight tied', ('split.weight', 'split.weight', 'split.weight', 'split.weight', 'split.weight'), None)), unscaled=())
+model = Hourglass(
+  (W_in): Linear(in_features=4, out_features=256, bias=False)
+  (W_a): Linear(in_features=256, out_features... Linear(in_features=256, out_features=256, bias=False)
+  (W_out): Linear(in_features=256, out_features=2, bias=False)
+)
+scale = {'outer': 256, 'inner': 256}
+
+    def check_forward(self, model: nn.Module, scale: Mapping[str, float]) -> None:
+        """Raise unless ``model``'s forward is the traced graph at ``scale``, before setup changes it: the same FX
+        operations and wiring, every registered block run once (`forward_check.check`), and every value the trace's
+        builder consumes continuing the probes' power laws on the target folded to one block per stack
+        (`_check_folds`). Traced on a copy (`_isolated`); repeated when the model's own state (`_forward_state`) or
+        the scale changes, not when only a global its forward reads does. ``scale`` names every traced axis."""
+        if self.forward is None:
+            raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
+        self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
+        _refuse_hooks(model)
+        state = _forward_state(model)
+        key = (tuple(sorted(scale.items())), state)
+        if state is not None and self.checked.get(model, (None,))[0] == key:
+            return
+        if state is None:
+            raise FrontendError("the target has tensors on the meta device, where its forward cannot run and its "
+                                "entries cannot be verified: set it up where it holds its tensors")
+        isolated = _isolated(model)
+        with _fixed_rng(0), torch.inference_mode(False), torch.enable_grad():   # grad mode as the probes traced
+            inputs = self.forward.example(isolated)
+            gm = _symbolic_trace(isolated, inputs, use_export=self.forward.use_export)
+        def block_of(node):
+            return node_block(node, self.stack_outside)
+    
+        target = entries(gm, block_of, self._unstacked_name)
+    
+        def refuse(problem: str):
+            raise FrontendError(f"at {dict(scale)}, the target's forward is not the traced graph: {problem}; {REMEDY}")
+    
+        index = {node: k for k, node in enumerate(gm.graph.nodes)}
+        carried = stream_inputs(gm.graph.nodes, block_of, self.forward.probes.traced_carried)
+        streams = {block: index[node] for block, node in carried.items()}
+        registered = {prefix: tuple(name for name, block in isolated.get_submodule(prefix)._modules.items()
+                                    if block is not None and name not in self.stack_outside[prefix])
+                      for prefix in self.stacks}      # every slot, one block object in two included
+        fold = check(self.forward.entries, self.forward.links, target, streams, registered, refuse)
+        try:       # the folds draw their own selections, outside any caller's chooser (e.g. `validate.HeldSelection`)
+            with _fixed_rng(0), torch.inference_mode(False), torch.enable_grad(), ops.selection_chooser(None):
+>               self._check_folds(isolated, gm, _placed(inputs, isolated, self.forward.probes.dtype), target, fold,
+                                  scale)
+
+tensor_engine/frontend.py:916: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tensor_engine/frontend.py:962: in _check_folds
+    probes.built(models, gms, records, exact_records, [(label, point) for label, _ in folds])
+tensor_engine/frontend.py:2441: in built
+    builder.check_reads()
+tensor_engine/frontend.py:5416: in check_reads
+    self.compare(name, [_parameter_fact(self.raw_modules[k][""], sharing[k], common, outside, where, slot)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tensor_engine.frontend._Builder object at 0x7faf460d3d90>
+name = 'W_b.weight requires_grad'
+values = [True, True, True, True, True, False], readers = [], nested = False
+
+    def compare(self, name: str, values: list, readers: list[fx.Node] | None = None, nested: bool = False) -> None:
+        """``values`` of the reading ``name`` in each build; ``readers``: the base build's nodes reading it if the graph
+        holds its base value (none `carry` it), ``nested`` if an entry of a sequence. A number that moves with the
+        build size is `Unscaled` unless it is an extent: an entry of a sequence, or an argument of a shape op
+        (`SHAPE_ONLY`)."""
+        if all(isinstance(value, fx.Node) for value in values):
+            return
+        self.current_node = name
+        if all(isinstance(v, numbers.Real) and not isinstance(v, bool) for v in values):
+            law = self.law(values)
+            if readers is not None and law.exponents and not nested \
+                    and not any(op_key(node) in SHAPE_ONLY for node in readers):
+                self.unscaled.append((name, readers, law))
+            return
+        if all(isinstance(v, (tuple, list)) and len(v) == len(values[0]) for v in values):
+            for slot in zip(*values):
+                self.compare(name, list(slot), readers, True)
+            return
+        labels = ["a probe build"] * (self.probe_count - 1) + [label for label, _ in self.targets]
+        for label, value in zip(labels, values[1:], strict=True):
+            if _state_of(value) != _state_of(values[0]):
+>               raise FrontendError(f"{name}: {label} reads {value!r}, the base build {values[0]!r}")
+E               tensor_engine.errors.FrontendError: W_b.weight requires_grad: the target reads False, the base build True
+
+tensor_engine/frontend.py:5444: FrontendError
+
+During handling of the above exception, another exception occurred:
+
+    def test_param_groups_check_only_the_coefficients_they_read():
+        """A weight decay that does not factor, or reads an axis neither build names, is not read without a base weight
+        decay; a frozen parameter's eps is not read at all."""
+        traced, d = _traced(**A)
+        rules = parameterize(d, ADAM)
+        for decay, refusal in ((mono_min([Mono.of(inner=1), Mono.of(outer=2)]), OpenBranchConstants),
+                               (Mono.of(batch=1), ValueError)):
+            read = {**rules, "W_a.weight": replace(rules["W_a.weight"], weight_decay=decay)}
+            assert _groups(traced, read, C, A)["W_a.weight"]["weight_decay"] == 0.0
+            with pytest.raises(refusal, match=r"W_a\.weight\.weight_decay"):
+                _groups(traced, read, C, A, base_weight_decay=0.1)
+        model = Hourglass(**C)
+        for name in ("merge", "W_b", "split"):
+            getattr(model, name).weight.requires_grad_(False)
+>       assert _groups(traced, rules, C, B, model).keys() == {"W_in.weight", "W_a.weight", "W_out.weight"}
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_trace_reference.py:111: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_trace_reference.py:51: in _groups
+    groups = traced.param_groups(model or Hourglass(**scale), rules, scale, 1.0, 1.0, reference=reference,
+tensor_engine/frontend.py:1028: in param_groups
+    built, at = self._check_built_at(model, scale, frozenset())
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/frontend.py:875: in _check_built_at
+    self.check_forward(model, scale)
+tensor_engine/frontend.py:922: in check_forward
+    refuse(str(error))
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+problem = 'W_b.weight requires_grad: the target reads False, the base build True'
+
+    def refuse(problem: str):
+>       raise FrontendError(f"at {dict(scale)}, the target's forward is not the traced graph: {problem}; {REMEDY}")
+E       tensor_engine.errors.FrontendError: at {'outer': 256, 'inner': 256}, the target's forward is not the traced graph: W_b.weight requires_grad: the target reads False, the base build True; the coefficients are for the traced function: build the target with the forward the traced builds ran (e.g. a gain or size policy fixed across proxy and target), or trace and tune a proxy in the target's regime
+
+tensor_engine/frontend.py:905: FrontendError
+=============================== warnings summary ===============================
+tests/test_first_step_mhc.py::test_a_sinkhorn_mixing_of_copies_matches_the_executed_step[adam]
+tests/test_normalized_stream_transport.py::test_transport_measurement_measures_the_init_and_the_interpolated_adam_path
+tests/test_claims_sinkhorn_sensitivity.py::test_log_sensitivity_bound[1e-06-1-0.25-2]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_release_train.py: 56 warnings
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to save in a single process.
+    return func(*args, **kwargs)
+
+tests/test_release_train.py: 19 warnings
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to load in a single process.
+    return func(*args, **kwargs)
+
+tests/test_release_train.py::test_sparse_moe_runs_forward_and_backward_under_bf16_autocast
+  /usr/local/lib/python3.13/site-packages/torch/nn/functional.py:3012: UserWarning: Mismatch dtype between input and weight: input dtype = c10::BFloat16, weight dtype = float, Cannot dispatch to fused implementation. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/layer_norm.cpp:347.)
+    return torch.rms_norm(input, normalized_shape, weight, eps)
+
+tests/test_normalized_stream_transport.py::test_rotation_coupled_is_an_involution_that_rotates_the_later_init_path
+  /home/user/Tensor-Engine/tests/test_normalized_stream_transport.py:361: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    return float(loss), [state.detach() for state in states], [u.reshape(-1) for u in cotangents]
+
+tests/test_first_step_norm_statistic.py::test_at_most_two_entries_at_the_eps_boundary_are_averaged[1-adam]
+tests/test_first_step_norm_statistic.py::test_at_most_two_entries_at_the_eps_boundary_are_averaged[1-sgd]
+  /home/user/Tensor-Engine/tensor_engine/step_constants.py:564: IntegrationWarning: The integral is probably divergent, or slowly convergent.
+    return sum(integrate.quad(f, a, b, epsabs=0.0, epsrel=1e-11, limit=400)[0] for a, b in zip(bounds, bounds[1:]))
+
+tests/test_structural.py::test_a_nested_tensor_is_refused
+  /usr/local/lib/python3.13/site-packages/torch/nested/__init__.py:255: UserWarning: The PyTorch API of nested tensors is in prototype stage and will change in the near future. We recommend specifying layout=torch.jagged when constructing a nested tensor, as this layout receives active development, has better operator coverage, and works with torch.compile. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/NestedTensorImpl.cpp:177.)
+    return _nested.nested_tensor(
+
+tests/test_embedding_max_norm.py::test_both_precision_replays_start_before_the_forward_and_clip_again
+  /home/user/Tensor-Engine/tests/test_embedding_max_norm.py:741: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    assert float(run.model.embed.weight[1].norm()) <= 0.5      # the native forward clipped it
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 5
+=========================== short test summary info ============================
+FAILED tests/test_update_row.py::test_a_full_exposure_experts_lr_is_gated_under_muon[0]
+FAILED tests/test_update_row.py::test_a_full_exposure_experts_lr_is_gated_under_muon[1]
+FAILED tests/test_update_row.py::test_a_full_exposure_experts_lr_is_gated_under_muon[-1]
+FAILED tests/test_depth_tied.py::test_measured_shared_parameter_gradient_gains_are_the_derived_ones[bias-frozen0-zero0]
+FAILED tests/test_depth_tied.py::test_measured_shared_parameter_gradient_gains_are_the_derived_ones[bias-frozen1-zero1]
+FAILED tests/test_depth_tied.py::test_measured_shared_parameter_gradient_gains_are_the_derived_ones[bias-frozen2-zero2]
+FAILED tests/test_depth_tied.py::test_measured_shared_parameter_gradient_gains_are_the_derived_ones[bias-frozen3-zero3]
+FAILED tests/test_depth_tied.py::test_measured_shared_parameter_gradient_gains_are_the_derived_ones[gain-frozen4-zero4]
+FAILED tests/test_depth_tied.py::test_measured_shared_parameter_gradient_gains_are_the_derived_ones[gain-frozen5-zero5]
+FAILED tests/test_depth_tied.py::test_measured_shared_parameter_gradient_gains_are_the_derived_ones[gain-frozen6-zero6]
+FAILED tests/test_depth_tied.py::test_measured_shared_parameter_gradient_gains_are_the_derived_ones[gain-frozen7-zero7]
+FAILED tests/test_depth_tied.py::test_measured_shared_parameter_gradient_gains_are_the_derived_ones[gain-frozen8-zero8]
+FAILED tests/test_depth_tied.py::test_measured_shared_parameter_gradient_gains_are_the_derived_ones[conditioned-frozen9-zero9]
+FAILED tests/test_depth_tied.py::test_measured_shared_parameter_gradient_gains_are_the_derived_ones[conditioned-frozen10-zero10]
+FAILED tests/test_depth_tied.py::test_measured_shared_parameter_gradient_gains_are_the_derived_ones[scalar-frozen11-zero11]
+FAILED tests/test_unit_traced.py::test_unit_execution_refuses_what_graph_model_cannot_predict
+FAILED tests/test_trace_reference.py::test_param_groups_check_only_the_coefficients_they_read
+===== 17 failed, 5109 passed, 6 xfailed, 84 warnings in 1374.04s (0:22:54) =====
+EXIT=1
+Thu Nov 26 13:12:30 UTC 2026
