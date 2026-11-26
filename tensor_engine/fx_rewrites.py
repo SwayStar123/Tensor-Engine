@@ -19,7 +19,7 @@ import torch.nn.functional as F
 
 from .activations import ACTIVATIONS, resolve, traced_formulas
 from .errors import FrontendError
-from .fx_ops import (ARITHMETIC, IN_PLACE_OPERATORS, fixed_extent, node_argument, op_key, overwritten,
+from .fx_ops import (ARITHMETIC, IN_PLACE_OPERATORS, extent_term, fixed_extent, node_argument, op_key, overwritten,
                      storages)
 
 
@@ -64,11 +64,22 @@ def _sliced_axis(index, rank: int) -> tuple[int, slice] | None:
     return cut[0]
 
 
+def _unproven_axis(destination, source, skipped: int, record) -> int | None:
+    """The first axis but ``skipped`` on which ``source`` and ``destination`` do not provably share an extent at every
+    input shape (`extent_term`), or None: a size-1 source broadcasts where a longer destination is written."""
+    for axis in range(record[destination.name].dim()):
+        term = extent_term(destination, axis, record)
+        if axis != skipped and (term is None or term != extent_term(source, axis, record)):
+            return axis
+    return None
+
+
 def slice_writes_as_cat(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
-    """Rewrite a fresh tensor filled by ``copy_`` of same-shaped tensors into literal slices tiling one axis of fixed
-    extent (`fixed_extent`: they tile it at every input shape), read only after its last write, no source written in
-    between, to ``torch.cat`` of the sources (e.g. keys written as an unrotated and a rotated part); refuse any other
-    ``copy_`` into a slice of a fresh tensor. Returns whether it rewrote."""
+    """Rewrite a fresh tensor filled by ``copy_`` of same-shaped tensors (equal on every other axis at every input
+    shape: `extent_term`) into literal slices tiling one axis of fixed extent (`fixed_extent`: they tile it at every
+    input shape), read only after its last write, no source written in between, to ``torch.cat`` of the sources (e.g.
+    keys written as an unrotated and a rotated part); refuse any other ``copy_`` into a slice of a fresh tensor.
+    Returns whether it rewrote."""
     order = list(gm.graph.nodes)
     position = {node: k for k, node in enumerate(order)}
     rewritten = False
@@ -83,6 +94,11 @@ def slice_writes_as_cat(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
                     and not write.kwargs and not write.users and isinstance(write.args[1], fx.Node) \
                     and tuple(record[write.args[1].name].shape) == tuple(record[user.name].shape) \
                     and record[write.args[1].name].dtype == record[fresh.name].dtype:
+                unproven = _unproven_axis(fresh, write.args[1], cut[0], record)
+                if unproven is not None:
+                    raise FrontendError(f"{fresh.name}: copy_ into a slice of a fresh tensor needs a source whose "
+                                        f"extent on axis {unproven} provably equals the tensor's at every input "
+                                        "shape (a size-1 source broadcasts where a longer input's tensor is written)")
                 writes.append((cut, write))
             else:
                 reads.append(user)

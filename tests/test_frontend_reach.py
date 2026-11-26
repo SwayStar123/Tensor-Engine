@@ -313,6 +313,39 @@ def test_slice_writes_that_are_no_tiling_by_tensors_reject(join):
     assert str(error.value) == SLICE_WRITES
 
 
+def _halves(parts):
+    """Both halves of a fresh (batch, positions, 2 width) tensor written from ``parts(y)``, then summed."""
+    def body(self, y):
+        w = self.width
+        halves = y.new_zeros(y.shape[0], y.shape[1], 2 * w)
+        first, second = parts(y)
+        halves[..., :w].copy_(first)
+        halves[..., w:].copy_(second)
+        return halves[..., :w] + halves[..., w:]
+    return body
+
+
+def test_slices_written_from_tokens_trace_as_a_concatenation_at_every_length():
+    """Sources with the destination's extent on every axis (the tokens, a linear map of them) are its tiles at any
+    length, not only the traced one."""
+    body = _halves(lambda y: (y, y * 2))
+    joined = lambda self, y: (lambda halves: halves[..., :self.width] + halves[..., self.width:])(  # noqa: E731
+        torch.cat([y, y * 2], dim=-1))
+    traced = trace(lambda width: _Block(width, body), TOKENS, (8, 16), {"x": "BTF"})
+    assert _kinds(traced) == _kinds(trace(lambda width: _Block(width, joined), TOKENS, (8, 16), {"x": "BTF"}))
+    for positions in (1, 3, 6):
+        _check_at(_Block(8, body), (torch.randn(2, positions, 8),), traced)
+
+
+def test_pooled_features_written_into_every_position_are_not_a_concatenation():
+    """Two (batch, 1, width) features copied into a (batch, positions, 2 width) tensor pass the shape checks at one
+    position; at more, copy_ broadcasts them over the positions where the concatenation stays one position long."""
+    body = _halves(lambda y: (y.mean(1, keepdim=True), y.amax(1, keepdim=True)))
+    one_position = lambda m: (torch.randn(2, 1, m.width),)  # noqa: E731
+    with pytest.raises(FrontendError, match="new_zeros: copy_ into a slice .* on axis 1 provably equals"):
+        trace(lambda width: _Block(width, body), one_position, (8, 16), {"x": "BTF"})
+
+
 def test_one_element_buffer_is_a_scalar_constant():
     """Gemma's embedding scale: a 0-d buffer sqrt(width)."""
     class Scaled(_Block):
