@@ -18,20 +18,27 @@ from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes,
 from ..overlap import Carry, Role
 from ..physical_layout import PhysicalLayout, expanded, factors
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from .base import (KEPT, MAPS, MOVES_COORDINATES, POSITION, POSITION_WISE, Dependence, PositionMap, Primitive, Sums,
-                   Tail, UnsupportedFirstStepError, own_first, passes, rescaled)
+from .base import (KEPT, MAPS, MOVES_COORDINATES, NORMALISED, POSITION, POSITION_WISE, Dependence, PositionMap, Primitive,
+                   Sums, Tail, UnsupportedFirstStepError, own_first, passes, rescaled)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
 
 
+def _single(axis) -> bool:
+    """Whether a physical axis has one entry (an inserted axis: it holds no position)."""
+    return isinstance(axis, Integral) and axis == 1
+
+
 def _positions_kept(before, after) -> bool:
-    """Whether two physical layouts are one prefix of position axes (no feature `Dim`) followed by feature dims only."""
+    """Whether two physical layouts are one prefix of position axes (no feature `Dim`; single entries aside) followed
+    by feature dims only."""
     if before is None or after is None:
         return False
     starts = [next((k for k, axis in enumerate(layout) if isinstance(axis, Dim)), len(layout))
               for layout in (before, after)]
-    return before[:starts[0]] == after[:starts[1]] and all(
+    prefixes = [[axis for axis in layout[:start] if not _single(axis)] for layout, start in zip((before, after), starts)]
+    return prefixes[0] == prefixes[1] and all(
         isinstance(axis, Dim) for layout, start in zip((before, after), starts) for axis in layout[start:])
 
 
@@ -101,10 +108,17 @@ def _keeps_positions(op) -> bool:
     if {"position_index", "physical_index"} & set(attrs) or (attrs.get("slice") and not attrs.get("select")):
         return False                        # may select positions
     layout = x.physical_layout
-    if "order" in attrs and (layout is None or len(attrs["order"]) != len(layout) or any(
-            attrs["order"][k] != k for k, axis in enumerate(layout) if not isinstance(axis, Dim))):
+    if "order" in attrs and (layout is None or len(attrs["order"]) != len(layout) or _moves_positions(
+            attrs["order"], layout)):
         return False                        # moves a position axis
     return "physical_shape" not in attrs or _positions_kept(layout, op.output.physical_layout)
+
+
+def _moves_positions(order, layout) -> bool:
+    """Whether an axis order moves a position axis (no feature `Dim`) among the axes of more than one entry."""
+    kept = [k for k in range(len(layout)) if not _single(layout[k])]
+    moved = [k for k in order if not _single(layout[k])]
+    return any(moved[j] != k for j, k in enumerate(kept) if not isinstance(layout[k], Dim))
 
 
 def _positions_from_positions(op) -> bool:
@@ -324,6 +338,8 @@ class Reshape(Gather, Primitive):
         kept = super().entry_tail(op, tails)
         if kept is None:
             return None
+        if kept.law == NORMALISED:          # its groups' mean squares, kept where each group keeps its slices
+            return kept if all(d in op.output.dims and self.local_along(op, d, 0) is True for d in kept.over) else None
         if frozenset(x.dims) <= kept.along and _keeps_positions(op):
             return Tail(kept.law, frozenset(op.output.dims))
         return Tail(kept.law, frozenset(d for d in kept.along

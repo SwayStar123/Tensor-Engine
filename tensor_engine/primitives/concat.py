@@ -337,6 +337,8 @@ class Concat(Gather, Primitive):
             # an activation is (batch, positions, *dims), a pairwise tensor (batch, queries, keys, *dims): its keys
             return torch.cat(xs, dim=2 if _pairwise(op, xs[0]) else 1)
         lead = xs[0].dim() - len(op.inputs[0].dims)
+        rows = torch.broadcast_shapes(*(x.shape[:lead] for x in xs))      # a part copied along positions
+        xs = [x.expand(*rows, *x.shape[lead:]) for x in xs]
         return torch.cat(xs, dim=lead + attr_axes(self, op, None, "axis")[0])
 
     def predict(self, op, xs, ctx):

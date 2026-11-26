@@ -4,6 +4,7 @@ over a nonzero stream is neither, a sum of scores not certified positive may van
 0 / 0, and each is decided in the executed dtype."""
 import types
 
+import pytest
 import torch
 
 from tensor_engine import Graph, Mono
@@ -128,9 +129,27 @@ def test_a_fully_masked_softmax_row_certifies_nothing():
         assert known[row].isnan().all() and (~known.isnan()).any()
 
 
-def _route(router: str):
+def _route(router: str, eps: float = 0.0):
     from tensor_engine.primitives.route import moe_block
-    return next(op for op in moe_block(router=router).ops if op.kind == "route")
+    return next(op for op in moe_block(router=router, eps=eps).ops if op.kind == "route")
+
+
+def test_a_route_eps_the_executed_dtype_cannot_hold_is_no_floor():
+    """eps = 1e-50 underflows in float32: a zero score row's weights execute as 0 / 0 there, 0 / eps = 0 in float64."""
+    from tensor_engine import torch_ops
+    op = _route("bounded_decay", eps=1e-50)
+    scores, values = torch.zeros(1, 2, dtype=torch.float64), torch.ones(1, 2, 3, dtype=torch.float64)
+    for dtype, zero in ((torch.float64, True), (torch.float32, False)):
+        known = of(op).constants(op, _step(op, [scores, values], (1, 3), dtype))
+        assert bool((known == 0).all()) is zero
+        executed = torch_ops.route(scores.to(dtype), values.to(dtype), 2, normalize=True, eps=1e-50)
+        assert bool((executed == 0).all()) is zero
+
+
+def test_a_negative_route_eps_is_refused():
+    """S + eps vanishes at S = -eps, nonnegative scores included."""
+    with pytest.raises(ValueError, match="negative eps"):
+        _route("bounded_decay", eps=-0.5)
 
 
 def test_a_normalised_route_over_unsigned_scores_claims_no_zero():

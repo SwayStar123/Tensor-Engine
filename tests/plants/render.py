@@ -251,9 +251,12 @@ PLANTS = {
         Plant(fault=lambda: _run_chosen(None), clean=_run_chosen, raises=DerivationError)),
     "tensor_engine.torch_bridge:param_groups.<locals>.read": Plant(
         fault=lambda: _groups(_undetermined()), clean=lambda: _groups(_adam()[1]), raises=DerivationError),
-    "tensor_engine.parameterization:rule_for": Plant(
-        fault=lambda: _groups({name: r for name, r in _adam()[1].items() if name != "W_h1"}),
-        clean=lambda: _groups(_adam()[1]), raises=DerivationError),
+    "tensor_engine.parameterization:rule_for": (
+        Plant(fault=lambda: _groups({name: r for name, r in _adam()[1].items() if name != "W_h1"}),
+              clean=lambda: _groups(_adam()[1]), raises=DerivationError),
+        Plant(fault=lambda: _groups({name: replace(r, refused=("not derived",)) if name == "W_h1" else r
+                                     for name, r in _adam()[1].items()}),
+              clean=lambda: _groups(_adam()[1]), raises=DerivationError)),
     "tensor_engine.parameterization:refusal": Plant(
         fault=lambda: refusal(solve.evaluate(*slow_stream(-5), unsettled=True), ADAM),
         clean=lambda: refusal(_adam()[0], ADAM)),
