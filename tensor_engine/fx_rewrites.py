@@ -705,7 +705,11 @@ def _clamp(graph: fx.Graph, node: fx.Node, key: str, seen: bool, dtype: torch.dt
     lo, hi = (given.get(name) for name in CLAMPS[key])
     if any(isinstance(bound, fx.Node) for bound in (lo, hi)):
         raise FrontendError(f"{node.name}: {key} with a tensor bound has no scale rule")
-    lo, hi = (None if bound is None or math.isinf(bound) else bound for bound in (lo, hi))    # inf: unbounded
+    if any(bound is not None and not math.isfinite(bound) and bound != side for bound, side in ((lo, -math.inf),
+                                                                                                 (hi, math.inf))):
+        raise FrontendError(f"{node.name}: {key} to [{lo}, {hi}]: a bound that is NaN or infinite on the clamped side "
+                            "is no map the engine reads")
+    lo, hi = (None if bound in (None, -math.inf, math.inf) else bound for bound in (lo, hi))    # +-inf: unbounded
     if lo is None and hi is None:
         raise FrontendError(f"{node.name}: {key} with neither (finite) bound")
     if lo is not None and hi is not None or (lo if hi is None else -hi) < 0:

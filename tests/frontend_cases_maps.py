@@ -179,7 +179,10 @@ GATES = {
     "relu_shifted": lambda g: F.relu(g - 0.5) + 0.5,
     "clamp_max": lambda g: torch.clamp(g, max=-0.5),
     "relu_reflected": lambda g: -0.5 - F.relu(-0.5 - g),
-    "clamp_min_inf": lambda g: torch.clamp(g, 0.5, float("inf")),   # an infinite bound is no bound
+    "clamp_min_inf": lambda g: torch.clamp(g, 0.5, float("inf")),   # an infinite bound on its open side is none
+    "clamp_min_to_inf": lambda g: g.clamp_min(float("inf")),        # every entry inf
+    "clamp_max_to_minus_inf": lambda g: g.clamp_max(-float("inf")),
+    "clamp_min_nan": lambda g: g.clamp_min(float("nan")),
     "logsigmoid": lambda g: F.logsigmoid(g),
     "neg_softplus": lambda g: -F.softplus(-g),
     "clamp_tensor": lambda g: torch.clamp(g, min=torch.zeros_like(g)),

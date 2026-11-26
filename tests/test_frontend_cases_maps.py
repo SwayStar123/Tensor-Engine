@@ -148,18 +148,24 @@ def test_a_clamp_that_passes_a_vanishing_input_s_scale_is_refused(form, use_expo
         trace(lambda width: Gated(width, form), tokens_example, None, TOKENS, axes=AXES, use_export=use_export)
 
 
+@pytest.mark.parametrize("form", ["clamp_min_to_inf", "clamp_max_to_minus_inf", "clamp_min_nan"])
+def test_a_clamp_to_a_nan_or_an_infinite_bound_on_its_clamped_side_is_refused(form):
+    with pytest.raises(FrontendError, match="a bound that is NaN or infinite on the clamped side"):
+        trace(lambda width: Gated(width, form), tokens_example, None, TOKENS, axes=AXES)
+
+
 def test_a_vanishing_gate_is_not_read_at_the_scale_of_one():
     """clamp(z / width, 0, 1) keeps z / width's width^-1 scale below its cap; relu6 and offsets read it as Theta(1)."""
     with pytest.raises(FrontendError, match=CLAMP_REFUSAL):
         trace(VanishingGate, tokens_example, None, TOKENS, axes=AXES)
 
 
-@pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float16, torch.float32])
+@pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float16, torch.float32, torch.float64])
 @pytest.mark.parametrize("lo, hi", [(0.0, None), (0.5, None), (0.1, None), (None, 0.0), (None, -0.5), (None, -0.1)])
 def test_a_traced_clamp_has_torch_s_gradient_at_every_value_of_its_dtype(lo, hi, dtype):
-    """Every value of the dtype in [-4, 4] (bfloat16 and float16 enumerated, float32 around the bound), interior points
-    next to the bound included: the lowering's gradient is torch's clamp's."""
-    if dtype == torch.float32:
+    """bfloat16 and float16: every value in [-4, 4]; float32 and float64: the bound and its 64 neighbours each side.
+    The lowering's gradient is torch's clamp's, interior points next to the bound included."""
+    if dtype in (torch.float32, torch.float64):
         bound = torch.tensor(lo if hi is None else hi, dtype=dtype)
         x = torch.stack([torch.nextafter(bound, bound + step * (k + 1)) for k in range(64) for step in (1, -1)])
         x = torch.cat([x, bound[None]])
