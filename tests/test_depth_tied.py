@@ -980,27 +980,36 @@ def test_an_evaluation_of_buffered_writes_states_their_attainment_premise():
     assert "per-layer buffers coincide" in {s.name for s in d.stated} & {s.name for s in e.stated}
 
 
-SHARED = {"bias": "b", "gain": "s"}     # kind -> the parameter shared across depth in `_shared_parameter_stack`
+SHARED = {"bias": "b", "gain": "s", "conditioned": "s"}     # kind -> the parameter shared across depth
 SHARED_DEPTHS = (2, 4, 8, 16)
 SHARED_STEPS = 2        # Adam steps of the trained weights before the trained reading is measured
+# their base lr: a per-layer gain's step builds a common part eta |G| over the layers against the CLT part's
+# L^-1/2 |G| (its lr L^0), so the coherent reading is visible at L <= 16 only at eta ~ 1
+SHARED_LR = 1.0
+SHARED_SETS = 2 * SETS      # at lr 1 the trained slopes' se rose from 0.015 to 0.07 (measured): twice the seed sets
 # kind, frozen weights, zero-init weights -> (identical copies, a training-built common part): s is odd in W_l (or zero
-# with a zero-init W_l), so only W_l's training builds a part common to the layers; the readout's moves only the
-# cotangent they share
+# with a zero-init W_l), so only the training of what the layer computes s's input from (W_l, the norm's gain ln, a
+# per-layer gain a after W_l) builds a part common to the layers; the readout's moves only the cotangent they share
 SHARED_CASES = {("bias", (), ()): (True, False), ("bias", ("W",), ()): (True, False),
                 ("bias", ("head",), ()): (True, False), ("bias", (), ("W",)): (True, False),
-                ("gain", (), ()): (False, True), ("gain", ("W",), ()): (False, False),
-                ("gain", ("head",), ()): (False, True), ("gain", (), ("W",)): (False, True)}
+                ("gain", (), ()): (False, True), ("gain", ("W",), ()): (False, True),
+                ("gain", ("W", "ln"), ()): (False, False), ("gain", ("head",), ()): (False, True),
+                ("gain", (), ("W",)): (False, True), ("conditioned", ("W", "ln"), ()): (False, True),
+                ("conditioned", ("W", "ln", "a"), ()): (False, False)}
 
 
 def _shared_parameter_stack(kind: str, tied: bool = True, frozen: tuple[str, ...] = (),
                             zero: tuple[str, ...] = ()) -> Graph:
-    """h + L^-1 (W_l norm(h) + b) ("bias": b added on the identity path) or h + L^-1 s * W_l norm(h) ("gain": s
-    multiplying the layer's own projection), each layer's W_l its own, b or s shared across depth where ``tied``,
-    ``frozen`` held at their init, ``zero`` initialised at zero."""
+    """h + L^-1 (W_l norm(h) + b) ("bias": b added on the identity path), h + L^-1 s * W_l norm(h) ("gain": s
+    multiplying the layer's own projection) or h + L^-1 s * a_l * W_l norm(h) ("conditioned": a_l the layer's own gain,
+    at one), each layer's W_l, a_l and norm gain ln its own, b or s shared across depth where ``tied``, ``frozen`` held
+    at their init, ``zero`` initialised at zero."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
     h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
     u = g.linear(g.norm(h, "ln"), d, "W")
+    if kind == "conditioned":
+        u = g.gain(u, "a", (d,))
     h = g.residual(h, g.bias(u, "b") if kind == "bias" else g.gain(u, "s", (d,)), "res", scale=Mono.of(depth=-1))
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"))
     if tied:
@@ -1045,6 +1054,24 @@ def test_a_shared_parameters_gradient_adds_over_depth_as_its_copies_do(kind, fro
         own = {s.name for s in d.param_stated.get(SHARED[kind], ())}
         assert (f"common part of depth copies at {SHARED[kind]}" in own) == bounded
         assert d.params[SHARED[kind]].grad == u.params[SHARED[kind]].grad + _shared_gain(kind, frozen, zero, scale)
+
+
+def test_a_trainable_gain_after_the_shared_one_makes_its_depth_sum_a_stated_bound():
+    """h + L^-1 a_l * (s * W_l norm(h)): s's contributions reach the write through a_l, trained per layer, so their
+    Jacobian differs per block: neither identical nor shown mean zero, read coherent as a stated bound at either
+    gradient scale (never a silent CLT sum)."""
+    from tensor_engine import provenance
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
+    u = g.gain(g.gain(g.linear(g.norm(h, "ln"), d, "W"), "s", (d,)), "a", (d,))
+    g.loss(g.linear(g.norm(g.residual(h, u, "res", scale=Mono.of(depth=-1)), "ln_f"), vocab, "head"))
+    g.tie_depth("s")
+    g.freeze("W")
+    (c, _), = provenance.depth_copy_sums(g)
+    assert "gain a's Jacobian reads values that differ per block" in c.bound and not c.identical
+    for scale in GradientScale:
+        assert "coherent copies at s" in {s.name for s in _at_scale(g, scale).param_stated["s"]}
 
 
 def test_a_shared_gain_reading_the_stream_is_read_coherent_as_a_bound_and_stated():
@@ -1093,7 +1120,7 @@ def _shared_contribution_gains(kind: str, frozen: tuple[str, ...], zero: tuple[s
     torch.manual_seed(seed)
     shape = Shape({"vocab": 32, "d": 256}, _ratios("depth", depth / SHARED_DEPTHS[0]), {"stream": SHARED_DEPTHS[0]})
     model = GraphModel(graph, d, rules_, shape)
-    groups = param_groups(model, 1e-2, BASE_EPS, optimizer=ADAM, base_betas=DEFAULT_BETAS)
+    groups = param_groups(model, SHARED_LR, BASE_EPS, optimizer=ADAM, base_betas=DEFAULT_BETAS)
     for group in groups:
         group["lr"] *= group["name"].rsplit("__", 1)[0] != SHARED[kind]
     opt = EngineOptimizer(groups)
@@ -1124,7 +1151,7 @@ def test_measured_shared_parameter_gradient_gains_are_the_derived_ones(kind, fro
     from tensor_engine.exponents import mono_max
     from tensor_engine.validate import SMALL_SIZES, Check, gate
     runs = [[[_shared_contribution_gains(kind, frozen, zero, depth, SEEDS_PER_SET * k + s)
-              for s in range(SEEDS_PER_SET)] for depth in SHARED_DEPTHS] for k in range(SETS)]
+              for s in range(SEEDS_PER_SET)] for depth in SHARED_DEPTHS] for k in range(SHARED_SETS)]
     for i, scale in enumerate((GradientScale.INIT, GradientScale.TRAINING)):
         if scale == GradientScale.INIT and kind == "gain" and zero:
             continue

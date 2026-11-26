@@ -449,9 +449,10 @@ def _contribution_mean(graph: Graph, block: Block, use: Op, means: dict[int, _Me
 
 
 def _odd_input(graph: Graph, block: Block, x: Tensor, local: set[str], found) -> tuple[_Mean, frozenset[str]]:
-    """A read input mean zero at init (`_block_means`), with what makes it so: the layer's own sign-symmetric draws its
-    parity is odd under and the parameters zero at init it is computed from (a common part once one of them trains);
-    a fresh noise draw alone (none); else, zero only through frozen zero parameters, not derived."""
+    """A read input mean zero at init (`_block_means`), with what makes it so: the layer's odd draws, its zero-init
+    parameters and every trainable parameter it is computed from (a common part once one of these trains: an update
+    built from the shared cotangent is even in the draws); fresh noise alone (none: redrawn every step); else, zero
+    only through frozen zero parameters, not derived."""
     upstream, todo = set(), [x]
     inside = {id(op.output): op for op in block.ops}
     while todo:
@@ -462,8 +463,9 @@ def _odd_input(graph: Graph, block: Block, x: Tensor, local: set[str], found) ->
     ops = [op for op in block.ops if id(op) in upstream]
     odd = {k for k in local if found.parity[x.name].get(k) == -1}
     zeros = {op.param.name for op in ops if op.param is not None and op.param.name in found.zero - graph.depth_tied}
-    if odd or any(graph.params[z].trainable for z in zeros):
-        return ZERO_MEAN, frozenset(odd | zeros)
+    trained = {op.param.name for op in ops if op.param is not None and graph.params[op.param.name].trainable}
+    if odd or zeros & trained:
+        return ZERO_MEAN, frozenset(odd | zeros | trained)
     if not zeros and any(of(op).noise_channel(op) is not None for op in ops):
         return ZERO_MEAN, frozenset()
     return _Mean(False, f"{x.name} is zero at init only through the frozen {', '.join(sorted(zeros)) or 'nothing'}: "

@@ -1803,10 +1803,12 @@ def _flat(gradient: torch.Tensor | None, like: torch.Tensor) -> torch.Tensor:
 @dataclass
 class _CheckRun:
     """One graph check's float64 module and graph and what they ran on; the module's draws are those of the seed the
-    check sets."""
+    check sets. ``start``: copies of both taken before the check's forward (which can change them: a ``max_norm``
+    table renormalised in place)."""
     traced: Traced
     model: nn.Module
     engine: Any
+    start: tuple[nn.Module, Any]
     inputs: tuple
     gm: fx.GraphModule
     recorded: Mapping[str, Any]
@@ -1814,9 +1816,9 @@ class _CheckRun:
 
     def emulated(self, projection: torch.Tensor, parameters: list, seed: int, lost: int) -> tuple[dict, dict]:
         """The module's gradients by ``projection`` (by parameter id) and the graph's (by engine key) under
-        `roundoff.Emulated` with ``seed`` and ``lost`` bits, on copies of both as their check runs left them, with
+        `roundoff.Emulated` with ``seed`` and ``lost`` bits, on copies of both as their check runs started, with
         those runs' draws."""
-        module, graph = copy.deepcopy(self.model), copy.deepcopy(self.engine)
+        module, graph = copy.deepcopy(self.start)
         own = {id(tensor): name for name, tensor in self.model.named_parameters(remove_duplicate=False)}
         copied = dict(module.named_parameters(remove_duplicate=False))
         keys = [key for key, tensor in graph.params.items() if tensor.requires_grad]
@@ -2059,13 +2061,15 @@ def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphMo
             members = _concrete_stack_members(traced, gm) if traced.stacks else None
             engine, parameters = _build_check_graph(traced, check_model, ratios, gm)
             engine.train()
+            start = copy.deepcopy((check_model, engine))
             _manual_seed(CHECK_SEED)
             module_outputs, engine_outputs = _run_check_graph(
                 traced, check_model, engine, check_inputs, gm, check_recorded)
             _compare_check_outputs(module_outputs, engine_outputs)
             _compare_check_constrained_parameters(traced, parameters, engine, members)
+            run = _CheckRun(traced, check_model, engine, start, check_inputs, gm, check_recorded, devices)
             _compare_check_gradients(traced, parameters, engine, module_outputs, engine_outputs, members, check_inputs,
-                                     _CheckRun(traced, check_model, engine, check_inputs, gm, check_recorded, devices))
+                                     run)
 
 
 def _compare_check_constrained_parameters(traced: Traced, parameters, engine,
