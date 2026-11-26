@@ -27,6 +27,7 @@ from .assumptions import Stated
 from .errors import DerivationError
 from .exponents import ONE, RESERVED_AXIS_PREFIXES, Mono, Number, is_mono
 from .norm_ball import NormBall, is_column_lookup
+from .objectives import Objective
 
 
 @dataclass(frozen=True)
@@ -422,6 +423,7 @@ class Graph:
         self.tensors: dict[str, Tensor] = {}
         self.ops: list[Op] = []
         self.loss_inputs: list[Tensor] = []
+        self.objectives: dict[Tensor, Objective] = {}  # loss input -> its objective (`loss`)
         self.return_inputs: list[Tensor] = []
         self.unit_tensors: list[Tensor] = []
         self.depth_tied: set[str] = set()      # parameters shared by every layer of their stream's block (`tie_depth`)
@@ -433,6 +435,7 @@ class Graph:
         self.base_uses: dict[str, int] = {}
         self.base_depths: dict[str, int] = {}
         self.init_laws: dict[str, str] = {}     # a traced parameter's base init, given at creation (`Param.init_law`)
+        self.init_constants: dict[str, float] = {}      # a traced "const" base init's entry value
 
     # ----- declarations -------------------------------------------------------------
     def dim(self, name: str, *, base_size: int | None = None, **axes: Number) -> Dim:
@@ -465,6 +468,26 @@ class Graph:
         return t
 
     # ----- streams ------------------------------------------------------------------
+    def downstream_tensors(self, tensors) -> list[Tensor]:
+        """``tensors`` and every tensor computed from them, each once; a stream block's update also reaches its stream
+        start (whose change accumulates all the blocks') and what reads it."""
+        from .primitives import of
+        consumers: dict[int, list[Op]] = {}
+        for op in self.ops:
+            for t in op.inputs:
+                consumers.setdefault(id(t), []).append(op)
+        found: dict[int, Tensor] = {}
+        todo = list(tensors)
+        while todo:
+            t = todo.pop()
+            if id(t) in found:
+                continue
+            found[id(t)] = t
+            todo.extend(op.output for op in consumers.get(id(t), ()))
+            if t.producer is not None and of(t.producer).stream_role == "update":
+                todo.append(Graph.stream_of(t))
+        return list(found.values())
+
     @staticmethod
     def stream_of(t: Tensor) -> Tensor:
         """The stream-start tensor that ``t`` is a (typical-layer) view of: the output of a stream-starting op,
@@ -534,10 +557,20 @@ class Graph:
             raise ValueError(f"parameter {op.param.name!r} already has the norm ball {op.param.ball}, not {ball}")
         op.param.ball = ball
 
-    def loss(self, logits: Tensor) -> None:
-        """Mark a tensor as feeding a loss (e.g. cross-entropy) with O(1) sensitivity."""
+    def loss(self, logits: Tensor, objective: Objective | None = None) -> None:
+        """Mark ``logits`` as a loss boundary, read under ``objective`` (`objectives.Objective`: its law and its
+        reductions over features, positions and batch; None: nothing declared, refused wherever a reader needs a
+        field). Each reader checks the law against the boundary's dims (a cross-entropy reads one class dim)."""
         from .primitives.base import read_pairs
+        objective = Objective() if objective is None else objective
+        if not isinstance(objective, Objective):
+            raise ValueError(f"{logits.name}: a loss objective is an `Objective`, not {objective!r}")
+        if logits in self.objectives:
+            raise ValueError(f"{logits.name} is already a loss boundary: one objective per tensor")
+        if not logits.dims and objective.features == "mean":
+            raise ValueError(f"{logits.name} has no feature entries to mean over (a traced mean's twin)")
         self.loss_inputs.append(logits)
+        self.objectives[logits] = objective
         read_pairs(logits)
 
     # ----- internals ----------------------------------------------------------------

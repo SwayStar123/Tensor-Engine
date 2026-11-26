@@ -210,10 +210,11 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
     schedules = {} if training is None else parameter_schedules(d, optimizer, training)
     try:
         run = orders(d, optimizer)
-        if not run.bracketed:
-            raise DerivationError("a bracket is refused or cut before its fixed point")
+        cut = None if run.bracketed else "a bracket is refused or cut before its fixed point"
     except DerivationError as error:
-        run = Undetermined(f"the run's transient gradients are not derived: onset's recurrence ({error})")
+        cut = error
+    if cut is not None:
+        run = Undetermined(f"the run's transient gradients are not derived: onset's recurrence ({cut})")
     for name, r in d.params.items():
         alpha = gauge.multiplier(r)
         over_alpha = alpha if isinstance(alpha, Undetermined) else -alpha

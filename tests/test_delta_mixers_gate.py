@@ -7,6 +7,7 @@ weight's transpose. It removes nothing here: f_up reads c itself (fixed fan-in),
 around c (through q, k, v), and h is upstream of c, so h's change is built through f_down^T (share 1). f_down takes
 the readout's rule (muP's n^-1), f_up the input layer's. The cut's reading of f_down (nothing built through its
 transpose: the CLT init n^-1/2) takes the limit out of its bounded domain."""
+from tensor_engine.objectives import CROSS_ENTROPY
 from dataclasses import replace
 from fractions import Fraction as F
 
@@ -42,7 +43,7 @@ def mixer(channel: bool, clamp: bool = False) -> Graph:
     beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
     pre = g.linear(g.linear(h, rank, "f_down"), (heads, dk), "f_up") if channel else g.linear(h, (heads,), "a_proj")
     o = g.delta_rule(q, k, v, g.act(pre, "bounded_decay", "decay"), beta, "o")
-    g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"))
+    g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"), CROSS_ENTROPY)
     return g
 
 

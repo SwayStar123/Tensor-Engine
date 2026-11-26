@@ -1,5 +1,6 @@
 """`tp.compare` reads the engine's exponent as what it claims at that step (step-0 forward rows: `onset.init_forward`,
 "bound" rows only where it refuses; `_first_steps`: onset in the width order); a planted fault stays real."""
+from tensor_engine.objectives import CROSS_ENTROPY
 from dataclasses import replace
 from fractions import Fraction
 
@@ -28,7 +29,7 @@ def bias_mlp() -> Graph:
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu", name="h0")
     h = g.act(g.bias(g.linear(h, n, "W_h1"), "b_h1", zero_init=True), "relu", name="h1")
-    g.loss(g.linear(h, d_out, "W_out"))
+    g.loss(g.linear(h, d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -38,7 +39,7 @@ def zeroed_branch() -> Graph:
     vocab, d, f, out = g.dim("vocab"), g.dim("d", width=1), g.dim("f", width=1), g.dim("out")
     h = g.linear(g.input("tokens", vocab), d, "embed")
     h = g.add(h, g.zero(h, "zeroed"), "plus")
-    g.loss(g.linear(g.linear(h, f, "W"), out, "W_out"))
+    g.loss(g.linear(g.linear(h, f, "W"), out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -53,7 +54,7 @@ def key_bias() -> Graph:
     v = g.linear(h, (heads, head_dim), "W_v")
     s = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
     o = g.reshape(g.attend(g.softmax(s, "probs"), v, "attn"), (d,), "merge")
-    g.loss(g.linear(g.add(h, g.linear(o, d, "W_o"), "res"), vocab, "head"))
+    g.loss(g.linear(g.add(h, g.linear(o, d, "W_o"), "res"), vocab, "head"), CROSS_ENTROPY)
     return g
 
 

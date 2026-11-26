@@ -14,6 +14,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from enum import Enum
 
+from .checks import Passed
 from .claims.credit import BRIDGES
 
 CREDITED = ("rule", "executor")
@@ -107,15 +108,20 @@ def conformed(rules: Mapping, cells: Mapping) -> dict:
         for c, v in rule.verification.items()}) for name, rule in rules.items()}, misses)
 
 
-def follows(given: Mapping[str, Verification] | None, rendered: Mapping[str, Verification]) -> bool:
+def _follows_one(given: Verification, rendered: Verification) -> Passed:
+    """`follows` for one coefficient."""
+    added = given.misses[len(rendered.misses):]
+    level = rendered.level if not added or rendered.level is Level.UNDETERMINED else Level.CONFORMANCE_FAILED
+    return (given.misses[:len(rendered.misses)] == rendered.misses
+            and replace(given, level=rendered.level, misses=rendered.misses, conformance=rendered.conformance)
+            == rendered and given.level is level)
+
+
+def follows(given: Mapping[str, Verification] | None, rendered: Mapping[str, Verification]) -> Passed:
     """Whether ``given`` is ``rendered``, or it with executed misses or conformance applied (`failed`, `conformed`):
     never a stronger level."""
-    def one(g, r):
-        added = g.misses[len(r.misses):]
-        level = r.level if not added or r.level is Level.UNDETERMINED else Level.CONFORMANCE_FAILED
-        return (g.misses[:len(r.misses)] == r.misses
-                and replace(g, level=r.level, misses=r.misses, conformance=r.conformance) == r and g.level is level)
-    return given is not None and given.keys() == rendered.keys() and all(one(given[c], rendered[c]) for c in given)
+    return (given is not None and given.keys() == rendered.keys()
+            and all(_follows_one(given[c], rendered[c]) for c in given))
 
 
 def uncredited_counts(rules: Mapping) -> Counter:

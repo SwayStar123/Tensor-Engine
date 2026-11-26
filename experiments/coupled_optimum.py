@@ -96,10 +96,11 @@ def config(design, width, lr, seed, k, j, data):
     c.update(
         width=width, name=f"{design}-d{width}-lr{lr:g}-s{seed}", vocab=VOCAB, seq=SEQ, head_dim=HEAD_DIM,
         trace_axes={"width": [min(WIDTHS), 2 * min(WIDTHS)], "depth": [1, 2]}, batch_seqs=BATCH, micro_seqs=BATCH,
-        reference={"batch_seqs": BATCH, "tokens": tokens}, mup_base_width=min(WIDTHS), eval_every=0,
+        mup_base_width=min(WIDTHS), eval_every=0,
         eval_tokens=SPLITS["val"], final_eval_tokens=SPLITS["val"], data_dir=str(data), compile=False,
         act_ckpt=False, parallel="ddp", ckpt_minutes=0, nodes=1, nested_init=design == "coupled",
     )
+    c["reference"] = {**sweep.trace_base(c), "batch_seqs": BATCH, "tokens": tokens}    # GRID's lrs state no build
     return c
 
 

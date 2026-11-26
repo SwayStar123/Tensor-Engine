@@ -39,7 +39,8 @@ class Slot(NamedTuple):
 
 def open_slot(configs: list[RunConfig]) -> Slot:
     """Check the configs share one results directory, protocol and data, that this checkout is the pinned tree and
-    that the directory's protocol.json and engine.txt equal this process's (the derivation runs here too)."""
+    that the directory's protocol.json, engine.txt and refused.json equal this process's (the derivation runs here
+    too)."""
     first = configs[0]
     if any((c.out, c.protocol, c.data) != (first.out, first.protocol, first.data) for c in configs):
         raise ValueError("the configs of one slot must share their results directory, protocol and data")
@@ -49,6 +50,7 @@ def open_slot(configs: list[RunConfig]) -> Slot:
     derived = ht.derive_engine(p) if any(c.arm == "engine" for c in configs) else ht.Derived({}, {}, "")
     if derived.report:
         ht.write_once(out / "engine.txt", derived.report)
+        ht.write_once(out / "refused.json", ht.refused_text(derived.refused))
     return Slot(out, p, tree, derived)
 
 

@@ -18,6 +18,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, derive, derive_for, parameterize
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
@@ -332,7 +333,7 @@ def scalar_gain_graph():
     g = Graph()
     h, d = dense(g)
     x = g.linear(g.gain(g.gain(h, "scalar", ()), "feature", (d,)), d, "W")
-    g.loss(g.linear(g.norm(x, "ln", eps=0.0), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.norm(x, "ln", eps=0.0), g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -387,10 +388,10 @@ def unrouted_graph():
     return g
 
 
-def fused_attention_graph(bias: bool = True, key_readout: bool = False, parts: int = 3):
+def fused_attention_graph(bias: bool = True, key_readout: bool = False, parts: int = 3, detached: bool = False):
     """Attention whose queries, keys and values are the first three of ``parts`` equal parts of one fused map (``bias``:
     with a bias; the rest unread), the keys through an identity activation (timm's ``k_norm``); with ``key_readout``
-    the loss also reads the keys."""
+    the loss also reads the keys (``detached``: through a stop-gradient)."""
     g = Graph()
     h, d = dense(g)
     heads, head_dim, out = g.dim("heads", width=1), g.dim("head_dim"), g.dim("out")
@@ -402,7 +403,8 @@ def fused_attention_graph(bias: bool = True, key_readout: bool = False, parts: i
     k = g.act(k, "identity", "k_norm")
     attended = g.attend(g.softmax(g.contract(q, k, over=head_dim, name="scores"), "probs"), v, "attended")
     y = g.linear(g.reshape(attended, (d,), "merge"), out, "W_out")
-    g.loss(g.add(y, g.linear(flat[1], out, "W_read"), "both") if key_readout else y)
+    keys = g.stop_gradient(flat[1], "k_detached") if detached else flat[1]
+    g.loss(g.add(y, g.linear(keys, out, "W_read"), "both") if key_readout else y, CROSS_ENTROPY)
     return g
 
 
@@ -416,7 +418,7 @@ def case(kind):
 
 
 INEXACT = {"keymask", "spatial_pool", "route", "unrouted", "feature_softmax",    # a top-k, a max: selections by value
-           "stop_gradient", "hyper_residual", "mlp_relu", "dropout", "completep_transformer"}   # relu: its active set
+           "stop_gradient", "hyper_residual", "mlp_relu", "dropout", "completep_transformer", "stream_map"}   # relu: its active set
 GRAPHS = {      # name -> (graph builder, generic_model kwargs)
     **{f"case_{kind}": case(kind) for kind in conformance_cases()},
     "mlp_gelu": (lambda: models.mlp(act="gelu"), {}),
@@ -456,6 +458,7 @@ GRAPHS = {      # name -> (graph builder, generic_model kwargs)
     "fused_attention": (fused_attention_graph, {"sizes": FUSED}),
     "fused_attention_no_bias": (lambda: fused_attention_graph(bias=False), {"sizes": FUSED}),
     "fused_attention_key_read": (lambda: fused_attention_graph(key_readout=True), {"sizes": FUSED}),
+    "fused_attention_key_detached": (lambda: fused_attention_graph(key_readout=True, detached=True), {"sizes": FUSED}),
 }
 
 
@@ -580,19 +583,44 @@ def test_loss_reads_masked_scores():
         assert torch.equal(live.tensors[(name, 0)], expected), name
 
 
-@pytest.mark.parametrize("bias, key_readout, invariant", [
-    (True, False, {"b_qkv__0": [False] * 4 + [True] * 4 + [False] * 4}),
-    (False, False, {}),
-    (True, True, {}),
+KEY_SLICE = {"b_qkv__0": [False] * 4 + [True] * 4 + [False] * 4}
+
+
+@pytest.mark.parametrize("bias, key_readout, detached, invariant, local", [
+    (True, False, False, KEY_SLICE, {}),
+    (False, False, False, {}, {}),
+    (True, True, False, {}, {}),
+    (True, True, True, KEY_SLICE, KEY_SLICE),
 ])
-def test_fused_key_bias_slice_is_invariant(bias, key_readout, invariant):
+def test_fused_key_bias_slice_is_invariant(bias, key_readout, detached, invariant, local):
     """One bias on a fused query / key / value map: its key third shifts every score of a query by one constant, which
     the softmax over keys ignores, so only that slice is dead (entry-level invariance through the slices' index maps);
-    silent without the bias, or when the loss also reads the keys. Autograd agrees (`test_demand_matches_autograd`)."""
-    model, inputs = generic_model(fused_attention_graph(bias, key_readout), 0, sizes=FUSED)
+    silent without the bias, or when the loss also reads the keys. Keys read through a stop-gradient leave its gradient
+    zero, but a finite change reaches the loss: dead to small changes only (`local`). Autograd agrees
+    (`test_demand_matches_autograd`); the executed finite change, `test_lint`."""
+    model, inputs = generic_model(fused_attention_graph(bias, key_readout, detached=detached), 0, sizes=FUSED)
     live = liveness(model, inputs=inputs)
     assert {key: mask.tolist() for key, mask in live.invariant.items()} == invariant
+    assert {key: mask.tolist() for key, mask in live.local.items()} == local
     assert all(live.dead_slices(key) == {"fused": [4, 5, 6, 7]} for key in invariant) and not live.dead
+
+
+@pytest.mark.parametrize("readout, invariant", [(None, {"b_k"}), ("plain", set()), ("detached", set())])
+def test_finite_invariance_sees_a_stop_gradient_read(readout, invariant):
+    """`onset.invariant_params` under every finite change (`lint`'s fallback where liveness does not run): the loss
+    ignores a key bias through the softmax, unless it also reads the keys, through a stop-gradient too."""
+    g = Graph()
+    h, d = dense(g)
+    heads, head_dim, out = g.dim("heads", width=1), g.dim("head_dim"), g.dim("out")
+    q, v = (g.linear(h, (heads, head_dim), name) for name in ("W_q", "W_v"))
+    k = g.bias(g.linear(h, (heads, head_dim), "W_k"), "b_k")
+    attended = g.attend(g.softmax(g.contract(q, k, over=head_dim, name="scores"), "probs"), v, "attended")
+    y = g.linear(g.reshape(attended, (d,), "merge"), out, "W_out")
+    if readout is not None:
+        keys = g.stop_gradient(k, "k_detached") if readout == "detached" else k
+        y = g.add(y, g.linear(g.reshape(keys, (d,), "k_flat"), out, "W_read"), "both")
+    g.loss(y)
+    assert invariant_params(g, finite=True, every=True) == invariant
 
 
 def test_unrouted_expert_dead():
@@ -611,7 +639,7 @@ def test_softmax_shift_is_an_invariance_cut(mask):
     features, heads, head_dim = graph.dim("features"), graph.dim("heads", width=1), graph.dim("head_dim")
     hidden = graph.linear(graph.input("x", features, encoding="dense"), (heads, head_dim), "hidden")
     shifted = graph.bias(graph.contract(hidden, hidden, over=head_dim, name="scores"), "score_shift", dims=(heads,))
-    graph.loss(graph.softmax(shifted, "probabilities", mask=mask))
+    graph.loss(graph.softmax(shifted, "probabilities", mask=mask), CROSS_ENTROPY)
     assert check(graph).reasons == {"score_shift__0": (Cut("invariant", "softmax 'probabilities'@0"),)}
 
 
@@ -620,7 +648,7 @@ def _chain_with_dead_linear(dead: bool):
     h, d = dense(g)
     t = g.act(h, "gelu", name="act")
     dead_tensor = g.linear(h, d, "dead") if dead else None
-    g.loss(g.linear(t, g.dim("out"), "W_out"))
+    g.loss(g.linear(t, g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g, dead_tensor
 
 
