@@ -1,0 +1,115 @@
+6a2a9f0acf7d1e086cd974231f2749dde0d0b390
+Thu Nov 26 13:14:49 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [61 items]
+
+......................................................F......            [100%]
+=================================== FAILURES ===================================
+_______ test_coord_compares_a_quantity_whose_violations_hold_along_width _______
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+_derivation = <functools._lru_cache_wrapper object at 0x7f580f1bfd70>
+
+    def test_coord_compares_a_quantity_whose_violations_hold_along_width(_derivation):
+        """μP's residual multiplier 1 outgrows the stream over depth only (L^1/2): a width slope rests on nothing violated,
+        so every row is compared (at the registered widths, which identify the logits' tie, `coord.law_drops`)."""
+        derivation = _derivation("mup")
+        assert derivation.unsound and not derivation.unsound_along({"width": Fraction(1)})
+>       for row in _criteria("mup", derivation, LLAMA_WIDTHS).values():
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_release_stage1_width.py:11: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/release_coord.py:104: in _criteria
+    return _judged(arm, derivation, widths, {width: {key: _seeds(float(width), rng) for key in KEYS}
+tests/release_coord.py:88: in _judged
+    for row in coord.judge(coord.criteria(arm, derivation, list(widths), rms, coord.STEPS), 0, 0)}
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+arm = 'mup'
+derivation = Derivation(graph=<tensor_engine.graph.Graph object at 0x7f580f1f9d60>, assumptions=Assumptions(update_alignment='align...=(), proof_forms_capped=(), exchanges=(), exchange_certificates=(), uncertified_exchanges={}, carried_reads={}, met={})
+widths = [128, 256, 512, 1024, 2048, 4096]
+rms = {128: {('forward', 'blocks.stream'): [128.16093468299954, 127.83090577498713, 128.8197409925674], ('forward', 'out.wei...431725, 1026.708025654572], ('delta', 'out.weight'): [1020.785430379147, 1038.9301317994184, 1044.0730451604477]}, ...}
+steps = 10
+
+    def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
+        """One row per measured quantity (``rms``: width -> quantity -> its RMS per seed): the derived width exponent e
+        (forward: `Derivation.forward`, delta: the one-step `Derivation.delta`, read by `validate.compare`) and the
+        measured slope over all widths, the mean of per-seed slopes with its standard error (``slope``; an undetermined
+        row reports the slope of the seeds' mean RMS) (the delta measured is the cumulative change after ``--steps``
+        steps, compared with the one-step prediction). The crossovers along width that bound a change through ``steps``
+        steps (`Crossover.applies`) and move the row's slope (`Derivation.crossover_reach`, resting on
+        `crossover.CROSSOVER_PROBE`, which a reached row records in ``stated``) set its check (`row_law`, `slope_check`):
+        none, two-sided within SLOPE_TOLERANCE plus its margin of e; lowering it, at most that above e and, below, their
+        law fitted (`low_side`, to the order `law_drops` reads, recorded as the fit's ``order``; a mix of one gap with its
+        null family, `mix_atoms`, one of several gaps undetermined) with its leading coefficient significantly positive
+        and the decay excluded (`judge_at`, `decay_exclusion`); raising it, the mirror (at least SLOPE_TOLERANCE plus its
+        margin below e; the law's power is negative). A quantity without a single derived exponent (missing, an Envelope,
+        Undetermined, its evaluation refused, resting on a rule requirement violated along width,
+        `Derivation.unsound_along`), measured across a
+        crossover of its exponent (`Derivation.crossed_along`: past a "below" one, the rank reading's, or before an "above"
+        one of alternatives), whose crossovers leave it undetermined (`row_law`), whose mix its widths do not identify
+        (`law_drops`), or whose law is unidentifiable, is undetermined: it does not pass, and its measured slope is still
+        reported (None only where the RMS is zero); ``seed_limited`` where more seeds can lift it (`law_fit`, a slope
+        without a standard error). Rows of a `UNSOUND_REPORTED` arm undetermined only by violated
+        requirements are reported, not gated. Each "above" crossover's own minimum width (`Crossover.min_ratio` at
+        SLOPE_TOLERANCE times ``widths[0]``, the traced base width) and each "below" one's maximum (`Crossover.max_ratio`)
+        are reported, not gated: they bound nothing about the row. Every row with a derived exponent, reached or not,
+        carries its decay bounds (``decay_bounds``: side -> `decay_contrast`). ``passed`` is set by `judge`. ``derivation``:
+        `reading`'s (its `held_reading`, as `measure` holds the selections), or its refusal: every row is undetermined with
+        it."""
+        ratios = tuple(width / widths[0] for width in widths)
+        keys = list(rms[widths[0]])
+        mean = {width: {key: float(np.mean(seeds)) for key, seeds in by.items()} for width, by in rms.items()}
+        reasons, comparable, violations, laws = {}, [], {}, {}
+        refused = isinstance(derivation, REFUSALS)
+        if refused:
+            unsound_along_width, reach, past, below = {}, {}, {}, {}
+        else:
+            unsound_along_width = derivation.unsound_along({"width": Fraction(1)})
+            reach = {key: applying for key, found in derivation.crossover_reach("width").items()
+                     if (applying := tuple(r for r in found if r.crossover.applies(steps)))}
+            past = derivation.crossed_along("width", ratios, step=steps)
+            below = {key: tuple(c for c in found if c.holds == "below")
+                     for key, found in derivation.crossovers_along("width", step=steps).items()}
+        for quantity, name in keys:
+            direction, power, gaps, undetermined, _ = laws[quantity, name] = row_law(reach.get((quantity, name), ()))
+            if refused:
+                reasons[quantity, name] = str(derivation)
+                continue
+            exponent = (derivation.forward if quantity == "forward" else derivation.delta).get(name)
+            unsound = unsound_along_width.get((quantity, name))
+            if unsound:
+                violations[quantity, name] = _violations(unsound)
+                reasons[quantity, name] = _unsound_reason(quantity, unsound)
+            elif not isinstance(exponent, Mono):
+                reasons[quantity, name] = f"the derivation's {quantity} exponent is {exponent}"
+            elif past.get((quantity, name)):
+                reasons[quantity, name] = ("it is measured across a crossover of its exponent: "
+                                           + "; ".join(map(str, past[quantity, name])))
+            elif undetermined:
+                reasons[quantity, name] = undetermined
+            else:
+                comparable.append((quantity, name))
+        data = {ratio: {key: rms[width][key] for key in comparable} for ratio, width in zip(ratios, widths)}
+        checks = {(check.quantity, check.name): check
+>                 for check in compare(derivation.graph, derivation, "width", ratios, data, executed=Executed(
+                      tuple(np.log(np.array(ratios, dtype=float))), ADAM if steps == 1 else None,  # AdamW, as `measure` runs
+                      steps=steps))     # width at a fixed depth: no pooled copy count varies
+                  } if comparable else {}
+E       TypeError: Executed.__init__() missing 1 required positional argument: 'first_pass'
+
+experiments/release/coord.py:1155: TypeError
+lean skips: 0
+=========================== short test summary info ============================
+FAILED tests/test_release_stage1_width.py::test_coord_compares_a_quantity_whose_violations_hold_along_width
+=================== 1 failed, 60 passed in 583.98s (0:09:43) ===================
+EXIT=1
+Thu Nov 26 13:24:38 UTC 2026
