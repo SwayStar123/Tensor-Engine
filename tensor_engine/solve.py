@@ -897,16 +897,6 @@ class _LPContext(_Channels):
             self.disjunctions.append(Desideratum("stability", (left - variable, right - variable), why))
         return self.minimums[key]
 
-    def read_vars(self, term: Affine) -> set[Var]:
-        """The variables ``term`` reads, through each exact minimum's pieces."""
-        found = set()
-        for v, c in term.coeffs:
-            if c and v in self.pieces:
-                found |= {u for piece in self.pieces[v] for u in self.read_vars(Affine.var(v) - piece) if u != v}
-            elif c:
-                found.add(v)
-        return found
-
     def factor(self, op: Op):
         fixed = op.factor
         return fixed if fixed is not None else Affine.var(Var("alpha", op.output.name))
@@ -1780,10 +1770,11 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             operand_xs = [fwd[t] for t in rules.operands(op)]
             terms = _delta_terms(op, operand_xs, change, live.get(name), frozen.get(name), ctx)
             ctx.frozen = ctx.used_known
-        # The desiderata are lower bounds: none rests on a claim reading that is not attained (`attainment.Unattained`).
+        # The desiderata are lower bounds: none rests on a claim reading that is not attained (`attainment.Unattained`):
+        # an op reading one in its change rule is held at its attained terms (`_attained_change`), if any.
         # A part an op may absorb (`_blurred`) leaves its verdicts open (`evaluate`), not its rows.
         claims_ok = not readings.inputs(op, used[delta_before:], "delta")
-        attained = claims_ok and not readings.inputs(op, used[:delta_before], "forward")
+        attained = not readings.inputs(op, used[:delta_before], "forward")
         if not attained:
             exempt.append(out.name)
         whole = claims_ok and name not in weak_params and not any(t in partial for t in rules.operands(op))
@@ -1862,30 +1853,6 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 carried_of[out] = carried
         carried = carried_of.get(out) if op.param is None else None
         start_terms = [term for terms in carried.change.values() for term in terms] if carried else []
-        if with_desiderata and learns:
-            why = f"{out.name}'s own change is not below its init scale"
-            # no own terms: the change is all inherited, through init and grown maps alike (`Derivation.lazy`'s total),
-            # but only through witnessed terms: none reading any channel of an input with an unattained part (a partial
-            # stream's grown sum is its writes' coherent bound); with none, the tensor is left open
-            unwitnessed = {v for t in rules.operands(op) if t in partial for x in change[t].values() if x is not None
-                           for v, _ in x.coeffs}
-            inherited = [t for t in at_exact[Channel.PROP] + at_exact[Channel.PROP_GROWN]
-                         if not ctx.read_vars(t) & unwitnessed] + start_terms
-            own = lower(typed(at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] or inherited, False, weak_updates),
-                        why)
-            if own is None and not at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] and (
-                    at_exact[Channel.PROP] + at_exact[Channel.PROP_GROWN]):
-                exempt.append(out.name)
-            if start_terms and not at_exact[Channel.SHARED] + at_exact[Channel.LOCAL]:
-                carried_reads[out.name] = ", ".join(s.removeprefix("stream ") for s in carried.sources
-                                                    if s.startswith("stream "))
-            if carried and carried.met:
-                met[out.name] = carried.met
-            init = [exact[out]] if exact[out] is not None else forward_terms
-            budget = _own_budget(op, maps)
-            for f in init if own else ():
-                desiderata.append(Desideratum("non_lazy", tuple(Affine(ONE) + f - o - budget for o in own.terms), why,
-                                              witness=own, form=Below(Affine(ONE) + f - budget)))
 
         if _in_stream(op):
             stream = graph.stream_of(out).name
@@ -1923,6 +1890,30 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             if not whole:
                 partial[out] = {c: _bound_var(ctx, attained_terms_of[out].get(c, []), Var("A" + c, out.name),
                                               f"{out.name}'s attained change is O(1) per step") for c in CHANNELS}
+            if not claims_ok and not any(attained_terms_of[out].values()):
+                exempt.append(out.name)
+        if with_desiderata and learns:
+            # the witnessed change: its attained terms (an input with an unattained part read at its attained part,
+            # an unattained claim's terms dropped); no own terms: the change is all inherited, through init and grown
+            # maps alike (`Derivation.lazy`'s total); with none, the tensor is left open
+            why = f"{out.name}'s own change is not below its init scale"
+            witnessed, updated = attained_terms_of[out], at_exact[Channel.SHARED] + at_exact[Channel.LOCAL]
+            inherited = witnessed.get(Channel.PROP, []) + witnessed.get(Channel.PROP_GROWN, []) + start_terms
+            own = lower(typed(witnessed.get(Channel.SHARED, []) + witnessed.get(Channel.LOCAL, []) if updated
+                              else inherited, False, weak_updates), why)
+            if own is None and out.name not in exempt and (
+                    not claims_ok or not updated and at_exact[Channel.PROP] + at_exact[Channel.PROP_GROWN]):
+                exempt.append(out.name)
+            if start_terms and not updated:
+                carried_reads[out.name] = ", ".join(s.removeprefix("stream ") for s in carried.sources
+                                                    if s.startswith("stream "))
+            if carried and carried.met:
+                met[out.name] = carried.met
+            init = [exact[out]] if exact[out] is not None else forward_terms
+            budget = _own_budget(op, maps)
+            for f in init if own else ():
+                desiderata.append(Desideratum("non_lazy", tuple(Affine(ONE) + f - o - budget for o in own.terms), why,
+                                              witness=own, form=Below(Affine(ONE) + f - budget)))
         ctx.frozen = False
         if noisy or flows:
             scales = [fwd[out]] + [change[out][c] for c in CHANNELS if change[out][c] is not None]

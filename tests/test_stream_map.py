@@ -9,6 +9,7 @@ from functools import partial
 import pytest
 
 from tensor_engine import ADAM, Mono, derive_for
+from tensor_engine.bound_types import quantity_types
 from tensor_engine.errors import DerivationError
 from tensor_engine.graph import DENSE, Count, Graph, Reduction
 from tensor_engine.linting import lint
@@ -135,11 +136,19 @@ def test_in_stream_parameters_alone_move_the_stream_at_the_derived_rate(gain):
     checks = conformance(build(), ADAM, "depth", **DEPTH)
     assert measured(checks) == expected_quantities(graph, first_step=True)
     assert off(checks, SMALL_SIZES) == []
-    assert not [c for c in checks if c.quantity == "delta" and c.bound]         # two-sided: the depth sum is attained
+    d = derive_for(graph, ADAM)
+    assert d.attained_delta["stream"] == d.delta["stream"]         # the depth sum is attained
+    # one-sided exactly where the derivation types a change upper: a frozen W acting on a change built through its
+    # transpose (the in-stream steps' gradients run through W^T) is only bounded (`propagation_split`)
+    upper = {name for (_, name), types in quantity_types(d, ("delta",)).items() if any(t.upper("depth") for t in types)}
+    assert {c.name for c in checks if c.quantity == "delta" and c.bound} == upper & {c.name for c in checks}
     for shift in (Fraction(1), Fraction(-1)):       # a branch-internal parameter's lr; one a depth factor too small
         mutant = conformance(build(), ADAM, "depth", **DEPTH,
                              edit_rules=_shifted({(name, "lr"): shift for name in stepped}, "depth"))
-        assert [f for f in fired(mutant, SMALL_SIZES) if f.startswith("delta   W_out ")], shift
+        found = fired(mutant, SMALL_SIZES)
+        # an upper-bound row fires only above it: a too-small lr then shows at the steps' own update rows
+        rows = ["delta   W_out "] if shift > 0 or "W_out" not in upper else [f"update  {name} " for name in stepped]
+        assert all(any(f.startswith(row) for f in found) for row in rows), (shift, found)
 
 
 def test_the_maps_own_changes_summed_over_depth_are_the_streams_change():

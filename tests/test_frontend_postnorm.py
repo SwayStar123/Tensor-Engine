@@ -734,13 +734,32 @@ class SphereBlock(nn.Module):
         return F.normalize(x + self.rate * (F.normalize(self.fc(x), dim=-1) - x), dim=-1)
 
 
+def test_the_sphere_stacks_gained_start_is_derived_at_its_maps_scale():
+    """Archfuzz's sphere stack: its non-lazy rows hold the start's LayerNorm gain at the sphere's n^-1/2 (no norm
+    reading the stream gets a row on its init-map change alone, which was infeasible and dropped them), so the map
+    keeps its start's scale (`KEEPS_SCALE`)."""
+    graph = trace(stack(SphereBlock), example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)}).graph
+    derivation = derive_for(graph, ADAM)
+    assert derivation.lazy() == {}
+    maps = [op for op in graph.ops if op.kind == "stream_map"]
+    assert maps and all(derivation.forward[op.output.name] == derivation.forward[graph.stream_of(op.output).name]
+                        for op in maps)
+
+
+class GainlessSphereStack(stack(SphereBlock)):
+    """The sphere stack's start without a gain: entries O(1), which no rule can bring onto the sphere."""
+    def __init__(self, width=16, depth=1):
+        super().__init__(width, depth)
+        self.embed_norm = nn.LayerNorm(width, elementwise_affine=False)
+
+
 def test_a_map_off_its_streams_start_scale_leaves_the_stacks_depth_rows_undetermined():
-    """Archfuzz's sphere stack: an unnormalised start (entries O(1)) mapped onto the unit sphere (n^-1/2) breaks
-    `KEEPS_SCALE`, a width excess. Every layer after the first then differs from it, so the depth reading over 2..8 layers
-    fell like L^-1/2 against 0: the stack's depth rows rest on the premise and are undetermined, naming it."""
-    traced = trace(stack(SphereBlock), example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
+    """An unnormalised start (entries O(1)) mapped onto the unit sphere (n^-1/2) breaks `KEEPS_SCALE`, a width excess.
+    Every layer after the first then differs from it, so the depth reading over 2..8 layers falls like L^-1/2 against
+    0: the stack's depth rows rest on the premise and are undetermined, naming it."""
+    traced = trace(GainlessSphereStack, example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
     derivation = derive_for(traced.graph, ADAM)
-    result = module_conformance(stack(SphereBlock), example, traced, derivation, parameterize(derivation, ADAM), ADAM,
+    result = module_conformance(GainlessSphereStack, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
                                 ratios={"depth": (2, 4, 8)}, seeds=DEPTH_SEEDS)
     stream = next(c for c in result["depth"] if c.quantity == "forward" and c.name == "blocks.stream")
     assert "keeps its scale" in stream.undetermined

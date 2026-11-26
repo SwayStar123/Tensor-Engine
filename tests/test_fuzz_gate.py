@@ -16,7 +16,8 @@ from scipy.stats import binom, binomtest
 from experiments.fuzz import gate, mutants
 from experiments.fuzz.gate import CALIBRATED, SlopeStat
 from experiments.fuzz.graphs import OPTIMIZERS
-from tensor_engine import validate
+from tensor_engine import derive_for, validate
+from tensor_engine.bound_types import quantity_types
 from tensor_engine.bounds import LOWER, UPPER
 from tensor_engine.calculus import ADAM
 from tensor_engine.model_zoo.models import mlp
@@ -246,8 +247,24 @@ def mlp_baseline():
 @pytest.mark.parametrize("mutant", [mutants.Mutant(k, r, o) for k, r in NAMED for o in (mutants.HALF, -mutants.HALF)],
                          ids=str)
 def test_a_planted_mutant_is_recovered_at_the_mutated_op(mutant, mlp_baseline):
-    recovery = mutants.recover(mutant, mutants.config("mlp", "adam"), CALIBRATED, mlp_baseline)
-    assert recovery.outcome == "recovered" and recovery.at_op, recovery
+    run = mutants.config("mlp", "adam")
+    recovery = mutants.recover(mutant, run, CALIBRATED, mlp_baseline)
+    assert recovery.outcome == "recovered" and (recovery.at_op or _raises_only_upper_bounds(mutant, run)), recovery
+
+
+def _raises_only_upper_bounds(mutant: mutants.Mutant, run: gate.Run) -> bool:
+    """Whether the mutant raises only upper bounds at its op (`bound_types.quantity_types`, e.g. relu's change past its
+    upper-only claim): a measured exponent below a raised upper bound cannot fire there, only downstream."""
+    if mutant.offset <= 0 or mutant.rule == "forward":
+        return False
+    graph = run.graph()
+    quantity = {"delta": "delta", "backward": "grad"}[mutant.rule]
+    d = derive_for(graph, OPTIMIZERS[run.optimizer],
+                   init_independent_of=run.kwargs.get("init_independent_of", ("depth",)))
+    typed = quantity_types(d, (quantity,))
+    rows = {t.name for op in graph.ops if op.kind == mutant.kind
+            for t in (op.inputs if mutant.rule == "backward" else (op.output,))}
+    return all(any(t.upper(mutant.axis) for t in typed.get((quantity, name), ())) for name in rows)
 
 
 @pytest.mark.slow
