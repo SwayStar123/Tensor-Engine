@@ -948,19 +948,19 @@ def test_a_declared_rank_one_is_refused_where_the_counts_read_more_terms(transfo
     fixed use per step reads rank one and derives; undeclared uses leave it stated."""
     optimizer = Chain(transform)
     refused = r"parameter {}: rank 'one' .* rank {} at the base and, in the limit, its {}"
-    with pytest.raises(ValueError, match=refused.format("W_in", 8, "read fan-in")):
+    with pytest.raises(DerivationError, match=refused.format("W_in", 8, "read fan-in")):
         derive_for(_graph(FEW, ONE), optimizer)
-    with pytest.raises(ValueError, match=refused.format("W_in", 1, r"read fan-in \(base 8")):
+    with pytest.raises(DerivationError, match=refused.format("W_in", 1, r"read fan-in \(base 8")):
         derive_for(_graph(1, Mono.of(batch=1)), optimizer)
     growing = _graph(1, Mono.of(width=Fraction(1, 2)))
     growing.freeze("W_in")
-    with pytest.raises(ValueError, match=refused.format("W", 1, r"uses per step.*exponents n")):
+    with pytest.raises(DerivationError, match=refused.format("W", 1, r"uses per step.*growth n")):
         derive_for(growing, optimizer)
     geometry = param_geometry(growing)["W"]
     assert optimizer.first_step_probe().transform_for(growing.params["W"], geometry).cap == ONE
     frozen = _graph(FEW, ONE)
     frozen.freeze("W_in")
-    with pytest.raises(ValueError, match=refused.format("W", FEW, "uses per step")):
+    with pytest.raises(DerivationError, match=refused.format("W", FEW, "uses per step")):
         derive_for(frozen, optimizer)
     from tensor_engine.calculus import RANK_ONE_GRADIENT
     for graph in (_graph(1, ONE), _graph(None, ONE)):

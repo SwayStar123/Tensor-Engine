@@ -24,7 +24,7 @@ from tensor_engine.primitives import feature_softmax, sink_softmax, softmax
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.softmax import row_law, softmax_draws
 from tensor_engine.step_constants import Stat, StepContext
-from tensor_engine.validate import backward_pass, measure_first_step
+from tensor_engine.validate import _backward_pass, measure_first_step
 from tests import bands
 from tests.cached import cache
 from tests.known_misses import listed
@@ -207,7 +207,7 @@ def _score_energy(sink, count=300):
     graph, base, derivation = _measurement_setup("sink" if sink else "plain", ADAM)
     rows, entries = [], []
     for seed in hashed_seeds(count, SEED_BLOCK + 1):
-        _, _, _, rec, _ = backward_pass(graph, ADAM, base, {"width": 1.0}, batch=4, seq=8, seed=seed,
+        _, _, _, rec, _ = _backward_pass(graph, ADAM, base, {"width": 1.0}, batch=4, seq=8, seed=seed,
                                          base_depth=None, data=None, derivation=derivation,
                                          init_independent_of=("depth",))
         rows.append(float((rec["scores"][0].grad ** 2).sum(2).mean()))

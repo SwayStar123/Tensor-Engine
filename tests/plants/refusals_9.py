@@ -3,6 +3,7 @@ contract and act primitives', the bounds', the depth law's, the solver certifica
 from __future__ import annotations
 
 import contextlib
+import copy
 import dataclasses
 import functools
 from fractions import Fraction
@@ -826,12 +827,13 @@ SMALL = {
 
 
 # ---- the solver certificates ------------------------------------------------------------------------------------
-def _captured(change=lambda d: d):
-    """`capture` of the MLP's SGD derivation, the final solve's logged derivation changed by ``change``."""
+def _captured(change=lambda d: d, returned=lambda d: d):
+    """`capture` of the MLP's SGD derivation, its logged solve's derivation changed by ``change``; ``run`` returns
+    ``returned`` of it."""
     def run():
-        derive_for(mlp(), SGD)
-        log = solve._solve_log.get()
-        log.derivation = change(log.derivation)
+        made = solve._solve_log.get().of(derive_for(mlp(), SGD))
+        made.derivation = change(made.derivation)
+        return returned(made.derivation)
     return SC.capture(run)
 
 
@@ -946,7 +948,10 @@ def _unbound(us):
 FIRST_CALL = lambda: certificates("MlpSgd")[2][0]      # noqa: E731
 SOLVER_CERTIFICATES = {
     "tensor_engine.claims.solver_certificates:capture": _against(
-        _captured, (lambda: _captured(lambda d: dataclasses.replace(d, pruning=None)), ValueError),
+        _captured,
+        (lambda: _captured(returned=lambda d: dataclasses.replace(d, pruning=copy.copy(d.pruning))), ValueError),
+        (lambda: _captured(lambda d: dataclasses.replace(
+            d, pruning=dataclasses.replace(d.pruning, after=d.pruning.after + (ABSENT,)))), ValueError),
         (lambda: _captured(_absent), ValueError)),
     "tensor_engine.claims.solver_certificates:pruning_witnesses": _against(
         lambda: SC.pruning_witnesses(FIRST_CALL()),

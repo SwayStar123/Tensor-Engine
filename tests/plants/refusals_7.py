@@ -204,13 +204,13 @@ def _distinct(start: bool, recorded: int):
 
 
 def _spectra(nonfinite: bool):
-    real = V.backward_pass
+    real = V._backward_pass
 
     def poisoned(*args, **kwargs):
         out = real(*args, **kwargs)
         next(iter(out[3].values()))[0].data.fill_(math.nan)
         return out
-    with mock.patch.object(V, "backward_pass", poisoned) if nonfinite else contextlib.nullcontext():
+    with mock.patch.object(V, "_backward_pass", poisoned) if nonfinite else contextlib.nullcontext():
         return V.measure_spectra(M.mlp(), ADAM, MLP_BASE, {}, batch=4, seq=4)
 
 

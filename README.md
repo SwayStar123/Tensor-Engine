@@ -414,8 +414,16 @@ user's code stores weights in. Crossing sizes need base values, in the analyses'
   exposure falls as k/N (`starved`: the demo's `training=` leaves the duration exponent, so lr and weight decay, open); the router's too under
   normalised weights, not under the default raw softmax weights (checked on the real models; its routed write, ~k/N of
   an expert's, is `fading`; `docs/findings_log.md`, 2026-11-02). The router's init stays at its per-axis product, below
-  its joint stable bound (`not_maximal`), because the joint-ray derivation's stream sweep does not settle. DeepSeek-V3,
-  GLM-4-MoE and **SD3 MMDiT** are rejected by the frontend, each with its exact reason.
+  its joint stable bound (`not_maximal`), because the joint-ray derivation's stream sweep does not settle.
+  DeepSeek-V3 (MLA, a shared expert) and GLM-4-MoE route by sigmoid scores: same gauges and margin; with experts growing the router is `starved` under normalised and raw weights alike (a sigmoid is
+  entrywise: unselected logits get no gradient, checked on the real model), and the raw routed write does not fade.
+  What traces: a selection bias that is a buffer (loaded per target; dead parameters then go unchecked, its value per
+  layer not held), a group mask only where it provably allows every member (fewer groups than there are: refused),
+  MLA's rotary as table products, not `rope` (a stated limit).
+- **SD3 MMDiT** (diffusers): the last block's text queries (`add_q_proj`) are dead, its joint attention keeping only
+  the image tokens (zero gradient on the real model); gauges for the text stream (read through norms only: exact with
+  eps-free LayerNorms, else up to their eps), q against k and v against `to_out` across both streams (each exact at
+  c = 2 on the real model with the LayerNorms' eps at 0).
 - **At a target** (`hf_llama_target`, `scale={"width": 1024}`; `timm_convnext_target`, a ConvNeXt): every linear
   whose fan-in grows with width is `finite_width`: the base may lie before its sign read's coherence crossover.
 
