@@ -26,6 +26,7 @@ import numpy as np
 from .. import lineage, provenance, rulelang, rules
 from ..along import Along, cancelled, fluctuation, of_second
 from ..errors import DerivationError, FirstStepRefused
+from ..assumptions import RATIO_READING
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_TERMS,
                            VALUES_GRADIENT_INDEPENDENCE, Check, Coherence, Stated, Unverifiable)
 from ..capture import averaged
@@ -52,9 +53,9 @@ ORTHOGONAL_TERMS = Stated(
     "random source) takes its terms w_i x_i pairwise orthogonal (E[w_i x_i w_j x_j] = 0 for i != j, "
     "claims.WEIGHTED_SUM_ORTHOGONAL), as a contraction takes its coordinates; the parity analysis shows only "
     "E[w_i x_i] = 0, and terms built from rows of one random matrix are orthogonal, others need not be. Checked at "
-    "init at the base build on the sampled rows: the terms' correlations across independent seeds stay within their "
-    "sign-flip null (`premise_checks.uncorrelated_terms`)", check=UNCORRELATED_TERMS,
-    remainder=ORTHOGONAL_TERMS_BEYOND_SAMPLE)
+    "init at the base build on the sampled rows: the terms' correlations across independent seeds have mean 0 pair by "
+    "pair, or hold by a row-flip symmetry of the init law (`premise_checks.uncorrelated_terms`); " + RATIO_READING,
+    check=UNCORRELATED_TERMS, remainder=ORTHOGONAL_TERMS_BEYOND_SAMPLE)
 NONNEGATIVE_TERMS_BEYOND_SAMPLE = Stated(
     "non-negative mixed cross moments beyond the sample",
     "the rows, inputs and widths the init check does not read keep a fixed-size weighted sum's summed cross moments "
@@ -64,11 +65,13 @@ NONNEGATIVE_TERMS_BEYOND_SAMPLE = Stated(
 NONNEGATIVE_TERMS = Stated(
     "non-negative mixed cross moments",
     "a weighted sum over bounded summed dims takes the raw cross moments of its terms u_i = w_i x_i non-negative in "
-    "sum at init (sum over i != j of E[u_i u_j] >= 0, the expectation also over a uniformly drawn output entry, as "
-    "the rule reads the output's mean square: e.g. copies read with positive weights), so its second moment is at least the terms' sum s^2 sum_i E[u_i^2] (and at most n times it, for every "
-    "joint law: claims.WEIGHTED_SUM_NONNEGATIVE). Checked at init at the base build on the sampled rows: the summed "
-    "raw cross moments across independent seeds are not below their sign-flip null "
-    "(`premise_checks.nonnegative_terms`)",
+    "sum at init given each init draw's term second moments (sum over i != j of E[u_i u_j | D] >= 0, D = "
+    "sum_i E[u_i^2 | draw], the expectation also over the rows and a uniformly drawn output entry, as the rule reads "
+    "the output's mean square: e.g. copies read with positive weights), so unconditionally too and its second moment "
+    "is at least the terms' sum s^2 sum_i E[u_i^2] (and at most n times it, for every joint law: "
+    "claims.WEIGHTED_SUM_NONNEGATIVE). Checked at init at the base build on the sampled rows: the cross moments over "
+    "the terms' second moments, each seed one draw, have mean at least 0 (`premise_checks.nonnegative_terms`, exact: "
+    "the share lies within [-1, n - 1])",
     check=Check("nonnegative_terms"), remainder=NONNEGATIVE_TERMS_BEYOND_SAMPLE)
 TERM_MOMENTS_BEYOND_WIDTHS = Stated(
     "mixed term second moments beyond the two widths",

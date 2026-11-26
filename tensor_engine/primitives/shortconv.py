@@ -20,6 +20,7 @@ import math
 from fractions import Fraction
 
 from .. import certified, provenance, rulelang
+from ..assumptions import RATIO_READING
 from ..assumptions import ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, UNCORRELATED_TERMS, Stated, Unverifiable
 from ..capture import averaged
 from ..crossover import BaseCount
@@ -42,7 +43,7 @@ TAP_INDEPENDENCE = Stated(
     "a short convolution's random taps are independent of the windows they sum at init: exact for its input (the "
     "taps are drawn independently of the data and of earlier layers), so the window's terms are pairwise "
     "orthogonal. Checked at init at the base build on the sampled rows: the per-tap terms' correlations across "
-    "independent seeds stay within their sign-flip null (`premise_checks.uncorrelated_terms`)",
+    "independent seeds have mean 0 pair by pair, or hold by a row-flip symmetry of the init law (`premise_checks.uncorrelated_terms`); " + RATIO_READING,
     check=UNCORRELATED_TERMS, remainder=TAP_GRADIENT_INDEPENDENCE)
 
 SIGMA, GROWN = linear.SIGMA, linear.GROWN
@@ -92,13 +93,6 @@ class ShortConv(Primitive):
 
     def position_map(self, op):
         return PositionMap(keeps=True)        # a causal window per position
-
-    def vanishing_rows(self, op, ctx=None):
-        """Its input's: zero-padded, row t mixes rows t - k + 1 .. t per channel, so row 0 is the last tap times the
-        input's row 0 and no position starts a recurrence of its own."""
-        from . import of
-        producer = op.inputs[0].producer
-        return 0 if producer is None else of(producer).vanishing_rows(producer, ctx)
 
     def vanishing_order(self, op, orders, n):
         """Per channel a tap-weighted sum over positions: at the first position its first tap times the input."""

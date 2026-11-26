@@ -142,20 +142,29 @@ Kind = Literal["rms", "l2", "layer"]
 KINDS = get_args(Kind)
 
 
-def attenuated_rows(op, ctx=None) -> int | float:
-    """How many leading positions of a feature-wise normaliser's input its producer declares vanishing
-    (`Primitive.vanishing_rows`, at ``ctx``'s sizes), where its eps is positive: those rows are read under
-    `EPS_ATTENUATED_ROWS`."""
+def leading_vanishing_rows(t: Tensor, ctx=None) -> int | float:
+    """How many leading positions of ``t`` have rows vanishing at init: each producer's `Primitive.vanishing_rows` given
+    its inputs' counts, along its producers (iteratively, each op once)."""
     from . import of
-    producer = op.inputs[0].producer
-    if producer is None or not all(isinstance(e, Dim) for e in op.attrs["over"].extents) or not _eps(op) > 0:
+    counts, stack = {}, [t.producer] if t.producer is not None else []
+    while stack:
+        op = stack[-1]
+        pending = [i.producer for i in op.inputs if i.producer is not None and i.producer not in counts]
+        if pending:
+            stack += pending
+            continue
+        stack.pop()
+        counts[op] = of(op).vanishing_rows(op, [0 if i.producer is None else counts[i.producer] for i in op.inputs],
+                                           ctx)
+    return 0 if t.producer is None else counts[t.producer]
+
+
+def attenuated_rows(op, ctx=None) -> int | float:
+    """How many leading positions of a feature-wise normaliser's input vanish at init (`leading_vanishing_rows`, at
+    ``ctx``'s sizes), where its eps is positive: those rows are read under `EPS_ATTENUATED_ROWS`."""
+    if not all(isinstance(e, Dim) for e in op.attrs["over"].extents) or not _eps(op) > 0:
         return 0
-    rows = of(producer).vanishing_rows(producer, ctx)
-    if rows is None:
-        raise DerivationError(f"{op.output.name}: its producer {producer.output.name} ({producer.kind}) reads other "
-                              "positions and derives no count of leading rows vanishing at init "
-                              "(`Primitive.vanishing_rows`)")
-    return rows
+    return leading_vanishing_rows(op.inputs[0], ctx)
 
 
 class Norm(Primitive):

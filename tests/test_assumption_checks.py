@@ -9,16 +9,19 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 
 import numpy as np
+from scipy import stats
 import pytest
 import torch
 
 from tensor_engine import ADAM, ADAM_MINI, MUON, SHAMPOO, Sphere, derive, derive_for, premise_checks
-from tensor_engine.assumptions import (BOUNDED_CENTRED_SHARE, DECAY_STEP_STATIONARITY, ZERO_PRODUCTS, Assumptions,
-                                       Check, DataLaw, Propagation)
+from tensor_engine.assumptions import (BOUNDED_CENTRED_SHARE, DECAY_STEP_STATIONARITY, NORM_EPS_DOMINANCE,
+                                       ZERO_PRODUCTS, Assumptions, Check, DataLaw, Propagation)
 from tensor_engine import calculus
+from tensor_engine import finite_width as fw
 from tensor_engine.calculus import Chain, Elementwise, Grafted, Orthogonal, Rotated
 from tensor_engine.claims.attainment import InitStructure
 from tensor_engine.copies import computed
+from tensor_engine.effective_positions import declared
 from tensor_engine.exponents import Mono
 from tensor_engine.filter_transforms import ADEMAMIX, AdEMAMix
 from tensor_engine.formats import BF16, E4M3
@@ -41,7 +44,7 @@ from tensor_engine.premise_checks import (block_second_moment, bounded_radial_sh
                                           uncorrelated_writes, uniform_ids, unreached_parameter,
                                           use_sum_noncancellation)
 from tensor_engine.primitives import of
-from tensor_engine.primitives.base import Sums, UndeclaredSums
+from tensor_engine.primitives.base import OUTPUT, PARAM, Sums, UndeclaredSums
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.mix import _conformance_graph as _mix_graph
 from tensor_engine.primitives.route import MOE_BASE, moe_block
@@ -51,7 +54,8 @@ from tensor_engine.solve import COPY_COMMON_PREFIX, upstream_params
 from tensor_engine.torch_model import GraphModel
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.update_norms import ADAFACTOR, NORMUON, Clipped
-from tensor_engine.validate import Outcome, ShippedModel, Stepped, Stepping
+from tensor_engine.validate import (ERROR_RATE, CheckReading, GradientPass, Outcome, ShippedModel, Stepped, Stepping,
+                                     UserModule)
 from tests import test_delta_rule_gate_laws as gates
 from tests import test_dense_gradient_support_check as support
 from tests import test_exact_base_build_check as exact
@@ -67,7 +71,7 @@ from tests import test_term_moments_check as moments
 from tests import test_uncorrelated_terms_check as terms
 from tests import test_use_sum_noncancellation as use_sum
 from tests.derivation_grid import BASE, STACK, _rank_graph
-from tests.premise_fixtures import FUSED_SIZES, MLP, Drawn, anisotropic, dense_mlp, shipped
+from tests.premise_fixtures import FUSED_SIZES, MLP, Drawn, Edited, anisotropic, dense_mlp, shipped
 from tests.test_claims_positivity import _act, _divided
 from tests.test_lineage import _over_two
 from tests.test_liveness import fused_attention_graph
@@ -515,6 +519,72 @@ def _drawn(law):
         Drawn(model.derivation, ADAM, MLP, inputs_are_data=True, law=law)), {"x"})
 
 
+def selected(index, taps: bool = False) -> Graph:
+    """Dense x -> W_in -> its positions selected by the fixed table ``index`` -> (with ``taps``, a 2-tap short
+    convolution) -> W_out."""
+    g = Graph()
+    width = g.dim("width", width=1)
+    picked = g.slice(g.linear(g.input("x", g.dim("feats"), encoding="dense"), width, "W_in"), (width,), "picked",
+                     position_index=(1, index))
+    g.loss(g.linear(g.shortconv(picked, g.dim("kernel"), "conv") if taps else picked, g.dim("out"), "W_out"))
+    return g
+
+
+SELECTED = {"feats": 8, "width": 16, "out": 8, "kernel": 2}
+
+
+def opposed_taps(model):
+    """Taps (1, -1): the second output position reads its copy less the first's, so the first copy's gradient carries
+    the second's negated and the scatter cancels them."""
+    for key, p in model.params.items():
+        if key.rsplit("__", 1)[0] == "conv":
+            p.copy_(torch.tensor([1.0, -1.0], dtype=p.dtype).expand_as(p))
+
+
+def selection(planted: bool) -> ShippedModel:
+    """Planted: [0, 0] read by `opposed_taps`; clean: [0, 2, 0] read position-wise, its copies' gradients from
+    independent targets."""
+    return (shipped(selected([0, 0], taps=True), SELECTED, inputs_are_data=True, edit=opposed_taps) if planted else
+            shipped(selected([0, 2, 0]), SELECTED, inputs_are_data=True))
+
+
+def sign_reads(vocab: int) -> Graph:
+    """Dense x (32 features) -> W1 -> d (64) -> head -> ``vocab``, 64 uses per step: W1 reads Gaussian data."""
+    g = Graph()
+    features, d = g.dim("features", width=1, base_size=32), g.dim("d", width=1, base_size=64)
+    h = g.linear(g.input("x", features, encoding="dense"), d, "W1", base_uses=64)
+    g.loss(g.linear(h, g.dim("vocab", base_size=vocab), "head", base_uses=64))
+    return g
+
+
+def sign_read(vocab: int = 50, damping: float = 0.0, edit=None, **kwargs) -> ShippedModel:
+    """`sign_reads` under Adam on declared data, W1's step-one law declared at a P_eff and ``damping``
+    (`finite_width.declare`), its parameters edited by ``edit`` (`Edited`)."""
+    d = fw.declare(derive_for(sign_reads(vocab), ADAM), ADAM, {"W1": declared(40.0, "a test's declared P_eff")},
+                   damping=damping)
+    return Edited(d, ADAM, inputs_are_data=True, edit=edit or (lambda model: None), **kwargs)
+
+
+def coupled_head(model):
+    """The head at 30 times its init: its saturated softmax over 2 classes makes W1's cotangents a function of its
+    inputs, which gives the gradient a mean across examples."""
+    model.params["head__0"].mul_(30.0)
+
+
+def signed(planted: bool) -> ShippedModel:
+    """Planted: `coupled_head` at 16 examples; clean: the head at its init over 50 classes."""
+    return sign_read(2, edit=coupled_head, batch=16) if planted else sign_read()
+
+
+def damped(u: float) -> ShippedModel:
+    """`sign_read` with eps half the rms of W1's gradient (its rows' variances differ), Var G its mean square's mean
+    over `MEAN_SEEDS` seeds no check here reads; u declared: 0.5 matches it."""
+    model = sign_read()
+    squares = [float(model.step(["W1"], seed)["W1"][0].grad.square().mean())
+               for seed in range(1000, 1000 + premise_checks.MEAN_SEEDS)]
+    return sign_read(damping=u, stepping=Stepping(base_eps=0.5 * math.sqrt(sum(squares) / len(squares))))
+
+
 # check function -> (its planted violation, its clean control: monkeypatch -> (its reading, the sites)), whether it
 # can refute
 PLANTED = {
@@ -595,6 +665,14 @@ PLANTED = {
         lambda monkeypatch: (premise_checks.writes_across_blocks(two_block_streams(copied_blocks)), {"res"}),
         lambda monkeypatch: (premise_checks.writes_across_blocks(two_block_streams()), {"res"}), True),
     premise_checks.gaussian_inputs: (_drawn(anisotropic), _drawn(lambda name, x: x), True),
+    premise_checks.selection_noncancellation: (
+        lambda monkeypatch: (premise_checks.selection_noncancellation(selection(True)), {"picked"}),
+        lambda monkeypatch: (premise_checks.selection_noncancellation(selection(False)), {"picked"}), True),
+    premise_checks.cotangent_sign_independence: (
+        lambda monkeypatch: (premise_checks.cotangent_sign_independence(signed(True)), {"W1"}),
+        lambda monkeypatch: (premise_checks.cotangent_sign_independence(signed(False)), {"W1"}), True),
+    premise_checks.declared_damping: (lambda monkeypatch: (premise_checks.declared_damping(damped(1.0)), {"W1"}),
+                                      lambda monkeypatch: (premise_checks.declared_damping(damped(0.5)), {"W1"}), True),
 }
 
 # the checks no build feasible at test size can pass, and why (their clean control is None in `PLANTED`)
@@ -750,6 +828,12 @@ def _input_laws(model, check):
         (site, s) for site, s in constants.input_stated.items() if s.check == check)
 
 
+def _on_crossovers(model, check):
+    """The reads whose declared first-step crossovers rest on it (`finite_width.declare`)."""
+    return _by_site((c.tensor, s) for found in model.derivation.crossovers.values() for c in found for s in c.under
+                    if s.check == check)
+
+
 def reading_sites(d, check: Check) -> dict[str, set[str]]:
     """The ops derivation ``d``'s attainment readings state a premise of ``check`` at (`InitStructure.readings`)."""
     readings = InitStructure(d.graph, *zero_at_init(d.graph, zero_scale_params(d))).readings()
@@ -867,6 +951,10 @@ BINDINGS = {
     premise_checks.gaussian_inputs.check: (
         (lambda: shipped(dense_mlp(), MLP, inputs_are_data=True), _either(_input_laws, _by_rules)),
         (lambda: shipped(gates.graph("head"), gates.BASE, {}, inputs_are_data=True), _either(_input_laws, _by_rules))),
+    premise_checks.selection_noncancellation.check: (
+        (lambda: selection(False), _by_rules),),
+    premise_checks.cotangent_sign_independence.check: ((lambda: signed(False), _on_crossovers),),
+    premise_checks.declared_damping.check: ((lambda: sign_read(damping=0.5), _on_crossovers),),
 }
 
 
@@ -906,8 +994,100 @@ def test_correlations_of_zero_coordinates_are_not_read():
     unmeasured = {}
     tests, partial = premise_checks._correlation_tests({("zero", 0): [zero, zero], ("one", 0): [one, one]}, unmeasured)
     assert set(unmeasured) == {"zero"} and "no correlation is read" in unmeasured["zero"]
-    assert set(tests) == {("one", 0)} and partial == {"one": "4 of 12 coordinates are zero over a block's sampled "
-                                                             "rows: their correlations are not read"}
+    assert {(*key[:2], *key[3:]) for key in tests} == {("one", 0, 0, 1)}
+    assert partial == {"one": "4 of 12 coordinates are zero over a block's sampled rows: their correlations are not "
+                              "read"}
+
+
+def _flip_graph():
+    """x -> h = W x, read by: a contraction with its own expand copy (a copy has no row of its own), a contraction
+    with W h's re-projection k (k depends on W: tied), a contraction of h with itself (two slots), a zero matrix's
+    output, and a plain one with an independent matrix's output."""
+    g = Graph()
+    d_in, n, two = g.dim("in"), g.dim("hidden", width=1), g.dim("two")
+    x = g.input("x", d_in, encoding="dense")
+    h = g.linear(x, n, "W")
+    copied = g.expand(h, (n, two), "copied", new=(1,))
+    k = g.linear(h, n, "K")
+    zero = g.linear(h, n, "Z", zero_init=True)
+    other = g.linear(x, n, "V")
+    reads = {name: g.contract(a, b, over=(n,), name=name)
+             for name, (a, b) in {"tied": (h, k), "self": (h, h), "plain": (h, other), "zero": (zero, other)}.items()}
+    c = g.contract(copied, copied, over=(two,), name="c")
+    g.loss(g.linear(g.add(g.add(zero, k, "s1"), other, "s2"), d_in, "W_out"))
+    return g, n, two, reads, c
+
+
+def test_a_row_flip_symmetry_is_derived_only_where_the_flip_negates_one_read_entry_alone():
+    """Derived: an independent matrix's rows read at one slot, by a reader no other input or parameter of which
+    depends on that matrix. Not: a copy, a zero matrix, a reader whose other input depends on the matrix (tied), the
+    entry read at two slots, or a module whose traced law is not sign-symmetric."""
+    g, n, two, reads, c = _flip_graph()
+    ops = {name: t.producer for name, t in reads.items()}
+    assert premise_checks.row_flip(ops["plain"], 0, [n], False).startswith("W = W applied, the engine draw")
+    assert premise_checks.row_flip(c.producer, 0, [two], False) is None
+    assert premise_checks.row_flip(ops["zero"], 0, [n], False) is None
+    assert premise_checks.row_flip(ops["tied"], 0, [n], False) is None
+    assert premise_checks.row_flip(ops["self"], 0, [n], False) is None
+    assert premise_checks.row_flip(ops["plain"], 0, [n], True) is None        # no traced law
+    g.params["W"].init_law = "normal"
+    assert "its traced 'normal' init" in premise_checks.row_flip(ops["plain"], 0, [n], True)
+    g.tie_depth("W")        # one matrix at every layer reaches its own inputs through the earlier ones
+    assert premise_checks.row_flip(ops["plain"], 0, [n], False) is None
+
+
+def test_a_term_flip_is_derived_for_a_matrix_s_slices_and_its_input_s_rows_unless_tied():
+    g, n, _, _, _ = _flip_graph()
+    k = next(op for op in g.ops if op.param is not None and op.param.name == "K")
+    assert premise_checks._term_flip(k, (PARAM, (-1,)), False).startswith("K is linear in K")
+    assert premise_checks._term_flip(k, (0, (-1,)), False).startswith("W = W applied")
+    assert premise_checks._term_flip(k, (OUTPUT, (-1,)), False) is None
+    g.tie_depth("K")
+    assert premise_checks._term_flip(k, (PARAM, (-1,)), False) is None
+
+
+def test_a_derived_term_s_cross_moments_vanish_on_the_executed_draws():
+    """K h's terms from K's columns 0 and 1 (K[:, j] h_j), sampled over seeds of the shipped executor: the seeds' mean
+    correlation within the two-sided t band at the level."""
+    g, *_ = _flip_graph()
+    model = shipped(g, {"in": 16, "hidden": 8, "two": 2}, inputs_are_data=True)
+    op = next(o for o in model.derivation.graph.ops if o.param is not None and o.param.name == "K")
+    assert premise_checks._term_flip(op, (PARAM, (-1,)), False) is not None
+    found = []
+    for seed in range(200):
+        (xs, w, _), *_ = model.executions([op], seed)[op]
+        h, w = xs[0].double().reshape(-1, 8), w.double().reshape(8, 8)
+        a, b = (torch.outer(h[:, j], w[:, j]).flatten() for j in (0, 1))
+        found.append(float(a @ b / (a.norm() * b.norm())))
+    band = stats.t.ppf(1 - ERROR_RATE / 2, len(found) - 1) * np.std(found, ddof=1) / math.sqrt(len(found))
+    assert abs(np.mean(found)) <= band
+
+
+def test_a_derived_coordinate_s_cross_moments_vanish_on_the_executed_draws():
+    """The plain read's derived coordinates (W x) sampled over seeds of the shipped executor, as K reads them: the
+    seeds' mean correlation of two of them within the two-sided t band at the level."""
+    g, n, _, reads, _ = _flip_graph()
+    assert premise_checks.row_flip(reads["plain"].producer, 0, [n], False) is not None
+    model = shipped(g, {"in": 16, "hidden": 8, "two": 2}, inputs_are_data=True)
+    op = next(o for o in model.derivation.graph.ops if o.param is not None and o.param.name == "K")
+    found = [premise_checks._correlations(runs[0][0][0].double().reshape(1, -1, 8))[0][0, 0, 1]
+             for runs in (model.executions([op], seed)[op] for seed in range(200))]
+    band = stats.t.ppf(1 - ERROR_RATE / 2, len(found) - 1) * np.std(found, ddof=1) / math.sqrt(len(found))
+    assert abs(np.mean(found)) <= band
+
+
+def test_a_derived_site_holds_with_no_sample_and_others_are_tested(monkeypatch):
+    """Where every operand's coordinates carry a row-flip symmetry the site is held exactly and nothing is sampled;
+    the copied coordinates, which carry none, are tested and refute."""
+    model = shipped(uncorrelated._copied_along_two(), {"vocab": 32, "d": 16, "half": 8, "two": 2}, {},
+                    inputs_are_data=True)
+    assert uncorrelated_coordinates(model).outcomes == {"scores": Outcome.REFUTED}
+    monkeypatch.setattr(premise_checks, "row_flip",
+                        lambda op, slot, dims, module: f"{op.inputs[slot].name}: a row flip")
+    monkeypatch.setattr(ShippedModel, "executions", lambda *args: pytest.fail("a derived site sampled"))
+    found = uncorrelated_coordinates(model)
+    assert found.outcomes == {"scores": Outcome.HELD} and not found.margins
+    assert set(found.derived["scores"].split("; ")) == {"q: a row flip", "k: a row flip"}
 
 
 def test_a_value_mapped_op_with_no_layer_read_is_unmeasured(monkeypatch):
@@ -915,6 +1095,97 @@ def test_a_value_mapped_op_with_no_layer_read_is_unmeasured(monkeypatch):
     monkeypatch.setattr(type(model), "parameters", lambda self, ops, seed: {op: [] for op in ops})
     found = regular_parameter_map(model)
     assert found.premises and set(found.outcomes.values()) == {Outcome.UNMEASURED} and not found.margins
+
+
+def _reading_nothing(monkeypatch):
+    """Every executed read of either model kind returns nothing: no execution, use, stored copy, layer, buffer or
+    returned tensor."""
+    def none(self, ops, seed, *args, **kwargs):
+        return {op: [] for op in ops}
+
+    def no_pass(self, ops, params, seed, *args, **kwargs):
+        return GradientPass({op: [] for op in ops}, {name: [] for name in params})
+
+    def no_copies(self, params, seed, *args, **kwargs):
+        return {name: [] for name in params}
+    run = UserModule.run
+    for kind in (ShippedModel, UserModule):
+        for name, read in (("executions", none), ("parameters", none), ("buffers", none), ("gradients", no_pass),
+                           ("step", no_copies)):
+            monkeypatch.setattr(kind, name, read)
+    monkeypatch.setattr(UserModule, "run", lambda self, seed, edit=None: (
+        found if isinstance(found := run(self, seed, edit), str) else (found[0], ())))
+
+
+@pytest.mark.parametrize("check, case", [(check, i) for check, cases in BINDINGS.items() for i in range(len(cases))],
+                         ids=lambda found: found.name if isinstance(found, Check) else str(found))
+def test_a_check_that_reads_nothing_never_passes(check, case, monkeypatch):
+    """Each check on a model stating its premises whose every executed read returns nothing: no site held or not
+    rejected (`CheckReading`: margins resting on no observation leave their site unmeasured)."""
+    model = BINDINGS[check][case][0]()
+    _reading_nothing(monkeypatch)
+    reading = premise_checks.CHECKS[check](model)
+    assert reading.premises and not {Outcome.HELD, Outcome.NOT_REJECTED} & set(reading.outcomes.values())
+
+
+def test_margins_resting_on_no_observation_leave_their_site_unmeasured():
+    premises = {"norm": (NORM_EPS_DOMINANCE,)}
+    found = CheckReading(NORM_EPS_DOMINANCE.check, premises, {"norm": (math.inf,)}, reads={"norm": 0})
+    assert found.outcomes == {"norm": Outcome.UNMEASURED}
+    assert found.unmeasured == {"norm": "its margins rest on no observation"}
+    with pytest.raises(ValueError, match="without the observations they rest on"):
+        CheckReading(NORM_EPS_DOMINANCE.check, premises, {"norm": (2.0,)})
+
+
+def test_a_route_whose_every_position_changes_its_selection_is_unmeasured(monkeypatch):
+    def all_changed(op, before, after):
+        return torch.zeros(0, 2, dtype=torch.float64), 0
+    monkeypatch.setattr(premise_checks, "descent_products", all_changed)
+    found = premise_checks.router_own_descent(init_routed(2))
+    assert found.outcomes == {"routed": Outcome.UNMEASURED}
+    assert found.unmeasured == {"routed": "every sampled position changes its selection over the step: none is read"}
+
+
+def test_a_sphere_read_over_no_step_is_unmeasured():
+    model = shipped(spectrum._branch(), spectrum.BRANCH, {"stream": 1}, optimizer=RAW_ROW_SPHERE)
+    found = premise_checks.sphere_iterates_on_radius(model, steps=0)
+    assert set(found.outcomes.values()) == {Outcome.UNMEASURED}
+    assert set(found.unmeasured.values()) == {"no iterate is read over 0 steps"}
+
+
+def test_an_unread_copy_keeps_what_a_read_one_refutes():
+    def measure(copy):
+        return "not read" if copy == "unread" else (0.5, f"{copy} fails")
+    assert premise_checks._least(["unread", "read"], measure) == (0.5, "read fails", 1)
+    assert premise_checks._least(["read", "unread"], measure) == (0.5, "read fails", 1)
+    assert premise_checks._least(["unread", "read"], lambda c: measure(c) if c == "unread" else (2.0, None)) == \
+        "not read"
+    zero = torch.zeros(2)
+    reading = premise_checks._stepped_reading(SteppedOnce([_copy(zero), _copy(zero, torch.ones(2))]),
+                                              ZERO_PRODUCTS.check, {"w": (ZERO_PRODUCTS,)},
+                                              lambda _, copies: premise_checks._zero_product_margin(copies), seeds=1,
+                                              first_seed=0)
+    assert reading.outcomes == {"w": Outcome.REFUTED}
+    assert reading.failures == {"w": "seed 0: w: its loss gradient is not exactly zero"}
+
+
+def test_an_unread_seed_keeps_what_the_others_refute(monkeypatch):
+    grams, calls = premise_checks._copy_grams, []
+
+    def first_unread(found, op, axes):
+        calls.append(op)
+        return "not read at this seed" if len(calls) == 1 else grams(found, op, axes)
+    monkeypatch.setattr(premise_checks, "_copy_grams", first_unread)
+    found = uncorrelated_copy_gradients(uncorrelated.tied_copies_model(monkeypatch))
+    assert found.outcomes == {"w": Outcome.REFUTED} and "not read at this seed" in found.unmeasured["w"]
+
+
+def test_a_mapped_constant_off_the_traced_one_refutes():
+    """f(g) = 1 + g, the module's gain 0.5 where the trace recorded 0: f and f' are regular at 0.5, but the derivation
+    reads the map at the traced constant."""
+    found = regular_parameter_map(maps.mapped(lambda g: 1 + g, 0.5, 0.0)[0])
+    assert set(found.outcomes.values()) == {Outcome.REFUTED}
+    assert set(found.failures.values()) == {"its entries are 0.5, not the traced constant 0"}
 
 
 def test_the_forward_reads_run_no_backward(monkeypatch):
@@ -952,10 +1223,10 @@ class SteppedOnce:
 def test_a_non_finite_stepped_value_or_state_refutes():
     nan = torch.tensor([1.0, float("nan")])
     zero = torch.zeros(2)
-    assert premise_checks._normal_margin([_copy(nan)], BF16) == (0.0, "w: a stepped value is not finite")
+    assert premise_checks._normal_margin([_copy(nan)], BF16) == (0.0, "w: a stepped value is not finite", 1)
     assert premise_checks._zero_product_margin([_copy(zero, zero, {"exp_avg_sq": nan})]) == (
-        0.0, "w: its optimizer state is not finite")
-    assert premise_checks._zero_product_margin([_copy(zero, zero, {"exp_avg_sq": zero})]) == (math.inf, None)
+        0.0, "w: its optimizer state is not finite", 1)
+    assert premise_checks._zero_product_margin([_copy(zero, zero, {"exp_avg_sq": zero})]) == (math.inf, None, 1)
     for stated, copy, measure, why in (
             (NORMAL_RANGE, _copy(nan), lambda copies: premise_checks._normal_margin(copies, BF16),
              "a stepped value is not finite"),
@@ -974,8 +1245,8 @@ def test_a_tangent_share_at_its_floor_holds():
 
     def share(fraction):
         return _copy(grad, grad, {"tangent_share": fraction * 1e-10, "tangent_rounding": 1e-10})
-    assert premise_checks._tangent_margin([share(1.0)]) == (1.0, None)
-    margin, why = premise_checks._tangent_margin([share(1.0), share(0.5)])
+    assert premise_checks._tangent_margin([share(1.0)]) == (1.0, None, 1)
+    margin, why, _ = premise_checks._tangent_margin([share(1.0), share(0.5)])
     assert margin == 0.5 and why.startswith("w: tangent share 5e-11 below its floor")
 
 
@@ -995,9 +1266,9 @@ def _eigenbasis_copy(singular_values):
 def test_rotation_freedom_within_repeated_singular_values_is_not_read():
     """Distinct singular values: every off-diagonal rotated entry is roundoff, read and held. A repeated pair: its
     eigenspace has no unique basis, so its off-diagonal block is not read (partial), never refuted."""
-    distinct, note = premise_checks._roundoff_margin([_eigenbasis_copy([3.0, 2.0, 1.0])])
+    distinct, note, _ = premise_checks._roundoff_margin([_eigenbasis_copy([3.0, 2.0, 1.0])])
     assert distinct > 1e3 and note is None
-    repeated, note = premise_checks._roundoff_margin([_eigenbasis_copy([3.0, 1.0, 1.0])])
+    repeated, note, _ = premise_checks._roundoff_margin([_eigenbasis_copy([3.0, 1.0, 1.0])])
     assert repeated > 1e3 and note.startswith("2 of 6 off-diagonal entries lie within unresolved clusters")
 
 
@@ -1011,9 +1282,9 @@ def test_the_gradient_free_slice_is_read_on_its_declared_rows():
     name, readers = slices.parts[part].param, [slices.parts[part].reader]
     assert relied is None
     copies = model.step([name], 0, None)[name]
-    assert premise_checks._free_slice_margin(d.graph, name, readers, copies) == (math.inf, None)
+    assert premise_checks._free_slice_margin(d.graph, name, readers, copies) == (math.inf, None, len(copies))
     carried = [c._replace(grad=torch.ones_like(c.before)) for c in copies]
-    margin, why = premise_checks._free_slice_margin(d.graph, name, readers, carried)
+    margin, why, _ = premise_checks._free_slice_margin(d.graph, name, readers, carried)
     assert margin == 0 and why.endswith("rows of its declared gradient-free slices carry an executed gradient")
     unreached = [c._replace(grad=None) for c in copies]
     assert premise_checks._free_slice_margin(d.graph, name, readers, unreached) == (
@@ -1122,3 +1393,30 @@ def test_a_first_step_read_registers_no_transform():
     registered = list(calculus._TRANSFORMS)
     reading = premise_checks.saturated_newton_schulz_branch(model)
     assert reading.margins["mid.up"] and calculus._TRANSFORMS == registered
+
+
+# rms(g) of W1 is about 0.017 and `negligible_damping` at P_eff 40 about 0.039: eps 1e-12 gives u ~ 6e-11, far below
+# it; eps 1e-2 gives u ~ 0.6, past it (the meeting moved by about 0.25 > `ONSET_TOLERANCE` 0.1)
+@pytest.mark.parametrize("eps, outcome", [(0.0, Outcome.HELD), (1e-12, Outcome.NOT_REJECTED),
+                                          (1e-2, Outcome.REFUTED)])
+def test_the_sign_limit_holds_where_eps_moves_the_meeting_less_than_the_onset_tolerance(eps, outcome):
+    """u = 0 declares eps negligible: held where eps / rms(g) moves the law's meeting by less than `ONSET_TOLERANCE`
+    (a zero eps exactly, derived), refuted where it moves it more."""
+    reading = premise_checks.declared_damping(sign_read(stepping=Stepping(base_eps=eps)), seeds=3)
+    assert reading.outcomes == {"W1": outcome} and ("W1" in reading.derived) == (eps == 0)
+
+
+def test_two_dampings_declared_on_one_read_are_unmeasured():
+    model = sign_read(damping=0.5)
+    d = model.derivation
+    first = next(key for key, found in d.crossovers.items() if any(c.damping is not None for c in found))
+    crossovers = {**d.crossovers, first: tuple(replace(c, damping=0.25) if c.damping is not None else c
+                                               for c in d.crossovers[first])}
+    reading = premise_checks.declared_damping(replace(model, derivation=replace(d, crossovers=crossovers)))
+    assert reading.unmeasured == {"W1": "its crossovers are declared at dampings [0.25, 0.5]: no one u to read"}
+
+
+def test_copies_stepping_at_several_eps_are_not_read_at_one_u():
+    copies = [copy._replace(group={**copy.group, "eps": eps}) for copy, eps in
+              zip(sign_read().step(["W1"], 0)["W1"] * 2, (1e-8, 1e-6))]
+    assert premise_checks._mean_square(copies) == "its copies step at several eps [1e-08, 1e-06]: no one u to read"

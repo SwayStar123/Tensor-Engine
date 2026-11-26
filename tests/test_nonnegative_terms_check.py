@@ -1,7 +1,8 @@
 """`premise_checks.nonnegative_terms` checks a fixed-size mix's terms for a non-negative sum of raw cross moments at
-init: its mean test fires at most at its level, also on a skewed zero-mean cross moment, on a negative summed cross
-moment and not on a positive one, also where unequal terms cancel with positive summed correlations; its power is high
-at its alternative on many rows per seed and low on one; mHC's mixes state it in place of orthogonal terms and do
+init, each draw's cross share (bounded) tested by the exact `mean_test`: it fires at most at its level, also under a
+skewed law with conditionally zero cross moments, on a negative summed cross moment and not on a positive one, also
+where unequal terms cancel with positive summed correlations, and on a cross moment zero only unconditionally (the
+stated premise is conditional); its power is high on many rows per seed and low on one; mHC's mixes state it in place of orthogonal terms and do
 not reject it (and have no predicted init RMS); a mix over a growing dim, or over dims whose powers only cancel in
 their product, keeps orthogonal terms."""
 import math
@@ -20,8 +21,7 @@ from tensor_engine.primitives.mix import (FIXED_OVER, NONNEGATIVE_TERMS, ORTHOGO
                                           _conformance_graph)
 from tensor_engine.rulelang import semantics
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.premise_checks import (CHECKS, NONNEGATIVE_SEEDS, POWER, nonnegative_mean_test,
-                                          nonnegative_terms)
+from tensor_engine.premise_checks import CHECKS, NONNEGATIVE_SEEDS, POWER, mean_test, nonnegative_terms
 from tensor_engine.validate import ERROR_RATE, ShippedModel
 from tests.first_step_mhc_cases import BASE as MHC_BASE
 
@@ -36,51 +36,68 @@ def test_the_statement_is_checked_and_its_remainder_stated_beside_it():
     assert d.stated[d.stated.index(NONNEGATIVE_TERMS) + 1] == NONNEGATIVE_TERMS.remainder
 
 
-def _moments(rng, sign=0):
-    """Raw second-moment matrices (`NONNEGATIVE_SEEDS` seeds, 16 blocks of 32 rows, 4 terms) of standard normal terms,
-    the second ``sign`` times the first plus its own noise."""
-    x = rng.standard_normal((NONNEGATIVE_SEEDS, 16, 32, 4))
+def _shares(x: np.ndarray) -> list:
+    """Per seed of terms ``x`` (seeds, rows, K), its negated cross share -(sum_{i != j} mean u_i u_j) / sum_i mean u_i^2
+    (as `premise_checks.nonnegative_terms` reads it), with its term count."""
+    gram = np.einsum("sri,srj->sij", x, x) / x.shape[1]
+    diagonal = np.einsum("sii->s", gram)
+    return [(-(g.sum() - d) / d, x.shape[-1]) for g, d in zip(gram, diagonal)]
+
+
+def _refutes(shares) -> bool:
+    test = mean_test([v for v, _ in shares], [(-(k - 1), 1.0) for _, k in shares], [1 / 3] * len(shares), 1)
+    return test.p_value(ERROR_RATE) < ERROR_RATE
+
+
+def _normal(rng, sign=0.0, rows=32):
+    """`NONNEGATIVE_SEEDS` seeds of 4 standard normal terms over ``rows`` rows, the second ``sign`` times the first
+    plus its own noise."""
+    x = rng.standard_normal((NONNEGATIVE_SEEDS, rows, 4))
     x[..., 1] += sign * 2 * x[..., 0]
-    return np.einsum("sbri,sbrj->sbij", x, x) / 32
+    return _shares(x)
 
 
-def _refutes(moments) -> bool:
-    return nonnegative_mean_test(moments).p_value(ERROR_RATE) < ERROR_RATE
-
-
-def _rate(draw) -> float:
-    return sum(_refutes(draw()) for _ in range(TRIALS)) / TRIALS
-
-
-def test_the_null_fires_at_most_at_the_level_and_only_on_a_negative_cross_moment():
+def test_the_test_fires_at_most_at_the_level_and_only_on_a_negative_cross_moment():
     """Independent terms: refuted at most at the level, three binomial sds over it; a term anti-correlated with another
     refutes every trial, a positively correlated one none."""
     rng = np.random.default_rng(0)
-    assert _rate(lambda: _moments(rng)) <= ERROR_RATE + 3 * math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / TRIALS)
-    assert all(_refutes(_moments(rng, -1)) for _ in range(20))
-    assert not any(_refutes(_moments(rng, 1)) for _ in range(20))
+    refuted = sum(_refutes(_normal(rng)) for _ in range(TRIALS))
+    assert refuted / TRIALS <= ERROR_RATE + 3 * math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / TRIALS)
+    assert all(_refutes(_normal(rng, -1.0)) for _ in range(20))
+    assert not any(_refutes(_normal(rng, 1.0)) for _ in range(20))
 
 
-def test_a_skewed_zero_mean_cross_moment_is_not_refuted_beyond_the_level():
-    """Per seed one row u = (1, v), v = -1 with probability 0.9 else +9: E[u1 u2] = 0 though most seeds read -1 (the
-    sign-flip null refuted it at p = 1/256)."""
+def test_a_skewed_law_with_conditionally_zero_cross_moments_is_not_refuted_beyond_the_level():
+    """One row per seed, u = (1, v), v = +-1 with probability 0.45 each and +-9 with 0.05 each: its cross moment is 0
+    given the draw's second moments, the premise's boundary, while its magnitude is heavily skewed."""
     rng = np.random.default_rng(1)
 
     def skewed():
-        v = np.where(rng.random(NONNEGATIVE_SEEDS) < 0.9, -1.0, 9.0)
-        return np.stack([np.stack([np.ones_like(v), v], -1), np.stack([v, v * v], -1)], -2)[:, None]
-    assert _rate(skewed) <= ERROR_RATE + 3 * math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / TRIALS)
+        v = rng.choice((-9.0, -1.0, 1.0, 9.0), NONNEGATIVE_SEEDS, p=(0.05, 0.45, 0.45, 0.05))
+        return _shares(np.stack([np.ones_like(v), v], -1)[:, None])
+    refuted = sum(_refutes(skewed()) for _ in range(TRIALS))
+    assert refuted / TRIALS <= ERROR_RATE + 3 * math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / TRIALS)
+
+
+def test_a_cross_moment_zero_only_unconditionally_refutes_the_conditional_premise():
+    """u = (1, v), v = -1 with probability 0.9 else +9: E[u1 u2] = 0, but given the draw's second moments it is -1 on
+    most draws; the stated premise (conditional) fails, and the test refutes it."""
+    rng = np.random.default_rng(2)
+    v = np.where(rng.random(NONNEGATIVE_SEEDS) < 0.9, -1.0, 9.0)
+    assert _refutes(_shares(np.stack([np.ones_like(v), v], -1)[:, None]))
 
 
 def test_the_power_is_high_on_many_rows_and_low_on_one_row():
-    """Four equal terms at pairwise correlation -1/9 (E y^2 = sum_i E u_i^2 / 1.5, the alternative): 16 blocks of 32
-    rows per seed read it; one row per seed is all spread."""
+    """Four equal terms at pairwise correlation -1/9 (E y^2 = sum_i E u_i^2 / 1.5, the alternative): 32 rows per seed
+    read it; one row per seed is all spread."""
     rng = np.random.default_rng(5)
     mix = np.linalg.cholesky(np.full((4, 4), -1 / 9) + 10 / 9 * np.eye(4))
-    x = rng.standard_normal((NONNEGATIVE_SEEDS, 16, 32, 4)) @ mix.T
-    assert nonnegative_mean_test(np.einsum("sbri,sbrj->sbij", x, x) / 32).power(ERROR_RATE) >= POWER
-    one = x[:, :1, :1]
-    assert nonnegative_mean_test(np.einsum("sbri,sbrj->sbij", one, one)).power(ERROR_RATE) < POWER
+
+    def power(rows):
+        shares = _shares(rng.standard_normal((NONNEGATIVE_SEEDS, rows, 4)) @ mix.T)
+        return mean_test([v for v, _ in shares], [(-3.0, 1.0)] * len(shares), [1 / 3] * len(shares),
+                         1).power(ERROR_RATE)
+    assert power(512) >= POWER > power(1)
 
 
 def _streams(coefficients, monkeypatch) -> tuple:
@@ -175,6 +192,6 @@ def test_a_fixed_size_mix_of_copies_has_no_predicted_init_rms():
         model.predicted_rms(4, batch=2)
 
 
-def test_one_seed_is_refused():
-    with pytest.raises(ValueError, match="at least 2"):
-        nonnegative_terms(ShippedModel(derive_for(_conformance_graph(), ADAM), ADAM, MIX_BASE, {}), seeds=1)
+def test_no_seed_is_refused():
+    with pytest.raises(ValueError, match="at least 1"):
+        nonnegative_terms(ShippedModel(derive_for(_conformance_graph(), ADAM), ADAM, MIX_BASE, {}), seeds=0)

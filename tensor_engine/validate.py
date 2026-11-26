@@ -2351,16 +2351,10 @@ class Outcome(StrEnum):
 
 @dataclass(frozen=True)
 class CheckReading:
-    """A premise check's reading on one model. ``check``: the `Check` it runs; ``premises``: per site it covers (an op
-    by its output, or a parameter by name), the statements of ``check`` the derivation makes there, which it read;
-    ``margins``: per site, each seed's or one over the seeds (a premise holds where every margin is at least 1);
-    ``unmeasured``: the sites it could not read (at some seed), and why; ``partial``: measured sites some of whose
-    sampled rows it could not read, and why; ``failures``: where a refuted site fails, when the check says;
-    ``excluded``: rows a statement takes out of the premise at a measured site (read under it instead), and how many;
-    ``tested``: its margins are a statistical test's, so one at least 1 is a non-rejection, not a read that held;
-    ``inconclusive``: sites a test read whose non-rejection is below its stated power (`premise_checks.POWER`), and
-    why. A site given
-    no margin is unmeasured. Read-only once built."""
+    """A premise check's reading on one model, per site (an op's output or a parameter) bound to ``premises``: its
+    ``margins`` (held where every one is at least 1), the observations they rest on (``reads``), and why a site is
+    ``unmeasured``, ``partial``, ``failures``, ``excluded``, ``inconclusive`` or ``derived`` (held with no sample);
+    ``tested``: the margins are a test's. A site with no margin or no observation, not derived, is unmeasured."""
     check: PremiseCheck
     premises: Mapping[str, tuple[Stated, ...]]
     margins: Mapping[str, tuple[float, ...]] = field(default_factory=dict)
@@ -2370,6 +2364,8 @@ class CheckReading:
     excluded: Mapping[str, str] = field(default_factory=dict)
     tested: bool = False
     inconclusive: Mapping[str, str] = field(default_factory=dict)
+    reads: Mapping[str, int] = field(default_factory=dict)
+    derived: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self):
         if not isinstance(self.check, PremiseCheck):
@@ -2379,13 +2375,17 @@ class CheckReading:
                      if not items or any(s.check != self.check for s in items)]:
             raise ValueError(f"{self.check}: sites {wrong} name no premise of this check")
         if stray := sorted({*self.margins, *self.unmeasured, *self.partial, *self.failures, *self.excluded,
-                            *self.inconclusive} - premises.keys()):
+                            *self.inconclusive, *self.reads, *self.derived} - premises.keys()):
             raise ValueError(f"{self.check}: sites {stray} are read but bound to no premise")
         margins = {site: tuple(found) for site, found in self.margins.items() if found}
-        unread = {site: "no observation" for site in premises if site not in margins and site not in self.unmeasured}
+        if uncounted := sorted(margins.keys() - self.reads.keys()):
+            raise ValueError(f"{self.check}: margins at {uncounted} without the observations they rest on")
+        unread = {site: "no observation" if site not in margins else "its margins rest on no observation"
+                  for site in premises if (site not in margins or not self.reads[site]) and site not in self.unmeasured
+                  and site not in self.derived}
         frozen = {"premises": premises, "margins": margins, "unmeasured": {**self.unmeasured, **unread},
                   "partial": dict(self.partial), "failures": dict(self.failures), "excluded": dict(self.excluded),
-                  "inconclusive": dict(self.inconclusive)}
+                  "inconclusive": dict(self.inconclusive), "reads": dict(self.reads), "derived": dict(self.derived)}
         for name, value in frozen.items():
             object.__setattr__(self, name, MappingProxyType(value))
         if unrefuted := sorted(self.failures.keys() - set(self.refuted)):
@@ -2394,22 +2394,18 @@ class CheckReading:
             raise ValueError(f"{self.check}: inconclusive at {untested}, which no test read")
 
     @property
-    def observations(self) -> int:
-        """The margins read, over sites and seeds."""
-        return sum(map(len, self.margins.values()))
-
-    @property
     def refuted(self) -> tuple[str, ...]:
         return tuple(site for site, found in self.margins.items()
                      if any(not margin >= 1 for margin in found))       # a NaN margin refutes
 
     @property
     def outcomes(self) -> dict[str, Outcome]:
-        """Per site: refuted at any read seed, else unmeasured, partial, inconclusive, then held or (``tested``) not
-        rejected."""
+        """Per site: refuted at any read seed, else unmeasured, partial, inconclusive, then held (derived and read no
+        sample, or an exact read) or (``tested``) not rejected."""
         refuted = set(self.refuted)
         return {site: Outcome.REFUTED if site in refuted else Outcome.UNMEASURED if site in self.unmeasured
                 else Outcome.PARTIAL if site in self.partial else Outcome.INCONCLUSIVE if site in self.inconclusive
+                else Outcome.HELD if site in self.derived and site not in self.margins
                 else Outcome.NOT_REJECTED if self.tested else Outcome.HELD for site in self.premises}
 
     @property
@@ -2430,7 +2426,8 @@ class CheckReading:
         def at(mapping):
             return {site: value for site, value in mapping.items() if site in premises}
         return CheckReading(self.check, premises, at(self.margins), at(self.unmeasured), at(self.partial),
-                            at(self.failures), at(self.excluded), self.tested, at(self.inconclusive))
+                            at(self.failures), at(self.excluded), self.tested, at(self.inconclusive), at(self.reads),
+                            at(self.derived))
 
 
 NO_COPY = "the model holds no copy of it (zero at init, its op dropped)"     # an empty stored copy list's reason

@@ -836,17 +836,30 @@ GAUSSIAN_BACKWARD_LAW = Stated(
     unverifiable=Unverifiable.IDEALISED
 )
 
+# the one reading every ratio statistic's premise check makes (`premise_checks.mean_test` of a normalised ratio): its
+# mean stands for the cross moment's, exact where the numerator's sign is independent of the norms
+RATIO_READING = "read as a normalised ratio's mean, exact where the numerator's sign is independent of the norms"
+POOLED_ROWS = ("a law test pools the rows a seed draws, read independent under the null: rows sharing the seed's init "
+               "may correlate beyond it")
 UNCORRELATED_COPY_GRADIENTS_BEYOND_SAMPLE = Stated(
     "uncorrelated copy gradients beyond the sample",
     "The copies' gradients stay pairwise uncorrelated at init on the inputs, targets and rows the init check does not "
     "sample.", unverifiable=Unverifiable.UNSAMPLED)
+REPEATED_SELECTION_BEYOND_SAMPLE = Stated(
+    "repeated selection beyond the sample",
+    "The copies' gradients at a repeated position do not cancel at the sizes, steps, inputs and targets the init "
+    "check does not read: their sum's square stays of the order of theirs as the axes grow.",
+    unverifiable=Unverifiable.LIMIT)
 REPEATED_SELECTION = Stated(
     "repeated selection",
     "A position selection whose fixed table repeats a position accumulates the copies' gradients there (`Ops.scatter`, "
     "the executed backward): at most r times the injective scatter's mean square (Cauchy-Schwarz, r the table's largest "
     "multiplicity, fixed), so the scatter's exponent is an upper bound, read as attained: the copies' gradients are read "
-    "as not cancelling.",
-    consequence=("reshape_backward_scatter",), unverifiable=Unverifiable.IDEALISED
+    "as not cancelling. Checked at init at the base build on declared data and loss: the scatter's square over its "
+    "copies' squares, less 1, has mean at least 0 over the seeds (`premise_checks.selection_noncancellation`); "
+    + RATIO_READING + ".",
+    consequence=("reshape_backward_scatter",), check=Check("selection_noncancellation"),
+    remainder=REPEATED_SELECTION_BEYOND_SAMPLE
 )
 
 UNDERIVED_DEPTH_SUM = Stated(
@@ -862,8 +875,8 @@ UNCORRELATED_COPY_GRADIENTS = Stated(
     "`provenance.copy_sums`), are read pairwise uncorrelated, so their sum is K s^2. Identical copies are derived "
     "coherent, K^2 s^2 (the Cauchy-Schwarz bound, attained), and do not rest on it; separated ones no readout reads "
     "are read coherent, a stated upper bound (an expand's), or with their mean (a broadcast parameter's). Checked at "
-    "init at the base build on the declared data and loss: ||sum_k g_k||^2 / sum_k ||g_k||^2 is within its sign-flip "
-    "null on either side.",
+    "init at the base build on the declared data and loss: ||sum_k g_k||^2 / sum_k ||g_k||^2 - 1 has mean 0 over the "
+    "seeds (`premise_checks.mean_test`); " + RATIO_READING + ".",
     consequence=("broadcast_backward_sum", "gain_param_gradient", "convex_mean_plus_noise"),
     check=Check("uncorrelated_copy_gradients"), remainder=UNCORRELATED_COPY_GRADIENTS_BEYOND_SAMPLE
 )
@@ -1625,8 +1638,8 @@ USE_SUM_NONCANCELLATION_BEYOND_SAMPLE = Stated(
 USE_SUM_NONCANCELLATION = Stated(
     "use-sum noncancellation",
     "at init at the base build, on the declared data and loss, a parameter's gradient contributions from its uses "
-    "within each example (positions, broadcast copies and ops, pooled) are positively aligned beyond independent "
-    "sign-symmetric contributions: ||sum_u g_u||^2 / sum_u ||g_u||^2 exceeds its sign-flip null. Short-range "
+    "within each example (positions, broadcast copies and ops, pooled) are positively aligned: "
+    "||sum_u g_u||^2 / sum_u ||g_u||^2 - 1 has a positive mean over the seeds (`premise_checks.mean_test`); " + RATIO_READING + ". Short-range "
     "correlated or weakly shared contributions pass it; a fixed coherent fraction is the remainder's.",
     check=Check("use_sum_noncancellation"),
     remainder=USE_SUM_NONCANCELLATION_BEYOND_SAMPLE)

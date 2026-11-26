@@ -48,7 +48,7 @@ UNCORRELATED_WRITES = Stated(
     "a normalised (nGPT) stream's writes b are uncorrelated with the stream x they are interpolated with (independent "
     "random branches at init), so renormalising (1 - c) x + c b restores the -c x shrink to first order and the stream "
     "forgets its past over 1/c^2 blocks (at most the depth). Checked at init at the base build on the sampled rows: "
-    "the writes' mean cosine with the stream is within its sign-flip null (`premise_checks.uncorrelated_writes`)",
+    "the writes' mean cosine with the stream has mean 0 over the seeds (`premise_checks.uncorrelated_writes`)",
     check=Check("uncorrelated_writes"), remainder=UNCORRELATED_WRITES_IN_TRAINING)
 
 STREAM, BRANCH, DEPTH, NORMALIZED = Input(0), Input(1), Attr("depth"), Flag("normalized")

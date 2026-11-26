@@ -464,9 +464,13 @@ ASSUMPTION_DISPOSITIONS = {
                               "mean square as exactly k^2 sigma^2 fan-out ms(g) (`Linear.first_step`); measured, "
                               "not proved: the ordered tanh head exceeds it and the identity head's width limit is "
                               "1 + rho (tests/test_backward_chronology.py)"),
-    "repeated selection": ("conditional modelling assumption — a position table repeating a position accumulates "
-                           "its copies' gradients: the injective scatter's exponent is an upper bound (Cauchy-Schwarz "
-                           "over the table's fixed multiplicity), read as attained (the copies do not cancel)"),
+    "repeated selection": ("checked at init on declared data and loss at the base build "
+                           "(`premise_checks.selection_noncancellation`) — a position table repeating a position "
+                           "accumulates its copies' gradients: the injective scatter's exponent is an upper bound "
+                           "(Cauchy-Schwarz over the table's fixed multiplicity), read as attained (the copies do not "
+                           "cancel)"),
+    "repeated selection beyond the sample": ("conditional modelling assumption — the copies may cancel at other sizes "
+                                             "and steps, or on inputs and targets the init check does not sample"),
     "uncorrelated copy gradients": ("checked at init on declared data and loss at the base build "
                                     "(`premise_checks.uncorrelated_copy_gradients`) — a copy sum read CLT needs pairwise "
                                     "uncorrelated copies; read where a random weight or data separates them and "
@@ -949,14 +953,22 @@ ASSUMPTION_DISPOSITIONS = {
     "declared P_eff": ("declared modelling input — a sign-like update's effective position count (`rules.update_gains`) "
                        "is the declared positions, not derived from the data; reported with the derivation, nothing "
                        "proves it"),
-    "first-step sign action law": ("conditional modelling assumption, not proved here — a sign read's finite-width "
-                                   "action at its declared input law's P_eff (or bracket) and declared damping is the "
-                                   "conditionally Gaussian law's at init (P300 (8), (10)), a step-one prediction "
-                                   "advisory past step one, without an error bound for non-Gaussian inputs; it "
-                                   "locates where the derived lr exponent is measurable, not the exponent"),
-    "Gaussian sign response": ("conditional modelling assumption, not proved here — a sign or first-step Adam step's "
-                               "P_eff is P300 (8)'s count: conditionally Gaussian input coordinates independent "
-                               "across coordinates, cotangents independent of the inputs, a uniform tested use"),
+    "first-step sign action law": ("init premises checked at the base build "
+                                   "(`premise_checks.cotangent_sign_independence`) — a sign "
+                                   "read's finite-width action at its declared input law's P_eff (or bracket) and "
+                                   "declared damping is the conditionally Gaussian law's at init (P300 (8), (10))"),
+    "first-step sign action law past init": ("conditional modelling assumption, not proved here — the step-one law "
+                                             "fixed along the axis, advisory past step one, without an error bound "
+                                             "for non-Gaussian inputs; it locates where the derived lr exponent is "
+                                             "measurable, not the exponent"),
+    "Gaussian sign response": ("checked at init on declared data at the base build "
+                               "(`premise_checks.cotangent_sign_independence`) — "
+                               "a sign or first-step Adam step's P_eff is P300 (8)'s count: conditionally Gaussian "
+                               "input coordinates independent across coordinates, cotangents independent of the "
+                               "inputs, a uniform tested use"),
+    "Gaussian sign response beyond the sample": ("conditional modelling assumption, not proved here — the inputs' "
+                                                 "joint law and the cotangents' independence past the statistics "
+                                                 "read, and the uniform tested use"),
     "declared positions law": ("user declaration — a P_eff given with the law it was derived under "
                                "(`effective_positions.declared`), not checked"),
     "init kernels": ("declared modelling input — P_eff read from declared init kernels "
@@ -972,8 +984,11 @@ ASSUMPTION_DISPOSITIONS = {
                              "`Primitive.law`); the cotangents' law (white, a shared target mean, a successor "
                              "closure, or any law independent of the table for the ceiling) is stated; other reads "
                              "undetermined"),
-    "declared damping": ("user declaration — the first-step damping u = eps / sqrt(Var G) a sign read's law is read "
-                         "at"),
+    "declared damping": ("user declaration checked on the first step at the base build "
+                         "(`premise_checks.declared_damping`) — the damping u = eps / sqrt(Var G), one for every row, a "
+                         "sign read's law is read at"),
+    "declared damping along the axis": ("user declaration, not checked — the declared u fixed along the axis and on "
+                                        "the rows and inputs the check does not read"),
     "undetermined finite-width reads": ("record, not an assumption — the reads a declared input's law does not cover "
                                         "(`finite_width.declare`), each with why; their step-one crossover is "
                                         "undetermined"),

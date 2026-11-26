@@ -11,7 +11,6 @@ from scipy import integrate
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, export_rules, load_rules, parameterize
 from tensor_engine import finite_width as fw
-from tensor_engine.assumptions import Stated, Unverifiable
 from tensor_engine.calculus import ADAM_MINI, Assignment, Elementwise, SecondMoment
 from tensor_engine.claims import SIGN_UPDATE_COHERENCE
 from tensor_engine.effective_positions import SIGN_LAW, EffectivePositions, collisions, declared, from_kernels, gaussian
@@ -466,7 +465,7 @@ def test_declare_records_the_supplied_damping():
     for u in (0.0, 0.5):
         read = fw.declare(d, ADAM, declared(40.0, "a test's declared P_eff"), damping=u)
         first = {c for found in read.crossovers.values() for c in found if c.exact}
-        assert first and all(Stated("declared damping", f"u = {u:g}", unverifiable=Unverifiable.UNSAMPLED) in c.under for c in first)
+        assert first and all(fw.damping_premise(u) in c.under and c.damping == u for c in first)
         assert all(fw.FIRST_STEP_SIGN_LAW in c.under for c in first)
         (r,) = (x for x in fw.report(d, ADAM, declared(40.0, "x"), "width", (1,), damping=u) if x.tensor == "W1")
         assert f"damping u = {u:g}" in str(r)
@@ -682,3 +681,12 @@ def test_a_tied_read_is_undetermined_when_the_law_misses_its_other_use():
                                             **SIGN)}
     assert "2 uses" in reads["W"].undetermined and not reads["W"].widths
     assert "not an odd map" in reads["W2"].undetermined
+
+
+@pytest.mark.parametrize("inverse", [1 / 40, 1 / 4, 1.0])
+def test_negligible_damping_is_the_first_u_moving_the_meeting_by_the_tolerance(inverse):
+    """Every u below the returned one moves the meeting by less than `ONSET_TOLERANCE` (read on a grid finer than the
+    search's), and the returned one sits at the tolerance: the first crossing, whether or not the shift is monotone."""
+    u = fw.negligible_damping(inverse)
+    assert all(abs(fw.meeting_shift(u * 10 ** (-k / 16), inverse)) < fw.ONSET_TOLERANCE for k in range(1, 16 * 14))
+    assert math.isclose(abs(fw.meeting_shift(u, inverse)), fw.ONSET_TOLERANCE, rel_tol=1e-6)

@@ -5,6 +5,7 @@ import math
 from typing import Literal, get_args
 
 from .. import provenance
+from ..assumptions import RATIO_READING
 from ..assumptions import UNCORRELATED_TERMS, Stated, Unverifiable
 from ..capture import averaged
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
@@ -33,8 +34,8 @@ INDEPENDENT_POSITIONS = Stated(
     "where their entries are odd under a sign-symmetric data input read position-wise (`provenance.position_mean`): "
     "zero-mean, and no upstream op mixes positions. Other entries are read coherent: exact for a mean of such data, an "
     "upper bound otherwise. Checked at init at the base build on the sampled rows of a reduction read orthogonal: "
-    "its positions' correlations across independent seeds stay within their sign-flip null "
-    "(`premise_checks.uncorrelated_terms`)",
+    "its positions' correlations across independent seeds have mean 0 pair by pair, or hold by a row-flip symmetry of the init law "
+    "(`premise_checks.uncorrelated_terms`); " + RATIO_READING,
     consequence=("equicorrelated_sum", "obl_position_reduce_orthogonal"), check=UNCORRELATED_TERMS,
     remainder=TRAINED_POSITIONS)
 

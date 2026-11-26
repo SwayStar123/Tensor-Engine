@@ -68,7 +68,8 @@ class Crossover:
     differ in, read at 1 (both `UNIT_CROSSOVER_CONSTANT`); ``under``: what it rests on; ``conservative``: ``crossover`` is an
     upper bound; ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`); ``span``: a finite law's step-one
     interval for it (`finite_width.declare`; (0, inf): undetermined, ``crossover`` None, else its upper end), ratios
-    before which are crossed (`crossed_by`)."""
+    before which are crossed (`crossed_by`); ``damping``: the damping u = eps / sqrt(Var G) its law is declared at
+    (None: no law read)."""
     tensor: str
     quantity: str
     axis: str
@@ -86,6 +87,7 @@ class Crossover:
     holds: str = "above"
     regime: str = "any"
     span: tuple[float, float] | None = None
+    damping: float | None = None
 
     def __post_init__(self):
         if self.holds not in ("above", "below"):
@@ -103,6 +105,8 @@ class Crossover:
                 raise ValueError(f"{self.tensor} {self.quantity}: a law's crossover is a step-one above identity with "
                                  "no unit argument or bounded count, its crossover its span's upper end (None: "
                                  "undetermined), with a constant where determined, conservative unless exact")
+        if self.damping is not None and self.span is None:
+            raise ValueError(f"{self.tensor} {self.quantity}: a declared damping belongs to a law's step-one crossover")
 
     @property
     def exact(self) -> bool:

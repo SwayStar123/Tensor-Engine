@@ -349,7 +349,6 @@
  "tests/test_lr_optimum.py": 1.1,
  "tests/test_marker_placement.py": 1.1,
  "tests/test_markers.py": 1.0,
- "tests/test_mean_test.py": 0.3,
  "tests/test_measurable.py": 1.3,
  "tests/test_measurable_breakit.py": 1.2,
  "tests/test_measurable_controls.py": 1.2,

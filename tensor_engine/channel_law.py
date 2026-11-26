@@ -14,7 +14,7 @@ from dataclasses import dataclass, replace
 
 import math
 
-from .assumptions import GAUSSIAN_INPUTS, Stated, Unverifiable
+from .assumptions import GAUSSIAN_INPUTS, POOLED_ROWS, Stated, Unverifiable
 from .graph import DENSE, Op, Tensor, total_size
 
 ISOTROPIC_SOURCE_BEYOND_SAMPLE = Stated(
@@ -28,7 +28,8 @@ ISOTROPIC_SOURCE = Stated(
     "another refuses the prediction): each channel's variance over positions is then the pooled one times "
     "prod_j chi^2_{n_j} / n_j over the chain's fan-ins n_j; a correlated or anisotropic source spreads it further. On "
     "declared data at the base build, the source's sampled batches are not rejected against it (their features' "
-    "second moments, mean absolute value and kurtosis)", check=GAUSSIAN_INPUTS, remainder=ISOTROPIC_SOURCE_BEYOND_SAMPLE)
+    "second moments, mean absolute value and kurtosis); " + POOLED_ROWS, check=GAUSSIAN_INPUTS,
+    remainder=ISOTROPIC_SOURCE_BEYOND_SAMPLE)
 
 NORM_LIMIT = Stated(
     "norm statistic limit",

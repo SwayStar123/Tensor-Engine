@@ -115,18 +115,6 @@ class Pool(Primitive):
     def position_map(self, op):
         return PositionMap()
 
-    def vanishing_rows(self, op, ctx=None):
-        """Whole blocks of its values' leading vanishing rows (`Primitive.vanishing_rows`): output row t averages its
-        window with positive weights summing to one, the window holding block t's ``ratio`` rows (and with overlap
-        the block before), so it vanishes only where they all do: v // ratio of v rows, every row where v is every row,
-        not derived without the ratio (no ``ctx``) unless v is 0 or every row."""
-        from . import of
-        producer = op.inputs[0].producer
-        rows = 0 if producer is None else of(producer).vanishing_rows(producer, ctx)
-        if rows is None or rows == 0 or math.isinf(rows):
-            return rows
-        return None if ctx is None else rows // ctx.size(op.attrs["block"])
-
     def position_count(self, op, counts):
         # T / r blocks of the values' and logits' T positions
         kept = broadcast(counts)

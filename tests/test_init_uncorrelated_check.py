@@ -19,8 +19,8 @@ from tensor_engine.provenance import UNCORRELATED_COORDINATES, zero_set
 from tensor_engine.formats import BF16
 from tensor_engine.precision.accumulation import op_errors
 from tensor_engine.premise_checks import (ALTERNATIVE, _copy_sites, param_premises, sum_premises, copy_excess,
-                                          sign_flip_test, uncorrelated_coordinates, uncorrelated_copy_gradients,
-                                          uncorrelated_writes)
+                                          excess_bounds, mean_test, uncorrelated_coordinates,
+                                          uncorrelated_copy_gradients, uncorrelated_writes)
 from tensor_engine.validate import ERROR_RATE, Outcome, ShippedModel
 from tests.premise_fixtures import shipped, trial_refuted
 from tests.derivation_grid import BASE, STACK
@@ -125,20 +125,21 @@ def test_the_null_fires_at_most_at_the_level(check, derivation, shape, edit, req
 def _copy_p(rng, common: float) -> float:
     """The copy test's p over 10 seeds of 2 executions, each two copies' gradients over 16 entries, i.i.d. standard
     normal, the second plus ``common`` times the first."""
-    values = []
+    seeds = []
     for _ in range(10):
         grams = []
         for _ in range(2):
             g = rng.standard_normal((2, 16))
             g[1] += common * g[0]
             grams.append(g @ g.T)
-        values.append(copy_excess(grams))
-    return sign_flip_test(values, [2 * (ALTERNATIVE - 1)] * 10, 2).p_value(ERROR_RATE)
+        seeds.append(grams)
+    return mean_test([copy_excess(g) for g in seeds], [excess_bounds(g) for g in seeds], [2 * (ALTERNATIVE - 1)] * 10,
+                     2).p_value(ERROR_RATE)
 
 
 def test_the_copy_null_fires_at_most_at_the_level():
-    """Seeds' excesses over uncorrelated copies, i.i.d. Gaussian copies: the two-sided test (its seeds' symmetry an
-    approximation) refutes at most at the level; copies sharing a common part as large as their own (correlation 1/2),
+    """Seeds' excesses over uncorrelated copies, i.i.d. Gaussian copies: the two-sided test refutes at most at the
+    level; copies sharing a common part as large as their own (correlation 1/2),
     or opposed (-1/2), refute nearly always."""
     rng = np.random.default_rng(0)
     assert _within_level(sum(_copy_p(rng, 0.0) < ERROR_RATE for _ in range(TRIALS)))
@@ -265,8 +266,8 @@ def test_undeclared_inputs_and_too_few_seeds_are_unmeasured_or_inconclusive(mode
         found = check(model)
         assert not found.margins and set(found.unmeasured) == _sites(modern, check)
     assert all("not declared" in why for why in uncorrelated_copy_gradients(model).unmeasured.values())
-    with pytest.raises(ValueError, match="at least 2"):
-        uncorrelated_coordinates(model, seeds=1)
+    with pytest.raises(ValueError, match="at least 1 seed"):
+        uncorrelated_coordinates(model, seeds=0)
     one = uncorrelated_copy_gradients(ShippedModel(modern, ADAM, BASE, STACK, inputs_are_data=True), seeds=1)
     read = _read_sites(modern, uncorrelated_copy_gradients)
     assert set(one.inconclusive) == read and all(why.startswith("not rejected at power 0.00")

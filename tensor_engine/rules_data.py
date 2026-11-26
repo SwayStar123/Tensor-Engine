@@ -354,7 +354,8 @@ def _crossover(c: Crossover) -> dict:
             "power": c.power, "constant": None if c.constant is None else _rational_data(c.constant),
             "unit": list(c.unit),
             "conservative": c.conservative, "under": [_stated(a) for a in c.under], "holds": c.holds,
-            "regime": c.regime, "span": None if c.span is None else [_infinite(x) for x in c.span]}
+            "regime": c.regime, "span": None if c.span is None else [_infinite(x) for x in c.span],
+            "damping": c.damping}
 
 
 def _crossovers(derivation: Derivation) -> list[dict]:
@@ -372,7 +373,7 @@ def _load_crossover(c) -> Crossover:
         None if c["constant"] is None else _load_rational_data(c["constant"], "crossovers.constant"), tuple(c["unit"]),
         c["conservative"],
         tuple(_load_stated(a, "crossovers.under") for a in c["under"]), c["holds"], c["regime"],
-        None if c["span"] is None else tuple(_load_infinite(x, "crossovers.span") for x in c["span"]))
+        None if c["span"] is None else tuple(_load_infinite(x, "crossovers.span") for x in c["span"]), c["damping"])
 
 
 def _reading(item: Reading) -> dict:

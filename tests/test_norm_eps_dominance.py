@@ -165,7 +165,7 @@ def test_an_empty_verdict_confirms_nothing():
     check, stated = NORM_EPS_DOMINANCE.check, (NORM_EPS_DOMINANCE,)
     assert not CheckReading(check, {}).confirmed and not CheckReading(check, {}).consistent
     empty = CheckReading(check, {"op": stated}, {"op": ()})
-    assert not empty.confirmed and empty.unmeasured == {"op": "no observation"} and empty.observations == 0
+    assert not empty.confirmed and empty.unmeasured == {"op": "no observation"}
     assert empty.outcomes == {"op": Outcome.UNMEASURED}
 
 
@@ -326,7 +326,8 @@ def test_a_non_finite_epsilon_is_unmeasured_not_confirmed(eps):
 
 
 def test_a_nan_margin_is_refuted():
-    found = CheckReading(NORM_EPS_DOMINANCE.check, {"norm": (NORM_EPS_DOMINANCE,)}, {"norm": (2.0, float("nan"))})
+    found = CheckReading(NORM_EPS_DOMINANCE.check, {"norm": (NORM_EPS_DOMINANCE,)}, {"norm": (2.0, float("nan"))},
+                         reads={"norm": 2})
     assert found.refuted == ("norm",) and found.outcomes == {"norm": Outcome.REFUTED}
 
 
