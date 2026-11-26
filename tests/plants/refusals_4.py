@@ -65,7 +65,7 @@ from tests.test_cross_arch import _readout_setup
 from tests.test_frontend_gather import EXAMPLES, NODES, LikeNodes
 from tests.test_frontend_reach import _check_at
 from tests.test_generality_audit_primitives_a import _routed_lookup
-from tests.test_liveness import built
+from tests.test_liveness import FUSED, built, fused_attention_graph, generic_model
 from tests.test_tp_primitives import pairwise_scores
 from tools.coefficient_certificates import SHIPPED as COEFFICIENT_DERIVATIONS, certify
 
@@ -749,6 +749,12 @@ def _executed_mlp(without: str | None = None):
     return model, inputs
 
 
+def _corrupted(name: str, wrong):
+    """``liveness``'s ``name`` replaced by ``wrong`` (given the real one first)."""
+    real = getattr(live, name)
+    return mock.patch.object(live, name, lambda *a: wrong(real, *a))
+
+
 def _live(without=None, narrow=False, demand=None, covers=None):
     """`liveness` of the executed MLP; ``narrow``: inputs one feature wide; ``demand`` / ``covers``: a corrupted
     `liveness._demand` / `liveness._covers` (each given the real one)."""
@@ -756,27 +762,38 @@ def _live(without=None, narrow=False, demand=None, covers=None):
     with ExitStack() as patched:
         for name, wrong in (("_demand", demand), ("_covers", covers)):
             if wrong is not None:
-                real = getattr(live, name)
-                patched.enter_context(mock.patch.object(live, name, lambda *a, real=real, wrong=wrong: wrong(real, *a)))
+                patched.enter_context(_corrupted(name, wrong))
         return live.liveness(model, inputs={k: v[..., :1] for k, v in inputs.items()} if narrow else inputs)
 
 
-def _uncovered(real, op, kind="scale"):
+def _uncovered(real, op, finite, kind="scale"):
     """Covers that drop every input's ``kind`` changes yet read the parameter's changes as of that kind."""
-    covers = [{k: outs for k, outs in slot.items() if k != kind} for slot in real(op)]
+    covers = [{k: outs for k, outs in slot.items() if k != kind} for slot in real(op, finite)]
     if op.param is not None:
         covers[-1] = {live.ANY: frozenset({live.ANY, kind})}
     return covers
 
 
+def _carried(forward=None):
+    """`liveness` of the fused attention whose loss reads its keys through a stop-gradient (`tests.test_liveness`):
+    the key bias slice is dead to small changes only, carried by that read; ``forward``: a corrupted `_forward`."""
+    model, inputs = generic_model(fused_attention_graph(True, True, detached=True), 0, sizes=FUSED)
+    with ExitStack() as patched:
+        if forward is not None:
+            patched.enter_context(_corrupted("_forward", forward))
+        return live.liveness(model, inputs=inputs)
+
+
 LIVENESS = {
-    "tensor_engine.liveness:liveness": tuple(
-        Plant(lambda f=f: _live(**f), _live, raises=raises)
-        for f, raises in (({"without": "W_h1"}, DerivationError), ({"narrow": True}, live.Unexecuted),
-                          ({"demand": lambda real, step, out: ([m[..., :1] for m in real(step, out)[0]], None)},
-                           ValueError),
-                          ({"demand": lambda real, step, out: (real(step, out)[0], None)}, ValueError),
-                          ({"covers": _uncovered}, RuntimeError))),
+    "tensor_engine.liveness:liveness": (
+        *(Plant(lambda f=f: _live(**f), _live, raises=raises)
+          for f, raises in (({"without": "W_h1"}, DerivationError), ({"narrow": True}, live.Unexecuted),
+                            ({"demand": lambda real, step, out: ([m[..., :1] for m in real(step, out)[0]], None,
+                                                                 False)}, ValueError),
+                            ({"demand": lambda real, step, out: (real(step, out)[0], None, False)}, ValueError),
+                            ({"covers": _uncovered}, RuntimeError))),
+        # a forward that reads its stopped operand whole without recording the widened read
+        Plant(lambda: _carried(lambda real, *a: (*real(*a)[:2], set(), set())), _carried, raises=RuntimeError)),
 }
 
 

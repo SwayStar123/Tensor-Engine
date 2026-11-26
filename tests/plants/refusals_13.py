@@ -56,7 +56,7 @@ def _checked(base_uses: int):
     """`_check` on W1 along the width, its read traced at ``base_uses`` uses per step."""
     d = _derived(base_uses=base_uses)
     op = _op(d)
-    return fw._check(d, op, fw.SignAction(_p()), fw._fan_in(op, d.graph), "width")
+    return fw._check(d, op, fw.SignAction(_p()), fw.fan_in(op, d.graph), "width")
 
 
 def _sign_crossover(axis: str):
@@ -65,7 +65,7 @@ def _sign_crossover(axis: str):
     op = _op(d)
     c = next(c for cs in d.crossovers.values() for c in cs
              if c.tensor == "W1" and c.axis == axis and fw._hard(c, fw.SignAction))
-    return c, fw._fan_in(op, d.graph)
+    return c, fw.fan_in(op, d.graph)
 
 
 def _unread(axis: str):

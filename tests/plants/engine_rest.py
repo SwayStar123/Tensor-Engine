@@ -9,7 +9,7 @@ from fractions import Fraction
 import torch
 
 from tensor_engine import ADAM, SGD, derive_for, lint, lp, parameterize, provenance, solve
-from tensor_engine import exchange, min_width, own_rows
+from tensor_engine import exchange, linting, min_width, own_rows
 from tensor_engine.calculus import ADAM_MINI, MUON, SHAMPOO, Chain, Identity
 from tensor_engine.claims import coefficient_certificates as cc, solver_certificates as sc
 from tensor_engine.claims.coefficient_certificates import _unsupported_norm
@@ -41,6 +41,7 @@ from tests.min_width_checks import residual_mlp
 from tests.plants import Plant, calls
 from tests.plants.coverage import CORRUPTIONS, corrupted, export
 from tests.primcheck_audit import replay_test
+from tests.test_lint import _limit_run, _mlp_trace, _readout, top1_graph
 from tests.test_op_order import pair
 from tests.test_parametric_lp import b6_atlas
 from tests.test_tp_primitives import _buffer_limit_model
@@ -75,6 +76,7 @@ NOT_CHECKS = {
     "tensor_engine.linting:_conformance": "lint findings (advice): coefficients failing executed conformance",
     "tensor_engine.linting:_not_maximal": "lint findings (advice): parameters not at their maximal update",
     "tensor_engine.linting:_not_derived": "lint findings (advice): coefficients not derived",
+    "tensor_engine.linting:_finite_width_finding": "builds the finding of a read `linting._finite_width` decided",
     "tensor_engine.precision.lint:precision_findings": "lint findings (advice): number formats against the exponents",
 }
 
@@ -238,6 +240,41 @@ def _dead_chain() -> Graph:
     return g
 
 
+@functools.cache
+def _limit_runs():
+    """`tests.test_lint`'s limit run whose bases saturate, and the run at the particle count that clears them."""
+    g, d, run = _limit_run(1)
+    return (g, d, run), _limit_run(max(s.clearing for s in run.rank_saturated.values()))
+
+
+LINTED = {      # lint runs whose sub-checks' arguments the plants replay
+    "zero readout": lambda: lint(_readout(True)),           # W's gradient reached only through a zero-init weight
+    "readout": lambda: lint(_readout(False)),
+    "top-1 router": lambda: lint(top1_graph(), sizes={"experts": 4, "top": 1}),     # never stepped
+    "saturated": lambda: (lambda g, d, run: lint(g, derivation=d, limit=run))(*_limit_runs()[0]),
+    "cleared": lambda: (lambda g, d, run: lint(g, derivation=d, limit=run))(*_limit_runs()[1]),
+    "batch 256": lambda: lint(_mlp_trace(256), scale={"width": 64}),     # a sign read before its crossover
+    "batch 4": lambda: lint(_mlp_trace(4), scale={"width": 64}),
+}
+
+
+@functools.cache
+def _lint_args(check: str, run: str):
+    (call,) = calls(linting, check, LINTED[run])
+    return call
+
+
+def _linted(check: str, run: str):
+    """`linting.<check>` on the arguments `lint` gave it in the ``run`` of `LINTED`."""
+    args, kwargs = _lint_args(check, run)
+    return getattr(linting, check)(*args, **kwargs)
+
+
+def _lints(check: str, fault: str, clean: str, kind: str) -> Plant:
+    return Plant(lambda: _linted(check, fault), lambda: _linted(check, clean),
+                 fired=lambda found: any(f.kind == kind for f in found), silent=lambda found: found == [])
+
+
 PLANTS = {
     "tensor_engine.tp.compare:check_robust": (
         Plant(fault=lambda: check_robust(1), clean=lambda: check_robust(2, {"virtual": FEWER, "sample": 2 * FEWER}),
@@ -306,10 +343,18 @@ PLANTS = {
         Plant(fault=lambda tree=tree: _check_tree(tree, 1, "root"), clean=lambda: _check_tree(_split(), 1, "root"))
         for tree in (_split(leaf=0.0), _split(node="leaf"), _split(form_width=2))),
     "tensor_engine.linting:lint": (
-        Plant(fault=lambda: lint(_dead_chain()), clean=lambda: lint(readout_into_stack(frozen=True)),
+        Plant(fault=lambda: lint(_dead_chain()),
+              clean=lambda: lint(readout_into_stack(frozen=True, zero_writes=False)),
               fired=lambda found: any(f.kind == "dead" for f in found), silent=lambda found: found == []),
+        Plant(fault=lambda: lint(mlp(), scale={"width": 64}), clean=LINTED["batch 256"], raises=ValueError),
         Plant(fault=lambda: lint(_dead_chain(), derivation=_dead_derivation()),
-              clean=lambda: lint(_dead_derivation().source, derivation=_dead_derivation()), raises=ValueError)),
+              clean=lambda: lint(_dead_derivation().source, derivation=_dead_derivation()), raises=ValueError),
+        Plant(fault=lambda: lint(mlp(2, "relu"), limit=_limit_runs()[0][2]), clean=LINTED["saturated"],
+              raises=ValueError)),
+    "tensor_engine.linting:_one_sided": _lints("_one_sided", "zero readout", "readout", "one_sided"),
+    "tensor_engine.linting:_unstepped": _lints("_unstepped", "top-1 router", "readout", "dead"),
+    "tensor_engine.linting:_rank_saturated": _lints("_rank_saturated", "saturated", "cleared", "rank_saturation"),
+    "tensor_engine.linting:_finite_width": _lints("_finite_width", "batch 256", "batch 4", "finite_width"),
 }
 
 
