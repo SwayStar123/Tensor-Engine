@@ -111,25 +111,58 @@ def entry(name: str, builder: str, parse=lambda body: body):
     return read
 
 
-def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryview | bytes:
-    """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
-    ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
-    in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
+def payload(name: str, builder: str, args: tuple = (), sources=None, env=None) -> memoryview | bytes:
+    """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args``, ``env``
+    and the ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It
+    runs in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory.
+    ``env``: variables set in that interpreter (a numerical configuration), which then builds even without a root. In a
     test run, only a test that requests the build declaring ``name`` reads it."""
     check_declared(name)
     module, function = builder.split(":")
-    if ROOT is None:
+    if ROOT is None and env is None:
         return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
     sources = None if sources is None else list(sources)
     keyed = source_key() if sources is None else build_key(sources, None)
     sources = default_sources() if sources is None else sources
-    key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
-    folder = ROOT / "disk_cache"
+    env = dict(sorted((env or {}).items()))
+    key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args), json.dumps(env)]).encode()).hexdigest()
+    if ROOT is None:
+        with tempfile.TemporaryDirectory() as root:
+            return bytes(_entry(Path(root), name, key, builder, args, sources, env))
+    return _entry(ROOT, name, key, builder, args, sources, env)
+
+
+def _entry(root: Path, name: str, key: str, builder: str, args: tuple, sources: list, env: dict) -> memoryview | bytes:
+    """The entry of ``name`` and ``key`` under ``root``, built by the one caller holding its lock."""
+    folder = root / "disk_cache"
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = folder / f"{name}-{key}.bin"
     body = _read(path)
     if body is not None:
         return body
+    with filelock.FileLock(f"{path}.lock"):
+        body = _read(path)              # another worker may have built it while this one waited
+        if body is None:
+            fd, temp = tempfile.mkstemp(dir=folder)
+            os.close(fd)
+            listing = Path(f"{temp}.sources")
+            listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
+            try:
+                done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
+                                       builder, json.dumps(args), temp], cwd=REPO,
+                                      stderr=subprocess.PIPE, text=True,
+                                      env=child_env(DISK_CACHE_ROOT=str(root), DISK_CACHE_SOURCES=str(listing), **env))
+                if done.returncode:
+                    raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+                # on Windows this fails while another process maps a damaged entry being rebuilt (a rare, loud failure)
+                os.replace(temp, path)
+            finally:
+                Path(temp).unlink(missing_ok=True)
+                listing.unlink(missing_ok=True)
+            body = _read(path)
+            if body is None:
+                raise RuntimeError(f"the entry {path.name} does not match its checksum right after it was built")
+    return body
     with filelock.FileLock(f"{path}.lock"):
         body = _read(path)              # another worker may have built it while this one waited
         if body is None:

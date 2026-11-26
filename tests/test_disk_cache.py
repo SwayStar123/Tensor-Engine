@@ -93,6 +93,24 @@ def _load_a_tool() -> bytes:
     return b"built"
 
 
+def _environment(name):
+    return os.environ.get(name, "").encode()
+
+
+def test_a_build_runs_in_its_env_which_keys_its_entry(root, monkeypatch):
+    """``env`` is set in the build's process and keys its entry; with one, a build runs in its own process even
+    without a root (the caller's environment lacks the variable)."""
+    builder, keyed = f"{__name__}:_environment", [*disk_cache.default_sources(), Path(__file__)]
+
+    def build(value):
+        return bytes(disk_cache.payload("n", builder, ("TE_PROBE",), keyed, {"TE_PROBE": value}))
+
+    assert [build("a"), build("b"), build("a")] == [b"a", b"b", b"a"]
+    assert len(list((root / "disk_cache").glob("n-*.bin"))) == 2
+    monkeypatch.setattr(disk_cache, "ROOT", None)
+    assert "TE_PROBE" not in os.environ and build("c") == b"c"
+
+
 def test_a_build_that_loads_an_unkeyed_repository_module_fails(root):
     builder = f"{__name__}:_load_a_tool"
     keyed = [*disk_cache.default_sources(), Path(__file__)]
