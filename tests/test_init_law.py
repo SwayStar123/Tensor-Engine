@@ -428,5 +428,5 @@ def test_a_traced_constant_bias_is_predicted_on_a_zero_mean_input_and_refused_ot
         rms.append(float(y.pow(2).mean().sqrt()))
         corr.append(float((y[:, 0] * y[:, 1]).mean() / y.pow(2).mean()))
     rms, corr = torch.tensor(rms, dtype=torch.float64), torch.tensor(corr, dtype=torch.float64)
-    assert abs(corr.mean() - rho) <= 4 * corr.std() / 8, (rho, corr.mean())
-    assert abs(rms.mean() - predicted) <= 4 * rms.std() / 8, (predicted, rms.mean())
+    assert abs(corr.mean() - rho) <= bands.mean(corr.numpy(), 2), (rho, corr.mean())
+    assert abs(rms.mean() - predicted) <= bands.mean(rms.numpy(), 2), (predicted, rms.mean())
