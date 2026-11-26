@@ -531,11 +531,15 @@ def test_measure_validates_the_counts_a_first_step_rank_is_read_from():
     measure(d.graph, MUON, "width", (1, 2), base, {}, batch=64, seq=1, seeds=1, derivation=d)
 
 
+@pytest.mark.parametrize("steps", [1, 2])
 @pytest.mark.parametrize("batch", [1, 64])
-def test_module_measure_validates_each_parameters_executed_uses(batch):
+def test_module_measure_validates_each_parameters_executed_uses(batch, steps):
+    """At one use the first step's rank-one lift holds and its use count is checked; at two steps the cumulative change
+    is no first step, but the class probes still read step 1 at those counts, so their own change keeps its first
+    step's rank gain (`_first_gain`) and the count it rests on is checked."""
     import torch
     from tensor_engine import parameterize, trace
-    from tensor_engine.validate import _module_measure
+    from tensor_engine.validate import _first_gain, _module_measure
 
     class Net(torch.nn.Module):
         def __init__(self, width):
@@ -555,11 +559,13 @@ def test_module_measure_validates_each_parameters_executed_uses(batch):
     def run():
         return _module_measure(Net, lambda m: (torch.randn(batch, 1, m.a.in_features),), traced, d, rules,
                                LIFTED, "width", (1, 2), base_lr=1e-3, base_eps=1e-8,
-                               base_betas=(0.9, 0.95), seeds=1, steps=1, device="cpu", stack_sizes={})
+                               base_betas=(0.9, 0.95), seeds=1, steps=steps, device="cpu", stack_sizes={})
 
     if batch == 1:
         _, executed, *_ = run()
-        assert executed.first_step is LIFTED
+        assert executed.probed_first is LIFTED and (executed.first_step is LIFTED) == (steps == 1)
+        name = next(iter(rank_one_lifts(d, "width", LIFTED)))
+        assert _first_gain(d, name, executed.probed_first, "width") != Mono(), name
     else:
         with pytest.raises(ValueError, match=f"use-count: executed {batch} outer-product terms"):
             run()

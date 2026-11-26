@@ -15,7 +15,7 @@ from tensor_engine.frontend import FrontendError
 from tensor_engine.rescaling import STREAM, gauges
 from tests.cached import cache
 from tests.test_community_model_corpus import require_pinned
-from tests.test_lint import dead_whole, rounding_bounds
+from tests.test_lint import assert_directions_hold, dead_whole, rounding_bounds
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -26,9 +26,20 @@ QKV_BIAS = "model.blocks.0.attn.qkv.bias"
 KEY_THIRD = "(layer 0: n24 [8-15], layer 1: n24 [8-15])"    # the key third of n24 (queries, keys, values of width 8)
 VIT_REDUNDANT = ("redundant", (K_BIAS,), "(layer 0: all of it, layer 1: all of it)")
 TIMM_REDUNDANT = ("redundant", (QKV_BIAS,), KEY_THIRD)      # which the real-model test below perturbs
-GROUP_SCORES = ("group_scores: top-k dispatch from topk: the sum over each token's selected members is not of rows "
-                "weighted by the top-k values")
-SD3 = "hidden_states_19: permutation changes features in non-token physical layout"     # the unpatchify einsum
+SD3_ATTN = "model.transformer_blocks.0.attn."
+SD3_QK = tuple(SD3_ATTN + f"{p}.{s}" for p in ("add_k_proj", "to_k", "to_q") for s in ("bias", "weight"))
+# the one block is the last: its attention keeps the image tokens only, which the text queries never reach
+SD3_READOUT = ("never reaches the loss (all of it): spatial_transform 'hidden_states_8'@0 reads only axis 1 [0-15] of "
+               "19 of input 0")
+SD3 = [
+    *(("dead", (SD3_ATTN + f"add_q_proj.{s}",), SD3_READOUT) for s in ("bias", "weight")),
+    # the text stream is read through parameter-free norms only
+    ("gauge", ("model.context_embedder.bias", "model.context_embedder.weight")),
+    # the fixed 1/sqrt(head dim) of a growing head carried by the live q and k of both streams, n^(-1/4) each
+    ("gauge", SD3_QK, "fixed multipliers 'hidden_states_5_scores' = n^(-1/2) (derived n^-1)"),
+    ("gauge", SD3_QK),                                                      # q against k, both streams together
+    ("gauge", tuple(SD3_ATTN + p for p in ("add_v_proj.bias", "add_v_proj.weight", "to_out.0.weight", "to_v.bias",
+                                           "to_v.weight")))]                # v against to_out
 
 LLAMA, LLAMA_LAYER = "model.model.", "model.model.layers.0."
 LLAMA_GAUGES = [
@@ -113,6 +124,29 @@ CONVNEXT_WIDE = [f"{CNX}{i}.{p}.weight" for i, p in ((0, CNX_STAGE + "mlp.fc1"),
                                                     (1, "downsample.1"), (2, CNX_STAGE + "mlp.fc1"),
                                                     (2, CNX_STAGE + "mlp.fc2"), (2, "downsample.1"),
                                                     (3, CNX_STAGE + "mlp.fc1"))]
+
+
+BIAS_UNCHECKED = ("unchecked", (), "liveness: the graph loads module buffers "
+                  f"[{MOE_LAYER + 'mlp.gate.e_score_correction_bias'!r}], whose values it does not hold")
+
+
+def sigmoid_routed(attention: tuple) -> list:
+    """DeepSeek-V3's and GLM-4-MoE's findings (sigmoid scores selected with a bias, a shared expert): liveness
+    unchecked (the bias is a buffer of the block, whose value per layer the trace does not hold), the router's margin,
+    read at its logits as for a softmax router (a sigmoid's 1/2 cancels in a difference), then the gauges, one group
+    per layer with the ``attention`` projections (no q / k norms)."""
+    return [BIAS_UNCHECKED, MARGIN, MOE_GAUGES[0], ("gauge", tuple(sorted((
+        MOE + "embed_tokens.weight", *EXPERTS, ROUTER, *(MOE_LAYER + p for p in (
+            "input_layernorm.weight", "post_attention_layernorm.weight",
+            *(f"mlp.shared_experts.{p}_proj.weight" for p in ("down", "gate", "up")),
+            *(f"self_attn.{p}.weight" for p in attention))))))), ROUTE_PLACEMENT]
+
+
+GLM_FINDINGS = sigmoid_routed(tuple(f"{p}_proj" for p in "koqv"))
+# sigmoid scores are entrywise: an unselected expert's logit gets no gradient whether the weights are normalised or
+# raw, so the router starves like the experts; raw sigmoid weights stay Theta(1) each, so the routed write does not fade
+SIGMOID_EXPERTS = [BIAS_UNCHECKED, MARGIN, ("starved", (*EXPERTS, ROUTER), STARVED), HELD_ROUTER, *GLM_FINDINGS[2:],
+                   *undetermined(DENSE, (*EXPERTS, ROUTER))]
 EXPECTED = {
     "hf_llama": LLAMA_GAUGES,
     "hf_llama_target": [("finite_width", (p,)) for p in LLAMA_WIDE],
@@ -143,8 +177,11 @@ EXPECTED = {
     "hf_qwen3_moe_normalized_experts": NORMALIZED_EXPERTS,
     "hf_olmoe_experts": [OLMOE_PADDING, *RAW_EXPERTS],
     "hf_olmoe_normalized_experts": [OLMOE_PADDING, *NORMALIZED_EXPERTS],
-    "hf_deepseek_v3": GROUP_SCORES,
-    "hf_glm4_moe": GROUP_SCORES,
+    # MLA: the latent's norm gain against kv_b_proj, the shared rotary key part with kv_b_proj against q_proj
+    "hf_deepseek_v3": sigmoid_routed(("kv_a_layernorm", "kv_a_proj_with_mqa", "kv_b_proj", "o_proj", "q_proj")),
+    "hf_glm4_moe": GLM_FINDINGS,
+    "hf_glm4_moe_experts": SIGMOID_EXPERTS,
+    "hf_glm4_moe_raw_experts": SIGMOID_EXPERTS,
     "sd3_cropped_table": SD3,
     "sd3_sincos_table": SD3,
 }
@@ -251,12 +288,12 @@ def test_llama_gauge_directions_leave_the_real_logits_invariant():
 
 @pytest.mark.slow
 @pytest.mark.parametrize("name", ["hf_qwen3_moe_experts", "hf_qwen3_moe_normalized_experts", "hf_olmoe_experts",
-                                  "hf_olmoe_normalized_experts"])
+                                  "hf_olmoe_normalized_experts", "hf_glm4_moe_experts", "hf_glm4_moe_raw_experts"])
 def test_unselected_router_logits_get_gradient_exactly_where_lint_reads_the_router_dense(name):
     """On the real model (float64, 8 experts): the router's logits of the unselected experts get a gradient at every
-    position, relative to the selected ones', exactly where `test_lint_demo` leaves the router out of the starved
-    finding (unnormalised weights); under normalised weights only the float32 rounding of the model's softmax is
-    left."""
+    position, relative to the selected ones', exactly where `test_lint_demo` finds the router not starved
+    (unnormalised softmax weights); under normalised softmax weights only the float32 rounding of the model's softmax is
+    left, and sigmoid scores, normalised or not, give them none."""
     require_pinned("transformers")
     exposed = any(finding[0] == "starved" and ROUTER in finding[1] for finding in EXPECTED[name])
     torch.manual_seed(0)
@@ -311,3 +348,39 @@ def test_vit_key_bias_leaves_the_logits_unchanged_up_to_rounding(name):
     dead, live = rounding_bounds(model, (image,))
     assert change(0) < dead
     assert change(1) > live
+
+
+@pytest.mark.slow
+def test_sd3_last_block_text_queries_get_no_gradient_on_the_real_model():
+    """sd3's dead finding on the real model in float64: with 2 blocks exactly the last block's text queries (add_q_proj)
+    get no gradient, the first block's and the last block's text keys (the controls) do; the demo's 1-block build has
+    only that last block, so its add_q_proj is the dead one."""
+    require_pinned("diffusers")
+    attention = "model.transformer_blocks.{}.attn.{}.{}"
+    for depth in (1, 2):
+        torch.manual_seed(0)
+        model = CASES["sd3_cropped_table"].build(WIDTHS[-1], depth).double()
+        output = model(torch.randn(3, 4, 8, 8, dtype=torch.float64), torch.randn(3, 3, 8, dtype=torch.float64),
+                       torch.randn(3, 8, dtype=torch.float64), torch.tensor([1.0, 2.0, 3.0], dtype=torch.float64))
+        (output * torch.randn_like(output)).sum().backward()
+        largest = {name: 0.0 if p.grad is None else p.grad.abs().max().item() for name, p in model.named_parameters()}
+        assert [name for name, value in largest.items() if value == 0] == [
+            attention.format(depth - 1, "add_q_proj", part) for part in ("weight", "bias")]
+        assert all(largest[attention.format(layer, "add_k_proj", part)] > 1e-6
+                   for layer in range(depth) for part in ("weight", "bias"))
+    assert largest[attention.format(0, "add_q_proj", "weight")] > 1e-6
+
+
+@pytest.mark.slow
+def test_sd3_gauge_directions_leave_the_real_output_invariant():
+    """Every direction lint reports for sd3 (the text stream against its norm, q against k, v against to_out), applied
+    with c = 2 to the real model in float64 with its LayerNorms' eps at 0 (the context gauge rests on eps dominance),
+    leaves the output exactly unchanged; one parameter of a direction alone does not."""
+    require_pinned("diffusers")
+    torch.manual_seed(0)
+    case = CASES["sd3_cropped_table"]
+    model = case.build(WIDTHS[-1])
+    for module in model.modules():
+        if isinstance(module, torch.nn.LayerNorm):
+            module.eps = 0.0
+    assert_directions_hold(traced("sd3_cropped_table"), model, tuple(x.double() for x in case.example(model)))

@@ -2547,17 +2547,30 @@ class AxisSolve(NamedTuple):
     desiderata: tuple
 
 
+@dataclass
+class LoggedSolve:
+    """One coupled `_solve`: the `_solve_axis` calls made while it ran, the derivation it returned and, where
+    `_check_previous_solve` certified its frozen reads, the formal system (`frozen_reads.Formal`) and its build."""
+    calls: list[AxisSolve] = field(default_factory=list)
+    derivation: Derivation | None = None
+    fixed_point: tuple | None = None
+
+
 class SolveLog:
-    """The `_solve_axis` calls of the last `_solve` while a `solve_log` is live (kept only if that solve looked for
-    couplings, `derive`'s final one), its derivation and, where `_check_previous_solve` certified its frozen reads,
-    the formal system (`frozen_reads.Formal`) and its build. An exchange's certifying re-derives (`exchange.certify`,
-    under `exchange_orders`) are not logged."""
+    """The `_solve`s that looked for couplings (`derive`'s final ones, one per share step) while a `solve_log` is live.
+    A solve made after one returned (a check on its result) is none of its calls. An exchange's certifying re-derives
+    (`exchange.certify`, under `exchange_orders`) are not logged."""
 
     def __init__(self):
-        self.final = False
-        self.calls: list[AxisSolve] = []
-        self.derivation: Derivation | None = None
-        self.fixed_point: tuple | None = None
+        self.solves: list[LoggedSolve] = []
+        self.running: LoggedSolve | None = None
+
+    def of(self, derivation) -> LoggedSolve | None:
+        """The last solve that returned ``derivation`` or what it is a copy of: copies share its pruning trace, which
+        every coupled solve sets (`_solve_rows`)."""
+        if derivation.pruning is None:
+            raise ValueError("the derivation has no pruning trace, so no logged solve is identified as its own")
+        return next((made for made in reversed(self.solves) if made.derivation.pruning is derivation.pruning), None)
 
 
 @contextmanager
@@ -2602,12 +2615,12 @@ def _logged_solve() -> SolveLog | None:
 
 def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
                 pinned: dict[Var, Fraction], desiderata: tuple[Desideratum, ...] = ()) -> dict[Var, Fraction]:
-    """`_solve_axis_unlogged`, logged where a `solve_log` is live: the final `_solve`'s calls outside probes."""
+    """`_solve_axis_unlogged`, logged where a `solve_log` is live: a running coupled `_solve`'s calls outside probes."""
     solution = _solve_axis_unlogged(rows, variables, order, axis, pinned, desiderata)
     log = _logged_solve()
-    if log is not None and log.final and not probing.get():
-        log.calls.append(AxisSolve(rows, list(variables), list(order), axis, dict(pinned), dict(solution),
-                                   tuple(desiderata)))
+    if log is not None and log.running is not None and not probing.get():
+        log.running.calls.append(AxisSolve(rows, list(variables), list(order), axis, dict(pinned), dict(solution),
+                                           tuple(desiderata)))
     return solution
 
 
@@ -3899,10 +3912,16 @@ def _concat_built(d: Derivation, optimizer, geometry, op: Op) -> list | None:
 
 def _state_upstream_premises(d: Derivation, optimizer) -> None:
     """State each op's `Primitive.upstream_stated` premises, at any gradient scale, on the trainable parameters
-    upstream of it, and record its decided obligations."""
+    upstream of it, and record its decided obligations and its refusals (with or without a parameter upstream: a
+    refusal names the parameters it concerns)."""
     for op in d.graph.ops:
         names = upstream_params(list(primitives.of(op).premise_reach(op, d.graph))) & d.params.keys()
-        for premise in primitives.of(op).upstream_stated(op, d, optimizer) if names else ():
+        for premise in primitives.of(op).upstream_stated(op, d, optimizer):
+            if isinstance(premise, NotDerived):
+                d.issues.append(premise)
+                continue
+            if not names:
+                continue
             if isinstance(premise, Decided):
                 decide(d, premise, premise.outcome, premise.reason)
                 continue
@@ -4721,8 +4740,8 @@ def _check_previous_solve(graph: Graph, assumptions: Assumptions, known: dict[st
     fixed_point = previous_solve_fixed_point(*(sorted(v.owner for v in built.frozen_reads if v.kind == kind)
                                                for kind in ("F", "T")), off)
     if system:
-        if (log := _logged_solve()) is not None:
-            log.fixed_point = (system, built)
+        if (log := _logged_solve()) is not None and (made := log.of(d)) is not None:
+            made.fixed_point = (system, built)
         if d.held_check is not None:
             assert set(d.held_check.reads) == built.known_read      # read off this same build
             d.held_check = replace(d.held_check, reads_certified=True)
@@ -5214,17 +5233,20 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
            couplings: bool = False, pinned_factors: dict[str, Mono] | None = None, hold_inits: bool = False,
            every_level: bool = True, unproved: str = "", builds: list | None = None) -> Derivation:
-    """`_solve_rows`; where a `solve_log` is live, its axis solves are logged afresh, kept if it looks for couplings.
-    Not reentrant under one log: a nested `_solve` would clear the calls of the one running."""
+    """`_solve_rows`; where a `solve_log` is live and it looks for couplings, logged with the axis solves it makes."""
     log = _logged_solve()
-    if log is not None:
-        log.final = couplings
-        log.calls.clear()
-        log.fixed_point = None
-    derivation = _solve_rows(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams, couplings,
-                             pinned_factors, hold_inits, every_level, unproved, builds)
-    if log is not None:
-        log.derivation = derivation
+    if log is None:
+        return _solve_rows(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams, couplings,
+                           pinned_factors, hold_inits, every_level, unproved, builds)
+    outer, log.running = log.running, LoggedSolve() if couplings else None
+    try:
+        derivation = _solve_rows(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams, couplings,
+                                 pinned_factors, hold_inits, every_level, unproved, builds)
+    finally:
+        made, log.running = log.running, outer
+    if made is not None:
+        made.derivation = derivation
+        log.solves.append(made)
     return derivation
 
 
@@ -5254,14 +5276,23 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     attained: dict[Var, dict[str, Fraction]] = {}     # stream changes lowered to what the stream's updates attain
 
     crossed = _crossed_fans(graph)
+    sizes = [dim.size for dim in graph.dims.values()]
+
+    def floating(axis: dict[str, Fraction]) -> set[str]:
+        """The inits solved, not held at their per-axis products, on rays along ``axis`` (none given or
+        init-independent): crossed fans', and every one where a dim grows along one axis and shrinks along another
+        (head_dim = width / heads): its reads switch pieces between the axes, so no rule is a per-axis product."""
+        if set(axis) & set(init_independent_of):
+            return set()
+        return {name for name in graph.params if name not in fixed
+                and (_crosses(sizes, axis) or name in crossed and _crosses(crossed[name], axis))}
 
     def pins(axis: str | dict[str, Fraction], hold: bool = False) -> dict[Var, Fraction]:
         if not isinstance(axis, str):
             # several axes together: stream changes, inits and multipliers restricted to some of the axes keep their
-            # per-axis solutions, but for crossed fans' inits (not given, held or init-independent; read over every axis
-            # named, so a component's rays share one support)
-            free = set() if hold or set(axis) & set(init_independent_of) else {
-                name for name, gaps in crossed.items() if name not in fixed and _crosses(gaps, axis)}
+            # per-axis solutions, but for the floated inits (read over every axis named, so a component's rays share
+            # one support)
+            free = set() if hold else floating(axis)
             pinned = {v: sum(w * values[v].get(a, Fraction(0)) for a, w in axis.items()) for v in order
                       if v.kind in ("S", "Sprop") or (v.kind == "sigma" and v.owner not in free)
                       or (v.kind == "alpha" and alpha_axes[v] is not None and not set(axis) <= set(alpha_axes[v]))}
@@ -5469,6 +5500,13 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         except (Infeasible, Unbounded) as error:
             raise DerivationError(f"{what} leaves no solution: {_reason(error)}") from error
 
+    on_rays = set() if hold_inits else floating(dict.fromkeys(axes, Fraction(1)))
+    if joint := sorted({v.owner for v in choices.moved} & on_rays):
+        # the midpoint is a mean of per-axis exponents: an init solved on joint rays, and the lr sized at it, has none
+        raise DerivationError(
+            f"joint-ray midpoint not derived: {', '.join(joint)} trade exactly and are taken at the mean of their "
+            f"per-axis rules, but along ({', '.join(axes)}) a size grows on one axis and shrinks on another, where "
+            "their inits are no per-axis products; trace along axes whose sizes all grow")
     if choices.exchanges:
         before = {v: dict(values[v]) for v in order}
         derivation = resolved(choices.exchanges, f"fixing the exchanges at their midpoint ({choices.moved})")
@@ -5545,7 +5583,9 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         conflicts=derivation.desiderata_conflicts, describe=conflict, held=hold_inits, bound=derivation.ray_binding)
     derivation.floated_inits = tuple(floated)
     if len(axes) > 1:
-        derivation.held_inits = tuple(sorted(v.owner for v in order if v.kind == "sigma" and v.owner not in crossed))
+        free = set() if hold_inits else floating(dict.fromkeys(axes, Fraction(1)))
+        derivation.held_inits = tuple(sorted(v.owner for v in order if v.kind == "sigma" and v.owner not in crossed
+                                             and v.owner not in free))
     for (kind, name), envelope in envelopes.items():
         if kind == "alpha":
             derivation.factors[name] = envelope
@@ -5579,7 +5619,10 @@ def maxima_alone(d: Derivation, graph: Graph, assumptions: Assumptions, copies, 
     """Per (variable, axis) of the parameters ``tested`` of ``graph`` (a copy of ``d.graph`` whose names ``copies``,
     `parts.Copies`, maps from the originals): its value at ``d``'s rules (a copy's mu times its ``moved`` factor) and
     its maximum over stability and the imposed desiderata with every other sigma, mu and alpha at theirs (None:
-    unbounded). A sigma ``d`` held (`Derivation.given_inits`, zero, ``init_independent_of``'s axes) is not tested."""
+    unbounded). A sigma ``d`` held (`Derivation.given_inits`, zero, ``init_independent_of``'s axes) is not tested.
+    Its axis solves are logged (`_solve_axis`) as a running solve's, so none may be running."""
+    if (log := _logged_solve()) is not None and log.running is not None:
+        raise DerivationError("maxima_alone ran inside a logged coupled solve")
     origin = {c: name for name, cs in copies.params.items() for c in cs}
     init_independent_of, init = d.derived_with
     known = _known(d.graph, d)

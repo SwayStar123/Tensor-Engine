@@ -214,13 +214,13 @@ def _moe_fixed_top():
 
 
 def _under_read(failed: bool):
-    """`under_read` of moe_block (k fixed)'s derivation, with a failed requirement resting on W_gate's change if
-    ``failed``."""
-    d = _moe_fixed_top()
+    """`under_read` of moe_block (k fixed)'s derivation with W_gate held, with a failed requirement resting on
+    W_gate's change if ``failed``."""
+    d = copy.copy(_moe_fixed_top())
+    d.held_inits = ("W_gate",)      # the derivation floats it (its dim crosses the axes): held, it is read per axis
     if failed:
         resting = solve.rests_on(d.graph, {("delta", "W_gate"): ("W_gate",)}, d.assumptions)
         quantity, tensor = next(key for key, uses in resting.items() if "W_gate" in uses)
-        d = copy.copy(d)
         d.violations = (solve.Violation(tensor, quantity, f"violated: {tensor}", Mono.of(width=1)),)
     return solve.under_read(d, d.assumptions.propagation)
 
@@ -354,11 +354,11 @@ def _hidden(optimizer):
 
 CALCULUS = {
     "tensor_engine.calculus:check_rank_one": (
-        Plant(lambda: _rank_one(_counted(FEW), "W_in"), lambda: _rank_one(_counted(1), "W"), raises=ValueError),
+        Plant(lambda: _rank_one(_counted(FEW), "W_in"), lambda: _rank_one(_counted(1), "W"), raises=DerivationError),
         Plant(lambda: _rank_one(_counted(1, Mono.of(batch=1)), "W_in"), lambda: _rank_one(_counted(1), "W"),
-              raises=ValueError),
+              raises=DerivationError),
         Plant(lambda: _rank_one(_growing_counted(), "W"), lambda: _rank_one(_growing_counted(), "W", first_step=True),
-              raises=ValueError)),
+              raises=DerivationError)),
     "tensor_engine.calculus:_checked_rank": tuple(
         Plant(lambda rank=rank, block=block: _checked_rank("Kronecker", rank, block),
               lambda: _checked_rank("Kronecker", Mono.of(width=1)), raises=ValueError)

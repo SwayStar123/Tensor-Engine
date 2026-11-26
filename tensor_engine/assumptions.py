@@ -1301,8 +1301,10 @@ def subgaussian_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         "sub-Gaussian at init, not bounded (`primitives.base.entry_tail`, derived in Python, not formalised in Lean): "
         "its psi2 norm is O(1) at every size, so E e^(lambda x) <= e^(lambda^2 v / 2) at each fixed |lambda| >= 2 with "
         "one v = O(1) at every size N >= 1, as the Lean links require. The induction over the producers: a random "
-        "linear map or gain of a bounded input (a linear map's input independent of its weights, so not a tied one, "
-        "and Gaussian given it with variance at most M^2 times the output's squared scale), sums of such "
+        "linear map or gain of a bounded input, or a linear map of a normalised one (a per-position RMS / layer / l2 "
+        "norm with a constant gain, over dims the map sums: its mean square is at most the gain's square), its input "
+        "independent of its weights, so not a tied one, and Gaussian given it with variance at most M^2 times the "
+        "output's squared scale; sums of such "
         "terms with bounded or sub-Gaussian ones, products with a bounded factor, sums over a "
         "growing count of entries independent along it (Hoeffding) and activations |phi(x)| <= a + b |x|. A join (sum, "
         "product) keeps independence along a dim only for operands with disjoint random sources (random parameters, "
@@ -2177,6 +2179,8 @@ class Assumptions:
     activation_alignment: how the *change* of one activation contracts with another (e.g. dq . k in
         attention), a `Coherence`: ALIGNED (training correlates them, LLN, which is why muP uses 1/d
         attention) or INDEPENDENT (CLT).
+    activation_alignments: per op output, its own `activation_alignment` (`rules.activation_alignment`; e.g. the
+        contractions a first step has not aligned yet, `bounds._unbuilt_alignment`).
     gradient_scale: which gradient scales to report (`GradientScale`). INIT: sums of independent terms
         cancel (CLT), as at init. TRAINING: training correlates the terms of sums such as sum_j g_j v_j or a
         shared parameter's gradient across heads, so they add coherently (LLN), and the update dW
@@ -2275,6 +2279,8 @@ class Assumptions:
         default=(), metadata={"names": "param", "fallback": "update_alignment"})
     propagation: Propagation | None = field(default=None, metadata={"nested": Propagation})
     activation_alignment: Coherence = field(default=Coherence.ALIGNED, metadata=UNNAMED)
+    activation_alignments: tuple[tuple[str, Coherence], ...] = field(
+        default=(), metadata={"names": "tensor", "fallback": "activation_alignment"})
     gradient_scale: GradientScale = field(default=GradientScale.TRAINING, metadata=UNNAMED)
     value_independence: Beta = field(default=Beta("1"), metadata=UNNAMED)
     depth_coherence: Coherence | Beta = field(default=Coherence.ALIGNED, metadata=UNNAMED)
@@ -2304,6 +2310,8 @@ class Assumptions:
         if self.propagation is not None and not isinstance(self.propagation, Propagation):
             raise ValueError(f"propagation must be a Propagation or None, not {self.propagation!r}")
         put("activation_alignment", _parse(self.activation_alignment, Coherence, False, "activation_alignment"))
+        put("activation_alignments", tuple((name, _parse(how, Coherence, False, f"activation_alignment of {name}"))
+                                           for name, how in self.activation_alignments))
         put("gradient_scale", _parse(self.gradient_scale, GradientScale, False, "gradient_scale"))
         put("capture_joint_law", _parse(self.capture_joint_law, JointLaw, False, "capture_joint_law"))
         try:
