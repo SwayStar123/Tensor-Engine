@@ -1280,6 +1280,10 @@
   "fast": 76.2,
   "slow": 91.2
  },
+ "tests/test_plants.py": {
+  "fast": 270.9,
+  "slow": 156.6
+ },
  "tests/test_position_means.py": {
   "fast": 41.2
  },

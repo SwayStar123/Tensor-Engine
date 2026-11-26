@@ -876,8 +876,6 @@ class LimitModel:
 
     def _run(self, op: Op, values: dict, layer: int, block: str | None) -> None:
         primitive = of(op)
-        if not primitive.executed:
-            raise LimitRefusal(f"op kind {op.kind!r} is not executed (its primitive has no `run`)")
         xs = [values[self._key(t, layer, block)] for t in op.inputs]
         for tensor, node in zip(op.inputs, xs):
             if tensor.physical_layout is not None:

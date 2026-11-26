@@ -112,14 +112,17 @@ def test_a_structural_zero_refutes_without_assuming_exact_cancellation():
     assert "invariant" not in found.failures["b_qkv"] and "assumes" not in found.failures["b_qkv"]
 
 
+def claims_one_dead(live, key):
+    """Liveness claiming a coordinate of a live W_in hidden unit (the last) dead; unit 0's row is zero."""
+    dead = torch.zeros_like(live.params[key])
+    dead.view(-1)[-1] = key.startswith("W_in")
+    return dead
+
+
 def test_a_proof_the_seeds_contradict_raises(monkeypatch):
     """A coordinate liveness claims dead but a seed witnesses nonzero is a bug in one of the two, never a reading."""
     from tensor_engine.liveness import Liveness
 
-    def claims_one_dead(live, key):     # a coordinate of a live hidden unit (the last); unit 0's row is zero
-        dead = torch.zeros_like(live.params[key])
-        dead.view(-1)[-1] = key.startswith("W_in")
-        return dead
     monkeypatch.setattr(Liveness, "proved", claims_one_dead)
     with pytest.raises(AssertionError, match="W_in: the seeds witness nonzero coordinates liveness proves dead"):
         dense_gradient_support(_shipped(_dense_mlp(), MLP, edit=_zero_hidden_unit), seeds=SEEDS)
