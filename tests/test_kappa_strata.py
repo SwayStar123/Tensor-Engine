@@ -168,6 +168,7 @@ def test_the_pseudo_rows_rounding_bounds_their_shift_and_can_exceed_every_rows_o
     for _ in range(200):
         shifted = [x + d * torch.randint(0, 2, x.shape, generator=gen) * 2 - d for x, d in zip(rows, delta)]
         assert ((strata.pseudo(shifted, labels, weight)[0] - found).abs() <= bound * (1 + 1e-12)).all()
+    assert bound[0].min().item() > 1e-3        # replica 0 reads its two stratum-7 positions at 0.6 R each
     assert bound[0].min().item() > 1e-3        # replica 0 reads its two stratum-7 positions at 0.3 R each
 
 
