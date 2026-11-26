@@ -1,0 +1,25 @@
+373f82e83189420d71d76aca007c98347971f8d0
+Thu Nov 26 14:14:45 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [6 items]
+
+......                                                                   [100%]
+lean skips: 0
+============================= slowest 15 durations =============================
+346.14s call     tests/test_tp_kappa_conformance.py::test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first_step
+243.81s call     tests/test_tp_kappa_conformance.py::test_the_limit_kappa_bounds_the_executed_one_at_width_16[adam]
+144.82s call     tests/test_tp_kappa_conformance.py::test_a_planted_lr_factor_scales_kappa_and_fails_the_conformance
+138.62s call     tests/test_tp_kappa_conformance.py::test_the_limit_kappa_bounds_the_executed_one_at_width_16[sgd]
+90.56s call     tests/test_tp_kappa_conformance.py::test_a_layer_norm_after_a_nonzero_mean_activation_matches_the_executed_first_step[adam]
+59.99s call     tests/test_tp_kappa_conformance.py::test_a_layer_norm_after_a_nonzero_mean_activation_matches_the_executed_first_step[sgd]
+
+(9 durations < 0.005s hidden.  Use -vv to show these durations.)
+======================== 6 passed in 603.10s (0:10:03) =========================
+EXIT=0
+Thu Nov 26 14:24:52 UTC 2026
