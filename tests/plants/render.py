@@ -114,7 +114,8 @@ def _generated(optimizer=ADAM, training=None, **change):
     traced, d, rules = _marked()
     if optimizer is not ADAM or training is not None:
         rules = parameterize(derive_for(traced.graph, optimizer), optimizer, training=training)
-    call = {"factors": d.factors, "premises": coefficient_premises(d), "numeric_scales": d.numeric_scales} | change
+    call = {"factors": d.factors, "premises": coefficient_premises(d), "numeric_scales": d.numeric_scales,
+            "derivation": d} | change
     return generate(traced, MarkerGPT(32, n_layer=1, tied=True), rules, {"width": 32}, 1e-3, 1e-8,
                     base_betas=(0.9, 0.99), reference=traced.bases, **call)
 
@@ -143,7 +144,8 @@ def _alias_generated(factor_premises: tuple = ()):
     premises = coefficient_premises(d)
     premises["blocks.1.fc.weight"] += factor_premises
     return generate(traced, _AliasMarked(8, 2), rules, {"width": 8, "depth": 2}, 1e-3, 1e-8, factors=d.factors,
-                    premises=premises, numeric_scales=d.numeric_scales, base_betas=(0.9, 0.99), reference=traced.bases)
+                    premises=premises, numeric_scales=d.numeric_scales, base_betas=(0.9, 0.99), reference=traced.bases,
+                    derivation=d)
 
 
 GENERATE_FAULTS = (
@@ -156,6 +158,7 @@ GENERATE_FAULTS = (
     (lambda: _generated(premises=coefficient_premises(_marked()[1]) | {"wte.weight": (DECAY_EQUILIBRIUM,)}),
      ValueError),
     (lambda: _generated(numeric_scales={("logits", "scale"): (Mono(), "planted")}), ValueError),
+    (lambda: _generated(derivation=None), ValueError),
 )
 
 

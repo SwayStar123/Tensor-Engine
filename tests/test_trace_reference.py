@@ -144,12 +144,12 @@ def test_unit_factors_check_each_rule_coefficient_beside_a_factor_of_its_name():
 
 def test_derived_factors_move_from_the_traced_build(monkeypatch):
     monkeypatch.setattr(frontend, "_MULTIPLIERS", {})
-    traced, _ = _traced(**A)
+    traced, d = _traced(**A)
     apart = {"merged": mono_max([Mono.of(outer=1), Mono.of(inner=1)]), "split_out": ONE}
-    traced.set_multipliers(apart, {"outer": 32, "inner": 32})
+    traced.set_multipliers(apart, {"outer": 32, "inner": 32}, d)
     assert frontend._MULTIPLIERS["merged"] == pytest.approx(2)
     with pytest.raises(OpenBranchConstants, match="merged"):
-        traced.set_multipliers(apart, B)
+        traced.set_multipliers(apart, B, d)
 
 
 def test_generate_renders_groups_from_a_reference_off_the_trace():
@@ -159,7 +159,7 @@ def test_generate_renders_groups_from_a_reference_off_the_trace():
     rules = parameterize(d, ADAM)
     code = generate(traced, Hourglass(64, 64), rules, {"width": 64}, 3e-3, 1e-8, reference={"width": 32},
                     premises=coefficient_premises(d), numeric_scales=d.numeric_scales, base_betas=BETAS,
-                    factors=d.factors)
+                    factors=d.factors, derivation=d)
     assert {g["name"]: g["lr"] for g in code.groups}["W_a.weight"] == pytest.approx(1.5e-3, rel=1e-12)
     init = {name: value for name, _, value in code.init}
     assert rules["W_a.weight"].init_std == Mono.of(width="-1/2")
@@ -171,7 +171,7 @@ def test_generate_renders_reference_relative_groups_and_refuses_what_setup_refus
     rules = parameterize(d, ADAM)
     model = Hourglass(**C)
     common = dict(premises=coefficient_premises(d), numeric_scales=d.numeric_scales, base_betas=BETAS,
-                  factors=d.factors)
+                  factors=d.factors, derivation=d)
     code = generate(traced, model, rules, C, 1.0, 1.0, reference=A, **common)
     assert {g["name"]: g["eps"] for g in code.groups}["merge.weight"] == pytest.approx(1 / 16, rel=1e-12)
     with pytest.raises(OpenBranchConstants, match=r"merge\.weight\.eps"):

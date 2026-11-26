@@ -239,20 +239,15 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     missing = [name for name in traced.free_modules if name in reached.tensors and name not in factors]
     if missing:
         raise ValueError(f"the model has free modules {missing}: pass the derivation's factors")
+    modules = dict(model.named_modules())
+    if unknown := [name for name in factors if name not in markers and name not in modules]:
+        raise ValueError(f"derived factors {unknown} name no module of the model: codegen applies factors to modules")
     if factors:
         if derivation is None:
             raise ValueError("derived factors are checked against the derivation's crossovers: pass derivation=")
         require_factor_branch(derivation, list(factors), ratios, confirmed)
     multipliers = {name: moved(factors[name], ratios, name) for name in markers}
-    modules = dict(model.named_modules())
-    free = {}
-    for name, factor in factors.items():
-        if name in markers:
-            continue
-        if name not in modules:
-            raise ValueError(f"derived factor {name!r} names no module of the model: "
-                             "codegen applies factors to modules")
-        free[name] = moved(factor, ratios, name)
+    free = {name: moved(factor, ratios, name) for name, factor in factors.items() if name not in markers}
 
     groups = [{k: v for k, v in group.items() if k != "params"}
               for group in traced.param_groups(model, rules, scale, base_lr, base_eps,

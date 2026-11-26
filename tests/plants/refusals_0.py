@@ -741,6 +741,14 @@ def _unfactored():
     return traced.apply_multipliers(_TiedHead(64), parameterize(derive(traced.graph), ADAM), SCALE)
 
 
+def _underived():
+    """The tied head's derived multiplier applied with the derivation's factors but not the derivation."""
+    traced = trace(_TiedHead, MLP_INPUTS, (16, 32), {"x": "BF"}, free={"head": ("width",)}, check=False,
+                   objective=CROSS_ENTROPY)
+    d = derive(traced.graph)
+    return traced.apply_multipliers(_TiedHead(64), parameterize(d, ADAM), SCALE, d.factors)
+
+
 def _applied(factors=None, registered=False):
     """``registered``: the multipliers applied once already."""
     traced = _mlp()[0]
@@ -758,12 +766,12 @@ class _Marked(MLP):
 @functools.cache
 def _marked():
     traced = trace(_Marked, MLP_INPUTS, (16, 32), {"x": "BF"}, check=False)
-    return traced, derive(traced.graph).factors
+    return traced, derive(traced.graph)
 
 
 def _set_multipliers(missing: bool):
-    traced, factors = _marked()
-    return traced.set_multipliers({} if missing else factors, SCALE)
+    traced, d = _marked()
+    return traced.set_multipliers({} if missing else d.factors, SCALE, d)
 
 
 class _Apart(dict):
@@ -1123,7 +1131,8 @@ PLANTS = {
     "tensor_engine.frontend:Traced.init_": guards(_init, (), [("bias", True)]),
     "tensor_engine.frontend:Traced.init_plan": guards(_init_plan, ("bias",), [("head",)], raises=FrontendError),
     "tensor_engine.frontend:Traced.apply_multipliers": (
-        *guards(_applied, (), [(None, True), ({"ghost": Mono()},)]), Plant(_unfactored, _applied, raises=ValueError)),
+        *guards(_applied, (), [(None, True), ({"ghost": Mono()},)]), Plant(_unfactored, _applied, raises=ValueError),
+        Plant(_underived, _applied, raises=ValueError)),
     "tensor_engine.frontend:Traced.set_multipliers": guards(_set_multipliers, (False,), [(True,)]),
     "tensor_engine.frontend:Traced.unit_factors": (
         Plant(lambda: _unit_factors(derivation=False), _unit_factors, raises=ValueError),

@@ -14,6 +14,7 @@ from tensor_engine.errors import LimitRefusal
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
 from tensor_engine.liveness import executed, liveness
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.onset import invariances, invariant_reliance
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import floor_bound
@@ -34,7 +35,7 @@ def _normed(gate: bool = False, **norm) -> Graph:
     g = Graph()
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("hidden", width=1), "W_in")
     h = g.gain(h, "gate", ()) if gate else h
-    g.loss(g.linear(g.norm(h, "norm", **norm), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.norm(h, "norm", **norm), g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -94,10 +95,10 @@ def test_the_exchange_refuses_a_rescaling_through_a_floored_norm(eps, monkeypatc
 
 
 @pytest.mark.parametrize("floor", FLOORS)
-def test_a_gate_before_a_floored_norm_is_dead_by_a_statement_not_a_proof(floor):
-    """The gate's gradient is the radial share of the norm input's: zero at eps 0 (proved dead), rho-sized under a
-    floor: read as zero under `NORM_EPS_NEGLIGIBLE` only (unstepped stating it, never `Liveness.proved`), and
-    not projected out of the gauge analysis as exactly ignored."""
+def test_a_gate_before_a_floored_norm_is_unstepped_by_a_statement_and_live_to_liveness(floor):
+    """The gate's gradient is the radial share of the norm input's: zero at eps 0 (dead), rho-sized under a floor: read
+    as zero under `NORM_EPS_NEGLIGIBLE` only (unstepped stating it; `liveness` reads exact invariances only, so live),
+    and not projected out of the gauge analysis as exactly ignored."""
     for norm, exact in ((dict(eps=0.0), True), (FLOORS[floor], False)):
         graph = _normed(gate=True, **norm)
         rests = () if exact else (NORM_EPS_NEGLIGIBLE,)
@@ -105,8 +106,7 @@ def test_a_gate_before_a_floored_norm_is_dead_by_a_statement_not_a_proof(floor):
         assert derive_for(graph, ADAM).unstepped == {"gate": (LOSS_INVARIANT_PARAMETER, *rests)}
         model, inputs = executed(graph, {name: dim.base_size or 8 for name, dim in graph.dims.items()})
         live = liveness(model, inputs=inputs)
-        assert not live.params["gate__0"].any() and live.relies["gate__0"] == rests
-        assert bool(live.proved("gate__0").all()) is exact
+        assert bool(live.params["gate__0"].any()) is not exact
         names, constraints, _, _ = rescaling._sweep(graph, ADAM)
         assert ("gate" in rescaling._projected(graph, names, constraints, ())[1]) is exact
 
@@ -118,7 +118,7 @@ def _floor_bound_gate() -> Graph:
     h = g.linear(g.input("x", g.dim("in", base_size=MLP["in"])), g.dim("hidden", base_size=MLP["hidden"], width=1),
                  "W_in")
     h = g.gain(g.scale(h, ONE, "scaled", base_factor=1e-4), "gate", ())
-    g.loss(g.linear(g.norm(h, "norm", eps=1e-6), g.dim("out", base_size=MLP["out"]), "W_out"))
+    g.loss(g.linear(g.norm(h, "norm", eps=1e-6), g.dim("out", base_size=MLP["out"]), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -212,7 +212,7 @@ def test_a_self_read_unit_key_is_exactly_unit_only_without_a_floor(eps):
     h = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_x"), "h")
     k = g.norm(g.linear(h, (dk,), "W_k"), "k", gain=False, over=(dk,), kind="l2", eps=eps)
     o = g.delta_rule(k, k, g.linear(h, (dv,), "W_v"), None, None, "o")
-    g.loss(g.linear(o, g.dim("out"), "W_out"))
+    g.loss(g.linear(o, g.dim("out"), "W_out"), CROSS_ENTROPY)
     (issue,) = [i for i in of(o.producer).issues(o.producer, resolve_assumptions(g, Assumptions()))
                 if "as its query with no write strength" in i]
     assert ("theta = ||k||^2 = 1, so" in issue and "gradient is zero" in issue) is (eps == 0)
