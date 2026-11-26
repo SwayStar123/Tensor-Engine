@@ -464,15 +464,21 @@ def _half_power_off(rules):
 
 def test_the_referee_fires_on_planted_controls_and_not_on_the_null(monkeypatch):
     """Its detectors can fire: a zoo MLP passes under Adam, and misses with a hidden weight's init half a power off,
-    or with an optimizer step that moves nothing (its first changes exactly zero)."""
+    or with an optimizer step that moves nothing (its updates' zero displacement, a deterministic finding)."""
     case = null.FAMILIES["mlp"][0](16, 32, 10)
     traced = trace(case.build, case.example, None, case.layouts, axes=case.axes)
     assert run.optimizer_outcome(case, traced, "adam")["kind"] == "pass"
     planted = run.optimizer_outcome(case, traced, "adam", edit=_half_power_off)
     assert planted["kind"] == "miss" and planted["signature"] == "miss:forward:linear:width:+0.5", planted
-    monkeypatch.setattr(EngineOptimizer, "step", lambda self: None)
+    real = EngineOptimizer.step
+
+    def still(self):        # the step runs (its eps statistics recorded) at lr 0: nothing moves
+        for group in self.param_groups:
+            group["lr"] = 0.0
+        return real(self)
+    monkeypatch.setattr(EngineOptimizer, "step", still)
     still = run.optimizer_outcome(case, traced, "adam")
-    assert still["kind"] == "miss" and still["signature"] == "zero_row:step:linear:width", still
+    assert still["kind"] == "miss" and still["signature"] == "miss:update:bias:width:deterministic", still
 
 
 def test_each_optimizer_measures_its_own_looks_though_its_pilot_slopes_equal_anothers(monkeypatch):
