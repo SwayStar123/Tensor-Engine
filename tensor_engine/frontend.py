@@ -1455,8 +1455,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
             if not records:
                 raise
             raise FrontendError(f"{label} cannot be run on the example: {error}\n`trace` calls build(width) positionally "
-                                "(build(**axes) with keywords when `axes=` is given), so the builder's first parameter "
-                                "is the scaled width, and the example must fit every build") from error
+                                "(build(**axes) with keywords when `axes=` is given): if the builder's first parameter "
+                                "is not the scaled width, or the example does not fit every build, fix that") from error
     # where a deeper build's blocks carry the stream: in its trace as `Traced.check_forward` reads a target's, and in
     # the canonical graph the builder reads and the module measurements execute
     traced_carried, carried, traced_links = {}, {}, {}
