@@ -20,7 +20,7 @@ from unittest import mock
 import numpy as np
 from scipy import stats
 
-from experiments import verdicts
+from experiments import lr_power, verdicts
 from experiments.fuzz import clocks, controls, gate, mutants, run, understate
 from experiments.fuzz.graphs import OPTIMIZERS, build, random_recipe
 from experiments.fuzz.optimum import Slope
@@ -29,10 +29,12 @@ from experiments.release import analyze, collect, coord, preprocess, sweep
 from experiments.release.train import NO_EDITS, next_logged
 from tensor_engine import primitives
 from tensor_engine.bounds import LOWER, UPPER
+from tensor_engine.coverage import Cell
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.validate import ERROR_RATE, Check, _decides
+from tensor_engine.verification import Outcome
 from tests.plants import Plant
 from tests.release_coord import MIXES, NOISE, _coord_args, _fit_on, _gram_mix, _mix_reaches, _ratios
 from tests.test_fuzz_clocks import _rate
@@ -818,6 +820,9 @@ PLANTS = {
         Plant(lambda: _floored(1e-6), lambda: _floored(1e-6, "param"))),
     "experiments.fuzz.gate:fires": Plant(lambda: gate.fires(gate.CALIBRATED, quantities(0.5)),
                                          lambda: gate.fires(gate.CALIBRATED, quantities(0.0))),
+    "experiments.lr_power:excluded_reason": Plant(
+        lambda: lr_power.excluded_reason(Cell(Outcome.UNDERPOWERED, "W: too noisy"), "W"),
+        lambda: lr_power.excluded_reason(Cell(Outcome.FAILED, "W: off by width^1/2"), "W")),
     "experiments.fuzz.mutants:recover": (
         Plant(lambda: _recover(mutants.HALF), lambda: _recover(Fraction(0)), slow=True),
         Plant(_recover_unmeasured, lambda: _recover(Fraction(0)), raises=RuntimeError)),

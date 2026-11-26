@@ -4,6 +4,7 @@ the Lean rule export."""
 from __future__ import annotations
 
 import copy
+import math
 import sys
 from dataclasses import replace
 from fractions import Fraction
@@ -42,6 +43,7 @@ from tensor_engine.step_constants import (Coupling, Stat, StepContext, StepRule,
 from tensor_engine.step_correlation import decay_correlation_factor
 from tensor_engine.symbolic_betas import Gaps, NotEvaluated, NotRational, VanishingLead, ZeroGap, _pow, lead
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn
+from tensor_engine import torch_optim
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer, update_config
 from tensor_engine.use_kernels import Uses, _variance
 from tests.plants import Plant, calls, guards
@@ -306,6 +308,14 @@ def _update_config(optimizer):
     return update_config(optimizer, param, geometry)
 
 
+def _polar(m: torch.Tensor, steps: int | None = None) -> torch.Tensor:
+    """`torch_optim._polar` of ``m``; ``steps``: Newton-Schulz run that many steps, not its convergence bound."""
+    with mock.patch.object(torch_optim, "math", SimpleNamespace(
+            ceil=lambda bound: math.ceil(bound) if steps is None else steps - 8, log=math.log, sqrt=math.sqrt)):
+        return torch_optim._polar(m)
+
+
+GAUSSIAN = torch.randn(3, 4, generator=torch.Generator().manual_seed(0))
 SHAMPOO_BLOCKS = Chain(Kronecker(block=4))      # blocked Shampoo: no torch execution
 TANGENT = {"step": "tangent", "sphere": True}
 
@@ -332,6 +342,9 @@ TORCH_OPTIM = {
     "tensor_engine.torch_optim:EngineOptimizer._project_stiefel": guards(
         lambda w: _optimizer(transform=MUON.transform, weight=w, sphere=True, constraint="stiefel"), (None,),
         [(torch.zeros(3, 4),)], UnsupportedMeasurementError),
+    "tensor_engine.torch_optim:_polar": guards(_polar, (GAUSSIAN,), [
+        (torch.full((3, 4), math.nan),), (torch.zeros(3, 4),), (torch.ones(3, 4),), (GAUSSIAN, 1)],
+        UnsupportedMeasurementError),
     "tensor_engine.torch_optim:EngineOptimizer.step": guards(lambda kw: _stepped(**kw), (
         {"transform": SGD.transform},), [({"transform": SGD.transform, "sparse": True},),
         ({"transform": SGD.transform, "step": "raw", "constraint": "spectral_ball", "weight_decay": 10.0},)],
