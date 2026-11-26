@@ -1,0 +1,126 @@
+373f82e83189420d71d76aca007c98347971f8d0
+Thu Nov 26 14:14:51 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [1850 items]
+
+........................................................................ [  3%]
+........................................................................ [  7%]
+........................................................................ [ 11%]
+........................................................................ [ 15%]
+........................................................................ [ 19%]
+...................................xx................................... [ 23%]
+........................................................................ [ 27%]
+........................................................................ [ 31%]
+......................................F................................. [ 35%]
+........................................................................ [ 38%]
+........................................................................ [ 42%]
+........................................................................ [ 46%]
+........................................................................ [ 50%]
+........................................................................ [ 54%]
+........................................................................ [ 58%]
+...................................................................x.... [ 62%]
+........................................................................ [ 66%]
+........................................................................ [ 70%]
+........................................................................ [ 73%]
+........................................................................ [ 77%]
+........................................................................ [ 81%]
+........................................................................ [ 85%]
+........................................................................ [ 89%]
+........................................................................ [ 93%]
+........................................................................ [ 97%]
+..................................................                       [100%]
+=================================== FAILURES ===================================
+______________ test_allowlist_only_shrinks_against_the_merge_base ______________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_allowlist_only_shrinks_against_the_merge_base():
+        merge = git("merge-base", "HEAD", "origin/master")
+        assert merge.returncode == 0, f"no merge base with origin/master: run `git fetch origin master` ({merge.stderr})"
+        base = merge.stdout.strip()
+        listed = git("ls-tree", "--name-only", base, "--", ALLOWLIST)
+        assert listed.returncode == 0, f"cannot read the merge base {base}: fetch it ({listed.stderr})"
+        if not listed.stdout.strip():
+            return                  # the change introducing the allowlist: nothing to shrink against
+        shown = git("show", f"{base}:{ALLOWLIST}")
+        assert shown.returncode == 0, f"cannot read {ALLOWLIST} at {base}: {shown.stderr}"
+        namespace: dict = {}
+        exec(compile(shown.stdout, f"{base}:{ALLOWLIST}", "exec"), namespace)
+        grown = sorted(f"{title} {k}: {n} here, {before[k]} at the base"
+                       for title, sites in (("BENIGN", BENIGN), ("DEFECTS", DEFECTS))
+                       for before in [counts(namespace[title])] for k, n in counts(sites).items() if n > before[k])
+>       assert not grown, "allowlist entries absent from (or above) the merge base's tuple; fix the code instead:\n" + \
+            "\n".join(grown)
+E       AssertionError: allowlist entries absent from (or above) the merge base's tuple; fix the code instead:
+E         BENIGN ('numeric-in-derivation', 'tensor_engine/validate.py', 'measure', 'mean_loss(graph, logits, targets, batch, shape.ratios).backward'): 2 here, 0 at the base
+E         DEFECTS ('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.layer_spread', 'return None'): 1 here, 0 at the base
+E       assert not ["BENIGN ('numeric-in-derivation', 'tensor_engine/validate.py', 'measure', 'mean_loss(graph, logits, targets, batch, s...('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.layer_spread', 'return None'): 1 here, 0 at the base"]
+
+tests/test_code_check.py:690: AssertionError
+=============================== warnings summary ===============================
+tests/test_propagation.py::test_a_gradient_through_a_fixed_size_tensor_builds_nothing_through_the_weight[sgd]
+tests/test_claims_blocks.py::test_tp_limit_with_expansion_matches_finite_width[sgd-0.5]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_liveness.py::test_demand_matches_autograd[0-conv1d_same_even_dilated]
+  /home/user/Tensor-Engine/tensor_engine/torch_ops.py:112: UserWarning: Using padding='same' with even kernel lengths and odd dilation may require a zero-padded copy of the input be created (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/Convolution.cpp:1104.)
+    return convolve(x, weight, stride=stride, padding=padding, dilation=dilation, groups=groups) * factor
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[False]
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  /usr/local/lib/python3.13/site-packages/torch/fx/interpreter.py:377: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+    return target(*args, **kwargs)
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[False]
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  /home/user/Tensor-Engine/tensor_engine/frontend.py:2243: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+    result = func(*args, **kwargs)
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  /usr/local/lib/python3.13/site-packages/torch/_dynamo/utils.py:4415: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+    return node.target(*args, **kwargs)  # type: ignore[operator]
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  <eval_with_key>.21:20: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  <eval_with_key>.26:20: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  <eval_with_key>.31:20: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+
+tests/test_claims_schedules.py::test_weight_decay_equilibrium_premise_fails_at_a_readouts_first_step
+  /home/user/Tensor-Engine/tests/test_claims_schedules.py:282: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    assert float((w * (-lr * g)).sum()) == pytest.approx(lr * q)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 15 durations =============================
+128.65s setup    tests/test_release_stage1_coord.py::test_coord_judges_the_rows_in_one_family_with_the_conformance_checks
+97.87s call     tests/test_claims_trained_attention.py::test_cross_term_second_moment[4-2]
+96.22s call     tests/test_claims_trained_attention.py::test_cross_term_second_moment[2-2]
+71.67s call     tests/test_code_check.py::test_repository_has_no_violation_beyond_the_allowlist_and_no_stale_entry
+53.91s call     tests/test_code_check.py::test_read_log_exceptions_match_builder_code_once_the_read_log_exists
+30.06s call     tests/test_propagation.py::test_a_search_budget_refuses_a_built_sweep_alike_cold_memo_warm_and_with_no_memo[two_stage_stack]
+29.12s call     tests/test_liveness.py::test_a_key_bias_stays_frozen_through_ops_that_keep_a_key_constant_shift[muon]
+27.41s call     tests/test_liveness.py::test_a_key_bias_stays_frozen_through_ops_that_keep_a_key_constant_shift[adam]
+26.26s call     tests/test_liveness.py::test_a_key_bias_stays_frozen_through_ops_that_keep_a_key_constant_shift[sgd]
+25.76s call     tests/test_fuzz_controls.py::test_detection_is_a_confirmed_group_the_plant_adds_on_a_seed_screened_unplanted
+18.54s call     tests/test_liveness.py::test_a_scale_passes_a_position_shift_only_where_its_table_is_the_same_at_every_position[adam]
+18.45s call     tests/test_claims_adam_batch.py::test_cancelling_batch_has_a_limit
+17.08s call     tests/test_claims_adam_batch.py::test_relu_batch_outputs_concentrate
+16.41s call     tests/test_propagation.py::test_every_start_reaches_the_same_fixed_point[opt1-<lambda>2]
+15.75s call     tests/test_liveness.py::test_a_scale_passes_a_position_shift_only_where_its_table_is_the_same_at_every_position[sgd]
+=========================== short test summary info ============================
+FAILED tests/test_code_check.py::test_allowlist_only_shrinks_against_the_merge_base
+====== 1 failed, 1846 passed, 3 xfailed, 12 warnings in 470.95s (0:07:50) ======
+EXIT=1
+Thu Nov 26 14:23:20 UTC 2026
