@@ -1235,9 +1235,12 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
     grads, gradient_regimes = gradient_reading(d, gradient_scale)
     derived, d = d, held_reading(d)
-    short = {} if executed.first_step is None else first_step_shortfalls(
+    first = executed.first_step
+    # only a step growing with its gradient can fall short (`first_step_shortfalls`): no init reading otherwise
+    short = {} if first is None or not any(first.sized_by_peak(r.param, r.geometry) for r in derived.params.values()
+                                           if r.mu is not None) else first_step_shortfalls(
         derived, grads if GradientScale(gradient_scale) is GradientScale.INIT else gradient_reading(derived, "init")[0],
-        axis, executed.first_step)
+        axis, first)
     x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)
     ray = {axis: Fraction(1)}
