@@ -1034,6 +1034,10 @@ class Traced:
         they were tuned at: each group gets base x F(scale) / F(reference) (`exponents.moved`). Without ``optimizer``
         the groups suit the matching torch optimizer only where every `Rule.plain_step` holds (not Muon's)."""
         built, at = self._check_built_at(model, scale, frozenset())
+        absent = sorted(set(scale) - set(reference))
+        if absent:
+            raise ValueError(f"missing scaling axis {absent[0]!r} in reference: add it (the value the base values were "
+                             f"tuned at); reference names every axis of scale, {sorted(scale)}")
         tuned = self.ratios(reference, set())
         ratios = {axis: at[axis] / tuned[axis] for axis in at.keys() & tuned.keys()}
         member_shapes = {name: tuple(built[name][dim.name] for dim in dims)
@@ -1384,6 +1388,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     if bad is not None:
         raise ValueError(f"axis {bad!r}: pass two sizes (low, high), e.g. (32, 64), not {pairs[bad]!r}; the third "
                          "build is derived")
+    if axes is None and widths[0] == widths[1]:
+        raise FrontendError(f"axis 'width': two distinct widths needed, got {tuple(widths)}")
     if objective is not None and not isinstance(objective, Objective):
         raise TypeError(f"objective must be an Objective, e.g. tensor_engine.MSE or CROSS_ENTROPY, not {objective!r}")
     if axes is None:
@@ -1439,8 +1445,18 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     traced_targets = tuple(node.target for node in gms[0].graph.nodes)
     namespace = gms[0].graph._graph_namespace
     traced_names = (frozenset(namespace._used_names), dict(namespace._base_count))
-    records = [_canonical(gm, m, inputs) for gm, m, inputs in zip(gms, models, examples)]
-    exact_records = [_exact_record(gm, inputs) for gm, inputs in zip(gms, examples)]
+    labels = ["the base build", *(f"the {a}={v[1]} build" for a, v in axes.items()), *thirds]
+    records, exact_records = [], []
+    for label, gm, m, inputs in zip(labels, gms, models, examples):
+        try:
+            records.append(_canonical(gm, m, inputs))
+            exact_records.append(_exact_record(gm, inputs))
+        except FrontendError as error:
+            if not records:
+                raise
+            raise FrontendError(f"{label} cannot be run on the example: {error}\n`trace` calls build(width) positionally "
+                                "(build(**axes) with keywords when `axes=` is given), so the builder's first parameter "
+                                "is the scaled width, and the example must fit every build") from error
     # where a deeper build's blocks carry the stream: in its trace as `Traced.check_forward` reads a target's, and in
     # the canonical graph the builder reads and the module measurements execute
     traced_carried, carried, traced_links = {}, {}, {}

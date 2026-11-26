@@ -680,6 +680,15 @@ def _mlp():
     return traced, parameterize(derive(traced.graph), ADAM)
 
 
+def _stack_groups(reference):
+    """`Traced.param_groups` of the depth stack at its traced scale, tuned at ``reference``."""
+    traced = _batch_norm_stack()
+    scale = {"width": 16, "depth": 1}
+    rules = parameterize(derive(traced.graph), ADAM)
+    return traced.param_groups(BatchNormStack(**scale), rules, scale, 1e-3, 1e-8, reference=reference,
+                               base_betas=DEFAULT_BETAS)
+
+
 def _built_sizes(stored=None, shape=(32, 32)):
     """`Traced._built_sizes` of fc2's weight at twice its width, its traced storage replaced by ``stored``."""
     traced = _mlp()[0]
@@ -1041,7 +1050,12 @@ PLANTS = {
         Plant(_deeper_at_base_ratios, _batch_norm_stack, raises=FrontendError),
         *guards(lambda widths=(16, 32), axes=None, objective=None: trace(
             MLP, MLP_INPUTS, widths, {"x": "BF"}, axes=axes, objective=objective, check=False), (), [
-            ((16, 32), {"width": (16, 32)}), ((16,),), ((16, 32), None, "mse")], raises=(TypeError, ValueError, TypeError))),
+            ((16, 32), {"width": (16, 32)}), ((16,),), ((16, 32), None, "mse"), ((16, 16),)],
+            raises=(TypeError, ValueError, TypeError, FrontendError)),
+        Plant(lambda: trace(lambda d_in: MLP(8, d_in), MLP_INPUTS, (32, 64), {"x": "BF"}, check=False),
+              lambda: trace(MLP, MLP_INPUTS, (16, 32), {"x": "BF"}, check=False), raises=FrontendError)),
+    "tensor_engine.frontend:Traced.param_groups": guards(_stack_groups, ({"width": 16, "depth": 1},),
+                                                         [({"width": 16},)]),
     "tensor_engine.frontend:_rotary_candidates": _faults(
         (lambda: _built(lambda width: _Rotary(width, tables=(torch.cos, lambda e: torch.sin(2 * e)))),),
         lambda: _built(_Rotary)),
