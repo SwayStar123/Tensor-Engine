@@ -1672,6 +1672,6 @@ def test_a_constant_growing_matrix_or_readout_is_refused_not_read_as_gaussian(co
     g.init_laws[constant] = "const"
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.act(g.linear(g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh"), n, "W_h"), "tanh")
-    g.loss(g.linear(h, d_out, "W_out"))
+    g.loss(g.linear(h, d_out, "W_out"), CROSS_ENTROPY)
     found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **PROBE, replicas=2, virtual=4, groups={"W_in"})["W_in"]
     assert constant in found.reason and "zero-mean draw" in found.reason, found

@@ -128,7 +128,7 @@ def _normed_lookup() -> Graph:
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     e = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "embed_norm", gain=False, eps=0.0)
-    g.loss(readout(g, g.act(e, "tanh", name="h"), g.dim("classes"), "unembed"))
+    g.loss(readout(g, g.act(e, "tanh", name="h"), g.dim("classes"), "unembed"), CROSS_ENTROPY)
     return g
 
 
