@@ -9,6 +9,9 @@ from tensor_engine import Mono
 from tensor_engine.validate import n_tests
 from tests.release_coord import _CHECKS, _derivation, _row, _run_coord
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_coord_compares_every_arm_with_its_own_derived_exponents"})
+
 # at 3 seeds the μP and engine rows' slope checks need up to 4 (`Check.seeds_needed`, design 1 × 32); 5 power them all
 COORD_RUN_SEEDS = 5
 COORD_RUN_WIDTHS = (128, 256, 512, 1024)    # a tied row's path mix to second order (`coord.law_drops`)

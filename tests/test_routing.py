@@ -80,6 +80,19 @@ from tests.patching import patch_claim
 from tests.rulecheck_differential_shared import _Context, route_graph
 from tests.cached import cache, copied
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_granularity_conformance",
+    "test_granularity_conformance_member_input",
+    "test_granularity_conformance_muon",
+    "test_muon_router_change_exceeds_its_rises",
+    "test_moe_block_derives_and_states_its_assumptions[hyperp]",
+    "test_moe_block_derives_and_states_its_assumptions[muon]",
+    "test_routed_change_conforms_past_its_finite_size_factors",
+    "test_routed_weights_factor",
+    "test_router_dependent_weights_follow_the_routed_count_exponent",
+})
+
 F_ = Fraction
 
 

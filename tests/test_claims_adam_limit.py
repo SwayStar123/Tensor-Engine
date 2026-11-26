@@ -34,6 +34,9 @@ from .adam_programs import BETAS, D, ETA, EPS0, SingleInputMlp, adam_hist, check
 from .adam_programs import T  # noqa: F401  (tests/test_claims_stable_degree.py imports it from here)
 from .tp_helpers import _limit_m
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_adam_t_steps_limit"})
+
 PROGRAM = SingleInputMlp("tanh")
 _prog, _run_exec, _steps = PROGRAM.prog, PROGRAM.run_exec, PROGRAM.steps   # (tests/test_claims_stable_degree.py)
 

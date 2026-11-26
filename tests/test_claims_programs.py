@@ -60,6 +60,16 @@ from .cached import cache
 from .quadrature import normal_nodes
 from .tp_helpers import _chol_rec_c, _cls_g, _limit_m, _limit_m_xi, _moment, _opp_g, _tsteps_layout
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_degenerate_general_programs_numeric",
+    "test_master_theorem_reuse_numeric",
+    "test_mlp_sgd_step_limit_numeric",
+    "test_mlp_sgd_step_zero_loss_derivative_numeric",
+    "test_transpose_master_theorem_and_gia_numeric",
+    "test_two_input_mlp_kernel_numeric",
+})
+
 D = torch.float64
 RHO = 0.6
 S = math.sqrt(1 - RHO ** 2)

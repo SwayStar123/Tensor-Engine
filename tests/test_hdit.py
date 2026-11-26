@@ -14,6 +14,17 @@ from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.models import hdit_graph
 from tests.cached import copied
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_couplings_only_where_a_quantity_feeds_several_stacks",
+    "test_each_stack_derives_its_own_branch_scale",
+    "test_hdit_depth_from_code_gives_each_stack_its_own_axis",
+    "test_hdit_stacks_found_by_building_two_depths",
+    "test_hdit_traces_and_gets_consistent_width_rules",
+    "test_independent_level_widths_derive_cross_level_rules",
+    "test_shared_conditioning_couples_stack_depths",
+})
+
 n = lambda p: Mono.of(width=p)  # noqa: E731
 DEPTHS = ("depth_outer", "depth_mid")
 IMAGE = 16

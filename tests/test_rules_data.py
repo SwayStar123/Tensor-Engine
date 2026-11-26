@@ -30,6 +30,13 @@ from .cached import cache
 from .patching import patch_depth_coherence
 from tensor_engine.model_zoo.torch_models import GPT, MLP
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_a_derivation_note_does_not_block_provenance",
+    "test_coupled_envelope_round_trip",
+    "test_declared_sinkhorn_iteration_growth_is_ablated_to_the_fixed_count",
+})
+
 
 def _hand_graph(hidden=True):
     graph = Graph()

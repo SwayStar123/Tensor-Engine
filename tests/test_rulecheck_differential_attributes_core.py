@@ -18,3 +18,11 @@ from tests.rulecheck_differential_shared import (
     test_shared_copies_share_a_graph_until_a_copied_object_changes,
     test_corpus_with_shared_copies_equals_the_corpus_with_a_fresh_deepcopy_per_version,
 )
+
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_attribute_corpus_preserves_mutated_query_owners",
+    "test_attribute_discovery_query_paths_cover_corpus_assumptions",
+    "test_every_branch_of_a_modelled_rule_is_exercised",
+    "test_every_rule_set_branch_is_exercised",
+})

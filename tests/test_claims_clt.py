@@ -27,6 +27,13 @@ from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.series import Origin, Series
 from tests.cached import cache
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_layered_clt_variances_match_the_executed_engine_mlp",
+    "test_layered_gram_clt_matches_the_executed_engine_mlp_on_two_inputs",
+    "test_netsor_clt_matches_the_executed_residual_stack",
+})
+
 
 DTYPE = torch.float64
 HALF_ORDER = Fraction(-1, 2)

@@ -29,6 +29,9 @@ from tests import slope_null
 from tests.known_misses import listed
 from tests.slope_null import SEEDS_PER_SET, SETS
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_a_tied_stream_is_read_per_stream_not_by_one_global_flag"})
+
 HALF = Mono.of(depth="-1/2")
 ONE_VECTOR = ("coherent: the writes read as one vector in every block (`Assumptions.depth_tied`: identical writes, or "
               "depth-tied blocks' near-identical ones, stated)")

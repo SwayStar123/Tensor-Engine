@@ -7,6 +7,9 @@ from tensor_engine.solve import DerivationError
 
 from .test_frozen import two_layer
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_pinning_changes_nothing_where_the_derivations_agree"})
+
 n = Mono.of
 
 

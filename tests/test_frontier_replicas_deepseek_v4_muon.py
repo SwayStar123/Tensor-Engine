@@ -7,6 +7,13 @@ from tensor_engine.rules_data import _stated
 from tests import frontier_replicas_shared as shared
 from tests.frontier_replicas_shared import rules, traced
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability",
+    "test_replica_issues_are_exactly_the_known_degenerate_reads",
+    "test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
+})
+
 
 shared.define_tests(globals())
 

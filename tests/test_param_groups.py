@@ -15,6 +15,16 @@ from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.model_zoo.torch_models import GPT, Llama, MLP
 from tests.cached import copied
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_embedding_stored_transposed_keeps_each_token_vector_on_the_sphere",
+    "test_frozen_parameters_get_no_group",
+    "test_per_row_sphere_keeps_each_stream_vector_norm[stacks]",
+    "test_traced_module_trains_with_engine_optimizer_on_the_sphere[hyperp]",
+    "test_traced_module_trains_with_engine_optimizer_on_the_sphere[row_sphere]",
+    "test_weight_decay_rules_reach_the_groups_and_the_engine_optimizer",
+})
+
 MATCHED_SCALE = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))    # the matched horizon
 
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731

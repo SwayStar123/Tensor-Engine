@@ -28,6 +28,11 @@ from tests import test_delta_rule_value as delta
 from tests import test_fused_slices as fused
 from tests.test_tied_head_gauge import TwoReads, V, T
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_every_topological_order_derives_the_same_rules[multi_stream]",  # 11 s
+})
+
 SEEDS = range(6)
 
 

@@ -18,6 +18,15 @@ from experiments.models import deepseek
 from tests import frontier_replicas_shared as shared
 from tests.frontier_replicas_shared import STREAM, registry, rules, traced
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_deepseek_v41_rules_export_the_exposure_the_clocks_use",
+    "test_deepseek_v41_topk_changes_the_exported_exposure_constant",
+    "test_mhc_mixing_only_gradients_are_upper_bounds",
+    "test_replica_issues_are_exactly_the_known_degenerate_reads",
+    "test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
+})
+
 
 shared.define_tests(globals())
 

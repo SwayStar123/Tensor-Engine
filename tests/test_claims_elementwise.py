@@ -35,6 +35,9 @@ from tests.patching import patch_claim
 from tests.rule_quantities import l2_shift as _l2_shift
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, hdit_graph, mlp, transformer
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_logit_scale_step_is_order_one"})
+
 F = Fraction
 ONE = Mono()
 X, Y = Mono.of(width=F(1, 3)), Mono.of(width=F(-1, 4), depth=F(1, 5))

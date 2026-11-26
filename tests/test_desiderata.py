@@ -30,6 +30,9 @@ from tests.patching import patch_depth_coherence
 from tests.test_op_order import equal_depth
 from tools import assumption_reach as reach
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_no_desideratum_is_imposed_through_an_unattained_gradient"})
+
 F = Fraction
 FLOAT32_ROUNDING = 1e-6     # a relative change float32 rounding leaves (eps 1.2e-7, a few roundings)
 SIZES = 0.15        # finite-size allowance on a width slope over 16x (tests/test_conformance.py MLP_SIZES)

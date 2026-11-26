@@ -8,6 +8,9 @@ from experiments.release import advance, analyze, collect, sweep
 from experiments.release.arms import TUNED_ROLES
 from tests.release_fixtures import planted_optimum, planted_result, write_run
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_small_then_medium_ladder_in_one_root_gates_each_variant"})
+
 PARITY_TOKENS = 4096
 
 

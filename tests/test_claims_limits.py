@@ -26,6 +26,12 @@ from tensor_engine.primitives.linear import read_fans
 from tests.patching import patch_claim
 from tests.quadrature import gauss_avg
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_gp_kernel_recursion_numeric",
+    "test_netsor_master_theorem_numeric",
+})
+
 F = Fraction
 
 

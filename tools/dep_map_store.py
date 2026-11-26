@@ -3,7 +3,7 @@
     python tools/dep_map_store.py upload MAP          # a whole map (nightly, on master)
     python tools/dep_map_store.py fetch --out MAP     # the newest stored map HEAD may use (`dep_map.newest`)
 
-Apart from `tools/dep_map.py`, which conftest imports: the bucket's client is no test's dependency.
+Apart from `tools/dep_map.py`, which `tests/merge_train.py` imports: the bucket's client is no test's dependency.
 """
 import argparse
 import gzip

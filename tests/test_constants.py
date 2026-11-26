@@ -20,6 +20,9 @@ from tensor_engine.activations import ACTIVATIONS, resolve
 from tensor_engine.model_zoo.models import deep_transformer
 from tests.cached import cache
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_gaussian_mean_vector_matches_isserlis[covariance3]"})
+
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 

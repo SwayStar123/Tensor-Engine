@@ -27,6 +27,9 @@ from tests.cached import cache
 from tests.known_misses import listed
 from tests.test_held_rules import crossed_fans
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_an_evaluation_projects_to_the_evaluation_on_sampled_rays[moe_muon]"})
+
 N, L = Mono.of(width=1), Mono.of(depth=1)
 AXES = ("width", "depth", "batch", "tokens")
 

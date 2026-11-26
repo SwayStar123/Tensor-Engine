@@ -46,6 +46,9 @@ from tests.slope_null import expected_miss
 
 from .slope_checks import ratio_check, slope_check
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_a_growing_memory_along_width"})
+
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 

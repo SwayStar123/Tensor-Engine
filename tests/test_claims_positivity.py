@@ -58,6 +58,14 @@ from tests.models_pretrained import pretrained, pretrained_deep, pretrained_mlp,
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
 from tensor_engine.primitives.linear import summed_side
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_attains_covers_every_returned_term",
+    "test_every_returned_term_is_attributed",
+    "test_every_configuration_with_a_downstream_divisor_derives[route.route[as built]]",
+    "test_every_configuration_with_a_downstream_divisor_derives[route.route[normalize=False]]",
+})
+
 F = Fraction
 DIRECTIONS = ("forward", "delta", "backward", "param_activation")
 

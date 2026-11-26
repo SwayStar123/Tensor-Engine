@@ -22,6 +22,12 @@ from experiments import verdicts
 from tensor_engine import Undetermined
 from tests.experiment_helpers import InlinePool, bowl
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_toy_followup_runs_unclipped_with_three_seeds_for_every_arm",
+    "test_toy_sweeps_run_resume_analyze_and_plot",
+})
+
 P = h.Protocol()
 TOY = h.Protocol(steps=3, head_dim=16, seq=16, llama_batch=2, vit_batch=4, eval_windows=8, val_images=10,
                  test_images=10, proxy=(32, 2), widths=(32, 64), depths=(2, 3), radius=1, max_extensions=0,

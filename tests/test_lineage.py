@@ -28,6 +28,9 @@ from tests.cached import cache
 from tests.known_misses import listed
 from tests.slope_null import expected_miss
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_a_kink_whose_input_is_not_affine_in_the_tensor_rejects"})
+
 
 VOCAB = 4096
 # the executed growths a lineage reading misses, by graph (tests/known_misses.py)

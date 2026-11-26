@@ -38,6 +38,12 @@ from tests.cached import cache, copied
 from tests.slope_null import SETS, Mean, log_slope
 from tests.tp_checks import converged, limit_vs_finite, series_at, visible_rms
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims[fixed_slot-adam]",
+    "test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims[growing_slot-adam]",
+})
+
 
 def test_copy_common_is_derived_from_which_weights_train():
     assert provenance.copy_common(M.copy_sum()) == ["v_rep"]

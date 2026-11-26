@@ -8,6 +8,12 @@ from tensor_engine.formats import BF16
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.parameterization import MultiplierFree
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_range_flags_exactly_the_tensors_whose_rms_drifts",
+    "test_stagnation_flags_exactly_the_parameters_whose_stall_grows",
+})
+
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 WIDTHS = (1, 4, 16)

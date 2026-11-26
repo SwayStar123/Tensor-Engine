@@ -5,3 +5,6 @@ from tests.rulecheck_differential_shared import (
     test_regime_evaluators_agree_on_nonzero_gain_and_missing_gain,
     test_the_gate_catches_a_rule_branch_no_query_reaches,
 )
+
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_the_gate_catches_a_rule_branch_no_query_reaches"})

@@ -28,6 +28,13 @@ from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo.models import deep_transformer
 from tests.cached import cache
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_ngpts_readout_is_a_bounded_choice_without_the_desiderata",
+    "test_the_branch_multiplier_is_a_choice_without_the_desiderata_and_determined_with_them",
+    "test_the_exact_relative_rule_keeps_the_depth_trade_off_for_nonunit_inputs",
+})
+
 F = Fraction
 OFF = Assumptions(desiderata=())
 

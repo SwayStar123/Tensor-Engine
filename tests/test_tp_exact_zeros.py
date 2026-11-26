@@ -20,6 +20,12 @@ from tensor_engine.tp.updates import REACH
 
 from .tp_checks import limit_vs_finite, norm_on_tape, series_at
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_the_first_read_gate_gradient_is_the_eps_term",
+    "test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero",
+})
+
 
 
 def _norm(kind: str, eps: float):

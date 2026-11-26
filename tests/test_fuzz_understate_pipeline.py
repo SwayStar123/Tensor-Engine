@@ -3,6 +3,11 @@ import pytest
 
 from experiments.fuzz import gate, understate
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_the_hunt_pipeline_has_a_false_positive_rate_below_the_ceiling_on_held_out_conformance_runs",
+})
+
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 

@@ -20,6 +20,12 @@ from .known_misses import listed
 from .lipschitz_harness import HEADS, SEQ, _adam_setup, _logits, build
 from .slope_null import SETS, Mean
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_weight_scales_at_the_band_edge",
+    "test_weight_scales_match_the_measured_norms",
+})
+
 
 NORM_CASES = {"mlp": (models.mlp, None), "gpt": (models.gpt, HEADS)}
 NORM_RATIOS = (16, 32)

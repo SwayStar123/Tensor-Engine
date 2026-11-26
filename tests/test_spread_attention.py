@@ -39,6 +39,12 @@ from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.validate import _ratios_of
 from tests.test_claims_attention_limit import _engine_graph
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_shipped_sgd_k_eff_drops_at_the_third_update",
+    "test_step3_update_is_resolved_in_the_shipped_training",
+})
+
 RHO = 0.5           # equicorrelation C = (1 - rho) I + rho 11^T
 D64 = torch.float64
 SQUARED, LINEAR = (lambda f: (f - 1) ** 2 / 2), (lambda f: -f)

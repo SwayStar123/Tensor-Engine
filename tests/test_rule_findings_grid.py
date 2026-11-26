@@ -11,6 +11,9 @@ from tests.derivation_grid import ASSUMPTIONS, GRAPHS, OPTIMIZERS, RULE_SETTINGS
 from tests.prebuild import default_derivation_case
 from tests.test_rule_findings import _first_order
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_grid_second_order_terms_change_only_the_logit_scale"})
+
 
 def _grid(make) -> dict:
     """Per grid optimizer, the shared cases' rules derived on one graph, or the infeasibility the derivation raised."""

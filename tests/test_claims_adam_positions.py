@@ -29,6 +29,9 @@ from tensor_engine.calculus import Elementwise
 
 from .gaussian_blocks import randn_blocks
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_engine_exponent_reading_matches_measured_gain[p2]"})
+
 D = torch.float64
 BETAS = (0.9, 0.999)
 SEEDS = (0, 1, 2)

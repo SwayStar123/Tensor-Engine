@@ -19,6 +19,9 @@ from tests import propagation_cases as P
 from tests.propagation_prereg_shared import (CASE_KEYS, DATA, DERIVED, GROWN_MAP_ISSUE, HELD_INIT_ISSUE, MOE_ISSUES, OLD,
                                              Issue)
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new"})
+
 # Every leaf changed by the derived reading, grouped by the rule that explains it.
 STOP_GRADIENT = ("a stop-gradient input prevents transpose feedback, so the independent fan-in contraction changes "
                  "the use and parameter sigma from n^-1 to n^-1/2")

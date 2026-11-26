@@ -39,6 +39,12 @@ from tests.cached import copied
 from tests.known_misses import listed
 from tests.slope_null import LEVEL, SETS, Mean, alone, fresh, log_slope, misses, predicted
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_sharp_attention_keeps_the_score_lrs",
+    "test_trained_tangential_share_excludes_the_inverse_width_rate",
+})
+
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 

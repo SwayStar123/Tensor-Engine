@@ -6,6 +6,13 @@ from tests import frontier_replicas_shared as shared
 from tests.frontier_replicas_shared import registry, rules
 from tests.propagation_prereg_shared import GROWN_MAP_ISSUE, MOE_ISSUES, Issue
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_k3_norms_on_vanishing_inputs_carry_the_eps_crossover",
+    "test_replica_issues_are_exactly_the_known_degenerate_reads",
+    "test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
+})
+
 
 shared.define_tests(globals())
 

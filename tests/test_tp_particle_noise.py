@@ -12,6 +12,12 @@ from tensor_engine.tp.nulltest import PARTICLE_UNCALIBRATED
 
 from .tp_checks import dropout_case
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_the_particle_noise_test_fires_on_the_dropout_residue",
+    "test_the_particle_noise_test_raises_no_false_alarm_on_real_seed_random_terms",
+})
+
 PARTICLES = 128     # measured operating point, not a supported-domain boundary
 
 

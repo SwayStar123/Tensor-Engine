@@ -17,6 +17,16 @@ from tools.order_one_cert import two_step_cert as cert
 from tools.order_one_cert.program import ALL_PROGRAMS as PROGRAMS, eval_ival, eval_jet4, eval_jxy, hoist
 from tools.order_one_cert.two_step_reference import moments
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_base_contains_oracle",
+    "test_check_contains_oracle",
+    "test_every_gate_passes",
+    "test_every_channel_tiles_its_domain",
+    "test_tiling_checks_fail_on_a_gap_and_an_overlap",
+    "test_emitted_cert_files_are_current",
+})
+
 ORACLE = {"v0": "sigmaSq"}
 
 

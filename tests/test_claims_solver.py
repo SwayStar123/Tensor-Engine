@@ -27,6 +27,9 @@ from tests.lean_runner import failure, lake, lean_file as check_lean_file, requi
 from tools import solver_certificates as generator
 from tools.solver_certificates import CERTIFIED, certificates, derivations, uniqueness
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_retained_searches_correspond_to_the_solve_requests"})
+
 F = Fraction
 lean_modules = cache(generator.lean_modules)
 

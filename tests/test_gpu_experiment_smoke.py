@@ -9,6 +9,12 @@ import sys
 
 import pytest
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_gpu_harness_cpu_smoke[experiments.frontier_transfer-arguments2-smoke wrote]",
+    "test_gpu_harness_cpu_smoke[experiments.lora_coord_check-arguments0-coord-median h.3.c_out]",
+})
+
 # Budget on the child's own CPU seconds, so the verdict does not depend on how many xdist workers share the machine
 # (the slowest harness, a 35-45 CPU-s DeepSeek replica derivation, took 140-190 s of wall alone on the cloud VMs).
 CPU_BUDGET = 600

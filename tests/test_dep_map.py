@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-import tests.conftest
+import tests.merge_train
 from tools import dep_map
 from tools.dep_map import MAX_BEHIND, ROOT, map_select, merge, newest, read_map, weighted_parts, written_or_seen
 
@@ -341,7 +341,7 @@ def test_select_from_map_collects_every_file_and_deselects_the_unselected(monkey
     path = tmp_path / "map.json"
     path.write_text(json.dumps({}))
     given = []
-    monkeypatch.setattr(tests.conftest.dep_map, "map_select",
+    monkeypatch.setattr(tests.merge_train.dep_map, "map_select",
                         lambda found, workers_, root: given.append(workers_) or {chosen: "stub"})
     monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
 

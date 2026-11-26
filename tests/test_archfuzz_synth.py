@@ -5,6 +5,9 @@ import torch
 
 from experiments.archfuzz import gate, metamorphic, synth
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_every_class_of_rewrite_is_established_as_the_same_function"})
+
 SEEDS = range(1, 4)
 
 

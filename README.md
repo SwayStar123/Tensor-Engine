@@ -642,9 +642,9 @@ workers, with the Linux default reserving 1.5 GiB of MemTotal for the prebuild p
 With a budget, the summary reports how many collected files have no recorded peak and are counted as light.
 Each worker's intra-op threads default to its share of the cores (`OMP_NUM_THREADS`, `tests/conftest.py`). `--basetemp`
 avoids a stale per-user temp directory. The markers only select tests; an unmarked run executes everything
-(`tests/conftest.py` lists them): `lean` runs `lake`, `slow` takes more than about 10 s, `corpus` needs
-`tests/requirements-corpus.txt` (aborts when missing). `--replicas full|reduced` (default `full`; the header prints it)
-picks the frontier replicas the replica tests derive: task PRs run `reduced`
+(`tests/conftest.py` lists them): `lean` runs `lake`, `slow` takes more than about 10 s (each test file lists its own
+in `SLOW_TESTS`), `corpus` needs `tests/requirements-corpus.txt` (aborts when missing). `--replicas full|reduced`
+(default `full`; the header prints it) picks the frontier replicas the replica tests derive: task PRs run `reduced`
 (every sublayer kind of a block once, `experiments.models.frontier.REDUCED`; the structural bug classes are listed in
 `tests/frontier_replicas_shared.py`), integration trains `full`. `full_replica` tests assert the full replicas' exact
 configuration and skip under `reduced`. `--changed-since REF` (`tools/test_select.py`) runs the test files whose static

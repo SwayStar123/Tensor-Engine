@@ -8,6 +8,12 @@ from tensor_engine.validate import SMALL_SIZES, STACK_RATIOS, fired, module_conf
 from tests.known_misses import listed
 from tests.vitmoe_model import CHANNELS, IMAGE, Model
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_the_zoo_llama_misses_its_grouped_query_score_change_along_width",
+    "test_vitmoe_misses_three_classes_own_steps_along_depth",
+})
+
 
 def _fired(build, example, layouts, axes, axis, ratios, seeds=8, first_seed=0):
     traced = trace(build, example, None, layouts, axes=axes)

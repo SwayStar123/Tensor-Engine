@@ -67,4 +67,11 @@ from tests.step_constants_cases import (
 
 )
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_gpt_matrix_gains_match_the_measured_first_step_for_adam",
+    "test_gpt_matrix_gains_match_the_measured_first_step_for_sgd",
+    "test_hyperp_head_and_embedding_gains_on_the_sphere",
+})
+
 pytestmark = pytest.mark.torch_threads(1)    # small matrices: intra-op threads only add contention

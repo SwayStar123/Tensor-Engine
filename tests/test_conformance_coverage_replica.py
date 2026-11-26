@@ -9,6 +9,9 @@ from tensor_engine.validate import module_conformance
 from tensor_engine.verification import Outcome
 from tests.known_misses import listed
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_the_replica_fails_along_width_only_its_listed_cells"})
+
 DEPTH = {"depth": (2, 4, 8)}     # the stacks held at 2 blocks while width is measured
 
 

@@ -44,6 +44,15 @@ from tensor_engine.exponents import Mono
 from tensor_engine.onset import invariant_layers
 from tests.known_misses import listed
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_engine_arm_executes_every_lint_fix",
+    "test_hard_kill_after_a_timer_checkpoint_resumes_without_duplicate_records",
+    "test_real_trainer_steps_every_arm_and_parameter",
+    "test_release_dims_trace_derives_and_sparse_execution_matches",
+    "test_two_process_cpu_stop_and_resume_is_bit_exact",
+})
+
 
 TINY_DIMS = {
     "head_dim": 16,

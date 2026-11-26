@@ -34,6 +34,12 @@ from .cached import copied
 from .patching import patch_depth_coherence
 from .slope_null import Mean
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({
+    "test_frontend_traces_block_attnres_along_width_and_depth",
+    "test_per_layer_ops_that_do_not_read_the_stream_are_in_the_block",
+})
+
 L = lambda p: Mono.of(depth=p)  # noqa: E731
 n = lambda p: Mono.of(width=p)  # noqa: E731
 

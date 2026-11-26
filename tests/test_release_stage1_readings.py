@@ -5,6 +5,9 @@ from experiments.release import coord
 from tensor_engine import crossover, solve
 from tests.release_coord import _coord_args, _judged, _seeds
 
+# the tests taking more than ~10 s, marked `slow` by tests/conftest.py (with parameters: that case only)
+SLOW_TESTS = frozenset({"test_coord_reads_every_row_of_an_arm_whose_evaluation_does_not_settle_as_undetermined"})
+
 
 @pytest.mark.slow
 @pytest.mark.parametrize("arch", ["llama", "deepseek"])
