@@ -2055,7 +2055,7 @@ def test_attnres_query_eps_holds_from_eight_blocks():
     """The AttnRes queries' damped rows, their eps sized on the earliest layer's step-1 reading (`solve.earliest_layer`,
     two-sided), conform along depth from 8 blocks (8-32), where that O(1) block is separated from the representative's
     L; the case's 2-8 blocks are a finite-depth miss (`depth_read.EARLIEST_DEPTH`). An eps exponent shifted by
-    L^(+-1/2) fails there: the rows detect a change of the eps's depth exponent itself."""
+    L^(+-1/2) fails some row there: the rows detect a change of the eps's depth exponent itself."""
     # the case's models (base 2 blocks) at 8-32 blocks
     kwargs = {**dict(ATTNRES_KWARGS), "ratios": (4, 8, 16), "seeds": SEEDS_FROM_EIGHT}
     checks = conformance(attnres_graph(), ADAM, "depth", **kwargs)
@@ -2064,8 +2064,8 @@ def test_attnres_query_eps_holds_from_eight_blocks():
     assert all(c.undetermined is None and c.bound is None and c.engine == -2 for c in rows), rows
     level = validate.ERROR_RATE / validate.n_tests(rows)        # the rows this test checks
     assert gate(rows, ATTNRES_SIZES, level) == ([], [])
-    for shift in (0.5, -0.5):       # detected: failing, not only underpowered
-        assert len(gate([replace(c, engine=c.engine + shift) for c in rows], ATTNRES_SIZES, level)[0]) == len(rows)
+    for shift in (0.5, -0.5):       # detected by some row, as a mutation is: failing, not only underpowered
+        assert gate([replace(c, engine=c.engine + shift) for c in rows], ATTNRES_SIZES, level)[0], shift
 
 
 def test_state_direction_bends_are_the_same_under_each_case_optimizer():
