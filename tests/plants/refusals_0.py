@@ -689,7 +689,7 @@ def _built_sizes(stored=None, shape=(32, 32)):
 
 
 def _engine_model(unit: bool):
-    return _mlp()[0].engine_model(SCALE, _unit("mlp")[1] if unit else _mlp()[1])
+    return _mlp()[0]._engine_model(SCALE, _unit("mlp")[1] if unit else _mlp()[1])
 
 
 class _Kept(MLP):
@@ -1127,7 +1127,7 @@ PLANTS = {
                                                      [({"width": -1},), ({"ghost": 1.0},), ({},)]),
     "tensor_engine.frontend:Traced._built_sizes": guards(
         _built_sizes, (), [((7, 16),), ((4, 4, 16), (4, 4, 32))], raises=FrontendError),
-    "tensor_engine.frontend:Traced.engine_model": guards(_engine_model, (False,), [(True,)]),
+    "tensor_engine.frontend:Traced._engine_model": guards(_engine_model, (False,), [(True,)]),
     "tensor_engine.frontend:Traced.init_": guards(_init, (), [("bias", True)]),
     "tensor_engine.frontend:Traced.init_plan": guards(_init_plan, ("bias",), [("head",)], raises=FrontendError),
     "tensor_engine.frontend:Traced.apply_multipliers": (

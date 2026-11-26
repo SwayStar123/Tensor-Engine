@@ -98,8 +98,8 @@ from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms
 from .norm_ball import NormBall
 from .param_geometry import contracted
 from . import roundoff
-from .parameterization import (Rule, Status, qualified_stated, require_branch, require_factor_branch, unit_rules,
-                               unit_stated, unreached_stated)
+from .parameterization import (STEP_FIELDS, Rule, Status, factor_branches, qualified_stated, require_branch,
+                               require_factor_branch, unit_rules, unit_stated, unreached_stated)
 from .primitives import PRIMITIVES, of
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
 from .primitives.offset import selected_table, slot_rows, table_axes
@@ -1019,15 +1019,20 @@ class Traced:
     def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
                      base_eps: float | None = None, optimizer=None, base_weight_decay: float | None = None,
                      *, reference: Mapping[str, float], base_betas: tuple[float, float],
-                     base_steps: float | None = None, confirmed: frozenset[str] = frozenset()) -> list[dict]:
+                     base_steps: float | None = None, confirmed: frozenset[str] = frozenset(),
+                     reference_confirmed: frozenset[str] = frozenset()) -> list[dict]:
         """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its
         engine-scaled lr, betas (``base_betas``, required), eps (``base_eps``, required where the rule scales it) and
         weight decay (0 unless ``base_weight_decay``); with an engine ``optimizer`` descriptor (e.g. a `Sphere`), also
         how it is updated, for `torch_optim.EngineOptimizer`. ``scale`` must be the one the model is built at;
         ``base_steps`` and ``confirmed`` as `torch_bridge.param_groups` takes them. The base values are those at ``reference``, the build
-        they were tuned at: each group gets base x F(scale) / F(reference) (`exponents.moved`)."""
+        they were tuned at: each group gets base x F(scale) / F(reference) (`exponents.moved`), so both builds must lie
+        on the branch the rules rest on: the target checked with ``confirmed``, the reference with
+        ``reference_confirmed`` (each build's own evidence, `parameterization.require_branch`)."""
         built, at = self._check_built_at(model, scale, frozenset())
         tuned = self.ratios(reference, set())
+        for rule in rules.values():
+            require_branch(rule, tuned, STEP_FIELDS, reference_confirmed)
         ratios = {axis: at[axis] / tuned[axis] for axis in at.keys() & tuned.keys()}
         member_shapes = {name: tuple(built[name][dim.name] for dim in dims)
                          for name, dims in self.storage_member_dims.items()}
@@ -1050,10 +1055,23 @@ class Traced:
                 if (kind == "const" and value != 0) or kind == "rescaled"}
 
     def engine_model(self, scale: Mapping[str, float], rules: Mapping[str, Rule], derivation=None,
-                     init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None):
+                     init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None,
+                     confirmed: frozenset[str] = frozenset()):
         """The engine-init `GraphModel` (float64) of the graph at ``scale`` with ``rules`` (and ``derivation``, for
         derived factors); one base block, the scale's depth sets the layers. At the base init std the trace recorded,
-        or, for a unit gauge's rules (`unit_rules`), unit scaling with its op constants at ``seq_len``."""
+        or, for a unit gauge's rules (`unit_rules`), unit scaling with its op constants at ``seq_len``. Refused where
+        the build may lie off the branch its init, multipliers or factors rest on (``confirmed``: as
+        `parameterization.require_branch`); measurement builds unchecked (`_engine_model`)."""
+        ratios = self.ratios(scale)
+        for rule in rules.values():
+            require_branch(rule, ratios, ("init_std", "multiplier"), confirmed)
+        if derivation is not None:
+            require_factor_branch(factor_branches(derivation), list(derivation.factors), ratios, confirmed)
+        return self._engine_model(scale, rules, derivation, init_law, seq_len)
+
+    def _engine_model(self, scale: Mapping[str, float], rules: Mapping[str, Rule], derivation=None,
+                      init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None):
+        """`engine_model` without its branch guard: a measurement's build, read for whether it lies on the branch."""
         if unit_rules(rules) and seq_len is None:
             raise ValueError("a unit gauge's rules execute as unit scaling: pass the seq_len its op constants are "
                              "computed at")

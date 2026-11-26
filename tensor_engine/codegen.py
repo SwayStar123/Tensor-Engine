@@ -212,7 +212,8 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
              numeric_scales: Mapping[tuple[str, str], tuple[Mono, str]], base_steps: float | None = None,
              init_law: InitLaw | str = InitLaw.GAUSSIAN,
              premises: Mapping[str, tuple[Stated, ...]], branches=None, derivation=None,
-             seq_len: int | None = None, confirmed: frozenset[str] = frozenset()) -> Generated:
+             seq_len: int | None = None, confirmed: frozenset[str] = frozenset(),
+             reference_confirmed: frozenset[str] = frozenset()) -> Generated:
     """Render a traced model's initialization, multipliers, numeric constants, and optimizer groups at one shape.
 
     ``numeric_scales`` must be the corresponding derivation's complete mapping; unsupported transforms are rejected.
@@ -220,7 +221,8 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     derivation's `parameterization.coefficient_premises` (or `rules_data.LoadedRules.premises`), read for every
     coefficient rendered. ``branches``: ``factors``' derivation's `parameterization.factor_branches`, checked at
     ``scale`` (`require_factor_branch`). ``derivation``, with ``seq_len``: for a unit gauge's rules, what its op
-    constants are computed from (`Traced.parameter_multipliers`). ``confirmed``: as `parameterization.require_branch` reads it at ``scale``.
+    constants are computed from (`Traced.parameter_multipliers`). ``confirmed``,
+    ``reference_confirmed``: as `Traced.param_groups` reads them at ``scale`` and ``reference``.
     """
     unsupported = [name for name, rule in rules.items() if rule.lr is not None and not rule.plain_step]
     if unsupported:
@@ -253,7 +255,7 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
               for group in traced.param_groups(model, rules, scale, base_lr, base_eps,
                                                base_weight_decay=base_weight_decay, reference=reference,
                                                base_betas=base_betas, base_steps=base_steps,
-                                               confirmed=confirmed)]
+                                               confirmed=confirmed, reference_confirmed=reference_confirmed)]
 
     note = f"scale {dict(scale)}"
     owners, trainable = {}, {}      # coefficient owner by torch parameter, marker or free module name

@@ -11,8 +11,10 @@ import sys
 import pytest
 import torch
 from torch import nn
+import torch.nn.functional as F
 
-from tensor_engine.parameterization import factor_branches
+from tensor_engine.codegen import generate
+from tensor_engine.parameterization import coefficient_premises, factor_branches
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, LION, SGD, derive, derive_for, parameterize, roles, torch_ops
 from tensor_engine.assumptions import CHECKS, FLOOR_SIDES, Rung, floor_attained
@@ -1750,6 +1752,56 @@ def test_a_branch_end_below_the_base_build_refuses_a_smaller_target(graph, at, b
     require_branch(rule, {"width": above}, STEP_FIELDS)
     with pytest.raises(DerivationError):
         require_branch(rule, {"width": below}, STEP_FIELDS)
+
+
+class _ClampedL2(nn.Module):
+    """x -> w_in -> a clamped L2 normalisation (eps 6 on the norm) over the width -> w_out: traced at width 64 its
+    branch (eps-free) ends below width 36, where the clamp holds the output at x / 6."""
+    def __init__(self, width):
+        super().__init__()
+        self.w_in = nn.Linear(16, width, bias=False)
+        self.w_out = nn.Linear(width, 8, bias=False)
+
+    def forward(self, x):
+        return self.w_out(F.normalize(self.w_in(x), dim=-1, eps=6.0))
+
+
+OFF_BRANCH = r"at ratios \{'width': Fraction\(1, 4\)\}: .*below crossover at width ~0\.562x"
+
+
+@pytest.fixture(scope="module")
+def clamped_l2():
+    traced = trace(_ClampedL2, lambda model: (torch.randn(4, 16),), (64, 128), {"x": "BF"}, objective=CROSS_ENTROPY)
+    d = derive_for(traced.graph, ADAM)
+    rules = parameterize(d, ADAM)
+    (end,) = rules["w_out.weight"].past_crossover
+    assert end.side == "below" and end.at == pytest.approx(36 / 64)
+    return traced, d, rules
+
+
+def test_a_transfer_from_a_reference_off_the_branch_is_refused(clamped_l2):
+    """Base values tuned at a reference move by F(target) / F(reference): both builds must be on the branch. Target 64
+    (the trace) with reference 16 (past the boundary at 36) is refused; reference 128 is not. `generate` inherits it."""
+    from tensor_engine.errors import DerivationError
+    traced, d, rules = clamped_l2
+    kwargs = dict(base_betas=(0.9, 0.95), base_eps=1e-8)
+    assert traced.param_groups(_ClampedL2(64), rules, {"width": 64}, 1e-3, reference={"width": 128}, **kwargs)
+    with pytest.raises(DerivationError, match=OFF_BRANCH):
+        traced.param_groups(_ClampedL2(64), rules, {"width": 64}, 1e-3, reference={"width": 16}, **kwargs)
+    with pytest.raises(DerivationError, match=OFF_BRANCH):
+        generate(traced, _ClampedL2(64), rules, {"width": 64}, 1e-3, 1e-8, reference={"width": 16},
+                 premises=coefficient_premises(d), numeric_scales=d.numeric_scales, base_betas=(0.9, 0.95))
+
+
+def test_the_public_engine_model_refuses_a_build_off_the_branch(clamped_l2):
+    """`Traced.engine_model` draws the rules' init and multipliers at its scale: past the boundary it is refused, at the
+    trace it builds; measurement's private builder builds anywhere."""
+    from tensor_engine.errors import DerivationError
+    traced, d, rules = clamped_l2
+    assert traced.engine_model({"width": 64}, rules, d) is not None
+    with pytest.raises(DerivationError, match=OFF_BRANCH):
+        traced.engine_model({"width": 16}, rules, d)
+    assert traced._engine_model({"width": 16}, rules, d) is not None
 
 
 @pytest.mark.parametrize("traced, applies", [(torch.float64, True), (torch.float32, False)], ids=["float64", "float32"])
