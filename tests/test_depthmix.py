@@ -20,6 +20,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, MUON, Assumptions, Graph, Mono, derive, derive_for, parameterize, primitives, roles, rules,
                            rulelang)
 from tensor_engine.exponents import mono_max
@@ -993,7 +994,8 @@ def test_frontend_traces_block_attnres_along_width_and_depth():
         assert r["blocks.0.layers.1.up.weight"].lr == hidden == built["W_q0"].lr
         assert r["blocks.0.layers.0.q_attn"].init_std is None
     rules = parameterize(derive_for(t.graph, ADAM), ADAM)
-    groups = t.param_groups(AttnResGPT(64, 3), rules, {"width": 64, "depth": 3}, 1e-3, 1e-8, base_betas=(0.9, 0.99))
+    groups = t.param_groups(AttnResGPT(64, 3), rules, {"width": 64, "depth": 3}, 1e-3, 1e-8, base_betas=(0.9, 0.99),
+                            reference=t.bases)
     assert sum(len(g["params"]) for g in groups) == len(list(AttnResGPT(64, 3).parameters()))
 
 
@@ -1020,7 +1022,7 @@ def cross_kv_graph(branch_scale=None):
     h = g.residual(h, g.linear(g.reshape(o, (d,), "merge"), d, "W_o"), "res_x", scale=branch_scale)
     m = g.act(g.linear(g.norm(h, "ln_mlp"), d_ff, "W_up"), "gelu", name="act")
     h = g.residual(h, g.linear(m, d, "W_down"), "res_mlp", scale=branch_scale)
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -1049,12 +1051,12 @@ OUTSIDE_SIZES, OUTSIDE_SEEDS = 0.2, 12
 def test_measured_gradients_of_a_tensor_read_by_every_block(opt):
     """Measured at init along depth (alpha = 1 decoder): the outside tensors' gradients fall as L^-1/2 (independent
     sum of L contributions of 1/L), as the engine now says; one block's contribution would be L^-1."""
-    from tensor_engine.validate import conformance, expected_quantities
+    from tensor_engine.validate import conformance, expected_quantities, measured
     checks = {(c.quantity, c.name): c for c in conformance(
         cross_kv_graph(), opt, "depth", ratios=(1, 2, 4, 8),
         base={"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 64}, base_depth={"dec": 2}, batch=2,
         seq=8, seeds=OUTSIDE_SEEDS, gradient_scale="init")}
-    assert set(checks) == expected_quantities(cross_kv_graph())
+    assert measured(list(checks.values())) == expected_quantities(cross_kv_graph(), first_step=True)
     for name in ("W_k", "W_v", "k_norm", "kv_ln"):
         c = checks[("grad", name)]
         assert c.engine == pytest.approx(-0.5)

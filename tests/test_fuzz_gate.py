@@ -58,13 +58,13 @@ def test_the_estimate_is_the_slope_of_a_power_law_and_ignores_its_constant():
 
 
 def test_the_statistic_is_validate_s_own_at_the_same_seeds():
-    """`gate.slopes` on a measured graph: each quantity's engine slope and seed-mean slope are those of
-    `validate.conformance` at the same seeds and step (its mean per-seed slope, `Check.measured`), its side the check's
-    and its shift its crossovers' range on these ratios (`gate._shift`)."""
+    """`gate.slopes` on a measured graph: each quantity it judges (`gate.QUANTITIES`) has the engine slope and seed-mean
+    slope of `validate.conformance` at the same seeds and step (its mean per-seed slope, `Check.measured`), its side the
+    check's and its shift its crossovers' range on these ratios (`gate._shift`)."""
     base = {"in": 16, "hidden": 32, "out": 16}
     stats = gate.slopes(mlp, ADAM, "width", ratios=RATIOS, looks=(3,), steps=(1,), base=base, batch=2, seq=2)
     checks = {(c.quantity, c.name): c for c in validate.conformance(mlp(), ADAM, "width", RATIOS, base, seeds=3,
-                                                                     batch=2, seq=2)}
+                                                                     batch=2, seq=2) if c.quantity in gate.QUANTITIES}
     reached = validate.held_reading(gate.judged(mlp(), ADAM, base, {}, batch=2, seq=2)[1]).crossover_reach("width")
     compared = [s for s in stats if s.reason is None]
     assert {(s.quantity, s.name) for s in compared} == set(checks)
@@ -281,13 +281,13 @@ def test_a_mutant_is_restored_on_exit():
     assert "forward" not in vars(PRIMITIVES["act"]) and PRIMITIVES["act"].forward == before
 
 
-def test_an_error_that_is_not_the_engines_refusal_propagates():
-    m, run = mutants.Mutant("act", "forward", Fraction(1, 2)), mutants.config("mlp", "adam")
+def test_an_error_that_is_not_the_engines_refusal_propagates(monkeypatch):
+    def failing(*args, **kwargs):
+        raise RuntimeError("not a refusal")
+    monkeypatch.setattr(gate, "slopes", failing)
     with pytest.raises(RuntimeError, match="not a refusal"):
-        try:
-            raise RuntimeError("not a refusal")
-        except RuntimeError as error:
-            mutants._rejected(m, run, error)
+        mutants.recover(mutants.Mutant("act", "forward", Fraction(1, 2)), mutants.config("mlp", "adam"), CALIBRATED,
+                        frozenset())
 
 
 def test_power_counts_only_observable_mutants_and_reports_the_detection_limit():

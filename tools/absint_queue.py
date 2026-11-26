@@ -239,6 +239,10 @@ INIT: tuple[Open, ...] = (
           "Upper: |y_q| ≤ R^q |x_0| ≤ max(1, R)^(K−1) |x_0| and E x_0² ≤ K hi_x (one row of K), so averaged over "
           "the rows hi = max(1, R)^(2K−2) · K hi_x; no lower bound (row 0 is the input's row 0, whose own moment no "
           "certificate bounds below).", needs="as_bound"),
+    _init("stream_map_value", "stream_map",
+          "A stream and a map's value v of it at the stream's exponent (the rule requires it both ways); executed "
+          "as the identity on v.",
+          "The rule gives v's scale, the executed tensor's exactly: v's certificate."),
     _init("unfold_gather", "unfold",
           "Fixed window w, padding fraction pad, per-entry moments equal.", "[(1 − pad) lo_x, hi_x].",
           needs="per_entry"),
@@ -256,6 +260,16 @@ STEP: tuple[Open, ...] = (
           "ops' step certificates (the blocks' change bounds summed over the L blocks with the depth coherence). "
           "This is a bound on the unrolled stream's change, not the executed identity's (whose change is its "
           "input's, the op's rule).", needs="blocks"),
+    _step("stream_map_step", "stream_map",
+          "A stream through L ∈ [c_L, C_L] N^depth blocks and a map's value v of it (computed in every block; "
+          "executed as the identity on v); the engine does not apply the op's own rule: it gives the op the stream's "
+          "accumulated change S, to which the rule writes v's change, its part built by the map's own parameters' "
+          "updates summed over the L blocks with the depth coherence; the map's step certificates uniform over the "
+          "L blocks.",
+          "For every layer l ≤ L the unrolled stream after the map has E dmom_k(x_l^t − x_l^0) ≤ hi_S (N^(k S_prop) "
+          "+ N^(k S_prop_grown)) beyond N0_S, upper only, with hi_S, N0_S from the map's and the stream's update "
+          "ops' step certificates. A bound on the unrolled stream's change, not the executed identity's.",
+          needs="blocks"),
     _step("spatial_pool_step", "spatial_pool",
           f"{STEP_INPUT}; executed as average or max pooling over fixed windows of w entries at init and at step t, "
           "each input entry in at most m windows, output size (m/w) × input size (m = 1: non-overlapping); for the "

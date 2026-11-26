@@ -116,6 +116,7 @@ def config(variant, arm, width, log2_lr, seed):
     c.update(shape, mup_base_width=PROXY, ema_halflife=EMA_HALFLIFE, experiment="demos", ranks_per_node=1,
              name=f"{variant}-{arm}-d{width}-lr{log2_lr:g}-s{seed}")
     c["trace_axes"] = {"width": c["trace_axes"]["width"]}    # depth fixed at DEPTH, untraced (PROTOCOL "Model")
+    c["reference"] = {"width": PROXY, "batch_seqs": c["batch_seqs"], "tokens": TOKENS}    # P tunes there
     if set(shape["mixers"]) != {"attention"}:
         c["micro_seqs"] = max(1, c["micro_seqs"] // 2)
     return c
@@ -126,7 +127,7 @@ def smoke(variant):
     c = config(variant, "engine", WIDTHS[-1], sweep.PROTOCOL["centres"]["llama"]["engine"], 1)
     tokens = SMOKE_STEPS * c["batch_seqs"] * c["seq"]
     c.update(stage="smoke", name="smoke-" + c["name"], tokens=tokens, eval_every=0, final_eval_tokens=2**20,
-             reference={"batch_seqs": c["batch_seqs"], "tokens": tokens})
+             reference={**c["reference"], "tokens": tokens})
     return c
 
 

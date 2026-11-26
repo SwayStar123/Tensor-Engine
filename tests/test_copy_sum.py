@@ -23,6 +23,7 @@ import torch
 
 from experiments.copy_gradient import CASES, fraction_trajectories
 from tensor_engine import ADAM, SGD, Assumptions, BroadcastMean, Graph, Mono, derive_for, parameterize, provenance
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, EXACT_COPIES, UNCORRELATED_COPY_GRADIENTS
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import mono_max
@@ -31,6 +32,7 @@ from tensor_engine.bounds import bounds
 from tensor_engine.rules import sum_gains
 from tensor_engine.tp.finite import finite_trace
 from tensor_engine.tp.program import LimitModel
+from tensor_engine.validate import Check, gradient_reading
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.depth_read import ORTHOGONAL_KEYS
@@ -82,7 +84,7 @@ def _identical_copies(growing: bool = True, shared: str | None = None, separated
         x = g.linear(x, g.dim("out", base_size=8), "W_out")
         x = {"readout": lambda: x, "readout_tanh": lambda: g.act(x, "tanh"),
              "readout_norm": lambda: g.norm(x, "ln", gain=False)}[separated]()
-    g.loss(x if separated is not None else g.act(x, "tanh"))
+    g.loss(x if separated is not None else g.act(x, "tanh"), CROSS_ENTROPY)
     return g
 
 
@@ -94,7 +96,7 @@ def _differing_copies(readout: bool) -> Graph:
     copies = g.dim("copies", width=1, base_size=2)
     x = g.linear(g.linear(g.input("tok", g.dim("vocab", base_size=8)), n, "E"), (copies, n), "W_c")
     x = g.act(g.gain(x, "w", (n,)), "tanh")
-    g.loss(g.linear(x, g.dim("out", base_size=8), "W_out") if readout else x)
+    g.loss(g.linear(x, g.dim("out", base_size=8), "W_out") if readout else x, CROSS_ENTROPY)
     return g
 
 
@@ -245,7 +247,7 @@ def _data_separated(readout: bool) -> Graph:
     n, copies = g.dim("n", base_size=16), g.dim("copies", width=1, base_size=2)
     x = g.expand(g.linear(g.input("tok", g.dim("vocab", base_size=8)), n, "E"), (copies, n), "x_c", new=(0,))
     z = g.act(g.mul(x, g.input("d", (copies, n), encoding="dense")), "tanh")
-    g.loss(g.linear(z, g.dim("out", base_size=8), "W_out") if readout else z)
+    g.loss(g.linear(z, g.dim("out", base_size=8), "W_out") if readout else z, CROSS_ENTROPY)
     return g
 
 
@@ -275,7 +277,7 @@ def _gated_copies(stopped: bool) -> Graph:
     if stopped:
         h = g.act(g.linear(x, g.dim("h", width=1, base_size=16), "W_c"), "tanh")
         g.loss(g.linear(h, out, "W_out"))
-        g.loss(g.act(g.stop_gradient(x, "sg"), "tanh"))
+        g.loss(g.act(g.stop_gradient(x, "sg"), "tanh"), CROSS_ENTROPY)
     else:
         w = g.act(g.linear(g.input("other", vocab), copies, "W"), "sigmoid", name="w")
         g.loss(g.linear(g.mix(w, x, copies, "sum"), out, "W_out"))
@@ -308,7 +310,7 @@ def test_a_bound_beside_a_lower_order_attained_path_is_not_attained_executed():
     vocab, n = g.dim("vocab", base_size=8), g.dim("n", base_size=16)
     e = g.linear(g.input("tok", vocab), n, "E")
     x = g.expand(e, (g.dim("copies", width=1, base_size=2), n), "x_c", new=(0,))
-    g.loss(g.act(g.linear(x, g.dim("h", width=1, base_size=16), "W_c"), "tanh"))
+    g.loss(g.act(g.linear(x, g.dim("h", width=1, base_size=16), "W_c"), "tanh"), CROSS_ENTROPY)
     g.loss(g.linear(e, g.dim("out", base_size=8), "W_d"))
     at = Assumptions(gradient_scale="init")
     d = derive_for(g, SGD, at)
@@ -320,6 +322,45 @@ def test_a_bound_beside_a_lower_order_attained_path_is_not_attained_executed():
         assert _executed_growth(g, at, target=target)[0] < expected        # the bound holds, not attained
 
 
+def _normalised_zero_branch(kind: str) -> Graph:
+    """h = norm(W_in x) of ``kind``, then h + W_down relu(W_up h) with W_down zero at init, read out by W_out."""
+    g = Graph()
+    n = g.dim("n", width=1, base_size=16)
+    h = g.norm(g.linear(g.input("x", g.dim("in", base_size=8)), n, "W_in"), "h", gain=False, kind=kind)
+    branch = g.linear(g.act(g.linear(h, n, "W_up"), "relu", name="a"), n, "W_down", zero_init=True)
+    g.loss(g.linear(g.add(h, branch, "y"), g.dim("out", base_size=2), "W_out"))
+    return g
+
+
+def test_a_gradient_led_by_a_zero_init_weights_grown_part_is_not_attained():
+    """h = F.normalize(W_in x) (coordinates n^-1/2), then h + W_down relu(W_up h) with W_down zero at init (archfuzz
+    "normalised-stream layer before a residual MLP"): h's derived gradient n^-1/2 comes through W_down's grown part,
+    its identity path is n^-1; so h's and W_in's gradients are upper bounds at init (`solve._attained_by_order`). The
+    control, an rms-normalised h (unit coordinates): the identity path reaches the order, both attained."""
+    for kind, bounded in (("l2", True), ("rms", False)):
+        d = derive_for(_normalised_zero_branch(kind), ADAM, Assumptions(gradient_scale="init"))
+        one_sided = set(bounds(d, d, "width", None))
+        want = "a bound" if bounded else "attained"
+        assert ("W_in" in d.unattained_grads[0]) == bounded, f"{kind}: W_in's gradient should be {want}"
+        assert ("h" in d.unattained_grads[1]) == bounded, f"{kind}: h's gradient should be {want}"
+        for key in (("grad", "h"), ("param", "W_in")):
+            assert (key in one_sided) == bounded, f"{kind}: the {key} row should be {want} (`bounds`)"
+        assert not {"W_out", "W_down"} & d.unattained_grads[0], f"{kind}: W_out's and W_down's own gradients attained"
+
+
+def test_a_first_pass_gradient_reads_its_attainment_at_init():
+    """The first pass reads W_down exactly zero (`onset.init_reading`): the grown path that bounded h's gradient above
+    vanishes, the identity path (n^-1) is the whole gradient, attained in the same limit, so h's and W_in's rows are
+    two-sided and a gradient measured half an order below fails."""
+    d = derive_for(_normalised_zero_branch("l2"), ADAM, Assumptions(gradient_scale="init"))
+    e, _ = gradient_reading(d, "init", first_pass=True)
+    assert e.grad["h"] == Mono.of(width=-1) and d.grad["h"] == Mono.of(width=Fraction(-1, 2))
+    one_sided = bounds(e, e, "width", None)
+    assert not {("grad", "h"), ("grad", "W_in"), ("param", "W_in")} & set(one_sided)
+    low = Check("grad", "h", -1.0, -1.5, 0.01, 8, bound=one_sided.get(("grad", "h")))
+    assert low.failure(0.1, 0.05) is not None
+
+
 def test_a_parameter_reaching_the_copies_through_a_stop_gradient_does_not_read_their_sum():
     """x_c copies stop_gradient(E) + F, then W_c per copy -> tanh -> loss (a bounded sum): only F's gradient reads
     it."""
@@ -328,7 +369,7 @@ def test_a_parameter_reaching_the_copies_through_a_stop_gradient_does_not_read_t
     tok = g.input("tok", vocab)
     x = g.add(g.stop_gradient(g.linear(tok, n, "E"), "sg"), g.linear(tok, n, "F"), "x")
     x = g.expand(x, (g.dim("copies", width=1, base_size=2), n), "x_c", new=(0,))
-    g.loss(g.act(g.linear(x, g.dim("h", width=1, base_size=16), "W_c"), "tanh"))
+    g.loss(g.act(g.linear(x, g.dim("h", width=1, base_size=16), "W_c"), "tanh"), CROSS_ENTROPY)
     assert provenance.copy_sum_readers(g, "x_c") == {"F"}
     d = derive_for(g, SGD)
     assert "coherent copies at x_c" in {s.name for s in d.param_stated["F"]}
@@ -341,8 +382,8 @@ def test_copies_partly_separated_read_coherent_as_a_bound():
     g = Graph()
     n, copies = g.dim("n", base_size=16), g.dim("copies", width=1, base_size=2)
     x = g.expand(g.linear(g.input("tok", g.dim("vocab", base_size=8)), n, "E"), (copies, n), "x_c", new=(0,))
-    g.loss(g.act(x, "tanh"))
-    g.loss(g.linear(x, g.dim("h", width=1), "W_c"))
+    g.loss(g.act(x, "tanh"), CROSS_ENTROPY)
+    g.loss(g.linear(x, g.dim("h", width=1), "W_c"), CROSS_ENTROPY)
     d = derive_for(g, SGD)
     assert "x_c" in {t.name for t, _ in d.assumptions.init_coherent}
     assert UNCORRELATED_COPY_GRADIENTS not in d.param_stated["E"]
@@ -391,11 +432,12 @@ def test_a_sum_no_trained_gradient_reads_is_no_sum():
     g = Graph()
     n, copies = g.dim("n", width=1, base_size=16), g.dim("copies", width=1, base_size=2)
     x = g.expand(g.input("x", n, encoding="dense"), (copies, n), "x_c", new=(0,))
-    g.loss(g.act(g.linear(x, g.dim("h", width=1, base_size=16), "W_c"), "tanh"))
+    g.loss(g.act(g.linear(x, g.dim("h", width=1, base_size=16), "W_c"), "tanh"), CROSS_ENTROPY)
     stopped = Graph()
     n, copies = stopped.dim("n", base_size=16), stopped.dim("copies", width=1, base_size=2)
     e = stopped.linear(stopped.input("tok", stopped.dim("vocab", base_size=8)), n, "E")
-    stopped.loss(stopped.act(stopped.stop_gradient(stopped.expand(e, (copies, n), "x_c", new=(0,)), "sg"), "tanh"))
+    stopped.loss(stopped.act(stopped.stop_gradient(stopped.expand(e, (copies, n), "x_c", new=(0,)), "sg"), "tanh"),
+                 CROSS_ENTROPY)
     stopped.loss(stopped.linear(e, stopped.dim("out", base_size=8), "W_out"))
     for graph in (g, stopped):
         assert provenance.copy_sums(graph) == []

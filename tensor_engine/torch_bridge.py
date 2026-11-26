@@ -12,7 +12,7 @@ from typing import Callable, Collection, Mapping
 import torch
 
 from . import certified
-from .exponents import Envelope, Mono, is_envelope
+from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
 from .parameterization import Rule, rule_for
 from .assumptions import MOVING_BETA_STEP_BOUND
@@ -27,8 +27,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                  base_lr: float, base_eps: float | None = None, *, base_betas: tuple[float, float], optimizer=None,
                  graph: Graph | None = None, engine_name: Callable[[str], str] | None = None,
                  transposed: Collection[str] = (), base_weight_decay: float | None = None,
-                 base_steps: float | None = None,
-                 member_shapes: Mapping[str, tuple[int, int]] | None = None) -> list[dict]:
+                 base_steps: float | None = None, member_shapes: Mapping[str, tuple[int, int]] | None = None,
+                 moving: Callable[[Scale, Mapping[str, float], str], Scale] = joint) -> list[dict]:
     """One optimizer param group per trainable parameter (frozen ones, requires_grad=False or a frozen engine
     parameter, `Param.trainable`, get none), with its engine-scaled lr (and eps, for Adam-like optimizers:
     ``base_eps`` is required where the rule scales eps). With an engine ``optimizer`` descriptor, also how the
@@ -47,7 +47,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     steps, required with a rule whose decay reading a declared run chose (`decay_reading.DecayRun`): base lr, weight
     decay and steps must be that run's, and the sizes within the reading's range.
     ``base_betas`` (required: every trainable group has beta clock rules) are rendered by scaling each complement,
-    ``1 - beta``, by its rule.
+    ``1 - beta``, by its rule. ``ratios``: each axis's size over the one the base values hold at; each coefficient the
+    groups read is rendered from ``moving``'s scale (`exponents.joint`: one branch, refused where an envelope's
+    branches move apart).
     """
     if optimizer is not None and graph is None:
         raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides); pass graph=...")
@@ -64,28 +66,35 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         rule = rule_for(rules, name, True)
         if rule.lr is None:
             continue        # a frozen engine parameter, or one the loss ignores: no lr
-        for coefficient in ("lr", "eps", "weight_decay"):
+
+        def read(coefficient: str) -> Scale:
             value = getattr(rule, coefficient)
             if isinstance(value, Undetermined):
                 raise DerivationError(f"{name}: {coefficient} is undetermined: {value.reason}")
+            return moving(value, ratios, f"{name}.{coefficient}")
+
+        # an undetermined lr, eps or decay is refused before any base value is asked for
+        lr = read("lr")
+        eps = None if rule.eps is None else read("eps")
+        if isinstance(rule.weight_decay, Undetermined):     # refused even unread; a determined one renders when read
+            read("weight_decay")
         chosen = [o for o in rule.decided if o.name == DECAY_BOX.name]
         if chosen and (base_steps is None or base_weight_decay is None
                        or chosen != [run_record(DecayRun(base_lr, base_weight_decay, base_steps))]):
             raise ValueError(f"{name}: its decay reading was chosen for a run ({chosen[0].reason}) that base_lr "
                              f"{base_lr}, base_weight_decay {base_weight_decay} and base_steps {base_steps} are not")
-        if base_eps is None and rule.eps is not None:
+        if base_eps is None and eps is not None:
             raise ValueError(f"{name}: its rule scales eps ({rule.eps}); pass base_eps")
         clock = [o for o in rule.decided if o.name == MOVING_BETA_STEP_BOUND.name]
         on_run_clock = clock == [horizon_bound_record(tuple(base_betas), base_eps)]
         if clock and not on_run_clock and clock != [clock_bound_record(tuple(base_betas), base_eps)]:
             raise ValueError(f"{name}: its rule's moving-beta step bound was decided at other betas or eps "
                              f"({clock[0].reason}) than the groups' base_betas {base_betas} and base_eps {base_eps}")
-        group = {"params": [p], "name": key, "lr": rule.lr.value(ratios, base_lr)}
-        beta_factors = (rule.one_minus_beta1, rule.one_minus_beta2)
-        if any(factor is None for factor in beta_factors):
+        group = {"params": [p], "name": key, "lr": lr.value(ratios, base_lr)}
+        if rule.one_minus_beta1 is None or rule.one_minus_beta2 is None:
             raise DerivationError(f"{name}: trainable parameter has no beta clock rule")
-        steps = [None if beta >= 1 else _Step(factor, ratios, 1 - Fraction(beta))
-                 for beta, factor in zip(base_betas, beta_factors)]
+        steps = [None if beta >= 1 else _Step(read(f"one_minus_beta{index}"), ratios, 1 - Fraction(beta))
+                 for index, beta in enumerate(base_betas, 1)]
         betas = tuple(beta if step is None else step.beta() for beta, step in zip(base_betas, steps))
         invalid = [(index, beta) for index, (beta, step) in enumerate(zip(betas, steps), 1)
                    if step is None or step.exceeds(1) or beta >= 1]     # exactly < 0, or rendered as 1
@@ -93,8 +102,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             index, beta = invalid[0]
             raise DerivationError(f"{name}: rendered beta{index}={beta} is outside [0, 1)")
         if on_run_clock and not rule.one_minus_beta1 == rule.one_minus_beta2 == H:     # c_i fixed only on B/D
+            clocks = (rule.one_minus_beta1, rule.one_minus_beta2)
             raise DerivationError(f"{name}: its rule's moving-beta step bound ({clock[0].reason}) needs both beta "
-                                  f"clocks on the run's step clock {H}, got {beta_factors}")
+                                  f"clocks on the run's step clock {H}, got {clocks}")
         if on_run_clock and any(step.exceeds(Fraction(1, 2)) for step in steps):    # `adam_horizon_bound`: c_i h <= 1/2
             raise DerivationError(f"{name}: its rule's moving-beta step bound ({clock[0].reason}) needs rendered betas "
                                   f">= 1/2, got {betas}")
@@ -102,10 +112,10 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if rule.verification is not None:       # how the group's step coefficients are verified (`Rule.verification`)
             group["verification"] = {c: v.level.value for c, v in rule.verification.items()
                                      if c not in ("multiplier", "init_std")}
-        if rule.eps is not None:
-            group["eps"] = rule.eps.value(ratios, base_eps)
+        if eps is not None:
+            group["eps"] = eps.value(ratios, base_eps)
         no_decay = base_weight_decay is None or rule.weight_decay is None
-        group["weight_decay"] = 0.0 if no_decay else rule.weight_decay.value(ratios, base_weight_decay)
+        group["weight_decay"] = 0.0 if no_decay else read("weight_decay").value(ratios, base_weight_decay)
         if chosen:
             outside = _decay_range(rule, ratios, group["lr"], base_lr, group["weight_decay"], base_steps)
             if outside:
@@ -152,9 +162,10 @@ def _stored_update_config(optimizer, param: Param, geometry: ParamGeometry, side
     """`torch_optim.update_config` for a parameter as stored: its ``group_ndim`` leading dims stack independent
     members (`Param.group_dims`; each member is its own matrix), the next ``out_ndim`` are the rows the optimizer sees.
     Stored transposed, the rows are its fan-in, so a per-row sphere's side swaps and so does a sided transform
-    (`calculus.Transform.transposed`, e.g. Shampoo's left / right exponents)."""
+    (`calculus.Transform.transposed`, e.g. Shampoo's left / right exponents); ``transposed`` is kept in the config."""
     from .torch_optim import update_config     # (imports the claims package; only needed here)
-    config = {**update_config(optimizer, param, geometry, side), "group_ndim": len(param.group_dims)}
+    config = {**update_config(optimizer, param, geometry, side), "group_ndim": len(param.group_dims),
+              "transposed": transposed}
     rows = config["transform"].stored_rows(param, transposed)
     if not transposed:
         return {**config, "out_ndim": rows}

@@ -2,6 +2,7 @@
 import pytest
 
 from tensor_engine.errors import DerivationError
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.exponents import ONE
 from tensor_engine.onset import invariant_params
@@ -18,8 +19,8 @@ def _homogeneous_ops() -> dict:
     v = g.gain(r, "vector_gain", dims=(d,))
     m = g.feature_reduce(v, d, one, "mean", "mean", (2,), True)
     e = g.expand(v, (copies, d), "expand", new=(0,))
-    g.loss(g.linear(m, d2, "W_m"))
-    g.loss(g.linear(g.reshape(e, (g.dim("flat", width=1),), "flat"), d2, "W_e"))
+    g.loss(g.linear(m, d2, "W_m"), CROSS_ENTROPY)
+    g.loss(g.linear(g.reshape(e, (g.dim("flat", width=1),), "flat"), d2, "W_e"), CROSS_ENTROPY)
     return {op.output.name: op for op in g.ops}
 
 
@@ -38,7 +39,7 @@ def _linear_attention(memory) -> Graph:
     h = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "h")
     q, k = (g.norm(g.linear(h, (heads, dk), n), f"{n}_l2", gain=False, over=(dk,), kind="l2") for n in ("W_q", "W_k"))
     o = g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), None, None, "o", memory=memory, erase=False)
-    g.loss(g.linear(g.reshape(o, (hv,), "merge"), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.reshape(o, (hv,), "merge"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -71,7 +72,7 @@ def _attention(temperature: bool, head_gain: bool = False, second: bool = False)
         s = g.gain(s, "temp", dims=(heads,))
     if temperature:
         s = g.scale(s, Mono(), "temperature")
-    g.loss(g.linear(g.attend(g.softmax(s, "probs", mask="causal"), v, "attn"), g.dim("out"), "W_o"))
+    g.loss(g.linear(g.attend(g.softmax(s, "probs", mask="causal"), v, "attn"), g.dim("out"), "W_o"), CROSS_ENTROPY)
     return g
 
 
@@ -99,7 +100,7 @@ def _score_bias(temperature: bool) -> Graph:
     s = g.contract(hidden, hidden, over=head_dim, name="scores")
     if temperature:
         s = g.scale(s, Mono(), "temperature")
-    g.loss(g.softmax(g.bias(s, "score_shift", dims=(heads,)), "probabilities", mask="causal"))
+    g.loss(g.softmax(g.bias(s, "score_shift", dims=(heads,)), "probabilities", mask="causal"), CROSS_ENTROPY)
     return g
 
 
@@ -235,7 +236,7 @@ def test_weight_gradient_checks_spans_only_where_a_rule_supplies_them():
     so the count is set on the derived op, which only the weight-gradient rule reads."""
     g = Graph()
     g.loss(g.linear(g.input("x", g.dim("d", width=1), encoding="dense"), g.dim("out", width=1), "W",
-                        positions=Mono.of(compression=-1)))
+                        positions=Mono.of(compression=-1)), CROSS_ENTROPY)
     derivation = derive_for(g, SGD)
     op = next(o for o in g.ops if o.output.name == "W")
     op.attrs["uses"] = Mono.of(compression=-1)

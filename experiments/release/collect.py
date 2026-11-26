@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, n
 from . import analyze, gates
 from experiments import verdicts
 from tensor_engine.assumptions import GAUSSIAN_DRIFT_SEEDS
+from tensor_engine.checks import Passed, Record
 from . import sweep
 from .coord import ARCHS, ARMS, LOOKS, QUANTITIES, UNSOUND_REPORTED, WIDTHS, look_schedule, on_gpu
 from .data import Order
@@ -24,7 +25,7 @@ from .train import NO_EDITS, digest, next_logged
 RESUME_KEYS = ("kind", "step", "split", "tokens", "loss", "indexer_loss", "lr_scale", "grad_norm", "clipped")
 
 
-def _resume_records(run):
+def _resume_records(run) -> list[dict]:
     return [
         {key: event[key] for key in RESUME_KEYS if key in event}
         for event in gates.log_events(run)
@@ -32,7 +33,7 @@ def _resume_records(run):
     ]
 
 
-def _resume_status(runs, root):
+def _resume_status(runs, root) -> Record:
     by_name = {row.get("name"): row for row in runs}
     pairs = {}
     for config in sweep.diagnostic_phase(root, "gpuresume"):
@@ -65,7 +66,7 @@ def _resume_status(runs, root):
     return "PASS", "all records agree"
 
 
-def _environment(path):
+def _environment(path) -> Record:
     if not path.exists():
         return "MISSING"
     payload = json.loads(path.read_text())
@@ -91,7 +92,7 @@ def _environment(path):
     return "PASS" if required else "FAIL"
 
 
-def _resumed_exactly(events, stop_index, steps):
+def _resumed_exactly(events, stop_index, steps) -> Passed:
     """The stop checkpoint at ``events[stop_index]`` was followed by a restart of the same Slurm job, one restart later,
     that resumed from the stop step and logged its first record at the next logged step."""
     stop = events[stop_index]["step"]
@@ -114,7 +115,7 @@ def _resumed_exactly(events, stop_index, steps):
     return bool(trains) and trains[0].get("step") == next_logged(stop, steps)
 
 
-def _requeue(runs, root):
+def _requeue(runs, root) -> Record:
     names = {c["name"] for c in sweep.diagnostic_phase(root, "requeue")}
     rows = [row for row in runs if row.get("name") in names]
     if not rows:
@@ -137,7 +138,7 @@ def _requeue(runs, root):
     return "PASS" if stops and consistent and advancing and resumed else "FAIL"
 
 
-def _bench_calibration(runs, root):
+def _bench_calibration(runs, root) -> Record:
     """(status, {shape: the selected benchmark run}, detail) from the registered benchmark runs only
     (`sweep.bench_configs`, by content name)."""
     expected_rows = sweep.bench_configs(root)
@@ -189,7 +190,7 @@ def _bench_calibration(runs, root):
     return "PASS", selected, ""
 
 
-def _data_order(runs, root):
+def _data_order(runs, root) -> Record:
     names = {c["name"] for c in sweep.diagnostic_phase(root, "requeue")}
     probes = [row for row in runs if row.get("name") in names]
     if len(probes) != 1:
@@ -257,7 +258,23 @@ def _stage2(runs, root, variant):
             for number, verdict in found.items()]
 
 
-def _tiny_runs(runs, root):
+def _present(item, landscape_keys) -> Passed:
+    """Whether a curve of the required ``item`` (kind, arch, arm or None, its width, depth, factor or role) is among
+    ``landscape_keys`` (`_stage2`'s curve keys)."""
+    kind, arch, value, detail = item
+    if kind in ("W", "L"):
+        index = 3 if kind == "W" else 4
+        return any(key[0] == kind and key[1] == arch and key[2] == value and key[index] == detail for key in landscape_keys)
+    if kind in ("P", "T"):
+        return any(key[0] == kind and key[1] == arch and key[2] == value for key in landscape_keys)
+    if kind == "D":
+        return any(key[0] == "D" and key[1] == arch and key[2] == value and key[10] == detail for key in landscape_keys)
+    if kind == "X-role":
+        return any(key[0] == "X" and key[1] == arch and key[7] == detail for key in landscape_keys)
+    return any(key[0] == "X" and key[1] == arch and key[9] == "llama-retuned" for key in landscape_keys)
+
+
+def _tiny_runs(runs, root) -> tuple[list[dict], set[str]]:
     """The planned tiny-landscape runs; the gpuresume pairs share their stage and widths but are not landscapes."""
     planned = {row["name"] for row in sweep.diagnostic_phase(root, "tiny")}
     return [row for row in runs if row.get("name") in planned], planned
@@ -266,7 +283,7 @@ def _tiny_runs(runs, root):
 STAGE_VARIANTS = {stage.collect: variant for variant, stage in gates.STAGES.items()}
 
 
-def _coord_passed(result):
+def coord_passed(result) -> Passed:
     """A coord JSON passes only with a passing row (or one an `UNSOUND_REPORTED` arm reports) for every arm, quantity
     and gated tensor: an incomplete file is a failed run (coord does not rerun over an existing output), not a missing
     one."""
@@ -281,7 +298,7 @@ def _coord_passed(result):
                     for row in rows))
 
 
-def _coord_result(directory, arch):
+def _coord_result(directory, arch) -> Record:
     """``arch``'s coord JSON, None while its chain has not finished, or a failed result with its ``reason``: one not
     run from a committed checkout without uncommitted edits (`train.git_edits` of an empty diff), at ``arch``'s
     registered looks (`coord.LOOKS`) and widths (`coord.WIDTHS`), or not the registered gate on a GPU (PROTOCOL 1a.1
@@ -307,7 +324,7 @@ def _coord_result(directory, arch):
     return result
 
 
-def gate_rows(stage, root, runs, output):
+def gate_rows(stage, root, runs, output) -> Record:
     """The gate table for ``stage``; ``output`` holds the plots written before gating."""
     root = Path(root)
     failed = [row for row in runs if row.get("finished") is not True and row.get("diverged") is None]
@@ -317,7 +334,7 @@ def gate_rows(stage, root, runs, output):
             "MISSING"
             if any(row is None for row in coords)
             else (
-                "PASS" if all(_coord_passed(row) for row in coords) else "FAIL"
+                "PASS" if all(coord_passed(row) for row in coords) else "FAIL"
             )
         )
         tiny, planned = _tiny_runs(runs, root)
@@ -394,7 +411,7 @@ def gate_rows(stage, root, runs, output):
     raise ValueError(f"unknown stage {stage}")
 
 
-def collect(stage, root):
+def collect(stage, root) -> Path:
     root = Path(root)
     output = root / "collect" / stage
     if output.exists():
@@ -474,7 +491,7 @@ def collect(stage, root):
     return output
 
 
-def main(argv=None):
+def main(argv=None) -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--stage", choices=("1a", "1b", "2", "3"), required=True)
     parser.add_argument("--root", default=None)

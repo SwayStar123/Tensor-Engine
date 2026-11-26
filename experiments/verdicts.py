@@ -12,11 +12,12 @@ from functools import cache
 from typing import NamedTuple
 
 import numpy as np
-from scipy import integrate, special, stats
+from scipy import integrate, special
 
 from experiments import quantiles
 from experiments.looks import look_level, look_schedule
 from tensor_engine.assumptions import GAUSSIAN_DRIFT_SEEDS
+from tensor_engine.checks import Passed, Record
 from tensor_engine.claims import DRIFT_LEVEL
 from tensor_engine.validate import t_isf
 
@@ -28,7 +29,7 @@ LOOK_LEVEL = LEVEL / len(LOOKS)  # every look's bound holds at once with probabi
 PRECISION = 1 / math.sqrt(2)     # a look stops once its bound is this close to its estimate: n ∝ Δ⁻², within 2× of plug-in
 
 
-def tolerance(curvature):
+def tolerance(curvature) -> float:
     """Δ = κh²/8: the largest loss excess the half-octave grid's quantisation leaves at a grid-tuned point
     (L ≈ L* + κ(x − x*)²/2, |x − x*| ≤ h/2), κ in nats per octave²; κ is a lower confidence bound (`analyze`)."""
     if not curvature > 0:
@@ -36,7 +37,7 @@ def tolerance(curvature):
     return curvature * STEP**2 / 8
 
 
-def curvature_bound(table, level):
+def curvature_bound(table, level) -> tuple[float, float]:
     """(κ̂, κ's one-sided (1 − level) lower bound) from ``table``: seeds × the anchor's three lrs (best ± 1), without the
     seed that chose the anchor. Each seed's second difference is one draw of κ (a per-seed shift or tilt cancels in it,
     and it needs no equal noise across the lrs); the bound is their t interval (df = s − 1)."""
@@ -62,7 +63,7 @@ class Pending(ValueError):
         self.missing = list(missing)
 
 
-def anchor_table(losses, lrs, seeds, what):
+def anchor_table(losses, lrs, seeds, what) -> list[list[float]]:
     """A seeds × lrs table (`curvature_bound`'s, `pooled_spread`'s) from ``losses``, {(lr, seed): loss}; `Pending` while a
     run is absent (``missing``: its (lr, seed) pairs), ValueError when one diverged. ``what`` names the runs."""
     if missing := [(lr, seed) for seed in seeds for lr in lrs if (lr, seed) not in losses]:
@@ -82,17 +83,17 @@ class Walk(NamedTuple):
     wait: Pending | None
 
 
-def look_seeds(look):
+def look_seeds(look) -> range:
     """The seeds of look ``look`` (1-based): 2.. of the registered looks (seed 1 chose the anchor)."""
     return range(2, 2 + LOOKS[look - 1])
 
 
-def new_seeds(look):
+def new_seeds(look) -> range:
     """The seeds look ``look`` adds to the previous look's."""
     return range(2 + (LOOKS[look - 2] if look > 1 else 0), 2 + LOOKS[look - 1])
 
 
-def walk(table_at):
+def walk(table_at) -> Walk:
     """The sequential looks of κ's bound: ``table_at(seeds)`` is a look's table (`curvature_bound`) or raises `Pending`.
     Every look's bound holds at once, so the bound is the largest positive one walked; the walk is done once a look's
     bound is within PRECISION of its estimate or every look is in (bound None then: undetermined)."""
@@ -112,13 +113,13 @@ def walk(table_at):
     return Walk(best, kappa, chosen, len(LOOKS), None, None)
 
 
-def pooled_spread(table):
+def pooled_spread(table) -> float:
     """σ̂: the across-seed sd of an arm's val loss at the anchor (``table``: seeds × lrs, seed shift included), pooled over
     the lrs (seed 1's selection inflates σ̂² by a few percent; n is a plug-in)."""
     return math.sqrt(sum(statistics.variance(column) for column in zip(*table)) / len(table[0]))
 
 
-def run_noise(table):
+def run_noise(table) -> float:
     """σ̂: the shift-free run noise sd of ``table`` (seeds × lrs): the two-way residual's, where each seed's shift and each
     lr's mean cancel (df = (s − 1)(m − 1) for s seeds, m lrs)."""
     seeds, lrs = len(table), len(table[0])
@@ -128,12 +129,12 @@ def run_noise(table):
     return math.sqrt(squares / ((seeds - 1) * (lrs - 1)))
 
 
-def difference_spread(*tables):
+def difference_spread(*tables) -> float:
     """The per-seed difference's sd √2 max σ̂ of two arms' anchor ``tables`` (independent arms of equal spread)."""
     return math.sqrt(2) * max(pooled_spread(table) for table in tables)
 
 
-def drift_tolerance(doublings):
+def drift_tolerance(doublings) -> float:
     """τ = h/(2D): an optimum drifting β octaves per doubling, transferred over D doublings, misses by |β|D; its excess
     loss κ(βD)²/2 stays within the grid's own Δ = κh²/8 iff |β|D ≤ h/2."""
     if not doublings > 0:
@@ -141,14 +142,14 @@ def drift_tolerance(doublings):
     return STEP / (2 * doublings)
 
 
-def vertex_weight(offset):
+def vertex_weight(offset) -> float:
     """A fitted vertex's inverse relative variance, 1/(1 + 12d²/h²), at ``offset`` d from its fit's centre point: the
     parabola's vertex SE grows with d (PROTOCOL "Noise floor and power"). It assumes every fitted point carries the same
     seeds (the seed shift cancels); a fit mixing in seed-1-only points is approximated."""
     return 1 / (1 + 12 * offset**2 / STEP**2)
 
 
-def drift_slope(axis, optima, offsets):
+def drift_slope(axis, optima, offsets) -> float:
     """The weighted least-squares slope of ``optima`` (octaves) against ``axis`` (log₂ size), each point weighted by
     `vertex_weight` of its offset from its fit's centre."""
     weights = [vertex_weight(d) for d in offsets]
@@ -159,7 +160,7 @@ def drift_slope(axis, optima, offsets):
     return float(sum(w * (x - mean_x) * (y - mean_y) for w, x, y in zip(weights, axis, optima)) / sxx)
 
 
-def drift_interval(axis, vertices, offsets, level=LEVEL):
+def drift_interval(axis, vertices, offsets, level=LEVEL) -> dict:
     """The per-seed drift slopes of ``vertices`` (seeds × widths; `drift_slope` at ``offsets``, linear in each seed's
     vertices): their mean, sd and two one-sided (1 − level) bounds (`interval`, n − 1 df), exact for Gaussian vertices
     at any cross-width covariance when the vertices and offsets are fixed functionals of the seeds."""
@@ -168,15 +169,20 @@ def drift_interval(axis, vertices, offsets, level=LEVEL):
     return {"slope": float(slopes.mean()), "spread": float(slopes.std(ddof=1)), "bounds": list(interval(slopes, level))}
 
 
-def drift_tost(axis, vertices, offsets, tolerance, level=LEVEL):
+def drift_tost(axis, vertices, offsets, tolerance, level=LEVEL) -> Record:
     """`drift_interval` and whether it shows the slope within ±``tolerance`` (TOST, each side at ``level``)."""
     record = drift_interval(axis, vertices, offsets, level)
-    low, high = record["bounds"]
-    return {**record, "fixed": -tolerance < low and high < tolerance}
+    return {**record, "fixed": within(record["bounds"], tolerance)}
+
+
+def within(bounds, tolerance) -> Passed:
+    """TOST: the (low, high) ``bounds`` lie inside ±``tolerance``."""
+    low, high = bounds
+    return bool(-tolerance < low and high < tolerance)
 
 
 @cache
-def exact_pieces(grid):
+def exact_pieces(grid) -> list:
     """Per piece j of ``grid`` (a tuple of ≥ 3 points), K[j] (4 × points, exact rationals): gate 2.1's interpolant
     through y is Σ_k t^k (K[j] @ y)[k] at grid[j] + t, on each piece the cubic through the four grid points j − 1..j + 2
     (shifted to stay inside the grid; the parabola through all three at 3 points). Local: its value and slope at m read
@@ -204,12 +210,12 @@ def exact_pieces(grid):
 
 
 @cache
-def _pieces(grid):
+def _pieces(grid) -> np.ndarray:
     """`exact_pieces` in floats, each entry within half an ulp (an exact zero stays 0)."""
     return np.array(exact_pieces(grid), dtype=float)
 
 
-def interpolant_minimum(grid, curve):
+def interpolant_minimum(grid, curve) -> tuple[float, float]:
     """(argmin, minimum) over [grid ends] of the `exact_pieces` interpolant through ``curve``: the least of its values at
     the knots and at each piece's interior stationary points, the real roots of its slope (a complex pair has none; the
     first on ties)."""
@@ -224,7 +230,7 @@ def interpolant_minimum(grid, curve):
     return float(x), float(y)
 
 
-def interpolant_optimum(grid, curve):
+def interpolant_optimum(grid, curve) -> float:
     """The argmin of the `exact_pieces` interpolant through ``curve`` on ``grid`` (the argmin itself for a curve cubic over
     the grid); `NoOptimum` unless it is interior (below both grid ends)."""
     if len(grid) < 3:
@@ -235,12 +241,12 @@ def interpolant_optimum(grid, curve):
     return x
 
 
-def _gamma(n, points):
+def _gamma(n, points) -> float:
     """Higham's γ covering every rounded sum and product of the reach tests on n seeds and ``points`` grid points."""
     return (2 * n + points + 32) * np.finfo(float).eps
 
 
-def _piece_tests(grid, table, sign, j):
+def _piece_tests(grid, table, sign, j) -> tuple:
     """Piece j's tests toward ``sign`` (±1) on ``table`` (seeds × ``grid``, a non-finite loss missing): (the piece's
     width in t, rounded up so it covers the exact piece; the per-seed cubics' terms, tests × 4 × points: the slope
     sign·S'(m), then per grid point x the gap S(m) − S(x); the data differenced to each test's grid point, 0 off its
@@ -266,24 +272,24 @@ def _piece_tests(grid, table, sign, j):
     return width, coefficients, delta, exponents, floor, observed
 
 
-def _powers(a, b):
+def _powers(a, b) -> tuple[np.ndarray, np.ndarray]:
     """t^k (k = 0..3) at the interval ends ``a`` and ``b`` (t ≥ 0, so t^k is increasing): (... × 4) twice."""
     powers = np.arange(4)
     return a[..., None] ** powers, b[..., None] ** powers
 
 
-def _dot(terms, powers):
+def _dot(terms, powers) -> np.ndarray:
     """Σ_k terms[..., k] powers[..., k], broadcast."""
     return np.einsum("...k,...k->...", terms, powers)
 
 
-def _lower(terms, size, at_a, at_b, floor, gamma):
+def _lower(terms, size, at_a, at_b, floor, gamma) -> np.ndarray:
     """A lower bound on Σ_k terms[..., k] t^k over each interval (`_powers`' ends, broadcast against ``terms``), every
     rounding covered by γ times the bound ``size`` on the terms' absolute values, every underflow by ``floor``."""
     return _dot(np.maximum(terms, 0), at_a) + _dot(np.minimum(terms, 0), at_b) - gamma * _dot(size, at_b) - floor
 
 
-def _t_terms(coefficients, delta):
+def _t_terms(coefficients, delta) -> tuple:
     """Per test (``coefficients``: tests × 4 × points; ``delta``: tests × seeds × points) the seed mean's cubic terms
     and a bound on their summands' absolute values (tests × 4), the per-seed deviations' terms and bound (tests × seeds
     × 4)."""
@@ -294,7 +300,7 @@ def _t_terms(coefficients, delta):
             np.einsum("akg,aig->aik", np.abs(coefficients), np.abs(delta) + size[:, None]))
 
 
-def _deviation_range(dev, dev_size, at_a, at_b, floor, gamma):
+def _deviation_range(dev, dev_size, at_a, at_b, floor, gamma) -> tuple[np.ndarray, np.ndarray]:
     """(below, above): bounds on each deviation cubic (`_t_terms`' last two, ... × 4) over each interval (`_powers`'
     ends, broadcast against ``dev``), every rounding and underflow covered."""
     error = gamma * _dot(dev_size, at_b) + floor
@@ -302,7 +308,7 @@ def _deviation_range(dev, dev_size, at_a, at_b, floor, gamma):
     return _dot(up, at_a) + _dot(down, at_b) - error, _dot(up, at_b) + _dot(down, at_a) + error
 
 
-def _t_cut(kappa, low, spread, gamma):
+def _t_cut(kappa, low, spread, gamma) -> np.ndarray:
     """Whether κ·mean > ‖deviations‖ is certified, from ``low``, a lower bound on the mean, and ``spread``, upper bounds
     on the deviations' absolute values (seeds on axis −2)."""
     top = np.frexp(spread.max(axis=-2))[1]    # each comparison scaled by a power of two: max in [½, 1)
@@ -311,14 +317,14 @@ def _t_cut(kappa, low, spread, gamma):
     return certain & (kappa * np.ldexp(low, -top) * (1 - gamma) > norm * (1 + gamma))
 
 
-def _kappa(n, levels):
+def _kappa(n, levels) -> np.ndarray:
     """κ = √(n(n − 1)) / t_{n−1}(level) per level (shaped as ``levels``): a one-sided t at that level cuts iff
     κ·mean > ‖deviations‖ (`_kappa_at`)."""
     return np.vectorize(lambda level: _kappa_at(n, float(level)), otypes=[float])(np.asarray(levels, dtype=float))
 
 
 @cache
-def _kappa_at(n, level):
+def _kappa_at(n, level) -> float:
     """The largest float at most √(n(n − 1)) / t, t `quantiles.t_isf`'s certified upper bound on the quantile: the
     float quotient stepped by exact rational checks of κ² t² ≤ n(n − 1); 0 at level 0 (t = ∞: never cuts)."""
     if level == 0:
@@ -332,18 +338,18 @@ def _kappa_at(n, level):
     return kappa
 
 
-def sign_tail(n, k):
+def sign_tail(n, k) -> Fraction:
     """b_n(k) = 2⁻ⁿ Σ_{r ≥ k} C(n, r): P(Bin(n, ½) ≥ k), exact."""
     return Fraction(sum(math.comb(n, r) for r in range(k, n + 1)), 2**n)
 
 
 @cache
-def sign_count(n, level):
+def sign_count(n, level) -> int:
     """The smallest k with `sign_tail`(n, k) ≤ ``level`` (n + 1: no count of n seeds is rare enough)."""
     return next(k for k in range(n + 2) if sign_tail(n, k) <= level)
 
 
-def argmin_reach(grid, table, sign, slope_level, gap_level, sign_level):
+def argmin_reach(grid, table, sign, slope_level, gap_level, sign_level) -> float:
     """How far toward ``sign`` (±1) the argmin m* of the interpolant through the expected losses on ``grid`` can lie
     (``table``: seeds × grid losses, a non-finite loss missing): the far end of the m surviving the slope test
     (``slope_level``) and the gap test to each grid point (``gap_level`` / points), each a t where every seed has its
@@ -359,14 +365,14 @@ def argmin_reach(grid, table, sign, slope_level, gap_level, sign_level):
     counts = np.array([sign_count(n, sign_level / 2)] + [sign_count(n, sign_level / (2 * points))] * points)[:, None]
     gamma = _gamma(n, points)
 
-    def far_end(j):    # the far end of piece j's kept set in t, or None where every part is cut
+    def far_end(j) -> float | None:    # the far end of piece j's kept set in t, or None where every part is cut
         width, coefficients, delta, _, floor, observed = _piece_tests(grid, table, sign, j)
         mu, mu_size, dev, dev_size = (terms[..., None, :] for terms in _t_terms(coefficients, delta))
         y = np.einsum("akg,aig->aik", coefficients, delta)[..., None, :]    # tests × seeds × 1 × powers
         size = np.einsum("akg,aig->aik", np.abs(coefficients), np.abs(delta))[..., None, :]
         complete = observed.all(axis=1)[:, None]
 
-        def cut(a, b):    # per interval [a_i, b_i] in t: some test certified on all of it
+        def cut(a, b) -> np.ndarray:    # per interval [a_i, b_i] in t: some test certified on all of it
             at_a, at_b = _powers(a, b)
             low = _lower(mu, mu_size, at_a, at_b, floor, gamma)    # tests × intervals
             below, above = _deviation_range(dev, dev_size, at_a, at_b, floor, gamma)    # tests × seeds × intervals
@@ -374,7 +380,7 @@ def argmin_reach(grid, table, sign, slope_level, gap_level, sign_level):
             signs = (_lower(y, size, at_a, at_b, floor, gamma) > 0) & observed[..., None]    # tests × seeds × intervals
             return np.any(by_t | (signs.sum(axis=1) >= counts), axis=0)
 
-        def search(a, b):    # the far end of the kept set on [a, b] in t, or None: 16 parts, farthest first
+        def search(a, b) -> float | None:    # the far end of the kept set on [a, b] in t, or None: 16 parts, farthest first
             edges = np.linspace(a, b, 17)
             low, high = edges[:-1], edges[1:]
             far = high if sign > 0 else low
@@ -394,7 +400,7 @@ def argmin_reach(grid, table, sign, slope_level, gap_level, sign_level):
     return grid[0] if sign > 0 else grid[-1]
 
 
-def finite_mean(table):
+def finite_mean(table) -> np.ndarray:
     """Per grid point, the mean of ``table``'s (seeds × points) finite losses; ValueError where a point has none. A point
     estimate, biased where divergence depends on the loss: no decision reads it on a width with a missing loss."""
     table = np.asarray(table, dtype=float)
@@ -404,7 +410,7 @@ def finite_mean(table):
     return np.where(finite, table, 0.0).sum(axis=0) / finite.sum(axis=0)
 
 
-def point_optimum(grid, table):
+def point_optimum(grid, table) -> float | None:
     """`interpolant_optimum` of the `finite_mean` curve: `NoOptimum` on a width with every loss finite, None on a width
     with a missing loss, whose biased mean decides nothing."""
     try:
@@ -415,12 +421,11 @@ def point_optimum(grid, table):
         return None
 
 
-def drift_verdicts(bounds, tolerance):
+def drift_verdicts(bounds, tolerance) -> Record:
     """{"fixed": ``bounds`` within ±``tolerance`` (TOST), "falls": the upper bound below 0}; both False for None."""
     if bounds is None:
         return {"fixed": False, "falls": False}
-    low, high = bounds
-    return {"fixed": -tolerance < low and high < tolerance, "falls": high < 0}
+    return {"fixed": within(bounds, tolerance), "falls": bounds[1] < 0}
 
 
 JOINT_RESOLUTION = 2.0**-15    # `joint_reach`'s bound errs outward by at most this, in θ's units (octave per doubling)
@@ -428,7 +433,7 @@ JOINT_BOXES = 2**16    # `joint_reach`'s evaluation budget: past it, the largest
 JOINT_BATCH = 1024    # boxes `joint_reach` evaluates at once, the largest bounds first
 
 
-def _joint_parts(grid, table, weight, low, high):
+def _joint_parts(grid, table, weight, low, high) -> list[np.ndarray]:
     """Width k's share of `joint_reach` on [``low``, ``high``], per piece j meeting it (arrays over those pieces):
     grid[j]; its t range there, rounded outward; the t range, rounded outward, of the grid end opposite sign(``weight``)
     (+inf where the piece lacks it); |w_k|·2^e; the slope test's `_t_terms` and floor from `_piece_tests`, the data
@@ -447,7 +452,7 @@ def _joint_parts(grid, table, weight, low, high):
     return [np.array(column) for column in zip(*found)]
 
 
-def joint_reach(curves, weights, regions, level, thresholds):
+def joint_reach(curves, weights, regions, level, thresholds) -> float:
     """An upper bound on Σ w_k m_k over the m in Π_k ``regions``[k] (intervals of the widths' grid spans; ``curves``:
     per width (grid, seeds × grid losses, a non-finite loss missing), the same seeds, every w_k ≠ 0) that survive the
     joint one-sided t at ``level`` of T_s(m) = Σ_k w_k S'_{s,k}(m_k), a width's term dropped at its grid end opposite
@@ -464,11 +469,11 @@ def joint_reach(curves, weights, regions, level, thresholds):
     piece = np.array(np.meshgrid(*[range(len(part[0])) for part in parts], indexing="ij")).reshape(len(parts), -1).T
     lo, hi = (np.stack([parts[k][column][piece[:, k]] for k in widths], axis=1) for column in (1, 2))
 
-    def bound(piece, lo, hi):    # Σ w_k m_k at each box's far corner, rounded up
+    def bound(piece, lo, hi) -> np.ndarray:    # Σ w_k m_k at each box's far corner, rounded up
         far = w * (np.stack([parts[k][0][piece[:, k]] for k in widths], axis=1) + np.where(w > 0, hi, lo))
         return far.sum(axis=1) + gamma * np.abs(far).sum(axis=1)
 
-    def cut(piece, lo, hi):    # per box: the joint t certified on all of it
+    def cut(piece, lo, hi) -> np.ndarray:    # per box: the joint t certified on all of it
         low, below, above, complete = [], [], [], np.ones(len(lo), dtype=bool)
         for k, (_, _, _, end_lo, end_hi, omega, mu, mu_size, dev, dev_size, floor, observed) in enumerate(parts):
             at, a, b = piece[:, k], lo[:, k], hi[:, k]
@@ -519,7 +524,7 @@ DRIFT_LEVELS = {share: DRIFT_LEVEL.value(share) for share in ("slope", "gap", "j
 too), the joint t over widths, the per-width sign tests (over the W widths)."""
 
 
-def optimum_drift(curves, axis, tolerance, levels=DRIFT_LEVELS, optima=None, exact=False):
+def optimum_drift(curves, axis, tolerance, levels=DRIFT_LEVELS, optima=None, exact=False) -> Record:
     """Gate 2.1 on ``curves``, per width (its grid, its seeds × grid losses, a non-finite loss missing): {"slope": the OLS
     slope against ``axis`` of the `point_optimum`s (None where one is), "bounds": one-sided bounds on θ = Σ a_k m*_k
     (`joint_reach` over the box from each width's opposite grid end to its `argmin_reach`, at ``levels``' shares, the
@@ -555,17 +560,17 @@ DRIFT_LOOKS = tuple(look_schedule(24, 96))
 """PROTOCOL 2.1's registered looks (n0 24, cap 96): each arm's compared seeds 2..n + 1 at look k."""
 
 
-def drift_levels(look):
+def drift_levels(look) -> dict:
     """The shares look ``look`` (from 0) spends of each DRIFT_LEVELS share (`looks.look_level`)."""
     return {share: look_level(level, look) for share, level in DRIFT_LEVELS.items()}
 
 
-def drift_seeds(look):
+def drift_seeds(look) -> range:
     """The compared seeds look ``look`` reads."""
     return range(2, DRIFT_LOOKS[look] + 2)
 
 
-def drift_look(curves, axis, tolerance, look, optima=None):
+def drift_look(curves, axis, tolerance, look, optima=None) -> Record:
     """`optimum_drift` at registered look ``look``'s levels (`drift_levels`); ValueError unless every width holds exactly
     that look's DRIFT_LOOKS seeds. ``optima`` may supply the `point_optimum` results of these same curves in width order."""
     if look not in range(len(DRIFT_LOOKS)) or {len(table) for _, table in curves} != {DRIFT_LOOKS[look]}:
@@ -666,7 +671,7 @@ def bounds_power(gaps, tolerance, spread, seeds, level):
     return max(0.0, 1 - float(miss))
 
 
-def differences(losses, reference):
+def differences(losses, reference) -> list[float]:
     """losses[seed] − reference[seed] over their seeds, which must be the same (≥ 2) seeds: a diverged run is inf, so a
     difference is +inf (``losses`` diverged), −inf (only ``reference`` did) or nan (both)."""
     if set(losses) != set(reference):
@@ -677,7 +682,7 @@ def differences(losses, reference):
             else math.nan for seed in sorted(losses)]
 
 
-def interval(d, level=LEVEL):
+def interval(d, level=LEVEL) -> tuple[float, float]:
     """The two one-sided (1 − level) confidence bounds on the mean of the finite differences ``d``."""
     n = len(d)
     mean = sum(d) / n
@@ -685,7 +690,7 @@ def interval(d, level=LEVEL):
     return float(mean - half), float(mean + half)
 
 
-def non_inferior(losses, reference, delta):
+def non_inferior(losses, reference, delta) -> Passed:
     """``losses`` is shown not worse than ``reference`` by Δ: the paired one-sided t-test rejects mean ≥ Δ at LEVEL. A
     diverged ``losses`` seed fails; a seed where only ``reference`` diverged is dropped (`dropped`), and fewer than 2
     pairs left fail (no test)."""
@@ -696,22 +701,19 @@ def non_inferior(losses, reference, delta):
     return len(finite) >= 2 and interval(finite)[1] < delta
 
 
-def dropped(losses, reference):
+def dropped(losses, reference) -> list:
     """The seeds where only ``reference`` diverged, which `non_inferior` drops."""
     return [seed for seed in sorted(losses) if math.isfinite(losses[seed]) and not math.isfinite(reference[seed])]
 
 
-def equivalent(losses, reference, delta):
+def equivalent(losses, reference, delta) -> Passed:
     """``losses`` matches ``reference`` within Δ: two one-sided paired t-tests (TOST) reject mean ≤ −Δ and mean ≥ Δ, each
-    at LEVEL. Any diverged seed fails."""
-    d = differences(losses, reference)
-    if not all(math.isfinite(x) for x in d):
-        return False
-    low, high = interval(d)
+    at LEVEL. A diverged seed fails: its difference is infinite or NaN, so the interval is NaN."""
+    low, high = interval(differences(losses, reference))
     return -delta < low and high < delta
 
 
-def paired(losses, reference, delta=None):
+def paired(losses, reference, delta=None) -> Record:
     """The paired comparison of ``losses`` with ``reference`` as one record: the per-seed differences (`differences`), the
     seeds where ``losses`` diverged, the seeds `non_inferior` drops, the finite differences, their mean gap and `interval`
     (with at least 2, and none of ``losses`` diverged: the gap of the finite pairs alone would misreport it) and, given
@@ -728,7 +730,7 @@ def paired(losses, reference, delta=None):
     return record
 
 
-def gap_text(record):
+def gap_text(record) -> str:
     """A `paired` record's gap in words: a diverged seed, too few finite pairs, or the gap and its 90% interval."""
     if record["diverged"]:
         return "a diverged seed"
@@ -737,7 +739,7 @@ def gap_text(record):
     return "gap {:+.4g}, 90% interval [{:.4g}, {:.4g}]".format(record["gap"], *record["interval"])
 
 
-def equivalence_power(delta, spread, seeds, level=LEVEL):
+def equivalence_power(delta, spread, seeds, level=LEVEL) -> float:
     """P(`equivalent`) at a true mean difference 0, per-seed differences N(0, spread²): the mean's normal law integrated
     over the sample variance's χ² law. It bounds `non_inferior`'s power at 0 from below."""
     df = seeds - 1
@@ -745,7 +747,7 @@ def equivalence_power(delta, spread, seeds, level=LEVEL):
     # the χ² cdf; past it the interval exceeds ±Δ
     top = special.gammainc(df / 2, df * (delta * math.sqrt(seeds) / (quantile * spread)) ** 2 / 2)
 
-    def passing(u):    # u: the χ² law's quantile, so the integrand stays on its bulk at any df
+    def passing(u) -> float:    # u: the χ² law's quantile, so the integrand stays on its bulk at any df
         chi2 = 2 * special.gammaincinv(df / 2, u)    # the χ² quantile, without the frozen-law overhead per call
         margin = (delta - quantile * spread * math.sqrt(chi2 / df / seeds)) * math.sqrt(seeds) / spread
         return 2 * special.ndtr(margin) - 1
@@ -755,19 +757,20 @@ def equivalence_power(delta, spread, seeds, level=LEVEL):
         return float(integrate.quad(passing, 0, top, limit=200)[0])
 
 
-def seed_count(delta, spread):
-    """The power rule: the smallest seed count ≥ 2 at which `equivalence_power` ≥ POWER."""
+def powered(delta, spread, seeds) -> Passed:
+    """The power rule at ``seeds``: `equivalence_power` ≥ POWER."""
     if not (delta > 0 and 0 < spread < math.inf):
         raise ValueError(f"no seed count: Δ {delta}, spread {spread}")
+    return equivalence_power(delta, spread, seeds) >= POWER
 
-    def enough(seeds):
-        return equivalence_power(delta, spread, seeds) >= POWER
 
+def seed_count(delta, spread) -> int:
+    """The power rule: the smallest seed count ≥ 2 that is `powered`."""
     high = 2    # power rises with the seed count: double, then bisect to the smallest
-    while not enough(high):
+    while not powered(delta, spread, high):
         high *= 2
     low = high // 2
     while high - low > 1:
         middle = (low + high) // 2
-        low, high = (low, middle) if enough(middle) else (middle, high)
+        low, high = (low, middle) if powered(delta, spread, middle) else (middle, high)
     return high

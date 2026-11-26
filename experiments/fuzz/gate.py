@@ -45,6 +45,7 @@ from scipy.stats import t as student
 
 from tensor_engine import crossover, validate
 from tensor_engine.bounds import LOWER, UPPER
+from tensor_engine.checks import Fired, Passed
 from tensor_engine.primitives import conformance_cases
 from tensor_engine.solve import derive_for
 
@@ -54,6 +55,9 @@ ALPHA = 0.05            # family-wise false-positive level of one run (all quant
 STEPS = (1, 3)          # the measured updates: forward, gradients and the change at step 1; the change at step 3
 LOOKS = (8, 16, 24)     # the cumulative seed counts a run is judged at (`slopes`, `Gate.judge`)
 SPAN = 16               # a conformance run's ratios span at least this (`case_runs`)
+# the quantities the band is calibrated on; the per-class first-step rows (own, update) are outside its null
+# (experiments/lr_power.py measures theirs)
+QUANTITIES = ("forward", "grad", "param", "delta", "damped")
 BAND_STEP = 0.01        # the band is an excess rounded up to this step
 # held-out seeds start here: past calibration's (0..LOOKS[-1]) and the next block, which shaped the crossover reading
 HELD_OUT = 2 * LOOKS[-1]
@@ -190,7 +194,8 @@ def _measure_block(graph, d, reached, optimizer, axis, ratios, seeds: range, ste
     _, rules, data, executed = validate.measure(graph, optimizer, axis, ratios, **{
         **measure_kwargs, "seeds": len(seeds), "seed_offset": seeds.start, "step": step, "derivation": d,
         "nulls": nulls})
-    data, rejected = _clean(graph, data)
+    data, rejected = _clean(graph, {r: {k: v for k, v in by_key.items() if k[0] in QUANTITIES}
+                                    for r, by_key in data.items()})
     checks = {(c.quantity, c.name): c for c in validate._checks(graph, d, rules, axis, ratios, data, gradient_scale,
                                                                  executed, step=step)}
     compared = {key for key, c in checks.items() if c.undetermined is None}
@@ -225,7 +230,7 @@ def _stats(blocks: list[_Block], step: int, ratios, axis, optimizer: str) -> lis
     return out
 
 
-def judged(graph, optimizer, base: dict, base_depth: dict, **measure_kwargs):
+def judged(graph, optimizer, base: dict, base_depth: dict, **measure_kwargs) -> tuple:
     """(the graph at the measurement's counts, its derivation): what `slopes` measures and judges."""
     counted = validate.at_measurement(graph, base, base_depth,
                                       **{k: measure_kwargs.get(k, _MEASURE[k].default) for k in ("batch", "seq")})
@@ -286,18 +291,20 @@ def rounded(stats: list[SlopeStat], graph_factory: Callable, optimizer, axis: st
     finally:
         torch.set_default_dtype(wide)
 
-    def floored(s: SlopeStat) -> str | None:
-        power = validate._POWER.get(s.quantity, 1)
-        for i, ratio in enumerate(s.ratios):
-            low = float(np.mean(exact[s.step][ratio][s.quantity, s.name]))
-            high = float(np.mean([v[i] for v in s.values[:ROUNDOFF_SEEDS]]))
-            if low < ROUNDOFF ** power * high:
-                return (f"float32 rounding of an exact zero: {high:.1e} in float32, {low:.1e} in float64 at "
-                        f"ratio {ratio}")
-        return None
-
     return [replace(s, values=(), engine=None, side=None, reason=why)
-            if s.reason is None and (why := floored(s)) else s for s in stats]
+            if s.reason is None and (why := floored(s, exact[s.step])) else s for s in stats]
+
+
+def floored(s: SlopeStat, exact: dict) -> str | None:
+    """Why ``s`` is float32 rounding of an exact zero (`rounded`; ``exact``: its float64 re-measurement, {ratio: {key:
+    per-seed values}}), or None."""
+    power = validate._POWER.get(s.quantity, 1)
+    for i, ratio in enumerate(s.ratios):
+        low = float(np.mean(exact[ratio][s.quantity, s.name]))
+        high = float(np.mean([v[i] for v in s.values[:ROUNDOFF_SEEDS]]))
+        if low < ROUNDOFF ** power * high:
+            return f"float32 rounding of an exact zero: {high:.1e} in float32, {low:.1e} in float64 at ratio {ratio}"
+    return None
 
 
 @dataclass(frozen=True)
@@ -351,11 +358,11 @@ class Gate:
         level = _level(self.alpha, sum(s.reason is None for s in stats), self.looks)
         return [self._one(s, level) for s in stats]
 
-    def pending(self, stats: Iterable[SlopeStat]) -> bool:
+    def pending(self, stats: Iterable[SlopeStat]) -> Fired:
         """Whether a quantity is unresolved at a look before the last."""
         return any(v.verdict == "unresolved" and v.seeds < self.looks[-1] for v in self.judge(stats))
 
-    def calibrated(self, s: SlopeStat) -> bool:
+    def calibrated(self, s: SlopeStat) -> Passed:
         return s.axis in self.axes and s.optimizer in self.optimizers and not s.varying
 
     def _one(self, s: SlopeStat, level: float) -> Verdict:
@@ -457,7 +464,7 @@ def admitted(runs: int, alpha: float = ALPHA, level: float = 0.9) -> int:
     return int(binom.ppf(level, runs, alpha))
 
 
-def fires(gate: Gate, stats: Iterable[SlopeStat]) -> bool:
+def fires(gate: Gate, stats: Iterable[SlopeStat]) -> Fired:
     return any(v.verdict in FIRES for v in gate.judge(stats))
 
 
