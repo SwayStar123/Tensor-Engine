@@ -2126,6 +2126,25 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (MoE W_down a known miss); validation rerun through the engine's decision, reported descriptively.
 - **Conformance coverage (2026-11-23).** `validate.verify` gives each emitted coefficient a verdict per axis (`coverage`): passed / bounded only through a check that separates it off by 1/2, else consistent, underpowered, failed or unchecked with why; catches P420 B1 and P157; refusals closed (findings 2026-11-23).
 - **Coverage failures diagnosed (2026-11-23).** `module_conformance` compares first-step gradients with the init reading (Llama q / k); a bias before BatchNorm behind a position merge is unstepped; post-norm depth's cause found and #421's gain lr L^-1 validated; coverage cells name their regime (a step coefficient is `onset`, never passed); the replica's mHC alpha and router width misses stay open (findings 2026-11-23).
+- **Post-norm streams (2026-11-23, blind wave 6 class B1):** `stream_map` continues a stream at a per-block map of it
+  (the frontend finds it; post-norm BERT's FFN and post-add norms get their depth factors), `trace` checks a found
+  stack's graph against the deeper build, and `module_conformance`'s refusal of unobservable quantities names them,
+  why, and `allow_unobservable`.
+- **Post-norm streams, review round (2026-11-23):** a map's transport premise is carried by the parameters that read
+  it and maps outside it are refused; a map's op is non-lazy
+  within its stream's depth; `trace` refuses a block handing on anything but its stream, and finds a stream mapped
+  at the block's start.
+- **Post-norm streams, second review round (2026-11-23):** a map's transport is derived per composition (a rectifier
+  with a normaliser is refused) and its forward range stated separately; in-stream gains decay by every group's
+  rule, with no radius of their own (the decay objective is open, findings); `trace` finds the stream from the
+  block's outgoing value and refuses any other feedback.
+- **Post-norm streams, review 3 (2026-11-24):** transport proved as a telescoping product for one
+  normaliser per map (effective init gain uniform, positive, g² > ε), an update between any two maps; rectifiers and
+  split maps refused; the premise reaches writes through the feedback edge; `trace` follows an affine norm's data,
+  refuses ambiguous outgoing state, and follows copies by provenance.
+- **Post-norm streams, review 4 (2026-11-24):** `TRANSPORT` stated (only the no-write telescoping proved);
+  admission checks the executed axes, the exact effective gain and its dtype floor, and one map between residual
+  updates on the graph itself; `trace` checks each stack block's handed-on tensor through forward hooks.
 - **Finite-width sign crossover (2026-11-23, P300).** `effective_positions` gives a sign step's P_eff (uniform-id collisions exact or bracketed, declared, from init kernels, P300 (9)); `finite_width.declare` reads step one's sign crossover at it (`Transform.action_law`, `Crossover.span`) for lookup reads (the collision count, where the read's input is an odd position-wise map of one token lookup at its id count and T) and caller-supplied input laws, other reads undetermined; `finite_width.report` gives each read's conditional step-one side, lr drift, delivered step and onsets, or why it is undetermined. No rule changes.
 - **Lint v2, part A (2026-11-25).** `lint` adds `finite_width` (`scale=`: sign reads whose base or target may lie before
   their coherence crossover), `one_sided` (coefficients read from a gradient only bounded above), `rank_saturation`
@@ -2133,6 +2152,17 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   a finite loss invariance: key biases), `exposure` (fine-grained sparsity the clocks follow; `starved` only without
   `training=`); a liveness `stops` cut (OLMoE's `padding_idx` row is read, its gradient stopped); unstepped parameters
   named. Demos: GPT-2, a ConvNeXt and Llama at a target, timm ViT with a zero head.
+- **Train v44: stack-level tables tied along depth (2026-11-24).** A parameter outside every block that a block reads
+  (T5's relative bias, #425) is one tensor at every layer (`tie_outside_reads`); #421's deeper-build check caught it
+  untied per layer.
+- **Archfuzz depth and stream buckets (2026-11-25).** #421 restored on v44 with its three failures fixed (the
+  deeper-build check's example seeded, `stream_map`'s TP value check, its rule arm in the differential queries); an
+  op returning its input is measured through its own view; a stream member's violation is unsound along its stream's
+  depth; a stream start's attained change reaches `non_lazy`'s parameter-free fallback, so a gainless pre-norm
+  stack's embedding gets init 1 (findings 2026-11-25).
+- **Identity-stream start changes for non_lazy (2026-11-25).** On a stream every update keeps with coefficient 1 and no
+  map, a parameter-free read gets the start's attained exact change, against its own divisor, as a lower bound of S
+  (no-cancellation stated); the gainless pre-norm stack, biased with a last-token head too, gets embedding init 1.
 - **Blind wave 7 eps classes (2026-11-24).** Eps at init now reads cancelling backward paths' sum (`entrywise_cones`: VAE KL), SOAP's fused-matrix share (`Rotated.row_blocks`) and the unread positions' depth sum (`solve.position_reads`: ViT class-token read); 20 of 21 cells, each repro a regression test.
 - **κ stencil inside the smooth region (2026-11-24).** `tp.kappa._within` shrinks the piloted step until its stencil's
   largest rho is ≤ 1/4, steps are validated, and each stencil's rounding is an estimated component, an unresolved

@@ -38,8 +38,9 @@ from __future__ import annotations
 import contextvars
 
 
-def mapped_parameter(map_, value: float | None) -> tuple[float, float]:
-    """A retained parameter map's value and derivative at the effective engine initialization."""
+def mapped_parameter(map_, value: float | None, exact: bool = False) -> tuple[float, float]:
+    """A retained parameter map's value and derivative at the effective engine initialization; ``exact``: every entry
+    equal to the first, not only close."""
     import torch
     with torch.inference_mode(False), torch.enable_grad():
         source = torch.full(map_.source_shape, 0.0 if value is None else float(value),
@@ -49,9 +50,10 @@ def mapped_parameter(map_, value: float | None) -> tuple[float, float]:
         derivative, = torch.autograd.grad(representative, source)
         derivative = derivative.sum()
         _, slopes = torch.autograd.functional.jvp(map_.apply, source, torch.ones_like(source))
+        same = torch.equal if exact else torch.allclose
         if not (torch.isfinite(mapped).all() and torch.isfinite(slopes).all()
-                and torch.allclose(mapped, representative.expand_as(mapped))
-                and torch.allclose(slopes, derivative.expand_as(slopes))):
+                and same(mapped, representative.expand_as(mapped))
+                and same(slopes, derivative.expand_as(slopes))):
             raise DerivationError("parameter map must have uniform finite values and derivatives at initialization")
         return float(representative.detach()), float(derivative.detach())
 
@@ -630,6 +632,11 @@ class Primitive:
         """Premises this op's rules rest on in the derivation ``d`` under ``optimizer``, carried by the trainable
         parameters upstream of it (`param_stated`), and obligations it decided there (`Derivation.decided`)."""
         return ()
+
+    def premise_reach(self, op: Op, graph) -> tuple[Tensor, ...]:
+        """The tensors whose upstream trainable parameters carry `upstream_stated`'s premises: the op's inputs, unless
+        a change also reaches it another way (a repeated block's feedback)."""
+        return op.inputs
 
     def post_solve_premises(self, op: Op, d: Derivation,
                             readers: Mapping[Tensor, list[Op]]) -> tuple[Stated | Decided, ...]:
@@ -1408,6 +1415,14 @@ def coupled_examples(op: Op) -> tuple[Stated, ...]:
     from ..graph import Reduction           # graph imports the primitives
     coupled = any(isinstance(v, Reduction) and v.couples_examples for v in op.attrs.values())
     return (BATCH_COUPLED_STATISTICS,) if coupled else ()
+
+
+def couples_slots(op: Op) -> bool:
+    """Whether an attribute of ``op`` reduces over batch or position entries (BatchNorm's, GroupNorm's statistic), so
+    slots read each other."""
+    from ..graph import Count, Reduction    # graph imports the primitives
+    return any(isinstance(v, Reduction) and any(isinstance(extent, Count) for extent in v.extents)
+               for v in op.attrs.values())
 
 
 def gets_gradient(op: Op, param_zero: bool | None) -> bool:

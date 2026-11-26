@@ -54,10 +54,6 @@ _GQA_SCORE = ("the grouped-query score change along width: -0.45 at widths 32 ..
               "n^-1/2 exponent (findings 2026-11-23 'Grouped-query score change along width', open)")
 _VITMOE = ("undiagnosed (lead c412647d): along depth these classes' own steps move the logits like L^0.7 .. L^0.9, above the "
            "whole step's change")
-_POST_NORM = ("the norm after a block's last add is read once, after the stack, so its gain keeps lr L^0 and moves the "
-              "output like L (findings 2026-11-23; #421); undiagnosed: the first branch's gradient (and so the eps "
-              "sized at it) falls below its derived exponent")
-
 _ALPHA = ("mHC crossover: hypothesis, amplitudes not derived (a small alpha_0 = 0.01 would let the use's n^-1/2 term "
           "lead)")
 _ROUTER = "router: derived crossover gives -0.30, measured -0.43 (the remaining -0.13 is not derived)"
@@ -651,10 +647,6 @@ MISSES: tuple[Miss, ...] = (
           ("dec.0.attn.hc.alpha_post", "-0.44 ± 0.010", _ALPHA), ("dec.0.moe.hc.alpha_pre", "-0.50 ± 0.023", _ALPHA),
           ("dec.0.moe.hc.alpha_post", "-0.41 ± 0.014", _ALPHA),
           ("dec.0.moe.body.router.weight", "-0.43 ± 0.019", _ROUTER))),
-    # tests/test_conformance_coverage.py's post-norm stack (P420 B1): `x = LN(x + f(x))` twice per block
-    *(Miss("post-norm stack class checks", key, measured, _POST_NORM, "todo P0.10.2 'Coverage'")
-      for key, measured in ((("step", "blocks.0.n2.weight"), "+1.10 ± 0.045 over L = 2 .. 8 (bound 0)"),
-                            (("own", "blocks.0.n2.weight"), "+0.85 ± 0.006 over L = 2 .. 8 (engine 0)"))),
     # tests/test_coverage_misses.py: the coverage map's (findings 2026-11-23) on the zoo Llama and P420's vitmoe
     Miss("zoo llama score width", ("delta", "scaled_dot_product_attention_scores"), "-0.50 ± 0.036 (engine 0)",
          _GQA_SCORE, "todo P0.10.2 'Coverage'"),

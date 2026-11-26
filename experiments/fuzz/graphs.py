@@ -515,11 +515,21 @@ def _branch(w: Writer, a: Value, D: DimRef, ctx) -> Value:
     return _decorated(w, b, D)
 
 
-def _prenorm(w: Writer, h: Value, D: DimRef, ctx) -> Value:
+def _norm(w: Writer, D: DimRef, ctx):
+    """A block's norm, drawn: (whether it is a plain norm, the tensor it normalises -> its output)."""
     if w.p(0.1):        # AdaNorm: a normalised input times 1 + a map of the embedding (read by every block)
-        scale = w("offset", w.lin(ctx.embedding, D, zero_init=w.p(0.5)), w.name("one_plus"), value=1.0)
-        return w("mul", w("norm", h, w.name("ln"), gain=False), scale, w.name("ada"))
-    return w("norm", h, w.name("ln"), gain=w.p(0.7), kind=w.rng.choice(("rms", "layer")))
+        zero_init = w.p(0.5)
+
+        def ada(h: Value) -> Value:
+            scale = w("offset", w.lin(ctx.embedding, D, zero_init=zero_init), w.name("one_plus"), value=1.0)
+            return w("mul", w("norm", h, w.name("ln"), gain=False), scale, w.name("ada"))
+        return False, ada
+    gain, kind = w.p(0.7), w.rng.choice(("rms", "layer"))
+    return True, lambda h: w("norm", h, w.name("ln"), gain=gain, kind=kind)
+
+
+def _prenorm(w: Writer, h: Value, D: DimRef, ctx) -> Value:
+    return _norm(w, D, ctx)[1](h)
 
 
 # ----- trunks: (writer, h with dims (D,), D, ctx, sublayers) -> the trunk's output with dims (D,) -------------------
@@ -542,13 +552,20 @@ def _stream(w: Writer, h: Value, D: DimRef, ctx, sublayers: int) -> Value:
     h = w("stream", h, name, Mono.of(depth=1))
     w.depth.append((name, 2))
     scale = w.rng.choice((None, Mono.of(depth=-1), Mono.of(depth=Fraction(-1, 2))))
+    # post-norm: blocks read the stream directly, their norm maps it after the add (a generator seeded by the state's
+    # repr, hash()-free, so the main draws and the other seeds' recipes stay)
+    post = not normalized and random.Random(repr(w.rng.getstate())).random() < 0.25
     for _ in range(sublayers):
         if normalized:
             b = w("norm", _branch(w, h, D, ctx), w.name("bn"), gain=False)
             h = w("residual", h, b, w.name("res"), normalized=w.name("step"))
         else:
-            h = w("residual", h, _branch(w, _prenorm(w, h, D, ctx), D, ctx), w.name("res"), scale=scale,
+            plain, norm = _norm(w, D, ctx)
+            after = post and plain
+            h = w("residual", h, _branch(w, h if after else norm(h), D, ctx), w.name("res"), scale=scale,
                   free_axes=("depth",))
+            if after:
+                h = w("stream_map", h, norm(h), w.name("map"))
     ctx.tie = w.p(0.2)
     return h
 

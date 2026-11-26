@@ -23,7 +23,6 @@ from tensor_engine.validate import (DEPARTURE, ERROR_RATE, SIGNAL_FLOOR, SMALL_S
 from tensor_engine.validate import measured as quantities
 from tensor_engine.verification import Level, Outcome, conformed, summary
 from tests import bands
-from tests.known_misses import listed
 
 # finite-size allowance of these tiny stacks (2 .. 8 blocks of width 32): as tests/test_module_conformance.py's
 ALLOWANCE = 0.4
@@ -113,11 +112,10 @@ def test_every_stepped_class_gets_a_step_an_eps_and_a_decay_check(post, measured
     assert all({c.name for c in measured["depth"] if c.quantity == q} == stepped for q in CLASS_CHECKS)
 
 
-def test_class_checks_fire_on_pre_norm_blocks_nowhere_and_on_post_norm_ones_only_where_listed(post, measured):
-    """The null: on the pre-norm stack no class's own step or decay outgrows the whole step's change, and every eps
-    tracks its measured gradient. The post-norm stack's are known misses (P420 B1)."""
-    expected = set(listed("post-norm stack class checks")) if post else set()
-    assert _fired(measured, CLASS_CHECKS) == expected
+def test_class_checks_fire_nowhere_on_pre_norm_or_post_norm_blocks(post, measured):
+    """The null: no class's own step or decay outgrows the whole step's change, and every eps tracks its measured
+    gradient (P420 B1's post-norm stack since `stream_map`)."""
+    assert _fired(measured, CLASS_CHECKS) == set()
 
 
 @pytest.mark.parametrize("coefficient", FAULTS)
@@ -137,10 +135,10 @@ def test_a_too_small_decay_is_at_best_consistent():
     assert cell.status in (Outcome.CONSISTENT, Outcome.UNDERPOWERED), cell
 
 
-def test_coverage_names_every_coefficient_and_conformed_rules_list_the_unpassed(post, measured):
+def _assert_coverage(post, rules, measured, failing):
     """Every emitted coefficient gets a cell; a failed one is a miss on every coefficient (`verification.failed`), each
     keeping its own cell; the summary names the cells not passed."""
-    _, traced, derivation, rules = _case(post)
+    _, traced, derivation, _ = _case(post)
     cells = coverage(derivation, rules, measured, traced.build_axes)
     assert {name: set(by_coef) for name, by_coef in cells.items()} == {
         name: {c for c in COEFFICIENTS if getattr(rule, c) is not None}
@@ -151,12 +149,21 @@ def test_coverage_names_every_coefficient_and_conformed_rules_list_the_unpassed(
     assert all(set(v.misses) == failed and (v.level is Level.CONFORMANCE_FAILED) == bool(failed)
                and v.conformance == tuple((a, cell.status, cell.reason) for a, cell in cells[name][c].items())
                for name, rule in out.items() for c, v in rule.verification.items())
-    assert bool(failed) == post
+    assert bool(failed) == failing
     text = summary(out)
     for name, by_coef in cells.items():
         for c, by_axis in by_coef.items():
             cell = by_axis["depth"]
             assert (f"{name} {c} (depth)" in text) == (cell.status is not Outcome.PASSED or bool(cell.reason))
+
+
+def test_coverage_names_every_coefficient_and_fails_none_on_either_stack(post, measured):
+    _assert_coverage(post, _case(post)[3], measured, failing=False)
+
+
+def test_coverage_of_a_planted_lr_fault_fails_and_lists_it():
+    planted = _planted("lr", 2)
+    _assert_coverage(False, planted, _measure(False, planted), failing=True)
 
 
 def test_a_refused_module_refuses_every_coefficient_with_the_reason():

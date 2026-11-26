@@ -380,6 +380,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - the metamorphic suite's open pairs (`tests/metamorphic_known.json`; findings 2026-11-23 "Metamorphic
     rewrites"): ops on the stream and between blocks, interleaved feature stacks, LayerNorm-form bias init,
     width + fixed fused rows, a concat slice straddling its parts;
+  - in-stream maps (`stream_map`, findings 2026-11-23): a post-norm graph in the derivation grid and the execution
+    golden; a map's own noise, second inputs and copy deviations (refused); attainment of the maps' writes;
+    `stream_map.TRANSPORT` beyond the no-write case (the write factor, the gains' spread, α < 1); the decay
+    objective for a gain on a stream (shipped lr·wd constant; the per-step share and the init radius' equilibrium
+    each break or change other rules, findings 2026-11-23); maps refused though bounded (adjacent normalisers, a
+    rectifier's range); its two AbsInt obligations (`tools/absint_queue.py`);
   - data masks (runtime padding, packed documents): needs a visible-count law stated as an input;
   - MoE as libraries write it (grouped_mm, per-expert biases, capacity, stacked expert weights);
   - norms over batch / group axes (BatchNorm / GroupNorm init, first step, TP limit, unit-scaling constants);
@@ -395,13 +401,20 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `validate` measures all its entries (measure the route's selected entries, or keep the row one-sided); the
     bound is unattained at isotropic init for P > min(fan_in, N) (no `NotMaximal` raised: record it from the rank
     reading); the grown backward (`per-block grown action`) keeps the spread reading.
-  - Coverage (`coverage`, `validate.verify`, findings 2026-11-23), open: post-norm depth rules (P420 B1: #421); a
-    trained-regime check (every cell is an init or first-step observation); known misses: vitmoe's own steps along
+  - Coverage (`coverage`, `validate.verify`, findings 2026-11-23), open: a trained-regime check (every cell is an init or
+    first-step observation); known misses: vitmoe's own steps along
     depth (lead c412647d; a reconstruction conforms), the replica's width misses (O21); the GQA score change's
     small-width miss (zoo Llama); isolate the quantities left consistent (a masked init's effect on
     its use, eps against the statistic it is added to, decay at its equilibrium radius); a zero-init class's decay (a
     second-step check); `verify` does not run the `UserModule` assumption checks; refused: a declared SOAP spread,
     nGPT's plain-torch trace.
+  - Archfuzz depth / stream (findings 2026-11-25), open:
+    - a stream map whose scale differs from its start's (undetermined now);
+    - gradient rows behind a zero-init weight's grown backward read at step 0 against the steady reading
+      (`onset.orders` step 0);
+    - an unshrunk single-module candidate: seed 204 (Lion param row);
+    - archfuzz seed 10: a block with a dropout and a post-norm layer is refused by the deeper-build graph
+      check (output 0.012 off at depth 2; either part alone traces): likely the dropout draws' alignment, unverified.
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`
@@ -832,7 +845,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 ## Verification (Lean)
 
 Detail: `formalization.md` "Open work by todo item", one heading per number.
-- **P0.2 Rule-level verification.** Audit leftovers, the composition theorem's 62 open obligations (tasks 70–72).
+- **P0.2 Rule-level verification.** Audit leftovers, the composition theorem's 64 open obligations (tasks 70–72).
 - **P0.3 Nondegeneracy.** 16 of 121 coefficients uncertified (eight per transformer: `mu[W_q]`, `mu[W_k]`, …);
   GELU / SiLU readouts for every lr.
 - **P0.4 Master Theorem.** Almost-sure beyond `StableLipAt`, engine soundness beyond one step (task 43), Adam ε → 0
@@ -858,7 +871,7 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
   - Experiments: PROTOCOL deliverable (a)'s drift slope; `p06_jupiter` verdict labels need registered criteria;
     `coord.py` on validate's privates; ten lr-optimum fitters; six unreferenced scripts and `tools/coverage_lines.py`.
   - Structural top-20 items #1, #4–#6, #9, #11–#13, #15–#19: task 128 or the owner's.
-- **P0.8.1–8.4 Engine–formalization gap.** Coverage, one source (43 of 43 kinds generated; Python-only parts left),
+- **P0.8.1–8.4 Engine–formalization gap.** Coverage, one source (44 of 44 kinds generated; Python-only parts left),
   statement review per round, map follow-ups.
 - **P40 / P41 open parts (task 114b).** Measure-theoretic: fixed-P entry-share convergence, Gaussian ReLU F(0), the
   small-ball transfer bounds, the scalar sign response (1) with its log-concave constants and the kernel criterion,

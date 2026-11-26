@@ -3,6 +3,42 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-25 — Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses
+
+The random-architecture fuzzer's (#464, master 36fae2e) buckets with residual streams, post-norm or stacks, adjudicated
+on cl-train-v44 with #421 restored.
+- **Post-norm stacks along depth** (16 + 25 modules; Muon update rows +0.7 to +0.9): P420 B1. The norm after a block's
+  last add was read once after the stack, its gain and bias at lr L^0; with `stream_map` they get lr L^-1. The shrunk
+  repro under Muon, three seed sets: every update row now within 0.3 of the engine. Its gradient rows sit at -0.3
+  (L = 2..8), -0.1 (L = 4..32): a finite-depth bias drifting to the engine's 0, at widths 16, 64 and 256 alike. The
+  four listed post-norm misses of `test_conformance_coverage` conform. Regression: `tests/test_frontend_postnorm.py`.
+- **Pass-through dropout** (+0.99 along depth): a reading artefact. Eval dropout returns its input tensor, so the
+  retained gradient was x's, skip path included. `validate`'s recorder gives such an output a view;
+  the row then reads -0.99 against the engine's -1.
+- **Normalised-stream (sphere) stacks** (8 modules; stream forward rows -0.45 along depth): an unnormalised start
+  (entries O(1)) mapped onto the unit sphere (n^-1/2) breaks `stream_map.KEEPS_SCALE`; the derivation reported it, but
+  only along width, its excess's ray. Every layer after the first then differs from it, so a depth reading over
+  L ≪ n layers falls like L^-1/2 (sqrt((1 + (L - 1)/n) / L)). `Derivation.unsound_along` now counts a stream member's
+  violation where its stream's depth grows (an over-approximation for any stream member's violation): those rows are
+  undetermined, naming the premise. Open: the theory of a map whose scale differs from its start's (nGPT normalises
+  its embedding and is unaffected).
+- **A sphere layer before a zero-init MLP** (4, along width): a step-0 crossover the engine's onset orders predict
+  (`onset.orders`: n^-1, n^-3/2 at step 0, then the steady init reading); the fuzzer compares with the steady one.
+  A referee reading, not a coefficient.
+- **A gainless pre-norm stack** (seed 430): the norm's change along depth +0.6 to +0.8. `non_lazy` read a
+  parameter-free op's own change as Sprop alone, capping the embedding's init at L^-1/2. On an identity stream every
+  view is the start plus the blocks' writes, so the parameters' exact changes now reach such rows through the
+  parameter-free ops' rules. Where two copies of one change meet they can cancel: those rows read no bound and the
+  rules they can bind carry an unresolved issue. Init 1 over the 16-config grid; both tested stacks conform.
+- **Full Kimi K3's deeper-build graph check** (KDA gradients 5e-8 relative off on one draw): roundoff, by precision
+  scaling (`roundoff`: 8 and 20 bits fewer, growth 0.03 bits off the line within 3.6, the difference 1.5 estimated
+  sigmas within 21). Limits: a well-conditioned entry is held to 1e-8 relative (a 5e-9 mismatch passes), an
+  ill-conditioned one to the window (19+ sigmas, Bonferroni over the entries examined); a broken tie's difference does
+  not scale and is refused (an exact tie: a false refusal). The null's growth tail is heavier than Gaussian (5.7% past
+  the 5% band over 4000 recurrence entries, their fine runs a few grid steps).
+Fresh runs of the 50 seeds of these buckets: the other depth / stream misses are seed 204's Lion param row (single,
+unshrunk) and sphere stacks; most other outcomes are the fuzzer referee's crashes on v44's `validate` (zero first-step
+RMS, KeyErrors outside the engine).
 ## 2026-11-25 — Derived Monte Carlo bands: many hand tolerances were over-confident, some hid engine approximations
 
 Every Monte Carlo tolerance in the tests is now z(level, Bonferroni) x the statistic's standard error at the test's
@@ -662,6 +698,80 @@ ffn_norm gains (+0.93 ± 0.03, 4 seeds). `tests/test_conformance_coverage.py`'s 
 misses); its pre-norm twin fires nothing. A class's own step (`own`) reads its lr on both sides; its decay is
 bounded from above only. Coverage before / after: `experiments/conformance_coverage.py` on cl-train-v43 and on this
 change (README section 2).
+## 2026-11-24 — A stream map's transport is stated, not proved
+
+Correction to the entry below (PR #421 review 4): its "proved instead" overreached. The telescoping holds only
+without writes, per vector with a tangent direction (≥ 2 entries for an RMS norm, ≥ 3 for a LayerNorm) and a nonzero
+start (an all-constant LayerNorm start grows as 4^L); its write denominator 1 − c|f|/|x| is wrong at a LayerNorm
+(1 − c|Pf|/|Px|); a bias before N has no factor c; a gain map 1 + w decays on w. `stream_map.TRANSPORT` is now a
+stated premise proving only the no-write case. Admission also tightened: the normaliser covers exactly the stream's
+feature dims, its effective gain is one exact value after its map and above the floor at the widest machine eps it
+may run with, and one map sits between residual updates (a split bias included), checked on the graph before any
+derivation (`Primitive.admission`). `trace` reads the tensor each stack block hands the next from the executed
+module (forward hooks) and refuses a block returning more than one tensor of the stream's shape.
+
+## 2026-11-24 — A stream map's transport is a telescoping product, for one normaliser per sublayer
+
+Correction to the entry below (PR #421 review 3): its pointwise ‖J_T‖ ≤ 1 + O(c) is false off the invariant sphere
+(g = 1, ε = 1/16, statistic 1/4: 4/√5, with no writes), and its admitted class was too wide (a LayerNorm map and a
+relu map in two calls double (1, −1, 0, 0) at a fixed (a, a, 0, 0), a = √3/2).
+- Proved instead (`stream_map.TRANSPORT`): ‖J_N(y)‖ = |N(y)| / |P y| exactly, so with no writes the product over
+  the blocks telescopes to the stream's last radius over its first, any start; writes add
+  ∏ (1 + c‖J_f‖) / (1 − c|f|/|x|), bounded at c = L^-1 (stated for α < 1). Checked numerically
+  (`tests/test_stream_map_premises.py`). Uniform decay of the gains keeps it exact around the decayed gain; the
+  optimizer's own steps' gain spread and biases summed over the blocks are stated (O(K t lr L / γ_t) for
+  sign-like steps).
+- Admitted (`roles.maps_stream`): one normaliser of the whole stream vector per map, at an effective init gain (read
+  from the traced init, `Graph.init_constants`) uniform, positive and with g² > ε (g > ε for a clamp), identities
+  beside it, and an update between any two maps, across the block boundary as the blocks repeat
+  (`roles.adjacent_maps`). Refused: rectifiers (post-activation ResNets; `RANGE` gone), per-group statistics,
+  negative or drawn gains, maps split over calls. Post-norm BERT / T5 (one LN per sublayer) stay covered.
+- `TRANSPORT` is carried by every parameter upstream of the stream's block output (`StreamMap.premise_reach`): a
+  write after the block's last map reaches the next block's first.
+- `trace` follows an affine `F.layer_norm`'s data operand, refuses any value with the stream's features read outside
+  the block or left unread other than the stream, and follows copy axes by provenance (`roles.copied_axes`).
+
+## 2026-11-23 — A post-norm block's stream ended at its first norm
+
+Blind wave 6, class B1 (bert): in `x = LN(x + attn(x)); x = LN(x + ffn(x))` only `attn.o` got L^-1. Cause: the
+frontend read a residual add only where the skip was the stack's stream itself, so the second add was a plain `add`
+and everything after the first fell outside the repeated block: the graph was L attention blocks, then one FFN.
+- `stream_map` continues a stream at a map of it applied in every block (the norm before or after the add, a
+  rectifier), read as the residual `x + (T(x) - x)`: the map keeps the stream's scale, a stream change passes once,
+  its own parameters' updates are summed over depth.
+- Transport is derived per composition (`roles.maps_stream`), not per op: ops that are the identity at init and one
+  rectifier are 1-Lipschitz everywhere; one normaliser at a uniform gain g > 0 has ‖J‖ = 1 on its invariant
+  sphere, which attracts where its statistic is at least its ε (the norm's stated `NORM_EPS_DOMINANCE`). A rectifier with a normaliser has no invariant set (relu∘LN doubles (1, −1, 0, 0): 2^L)
+  and is refused, as are two normalisers, a pooled statistic, 2h, tanh, a second input, a noise draw. Stated
+  (`stream_map.TRANSPORT`, on the parameters behind a map): the branches' Jacobians through training, the
+  trained gains' and biases' per-entry steps over a fixed number of steps, attainment. A rectifier's forward range is
+  a separate premise (`RANGE`), stated whoever trains.
+- Forced, given that and a coherent sum over the blocks: each block's branch-output update and each in-stream gain's
+  and bias's step at most L^-1 (lr L^-1). Policy, not forced by the norm (which pins the scale for any branch size):
+  the branch's init at L^-1, chosen as for pre-norm by the non-lazy desideratum inside the block. The branch rules are
+  the pre-norm block's (HyperP's `thm:depth_scaling_fnorm` part 3 bounds the same exponent, gains and biases left out).
+- Decay: an in-stream gain takes the rule every group does, with no radius of its own ("update": lr·wd constant, so
+  wd L at lr L^-1; the zero-initialised bias the same). One step's decay is then a depth factor above the gain's
+  update (executed, `tests/test_stream_map_decay.py`). The blind solver's wd L^0 is the per-step reading "decay the
+  size of the update where the weight acts" (lr·wd = the update's share of what the weight holds at its use's
+  output). Tried engine-wide: it gives the gain L^0 and the α = ½ block weights CompleteP's lr·λ ∝ L^-½ (only wd
+  cells of `deep_alpha_half` and `deep_normalized_alpha_half` move), and breaks the one lr·wd shared by every group
+  that the duration rules (`lambda is undetermined`), the trained-substack theorem's hypotheses and
+  `tests/test_attention_coherence.py` rest on. Read at the parameter (step / weight entrywise) it moves 22 goldens'
+  width cells. Not shipped: an engine-wide question about the decay objective.
+- Validation only (AdamW on the shipped path, gains alone, 3 seeds, 800 steps, 4-16 blocks): the gains' radius
+  against depth has slope +0.02 at wd L^-1 (the init radius' equilibrium), −0.64 at L^0, −1.57 at L (shipped).
+- A map's op may be lazy by its stream's depth, no more and on no other axis (`solve._own_budget`); without that
+  the solver shrank the stream to L^-1 to keep the gains' change at their init scale.
+- `trace` reads the stream as what the block's outgoing value is carried from (an add inside a branch, or of a
+  conditioning vector, is not an update), refuses a block handing on anything but its last update, and checks a
+  found stack against the deeper build. nGPT's written-out update traces as that topology (a residual and a map);
+  its depth law is not claimed.
+- Measured (`tests/test_stream_map*.py`, `tests/test_frontend_postnorm.py`): `GraphModel` over 2-16 blocks and the
+  module over 2-8 conform. Stepping only the in-stream gains (biases), nothing upstream, the change downstream is
+  flat in depth at lr L^-1 and leaves it by L^+-1 at an lr a depth factor off; one step's decay against the update's
+  displacement scale over depth as their rendered lr and lr·wd.
+- Open: attainment of the maps' writes; the decay objective above.
 ## 2026-11-24 — A cotangent-free ceiling for lookup reads at init
 
 For a read of a fresh table's rows, 1/P_eff = E[Σ_u c_u a_u² / (T Σ_u a_u²)] lies in [1/T, E c_max / T] for every

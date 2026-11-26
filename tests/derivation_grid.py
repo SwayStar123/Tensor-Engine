@@ -9,6 +9,7 @@ from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Kronecker, Orthogonal
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
 from tensor_engine.primitives.route import MOE_BASE, moe_block
+from tensor_engine.primitives.stream_map import conformance_graph as post_norm_stack
 from tests.models_pretrained import pretrained_deep, pretrained_mlp, pretrained_ngpt
 
 MATCHED_SCALE = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))    # the matched horizon
@@ -45,6 +46,7 @@ GRAPHS = {
     "readout_stack": lambda: M.readout_into_stack(),
     "readout_stack_final_norm": lambda: M.readout_into_stack(final_norm=True),
     "attnres": attnres_graph,
+    "post_norm": lambda: post_norm_stack(weights=True),
 }
 
 # each graph's base build (sizes, blocks per stream), data the checks run the shipped model at; the transformers'
@@ -52,6 +54,7 @@ GRAPHS = {
 BASE = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32, "ctx": 16}
 MLP_BASE = {"in": 16, "hidden": 16, "out": 8}
 LEVELS_BASE = {"a": 32, "b": 32, "f": 64, "in": 8, "out": 8}
+POST_NORM_BASE = {"in": 16, "d_model": 16, "d_ff": 32, "out": 8}
 HDIT_BASE = {"patch_pixels": 16, "head_dim": 8, "d_map": 16, "w0": 16, "w1": 16, "w0x4": 64, "heads0": 2,
              "heads1": 2, "ff0": 32, "ff1": 32}
 STACK = {"stream": 2}
@@ -80,6 +83,7 @@ BASE_BUILDS = {
     "readout_stack": (LEVELS_BASE, {"mid": 2}),
     "readout_stack_final_norm": (LEVELS_BASE, {"mid": 2}),
     "attnres": (dict(ATTNRES_BASE), {"stack": 2}),
+    "post_norm": (POST_NORM_BASE, STACK),
 }
 
 OPTIMIZERS = {

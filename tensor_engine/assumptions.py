@@ -397,9 +397,9 @@ def attained_change_uncancelled(uses) -> Stated:
     (`solve.unattained_below`); ``uses``: a description of each."""
     return Stated("attained change not cancelled",
                   f"{'; '.join(sorted(uses))}: each reads the attained part of a change as a lower bound of the whole, "
-                  "whose unattained part (a claim, update or input part) is not shown strictly below it on every axis "
-                  "(`Derivation.unattained_delta`), assuming that part does not cancel it; where it does, the change "
-                  "can fall below its attained part.")
+                  "whose unattained part (a claim, update or input part, or the blocks' writes beside a stream "
+                  "start's change) is not shown strictly below it on every axis (`Derivation.unattained_delta`), "
+                  "assuming that part does not cancel it; where it does, the change can fall below its attained part.")
 
 
 ONE_SIDED = "one-sided gradient coefficients"
@@ -558,13 +558,17 @@ def traced_power_law(axis: str, values: tuple) -> Stated:
                   "(`Traced.check_forward`); not one in a branch taken only for other input shapes.")
 
 
-def structural_depth(axis: str) -> Stated:
-    """What the frontend reads along a depth axis (`frontend.repeated_blocks`, ``stacks``)."""
+def structural_depth(axis: str, witness: float | None = None) -> Stated:
+    """What the frontend reads along a depth axis (`frontend.repeated_blocks`, ``stacks``); ``witness``: the deeper
+    build the graph's repeated block was executed against (None: none, a declared stack or an unchecked trace)."""
+    checked = (f"The block repeated executes the {axis}={witness:g} build; deeper ones are assumed to repeat it alike."
+               if witness is not None else "No deeper build was executed against the block repeated.")
     return Stated(f"structural depth {axis}",
                   f"{axis} is read from the stack structure (one block per stack, repeated with identical operations), "
                   "not as a power law over builds: a dependence on it is not seen by the derivation. Setup on a "
                   "target refuses one that changes a block's FX operations, or a value the trace reads in every "
-                  "build, from the traced block's (`Traced.check_forward`).")
+                  "build, from the traced block's (`Traced.check_forward`). "
+                  f"{checked}")
 
 
 def declared_positions(positions: Mono) -> Stated:
@@ -2154,8 +2158,8 @@ class Assumptions:
         SAME weights at every layer (`Graph.tie_depth`: one matrix used at all L layers, a looped / universal
         transformer; their layers' Jacobians coincide and their inputs are near-identical), and those whose write is
         built from nothing that differs across blocks at init (`roles.identical_writes`). Their L branch outputs and
-        propagated changes add coherently (L), not as a random sum (sqrt L); a tied weight's gradient contributions do
-        only where every update of its block is listed (`solve._tied_gradient_gains`). None (default):
+        propagated changes add coherently (L), not as a random sum (sqrt L); so do a tied weight's gradient contributions
+        where every update of its block is listed, elsewhere as `provenance.depth_copy_sums` derives them. None (default):
         derived from the graph's structure by `derive` (`roles.depth_tied_residuals`); a tuple overrides it.
     copy_common: output names of the sums over copies in a backward pass (`Primitive.copy_axes`: ``expand``'s gradient
         summed over the repeated copies) whose copies' gradients have a COMMON part at training scale, built by the
