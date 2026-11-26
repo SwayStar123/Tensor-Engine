@@ -2170,6 +2170,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Identity-stream start changes for non_lazy (2026-11-25).** On a stream every update keeps with coefficient 1 and no
   map, a parameter-free read gets the start's attained exact change, against its own divisor, as a lower bound of S
   (no-cancellation stated); the gainless pre-norm stack, biased with a last-token head too, gets embedding init 1.
+- **Architecture fuzzer (2026-11-25).** `experiments/archfuzz`: a typed-grammar synthesizer, a three-look referee
+  calibrated on sampled zoo architectures, coverage by stage, shrinking, 16 rewrites established as one function before
+  their rules are compared; the recorder gives pass-through nodes their own gradient (findings 2026-11-25).
+- **Fuzzer buckets (2026-11-25).** Conv1d layout and concat certificate fixed (non-lazy row reads grown maps); the
+  ReLU MLP and normalised-stream forward misses were referee artefacts (findings 2026-11-25 "Fuzzer buckets").
 - **Blind wave 7 eps classes (2026-11-24).** Eps at init now reads cancelling backward paths' sum (`entrywise_cones`: VAE KL), SOAP's fused-matrix share (`Rotated.row_blocks`) and the unread positions' depth sum (`solve.position_reads`: ViT class-token read); 20 of 21 cells, each repro a regression test.
 - **κ stencil inside the smooth region (2026-11-24).** `tp.kappa._within` shrinks the piloted step until its stencil's
   largest rho is ≤ 1/4, steps are validated, and each stencil's rounding is an estimated component, an unresolved

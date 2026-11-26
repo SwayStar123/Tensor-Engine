@@ -305,7 +305,7 @@ def test_own_reads_first_step_mu():
     d = derive_for(graph, SGD, init_independent_of=("depth",))
     alpha = parameterize(d, SGD)["W_q"].multiplier
     uses = [op.output.name for op in param_uses(d.graph, "W_q")]
-    scales = first_scales(d, "W_q", SGD, alpha, validate.gradient_reading(d, "init")[0].params["W_q"].grad,
+    scales = first_scales(d, "W_q", SGD, alpha, validate.gradient_reading(d, "init", True)[0].params["W_q"].grad,
                           validate._first_gain(d, "W_q", SGD, "width"))
     first, sized = (engine_slope(own_change(d, "W_q", "width", uses, s), "width", (1, 2, 4)) for s in (scales, None))
     assert first != sized

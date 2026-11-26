@@ -100,6 +100,19 @@ Null failures after: the release Llama proxy's own rows (below), zoo Llama's lis
     spectrum (σ2/σ1 ≈ 3e-2); a float64 replay gives exactly √r/n.
 - The own row closes the score_bias delta −½ mutation miss (findings 2026-11-06): the mutant's lr moves rel's own
   change +0.50 (update row +0.50, as derived) while its derivation keeps it flat.
+## 2026-11-25 — Fuzzer buckets: two coefficient bugs from one stale non-lazy row; the forward misses were the grown reading
+
+The five unowned archfuzz buckets on train v44, over three referee seeds each:
+- Wrong coefficients: the non-lazy row of an op without own change terms read only its init-map change, not the
+  grown-map part `Derivation.lazy` counts. Along depth it set the stem init to L^-1/2 (not 1) for a Linear written
+  as a kernel-1 Conv1d in a stacked block, and refused a concat merge written as two summed projections. In
+  embedding rows written per block through a mean-zero gate it had left the default lazy (embed init L^-1/2); now
+  embed init is L^-1 and the derivation non-lazy.
+- Referee artefacts: first-pass rows were read with zero-init parameters at their grown size; a decay reaching the
+  loss only through a zero-init weight was not a structural zero. Graph check: dropout masks followed memory order.
+- Open (strict xfails, one per row): first-step change rows whose own-update and propagated terms cross at fixed
+  counts (O23), and a readout's first-step change behind a zero-init branch (O22). Their exponents hold
+  asymptotically. The readout's gradient conforms at the referee's init gradient scale.
 ## 2026-11-25 — Derived Monte Carlo bands: many hand tolerances were over-confident, some hid engine approximations
 
 Every Monte Carlo tolerance in the tests is now z(level, Bonferroni) x the statistic's standard error at the test's

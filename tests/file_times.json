@@ -31,6 +31,10 @@
   "fast": 9.0,
   "slow": 250.0
  },
+ "tests/test_archfuzz_fixtures.py": {
+  "fast": 7.7,
+  "slow": 19.3
+ },
  "tests/test_archfuzz_synth.py": {
   "fast": 10.0,
   "slow": 20.0

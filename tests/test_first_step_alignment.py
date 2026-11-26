@@ -205,7 +205,7 @@ def test_an_unread_premise_leaves_the_own_row_undetermined():
         if c.quantity == "own" and c.name in ("W", "W_out"):
             assert f"`{FIRST_STEP_ALIGNMENT.name}`, undecided" in c.undetermined and "one seed" in c.undetermined
     own = validate.Check("own", "W", 0.0, 0.0, 0.01, 4)
-    executed = validate.Executed((0.0, 1.0), ADAM, alignment={"W": "its use is not recorded"})
+    executed = validate.Executed((0.0, 1.0), ADAM, True, alignment={"W": "its use is not recorded"})
     (found,), reading = validate.aligned_rows([own], executed, validate.ERROR_RATE, validate.SMALL_SIZES)
     assert "undecided on its first steps: its use is not recorded" in found.undetermined
     assert dict(reading.unmeasured) == {"W": "its use is not recorded"} and not reading.margins

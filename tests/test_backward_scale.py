@@ -260,7 +260,7 @@ def test_certified_trained_gradients_conform_on_graphmodel():
     assert {name for name, b in found.items() if b.certified} == {"W_h1", "W_out"}
     checks = conformance(graph, ADAM, "width", ratios=(2, 8, 32), base=base, batch=1, seq=1, seeds=14,
                          assumptions=Assumptions(steps=3), step=3)
-    assert measured(checks) == expected_quantities(graph)
+    assert measured(checks) == expected_quantities(graph, first_pass=False)
     stated = {s for c in checks if c.quantity in ("grad", "param") for s in c.stated}
     assert PRODUCT_SCALE_COEFFICIENT in stated
     assert not stated & {TRAINED_RANDOM_BACKWARD_INDEPENDENCE, RANDOM_BACKWARD_INDEPENDENCE}

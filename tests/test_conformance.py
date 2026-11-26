@@ -48,6 +48,7 @@ from tensor_engine.rules import Assumptions
 from tensor_engine.solve import derive_for
 from tests import bands
 from tests.cached import cache, copied
+from tests.diagnosed import DiagnosedMiss, expect_departure
 from tests.conftest import is_slow
 from tests.known_misses import listed
 from tests.rank_counts import first_step_crossed, first_step_unverified
@@ -2036,6 +2037,54 @@ def test_state_direction_bends_are_the_same_under_each_case_optimizer():
     assert checked, "no case carries a query's finite-depth bend"
 
 
+def test_a_depth_reads_forward_is_a_lower_bound_along_the_stacks_depth_only():
+    """A zero-query read at block l is the stack's state over l (L^-1 at the representative l = L); its copies pooled
+    over the blocks are at least that (L^-1/2 measured): a lower bound along depth, stopped by the norm after it, and
+    two-sided along width, where the blocks' reads scale alike. The final read runs once, at l = L: two-sided, so a
+    final read measured half a power off its exponent fails."""
+    from tensor_engine.bounds import bounds
+    from tensor_engine.primitives.depth_read import attnres_graph
+    d = derive_for(attnres_graph(), ADAM, init_independent_of=())
+    reads = {op.output.name for op in d.graph.ops if op.kind == "depth_read"} - {"read_out"}
+    forward = {axis: {name: b.side for (q, name), b in bounds(d, d, axis, None).items() if q == "forward"}
+               for axis in ("depth", "width")}
+    assert forward == {"depth": dict.fromkeys(reads, LOWER), "width": {}}
+    final = bounds(d, d, "depth", None).get(("forward", "read_out"))
+    high = Check("forward", "read_out", -1.0, -0.5, 0.01, 8, bound=final)
+    assert high.failure(0.1, 0.05) is not None
+
+
+@pytest.mark.parametrize("pooled", [True, False])
+def test_an_in_block_reads_lower_bound_holds_only_on_a_measurement_pooling_its_copies(pooled):
+    """`validate.compare` given an in-block read half a power above its exponent along depth: pooled over the blocks
+    (its copy count varies, `Executed.varying`) the early reads lift it, a lower bound; the last block's alone has no
+    early copies, two-sided, and fails."""
+    from tensor_engine.primitives.depth_read import attnres_graph
+    d = derive_for(attnres_graph(), ADAM, init_independent_of=())
+    key, ratios = ("forward", "read_attn0"), (1, 2, 4, 8)
+    high = float(d.forward["read_attn0"].get("depth")) + 0.5
+    noise = np.random.default_rng(0).standard_normal((len(ratios), 8))
+    data = {r: {key: tuple(r ** high * (1 + 0.01 * noise[i]))} for i, r in enumerate(ratios)}
+    [check] = validate.compare(d.graph, d, "depth", ratios, data, step=1, first_step=None,
+                               varying=frozenset({key} if pooled else ()))
+    assert (check.side == LOWER) is pooled
+    assert (check.failure(0.1, 0.05) is None) is pooled
+
+
+def test_an_early_reads_lower_bound_crosses_only_a_rising_slot():
+    """The bound follows a slot whose output rises with it, its tied slots moved along: a sum's tied addend carries
+    it, a denominator (degree -1) or a pinned slot (an op without a rescaling rule) stops it."""
+    from fractions import Fraction
+    from tensor_engine.bounds import _joint_degree
+    from tensor_engine.primitives.base import Rescaling, equal
+    add = Rescaling({0: Fraction(1), 1: Fraction(0)}, equal(0, 1))
+    ratio = Rescaling({0: Fraction(1), 1: Fraction(-1)}, ())
+    pinned = Rescaling({}, ({0: Fraction(1)},))
+    assert [_joint_degree(add, 0), _joint_degree(add, 1)] == [1, 1]
+    assert [_joint_degree(ratio, 0), _joint_degree(ratio, 1)] == [1, -1]
+    assert _joint_degree(pinned, 0) == 0
+
+
 # seeds of the fast routed run: the power rule's need on route experts / Muon
 ROUTED_FAST_SEEDS = powered_seeds(16)
 
@@ -2469,6 +2518,78 @@ def test_parameter_and_output_gradient_onsets_are_distinct():
     g.loss(g.linear(z, g.dim("out"), "W"))
     zero = validate._structural_zeros(g)
     assert zero("param", "W") and not zero("grad", "W")
+
+
+@pytest.mark.parametrize("zero_readout", [True, False])
+def test_a_decay_reaching_the_loss_only_through_a_zero_weight_is_a_structural_zero(zero_readout):
+    """A nonzero weight's decay moves its output, but the loss inputs only through the readout: zero there at step one
+    (`onset.changed_alone`), as a class's step whose gradient is zero; with a nonzero readout both are live."""
+    g = Graph()
+    h = g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W_in"), "relu", name="h")
+    g.loss(g.linear(h, g.dim("out"), "W_out", zero_init=zero_readout))
+    zero = validate._structural_zeros(g)
+    assert [zero(q, "W_in") for q in ("decay", "step", "own")] == [zero_readout] * 3
+    assert not any(zero(q, "W_out") for q in ("step", "own"))     # a zero weight's decay is not measured
+
+
+@copied
+def _grown_branch_checks(gradient_scale: str) -> dict:
+    """y = h + W_down relu(W_up h), h unit-L2 (coordinates n^-1/2), W_down zero at init, read out by W_out (archfuzz
+    "normalised-stream layer before a residual MLP"): its checks by (quantity, name)."""
+    g = Graph()
+    n = g.dim("n", width=1)
+    h = g.norm(g.linear(g.input("x", g.dim("in")), n, "W_in"), "h", gain=False, kind="l2")
+    y = g.add(h, g.linear(g.act(g.linear(h, n, "W_up"), "relu", name="a"), n, "W_down", zero_init=True), "y")
+    g.loss(g.linear(y, g.dim("out"), "W_out"))
+    assert derive(g).forward["y"] == ONE        # W_down's grown branch
+    return {(c.quantity, c.name): c for c in conformance(g, ADAM, "width", ratios=(2, 8, 32),
+                                                         base={"in": 32, "n": 32, "out": 32}, batch=1, seq=1, seeds=4,
+                                                         gradient_scale=gradient_scale)}
+
+
+def test_a_forward_led_by_a_zero_init_weights_grown_part_is_compared_at_init():
+    """The derived forward of y is W_down's grown branch, n^0; measured at init y = h, so the referee compares
+    `onset.init_reading`'s n^-1/2 and the readout's n^-1 below it, at either gradient scale; at the init scale (the
+    archfuzz referee's) the readout's gradient reads y at init (n^-1/2). The measurement attains each."""
+    for scale in ("training", "init"):
+        checks = _grown_branch_checks(scale)
+        rows = [checks["forward", "y"], checks["forward", "W_out"]] + ([checks["param", "W_out"]] if scale == "init"
+                                                                       else [])
+        assert [c.engine for c in rows] == pytest.approx([-0.5, -1.0, -0.5][:len(rows)]), scale
+        assert off(rows, MLP_SIZES) == [], scale
+
+
+def _o22(check: Check) -> None:
+    """The O22 row present, powered, and either conforming or below its exponent (the diagnosed init reading)."""
+    failing, underpowered = gate([check], MLP_SIZES)
+    assert underpowered == [], underpowered
+    expect_departure(bool(failing), (check.error,), -1, str(check))
+
+
+@pytest.mark.parametrize("measured,se,expected", [(-0.24, 0.008, DiagnosedMiss), (0.24, 0.008, AssertionError),
+                                                   (-0.24, 0.5, AssertionError), (0.0, 0.008, None)])
+def test_the_o22_xfails_expect_only_their_diagnosed_departure(measured, se, expected):
+    """Below its exponent and powered: the diagnosed miss; above it, or underpowered: a failure; within: a pass."""
+    check = Check("delta", "W_out", 0.0, measured, se, 4)
+    if expected is None:
+        _o22(check)
+    else:
+        with pytest.raises(expected):
+            _o22(check)
+
+
+@pytest.mark.xfail(strict=True, raises=DiagnosedMiss,
+                   reason="owner: lead of PR 489 (todo O22): the readout's first-step change reads its input at init, "
+                          "n^-1/2 below the grown branch's n^0 (measured -0.24); no first-step change reading is derived")
+def test_a_readout_of_a_zero_init_weights_grown_part_changes_as_derived_at_its_first_step():
+    _o22(_grown_branch_checks("training")["delta", "W_out"])
+
+
+@pytest.mark.xfail(strict=True, raises=DiagnosedMiss,
+                   reason="owner: lead of PR 489 (todo O22): at the training gradient scale the first-pass readout "
+                          "gradient reads y at its trained size (n^0); measured at init it is n^-1/2")
+def test_a_readout_of_a_zero_init_weights_grown_part_has_its_training_scale_gradient_at_the_first_pass():
+    _o22(_grown_branch_checks("training")["param", "W_out"])
 
 
 @pytest.mark.parametrize("ratio", [2, 32])

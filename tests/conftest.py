@@ -88,6 +88,8 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_archfuzz.py::test_an_exactly_zero_row_is_told_apart_from_a_slope_and_from_a_crash",
     "test_archfuzz.py::test_the_fixed_seed_subset_passes",
     "test_archfuzz.py::test_the_referee_fires_on_a_planted_control_and_not_on_the_null",
+    "test_archfuzz_fixtures.py::test_the_relu_mlp_with_a_fixed_hidden_width_passes_the_referee_but_its_diagnosed_rows",
+    "test_archfuzz_fixtures.py::test_the_relu_mlps_first_step_change_passes_the_referee",
     "test_archfuzz_synth.py::test_every_class_of_rewrite_is_established_as_the_same_function",
     "test_attention_coherence.py::test_the_statistic_fires_on_a_coherent_stack",
     "test_conformance_coverage_replica.py::test_the_replica_fails_along_width_only_its_listed_cells",

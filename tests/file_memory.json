@@ -8,6 +8,7 @@
  "tests/test_adam_sde_limit.py": 1.4,
  "tests/test_adam_sde_variants.py": 1.3,
  "tests/test_adam_uniform_constants.py": 1.0,
+ "tests/test_archfuzz_fixtures.py": 0.4,
  "tests/test_assumption_reach.py": 1.6,
  "tests/test_assumptions.py": 1.1,
  "tests/test_attained_step.py": 0.8,

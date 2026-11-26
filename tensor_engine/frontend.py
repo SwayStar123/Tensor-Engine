@@ -1959,7 +1959,8 @@ def _engine_outputs(traced: Traced, engine, inputs: tuple, gm: fx.GraphModule, r
                 tokens, engine.shape.size(traced.graph, tensor.dims[0].name)).to(torch.float64)
         graph_inputs = {tensor.name for tensor in traced.graph.tensors.values() if tensor.producer is None}
         given = {name: value for name, value in given.items() if name in graph_inputs}
-        outputs, values = engine(None, inputs=given, record=True, retain_grad=True)
+        with _RowMajorDropout():
+            outputs, values = engine(None, inputs=given, record=True, retain_grad=True)
     except Exception as exc:
         raise FrontendError(f"graph check could not run an engine op: {exc}") from exc
     engine_outputs = []
@@ -1979,7 +1980,7 @@ def _module_outputs(model: nn.Module, inputs: tuple) -> list:
     # the gradient check's cancellation bound can differentiate this output twice (only past the relative bound); the
     # fused SDPA kernels have no double backward on some torch versions, and the math kernel computes the same function
     try:
-        with sdpa_kernel(SDPBackend.MATH), _FloatDtype():
+        with sdpa_kernel(SDPBackend.MATH), _FloatDtype(), _RowMajorDropout():
             output = model(*inputs)
     except RuntimeError as exc:
         raise FrontendError(f"graph check could not run the module in float64: {exc}") from exc
@@ -2180,6 +2181,29 @@ def _exact_record(gm: fx.GraphModule, inputs: tuple) -> dict[str, Any]:
         recorder.run(*(value.double() if isinstance(value, torch.Tensor) and value.is_floating_point() else value
                        for value in inputs))
     return recorder.values
+
+
+# the dropout family as a torch function mode sees it: the functional forms and the torch functions
+_MASKED = (F.dropout, F.dropout1d, F.dropout2d, F.dropout3d, F.alpha_dropout, F.feature_alpha_dropout,
+           torch.dropout, torch.alpha_dropout, torch.feature_dropout, torch.feature_alpha_dropout)
+_MASKED_INPLACE = (torch.dropout_, torch.alpha_dropout_, torch.feature_dropout_, torch.feature_alpha_dropout_)
+
+
+class _RowMajorDropout(torch.overrides.TorchFunctionMode):
+    """Draw each dropout mask over a row-major copy of its input: torch fills a mask in its input's memory order, which
+    the graph's executed strides need not share with the module's (a fused norm returns a contiguous tensor, the
+    graph's entrywise norm keeps its input's strides), so the same draw would land on other coordinates."""
+
+    def __torch_function__(self, func, types, args=(), kwargs=None):
+        kwargs = dict(kwargs or {})
+        if func not in _MASKED and func not in _MASKED_INPLACE:
+            return func(*args, **kwargs)
+        x, rest = (args[0], args[1:]) if args else (kwargs.pop("input"), ())
+        if x.is_contiguous():
+            return func(x, *rest, **kwargs)
+        output = func(x.contiguous(), *rest, **kwargs)
+        # the functional forms' `inplace` arrives as a keyword (handle_torch_function passes their options by name)
+        return x.copy_(output) if func in _MASKED_INPLACE or kwargs.get("inplace") else output
 
 
 class _FloatDtype(torch.overrides.TorchFunctionMode):
@@ -4014,7 +4038,7 @@ class _Builder:
         """Raise unless ``axis``'s third build continues the power law ``exponent`` its pair reads from ``triple``
         (values at base, pair, third): integers up to one rounding (`rounds_power_law`), scalars exactly or as an exact
         power of a `rounded_extents` integer (that extent and power returned, `rounded_power`)."""
-        (base, _, third), values_along = triple, self.axes[axis]
+        base, third, values_along = triple[0], triple[2], self.axes[axis]
         power = None
         if all(isinstance(v, numbers.Integral) for v in triple):
             fits = rounds_power_law(triple, [v ** float(exponent) for v in values_along])

@@ -60,7 +60,8 @@ from .objectives import batch_scale, seed as objective_seed
 from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
-from .onset import gradient_tracked, invariant_layers, null_blocks, onset, zero_init_params
+from .onset import (changed_alone, gradient_tracked, init_reading, invariant_layers, null_blocks, onset,
+                    zero_init_params)
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input, member_share, param_geometry
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
@@ -492,8 +493,9 @@ class ConformanceCase:
         """One run's checks, the deviations along ``axis`` attached."""
         graph = self.graph()
         kwargs = dict(self.kwargs)
-        if not (expected := expected_quantities(graph, first_step=first_step_rows(kwargs.get("step", 1),
-                                                                                  kwargs.get("positions", ONE), axis))):
+        step = kwargs.get("step", 1)
+        if not (expected := expected_quantities(graph, first_pass=step == 1, first_step=first_step_rows(
+                step, kwargs.get("positions", ONE), axis))):
             raise ValueError("a conformance case must have at least one expected quantity")
         checks = conformance(graph, optimizer, axis, allowance=self.allowance, **kwargs)
         if (got := measured(checks)) != expected:
@@ -1265,7 +1267,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     checked = _cancellations(residues, tuple(range(seed_offset, seed_offset + seeds)), (axis, tuple(ratios), step),
                              lambda: rerun()[3], nulls)
     out = {ratio: {key: v for key, v in by_key.items() if key not in unread} for ratio, by_key in out.items()}
-    return d, rules, out, Executed(tuple(x), first, checked, _varying(pooled), _by_ratio(retraction, ratios),
+    return d, rules, out, Executed(tuple(x), first, step == 1, checked, _varying(pooled), _by_ratio(retraction, ratios),
                                    MappingProxyType(unread), _alignment_by_ratio(alignment, ratios))
 
 
@@ -1335,6 +1337,7 @@ class Executed:
     positions growing along the axis; `bounds.rank_one_lifts` reads each parameter's `ParamGeometry.uses`)."""
     x: tuple[float, ...]
     first_step: Optimizer | None
+    first_pass: bool        # the forward and gradient rows were measured before any step (zero-init parameters zero)
     nulls: NullCheck = field(default_factory=NullCheck)     # the blocks left out of pooled rows as null
     # the rows whose seed value pools a count of block copies that changes across the ratios (`seed_slopes`)
     varying: frozenset[tuple[str, str]] = frozenset()
@@ -1491,16 +1494,20 @@ def held_reading(d: Derivation) -> Derivation:
                    + tuple(s for s in held.stated if s not in d.stated), reach={})
 
 
-def gradient_reading(d: Derivation, gradient_scale) -> tuple:
-    """``d``'s gradient and parameter rows read at ``gradient_scale`` (``d`` itself at its own), and the backward
-    regimes that reading states; the other reading keeps the derivation's `assumptions.propagation` fixed point (as
-    solve.py, step_damping.py)."""
-    if gradient_scale == d.assumptions.gradient_scale:
+def gradient_reading(d: Derivation, gradient_scale, first_pass: bool) -> tuple:
+    """``d``'s gradient and parameter rows read at ``gradient_scale`` (``d`` itself at its own; the init scale on the
+    ``first_pass``, before any step, `onset.init_reading`), and the backward regimes that reading states; the other
+    reading keeps the derivation's `assumptions.propagation` fixed point (as solve.py, step_damping.py)."""
+    scale = GradientScale(gradient_scale)
+    own = scale == d.assumptions.gradient_scale
+    regimes = () if own else backward_regimes_at(d.graph, d.assumptions, d.scales, scale, d.params).flat
+    if scale == GradientScale.INIT and first_pass:
+        return init_reading(d), regimes
+    if own:
         return d, ()
     with scoped(zero_set(d)):
-        other = replace(d.assumptions, gradient_scale=GradientScale(gradient_scale))
-        return (evaluate_resolved(d.graph, d.scales, other, d.evaluated_factors),
-                backward_regimes_at(d.graph, d.assumptions, d.scales, other.gradient_scale, d.params).flat)
+        return evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale=scale),
+                                 d.evaluated_factors), regimes
 
 
 def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Executed, *, step: int) -> list[Check]:
@@ -1516,17 +1523,21 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         if set(data[ratio]) != keys:
             raise ValueError(f"quantities not measured at every ratio {tuple(ratios)} along {axis}: "
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
-    grads, gradient_regimes = gradient_reading(d, gradient_scale)
+    grads, gradient_regimes = gradient_reading(d, gradient_scale, executed.first_pass)
+    first = d       # after a step a zero-init parameter is read at its grown size, as every trained one
+    if executed.first_pass:     # measured at init whatever the gradient scale: zero-init parameters zero
+        first = (grads if GradientScale(gradient_scale) == GradientScale.INIT
+                 else init_reading(d, d.assumptions.gradient_scale))     # a forward reads no gradient scale
     derived, d = d, held_reading(d)
     x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)
     ray = {axis: Fraction(1)}
-    unsound = {k: v for source, kinds in ((d, ("forward", "delta")), (grads, ("grad", "param")))
-               for k, v in source.unsound_along(ray).items() if k[0] in kinds}
-    crossed = {key: found for source, kinds in ((d, ("forward", "delta")), (grads, ("param",)))
+    sources = ((first, ("forward",)), (d, ("delta",)), (grads, ("grad", "param")))
+    unsound = {k: v for source, kinds in sources for k, v in source.unsound_along(ray).items() if k[0] in kinds}
+    crossed = {key: found for source, kinds in ((first, ("forward",)), (d, ("delta",)), (grads, ("param",)))
                for key, found in source.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES).items()
                if key[0] in kinds}
-    one_sided = bounds(d, grads, axis, executed.first_step)
+    one_sided = bounds(d, grads, axis, executed.first_step, executed.varying)
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
@@ -1556,10 +1567,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                                               f"jackknife leaving it out has no log-slope: {seeds} along {axis}")
         f = fit(x, seeds, _POWER.get(quantity, 1), varying=varying)
         if quantity == "forward":
-            producer = graph.tensors[name].producer if name in graph.tensors else None
-            if producer is not None and producer.param is not None and producer.param.zero_init:
-                continue        # by convention the engine reports a zero-init parameter's grown size
-            m = d.forward.get(name)
+            if not executed.first_pass and _zero_init_use(graph, name):
+                continue        # not expected after a step (`expected_quantities`): no exponent of its own
+            m = first.forward.get(name)
         elif quantity == "grad":
             m = grads.grad.get(name)
         elif quantity == "delta":
@@ -2302,10 +2312,9 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     data_law=data_law)
     nulls = _cancellations(residues, tuple(range(first_seed, first_seed + seeds)), (axis, tuple(ratios), 1),
                            lambda: rerun()[1], None)
-    return (out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, nulls, _varying(pooled),
+    return (out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, True, nulls, _varying(pooled),
                           _by_ratio(retraction, ratios), MappingProxyType(unread), _alignment_by_ratio(alignment, ratios)),
-            unchecked,
-            signal, unverified)
+            unchecked, signal, unverified)
 
 
 def _copies_pooled(key, copies: Mapping[str, tuple[int | None, float]], flags, residues: dict) -> tuple[float, int]:
@@ -2699,7 +2708,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     result.unstepped = dict(derivation.unstepped)
     result.gradient_scale = GradientScale(gradient_scale)
     result.loss = _loss_read(derivation.graph, derivation.graph.return_inputs[0])
-    compared = gradient_reading(derivation, gradient_scale)[0].params       # the eps checks' reading
+    # the eps checks' reading: `_module_measure` records the gradients before any step, whatever ``steps``
+    compared = gradient_reading(derivation, gradient_scale, True)[0].params
     for axis in axes if measured_axes is None else measured_axes:
         base_size = traced.bases[axis]
         executed_ratios = tuple(size / base_size for size in executed_sizes[axis])
@@ -2826,9 +2836,15 @@ def verify_traced(build: Callable, example: Callable, traced, derivation: Deriva
     return Verified(traced, derivation, conformed(rules, cells), cells, result, pilot_seeds, seeds, refused)
 
 
-def expected_quantities(graph, *, first_step: bool = False) -> set[tuple[str, str]]:
+def _zero_init_use(graph, name: str) -> bool:
+    producer = graph.tensors[name].producer if name in graph.tensors else None
+    return producer is not None and producer.param is not None and producer.param.zero_init
+
+
+def expected_quantities(graph, *, first_pass: bool = True, first_step: bool = False) -> set[tuple[str, str]]:
     """Measurable outputs and trainable parameter gradients, excluding first-step structural zeros; with
-    ``first_step``, each such parameter's displacement and own change too (`_update_checks`, `own_bounded`).
+    ``first_step``, each such parameter's displacement and own change too (`_update_checks`, `own_bounded`). Measured
+    after a step (not ``first_pass``), a zero-init parameter's use lies between zero and its grown size: not expected.
 
     Autograd tracks an output only if a differentiable path connects it to a trainable parameter.
     Primitive backward-zero rules with nonzero inputs identify those paths without naming op kinds.
@@ -2838,8 +2854,7 @@ def expected_quantities(graph, *, first_step: bool = False) -> set[tuple[str, st
     tracks = gradient_tracked(graph)
     literal = _literal_starts(graph)
     outputs = [t for t in graph.tensors.values() if t.producer is not None]
-    forward = {t.name for t in outputs if t.producer.param is None or not t.producer.param.zero_init}
-    candidates = ({("forward", name) for name in forward}
+    candidates = ({("forward", t.name) for t in outputs if first_pass or not _zero_init_use(graph, t.name)}
                   | {("grad", t.name) for t in outputs if tracks[literal.get(t.name, t.name)]}
                   | {("delta", t.name) for t in outputs}
                   | {("param", name) for name, p in graph.params.items() if p.trainable})
@@ -2864,7 +2879,8 @@ def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, 
     params = sorted(name for ratio in ratios for quantity, name in data[ratio] if quantity == "param")
     if params and rules is None:
         raise ValueError(f"compare: parameter rows {params} need the rules' multipliers; pass the rendered rules")
-    executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first_step, varying=frozenset(varying))
+    executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first_step, step == 1,
+                        varying=frozenset(varying))
     return _checks(graph, derivation, rules, axis, ratios, data, derivation.assumptions.gradient_scale, executed,
                    step=step)
 
@@ -2879,14 +2895,20 @@ def _structural_zeros(graph) -> Callable[[str, str], bool]:
     """Whether onset predicts a measurement identically zero at the first step (`_literal_starts`)."""
     o = onset(graph, strict=False)
     literal = _literal_starts(graph)
+    changed = cache(partial(changed_alone, graph))      # what a first step moving one parameter alone changes
+
+    def moves_loss(n: str) -> bool:
+        return any(t.name in changed(n) for t in graph.loss_inputs)
+
+    def moves_uses(n: str) -> bool:
+        return any(op.output.name in changed(n) for op in param_uses(graph, n))
     first = {"forward": lambda n: o.nonzero[n] != 0, "grad": lambda n: o.grad[n] != 1,
-             "delta": lambda n: o.change[literal.get(n, n)] != 1, "param": lambda n: o.update[n] != 1}
-    # a class's own step moves nothing, and its weight does not move, where its update is zero
-    first["step"] = first["own"] = first["update"] = first["param"]
-    first["init"] = lambda n: False     # a zero init is not measured (`_module_measure`)
-    # a nonzero weight decays (a zero one is not measured, `_class_changes`), moving the loss inputs only where they read
-    # it at init: where onset zeroes its gradient (a zero factor beside it) they do not
-    first["decay"] = first["param"]
+             "delta": lambda n: o.change[literal.get(n, n)] != 1, "param": lambda n: o.update[n] != 1,
+             "update": lambda n: o.update[n] != 1,      # its weight does not move where its update is zero
+             "step": lambda n: o.update[n] != 1 or not moves_loss(n),
+             "own": lambda n: o.update[n] != 1 or not moves_uses(n),
+             "decay": lambda n: not moves_loss(n),     # a zero weight's is not measured (`_class_changes`)
+             "init": lambda n: False}   # a zero init is not measured (`_module_measure`)
     return lambda quantity, name: first[quantity](name)
 
 

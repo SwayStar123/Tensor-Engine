@@ -1180,9 +1180,10 @@ def unattained_paths(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
     reads an unattained claim where it fails (`Primitive.unattained_inputs`) or a sum over copies read coherent as a
     bound (`provenance.coherent_copy_sums`: an expand's input); a use where its `param_activation` reads either (a
     broadcast parameter's own gradient). A gradient is reached by an attained path if some path from the loss to it
-    passes no unattained edge. Which claims a rule reads does not depend on the scale values, so they are evaluated at
-    O(1). The claims a backward call reads are not attributed to its results: a primitive that reads an unattained
-    claim for one input only says so in `unattained_inputs`. Once per graph, assumptions (`rule_memo.token`), zero set
+    passes no unattained edge; a zero-init weight's input edge is unattained where only its grown part passes a
+    gradient. Which claims a rule reads does not depend on the scale values, so they are evaluated at O(1). The claims
+    a backward call reads are not attributed to its results: a primitive that reads an unattained claim for one input
+    only says so in `unattained_inputs`. Once per graph, assumptions (`rule_memo.token`), zero set
     and enclosing `provenance.memoized` zero set (the copy sums' verdicts read it) within a `rule_memo` scope."""
     from .provenance import memoized_state, zero_params     # the copy sums' verdicts read the enclosing zero set
     same, state = rule_memo.token(a), memoized_state()
@@ -1210,6 +1211,10 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
         summed = op.output.name in bounded          # an expand's input, a broadcast parameter's own gradient
         cut = _unattained_inputs(graph, op, used) | (frozenset(range(len(op.inputs))) if summed and p is None
                                                       else frozenset())
+        if p is not None and p.sigma is None:       # a weight zero at init passes a gradient only once grown
+            # a deliberate second backward call (grown=ONE), outside `claims_used`: its claims are not attributed
+            grown = rules.backward(op, ones, ONE, replace(p, grown=ONE), ONE if op.has_factor else None, a)
+            cut |= {i for i, (gx, gg) in enumerate(zip(gxs, grown)) if gx is None and gg is not None}
         edges |= {(id(op), i) for i in cut}
         if op.param is not None and op.param.name in zero:
             zeroed |= {(id(op), i) for i, gx in enumerate(gxs) if gx is None}
@@ -1258,11 +1263,12 @@ def _proven_grads(graph: Graph, acts: dict, scales: dict, ctx, symmetry, full: d
 
 
 def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales: dict, ctx, symmetry,
-                       zero: set[str], seen: dict) -> tuple[set[str], set[Tensor]]:
+                       zero: set[str], seen: dict, limit: Callable | None) -> tuple[set[str], set[Tensor]]:
     """`unattained_gradients` refined at the evaluated scales: a gradient (a tensor's, a parameter's) counts as
     attained only where its attained paths alone (`unattained_paths`' edges and uses left out) reach its whole value
     on every axis: a bounded or unattained path of at least an attained one's order sets the reading, which is then an
-    upper bound. Incomparable envelopes read unattained (the conservative side)."""
+    upper bound. Incomparable envelopes read unattained (the conservative side). ``limit``: the limit both are compared
+    in, the one the rows are read in (`onset.init_reading`'s zero-init limit; None vanishes)."""
     weak, unattained = unattained_gradients(graph, ctx.assumptions, zero)     # the structural sets, refined here
     _, _, edges, cut, _ = unattained_paths(graph, ctx.assumptions, zero)
     if not edges and not cut:           # every path attained: nothing to refine
@@ -1273,7 +1279,13 @@ def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales:
     for why in scratch.unsettled:       # no attainment is read off an unsettled sweep
         ctx.unsettle(f"attained gradients: {why}")
 
-    def reaches(part, whole) -> bool:       # a representation mismatch of equal scales errs unattained
+    def reaches(part, whole) -> bool:       # a representation mismatch of equal scales, or no limit, errs unattained
+        from .onset import NoLimit      # cycle: onset imports solve
+        if limit is not None:
+            try:
+                part, whole = (None if v is None else limit(v) for v in (part, whole))
+            except NoLimit:
+                return False
         return whole is None or (part is not None and mono_max([part, whole]) == mono_max([part]))
     own = _param_uses(graph, attained, acts, scratch, seen)
     params = {name for name, by in uses.items()
@@ -1773,7 +1785,9 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
         carried = carried_of.get(out) if op.param is None else None
         start_terms = [term for terms in carried.change.values() for term in terms] if carried else []
         if with_desiderata and learns:
-            own = at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] or at_exact[Channel.PROP] + start_terms
+            # no own terms: the change is all inherited, through init and grown maps alike (`Derivation.lazy`'s total)
+            own = (at_exact[Channel.SHARED] + at_exact[Channel.LOCAL]
+                   or at_exact[Channel.PROP] + at_exact[Channel.PROP_GROWN] + start_terms)
             if start_terms and not at_exact[Channel.SHARED] + at_exact[Channel.LOCAL]:
                 carried_reads[out.name] = ", ".join(s.removeprefix("stream ") for s in carried.sources
                                                     if s.startswith("stream "))
@@ -6934,16 +6948,16 @@ def _activations(assumptions: Assumptions, fwd: dict, change: dict) -> dict:
 
 
 def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions,
-                      factors: dict[str, Mono], unsettled: bool = False) -> Derivation:
+                      factors: dict[str, Mono], unsettled: bool = False, limit: Callable | None = None) -> Derivation:
     """`evaluate` at assumptions already resolved, e.g. a derivation's own with another gradient scale: its shipped
     scales re-read with nothing re-derived and nothing reported. Refused where it did not settle (`_settled`) unless
-    ``unsettled``."""
+    ``unsettled``. ``limit``: the limit the gradients' attainment is read in (`_attained_by_order`)."""
     with _scoped({p: "zero" for p, s in scales.items() if s.sigma is None}):    # the zero inits the scales hold
-        return _resolved(graph, scales, assumptions, factors, unsettled)
+        return _resolved(graph, scales, assumptions, factors, unsettled, limit)
 
 
 def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
-              unsettled: bool) -> Derivation:
+              unsettled: bool, limit: Callable | None) -> Derivation:
     ctx, fwd, change, streams = _sweep(graph, scales, assumptions, factors)
     crossovers = _crossovers(graph, ctx, assumptions, fwd)     # before the gradients' deviation runs (`copies`)
     for t in graph.tensors.values():
@@ -6994,7 +7008,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     crossovers.update(_param_crossovers(graph, ctx))
     proven = _proven_grads(graph, acts, scales, ctx, symmetry, param_grads, seen)
     zero = {n for n in graph.params if _zero_init(scales.get(n))}     # the effective init (an init= override too)
-    weak = _attained_by_order(graph, grad, uses, acts, scales, ctx, symmetry, zero, seen)
+    weak = _attained_by_order(graph, grad, uses, acts, scales, ctx, symmetry, zero, seen, limit)
     if weak != (ctx.weak_params, ctx.unattained):       # the attained changes re-read at the refined sets
         refined = _sweep(graph, scales, assumptions, factors, weak=weak)[0]
         ctx.attained_change, ctx.unattained_change, ctx.attained_own = (

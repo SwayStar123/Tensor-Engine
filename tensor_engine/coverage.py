@@ -206,8 +206,6 @@ def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes,
     zero = _structural_zeros(graph)
     structural = {}
     for op in graph.ops:
-        if op.param is not None and op.param.zero_init:
-            structural["forward", op.output.name] = "zero init: its use's forward is its grown size, not compared"
         for q in ON_USES:
             if zero(q, op.output.name):
                 structural[q, op.output.name] = f"its {q} is identically zero at the first step (`onset`)"
