@@ -55,6 +55,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.update_norms import ADAFACTOR, NORMUON, Clipped
 from tensor_engine.validate import (ERROR_RATE, CheckReading, GradientPass, Outcome, ShippedModel, Stepped, Stepping,
                                      UserModule)
+from tests import bands
 from tests import test_delta_rule_gate_laws as gates
 from tests import test_dense_gradient_support_check as support
 from tests import test_exact_base_build_check as exact
@@ -1363,12 +1364,12 @@ def test_decay_product_reads_stationarity_and_resonance_apart():
 
 
 def test_load_dispersion_is_one_in_mean_for_independent_balanced_selections():
-    """Independent uniform k-sets of N members: mean dispersion within 4 standard errors of 1; one member always
+    """Independent uniform k-sets of N members: mean dispersion within its band of 1; one member always
     selected (k = 1 of 4) its exact value; every member selected (k = N) 0."""
     rng = torch.Generator().manual_seed(0)
     found = [premise_checks.load_dispersion(torch.rand(64, 4, generator=rng).topk(2, -1).indices, 4)
              for _ in range(2000)]
-    assert abs(np.mean(found) - 1) < 4 * np.std(found) / math.sqrt(len(found))
+    assert abs(np.mean(found) - 1) < bands.mean(found)
     stuck = premise_checks.load_dispersion(torch.zeros(64, 1, dtype=torch.long), 4)    # c = (64, 0, 0, 0)
     assert stuck == (48 ** 2 + 3 * 16 ** 2) / (16 * 4 * 0.75)
     assert premise_checks.load_dispersion(torch.arange(4).expand(8, 4), 4) == 0.0

@@ -5,6 +5,7 @@ import pytest
 import torch
 
 from tensor_engine.calculus import transform_named
+from tests import bands
 
 
 DT = torch.float64
@@ -33,7 +34,8 @@ def test_fixed_gaussian_row_abs_sum_matches_closed_form():
     inputs = scale * torch.randn(samples, positions, width, generator=generator, dtype=DT)
     observed = torch.einsum("k,skr->sr", coefficients, inputs).abs().sum(dim=1).mean().item()
     expected = width * math.sqrt(2 / math.pi) * scale * coefficients.norm().item()
-    assert observed == pytest.approx(expected, rel=0.01)
+    # the samples x width entries of |sum| are iid half-normal: mean |x| over that many draws
+    assert observed == pytest.approx(expected, rel=bands.moment_rel(samples * width, 1))
 
 
 def test_large_sum_event_forces_adam_gain():

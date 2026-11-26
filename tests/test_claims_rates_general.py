@@ -17,7 +17,6 @@ band is shown to exclude n^-1 and n^0 decay.
 import math
 import re
 from functools import lru_cache
-from statistics import NormalDist
 from typing import NamedTuple
 
 import numpy as np
@@ -27,6 +26,7 @@ from mpmath import log10, mp, mpf, sqrt as msqrt
 
 from tensor_engine import torch_ops
 from tensor_engine.claims import rates_general as rg
+from tests import bands
 
 # ---- a transcription of formal/TensorEngine/Proofs/RatesGeneral/Defs.lean (written from the Lean text, not checked
 # against it: the one evaluator of its constants) -----------------------------------------------------------------------
@@ -266,9 +266,6 @@ def test_quoted_magnitudes_are_the_evaluator_values():
 
 # ---- the executed witnesses --------------------------------------------------------------------------------------------
 
-_Z = NormalDist().inv_cdf(1 - 0.0005 / 2)       # central 99.95% of the null
-
-
 def _slope(widths, errs):
     """Log-log slope of the rms error over the widths; errs: (widths, seeds)."""
     rms = np.sqrt((errs ** 2).mean(axis=1))
@@ -318,9 +315,11 @@ def test_witness_z2_mean_tends_to_one_at_rate_n_minus_half():
     the bound (A ~ 1e115) is trivially satisfied at these n, so only the n^-1/2 decay is checked."""
     widths, seeds = (64, 128, 256, 512, 1024, 2048, 4096), 30
     errs = _gaussian_mean_errors(widths, seeds)
-    # the limit is 1 and not 0: n e² has mean 2 (Var χ²_n/n = 2/n); pooled over 210 cells, sd of n e² is 2√2
+    # the limit is 1 and not 0: n e² has mean 2 (Var χ²_n/n = 2/n); its exact variance is 8 + 48/n (central moments
+    # of χ²_n/n: μ2 = 2/n, μ4 = 12/n² + 48/n³), the cells independent
     ne2 = (errs ** 2) * np.asarray(widths, float)[:, None]
-    assert abs(ne2.mean() - 2.0) <= _Z * 2 * math.sqrt(2) / math.sqrt(ne2.size), ne2.mean()
+    variance = np.broadcast_to(8 + 48 / np.asarray(widths, float)[:, None], ne2.shape).sum()
+    assert abs(ne2.mean() - 2.0) <= bands.z() * math.sqrt(variance) / ne2.size, ne2.mean()
     # the decay is n^-1/2
     lo, hi = _null_band(widths, errs)
     slope = _slope(widths, errs)
@@ -384,7 +383,7 @@ def test_t1_training_witness_output_tends_to_3_eta_y_at_rate_n_minus_half():
         errs = outputs[i] - 3 * eta * y
         z = errs * np.sqrt(np.asarray(widths, float))[:, None]
         # the limit is 3 η y: the pooled normalised error has mean 0 up to its sampling error (the bias is O(n^-1/2))
-        assert abs(z.mean()) <= _Z * z.std(ddof=1) / math.sqrt(z.size), (y, eta, z.mean(), z.std())
+        assert abs(z.mean()) <= bands.mean(z.ravel(), tests=len(cases)), (y, eta, z.mean(), z.std())
         lo, hi = _null_band(widths, errs)
         slope = _slope(widths, errs)
         assert lo <= slope <= hi, (y, eta, slope, lo, hi)

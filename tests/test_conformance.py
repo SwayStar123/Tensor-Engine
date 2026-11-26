@@ -45,6 +45,7 @@ from tensor_engine.solve import evaluate, evaluate_resolved
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
 from tensor_engine.rules import Assumptions
 from tensor_engine.solve import derive_for
+from tests import bands
 from tests.cached import cache, copied
 from tests.conftest import is_slow
 from tests.known_misses import listed
@@ -245,14 +246,19 @@ def test_a_one_use_weight_holds_its_init_clt_reading_without_vanishing_z_dot():
     assert checks and off(checks, MLP_SIZES) == []
 
 
-def _gain_slope(tied: bool) -> float:
-    """The measured width slope of Wf's init RMS over its input's in `models.tied_roundtrip`: 0 where W is independent of
-    its input (the CLT reading at W's fan-in scale), positive where the input is built from W's own entries."""
+GAIN_SEEDS = 40     # the slope's seed spread (sd ~0.3 per seed at 4 seeds) brings its t-margin to the size of MLP_SIZES
+
+
+def _gain_slope(tied: bool) -> tuple[float, float]:
+    """The measured width slope of Wf's init RMS over its input's in `models.tied_roundtrip` and its t-margin (two
+    tests per caller, the two slopes' standard errors combined): 0 where W is independent of its input (the CLT
+    reading at W's fan-in scale), positive where the input is built from W's own entries."""
     from tensor_engine.model_zoo.models import tied_roundtrip
     checks = {c.name: c for c in conformance(tied_roundtrip(tied), ADAM, "width", ratios=(2, 8, 32),
-                                             base={"in": 8, "hidden": 32, "code": 8}, batch=1, seq=1, seeds=4)
+                                             base={"in": 8, "hidden": 32, "code": 8}, batch=1, seq=1, seeds=GAIN_SEEDS)
               if c.quantity == "forward"}
-    return checks["Wf"].measured - checks["a_detached"].measured
+    wf, base = checks["Wf"], checks["a_detached"]
+    return wf.measured - base.measured, bands.t(GAIN_SEEDS - 1, tests=2) * math.hypot(wf.se, base.se)
 
 
 def test_a_weight_reading_its_own_transpose_is_stated_and_breaks_the_clt_reading():
@@ -263,8 +269,9 @@ def test_a_weight_reading_its_own_transpose_is_stated_and_breaks_the_clt_reading
     from tensor_engine.model_zoo.models import tied_roundtrip
     assert VANISHING_Z_DOT in derive_for(tied_roundtrip(True), ADAM).stated
     assert VANISHING_Z_DOT not in derive_for(tied_roundtrip(False), ADAM).stated
-    tied, untied = _gain_slope(True), _gain_slope(False)
-    assert abs(untied) < MLP_SIZES and tied - untied > 0.5 - MLP_SIZES, (tied, untied)
+    (tied, tied_margin), (untied, untied_margin) = _gain_slope(True), _gain_slope(False)
+    assert abs(untied) < MLP_SIZES + untied_margin, (untied, untied_margin)
+    assert tied - untied > 0.5 - MLP_SIZES - math.hypot(tied_margin, untied_margin), (tied, untied)
 
 
 def _stream_read(read: str, crossed: bool) -> Graph:
@@ -299,7 +306,7 @@ def test_a_stream_start_carries_its_blocks_writes_of_the_weight(crossed):
         b = next(op for op in d.graph.ops if op.output.name == "B")
         (check,) = (c for c in conformance(graph, ADAM, "width", ratios=(1, 2, 4, 8),
                                            base={"vocab": 16, "d_model": 64, "code": 8},
-                                           base_depth={"s": 4, "s1": 4}, batch=2, seq=4, seeds=3)
+                                           base_depth={"s": 4, "s1": 4}, batch=2, seq=4, seeds=MLP_SEEDS)
                     if (c.quantity, c.name) == ("forward", "B"))
         facts = measurable.analyse(d.graph)
         stated = VANISHING_Z_DOT in measurable.stated(b, facts) and VANISHING_Z_DOT in d.stated
@@ -308,7 +315,7 @@ def test_a_stream_start_carries_its_blocks_writes_of_the_weight(crossed):
     assert start[:2] == update[:2] == (True, False) and control[:2] == (False, True)
     assert start[2].engine == update[2].engine and all(c.measured < c.engine + MLP_SIZES for c in (start[2], update[2]))
     assert crossed or start[2].measured == update[2].measured
-    assert abs(control[2].measured - control[2].engine) < MLP_SIZES, control[2]
+    assert control[2].failure(MLP_SIZES, 1 - LEVEL) is None, control[2]       # the allowance plus the seeds' t-margin
 
 
 class _ConstantMiddle(nn.Module):

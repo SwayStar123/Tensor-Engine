@@ -3,7 +3,7 @@
 Each toy simulates the reduced program the engine runs (the particles' readout rows on the reduced class space, the
 hidden backward from the step rows' seeds, one step, the first-order change F of the held-out logits on two particle
 halves as `kappa._masks` builds them) and feeds F to the shipped assembly. The toy's limit is exact, so the replica
-means are compared with closed forms (P115 (22)-(24), P84 §1, P86 (10)-(21)) within `Z` standard errors.
+means are compared with closed forms (P115 (22)-(24), P84 §1, P86 (10)-(21)) within `bands` of their standard errors.
 """
 import math
 from functools import cache
@@ -13,10 +13,10 @@ import pytest
 import torch
 
 from tensor_engine.tp import kappa
+from tests import bands
 
 pytestmark = pytest.mark.torch_threads(1)    # `_classes` draws a K-sized dot per replica: one thread is faster
 
-Z = 4.0
 LAM = 1.0
 DIMS = (2, 8, 512, 50304)      # vocabulary sizes K
 WIDTHS = (2, 4, 64)            # particles V
@@ -24,10 +24,10 @@ REPLICAS = {2: 24000, 4: 12000, 64: 2400}
 CHUNK = 2000
 
 
-def within(values, reference: float, what: str) -> None:
-    """|mean - reference| <= Z standard errors of the replicas' mean."""
-    mean, se = np.mean(values), np.std(values, ddof=1) / math.sqrt(len(values))
-    assert abs(mean - reference) <= Z * se, f"{what}: {mean:.6g} +- {se:.2g} vs {reference:.6g} ({abs(mean - reference) / se:.1f} se)"
+def within(values, reference: float, what: str, tests: int) -> None:
+    """|mean - reference| inside the band of the replicas' mean, one of the ``tests`` banded asserts of the test."""
+    mean, band = np.mean(values), bands.mean(values, tests)
+    assert abs(mean - reference) <= band, f"{what}: {mean:.6g} +- {band:.2g} vs {reference:.6g}"
 
 
 def mean_se(values) -> tuple[float, float]:
@@ -136,7 +136,7 @@ def test_toy_kernels():
                            (t.k_relu, np.maximum(g_h, 0)[:, :, None] * np.maximum(g_t, 0)[:, None])):
         mc = weight.mean(0)
         se = weight.std(0, ddof=1) / math.sqrt(len(w))
-        assert (np.abs(mc - kernel) <= Z * se).all()
+        assert (np.abs(mc - kernel) <= bands.z(2 * mc.size) * se).all()
 
 
 # ----- 1-2: unbiased on the exact toy --------------------------------------------------------------------------------
@@ -151,8 +151,8 @@ def test_integrated_unbiased(k, v):
     shipped = kappa.kernel_step(torch.from_numpy(t.k_sgd), LAM, torch.full((t.n_t,), 1 / t.n_t, dtype=torch.float64),
                                 torch.full((t.n_h,), 1 / t.n_h, dtype=torch.float64), t.law)
     assert shipped == pytest.approx((exact_a, exact_b), rel=1e-12)
-    within(a, shipped[0], f"a, K={k}, V={v}")
-    within(b, shipped[1], f"b, K={k}, V={v}")
+    within(a, shipped[0], f"a, K={k}, V={v}", 2)
+    within(b, shipped[1], f"b, K={k}, V={v}", 2)
 
 
 @pytest.mark.parametrize("v", WIDTHS)
@@ -162,8 +162,8 @@ def test_sampled_unbiased(k, v):
     t = toy(k)
     a, b = run(t, v, REPLICAS[v], np.random.default_rng(20 * k + v), integrated=False)
     exact_a, exact_b = t.sampled(t.k_sgd)
-    within(a, exact_a, f"a, K={k}, V={v}")
-    within(b, exact_b, f"b, K={k}, V={v}")
+    within(a, exact_a, f"a, K={k}, V={v}", 2)
+    within(b, exact_b, f"b, K={k}, V={v}", 2)
 
 
 def test_sampled_readout_step():
@@ -172,8 +172,8 @@ def test_sampled_readout_step():
     assert kappa._classes(t.law, t.targets, t.n_t, False, torch.Generator()).rest
     a, b = run(t, 4, 12000, np.random.default_rng(31), integrated=False, readout=True)
     exact_a, exact_b = t.sampled(t.k_relu)
-    within(a, exact_a, "a")
-    within(b, exact_b, "b")
+    within(a, exact_a, "a", 2)
+    within(b, exact_b, "b", 2)
 
 
 def full_readout(t: Toy, v: int, replicas: int, rng, step: str = "sgd") -> np.ndarray:
@@ -219,7 +219,7 @@ def test_sign_step_matches_full_readout():
     b_full = curvature_full(f[:, 0], f[:, 1], t.k)
     for name, reduced, full in (("a", a, a_full), ("b", b, b_full)):
         (m1, s1), (m2, s2) = mean_se(reduced), mean_se(full)
-        assert abs(m1 - m2) <= Z * math.hypot(s1, s2), f"{name}: reduced {m1:.6g} +- {s1:.2g} vs full {m2:.6g} +- {s2:.2g}"
+        assert abs(m1 - m2) <= bands.z(2) * math.hypot(s1, s2), f"{name}: reduced {m1:.6g} +- {s1:.2g} vs full {m2:.6g} +- {s2:.2g}"
     assert not (np.abs(a) < 1e-12).all() and abs(mean_se(b)[0]) > 0     # the nonlinear step moves the logits
 
 
@@ -247,9 +247,9 @@ def test_plug_in_square_has_the_k_over_v_bias():
     (m_plug, s_plug), (m_f2, s_f2) = mean_se(plug), mean_se(f2)
     predicted = exact_b + (m_f2 - exact_b) / v + k / v * m_f2
     assert m_plug - exact_b > 10 * s_plug                       # the bias is present
-    assert abs(m_plug - predicted) <= Z * math.hypot(s_plug, (1 + k) / v * s_f2)    # and is the identity's
-    within(halves, exact_b, "halves b")
-    within(gain, exact_a, "halves a")
+    assert abs(m_plug - predicted) <= bands.z(3) * math.hypot(s_plug, (1 + k) / v * s_f2)    # and is the identity's
+    within(halves, exact_b, "halves b", 3)
+    within(gain, exact_a, "halves a", 3)
 
 
 # ----- 4: P84's matched-W_o model ------------------------------------------------------------------------------------
@@ -312,11 +312,11 @@ def test_p84_old_readout_series():
     reduced = batched(lambda n: matched_wo(k, 8, n, rng, False), 3000000)
     for x, y in zip(direct, reduced):
         (m1, s1), (m2, s2) = mean_se(x), mean_se(y)
-        assert abs(m1 - m2) <= Z * math.hypot(s1, s2)
+        assert abs(m1 - m2) <= bands.z(6) * math.hypot(s1, s2)
     for m in (64, 128):
         a, b = batched(lambda n: matched_wo(k, m, n, rng, False), 10000000)
-        within(a / c["a"], 1 + c["u1"] / m + c["u2"] / m ** 2, f"E a / a_inf, V={m}")
-        within(b / c["b"], 1 + k / m + c["v2"] / m ** 2, f"E b / b_inf, V={m}")
+        within(a / c["a"], 1 + c["u1"] / m + c["u2"] / m ** 2, f"E a / a_inf, V={m}", 6)
+        within(b / c["b"], 1 + k / m + c["v2"] / m ** 2, f"E b / b_inf, V={m}", 6)
         assert abs(np.mean(b) / c["b"] - 1) > 10 * mean_se(b / c["b"])[1]     # control: b_inf alone is rejected
 
 
@@ -341,12 +341,10 @@ def test_p84_limit_readout_has_no_k_over_v_term(k, v):
     b = np.array([classes.curvature(f[i, 0], f[i, 1], zero[0], zero[1]).item() for i in range(n)])
     c = p84(k)
     q1, q2 = QS.mean(), (QS ** 2).mean()
-    within(a, c["a"] / q1, f"a (Q = 1), K={k}, V={v}")
-    within(b, c["b"] / q2, f"b (Q = 1), K={k}, V={v}")
-    ratio = q2 / q1 * np.mean(b) / np.mean(a)
-    influence = (b - np.mean(b) - np.mean(b) / np.mean(a) * (a - np.mean(a))) / np.mean(a)
-    se = q2 / q1 * np.std(influence, ddof=1) / math.sqrt(n)
-    assert abs(ratio - c["kappa"]) <= Z * se, f"kappa {ratio:.6g} +- {se:.2g} vs {c['kappa']:.6g}"
+    within(a, c["a"] / q1, f"a (Q = 1), K={k}, V={v}", 3)
+    within(b, c["b"] / q2, f"b (Q = 1), K={k}, V={v}", 3)
+    ratio, band = q2 / q1 * np.mean(b) / np.mean(a), q2 / q1 * bands.ratio(b, a, c["kappa"] * q1 / q2, tests=3)
+    assert abs(ratio - c["kappa"]) <= band, f"kappa {ratio:.6g} +- {band:.2g} vs {c['kappa']:.6g}"
 
 
 # ----- 5: P86 (20)-(21), the tanh-RMSNorm toy ------------------------------------------------------------------------
@@ -421,9 +419,9 @@ def test_p86_rho_integrated_formulas(k):
     a_hat = -fdot @ r0.numpy()
     hdot = fdot / k - fdot.sum(1, keepdims=True) / k ** 2
     b_hat = (fdot * hdot).sum(1)
-    within(a_hat, s["a"], f"E_rho a, K={k}")
-    within(b_hat, s["b"], f"E_rho b, K={k}")
+    within(a_hat, s["a"], f"E_rho a, K={k}", 3)
+    within(b_hat, s["b"], f"E_rho b, K={k}", 3)
     tr1, tr2, tr3 = s["traces"]
     wrong = s["lam"] ** 2 * s["r"] / (k * s["q"] * s["t"]) * ((tr1 / v) ** 2 + (k - 1) * tr3 / v ** 2)
     mean, se = mean_se(b_hat)
-    assert abs(mean - wrong) > Z * se
+    assert abs(mean - wrong) > bands.z(3) * se
