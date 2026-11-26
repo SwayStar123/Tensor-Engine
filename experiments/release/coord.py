@@ -37,7 +37,7 @@ from tensor_engine.validate import (STACK_RATIOS, Check, HeldSelection, _change,
 from ..looks import look_level, look_schedule
 from ..quantiles import f_isf, iv_precision, t_isf
 from . import design
-from .arms import _builders, _engine_key, build, engine, engine_conformance, predicted
+from .arms import _builders, _engine_key, build, engine, engine_conformance, predicted, reference_executors
 from .config import RunConfig
 from .train import _sync, _write_durable, git_commit, git_edits, training_loss
 
@@ -227,7 +227,7 @@ def _record(model, graph, inputs, traced, positions) -> tuple[dict, int]:
     """(the values at ``positions`` of one eval-mode pass of ``model``'s canonical ``graph``, the number of
     `objective` values it executed)."""
     model.eval()
-    with torch.no_grad(), _without_indexer_kl(model):
+    with torch.no_grad(), reference_executors(model):
         recorder = _ModuleRecorder(graph, traced, frozenset(at for at, role in positions.values() if role is not None))
         recorder.run(inputs)
     values = {name: [x.detach().clone() for x in _recorded_values(recorder, name, *position)]

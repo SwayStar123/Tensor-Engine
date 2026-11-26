@@ -6231,7 +6231,8 @@ def test_export_fallback_loads_width_dependent_buffers():
 @pytest.mark.parametrize("declared", ["matching", "mismatching"])
 def test_declared_buffer_family_is_verified_against_the_recorded_table(consumer, declared):
     """A table buffer (an added growing buffer, or eval batch-norm running variance) carries its declared family on
-    its op when the family's sample reproduces the buffer at every traced width, and is refused when it does not."""
+    its op when the family's sample reproduces the buffer at every traced width, and is refused when it does not; a
+    target declaring it sets up (`Traced.check_forward` folds it with its families)."""
     from tensor_engine import BufferFamily
 
     high = 2.0 if declared == "matching" else 2.5
@@ -6262,6 +6263,10 @@ def test_declared_buffer_family_is_verified_against_the_recorded_table(consumer,
     traced = trace(Tabled, example, (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
     ops = [op for op in traced.graph.ops if op.kind == consumer and "buffer" in op.attrs]
     assert ops and all(op.attrs["buffer_family"] is family for op in ops)
+    rules, model, scale = parameterize(derive_for(traced.graph, ADAM), ADAM), Tabled(64), {"width": 64}
+    traced.init_(model, rules, scale)
+    traced.apply_multipliers(model, rules, scale)
+    assert traced.param_groups(model, rules, scale, 1e-3, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99))
 
 
 def _tabled(families):

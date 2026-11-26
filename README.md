@@ -131,6 +131,23 @@ traced (a mean or sum over every axis, the batch's included). An outside loss de
 `trace(..., objective=MSE)` or `CROSS_ENTROPY` (torch's defaults). A field a coefficient reads and nobody declared is
 refused: under SGD a mean over n features needs an lr n / n0 times a sum's.
 
+**Setup check.** `init_`, `apply_multipliers` and `param_groups` refuse, before changing anything, a target whose
+forward is not the traced graph at its scale (`Traced.check_forward`), naming the reading and both values. The builder
+reads module settings and FX arguments only through logged views (`read_log`) and tensor values through each build's
+recorded run, so the check replays what the coefficients rest on; `Traced.reads` logs each reading with its law.
+
+- Checked: module parameters' shapes, layouts, sharing (across blocks too) and trainability, buffers, attributes
+  (private ones too) as the rules read them, and the primitive member a setting selects; FX-visible operations, their
+  wiring (a later block reads the outputs a deeper probe's do) and arguments; every registered block run once; the
+  globals the module's code names directly; the state of a callback's receiver, an unregistered module included.
+- Refused: module and tensor hooks, tensors on the meta device, a reading with no power law over the probes, a
+  rounded extent the target holds differently at two places the probes read it (unrelated places can coincide at
+  tiny probe widths, a false refusal: trace wider probes).
+- Premise, not checked: Python side effects the forward reaches transitively, state behind closures or a fingerprint
+  cannot encode (a slotted callback receiver's), writes to storage a class shares, branches on parameter values or on
+  input shapes other than the example's (the slotted receiver and class storage are strict-xfail plants in
+  `tests/test_forward_check.py`).
+
 ### 1. Export the coefficients
 
 ```python

@@ -553,15 +553,18 @@ def traced_power_law(axis: str, values: tuple) -> Stated:
                   f"{axis} = {', '.join(map(str, values))} (integers and scalars exact over the pair; at the "
                   "third build integers within one rounding, scalars exact or an exact power of such a traced "
                   "integer extent, else refused even if rounded; loaded tables within their sampling noise): a clamp "
-                  "outside these builds is not seen.")
+                  "outside these builds is not seen by the derivation. Setup on a target refuses one in its parameter "
+                  "shapes, FX operations or a value the trace reads in every build, at the target's example input "
+                  "(`Traced.check_forward`); not one in a branch taken only for other input shapes.")
 
 
 def structural_depth(axis: str) -> Stated:
     """What the frontend reads along a depth axis (`frontend.repeated_blocks`, ``stacks``)."""
     return Stated(f"structural depth {axis}",
                   f"{axis} is read from the stack structure (one block per stack, repeated with identical operations), "
-                  "not as a power law over builds: a dependence on it that does not change the traced block (e.g. "
-                  f"min({axis}, 8) inside it) is not seen.")
+                  "not as a power law over builds: a dependence on it is not seen by the derivation. Setup on a "
+                  "target refuses one that changes a block's FX operations, or a value the trace reads in every "
+                  "build, from the traced block's (`Traced.check_forward`).")
 
 
 def declared_positions(positions: Mono) -> Stated:

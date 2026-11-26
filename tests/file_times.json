@@ -749,6 +749,9 @@
   "lean": 34.6,
   "slow": 3.3
  },
+ "tests/test_forward_check.py": {
+  "fast": 7.1
+ },
  "tests/test_frontend.py": {
   "fast": 229.5,
   "slow": 43.0
@@ -1405,6 +1408,9 @@
  "tests/test_rank_regime_measured.py": {
   "fast": 72.8,
   "slow": 243.8
+ },
+ "tests/test_read_capture.py": {
+  "fast": 1.0
  },
  "tests/test_readout_coherence.py": {
   "fast": 20.8

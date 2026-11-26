@@ -70,15 +70,23 @@ def test_traced_module_trains_with_engine_optimizer_on_the_sphere(optimizer):
         assert torch.allclose(r, start[name], rtol=1e-4), name
 
 
+def frozen_gpt(width, n_layer):
+    """GPT with every block's attention and MLP input projections frozen (a LoRA base)."""
+    model = GPT(width, n_layer=n_layer)
+    for name, p in model.named_parameters():
+        p.requires_grad_(not name.endswith((".c_attn.weight", ".c_fc.weight")))
+    return model
+
+
 def test_frozen_parameters_get_no_group():
     """A frozen weight (requires_grad=False, e.g. a LoRA base) is not optimised: no group, so EngineOptimizer never
-    sees it."""
+    sees it. (Traced frozen as set up: setup refuses a target trained with another frozen set.)"""
     optimizer = PRESETS["hyperp"].optimizer
-    t, rules = traced_gpt(optimizer)
-    model = GPT(64, n_layer=2)
-    frozen = {"h.0.c_attn.weight", "h.1.c_fc.weight"}
-    for name, p in model.named_parameters():
-        p.requires_grad_(name not in frozen)
+    t = trace(lambda w: frozen_gpt(w, 1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
+    rules = parameterize(derive_for(t.graph, optimizer), optimizer)
+    model = frozen_gpt(64, 2)
+    frozen = {name for name, p in model.named_parameters() if not p.requires_grad}
+    assert frozen == {"h.0.c_attn.weight", "h.0.c_fc.weight", "h.1.c_attn.weight", "h.1.c_fc.weight"}
     groups = t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, 1e-8, optimizer=optimizer,
                             base_betas=(0.9, 0.99), reference=t.bases)
     assert {g["name"] for g in groups} == {n for n, _ in model.named_parameters()} - frozen

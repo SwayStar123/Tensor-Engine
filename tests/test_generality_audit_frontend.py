@@ -937,8 +937,8 @@ class _TiedNorms(nn.Module):
 
 
 @pytest.mark.parametrize("tied, base, other", [
-    (lambda width: width == 16, "one tensor with n1.weight, n2.weight", "its own tensor"),
-    (lambda width: width == 32, "its own tensor", "one tensor with n1.weight, n2.weight")],
+    (lambda width: width == 16, "one storage with n1.weight, n2.weight", "its own storage"),
+    (lambda width: width == 32, "its own storage", "one storage with n1.weight, n2.weight")],
     ids=["tied_at_base", "tied_at_other"])
 def test_parameter_sharing_that_changes_across_builds_is_refused(tied, base, other):
     with pytest.raises(FrontendError, match=f"parameter 'n1.weight' is {base} in the base build but {other} in the "
@@ -991,13 +991,13 @@ def test_parameter_sharing_kept_in_every_build_traces_as_one_parameter():
 
 
 def test_parameter_sharing_that_changes_in_a_depth_build_is_refused():
-    with pytest.raises(FrontendError, match="parameter 'n1.weight' is its own tensor in the base build but one tensor "
+    with pytest.raises(FrontendError, match="parameter 'n1.weight' is its own storage in the base build but one storage "
                                             "with n1.weight, n2.weight in the depth=2 build"):
         _tied_stack(lambda width: False, lambda depth: depth > 1)
 
 
 def test_parameter_sharing_in_a_stack_block_that_changes_with_width_is_refused():
-    with pytest.raises(FrontendError, match=r"parameter 'blocks\.\*\.f\.weight' is one tensor with blocks\.\*\.f\.weight, "
-                                            r"blocks\.\*\.g\.weight in the base build but its own tensor in the "
+    with pytest.raises(FrontendError, match=r"parameter 'blocks\.\*\.f\.weight' is one storage with blocks\.\*\.f\.weight, "
+                                            r"blocks\.\*\.g\.weight in the base build but its own storage in the "
                                             r"width=32 build"):
         _tied_stack(lambda width: width == 16, lambda depth: False)

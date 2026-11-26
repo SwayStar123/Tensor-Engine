@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from tensor_engine.objectives import CROSS_ENTROPY
+import contextlib
 import copy
 import math
 from dataclasses import replace
@@ -28,6 +28,7 @@ from tensor_engine import (
 )
 from tensor_engine.exponents import ONE
 from tensor_engine.frontend import original_parameter_name
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.parameterization import Status
 from tensor_engine.roles import stream_contacts
@@ -77,7 +78,8 @@ def initialize(cfg, model):
     with torch.random.fork_rng(devices=[]):    # tracing draws random inputs: the init must not depend on the cache state
         traced, derivation, rules = engine(cfg)
     scale = target_scale(cfg)
-    traced.init_(model, rules, scale)
+    with reference_executors(model):
+        traced.init_(model, rules, scale)
     info = {
         "traced": traced,
         "derivation": derivation,
@@ -86,8 +88,27 @@ def initialize(cfg, model):
     }
     if cfg.nested_init:
         nest_(cfg, model, info)
-    traced.apply_multipliers(model, rules, scale, factors=derivation.factors, derivation=derivation, seq_len=cfg.seq)
+    with reference_executors(model):
+        traced.apply_multipliers(model, rules, scale, factors=derivation.factors, derivation=derivation,
+                                 seq_len=cfg.seq)
     return info
+
+
+@contextlib.contextmanager
+def reference_executors(model):
+    """``model`` on the traced function inside: reference paths (the fast ones rest on `assert_fast_matches_reference`)
+    and no indexer KL, a loss side term that changes no forward value (PROTOCOL.md)."""
+    switches = [(module, switch[0], getattr(module, switch[0])) for module in model.modules()
+                if (switch := _fast_switch(module)) is not None]
+    switches += [(module, "compute_indexer_loss", module.compute_indexer_loss) for module in model.modules()
+                 if hasattr(module, "compute_indexer_loss")]
+    try:
+        for module, attribute, _ in switches:
+            setattr(module, attribute, False)
+        yield
+    finally:
+        for module, attribute, value in switches:
+            setattr(module, attribute, value)
 
 
 def make_groups(cfg, model, info):
@@ -95,16 +116,10 @@ def make_groups(cfg, model, info):
     if cfg.arm in {"sp", "mup"}:
         return _ordinary_groups(cfg, model, base_lr, info["mup_shapes"])
     traced, rules = info["traced"], info["rules"]
-    groups = traced.param_groups(
-        model,
-        rules,
-        target_scale(cfg),
-        base_lr,
-        cfg.eps,
-        base_weight_decay=cfg.weight_decay,
-        base_betas=tuple(cfg.betas),
-        reference=tuned_scale(cfg),
-    )
+    with reference_executors(model):
+        groups = traced.param_groups(model, rules, target_scale(cfg), base_lr, cfg.eps,
+                                     base_weight_decay=cfg.weight_decay, base_betas=tuple(cfg.betas),
+                                     reference=tuned_scale(cfg))
     _require_adamw_executes_rules(rules, model, groups)
     roles = engine_roles(traced)
     unknown = set(cfg.role_lr) - set(ROLES)

@@ -66,7 +66,6 @@ TERM_CONSTANTS = '#451: `Claim.term_constants` typed float (Lean reads Fraction(
 TEST_DUP = 'todo: deduplicate test helpers (`--rule duplicate-function --list`)'
 UNUSED = '#452: unused import or local'
 UNUSED_TEST_IMPORT = 'todo: unused test import (surfaced when the tests F401 ignore was dropped)'
-VARS_VALUE = '#443: reads module setting values through vars(), not only their names; values go through the view'
 ZOO = "model-zoo user models: each file is a self-contained copy of the user's code"
 
 
@@ -713,10 +712,6 @@ DEFECTS: tuple[Site, ...] = (
     Site('float-in-exact', 'tensor_engine/calculus.py', '_lifted_crossings.log_value', 'math.log(term.base)', 1,
          FLOAT_DECISION),
     Site('float-in-exact', 'tensor_engine/sde.py', 'TrainingScale.noise_dominated', '0.5', 1, FLOAT_DECISION),
-    Site('frontend-direct-read', 'tensor_engine/frontend.py', '_Builder.activation_module', 'vars(mod)', 1,
-         VARS_VALUE),
-    Site('frontend-direct-read', 'tensor_engine/frontend.py', '_Builder.activation_module', 'vars(type(mod)())', 1,
-         VARS_VALUE),
     Site('getattr-default', 'tensor_engine/calculus.py', 'Transform.unresolved_rank', "getattr(self, 'rank', None)", 1,
          RANK),
     Site('numeric-in-derivation', 'tensor_engine/primitives/act.py', 'Act.vanishing_order', 'import torch', 1, GRID),

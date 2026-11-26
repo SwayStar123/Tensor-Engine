@@ -1,5 +1,6 @@
 """Conformance of rules on ordinary frontend modules, rather than GraphModel."""
 import math
+import weakref
 from copy import deepcopy
 from dataclasses import replace
 from functools import partial
@@ -813,27 +814,37 @@ class SharedKeyAlsoOutput(SharedHeadsAttention):
 
 def _projection_values(cls, name):
     """The measured values at three widths, and the output of projection ``name`` at each width's three passes."""
-    captured = []
+    captured, live = [], weakref.WeakSet()
+    kind = type(getattr(cls(16), name))
 
-    def build(width):
+    class Kept(kind):
+        """Keeps its output when it is a measured model's own (not a hook: setup refuses those)."""
+
+        def forward(self, *inputs):
+            output = super().forward(*inputs)
+            if self in live and not (torch.compiler.is_compiling() or torch.fx._symbolic_trace.is_fx_tracing()):
+                if output.requires_grad:
+                    output.retain_grad()
+                captured.append((self, torch.is_grad_enabled(), self.training, output))
+            return output
+
+    def made(width, measured):
         model = cls(width)
-
-        def keep(module, inputs, output):
-            if output.requires_grad:
-                output.retain_grad()
-            captured.append((module, torch.is_grad_enabled(), module.training, output))
-        getattr(model, name).register_forward_hook(keep)
+        getattr(model, name).__class__ = Kept
+        if measured:
+            live.add(getattr(model, name))
         return model
 
-    traced = trace(cls, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
+    traced = trace(lambda width: made(width, False), SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     derivation = derive(traced.graph)
-    values, *_ = _module_measure(build, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                                "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, base_betas=(0.9, 0.99), seeds=1,
-                                steps=1, device="cpu", stack_sizes={})
+    values, *_ = _module_measure(lambda width: made(width, True), SDPA_EXAMPLE, traced, derivation,
+                                 parameterize(derivation, ADAM), ADAM, "width", (1, 2, 4), base_lr=1e-3,
+                                 base_eps=BASE_EPS, base_betas=(0.9, 0.99), seeds=1, steps=1, device="cpu",
+                                 stack_sizes={})
     passes = {}     # per measured instance (one per width; the base build's records have no gradient): its passes
     for module, grad, training, output in captured:
         passes.setdefault(module, []).append((grad, training, output))
-    # the measured instances' (not the gradient signal's copies, which never step): probe, step, after
+    # the instances that step (not the probe-only ones): probe, step, after
     return traced, values, [(next(x for grad, training, x in run if grad and not training),
                              next(x for grad, training, x in run if grad and training), run[-1][2])
                             for run in passes.values() if any(grad and training for grad, training, _ in run)]
@@ -1592,8 +1603,8 @@ class DroppedMLP(nn.Module):
 def test_every_pass_replays_random_draws_and_the_signal_is_unmeasured_where_they_occur(monkeypatch):
     """With every step frozen, a probe or the after-step pass differs from its baseline only through its draws:
     replayed, every change is exactly zero. The gradient signal's two precisions cannot share draws: unmeasured, with
-    why. Each seed's eval and training graphs are checked against the base build. (Traced without dropout: the
-    trace's graph check refuses a forward that draws.)"""
+    why. Each seed's eval and training graphs are checked against the base build. (Traced with the dropout setup
+    checks the measured builds against, without the trace's graph check, which refuses a forward that draws.)"""
     import tensor_engine.validate as validate
     checked, corresponds = [], validate._corresponds
 
@@ -1607,7 +1618,7 @@ def test_every_pass_replays_random_draws_and_the_signal_is_unmeasured_where_they
 
     monkeypatch.setattr(validate, "EngineOptimizer", Frozen)
     monkeypatch.setattr(validate, "_corresponds", spy)
-    traced = trace(DroppedMLP, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
+    traced = trace(partial(DroppedMLP, p=0.5), SDPA_EXAMPLE, (16, 32), {"x": "BTF"}, check=False)
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data, _, unchecked, signal = _module_measure(partial(DroppedMLP, p=0.5), SDPA_EXAMPLE, traced, derivation, rules,
