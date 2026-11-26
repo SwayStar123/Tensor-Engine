@@ -80,7 +80,9 @@ def _tiny_config(root, name, arch="llama", arm="engine", **changes):
         weight_decay=0.1, clip=None if arm == "engine" else 1.0,
         sp_init_std=0.02, mup_base_width=64,
         trace_axes={"width": [64, 128], "depth": [1, 2], **({"experts": [4, 8]} if arch == "deepseek" else {})},
-        reference={"batch_seqs": 4, "tokens": 256}, eval_every=1,
+        reference={"width": 64, "depth": 1, **({"experts": 4} if arch == "deepseek" else {}), "batch_seqs": 4,
+                   "tokens": 256},
+        eval_every=1,
         eval_tokens=128, final_eval_tokens=128, data_dir="data",
         compile=False, act_ckpt=False, parallel="ddp", ckpt_minutes=0,
         deterministic=True, engine_hold_betas=False, nodes=1,
@@ -508,7 +510,7 @@ def test_engine_group_coefficients_controls_and_roles(tmp_path, monkeypatch):
     _write_data(tmp_path)
     cfg, path = _tiny_config(
         tmp_path, "engine-groups", width=128, batch_seqs=8,
-        tokens=2048, reference={"batch_seqs": 4, "tokens": 256},
+        tokens=2048, reference={"width": 64, "depth": 1, "batch_seqs": 4, "tokens": 256},
         engine_hold_betas=True, role_lr={"hidden": 3.0},
     )
     assert train_main(path) == 0
@@ -538,6 +540,43 @@ def test_group_lr_scales_its_engine_group_only_and_refuses_unknown_groups(tmp_pa
         build(replace(cfg, group_lr={"no.such.weight": 1.0}))
     with pytest.raises(ValueError, match="group_lr is an engine-arm control"):
         replace(cfg, arm="sp", role_lr={}, group_lr={group: 1.0})
+
+
+def test_engine_groups_are_the_base_values_at_the_tuning_build_and_move_from_there(tmp_path):
+    """The reference (here a proxy at width 128, depth 2) is where the base constants are tuned, not the trace base
+    (64, 1): there every group's lr, eps, weight decay and betas are the base values; at a target, each moves by its
+    rule's proxy-to-target factor (a beta by its complement's)."""
+    proxy = {"width": 128, "depth": 2, "batch_seqs": 4, "tokens": 256}
+    cfg, _ = _tiny_config(tmp_path, "tuned-at", **proxy, reference=proxy)
+    base = {"lr": 2**cfg.log2_lr, "eps": cfg.eps, "weight_decay": cfg.weight_decay}
+    _, at_proxy, info = build(cfg)
+    assert at_proxy
+    for group in at_proxy:
+        assert [group[c] for c in base] == pytest.approx(list(base.values()), rel=1e-12), group["name"]
+        assert group["betas"] == pytest.approx(cfg.betas, rel=1e-12), group["name"]
+    target = replace(cfg, width=256, depth=4, batch_seqs=8, tokens=2048)
+    _, at_target, _ = build(target)
+    traced, rules = info["traced"], info["rules"]
+    to_target, to_proxy = traced.ratios(target_scale(target)), traced.ratios(arms.tuned_scale(cfg))
+
+    def factor(scale):
+        return scale.value(to_target) / scale.value(to_proxy)
+
+    moved = set()
+    for group in at_target:
+        rule = rules[traced.engine_name(group["name"])]
+        for coefficient, value in base.items():
+            assert group[coefficient] == pytest.approx(value * factor(getattr(rule, coefficient)), rel=1e-12), (
+                group["name"], coefficient)
+        complements = (rule.one_minus_beta1, rule.one_minus_beta2)
+        assert group["betas"] == pytest.approx([1 - (1 - b) * factor(c) for b, c in zip(cfg.betas, complements)],
+                                               rel=1e-12), group["name"]
+        moved |= {(c, "trace") for c in base if getattr(rule, c).value(to_proxy) != pytest.approx(1, rel=1e-6)}
+        moved |= {(c, "target") for c, value in zip(("one_minus_beta1", "one_minus_beta2"), complements)
+                  if factor(value) != pytest.approx(1, rel=1e-6)}
+    # every value moves: lr, eps and decay from the trace base (which would give other values), the betas to the target
+    assert moved == {("lr", "trace"), ("eps", "trace"), ("weight_decay", "trace"), ("one_minus_beta1", "target"),
+                     ("one_minus_beta2", "target")}
 
 
 def test_large_lr_divergence_is_recorded(tmp_path, monkeypatch):

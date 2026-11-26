@@ -47,7 +47,7 @@ def test_traced_module_trains_with_engine_optimizer_on_the_sphere(optimizer):
     model = GPT(64, n_layer=2)
     t.init_(model, rules, {"width": 64, "depth": 2})
     groups = t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, 1e-8, optimizer=optimizer,
-                            base_betas=(0.9, 0.99))
+                            base_betas=(0.9, 0.99), reference=t.bases)
     assert {g["name"] for g in groups} == {name for name, _ in model.named_parameters()}
     assert any(g["sphere"] for g in groups)
     start = radii(groups)
@@ -76,7 +76,7 @@ def test_frozen_parameters_get_no_group():
     for name, p in model.named_parameters():
         p.requires_grad_(name not in frozen)
     groups = t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, 1e-8, optimizer=optimizer,
-                            base_betas=(0.9, 0.99))
+                            base_betas=(0.9, 0.99), reference=t.bases)
     assert {g["name"] for g in groups} == {n for n, _ in model.named_parameters()} - frozen
     opt = EngineOptimizer(groups)
     optimised = [p for g in opt.param_groups for p in g["params"]]
@@ -90,7 +90,7 @@ def test_embedding_stored_transposed_keeps_each_token_vector_on_the_sphere():
     assert "wte.weight" in t.transposed and "h.0.c_fc.weight" not in t.transposed
     model = GPT(64, n_layer=2)
     groups = {g["name"]: g for g in t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, 1e-8,
-                                                   optimizer=ROW_SPHERE, base_betas=(0.9, 0.99))}
+                                                   optimizer=ROW_SPHERE, base_betas=(0.9, 0.99), reference=t.bases)}
     wte = groups["wte.weight"]
     assert (wte["side"], wte["out_ndim"]) == ("in", 1)          # rows of the (vocab, d) storage
     assert groups["h.0.c_out.weight"]["side"] == "out"           # writes the stream: fan-out vectors
@@ -159,7 +159,7 @@ def test_per_row_sphere_keeps_each_stream_vector_norm(stacks):
     depths = {"depth": 2} if stacks else {}
     t.init_(model, rules, {"width": 64, **depths})
     groups = t.param_groups(model, rules, {"width": 64, **depths}, 1e-2, 1e-8, optimizer=ROW_SPHERE,
-                            base_betas=(0.9, 0.99))
+                            base_betas=(0.9, 0.99), reference=t.bases)
     params = dict(model.named_parameters())
     stream_dim = {name: dim for name in params for suffix, dim in GPT_STREAM_NORM_DIM.items()
                   if name.endswith(suffix)}
@@ -223,7 +223,7 @@ def test_extra_leading_size_one_stored_dims_are_not_rows():
     rules = parameterize(derive(t.graph), MUON)
     model = Table(32)
     groups = {g["name"]: g for g in t.param_groups(model, rules, {"width": 32}, 1e-3, 1e-8, optimizer=MUON,
-                                                   base_betas=(0.9, 0.99))}
+                                                   base_betas=(0.9, 0.99), reference=t.bases)}
     g = groups["pos"]
     p = g["params"][0]
     assert g["out_ndim"] == 2 and p.shape[:g["out_ndim"]].numel() == 8          # rows: the 8 positions
@@ -236,7 +236,7 @@ def test_weight_decay_rules_reach_the_groups_and_the_engine_optimizer():
     model = GPT(64, n_layer=2)
     ratios = t.ratios({"width": 64, "depth": 2})
     groups = t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, 1e-8, optimizer=ADAM, base_weight_decay=0.1,
-                            base_betas=(0.9, 0.99))
+                            base_betas=(0.9, 0.99), reference=t.bases)
     for g in groups:
         assert g["weight_decay"] == 0.1 * rules[t.engine_name(g["name"])].weight_decay.value(ratios), g["name"]
     assert len({g["weight_decay"] for g in groups}) > 1                       # the rules differ between parameters
@@ -246,7 +246,7 @@ def test_weight_decay_rules_reach_the_groups_and_the_engine_optimizer():
     hyperp = PRESETS["hyperp"].optimizer
     t, rules = traced_gpt(hyperp)
     groups = t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, 1e-8, optimizer=hyperp,
-                            base_weight_decay=0.1, base_betas=(0.9, 0.99))
+                            base_weight_decay=0.1, base_betas=(0.9, 0.99), reference=t.bases)
     assert all(g["weight_decay"] == 0.0 for g in groups if g["sphere"])
     assert any(g["weight_decay"] > 0 for g in groups if not g["sphere"])
     EngineOptimizer(groups)
@@ -255,7 +255,8 @@ def test_weight_decay_rules_reach_the_groups_and_the_engine_optimizer():
 def test_no_base_weight_decay_is_no_decay_not_the_optimizers_default():
     """AdamW's own default (0.01) must not stand in for the rule: without ``base_weight_decay`` every group says 0."""
     t, rules = traced_gpt(ADAM)
-    groups = t.param_groups(GPT(64, n_layer=2), rules, {"width": 64, "depth": 2}, 1e-2, 1e-8, base_betas=(0.9, 0.99))
+    groups = t.param_groups(GPT(64, n_layer=2), rules, {"width": 64, "depth": 2}, 1e-2, 1e-8, base_betas=(0.9, 0.99),
+                            reference=t.bases)
     assert all(g["weight_decay"] == 0.0 for g in groups)
     assert all(g["weight_decay"] == 0.0 for g in torch.optim.AdamW(groups).param_groups)
 
@@ -266,11 +267,11 @@ def test_base_eps_is_required_where_the_rule_scales_eps():
     t, rules = traced_gpt(ADAM)
     model = GPT(64, n_layer=2)
     with pytest.raises(ValueError, match="rule scales eps.*pass base_eps"):
-        t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, base_betas=(0.9, 0.99))
+        t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, base_betas=(0.9, 0.99), reference=t.bases)
     t = trace(MLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"})
     sgd = parameterize(derive_for(t.graph, SGD), SGD)
     assert all(rule.eps is None for rule in sgd.values())
-    groups = t.param_groups(MLP(64), sgd, {"width": 64}, 1e-2, base_betas=(0.9, 0.99))
+    groups = t.param_groups(MLP(64), sgd, {"width": 64}, 1e-2, base_betas=(0.9, 0.99), reference=t.bases)
     assert groups and all("eps" not in g for g in groups)
 
 
@@ -282,7 +283,7 @@ def test_absolute_batch_and_duration_targets_apply_sde_factors():
     scale = {"width": 64, "batch": 32, "tokens": 8_000}
     ratios = {"width": 2, "batch": 4, "tokens": 8}
     groups = t.param_groups(model, rules, scale, base_lr=0.2, base_eps=1e-6, base_weight_decay=0.3,
-                            base_betas=(0.9, 0.99))
+                            base_betas=(0.9, 0.99), reference=t.bases)
     for group in groups:
         rule = rules[t.engine_name(group["name"])]
         assert group["lr"] == pytest.approx(0.2 * rule.lr.value(ratios))
@@ -296,10 +297,11 @@ def test_target_scale_rejects_missing_and_unknown_axes():
     rules = parameterize(derive_for(t.graph, ADAM), ADAM, training=MATCHED_SCALE)
     model = MLP(64)
     with pytest.raises(ValueError, match="missing scaling axis 'tokens'"):
-        t.param_groups(model, rules, {"width": 64, "batch": 32}, base_lr=0.2, base_eps=1e-6, base_betas=(0.9, 0.99))
+        t.param_groups(model, rules, {"width": 64, "batch": 32}, base_lr=0.2, base_eps=1e-6, base_betas=(0.9, 0.99),
+                       reference=t.bases)
     with pytest.raises(ValueError, match="unknown scaling axis 'epochs'"):
         t.param_groups(model, rules, {"width": 64, "batch": 32, "tokens": 8_000, "epochs": 2},
-                       base_lr=0.2, base_eps=1e-6, base_betas=(0.9, 0.99))
+                       base_lr=0.2, base_eps=1e-6, base_betas=(0.9, 0.99), reference=t.bases)
 
 
 def test_scale_bases_cannot_replace_a_traced_stack_base():

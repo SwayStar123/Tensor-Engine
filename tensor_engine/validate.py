@@ -64,7 +64,7 @@ from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
 from .frontend import (_MULTIPLIERS, canonical_graph, child_path, node_block, original_parameter_name,
-                       set_multiplier_values, stack_member, stack_stream, stream_inputs, trace)
+                       stack_member, stack_stream, stream_inputs, trace)
 from .fused_reference import module_call, module_parameters, reference
 
 
@@ -1670,8 +1670,7 @@ def _initialised(model, example: Callable, traced, d: Derivation, rules, scale: 
                  init_law: InitLaw | str, seq_len: int | None = None) -> tuple:
     """The user's ``model`` at ``scale`` initialised by ``rules`` with its multipliers set (a unit gauge's at
     ``seq_len``, `Traced.apply_multipliers`), and its example inputs."""
-    set_multiplier_values({name: d.factors[name].value(traced.ratios(scale))
-                           for name in traced.multiplier_names if name in d.graph.tensors})
+    traced.set_multipliers(d.factors, scale)
     traced.init_(model, rules, scale, init_law=init_law)
     traced.apply_multipliers(model, rules, scale, d.factors, derivation=d, seq_len=seq_len, init_law=init_law)
     return model, tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
@@ -1749,7 +1748,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                             pooled.setdefault(("grad", name), set()).add((ratio, len(xs)))
                     before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
                     groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
-                                                 base_betas=base_betas)
+                                                 base_betas=base_betas, reference=traced.bases)
                     opt = EngineOptimizer(groups)
                     held_fixed = {name: p.detach().clone() for name, p in model.named_parameters()
                                   if traced.engine_name(name) in d.unstepped}
@@ -1805,7 +1804,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                 signal.setdefault(ratio, {})[name] = tuple(map(max, signal.get(ratio, {}).get(
                                     name, (0.0, 0.0)), found))      # residue at every seed
                             decayed = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
-                                                          base_betas=base_betas, base_weight_decay=DECAY_PROBE)
+                                                          base_betas=base_betas, base_weight_decay=DECAY_PROBE,
+                                                          reference=traced.bases)
 
                             def probe() -> tuple:    # every probe pass on one path: the measured passes', eval mode
                                 held.rewind()

@@ -1827,6 +1827,9 @@
  "tests/test_tp_width.py": {
   "fast": 137.9
  },
+ "tests/test_trace_reference.py": {
+  "fast": 7.4
+ },
  "tests/test_transformer_width.py": {
   "fast": 13.1
  },

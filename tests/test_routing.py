@@ -1690,7 +1690,7 @@ def _never_selected_rows(model_class, opt):
         model = model_class(64)
         traced.init_(model, rendered, scale)
         groups = traced.param_groups(model, rendered, scale, base_lr=1e-2, base_eps=1e-8, base_betas=route_flips.BETAS,
-                                     optimizer=opt)
+                                     optimizer=opt, reference=traced.bases)
         traced.apply_multipliers(model, rendered, scale, factors=d.factors)
         optimizer = EngineOptimizer(groups)
         x, y = torch.randn(1, 1, route_flips.INPUTS), torch.randint(0, route_flips.CLASSES, (1, 1))
@@ -2345,7 +2345,7 @@ def test_a_softmax_router_renormalised_at_top_one_is_held_at_its_init(normalize)
     rules_ = parameterize(derive_for(t.graph, ADAM), ADAM)
     assert rules_["router.weight"].init_std is not None and (rules_["router.weight"].lr is None) is normalize
     groups = t.param_groups(MoE(32, 4, 1, router="softmax", normalize=normalize), rules_, {"width": 32, "experts": 4},
-                            1e-2, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99))
+                            1e-2, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99), reference=t.bases)
     assert ("router.weight" in {g["name"] for g in groups}) is not normalize
 
 
@@ -2355,7 +2355,7 @@ def test_traced_param_groups_step_each_member():
     model = MoE(32, 4)
     d = derive_for(t.graph, MUON)
     groups = t.param_groups(model, parameterize(d, MUON), {"width": 32, "experts": 4}, 1e-2, 1e-8, optimizer=MUON,
-                            base_betas=(0.9, 0.99))
+                            base_betas=(0.9, 0.99), reference=t.bases)
     by_name = {g["name"]: g for g in groups}
     assert by_name["w_gate"]["group_ndim"] == 1 and by_name["w_gate"]["out_ndim"] == 1
     assert by_name["router.weight"]["group_ndim"] == 0

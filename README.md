@@ -105,7 +105,7 @@ model, scale = MLP(64), {"width": 64}           # the target, built at its scale
 traced.init_(model, rules, scale)
 traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
 optimizer = EngineOptimizer(traced.param_groups(model, rules, scale, base_lr=3e-3, base_eps=1e-8,
-                                                base_betas=(0.9, 0.99), optimizer=ADAM))
+                                                base_betas=(0.9, 0.99), optimizer=ADAM, reference={"width": 8}))
 x, y = torch.randn(32, 8), torch.randn(32, 2)
 for _ in range(3):
     optimizer.zero_grad()
@@ -114,7 +114,16 @@ for _ in range(3):
 ```
 
 The base constants (`base_lr`, `base_eps`, ...) are the O(1) numbers the theory leaves open: tune them on a small
-model and reuse them at scale (section 3).
+model and reuse them at scale (section 3). Each value has one anchor:
+- optimizer values (lr, eps, weight decay, betas) are the base constants at `reference`, the build they were tuned at:
+  `param_groups` returns base × F(scale) / F(reference) (for a beta, its complement: 1 - beta = (1 - base beta) ×
+  F(scale) / F(reference));
+- init stds start from each parameter's init recorded at the traced build, numeric op constants from the op's
+  traced attribute (e.g. an attention scale), gauge multipliers and derived factors from 1; each moves by
+  F(scale) / F(traced build).
+
+An envelope (a min or max of power laws) moves by one factor only where every branch does; elsewhere its factor
+rests on the branches' relative constants, which the theory leaves open, and setup refuses it.
 
 ### 1. Export the coefficients
 
@@ -181,7 +190,7 @@ model = MLP(16)
 scale = {"width": 16}
 traced.init_(model, rules, scale)
 groups = traced.param_groups(model, rules, scale, base_lr=3e-3, base_eps=1e-8, base_betas=(0.9, 0.99),
-                             base_weight_decay=0.01)
+                             base_weight_decay=0.01, reference={"width": 8})
 traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
 optimizer = torch.optim.AdamW(groups)
 verified = validate.verify(MLP, example, {"x": "BF"}, ADAM, {"width": (8, 16)})
@@ -231,9 +240,10 @@ once. PyTorch parametrization changes state-dict keys (for example, `fc.weight` 
 checkpoint parameter cannot receive a non-unit gauge multiplier. Unsupported operations and parameter applications
 fail explicitly with the operation or parameter name; there are no silent skips.
 
-`tensor_engine.codegen.generate(traced, model, rules, ..., base_betas=..., numeric_scales=derivation.numeric_scales,
-premises=coefficient_premises(derivation))` emits the same initialization, multipliers, numeric op constants, and parameter
-groups as standalone Python importing only torch, with each coefficient's premises (`QUALIFIED_BY`).
+`tensor_engine.codegen.generate(traced, model, rules, ..., reference=..., base_betas=...,
+numeric_scales=derivation.numeric_scales, premises=coefficient_premises(derivation))` emits the same initialization,
+multipliers, numeric op constants, and parameter groups as standalone Python importing only torch, with each
+coefficient's premises (`QUALIFIED_BY`).
 `validate.conformance` performs the corresponding checks on a
 hand-built `Graph` and `GraphModel`.
 
@@ -261,12 +271,14 @@ assert reference.applicable and not reference.real
 train_x, train_y = torch.randn(8, 8), torch.randn(8, 2)
 base_weight_decay = 0.01
 
+proxy = {"width": 8}
+
 def fit(width, base_lr):
     torch.manual_seed(0)  # every candidate starts from the same initialization
     candidate = MLP(width)
     traced.init_(candidate, rules, {"width": width})
     groups = traced.param_groups(candidate, rules, {"width": width}, base_lr=base_lr, base_eps=1e-8,
-                                 base_betas=(0.9, 0.99), base_weight_decay=base_weight_decay)
+                                 base_betas=(0.9, 0.99), base_weight_decay=base_weight_decay, reference=proxy)
     traced.apply_multipliers(candidate, rules, {"width": width}, factors=derivation.factors)
     candidate_optimizer = torch.optim.AdamW(groups)
     for _ in range(3):
@@ -280,7 +292,7 @@ def fit(width, base_lr):
 
 # Tune only O(1) constants on the proxy.
 base_lrs = (1e-3, 3e-3)
-selected_base_lr = min(base_lrs, key=lambda lr: fit(8, lr)[0])
+selected_base_lr = min(base_lrs, key=lambda lr: fit(proxy["width"], lr)[0])
 # Reuse that constant; the engine changes every width-dependent coefficient.
 target_loss, target = fit(16, selected_base_lr)
 assert target_loss >= 0
@@ -379,7 +391,7 @@ from tensor_engine import PRESETS, EngineOptimizer, derive_for
 geometry = PRESETS["hyperp"]
 rules = parameterize(derive_for(traced.graph, geometry.optimizer), geometry.optimizer, geometry.gauge)
 groups = traced.param_groups(model, rules, scale, base_lr=1.0, base_eps=1e-8, base_betas=(0.9, 0.99),
-                             optimizer=geometry.optimizer)
+                             optimizer=geometry.optimizer, reference={"width": 8})
 opt = EngineOptimizer(groups)
 ```
 

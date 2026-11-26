@@ -2070,6 +2070,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   term, the finite-size side reported as an "above" crossover; Llama wk / wv Shampoo eps L^-2 (was n^-1 L^-2).
 - **Planted-fault registry (2026-11-24).** Every check found by introspection (`tests/test_plants.py`: verdict-typed returns, `Fired` / `Passed` bools, `check*` guards, raising renderers) has a planted fault and a clean case in `tests/plants/`, each run entering the check and a guard's faults reaching its every `raise`; `use_sum_noncancellation` could never refute and now refutes cancelling uses.
 - **Plant registry 2 (2026-11-25, Codex review of #447).** Checks are found by AST in every module of `tensor_engine/` and `experiments/` (nested and private ones too; exclusions are per function with a reason), the engine's own refusals are planted, and a case counts only through the check's own call: its returned verdict, its unwound exception, and the raise instruction its own frame executed.
+- **Value anchors (2026-11-24).** Optimizer base constants hold at `reference`, the tuning build (`param_groups`,
+  `generate`: base × F(scale) / F(reference)); init, gauge multipliers, factors and op constants at the traced build.
+  An envelope whose branches move apart is refused (`exponents.moved`; hourglass merge init: 1/4 traced at A vs the
+  old 1 × 1/16 via proxy B, `tests/test_trace_reference.py`).
 - **Adam eps along batch / duration (2026-11-23).** An emitted eps states its response (`co-scaled eps`,
   `dominant eps`, generated from the grade records: lr * eps^p, p = -1/2 for eps on g^2); Complete(d)P's eps
   recorded as a differing assumption (Malladi's rule with kappa = m_B/m_D; theorem in
