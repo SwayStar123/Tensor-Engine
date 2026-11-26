@@ -1,0 +1,17 @@
+You are a plant-writing worker for Tensor Engine merge train v48 (repo SwayStar123/Tensor-Engine, checked out in your working directory). CLAUDE.md is binding: read it first, then tests/test_plants.py (its module docstring is the contract) and tests/plants/__init__.py, and skim two existing area modules (tests/plants/frontend.py, tests/plants/validate.py) for style.
+
+Context: the train squashed 7 PRs (#441 declared objectives, #443 read-set replay target check, #478 lint size_scalar, #472 depth fuzzing / post-norm stream maps, #476 first-step alignment, #489 archfuzz buckets, #454 eps recorder) onto master, whose #447 requires every check to have a planted fault it fires on and a clean case it stays silent on (tests/test_plants.py). The PRs predate #447, so tests/test_plants.py fails at the train head.
+
+Setup: `tools/bootstrap.sh` (must end BOOTSTRAP OK), then `git fetch origin cl-train-v48 && git checkout -b cl-train-v48-plants-A 6a2a9f0acf7d1e086cd974231f2749dde0d0b390`. Run `python -m pytest tests/test_plants.py -n 4 -p no:cacheprovider -q -rfE` once to see every failure.
+
+Your scope (A): every plant key (and missing check) whose module is tensor_engine.frontend, tensor_engine.forward_check, tensor_engine.read_log, tensor_engine.linting or tensor_engine.codegen.
+Other workers own the other keys at the same time; do not touch keys or files outside your scope (if a fix you need lies outside it, say so in your report instead).
+
+For each key in scope that fails (missing plant, stale key after a rename, a plant that no longer reaches its check, raises the wrong error, or whose clean case now fails, e.g. because #441 now requires a graph's loss to declare an objective: `Graph.loss(t, CROSS_ENTROPY)` / `trace(..., objective=...)`):
+- write or repair the plant so it is real: the fault must reach the check and make it fire (or raise the named error) for the reason the check exists, and the clean case must reach it and stay silent; every raise/assert in the check's own body must be left by some fault, as the harness enforces. Prefer the smallest real graph/model; reuse helpers in the area module. Never weaken or remove a check, never add a key to NOT_CHECKS unless it truly decides nothing (with a one-line reason), never special-case the engine for a plant. A stale key whose check was renamed is re-keyed, not deleted.
+- New plants go in tests/plants/frontend.py (you own it) or a new area module tests/plants/forward_check.py. Keep docs one line.
+- Engine code changes are out of scope, except adding a missing return annotation where `test_every_def_of_the_layer_states_its_return_type` requires it (only if that test is in your scope).
+
+Verify: `python -m pytest tests/test_plants.py -n 4 -p no:cacheprovider -q -rfE` — every key in your scope must pass (paste the raw summary line and list any remaining failures with their owner scope). Also run `python -m tools.code_check --list` style check only if you touched non-test code. Do not run the whole suite; never regenerate tests/golden/execution.txt.
+
+Commit with explicit paths, message "Train v48: plants for <scope summary>", push to `cl-train-v48-plants-A` (never force-push), and end your turn with: the branch head SHA, the raw pytest summary line of tests/test_plants.py, the list of keys you planted/repaired, anything left for other scopes. Never end your turn with a job still running (wait with Monitor until-loops).
