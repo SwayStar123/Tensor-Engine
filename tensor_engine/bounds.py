@@ -37,6 +37,7 @@ class Bound:
     why: str
     stated: Stated | None = None    # the assumption whose failure the open side allows
     floor: Mono | None = None       # an UPPER bound's attained part, its rest shown smaller: a lower bound (or None)
+    slack: float = 0.0              # a measured excess's reach past the closed side, beyond the allowance
 
 
 def bounds(d, grads, axis: str, first_step) -> dict[tuple[str, str], Bound]:
@@ -60,7 +61,7 @@ def _merged(key, a: Bound, b: Bound) -> Bound:
         if None not in (getattr(a, field), getattr(b, field)) and getattr(a, field) != getattr(b, field):
             raise DerivationError(f"{key}: two {field}s ({getattr(a, field)}; {getattr(b, field)})")
     return Bound(a.side, f"{a.why}; {b.why}", a.stated if a.stated is not None else b.stated,
-                 a.floor if a.floor is not None else b.floor)
+                 a.floor if a.floor is not None else b.floor, a.slack + b.slack)
 
 
 def _gradients(d, axis: str) -> dict[tuple[str, str], Bound]:

@@ -260,6 +260,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_lipschitz.py::test_primitive_bounds_hold[transformer]",
     "test_lipschitz_weight_scales.py::test_weight_scales_at_the_band_edge",
     "test_lipschitz_weight_scales.py::test_weight_scales_match_the_measured_norms",
+    "test_lr_power.py::test_soap_update_row_of_an_attention_output_conforms",
     "test_metamorphic.py::test_a_perturbed_rule_mismatches",
     "test_metamorphic.py::test_another_model_mismatches",
     "test_metamorphic.py::test_rewrite_keeps_rules_slow",

@@ -128,6 +128,10 @@ class Optimizer:
         """The rank reading this parameter's transform rests on (`Transform.rank_reading`; None: none)."""
         return None
 
+    def first_step_reads_counts(self, param, geometry: ParamGeometry) -> bool:
+        """Whether its first step's entry (`step_entry` with ``first``) reads the declared counts (`step_one_rank`)."""
+        return False
+
     def noise_powers(self, param, geometry: ParamGeometry) -> tuple:
         """(e, p) for the batch/duration rules (`sde.schedule`): the update ~ g^e, and the damping is added
         to a quantity ~ g^p (None: no damping)."""
@@ -264,8 +268,17 @@ class Optimizer:
             assumptions = tuple(s for s in assumptions if s != RANK_ONE_GRADIENT)
         return tuple(dict.fromkeys(assumptions))
 
-    def lr(self, r: ParamResult, alpha: Mono) -> Mono:
+    def step_entry(self, r: ParamResult, alpha: Mono, gradient: Scale, *, first: bool = False) -> Mono:
+        """The stored step's entry scale per unit lr at the effective gradient entry ``gradient`` (an `sde.Undetermined`
+        where it has none); ``first``: the executed first step's (its rank read with no lag lift, `step_one_rank`)."""
         raise NotImplementedError
+
+    def lr(self, r: ParamResult, alpha: Mono) -> Mono:
+        """lr = stored update - `step_entry` at the gradient the step is sized by (`step_gradient`), so that no step is
+        larger than the update the rules ask for."""
+        from .sde import Undetermined
+        step = self.step_entry(r, alpha, self.step_gradient(r))
+        return step if isinstance(step, Undetermined) else (r.mu - alpha) - step
 
     def eps(self, r: ParamResult, alpha: Mono) -> Mono | None:
         return None
@@ -2003,6 +2016,12 @@ def check_rank_one(transform: Transform, geometry: ParamGeometry, first_step: bo
                          f"at the base{where}; give rank='auto' (read off the graph) or the rank")
 
 
+def step_one_rank(geometry: ParamGeometry) -> RankReading | None:
+    """The rank a first step executes: read off the declared counts (`counts_declared`) with no lag lift (`read_rank`);
+    None where they are not declared."""
+    return read_rank(geometry, None) if counts_declared(geometry) else None
+
+
 def full_rank_premise(assumes: tuple, geometry: ParamGeometry) -> RankReading | None:
     """Where rules resting on ``assumes`` rest on `FULL_RANK_GRADIENT`, that premise checked (`full_rank_reading`)."""
     return full_rank_reading(geometry) if FULL_RANK_GRADIENT in assumes else None
@@ -3146,6 +3165,20 @@ def with_settings(transform: Transform, moving: bool = False, **settings) -> Tra
     return out if rank is None else out.at_rank(rank)
 
 
+def step_degree(transform: Transform, manifold: Constraint | None) -> Fraction:
+    """e: the executed step ~ g^e (`Optimizer.noise_powers`), from its update descriptor (`update_descriptor`)."""
+    e = transform.entry(Mono.of(gradient=1), ONE, ONE).get("gradient")
+    return e if manifold is None else manifold.noise_powers(e, None)[0]
+
+
+def reads_rank(transform: Transform) -> bool:
+    """Whether its entry reads the rank setting it or a transform it wraps carries: its entry at rank one differs from
+    its entry at full rank (`with_settings`, moving), on symbolic gradient and fans."""
+    probe = (Mono.of(gradient=1), Mono.of(fan_in=1), Mono.of(fan_out=1))
+    one, full = (with_settings(transform, moving=True, rank=rank) for rank in ("one", "full"))
+    return one is not transform and one.entry(*probe) != full.entry(*probe)
+
+
 def transform_named(name: str, **settings) -> Transform:
     """The executed transform called ``name`` (`Transform.name`), with ``settings`` (`with_settings`)."""
     transform = next((t for t in executed_transforms() if t.name == name), None)
@@ -3275,6 +3308,9 @@ class Chain(Optimizer):
     def transform_for(self, param, geometry: ParamGeometry) -> Transform:
         return self._for(param, geometry)
 
+    def first_step_reads_counts(self, param, geometry: ParamGeometry) -> bool:
+        return param.is_matrix and reads_rank(self._for(param, geometry))
+
     def structure_for(self, param, geometry: ParamGeometry) -> str:
         return self._for(param, geometry).structure
 
@@ -3283,9 +3319,9 @@ class Chain(Optimizer):
         return transform.cap if transform.structure == Structure.FLAT else None
 
     def noise_powers(self, param, geometry: ParamGeometry) -> tuple:
-        transform, probe = self._for(param, geometry), Mono.of(gradient=1)
-        damping = transform.eps(probe, ONE, ONE)
-        return transform.entry(probe, ONE, ONE).get("gradient"), (None if damping is None else damping.get("gradient"))
+        transform = self._for(param, geometry)
+        damping = transform.eps(Mono.of(gradient=1), ONE, ONE)
+        return step_degree(transform, None), (None if damping is None else damping.get("gradient"))
 
     def below_damping_degree(self, param, geometry: ParamGeometry) -> int | None:
         return self._for(param, geometry).below_damping_degree()
@@ -3314,20 +3350,22 @@ class Chain(Optimizer):
         columns only (`ParamGeometry.read_fan_in`). ``grad``: the gradient scale (default: the training scale)."""
         return alpha + (r.grad if grad is None else grad), r.geometry.read_fan_in, r.param.fan_out
 
-    def lr(self, r, alpha):
-        """lr = stored update - entry(gradient), the gradient the step is sized by (`step_gradient`), so that no step is
-        larger than the update the rules ask for. A weight-relative step's entry is per unit of the stored weight's
-        scale, which is subtracted too (`_weight_scale`; undetermined without one)."""
+    def step_entry(self, r, alpha, gradient, *, first=False):
+        """A weight-relative step's is per unit of the stored weight's scale (`_weight_scale`); a first step's rank
+        setting is the one its declared counts read (`step_one_rank`), undetermined where none are declared."""
+        from .sde import Undetermined
         transform = self._for(r.param, r.geometry)
-        step = transform.entry(*self._stored(r, alpha, self.step_gradient(r)))
+        if first and self.first_step_reads_counts(r.param, r.geometry):
+            if (one := step_one_rank(r.geometry)) is None:
+                return Undetermined("its first step's rank is not read: the graph does not declare its counts")
+            transform = with_settings(transform, moving=True, rank=one.rank)
+        step = transform.entry(*self._stored(r, alpha, gradient))
         if (binds := clip_binds(transform, step)) is not None:
             raise DerivationError(f"{r.param.name}: {binds}")
-        lr = (r.mu - alpha) - step
         if not transform.weight_relative:
-            return lr
-        from .sde import Undetermined
+            return step
         scale = _weight_scale(r, alpha)
-        return scale if isinstance(scale, Undetermined) else lr - scale
+        return scale if isinstance(scale, Undetermined) else step + scale
 
     def eps(self, r, alpha):
         return self._for(r.param, r.geometry).eps(*self._stored(r, alpha, r.eps_gradient))
@@ -3409,8 +3447,9 @@ class Constraint:
         """Whether the parameter can be kept on it: a matrix with a nonzero init."""
         return param.is_matrix and not param.zero_init
 
-    def lr(self, r, inner_lr: Callable[[], Mono]) -> Mono:
-        return inner_lr()
+    def step_entry(self, r, alpha: Mono, inner: Callable[[], Mono]) -> Mono:
+        """The constrained step's entry per unit lr (``inner``: the inner optimizer's, `Optimizer.step_entry`)."""
+        return inner()
 
     def stated_for(self, structure: str, cap) -> tuple:
         """Its assumptions for an inner step of ``structure`` and rank cap ``cap`` (`Optimizer.rank_for`)."""
@@ -3473,11 +3512,12 @@ class Manifold(Constraint):
         # a tangent step runs the exact LMO of the transform's unit ball on filtered(), not the transform
         return self.step != ManifoldStep.TANGENT or transform.rules_read_lmo
 
-    def lr(self, r, inner_lr: Callable[[], Mono]) -> Mono:
-        """The lr on the sphere (``inner_lr``: the transform's own, for raw and tangent steps)."""
+    def step_entry(self, r, alpha, inner):
+        """A normalised step's is the stored radius (lr = mu - sigma, a relative step); raw and tangent steps keep the
+        transform's (``inner``)."""
         if r.sigma is None:
             raise DerivationError(f"{r.param.name}: a zero-initialised matrix has no sphere to stay on")
-        return r.mu - r.sigma if self.step == "normalized" else inner_lr()
+        return r.sigma - alpha if self.step == "normalized" else inner()
 
     def stated_for(self, structure, cap):
         """A normalised step's lr is its update's entry scale, so a flat update's operator carries its actual rank:
@@ -3621,6 +3661,9 @@ class Assignment(Optimizer):
     def rank_for(self, param, geometry):
         return self._update(param, geometry)[0].rank_for(param, geometry)
 
+    def first_step_reads_counts(self, param, geometry):
+        return self._update(param, geometry)[0].first_step_reads_counts(param, geometry)
+
     def rank_reading(self, param, geometry):
         """The optimizer's; else, where the manifold's rules rest on `FULL_RANK_GRADIENT`, that premise checked
         (`full_rank_reading`)."""
@@ -3638,13 +3681,19 @@ class Assignment(Optimizer):
             return ()
         return manifold.stated_for(optimizer.structure_for(param, geometry), optimizer.rank_for(param, geometry))
 
-    def lr(self, r, alpha):
+    def step_entry(self, r, alpha, gradient, *, first=False):
         optimizer, manifold = self._update(r.param, r.geometry)
         if manifold is None:
-            return optimizer.lr(r, alpha)
-        if manifold.caps_spectral_norm:
+            return optimizer.step_entry(r, alpha, gradient, first=first)
+        return manifold.step_entry(r, alpha, lambda: optimizer.step_entry(r, alpha, gradient, first=first))
+
+    def lr(self, r, alpha):
+        # its `step_gradient` is the inner optimizer's wherever the inner step reads it: an unconstrained or raw step
+        # keeps the inner noise powers, a normalised step reads none, a tangent step runs a degree-0 LMO (Lion, Muon)
+        optimizer, manifold = self._update(r.param, r.geometry)
+        if manifold is not None and manifold.caps_spectral_norm:
             _check_spectral_cap(r, optimizer.rank_for(r.param, r.geometry))
-        return manifold.lr(r, lambda: optimizer.lr(r, alpha))
+        return super().lr(r, alpha)
 
     def eps(self, r, alpha):
         optimizer, manifold = self._update(r.param, r.geometry)

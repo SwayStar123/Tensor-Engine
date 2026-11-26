@@ -39,6 +39,67 @@ on cl-train-v44 with #421 restored.
 Fresh runs of the 50 seeds of these buckets: the other depth / stream misses are seed 204's Lion param row (single,
 unshrunk) and sphere stacks; most other outcomes are the fuzzer referee's crashes on v44's `validate` (zero first-step
 RMS, KeyErrors outside the engine).
+## 2026-11-25 — Conformance sees a planted ±½ lr on every optimizer family; the release Llama proxy's own rows miss at step 1
+
+`validate` now has a per-class first-step `update` row (stored displacement vs the derivation's first-step update; the
+emitted lr never enters) and the `own` row on both executors. `experiments/lr_power.py` plants ±½ and ±¼ in one class's
+lr exponent and counts the edited class's lr cell failing with the plant's sign (`verify_traced`, 4 pilot / ≤ 16
+seeds), balanced over signs; cases zoo MLP, CNN, GPT, Llama (width, depth) and the release Llama-dense proxy (width), 2–5
+null replicates each on held-out seed blocks. Base cl-train-v44 (#426's own / step rows already there) vs this head:
+
+| optimizer | ±½ before | ±½ after | ±¼ after | null runs failing an lr cell, after |
+|---|---|---|---|---|
+| SGD | 0.88 (30 underpowered) | 1.00 | 0.06 | 4 / 16 |
+| Adam | 0.94 | 1.00 | 0.17 | 3 / 16 |
+| Muon | 1.00 | 0.97 | 0.16 | 3 / 14 |
+| Lion | 0.97 | 1.00 | 0.19 | 3 / 16 |
+| Adafactor | 0.97 | 1.00 | 0.06 | 4 / 16 |
+| SOAP | 1.00, CNN refused | 1.00 (4 undetermined) | 0.07 | 4 / 14 |
+| Shampoo | 1.00, CNN refused | 1.00 (4 undetermined) | 0.13 | 2 / 14 |
+
+Null failures after: the release Llama proxy's own rows (below), zoo Llama's listed `delta` misses, one zoo GPT Muon
+`lm_head` delta (before too), SOAP update rows on attention output projections (below).
+
+- On the release Llama proxy a +½ plant went unseen before (1 / 6: the own rows sit below their bound unplanted, so
+  a plant moves them toward it); after 8 / 8 by the update row. Its null fails every lr cell before and after: all
+  hidden matrices' own rows read −0.32 ± 0.005 vs 0 while their update rows read −1.00 ± 0.000 vs −1 (Adam). The lr
+  matches the derivation; the first-step maximal-update premise (alignment of a step with B·T rows below the fans)
+  does not hold on this proxy. Not a known miss before; open.
+- `FIRST_STEP_ALIGNMENT` (rows' overlaps nu) explains ≈ −0.27 of that −0.33 (8 seeds), at the allowance: 11 own rows
+  refuted, 15 undecided, 3 pass, none missing; the rest is uncovered (the update's stable rank, coherent output
+  gradients).
+- ±¼ sits at the `SMALL_SIZES` allowance (0.25): not detectable by design.
+- Muon (preset and DeepSeek-V4.1's UnitRMS): the rules read the full rank, the executed first step below the fans has
+  rank B·T, so its entry is n^-1 vs the steady n^-1/2. The lr is rank-free for the output change (polar), so not an lr
+  error; the update row predicts the first step, and own rows there are undetermined.
+- Primitive cases' first-step own rows below the derivation (two-sided, se ≤ 0.024), failing tests, not listed:
+  grouped W_block −0.31 vs 0; pool-compression pooled_bias −0.28 vs 0; depth_push / depth_stack pooled reads −0.44,
+  −0.57 vs −1; routed experts W_gate / W_up / W_down ≈ −0.42, W_router +0.43 vs 0 (Muon; granularity +0.35);
+  AdaMuon transformer own rows −0.31 .. −0.66 vs 0. Update rows: tangent steps on the Frobenius sphere W_in −0.26 vs 0
+  (`TANGENT_STEP` fails at step 1); SOAP on attention output projections (GPT c_proj −0.40 ± 0.02, Llama wo −0.55
+  ± 0.04 vs −1): their inputs at init are near-degenerate averages, so the step runs below its counted rank.
+- The 593 / 603 SOAP / Shampoo refusals of #464 predate #426; left were convs (fixed: terms on output positions),
+  routed members (now unchecked rows) and GPT's position table (1-D ids, fixed).
+- `FIRST_STEP_ALIGNMENT` (own rows' checked premise) on the release Llama proxy: wq / wk / wv / w1 / w3 / out
+  undetermined (refuted: their B·T rows overlap), wo / w2 hold and pass.
+- Diagnoses (probes; now strict xfails, owned by the lr-conformance lead):
+  - AdaMuon own rows: the polar of Sign(M) of k = 4 sign terms is unaligned below R_K(k), gain ∝ n^-1/2
+    (`SIGN_TERM_COUNT`); flat predicts −0.5, measured −0.6.
+  - depth_push / depth_stack pooled reads: `QUERY_UPDATE` reads block l = L, which conforms (−1.006); early blocks
+    dominate the pooled mean square (≈ −0.56). Not alignment.
+  - grouped W_block: P_eff read without its base count; B·T = 128 ≥ fans puts the sign gain in its diluted branch
+    (conforms at B·T = 2). W_o's own row: alignment refuted (undetermined).
+  - pool-compression pooled_bias: the sign step over B·T / r block instances dilutes coherence (B = 1 +0.05, 8 −0.28,
+    64 −0.45 vs 0). W_out's own row (Adam): alignment refuted.
+  - routed experts W_gate / W_up / W_down (Muon): routed pairs flat (conform), unrouted fall N^-1/2, pooled ≈ −0.42.
+    Their first step's rank reads the routing share, which one step does not show: these rows and the changes
+    downstream are now undetermined, and `MEMBER_CHANGE` (a deviation on them) is dropped.
+  - Muon granularity W_router: a harness bug, the own row was compared across the first step's rank crossover the
+    update row already refused; both now undetermined there (`validate.first_step_crossings`).
+  - SOAP c_proj / wo update: `DAMPING_ABOVE_ROUNDOFF` fails at step 1, float32 eigh on a steep attention-output
+    spectrum (σ2/σ1 ≈ 3e-2); a float64 replay gives exactly √r/n.
+- The own row closes the score_bias delta −½ mutation miss (findings 2026-11-06): the mutant's lr moves rel's own
+  change +0.50 (update row +0.50, as derived) while its derivation keeps it flat.
 ## 2026-11-25 — Derived Monte Carlo bands: many hand tolerances were over-confident, some hid engine approximations
 
 Every Monte Carlo tolerance in the tests is now z(level, Bonferroni) x the statistic's standard error at the test's

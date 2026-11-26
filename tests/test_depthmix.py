@@ -1056,7 +1056,7 @@ def test_measured_gradients_of_a_tensor_read_by_every_block(opt):
         cross_kv_graph(), opt, "depth", ratios=(1, 2, 4, 8),
         base={"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 64}, base_depth={"dec": 2}, batch=2,
         seq=8, seeds=OUTSIDE_SEEDS, gradient_scale="init")}
-    assert set(checks) == expected_quantities(cross_kv_graph())
+    assert set(checks) == expected_quantities(cross_kv_graph(), first_step=True)
     for name in ("W_k", "W_v", "k_norm", "kv_ln"):
         c = checks[("grad", name)]
         assert c.engine == pytest.approx(-0.5)

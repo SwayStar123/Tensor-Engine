@@ -468,6 +468,26 @@ class Graph:
         return t
 
     # ----- streams ------------------------------------------------------------------
+    def downstream_tensors(self, tensors) -> list[Tensor]:
+        """``tensors`` and every tensor computed from them, each once; a stream block's update also reaches its stream
+        start (whose change accumulates all the blocks') and what reads it."""
+        from .primitives import of
+        consumers: dict[int, list[Op]] = {}
+        for op in self.ops:
+            for t in op.inputs:
+                consumers.setdefault(id(t), []).append(op)
+        found: dict[int, Tensor] = {}
+        todo = list(tensors)
+        while todo:
+            t = todo.pop()
+            if id(t) in found:
+                continue
+            found[id(t)] = t
+            todo.extend(op.output for op in consumers.get(id(t), ()))
+            if t.producer is not None and of(t.producer).stream_role == "update":
+                todo.append(Graph.stream_of(t))
+        return list(found.values())
+
     @staticmethod
     def stream_of(t: Tensor) -> Tensor:
         """The stream-start tensor that ``t`` is a (typical-layer) view of: the output of a stream-starting op,

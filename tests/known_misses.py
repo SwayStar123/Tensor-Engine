@@ -35,9 +35,6 @@ _HEAD = ("the head's per-step change approaches its width-independent limit only
          "(as an MLP's readout does, flat by width ~1000)")
 _HEAD_TODO = ("findings 2026-10-01 'Hardening: conformance tests, fixes they found, Lean proofs' (small-width approach "
               "of the head's change); no todo item")
-_MEMBER = ("a hypothesis, not separated by a measurement: under a rank-reading step (`FLAT_SPECTRUM`) a member's "
-           "gradient has rank at most B T k / N, falling with N below its fans, so its change at the positions not "
-           "routed to it shrinks with the rank")
 _ROUTER_RANK = ("the router's gradient rank (<= 32 positions per step = d_model) at the edge of the flat-spectrum "
                 "assumption; `calculus.read_rank` reads r = N, the full fan-out: not derived")
 _SELECTED = ("`SPREAD_MEMBERS`: the selected weights carry the order-statistic factor e^(sigma E max_N) of the "
@@ -230,10 +227,6 @@ MISSES: tuple[Miss, ...] = (
          "propagation split lowers it, so the derivation fixes no side (`Derivation.crossover_reach`)",
          f"{_FRONTIER}; findings 2026-11-04 'The MoE block's routed change along experts sits above the engine under "
          "Adam, below P_eff's crossover'", 0.3),
-    *(Miss("primitive deviations", (kind, "experts", "delta", name),
-           "Muon -0.25 to -0.31 (Adam -0.18, within the allowance); cap 0.4 at held-out seeds 1000+, a tripwire",
-           _MEMBER, _FRONTIER, 0.4)
-      for kind in ("route", "feature_softmax") for name in ("W_down", "glu")),
     Miss("primitive deviations", ("feature_softmax", "experts", "delta", "W_router"),
          "Muon +0.29 at 32 positions, +0.26 at 256 (gradient rank N - 1); cap 0.3 at held-out seeds 1000+, a tripwire",
          _ROUTER_RANK, f"{_FRONTIER}; findings 2026-10-30 'A raw top-k of softmax router weights carries an "
@@ -333,8 +326,6 @@ MISSES: tuple[Miss, ...] = (
       for key, measured, cause in (
           (("feature_reduce", "backward", -1), "no detection at 10 seeds; about 400 needed",
            "W_in's shifted gradient stays within the allowance and margin"),
-          (("score_bias", "delta", -1), "zero checked exponent shifts under -1/2",
-           "the derivation changes only exponents the case does not check"),
           (("depth_read", "delta", -1), "zero checked exponent shifts under -1/2",
            "the derivation changes its own-change exponents, which the case does not check"),
           (("sink_softmax", "param_activation", -1), "no detection at 44 seeds; about 55 needed",

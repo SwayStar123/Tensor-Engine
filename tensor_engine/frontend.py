@@ -4014,7 +4014,7 @@ class _Builder:
         """Raise unless ``axis``'s third build continues the power law ``exponent`` its pair reads from ``triple``
         (values at base, pair, third): integers up to one rounding (`rounds_power_law`), scalars exactly or as an exact
         power of a `rounded_extents` integer (that extent and power returned, `rounded_power`)."""
-        (base, pair, third), values_along = triple, self.axes[axis]
+        (base, _, third), values_along = triple, self.axes[axis]
         power = None
         if all(isinstance(v, numbers.Integral) for v in triple):
             fits = rounds_power_law(triple, [v ** float(exponent) for v in values_along])

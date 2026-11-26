@@ -55,6 +55,9 @@ ALPHA = 0.05            # family-wise false-positive level of one run (all quant
 STEPS = (1, 3)          # the measured updates: forward, gradients and the change at step 1; the change at step 3
 LOOKS = (8, 16, 24)     # the cumulative seed counts a run is judged at (`slopes`, `Gate.judge`)
 SPAN = 16               # a conformance run's ratios span at least this (`case_runs`)
+# the quantities the band is calibrated on; the per-class first-step rows (own, update) are outside its null
+# (experiments/lr_power.py measures theirs)
+QUANTITIES = ("forward", "grad", "param", "delta")
 BAND_STEP = 0.01        # the band is an excess rounded up to this step
 # held-out seeds start here: past calibration's (0..LOOKS[-1]) and the next block, which shaped the crossover reading
 HELD_OUT = 2 * LOOKS[-1]
@@ -191,7 +194,8 @@ def _measure_block(graph, d, reached, optimizer, axis, ratios, seeds: range, ste
     _, rules, data, executed = validate.measure(graph, optimizer, axis, ratios, **{
         **measure_kwargs, "seeds": len(seeds), "seed_offset": seeds.start, "step": step, "derivation": d,
         "nulls": nulls})
-    data, rejected = _clean(graph, data)
+    data, rejected = _clean(graph, {r: {k: v for k, v in by_key.items() if k[0] in QUANTITIES}
+                                    for r, by_key in data.items()})
     checks = {(c.quantity, c.name): c for c in validate._checks(graph, d, rules, axis, ratios, data, gradient_scale,
                                                                  executed, step=step)}
     compared = {key for key, c in checks.items() if c.undetermined is None}

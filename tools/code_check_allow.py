@@ -59,7 +59,6 @@ REPORT = 'a report value formatted for people, not an exact quantity'
 ROUNDOFF451 = '#451: compares a quantity round-off can leave nonzero'
 ROUND_TOL = 'todo: calibrated tolerance bands; a float32 round-off band'
 RULE_KEY = 'a rule-table key (a primitive kind), not a parameter name'
-SAME_TEXT = 'same text, but `_conformance_graph` is a different module-level graph in each file'
 STAR = 'todo: explicit re-exports (a star import blinds the resolver)'
 STEERING = 'steers which rows the exact solve takes; the point is re-verified exactly, a miss raises'
 TERM_CONSTANTS = '#451: `Claim.term_constants` typed float (Lean reads Fraction(c)); should be Fraction'
@@ -118,10 +117,6 @@ BENIGN: tuple[Site, ...] = (
          FRAMEWORK),
     Site('duplicate-function', 'tensor_engine/model_zoo/hdit.py', 'rotate_half', 'def rotate_half', 1, ZOO),
     Site('duplicate-function', 'tensor_engine/model_zoo/torch_models.py', 'rotate_half', 'def rotate_half', 1, ZOO),
-    Site('duplicate-function', 'tensor_engine/primitives/mix.py', 'Mix.conformance_case', 'def conformance_case', 1,
-         SAME_TEXT),
-    Site('duplicate-function', 'tensor_engine/primitives/sinkhorn.py', 'Sinkhorn.conformance_case',
-         'def conformance_case', 1, SAME_TEXT),
     Site('dynamic-import', 'tensor_engine/__init__.py', '__getattr__', "import_module(f'.{module}', __name__)", 1,
          DYNAMIC),
     Site('dynamic-import', 'tensor_engine/activations.py', 'Activation.derivative_vanishes', 'getattr(torch, dtype)', 1,
@@ -296,8 +291,6 @@ BENIGN: tuple[Site, ...] = (
     Site('float-equality', 'tensor_engine/finite_width.py', 'SignAction.deficit', 'h == math.inf', 1, INF),
     Site('float-equality', 'tensor_engine/rules_data.py', '_infinite', 'value == math.inf', 1, INF),
     Site('float-in-exact', 'tensor_engine/calculus.py', 'Elementwise.action_law', '0.0', 1, EXACT_GUARD),
-    Site('swallow-except', 'tensor_engine/validate.py', '_checks',
-         'except UNSOLVED: checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), shar', 1, PROBE),
     Site('attrs-default', 'tensor_engine/primitives/bias.py', 'AddedParameter.entry_tail',
          "op.attrs.get('bias_dims', op.param.shape)", 1, OPTIONAL_ATTR),
     Site('float-equality', 'tensor_engine/primitives/feature_softmax.py', 'FeatureSoftmax.divisor_nonzero',

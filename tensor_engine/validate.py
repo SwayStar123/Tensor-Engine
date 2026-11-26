@@ -8,6 +8,10 @@ of
   * param:    RMS of the gradient w.r.t. each *stored* parameter (multiplier + `ParamResult.grad`);
   * delta:    RMS change of each tensor after one optimizer step with the engine's rules
               (`Derivation.delta`);
+  * update:   at the first step, RMS displacement of each stepped *stored* parameter, made effective by its multiplier
+              (the derivation's first step, `first_update`: a wrong lr moves it one for one);
+  * own:      at the first step, RMS change of a parameter's use outputs from its own step alone (`own_change`);
+              undetermined where its executed first steps refute or do not read `FIRST_STEP_ALIGNMENT` (`aligned_rows`);
 and reports where the measured slope and the engine's exponent disagree. It is a validation of the
 theory (an experiment), never an input to a derivation.
 
@@ -24,6 +28,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from collections import Counter
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
@@ -38,11 +43,14 @@ import torch.nn.functional as F
 from scipy import stats
 
 from . import fixpoint, roles
-from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION, NORM_EPS_DOMINANCE,
+from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION,
+                          FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, NORM_EPS_DOMINANCE, SMALL_POLAR_RETRACTION,
                           SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, DataLaw, GradientScale, SpectralProbe,
-                          Stated)
+                          Stated, Structure)
 from .bounds import LOWER, UPPER, Bound, _merged, bounds, rank_one_lifts
-from .calculus import Optimizer
+from .claims.core import growing
+from .input_set import further_uses
+from .calculus import TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declared, step_degree, step_one_rank
 from .checks import Fired, Passed
 from .errors import REFUSALS, FrontendError, UnsupportedMeasurementError
 from .exponents import ONE, Mono, is_mono, mono_max
@@ -53,16 +61,17 @@ from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
 from .onset import gradient_tracked, invariant_layers, null_blocks, onset, zero_init_params
-from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input
+from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input, member_share, param_geometry
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
 from .primitives.base import weights_logits
 from .primitives.softmax import plain_rows
-from .rules import reselects
+from .primitives.route import selects_every_member
+from .rules import reselects, update_gains
 from .primitives.keymask import objective
 from .provenance import backward_regimes_at, scoped, zero_set
 from .sde import Undetermined
-from .solve import Derivation, derive_for, evaluate, evaluate_resolved, profiled_reads
+from .solve import Derivation, derive_for, evaluate, evaluate_resolved, profiled_reads, step_crossovers
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -122,8 +131,8 @@ class ModuleConformance(dict):
     """``{axis: [Check]}`` of `module_conformance`, plus the `Unobservable` quantities it listed, the quantities it
     measured no check of, with why (``unchecked``: {axis: {(quantity, name): reason}}), each stepped class's gradient
     over its float rounding (``signal``: {axis: {name: (outputs, loss)}}, `_gradient_signal`: the largest over the
-    seeds, the smallest over the sizes), the parameters it checked unchanged (``unstepped``) and the loss it read
-    (``loss``)."""
+    seeds, the smallest over the sizes), the parameters it checked unchanged (``unstepped``), the loss it read
+    (``loss``) and per axis `FIRST_STEP_ALIGNMENT` as its first steps read it (``alignment``, `aligned_rows`)."""
 
     def __init__(self):
         super().__init__()
@@ -131,6 +140,7 @@ class ModuleConformance(dict):
         self.unchecked: dict[str, dict[tuple[str, str], str]] = {}
         self.signal: dict[str, dict[str, tuple[float, float]]] = {}
         self.ratios: dict[str, tuple[float, ...]] = {}      # each axis's executed size ratios
+        self.alignment: dict[str, CheckReading] = {}        # each axis's `FIRST_STEP_ALIGNMENT` on its first steps
         # each test's level: `ERROR_RATE` split over the call's tests on every axis, frozen by a pilot (`confirmed`)
         self.level: float | None = None
         self.unstepped: dict = {}       # the derivation's unstepped parameters (`Derivation.unstepped`): held fixed
@@ -243,7 +253,7 @@ class Check:
 
     def band(self, allowance: float) -> tuple[float, float]:
         """The error's (low, high) at a finite-size ``allowance``, before the margin: shifted by a deviation's offset,
-        widened to its cap on its side, open on a one-sided gate's side."""
+        widened to its cap on its side, open on a one-sided gate's side, widened by a bound's slack on its closed one."""
         self._require_calibrated()
         dev = self.expected
         if dev is not None and dev.offset is not None:
@@ -252,7 +262,9 @@ class Check:
             if dev.cap < allowance:
                 raise ValueError(f"deviation {dev.quantity} {dev.name}: cap {dev.cap} below the allowance {allowance}")
             return (-dev.cap, allowance) if dev.side == UPPER else (-allowance, dev.cap)
-        return (-math.inf if self.side == UPPER else -allowance, math.inf if self.side == LOWER else allowance)
+        slack = self.bound.slack if dev is None and self.bound is not None else 0.0
+        return (-math.inf if self.side == UPPER else -allowance - slack,
+                math.inf if self.side == LOWER else allowance + slack)
 
     def margin(self, level: float, seeds: int | None = None) -> float:
         """k se at ``seeds`` (default: the check's), k the Student-t quantile at ``level`` with share n - 1 degrees of
@@ -454,6 +466,12 @@ class Miss:
     why: str
 
 
+def first_step_rows(step: int, positions: Mono, axis: str) -> bool:
+    """Whether `measure` records the first-step rows (update, own): the first update, its positions fixed along
+    ``axis`` (the derivation's use counts)."""
+    return step == 1 and positions.get(axis) == 0
+
+
 @dataclass(frozen=True)
 class ConformanceCase:
     """How to measure one primitive (`Primitive.conformance_case`): a small graph using it, measured by `conformance`
@@ -473,9 +491,11 @@ class ConformanceCase:
     def measure(self, axis: str, optimizer) -> list[Check]:
         """One run's checks, the deviations along ``axis`` attached."""
         graph = self.graph()
-        if not (expected := expected_quantities(graph)):
+        kwargs = dict(self.kwargs)
+        if not (expected := expected_quantities(graph, first_step=first_step_rows(kwargs.get("step", 1),
+                                                                                  kwargs.get("positions", ONE), axis))):
             raise ValueError("a conformance case must have at least one expected quantity")
-        checks = conformance(graph, optimizer, axis, **dict(self.kwargs))
+        checks = conformance(graph, optimizer, axis, allowance=self.allowance, **kwargs)
         if (got := measured(checks)) != expected:
             raise ValueError(f"missing {expected - got}, unexpected {got - expected}")
         return expect(checks, self.deviations(), axis)
@@ -558,6 +578,34 @@ def _live_blocks(key, by_block: Mapping[int, float], flags, residues: dict) -> l
             residue = math.sqrt(v / scale) if scale > 0 else math.inf if v > 0 else 0.0
             residues[(*key, b)] = max(residues.get((*key, b), 0.0), residue)
     return live
+
+
+def _pooled(key, by_block: Mapping[int, float], flags, residues: dict, earliest: bool) -> tuple[float, int]:
+    """A parameter's row's (``key``: its gradient's or its displacement's) seed value and pooled copy count: the mean
+    over the blocks its gradient row calls live (`_live_blocks`), or the earliest nonzero one where the engine reads it
+    there (`earliest_layer`)."""
+    null = flags.get(("param", key[1]))
+    live = _live_blocks(key, by_block, {} if null is None else {key: null}, residues)
+    return (float(_first_nonzero(live)), 1) if earliest else (float(np.mean(live)), len(live))
+
+
+def _retraction_share(group: dict, p: torch.Tensor, before: torch.Tensor) -> float | None:
+    """A radially retracted sphere group's largest step over its radius before its retraction (a row's, per row), at
+    the gradient ``p`` holds: the executed lr for a normalised step (lr x radius by construction), else the raw step
+    replayed off the sphere. None for any other group (off a sphere, a tangent step, a Stiefel retraction)."""
+    if not group["sphere"] or group["step"] == "tangent" or group.get("constraint") is not None:
+        return None
+    if group["step"] == "normalized":
+        return group["lr"]
+    replay = torch.nn.Parameter(before.clone())
+    replay.grad = p.grad
+    EngineOptimizer([{**group, "params": [replay], "sphere": False, "constraint": None}]).step()
+    members, rows = EngineOptimizer._members(group, before)
+
+    def norms(t):
+        return [EngineOptimizer._norms(m, group["per"], group["side"]).double()
+                for m in t.detach().reshape(members, rows, -1)]
+    return max(float((step / weight).max()) for step, weight in zip(norms(replay - before), norms(before)))
 
 
 # A cancellation leaves a float64 residue of order eps64 relative to its terms, a live block a value of order the live
@@ -801,7 +849,6 @@ def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int]
     blocks, each matrix use's outer-product terms per step (its input's executed lead entries, `_lead_entries`, times
     its `input_set.further_uses`' base sizes; none recorded where they cannot be counted). A rank "auto" is then read
     at the measured counts (`calculus.read_rank`, which refuses an unknown one)."""
-    from .input_set import further_uses
     from .primitives.route import Route, rebase_routes, reference_top
     for d in graph.dims.values():
         d.validate_extent(base[d.name])
@@ -896,27 +943,69 @@ def _stored_lead(x, lead: tuple) -> tuple:
     return (None,) * len(lead) if stored is None else tuple(stored[:len(lead)])
 
 
-def counted_uses(d: Derivation, optimizer, lifted) -> dict[str, ParamGeometry]:
+def counted_uses(d: Derivation, optimizer, lifted, *, first: bool
+                 ) -> tuple[dict[str, ParamGeometry], dict[str, str], frozenset[str]]:
     """The parameters whose rules rest on their declared use count (`ParamGeometry.uses`): a first-step lift (one use,
     `bounds.rank_one_lifts`) or a rank read off the counts (`calculus.read_rank`: a reading with a uses term; the
-    full-rank premise's checks only the distinct-input cap). A routed member's count is its routing share, which no
-    one executed step reproduces: refused."""
+    full-rank premise's checks only the distinct-input cap); with ``first``, also those whose first-step rows read it
+    (`first_step_reads_counts`), named apart as the third value (read below the fans only: `_rank_caps`). A routed
+    member's count is its routing share, which no one step shows (unless its route selects every member: then it is
+    every use): returned apart, with why, as unverifiable."""
     def reads_uses(r) -> bool:
         reading = optimizer.rank_reading(r.param, r.geometry)
         return reading is not None and any(term.input == "uses" for term in reading.terms)
-    out = {name: r.geometry for name, r in d.params.items()
-           if name in lifted or (r.mu is not None and r.param.is_matrix and r.geometry.base_uses is not None
-                                 and reads_uses(r))}
-    if routed := sorted(name for name, g in out.items() if any(share is not None for share in g.routed)):
-        raise UnsupportedMeasurementError(f"{', '.join(routed)}: use-count: a routed member's rank rests on its "
-                                          "routing share of the step's uses, which one executed step does not show")
-    return out
+
+    declared = {name: r for name, r in d.params.items() if r.mu is not None and r.param.is_matrix
+                and r.geometry.base_uses is not None}
+    steady = {name for name, r in declared.items() if reads_uses(r)} | set(lifted)
+    stepped = {name for name, r in declared.items() if first and counts_declared(r.geometry)
+               and first_step_reads_counts(optimizer, r)}
+    out = {name: d.params[name].geometry for name in sorted(steady | stepped)}
+    unverifiable = {name: "a routed member's rank rests on its routing share of the step's uses, which one executed "
+                          "step does not show"
+                    for name in out if any(member_share(op) is not None and not selects_every_member(op)
+                                           for op in param_uses(d.graph, name))}
+    return ({name: g for name, g in out.items() if name not in unverifiable}, unverifiable,
+            frozenset(out.keys() - steady))
+
+
+def first_step_reads_counts(optimizer, r) -> bool:
+    """Whether a first-step row reads ``r``'s declared counts (`calculus.step_one_rank`): its step's entry
+    (`Optimizer.first_step_reads_counts`) or its update's gain (`_first_gain`) reads the rank setting."""
+    probe = optimizer.with_settings_for(r.param, r.geometry, moving=True, rank="auto").first_step_probe()
+    return r.param.is_matrix and (optimizer.first_step_reads_counts(r.param, r.geometry)
+                                  or probe != optimizer.first_step_probe())
+
+
+def _unverified_rows(d: Derivation, unverified: Mapping[str, str]) -> dict[tuple[str, str], str]:
+    """The rows whose prediction reads an unverified class's update (so its unverified use count), at the first step
+    (later steps' dynamics are not covered): its own, step and decay rows and the change of every tensor downstream of
+    its uses; where a loss input's change is among them, every stepped class's step and decay rows too (they are
+    bounded by the loss inputs' predicted change)."""
+    rows = {}
+    for name, why in unverified.items():
+        reason = f"the use count of {name}, which its update rests on, is not verified: {why}"
+        reached = d.graph.downstream_tensors([op.output for op in param_uses(d.graph, name)])
+        rows.update({(q, name): reason for q in ("own", "step", "decay", "update")})
+        rows.update({("delta", t.name): reason for t in reached})
+        if any(t in reached for t in d.graph.loss_inputs):
+            rows.update({(q, cls): reason for cls in d.params if cls not in d.unstepped for q in ("step", "decay")})
+    return rows
 
 
 def _expected_uses(counted: dict[str, ParamGeometry], ratios: Mapping[str, float]) -> dict[str, int]:
     """Each counted parameter's declared outer-product terms per step at these axis ratios."""
     return {name: g.uses.count({axis: ratios.get(axis, 1) for axis in g.uses.axes}, g.base_uses)
             for name, g in counted.items()}
+
+
+def _rank_caps(counted: dict[str, ParamGeometry], capped, ratios: Mapping[str, float]) -> dict[str, int]:
+    """Per ``capped`` parameter (`counted_uses`' third value), the smaller of its read fans at these axis ratios: its
+    first step's rank reads its count only below them (`calculus.read_rank`)."""
+    def at(size, base):
+        return size.count({axis: ratios.get(axis, 1) for axis in size.axes}, base)
+    return {name: min(at(g.read_fan_in, g.base_read_fan_in), at(g.fan_out, g.base_fan_out))
+            for name, g in counted.items() if name in capped}
 
 
 def _repeats(value, seen) -> Fired:
@@ -948,14 +1037,16 @@ def _distinct_inputs(graph, x, values, executions: int, reason: str) -> int:
     return len(distinct)
 
 
-def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, first: bool) -> frozenset[str]:
-    """Check each declared use count (`counted_uses`) against the gradient-contributing inputs and executions, copies
-    included; a depth-tied use counts each distinct input its executions recorded (the same input at every layer sums
-    to one layer's outer products). The count holds at every step (`roles.layer_varying`). Returns the parameters not
+def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, first: bool,
+                       caps: Mapping[str, int] = MappingProxyType({})) -> frozenset[str]:
+    """Check each declared use count (`counted_uses`; where ``caps`` holds a cap, below it: `_rank_caps`) against the
+    gradient-contributing inputs and executions, copies
+    included (a windowed use counts one per output position, `input_set.use_terms`); a depth-tied use counts each
+    distinct input its executions recorded (the same input at every layer sums to one layer's outer products). The count holds at every step (`roles.layer_varying`). Returns the parameters not
     compared: at the ``first`` step, a shortfall exactly explained by uses whose layers' inputs coincide at init
     (`roles.init_coincident`: zero writes, equal untied copies), each recording one distinct input where the count
     reads one per execution; any other mismatch raises."""
-    from .input_set import further_uses
+    from .input_set import use_terms
 
     held = roles.containing(graph)
     uncounted = set()
@@ -965,9 +1056,10 @@ def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, firs
             if op.param is None or op.param.name != name or op.attrs.get("parameter_detached"):
                 continue
             reason = f"{name}: use-count: "
-            if not of(op).applies_matrix(op) or len(op.inputs) != 1 or (further := further_uses(op)) is None:
-                raise UnsupportedMeasurementError(reason + "the executed outer-product count is not derived")
-            x = op.inputs[0]
+            if not of(op).applies_matrix(op) or len(op.inputs) != 1:
+                raise UnsupportedMeasurementError(reason + f"{op.kind} use {op.output.name} is not a single-input "
+                                                           "matrix use, so its terms are not counted")
+            x, further = use_terms(op)
             try:
                 xs = values(x)
                 executions = len(values(op.output))
@@ -983,16 +1075,17 @@ def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, firs
             if not executions or not counts or len(set(counts)) != 1:
                 raise UnsupportedMeasurementError(reason + f"inconsistent executed counts {counts}")
             tied = name in graph.depth_tied
-            distinct = _distinct_inputs(graph, x, values, executions, reason) if tied else 1
+            distinct = _distinct_inputs(graph, op.inputs[0], values, executions, reason) if tied else 1
             streams = held.get(id(op), [])
             coincident = tied and len(streams) == 1 and id(op) in roles.init_coincident(graph, streams[0])
             total += counts[0] * distinct
             explained += counts[0] * (executions if first and coincident and distinct == 1 else distinct)
-        if total != declared and explained == declared:
+        cap = caps.get(name, total + declared)        # no cap: above both
+        if min(total, cap) != min(declared, cap) and min(explained, cap) == min(declared, cap):
             uncounted.add(name)
-        elif total != declared:
+        elif min(total, cap) != min(declared, cap):
             raise ValueError(f"{name}: use-count: executed {total} outer-product terms per step; the derivation "
-                             f"declares {declared}")
+                             f"declares {declared}" + (f" (both read below the fans' {cap})" if name in caps else ""))
     return frozenset(uncounted)
 
 
@@ -1030,9 +1123,11 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
         graph = at_measurement(graph, base, base_depth, batch=batch, seq=seq)
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of, **kwargs)
     graph = d.graph             # what the derivation steps: the dead ops and the unstepped parameters do not execute
-    first = optimizer if step == 1 and positions.get(axis) == 0 else None
+    first = optimizer if first_step_rows(step, positions, axis) else None
     lifted = rank_one_lifts(d, axis, first) if first is not None else {}
-    counted = counted_uses(d, optimizer, lifted)
+    counted, unverified, capped = counted_uses(d, optimizer, lifted, first=first is not None)
+    if refused := {name: why for name, why in unverified.items() if name not in capped}:
+        raise UnsupportedMeasurementError("; ".join(f"{name}: use-count: {why}" for name, why in refused.items()))
     rules = parameterize(d, optimizer, gauge)
     if edit_rules is not None:
         rendered = frozenset(rules)         # before the edit: it may change ``rules`` in place
@@ -1042,10 +1137,13 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
         if rules.keys() != rendered:
             raise ValueError(f"edit_rules changed the rule keys: dropped {sorted(map(str, rendered - rules.keys()))}, "
                              f"added {sorted(map(str, rules.keys() - rendered))}")
-    out, executed = {}, {}
+    out, executed, retraction, alignment = {}, {}, {}, {}
+    measures = expected_quantities(graph, first_step=True)      # only first-step rows rest on these counts
+    unread = {key: why for key, why in _unverified_rows(d, unverified).items() if key in measures}
     earliest = earliest_layer(graph)
     flags, residues, pooled = _null_flags(d, step), {}, {}
     unfed = unfed_first_layer(graph)
+    uses = _class_uses(d, rules)
     for ratio in ratios:
         shape = Shape(base, _ratios(axis, ratio), base_depth)
         T = executed[ratio] = _positions(seq, positions, shape.ratios)
@@ -1055,8 +1153,9 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             model = GraphModel(graph, d, rules, shape, init_law=init_law)
             single = (len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
                       and objective_law(graph, graph.loss_inputs[0]) == "cross_entropy")
-            opt = EngineOptimizer(param_groups(model, base_lr, base_eps / seq, optimizer=optimizer,
-                                               base_weight_decay=base_weight_decay, base_betas=base_betas))
+            groups = param_groups(model, base_lr, base_eps / seq, optimizer=optimizer,
+                                  base_weight_decay=base_weight_decay, base_betas=base_betas)
+            opt = EngineOptimizer(groups)
 
             def batch_and_targets() -> tuple:
                 inputs = _inputs(graph, shape, batch, T)
@@ -1079,7 +1178,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 mean_loss(graph, logits, targets, batch, shape.ratios).backward()
                 if uncounted := _verify_use_counts(graph, _expected_uses(counted, shape.ratios),
                                                    lambda t: [inputs[t.name]] if t.producer is None else rec[t.name],
-                                                   lambda dim: shape.size(graph, dim.name), first=step == 1):
+                                                   lambda dim: shape.size(graph, dim.name), first=step == 1,
+                                                   caps=_rank_caps(counted, capped, shape.ratios)):
                     raise UnsupportedMeasurementError(
                         f"{', '.join(sorted(uncounted))}: use-count: fewer executed outer-product terms at the first "
                         "step than declared for every step, the layers' inputs coinciding at init "
@@ -1104,11 +1204,46 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                         name, layer = key.rsplit("__", 1)
                         layers.setdefault(name, {})[int(layer)] = p.grad.pow(2).mean().item()
                 for name, by_layer in layers.items():   # the live layers' average, or the earliest
-                    ms = _live_blocks(("param", name), by_layer, flags, residues)
-                    acc.setdefault(("param", name), []).append(float(_first_nonzero(ms) if name in earliest else np.mean(ms)))
-                    pooled.setdefault(("param", name), set()).add((ratio, 1 if name in earliest else len(ms)))
+                    value, count = _pooled(("param", name), by_layer, flags, residues, name in earliest)
+                    acc.setdefault(("param", name), []).append(value)
+                    pooled.setdefault(("param", name), set()).add((ratio, count))
                 before = {n: [x.detach().clone() for x in xs] for n, xs in rec.items()}
+                if first is not None:
+                    stored = {key: p.detach().clone() for key, p in model.params.items() if p.grad is not None}
+                    _read_alignment(alignment, ratio, d, uses, lambda op: (
+                        [inputs[op.inputs[0].name]] if op.inputs[0].producer is None else rec[op.inputs[0].name]),
+                        lambda dim: shape.size(graph, dim.name))
+
+                    def probe():    # the measured passes' selections and random draws; no loss inputs read
+                        _set_rng_states(masks)
+                        held.rewind()
+                        with torch.no_grad():
+                            _, found = model(None, record=True, inputs=inputs)
+                        return None, {t: found[t] for ts in uses.values() for t in ts}
+                    engine = {id(p): key.rsplit("__", 1)[0] for key, p in model.params.items()}
+                    owns, skipped = _class_changes(model, engine, rules, groups, None, probe, uses)
+                    unread.update(skipped)      # its own rows only: the graph path reads no loss inputs
+                    for key, change in owns.items():
+                        acc.setdefault(key, []).append(change)
+                        if key[0] == "own":     # pooled over its uses' recorded copies
+                            pooled.setdefault(key, set()).add((ratio, sum(len(rec[t]) for t in uses[key[1]])))
                 opt.step()
+                if first is not None:   # each stepped class's stored displacement, pooled as its gradient
+                    steps: dict[str, dict[int, float]] = {}
+                    group = {id(p): g for g in groups for p in g["params"]}
+                    for key, before_step in stored.items():
+                        name, layer = key.rsplit("__", 1)
+                        if name in uses:
+                            p = model.params[key]
+                            moved = (p.detach() - before_step).double()
+                            steps.setdefault(name, {})[int(layer)] = moved.pow(2).mean().item()
+                            if (share := _retraction_share(group[id(p)], p, before_step)) is not None:
+                                by_ratio = retraction.setdefault(name, {})
+                                by_ratio[ratio] = max(by_ratio.get(ratio, 0.0), share)
+                    for name, by_layer in steps.items():
+                        value, count = _pooled(("update", name), by_layer, flags, {}, name in earliest)
+                        acc.setdefault(("update", name), []).append(value)
+                        pooled.setdefault(("update", name), set()).add((ratio, count))
                 _set_rng_states(masks)
                 held.rewind()
                 with torch.no_grad():
@@ -1129,7 +1264,35 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                     init_law=init_law)
     checked = _cancellations(residues, tuple(range(seed_offset, seed_offset + seeds)), (axis, tuple(ratios), step),
                              lambda: rerun()[3], nulls)
-    return d, rules, out, Executed(tuple(x), first, checked, _varying(pooled))
+    out = {ratio: {key: v for key, v in by_key.items() if key not in unread} for ratio, by_key in out.items()}
+    return d, rules, out, Executed(tuple(x), first, checked, _varying(pooled), _by_ratio(retraction, ratios),
+                                   MappingProxyType(unread), _alignment_by_ratio(alignment, ratios))
+
+
+def _by_ratio(found: Mapping[str, Mapping[float, float]], ratios) -> Mapping[str, tuple[float, ...]]:
+    """Per class, its values in ratio order (`Executed.retraction`); a class measured at only some ratios raises."""
+    if missing := {name: sorted(set(ratios) - by.keys()) for name, by in found.items() if by.keys() != set(ratios)}:
+        raise ValueError(f"retraction shares missing at ratios {missing}")
+    return MappingProxyType({name: tuple(by[ratio] for ratio in ratios) for name, by in found.items()})
+
+
+def _read_alignment(found: dict, ratio, d: Derivation, classes, inputs: Callable, size: Callable) -> None:
+    """Add each stating class's largest nu over its copies (`_alignment_overlaps`) at ``ratio`` to ``found``."""
+    for name in classes:
+        if not states_first_step_alignment(d.params[name]) or isinstance(found.get(name), str):
+            continue
+        reading = _alignment_overlaps(d.graph, name, inputs, size)
+        if isinstance(reading, str):
+            found[name] = reading
+        else:
+            by_ratio = found.setdefault(name, {})
+            by_ratio[ratio] = by_ratio.get(ratio, ()) + (max(reading),)
+
+
+def _alignment_by_ratio(found: Mapping, ratios) -> Mapping[str, tuple[tuple[float, ...], ...] | str]:
+    """Per class, its seeds' nus in ratio order (`Executed.alignment`), or why they are unread."""
+    return MappingProxyType({name: by if isinstance(by, str) else tuple(by[ratio] for ratio in ratios)
+                             for name, by in found.items()})
 
 
 def earliest_layer(graph) -> frozenset[str]:
@@ -1175,11 +1338,19 @@ class Executed:
     nulls: NullCheck = field(default_factory=NullCheck)     # the blocks left out of pooled rows as null
     # the rows whose seed value pools a count of block copies that changes across the ratios (`seed_slopes`)
     varying: frozenset[tuple[str, str]] = frozenset()
+    # per radially retracted class, at each ratio its largest first step over its radius before that retraction
+    # (`_retraction_share`)
+    retraction: Mapping[str, tuple[float, ...]] = field(default_factory=lambda: MappingProxyType({}))
+    # the first-step rows a seed's class probe could not read (`_class_changes`), with why: undetermined
+    unread: Mapping[tuple[str, str], str] = field(default_factory=lambda: MappingProxyType({}))
+    # per class stating `FIRST_STEP_ALIGNMENT`, at each ratio its seeds' largest nu over its copies
+    # (`_alignment_overlaps`), or why they are unread
+    alignment: Mapping[str, tuple[tuple[float, ...], ...] | str] = field(default_factory=lambda: MappingProxyType({}))
 
 
 def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
                 base_depth: dict | None = None, gradient_scale: GradientScale | str = GradientScale.TRAINING,
-                step: int = 1, **kwargs) -> list[Check]:
+                step: int = 1, allowance: float = SMALL_SIZES, **kwargs) -> list[Check]:
     """Compare engine exponents with measured GraphModel slopes along one axis.
 
     Args:
@@ -1191,12 +1362,15 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
         base_depth: Base sizes for depth axes.
         gradient_scale: Init-independent or training-correlated gradient assumption.
         step: The optimizer update measured (:func:`measure`'s); it selects the crossovers that bound it.
+        allowance: The gate's finite-size allowance, which the own rows' `FIRST_STEP_ALIGNMENT` verdicts read
+            (`aligned_rows`).
         **kwargs: CPU measurement options accepted by :func:`measure`.
 
     Returns:
-        A check for every measured tensor and parameter quantity; one measured across a crossover of its derived
-        exponent (`Derivation.crossed_along`, at the measured ``step``) is undetermined (`Check.undetermined`), not
-        compared.
+        A check for every measured tensor and parameter quantity (at a first step, also every stepped class's
+        displacement and own change: `_update_checks`, `own_bounded`); one measured across a crossover of its derived
+        exponent (`Derivation.crossed_along`, at the measured ``step``; a first-step row also its first step's,
+        `first_step_crossings`) is undetermined (`Check.undetermined`), not compared.
 
     Assumptions:
         Measurements execute :class:`torch_model.GraphModel`; comparison uses the
@@ -1206,11 +1380,12 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
     gradients (sums over independent terms, CLT), read off the shipped scales; the default "training" scale assumes
     training has correlated those sums, which a measurement at init cannot confirm."""
     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
-    return _checks(d.graph, d, rules, axis, ratios, data, gradient_scale, executed, step=step)
+    checks = _checks(d.graph, d, rules, axis, ratios, data, gradient_scale, executed, step=step)
+    return aligned_rows(checks, executed, ERROR_RATE / max(n_tests(checks), 1), allowance)[0]     # `gate`'s level
 
 
-# A parameter gradient's seeds hold mean squares; every other quantity's an RMS.
-_POWER = {"param": 2}
+# A parameter gradient's and displacement's seeds hold mean squares; every other quantity's an RMS.
+_POWER = {"param": 2, "update": 2}
 SLOPE_ROUNDING = 1e-9      # below it, two slopes computed from exact exponents are equal
 CLASS_QUANTITIES = ("step", "decay")    # a parameter class's own step's, and its decay's, change of the loss inputs
 # Base weight decay of the decay probe (`_class_changes`): lr wd is the base lr, so the decay's change stays linear in
@@ -1279,10 +1454,10 @@ def effective_share(seeds, power: int, *, varying: bool) -> float:
     return float(mass.sum() ** 2 / (len(mass) * (mass ** 2).sum()))
 
 
-def fit(x, seeds, power: int, *, varying: bool) -> Fit:
-    """The seeds' slopes' (`seed_slopes`) mean with its standard error and effective share (`effective_share`). One
-    seed gives the standard error NaN (`Check.margin` refuses it)."""
-    slopes = seed_slopes(x, seeds, power, varying=varying)
+def fit(x, seeds, power: int, *, varying: bool, offset=0.0) -> Fit:
+    """The seeds' slopes' (`seed_slopes`, less ``offset``: per seed or one for all) mean with its standard error and
+    effective share (`effective_share`). One seed gives the standard error NaN (`Check.margin` refuses it)."""
+    slopes = seed_slopes(x, seeds, power, varying=varying) - offset
     se = float(slopes.std(ddof=1) / math.sqrt(len(slopes))) if len(slopes) > 1 else math.nan
     return Fit(float(slopes.mean()), se, effective_share(seeds, power, varying=varying))
 
@@ -1330,7 +1505,8 @@ def gradient_reading(d: Derivation, gradient_scale) -> tuple:
 
 def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Executed, *, step: int) -> list[Check]:
     """Fit measurements (``data``: {ratio: {key: per-seed values}}) and compare them with a derivation (shared by both
-    torch executors); each check carries the side on which the derivation's exponent is only a bound (`bounds`).
+    torch executors), the first step's displacements too (`_update_checks`); each check carries the side on which the
+    derivation's exponent is only a bound (`bounds`).
     ``step``: the last optimizer step the measured change covers (`Derivation.crossed_along`). The measured passes hold
     the measured step's top-k selections (`HeldSelection`), so the change rows are the derivation's `held_reading`; the
     gradient and parameter rows read ``d`` itself (the steps before re-select freely, the gradient pass is the first
@@ -1354,6 +1530,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
+        if quantity == "update":
+            continue        # `_update_checks`
         seeds = [data[r][key] for r in ratios]
         if len({len(v) for v in seeds}) != 1:
             raise ValueError(f"{quantity} {name}: a different number of seeds at each ratio along {axis}")
@@ -1365,7 +1543,10 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             # exactly zero at every ratio
             if all(y == 0 for y in ys) and structural_zero(quantity, name):
                 continue
-            raise ValueError(f"{quantity} {name}: unexpected zero RMS {ys} along {axis}")
+            if quantity != "own":
+                raise ValueError(f"{quantity} {name}: unexpected zero RMS {ys} along {axis}")
+            checks.append(Finding(quantity, name, f"zero RMS {ys} along {axis}", "onset predicts a change"))
+            continue
         varying = key in executed.varying
         if not varying and any(y == 0 for v in seeds for y in v):
             raise UnsupportedMeasurementError(f"{quantity} {name}: a seed's RMS is zero, so it has no log-slope: "
@@ -1386,12 +1567,28 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         elif quantity in CLASS_QUANTITIES:
             m = mono_max([d.delta[t.name] for t in graph.loss_inputs if d.delta.get(t.name) is not None])
         elif quantity == "own":
+            first, own_stated = executed.first_step, ()
+            gain = Mono() if first is None else _first_gain(derived, name, first, axis)
+            scales = gain if isinstance(gain, Undetermined) else None if first is None else first_scales(
+                derived, name, first, rules[name].multiplier, grads.params[name].grad, gain)
+            if gain != Mono() and not isinstance(gain, Undetermined):
+                own_stated = (FIRST_STEP_ROW_SPACE,)
+            if name in executed.alignment:      # its verdict at the gate's level: `aligned_rows`
+                own_stated += (FIRST_STEP_ALIGNMENT,)
             try:
-                m, own_bound = own_bounded(derived, name, axis, ratios, executed.first_step)
+                unread = f"its first update is {scales}" if isinstance(scales, Undetermined) else None
+                if unread is None:
+                    # no first step: the first step's rank, rank one included, is in its scales (`_first_gain`); the
+                    # use counts the lifts rest on are checked for every class in `measure` (`rank_one_lifts`)
+                    m, own_bound, own_crossed = own_bounded(derived, name, axis, ratios, None, scales, step=step)
+                    if first is not None:
+                        own_crossed += first_step_crossings(derived, name, first, axis, ratios)
             except UNSOLVED as error:
+                unread = (f"its own change's derived exponent does not evaluate, or is bounded on both sides: "
+                          f"{type(error).__name__}: {error}")
+            if unread is not None:
                 checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
-                                    undetermined=f"its own change's derived exponent does not evaluate, or is "
-                                                 f"bounded on both sides: {type(error).__name__}: {error}"))
+                                    undetermined=unread))
                 continue
         elif quantity == "init":
             m = d.scales[name].sigma
@@ -1408,7 +1605,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 f"its derived exponent rests on rule requirements violated along {axis}, so bounds nothing: "
                 f"{violated}")))
             continue
-        if crossings := [c for k in rows for c in crossed.get(k, ())]:
+        if crossings := [c for k in rows for c in crossed.get(k, ())] + (own_crossed if quantity == "own" else []):
             checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share, undetermined=(
                 f"measured across a crossover of its derived exponent, so it has none over ratios {tuple(ratios)}: "
                 f"{'; '.join(map(str, crossings))}")))
@@ -1423,10 +1620,14 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             floor = engine_slope(bound.floor, axis, ratios)
             if (bound.floor.get(axis) >= m.get(axis) if is_mono(bound.floor) and is_mono(m) else floor >= engine):
                 bound, floor = None, None       # its attained part leads over these ratios: two-sided here
-        stated = d.stated + (gradient_regimes if quantity in ("grad", "param") else ())
+        stated = d.stated + (gradient_regimes if quantity in ("grad", "param") else ()) + (
+            own_stated if quantity == "own" else ())
         checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor,
                             stated=tuple(dict.fromkeys(stated)), share=f.share, pooled=varying))
-    return checks
+    seed_count = len(next(iter(data[ratios[0]].values()), ()))
+    checks += [Check(*key, math.nan, math.nan, math.nan, seed_count, undetermined=why)
+               for key, why in executed.unread.items()]
+    return checks + _update_checks(derived, rules, axis, ratios, data, checks, grads, executed)
 
 
 # How many powers of the axis below their derived steps the other classes' steps are put to read one class's own change
@@ -1463,23 +1664,76 @@ def own_change(d: Derivation, name: str, axis: str, uses, scales: Mapping | None
     return mono_max([e.delta[t] for t in uses if e.delta.get(t) is not None])
 
 
-def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step) -> tuple:
-    """(`own_change` at ``name``'s uses, the `Bound` it carries along ``axis``): none where a use leading it over
-    ``ratios`` is two-sided, else the leading uses' bounds (`bounds`: unattained claims, depth sums, a first step's
-    rank-one lift) merged; opposite sides refuse (`bounds._merged`)."""
-    e = _own_reading(d, name, axis)
+def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step, scales: Mapping | None = None, *,
+                step: int = 1) -> tuple:
+    """(`own_change` at ``name``'s uses read at ``scales``, the `Bound` it carries along ``axis``, the own reading's
+    crossovers of optimizer step ``step`` its uses cross over ``ratios``): no bound where a use leading it is
+    two-sided, else the leading uses' bounds (`bounds`: unattained claims, depth sums, a first step's rank-one lift)
+    merged; opposite sides refuse (`bounds._merged`)."""
+    e = _own_reading(d, name, axis, scales)
     rows = {op.output.name: e.delta[op.output.name] for op in param_uses(d.graph, name)
             if e.delta.get(op.output.name) is not None}
     m = mono_max(list(rows.values()))
     if m is None:
-        return None, None
+        return None, None, []
+    crossed = e.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES)
+    crossings = [c for t in rows for c in crossed.get(("delta", t), ())]
     top = engine_slope(m, axis, ratios)
     found = bounds(e, e, axis, first_step)
     leading = [found.get(("delta", t)) for t, row in rows.items()
                if engine_slope(row, axis, ratios) >= top - SLOPE_ROUNDING]
     if None in leading:         # a two-sided use attains the lead
-        return m, None
-    return m, reduce(lambda a, b: _merged(("own", name), a, b), leading)
+        return m, None, crossings
+    return m, reduce(lambda a, b: _merged(("own", name), a, b), leading), crossings
+
+
+def first_update(d: Derivation, name: str, optimizer: Optimizer, alpha, gradient) -> Mono | Undetermined:
+    """Parameter ``name``'s derived first-step effective entry change at the first gradient ``gradient`` (effective):
+    U1 = mu - E(g_s) + E_1(g1) (`Optimizer.step_entry`, ``alpha`` the multiplier): the derivation's lr (the step it
+    sizes at `Optimizer.step_gradient` to move mu) applied to the first step's entry, at the rank that step executes.
+    No emitted coefficient enters it."""
+    r = d.params[name]
+    sized = optimizer.step_entry(r, alpha, optimizer.step_gradient(r))
+    first = optimizer.step_entry(r, alpha, gradient, first=True)
+    for entry in (sized, first):
+        if isinstance(entry, Undetermined):
+            return entry
+    return r.mu - sized + first
+
+
+def _first_gain(d: Derivation, name: str, optimizer: Optimizer, axis: str) -> Mono | Undetermined:
+    """The action gain ``name``'s first step adds over its rules': the update's gain (`rules.update_gains`, its
+    structure and rank cap) with its rank read off the first step's counts ("auto", `step_one_rank`) less the gain at
+    the rank its rules read; zero where they agree or no rank setting runs. Undetermined where the counts are not
+    declared, or where a sign step's P_eff grows along ``axis`` (as `bounds.rank_one_lifts` refuses it)."""
+    r = d.params[name]
+    if not r.param.is_matrix:
+        return Mono()
+    first = optimizer.with_settings_for(r.param, r.geometry, moving=True, rank="auto").first_step_probe()
+    if not first_step_reads_counts(optimizer, r):       # no rank setting: one update at every rank
+        return Mono()
+    if step_one_rank(r.geometry) is None:
+        return Undetermined("its first step's rank counts are not declared")
+    positions = mono_max([op.attrs.get("action_positions", op.attrs.get("positions")) or ONE
+                          for op in param_uses(d.graph, name)])
+    structures = [opt.structure_for(r.param, r.geometry) for opt in (first, optimizer)]
+    if Structure.SIGN in structures and positions.get(axis) != 0:
+        return Undetermined(f"its sign reading's declared P_eff {positions} grows along {axis}")
+
+    def gain(opt, structure):
+        return mono_max(update_gains(r.geometry.read_fan_in, r.param.fan_out, structure, positions=positions,
+                                     rank=opt.rank_for(r.param, r.geometry)))
+    return gain(first, structures[0]) - gain(optimizer, structures[1])
+
+
+def first_scales(d: Derivation, name: str, optimizer: Optimizer, alpha, gradient,
+                 gain: Mono) -> Mapping | Undetermined:
+    """``d.scales`` with ``name``'s update at its first step's (`first_update`), moved by the action ``gain`` its
+    first step's rank adds (`_first_gain`): what its own change reads there."""
+    u = first_update(d, name, optimizer, alpha, gradient)
+    if isinstance(u, Undetermined):
+        return u
+    return {**d.scales, name: replace(d.scales[name], mu=u + gain)}
 
 
 def engine_slope(m, axis, ratios) -> float:
@@ -1798,13 +2052,19 @@ def _initialised(model, example: Callable, traced, d: Derivation, rules, scale: 
     return model, tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
 
 
+def _built_size(traced, model, scale) -> Callable:
+    """Each dim's executed size in ``model`` built at ``scale`` (a dim no parameter holds: its scaled one)."""
+    ratios, built = traced.ratios(scale), traced.built_sizes(model, scale)
+    return lambda dim: built.get(dim.name, dim.size.count(ratios, dim.base_size))
+
+
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
                     ratios, *, base_lr: float, base_eps: float, base_betas: tuple[float, float], seeds: int,
                     steps: int, device, stack_sizes: Mapping[str, int], first_seed: int = 0,
-                    init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None, data_law=None) -> tuple[dict, Executed]:
+                    init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None, data_law=None) -> tuple:
     """Measure one scaling axis on fresh instances of the user's module, the other stack axes at ``stack_sizes``,
     under the loss boundary's declared objective (`_HeldObjective`, ``data_law`` its targets'): `measure`'s data and
-    `Executed`."""
+    `Executed`, the rows left unchecked, the signal and the unverified rows (`_unverified_rows`)."""
     if traced.objective_reduction is not None:
         raise UnsupportedMeasurementError("the module returns its objective, a reduction over the batch: module "
                                           "conformance reads per-example values, return them")
@@ -1822,15 +2082,16 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                  for name in [*traced.layout_nodes, *traced.tensor_nodes, *traced.internal_nodes, *streams]
                  if name in d.graph.tensors}
     reference_positions = frozenset(position for position, role in positions.values() if role is not None)
-    # each stepped class's use outputs its own step is read at ("own"), where a node records them
-    uses = {name: [op.output.name for op in param_uses(d.graph, name)] for name, rule in rules.items()
-            if rule.lr is not None and name not in d.unstepped}
+    uses = _class_uses(d, rules)        # where a node records them
     observed_uses = {t for ts in uses.values() for t in ts if t in positions and ("delta", t) not in traced.unobservable}
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
-    counted = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
+    counted, unverified, capped = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {},
+                                               first=steps == 1)
     boundary = d.graph.return_inputs[0]          # the first returned value (`frontend.trace`)
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
-    out, rows, unchecked, signal, unmatched, literal_zeros = {}, set(), {}, {}, set(), {}
+    out, rows, signal, unmatched, retraction, alignment, literal_zeros = {}, set(), {}, set(), {}, {}, {}
+    unverified = _unverified_rows(d, unverified)
+    unchecked = {}
     flags, residues, pooled = _null_flags(d, 1), {}, {}        # the gradients are read at init
     zero = _structural_zeros(d.graph)
     stepped = {name for name, rule in rules.items() if rule.lr is not None and name not in d.unstepped}
@@ -1894,11 +2155,12 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         stepper = _ModuleRecorder(train_graph, traced, reference_positions)
                         stepper.run(*inputs)
                         stepper.loss(roles_at, objective, auxiliary).backward()
+                        if steps == 1:      # the rows the update is built from: the training forward's (dropout)
+                            _read_alignment(alignment, ratio, d, uses, lambda op: _recorded_values(
+                                stepper, op.inputs[0].name, *positions[op.inputs[0].name]),
+                                _built_size(traced, model, scale))
                         if counted:
-                            ratios_now, built = traced.ratios(scale), traced.built_sizes(model, scale)
-
-                            def size(dim) -> int:      # a dim no parameter holds has no built size: its scaled one
-                                return built.get(dim.name, dim.size.count(ratios_now, dim.base_size))
+                            size = _built_size(traced, model, scale)
 
                             def input_values(t) -> list:
                                 if (node := traced.integer_inputs.get(t.name)) is not None:    # as its encoding runs
@@ -1909,29 +2171,25 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                 return _recorded_values(stepper, t.name, position, role)
 
                             # traced modules tie no depth (`trace`), so no use's inputs coincide at init
-                            _verify_use_counts(d.graph, _expected_uses(counted, ratios_now), input_values, size,
-                                               first=False)
+                            _verify_use_counts(d.graph, _expected_uses(counted, traced.ratios(scale)), input_values,
+                                               size, first=False, caps=_rank_caps(counted, capped, traced.ratios(scale)))
                         if step == 0:
-                            # per engine parameter, its copies' mean squares by executed stack block (None outside)
-                            layers: dict[str, dict] = {}
+                            # per engine parameter, its copies' executed stack blocks (None outside)
+                            blocks: dict[str, dict] = {}
                             for torch_name, p in model.named_parameters():
                                 if p.grad is not None and traced.engine_name(torch_name) not in d.unstepped:
                                     member = stack_member(traced.stack_outside, torch_name)
-                                    block = None if member is None else stepper.blocks[member[0]].index(member[1])
-                                    layers.setdefault(traced.engine_name(torch_name), {})[torch_name] = (
-                                        block, p.grad.pow(2).mean().item())
-                            for name, copies in layers.items():
-                                ms = [v for _, v in copies.values()]
-                                if ("param", name) in flags:    # pooled over its live blocks, one copy each
-                                    by_block = dict(copies.values())
-                                    if None in by_block or len(by_block) != len(copies):
-                                        raise UnsupportedMeasurementError(
-                                            f"{name}: copies {sorted(copies)} are not one per block of a stack, so its "
-                                            "null blocks (`onset.null_blocks`) cannot be left out")
-                                    ms = _live_blocks(("param", name), by_block, flags, residues)
-                                acc.setdefault(("param", name), []).append(float(np.mean(ms)))
-                                pooled.setdefault(("param", name), set()).add((ratio, len(ms)))
-                            stepped = {n for n in layers if rules[n].lr is not None and not zero("param", n)}
+                                    blocks.setdefault(traced.engine_name(torch_name), {})[torch_name] = (
+                                        None if member is None else stepper.blocks[member[0]].index(member[1]))
+                            params = dict(model.named_parameters())
+                            for name, copies in blocks.items():
+                                squares = {n: (b, params[n].grad.pow(2).mean().item()) for n, b in copies.items()}
+                                value, count = _copies_pooled(("param", name), squares, flags, residues)
+                                acc.setdefault(("param", name), []).append(value)
+                                pooled.setdefault(("param", name), set()).add((ratio, count))
+                            stored = ({n: params[n].detach().clone() for copies in blocks.values() for n in copies}
+                                      if steps == 1 else {})
+                            stepped = {n for n in blocks if rules[n].lr is not None and not zero("param", n)}
                             found_signal = _gradient_signal(graph, inputs, traced, roles_at, held, stepped,
                                                             objective, auxiliary)
                             if found_signal is None:
@@ -1953,7 +2211,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                 return ([found.values[node] for node in found.returned + found.objectives],
                                         {t: _recorded_values(found, t, *positions[t]) for t in observed_uses})
 
-                            changes, skipped = _class_changes(model, traced, rules, groups, decayed, probe, uses)
+                            engine = {id(p): traced.engine_name(name) for name, p in model.named_parameters()}
+                            changes, skipped = _class_changes(model, engine, rules, groups, decayed, probe, uses)
                             unchecked.update(skipped)
                             effective = _effective_parameters(model, traced)
                             for name in rules:
@@ -1965,7 +2224,23 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                     acc.setdefault(("init", name), []).append(_rms(effective[name]))
                             for key, change in changes.items():
                                 acc.setdefault(key, []).append(change)
+                                if key[0] == "own":     # pooled over its uses' recorded copies
+                                    pooled.setdefault(key, set()).add(
+                                        (ratio, sum(len(recorded[t]) for t in uses[key[1]])))
                         opt.step()
+                        if step == 0 and stored:    # each stepped class's stored displacement, pooled as its gradient
+                            group = {id(p): g for g in groups for p in g["params"]}
+                            for name in blocks.keys() & uses.keys():
+                                moved = {n: (b, (params[n].detach() - stored[n]).double().pow(2).mean().item())
+                                         for n, b in blocks[name].items()}
+                                shares = [share for n in blocks[name] if (share := _retraction_share(
+                                    group[id(params[n])], params[n], stored[n])) is not None]
+                                if shares:
+                                    by_ratio = retraction.setdefault(name, {})
+                                    by_ratio[ratio] = max(by_ratio.get(ratio, 0.0), *shares)
+                                value, count = _copies_pooled(("update", name), moved, flags, {})
+                                acc.setdefault(("update", name), []).append(value)
+                                pooled.setdefault(("update", name), set()).add((ratio, count))
                     changed = [name for name, p in model.named_parameters() if name in held_fixed
                                and not torch.equal(p, held_fixed[name])]
                     if changed:
@@ -2005,6 +2280,17 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
         unchecked[key] = (f"at one block the stream row is its literal start alone, exactly zero ({still}), not a "
                           f"typical layer's change: the row has no slope along {axis}")
     first = optimizer if steps == 1 and len(rows) == 1 else None
+    # the measured rows resting on an unverified count are undetermined (`Executed.unread`, as `measure`'s)
+    unread = {key: why for key, why in unverified.items() if any(key in by_key for by_key in out.values())}
+    unchecked.update({key: why for key, why in unverified.items() if key not in unread})
+    # a class probe unread at some seed is unread at all (`_class_changes`)
+    out = {ratio: {key: v for key, v in by_key.items() if key not in unchecked and key not in unread}
+           for ratio, by_key in out.items()}
+    if first is None:       # no first-step displacement rows: a later step's, or builds of differing rows
+        out = {ratio: {key: v for key, v in by_key.items() if key[0] != "update"} for ratio, by_key in out.items()}
+        unchecked.update(dict.fromkeys((("update", name) for name in uses), (
+            f"the measured step is step {steps}, not the first" if steps > 1 else
+            f"the builds execute different rows per step {sorted(rows)}: no one first step at the derivation's counts")))
     # residue at some size: the smallest over the sizes (`module_conformance` measures at least three)
     signal = {name: tuple(map(min, *(by_name[name] for by_name in signal.values())))
               for name in set().union(*signal.values()) - unmatched}
@@ -2016,7 +2302,23 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     data_law=data_law)
     nulls = _cancellations(residues, tuple(range(first_seed, first_seed + seeds)), (axis, tuple(ratios), 1),
                            lambda: rerun()[1], None)
-    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, nulls, _varying(pooled)), unchecked, signal
+    return (out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, nulls, _varying(pooled),
+                          _by_ratio(retraction, ratios), MappingProxyType(unread), _alignment_by_ratio(alignment, ratios)),
+            unchecked,
+            signal, unverified)
+
+
+def _copies_pooled(key, copies: Mapping[str, tuple[int | None, float]], flags, residues: dict) -> tuple[float, int]:
+    """A traced parameter's row's (``key``) seed value and pooled count from its torch copies' (stack block or None,
+    mean square): their mean, over its live blocks only where its gradient row has null ones (`_pooled`, one copy per
+    block)."""
+    if ("param", key[1]) not in flags:
+        return float(np.mean([v for _, v in copies.values()])), len(copies)
+    by_block = dict(copies.values())
+    if None in by_block or len(by_block) != len(copies):
+        raise UnsupportedMeasurementError(f"{key[1]}: copies {sorted(copies)} are not one per block of a stack, so its "
+                                          "null blocks (`onset.null_blocks`) cannot be left out")
+    return _pooled(key, by_block, flags, residues, False)
 
 
 def _rng_state() -> tuple:
@@ -2083,7 +2385,8 @@ def _gradient_signal(graph, inputs, traced, roles_at, held, classes, objective: 
             for cls, sums in out.items()}
 
 
-STEP_QUANTITIES = ("param", "own", "signal", *CLASS_QUANTITIES, "eps")    # read off a parameter's gradient or step
+# read off a parameter's gradient or step
+STEP_QUANTITIES = ("param", "own", "update", "signal", *CLASS_QUANTITIES, "eps")
 
 
 def _unstepped_reasons(d: Derivation, rules) -> dict:
@@ -2100,13 +2403,20 @@ def _unstepped_reasons(d: Derivation, rules) -> dict:
     return reasons
 
 
-def _class_changes(model, traced, rules, groups, decayed, probe: Callable, uses) -> tuple[dict, dict]:
-    """Per stepped parameter class (engine name), from its first step alone, the gradients held: the RMS change of its
-    use outputs ("own", ``uses``: by class) and of the loss inputs ("step"), and the loss inputs' part its weight decay
-    makes ("decay": the step with ``decayed``'s decay less the one without); then the quantities left unmeasured, with
-    why. ``probe``: (loss values, {use output: values}) of one pass; every reading takes the same path, from the same
-    buffers and random state. ``groups``: one per torch parameter."""
-    engine = {id(p): traced.engine_name(name) for name, p in model.named_parameters()}
+def _class_uses(d: Derivation, rules) -> dict[str, list[str]]:
+    """Each stepped parameter class's use outputs (its "own" change is read on them)."""
+    return {name: [op.output.name for op in param_uses(d.graph, name)] for name, rule in rules.items()
+            if rule.lr is not None and name not in d.unstepped}
+
+
+def _class_changes(model, engine: Mapping[int, str], rules, groups, decayed, probe: Callable,
+                   uses) -> tuple[dict, dict]:
+    """Per stepped parameter class (``engine``: its name by torch parameter id), from its first step alone, the
+    gradients held: the RMS change of its use outputs ("own", ``uses``: by class) and of the loss inputs ("step"), and
+    the loss inputs' part its weight decay makes ("decay": the step with ``decayed``'s decay less the one without; None:
+    not read); then the quantities left unmeasured, with why. ``probe``: (loss values, None where the step is not read,
+    {use output: values}) of one pass; every reading takes the same path, from the same buffers and random state.
+    ``groups``: one per torch parameter."""
     params = [(p, p.detach().clone()) for p in model.parameters()]
     buffers = [(b, b.detach().clone()) for b in model.buffers()]
     state = _rng_state()
@@ -2131,7 +2441,8 @@ def _class_changes(model, traced, rules, groups, decayed, probe: Callable, uses)
     changes, skipped = {}, {}
     for cls in dict.fromkeys(engine[id(g["params"][0])] for g in groups if g["lr"]):
         stepped, stepped_uses = change(groups, cls)
-        changes["step", cls] = _rms([_change(x, y) for x, y in zip(stepped, before)])
+        if before is not None:
+            changes["step", cls] = _rms([_change(x, y) for x, y in zip(stepped, before)])
         if cls in uses:     # (an unstepped class's reason: `_unstepped_reasons`)
             if unread := [t for t in uses[cls] if t not in stepped_uses]:
                 skipped["own", cls] = f"no node records its uses {unread}, so its own change is not measured"
@@ -2139,7 +2450,7 @@ def _class_changes(model, traced, rules, groups, decayed, probe: Callable, uses)
                 changes["own", cls] = _rms([_change(x, y) for t in uses[cls]
                                             for x, y in zip(stepped_uses[t], before_uses[t])])
         rule = rules[cls]
-        if rule.weight_decay is None or isinstance(rule.weight_decay, Undetermined):
+        if decayed is None or rule.weight_decay is None or isinstance(rule.weight_decay, Undetermined):
             continue
         if not any(p.any() for p in model.parameters() if engine[id(p)] == cls):
             skipped["decay", cls] = "zero at init: the first step has no weight to decay"
@@ -2209,6 +2520,115 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, comp
     return out, skipped
 
 
+def first_step_crossings(d: Derivation, name: str, optimizer: Optimizer, axis: str, ratios) -> list:
+    """The crossovers ``name``'s first step crosses along ``axis`` over ``ratios``: its first step's rank
+    (`step_one_rank`) and its uses' step crossovers (`solve.step_crossovers`)."""
+    r, geometry = d.params[name], param_geometry(d.graph)
+    one = step_one_rank(r.geometry) if first_step_reads_counts(optimizer, r) else None
+    found = (() if one is None else one.crossovers_at(name)) + tuple(
+        c for op in param_uses(d.graph, name) for c in step_crossovers(d, optimizer, geometry, op))
+    return [c for c in found if c.axis == axis and c.applies(1) and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)]
+
+
+def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads: Derivation,
+                   executed: Executed) -> list:
+    """Each stepped class's first stored displacement, made effective by its multiplier (shared by the lr and multiplier
+    cells, `coverage.READS`), against `first_update` at ``grads``' first gradient. Premises: a step of gradient degree e
+    (`calculus.step_degree`) is read net of e times its "param" check's measured error, seed by seed, exact for an
+    entry homogeneous in the gradient (so that check's bound, a reading of the gradient, does not carry over); an eps
+    outgrowing what it damps at the first gradient, or a retraction, only lowers the step (upper bounds; a Stiefel
+    one's excess stated, `SMALL_POLAR_RETRACTION`). Undetermined where the first step's law is not derived."""
+    optimizer, x = executed.first_step, np.array(executed.x)
+    rows = sorted({n for q, n in data[ratios[0]] if q == "update"})
+    if rows and optimizer is None:
+        raise ValueError(f"update rows {rows}: measured at no first step (`Executed.first_step`)")
+    by_key = {(c.quantity, c.name): c for c in checks}
+    zero = _structural_zeros(d.graph)
+    weights = (x - x.mean()) / ((x - x.mean()) ** 2).sum()      # a least-squares slope's weight on each ratio
+    out = []
+    for name in rows:
+        key, r, rule = ("update", name), d.params[name], rules[name]
+        seeds = [data[ratio][key] for ratio in ratios]
+        if not any(y > 0 for v in seeds for y in v):
+            if not zero(*key):
+                out.append(Finding(*key, f"zero displacement {seeds} along {axis}", "onset predicts a first step"))
+            continue
+        varying = key in executed.varying
+        if not varying and any(y == 0 for v in seeds for y in v):
+            raise UnsupportedMeasurementError(f"update {name}: a seed's displacement is zero, so it has no log-slope: "
+                                              f"{seeds} along {axis}")
+        alpha, g1 = rule.multiplier, grads.params[name].grad
+        u = first_update(d, name, optimizer, alpha, g1)
+        transform = optimizer.transform_for(r.param, r.geometry)
+        offset, why, bound, stated = -engine_slope(alpha, axis, ratios), [], None, d.stated
+        if isinstance(u, Undetermined):
+            why.append(f"its first step is {u}")
+        if r.geometry.lookup_only and abs(engine_slope(r.geometry.read_fan_in, axis, ratios)
+                                          - engine_slope(r.geometry.fan_in, axis, ratios)) > SLOPE_ROUNDING:
+            why.append("a lookup whose read columns and stored columns scale apart along the axis: whether its update "
+                       "is the entry on the read columns (a sign step's reading) or the RMS over every column (a "
+                       "gradient-linear step's, its gradient's) is not derived")
+        if (rule.one_minus_beta1 is not None and engine_slope(rule.one_minus_beta1, axis, ratios) != 0
+                and transform.zero_state_term(DEFAULT_BETAS) is not None):
+            why.append("its 1 - beta1 scales along the axis and its filter starts from a zero state: the first tap's "
+                       "share of the stationary gain is not derived")
+        manifold = optimizer.manifold_for(r.param, r.geometry)
+        if manifold is not None and manifold.step == "tangent":
+            why.append(f"its tangent step's entry is the stated `{TANGENT_STEP.name}` (the LMO's, the normal space "
+                       "removing a bounded share of it), not derived at a first step's gradient")
+        if not isinstance(u, Undetermined):
+            rate = float(step_degree(transform, manifold))
+            if rate:
+                c = by_key.get(("param", name))
+                if c is None or c.undetermined is not None:
+                    why.append("its step reads its gradient, which has no exponent here: "
+                               + ("unmeasured" if c is None else c.undetermined))
+                else:
+                    gradient = [data[ratio][("param", name)] for ratio in ratios]
+                    offset = offset + rate * (seed_slopes(x, gradient, _POWER["param"],
+                                                          varying=("param", name) in executed.varying) - c.engine)
+                    stated = c.stated
+        if crossed := first_step_crossings(d, name, optimizer, axis, ratios):
+            why.append(f"measured across its first step's crossover: {'; '.join(map(str, crossed))}")
+        eps = optimizer.eps(r, alpha)
+        if is_mono(eps) and (engine_slope(eps, axis, ratios) - SLOPE_ROUNDING
+                             > engine_slope(optimizer.eps(replace(r, eps_gradient=g1), alpha), axis, ratios)):
+            bound = Bound(UPPER, f"its eps {eps} outgrows the quantity it damps at the first gradient {g1}: the step "
+                                 "falls below its undamped size")
+        # each retraction bounds the displacement pointwise, at every ratio; its slope bound, like the convex one's, rests
+        # on the deficit below the step keeping its asymptotic order along the axis (no lower bound where w_i < 0)
+        if manifold is not None and manifold.step != "tangent":
+            if manifold.nonexpansive_retraction:
+                retracted = Bound(UPPER, "its retraction projects onto a convex set holding the weight: no farther "
+                                         "than the step")
+            elif isinstance(manifold, Stiefel):
+                retracted = Bound(UPPER, "its polar retraction drops the step's normal part", SMALL_POLAR_RETRACTION)
+            elif isinstance(manifold, Manifold):
+                # |P(W + D) - W| <= |D| / sqrt(1 - rho) for the radial projection P, rho = |D| / r: an excess in log-RMS
+                # in [0, -log(1 - rho) / 2] at each ratio, which moves the slope up by at most its positive-weight part
+                shares = np.array(executed.retraction.get(name, [math.inf]))     # inf: not measured (`compare`)
+                if (shares < 1).all():
+                    slack = float(weights.clip(min=0) @ (-np.log1p(-shares) / 2))
+                    retracted = Bound(UPPER, f"its radial retraction drops the step's radial part (its excess over the "
+                                             f"step, at pre-retraction shares {shares.max():.2g} of the radius, at "
+                                             f"most {slack:.2g} in slope)", slack=slack)
+                else:
+                    why.append(f"its pre-retraction step reaches {shares.max():.2g} of its radius: the radial "
+                               "projection's excess over the step is not bounded")
+                    retracted = None
+            else:
+                raise ValueError(f"{name}: no first-step reading of a {type(manifold).__name__} retraction")
+            if retracted is not None:
+                bound = retracted if bound is None else _merged(key, bound, retracted)
+        f = fit(x, seeds, _POWER["update"], varying=varying, offset=offset)
+        if why:
+            out.append(Check(*key, math.nan, f.slope, f.se, len(seeds[0]), share=f.share, undetermined="; ".join(why)))
+            continue
+        out.append(Check(*key, engine_slope(u, axis, ratios), f.slope, f.se, len(seeds[0]), bound,
+                         stated=tuple(dict.fromkeys(stated)), share=f.share, pooled=varying))
+    return out
+
+
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
                        optimizer, ratios: Sequence[float] | Mapping[str, Sequence[float]] = DEFAULT_RATIOS, *,
                        base_lr: float = 1e-3, base_eps: float = BASE_EPS, base_betas: tuple[float, float] = DEFAULT_BETAS,
@@ -2216,7 +2636,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                        gradient_scale: GradientScale | str = GradientScale.INIT,
                        allow_unobservable: bool = False,
                        init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None,
-                       axes: Sequence[str] | None = None, data_law: DataLaw | None = None) -> ModuleConformance:
+                       axes: Sequence[str] | None = None, data_law: DataLaw | None = None,
+                       level: float | None = None) -> ModuleConformance:
     """Measure forward, gradient, and update slopes across traced axes.
 
     ``ratios``: ratios of the trace's base size for every axis, or a mapping of the axes that differ (the rest use
@@ -2238,7 +2659,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     their init sizes), which `ParamResult.eps_gradient` sizes an onset eps at; the training reading (grown
     activations, sums training correlates) is one a first step cannot confirm. ``axes``: the traced axes measured
     (default: all). The gradients and updates read the declared objective (`_HeldObjective`; ``data_law``: a squared
-    error's targets).
+    error's targets). ``level``: the gate's, which the own rows' `FIRST_STEP_ALIGNMENT` verdicts read (`aligned_rows`;
+    default: this call's tests' share, `ModuleConformance.level`).
     """
     if steps < 1:
         raise ValueError("module conformance requires at least one optimizer step")
@@ -2273,7 +2695,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                              f"size {base_size}, the smallest at least {2 / base_size:g})")
         executed_sizes[axis] = rounded
     stack_sizes = {axis: min(executed_sizes[axis]) for axis in set(traced.stacks.values()) & set(axes)}
-    result = ModuleConformance()
+    result, executions = ModuleConformance(), {}
     result.unstepped = dict(derivation.unstepped)
     result.gradient_scale = GradientScale(gradient_scale)
     result.loss = _loss_read(derivation.graph, derivation.graph.return_inputs[0])
@@ -2281,20 +2703,22 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     for axis in axes if measured_axes is None else measured_axes:
         base_size = traced.bases[axis]
         executed_ratios = tuple(size / base_size for size in executed_sizes[axis])
-        data, executed, unchecked, result.signal[axis] = _module_measure(
+        data, executed, unchecked, result.signal[axis], unverified = _module_measure(
             build, example, traced, derivation, rules, optimizer, axis, executed_ratios, base_lr=base_lr,
             base_eps=base_eps, base_betas=base_betas, seeds=seeds, first_seed=first_seed, steps=steps, device=device,
             stack_sizes=stack_sizes, init_law=init_law, seq_len=seq_len, data_law=data_law)
         result.ratios[axis] = executed_ratios
+        executions[axis] = executed
         # a class whose gradient is rounding residue has no slope to fit in what its gradient drives: where the outputs
         # do not depend on it its finding fails; where only the measured loss (their sum) cancels it, it is unmeasured
         residue = {name for name, (outputs, _) in result.signal[axis].items() if outputs < SIGNAL_FLOOR}
         cancelled = {name for name, (_, loss) in result.signal[axis].items() if loss < SIGNAL_FLOOR} - residue
-        dropped = {(q, name) for name in residue | cancelled for q in ("param", *CLASS_QUANTITIES, "own")}
+        dropped = {(q, name) for name in residue | cancelled for q in ("param", *CLASS_QUANTITIES, "own", "update")}
         for q, name in dropped:
             unchecked[q, name] = ("its gradient is float rounding residue (its `signal` finding fails)" if name in residue
                                   else "its gradient under the measured loss is rounding residue: that loss cancels "
                                        "its outputs, so no slope of it is measured")
+        dropped |= unverified.keys()
         data = {ratio: {key: v for key, v in by_key.items() if key not in dropped} for ratio, by_key in data.items()}
         result[axis] = _checks(derivation.graph, derivation, rules, axis, executed_ratios, data, gradient_scale,
                                executed, step=steps)
@@ -2305,8 +2729,9 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
             if name in residue else None)) for name, (outputs, _) in result.signal[axis].items()]
         result.unchecked[axis] = {**_unstepped_reasons(derivation, rules), **unchecked, **unchecked_eps,
                                   **{("eps", name): unchecked[("param", name)] for name in residue | cancelled}}
-        got, expected = measured(result[axis]), expected_quantities(derivation.graph)
-        missing = expected - got - dropped
+        got, expected = measured(result[axis]), expected_quantities(derivation.graph, first_step=steps == 1)
+        # a first-step row may be unchecked with its reason (a later step, no node recording its uses)
+        missing = expected - got - dropped - {key for key in result.unchecked[axis] if key[0] in ("update", "own")}
         hidden = missing & set(traced.unobservable)
         if missing - hidden:
             raise UnsupportedMeasurementError(f"{axis}: module measurement missing {sorted(missing - hidden)}")
@@ -2321,7 +2746,10 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
             Unobservable(axis, quantity, name, derivation.graph.tensors[name].producer.kind,
                          traced.unobservable[quantity, name])
             for quantity, name in sorted(hidden)]
-    result.level = ERROR_RATE / max(sum(map(n_tests, result.values())), 1)     # its own tests' (`confirmed` freezes it)
+    # its own tests' share, or the ``level`` a pilot froze (`confirmed`); n_tests does not read a row's verdict
+    result.level = ERROR_RATE / max(sum(map(n_tests, result.values())), 1) if level is None else level
+    for axis, executed in executions.items():
+        result[axis], result.alignment[axis] = aligned_rows(result[axis], executed, result.level, SMALL_SIZES)
     return result
 
 
@@ -2341,7 +2769,7 @@ class Verified:
 
 
 # the quantities that can identify a coefficient (`coverage.identified`): the ones a confirmation run is sized for
-IDENTIFYING = ("forward", "delta", "own", "param")
+IDENTIFYING = ("forward", "delta", "own", "param", "update")
 
 
 def confirmed(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping, optimizer,
@@ -2359,8 +2787,7 @@ def confirmed(build: Callable, example: Callable, traced, derivation: Derivation
                                 for checks in pilot.values() for c in checks
                                 if c.quantity in IDENTIFYING and c.undetermined is None and math.isfinite(c.se))])
     found = module_conformance(build, example, traced, derivation, rules, optimizer, ratios, seeds=seeds,
-                               first_seed=first + pilot_seeds, **options)
-    found.level = pilot.level
+                               first_seed=first + pilot_seeds, level=pilot.level, **options)
     for axis, checks in found.items():
         family = {(c.quantity, c.name, n_tests([c])) for c in pilot.get(axis, ()) if not isinstance(c, Finding)}
         kept = [c for c in checks if isinstance(c, Finding) or (c.quantity, c.name, n_tests([c])) in family]
@@ -2399,8 +2826,9 @@ def verify_traced(build: Callable, example: Callable, traced, derivation: Deriva
     return Verified(traced, derivation, conformed(rules, cells), cells, result, pilot_seeds, seeds, refused)
 
 
-def expected_quantities(graph) -> set[tuple[str, str]]:
-    """Measurable outputs and trainable parameter gradients, excluding first-step structural zeros.
+def expected_quantities(graph, *, first_step: bool = False) -> set[tuple[str, str]]:
+    """Measurable outputs and trainable parameter gradients, excluding first-step structural zeros; with
+    ``first_step``, each such parameter's displacement and own change too (`_update_checks`, `own_bounded`).
 
     Autograd tracks an output only if a differentiable path connects it to a trainable parameter.
     Primitive backward-zero rules with nonzero inputs identify those paths without naming op kinds.
@@ -2416,7 +2844,8 @@ def expected_quantities(graph) -> set[tuple[str, str]]:
                   | {("delta", t.name) for t in outputs}
                   | {("param", name) for name, p in graph.params.items() if p.trainable})
     zero = _structural_zeros(graph)
-    return {key for key in candidates if not zero(*key)}
+    found = {key for key in candidates if not zero(*key)}
+    return found | {(q, name) for kind, name in found if kind == "param" and first_step for q in ("update", "own")}
 
 
 def measured(checks: list[Check]) -> set[tuple[str, str]]:
@@ -2452,9 +2881,12 @@ def _structural_zeros(graph) -> Callable[[str, str], bool]:
     literal = _literal_starts(graph)
     first = {"forward": lambda n: o.nonzero[n] != 0, "grad": lambda n: o.grad[n] != 1,
              "delta": lambda n: o.change[literal.get(n, n)] != 1, "param": lambda n: o.update[n] != 1}
-    first["step"] = first["own"] = first["param"]      # a class's own step moves nothing where its update is zero
+    # a class's own step moves nothing, and its weight does not move, where its update is zero
+    first["step"] = first["own"] = first["update"] = first["param"]
     first["init"] = lambda n: False     # a zero init is not measured (`_module_measure`)
-    first["decay"] = lambda n: False    # a nonzero weight decays (a zero one is not measured, `_class_changes`)
+    # a nonzero weight decays (a zero one is not measured, `_class_changes`), moving the loss inputs only where they read
+    # it at init: where onset zeroes its gradient (a zero factor beside it) they do not
+    first["decay"] = first["param"]
     return lambda quantity, name: first[quantity](name)
 
 
@@ -3605,6 +4037,191 @@ def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = 3,
 
 
 use_sum_noncancellation.checks = CHECKS[use_sum_noncancellation.__name__]
+
+
+def states_first_step_alignment(r) -> bool:
+    """Whether parameter result ``r``'s own change at the first step reads `FIRST_STEP_ALIGNMENT`: a stepped matrix of
+    aligned or sign structure whose fan-in grows."""
+    return (r.mu is not None and r.param.is_matrix and r.structure in (Structure.ALIGNED, Structure.SIGN)
+            and growing(r.geometry.read_fan_in))
+
+
+def _row_overlap(values, members: int, features: int) -> float | str:
+    """`FIRST_STEP_ALIGNMENT`'s nu over the rows of ``values`` (each value's trailing entries ``members`` blocks of
+    ``features`` per row, its leading ones the rows; the largest over the blocks, each its own update), or why there is
+    none: the rows' overlaps less their mean (a mean the rows share acts coherently, LLN), squared and summed, over
+    their own squared norms."""
+    rows = []
+    for x in values:
+        if not x.is_floating_point() or not any(math.prod(x.shape[k:]) == members * features for k in range(x.dim())):
+            return f"an executed input of shape {tuple(x.shape)} has no trailing {members} x {features} entries"
+        rows.append(x.detach().reshape(-1, members, features).double())
+    found = []
+    for x in torch.cat(rows).unbind(1):
+        norms = x.pow(2).sum(dim=1)
+        own, pairs = norms.pow(2).sum(), len(x) * (len(x) - 1)
+        if own == 0:
+            return "no executed row is nonzero"
+        gram = x.T @ x if len(x) > features else x @ x.T        # equal squared Frobenius norms
+        mean = (x.sum(dim=0).pow(2).sum() - norms.sum()) / max(pairs, 1)
+        found.append(((gram.pow(2).sum() - own - pairs * mean ** 2) / own).item())
+    return max(found)
+
+
+def _alignment_overlaps(graph, name: str, inputs: Callable, size: Callable) -> tuple[float, ...] | str:
+    """Per stored copy of class ``name`` (each execution of an untied block parameter, else one), the largest nu over
+    the rows its first update is built from, per block its uses read (`_row_overlap`: the uses reading one block, as a
+    transposed read does not, pooled); or why there is none. ``inputs``: op -> its input's executions; ``size``: dim ->
+    its executed size."""
+    by_block: dict[tuple, list] = {}
+    for op in param_uses(graph, name):
+        primitive = of(op)
+        if not primitive.applies_matrix(op) or len(op.inputs) != 1:
+            return f"its use {op.output.name} is not a single-input matrix use: its rows are not read"
+        try:
+            executed = inputs(op)
+        except (KeyError, UnsupportedMeasurementError) as error:
+            return f"its use {op.output.name}'s input is not recorded: {error}"
+        if further_uses(op) is None:        # a window: its rows are the primitive's (`Primitive.first_step_rows`)
+            executed = [primitive.first_step_rows(op, x, size) for x in executed]
+            if reason := next((rows for rows in executed if isinstance(rows, str)), None):
+                return reason
+            by_block.setdefault((("window",), *executed[0].shape[1:]), []).append(executed)
+            continue
+        roles = list(zip(op.param.shape, primitive.param_roles(op)))
+        contracted = [dim for dim, role in roles if role == "in"]
+        x = op.inputs[0]
+        # members the input does not carry read the same rows; further uses (other dims) are rows
+        members = [dim for dim, role in roles if role == "diag" and dim in x.dims]
+        read = len(contracted) + len(members)
+        if Counter(x.dims[len(x.dims) - read:]) != Counter(contracted + members) \
+                or Counter(x.dims[len(x.dims) - len(contracted):]) != Counter(contracted):
+            return (f"its use {op.output.name} does not contract its input's trailing dims, members before them: its "
+                    "rows are not read")
+        # a block: the stored axes the use contracts (a transposed read contracts the other side)
+        block = tuple(i for i, (_, role) in enumerate(roles) if role == "in")
+        by_block.setdefault((block, math.prod(map(size, members)), math.prod(map(size, contracted))), []).append(
+            executed)
+    if not by_block:
+        return "no use reads it"
+    # each block is its own update: the largest nu over them (overlaps across blocks are not modelled)
+    found = []
+    for (_, members, features), executed in by_block.items():
+        if name in graph.depth_tied or all(len(xs) == 1 for xs in executed):
+            copies = [[x for xs in executed for x in xs]]
+        elif len({len(xs) for xs in executed}) == 1:
+            copies = [list(xs) for xs in zip(*executed)]
+        else:
+            return f"its uses record different executions {[len(xs) for xs in executed]}: its copies are not matched"
+        nus = [_row_overlap(rows, members, features) for rows in copies]
+        if reason := next((nu for nu in nus if isinstance(nu, str)), None):
+            return reason
+        found.append(nus)
+    if len({len(nus) for nus in found}) != 1:
+        return f"its blocks record different copies {[len(nus) for nus in found]}: its copies are not matched"
+    return tuple(map(max, zip(*found)))
+
+
+def _alignment_verdict(nus: tuple[tuple[float, ...], ...], x, level: float,
+                       allowance: float) -> tuple[float | None, str | None]:
+    """`FIRST_STEP_ALIGNMENT` on a class's executed first steps (``nus``: per ratio its seeds' largest nu over its
+    copies, ``x`` the log ratios): the overlaps scale the action by sqrt(1 + nu) over its own terms', and their exponent
+    along the axis (the seeds' slope, `fit`) must lie within ``allowance``. (Its margin, at least 1 where the reading
+    excludes a shift beyond the allowance at ``level``, below 1 where it is beyond (`Check.failure`); None, with why,
+    where the seeds decide neither: the seeds needed, as `Check.seeds_needed`.)"""
+    f = fit(np.array(x), [[1 + nu for nu in found] for found in nus], 2, varying=False)
+    if not (math.isfinite(f.slope) and math.isfinite(f.se)):
+        return None, f"its rows' overlaps give a non-finite slope {f.slope} (se {f.se}): unread"
+    check = Check("overlap", "", 0.0, f.slope, f.se, len(nus[0]), share=f.share)
+    shift, k = abs(f.slope), check.margin(level)
+    if shift + k <= allowance:
+        return allowance / (shift + k) if shift + k else math.inf, None
+    if check.failure(allowance, level) is not None:
+        return allowance / (shift - k), (
+            f"its own change reads `{FIRST_STEP_ALIGNMENT.name}`, refuted on the executed first steps: its rows' "
+            f"overlaps (nu up to {max(map(max, nus)):.2f}) move its action by {f.slope:+.2f} (se {f.se:.3f}) along the "
+            "axis, beyond the allowance")
+    decides = "no seed count decides it"
+    if shift != allowance:
+        try:    # None: k equals the gap, the failure's strict edge
+            needed = check.seeds_needed(abs(shift - allowance), level)
+            decides = f"needs ~{needed} seeds" if needed else f"needs more than {check.seeds} seeds"
+        except ValueError as error:     # a gap too small for any representable count: reported
+            decides = f"{decides}: {error}"
+    return None, (f"its rows' overlaps move its action by {f.slope:+.2f} (se {f.se:.3f}), within {k:.2f} of the "
+                  f"allowance {allowance}: {decides}")
+
+
+def aligned_rows(checks: list, executed: Executed, level: float, allowance: float) -> tuple[list, CheckReading]:
+    """``checks`` with each own row of a class stating `FIRST_STEP_ALIGNMENT` (`Executed.alignment`), not already
+    undetermined, undetermined where its executed first steps refute it at the gate's ``level`` and ``allowance``
+    (`_alignment_verdict`) or do not decide it (a use not read, one seed, too few seeds), naming it; and the reading
+    (a row undetermined already, e.g. crossed, unmeasured with its reason: the premise is not read there, so the reading
+    is not `CheckReading.confirmed` on a model with a crossing)."""
+    closed = {c.name: c.undetermined for c in checks if isinstance(c, Check) and c.quantity == "own" and c.undetermined}
+    margins, failures = {}, {}
+    unmeasured = {name: f"its own row is undetermined already: {why}" for name, why in closed.items()
+                  if name in executed.alignment}
+    for name, nus in executed.alignment.items():
+        if name in closed:
+            continue
+        if isinstance(nus, str):
+            unmeasured[name] = nus
+        elif len(nus[0]) < 2:
+            unmeasured[name] = "one seed gives its overlaps' slope no margin"
+        else:
+            margin, why = _alignment_verdict(nus, executed.x, level, allowance)
+            if margin is None:
+                unmeasured[name] = why
+                continue
+            margins[name] = (margin,)
+            if why:
+                failures[name] = why
+    unread = {name: f"its own change reads `{FIRST_STEP_ALIGNMENT.name}`, undecided on its first steps: {why}"
+              for name, why in unmeasured.items() if name not in closed}
+    out = [replace(c, engine=math.nan, undetermined=failures.get(c.name) or unread[c.name])
+           if isinstance(c, Check) and c.quantity == "own" and c.name not in closed
+           and (c.name in failures or c.name in unread) else c for c in checks]
+    return out, CheckReading(margins, unmeasured, failures=failures)
+
+
+def first_step_alignment(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`assumptions.FIRST_STEP_ALIGNMENT` at the base build: per class stating it (`states_first_step_alignment`), each
+    seed's and stored copy's nu over the rows its first update is built from (`_alignment_overlaps`), margin 1 / nu.
+    Where the overlaps lead (nu >= 1) one build cannot read how they scale along an axis, which `module_conformance`
+    reads (`_alignment_verdict`): partial, not refuted. Its inputs' law decides nu: read where the inputs are declared
+    data (`undeclared`)."""
+    d = model.derivation
+    stating = sorted(name for name, r in d.params.items() if states_first_step_alignment(r))
+    ops = {name: param_uses(d.graph, name) for name in stating}
+    unmeasured = {name: why for name in stating if (why := next(filter(None, map(model.undeclared, ops[name])), None))}
+    nus: dict[str, list[float]] = {name: [] for name in stating}
+    for seed in range(first_seed, first_seed + seeds) if len(unmeasured) < len(stating) else ():
+        found = model.executions([op for name in stating for op in ops[name]], seed)
+
+        def inputs(op):
+            if isinstance(executions := found[op], str):
+                raise UnsupportedMeasurementError(executions)
+            return [xs[0] for xs, _, _ in executions]
+        # the executor's layout ends in each input's dims (`_executed`)
+        sizes = {dim: n for op, executions in found.items() if not isinstance(executions, str)
+                 for xs, _, _ in executions[:1] for dim, n in zip(op.inputs[0].dims, xs[0].shape[-len(op.inputs[0].dims):])}
+        for name in stating:
+            if name in unmeasured:
+                continue
+            reading = _alignment_overlaps(d.graph, name, inputs, sizes.__getitem__)
+            if isinstance(reading, str):
+                unmeasured[name] = reading
+            else:
+                nus[name] += reading
+    partial = {name: (f"its rows' overlaps lead at the base build (nu up to {max(found):.2f}): how they scale along an "
+                      "axis decides it (`module_conformance`)") for name, found in nus.items() if found and max(found) >= 1}
+    return CheckReading({name: tuple(1.0 if nu >= 1 else 1 / nu if nu else math.inf for nu in found)
+                         for name, found in nus.items() if found},
+                        unmeasured, partial)
+
+
+first_step_alignment.checks = CHECKS[first_step_alignment.__name__]
 
 
 # ----- first-step response: the measured counterpart of `step_constants` ---------------------------------------------

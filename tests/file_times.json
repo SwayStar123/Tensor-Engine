@@ -703,6 +703,10 @@
  "tests/test_finite_width_executed.py": {
   "slow": 534.6
  },
+ "tests/test_first_step_alignment.py": {
+  "fast": 6.0,
+  "slow": 91.2
+ },
  "tests/test_first_step_concat_slice.py": {
   "fast": 198.2
  },
@@ -1139,6 +1143,9 @@
  },
  "tests/test_lr_optimum.py": {
   "fast": 0.1
+ },
+ "tests/test_lr_power.py": {
+  "fast": 8.7
  },
  "tests/test_marker_placement.py": {
   "fast": 7.4
@@ -1880,6 +1887,12 @@
  },
  "tests/test_update_reading_bound.py": {
   "fast": 1.8
+ },
+ "tests/test_update_row.py": {
+  "fast": 64.8
+ },
+ "tests/test_use_count_reach.py": {
+  "fast": 22.8
  },
  "tests/test_use_sum_noncancellation.py": {
   "fast": 4.7

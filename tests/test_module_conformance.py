@@ -420,7 +420,7 @@ def test_use_counts_read_an_embeddings_ids_and_a_floored_dim_at_their_built_size
     traced = trace(FlooredLM, example, (32, 64), {"idx": "BT"})
     derivation = derive_for(traced.graph, SOAP)
     rules = parameterize(derivation, SOAP)
-    assert {"emb.weight", "down.weight"} <= set(validate.counted_uses(derivation, SOAP, {}))
+    assert {"emb.weight", "down.weight"} <= set(validate.counted_uses(derivation, SOAP, {}, first=False)[0])
     module_conformance(FlooredLM, example, traced, derivation, rules, SOAP, seeds=1)
     expected = validate._expected_uses
     monkeypatch.setattr(validate, "_expected_uses", lambda counted, ratios: {
@@ -1457,8 +1457,10 @@ def test_module_conformance_measures_a_stack_at_the_model_root_along_depth():
                    objective=READOUT)
     assert traced.stacks == {"": "depth"} and stack_stream("") in traced.graph.tensors
     derivation = derive(traced.graph)
+    # 13 seeds needed: the first-step update and own rows add tests, so each test's share of the level shrinks and its
+    # margin grows; at 12 the input layer's gradient check is underpowered
     checks = module_conformance(RootPreNormStack, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                                ratios={"depth": (2, 4, 8)}, seeds=12)     # 8 leave input-layer checks underpowered
+                                ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(13))
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], MODULE_SIZES) == []
 
@@ -1624,7 +1626,7 @@ def test_every_pass_replays_random_draws_and_the_signal_is_unmeasured_where_they
     traced = trace(partial(DroppedMLP, p=0.5), SDPA_EXAMPLE, (16, 32), {"x": "BTF"}, check=False)
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
-    data, _, unchecked, signal = _module_measure(partial(DroppedMLP, p=0.5), SDPA_EXAMPLE, traced, derivation, rules,
+    data, _, unchecked, signal, _ = _module_measure(partial(DroppedMLP, p=0.5), SDPA_EXAMPLE, traced, derivation, rules,
                                                  ADAM, "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS,
                                                  base_betas=(0.9, 0.99), seeds=2, steps=1, device="cpu",
                                                  stack_sizes={})

@@ -415,6 +415,23 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - an unshrunk single-module candidate: seed 204 (Lion param row);
     - archfuzz seed 10: a block with a dropout and a post-norm layer is refused by the deeper-build graph
       check (output 0.012 off at depth 2; either part alone traces): likely the dropout draws' alignment, unverified.
+  - lr detection (findings 2026-11-25), open: a ±¼ lr error is inside `SMALL_SIZES` (0.25), so it is not seen
+    (0.04–0.21); the `update` row's null spread is near zero for sign-like steps, so a calibrated per-row allowance
+    would see it. Strict xfails owned by the lr-conformance lead (diagnoses and the release Llama proxy's
+    `FIRST_STEP_ALIGNMENT` reading: findings 2026-11-25): AdaMuon own rows; depth push / stack pooled reads;
+    pool-compression pooled_bias; SOAP zoo c_proj / wo update (each scoped to its rows). Routed experts under Muon:
+    first-step rows undetermined (routing-share count unverified from one step, even where the fans bind the rank).
+    Grouped W_block's −0.31 own row is undetermined on an undecided `FIRST_STEP_ALIGNMENT` (~30 seeds needed).
+    Tangent-step update rows are undetermined on `TANGENT_STEP` (its LMO share at a first step's rank-one gradient, ≈ n^-1/4 on the sphere, is not
+    derived).
+    Stiefel retraction stated (`SMALL_POLAR_RETRACTION`): derivable from the polar perturbation bound.
+    `newton_schulz.polar` (Muon's exact polar, float32) runs LAPACK's full SVD, which fails or returns wrong factors on
+    clustered nonzero spectra (MKL single-thread gesdd; the Stiefel retraction's cause); unseen on its rank-1..16 or
+    Gaussian inputs, and the Stiefel Newton-Schulz cannot share its rank cut (zeroing sub-cut directions needs vectors).
+    Refused on the release Llama proxy: Muon (fixed-beta stationary response), SOAP / Shampoo (`tok.weight` lag lift).
+    The fuzz gates judge only their calibrated quantities (`experiments/fuzz/gate.QUANTITIES`); the archfuzz gate
+    (#464) crashes on `validate.Finding` rows and its SOAP / Shampoo refusal count predates #426.
+    `provenance.share_owners` walks plain consumers only, not a stream's accumulated change.
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`

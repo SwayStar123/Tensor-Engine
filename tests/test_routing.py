@@ -59,7 +59,7 @@ from tensor_engine.desiderata import _vanishing_ray
 from tensor_engine.exponents import ONE, Envelope, ray_label
 from tensor_engine.linting import lint
 from tensor_engine.model_zoo.models import topk_moe
-from tensor_engine import onset
+from tensor_engine import onset, validate
 from tensor_engine.onset import DegenerateInit
 from tensor_engine.primitives.linear import POSITIONS
 from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, row_keeping_use,
@@ -81,6 +81,7 @@ from tests import slope_null
 from tests.patching import patch_claim
 from tests.rulecheck_differential_shared import _Context, route_graph
 from tests.cached import cache, copied
+from tests.rank_counts import first_step_crossed
 
 F_ = Fraction
 
@@ -2554,7 +2555,7 @@ def test_granularity_conformance():
     graph = moe_block("sqrt_softplus", shared_act="softplus")
     ratios = (1, 2, 4, 8, 16, 32)
     d, data, checks = _measured(graph, ADAM, "granularity", seeds=12, **{**GRANULARITY, "ratios": ratios})
-    assert set(checks) == expected_quantities(graph)
+    assert set(checks) == expected_quantities(graph, first_step=True)
     rows = [c for key, c in checks.items() if c.quantity in ("forward", "delta") and key not in TWO_GAP]
     assert [str(c) for c in rows if not _holds(c, d, "granularity", ratios, data)] == []
     assert gate([c for c in checks.values() if c.quantity in ("grad", "param")], SMALL_SIZES) == ([], [])
@@ -2624,7 +2625,17 @@ def _product_counts(graph, base: dict, base_lr: float, seeds: int, ratios, monke
     position and member), which makes the terms uncorrelated with mean zero and keeps their sizes."""
     calls = []
     with monkeypatch.context() as patch:
-        _watch_routes(patch, lambda call: calls.append(_route_snapshot(call)))
+        # the measured passes only: the class probes' (`validate._class_changes`) run while ``probing`` is set
+        probing, real = [False], validate._class_changes
+
+        def probed(*args):
+            probing[0] = True
+            try:
+                return real(*args)
+            finally:
+                probing[0] = False
+        patch.setattr(validate, "_class_changes", probed)
+        _watch_routes(patch, lambda call: None if probing[0] else calls.append(_route_snapshot(call)))
         d, _, _, _ = measure(graph, ADAM, "granularity", ratios, base, {}, seeds=seeds, base_lr=base_lr,
                              assumptions=INIT, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"])
     assert len(calls) == 2 * len(ratios) * seeds       # per seed: the passes before and after the step
@@ -3310,7 +3321,12 @@ def test_granularity_conformance_muon():
     graph = moe_block("sqrt_softplus", shared_act="softplus")
     seeds = MUON_GRANULARITY_SEEDS
     d, _, checks = _measured(graph, MUON, "granularity", seeds=seeds, **GRANULARITY)
-    assert set(checks) == expected_quantities(graph)
+    assert set(checks) == expected_quantities(graph, first_step=True)
+    # the displacements and own changes whose first step's crossovers (`step_one_rank`: the routed share of the uses
+    # meets the read fan-in) the ratios cross
+    unread = first_step_crossed(d, MUON, "granularity", GRANULARITY["ratios"])
+    assert {key for key, c in checks.items() if c.undetermined is not None} == unread
+    checks = {key: c for key, c in checks.items() if key not in unread}
     rising = [checks.pop(("delta", name)) for name in ("W_router", "scores")]
     assert gate(_crossover_bounded(checks.values(), d, "granularity"), SMALL_SIZES) == ([], [])
     ray = graph.along({"granularity": Fraction(1)}, axis="granularity")     # capture is read on one ray

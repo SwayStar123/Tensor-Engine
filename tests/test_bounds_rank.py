@@ -10,8 +10,8 @@ from tensor_engine import ADAM, derive_for
 from tensor_engine.assumptions import ExactRank, Stated
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.bounds import LOWER, UPPER, bounds, rank_one_lifts
-from tensor_engine.calculus import (FULL_RANK_GRADIENT, MUON, SHAMPOO2, Chain, Grafted, Identity, Momentum, Orthogonal,
-                                    SecondMoment, Sphere)
+from tensor_engine.calculus import (FULL_RANK_GRADIENT, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Grafted,
+                                    Identity, Momentum, Orthogonal, SecondMoment, Sphere)
 from tensor_engine.exponents import ONE, Mono, mono_min
 from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import mlp
@@ -192,11 +192,11 @@ def test_full_rank_post_moment_needs_no_rank_one_control(path, full_rank_post_mo
         _, _, data, executed = measure(graph, optimizer, "width", (1, 2, 4), base, {}, **options)
         assert executed.first_step is optimizer
         for values in data.values():
-            assert set(values) == expected_quantities(graph)
+            assert set(values) == expected_quantities(graph, first_step=True)
             assert all(np.isfinite(samples).all() for samples in values.values())
     else:
         checks = conformance(graph, optimizer, "width", (1, 2, 4), base, {}, **options)
-        assert measured(checks) == expected_quantities(graph)
+        assert measured(checks) == expected_quantities(graph, first_step=True)
         assert all(np.isfinite(c.measured) for c in checks)
 
 
@@ -500,7 +500,7 @@ def test_measure_validates_the_counts_a_polar_rank_is_read_from(batch):
 
     d = derive_for(_copied(None), AUTO_MUON)
     assert rank_one_lifts(d, "width", AUTO_MUON) == {}
-    assert "W" in counted_uses(d, AUTO_MUON, {})
+    assert "W" in counted_uses(d, AUTO_MUON, {}, first=False)[0]
     base = {name: dim.base_size for name, dim in d.graph.dims.items()}
     run = lambda: measure(d.graph, AUTO_MUON, "width", (1, 2), base, {}, batch=batch, seq=1,  # noqa: E731
                           seeds=1, derivation=d)
@@ -510,6 +510,25 @@ def test_measure_validates_the_counts_a_polar_rank_is_read_from(batch):
         with pytest.raises(ValueError, match=f"W: use-count: executed {batch} outer-product terms per step; the "
                                              "derivation declares 1"):
             run()
+
+
+def test_measure_validates_the_counts_a_first_step_rank_is_read_from():
+    """Default (full-rank) polar Muon reads no count in its rules, but its first step's rank is read off the declared
+    counts (`Optimizer.first_step_reads_counts`): its first-step rows rest on them, so an MLP derived at 8 rows per step
+    and executed at 64 is refused, not compared against the 8-row prediction; below the fans alone (`_rank_caps`)."""
+    from tensor_engine.validate import counted_uses, measure
+
+    base = {"in": 16, "hidden": 16, "out": 16}
+    d = derive_for(at_measurement(mlp(), base, {}, batch=8, seq=1), MUON, init_independent_of=("depth",))
+    assert "W_h1" not in counted_uses(d, MUON, {}, first=False)[0]
+    assert "W_h1" in counted_uses(d, MUON, {}, first=True)[0]
+    with pytest.raises(ValueError, match="use-count: executed 64 outer-product terms per step; the derivation "
+                                         "declares 8"):
+        measure(d.graph, MUON, "width", (1, 2), base, {}, batch=64, seq=1, seeds=1, derivation=d)
+    measure(d.graph, MUON, "width", (1, 2), base, {}, batch=8, seq=1, seeds=1, derivation=d)
+    # declared 32 and executed 64 both reach the fans (16, 32 along width): one rank, so it runs
+    d = derive_for(at_measurement(mlp(), base, {}, batch=32, seq=1), MUON, init_independent_of=("depth",))
+    measure(d.graph, MUON, "width", (1, 2), base, {}, batch=64, seq=1, seeds=1, derivation=d)
 
 
 @pytest.mark.parametrize("batch", [1, 64])
@@ -539,11 +558,62 @@ def test_module_measure_validates_each_parameters_executed_uses(batch):
                                base_betas=(0.9, 0.95), seeds=1, steps=1, device="cpu", stack_sizes={})
 
     if batch == 1:
-        _, executed, _, _ = run()
+        _, executed, *_ = run()
         assert executed.first_step is LIFTED
     else:
         with pytest.raises(ValueError, match=f"use-count: executed {batch} outer-product terms"):
             run()
+
+
+@pytest.mark.parametrize("traced_rows, executed_rows, fails", [(8, 64, True), (32, 64, False)])
+def test_module_measure_validates_the_counts_a_first_step_rank_is_read_from(traced_rows, executed_rows, fails):
+    """The module path verifies default Muon's first-step counts as `measure` does: traced at 8 rows, executed at 64,
+    refused (b.weight's fans reach 32); traced at 32, executed at 64 with every fan at most 32 (widths 8 to 32), one
+    rank, so it runs."""
+    import torch
+    from tensor_engine import parameterize, trace
+    from tensor_engine.validate import _module_measure
+
+    class Net(torch.nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.a, self.b = torch.nn.Linear(8, width, bias=False), torch.nn.Linear(width, width, bias=False)
+            self.out = torch.nn.Linear(width, 4, bias=False)
+
+        def forward(self, x):
+            return self.out(torch.tanh(self.b(torch.tanh(self.a(x)))))
+
+    traced = trace(Net, lambda m: (torch.randn(traced_rows, 8),), (8, 16), {"x": "BF"})
+    d = derive_for(traced.graph, MUON)
+
+    def run():
+        return _module_measure(Net, lambda m: (torch.randn(executed_rows, 8),), traced, d, parameterize(d, MUON), MUON,
+                               "width", (1, 2, 4), base_lr=1e-3, base_eps=1e-8, base_betas=(0.9, 0.95), seeds=1,
+                               steps=1, device="cpu", stack_sizes={})
+
+    if fails:
+        with pytest.raises(ValueError, match=f"use-count: executed {executed_rows} outer-product terms per step; the "
+                                             f"derivation declares {traced_rows}"):
+            run()
+    else:
+        run()
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM, LION, MUON, SHAMPOO, SOAP], ids=lambda o: o.name)
+def test_every_first_step_reading_of_the_counts_is_verified(optimizer):
+    """Each first-step consumer of the declared counts (the step's entry, `step_entry` with ``first``; the update's
+    gain, `validate._first_gain`) reads them only where `counted_uses` verifies them (`first_step_reads_counts`)."""
+    from tensor_engine import validate
+
+    d = derive_for(at_measurement(mlp(), {"in": 16, "hidden": 16, "out": 16}, {}, batch=8, seq=1), optimizer,
+                   init_independent_of=("depth",))
+    counted = validate.counted_uses(d, optimizer, {}, first=True)[0]
+    for name, r in d.params.items():
+        if r.mu is None or not r.param.is_matrix:
+            continue
+        reads = (optimizer.first_step_reads_counts(r.param, r.geometry)
+                 or validate._first_gain(d, name, optimizer, "width") != Mono())
+        assert not reads or name in counted, name
 
 
 def _copied(copies):
@@ -1053,17 +1123,34 @@ def test_a_tied_use_reads_every_layers_distinct_inputs():
 
 def test_a_routed_members_count_is_not_verified_from_one_step():
     """A routed expert's rank rests on its routing share of the step's uses (`param_geometry.use_terms`), which no one
-    executed step reproduces: `counted_uses` refuses rather than compare the step's count with the unshared one."""
+    executed step reproduces: `counted_uses` returns it apart with why, and `measure` refuses."""
     from tensor_engine.errors import UnsupportedMeasurementError
     from tensor_engine.primitives.route import moe_block
-    from tensor_engine.validate import counted_uses
+    from tensor_engine.validate import counted_uses, measure
 
     g = moe_block()
-    d = derive_for(at_measurement(g, {name: dim.base_size or 16 for name, dim in g.dims.items()}, {}, batch=2,
-                                  seq=8), AUTO_MUON)
+    base = {name: dim.base_size or 16 for name, dim in g.dims.items()}
+    d = derive_for(at_measurement(g, base, {}, batch=2, seq=8), AUTO_MUON)
     assert d.params["W_up"].geometry.routed != (None,)
+    counted, unverified, _ = counted_uses(d, AUTO_MUON, {}, first=False)
+    assert "W_up" in unverified and "W_up" not in counted
     with pytest.raises(UnsupportedMeasurementError, match="W_up: use-count: a routed member"):
-        counted_uses(d, AUTO_MUON, {})
+        measure(d.graph, AUTO_MUON, "width", (1, 2), base, {}, batch=2, seq=8, seeds=1, derivation=d)
+
+
+def test_a_routed_members_first_step_count_leaves_its_rows_undetermined():
+    """Default Muon's rules read no count, only its first step's rank does (`counted_uses`' third value): a routed
+    member's first-step rows are unread with why (`Executed.unread`), the measurement runs."""
+    from tensor_engine.primitives.route import moe_block
+    from tensor_engine.validate import counted_uses, measure
+
+    g = moe_block()
+    base = {name: dim.base_size or 16 for name, dim in g.dims.items()}
+    d = derive_for(at_measurement(g, base, {}, batch=2, seq=8), MUON)
+    _, unverified, capped = counted_uses(d, MUON, {}, first=True)
+    assert "W_up" in unverified and "W_up" in capped
+    executed = measure(d.graph, MUON, "width", (1, 2), base, {}, batch=2, seq=8, seeds=1, derivation=d)[3]
+    assert "routing share" in executed.unread["own", "W_up"]
 
 
 def _overlapping_streams():

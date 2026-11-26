@@ -3860,13 +3860,18 @@ def _use_crossovers(d: Derivation, optimizer, geometry) -> dict[str, tuple[State
         if op.param is not None and op.param.trainable:
             reading = readings.get(op.param.name)
             rank = () if reading is None else reading.crossovers_at(op.output.name)
-            floors = _rank_floor_crossovers(d, optimizer, geometry, op)
-            if found := rank + floors + selection_crossovers(op, d.graph):
+            if found := rank + step_crossovers(d, optimizer, geometry, op):
                 own["delta", op.output.name] = _union(own.get(("delta", op.output.name), ()), found)
     for key, found in rests_on(d.graph, own, d.assumptions).items():
         if key[0] in ("forward", "delta"):
             d.crossovers[key] = _union(d.crossovers.get(key, ()), found)
     return {name: reading.stated for name, reading in readings.items()}
+
+
+def step_crossovers(d: Derivation, optimizer, geometry, op: Op) -> tuple[Crossover, ...]:
+    """The crossovers of a parameter use's step beside its rank reading's: its rank floors' (`_rank_floor_crossovers`)
+    and a routed member's selection's (`selection_crossovers`)."""
+    return _rank_floor_crossovers(d, optimizer, geometry, op) + selection_crossovers(op, d.graph)
 
 
 def _rank_floor_crossovers(d: Derivation, optimizer, geometry, op: Op) -> tuple[Crossover, ...]:

@@ -967,29 +967,21 @@ ROUTED_POSITIONS = ("Adam +0.26 above 0: below claims.ROUTED_EFFECTIVE_POSITIONS
                     "the engine's P_eff -> 1 reads; that crossover raises the row and W_router's propagation split "
                     "lowers it (`Derivation.crossover_reach`), so the derivation fixes no side. Muon +0.10 conforms. "
                     "Its cap is a regression tripwire at the held-out size, not a bound")
-MEMBER_CHANGE = ("a hypothesis, not separated by a measurement: under a rank-reading step (`FLAT_SPECTRUM`: Muon) a "
-                 "member's gradient has rank at most the positions routed to it, B T k / N, which falls with N below "
-                 "its fans (32 to 4 of 32 here), so its change at the positions not routed to it, a share 1 - k / N, "
-                 "shrinks with the rank (-0.25 to -0.31); Adam's (-0.18, the share's mixing alone, stated: balanced "
-                 "exposure) is within the allowance. Its cap is a regression tripwire at the held-out size, not a "
-                 "bound")
 ROUTER_RANK = ("Muon at 32 positions per step measured +0.26 to +0.28 against the former all-row router reading. "
                "The selected-row bound (`polar router rows`) multiplies the gain by sqrt(N / k). The cap is a tripwire "
                "at the held-out size")
 # the caps of the measured deviations above (`validate.Deviation`: tripwires): each size at held-out seeds (1000+),
 # and at the gate's, rounded up to a tenth
-ROUTED_POSITIONS_CAP, MEMBER_CHANGE_CAP, ROUTER_RANK_CAP = 0.3, 0.4, 0.3
+ROUTED_POSITIONS_CAP, ROUTER_RANK_CAP = 0.3, 0.3
 
 
 def moe_deviations(graph, kwargs: dict):
     """The deviations of `Route`'s case (`validate.Deviation`) on its ``graph`` at its settings ``kwargs``."""
-    from ..calculus import ADAM, FLAT_SPECTRUM
+    from ..calculus import ADAM
     from ..validate import Deviation
     from .depth_read import final_gain_mean
     return (Deviation("delta", "routed", "lower", ROUTED_POSITIONS, axis="experts", cap=ROUTED_POSITIONS_CAP),
-            final_gain_mean(graph, ADAM, kwargs),
-            *(Deviation("delta", name, "upper", MEMBER_CHANGE, axis="experts", rests_on=FLAT_SPECTRUM,
-                        cap=MEMBER_CHANGE_CAP) for name in ("W_down", "glu")))
+            final_gain_mean(graph, ADAM, kwargs))
 
 
 def moe_block(router: str = "sigmoid", shared_act: str | None = "silu", normalize: bool = True,
