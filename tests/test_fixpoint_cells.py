@@ -1,7 +1,7 @@
 """`fixpoint._Cells`, `_least_candidate` and `_by_cells` against their direct definitions on random arrangements: the
 LP-saving split (witness points, points past a hyperplane, reused empty certificates) finds the same cells, in the same
 order, as one exact LP per sign of every key; each cell's least candidate is the per-cell rule's; the first jump is the
-double loop's; stopping at the first +oo cell changes no outcome."""
+double loop's; stopping at the first +oo cell, or at a jump met on an edge, changes no outcome."""
 import random
 from fractions import Fraction
 
@@ -142,12 +142,16 @@ def _outcome(run):
     return found, exponents._steps() - taken
 
 
-def test_stopping_at_the_cell_that_decides_changes_nothing(monkeypatch):
+@pytest.mark.parametrize("edges", [True, False], ids=["edges", "cells only"])
+def test_stopping_at_the_cell_that_decides_changes_nothing(edges, monkeypatch):
     """x = max over groups of min over pieces c + a x, with or without another variable y as a parameter: the outcome
     (solution or refusal with its text, and the search steps charged) is the one every cell gives (master's rule, the
-    jump exit off, values by the per-cell rule): with y, a +oo cell runs the check at y = 0, then refuses, and a jump
+    jump exits off, values by the per-cell rule): with y, a +oo cell runs the check at y = 0, then refuses, and a jump
     refuses when no cell is +oo (every group with a piece of slope below 1 or slope 1 and constant 0); without, the
-    first +oo cell diverges. Some draws stop at a +oo cell, some at a jump."""
+    first +oo cell diverges. Some draws stop at a +oo cell; with a jump, the others stop at one met on the simplex's
+    edges before any cell is found (`_Cells.jumps_on_edges`), or with that off, at one met among the cells."""
+    if not edges:
+        monkeypatch.setattr(_Cells, "jumps_on_edges", lambda self, value: False)
     stops = set()
     for seed in range(60):
         rng = random.Random(seed)
@@ -167,7 +171,10 @@ def test_stopping_at_the_cell_that_decides_changes_nothing(monkeypatch):
         values = [_per_cell(cells, sign, candidates, split) for sign in cells.signs]
         if all(any(a < 1 or (a == 1 and c == Mono()) for a, c in g) for g in split):
             assert None not in values
-        if read_early < len(cells.signs):
+        if read_early == 0:
+            stops.add("edge")
+            assert cells.jump(values) is not None and None not in values
+        elif read_early < len(cells.signs):
             stops.add("+oo" if None in values[:read_early] else "jump")
         parameter = "y" in cells.axes
         if parameter and (None in values or cells.jump(values)):     # master reads the equation at y = 0
@@ -184,5 +191,6 @@ def test_stopping_at_the_cell_that_decides_changes_nothing(monkeypatch):
             assert early[0][0] == "Diverges" and ray_label(cells.ray(values.index(None))) in early[0][1]
         with monkeypatch.context() as full:
             full.setattr(_Cells, "jumps_at", lambda self, values: False)
+            full.setattr(_Cells, "jumps_on_edges", lambda self, value: False)
             assert early == _outcome(lambda: fixpoint._by_cells("x", scale, frozenset({"x", "y"}), []))
-    assert stops == {"+oo", "jump"}
+    assert stops == {"+oo", "edge" if edges else "jump"}
