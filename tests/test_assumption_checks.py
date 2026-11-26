@@ -986,8 +986,38 @@ def test_correlations_of_zero_coordinates_are_not_read():
     tests, partial = premise_checks._correlation_tests({("zero", 0): [zero, zero], ("one", 0): [one, one]}, unmeasured)
     assert set(unmeasured) == {"zero"} and "no correlation is read" in unmeasured["zero"]
     assert {(*key[:2], *key[3:]) for key in tests} == {("one", 0, 0, 1)}
-    assert partial == {"one": "4 of 12 coordinates are zero over a block's sampled rows: their correlations are not "
-                              "read"}
+    assert partial == {"one": "8 of 12 pair readings (a seed's block) have a coordinate zero over its sampled rows: "
+                              "not read, each pair tested on the seeds reading it"}
+
+
+def test_a_pair_zero_at_one_seed_is_tested_on_the_seeds_reading_it():
+    """Correlation +1 at 31 seeds, the second coordinate zero at the 32nd: the pair is refuted on the 31, the unread
+    reading reported."""
+    x = torch.randn(32, 1, 5, 1, dtype=torch.float64).expand(32, 1, 5, 2).clone()
+    x[-1, ..., 1] = 0
+    found = [premise_checks._correlations(seed) for seed in x]
+    unmeasured = {}
+    tests, partial = premise_checks._correlation_tests({("pair", 0): found}, unmeasured)
+    ((key, test),) = tests.items()
+    assert key[3:] == (0, 1) and test.units == 31 and test.p_value(ERROR_RATE) < ERROR_RATE and not unmeasured
+    assert partial == {"pair": "1 of 32 pair readings (a seed's block) have a coordinate zero over its sampled rows: "
+                               "not read, each pair tested on the seeds reading it"}
+
+
+def test_the_seed_search_ends_where_no_count_rejects_and_finds_the_least_one_that_does():
+    """Seeds at an upper bound of 0 never bet: inconclusive, named, without searching; a small positive bound needs
+    many seeds, bisected to the least whose p (the betting p of that many seeds at the bound) is below the level."""
+    level = ERROR_RATE
+    never = premise_checks.mean_test([0.0] * 4, [(-1.0, 0.0)] * 4, [0.5] * 4, 1)
+    assert premise_checks._underpowered(never, 0.0, level).endswith("no seed count reaches the level")
+    small = premise_checks.mean_test([1e-3] * 4, [(-1.0, 1e-3)] * 4, [0.5] * 4, 2)
+    need = premise_checks._seeds_needed(small, level)
+
+    def betting(n):
+        return premise_checks.mean_test([1e-3] * n, [(-1.0, 1e-3)] * n, [0.5] * n, 2).p_value(level)
+    assert premise_checks._least_p(small, need) == pytest.approx(betting(need), rel=1e-9)
+    assert betting(need) < level <= betting(need - 1)
+    assert premise_checks._underpowered(small, 0.0, level).endswith(f"4 seeds reach p 1 at best, {need} would")
 
 
 def _flip_graph():

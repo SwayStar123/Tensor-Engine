@@ -2192,21 +2192,45 @@ def _tested(tests: Mapping) -> tuple[dict, dict]:
     return margins, inconclusive
 
 
+def low_power(power: float, level: float) -> str:
+    """Why a non-rejection at ``power`` below `POWER` is inconclusive."""
+    return (f"not rejected at power {power:.2f} below {POWER} against its alternative (x{ALTERNATIVE}) at the level "
+            f"{level:.3g}")
+
+
 def _underpowered(test, power: float, level: float) -> str:
     """Why ``test``'s non-rejection is inconclusive; for a `MeanTest` whose seeds cannot reach ``level`` (each at its
-    upper bound), the seeds that would."""
-    why = (f"not rejected at power {power:.2f} below {POWER} against its alternative (x{ALTERNATIVE}) at the level "
-           f"{level:.3g}")
-    if not isinstance(test, MeanTest) or (least := _least_p(test, test.units, level)) < level:
+    upper bound), the seeds that would, or that none would."""
+    why = low_power(power, level)
+    if not isinstance(test, MeanTest) or (least := _least_p(test, test.units)) < level:
         return why
-    need = next(n for n in itertools.count(test.units + 1) if _least_p(test, n, level) < level)
+    if (need := _seeds_needed(test, level)) is None:
+        return f"{why}; its bounds {test.bounds[0]} allow no bet that grows: no seed count reaches the level"
     return f"{why}; {test.units} seeds reach p {least:.2g} at best, {need} would"
 
 
-def _least_p(test, seeds: int, level: float) -> float:
-    """``test``'s p over ``seeds`` seeds each at its first seed's upper bound: the least it reaches."""
-    bounds = test.bounds[0]
-    return MeanTest((bounds[1],) * seeds, (bounds,) * seeds, (0.0,) * seeds, test.sides).p_value(level)
+def _least_p(test, seeds: int) -> float:
+    """``test``'s p over ``seeds`` seeds each at its first seed's upper bound: the least it reaches (`_betting_p` in
+    closed form)."""
+    lower, upper = test.bounds[0]
+    stakes = _stake(np.array((lower, upper)[:test.sides], dtype=np.float64))
+    with np.errstate(divide="ignore", over="ignore"):
+        capital = np.mean([np.exp(seeds * np.log1p(share * upper * stakes)) for share in STAKES], axis=0)
+    return float(min(1.0, test.sides / capital.max()))
+
+
+def _seeds_needed(test, level: float) -> int | None:
+    """The fewest seeds at which `_least_p` is below ``level`` (bisected: it falls with the seeds), more than
+    ``test``'s own; None where the bounds allow no growing bet (not lower < 0 < upper). Finite otherwise: the full
+    stake's capital alone, (1 + upper / -lower)^n / 2, passes sides / level by ``most``."""
+    lower, upper = test.bounds[0]
+    if not lower < 0 < upper:
+        return None
+    low, most = test.units, math.floor(math.log(2 * test.sides / level) / math.log1p(upper / -lower)) + 1
+    while most - low > 1:
+        mid = (low + most) // 2
+        low, most = (low, mid) if _least_p(test, mid) < level else (mid, most)
+    return most
 
 
 def _shown(tests: Mapping, what: str) -> tuple[dict, dict, dict]:
@@ -2650,11 +2674,12 @@ def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = ME
                 unmeasured.setdefault(name, reading)
             else:
                 grams[name].append(reading)
-    for name in params:
-        if grams[name] and all(len(g) == 1 for found in grams[name] for g in found):
-            unmeasured.setdefault(name, "one use per example: the base build sums none")
+    single = {name for name, found in grams.items() if found and all(len(g) == 1 for seed in found for g in seed)}
+    for name in single:
+        unmeasured.setdefault(name, "one use per example: the base build sums none")
     tests = {name: mean_test([coherence(seed) for seed in found], [coherence_bounds(seed) for seed in found],
-                             [ALTERNATIVE - 1] * len(found), 1) for name, found in grams.items() if found}
+                             [ALTERNATIVE - 1] * len(found), 1) for name, found in grams.items()
+             if found and name not in single}
     margins, partial, inconclusive = _shown(tests, "alignment")
     return CheckReading(USE_SUM_NONCANCELLATION.check, premises, margins, unmeasured, partial,
                         inconclusive=inconclusive, reads={name: test.units for name, test in tests.items()})
@@ -2683,26 +2708,33 @@ def _correlations(x: torch.Tensor) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _unread_pairs(live: np.ndarray) -> tuple[str, bool] | None:
-    """Why some correlations ``live`` (per execution and block, which coordinates are nonzero over the sampled rows)
+    """Why some correlations ``live`` (per seed and block, which of K coordinates are nonzero over the sampled rows)
     marks are not read, and whether none is (no block holds two nonzero coordinates); None: all are."""
     if live.all():
         return None
     if not (live.sum(-1) >= 2).any():
         return "no block holds two coordinates nonzero over the sampled rows: no correlation is read", True
-    return (f"{int((~live).sum())} of {live.size} coordinates are zero over a block's sampled rows: their "
-            "correlations are not read"), False
+    k, m = live.shape[-1], live.sum(-1)
+    unread, total = int((k * (k - 1) - m * (m - 1)).sum()) // 2, k * (k - 1) // 2 * m.size
+    return (f"{unread} of {total} pair readings (a seed's block) have a coordinate zero over its sampled rows: not "
+            "read, each pair tested on the seeds reading it"), False
 
 
 def pair_tests(correlations, live) -> dict:
-    """Per coordinate pair (i < j) of K nonzero over every seed's blocks (``live``, per seed, block and coordinate),
-    the `mean_test` of its per-seed correlation (``correlations`` (seeds, blocks, K, K): its blocks' mean, within
-    [-1, 1]) against a mean of 0, two-sided, the seed the unit (its blocks share its init); alternative: a correlation
+    """Per coordinate pair (i < j) of K, the `mean_test` of its per-seed correlation (``correlations`` (seeds, blocks,
+    K, K): its mean over the seed's blocks where both are nonzero (``live``, per seed, block and coordinate), within
+    [-1, 1]) against a mean of 0, two-sided, over the seeds reading it (one reading none leaves what the others refute
+    standing; `_unread_pairs` reports it), the seed the unit (its blocks share its init); alternative: a correlation
     `ALTERNATIVE` - 1, the pair's sum's second moment times ALTERNATIVE. The premise zeroes the cross moment, not the
     correlation's mean: exact where the numerator's sign is independent of the norms (stated with the premise)."""
-    c, read = np.asarray(correlations, dtype=np.float64), np.asarray(live).all((0, 1))
-    per_seed, seeds = c.mean(1), c.shape[0]
-    return {(i, j): mean_test(per_seed[:, i, j], [COSINE] * seeds, [ALTERNATIVE - 1] * seeds, 2)
-            for i, j in itertools.combinations(range(c.shape[-1]), 2) if read[i] and read[j]}
+    c, live = np.asarray(correlations, dtype=np.float64), np.asarray(live)
+    tests = {}
+    for i, j in itertools.combinations(range(c.shape[-1]), 2):
+        both = live[..., i] & live[..., j]
+        if (read := both.any(1)).any():
+            per_seed = (c[..., i, j] * both).sum(1)[read] / both.sum(1)[read]
+            tests[i, j] = mean_test(per_seed, [COSINE] * per_seed.size, [ALTERNATIVE - 1] * per_seed.size, 2)
+    return tests
 
 
 def row_flip(reader, slot: int, dims: Sequence[Dim], module: bool) -> str | None:

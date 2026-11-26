@@ -118,17 +118,18 @@ class Net(nn.Module):
         return y if self.logits else y.sum(-1)
 
 
-def _module(positions: str, layout: str = "BTF", fixed: bool = False, logits: bool = False) -> UserModule:
+def _module(positions: str, layout: str = "BTF", fixed: bool = False, logits: bool = False,
+            per: int = 1) -> UserModule:
     """``positions``: "repeated" (one input at every position: aligned), "alternating" (it times (-1)^t: the loss's
     constant output gradient makes each position's contribution cancel its neighbour's) or "independent". ``fixed``:
-    the same examples at every seed (a fixed tracing tensor)."""
+    the same examples at every seed (a fixed tracing tensor). ``per``: the module's seq per position executed."""
     def build(width, seq):
         return Net(width, seq, logits)
 
     def example(model):
         generator = torch.Generator().manual_seed(0) if fixed else None
-        x = torch.randn(8, 1 if positions != "independent" else model.seq, 16, generator=generator)
-        x = x.expand(8, model.seq, 16)
+        x = torch.randn(8, 1 if positions != "independent" else model.seq // per, 16, generator=generator)
+        x = x.expand(8, model.seq // per, 16)
         if positions == "alternating":
             x = x * torch.tensor([(-1.0) ** t for t in range(model.seq)]).view(1, -1, 1)
         return ((x.transpose(0, 1) if layout == "TBF" else x).contiguous(),)
@@ -197,3 +198,11 @@ def test_a_projected_use_counted_once_per_example_states_no_growing_sum():
     (op,) = projected.ops
     assert op.attrs["uses"] == Mono.of(t=1) and sequence_uses(op) == Mono()
     assert not any(_grows_per_example(count) for count in _use_counts(op, projected))
+
+
+def test_one_position_per_example_at_the_base_build_is_unmeasured_and_never_searched():
+    """seq 8 executes one position per example (its use count still grows along seq): no sum to read, so no test
+    enters `_underpowered`'s seed search (whose bound 0 once looped forever)."""
+    found = use_sum_noncancellation(_module("independent", per=8))
+    assert not found.margins and not found.inconclusive and not found.partial
+    assert dict(found.unmeasured) == dict.fromkeys(PARAMS, "one use per example: the base build sums none")
