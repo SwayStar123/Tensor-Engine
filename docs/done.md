@@ -2177,6 +2177,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Multi-use slices (2026-11-25).** A parameter read through disjoint row slices of several uses
   (nn.MultiheadAttention's in_proj) is split into a one-use fused projection; a slice whose parameter is used elsewhere
   refuses.
+- **Row-held embeddings in the κ run (2026-11-25).** `LimitModel(rows=)` holds a parameter only row lookups read on the rows a run reads: blocked draw of the same stream, every slice's peaks and liveness kept, so merges decide as dense; maps needing unheld rows refuse. The arm (d) export's tok.weight run fell from ~160 GiB (dense 12.3 GiB table, ~13 alive) to a 12.8 GiB peak at V = 64 (the export still exceeds 14 GiB: todo); held runs agree with dense to the bit or refuse (tests; real model at V = 1).
 - **Lint v2, part A (2026-11-25).** `lint` adds `finite_width` (`scale=`: sign reads whose base or target may lie before
   their coherence crossover), `one_sided` (coefficients read from a gradient only bounded above), `rank_saturation`
   (`limit=`: a TP limit run's full Gaussian bases, with the `virtual` that clears them), `redundant` (entries dead only by

@@ -49,6 +49,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - d-init as registered does not run on Llama → DeepSeek; deep models lose per-layer matching; PROTOCOL arm (d) /
     d-init edit confirmed for now (re-registers once exact κ lands).
   - The demo arm (d) needs a per-group lr field in the runner.
+  - The arm (d) export at V = 64 exceeds 14 GiB in the GDN target's κ init forward: each recorded short conv holds
+    ~1.3–1.7 GiB (~1 GiB already at V = 16; suspected: `Tape._sliced`'s split caches, held to the backward).
   - Read at the mean, stated: a stream sum's row law (the final norm gain's κ 0.41 of measured)
     (`NORM_STATISTIC_AT_MEAN`); `grouped_block` rms over-read.
   - Closed form only: sigmoid -> LayerNorm (eps 3 or .3) -> readout predicts the readout 2.7x (Adam) / 7x (SGD)
