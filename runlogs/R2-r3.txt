@@ -1,0 +1,21 @@
+038e4b1da78ee4cc2592be1de17348abac343838
+Thu Nov 26 15:14:00 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [1 item]
+
+.                                                                        [100%]
+lean skips: 0
+============================= slowest 10 durations =============================
+289.87s call     tests/test_release_stage1_width.py::test_coord_compares_a_quantity_whose_violations_hold_along_width
+0.05s setup    tests/test_release_stage1_width.py::test_coord_compares_a_quantity_whose_violations_hold_along_width
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+======================== 1 passed in 311.83s (0:05:11) =========================
+EXIT=0
+Thu Nov 26 15:19:43 UTC 2026
