@@ -10,7 +10,7 @@ module-form `h.*.c_out.bias` / `c_proj.bias` init_std moves from L^-1 to L^-1/2 
 attained restores L^-1: master's value rested on that row's non-lazy reading. The manual-norms rewrite of the same
 model already derived L^-1/2 on master (metamorphic finding c, now closed), so the two forms agree. No derivation-grid
 shard has this structure (goldens unchanged); the CompleteP reference for branch biases is not yet checked against
-`docs/papers/`.
+the paper notes.
 
 ## 2026-11-25 — The solver read upper-bound claims as attained
 

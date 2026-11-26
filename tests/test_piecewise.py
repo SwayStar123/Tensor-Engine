@@ -16,7 +16,6 @@ from tensor_engine.exponents import (ONE, Affine, Envelope, Var, _groups, _posit
                                         mono_min, witness)
 from tensor_engine.bound_types import lower
 from tensor_engine.bounds import LOWER, UPPER, bounds
-from tensor_engine.claims import positivity
 from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.graph import along_scale
 from tensor_engine.model_zoo.models import (dropout_stack, hourglass, mlp_with_positions, readout_into_stack,
