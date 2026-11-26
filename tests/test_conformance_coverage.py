@@ -23,6 +23,7 @@ from tensor_engine.validate import (DEPARTURE, ERROR_RATE, SIGNAL_FLOOR, SMALL_S
                                     module_conformance, n_tests, own_bounded, own_change, param_uses)
 from tensor_engine.validate import measured as quantities
 from tensor_engine.verification import Level, Outcome, conformed, summary
+from tests import bands
 from tests.known_misses import listed
 
 # finite-size allowance of these tiny stacks (2 .. 8 blocks of width 32): as tests/test_module_conformance.py's
@@ -447,10 +448,9 @@ def test_the_power_is_the_gates_simulated_rejection_rate_and_its_null_holds_the_
     level, runs = 0.01, 20000
     beyond = sum(c.failure(SMALL_SIZES, level) is not None for c in _runs(SMALL_SIZES + DEPARTURE, se, seeds)) / runs
     null = sum(c.failure(SMALL_SIZES, level) is not None for c in _runs(SMALL_SIZES, se, seeds)) / runs
-    predicted = Check("forward", "x", 0.0, 0.0, se, seeds).power(DEPARTURE, level)
-    noise = 3 * (predicted * (1 - predicted) / runs) ** 0.5 + 0.01      # plus the plug-in se's own spread
-    assert abs(beyond - predicted) < noise and null < level / 2 + 3 * (level / 2 / runs) ** 0.5, (beyond, predicted,
-                                                                                                 null)
+    predicted = Check("forward", "x", 0.0, 0.0, se, seeds).power(DEPARTURE, level)     # exact: the gate's noncentral t
+    assert abs(beyond - predicted) < bands.proportion(runs, predicted, 2), (beyond, predicted)
+    assert null < level / 2 + bands.proportion(runs, level / 2, 2), null
 
 
 def test_a_pooled_checks_power_uses_its_effective_seeds():

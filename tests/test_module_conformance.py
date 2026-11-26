@@ -10,6 +10,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from tests import bands
 from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
 from tensor_engine.assumptions import GROWING_CLASS_PROBE, MODULE_LOSS_PROBE
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
@@ -32,7 +33,6 @@ from tensor_engine.primitives.keymask import keymask, objective
 MODULE_SIZES = 0.4
 # Seeds giving every check of these runs k se within MODULE_SIZES (`validate.off`'s power rule).
 MODULE_SEEDS = 10
-Z = 5    # standard errors a sampled moment may sit from its law's value (two-sided 6e-7)
 
 
 class BiaslessMLP(nn.Module):
@@ -1028,8 +1028,9 @@ def test_the_module_loss_cotangent_is_the_derivation_seed(roles, shape):
     torch.manual_seed(4)
     reseeded = _cotangent(shape, roles, 0)
     assert torch.allclose(first.sum(-1), torch.zeros_like(first[..., 0]), atol=1e-12)
-    centred = 7 / 8            # (C - 1) / C at C = 8, over N (C - 1) / C free entries: standard error sqrt(2 / that)
-    assert abs(first.var().item() - centred) <= Z * centred * math.sqrt(2 / (first.numel() * centred))
+    free = first.numel() // 8 * 7      # a centred row of C = 8 unit Gaussians: its sum of squares is chi^2 with C - 1 df
+    lo, hi = bands.variance_ratio(free + 1)
+    assert lo <= first.pow(2).sum().item() / free <= hi
     assert torch.equal(first, again)
     assert not torch.equal(first, other) and not torch.equal(first, reseeded)
 
@@ -1037,13 +1038,12 @@ def test_the_module_loss_cotangent_is_the_derivation_seed(roles, shape):
 @pytest.mark.parametrize("seed", [4, 5])
 def test_two_returned_values_read_unrelated_cotangents(seed):
     """Values 0 and 1 of a seed (keys one bit apart at an even seed) share no entries, not even with the first index's
-    low bit flipped: each correlation is a unit Gaussian's over sqrt(n) (once, a permuted copy at correlation 1)."""
+    low bit flipped: each correlation is an independent pair's (once, a permuted copy at correlation 1)."""
     torch.manual_seed(seed)
     first, second = (_cotangent((4096, 8), ("batch", "pos"), index) for index in (0, 1))
-    flipped = first[torch.arange(4096) ^ 1]
-    n = first.numel()
-    for other in (first, flipped):
-        assert abs(torch.corrcoef(torch.stack((other.flatten(), second.flatten())))[0, 1].item()) <= Z / math.sqrt(n)
+    lo, hi = bands.correlation(first.numel(), tests=2)
+    for other in (first, first[torch.arange(4096) ^ 1]):
+        assert lo <= torch.corrcoef(torch.stack((other.flatten(), second.flatten())))[0, 1].item() <= hi
 
 
 def test_the_module_loss_cotangent_reads_one_value_per_entry_at_every_size():
@@ -1056,9 +1056,10 @@ def test_the_module_loss_cotangent_reads_one_value_per_entry_at_every_size():
         shape = [64, 48, 32, 5]
         shape[axis] //= 2 if axis < 3 else 5
         assert torch.equal(_cotangent(tuple(shape), roles, 2), large[tuple(slice(0, n) for n in shape)])
-    n = large.numel()          # standard errors of a unit Gaussian's sample moments: 1, sqrt(2), sqrt(96) over sqrt(n)
-    assert abs(large.mean().item()) <= Z / math.sqrt(n) and abs(large.var().item() - 1) <= Z * math.sqrt(2 / n)
-    assert abs((large ** 4).mean().item() - 3) <= Z * math.sqrt(96 / n)
+    n, draws = large.numel(), large.flatten().numpy()
+    lo, hi = bands.variance_ratio(n, tests=3)
+    assert abs(draws.mean()) <= bands.mean(draws, tests=3) and lo <= large.var().item() <= hi
+    assert abs((large ** 4).mean().item() / 3 - 1) <= bands.moment_rel(n, 4, tests=3)
 
 
 class ChannelShift(nn.Module):
@@ -1514,7 +1515,7 @@ def _prenorm_case():
 def test_module_conformance_measures_a_pre_norm_stack_along_depth_from_two_blocks():
     traced, derivation, rules = _prenorm_case()
     checks = module_conformance(PreNormStack, PRENORM_EXAMPLE, traced, derivation, rules, ADAM,
-                                ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(9))    # the norm gain's pooled rows
+                                ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(13))   # the norm gain's pooled rows
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], MODULE_SIZES) == []
 
@@ -1544,7 +1545,7 @@ def test_module_conformance_measures_a_stack_at_the_model_root_along_depth():
     assert traced.stacks == {"": "depth"} and stack_stream("") in traced.graph.tensors
     derivation = derive(traced.graph)
     checks = module_conformance(RootPreNormStack, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                                ratios={"depth": (2, 4, 8)}, seeds=12)     # 8 leave input-layer checks underpowered
+                                ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(23))  # the norm gains' rows
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], MODULE_SIZES) == []
 
