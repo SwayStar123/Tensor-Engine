@@ -1,5 +1,4 @@
-"""Plants of the floored divisors' checks: their statements, the init certificate, the run's epsilon, the branch guards
-and the row checks, on the models their own tests (`tests.test_norm_eps_dominance`) refute."""
+"""Plants of the floored divisors' checks, on the models their own tests (`tests.test_norm_eps_dominance`) refute."""
 from __future__ import annotations
 
 from functools import cache
@@ -11,6 +10,7 @@ from tensor_engine.assumptions import floor_attained
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
+from tensor_engine.measurable import EVERY, rows
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import STEP_FIELDS, require_branch, require_factor_branch
 from tensor_engine.primitives.base import floor_certificate, other_eps
@@ -18,19 +18,14 @@ from tensor_engine.validate import ShippedModel, floor_branch, upstream_floor_ro
 from tests import test_norm_eps_dominance as eps
 from tests.plants import Plant, guards
 
-LEVEL = "a row-floor level (every row, a share of rows, or none derived), a label; `primitives.base:floor_certificate` "\
-        "decides from it"
 NOT_CHECKS = {
-    "tensor_engine.measurable:weakest": LEVEL,
-    "tensor_engine.measurable:jointly": LEVEL,
-    "tensor_engine.measurable:Rows.of": LEVEL,
-    "tensor_engine.measurable:Rows.kept": LEVEL,
-    "tensor_engine.measurable:Rows.fresh": LEVEL,
-    "tensor_engine.measurable:Rows.summed": LEVEL,
-    "tensor_engine.primitives.base:InitRows.init_rows": "unplantable: the default refuses unconditionally (a primitive "
-                                                        "without a row rule, NotImplementedError), so no clean case "
-                                                        "returns",
+    "tensor_engine.measurable:weakest": "the weakest of row-floor level labels",
+    "tensor_engine.measurable:jointly": "the joint level of row-floor level labels",
+    "tensor_engine.primitives.base:InitRows.init_rows": "unplantable, found by its annotation only: the default always "
+                                                        "raises NotImplementedError (a primitive without a row rule), "
+                                                        "so no clean case returns",
 }
+NONE = {"fired": lambda level: level is None, "silent": lambda level: level is not None}   # None: no floor derived
 
 
 def _op(d, name: str):
@@ -42,6 +37,39 @@ def _certified():
     """A norm of a fresh linear output: every output row is certified at init."""
     d = derive_for(eps._scaled_mlp(ONE, 1.0), ADAM)
     return _op(d, "norm"), d
+
+
+@cache
+def _sums():
+    """h = W_in x, b = W_mid h; a fresh sum h + b, an echo sum h + (copy of h), and a norm of the raw input."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
+    x = g.input("x", d_in)
+    h = g.linear(x, n, "W_in")
+    s, c = g.add(h, g.linear(h, n, "W_mid"), "fresh_sum"), g.add(h, g.scale(h, ONE, "copy"), "echo_sum")
+    g.loss(g.linear(g.add(g.norm(s, "fresh_norm", eps=1e-6), g.norm(c, "echo_norm", eps=1e-6)), d_out, "W_out"),
+           CROSS_ENTROPY)
+    g.loss(g.linear(g.norm(x, "raw_norm", eps=1e-6), d_out, "W_raw"), CROSS_ENTROPY)
+    return derive_for(g, ADAM)
+
+
+def _rows(method: str, *names, level=EVERY):
+    """``method`` of `measurable.Rows` on `_sums` at rows over the hidden dim: names are tensors, a pair a summed term."""
+    d = _sums()
+    found, t = rows(d), d.graph.tensors
+    over = (d.graph.dims["hidden"],)
+    if method == "of":
+        return found.of(t[names[0]], over)
+    if method == "kept":
+        return found.kept(t[names[0]], over, level, [])
+    if method == "fresh":
+        return found.fresh(t[names[0]], [t[name] for name in names[1:]], over)
+    return found.summed([(t[name], d.forward[name]) for name in names], over)
+
+
+def _certificate(name: str, side: str = "output"):
+    d = _sums()
+    return floor_certificate(_op(d, name), d, side)
 
 
 @cache
@@ -92,9 +120,20 @@ def _branch(factor: float = 1.0):
 
 PLANTS = {
     "tensor_engine.assumptions:floor_attained": guards(floor_attained, ("output", "n"), [("bogus", "n")]),
-    "tensor_engine.primitives.base:floor_certificate": Plant(
-        lambda: floor_certificate(*_certified(), "gradient"), lambda: floor_certificate(*_certified(), "output"),
-        fired=lambda why: why is None, silent=lambda why: why is not None),
+    "tensor_engine.primitives.base:floor_certificate": (
+        Plant(lambda: floor_certificate(*_certified(), "gradient"), lambda: floor_certificate(*_certified(), "output"),
+              **NONE),
+        Plant(lambda: _certificate("echo_norm"), lambda: _certificate("fresh_norm"), **NONE),
+        Plant(lambda: _certificate("raw_norm"), lambda: _certificate("fresh_norm"), **NONE)),
+    "tensor_engine.measurable:Rows.of": (Plant(lambda: _rows("of", "x"), lambda: _rows("of", "fresh_sum"), **NONE),
+                                         Plant(lambda: _rows("of", "echo_sum"), lambda: _rows("of", "fresh_sum"),
+                                               **NONE)),
+    "tensor_engine.measurable:Rows.kept": Plant(lambda: _rows("kept", "fresh_sum", level=None),
+                                                lambda: _rows("kept", "fresh_sum"), **NONE),
+    "tensor_engine.measurable:Rows.fresh": Plant(lambda: _rows("fresh", "W_in", "W_mid"),
+                                                 lambda: _rows("fresh", "W_mid", "W_in"), **NONE),
+    "tensor_engine.measurable:Rows.summed": Plant(lambda: _rows("summed", "W_in", "copy"),
+                                                  lambda: _rows("summed", "W_in", "W_mid"), **NONE),
     "tensor_engine.primitives.base:other_eps": Plant(lambda: other_eps(*_machine(), torch.float32),
                                                      lambda: other_eps(*_machine(), torch.float64)),
     "tensor_engine.parameterization:require_branch": guards(

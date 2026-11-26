@@ -106,7 +106,10 @@ def test_a_gate_before_a_floored_norm_is_unstepped_by_a_statement_and_live_to_li
         assert derive_for(graph, ADAM).unstepped == {"gate": (LOSS_INVARIANT_PARAMETER, *rests)}
         model, inputs = executed(graph, {name: dim.base_size or 8 for name, dim in graph.dims.items()})
         live = liveness(model, inputs=inputs)
-        assert bool(live.params["gate__0"].any()) is not exact
+        if exact:
+            assert not live.params["gate__0"].any()     # dead: an exact invariance
+        else:
+            assert live.params["gate__0"].all()         # live: `liveness` reads no premised invariance
         names, constraints, _, _ = rescaling._sweep(graph, ADAM)
         assert ("gate" in rescaling._projected(graph, names, constraints, ())[1]) is exact
 
