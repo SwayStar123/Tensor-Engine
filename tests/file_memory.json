@@ -428,6 +428,7 @@
  "tests/test_propagation_measured.py": 1.0,
  "tests/test_propagation_prereg.py": 1.3,
  "tests/test_provenance.py": 2.1,
+ "tests/test_quickstart_errors.py": 0.8,
  "tests/test_rank_reading.py": 1.4,
  "tests/test_rank_regime_measured.py": 1.5,
  "tests/test_read_capture.py": 0.6,

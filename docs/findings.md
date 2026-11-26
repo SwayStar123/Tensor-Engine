@@ -686,7 +686,7 @@ before they are relied on.
   CPU) without excluding ½; neither p23's cap nor its spectrum law is excluded (batch-256 q 0.55 [0.28, 0.82]);
   the SDE rules state the optimum-transfer assumption (todo P1.7, findings 2026-11-07).
 - **Rerun the key pre-fix results** with 3 seeds.
-- **Paper conflicts (moved from CLAUDE.md, 2026-10-07):** embedding lr (u-μP 1/√fan_out vs μS constant); whether
+- **Paper conflicts (moved from the agent instructions, 2026-10-07):** embedding lr (u-μP 1/√fan_out vs μS constant); whether
   HyperP's unembedding multiplier lets logits grow as √width; HyperP's batch / duration exponents are empirical, not
   derived; SOAP's spread input a (`Rotated(decay=a)`) is not yet predicted.
 
@@ -697,6 +697,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Quickstart trip-ups: stock torch optimizers run engine-specific rules silently; five refusals still name no remedy](findings_log.md#2026-11-26--quickstart-trip-ups-stock-torch-optimizers-run-engine-specific-rules-silently-five-refusals-still-name-no-remedy)
 - [Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses](findings_log.md#2026-11-25--archfuzzs-depth-and-stream-buckets-post-norm-gains-and-a-gainless-pre-norms-embedding-init-were-engine-misses)
 - [Conformance sees a planted ±½ lr on every optimizer family; the release Llama proxy's own rows miss at step 1](findings_log.md#2026-11-25--conformance-sees-a-planted--lr-on-every-optimizer-family-the-release-llama-proxys-own-rows-miss-at-step-1)
 - [Fuzzer buckets: two coefficient bugs from one stale non-lazy row; the forward misses were the grown reading](findings_log.md#2026-11-25--fuzzer-buckets-two-coefficient-bugs-from-one-stale-non-lazy-row-the-forward-misses-were-the-grown-reading)

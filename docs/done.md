@@ -2189,3 +2189,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Architecture fuzzer (2026-11-25).** `experiments/archfuzz`: a typed-grammar synthesizer, a three-look referee
   calibrated on sampled zoo architectures, coverage by stage, shrinking, 16 rewrites established as one function before
   their rules are compared; the recorder gives pass-through nodes their own gradient (findings 2026-11-25).
+- **Release readiness R4 (task 135, 2026-11-26).** The export's blockers in code, tests, Lean comments and stable docs
+  removed (only known misses and the working logs remain); arXiv licences re-read (75 of 75 match); quickstart
+  refusals say what to do (`tests/test_quickstart_errors.py`); owner actions in the README checklist.

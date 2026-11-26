@@ -116,7 +116,7 @@ from .parametric import ParametricBranch, ParametricFamily, ParametricPin, Param
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
-from .calculus import ManifoldStep, RowBlocks, counted_rank, flat_rank_premise, read_rank
+from .calculus import ManifoldStep, Optimizer, RowBlocks, counted_rank, flat_rank_premise, read_rank
 from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_CHANGE_READ, ReadRegimes,
                          across_overlaps, along_ray, gradient_premises, backward_regimes, backward_regimes_at,
                          broadcast_parameter_means, built_ceilings, capped_share, coherent_averages, CopySum,
@@ -345,6 +345,8 @@ class RayBinding(NamedTuple):
 
 @dataclass
 class Derivation(DesiderataReport):
+    """What `derive` / `derive_for` return: each parameter's and tensor's exponents, the derived multipliers
+    (``factors``), the assumptions read (``stated``) and the unresolved ``issues``; `parameterize` renders it."""
     graph: Graph
     assumptions: Assumptions
     params: dict[str, ParamResult]
@@ -3214,6 +3216,11 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
         Besides ``assumptions``, the result records assumptions declared by each
         transform selected from parameter geometry; no role or name selects a rule.
     """
+    if not isinstance(graph, Graph):
+        raise TypeError(f"derive_for takes a Graph (a trace's: traced.graph), not {type(graph).__name__}")
+    if not isinstance(optimizer, Optimizer):
+        raise TypeError(f"derive_for takes an engine optimizer descriptor (e.g. tensor_engine.ADAM, SGD, MUON), not "
+                        f"{optimizer!r}")
     from .provenance import memoized     # cycle: provenance imports solve
     # the parameters' stated conditions read the derivation's zero set; one rule memo serves the derivation and the
     # readings of it after (`onset.orders`' recurrence repeats its rule calls)

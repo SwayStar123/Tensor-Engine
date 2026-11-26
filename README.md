@@ -646,7 +646,7 @@ python -m experiments.coord_check --axis depth
 
 `tools/bootstrap.sh [--lean]` sets up a fresh Linux VM and ends with `BOOTSTRAP OK`.
 `tools/golden_diff.py` classifies a derivation-golden change.
-`python -m tools.code_check --list` runs the source checker (CLAUDE.md's rules as AST invariants over resolved names,
+`python -m tools.code_check --list` runs the source checker (the design rules as AST invariants over resolved names,
 plus pinned ruff); `tests/test_code_check.py` fails on a site beyond `tools/code_check_allow.py` (BENIGN / DEFECTS), on a
 stale entry, and on an entry absent from the merge base's list (needs `origin/master` fetched). The only exemption is a
 `# boundary: float — <reason>` comment on an exact-layer statement or `def` header.
@@ -768,6 +768,7 @@ secrets and local paths out of the tree at every commit.
 
 1. Set the version in `tensor_engine/_version.py`.
 2. `python tools/release_tree.py <empty dir>`: fix every blocker it lists, commit, rerun until it writes the tree.
+   It also refuses while a release model has a known conformance miss (`tests/known_misses.py`).
 3. In the exported tree (`git init`, one commit), on Linux: the full suite
    (`pip install -r tests/requirements-corpus.txt`, then `python -m pytest -n auto --dist loadfile`),
    `python tools/package_check.py` (builds the sdist and wheel twice, checks they reproduce, installs each into fresh
@@ -777,4 +778,8 @@ secrets and local paths out of the tree at every commit.
 4. On the Windows reference machine: `python -m pytest tests/test_behaviour_dump_execution.py` (the execution golden).
 5. Squash: the exported tree becomes the public repository's single commit, `Tensor Engine <version>`.
 
-Owner actions: the public push of that commit and the PyPI upload of the checked artifacts.
+Owner actions:
+- the licence: the tree ships Apache-2.0 (`LICENSE`, `NOTICE`, `pyproject.toml`) as a placeholder until confirmed;
+- the papers' borderline licence rows (CC BY-SA, NC-ND, none stated), if any transcription is to ship;
+- the PyPI upload of the checked artifacts;
+- the public push of the squashed commit.

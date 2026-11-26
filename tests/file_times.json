@@ -1421,6 +1421,9 @@
   "fast": 46.1,
   "slow": 2.9
  },
+ "tests/test_quickstart_errors.py": {
+  "fast": 2.6
+ },
  "tests/test_rank_reading.py": {
   "fast": 57.8,
   "slow": 5.4
