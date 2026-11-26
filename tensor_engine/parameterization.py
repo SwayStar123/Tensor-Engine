@@ -171,8 +171,7 @@ def past_crossovers(d: Derivation, name: str) -> tuple[PastCrossover, ...]:
 
 def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...]]:
     """Per derived factor (`Derivation.factors`), the floored divisors' crossovers on the forward rows it feeds: what
-    applying it is checked against (`require_factor_branch`), carried as data beside the factors as
-    `Rule.past_crossover` is beside a rule."""
+    applying it is checked against (`require_factor_branch`); data, as `Rule.past_crossover` is."""
     return {name: _past(d, {("forward", t.name): ("factor",) for t in _downstream(d, [d.graph.tensors[name]])})
             for name in d.factors}
 

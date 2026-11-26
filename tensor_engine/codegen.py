@@ -219,8 +219,8 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     ``reference``, ``base_betas``: as `Traced.param_groups`'s; ``init_law``: as `Traced.init_`'s. ``premises``: the
     derivation's `parameterization.coefficient_premises` (or `rules_data.LoadedRules.premises`), read for every
     coefficient rendered. ``branches``: ``factors``' derivation's `parameterization.factor_branches`, checked at
-    ``scale`` (`require_factor_branch`). ``derivation`` with ``seq_len``, for a unit gauge's rules, what its op constants are computed from
-    (`Traced.parameter_multipliers`). ``confirmed``: as `parameterization.require_branch` reads it at ``scale``.
+    ``scale`` (`require_factor_branch`). ``derivation``, with ``seq_len``: for a unit gauge's rules, what its op
+    constants are computed from (`Traced.parameter_multipliers`). ``confirmed``: as `parameterization.require_branch` reads it at ``scale``.
     """
     unsupported = [name for name, rule in rules.items() if rule.lr is not None and not rule.plain_step]
     if unsupported:

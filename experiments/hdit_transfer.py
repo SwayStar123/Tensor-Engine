@@ -605,7 +605,8 @@ def execute(pool, p: Protocol, out, root, derived: Derived) -> None:
     runs = load_runs(out, p)
     tree = tree_hash()
     check_trees(runs, tree)
-    job = lambda point: (p, str(root), derived.rules, derived.factors, derived.branches, str(out), point, tree)  # noqa: E731
+    def job(point):
+        return p, str(root), derived.rules, derived.factors, derived.branches, str(out), point, tree
     drive(pool, runs, lambda: phase_points("proxy", runs, p, refused), execute_job, job, "proxy grid", run_key)
     budget = write_budget(out, runs, p)
     drive(pool, runs, lambda: phase_points("sweeps", runs, p, refused, budget), execute_job, job, "sweeps", run_key)

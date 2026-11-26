@@ -2119,14 +2119,13 @@ def own_change(d: Derivation, name: str, axis: str, uses, scales: Mapping | None
 
 
 def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step, scales: Mapping | None = None, *,
-                step: int = 1, executed: "Executed | None" = None) -> tuple:
+                step: int = 1, executed: "Executed") -> tuple:
     """(`own_change` at ``name``'s uses read at ``scales``, the `Bound` it carries along ``axis``, the own reading's
     crossovers of optimizer step ``step`` its uses cross over ``ratios``, read with ``executed``'s evidence
     (`_evidenced`): the reading re-derives its crossovers): no bound where a use leading it is two-sided, else the
     leading uses' bounds (`bounds`: unattained claims, depth sums, a first step's rank-one lift) merged; opposite sides
     refuse (`bounds._merged`)."""
-    e = _own_reading(d, name, axis, scales)
-    e = e if executed is None else _evidenced(e, executed)
+    e = _evidenced(_own_reading(d, name, axis, scales), executed)
     rows = {op.output.name: e.delta[op.output.name] for op in param_uses(d.graph, name)
             if e.delta.get(op.output.name) is not None}
     m = mono_max(list(rows.values()))
