@@ -468,27 +468,28 @@ ATTNRES_SIZES = 0.3
 # branch outputs' init carries the stack's depth factor
 ATTNRES_KWARGS = (("base", dict(ATTNRES_BASE)), ("base_depth", {"stack": 2}), ("batch", 4), ("seq", 16),
                   ("seeds", 24), ("gradient_scale", "init"), ("init_independent_of", ()))
-# along depth from 8 blocks (8-32): the queries' eps is sized on their earliest layer (`solve.earliest_layer`), an O(1)
-# block against the representative's L, which 2-8 blocks do not separate (`EARLIEST_DEPTHS`)
-ATTNRES_DEPTH_KWARGS = tuple((key, {"stack": 8} if key == "base_depth" else value) for key, value in ATTNRES_KWARGS)
 
 
-def attnres_case(axes: tuple[str, ...], optimizers: tuple[str, ...] = ("adam", "muon")):
+def attnres_case(axes: tuple[str, ...] = ("width", "depth"), optimizers: tuple[str, ...] = ("adam", "muon")):
     """The conformance case of the depth-mixing primitives: `attnres_graph` (Kimi K3's configuration: zero queries, no
     depth multiplier, so the branch outputs' init carries the depth factor) along width and depth (blocks), Adam and
     Muon, gradients compared at init, the tolerance of the transformer width check (0.3). The three primitives share
     the graph, so each measures part of it: depth_read width (Adam and Muon), depth_push depth (Adam), depth_stack
     depth (Muon). Expected deviations, measured and explained (`_deviations`): along depth, the pushed stack's
-    recorded entries; along width, two the plain pre-norm transformer shows at the same settings."""
+    recorded entries; along width, two the plain pre-norm transformer shows at the same settings. Its 2-8 blocks are
+    below the depths where the queries' eps reading holds (`EARLIEST_DEPTH`)."""
     from ..validate import ConformanceCase, Miss
-    if len(axes) != 1:
-        raise ValueError(f"attnres_case measures one axis per case (its depth runs start deeper), not {axes}")
-    kwargs = ATTNRES_DEPTH_KWARGS if axes == ("depth",) else ATTNRES_KWARGS
     return ConformanceCase(graph=attnres_graph, allowance=ATTNRES_SIZES, axes=axes, optimizers=optimizers,
-                           kwargs=kwargs, deviations=functools.cache(lambda: _deviations(axes, dict(kwargs))),
+                           kwargs=ATTNRES_KWARGS,
+                           deviations=functools.cache(lambda: _deviations(axes, dict(ATTNRES_KWARGS))),
                            misses=(Miss("depth", _DEPTH_MISS),) if "depth" in axes else ())
 
 
+EARLIEST_DEPTH = ("the queries' eps is sized on their earliest layer's step-1 reading (`solve.earliest_layer`): an "
+                  "O(1) block against the representative's L, which 2-8 blocks do not separate. Their damped rows' "
+                  "limiting unit, block 2's copy, slopes -0.73, -1.39, -1.53, -0.96 there against -2 (`query_moments` "
+                  "models +0.36 to +0.82 for its first nonzero copy's RMS), and -2.15, -2.12, -1.88, -1.83 at 8-32 "
+                  "blocks, where they are checked (`test_attnres_query_eps_holds_from_eight_blocks`)")
 _ENTRIES = ("the executor records a depth stack as its entries side by side, not as the state (their sum) the engine's "
             "scale stands for: over n uncorrelated entries (`depth_push.UNCORRELATED`) their RMS is the state's over "
             "n^1/2")

@@ -32,7 +32,8 @@ from tensor_engine.bounds import LOWER, UPPER, Bound, rank_one_lifts
 from tensor_engine import primitives
 from tensor_engine.primitives import PRIMITIVES, forward_homogeneity_certificates, of
 from tensor_engine.primitives.act import range_claims
-from tensor_engine.primitives.depth_read import HEAD_CHANGE
+from tensor_engine.primitives.depth_read import (ATTNRES_KWARGS, ATTNRES_SIZES, EARLIEST_DEPTH, HEAD_CHANGE,
+                                                 attnres_graph)
 from tensor_engine.validate import (Check, Deviation, conformance, expect, expected_quantities, gate, measured, off,
                                     powered_seeds, stale)
 from tensor_engine.frontend import trace
@@ -1804,10 +1805,15 @@ QUERY_UPDATE = lr_miss("pooled own reads: QUERY_UPDATE's representative block l=
                        ("own", "read_mlp0"))
 SIGN_OVER_POOL = ("pooled_bias own row: its sign step over B·T/r block instances dilutes coherence (B=1 +0.05, B=8 "
                   "-0.28, B=64 -0.45 vs 0)")
-# the diagnosed first-step misses of `test_primitive_case`, by run
+ATTNRES_QUERIES = ("read_attn0", "read_mlp0", "read_attn1", "read_mlp1")
+# the AttnRes depth runs' finite-depth miss: the queries' damped rows (checked from 8 blocks,
+# `test_attnres_query_eps_holds_from_eight_blocks`) beside QUERY_UPDATE's own rows
+ATTNRES_DEPTH = LrMiss(QUERY_UPDATE.rows | {("damped", query) for query in ATTNRES_QUERIES},
+                       f"{QUERY_UPDATE.diagnosis}; finite depth: {EARLIEST_DEPTH}")
+# the diagnosed misses of `test_primitive_case`, by run
 CASE_MISSES = {
-    ("depth_push", "depth", "adam"): QUERY_UPDATE,
-    ("depth_stack", "depth", "muon"): QUERY_UPDATE,
+    ("depth_push", "depth", "adam"): ATTNRES_DEPTH,
+    ("depth_stack", "depth", "muon"): ATTNRES_DEPTH,
     ("pool", "compression", "adam"): lr_miss(SIGN_OVER_POOL, ("own", "pooled_bias")),
     ("pool", "compression", "muon"): lr_miss(SIGN_OVER_POOL, ("own", "pooled_bias")),
 }
@@ -2039,6 +2045,26 @@ def test_primitive_case_misses_are_listed():
     assert sorted(misses.keys() - known.keys(), key=str) == [], "unlisted: add them to tests/known_misses.py"
     assert sorted(known.keys() - misses.keys(), key=str) == [], "closed: remove them from tests/known_misses.py"
     assert {key: cap for key, cap in misses.items() if known[key] != cap} == {}, "caps differ from the list's"
+
+
+SEEDS_FROM_EIGHT = 4       # the queries' damped rows within the allowance at 8-32 blocks
+
+
+@pytest.mark.slow
+def test_attnres_query_eps_holds_from_eight_blocks():
+    """The AttnRes queries' damped rows, their eps sized on the earliest layer's step-1 reading (`solve.earliest_layer`,
+    two-sided), conform along depth from 8 blocks (8-32), where that O(1) block is separated from the representative's
+    L; the case's 2-8 blocks are a finite-depth miss (`depth_read.EARLIEST_DEPTH`). An eps exponent shifted by
+    L^(+-1/2) fails there: the rows detect a change of the eps's depth exponent itself."""
+    kwargs = {**dict(ATTNRES_KWARGS), "base_depth": {"stack": 8}, "seeds": SEEDS_FROM_EIGHT}
+    checks = conformance(attnres_graph(), ADAM, "depth", **kwargs)
+    rows = [c for c in checks if c.quantity == "damped" and c.name in ATTNRES_QUERIES]
+    assert sorted(c.name for c in rows) == sorted(ATTNRES_QUERIES)
+    assert all(c.undetermined is None and c.bound is None and c.engine == -2 for c in rows), rows
+    level = validate.ERROR_RATE / validate.n_tests(checks)
+    assert gate(rows, ATTNRES_SIZES, level) == ([], [])
+    for shift in (0.5, -0.5):       # detected: failing, not only underpowered
+        assert len(gate([replace(c, engine=c.engine + shift) for c in rows], ATTNRES_SIZES, level)[0]) == len(rows)
 
 
 def test_state_direction_bends_are_the_same_under_each_case_optimizer():
