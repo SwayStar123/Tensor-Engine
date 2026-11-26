@@ -572,10 +572,12 @@ def check_fixed_radius(site: Site):
 
 
 def check_unit_l2_over(site: Site):
-    """`Primitive.unit_l2_over`: unit L2 norm over the declared extents, up to an epsilon."""
-    extents = of(site.op).unit_l2_over(site.op)
-    if extents is None:
+    """`Primitive.unit_l2_over`: unit L2 norm over the declared extents, up to an epsilon (what the declaration's
+    premises read as exact)."""
+    declared = of(site.op).unit_l2_over(site.op)
+    if declared is None:
         return _undeclared_unit_norm(site)
+    extents, _ = declared
     out, dims = site.run(), site.op.output.dims
     if not all(isinstance(e, Dim) for e in extents):
         return [refute(site, "unit_l2_over", f"extents {extents} are not output dims")]
