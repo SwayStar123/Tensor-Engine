@@ -2,6 +2,7 @@
 
 import argparse
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache
@@ -24,7 +25,7 @@ from tensor_engine.assumptions import GAUSSIAN_GATE_SEEDS
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.claims import SPENT_LEVEL
 from tensor_engine.errors import ScaleTooComplex, UnsupportedMeasurementError
-from tensor_engine.frontend import _symbolic_trace
+from tensor_engine.frontend import canonical_graph
 from tensor_engine.solve import Unsettled
 from tensor_engine.validate import (STACK_RATIOS, Check, HeldSelection, _change,
                                     _ModuleRecorder, _node_positions, _recorded_values, _rms,
@@ -190,7 +191,7 @@ def gated_positions(cfg, traced):
     with torch.random.fork_rng():
         model = builder(**base) if traced.build_with_keywords else builder(base["width"])
         inputs = example(model)
-    at = _node_positions(_symbolic_trace(model, inputs), traced.stacks)
+    at = _node_positions(canonical_graph(model, inputs, use_export=traced.use_export)[0], traced.stack_outside)
     for prefix in traced.stacks:
         if f"{prefix}.stream" not in traced.graph.tensors:
             raise UnsupportedMeasurementError(f"stack {prefix!r} has no stream tensor in the graph")
@@ -198,27 +199,44 @@ def gated_positions(cfg, traced):
     return {name: _structural_position(traced, at, name) for name in names}
 
 
-def _record(model, inputs, stacks, positions):
-    """(the values at ``positions`` of one eval-mode pass, the number of `objective` values it executed)."""
+@contextmanager
+def _without_indexer_kl(model):
+    """The indexer KL off: a side term of the training loss whose data-dependent branch FX cannot trace; it changes no
+    value of the forward."""
+    computing = [module for module in model.modules() if getattr(module, "compute_indexer_loss", False)]
+    for module in computing:
+        module.compute_indexer_loss = False
+    try:
+        yield
+    finally:
+        for module in computing:
+            module.compute_indexer_loss = True
+
+
+def _record(model, graph, inputs, traced, positions):
+    """(the values at ``positions`` of one eval-mode pass of ``model``'s canonical ``graph``, the number of
+    `objective` values it executed)."""
     model.eval()
     with torch.no_grad(), reference_executors(model):
-        recorder = _ModuleRecorder(model, (inputs,), stacks,
-                                   frozenset(at for at, role in positions.values() if role is not None))
+        recorder = _ModuleRecorder(graph, traced, frozenset(at for at, role in positions.values() if role is not None))
         recorder.run(inputs)
     values = {name: [x.detach().clone() for x in _recorded_values(recorder, name, *position)]
               for name, position in positions.items()}
     return values, len(recorder.objectives)
 
 
-def measure(model, groups, tokens, steps, stacks, positions):
+def measure(model, groups, tokens, steps, traced, positions):
     """{(quantity, tensor): RMS}: forward at init, delta after ``steps`` AdamW steps on the arms' training loss
     (`train.training_loss`, next-token targets as train.py's batches), which must train every `objective` the forward
     executes; top-k selections held fixed through every pass (`validate.HeldSelection`, as module_conformance holds
     them)."""
     optimizer = torch.optim.AdamW(groups)
     inputs, targets = tokens[:, :-1], tokens[:, 1:]
+    model.eval()
+    with _without_indexer_kl(model):
+        graph = canonical_graph(model, (inputs,), use_export=traced.use_export)[0]      # its record runs: unheld
     with HeldSelection() as held:
-        before, objectives = _record(model, inputs, stacks, positions)
+        before, objectives = _record(model, graph, inputs, traced, positions)
         for _ in range(steps):
             held.rewind()
             model.train()
@@ -230,7 +248,7 @@ def measure(model, groups, tokens, steps, stacks, positions):
             (loss + sum(indexer_terms)).backward()
             optimizer.step()
         held.rewind()
-        after, _ = _record(model, inputs, stacks, positions)
+        after, _ = _record(model, graph, inputs, traced, positions)
     values = {}
     for name, xs in before.items():
         if len(after[name]) != len(xs):
@@ -251,7 +269,7 @@ def run_sample(args, cfg, traced, positions):
     # the traced dense MoE (train checks sparse equals it), with the indexer loss train.py builds
     model, groups, _ = build(cfg, fast=False, indexer_loss=cfg.arch == "deepseek")
     model.to(args.device)
-    return measure(model, groups, draw_tokens(cfg, args.device), args.steps, traced.stacks, positions)
+    return measure(model, groups, draw_tokens(cfg, args.device), args.steps, traced, positions)
 
 
 REFUSALS = (Unsettled, ScaleTooComplex)     # an arm's evaluation not settling, or outgrowing the scale cap
@@ -515,10 +533,17 @@ def polar_support(c, fit, budget, limit):
                     powers[k].append(powers[k][1] ** len(powers[k]))
                 return powers[k][j]
 
+            monomials = {(): iv.mpf(1)}
+
+            def monomial(key):
+                """steps[k] ** key[k] over k (prefixes computed once per box)."""
+                if key not in monomials:
+                    monomials[key] = monomial(key[:-1]) * step_power(len(key) - 1, key[-1])
+                return monomials[key]
+
             def extent(poly):
                 """An enclosure over the box of the polynomial ``poly`` ({degrees per factor: coefficient})."""
-                return sum((c * math.prod((step_power(k, j) for k, j in enumerate(key)), start=iv.mpf(1))
-                            for key, c in poly.items()), iv.mpf(0))
+                return sum((c * monomial(key) for key, c in poly.items()), iv.mpf(0))
 
             total, rest = {}, constant
             for scaled, w in zip(scale, used):
@@ -735,6 +760,20 @@ def _integers(samples):
     return [[m * (scale // d) for m, d in seed] for seed in ratios]
 
 
+@cache
+def _annihilator(ratios, exponents, bits):
+    """`exact_hotelling`'s B (rows of Bᵀ) enclosed at ``bits``, None where X₁'s enclosure is singular."""
+    with iv_precision(bits):
+        k = len(exponents)
+        logs = [iv.log(_interval(Fraction(r))) for r in ratios]
+        rows = [[iv.exp(_interval(Fraction(x)) * log) for x in exponents] for log in logs]
+        lead = _gauss_jordan([list(column) for column in zip(*rows[:k])], rows[k:])
+        if lead is None:
+            return None
+        return tuple(tuple([-c for c in solved] + [iv.mpf(int(i == j)) for j in range(len(lead))])
+                     for i, solved in enumerate(lead))
+
+
 def exact_hotelling(fit):
     """A lower bound (a Fraction) on Hotelling's T² of an exact-law ``fit``'s null E y ∈ span(X) (X's rows r^x at its
     ratios and exponents, each recorded value read as exact), or None where its covariance's enclosure stays singular
@@ -743,20 +782,16 @@ def exact_hotelling(fit):
     normaliser or a common scale of y; the seeds' sums and scatter are exact from the recorded floats, B in `iv`,
     raised through HOTELLING_BITS until the bound is within 2⁻⁴⁰ of the upper one."""
     ints = _integers(fit["samples"])
-    n, k = len(ints), len(fit["exponents"])
+    n = len(ints)
     total = [sum(column) for column in zip(*ints)]
     scatter = [[n * sum(x[i] * x[j] for x in ints) - total[i] * total[j] for j in range(len(total))]
                for i in range(len(total))]                                        # n (n − 1) S
     bound = None
     for bits in HOTELLING_BITS:
         with iv_precision(bits):
-            logs = [iv.log(_interval(Fraction(r))) for r in fit["ratios"]]
-            rows = [[iv.exp(_interval(Fraction(x)) * log) for x in fit["exponents"]] for log in logs]
-            lead = _gauss_jordan([list(column) for column in zip(*rows[:k])], rows[k:])
-            if lead is None:
+            annihilator = _annihilator(tuple(fit["ratios"]), tuple(fit["exponents"]), bits)
+            if annihilator is None:
                 continue
-            annihilator = [[-c for c in solved] + [iv.mpf(int(i == j)) for j in range(len(lead))]
-                           for i, solved in enumerate(lead)]
             moment = [_dot(b, [iv.mpf(t) for t in total]) for b in annihilator]
             spread = [[iv.mpf(c) for c in row] for row in scatter]
             gram = [[_dot(b, [_dot(row, other) for row in spread]) for other in annihilator] for b in annihilator]
@@ -1108,7 +1143,8 @@ def criteria(arm, derivation, widths, rms, steps):
     data = {ratio: {key: rms[width][key] for key in comparable} for ratio, width in zip(ratios, widths)}
     checks = {(check.quantity, check.name): check
               for check in compare(derivation.graph, derivation, "width", ratios, data, step=steps,
-                                   first_step=ADAM if steps == 1 else None)     # AdamW, as `measure` runs
+                                   first_step=ADAM if steps == 1 else None,     # AdamW, as `measure` runs
+                                   varying=frozenset())     # width at a fixed depth: no pooled copy count varies
               } if comparable else {}
     rows = []
     for key in keys:

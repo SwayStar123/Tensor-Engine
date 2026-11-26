@@ -18,6 +18,7 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.activations import ACTIVATIONS, resolve
 
 from tensor_engine.model_zoo.models import deep_transformer
+from tests import bands
 from tests.cached import cache
 
 
@@ -71,7 +72,9 @@ def test_activation_constants_match_closed_forms():
     # a non-zero mean creates correlation between independent positions: silu's (E silu)^2 / E silu^2
     z = np.random.default_rng(0).standard_normal(2_000_000)
     silu = z / (1 + np.exp(-z))
-    assert abs(act_corr("silu", 1.0, 0.0) - silu.mean() ** 2 / (silu ** 2).mean()) < 2e-3
+    mean, second = silu.mean(), (silu ** 2).mean()
+    influence = mean ** 2 / second * (2 * silu / mean - silu ** 2 / second)       # the ratio's delta-method draws
+    assert abs(act_corr("silu", 1.0, 0.0) - mean ** 2 / second) < bands.mean(influence)
     # sin: E sin(s z)^2 = (1 - exp(-2 s^2)) / 2; E sin(x) sin(y) = exp(-s^2) sinh(rho s^2) for correlated inputs
     for s in (0.5, 1.0, 2.0):
         assert abs(act_rms("sin", s) - math.sqrt((1 - math.exp(-2 * s * s)) / 2)) < 1e-6
@@ -471,3 +474,21 @@ def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monk
             patched.setattr(constants, name, value)
             assert misses(), name
     assert not misses()
+
+
+@pytest.mark.parametrize("bound", [constants.NORMALS_CACHE_BYTES, 0], ids=["kept", "drawn"])
+def test_cross_entropy_gradient_ms_is_the_fresh_draw_scaled_whether_its_normals_are_kept_or_not(monkeypatch, bound):
+    monkeypatch.setattr(constants, "NORMALS_CACHE_BYTES", bound)
+    constants.cross_entropy_gradient_ms.cache_clear()
+    classes, samples, rms = 7, 500, 1.3
+    s = np.random.default_rng(0).standard_normal((samples, classes)) * rms
+    p = np.exp(s - s.max(axis=1, keepdims=True))
+    p /= p.sum(axis=1, keepdims=True)
+    expected = (float((p ** 2).sum(axis=1).mean()) - 2.0 / classes + 1.0) / classes
+    assert constants.cross_entropy_gradient_ms(classes, rms, samples) == expected
+    s = np.random.default_rng(0).standard_normal((samples, classes)) * 0.4
+    p = np.exp(s - s.max(axis=1, keepdims=True))
+    p /= p.sum(axis=1, keepdims=True)
+    expected = (float((p ** 2).sum(axis=1).mean()) - 2.0 / classes + 1.0) / classes
+    assert constants.cross_entropy_gradient_ms(classes, 0.4, samples) == expected
+    assert (constants._normals(classes, samples).flags.writeable is False) == (bound > 0)

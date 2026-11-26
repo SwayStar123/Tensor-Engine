@@ -10,7 +10,7 @@ from torch import nn
 
 from tensor_engine import ADAM, Graph, derive, parameterize, trace
 from tensor_engine.errors import FrontendError
-from tensor_engine.frontend import _symbolic_trace, stack_stream
+from tensor_engine.frontend import canonical_graph, stack_stream
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.validate import _ModuleRecorder, _node_positions
 
@@ -83,9 +83,10 @@ def test_module_conformance_loss_is_not_rank_one_across_rows():
     traced = trace(build, TOKENS, (16, 32), {"x": "BTF"})
     model = build(16)
     inputs = (torch.randn(4, 8, 16),)
-    positions = _node_positions(_symbolic_trace(model, inputs), traced.stack_outside)
+    graph = canonical_graph(model, inputs)[0]
+    positions = _node_positions(graph, traced.stack_outside)
     roles_at = {positions[node]: roles for node, roles in traced.loss_roles.items()}
-    recorder = _ModuleRecorder(model, inputs, traced.stack_outside)
+    recorder = _ModuleRecorder(graph, traced)
     recorder.run(*inputs)
     recorder.loss(roles_at).backward()
     assert torch.linalg.matrix_rank(model.out.weight.grad) > 1
@@ -936,8 +937,8 @@ class _TiedNorms(nn.Module):
 
 
 @pytest.mark.parametrize("tied, base, other", [
-    (lambda width: width == 16, "one tensor with n1.weight, n2.weight", "its own tensor"),
-    (lambda width: width == 32, "its own tensor", "one tensor with n1.weight, n2.weight")],
+    (lambda width: width == 16, "one storage with n1.weight, n2.weight", "its own storage"),
+    (lambda width: width == 32, "its own storage", "one storage with n1.weight, n2.weight")],
     ids=["tied_at_base", "tied_at_other"])
 def test_parameter_sharing_that_changes_across_builds_is_refused(tied, base, other):
     with pytest.raises(FrontendError, match=f"parameter 'n1.weight' is {base} in the base build but {other} in the "
@@ -990,13 +991,13 @@ def test_parameter_sharing_kept_in_every_build_traces_as_one_parameter():
 
 
 def test_parameter_sharing_that_changes_in_a_depth_build_is_refused():
-    with pytest.raises(FrontendError, match="parameter 'n1.weight' is its own tensor in the base build but one tensor "
+    with pytest.raises(FrontendError, match="parameter 'n1.weight' is its own storage in the base build but one storage "
                                             "with n1.weight, n2.weight in the depth=2 build"):
         _tied_stack(lambda width: False, lambda depth: depth > 1)
 
 
 def test_parameter_sharing_in_a_stack_block_that_changes_with_width_is_refused():
-    with pytest.raises(FrontendError, match=r"parameter 'blocks\.\*\.f\.weight' is one tensor with blocks\.\*\.f\.weight, "
-                                            r"blocks\.\*\.g\.weight in the base build but its own tensor in the "
+    with pytest.raises(FrontendError, match=r"parameter 'blocks\.\*\.f\.weight' is one storage with blocks\.\*\.f\.weight, "
+                                            r"blocks\.\*\.g\.weight in the base build but its own storage in the "
                                             r"width=32 build"):
         _tied_stack(lambda width: width == 16, lambda depth: False)

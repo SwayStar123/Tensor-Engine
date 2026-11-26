@@ -28,6 +28,7 @@ from tensor_engine.primitives.norm import Norm
 from tensor_engine.solve import unattained_gradients
 from tensor_engine.step_constants import Stat
 from tensor_engine.torch_model import GraphModel, Shape
+from tests import bands
 
 WIDTHS = (64, 128, 256, 512, 1024)
 BASE_WIDTH, EPS = 64, 1e-12
@@ -135,8 +136,8 @@ def first_step_coefficient(graph, h):
 @pytest.mark.parametrize("width", [64, 256])
 def test_a_random_cotangent_attains_the_shipped_first_step_coefficient(width):
     """At eps >> ms the centred coefficient's removed share is (1 + r (2 - r)) / n ~ 1 / n, the RMS one's r (2 - r) / n
-    ~ 0. One seed's constant share of u is (sum u)^2 / (n |u|^2), sd sqrt(2) / n: over 128 seeds 4 sd is 1 / (2 n), so
-    the measurement matches the centred coefficient and resolves the 1 / n the RMS one omits."""
+    ~ 0. Over 128 seeds the measured-to-coefficient ratio's band (`bands.ratio_rel`, paired draws) holds the centred
+    coefficient and excludes the RMS one, which omits the 1 / n."""
     seeds, eps = 128, 1e3
     graphs = {kind: graph_of(kind, "linear", eps) for kind in ("layer", "rms")}
     derived = derivation_of(graphs["layer"])
@@ -146,17 +147,16 @@ def test_a_random_cotangent_attains_the_shipped_first_step_coefficient(width):
         measured.append((dx.pow(2).mean(-1) / u.pow(2).mean(-1)).mean().item())
         shipped.append(first_step_coefficient(graphs["layer"], h))
         rms.append(first_step_coefficient(graphs["rms"], h))
-    tolerance = 1 / (2 * width)
-    assert abs(np.mean(measured) / np.mean(shipped) - 1) < tolerance
-    assert abs(np.mean(measured) / np.mean(rms) - 1) > tolerance
+    assert abs(np.mean(measured) / np.mean(shipped) - 1) < bands.ratio_rel(measured, shipped, 1.0, tests=2)
+    assert abs(np.mean(measured) / np.mean(rms) - 1) > bands.ratio_rel(measured, rms, 1.0, tests=2)
 
 
 @pytest.mark.parametrize("width", [64, 256])
 def test_the_shipped_first_step_coefficient_removes_the_radial_share(width):
     """At eps << ms, r (2 - r) = 1 - (eps / (ms + eps))^2 is 1 to rounding: the shipped coefficient removes 2 / n, one
     omitting the radial share 1 / n. Per position the measurement is set against `Norm.first_step` at that position's
-    RMS (no Jensen gap across positions). Calibration: the tolerance 1 / (2 n) covers 4 empirical standard errors of
-    the 256 seeds' means; power: the radial-free coefficient misses by ~1 / n, outside it."""
+    RMS (no Jensen gap across positions). The 256 seeds' mean lies within its band of 1; the radial-free coefficient
+    misses by ~1 / n, outside it."""
     seeds = 256
     graph = graph_of("layer", "linear")
     derived = derivation_of(graph)
@@ -166,10 +166,9 @@ def test_the_shipped_first_step_coefficient_removes_the_radial_share(width):
         measured = (dx.pow(2).mean(-1) / u.pow(2).mean(-1)).flatten()
         shipped = torch.tensor([first_step_coefficient(graph, position) for position in h.reshape(-1, width)])
         ratios.append((measured / shipped).mean().item())
-    tolerance, mean = 1 / (2 * width), np.mean(ratios)
-    assert 4 * np.std(ratios, ddof=1) / np.sqrt(seeds) < tolerance
-    assert abs(mean - 1) < tolerance
-    assert abs(mean * (1 - 2 / width) / (1 - 1 / width) - 1) > tolerance
+    mean, band = np.mean(ratios), bands.mean(ratios, tests=2)
+    assert abs(mean - 1) < band
+    assert abs(mean * (1 - 2 / width) / (1 - 1 / width) - 1) > band
 
 
 def backward_claims(kind):
@@ -255,7 +254,7 @@ def test_small_norm_statistics_are_upper_bounds_in_both_attainment_readers(kind,
     assert ("embed.weight" in weak) == (not enough)
     assert (norm.inputs[0] in tensors) == (not enough)
     assert "head.weight" not in weak and norm.output not in tensors
-    bounds = _gradients(d)
+    bounds = _gradients(d, "width")
     for key in (("param", "embed.weight"), ("grad", norm.inputs[0].name)):
         if enough:
             assert key not in bounds
@@ -272,7 +271,7 @@ def test_an_independent_attained_path_keeps_the_upstream_update_attained(kind, e
     d = derive_for(graph, ADAM)
     assert norm_backward_status(graph, d.assumptions) == "upper_only"
     assert "embed.weight" not in unattained_gradients(graph, d.assumptions, set())[0]
-    assert ("param", "embed.weight") not in _gradients(d)
+    assert ("param", "embed.weight") not in _gradients(d, "width")
     assert d.attained_own["embed.weight"] is not None
 
 

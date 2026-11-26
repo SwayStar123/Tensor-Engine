@@ -46,6 +46,7 @@ from tensor_engine.primitives.route import BALANCED_EXPOSURE, SPREAD_ROUTING, UN
 from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE, conformance_graph as shortconv_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import NORMALIZED_EPS
+from tests import bands
 from tests.cached import cache, copied
 from tests.known_misses import listed
 from tests.slope_null import FINDING, SETS, Mean, expected_miss, misses
@@ -734,12 +735,12 @@ HAND = {
         ("key mean square", W, W, STRUCTURAL), ("logits", W, W, TR), ("denominator", L, L, STRUCTURAL),
         ("mixture", L, ONE, TR), ("mixing-weight gradient", W, W, TR),
         ("weighted gradient", L, L, TR), ("key radial gradient", W, W, TR),
-        ("weight gradient", B + L, B / 2 + L, TR)]),
+        ("query gradient", L, L, TR), ("weight gradient", B, B / 2, STRUCTURAL)]),
     "depth_read-init": ("depth_read", attnres_graph, "read_attn0", "init", [
         ("key mean square", W, W, STRUCTURAL), ("logits", W, W, TR), ("denominator", L, L, STRUCTURAL),
         ("mixture", L, ONE, TR), ("mixing-weight gradient", W, W / 2, STRUCTURAL),
         ("weighted gradient", L, L / 2, STRUCTURAL), ("key radial gradient", W, W / 2, STRUCTURAL),
-        ("weight gradient", B + L, (B + L) / 2, STRUCTURAL)]),
+        ("query gradient", L, L / 2, STRUCTURAL), ("weight gradient", B, B / 2, STRUCTURAL)]),
     "depth_push": ("depth_push", attnres_graph, "push", "training", [("stack gradient", L, L, TR)]),
     "depth_push-init": ("depth_push", attnres_graph, "push", "init", [("stack gradient", L, L / 2, STRUCTURAL)]),
     "normalised residual": ("residual", lambda: normalised(), "res", "training", [
@@ -787,8 +788,7 @@ def test_declared_sums_by_hand(case):
       over d, the trainable query read aligned; the softmax denominator over the L sources (positive, K); the mixture,
       the stack's state over L, over its largest term (the embedding's, 1/L of the state the embedding sets: the block
       sums start at L^-1) gives 1; backward g . v_s over d, sum_s alpha_s dalpha_s over L, the keys' radial projection over d (K in
-      training, K / 2 at init); the query's gradient over B uses x L sources: all independent at init ((B L)^(1/2)),
-      aligned within a use in training (B^(1/2) L).
+      training, K / 2 at init); the query's gradient over the L sources alike, then over the B uses (B^(1/2)).
     * depth_push: an entry's gradient sums the reads of the L later blocks (K in training, K / 2 at init).
     * normalised residual: c = factor x step = L^-1 (derived, alpha = 1) or L^(-1/2) (imposed); with writes
       uncorrelated with the stream, |(1 - c) x + c b| = 1 - c + O(c^2), so renormalising forgets the past at rate c^2:
@@ -827,9 +827,13 @@ def test_sinkhorn_backward_sums_are_undeclared():
     g, ratios = torch.randn_like(x), []
     for x, y, dim in reversed(steps):
         terms = (g * x).detach()
+        if not ratios:
+            # per matrix: mean of the squared sums over the n of one dim, and mean squared term; ratio^2 -> n (g independent)
+            sums, squares = terms.sum(dim).pow(2).mean(-1).numpy(), terms.pow(2).mean((-2, -1)).numpy()
         ratios.append(float(terms.sum(dim).pow(2).mean().sqrt() / terms.pow(2).mean().sqrt()))
         g, = torch.autograd.grad(y, x, g)
-    assert ratios[0] == pytest.approx(n ** 0.5, rel=0.1) and ratios[-1] < 0.05 * n ** 0.5
+    # the squared ratio is a ratio of means over the independent matrices
+    assert abs(ratios[0] ** 2 - n) <= bands.ratio(sums, squares, n) and ratios[-1] < 0.05 * n ** 0.5
     found = _hyper_findings()
     # named by the nearest scaling parameter (`findings.nearest_params`: past the bias S_res)
     assert [f.params for f in found if f.kind == "precision unchecked" and "sinkhorn" in f.reason] == [("W_res",)]

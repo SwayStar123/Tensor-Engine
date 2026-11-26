@@ -19,6 +19,7 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import Deviation, _checks, fired, measure, off, seed_mean
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.bounds import LOWER
+from tests import bands
 
 from .slope_checks import slope_check
 
@@ -77,7 +78,7 @@ def test_predicted_moments_match_the_executed_probabilities():
     g.loss(g.linear(probs, g.dim("out"), "W_out"))
     derivation = derive_for(g, ADAM)
     measured = []
-    for seed in range(8):           # the weights' moments average over the router's draws
+    for seed in range(32):          # the weights' moments average over the router's draws: one independent draw per seed
         torch.manual_seed(seed)
         model = GraphModel(g, derivation, parameterize(derivation, ADAM),
                            Shape({"d": 64, "members": 8, "out": 4}, {"width": 1.0}, {}))
@@ -88,9 +89,10 @@ def test_predicted_moments_match_the_executed_probabilities():
         measured.append((p.pow(2).mean().item(), gram[~torch.eye(32, dtype=torch.bool)].mean().item(),
                          gram.diagonal().mean().item()))
     ms, cross, same = np.mean(measured, axis=0)
+    seeds_ms, seeds_cross, seeds_same = np.array(measured).T
     rms, rho = model.predicted_rms(32, with_rho=True)["probs"][0]
-    assert ms ** 0.5 == pytest.approx(rms, rel=0.03)
-    assert cross / same == pytest.approx(rho, rel=0.03)
+    assert ms ** 0.5 == pytest.approx(rms, rel=bands.mean_rel(seeds_ms, rms ** 2, tests=2) / 2)      # the square root halves it
+    assert cross / same == pytest.approx(rho, rel=bands.ratio_rel(seeds_cross, seeds_same, rho, tests=2))
     assert rho < 0.9                     # the logits' spread is resolved (uniform weights would give 1)
 
 
@@ -110,7 +112,8 @@ ORDER_STATISTIC = ("at O(1) logits the rules omit e^{sigma sqrt(2 ln N)} on the 
 def raw_router():
     """The conformance case's MoE block (softmax router read raw, logit RMS ~1) measured along the experts at 256
     positions (the case's 32 give the same slopes within 0.1: routed output -0.54 there, -0.52 here): {(quantity,
-    name): its `Check`}, the measured logit RMS, and the router's parameter gradient over its logit gradient per seed."""
+    name): its `Check`}, the measured logit RMS, and the router's parameter gradient over its logit gradient per seed
+    with its reading (`validate.seed_slopes`)."""
     graph = moe_block("softmax", shared_act="softplus", normalize=False)
     d, rules_, data, executed = measure(graph, ADAM, "experts", RATIOS, MOE_BASE, {}, seq=64, batch=4, seeds=RAW_SEEDS)
     checks = {(c.quantity, c.name): c for c in _checks(d.graph, d, rules_, "experts", RATIOS, data,
@@ -118,7 +121,7 @@ def raw_router():
     sigma = seed_mean("forward", data[1][("forward", "W_router")])
     over = [[param ** 0.5 / grad for param, grad in zip(data[r][("param", "W_router")], data[r][("grad", "W_router")])]
             for r in RATIOS]
-    return checks, sigma, over
+    return checks, sigma, (over, bool({("param", "W_router"), ("grad", "W_router")} & executed.varying))
 
 
 def _predicted(sigma: float) -> dict[str, float]:
@@ -164,9 +167,9 @@ def test_the_routers_parameter_gradient_sums_its_logit_gradient_over_independent
     gradient scale the conformance case reads), so it carries the logit gradient's stated deviation (tested above): its
     slope is the logit gradient's, to the engine's difference of the two exponents. Measured: 0.06 above the logit
     gradient's slope, 0.13 above the law's (not separately explained)."""
-    checks, _, over = raw_router
+    checks, _, (over, varying) = raw_router
     engine = checks[("param", "W_router")].engine - checks[("grad", "W_router")].engine
-    assert off([slope_check("param / grad", "W_router", engine, RATIOS, over)], LAW_SIZES) == []
+    assert off([slope_check("param / grad", "W_router", engine, RATIOS, over, varying=varying)], LAW_SIZES) == []
 
 
 def test_a_softmax_over_a_feature_axis_not_executed_last_is_rejected():

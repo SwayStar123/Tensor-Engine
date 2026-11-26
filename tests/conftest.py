@@ -78,7 +78,19 @@ CORPUS_REQUIREMENTS = Path(__file__).with_name("requirements-corpus.txt")
 # An entry is `file::test` (every parametrisation) or a full node id with parameters (that case only), the other
 # cases of the function staying in the fast tier.
 SLOW = frozenset(f"tests/{name}" for name in (
+    "test_coverage_misses.py::test_the_zoo_llama_misses_its_grouped_query_score_change_along_width",
+    "test_coverage_misses.py::test_vitmoe_misses_three_classes_own_steps_along_depth",
+    "test_demos_seeds.py::test_seed_designs_block_is_current",
+    "test_archfuzz.py::test_a_module_compared_with_itself_has_equal_rules",
+    "test_archfuzz.py::test_a_null_unit_of_each_stratum_does_not_fire_at_the_stored_band",
+    "test_archfuzz.py::test_a_planted_rule_difference_fires_the_rewrite_comparison",
+    "test_archfuzz.py::test_a_rewrite_that_leaves_parameters_untransferred_is_the_generators_bug_not_a_finding",
+    "test_archfuzz.py::test_an_exactly_zero_row_is_told_apart_from_a_slope_and_from_a_crash",
+    "test_archfuzz.py::test_the_fixed_seed_subset_passes",
+    "test_archfuzz.py::test_the_referee_fires_on_a_planted_control_and_not_on_the_null",
+    "test_archfuzz_synth.py::test_every_class_of_rewrite_is_established_as_the_same_function",
     "test_attention_coherence.py::test_the_statistic_fires_on_a_coherent_stack",
+    "test_conformance_coverage_replica.py::test_the_replica_fails_along_width_only_its_listed_cells",
     "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[deep]",
     "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[deep_alpha_half]",
     "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[deep_normalized_alpha_half]",
@@ -127,6 +139,11 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_conformance.py::test_primitive_case_deviations_are_seen[feature_softmax]",
     "test_conformance.py::test_primitive_case_deviations_are_seen[hyper_residual]",
     "test_conformance.py::test_primitive_case_deviations_are_seen[route]",
+    "test_soundness.py::test_a_planted_wrong_declaration_is_refuted",
+    "test_soundness.py::test_every_primitive_and_every_probe_is_exercised",
+    "test_soundness.py::test_linearity_is_refuted_by_a_small_local_bend_only",
+    "test_soundness.py::test_no_declared_fact_is_refuted_on_execution",
+    "test_soundness.py::test_the_skipped_probes_are_the_listed_ones",
     # a mutant re-derives uncached
     "test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[delta_rule-forward-up]",
     "test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[depth_read-forward-up]",
@@ -195,6 +212,12 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_frontier_replicas_kimi_k3_attnres_adam.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
     "test_frontier_replicas_kimi_k3_attnres_adam.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
     "test_fused_slices.py::test_a_depth_stacked_fused_projection_is_checked_along_both_axes",  # 48 s: ray conflicts
+    "test_frontend_cases.py::test_a_stack_level_score_bias_is_not_taken_for_the_residual_stream",  # 49 s: two T5s
+    "test_frontend_cases.py::test_the_uniqueness_report_captures_only_the_final_solve",  # 28 s: neox derived twice
+    "test_frontend_cases.py::test_the_uniqueness_report_of_the_case_reads_only_the_final_solve",  # 400 s: two reports
+    "test_frontend_cases.py::test_neox_interleaved_fused_qkv_is_the_blocked_one_and_its_slices_cover_its_rows",  # 21 s
+    "test_frontend_cases.py::test_a_product_of_two_broadcasting_operands_is_the_product_of_their_expansions",  # 19 s
+    "test_frontend_cases.py::test_the_fused_qkv_rule_is_each_projections_rule_moved_by_the_optimizers_rescaling",  # 18 s
     "test_frontier_replicas_kimi_k3_dual.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
     "test_frontier_replicas_kimi_k3_dual.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
     "test_frontier_replicas_kimi_k3_hyperp.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
@@ -203,7 +226,8 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_frontier_replicas_kimi_k3_muon.py::test_rms_matched_muon_does_not_transfer_across_width_on_its_own",
     "test_frontier_replicas_kimi_k3_muon.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
     "test_fuzz_understate_copy_axis_clt.py::test_a_planted_control_is_detected_where_it_changes_the_derivation",
-    "test_fuzz_understate_held_out.py::test_held_out_false_positive_rates_are_below_the_ceiling_at_fresh_seeds",
+    "test_fuzz_understate_held_out.py::"
+    "test_held_out_false_positive_rates_are_below_the_ceiling_and_planted_mis_statements_fire",
     "test_fuzz_understate_long_hunt.py::test_a_longer_hunt_confirms_exactly_the_known_under_statements",
     "test_fuzz_understate_pipeline.py::"
     "test_the_hunt_pipeline_has_a_false_positive_rate_below_the_ceiling_on_held_out_conformance_runs",
@@ -236,6 +260,9 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_lipschitz.py::test_primitive_bounds_hold[transformer]",
     "test_lipschitz_weight_scales.py::test_weight_scales_at_the_band_edge",
     "test_lipschitz_weight_scales.py::test_weight_scales_match_the_measured_norms",
+    "test_metamorphic.py::test_a_perturbed_rule_mismatches",
+    "test_metamorphic.py::test_another_model_mismatches",
+    "test_metamorphic.py::test_rewrite_keeps_rules_slow",
     "test_normalized_stream_depth.py::test_finite_width_offsets_match_the_tangent_rms_replacements",
     "test_normalized_stream_depth.py::test_flip_curvature_matches_the_exact_in_lr_width_limit",
     "test_normalized_stream_depth.py::test_flip_free_monte_carlo_matches_the_one_layer_closed_form",
@@ -356,7 +383,6 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_tp_primitives.py::test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_heads",
     "test_tp_primitives.py::test_frozen_per_copy_parameter_has_no_update_readiness_dependency",
     "test_tp_primitives.py::test_hyper_residual_limit",
-    "test_tp_primitives.py::test_hyper_residual_limit_refuses_only_the_mixing_gates",
     "test_tp_primitives.py::test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term",
     "test_tp_primitives.py::test_ready_copy_deviation_orders_are_reported",
     "test_tp_primitives.py::test_residual_gate_transient_disagreements_are_reported",

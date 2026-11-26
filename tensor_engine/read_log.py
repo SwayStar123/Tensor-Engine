@@ -2,7 +2,7 @@
 is a view logging each setting read off it (private ones too, torch's registries aside) and every FX node's arguments
 are containers logging each literal read from them; `_Builder.check_reads` holds a reading of the base build alone to
 every build. Tensor values come through each build's recorded run, which the replay compares itself.
-`tests/test_read_capture.py` keeps builder code from reaching around the views and containers.
+`tools/code_check.py` (frontend-direct-read) keeps builder code from reaching around the views and containers.
 """
 from __future__ import annotations
 
@@ -243,8 +243,9 @@ def _logging(walk):
 
 @dataclass
 class Reads:
-    """The readings logged while capturing: (``"setting"``, module path, name, build) and (``"arg"``, node name, path
-    into its arguments, build); ``raw`` keeps each wrapped node's own arguments to read the values back."""
+    """The readings logged while capturing: (``"setting"``, module path, name, build), (``"parameter"``, name, fact,
+    0) and (``"arg"``, node name, path into its arguments, build); ``raw`` keeps each wrapped node's own arguments to
+    read the values back."""
     seen: set = field(default_factory=set)
     raw: dict = field(default_factory=dict)     # (build, node name) -> (args, kwargs) as traced
     views: dict = field(default_factory=dict)   # (build, path) -> its view
@@ -307,6 +308,10 @@ class Reads:
                         node._args, node._kwargs = self.raw[build, node.name]
             for view in self.views.values():
                 _LOGS.pop(id(view), None)
+
+    def parameter(self, name: str, fact: str) -> None:
+        """Log the base build's parameter ``name``'s ``fact`` (`frontend._parameter_fact` reads it in each build)."""
+        self.seen.add(("parameter", name, fact, 0))
 
     def value(self, kind: str, where: str, slot, build: int, modules: list):
         """What ``build`` holds at a reading: a module setting, or an argument at ``slot`` (a path into the node's

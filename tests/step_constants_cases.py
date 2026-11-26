@@ -32,10 +32,10 @@ from tensor_engine.relative import started_matrices
 from tensor_engine.step_constants import GAUSSIAN_ROWS, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
-from scipy import optimize, stats
+from scipy import integrate, optimize, stats
 
 from tensor_engine.validate import ERROR_RATE, _ratios_of, measure_first_step
-from tests import cached
+from tests import bands, cached
 from tests.known_misses import listed
 from tensor_engine.model_zoo.models import gpt, mlp
 
@@ -665,7 +665,7 @@ SKEWED_TARGETS = DataLaw(targets=(0.7, 0.1, 0.1, 0.1))     # a shared loss gradi
 # UNVERIFIED: the signal-covariance model's error relative to each measured matrix (`softmax.SCORE_ROWS`). The measured
 # deficit grows with T (1800 seeds, findings 2026-10-24). With three jackknife standard errors added (3-9% of the
 # within-sequence matrix's norm for W_q and W_k), the effective within budget is 20-35% for them, 13-17% for W_v.
-UNVERIFIED_SIGNAL_BUDGET = 0.10
+UNVERIFIED_SIGNAL_BUDGET = 0.10  # budget: the signal-covariance model's error, unverified (findings 2026-11-06)
 SIGNAL_SEEDS = 1800
 SIGNAL_SEED_POOL = hashed_seeds(SIGNAL_SEEDS, SIGNAL_SEED_BLOCK)
 
@@ -995,7 +995,7 @@ def _assert_shared_matches_executed(shared, name, data, iid_mixing, case="T4"):
         return coherence(Uses(np.eye(positions), 0.0), kernel, 4, mixing=mixing, inputs=ATTENTION_BASE["width"], gamma=kernel).shared
     laws = (data, None) if iid_mixing else (data,)
     measured, error = _executed_signal_kernels(name, *laws, case=case)(formula)
-    assert abs(shared - measured) <= UNVERIFIED_SIGNAL_BUDGET * measured + 3 * error, (shared, measured, error)
+    assert abs(shared - measured) <= UNVERIFIED_SIGNAL_BUDGET * measured + bands.z() * error, (shared, measured, error)
 
 
 @pytest.mark.slow
@@ -1403,6 +1403,70 @@ def test_zero_backward_stats_keep_the_source_position_extent():
         assert zero.uses is gradient.uses
 
 
+@pytest.mark.parametrize(("rms", "direction"), [((0.92, 2.29, 1.89), -1), ((1.3, 0.5, 1.2), 1)],
+                         ids=["below", "above"])
+def test_merged_gradients_keep_their_radial_share_in_range(rms, direction):
+    """Energy weights need not sum to 1.0 in floats (here just below or above): unprojected paths (`Stat.projected`)
+    lose no share, so they merge unprojected at exactly 1.0; orthogonal paths merge at exactly 0, never below (a
+    square root reads it); one unprojected and one half-kept path of equal energy merge at exactly 3/4, projected;
+    a projected path keeps the merge projected even where its lost share rounds away."""
+    from tensor_engine.step_constants import Stat, _total
+
+    parts = [Stat(r) for r in rms]
+    total = sum(p.rms ** 2 for p in parts)
+    weights = sum(p.rms ** 2 / total for p in parts)
+    assert (weights > 1.0) - (weights < 1.0) == direction
+    merged = _total(parts)
+    assert merged.radial == 1.0 and not merged.projected
+    orthogonal = _total([dataclasses.replace(p, radial=0.0, projected=True) for p in parts])
+    assert orthogonal.radial == 0.0 and orthogonal.projected and math.sqrt(orthogonal.radial) == 0.0
+    half = _total([Stat(1.0), Stat(1.0, radial=0.5, projected=True)])
+    assert half.radial == 0.75 and half.projected
+    assert _total([parts[0], dataclasses.replace(parts[1], radial=math.nextafter(1.0, 0.0), projected=True)]).projected
+
+
+def _copies_backward(copies: int, covariance: bool):
+    """`Expand.first_step`'s backward of ``copies`` copies: a fixed axis of them over growing features, or
+    (``covariance``) a growing axis of them over three fixed entries, whose gradient's covariance the copies carry."""
+    from tensor_engine.along import Along
+    from tensor_engine.primitives.expand import Expand
+    from tensor_engine.step_constants import Stat, StepContext
+
+    g = Graph()
+    if covariance:
+        fixed, grown = g.dim("k"), g.dim("d", width=1)
+        op = g.expand(g.input("x", fixed, encoding="dense"), (fixed, grown), "copies", new=(1,)).producer
+        sizes = {"k": 3, "d": copies}
+    else:
+        grown, fixed = g.dim("d", width=1), g.dim("n")
+        op = g.expand(g.input("x", grown, encoding="dense"), (fixed, grown), "copies", new=(0,)).producer
+        sizes = {"d": 8, "n": copies}
+    ctx = SimpleNamespace(size=lambda dim: sizes[dim.name], numel=lambda dims: math.prod(sizes[x.name] for x in dims))
+    return Expand().first_step(op, [Stat(1.0, along=Along(0.0))], None,
+                               StepContext(ctx, batch=1, seq_len=1, tracked=frozenset())).backward
+
+
+@pytest.mark.parametrize("covariance", [False, True], ids=["independent", "covariance"])
+@pytest.mark.parametrize("copies", [2, 3], ids=["below", "above"])
+def test_independent_copies_hand_on_their_gradient_s_radial_share_exactly(copies, covariance):
+    """Copies whose gradients add in mean square keep g's radial share exactly (`Expand.first_step`), where
+    copies g.rms^2 / out.rms^2 rounds to 1 - 2^-52 (2 copies) or 1 + 2^-52 (3), with or without a covariance over the
+    copied entries: a later summand split then reads no share lost along an oblique direction, and a projected share
+    passes unchanged."""
+    from tensor_engine.along import Along
+    from tensor_engine.step_constants import Stat, summand_gradient
+
+    root = np.random.default_rng(1).normal(size=(3, 3))
+    along = Along(0.0, root @ root.T / np.mean(np.diag(root @ root.T)) if covariance else None)
+    backward = _copies_backward(copies, covariance)
+    (unprojected,) = backward(Stat(1.0, along=along))
+    split = summand_gradient(unprojected, (0.5, True))
+    assert not split.oblique and split.radial == 1.0 and not split.projected
+    if not covariance:      # copies of growing features: no projection of a projected share onto the copies
+        (projected,) = backward(Stat(1.0, along=along, radial=0.25, projected=True))
+        assert projected.radial == 0.25 and projected.projected
+
+
 def test_merged_gradients_preserve_and_validate_the_position_extent():
     from tensor_engine.step_constants import Stat, _total
     from tensor_engine.use_kernels import Uses
@@ -1448,6 +1512,24 @@ def _law(uses=8, rows=16, cols=16):
     return GradientLaw(rows, dense_columns(cols, uses, x), 1.0, Stat(0.1), float(uses), True, x)
 
 
+def _draw_replicates(monkeypatch, statistic, count=200):
+    """``statistic()`` on ``count`` other draws of the ensemble the drawn steps read at a fixed seed (re-keyed)."""
+    default_rng = np.random.default_rng
+    values = []
+    with monkeypatch.context() as patch:
+        for key in range(1, count + 1):
+            patch.setattr(np.random, "default_rng", lambda seed, key=key: default_rng((seed, key)))
+            values.append(statistic())
+    return np.array(values)
+
+
+def _draw_band(replicates, tests):
+    """Half-width (per column) in which one further draw of the statistic falls: the t quantile of its spread over the
+    replicates, times sqrt(1 + 1 / n) for the mean estimated from the same n."""
+    n = len(replicates)
+    return bands.t(n - 1, tests) * replicates.std(axis=0, ddof=1) * math.sqrt(1 + 1 / n)
+
+
 def test_transform_first_steps_are_spectral_functions_of_one_draw():
     """Shampoo (power 1 - 2 (e_l + e_r)), SOAP (U V^T: the nuclear norm and sqrt(rank)), UnitRMS (a rescaling), Grafted (the norm's
     size with the direction's gain per step), checked against the singular values of the spectrum they all read."""
@@ -1459,9 +1541,9 @@ def test_transform_first_steps_are_spectral_functions_of_one_draw():
     assert frob == pytest.approx(math.sqrt(law.grad_f2()))
     rank = int((s > 1e-12 * s.max()).sum())          # 8 uses: the null directions of G stay zero (no 0^0 = 1)
     assert rank == 8
-    shampoo = Kronecker(0.25, 0.25).first_step(law, DEFAULT_BETAS)
+    shampoo = Kronecker("1/4", "1/4").first_step(law, DEFAULT_BETAS)
     assert shampoo.gain == pytest.approx(s.sum()) and shampoo.fro == pytest.approx(math.sqrt(rank))
-    shampoo = Kronecker(0.125, 0.25).first_step(law, DEFAULT_BETAS)             # power 1/4
+    shampoo = Kronecker("1/8", "1/4").first_step(law, DEFAULT_BETAS)             # power 1/4
     assert shampoo.gain == pytest.approx((s ** 1.25).sum()) and shampoo.fro == pytest.approx(math.sqrt((s ** 0.5).sum()))
     soap = Rotated().first_step(law, DEFAULT_BETAS)
     assert soap.gain == pytest.approx(s.sum()) and soap.fro == pytest.approx(math.sqrt(rank))
@@ -1511,7 +1593,7 @@ def _drawn_cases():
     from tensor_engine.update_norms import Balanced, PostSecondMoment, SignOrthogonal
     return [
         # (transform, method, uses, reads the gradient's draw)
-        (Kronecker(0.25, 0.25), "first_step", 8, True),
+        (Kronecker("1/4", "1/4"), "first_step", 8, True),
         (Rotated(), "first_step", 8, True),
         (Orthogonal(), "first_step", 8, True),
         (Balanced(), "first_step", 8, True),
@@ -1560,10 +1642,10 @@ def test_a_spectral_read_of_one_rank_one_pair_states_no_drawn_step(uses, exact):
     assert DRAWN_STEP in sc.stated
 
 
-def test_drawn_steps_execute_the_transform_on_the_gradients_draw():
+def test_drawn_steps_execute_the_transform_on_the_gradients_draw(monkeypatch):
     """`drawn_step` / `drawn_action` run the executed step on `gradient_matrix`'s draw: on Muon (`gradient_spectrum`'s
     draw) they give `muon_spectrum_response` exactly, on the sign step and SGD the closed-form expectations up to the
-    draw's fluctuation."""
+    draw's fluctuation: the committed draw lies within the band of other draws' spread about them."""
     from tensor_engine.calculus import Elementwise, Identity, Orthogonal
     from tensor_engine.step_constants import drawn_action, drawn_step, muon_spectrum_response
     law = _law()
@@ -1571,10 +1653,16 @@ def test_drawn_steps_execute_the_transform_on_the_gradients_draw():
     assert (muon.gain, muon.fro) == (pytest.approx(spectrum.gain, rel=1e-9), pytest.approx(spectrum.fro, rel=1e-9))
     sign = drawn_step(law, Elementwise(), DEFAULT_BETAS)
     assert sign.fro == pytest.approx(math.sqrt(law.nonzero()), rel=1e-12)
-    assert sign.gain == pytest.approx(law.grad_l1(), rel=0.02)
     assert drawn_step(law, Identity(), DEFAULT_BETAS).gain == pytest.approx(law.grad_f2(), rel=1e-12)
-    assert drawn_action(law, Elementwise(), DEFAULT_BETAS) == pytest.approx(Elementwise().action_ratio(law, DEFAULT_BETAS), rel=0.02)
-    assert drawn_action(law, Identity(), DEFAULT_BETAS) == pytest.approx(Identity().action_ratio(law, DEFAULT_BETAS), rel=0.02)
+
+    def over_expectation():
+        """The sign gain, the sign step's action ratio and SGD's, each over its closed-form expectation."""
+        sign, sgd = Elementwise(), Identity()
+        return np.array([drawn_step(law, sign, DEFAULT_BETAS).gain / law.grad_l1(),
+                         drawn_action(law, sign, DEFAULT_BETAS) / sign.action_ratio(law, DEFAULT_BETAS),
+                         drawn_action(law, sgd, DEFAULT_BETAS) / sgd.action_ratio(law, DEFAULT_BETAS)])
+    band = _draw_band(_draw_replicates(monkeypatch, over_expectation), tests=3)
+    assert np.all(np.abs(over_expectation() - 1) <= band)
 
 
 @pytest.mark.parametrize("uses", [1, 8])
@@ -1640,7 +1728,7 @@ def _one_use_cases():
     sign = SignOrthogonal(rank="one", momentum=0.0)
     grafts = (Grafted(Identity(memory_class="fixed"), Orthogonal()), Grafted(Orthogonal(), Elementwise(damped=False)))
     return (*(t for t in executed_transforms() if not isinstance(t, Balanced)), Balanced(tau=0.0), Balanced(tau=0.9),
-            sign, Kronecker(0.5, 0.5), *grafts,
+            sign, Kronecker("1/2", "1/2"), *grafts,
             *(PostSecondMoment(inner, block) for inner in (Orthogonal(), sign) for block in ("entry", "rows", "columns")))
 
 
@@ -1650,7 +1738,7 @@ def _unexecuted_cases():
     from tensor_engine.calculus import Elementwise, Kronecker, Rotated
     block = (Mono.of(width=1), Mono.of(width=1))
     return (Rotated(True, False, rank="one"), Rotated(False, True, rank="one"),
-            Rotated(block=block), Kronecker(0.5, 0.5, block=block),
+            Rotated(block=block), Kronecker("1/2", "1/2", block=block),
             Elementwise(moment="block"))
 
 
@@ -2054,12 +2142,19 @@ def test_a_random_bias_adds_its_shared_part_to_the_first_step_statistics():
     graph.loss(graph.linear(graph.bias(h, "b", zero_init=False), out, "head"))
     d_ = derive_for(graph, ADAM)
     torch.manual_seed(0)
-    model = GraphModel(graph, d_, parameterize(d_, ADAM), Shape({"feats": 64, "d": 4096, "out": 8}, {"width": 1.0}, {}))
+    feats, width = 256, 1 << 15
+    shape = Shape({"feats": feats, "d": width, "out": 8}, {"width": 1.0}, {})
+    model = GraphModel(graph, d_, parameterize(d_, ADAM), shape)
     stat = step_constants(model, ADAM, batch=64, seq_len=4, betas=DEFAULT_BETAS).forward["b"][0]
     with torch.no_grad():
-        _, rec = model(torch.zeros(64, 4, dtype=torch.long), record=True, inputs={"f": torch.randn(64, 4, 64)})
-    y = rec["b"][0]
-    assert stat.kurt == pytest.approx(y.pow(4).mean().item() / y.pow(2).mean().item() ** 2, rel=0.05)
+        _, rec = model(torch.zeros(64, 4, dtype=torch.long), record=True, inputs={"f": torch.randn(64, 4, feats)})
+    y = rec["b"][0].double()
+    # the columns are the independent units (each has its own W row and b entry, shared by the positions); the kurtosis
+    # of their pooled moments has the delta method's relative spread, plus the finite-feats mixture of the relu part:
+    # E relu(h)^4 = 3/2 (1 + 2 / feats) over E y^4 = 7.5
+    fourth, second = y.pow(4).mean((0, 1)).numpy(), y.pow(2).mean((0, 1)).numpy()
+    band = bands.mean(fourth / fourth.mean() - 2 * second / second.mean()) + 2 / feats / 5     # 1.5 / 7.5 = 1 / 5
+    assert stat.kurt == pytest.approx(fourth.mean() / second.mean() ** 2, rel=band)
     assert stat.kurt == pytest.approx(7.5 / 2.25)
     offdiagonal = ~np.eye(4, dtype=bool)
     assert stat.uses.within[offdiagonal] == pytest.approx(stat.rho)
@@ -2265,9 +2360,17 @@ def test_norm_prediction_includes_epsilon_and_layer_centring(kind):
     x = torch.randn(2000, 1, 8, generator=torch.Generator().manual_seed(42))
     if kind != "layer":
         x = x / x.square().mean(dim=-1, keepdim=True).sqrt()
-    measured = model(None, inputs={"x": x})[0][0].square().mean().sqrt().item()
+    rows = model(None, inputs={"x": x})[0][0].square().mean(-1).flatten().double().numpy()   # a mean square per row
     predicted = model.predicted_rms(1, unit_inputs=True)["norm"][0]
-    assert measured == pytest.approx(predicted, rel=0.02 if kind == "layer" else 1e-6)
+    if kind != "layer":                     # unit rows give every row the same output, up to round-off
+        assert rows.mean() ** 0.5 == pytest.approx(predicted, rel=1e-6)
+        return
+    # the prediction is the mean field c / (c + eps) at the centred mean square's mean c = (d - 1) / d; executed rows
+    # follow the exact law (c ~ chi2_(d-1) / d), whose expectation sits below it by Jensen (2% here)
+    c = (8 - 1) / 8
+    assert predicted == pytest.approx((c / (c + 4.0)) ** 0.5, rel=1e-12)
+    exact = integrate.quad(lambda u: u / 8 / (u / 8 + 4.0) * stats.chi2.pdf(u, 8 - 1), 0, np.inf)[0]
+    assert rows.mean() == pytest.approx(exact, rel=bands.mean_rel(rows, exact))
 
 
 def test_parameterless_default_epsilon_uses_model_dtype_for_prediction_and_execution():
@@ -2351,7 +2454,9 @@ def test_layer_norm_backward_centring_constant_matches_torch(width):
     upstream = torch.randn_like(x)
     eps = 4.0
     torch.nn.functional.layer_norm(x, (width,), eps=eps).backward(upstream)
-    measured = x.grad.square().mean().item() / upstream.square().mean().item()
+    gradients = x.grad.double().square().mean(-1).numpy()           # per row
+    signals = upstream.double().square().mean(-1).numpy()
+    measured = gradients.mean() / signals.mean()
     from types import SimpleNamespace
     from tensor_engine.primitives.norm import Norm
     from tensor_engine.step_constants import Stat
@@ -2363,7 +2468,7 @@ def test_layer_norm_backward_centring_constant_matches_torch(width):
     rule = Norm().first_step(output.producer, [Stat(x.detach().square().mean().sqrt().item(), row=GAUSSIAN_ROWS)],
                              (1.0,), sc)
     predicted = rule.backward(Stat(1.0))[0].rms ** 2
-    assert measured == pytest.approx(predicted, rel=0.005)
+    assert measured == pytest.approx(predicted, rel=bands.ratio_rel(gradients, signals, predicted))     # the rows are independent
 
 
 def _dropout_graph():
@@ -2772,7 +2877,6 @@ def test_a_loss_without_a_first_step_law_is_refused():
 def test_probe_group_constants_use_unprobed_theory():
     from tensor_engine.assumptions import SpectralProbe
     model = _small_model(MUON)
-    op = model.graph.ops[0]
     probe = SpectralProbe(forward={(model.graph.ops[-1].inputs[0].name, 0): np.array([16.] + [0.] * 15)})
     pure = step_constants(model, MUON, batch=8, betas=DEFAULT_BETAS)
     measured = step_constants(model, MUON, batch=8, probe=probe, betas=DEFAULT_BETAS)

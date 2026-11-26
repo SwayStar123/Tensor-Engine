@@ -3,6 +3,7 @@ library path. The exponents under every law: `tests/test_conformance.py`; the un
 `tests/test_constants.py`; the first-step constants: `tests/step_constants_cases.py`; the generated file:
 `tests/test_codegen.py`."""
 
+import math
 from dataclasses import replace
 
 import pytest
@@ -10,6 +11,7 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize, trace, validate
+from tests import bands
 from tensor_engine.init_law import InitLaw, orthogonal_, plan_stated, stated, uniform_, vector_like
 from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE
 from tensor_engine.model_zoo.models import mlp
@@ -176,12 +178,12 @@ def test_orthogonal_init_changes_the_executed_readout_anisotropy_as_predicted():
     d = derive_for(graph, ADAM)
     rules = parameterize(d, ADAM)
     shape = Shape({"in": 32, "hidden": 64, "out": 512}, {"width": 1.0}, {})
-    predicted, realised = {}, {}
+    predicted, realised, half = {}, {}, {}
     for law in ("gaussian", "orthogonal"):
         out = step_constants(GraphModel(graph, d, rules, shape, init_law=law), ADAM, betas=DEFAULT_BETAS)
         predicted[law] = {key[0]: p.logit_moment for key, p in out.params.items()}["b_h1"]
-        num = den = 0.0
-        for seed in range(20):
+        num, den = [], []
+        for seed in range(200):
             torch.manual_seed(seed)
             model = GraphModel(graph, d, rules, shape, init_law=law).double()
             pre = model(None, record=True, inputs={"x": torch.randn(1, 1, 32, dtype=torch.float64)})[1]["b_h1"][0]
@@ -189,12 +191,13 @@ def test_orthogonal_init_changes_the_executed_readout_anisotropy_as_predicted():
             (slope,) = torch.autograd.grad(torch.nn.functional.gelu(pre).sum(), pre)
             jacobian = model.params["W_out__0"].detach() * slope
             gram = jacobian.T @ jacobian                  # J.T @ J and J @ J.T have the same nonzero spectrum
-            num += 512 * gram.square().sum().item()
-            den += gram.trace().item() ** 2
-        realised[law] = num / den
+            num.append(512 * gram.square().sum().item())
+            den.append(gram.trace().item() ** 2)
+        realised[law] = sum(num) / sum(den)
+        half[law] = bands.ratio(num, den, realised[law])       # the gap of two estimated ratios: each one's delta method
     assert predicted["gaussian"] - predicted["orthogonal"] == pytest.approx(1.0156, abs=1e-3)
-    assert realised["gaussian"] - realised["orthogonal"] == pytest.approx(
-        predicted["gaussian"] - predicted["orthogonal"], abs=0.4)
+    gap = realised["gaussian"] - realised["orthogonal"]
+    assert abs(gap - (predicted["gaussian"] - predicted["orthogonal"])) < math.hypot(*half.values())
 
 
 class MLP(nn.Module):
@@ -222,7 +225,9 @@ def _module_checks(init_law, seeds, edit=lambda rules: rules):
     d = derive(traced.graph)
     checks = validate.module_conformance(MLP, example, traced, d, edit(parameterize(d, ADAM)), ADAM, ratios=(4, 8, 16),
                                          seeds=seeds, init_law=init_law)
-    assert measured(checks["width"]) - expected_quantities(traced.graph) == {("forward", "x")}   # plus the input
+    stepped = {(q, name) for q in ("step", "own", "eps", "decay", "signal", "init") for name in d.params
+               if name in traced.graph.params}
+    assert measured(checks["width"]) - expected_quantities(traced.graph) == {("forward", "x")} | stepped  # and input
     return checks["width"]
 
 
@@ -234,18 +239,18 @@ def test_traced_module_exponents_hold_under_non_gaussian_init(init_law):
 
 
 def test_the_module_gate_fires_on_a_mutated_init():
-    """The middle layer's lr raised by n^1: its per-step change leaves the engine's exponent."""
+    """The middle layer's lr raised by n^1: its own per-step change at its use leaves the engine's exponent."""
     def mutate(rules):
         rule = rules["fc2.weight"]
         rules["fc2.weight"] = replace(rule, lr=rule.lr + Mono.of(width=1))
         return rules
 
-    assert any(f.startswith("delta   fc2.weight ") for f in fired(_module_checks("uniform", 8, mutate), MODULE_SIZES))
+    assert any(f.startswith("own     fc2.weight ") for f in fired(_module_checks("uniform", 8, mutate), MODULE_SIZES))
 
 
 def test_uniform_draw_is_bounded_with_the_moments_of_the_uniform_law():
     """U(-b, b), b = sqrt(3) std: the bound is exact; the mean, mean square and kurtosis m4 / m2^2 (9/5; a Gaussian's is
-    3) sit within 5 null standard deviations, from the moments mu_k = b^k / (k + 1) of the law (delta method for the
+    3) sit within the band of their null standard deviations (three banded checks), from the moments mu_k = b^k / (k + 1) of the law (delta method for the
     kurtosis, whose estimator depends on the sample's m2 and m4)."""
     std, n = 0.3, 400 * 500
     torch.manual_seed(0)
@@ -254,12 +259,13 @@ def test_uniform_draw_is_bounded_with_the_moments_of_the_uniform_law():
     assert w.abs().max().item() > 0.999 * 3 ** 0.5 * std            # the bound is attained, not a smaller support
     mu = {k: (3 ** 0.5 * std) ** k / (k + 1) for k in (2, 4, 6, 8)}
     assert mu[2] == pytest.approx(std ** 2)
-    assert abs(w.mean().item()) < 5 * std / n ** 0.5
-    assert abs(w.pow(2).mean().item() - mu[2]) < 5 * ((mu[4] - mu[2] ** 2) / n) ** 0.5
+    assert abs(w.mean().item()) < bands.gaussian_mean(n, std, tests=3)
+    low, high = bands.uniform_mean_square(n, tests=3)
+    assert low <= w.pow(2).mean().item() / mu[2] <= high
     var_kurtosis = ((mu[8] - mu[4] ** 2) / mu[2] ** 4 + 4 * mu[4] ** 2 * (mu[4] - mu[2] ** 2) / mu[2] ** 6
                     - 4 * mu[4] * (mu[6] - mu[4] * mu[2]) / mu[2] ** 5) / n
     kurtosis = (w.pow(4).mean() / w.pow(2).mean() ** 2).item()
-    assert abs(kurtosis - 9 / 5) < 5 * var_kurtosis ** 0.5
+    assert abs(kurtosis - 9 / 5) < bands.z(3) * var_kurtosis ** 0.5
     assert abs(kurtosis - 3) > 100 * var_kurtosis ** 0.5            # and it separates the law from a Gaussian draw
 
 
@@ -275,13 +281,15 @@ def test_traced_init_draws_uniform_on_every_random_parameter(convolutions):
     gaussian = {name: (kind, value) for name, kind, value in traced.init_plan(model, rules, scale, "gaussian")}
     assert {name for name, (kind, _) in plan.items() if kind == "uniform"} == {
         name for name, (kind, _) in gaussian.items() if kind == "normal"} != set()
+    tests = sum(kind != "zero" for kind, _ in plan.values())
     for name, p in model.named_parameters():
         kind, std = plan[name]
         if kind == "zero":
             assert not p.any(), name
             continue
         assert p.abs().max().item() <= 3 ** 0.5 * std * (1 + 1e-6), name
-        assert p.pow(2).mean().sqrt().item() == pytest.approx(std, rel=5 * (0.8 / p.numel()) ** 0.5 / 2), name
+        low, high = bands.uniform_mean_square(p.numel(), tests)       # the mean square of iid entries: its exact law
+        assert low <= p.pow(2).mean().item() / std ** 2 <= high, name
         assert (kind, std) == ("uniform", gaussian[name][1]), name
 
 

@@ -437,6 +437,10 @@ def main(path):
     if not cfg.dense_moe_benchmark:
         arms.assert_fast_matches_reference(model)
     model.to(device)
+    # the groups before the wrappers below add hooks (setup checks the traced forward), kept by parameter name
+    names = {id(parameter): name for name, parameter in model.named_parameters()}
+    groups = [{**group, "params": [names[id(parameter)] for parameter in group["params"]]}
+              for group in arms.make_groups(cfg, model, info)]
     stacks = model.blocks if cfg.arch == "llama" else list(model.enc) + list(model.dec)
     if cfg.act_ckpt:
         from torch.distributed._composable import checkpoint   # composable: keeps parameter names
@@ -467,7 +471,8 @@ def main(path):
         if isinstance(model, torch.nn.parallel.DistributedDataParallel)
         else model
     )
-    groups = arms.make_groups(cfg, group_model, info)
+    wrapped = dict(group_model.named_parameters())
+    groups = [{**group, "params": [wrapped[name] for name in group["params"]]} for group in groups]
     optimizer = torch.optim.AdamW(groups, fused=device.type == "cuda")
     initial_lrs = [group["lr"] for group in optimizer.param_groups]
     params = {name: p for name, p in group_model.named_parameters() if p.requires_grad}

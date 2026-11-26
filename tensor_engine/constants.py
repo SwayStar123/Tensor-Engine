@@ -115,7 +115,7 @@ def act_rms(fn: str, input_rms: float = 1.0) -> float:
     """RMS of fn(x) for x ~ N(0, input_rms^2). Exact for an activation that declares its second moment
     (`Activation.second_moment_claim`, e.g. relu: claims.ACT_RELU_FORWARD, E[relu(z)^2] = 1 / 2); the others by
     composite Gauss-Legendre quadrature at the activation's own length scale (O(1) in x, so 1 / input_rms in z):
-    accurate at every input scale (`gaussian_mean`)."""
+    accurate at every input scale (`gaussian_mean`), but with no certified error bound."""
     claim = _gaussian(fn).second_moment_claim
     if claim is not None:
         return input_rms * math.sqrt(float(getattr(claims, claim).value("second_moment")))
@@ -333,6 +333,27 @@ def act_derivative_rms(fn: str, input_rms: float = 1.0) -> float:
                                    feature=1.0 / r, breaks=breaks))
 
 
+# A draw above this is not kept (a large vocabulary's would hold gigabytes): above ~400 classes at the default samples.
+NORMALS_CACHE_BYTES = 64 << 20
+
+
+def _draw(classes: int, samples: int) -> np.ndarray:
+    return np.random.default_rng(0).standard_normal((samples, classes))
+
+
+@functools.lru_cache(maxsize=2)
+def _kept(classes: int, samples: int) -> np.ndarray:
+    z = _draw(classes, samples)
+    z.flags.writeable = False
+    return z
+
+
+def _normals(classes: int, samples: int) -> np.ndarray:
+    """The fixed-seed standard normals `cross_entropy_gradient_ms` scales: read-only and shared across logit_rms up to
+    ``NORMALS_CACHE_BYTES``, else drawn afresh."""
+    return (_kept if 8 * samples * classes <= NORMALS_CACHE_BYTES else _draw)(classes, samples)
+
+
 @functools.lru_cache(maxsize=64)
 def cross_entropy_gradient_ms(classes: int, logit_rms: float = 0.0, samples: int = 20000) -> float:
     """Mean square per logit of the cross-entropy gradient p - onehot(y) at logits that are i.i.d. N(0, logit_rms^2) with a
@@ -343,8 +364,7 @@ def cross_entropy_gradient_ms(classes: int, logit_rms: float = 0.0, samples: int
         return 0.0
     if logit_rms < 1e-6:
         return (classes - 1) / classes ** 2
-    rng = np.random.default_rng(0)
-    s = rng.standard_normal((samples, classes)) * logit_rms
+    s = _normals(classes, samples) * logit_rms
     p = np.exp(s - s.max(axis=1, keepdims=True))
     p /= p.sum(axis=1, keepdims=True)
     return (float((p ** 2).sum(axis=1).mean()) - 2.0 / classes + 1.0) / classes

@@ -3,6 +3,7 @@ fixed seeds); verdicts and numbers in docs/findings_log.md, 2026-10-29. Sections
 2 contract backward at init, 3 norm radial share, 4 gain / lerp grown terms (the derivation grid:
 `test_rule_findings_grid.py`), 5 positions sum and batch noise, 6 batch / token eps, 7 concat part sizes.
 """
+import functools
 import math
 from dataclasses import replace
 from fractions import Fraction
@@ -18,10 +19,11 @@ from tensor_engine.assumptions import (CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONA
                                        GradientScale, NotMaximal)
 from tensor_engine.errors import DerivationError
 from tensor_engine.onset import orders
-from tensor_engine.calculus import Elementwise
+from tensor_engine.calculus import Elementwise, transform_rule_data
 from tensor_engine.claims import CONTRACT_BACKWARD_KEYS, GAIN_DELTA, LERP_DELTA, SDE_MOMENT_CANDIDATE
 from tensor_engine.claims.core import gradient_of
 from tensor_engine.exponents import mono_max, mono_min
+from tensor_engine.grades import MARK
 from tensor_engine.graph import Dim, Tensor, total_size
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
@@ -30,9 +32,10 @@ from tensor_engine.primitives.contract import Contract
 from tensor_engine.primitives.gain import Gain
 from tensor_engine.primitives.lerp import Lerp
 from tensor_engine.primitives.softmax import Softmax, causal_softmax, softmax
-from tensor_engine.sde import schedule
+from tensor_engine.sde import matched_horizon, schedule
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
-from tensor_engine.validate import SMALL_SIZES, conformance, fired, off
+from tensor_engine.validate import conformance, fired, off
+from tests import bands
 from tests import references as ref
 from tests.cached import copied
 from tests.known_misses import listed
@@ -141,14 +144,26 @@ def test_sharp_attention_breaks_inverse_keys():
     assert _softmax_gain() != 0             # the rule's K^-1, not the limit's K^0
 
 
+def _quadratic_form_rel(p: torch.Tensor, samples: int, tests: int) -> float:
+    """Relative half-width of the mean over ``samples`` i.i.d. N(0, I) draws v of |J v|^2, J = diag(p) - p p^T: a
+    quadratic form v^T J^2 v of mean tr J^2, variance 2 tr J^4 and third cumulant 8 tr J^6."""
+    jac = torch.diag(p) - torch.outer(p, p)
+    square = jac @ jac
+    trace = float(jac.pow(2).sum())
+    kurtosis = 1 + 2 * float(square.pow(2).sum()) / trace ** 2
+    sixth = 8 * float(torch.trace(square @ square @ square)) / trace ** 3 + 3 * kurtosis - 2
+    return bands.second_moment_rel(samples, kurtosis, tests, sixth=sixth)
+
+
 def test_softmax_derivative_gain_is_set_by_effective_keys():
     """sum_k (J v)_k^2 = sum_k p_k^2 (v_k - <p, v>)^2, so for v with i.i.d. entries of variance 1 independent of p,
     E sum (J v)^2 = S2 - 2 S3 + S2^2 (S_n = sum p^n): the per-entry gain RMS(J v) / RMS(v) is ~ (S2 / K)^(1/2). The
     measured slope follows it: spread (S2 ~ 1/K), the formula's limit being the rule's gain; a Theta(1) top weight
     (S2 = Theta(1)) rejecting the rule."""
-    Ks, samples = [64, 256, 1024], 4000
+    Ks, samples, gaps = [64, 256, 1024], 4000, (0.0, 1.0)
+    tests = len(gaps) * len(Ks) * SETS       # one band per (gap, K, seed set)
     rule = _softmax_gain()
-    for gap in (0.0, 1.0):       # top key's score lead: gap * ln K (p_top -> 1/2 at gap 1)
+    for gap in gaps:       # top key's score lead: gap * ln K (p_top -> 1/2 at gap 1)
         slopes, formula = [], []
         for k in range(SETS):
             ys = []
@@ -161,7 +176,8 @@ def test_softmax_derivative_gain_is_set_by_effective_keys():
                 (jv,) = torch.autograd.grad(p, s, v)
                 s2, s3 = p.detach()[0, 0].pow(2).sum(), p.detach()[0, 0].pow(3).sum()
                 measured = float(jv.pow(2).sum(2).mean())
-                assert abs(measured / float(s2 - 2 * s3 + s2 ** 2) - 1) < 0.1, (gap, K)
+                assert abs(measured / float(s2 - 2 * s3 + s2 ** 2) - 1) < _quadratic_form_rel(p.detach()[0, 0], samples,
+                                                                                            tests), (gap, K)
                 ys.append(math.sqrt(measured / K))
                 formula.append(math.sqrt(float(s2 - 2 * s3 + s2 ** 2) / K))
             slopes.append(log_slope(Ks, ys))
@@ -363,8 +379,8 @@ def test_query_gradient_is_the_attended_cross_covariance():
         assert torch.allclose(dq, expected, rtol=0, atol=1e-12)
 
 
-def _excess(T: int, D: int, n: int, shared: bool, seeds: range = range(24)) -> tuple[float, float]:
-    """(ms(dq) / ms(dq of the null) - 1, mean T_eff / D) over the rows past T/2, T_eff = (1 - sum p^2)^2 / sum p^2."""
+def _excess_draws(T: int, D: int, n: int, shared: bool, seeds: range = range(24)) -> tuple[np.ndarray, ...]:
+    """Per seed: ms(dq), ms(dq of the null) and T_eff, over the rows past T/2, T_eff = (1 - sum p^2)^2 / sum p^2."""
     rows = slice(T // 2, None)
     ms, null, t_eff = [], [], []
     for seed in seeds:
@@ -373,7 +389,13 @@ def _excess(T: int, D: int, n: int, shared: bool, seeds: range = range(24)) -> t
         null.append(float(_attention_query_grad(T, D, n, False, 1000 + seed)[0][:, rows].pow(2).mean()))
         energy = p[:, rows].pow(2).sum(-1)
         t_eff.append(float(((1 - energy) ** 2 / energy).mean()))
-    return np.mean(ms) / np.mean(null) - 1, np.mean(t_eff) / D
+    return np.array(ms), np.array(null), np.array(t_eff)
+
+
+def _excess(T: int, D: int, n: int, shared: bool) -> tuple[float, float]:
+    """(ms(dq) / ms(dq of the null) - 1, mean T_eff / D)."""
+    ms, null, t_eff = _excess_draws(T, D, n, shared)
+    return ms.mean() / null.mean() - 1, t_eff.mean() / D
 
 
 @pytest.mark.parametrize("D, T, n", [(16, 64, 8), (16, 256, 8), (32, 256, 8), (16, 128, 4), (16, 128, 16)])
@@ -387,10 +409,10 @@ def test_shared_input_excess_is_effective_keys_over_fan_in(D, T, n):
 
 
 def test_independent_tables_add_no_excess():
-    """The null: values from an independent table. Threshold: 3 seed spreads of its excess over another null draw
-    (six groups of 24 seeds at D = 16, T = 128)."""
-    excess, _ = _excess(128, 16, 8, False)
-    assert abs(excess) < 0.17, excess
+    """The null: values from an independent table; its excess over another null draw (24 seeds each at D = 16,
+    T = 128) is within the ratio's seed-spread band."""
+    ms, null, _ = _excess_draws(128, 16, 8, False)
+    assert abs(ms.mean() / null.mean() - 1) < bands.ratio(ms, null, 1.0), ms.mean() / null.mean() - 1
 
 
 def _with_shared_input_term(monkeypatch):
@@ -436,12 +458,17 @@ def test_shared_input_term_reaches_rules_only_through_the_init_reading(monkeypat
 
 # ----- 3. norm backward: radial fraction ------------------------------------------------------------------------------
 
-def _exact_over_bound(u: torch.Tensor, x: torch.Tensor, eps: float = 1e-12) -> float:
-    """rms_norm_backward's exact mean(dx^2) over the rule's bound mean(u^2) / (ms + eps), summed over rows."""
+def _exact_and_bound(u: torch.Tensor, x: torch.Tensor, eps: float = 1e-12) -> tuple[torch.Tensor, torch.Tensor]:
+    """Per row, rms_norm_backward's exact mean(dx^2) and the rule's bound mean(u^2) / (ms + eps)."""
     n = x.shape[-1]
     ms = x.pow(2).mean(-1) + eps
     bound = u.pow(2).mean(-1) / ms
-    exact = bound - (u * x).sum(-1) ** 2 * (2 - (ms - eps) / ms) / (n ** 2 * ms ** 2)
+    return bound - (u * x).sum(-1) ** 2 * (2 - (ms - eps) / ms) / (n ** 2 * ms ** 2), bound
+
+
+def _exact_over_bound(u: torch.Tensor, x: torch.Tensor, eps: float = 1e-12) -> float:
+    """The exact over the bound, summed over rows."""
+    exact, bound = _exact_and_bound(u, x, eps)
     return float(exact.sum() / bound.sum())
 
 
@@ -481,14 +508,19 @@ def test_random_gradient_radial_fraction_is_inverse_width():
 def test_radial_part_lowers_by_a_constant_only():
     """u = t + lambda x with a tangential part t of comparable size: the ratio is the tangential share
     |t|^2 / |u|^2, a width-independent constant; it is only small when the tangential part (the gradient that
-    reaches everything before the norm) is lower order."""
-    for n in (64, 1024):
+    reaches everything before the norm) is lower order. Per row the exact over the bound is r / (r + 1) with
+    r = |t|^2 / |x|^2 of mean (n - 1) / (n - 2), so the ratio of row sums sits at (n - 1) / (2 n - 3), above 1/2 by
+    1 / (2 (2 n - 3)), within the rows' sampling band."""
+    sizes = (64, 1024)
+    for n in sizes:
         g = _gen(n)
         x = torch.randn(64, n, generator=g, dtype=DT)
         t = torch.randn(64, n, generator=g, dtype=DT)
         t = t - (t * x).sum(-1, keepdim=True) / x.pow(2).sum(-1, keepdim=True) * x   # exactly tangential
         u = t + 1.0 * x
-        assert abs(_exact_over_bound(u, x) - 0.5) < 0.05
+        exact, bound = _exact_and_bound(u, x)
+        band = bands.ratio(exact, bound, 0.5, tests=len(sizes)) + 1 / (2 * (2 * n - 3))
+        assert abs(float(exact.sum() / bound.sum()) - 0.5) < band
 
 
 def _radial_shares(model, tokens, loss) -> dict[str, float]:
@@ -601,18 +633,23 @@ def test_radial_loss_head_makes_the_engine_over_estimate():
     """A loss read off a norm's output with O(1) per-entry sensitivity (1/2 |y|^2, a function of |y| alone) adds a
     gradient along x that the norm annihilates. Predicted: 1 - cos^2 ~ n^-1, and the gradient reaching the norm's
     input falls n^-1/2 below the exponent `derive` emits (the rule reads |u|, the tangential part is n^-1/2 of it).
-    Null (no radial head): the measured slope matches the engine's. Thresholds: half of each predicted gap."""
-    for seed in range(3):
+    Null (no radial head): the measured slope matches the engine's, within the seeds' band. Thresholds of the radial
+    head: half of each predicted gap."""
+    null_gaps = []
+    for seed in range(SETS):
         measured, engine, _ = _radial_head_slopes(False, seed)
-        assert abs(measured - engine) < 0.25, (seed, measured, engine)
+        null_gaps.append(measured - engine)
         measured, engine, tangential = _radial_head_slopes(True, seed)
         assert measured - engine < -0.25, (seed, measured, engine)
         assert tangential < -0.5, (seed, tangential)
+    assert abs(np.mean(null_gaps)) < bands.mean(null_gaps), null_gaps
 
 
 # ----- 4. gain / lerp second-order terms ------------------------------------------------------------------------------
 
 LOGIT_RATIOS = [1, 2, 4, 8]                        # d_model 32..256
+LERP_RATIOS = [8, 16, 32, 64]                      # hidden 256..2048: the paired gap's finite-width drift is in band
+LOGIT_FINITE_WIDTH = 0.005  # budget: second/first's finite-width slope offset, underived (findings 2026-11-25)
 
 
 def _first_order(monkeypatch):
@@ -664,9 +701,14 @@ def _logit_gain_step(derived, ratio: float, seed: int) -> dict[str, float]:
                               lambda model: model(tokens, record=True), lambda y: loss_fn([y], tokens), parts)
 
 
-def _mean_slope(runs, key) -> float:
-    """Slope over LOGIT_RATIOS of ``key``, per seed (runs[seed][ratio]), averaged over the seeds."""
-    return float(np.mean([log_slope(LOGIT_RATIOS, [r[key] for r in seed]) for seed in runs]))
+def _slopes(runs, key, ratios=LOGIT_RATIOS) -> list[float]:
+    """Slope over ``ratios`` of ``key``, per seed (runs[seed][ratio])."""
+    return [log_slope(ratios, [r[key] for r in seed]) for seed in runs]
+
+
+def _mean_slope(runs, key, ratios=LOGIT_RATIOS) -> float:
+    """`_slopes` averaged over the seeds."""
+    return float(np.mean(_slopes(runs, key, ratios)))
 
 
 def test_logit_gain_second_order_term_binds_the_logit_scale_lr(monkeypatch):
@@ -677,13 +719,16 @@ def test_logit_gain_second_order_term_binds_the_logit_scale_lr(monkeypatch):
     _first_order(monkeypatch)
     first_order = _derived.__wrapped__(_logit_scale_graph, ADAM, init_independent_of=("depth",))
     assert first_order[2]["logit_scale"].lr == engine[2]["logit_scale"].lr + Mono.of(width=Fraction(1, 2))
+    tests = 2 * 2       # (x, second/first) under each of the two derivations
     for derived, shift in ((engine, 0.0), (first_order, 0.5)):
-        runs = [[_logit_gain_step(derived, r, seed) for r in LOGIT_RATIOS] for seed in range(3)]
+        runs = [[_logit_gain_step(derived, r, seed) for r in LOGIT_RATIOS] for seed in range(SETS)]
         assert abs(_mean_slope(runs, "lr") - shift) < 1e-9                       # the executed group's lr
-        assert abs(_mean_slope(runs, "x") + 0.5) < 0.05                           # muP logits at init
+        x = _slopes(runs, "x")
+        assert abs(np.mean(x) + 0.5) < bands.mean(x, tests), x                    # muP logits at init
         # dx = a + b n^-1/2 (readout update + W0 dh): dx / x between 0 (dx ~ x, the null) and 1/2
         assert 0.25 < _mean_slope(runs, "dx") - _mean_slope(runs, "x") < 0.55
-        assert abs(_mean_slope(runs, "second/first") - shift) < 0.05, shift
+        ratio = _slopes(runs, "second/first")
+        assert abs(np.mean(ratio) - shift) < bands.mean(ratio, tests) + LOGIT_FINITE_WIDTH, shift
         if derived is engine:                                                     # dw << w, constant in n
             assert all(r["dw/w"] < 0.1 for seed in runs for r in seed) and abs(_mean_slope(runs, "dw/w")) < 1e-6
 
@@ -718,19 +763,24 @@ def _lerp_heads_step(derived, ratio: float, seed: int) -> dict[str, float]:
 def test_lerp_second_order_term_binds_a_mix_of_readouts(monkeypatch):
     """LERP_DELTA's dw da (grown + da) dominates only if an endpoint changes by more than its init scale (da > a): a
     lerp of two muP readouts. With it the weight's lr is 1; derived without it, n^1/2, and dw (db - da) / (first order)
-    grows like n^1/2. The paired (same seed) slope difference cancels the finite-width drift of both."""
+    grows like n^1/2. The paired (same seed) slope difference cancels most of the finite-width drift of both."""
     engine = _derived(_lerp_heads, ADAM)
     _first_order(monkeypatch)
     first_order = _derived.__wrapped__(_lerp_heads, ADAM)
     assert first_order[2]["fac"].lr == engine[2]["fac"].lr + Mono.of(width=Fraction(1, 2))
-    kept, dropped = ([[_lerp_heads_step(derived, n, seed) for n in LOGIT_RATIOS] for seed in range(3)]
+    kept, dropped = ([[_lerp_heads_step(derived, n, seed) for n in LERP_RATIOS] for seed in range(SETS)]
                      for derived in (engine, first_order))
-    assert abs(_mean_slope(kept, "lr")) < 1e-9 and abs(_mean_slope(dropped, "lr") - 0.5) < 1e-9
-    assert abs(_mean_slope(kept, "x") + 0.5) < 0.1                               # muP readouts at init
-    assert 0.25 < _mean_slope(kept, "dx") - _mean_slope(kept, "x") < 0.55       # da / a grows: the binding case
-    for key in ("dw/w", "second/first"):                                         # 0 vs 1/2: the dropped term outgrows
-        assert abs(_mean_slope(dropped, key) - _mean_slope(kept, key) - 0.5) < 0.05, key
-    assert _mean_slope(kept, "second/first") < 0.25                              # nearer 0 than 1/2
+    kept_slope, dropped_slope = (functools.partial(_mean_slope, runs, ratios=LERP_RATIOS) for runs in (kept, dropped))
+    tests = 2       # x, the second/first gap
+    assert abs(kept_slope("lr")) < 1e-9 and abs(dropped_slope("lr") - 0.5) < 1e-9
+    assert abs(dropped_slope("dw/w") - kept_slope("dw/w") - 0.5) < 1e-9           # the lr's: Adam's first step is +-lr
+    x = _slopes(kept, "x", LERP_RATIOS)
+    assert abs(np.mean(x) + 0.5) < bands.mean(x, tests), x                        # muP readouts at init
+    assert 0.25 < kept_slope("dx") - kept_slope("x") < 0.55                      # da / a grows: the binding case
+    # 0 vs 1/2: the dropped term outgrows
+    gap = np.array(_slopes(dropped, "second/first", LERP_RATIOS)) - np.array(_slopes(kept, "second/first", LERP_RATIOS))
+    assert abs(gap.mean() - 0.5) < bands.mean(gap, tests), gap
+    assert kept_slope("second/first") < 0.25                                     # nearer 0 than 1/2
 
 
 # ----- 5. positions sum and batch noise -------------------------------------------------------------------------------
@@ -769,14 +819,20 @@ def _per_draw_grads(model: GraphModel, x: torch.Tensor, t: torch.Tensor) -> dict
     return torch.func.vmap(torch.func.grad(loss), in_dims=(None, 0, 0))(params, x, t)
 
 
-def _gradient_noise(B: int, P: int, r: int, draws: int, seed: int) -> dict[str, float]:
-    """RMS over entries of the across-draw std of the mean-loss gradient; each draw is B sequences of P positions
-    holding P / r distinct inputs repeated r times (targets too), so the noise count is B P / r."""
+def _gradient_noise(B: int, P: int, r: int, draws: int, seed: int) -> dict[str, torch.Tensor]:
+    """Per draw, the mean over entries of the squared deviation of the mean-loss gradient from its across-draw mean;
+    each draw is B sequences of P positions holding P / r distinct inputs repeated r times (targets too), so the
+    noise count is B P / r."""
     gen = _gen(seed)
     x = torch.randn(draws, B, P // r, _MLP_BASE["in"], generator=gen, dtype=DT)
     t = _noise_targets(x, gen)
     grads = _per_draw_grads(_mlp_model(), x.repeat_interleave(r, 2), t.repeat_interleave(r, 2))
-    return {name: float(g.var(0).mean().sqrt()) for name, g in grads.items()}
+    return {name: (g - g.mean(0)).pow(2).flatten(1).mean(1) for name, g in grads.items()}
+
+
+def _noise_rms(deviations: torch.Tensor) -> float:
+    """RMS over entries of the across-draw std, from `_gradient_noise`'s per-draw deviations."""
+    return math.sqrt(float(deviations.sum()) / (len(deviations) - 1))
 
 
 def test_use_mean_gradient_noise_is_one_use_over_sqrt_p_noise():
@@ -784,12 +840,17 @@ def test_use_mean_gradient_noise_is_one_use_over_sqrt_p_noise():
     one use's sigma / sqrt(P_noise), P_noise = B P / r distinct draws however they split into sequences and positions;
     dividing by sqrt(K) instead is off by sqrt(r)."""
     single = _gradient_noise(1, 1, 1, draws=8000, seed=0)
-    for B, P, r in ((1, 8, 1), (4, 8, 1), (1, 8, 4), (4, 8, 4), (2, 16, 2)):
+    cases = ((1, 8, 1), (4, 8, 1), (1, 8, 4), (4, 8, 4), (2, 16, 2))
+    tests = len(cases) * len(single)
+    for B, P, r in cases:
         noise = _gradient_noise(B, P, r, draws=2000, seed=1)
-        for name, std in noise.items():
-            assert abs(std * math.sqrt(B * P / r) / single[name] - 1) < 0.05, (B, P, r, name)
+        for name, deviations in noise.items():
+            std, one = _noise_rms(deviations), _noise_rms(single[name])
+            # the variances are means of the per-draw deviations; the stds agree exactly when their variances do
+            band = math.hypot(*(bands.mean_rel(x, x.mean(), tests) for x in (deviations.numpy(), single[name].numpy())))
+            assert abs((std * math.sqrt(B * P / r) / one) ** 2 - 1) < band, (B, P, r, name)
             if r == 4:
-                assert abs(std * math.sqrt(B * P) / single[name] - 1) > 0.5, (B, P, r, name)
+                assert abs(std * math.sqrt(B * P) / one - 1) > 0.5, (B, P, r, name)
 
 
 def _positions_graph(positions: Mono = Mono.of(positions=1)) -> Graph:
@@ -886,7 +947,7 @@ def _sde_displacement(T: int, positions_grow: bool, seed: int, base_steps: int =
 def test_sde_batch_factor_alone_keeps_the_trajectory():
     """T = 16 vs 256 tokens per step at fixed D, lr / betas from the shipped rules, log2 RMS change over 8 seeds:
     positions held (lr ~ sqrt(B)) predicts shift 0, positions grown with B (lr ~ B on W_h1, W_out: 1/4 at T = 16)
-    predicts -2 bits. The band is 3 standard errors of a shift, from the null's seed spread (two 8-seed base sets);
+    predicts -2 bits. The band is the t quantile times the standard error of a shift, from the null's seed spread (two 8-seed base sets);
     it must separate the predictions (< 1 bit), and an independent base set must fall inside it. Grown is read by the
     nearer prediction (< -1). Its shortfall from -2 (about 0.4 bit) is mostly the held run's own offset (about +0.3,
     inside the band; grown - held is about -1.9): the SDE's finite-step error, 128 steps at T = 16 against 8 at
@@ -901,10 +962,14 @@ def test_sde_batch_factor_alone_keeps_the_trajectory():
     seeds = range(1, 9)
     base, other = draws(256, False, seeds), draws(256, False, range(101, 109))
     pooled = np.concatenate([base, other])
-    band = 3 * math.sqrt(2) * 0.5 * pooled.std(ddof=1) / pooled.mean() / math.sqrt(len(seeds)) / math.log(2)
+    tests = 3      # the null, the held run and the grown run each against the band
+    band = (bands.t(len(pooled) - 1, tests) * math.sqrt(2) * 0.5 * pooled.std(ddof=1) / pooled.mean()
+            / math.sqrt(len(seeds)) / math.log(2))
     null = bits(other) - bits(base)
     held, grown = bits(draws(16, False, seeds)) - bits(base), bits(draws(16, True, seeds)) - bits(base)
-    assert band < 1 and abs(null) < band and abs(held) < band, (band, null, held)
+    assert band < 1, band
+    assert abs(null) < band, (band, null)
+    assert abs(held) < band, (band, held)
     assert grown < -band and grown < -1, (band, grown)
 
 
@@ -962,26 +1027,43 @@ def test_sgd_lr_holds_for_the_use_mean_step():
 
     def measured(targets):
         return lambda s: log_slope(Ts, [_sgd_positions_step(T, T + s, targets) for T in Ts])
-    noise = Mean.of([measured("noise")(s) for s in range(SETS)])
+    noise_slopes = [measured("noise")(s) for s in range(SETS)]
+    noise = Mean.of(noise_slopes)
     teacher = fresh(measured("teacher"), incoherent, engine)
     assert teacher.conforms(engine), teacher
     assert teacher.rejects(incoherent, at=engine), teacher
     assert noise.value < engine and not noise.within(engine), noise
-    assert abs(noise.value + 0.5) < SMALL_SIZES, noise             # pin: the step noise's P^-1/2, not derived
+    assert abs(noise.value + 0.5) < bands.mean(noise_slopes), noise      # pin: the step noise's P^-1/2, not derived
 
 
 # ----- 6. batch/token eps vs Complete(d)P -----------------------------------------------------------------------------
 
 def test_engine_eps_is_root_v_in_both_regimes():
     """eps follows the root second moment b: sigma B^-1/2 noise-dominated, |A| signal-dominated (on the iso-horizon
-    family A ~ D^-1/2 at A / sigma = 100); Complete(d)P's sqrt(D / B) differs by exactly D^1/2."""
+    family A ~ D^-1/2 at A / sigma = 100). The paper's difference: tests/test_batch_duration.py."""
     ranges = (("batch", 16, 64), ("tokens", 4096, 16384))
     noisy = schedule(Elementwise(), WEAK)
     signal_scale = TrainingScale(WEAK.mean_gradient, axis_ranges=ranges, mean_noise_ratio=100)
     signal = schedule(Elementwise(), signal_scale)
     assert noisy.eps == Mono.of(batch="-1/2")
     assert signal.eps == signal_scale.mean_gradient
-    assert ref.COMPLETE_D_P_SCHEDULE["eps"] - noisy.eps == Mono.of(tokens="1/2")
+
+
+def test_complete_d_p_eps_dominant_limit_is_the_engines_dominant_rule():
+    """Complete(d)P's eps over the co-scaled eps (e = eps / sqrt(v)) grows along D only; where it dominates, the
+    paper's step is lr * eps^p (p the power eps enters Adam's step at, read off its records), the engine's
+    `FIXED_DOMINANT` rule at gamma_D = its matched horizon minus e's D power, not the paper's own (findings
+    2026-11-23)."""
+    paper = ref.COMPLETE_D_P_SCHEDULE
+    data = transform_rule_data(Elementwise())
+    (p,) = data.output.without(data.damping, MARK).powers_of(MARK)
+    family = replace(WEAK, duration_exponent=None)
+    e = paper["eps"] - ref.at_matched_horizon(Elementwise(), family).eps
+    assert e.axes == {"tokens"} and e.get("tokens") > 0
+    dominant = replace(family, epsilon_response="fixed_dominant")
+    gamma = matched_horizon(schedule(Elementwise(), dominant).lr) - e.get("tokens")
+    limit = schedule(Elementwise(), replace(dominant, duration_exponent=gamma))
+    assert limit.eps == Mono() and limit.lr == paper["lr"] + paper["eps"] * p
 
 
 def _root_v_over_one_use(batch: int, tokens: int, seed: int, base_batch: int = 8,
@@ -1008,24 +1090,22 @@ def _root_v_over_one_use(batch: int, tokens: int, seed: int, base_batch: int = 8
 
 def test_adam_root_v_scales_with_batch_not_tokens():
     """sqrt(v) per batch doubling: -1/2 (engine); per token doubling: 0 (engine) vs +1/2 (Complete(d)P's eps read
-    with its own 'eps matches the gradient scale'). Mean shifts over 3 seeds (the null pairs the same seeds) are read
-    by the nearer prediction, threshold 1/4. Caveats: noise dominance holds by construction (pure-noise targets), not
+    with its own 'eps matches the gradient scale'). Mean shifts over 8 seeds are within their seed-spread band of the
+    prediction (the null runs fresh seeds). Caveats: noise dominance holds by construction (pure-noise targets), not
     by measurement, and the residual signal pulls the batch shift toward 0; sigma_1 removes the trained state's drift
     (raw sqrt(v) falls with D, opposite to Complete(d)P). This shows what eps must track (sqrt(v), which is the
     gradient noise here by construction), not which eps minimises the loss."""
-    seeds = (1, 2, 3)
+    seeds = range(1, SETS + 1)
     cells = {cell: [_root_v_over_one_use(*cell, seed) for seed in seeds] for cell in ((1, 1), (2, 1), (1, 2), (2, 2))}
     null = [_root_v_over_one_use(1, 1, seed + 10) for seed in seeds]
-
-    def shift(a, b, name):
-        return float(np.mean([y[name] - x[name] for x, y in zip(a, b)]))
-
+    # (from, to, the engine's shift per batch / token doubling)
+    comparisons = ((cells[1, 1], null, 0.0), (cells[1, 1], cells[2, 1], -0.5), (cells[1, 2], cells[2, 2], -0.5),
+                   (cells[1, 1], cells[1, 2], 0.0), (cells[2, 1], cells[2, 2], 0.0))
+    tests = len(comparisons) * len(cells[1, 1][0])
     for name in cells[1, 1][0]:
-        assert abs(shift(cells[1, 1], null, name)) < 0.25, name
-        assert abs(shift(cells[1, 1], cells[2, 1], name) + 0.5) < 0.25, name
-        assert abs(shift(cells[1, 2], cells[2, 2], name) + 0.5) < 0.25, name
-        assert abs(shift(cells[1, 1], cells[1, 2], name)) < 0.25, name
-        assert abs(shift(cells[2, 1], cells[2, 2], name)) < 0.25, name
+        for a, b, engine in comparisons:
+            shifts = [y[name] - x[name] for x, y in zip(a, b)]
+            assert abs(np.mean(shifts) - engine) < bands.mean(shifts, tests), (name, engine)
 
 
 # ----- 7. concat part sizes -------------------------------------------------------------------------------------------
@@ -1152,10 +1232,13 @@ def test_concat_training_slice_follows_the_consumers_column_response(frozen, opt
     reported = [issue for issue in d.issues if isinstance(issue, NotMaximal) and "feature concat" in issue]
     assert [issue.params for issue in reported] == ([("W_c",)] if gap else [])
     assert all(f"slice at {d.grad['W_c']}" in issue for issue in reported)
-    energies = [sum(_trained_slices(graph, optimizer, d, r, seed) for seed in range(3)) for r in CONCAT_RATIOS]
-    ratios = [math.sqrt(on_c / on_h) for on_h, on_c in energies]    # rms of c's slice over h's, pooled over seeds
-    measured = log_slope(CONCAT_RATIOS, ratios)
-    assert abs(measured - c * gap) < 0.1, measured
+    slopes = []
+    for seed in range(SETS):
+        energies = [_trained_slices(graph, optimizer, d, r, seed) for r in CONCAT_RATIOS]
+        ratios = [math.sqrt(on_c / on_h) for on_h, on_c in energies]        # rms of c's slice over h's
+        slopes.append(log_slope(CONCAT_RATIOS, ratios))
+    measured = float(np.mean(slopes))
+    assert abs(measured - c * gap) < bands.mean(slopes), measured
     if frozen == "W_h" and c == 0:
         assert measured < gap - 0.3                          # the engine over-estimates the diluted part's slice
 
@@ -1228,7 +1311,7 @@ def _gradient_slices(graph, optimizer, d, batch: int = 4, positions: int = 8) ->
     return np.array(out)
 
 
-def _slopes(slices: np.ndarray) -> np.ndarray:
+def _gradient_slopes(slices: np.ndarray) -> np.ndarray:
     """The width slopes of `_gradient_slices`' entries, and (last column) of the change's c over h."""
     rows = [[log_slope(CONCAT_RATIOS, slices[:, row, col]) for col in (0, 1)] for row in (0, 1)]
     return np.array(rows + [[log_slope(CONCAT_RATIOS, slices[:, 1, 1] / slices[:, 1, 0])] * 2])
@@ -1274,7 +1357,7 @@ def test_a_reader_behind_a_nonlinearity_keeps_the_statement():
     gap = float(d.grad["W_c"].get("width") - d.grad["hh"].get("width"))
     assert gap == 0.5
     assert INPUT_PROPORTIONAL_UPDATE in d.stated and _concat_gaps(d) == []
-    assert _slopes(_gradient_slices(graph, SGD, d))[2, 0] < gap - 0.3
+    assert _gradient_slopes(_gradient_slices(graph, SGD, d))[2, 0] < gap - 0.3
 
 
 def test_a_frozen_reader_does_not_make_the_concat_slices_alike():
@@ -1284,7 +1367,7 @@ def test_a_frozen_reader_does_not_make_the_concat_slices_alike():
     graph = _frozen_reader()
     d = derive_for(graph, SGD, init_independent_of=("depth",))
     assert INPUT_PROPORTIONAL_UPDATE in d.stated and _concat_gaps(d) == []
-    assert _slopes(_gradient_slices(graph, SGD, d))[2, 0] > 0.15
+    assert _gradient_slopes(_gradient_slices(graph, SGD, d))[2, 0] > 0.15
 
 
 def _one_head() -> Graph:
@@ -1309,7 +1392,7 @@ def test_direct_readers_decide_the_concat_slices(build, optimizer, init):
     read = [float(d.grad[t].get("width")) for t in ("hh", "W_c")]
     assert INPUT_PROPORTIONAL_UPDATE not in d.stated
     assert _concat_gaps(d) == ([("W_c",)] if read[1] > built[1] else []) and read[0] == built[0]
-    slopes = _slopes(_gradient_slices(graph, optimizer, d))
+    slopes = _gradient_slopes(_gradient_slices(graph, optimizer, d))
     measured = slopes[1] if init else np.maximum(slopes[0], slopes[1])
     assert np.abs(measured[:2] - built).max() < 0.1, (measured, built)
 
@@ -1342,28 +1425,40 @@ def test_a_shared_input_proportional_consumer_keeps_the_statement():
         assert (INPUT_PROPORTIONAL_UPDATE in derive_for(g, optimizer).stated) == (optimizer is SGD)
 
 
-def _step_change_slopes(graph, optimizer, d, names: tuple[str, ...], steps: int = 4) -> list[float]:
-    """Width slopes of the rms change of each tensor in ``names`` over the last of ``steps`` engine steps on one batch,
-    pooled over 3 seeds, at each of `CONCAT_RATIOS`."""
+def _step_change_energy(graph, optimizer, d, names: tuple[str, ...], seed: int, steps: int = 4) -> np.ndarray:
+    """Mean square change of each tensor in ``names`` over the last of ``steps`` engine steps on one batch, by
+    `CONCAT_RATIOS` then name, at one seed."""
     energy = np.zeros((len(CONCAT_RATIOS), len(names)))
     for row, ratio in enumerate(CONCAT_RATIOS):
         shape = _SumShape({**CONCAT_BASE, "c": 8, "cat": CONCAT_BASE["h"] + 8}, validate._ratios("width", ratio), {})
-        for seed in range(3):
-            torch.manual_seed(seed)
-            model = GraphModel(graph, d, parameterize(d, optimizer), shape)
-            opt = EngineOptimizer(param_groups(model, 1e-2, validate.BASE_EPS / 8, optimizer=optimizer,
-                                               base_betas=(0.9, 0.99)))
-            inputs = validate._inputs(graph, shape, 4, 8)
-            targets = torch.randint(0, shape.size(graph, "out"), (4, 8))
-            seen = []
-            for _ in range(steps):
-                opt.zero_grad()
-                logits, rec = model(None, inputs=inputs, record=True)
-                seen.append([rec[name][0].detach().clone() for name in names])
-                validate.mean_loss(graph, logits, targets, 4).backward()
-                opt.step()
-            energy[row] += [(after - before).pow(2).mean().item() for before, after in zip(seen[-2], seen[-1])]
+        torch.manual_seed(seed)
+        model = GraphModel(graph, d, parameterize(d, optimizer), shape)
+        opt = EngineOptimizer(param_groups(model, 1e-2, validate.BASE_EPS / 8, optimizer=optimizer,
+                                           base_betas=(0.9, 0.99)))
+        inputs = validate._inputs(graph, shape, 4, 8)
+        targets = torch.randint(0, shape.size(graph, "out"), (4, 8))
+        seen = []
+        for _ in range(steps):
+            opt.zero_grad()
+            logits, rec = model(None, inputs=inputs, record=True)
+            seen.append([rec[name][0].detach().clone() for name in names])
+            validate.mean_loss(graph, logits, targets, 4).backward()
+            opt.step()
+        energy[row] = [(after - before).pow(2).mean().item() for before, after in zip(seen[-2], seen[-1])]
+    return energy
+
+
+def _step_change_slopes(graph, optimizer, d, names: tuple[str, ...], steps: int = 4) -> list[float]:
+    """Width slopes of the rms change of each tensor in ``names`` over the last of ``steps`` engine steps on one batch,
+    pooled over 3 seeds, at each of `CONCAT_RATIOS`."""
+    energy = sum(_step_change_energy(graph, optimizer, d, names, seed, steps) for seed in range(3))
     return [log_slope(CONCAT_RATIOS, np.sqrt(energy[:, col])) for col in range(len(names))]
+
+
+def _step_change_slope_draws(graph, optimizer, d, name: str) -> list[float]:
+    """The width slope of ``name``'s rms change (`_step_change_energy`), one per seed: independent slope draws."""
+    return [log_slope(CONCAT_RATIOS, np.sqrt(_step_change_energy(graph, optimizer, d, (name,), seed)[:, 0]))
+            for seed in range(SETS)]
 
 
 def _lifting_shared_reader(deciding_heads: bool) -> Graph:
@@ -1432,8 +1527,8 @@ def test_a_diluted_part_under_a_deciding_head_is_reported():
     built = solve._concat_built(d, SGD, param_geometry(d.graph), op)[1]
     gap = float((d.grad["cc"] - built).get("width"))
     assert INPUT_PROPORTIONAL_UPDATE not in d.stated and _concat_gaps(d) == [("W_c",)] and gap == 0.5
-    (measured,) = _step_change_slopes(graph, SGD, d, ("W_c",))
-    assert abs(measured - (float(d.delta["W_c"].get("width")) - gap)) < 0.15, measured
+    slopes = _step_change_slope_draws(graph, SGD, d, "W_c")
+    assert abs(np.mean(slopes) - (float(d.delta["W_c"].get("width")) - gap)) < bands.mean(slopes), slopes
 
 
 def test_a_diluted_part_under_an_undeclared_head_keeps_the_statement():

@@ -14,6 +14,7 @@ from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import ERROR_RATE
+from tests import bands
 
 
 def _stack(depth: Mono) -> Graph:
@@ -192,7 +193,7 @@ def test_a_bias_declared_random_starts_random_at_its_rule_scale():
         d = derive_for(g, ADAM)
         rules = parameterize(d, ADAM)
         torch.manual_seed(0)
-        model = GraphModel(g, d, rules, Shape({"in": 16, "hidden": 256, "out": 8}, {"width": 1.0}, {}))
+        model = GraphModel(g, d, rules, Shape({"in": 16, "hidden": 256, "out": 256}, {"width": 1.0}, {}))
         biases = [(name, p) for name, p in model.params.items() if not g.params[name.rsplit("__", 1)[0]].is_matrix]
         assert biases
         for name, p in biases:
@@ -200,7 +201,8 @@ def test_a_bias_declared_random_starts_random_at_its_rule_scale():
             if zero:
                 assert torch.count_nonzero(p) == 0
             else:
-                assert p.std().item() == pytest.approx(rule.init_std.value({"width": 1.0}), rel=0.3)
+                low, high = bands.std_ratio(p.numel(), tests=len(biases))
+                assert low <= p.std().item() / rule.init_std.value({"width": 1.0}) <= high, name
 
 
 _SEQ, _BATCH, _INITS = 4, 4, 300
@@ -290,8 +292,10 @@ def test_a_random_bias_enters_the_first_step_forward_statistics():
         across = stat.rho if stat.rho_across is None else stat.rho_across
         _assert_within_sampling(measured[name], (ms, stat.rho * ms, across * ms), name)
     assert np.array_equal(forward["b0"][0].uses.within, np.ones((_SEQ, _SEQ)))
-    for name in ("b", "b0"):            # its stored init std (a sphere's radius); 64 drawn entries: 9% sampling error
-        assert model.params[f"{name}__0"].std().item() == pytest.approx(steps.params[(name, 0)].law.stored_std, rel=0.3)
+    for name in ("b", "b0"):            # its stored init std (a sphere's radius), read from its drawn entries
+        drawn = model.params[f"{name}__0"]
+        low, high = bands.std_ratio(drawn.numel(), tests=2)
+        assert low <= drawn.std().item() / steps.params[(name, 0)].law.stored_std <= high, name
 
 
 def test_a_zero_init_bias_leaves_the_statistics_unchanged():
@@ -545,6 +549,28 @@ def test_unit_op_scales_reads_the_base_shape_only_for_a_derived_own_row(monkeypa
     monkeypatch.setattr(model, "predicted_rms", lambda *a, **kw: calls.append(1) or predicted_rms(*a, **kw))
     model.unit_op_scales(16)
     assert bool(model.own_rows) is tied and len(calls) == passes
+
+
+def test_absorbed_constants_cancel_only_exactly(monkeypatch):
+    """`rescaling.absorbed` carries op constants as exact rationals: 2 and 1/2 on a product's operands cancel and move
+    nothing; 3 and the float 1/3, whose float product rounds to 1.0, do not, and their product moves into the head. A
+    slot of non-integer degree, whose power of a constant is not rational, is refused."""
+    from tensor_engine.primitives.base import rescaled
+    from tensor_engine.primitives.mul import Mul
+    from tensor_engine.rescaling import absorbed
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    x = g.input("x", d_in, encoding="dense")
+    u = g.act(g.linear(x, n, "W_u"), "relu", "u")
+    v = g.act(g.linear(x, n, "W_v"), "relu", "v")
+    g.loss(g.linear(g.mul(u, v, "uv"), d_out, "head"))
+    ops = {op.output.name: op for op in g.ops}
+    assert absorbed(g, {(ops["u"], 0): 2.0, (ops["v"], 0): 0.5}) == {}
+    assert 3.0 * (1 / 3) == 1.0
+    assert absorbed(g, {(ops["u"], 0): 3.0, (ops["v"], 0): 1 / 3}) == {(ops["head"], 0): 3 * Fraction(1 / 3)}
+    monkeypatch.setattr(Mul, "rescaling", lambda self, op: rescaled(op, {0: Fraction(1, 2), 1: 1}))
+    with pytest.raises(DerivationError, match="degree 1/2"):
+        absorbed(g, {(ops["u"], 0): 4.0})
 
 
 def test_a_weight_read_on_its_own_transpose_of_a_dense_code_adds_its_own_rows():
@@ -865,3 +891,35 @@ def test_a_trainable_parameter_without_a_rule_has_no_multiplier():
     model.rules = {}
     with pytest.raises(DerivationError, match="missing rule for trainable parameter 'embed'"):
         model.multiplier("embed")
+
+
+def test_a_feature_reduction_over_no_dimension_is_refused():
+    """torch reduces every axis for dim=(): the builder refuses it rather than record an op the rules read as a copy."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    with pytest.raises(ValueError, match="over no dimension"):
+        g.feature_reduce(x, (), d, "none", "sum", (), False)
+
+
+@pytest.mark.parametrize("sizes", [(3, 4), (2, None)], ids=["base sizes", "executed sizes"])
+def test_an_expand_is_a_whole_number_of_repeats_before_any_rule_reads_it(sizes):
+    """An output dim that is not a multiple of its source's is refused where the sizes are known: at build from base
+    sizes, else at `GraphModel` from the executed ones, never first at `run` after the derivation read the copies."""
+    g = Graph()
+    kv, heads = g.dim("kv", base_size=sizes[0]), g.dim("heads", base_size=sizes[1])
+    x = g.input("x", kv, encoding="dense")
+    if sizes[1] is not None:
+        with pytest.raises(ValueError, match=r"expand copies: heads \(4\) is not a multiple of its source kv's size"):
+            g.expand(x, (heads,), "copies", new=())
+        return
+    g.loss(g.expand(x, (heads,), "copies", new=()))
+    with pytest.raises(ValueError, match=r"expand copies: heads \(3\) is not a multiple of its source kv's size"):
+        GraphModel(g, None, {}, Shape({"kv": 2, "heads": 3}, {}, {}))
+
+
+def test_an_expand_into_a_dim_growing_slower_than_its_source_is_refused():
+    g = Graph()
+    d, fixed = g.dim("d", width=1), g.dim("fixed", base_size=4)
+    with pytest.raises(ValueError, match="grows slower than its source d"):
+        g.expand(g.input("x", d, encoding="dense"), (fixed,), "copies", new=())

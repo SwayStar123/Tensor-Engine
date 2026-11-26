@@ -22,10 +22,12 @@ from tensor_engine.claims import capture as capture_claims
 from tensor_engine.claims.capture import KEY_POSITION_NULL, LEDGER_BOUND, LINEAR_MEAN_DECOMPOSITION
 from tensor_engine.exponents import Mono
 from tensor_engine.filter_transforms import Corrected
+from tensor_engine.frontend import Traced
 from tensor_engine.linear_filter import Filter
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise
 from tensor_engine.primitives.route import route
 from tensor_engine.rules_data import _stated
+from tests import bands
 from tests.patching import patch_claim, without_facts
 
 A = NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS
@@ -188,9 +190,12 @@ def test_a_product_of_shared_factors_has_a_mean_only_for_even_powers():
     rng = np.random.default_rng(0)
     z = rng.standard_normal(2_000_000)
     for k, share in ((2, 1 / 3), (4, 9 / 105)):
-        assert (z ** k).mean() ** 2 / (z ** (2 * k)).mean() == pytest.approx(share, rel=0.05)
+        moment, energy = (z ** k).mean(), (z ** (2 * k)).mean()
+        influence = 2 * z ** k / moment - z ** (2 * k) / energy      # delta-method draws of log (moment^2 / energy)
+        assert moment ** 2 / energy == pytest.approx(share, rel=bands.mean(influence, tests=4))
     skewed = np.exp(z / 2) - math.exp(1 / 8)                    # centred, not symmetric
-    assert abs((skewed ** 3).mean()) > 0.1 and abs((z ** 3).mean()) < 0.01
+    assert abs((skewed ** 3).mean()) > bands.mean(skewed ** 3, tests=4)
+    assert abs((z ** 3).mean()) < bands.mean(z ** 3, tests=4)
     from tensor_engine.exponents import ONE
     g = Graph()
     d = g.dim("d", width=1)
@@ -227,7 +232,9 @@ def test_shared_loss_couples_distinct_gated_projections():
             gate.grad = None
             up.grad = None
     trained = product_mean().item()
-    assert abs(initial) < 0.05
+    # silu(a) b over the antithetic pair (x, -x) is a b / 2 (silu(t) - silu(-t) = t): the mean of 1024 independent
+    # pairs of a product of two independent N(0, 1), over 2
+    assert abs(initial) < bands.gaussian_mean(len(x) // 2, 1 / 2)
     assert trained > 0.1
 
 
@@ -259,7 +266,7 @@ def test_capture_recorder_observes_executed_route_selection(selection):
     if configuration is not None:
         configuration.bias.copy_(torch.tensor([-10.0, 10.0]))
     shared = torch.tensor([[1.0, 10.0], [2.0, 20.0], [3.0, 30.0]])
-    recorder = _CaptureRecorder(_RoutedCaptureModule(configuration), (shared,), {})
+    recorder = _CaptureRecorder(_RoutedCaptureModule(configuration), (shared,), Traced(Graph(), {}))
     recorder.run(shared)
     route_node = next(node for node in recorder.module.graph.nodes if node.target is route)
     selected = recorder.selections[route_node.name]
@@ -276,7 +283,7 @@ def test_capture_recorder_records_selection_from_state_updating_loss_forward():
     module = _RoutedCaptureModule(configuration)
     module.train()
     shared = torch.tensor([[1.0, 10.0], [2.0, 20.0]])
-    recorder = _CaptureRecorder(module, (shared,), {})
+    recorder = _CaptureRecorder(module, (shared,), Traced(Graph(), {}))
     output = recorder.run(shared)
     loss = output.square().sum()
     route_node = next(node for node in recorder.module.graph.nodes if node.target is route)
@@ -288,7 +295,7 @@ def test_capture_recorder_records_selection_from_state_updating_loss_forward():
     assert configuration.selection(torch.zeros(2, 2), 1, None).eq(1).all()
 
     module.eval()
-    probe = _CaptureRecorder(module, (shared,), {})
+    probe = _CaptureRecorder(module, (shared,), Traced(Graph(), {}))
     probe.run(shared)
     torch.testing.assert_close(configuration.bias, torch.tensor([-1.0, 1.0]))
 

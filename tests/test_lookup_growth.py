@@ -8,7 +8,6 @@ from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.errors import DerivationError
 from tensor_engine.capture import Law
 from tensor_engine.graph import Graph
-from tensor_engine.param_geometry import per_example
 from tensor_engine.calculus import ADAM, MUON, SGD
 from tensor_engine.geometry import HYPERP
 from tensor_engine.param_geometry import fixed_fan_in, param_geometry
@@ -105,7 +104,7 @@ def test_rows_read_growing_by_ray_are_refused_and_derived_ray_by_ray(rates):
         derive_for(graph, MUON)
     rates = {axis: Fraction(r) for axis, r in rates.items()}
     along = graph.along(rates)
-    ids, uses = param_geometry(graph)["embed"].fan_in, per_example(param_geometry(graph)["embed"].uses, "embed")
+    ids, uses = param_geometry(graph)["embed"].fan_in, param_geometry(graph)["embed"].uses_per_example
     assert param_geometry(along)["embed"].read_fan_in == Mono.of(t=min(ids.at(rates), uses.at(rates)))
     _rules(along, MUON)
 
@@ -113,15 +112,21 @@ def test_rows_read_growing_by_ray_are_refused_and_derived_ray_by_ray(rates):
 @pytest.mark.usefixtures("one_thread")
 @pytest.mark.parametrize("opt", [SGD, ADAM, MUON], ids=lambda o: o.name)
 def test_executed_lookup_matches_the_derivation_as_vocab_grows(opt):
-    """Executed lookup slopes match the derivation; stored-matrix gradient RMS includes vocabulary sparsity."""
+    """Executed lookup slopes match the derivation; stored-matrix gradient RMS includes vocabulary sparsity. Rows
+    whose rule crossover is unplaced (the token table's `linear_lookup_rows`) are undetermined, not compared."""
     checks = conformance(lookup_mlp(positions=True), opt, "width", ratios=(1, 2, 4, 8, 16), base=BASE, batch=2, seq=4,
                          seeds=LOOKUP_SEEDS)
     assert measured(checks) == expected_quantities(lookup_mlp(positions=True))
     by = {(c.quantity, c.name): c for c in checks}
     assert ("forward", "embed") in by and ("delta", "embed") in by and ("delta", "pos_embed") in by
-    checks = expect(checks, SPARSE, "width")
+    unplaced = {key for key, found in derive_for(lookup_mlp(positions=True), opt).crossovers.items()
+                if key[0] == "param" and any(c.axis == "width" and c.crossover is None for c in found)}
+    assert {key for key, c in by.items() if c.undetermined is not None} == unplaced
+    sparse = tuple(dev for dev in SPARSE if ("param", dev.name) not in unplaced)
+    checks = expect([c for c in checks if c.undetermined is None], sparse, "width")
+    assert [c.name for c in checks if c.expected is not None] == [dev.name for dev in sparse] != []
     assert off([c for c in checks if c.expected is not None], SPARSE_SIZES) == []
-    assert off(checks, LOOKUP_SIZES) == [] and stale([checks], SPARSE, LOOKUP_SIZES) == []
+    assert off(checks, LOOKUP_SIZES) == [] and stale([checks], sparse, LOOKUP_SIZES) == []
 
 
 @pytest.mark.usefixtures("one_thread")

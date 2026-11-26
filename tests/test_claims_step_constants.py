@@ -9,24 +9,28 @@ The Lean theorems are exact for the Gaussian models; these tests check, in float
   * the softmax backward map's second moment against torch autograd.
 """
 from tensor_engine.primitives.softmax import causal_softmax
-from tensor_engine.primitives.softmax import build_score_rows, mean_sum_p2
+from tensor_engine.primitives.softmax import build_score_rows, mean_sum_p2, softmax_draws
 
 import math
+from dataclasses import replace
 from fractions import Fraction
 
 import numpy as np
 import pytest
 import mpmath as mp
 import torch
+from sympy import Float, Rational
 
 from tensor_engine import step_constants as sc
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.claims import (SOFTMAX_BACKWARD_SECOND_MOMENT, STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_SIGN,
                                   STEP_GAIN_GAUSSIAN, STEP_GAUSSIAN_ATOMS, STEP_NORM_MEAN)
-from tensor_engine.claims.step_constants import CLAIMS, SIGN_MEAN, ConstClaim, Exact
+from tensor_engine.claims.core import claims_computed
+from tensor_engine.claims.step_constants import CLAIMS, QUINTIC_DIVIDED_DIFFERENCE, SIGN_MEAN, ConstClaim, Exact
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, orthogonalise
 from tensor_engine.calculus import Elementwise
-from tests.patching import patch_claim
+from tests import bands
+from tests.patching import patch_claim, with_constants
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import _ratios_of
@@ -60,10 +64,10 @@ def test_every_claim_is_a_const_claim_with_lean_text_for_each_constant():
 def test_the_quintic_is_the_executed_one_and_its_five_step_value_is_enclosed():
     a, b, c = (STEP_FIRST_ORDER_GAIN.value(n) for n in ("ns_a", "ns_b", "ns_c"))
     assert (float(a), float(b), float(c)) == tuple(NEWTON_SCHULZ)
-    from tensor_engine.claims.step_constants import QUINTIC_DIVIDED_DIFFERENCE
-    for text in (STEP_FIRST_ORDER_GAIN.lean_identity, QUINTIC_DIVIDED_DIFFERENCE.lean_identity):
-        for decimal in ("3.4445", "-4.7750", "2.0315"):
-            assert decimal in text
+    for name, decimal in (("ns_a", "3.4445"), ("ns_b", "-4.7750"), ("ns_c", "2.0315")):
+        assert decimal in STEP_FIRST_ORDER_GAIN.lean_identity
+        assert "{k_" + name + "}" in QUINTIC_DIVIDED_DIFFERENCE.lean_identity
+        assert QUINTIC_DIVIDED_DIFFERENCE.value(name) == Fraction(decimal)
     t = Fraction(1)
     for _ in range(NEWTON_SCHULZ_STEPS):
         t = a * t + b * t ** 3 + c * t ** 5
@@ -148,15 +152,18 @@ def test_expected_gains_of_gaussian_backward_signals():
     Z = torch.randn(N, m, K, generator=g, dtype=D)
     G = k * torch.einsum("amu,un->amn", sigma * Z, x)
     energy = x.pow(2).sum(0)
-    l1 = float(G.abs().sum((1, 2)).mean())
-    assert l1 == pytest.approx(m * abs(k) * sigma * SIGN_MEAN.value * float(energy.sqrt().sum()), rel=0.01)
-    f2 = float(G.pow(2).sum((1, 2)).mean())
-    assert f2 == pytest.approx(m * k ** 2 * sigma ** 2 * float(energy.sum()), rel=0.01)
+    l1_draws, f2_draws = G.abs().sum((1, 2)).numpy(), G.pow(2).sum((1, 2)).numpy()      # one per independent draw
+    l1, f2 = float(l1_draws.mean()), float(f2_draws.mean())
+    want_l1 = m * abs(k) * sigma * SIGN_MEAN.value * float(energy.sqrt().sum())
+    want_f2 = m * k ** 2 * sigma ** 2 * float(energy.sum())
+    assert l1 == pytest.approx(want_l1, rel=bands.mean_rel(l1_draws, want_l1, tests=4))
+    assert f2 == pytest.approx(want_f2, rel=bands.mean_rel(f2_draws, want_f2, tests=4))
     # the law's own expectation with deterministic lookup columns
     columns = sc.lookup_columns(energy.tolist(), sc.Stat(sigma))      # (one-use roots would differ: the columns here are counts)
     law = sc.GradientLaw(m, tuple(sc.Column(1, c.energy, math.sqrt(c.energy)) for c in columns), k, sc.Stat(sigma), K, True, None)
-    assert sc.expected_l1(law) == pytest.approx(l1, rel=0.01)
-    assert sc.expected_f2(law) == pytest.approx(f2, rel=0.01)
+    want_l1, want_f2 = sc.expected_l1(law), sc.expected_f2(law)
+    assert l1 == pytest.approx(want_l1, rel=bands.mean_rel(l1_draws, want_l1, tests=4))
+    assert f2 == pytest.approx(want_f2, rel=bands.mean_rel(f2_draws, want_f2, tests=4))
 
 
 def test_the_function_space_step_of_a_sign_update():
@@ -166,14 +173,16 @@ def test_the_function_space_step_of_a_sign_update():
     Z = torch.randn(N, m, V, generator=g, dtype=D)
     J = sigma * Z                                              # J[a, i, w]: logit w's weight on output i
     delta = torch.einsum("aiw,w->ai", J, torch.tensor(ell, dtype=D))
+    tests = 2 * V + 1
     for v in range(V):
-        d_v = (J[:, :, v] * torch.sign(delta)).sum(1)
+        d_v = (J[:, :, v] * torch.sign(delta)).sum(1).numpy()
         mean, second = sc.sign_function_space(m, sigma, ell, v)
-        assert float(d_v.mean()) == pytest.approx(mean, abs=0.02 * (abs(mean) + sigma))
-        assert float(d_v.pow(2).mean()) == pytest.approx(second, rel=0.01)
+        assert float(d_v.mean()) == pytest.approx(mean, abs=bands.mean(d_v, tests=tests))
+        assert float((d_v ** 2).mean()) == pytest.approx(second, rel=bands.mean_rel(d_v ** 2, second, tests=tests))
     # the aligned parts' total is the first-order gain: sum_v l_v E D_v = E ||delta||_1
     total = sum(ell[v] * sc.sign_function_space(m, sigma, ell, v)[0] for v in range(V))
-    assert total == pytest.approx(float(delta.abs().sum(1).mean()), rel=0.01)
+    gain = delta.abs().sum(1).numpy()
+    assert float(gain.mean()) == pytest.approx(total, rel=bands.mean_rel(gain, total, tests=tests))
 
 
 def test_the_norm_mean():
@@ -184,9 +193,10 @@ def test_the_norm_mean():
         exact = math.sqrt(2) * math.exp(math.lgamma((K + 1) / 2) - math.lgamma(K / 2))        # the chi mean
         assert sc.chi_mean(K) == pytest.approx(exact, rel=1e-9)
     g = torch.Generator().manual_seed(3)
-    for K in (2, 5, 20):
-        z = torch.randn(400_000, K, generator=g, dtype=D)
-        assert float(z.norm(dim=1).mean()) == pytest.approx(sc.chi_mean(K), rel=0.003)
+    ks = (2, 5, 20)
+    for K in ks:
+        norms = torch.randn(400_000, K, generator=g, dtype=D).norm(dim=1).numpy()
+        assert float(norms.mean()) == pytest.approx(sc.chi_mean(K), rel=bands.mean_rel(norms, sc.chi_mean(K), tests=len(ks)))
 
 
 def test_the_gamma_matched_root_mean():
@@ -216,11 +226,14 @@ def test_softmax_backward_second_moment_against_autograd():
     p.backward(dP)
     dS = s.grad
     P = causal_softmax(scores)[0]
-    for q in (0, 2, T - 1):
+    queries = (0, 2, T - 1)
+    rel = bands.second_moment_rel(N, 3, tests=sum(q + 1 for q in queries))        # dS is Gaussian given the fixed scores
+    roundoff = (T * torch.finfo(D).eps * float(dP.abs().max())) ** 2             # P = 1 (q = 0): dS = dP - dP, predicted 0
+    for q in queries:
         energy = (P[q] ** 2).sum()
         for k in range(q + 1):
             predicted = sigma ** 2 * P[q, k] ** 2 * (1 - 2 * P[q, k] + energy)
-            assert float(dS[:, q, k].pow(2).mean()) == pytest.approx(float(predicted), rel=0.05, abs=1e-6)
+            assert float(dS[:, q, k].pow(2).mean()) == pytest.approx(float(predicted), rel=rel, abs=roundoff)
         if q < T - 1:
             assert float(dS[:, q, q + 1:].abs().max()) == 0.0           # masked scores get no gradient
 
@@ -231,13 +244,18 @@ def test_the_softmax_backward_energy_reads_the_claims_formula(monkeypatch):
     assert build_score_rows(np.ones((1, 1), dtype=bool), 0.7, formula) is None     # one key: no score gradient
     assert float(formula(np.full(8, 1 / 8))) == pytest.approx(7 / 64)
     assert build_score_rows(np.ones((8, 8), dtype=bool), 0.0, formula).energy == pytest.approx(7 / 64)
-    # averaged over Gaussian scores: against an independent draw
+    # averaged over Gaussian scores: against an independent draw (both are means of independent per-row draws: the
+    # engine's are its fixed-seed `softmax_draws`)
     rng = np.random.default_rng(7)
     s = rng.standard_normal((200_000, 8))
     p = np.exp(s) / np.exp(s).sum(1, keepdims=True)
-    assert build_score_rows(np.ones((8, 8), dtype=bool), 1.0, formula).energy == pytest.approx(
-        float((p ** 2 * (1 - 2 * p + (p ** 2).sum(1, keepdims=True))).sum(1).mean()), rel=0.02)
-    assert mean_sum_p2(8, 1.0) == pytest.approx(float((p ** 2).sum(1).mean()), rel=0.02)
+    engine_p = softmax_draws(8, 1.0)
+    for engine, rows, engine_rows in (
+            (build_score_rows(np.ones((8, 8), dtype=bool), 1.0, formula).energy,
+             (p ** 2 * (1 - 2 * p + (p ** 2).sum(1, keepdims=True))).sum(1), formula(engine_p)),
+            (mean_sum_p2(8, 1.0), (p ** 2).sum(1), (engine_p ** 2).sum(1))):
+        band = math.hypot(bands.mean(rows, tests=2), bands.mean(engine_rows, tests=2))
+        assert engine == pytest.approx(float(rows.mean()), abs=band)
     assert mean_sum_p2(1, 0.7) == 1.0
     # the primitive reads the claim: a changed formula changes its backward rule
     from tensor_engine import claims as claims_package
@@ -348,9 +366,9 @@ def test_the_readout_coherence_moments_by_monte_carlo():
     b = np.einsum("dia,ij,djb->dab", w, a, w)
     tr_b = np.trace(b, axis1=1, axis2=2)
     tr_b2 = np.einsum("dab,dba->d", b, b)
-    assert tr_b.mean() == pytest.approx(n * np.trace(a), abs=4 * tr_b.std() / draws ** 0.5)
+    assert tr_b.mean() == pytest.approx(n * np.trace(a), abs=bands.mean(tr_b, tests=2))
     expected = n * (n + 1) * float(np.sum(a * a)) + n * float(np.trace(a)) ** 2
-    assert tr_b2.mean() == pytest.approx(expected, rel=4 * tr_b2.std() / draws ** 0.5 / expected + 1e-12)
+    assert tr_b2.mean() == pytest.approx(expected, rel=bands.mean(tr_b2, tests=2) / expected)
     # the recursion: from the logits (w = 0) one map of fan-in d gives 1 + (V + 1) / d
     v, d = 256, 64
     w1 = READOUT_COHERENCE.formula(0.0, d)
@@ -410,7 +428,7 @@ def test_the_partial_divergence_of_the_executed_quintic(shape):
     assert np.abs(v @ np.diag(c) @ v.T - numeric).max() < 1e-5
 
 
-@pytest.mark.parametrize("steps", [1, 3, 5])
+@pytest.mark.parametrize("steps", [0, 1, 3, 5])
 @pytest.mark.parametrize("a,b,c,s,t", [
     (3.4445, -4.7750, 2.0315, 0.2, 0.7),
     (1.25, 0.3, -0.08, 0.4, 1.1),
@@ -418,10 +436,8 @@ def test_the_partial_divergence_of_the_executed_quintic(shape):
     (-0.7, 0.2, 0.04, 1.3, 1.3),
     (3.4445, -4.7750, 2.0315, 0.0, 0.0),
 ])
-def test_quintic_divided_difference_matches_the_lean_identity_branches(a, b, c, s, t, steps):
+def test_quintic_divided_difference_matches_the_lean_identity_branches(monkeypatch, a, b, c, s, t, steps):
     """The executable recurrence is each branch of the generated Lean identity for the composed quintic."""
-    from tensor_engine.claims.step_constants import QUINTIC_DIVIDED_DIFFERENCE
-
     fa, fb, fc, fs, ft = map(Fraction, (a, b, c, s, t))     # the floats' exact values: the closed forms stay exact
 
     def power(x):
@@ -442,15 +458,73 @@ def test_quintic_divided_difference_matches_the_lean_identity_branches(a, b, c, 
         expected = (power(fs) + fs * derivative(fs)) / (2 * fs)
     else:
         expected = (ft * power(ft) - fs * power(fs)) / (ft ** 2 - fs ** 2)
-    got = QUINTIC_DIVIDED_DIFFERENCE.formula(a, b, c, steps, s, t)
+    claim = with_constants(QUINTIC_DIVIDED_DIFFERENCE, ns_a=a, ns_b=b, ns_c=c)
+    monkeypatch.setattr(sc, "QUINTIC_DIVIDED_DIFFERENCE", claim)
+    got = sc.ns_divided_difference(steps, s, t)
     assert got == pytest.approx(float(expected), rel=1e-14, abs=1e-14)
 
 
-def test_quintic_divided_difference_rejects_opposite_inputs():
-    from tensor_engine.claims.step_constants import QUINTIC_DIVIDED_DIFFERENCE
+def _evaluate_quintic(steps, s, t):
+    return QUINTIC_DIVIDED_DIFFERENCE.evaluate(steps=steps, s=s, t=t)
 
-    with pytest.raises(ValueError, match="opposite inputs"):
-        QUINTIC_DIVIDED_DIFFERENCE.formula(1.0, 0.5, 0.1, 2, 0.4, -0.4)
+
+@pytest.fixture(params=[sc.ns_divided_difference, _evaluate_quintic])
+def quintic_read(request):
+    return request.param
+
+
+@pytest.mark.parametrize("steps,s,t,reason", [
+    (2, 1, -1, "opposite inputs"),
+    (2, 2, -2, "opposite inputs"),
+    (2, Fraction(1, 10 ** 400), -Fraction(1, 10 ** 400), "opposite inputs"),
+    (1, Rational(1, 2), -0.5, "opposite inputs"),
+    (-1, 1, 2, "nonnegative integer step count"),
+    (1.0, 0.0, 0.0, "nonnegative integer step count"),
+    (True, 0.0, 0.0, "nonnegative integer step count"),
+    (np.timedelta64(1, "ns"), 0.0, 0.0, "nonnegative integer step count"),
+    (0, float("nan"), 0.0, "finite real inputs"),
+    (0, 0.0, float("inf"), "finite real inputs"),
+    (0, -float("inf"), 0.0, "finite real inputs"),
+    (0, 0.0, 1j, "finite real inputs"),
+    (0, Float("0.5"), 0.0, "exact ratios for s and t"),
+    (0, np.timedelta64(1, "ns"), 0.0, "finite real inputs"),
+    (600, 0.0, 0.0, "finite result"),
+    (1, 1e100, 0.0, "finite result"),
+])
+def test_quintic_refuses_invalid_reads_without_recording_them(quintic_read, steps, s, t, reason):
+    with claims_computed() as computed:
+        with pytest.raises(ValueError, match=reason):
+            quintic_read(steps, s, t)
+    assert computed == set()
+
+
+@pytest.mark.parametrize("name,value", [("ns_a", float("nan")), ("ns_b", float("inf")), ("ns_c", 1j)])
+def test_quintic_refuses_invalid_coefficients_without_recording_them(name, value):
+    constants = dict(QUINTIC_DIVIDED_DIFFERENCE.constants)
+    constants[name] = value
+    claim = replace(QUINTIC_DIVIDED_DIFFERENCE, constants=tuple(constants.items()))
+    with claims_computed() as computed:
+        with pytest.raises(ValueError, match="finite real inputs"):
+            claim.evaluate(steps=0, s=0.0, t=0.0)
+    assert computed == set()
+
+
+def test_quintic_records_its_successful_zero_spectrum_read(quintic_read):
+    with claims_computed() as computed:
+        assert quintic_read(np.int64(1), 0.0, 0.0) == NEWTON_SCHULZ[0]
+    assert computed == {"quintic_divided_difference"}
+
+
+def test_ns_divided_difference_uses_nonwrapping_integer_powers():
+    s = 2 ** 16
+    assert sc.ns_divided_difference(1, np.int64(s), 0) == sc.ns_divided_difference(1, s, 0)
+
+
+def test_ns_divided_difference_skips_overflowing_unused_iterate():
+    a, b, c = NEWTON_SCHULZ
+    s = 1e65
+    expected = a + b * s ** 2 + c * s ** 4
+    assert sc.ns_divided_difference(1, s, 0.0) == pytest.approx(expected)
 
 
 def test_divergence_has_the_repeated_singular_value_limit():
@@ -472,8 +546,6 @@ def test_divergence_rejects_a_nonzero_map_at_a_zero_singular_value():
 
 def test_executed_quintic_repeated_spectrum_reads_the_claim(monkeypatch):
     """The actual normalized five-step map composes the proved repeated-positive scalar operation."""
-    from tensor_engine.claims.step_constants import QUINTIC_DIVIDED_DIFFERENCE
-
     g = np.diag([2.0, 2.0, 2.0])
     f = lambda t: np.array([sc.ns_iterate(5, float(x)) for x in t])
     df = lambda t: np.array([sc.ns_derivative(5, float(x)) for x in t])
@@ -486,14 +558,26 @@ def test_executed_quintic_repeated_spectrum_reads_the_claim(monkeypatch):
         return np.abs(v @ np.diag(c) @ v.T - np.einsum("ijil->jl", jac)).max()
 
     assert error() < 1e-10
-    original = QUINTIC_DIVIDED_DIFFERENCE.formula
+    original = QUINTIC_DIVIDED_DIFFERENCE.evaluator
+
+    def shifted(constants, **inputs):
+        return original(constants, **inputs) + (0.25 if inputs["s"] == inputs["t"] else 0.0)
+
     changed = ConstClaim(**{**QUINTIC_DIVIDED_DIFFERENCE.__dict__,
-                            "formula": lambda a, b, c, steps, s, t: (
-                                original(a, b, c, steps, s, t) + 0.25
-                                if s == t else original(a, b, c, steps, s, t)
-                            )})
+                            "evaluator": shifted})
     patch_claim(monkeypatch, sc, "QUINTIC_DIVIDED_DIFFERENCE", changed)
     assert error() > 1e-3
+
+
+def test_muon_spectrum_response_reads_the_quintic_in_stein_divergence():
+    from tensor_engine.use_kernels import Uses, coherence
+
+    uses = Uses(np.eye(2), 0.0)
+    x = sc.Stat(1.0)
+    law = sc.GradientLaw(2, sc.dense_columns(2, 2, x), 1.0, x, 2, x=x, coherence=coherence(uses, uses, batch=1))
+    with claims_computed() as computed:
+        sc.muon_spectrum_response(law)
+    assert QUINTIC_DIVIDED_DIFFERENCE.name in computed
 
 
 def test_coherence_ratios_are_stated_only_when_a_factor_reads_them():

@@ -1,5 +1,5 @@
 """Setup on the target refuses a forward that is not the traced graph at the target's scale (`Traced.check_forward`)."""
-import copy
+import math
 from fractions import Fraction
 
 import numpy as np
@@ -12,7 +12,7 @@ from torch.nn.utils import parametrize
 from tensor_engine import ADAM, EngineOptimizer, derive_for, parameterize, trace
 from tensor_engine.errors import FrontendError
 from tensor_engine.forward_check import Law
-from tensor_engine.frontend import _state_of
+from tensor_engine.frontend import _forward_state, _state_of
 from tensor_engine.read_log import REGISTRIES
 from tensor_engine.parameterization import UnitInit
 
@@ -533,13 +533,15 @@ def test_a_target_with_tensors_on_the_meta_device_is_refused_even_after_a_passin
 
 
 class Activated(nn.Module):
-    """An MLP whose GELU approximates past width 64 (or past 16), or whose leaky slope is 1 / (width + 1)."""
+    """An MLP whose GELU approximates past width 64 (or past 16), or whose leaky slope is 1 / (width + 1) or
+    width / 1024."""
 
     def __init__(self, width, setting):
         super().__init__()
         self.inp, self.head = nn.Linear(8, width), nn.Linear(width, 8)
         late = width > {"approximate": 64, "probes": 16}.get(setting, width)
-        self.act = nn.LeakyReLU(1 / (width + 1)) if setting == "slope" else nn.GELU("tanh" if late else "none")
+        slope = {"slope": 1 / (width + 1), "member": width / 1024}.get(setting)
+        self.act = nn.LeakyReLU(slope) if slope is not None else nn.GELU("tanh" if late else "none")
 
     def forward(self, x):
         return self.head(self.act(self.inp(x)))
@@ -553,18 +555,18 @@ def test_a_module_setting_that_is_no_number_is_the_base_builds_at_the_target():
     """The GELU rule reads ``approximate`` off the base build's module alone: at the target it is held to it."""
     traced = _activated("approximate")
     _refused_unchanged(traced, *_rules(traced), Activated(256, "approximate"), {"width": 256},
-                       r"act\.approximate: the target reads 'tanh', the base build 'none'")
+                       r"act activation: the target reads 'gelu_tanh', the base build 'gelu'")
 
 
 def test_a_module_setting_the_rule_reads_with_no_power_law_over_the_probes_is_refused():
     """1 / 17, 1 / 33, 1 / 65 at widths 16, 32, 64 is no power law of the width."""
-    with pytest.raises(FrontendError, match=r"act\.negative_slope: \(0\.0588.*\) is not a power law along width"):
+    with pytest.raises(FrontendError, match=r"act negative_slope: \(0\.0588.*\) is not a power law along width"):
         _activated("slope")
 
 
 def test_a_module_setting_the_rule_reads_differing_between_probes_is_refused():
     """The probes' forms are not compared with each other: the GELU rule's read of ``approximate`` is."""
-    with pytest.raises(FrontendError, match=r"act\.approximate: a probe build reads 'tanh', the base build 'none'"):
+    with pytest.raises(FrontendError, match=r"act activation: a probe build reads 'gelu_tanh', the base build 'gelu'"):
         _activated("probes")
 
 
@@ -609,6 +611,105 @@ def test_a_later_block_reads_the_traced_output_and_every_slot_runs(wiring, match
     traced = trace(lambda width, depth: Slots(width, depth, wiring), lambda _: (torch.randn(2, 3, 8, 8),), None,
                    {"x": "BCHW"}, axes={"width": (8, 16), "depth": (1, 2)})
     _refused_unchanged(traced, *_rules(traced), Slots(32, 4, wiring), {"width": 32, "depth": 4}, match)
+
+
+class Pair(nn.Module):
+    """A block taking and returning (stream, update)."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.conv = nn.Conv2d(width, width, 3, padding=1)
+
+    def forward(self, pair):
+        r = torch.relu(self.conv(pair[0]))
+        return pair[0] + r, r
+
+
+class Carried(nn.Module):
+    """A stack of `Pair` blocks, the last one's both outputs read after it. Past two blocks every later block may be fed
+    the block before's update in the stream's place ("update"); ``tied``: past two blocks the blocks' convolutions
+    share block 0's weight ("parameter") or its storage ("storage")."""
+
+    def __init__(self, width, depth, wiring="serial", tied=None):
+        super().__init__()
+        self.stem, self.head = nn.Conv2d(3, width, 3, padding=1), nn.Conv2d(width, 3, 3, padding=1)
+        self.blocks = nn.ModuleList(Pair(width) for _ in range(depth))
+        if tied and depth > 2:
+            first = self.blocks[0].conv.weight
+            for block in self.blocks[1:]:
+                block.conv.weight = first if tied == "parameter" else nn.Parameter(first.detach())
+        self.update = wiring == "update" and depth > 2
+
+    def forward(self, x):
+        h = self.stem(x)
+        fed = (h, h)
+        for block in self.blocks:
+            out = block(fed)
+            fed = (out[1], out[1]) if self.update else out
+        return self.head(out[0] + out[1])
+
+
+@pytest.mark.parametrize("wiring, match", [
+    ("serial", None),
+    ("update", r"blocks_1_conv \(blocks\.0\.conv of relu\) runs where the trace has blocks_0_conv \(blocks\.0\.conv "
+               r"of stem\)")])
+def test_a_later_block_reads_the_output_the_deeper_build_carries(wiring, match):
+    """The traced block's two outputs are both read after the stack: only the deeper build shows which one a later
+    block reads as its stream."""
+    traced = trace(lambda width, depth: Carried(width, depth, wiring), lambda _: (torch.randn(2, 3, 8, 8),), None,
+                   {"x": "BCHW"}, axes={"width": (8, 16), "depth": (1, 2)})
+    derivation, rules = _rules(traced)
+    model, scale = Carried(32, 4, wiring), {"width": 32, "depth": 4}
+    if match is None:
+        _trains(traced, derivation, rules, model, scale)
+    else:
+        _refused_unchanged(traced, derivation, rules, model, scale, match)
+
+
+def test_a_declared_stack_with_two_outputs_read_after_it_and_no_deeper_build_is_refused_past_one_block():
+    traced = trace(lambda width: Carried(width, 1), lambda _: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"},
+                   stacks={"blocks": "depth"})
+    _refused_unchanged(traced, *_rules(traced), Carried(32, 4), {"width": 32, "depth": 4},
+                       r"stack 'blocks': no deeper build shows which of its traced block's outputs read outside it "
+                       r"\(\[\d+, \d+\]\) a later block reads; trace its depth axis")
+
+
+class Side(nn.Module):
+    """A declared stack whose blocks feed only each other: nothing outside it reads a block."""
+
+    def __init__(self, width, depth):
+        super().__init__()
+        self.stem, self.head = nn.Conv2d(3, width, 3, padding=1), nn.Conv2d(width, 3, 3, padding=1)
+        self.blocks = nn.ModuleList(Leaky(width) for _ in range(depth))
+
+    def forward(self, x):
+        h = side = self.stem(x)
+        for block in self.blocks:
+            side = block(side)
+        return self.head(h)
+
+
+def test_a_declared_stack_no_operation_outside_reads_is_refused_past_one_block():
+    traced = trace(lambda width: Side(width, 1), lambda _: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"},
+                   stacks={"blocks": "depth"})
+    _refused_unchanged(traced, *_rules(traced), Side(32, 4), {"width": 32, "depth": 4},
+                       r"stack 'blocks': no deeper build shows which of its traced block's outputs read outside it "
+                       r"\(\[\]\) a later block reads")
+
+
+@pytest.mark.parametrize("tied", ["parameter", "storage"])
+def test_a_weight_tied_across_blocks_is_refused(tied):
+    """Distinct modules in different blocks sharing one weight (or its storage): each fold holds one block and setup's
+    copy one storage per parameter, so the target itself is checked; ALBERT-style sharing in every build is refused at
+    the trace."""
+    traced = trace(lambda width, depth: Carried(width, depth), lambda _: (torch.randn(2, 3, 8, 8),), None,
+                   {"x": "BCHW"}, axes={"width": (8, 16), "depth": (1, 2)})
+    _refused_unchanged(traced, *_rules(traced), Carried(32, 4, tied=tied), {"width": 32, "depth": 4},
+                       r"parameter 'blocks\.\*\.conv\.weight' is its own storage in the base build but one storage "
+                       r"with (blocks\.\*\.conv\.weight, ){3}blocks\.\*\.conv\.weight in the target")
+    with pytest.raises(FrontendError, match=r"parameter .blocks\.1\.conv\.weight. is shared between repeated blocks"):
+        trace(lambda width, depth: Carried(width, depth, tied=tied), lambda _: (torch.randn(2, 3, 8, 8),), None,
+              {"x": "BCHW"}, axes={"width": (8, 16), "depth": (1, 3)})
 
 
 def test_a_target_with_a_hook_is_refused():
@@ -691,35 +792,6 @@ def test_a_forward_writing_a_parameter_leaves_the_target_as_it_was(capped):
         assert all(torch.equal(model.state_dict()[name], value) for name, value in before.items())
 
 
-@pytest.mark.parametrize("consumer", ["offset", "scale"])
-def test_a_declared_buffer_family_carries_to_the_target(consumer):
-    """A growing offset table, or an eval batch norm's running variance, declared as a family the probes reproduce."""
-    from tensor_engine import BufferFamily
-
-    family = BufferFamily("linspace profile", lambda op, ctx: torch.linspace(1.0, 2.0, ctx.size(op.inputs[0].dims[-1])))
-
-    class Tabled(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.proj = nn.Linear(4, width)
-            if consumer == "offset":
-                self.register_buffer("table", torch.linspace(1.0, 2.0, width))
-                self.tensor_engine_buffer_families = {"table": family}
-            else:
-                self.norm = nn.BatchNorm1d(width).eval()
-                self.norm.running_var.copy_(torch.linspace(1.0, 2.0, width))
-                self.tensor_engine_buffer_families = {"norm.running_var": family}
-
-        def forward(self, x):
-            y = self.proj(x)
-            return y + self.table if consumer == "offset" else self.norm(y.transpose(1, 2)).transpose(1, 2)
-
-    traced = trace(Tabled, lambda _: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
-    derivation, rules = _rules(traced)
-    for step in SETUP:
-        _setup(traced, derivation, rules, Tabled(64), {"width": 64}, step)
-
-
 class Sloped(nn.Module):
     """An MLP with a functional leaky ReLU whose slope, and positions per example, may change past width 64."""
 
@@ -735,7 +807,7 @@ class Sloped(nn.Module):
 
 
 @pytest.mark.parametrize("change, match", [
-    ("slope", r"leaky_relu kwargs\.negative_slope: the target reads 0\.5, where the trace predicts 0\.1 "),
+    ("slope", r"leaky_relu negative_slope: the target reads 0\.5, where the trace predicts 0\.1 "),
     ("positions", r"the target reads 5, where the trace predicts 4 ")])
 def test_a_functional_option_or_a_position_count_off_its_law_is_refused(change, match):
     """A function's keyword option is read off its call; the example's positions, a count the probes hold fixed."""
@@ -751,5 +823,329 @@ def test_the_read_log_holds_each_reading_with_its_probe_values_and_law():
     slope = trace(lambda width: Sloped(width, "none"), lambda m: (torch.randn(2, m.positions, 8),), (16, 32),
                   {"x": "BTF"}).reads
     assert ("norm.eps", (1e-05, 1e-05, 1e-05), Law((1e-05, 1e-05, 1e-05), {}, {})) in eps
-    assert ("leaky_relu kwargs.negative_slope", (0.1, 0.1, 0.1), Law((0.1, 0.1, 0.1), {}, {})) in slope
+    assert ("leaky_relu negative_slope", (0.1, 0.1, 0.1), Law((0.1, 0.1, 0.1), {}, {})) in slope
     assert ("inp", (16, 32, 64), Law((16, 32, 64), {"width": Fraction(1)}, {})) in eps
+
+
+class MatmulBlock(nn.Module):
+    """A residual block whose parameter matmul the trace rewrites to a linear (`parameter_matmuls_as_linear`)."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.w = nn.Parameter(torch.randn(width, width) / width ** 0.5)
+
+    def forward(self, h):
+        return h + F.relu(h @ self.w.T)
+
+
+class MatmulStack(nn.Module):
+    def __init__(self, width, depth):
+        super().__init__()
+        self.inp, self.out = nn.Linear(8, width), nn.Linear(width, 8)
+        self.blocks = nn.ModuleList(MatmulBlock(width) for _ in range(depth))
+
+    def forward(self, x):
+        h = self.inp(x)
+        for block in self.blocks:
+            h = block(h)
+        return self.out(h)
+
+
+@pytest.mark.parametrize("depth", [1, 4])
+def test_a_target_whose_blocks_the_trace_rewrites_finds_its_stream_where_the_deeper_build_carries_it(depth):
+    """A one-block target shows no carried position itself: it takes the deeper build's, read in the trace's own
+    spelling (before `parameter_matmuls_as_linear`), not the canonical graph's."""
+    traced = trace(MatmulStack, lambda _: (torch.randn(4, 8),), None, {"x": "BF"},
+                   axes={"width": (16, 32), "depth": (1, 2)})
+    derivation, rules = _rules(traced)
+    model, scale = MatmulStack(64, depth), {"width": 64, "depth": depth}
+    for step in SETUP:
+        _setup(traced, derivation, rules, model, scale, step)
+    assert traced.checked[model][1] == {"blocks": tuple(str(k) for k in range(depth))}
+
+
+class Conjugated(Mixed):
+    """`Mixed` holding a complex table as a conjugate view (a rotary table's form), which no entry digest reads."""
+
+    def __init__(self, width):
+        super().__init__(width)
+        self.register_buffer("table", torch.randn(4, dtype=torch.cfloat).conj())
+
+
+def test_a_tensor_whose_entries_cannot_be_read_sets_up_and_always_reads_as_changed():
+    """Its state never keys a cached pass, so every setup checks the target again. (Traced without the trace's graph
+    check, which reads every buffer in float64.)"""
+    traced = trace(Conjugated, lambda _: (torch.randn(2, 3, 8, 8),), (16, 32), {"x": "BCHW"}, check=False)
+    derivation, rules = _rules(traced)
+    model = Conjugated(64)
+    for step in SETUP:
+        _setup(traced, derivation, rules, model, {"width": 64}, step)
+    assert _forward_state(model) != _forward_state(model)
+
+
+def test_a_setting_that_selects_another_member_at_the_target_is_refused():
+    """A leaky slope of width / 1024 is on its law at 1024, where it is 1: the identity, not a leaky ReLU."""
+    traced = _activated("member")
+    _refused_unchanged(traced, *_rules(traced), Activated(1024, "member"), {"width": 1024},
+                       r"act activation: the target reads 'identity', the base build 'leaky_relu'")
+
+
+class Twin(nn.Module):
+    """Two same-shaped projections, ``b`` tied to ``a`` or its own, ``a`` frozen or trained."""
+
+    def __init__(self, width, tied=True, frozen=False):
+        super().__init__()
+        self.inp, self.a, self.b, self.head = (nn.Linear(8, width), nn.Linear(width, width), nn.Linear(width, width),
+                                               nn.Linear(width, 8))
+        if tied:
+            self.b.weight = self.a.weight
+        self.a.weight.requires_grad_(not frozen)
+
+    def forward(self, x):
+        return self.head(self.b(torch.relu(self.a(torch.relu(self.inp(x))))))
+
+
+@pytest.mark.parametrize("change, target, match", [
+    ("untied", dict(tied=False), r"a\.weight tied: the target reads \('a\.weight',\), the base build \('a\.weight', "),
+    ("tied", dict(tied=True), r"a\.weight tied: the target reads \('a\.weight', 'b\.weight'\), the base build "),
+    ("unfrozen", dict(frozen=False), r"a\.weight requires_grad: the target reads True, the base build False"),
+    ("frozen", dict(frozen=True), r"a\.weight requires_grad: the target reads False, the base build True")])
+def test_parameter_sharing_and_trainability_are_the_probes_at_the_target(change, target, match):
+    """Proxy and target trained with different frozen sets, or one tying what the other unties."""
+    probes = {"untied": dict(tied=True), "tied": dict(tied=False), "unfrozen": dict(frozen=True),
+              "frozen": dict(frozen=False)}[change]
+    traced = trace(lambda width: Twin(width, **probes), lambda _: (torch.randn(4, 8),), (16, 32), {"x": "BF"})
+    _refused_unchanged(traced, *_rules(traced), Twin(64, **{**probes, **target}), {"width": 64}, match)
+
+
+def test_untying_after_a_passing_check_is_checked_again():
+    """Sharing is part of the cached state: a weight untied after setup passed is checked again, and refused."""
+    traced = trace(Twin, lambda _: (torch.randn(4, 8),), (16, 32), {"x": "BF"})
+    derivation, rules = _rules(traced)
+    model = Twin(64)
+    _setup(traced, derivation, rules, model, {"width": 64}, "param_groups")
+    model.b.weight = nn.Parameter(model.a.weight.detach().clone())
+    with pytest.raises(FrontendError, match=r"a\.weight tied: the target reads \('a\.weight',\)"):
+        _setup(traced, derivation, rules, model, {"width": 64}, "param_groups")
+
+
+def test_a_target_with_a_tensor_hook_is_refused():
+    """A gradient hook on a weight can mask its gradient: setup refuses it as it does module hooks."""
+    traced, derivation, rules = _denoiser(capped=False)
+    model = Denoiser(256, capped=False)
+    model.mid.weight.register_hook(lambda grad: grad * 0)
+    _refused_unchanged(traced, derivation, rules, model, {"width": 256},
+                       r"mid\.weight: tensor hooks run code the trace does not see")
+
+
+class ClassTabled(nn.Module):
+    """A growing offset table whose family the class declares."""
+    tensor_engine_buffer_families = None        # set by the test: one family per run
+
+    def __init__(self, width):
+        super().__init__()
+        self.proj = nn.Linear(4, width)
+        self.register_buffer("table", torch.linspace(1.0, 2.0, width))
+
+    def forward(self, x):
+        return self.proj(x) + self.table
+
+
+def test_a_class_level_buffer_family_carries_to_the_target(monkeypatch):
+    from tensor_engine import BufferFamily
+
+    family = BufferFamily("linspace profile", lambda op, ctx: torch.linspace(1.0, 2.0, ctx.size(op.inputs[0].dims[-1])))
+    monkeypatch.setattr(ClassTabled, "tensor_engine_buffer_families", {"table": family})
+    traced = trace(ClassTabled, lambda _: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
+    derivation, rules = _rules(traced)
+    for step in SETUP:
+        _setup(traced, derivation, rules, ClassTabled(64), {"width": 64}, step)
+
+
+class TwoRounded(nn.Module):
+    """Two hidden extents equal at the probes (int(8 width / 3)), the second rounding up at a width divisible by 5,
+    scaled by its own power."""
+
+    def __init__(self, width):
+        super().__init__()
+        first = int(8 * width / 3)
+        second = math.ceil(8 * width / 3) if width % 5 == 0 else first
+        self.scale = second ** -0.5
+        self.inp = nn.Linear(32, width)
+        self.a, self.b = nn.Linear(width, first), nn.Linear(width, second)
+        self.oa, self.ob = nn.Linear(first, 4), nn.Linear(second, 4)
+
+    def forward(self, x):
+        h = torch.relu(self.inp(x))
+        return self.oa(torch.relu(self.a(h))) + self.ob(torch.relu(self.b(h)) * self.scale)
+
+
+def test_a_rounded_extent_two_places_hold_differently_at_the_target_is_refused():
+    """At width 40 the two hidden extents (85, 170, 341 at the probes, both) are 106 and 107: which one the scale's
+    law rounds is undetermined."""
+    traced = trace(TwoRounded, lambda _: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+    _refused_unchanged(traced, *_rules(traced), TwoRounded(40), {"width": 40},
+                       r"the target holds \(85, 170, 341\) \(the extent its law rounds at the probes\) as 106 at .*, "
+                       r"107 at .*: which one it reads is ambiguous")
+
+
+class Gain:
+    """A callback's receiver: its scale a class attribute."""
+    k = 0.5
+
+    def apply(self, h):
+        return h * self.k
+
+
+class Called(nn.Module):
+    def __init__(self, width, receiver=Gain):
+        super().__init__()
+        self.inp, self.out = nn.Linear(8, width), nn.Linear(width, 8)
+        self.gain = receiver().apply
+
+    def forward(self, x):
+        return self.out(self.gain(torch.relu(self.inp(x))))
+
+
+def test_a_callback_receivers_class_state_changed_after_a_passing_check_is_checked_again(monkeypatch):
+    traced = trace(Called, lambda _: (torch.randn(4, 8),), (16, 32), {"x": "BF"})
+    derivation, rules = _rules(traced)
+    model = Called(64)
+    _setup(traced, derivation, rules, model, {"width": 64}, "param_groups")
+    monkeypatch.setattr(Gain, "k", 2.0)
+    with pytest.raises(FrontendError, match=r"mul: the target reads 2\.0, where the trace predicts 0\.5 "):
+        _setup(traced, derivation, rules, model, {"width": 64}, "param_groups")
+
+
+class ModuleGain(nn.Module):
+    """A callback's receiver that is a module the target never registers."""
+
+    def __init__(self):
+        super().__init__()
+        self.k = 0.5
+
+    def apply(self, h):
+        return h * self.k
+
+
+def test_an_unregistered_module_receivers_state_changed_after_a_passing_check_is_checked_again():
+    traced = trace(lambda width: Called(width, ModuleGain), lambda _: (torch.randn(4, 8),), (16, 32), {"x": "BF"})
+    derivation, rules = _rules(traced)
+    model = Called(64, ModuleGain)
+    _setup(traced, derivation, rules, model, {"width": 64}, "param_groups")
+    model.gain.__self__.k = 2.0
+    with pytest.raises(FrontendError, match=r"mul: the target reads 2\.0, where the trace predicts 0\.5 "):
+        _setup(traced, derivation, rules, model, {"width": 64}, "param_groups")
+
+
+class Shift(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.k = 0.5
+
+    def forward(self, weight):
+        return weight + self.k
+
+
+def test_a_parametrization_steps_state_is_in_the_fingerprint():
+    """Setup refuses a target with a parametrization other than its own, so such a step is only fingerprinted: a changed
+    step reads as a changed state."""
+    model = nn.Linear(4, 4)
+    parametrize.register_parametrization(model, "weight", Shift())
+    before = _forward_state(model)
+    model.parametrizations.weight[0].k = 2.0
+    assert _forward_state(model) != before
+
+
+class Slotted:
+    """A callback's receiver keeping its scale in a slot, outside any ``__dict__`` the fingerprint encodes."""
+    __slots__ = ("k",)
+
+    def __init__(self):
+        self.k = 0.5
+
+    def apply(self, h):
+        return h * self.k
+
+
+@pytest.mark.xfail(strict=True, raises=pytest.fail.Exception,
+                   reason="contract limit (README, 'Setup check'): state a fingerprint cannot encode, such as a "
+                          "slotted callback receiver's, is a premise; owner: todo P0.10.1")
+def test_a_slotted_callback_receivers_state_changed_after_a_passing_check_is_checked_again():
+    traced = trace(lambda width: Called(width, Slotted), lambda _: (torch.randn(4, 8),), (16, 32), {"x": "BF"})
+    derivation, rules = _rules(traced)
+    model = Called(64, Slotted)
+    _setup(traced, derivation, rules, model, {"width": 64}, "param_groups")
+    model.gain.__self__.k = 2.0
+    with pytest.raises(FrontendError, match=r"mul: the target reads 2\.0"):
+        _setup(traced, derivation, rules, model, {"width": 64}, "param_groups")
+
+
+class ClassStored(nn.Module):
+    """A forward writing a tensor its class holds, shared by every instance and so by setup's copies."""
+    table = torch.zeros(4)
+
+    def __init__(self, width):
+        super().__init__()
+        self.inp, self.out = nn.Linear(8, width), nn.Linear(width, 4)
+
+    def forward(self, x):
+        with torch.no_grad():
+            type(self).table.add_(1.0)
+        return self.out(torch.relu(self.inp(x)))
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="contract limit (README, 'Setup check'): setup copies a target's own tensors; a write to "
+                          "storage its class shares reaches the caller's; owner: todo P0.10.1")
+def test_a_forward_writing_class_storage_leaves_it_as_it_was(monkeypatch):
+    """(A fresh class table per run.)"""
+    monkeypatch.setattr(ClassStored, "table", torch.zeros(4))
+    traced = trace(ClassStored, lambda _: (torch.randn(4, 8),), (16, 32), {"x": "BF"})
+    derivation, rules = _rules(traced)
+    before = ClassStored.table.clone()
+    _setup(traced, derivation, rules, ClassStored(64), {"width": 64}, "param_groups")
+    assert torch.equal(ClassStored.table, before)
+
+
+class TiedHead(nn.Module):
+    """A head tied to the embedding and read through it (`F.linear` on the embedding's weight): the head module is
+    never called, so a fold holds no copy of it."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.embed, self.mid = nn.Embedding(32, width), nn.Linear(width, width)
+        self.head = nn.Linear(width, 32, bias=False)
+        self.head.weight = self.embed.weight
+
+    def forward(self, ids):
+        return F.linear(torch.relu(self.mid(self.embed(ids))), self.embed.weight)
+
+
+def test_a_tied_alias_the_graph_never_calls_is_no_untying():
+    traced = trace(TiedHead, lambda _: (torch.randint(0, 32, (2, 4)),), (16, 32), {"ids": "BT"})
+    derivation, rules = _rules(traced)
+    for step in SETUP:
+        _setup(traced, derivation, rules, TiedHead(64), {"width": 64}, step)
+
+
+def test_a_tie_kept_by_storage_alone_where_the_trace_ties_the_parameter_is_refused():
+    """The head is never called, so no fold holds it: the target itself is checked, by `nn.Parameter` as well as by
+    storage (two parameters on one storage would be two optimizer groups)."""
+    traced = trace(TiedHead, lambda _: (torch.randint(0, 32, (2, 4)),), (16, 32), {"ids": "BT"})
+    model = TiedHead(64)
+    model.head.weight = nn.Parameter(model.embed.weight.detach())
+    _refused_unchanged(traced, *_rules(traced), model, {"width": 64},
+                       r"parameter 'embed\.weight' is one parameter with embed\.weight, head\.weight in the base build "
+                       r"but its own parameter in the target")
+
+
+def test_retying_by_storage_alone_after_a_passing_check_is_checked_again():
+    traced = trace(TiedHead, lambda _: (torch.randint(0, 32, (2, 4)),), (16, 32), {"ids": "BT"})
+    derivation, rules = _rules(traced)
+    model = TiedHead(64)
+    _setup(traced, derivation, rules, model, {"width": 64}, "param_groups")
+    model.head.weight = nn.Parameter(model.embed.weight.detach())
+    with pytest.raises(FrontendError, match=r"parameter 'embed\.weight' is one parameter with embed\.weight, "
+                                            r"head\.weight in the base build but its own parameter in the target"):
+        _setup(traced, derivation, rules, model, {"width": 64}, "param_groups")
