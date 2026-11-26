@@ -618,7 +618,7 @@ def test_a_wholly_unattained_change_does_not_borrow_the_larger_unattained_term(m
     g.loss(g.linear(g.act(merged, "tanh", "act"), fixed, "W_out"))
     none = frozenset()      # W_a's gradient unattained structurally and at every order (`_attained_by_order` reads both)
     monkeypatch.setattr(solve, "unattained_paths", lambda *args: solve.UnattainedPaths(
-        frozenset({"W_a"}), none, frozenset({"W_a"}), none, none, none, none, none, none))
+        frozenset({"W_a"}), none, frozenset({"W_a"}), none, none, none, none, none, none, none, {}))
     d = evaluate(g, {"W_a": ParamScales(-N, ONE), "W_b": ParamScales(-N, -N), "W_out": ParamScales(-N, -N)})
     (read,) = d.reads
     assert d.delta["merged"] == ONE and d.attained_delta["merged"] == -N

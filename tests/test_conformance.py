@@ -645,12 +645,27 @@ def test_mlp_width_tangent_step(opt):
     assert off([c for c in checks if c.undetermined is None], MLP_SIZES) == []
 
 
+def upper_eps(checks) -> set[tuple[str, str]]:
+    """The damped rows the engine reports undetermined: an eps sized on a gradient it only bounds above, naming the
+    claims read unattained (`solve.unattained_reasons`) or the bound."""
+    found = {(c.quantity, c.name) for c in checks if c.quantity == "damped" and c.undetermined is not None}
+    assert all("only bounds above" in c.undetermined for c in checks if (c.quantity, c.name) in found)
+    return found
+
+
+def read(checks) -> list:
+    """``checks`` without the `upper_eps` rows, which no exponent predicts."""
+    return [c for c in checks if (c.quantity, c.name) not in upper_eps(checks)]
+
+
 @pytest.mark.parametrize("activation", ["sin", "relu6", "hardsigmoid", "hardswish", "abs", "leaky_relu"])
 def test_mlp_width_activation(activation):
     """Frontend-relevant activations (bounded-input ones, and abs, homogeneous) are numerically measured like relu."""
     checks = conformance(mlp(act=activation), ADAM, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(mlp(act=activation), first_step=True)
-    assert off(checks, MLP_SIZES) == []
+    # leaky_relu's backward is attained (`act_leaky_relu_backward_lower`); the others' only bounded above
+    assert bool(upper_eps(checks)) == (activation != "leaky_relu")
+    assert off(read(checks), MLP_SIZES) == []
 
 
 @pytest.mark.parametrize("slope", [0.3, 0.7])
@@ -690,7 +705,7 @@ def test_mlp_width_sqrt_on_a_floored_input(opt):
         positive_input_floor(f"s{i}", "sqrt", claims) for i in range(2)}
     checks = conformance(_floored_sqrt(), opt, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(_floored_sqrt(), first_step=True)
-    assert off(checks, MLP_SIZES) == []
+    assert off(read(checks), MLP_SIZES) == []
     with pytest.raises(DerivationError, match="no positive floor for its input"):
         mlp(act="sqrt")
 
@@ -881,7 +896,7 @@ def test_transformer_depth(init_law):
     updates = {("delta", op.output.name) for op in graph.ops if of(op).stream_role == "update"}
     assert {(c.quantity, c.name) for c in checks if c.bound and c.bound.stated is GROWN_MAP_ATTAINMENT} == updates
     assert all(c.bound.side == UPPER for c in checks if c.bound)
-    assert off(checks, DEPTH_SIZES) == []
+    assert off(read(checks), DEPTH_SIZES) == []
 
 
 @pytest.mark.parametrize("rank", [1, 2])
@@ -1812,14 +1827,10 @@ def _runs(case):
 QUERY_UPDATE = lr_miss("pooled own reads: QUERY_UPDATE's representative block l=L; the last block conforms (-1.006), "
                        "early blocks dominate the pooled mean square (≈ -0.56)", ("own", "read_attn0"),
                        ("own", "read_mlp0"))
-SIGN_OVER_POOL = ("pooled_bias own row: its sign step over B·T/r block instances dilutes coherence (B=1 +0.05, B=8 "
-                  "-0.28, B=64 -0.45 vs 0)")
 # the diagnosed first-step misses of `test_primitive_case`, by run
 CASE_MISSES = {
     ("depth_push", "depth", "adam"): QUERY_UPDATE,
     ("depth_stack", "depth", "muon"): QUERY_UPDATE,
-    ("pool", "compression", "adam"): lr_miss(SIGN_OVER_POOL, ("own", "pooled_bias")),
-    ("pool", "compression", "muon"): lr_miss(SIGN_OVER_POOL, ("own", "pooled_bias")),
 }
 
 
@@ -2128,7 +2139,8 @@ def test_routed_experts_run_in_the_fast_tier():
     crossed = first_step_crossed(d, _optimizer("muon"), "experts", dict(case.kwargs)["ratios"])
     unverified = first_step_unverified(d, _optimizer("muon"), case.graph())
     assert {("own", name) for name in ("W_gate", "W_up", "W_down")} <= unverified
-    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed | unverified
+    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed | unverified | upper_eps(
+        checks)
     assert gate([c for c in checks if c.undetermined is None], case.allowance) == ([], [])
 
 
