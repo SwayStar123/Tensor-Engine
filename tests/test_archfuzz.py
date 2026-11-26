@@ -182,8 +182,7 @@ def test_the_stage_a_child_was_cut_in_is_a_timeout_or_a_crash_and_the_optimizers
 
 
 class _ZeroStep(torch.nn.Module):
-    """A conv before a BatchNorm, pooled and read out: a sum of the logits (the referee's surrogate before the fix) has
-    the same gradient at every row, which the batch centring cancels, so its first step measured exactly zero."""
+    """A conv before a BatchNorm, pooled and read out: under SGD its first step measures exactly zero."""
 
     def __init__(self, width):
         super().__init__()
@@ -194,25 +193,11 @@ class _ZeroStep(torch.nn.Module):
         return self.head(self.norm(self.embed(x)).mean((2, 3)))
 
 
-def _zero_step_case():
+def test_an_exactly_zero_row_is_told_apart_from_a_slope_and_from_a_crash():
+    """`validate` raises a zero row as a plain error; the referee names its quantity, op and axis."""
     case = synth.Case(_ZeroStep, lambda model: (torch.randn(4, 3, 8, 8),), {"x": "BCHW"}, {"width": (8, 16)},
                       {"width": (2, 4, 8)})
-    return case, trace(case.build, case.example, None, case.layouts, axes=case.axes)
-
-
-def test_a_conv_before_batchnorm_is_measured_through_the_cross_entropy_and_passes():
-    """The zero-first-step fixtures' cause: under the derivation's cross-entropy (`validate._ModuleRecorder.loss`) the
-    logits' gradient differs across rows, so the batch centring keeps it and the conv's first step passes."""
-    case, traced = _zero_step_case()
-    assert run.optimizer_outcome(case, traced, "sgd", first_seed=2000)["kind"] == "pass"
-
-
-def test_an_exactly_zero_row_is_told_apart_from_a_slope_and_from_a_crash(monkeypatch):
-    """`validate` raises a zero row as a plain error; the referee names its quantity, op and axis."""
-    def zero(*args, **kwargs):
-        raise ValueError("delta embed.weight: unexpected zero RMS [0.0, 0.0, 0.0] along width")
-    case, traced = _zero_step_case()
-    monkeypatch.setattr(gate, "module_conformance", zero)
+    traced = trace(case.build, case.example, None, case.layouts, axes=case.axes)
     outcome = run.optimizer_outcome(case, traced, "sgd")
     assert (outcome["kind"], outcome["signature"]) == ("zero_row", "zero_row:delta:linear:width:mean"), outcome
 
@@ -634,11 +619,8 @@ def test_an_sgd_first_step_short_of_its_training_gradient_bounds_the_attention_s
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("name, optimizer", [("attention scores, update along width", "sgd"),
-                                             ("conv before BatchNorm, zero first step", "sgd"),
-                                             ("zero-init gate before BatchNorm, zero first step", "adafactor")])
-def test_the_fixed_fixtures_are_judged_without_a_miss(name, optimizer):
-    """The shrunk repros of the attention-scores and zero-first-step buckets pass the referee on fresh seeds (the scores' first step is bounded above by its shortfall; the zero rows were the sum
-    surrogate's)."""
-    case, traced = _fixture_case(name)
-    assert run.optimizer_outcome(case, traced, optimizer, first_seed=2000)["kind"] == "pass"
+def test_the_attention_scores_fixture_passes_the_referee():
+    """The attention-scores bucket's shrunk repro under SGD, refereed on fresh seeds: its scores' first step is bounded
+    above by q and k's shortfall."""
+    case, traced = _fixture_case("attention scores, update along width")
+    assert run.optimizer_outcome(case, traced, "sgd", first_seed=2000)["kind"] == "pass"

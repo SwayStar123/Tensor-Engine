@@ -6,10 +6,12 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-11-26 — The fuzzer's attention, GLU and zero-first-step buckets: no coefficient was wrong; two readings were
 
 Fix lead 1976ea9b's buckets (findings 2026-11-25), each fixture refereed on seeds 2000+ (the fuzzer's three looks).
-- **Zero first steps** (conv, or a zero-init gate, before BatchNorm): a referee artefact. `module_conformance` summed
-  the returned logits, a cotangent equal at every row and lying along the class shift the cross-entropy ignores; a
-  training BatchNorm centres it to exactly zero. Under the derivation's cross-entropy (`_objective`) the gradient
-  differs per row: the module now backpropagates that at fixed random classes, and both fixtures pass.
+- **Zero first steps** (conv, or a zero-init gate, before BatchNorm): a referee artefact. `module_conformance` sums
+  the returned logits, a cotangent equal at every row and along the class shift the cross-entropy ignores; a training
+  BatchNorm centres it to exactly zero. Under the derivation's cross-entropy the gradient differs per row: with a
+  row-varying, class-centred cotangent both fixtures measure and pass (seeds 2000+). Not shipped: that surrogate makes
+  the fuzzer's null fire at the stored band (cnn holdout unit 152 among others), so it needs `null.select` rerun; real
+  cross-entropy is no fix either (V = 2, balanced classes at p = 1/2 zero a bias gradient, `test_tied_head_gauge`).
 - **Attention scores under SGD** (scores −0.9 below Θ(1); q / k own step −1.0 below n^-1/4): a first-step reading.
   The rules size q / k's lr at their training-scale gradient n^-3/4, but a first step reads the init-scale n^-5/4:
   the scores start vanishing (q, k at n^-3/4), so the training-built part of the probs' gradient lies along the

@@ -1432,22 +1432,13 @@ class _ModuleRecorder(torch.fx.Interpreter):
         return rows.pop()
 
     def loss(self, roles_at):
-        """The mean loss (`mean_loss`'s convention) over the batch and positions (`rows`) of the returned values (logits,
-        one feature axis of two or more classes: the derivation's cross-entropy at fixed random classes, not their sum,
-        whose row-equal gradient a batch-centred norm cancels; any other value: its sum) plus every auxiliary
-        objective's visible entries (O(1) sensitivity each); a mask's -inf scores carry no loss."""
+        """The mean loss (`mean_loss`'s convention) over the batch and positions (`rows`) of the summed returned values
+        plus every auxiliary objective's visible entries (O(1) sensitivity each, as the graph puts them among its loss
+        inputs); a mask's -inf scores carry no loss."""
         batch, positions = self.rows(roles_at)
-        total = (sum(map(partial(self._returned_loss, roles_at), self.returned))
+        total = (sum(self.values[name].sum() for name in self.returned)
                  + sum((x := self.values[name])[~torch.isneginf(x)].sum() for name in self.objectives))
         return total / (batch * positions)
-
-    def _returned_loss(self, roles_at, name: str):
-        x, roles = self.values[name], roles_at[self.positions[name]]
-        if roles.count("feat") != 1 or x.shape[roles.index("feat")] < 2:
-            return x.sum()
-        rows = x.movedim(roles.index("feat"), -1).reshape(-1, x.shape[roles.index("feat")])
-        classes = torch.randint(0, rows.shape[1], (rows.shape[0],), generator=torch.Generator().manual_seed(0))
-        return F.cross_entropy(rows, classes.to(rows.device), reduction="sum")
 
     def stream_nodes(self, prefix: str) -> list[str]:
         """The node of the stream value entering each block of stack ``prefix``, in execution order."""
@@ -2553,9 +2544,8 @@ class UserModule:
     undeclared = ShippedModel.undeclared
 
     def surrogate(self) -> str | None:
-        """Why the loss a `GradientPass` backpropagates (`_ModuleRecorder.loss`) is not the user's: a returned value with
-        feature axes (logits, not a loss: read through a cross-entropy at fixed random classes, or summed) or none
-        located; None: it is."""
+        """Why the loss a `GradientPass` backpropagates (`_ModuleRecorder.loss`: the returned values' mean) is not the
+        user's: a returned value with feature axes (logits, not a loss) or none located; None: it is."""
         if found := [node for node, roles in self.traced.loss_roles.items() if "feat" in roles]:
             return f"the module returns {found[0]} with feature axes: the backward reads a surrogate, not its loss"
         return None if self.traced.loss_roles else "no returned value is located: the backward reads no loss"

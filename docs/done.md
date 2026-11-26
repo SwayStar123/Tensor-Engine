@@ -2120,7 +2120,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Architecture fuzzer (2026-11-25).** `experiments/archfuzz`: a typed-grammar synthesizer, a three-look referee
   calibrated on sampled zoo architectures, coverage by stage, shrinking, 16 rewrites established as one function before
   their rules are compared; the recorder gives pass-through nodes their own gradient (findings 2026-11-25).
-- **Fuzzer attention / GLU / first-step buckets (2026-11-26).** The module referee backpropagates the derivation's
-  cross-entropy, not a sum of logits (BatchNorm zeroed its row-equal cotangent); an SGD first step short of its
-  training-scale gradient bounds its downstream changes from above (`bounds.first_step_shortfalls`); the fuzzer ranks
-  class quantities (findings 2026-11-26).
+- **Fuzzer attention / GLU / first-step buckets (2026-11-26).** An SGD first step short of its training-scale gradient
+  bounds its downstream changes from above (`bounds.first_step_shortfalls`); the fuzzer ranks class quantities; the
+  zero first steps are the referee's row-equal surrogate (findings 2026-11-26).

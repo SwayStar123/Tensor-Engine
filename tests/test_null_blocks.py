@@ -52,7 +52,7 @@ def _assert_pooled_live(d, data, ratios, calls, nulls):
                 dead = {b for b in by_block if null[min(b, len(null) - 1)]}
                 live = [v for b, v in by_block.items() if b not in dead]
                 assert value == pytest.approx(sum(live) / len(live), rel=1e-12), (key, ratio, by_block)
-                if dead and value != pytest.approx(sum(by_block.values()) / len(by_block), abs=0):
+                if dead and value != pytest.approx(sum(by_block.values()) / len(by_block)):
                     differs = True
                 left |= {(*key, b) for b in dead}
     assert set(nulls.residues) == left and differs, (set(nulls.residues) ^ left, differs)
