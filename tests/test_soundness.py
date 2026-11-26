@@ -109,6 +109,19 @@ def _position_table():
     return g
 
 
+def _window_rows():
+    """A window keymask (2 keys) of 8 queries over 2 keys (the first two positions): queries 3 on see no key."""
+    g = Graph()
+    d, heads, hd = g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("x", d, encoding="dense"), d, "W")
+    keys = ("slice", None, 0, 2, None)
+    kv = g.linear(g.slice(h, (d,), "first", position_index=(1, slice(0, 2))), (heads, hd), "W_kv")
+    scores = g.contract(g.linear(h, (heads, hd), "W_q"), kv, over=hd, name="scores", key_count=keys)
+    probs = g.sink_softmax(g.keymask(scores, "masked", "window", count=2), "probs")
+    g.loss(g.linear(g.attend(probs, kv, "attn", key_count=keys), g.dim("out"), "head"))
+    return g
+
+
 def _corpus():
     """(name, graph builder, base sizes, base depths, positions) of every graph the oracle executes."""
     for name, make in GRAPHS.items():
@@ -124,6 +137,7 @@ def _corpus():
     yield "broadcast mean", _broadcast_mean, {"d": 8, "out": 8}, {}, 8
     yield "position slice", _position_slice, {"d": 8, "out": 8}, {}, 8
     yield "position table", _position_table, {"d": 8, "out": 8}, {}, 8
+    yield "window rows", _window_rows, {"d": 8, "heads": 2, "head_dim": 4, "out": 8}, {}, 8
     yield "empty rows", _empty_rows, {"d": 8, "heads": 2, "head_dim": 4, "block": 2, "out": 8}, {}, 8
     yield "one-row members", _one_row_members, {"d": 16, "group": 2, "one": 1, "out": 8}, {}, 8
 
@@ -299,6 +313,8 @@ PLANTED = [
     ("index_map", "delta_rule", "index_map", _plant(lambda op: IndexMap((Map("prefix"),) * len(op.inputs), None))),
     ("index_map", "keymask", "index_map", _plant(lambda op: IndexMap((Map(),) + (Map(detached=True),) * (
         len(op.inputs) - 1), None))),       # a blocks or top-k row read certain: it may show no key
+    ("index_map", "keymask", "index_map", _plant(lambda op: IndexMap((Map(unsure=op.attrs["mode"] != "window"),) + (
+        Map(detached=True),) * (len(op.inputs) - 1), None))),     # a window row past the keys read certain
     ("index_map", "attend", "index_map", _plant(lambda op: IndexMap((Map(keys="all"), Map(("window", False))),
                                                                   None))),      # an empty row's values read certain
     ("index_map", "position_reduce", "index_map", _table_plant(
@@ -363,6 +379,17 @@ def test_a_value_read_claimed_at_a_key_no_row_shows_is_refuted(monkeypatch):
     found = [r for site in sites()["conformance keymask"] if site.op.kind == "attend"
              for r in soundness.check_index_map(site) or ()]
     assert found and all("output position every misses input 1" in r for r in found), found
+
+
+def test_a_window_row_past_the_keys_proves_no_value_read(monkeypatch):
+    """Executed: queries past a window's keys show none, their values reached by none; a key restriction calling every
+    window row nonempty lets attend's values be read certain there, which the probe refutes."""
+    from tensor_engine.primitives.base import KeyRestriction, PairCounts
+    (attend,) = [site for site in sites()["window rows"] if site.op.kind == "attend"]
+    assert soundness.check(attend, ("index_map",))["index_map"] == []
+    monkeypatch.setattr(type(PRIMITIVES["keymask"]), "pair_restriction", lambda self, op: KeyRestriction(
+        PairCounts(op.attrs["keys"], op.attrs["queries"]), "-inf", empty=op.attrs["mode"] != "window"))
+    assert soundness.check(attend, ("index_map",))["index_map"]
 
 
 def test_controls_cover_every_probe():

@@ -310,3 +310,30 @@ def test_a_joined_index_is_placed_at_no_part_its_runtime_extents_can_move(length
         read = edges[(id(concat), i)]
         assert not (hit and read.unread), (i, hit, read)
         assert read.must is not None and all(k in hit or k - part.shape[1] in hit for k in read.must), (i, hit, read)
+
+
+def _empty_row_read():
+    """A fixed table over 8 positions (`test_soundness.POSITION_TABLE`) whose third, empty row alone is read."""
+    from tensor_engine import Graph
+    from tests.test_soundness import POSITION_TABLE
+    g = Graph()
+    d = g.dim("d", width=1)
+    rows = g.position_reduce(g.linear(g.input("x", d, encoding="dense"), d, "W"), "rows", operation="table",
+                             table=POSITION_TABLE)
+    g.loss(g.linear(g.slice(rows, (d,), "empty", position_index=(1, 2)), g.dim("out"), "head"))
+    return g
+
+
+def test_an_empty_table_row_read_alone_sends_no_gradient():
+    """Executed (autograd through `PositionReduce`'s table), W gets exactly zero gradient; the derivation's sweep sends
+    it none either: W reaches the loss only at positions it reads none of."""
+    from tensor_engine.primitives.position_reduce import _tabled
+    graph = _empty_row_read()
+    d = derive_for(graph, ADAM)
+    assert "W" not in d.params and "parameter W reaches the loss only at positions or feature parts it reads none of" \
+        in d.issues, (d.params.get("W"), d.issues)
+    (table,) = [op for op in graph.ops if op.kind == "position_reduce"]
+    w = torch.randn(8, 8, dtype=torch.float64, requires_grad=True)
+    out = _tabled(table, torch.randn(2, 8, 8, dtype=torch.float64) @ w)[:, 2]
+    (grad,) = torch.autograd.grad((out @ torch.randn(8, 8, dtype=torch.float64)).sum(), [w])
+    assert not grad.any()

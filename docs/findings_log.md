@@ -19,6 +19,9 @@ at their sampled length (now the runtime expression; a concatenated parameter to
 position table claimed every position for each row (now its row's nonzero entries, an empty row none). Also
 fixed: attend's and a position table's `constants` certified an exact zero where a zero weight multiplies an infinite
 input (0 * inf is NaN; the probe masks an input with -inf): both now count an infinite factor as reaching the term.
+Final review: an edge read at no position (an empty table row alone) still sent its direct gradient (the sweep
+suppressed only feature-unread edges); a window keymask over keys other than its queries' can show a query no key
+(`keymask.shows_every_row`).
 
 ## 2026-11-25 — Read sets as a dataflow domain: a dropped feature part sends none; `zero` reads no input
 
