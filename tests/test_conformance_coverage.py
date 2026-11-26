@@ -380,8 +380,8 @@ def test_own_is_two_sided_where_an_unbounded_use_ties_its_lead(monkeypatch):
     derivation = derive_for(traced.graph, ADAM)
     first, second = [op.output.name for op in param_uses(derivation.graph, "fc.weight")]
     real = validate.bounds
-    monkeypatch.setattr(validate, "bounds", lambda d, grads, axis, step: {**real(d, grads, axis, step),
-                                                                          ("delta", first): Bound(UPPER, "planted")})
+    monkeypatch.setattr(validate, "bounds", lambda d, grads, axis, step, short: {**real(d, grads, axis, step, short),
+                                                                                 ("delta", first): Bound(UPPER, "planted")})
     slopes = [engine_slope(own_change(derivation, "fc.weight", "width", [use]), "width", (1, 2, 4))
               for use in (first, second)]
     assert abs(slopes[0] - slopes[1]) < 1e-9, slopes
