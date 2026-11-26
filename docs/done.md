@@ -2189,8 +2189,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Architecture fuzzer (2026-11-25).** `experiments/archfuzz`: a typed-grammar synthesizer, a three-look referee
   calibrated on sampled zoo architectures, coverage by stage, shrinking, 16 rewrites established as one function before
   their rules are compared; the recorder gives pass-through nodes their own gradient (findings 2026-11-25).
-- **Qwen3.8-Flash-Next onboarded (2026-11-26).** Paper note from the official report, config and code
-  (`docs/papers/qwen38_flash_next.md`); a CPU replica (`experiments/models/qwen.py`) whose dense form traces along
-  width, depth and experts and derives under Adam, Muon and `BLOCK_UNIT_RMS` with a depth law for every coefficient;
-  QSA, GDN's decay, the n-gram layer and the released HF model's refusals pinned (`tests/test_qwen_flash_next.py`);
-  the source's AdamW group disagreement (findings 2026-11-26).
+- **Qwen3.8-Flash-Next onboarded (2026-11-26).** Paper note, CPU replica (dense form derives with a full depth law),
+  its refusals pinned (`tests/test_qwen_flash_next.py`; findings 2026-11-26).

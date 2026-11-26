@@ -88,18 +88,19 @@ reaches the backbone; MTP's structure.
 - VERIFIED: the report says zero-centred RMSNorm is applied to all RMSNorm layers [p4] and labels the GDN output
   norm "Zero-Centered RMSNorm" [p3, Fig. 2], while the code's `Qwen4ExpTextRMSNormGated` has a plain gain initialised to 1
   [hf:171-174]. Equal at init; they differ under weight decay (towards 0 vs towards 1).
-- VERIFIED: Eq. 15 sums ReLU scores with no scale [p6]; the code divides by $\sqrt{d_I}$ [hf:746]. A constant, it does
-  not change the top-k.
+- VERIFIED: Eq. 15 sums ReLU scores with no scale [p6]; the code divides by $\sqrt{d_I}$ [hf:746]. A constant: the top-k is
+  unchanged, but it is a temperature on Eq. 20's Softmax(I) KL target.
 
 ### 9b. Repository notes
 
-- The replica `experiments/models/qwen.py` traces with dense attention (the pre-training architecture). Its stand-ins,
-  each forced by a frontend refusal (`tests/test_qwen_flash_next.py`, docs/todo.md): `bounded_decay` for GDN's
-  $\exp(-e^A\mathrm{softplus}(\cdot))$ (as `experiments/models/llama.py`); per-head parameter stacks for the projections
-  read after GR (a feature split after the branch mean is refused); no n-gram layer (id arithmetic is refused). The QSA
-  layer refuses at the block-to-token expansion of its selection.
+- The replica `experiments/models/qwen.py` traces with dense attention (the pre-training architecture). Its stand-ins
+  each replace a form the frontend refuses (pinned in `tests/test_qwen_flash_next.py`; docs/todo.md P0.10.3):
+  `bounded_decay` for GDN's $\exp(-e^A\mathrm{softplus}(\cdot))$ (as `experiments/models/llama.py`); per-head
+  parameter stacks for the projections read after GR (a feature split after the branch mean is refused); no n-gram
+  layer (token-id arithmetic is refused). The QSA layer refuses at the block-to-token expansion of its selection.
 - The engine's structural Muon / AdamW assignment (`geometry.BLOCK_UNIT_RMS`, RMS-matched Muon at the source's 0.2)
   agrees with the source on the embedding, the head, every vector and the Muon matrices of Section 3.1. It puts GR's
-  $W_d$ / $W_u$, the GDN decay / beta projections and both output gates on Muon, and the router too while experts grow
-  with width (the replica's experts axis), where the source uses AdamW (docs/findings.md 2026-11-26). The source's
-  reasons are shape and ablation, not structure; the engine is not changed to match.
+  $W_d$ / $W_u$ and both output gates on Muon, and the router too while experts grow with width (the replica's experts
+  axis), where the source uses AdamW (docs/findings.md 2026-11-26). The source's reasons are shape and ablation, not
+  structure; the engine is not changed to match. The GDN decay / beta projections are no comparison: fused in the
+  replica they are a matrix whose fans both grow, split per head as in the source they are vectors.

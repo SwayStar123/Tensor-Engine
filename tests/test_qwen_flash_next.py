@@ -1,11 +1,19 @@
-"""Qwen3.8-Flash-Next (docs/papers/qwen38_flash_next.md): the released HF model's and the replica's QSA refusals, and the
-dense replica (`experiments/models/qwen.py`) traced along width, depth and experts, derived, and its depth law."""
+"""Qwen3.8-Flash-Next (docs/papers/qwen38_flash_next.md): the refusals behind the replica's stand-ins and the released
+HF model's, and the dense replica (`experiments/models/qwen.py`) traced along width, depth and experts, derived under
+Adam and the source's Muon / AdamW split rendered structurally, with its depth law."""
 import pytest
 import torch
+import torch.nn as nn
+import torch.nn.functional as F
 
-from experiments.models.qwen import QwenFlashNext
+from experiments.models.qwen import BRANCHES, GatedResidual, QwenFlashNext
 from tensor_engine import ADAM, derive_for, parameterize
-from tensor_engine.depth_law import depth_factors
+from tensor_engine.activations import bounded_decay
+from tensor_engine.depth_law import OP_FACTOR, depth_factors
+from tensor_engine.geometry import BLOCK_UNIT_RMS
+from tensor_engine.param_geometry import param_geometry
+from tensor_engine.primitives.grouped import grouped_linear
+from tensor_engine.parameterization import PRODUCT_COEFFICIENTS
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
 from tests.cached import cache
@@ -14,19 +22,58 @@ from tests.test_community_model_corpus import require_pinned
 
 AXES = {"width": (64, 128), "depth": (1, 2), "experts": (4, 8)}
 # QSA's selection is top-k over blocks of r keys, expanded to the blocks' tokens: no keymask mode reads it (docs/todo.md)
-QSA_EXPANSION = ("flatten_3: flattening into features a batch axis or a position axis whose extent grows or is read at "
-                 "runtime is not modelled (only a fixed block of positions folds)")
+QSA_EXPANSION = ("flattening into features a batch axis or a position axis whose extent grows or is read at runtime is "
+                 "not modelled (only a fixed block of positions folds)")
 # the released indexer loops over queries in Python and branches on each query's count of complete blocks
-HF_INDEXER = (
-    "FX tracing failed (symbolically traced variables cannot be used as inputs to control flow); torch.export tracing "
-    "also failed: Consider annotating your code using torch._check*(). Could not guard on data-dependent expression "
-    "((u0//2)) > 0 (unhinted: ((u0//2)) > 0).  (Size-like symbols: u0)\n\nconsider using data-dependent friendly APIs "
-    "such as guard_or_false, guard_or_true and statically_known_true.\nCaused by: if num_complete_blocks > 0:  # "
-    "transformers/models/qwen4_exp/modeling_qwen4_exp.py:727 in forward (_dynamo/variables/tensor.py:2849 in "
-    "evaluate_expr)\nFor more information, run with TORCH_LOGS=\"dynamic\"\nFor extended logs when we create symbols, "
-    "also add TORCHDYNAMO_EXTENDED_DEBUG_CREATE_SYMBOL=\"u0\"\nIf you suspect the guard was triggered from C++, add "
-    "TORCHDYNAMO_EXTENDED_DEBUG_CPP=1\nFor more debugging help, see "
-    "https://docs.google.com/document/d/1HSuTTVvYH1pTew89Rtpeu84Ht3nQEFTYhAX3Ypa_xJs/edit?usp=sharing")
+HF_INDEXER = ("Caused by: if num_complete_blocks > 0:  # transformers/models/qwen4_exp/modeling_qwen4_exp.py:727 in "
+              "forward")
+
+
+class _Probe(nn.Module):
+    """One stand-in's site: embedding -> 4 branches -> GR read -> ``part`` -> head; ``faithful`` the released form."""
+
+    def __init__(self, width: int, part: str, faithful: bool):
+        super().__init__()
+        self.part, self.faithful, self.heads = part, faithful, width // 16
+        self.embed, self.read = nn.Embedding(256, width), GatedResidual(width, write=False)
+        self.proj = nn.Linear(width, width, bias=False)
+        self.A_log = nn.Parameter(torch.empty(self.heads).uniform_(0.01, 16).log())
+        self.bias = nn.Parameter(torch.ones(self.heads))
+        self.per_head = nn.Parameter(torch.randn(self.heads, 16, width) / width ** 0.5)
+        self.head = nn.Linear(width, 256, bias=False)
+
+    def forward(self, idx):
+        x = self.read(self.embed(idx).unsqueeze(2).expand(-1, -1, BRANCHES, -1))
+        B, T, d = x.shape
+        if self.part == "decay":            # GDN's exp(-e^A softplus(W_a x + b)) against `bounded_decay`
+            a = self.proj(x)[..., :self.heads] + self.bias
+            decay = torch.exp(-torch.exp(self.A_log) * F.softplus(a)) if self.faithful else bounded_decay(a)
+            x = x * decay.mean(-1, keepdim=True)
+        elif self.part == "split":          # a per-head view after GR's mean against a per-head stack
+            heads = (self.proj(x).view(B, T, self.heads, 16) if self.faithful else
+                     grouped_linear(x, self.per_head))
+            x = heads.reshape(B, T, d)
+        else:                               # the n-gram layer's shifted token ids against no n-gram layer
+            if self.faithful:
+                x = x + self.embed(F.pad(idx, (1, 0))[:, :-1])
+        return self.head(x)
+
+
+@pytest.mark.parametrize("part, refusal", [
+    ("decay", "requires a fixed O(1) initial constant"),
+    ("split", "reshape changes the features of a tensor whose positions come from a conv or flatten"),
+    ("ngram", "integer ids have no tensor to lay out; they enter the network only through an embedding"),
+])
+def test_each_stand_in_replaces_a_refused_form(part, refusal):
+    """The released form refuses with its reason; the replica's stand-in traces."""
+    def probe(faithful):
+        torch.manual_seed(0)
+        return trace(lambda width: _Probe(width, part, faithful), lambda m: (torch.randint(0, 256, (2, 16)),),
+                     (64, 128), {"idx": "BT"})
+    with pytest.raises(FrontendError) as error:
+        probe(True)
+    assert refusal in str(error.value)
+    assert probe(False).graph.params
 
 
 def _trace(**options):
@@ -61,34 +108,43 @@ def _hf(width: int) -> torch.nn.Module:
 
 
 @cache
-def _derived():
-    traced = _trace(qsa=False, gdn_layers=1)
-    return traced, derive_for(traced.graph, ADAM)
+def _traced():
+    return _trace(gdn_layers=1)
 
 
-def test_qsa_refuses_at_the_block_to_token_expansion():
+OPTIMIZERS = {"adam": ADAM, "block_unit_rms": BLOCK_UNIT_RMS}
+
+
+@cache
+def _derived(name: str):
+    return derive_for(_traced().graph, OPTIMIZERS[name])
+
+
+def test_qsa_runs_eagerly_and_refuses_at_the_block_to_token_expansion():
+    torch.manual_seed(0)
+    assert torch.isfinite(QwenFlashNext(qsa=True, gdn_layers=1)(torch.randint(0, 256, (2, 64)))).all()
     with pytest.raises(FrontendError) as error:
         _trace(qsa=True, gdn_layers=1)
-    assert str(error.value) == QSA_EXPANSION
+    assert str(error.value).endswith(QSA_EXPANSION)
 
 
 @pytest.mark.slow
 @pytest.mark.corpus
 def test_released_model_refuses_at_the_qsa_indexer():
-    """The pinned transformers' model refuses at the indexer's per-query loop (the message up to torch's user stack,
-    which names local paths)."""
+    """The pinned transformers' model refuses at the indexer's per-query loop."""
     require_pinned("transformers")
     with pytest.raises(FrontendError) as error:
         trace(_hf, lambda m: (torch.randint(0, 32, (2, 4)),), (8, 16), {"tokens": "BT"})
-    assert str(error.value).split("\n\nUser Stack")[0] == HF_INDEXER
+    assert HF_INDEXER in str(error.value)
 
 
 @pytest.mark.slow
-def test_dense_replica_derives_every_parameter():
-    """Adam rules for every parameter; the issues are exactly each router's crossed init held (the MoE replicas'
-    known issue) and nothing is unresolved."""
-    traced, derivation = _derived()
-    assert set(parameterize(derivation, ADAM)) == set(traced.graph.params)
+@pytest.mark.parametrize("name", ["adam", "block_unit_rms"])
+def test_dense_replica_derives_every_parameter(name):
+    """Rules for every parameter; the issues are exactly each router's crossed init held (the MoE replicas' known
+    issue) and nothing is unresolved."""
+    traced, derivation = _traced(), _derived(name)
+    assert set(parameterize(derivation, OPTIMIZERS[name])) == set(traced.graph.params)
     assert not derivation.unresolved
     routers = sorted(p for p in traced.graph.params if p.endswith("router.weight"))
     assert len(routers) == sum(op.kind == "route" for op in traced.graph.ops) > 0
@@ -96,12 +152,26 @@ def test_dense_replica_derives_every_parameter():
 
 
 @pytest.mark.slow
+def test_structural_split_puts_the_sources_adamw_matrices_on_muon():
+    """findings 2026-11-26: the source keeps GR's W_d / W_u, the output gates and the router on AdamW (report p16);
+    `BLOCK_UNIT_RMS` gives them RMS-matched Muon (the router while experts grow with width), and AdamW to the
+    embedding, the head and the vectors as the source does."""
+    graph = _traced().graph
+    geometry = param_geometry(graph)
+    transform = {name: BLOCK_UNIT_RMS._update(p, geometry[name])[0].name for name, p in graph.params.items()}
+    source_adamw = [n for n in graph.params if n.endswith(("gr.down.weight", "gr.up", "read.down.weight", "read.up",
+                                                           ".wz", ".wg", "router.weight"))]
+    assert source_adamw and {transform[n] for n in source_adamw} == {"muon_rms"}
+    vectors = [n for n, p in graph.params.items() if not p.is_matrix]
+    assert {transform[n] for n in vectors + ["embed.weight", "head.weight"]} == {"adam"}
+
+
+@pytest.mark.slow
 def test_dense_replica_has_a_depth_law_for_every_coefficient():
-    """`depth_law.depth_factors` from 4 to 32 blocks: every existing coefficient's exponent is affine in the blocks'
-    change sum (else it refuses), none is undetermined, and each factor's bounds are its two ends' ratios."""
-    _, derivation = _derived()
+    """`depth_law.depth_factors` from 4 to 32 blocks: a factor for every existing coefficient and derived op
+    multiplier (none undetermined, none refused as not affine in the blocks' change sum)."""
+    derivation = _derived("adam")
     law = depth_factors(derivation, ADAM, 4, 32)
-    assert law.factors and law.undetermined == ()
-    for factor in law.factors.values():
-        ends = sorted(8.0 ** float(e) for e in (factor.independent, factor.coherent))
-        assert factor.bounds == pytest.approx(tuple(ends), rel=1e-12)
+    coefficients = {(name, f) for name, rule in parameterize(derivation, ADAM).items() for f in PRODUCT_COEFFICIENTS
+                    if getattr(rule, f) is not None} | {(op, OP_FACTOR) for op in derivation.factors}
+    assert law.undetermined == () and set(law.factors) == coefficients

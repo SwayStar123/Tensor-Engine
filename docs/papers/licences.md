@@ -40,7 +40,6 @@ citation, and refuses one with no row here.
 | infinite_depth_dynamics | arXiv 2512.21075v3 | arXiv non-exclusive | paraphrase | 245 | Feature Learning Dynamics in Infinite-Depth Neural Networks (arXiv:2512.21075) |
 | kimi_k2 | arXiv 2507.20534v1 | CC BY-NC-ND 4.0 | paraphrase | 0 | Kimi K2: Open Agentic Intelligence (arXiv:2507.20534) |
 | kimi_k3 | arXiv 2607.24653v1 (transcribed from the official PDF) | CC BY-NC-ND 4.0 | paraphrase | 7 | Kimi K3: Open Frontier Intelligence (arXiv:2607.24653) |
-| qwen38_flash_next | official GitHub PDF, no arXiv version (model card and code: HF Qwen/Qwen3.8-Flash-Next) | unstated | paraphrase | 0 | Qwen Team, On the Design of Qwen3.8-Next Architecture: Evaluation, Efficiency, and Training Stability (Qwen3.8-Flash-Next technical report, 2026) |
 | lamb | arXiv 1904.00962v5 | arXiv non-exclusive | paraphrase | 624 | Large Batch Optimization for Deep Learning: Training BERT in 76 minutes (LAMB) (arXiv:1904.00962) |
 | lars | arXiv 1708.03888v3 | arXiv non-exclusive | paraphrase | 375 | Large Batch Training of Convolutional Networks (LARS) (arXiv:1708.03888) |
 | lion | arXiv 2302.06675v4 | arXiv non-exclusive | paraphrase | 139 | Symbolic Discovery of Optimization Algorithms (Lion) (arXiv:2302.06675) |
@@ -64,6 +63,7 @@ citation, and refuses one with no row here.
 | power_lines | arXiv 2505.13738v2 | CC BY 4.0 | ship | 477 | Power Lines: Scaling Laws for Weight Decay and Batch Size in LLM Pre-training (arXiv:2505.13738) |
 | precond_transfer | arXiv 2512.05620v2 | arXiv non-exclusive | paraphrase | 603 | Hyperparameter Transfer Enables Consistent Gains of Matrix-Preconditioned Optimizers Across Scales (arXiv:2512.05620) |
 | products_random_matrices | arXiv 2003.05437v1 | arXiv non-exclusive | paraphrase | 0 | Matrix Concentration for Products (arXiv:2003.05437) |
+| qwen38_flash_next | official GitHub PDF, no arXiv version (model card and code: HF Qwen/Qwen3.8-Flash-Next) | unstated | paraphrase | 0 | Qwen Team, On the Design of Qwen3.8-Next Architecture: Evaluation, Efficiency, and Training Stability (Qwen3.8-Flash-Next technical report, 2026) |
 | rotational_equilibrium | arXiv 2305.17212v4 | arXiv non-exclusive | paraphrase | 815 | Rotational Equilibrium: How Weight Decay Balances Learning Across Neural Networks (arXiv:2305.17212) |
 | scaling_exponents | arXiv 2407.05872v2 | CC BY 4.0 | ship | 357 | Scaling Exponents Across Parameterizations and Optimizers (arXiv:2407.05872) |
 | scg_batch | arXiv 2603.21191v2 | CC BY-SA 4.0 | owner-decides | 245 | On the Role of Batch Size in Stochastic Conditional Gradient Methods (arXiv:2603.21191) |

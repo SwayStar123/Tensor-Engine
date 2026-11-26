@@ -21,12 +21,13 @@ model stay fixed: head dims, the indexer's heads, block size and token budget, n
   branches as the sublayer's input (no pre-norm), a write 2 sigmoid(W_w vec R / n_r) per branch; a final read without
   a write before the head (no final norm).
 
-Stand-ins, each for a frontend refusal (docs/todo.md P0.10.3): `bounded_decay` for GDN's exp(-e^A softplus(W_a x + b))
-(as `experiments.models.llama`); per-head parameter stacks for the projections read after a GR read, W_u included (a
-feature split after the mean over branches is refused); QSA's block average as `pool` with zero-initialised logits;
-the window's keys may repeat selected ones (QSA attends to each once), and a block is selectable once the
-next begins (`keymask` "blocks"; QSA: once complete). Left out: the n-gram embedding (token-id
-arithmetic is refused), MTP (not in the released code), vision.
+Stand-ins, each for a frontend refusal (docs/todo.md P0.10.3): `bounded_decay(W_a x + b)` (b = -4, as
+`experiments.models.llama`) for GDN's exp(-e^A softplus(W_a x + b)) (A dropped, b = 1 in HF); per-head stacks for the
+projections read after a GR read, W_u included (a feature split after the mean over branches is refused); QSA's
+parameter-free block average as `pool` over zero-initialised logits (an extra map); the window's keys may repeat
+selected ones (QSA attends to each once), and a block is selectable once the next begins (QSA: once complete). Head
+counts grow with width at fixed head dims (KV heads half the query heads); inits are the engine's to derive, not HF's
+N(0, 0.02). Left out: the n-gram embedding (token-id arithmetic is refused), MTP (not in the released code), vision.
 """
 from __future__ import annotations
 
@@ -158,14 +159,9 @@ class Attention(nn.Module):
 class MoE(nn.Module):
     """Softmax router, top-k renormalised, SwiGLU experts; one shared expert behind a sigmoid scalar gate."""
 
-    def __init__(self, d: int, experts: int, granularity: int = 1, k: int = TOP_K):
+    def __init__(self, d: int, experts: int, k: int = TOP_K):
         super().__init__()
-        if isinstance(granularity, bool) or not isinstance(granularity, int) or granularity <= 0:
-            raise ValueError(f"Qwen MoE: granularity must be a positive integer, got {granularity!r}")
-        if (d // 4) % granularity:
-            raise ValueError(f"Qwen MoE: granularity {granularity} must exactly divide expert width {d // 4}")
-        ff = d // 4 // granularity
-        experts, self.k = experts * granularity, k * granularity
+        ff, self.k = d // 4, k
         self.router = nn.Linear(d, experts, bias=False)
         self.w_gate = nn.Parameter(torch.randn(experts, ff, d) / d ** 0.5)
         self.w_up = nn.Parameter(torch.randn(experts, ff, d) / d ** 0.5)
@@ -215,9 +211,9 @@ class Sublayer(nn.Module):
 
 
 class Layer(nn.Module):
-    def __init__(self, d: int, mixer: nn.Module, experts: int, granularity: int):
+    def __init__(self, d: int, mixer: nn.Module, experts: int):
         super().__init__()
-        self.mixer, self.moe = Sublayer(d, mixer), Sublayer(d, MoE(d, experts, granularity))
+        self.mixer, self.moe = Sublayer(d, mixer), Sublayer(d, MoE(d, experts))
 
     def forward(self, R):
         return self.moe(self.mixer(R))
@@ -226,10 +222,10 @@ class Layer(nn.Module):
 class Block(nn.Module):
     """``gdn_layers`` Gated DeltaNet layers and one attention layer (real: 3 : 1)."""
 
-    def __init__(self, d: int, experts: int, granularity: int, qsa: bool, gdn_layers: int = 3):
+    def __init__(self, d: int, experts: int, qsa: bool, gdn_layers: int = 3):
         super().__init__()
-        self.layers = nn.ModuleList([Layer(d, GatedDeltaNet(d), experts, granularity) for _ in range(gdn_layers)]
-                                    + [Layer(d, Attention(d, qsa), experts, granularity)])
+        self.layers = nn.ModuleList([Layer(d, GatedDeltaNet(d), experts) for _ in range(gdn_layers)]
+                                    + [Layer(d, Attention(d, qsa), experts)])
 
     def forward(self, R):
         for layer in self.layers:
@@ -240,11 +236,11 @@ class Block(nn.Module):
 class QwenFlashNext(nn.Module):
     """``depth`` blocks of ``gdn_layers`` GDN layers and one attention layer (QSA with ``qsa``, else dense)."""
 
-    def __init__(self, width: int = 64, depth: int = 1, experts: int = 4, granularity: int = 1, vocab: int = 256,
-                 qsa: bool = True, gdn_layers: int = 3):
+    def __init__(self, width: int = 64, depth: int = 1, experts: int = 4, vocab: int = 256, qsa: bool = False,
+                 gdn_layers: int = 3):
         super().__init__()
         self.embed = nn.Embedding(vocab, width)
-        self.blocks = nn.ModuleList([Block(width, experts, granularity, qsa, gdn_layers) for _ in range(depth)])
+        self.blocks = nn.ModuleList([Block(width, experts, qsa, gdn_layers) for _ in range(depth)])
         self.read = GatedResidual(width, write=False)
         self.head = nn.Linear(width, vocab, bias=False)
 
