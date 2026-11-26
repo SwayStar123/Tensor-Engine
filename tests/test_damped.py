@@ -501,11 +501,27 @@ def test_compare_reads_the_damped_history_its_step_covers(monkeypatch):
         covered.append(args[4].steps)
         return bounds(*args)
     monkeypatch.setattr(validate, "damped_bounds", spied)
-    rows = validate.compare(d.graph, d, "width", kwargs["ratios"], data, rules, step=3, first_step=None,
-                            optimizer=ADAM, row_keyed=executed.row_keyed)
+    rows = validate.compare(d.graph, d, "width", kwargs["ratios"], data, rules, executed=executed)
     assert covered == [3] and executed.steps == 3
     direct = conformance(mlp(), ADAM, "width", step=3, **kwargs)
     assert [str(c) for c in _damped(rows)] == [str(c) for c in _damped(direct)] and _damped(rows)
+
+
+def test_compare_keeps_the_units_its_measurement_left_unmeasured():
+    """A sparse top-1 sweep at one token per seed: each seed's live expert is one no other seed routes to, so the
+    experts' damped rows are unmeasured (`limiting_unit`). `validate.compare` given `measure`'s `Executed` keeps that
+    flag, as `conformance` does, and `gate` passes neither row."""
+    kwargs = dict(ratios=(2, 4, 8), base={"vocab": 16, "d_model": 16, "ff": 16, "experts": 1, "topk": 1}, batch=1,
+                  seq=1, seeds=4)
+    d, rules, data, executed = validate.measure(models.topk_moe(True), ADAM, "width", base_depth={}, **kwargs)
+    assert set(executed.unmeasured) == {"expert_up", "expert_down"}
+    rows = {c.name: c for c in _damped(validate.compare(d.graph, d, "width", kwargs["ratios"], data, rules,
+                                                        executed=executed))}
+    direct = _damped(conformance(models.topk_moe(True), ADAM, "width", **kwargs))
+    assert [str(c) for c in rows.values()] == [str(c) for c in direct]
+    unresolved = validate.gate(list(rows.values()), SMALL_SIZES)[1]
+    for name, why in executed.unmeasured.items():
+        assert rows[name].unmeasured == why and any(line.startswith(str(rows[name])) for line in unresolved)
 
 
 def test_an_undamped_optimizer_has_no_damped_rows():
