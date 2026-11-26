@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-26 — Non-lazy rows read attained terms only; an op is exempt only with none
+
+An op reading an upper-only claim (propagation_split's W·built term) was exempted whole from non-laziness, while a
+view of it (a reshape) read its whole change variable, unattained part included: a Linear branch in a depth stack got
+init L^-1/2 (non-lazy failed), the same Linear as a kernel-1 Conv1d L^-1; attn_plain's merge read attn's whole change,
+giving W_v seq^-1/4 under indep_act_beta_half, now seq^-1/2. Rows now read attained terms (A variables), stating
+`attained change not cancelled`; exempt = an unattained forward claim or no attained change. L^-1 is CompleteP's α = 1
+branch init and master's value; the old side left an enforceable desideratum failed.
+
 ## 2026-11-26 — sin's and relu's forward lower bounds held only on a centred input, unstated for sin
 
 Break-it on the bound types: `act_sin_lower` (and relu's E relu(z)^2 = v/2) are proved for a centred Gaussian, but

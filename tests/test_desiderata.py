@@ -116,38 +116,35 @@ def _listed(d, name: str) -> tuple[set[str], set[str]]:
     return tuple(set(group.split("; ")) if group else set() for group in found.groups())
 
 
-# graph -> (non-lazy only through an unattained bound, through an attained part not shown uncancelled, open reads; None:
-# none, so every member is named open). Every change but the embedding lookup's own passes an upper-only term
-# (`attainment.Unattained`: an activation's Lipschitz bound, W's init on a change, a product's ties, attention's
-# backward mean terms); in the readout stack the stream's start is a readout of the outer level
-# deep_transformer's norms, scores, probs and merge reach their natural scale through their witnessed change (a tie under
-# a max read at its witnessed member, `bound_types.typed_run`): uncancelled, not open
-LEFT_OPEN = {"deep_transformer": ({"W_down", "W_k", "W_o", "W_q", "W_up", "W_v", "act", "attn", "unembed"},
-                                  {"k_norm", "ln_f", "ln_mlp", "merge", "probs", "q_norm", "scores"}, None),
-             "readout_stack": ({"W_a", "W_out", "gelu(mid.up)", "merge", "mid.norm", "mid.up", "split", "tanh(W_a)",
-                                "tanh(W_in)", "tanh(split)"}, {"mid.down"}, {"split (read by tanh(split))"})}
+# graph -> its open reads (None: none, so every enforced read is named open). Every change but the embedding lookup's
+# own passes an upper-only term (`attainment.Unattained`: an activation's Lipschitz bound, W's init on a change, a
+# product's ties, attention's backward mean terms); in the readout stack the stream's start is a readout of the outer level
+OPEN_READS = {"deep_transformer": None, "readout_stack": {"split (read by tanh(split))"}}
 
 
-@pytest.mark.parametrize("graph", [deep_transformer, readout_into_stack], ids=list(LEFT_OPEN))
+@pytest.mark.parametrize("graph", [deep_transformer, readout_into_stack], ids=list(OPEN_READS))
 def test_the_desiderata_are_stated_only_where_the_derived_point_leaves_them_open(graph, request):
     """A tensor non-lazy only through an unattained part of its change is named "non-lazy tensors" where its attained
-    part stays below its natural scale, else "attained change not cancelled" (never both). Each named open read lacks
-    an attained alternative of scale Theta(1) (`regimes` "unknown"), and an enforced read with one is not named. Where no member is open every member is named all the same (`solve._decide_desiderata`:
-    an attained reading rests on `absorption`). Nothing fails on either."""
+    part stays below its natural scale (or it has none: `exempt`), else "attained change not cancelled" (never both).
+    Each named open read lacks an attained alternative of scale Theta(1) (`regimes` "unknown"), and an enforced read with
+    one is not named. Where no member is open every member is named all the same (`solve._decide_desiderata`: an
+    attained reading rests on `absorption`). Nothing fails on either."""
     d = derive_for(graph(), ADAM)
-    expected_tensors, expected_uncancelled, expected_reads = LEFT_OPEN[request.node.callspec.id]
+    expected_reads = OPEN_READS[request.node.callspec.id]
     tensors, failed_tensors = _listed(d, "non-lazy tensors")
     reads, failed_reads = _listed(d, "nondegenerate reads")
     uses = next((s.statement.split(": ")[0] for s in d.stated if s.name == UNCANCELLED), "")
     uncancelled = {use.removesuffix(" (non-lazy)") for use in uses.split("; ") if use.endswith(" (non-lazy)")}
     covered = {t.name for t in d.graph.tensors.values() if t.producer is not None
                and not solve._in_stream(t.producer) and d.delta[t.name] is not None}
+    # the attained part of a change with an unattained part reaches the natural scale, or not (or there is none)
+    partial = {name for name in covered if d.unattained_delta.get(name) is not None}
+    reaching = {name for name in partial if d.attained_delta.get(name) is not None
+                and d.forward[name].min(ONE).le(d.attained_delta[name])}
     named = {f"{r.tensor} (read by {r.op})" for r in d.reads if r.enforced}
-    assert tensors == (covered if expected_tensors is None else expected_tensors)
-    assert reads == (named if expected_reads is None else expected_reads) and uncancelled == expected_uncancelled
+    assert partial - reaching and tensors == partial - reaching and uncancelled == reaching
+    assert reads == (named if expected_reads is None else expected_reads)
     assert failed_tensors == failed_reads == set() and d.lazy() == {} and d.degenerate() == {}
-    for name in tensors | uncancelled if expected_tensors is not None else ():
-        assert d.unattained_delta.get(name) is not None
     if expected_reads is None:
         return
     regimes = d.regimes()
@@ -591,7 +588,8 @@ def _head_gain_query_into_qk_norm() -> Graph:
 @pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
 def test_a_rescale_a_qk_norm_absorbs_is_not_derived_nondegenerate(build, optimizer):
     """The queries' only change is a rescaling their norm ignores: GraphModel measures the scores moving at float32
-    rounding only while the gain moves, and their forward shrinking like n^-1/2 (the softmax read degenerate); the
+    rounding only while the gain moves (at least 100x more), and their forward at the derived exponent (n^-1/2 where
+    the softmax read stays degenerate; Theta(1) where the derivation's alpha holds it, its queries' changes open); the
     derivation must not record nondegenerate reads DERIVED."""
     from tensor_engine.validate import measure
     ratios = (1, 2, 4, 8)
@@ -600,21 +598,25 @@ def test_a_rescale_a_qk_norm_absorbs_is_not_derived_nondegenerate(build, optimiz
                             seeds=2, base_lr=1e-2)
     rms = {r: {key: float(np.mean(v)) for key, v in data[r].items()} for r in ratios}
     change = {name: [rms[r]["delta", name] / rms[r]["forward", name] for r in ratios] for name in ("aq", "scores")}
-    assert max(change["scores"]) < FLOAT32_ROUNDING < 100 * FLOAT32_ROUNDING < min(change["aq"]), change
-    slope = np.polyfit(np.log(ratios), np.log([rms[r]["forward", "scores"] for r in ratios]), 1)[0]
-    assert slope < -(0.5 - SIZES), slope
+    assert max(change["scores"]) < FLOAT32_ROUNDING, change
+    assert all(aq > 100 * scores for aq, scores in zip(change["aq"], change["scores"])), change
     d = derive_for(build(), optimizer)
+    slope = np.polyfit(np.log(ratios), np.log([rms[r]["forward", "scores"] for r in ratios]), 1)[0]
+    assert abs(slope - float(d.forward["scores"].get("width"))) < SIZES, slope
     assert "nondegenerate reads" in {s.name for s in d.stated}
     assert "nondegenerate reads" not in {o.name for o in d.decided if o.outcome is Decision.DERIVED}, d.delta["scores"]
 
 
 @pytest.mark.parametrize("optimizer", [SGD, MUON], ids=["sgd", "muon"])
 def test_a_tensor_the_desideratum_is_not_enforced_on_stays_open(optimizer):
-    """The routed output reads an unattained claim (`exempt`: no desideratum is enforced on it), so its non-laziness
-    rests on that bound: it stays named open, not dropped."""
+    """The routed output reads an unattained claim, so its non-laziness rests on a bound either way: with no attained
+    change (`exempt`, Muon: no desideratum is enforced on it) it stays named open; with one (SGD) its row reads that
+    part, named uncancelled. Never dropped."""
     d = derive_for(moe_block(), optimizer)
-    assert "routed" in d.exempt and "routed" not in d.lazy()
-    assert "routed" in _listed(d, "non-lazy tensors")[0]
+    exempt = d.attained_delta.get("routed") is None
+    assert ("routed" in d.exempt) == exempt and "routed" not in d.lazy()
+    uncancelled = next(s.statement for s in d.stated if s.name == UNCANCELLED).partition(":")[0].split("; ")
+    assert ("routed" in _listed(d, "non-lazy tensors")[0]) == exempt == ("routed (non-lazy)" not in uncancelled)
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
@@ -649,17 +651,23 @@ def test_nondegeneracy_removes_the_gauge_a_bounded_activation_breaks(monkeypatch
     """A relu MLP's hidden scales are a gauge (homogeneous); after a tanh the pre-activation's scale is pinned to Theta(1):
     no pivot, every objective determined. Without the desideratum the LP cannot see the nonlinearity and the gauge is
     there for tanh as for relu. With biases W_h1's trained reads rest on upper_only rows and its gauge stays; W_in's is
-    pinned through its bias's attained own update (`BIAS_UPDATE`), and stays a gauge with that row read upper_only."""
+    pinned, also with its bias's own update (`BIAS_UPDATE`) read upper_only: b_in's non-lazy row then reads W_in's
+    attained change alone."""
     relu = derive_for(mlp(act="relu", biases=False), ADAM).uniqueness().solves[0]
     tanh = derive_for(mlp(act="tanh", biases=False), ADAM).uniqueness().solves[0]
     assert len(relu.pivots) == 2 and tanh.pivots == [] and len(tanh.determined) == len(tanh.lp.order)
     assert len(derive_for(mlp(act="tanh", biases=False), ADAM, OFF).uniqueness().solves[0].pivots) == 2
 
-    def biased_pivots():
-        return {pivot.owner for pivot in derive_for(mlp(act="tanh"), ADAM).uniqueness().solves[0].pivots}
-    assert biased_pivots() == {"W_h1"}
+    def biased() -> tuple[set[str], set]:
+        """The pivots, and the variables b_in's non-lazy rows are witnessed by."""
+        d = derive_for(mlp(act="tanh"), ADAM)
+        built = d.desiderata_built if d.desiderata_built is not None else d.desiderata_builder()
+        witnesses = {v for r in built if r.family == "non_lazy" and r.why.startswith("b_in'") for t in r.witness.terms
+                     for v, c in t.coeffs if c}
+        return {pivot.owner for pivot in d.uniqueness().solves[0].pivots}, witnesses
+    assert biased() == ({"W_h1"}, {Var("Dshared", "W_in"), Var("mu", "b_in")})
     monkeypatch.setitem(positivity.ATTAINS, BIAS_UPDATE, "upper_only: read unattained")
-    assert biased_pivots() == {"W_in", "W_h1"}
+    assert biased() == ({"W_h1"}, {Var("Dshared", "W_in")})
 
 
 def test_an_evaluated_parameterization_reports_degenerate_reads(monkeypatch):
@@ -742,9 +750,11 @@ def test_a_forced_laziness_is_derived_and_reported():
     assert set(unmet["conflict"]) == {"depth=1", "depth=1, width=1"}      # an axis ray and a sampled ray
     assert all(reason.startswith(CONFLICT) for reason in unmet["conflict"].values())
     # the blocks' matrices, activation and attention read upper_only terms (`PROPAGATION_ROWS`, the activation's
-    # Lipschitz bound, the attention's product): lazy, stated failed, but `exempt` from the unmet desiderata
+    # Lipschitz bound, the attention's product): lazy and stated failed; only those with no attained change (`exempt`)
+    # are left out of the unmet desiderata
     blocks = {"W_q", "W_up", "act", "W_down", "attn"}
-    assert set(d.lazy()) >= blocks and blocks <= set(d.exempt)
+    assert set(d.lazy()) >= blocks
+    assert {t for t in blocks if d.attained_delta.get(t) is None} == blocks & set(d.exempt) == {"act"}
     assert unmet["non_lazy"] == {t: c for t, c in d.lazy().items() if t not in d.exempt}
     assert _listed(d, "non-lazy tensors")[1] == set(d.lazy())
     assert _listed(d, "non-lazy tensors")[0] == set(d.unattained_non_lazy() + d.exempt_non_lazy())
@@ -780,16 +790,16 @@ def test_logits_unit_at_init_make_the_stream_into_attention_lazy(optimizer):
     required Theta(1) at init (multiplier n^-1/2) leave the stream gradient's query / key path at n^-1/2, so the
     lexicographic maximum makes the embedding and the attention norm lazy with W_q, W_k, not only q and k. Measured:
     `experiments/attention_desiderata.py`, condition B. W_q and W_k read their input's change through
-    `PROPAGATION_SPLIT`'s upper_only terms (`PROPAGATION_ROWS`), so no desideratum covers them (`exempt`): they are lazy
-    and stated failed, not among the unmet desiderata."""
+    `PROPAGATION_SPLIT`'s upper_only terms (`PROPAGATION_ROWS`), but their rows read their attained own updates: they
+    are lazy, stated failed and among the unmet desiderata."""
     d = derive_for(unit(lambda: attention_graph(scale_heads=False), "scores")(), optimizer)
     half = Mono.of(width=F(-1, 2))
     assert d.forward["scores"] == Mono() and d.factors["scores"] == half
     assert all(attains_table()[key][0] == "upper_only" for key in PROPAGATION_ROWS)
-    assert d.lazy() == {t: half for t in ("embed", "ln_attn", "W_q", "W_k")} and {"W_q", "W_k"} <= set(d.exempt)
+    assert d.lazy() == {t: half for t in ("embed", "ln_attn", "W_q", "W_k")} and not {"W_q", "W_k"} & set(d.exempt)
     unmet = d.unmet()
     assert set(unmet.pop("conflict")) == {"width=1"}
-    assert unmet == {"non_lazy": {t: half for t in ("embed", "ln_attn")}}
+    assert unmet == {"non_lazy": d.lazy()}
     assert _listed(d, "non-lazy tensors")[1] == {"embed", "ln_attn", "W_q", "W_k"}
     assert d.params["embed"].mu == half and d.params["ln_attn"].mu == half
 
@@ -968,8 +978,7 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
         (Mono.of(width=-1), Mono.of(depth=-1, width=-1)),
     ]
     assert any(issue.startswith("degenerate: softmax probs reads its input scores") for issue in derived.issues)
-    # the canonical conflict: the scores read against the q / k norms' exchange midpoint; W_v's non-laziness has no
-    # desideratum (`PROPAGATION_ROWS`: W_v is exempt)
+    # the canonical conflict: the scores read against the q / k norms' exchange midpoint
     every_case = ("no stable parameterization exists: every case of the stability and desiderata constraints is "
                   "infeasible; conflicting ")
     read = "scores is Theta(1) in training (read by probs)"
@@ -983,7 +992,8 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
     recorded = derived.desiderata_conflicts["depth=1"].conflict     # structured: no prose to parse
     assert {item.why for item in recorded.desiderata} == {read}
     assert "the exchange of k_norm, q_norm at its midpoint" in recorded.rows
-    assert "W_v" in derived.exempt
+    # W_v's row reads its attained own update past `PROPAGATION_ROWS`' upper-only term: covered, so its laziness is unmet
+    assert "W_v" not in derived.exempt and "W_v" in derived.unmet()["non_lazy"]
     assert not any(CONFLICT in issue for issue in derived.issues)
 
     depth = next(c for c in derived.certificates if c.label == "depth" and c.point)
@@ -1002,16 +1012,14 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
     # now the scores' non-laziness, through the unit gains (q_norm's own row reads its update, whose gradient is only an
     # upper bound: no witnessed term, no row)
     assert "q_norm" in unit_gains.unattained_grads[0]
-    assert unit_gains.unmet()["conflict"]["depth=1"] == (
-        f"{CONFLICT} ({every_case}rows: term of F[embed_norm]; term of F[stream]; stream stream's grown-map change is "
-        "O(1) per step; term of F[W_v]; term of F[q_norm]; term of F[k_norm]; term of Dshared[scores]; "
-        "term of Dshared[probs]; term of Dshared[attn]; term of Dshared[merge]; term of Dlocal[W_o]; "
-        "term of Dlocal[res_attn_norm]; grown-map change of stream stream, with desiderata: saturated change of "
-        "res_attn_norm; residual op 'res_attn' has imposed scale on input 1 (parameter 'step_attn'); scores's own "
-        "change is not below its init scale, under the pinned values of alpha[scores], sigma[k_norm], sigma[q_norm])")
-    # the matrices, the attention product and the activation read upper_only terms: lazy, but `exempt`
+    # W_q, W_k and W_v's rows read their attained own updates: the relaxation meets them, the exact point does not, so
+    # the order is kept without the infeasibility shown (`solve._still_violates`; it was a conflict while they were
+    # exempt)
+    assert unit_gains.unmet()["coupled"] == dict.fromkeys(("depth=1", "depth=1, width=1"), solve._still_violates(
+        ("non_lazy",)))
+    # the attention product, the activation and every tensor with no attained change are `exempt`
     assert unit_gains.unmet()["non_lazy"] == {t: c for t, c in unit_gains.lazy().items() if t not in unit_gains.exempt}
-    assert {"W_q", "W_k", "W_v", "attn", "W_o", "W_up", "act", "W_down"} <= set(unit_gains.exempt)
+    assert {t for t in unit_gains.lazy() if unit_gains.attained_delta.get(t) is None} == set(unit_gains.exempt)
     assert not any(CONFLICT in issue for issue in unit_gains.issues)
     half = Mono.of(depth=F(-1, 2))
     assert unit_gains.lazy() == {name: half for name in (
@@ -1043,7 +1051,8 @@ def test_term_splits_record_which_rest_on_frozen_term_rows():
                     if isinstance(why, solve.Frozen) and why.startswith("term of ")}
     split_variable = {split.why: split.why.removesuffix(" attains one of its terms") for split in built.splits}
     assert {split_variable[split.why] for split in built.frozen_splits} == (set(split_variable.values()) & frozen_terms)
-    assert {"Dshared[q_norm1]", "Dshared[k_norm1]"} <= {split_variable[split.why] for split in built.frozen_splits}
+    # the q / k norms' changes have unattained parts: their consumers' non-lazy rows read their attained parts (A)
+    assert {"Ashared[q_norm1]", "Ashared[k_norm1]"} <= {split_variable[split.why] for split in built.frozen_splits}
     assert set(built.frozen_splits) < set(built.splits)
 
 
@@ -1159,10 +1168,10 @@ def _search_leaves(node):
     ("normalized", True, NORMALIZED_DECISIVE),
     ("normalized", False, {"scores is Theta(1) in training (read by probs)",
                            "the exchange of W_k, W_q at its midpoint"}),
-    ("prenorm", True, {     # the MLP branch's instance (the attention's matrices are `exempt`: `PROPAGATION_ROWS`)
+    ("prenorm", True, {     # the MLP branch's instance: its out-projection's row on its attained own update
         "stream stream's grown-map change is O(1) per step",
         "residual op 'res_mlp' has imposed scale on input 1 (parameters 'W_down', 'W_up', 'ln_mlp')",
-        "ln_mlp's own change is not below its init scale",
+        "W_down's own change is not below its init scale",
     }),
 ])
 def test_half_depth_attention_tradeoff_is_structural(stream, qk_norm, decisive):

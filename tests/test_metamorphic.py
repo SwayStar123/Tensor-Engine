@@ -401,8 +401,8 @@ def test_cancelling_writes_witness_no_non_lazy_read_downstream():
     built = d.desiderata_built if d.desiderata_built is not None else d.desiderata_builder()
     assert not [row for row in built if row.family == "non_lazy" and row.why.startswith("read'")]
     (open_members,) = [s.statement for s in d.stated if s.name == "non-lazy tensors"]
-    # open, not failed: the cancelling writes leave read's change unwitnessed, never shown lazy
-    assert "read" in d.unattained_non_lazy() and "read" not in d.lazy() and "failed:" not in open_members
+    # open, not failed: the cancelling writes leave read's change no attained part (`exempt`), never shown lazy
+    assert "read" in d.exempt_non_lazy() and "read" not in d.lazy() and "failed:" not in open_members
     assert "read" in open_members.partition(".")[0].removeprefix("open: ").split("; ")
 
 

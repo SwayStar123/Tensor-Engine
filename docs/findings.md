@@ -697,6 +697,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Non-lazy rows read attained terms only; an op is exempt only with none](findings_log.md#2026-11-26--non-lazy-rows-read-attained-terms-only-an-op-is-exempt-only-with-none)
 - [sin's and relu's forward lower bounds held only on a centred input, unstated for sin](findings_log.md#2026-11-26--sins-and-relus-forward-lower-bounds-held-only-on-a-centred-input-unstated-for-sin)
 - [GPT's residual-branch biases start at their own step, L^-1, in both written forms](findings_log.md#2026-11-26--gpts-residual-branch-biases-start-at-their-own-step-l-1-in-both-written-forms)
 - [The solver read upper-bound claims as attained](findings_log.md#2026-11-25--the-solver-read-upper-bound-claims-as-attained)

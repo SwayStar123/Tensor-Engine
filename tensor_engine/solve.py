@@ -1890,7 +1890,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             if not whole:
                 partial[out] = {c: _bound_var(ctx, attained_terms_of[out].get(c, []), Var("A" + c, out.name),
                                               f"{out.name}'s attained change is O(1) per step") for c in CHANNELS}
-            if not claims_ok and not any(attained_terms_of[out].values()):
+            if not whole and not any(attained_terms_of[out].values()):
                 exempt.append(out.name)
         if with_desiderata and learns:
             # the witnessed change: its attained terms (an input with an unattained part read at its attained part,
@@ -1902,7 +1902,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             own = lower(typed(witnessed.get(Channel.SHARED, []) + witnessed.get(Channel.LOCAL, []) if updated
                               else inherited, False, weak_updates), why)
             if own is None and out.name not in exempt and (
-                    not claims_ok or not updated and at_exact[Channel.PROP] + at_exact[Channel.PROP_GROWN]):
+                    not whole or not updated and at_exact[Channel.PROP] + at_exact[Channel.PROP_GROWN]):
                 exempt.append(out.name)
             if start_terms and not updated:
                 carried_reads[out.name] = ", ".join(s.removeprefix("stream ") for s in carried.sources
