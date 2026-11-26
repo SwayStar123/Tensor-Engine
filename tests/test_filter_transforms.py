@@ -473,7 +473,7 @@ def test_ademamix_slow_bound_does_not_cover_the_factored_estimator():
         grads = [torch.diag(torch.tensor([scale, 0.0], dtype=torch.float64)),
                  torch.diag(torch.tensor([0.0, scale ** 2], dtype=torch.float64))]
         slow = _slow_part(transform, grads, betas, 1.0)[0, 0].item()
-        assert abs(slow / scale - limit) < 1e-3 * limit
+        assert abs(slow / scale - limit) < limit / scale       # the large-scale expansion's correction is O(1/scale)
     assert "factored" in " ".join(ADEMAMIX_SLOW_BOUND.statement.split())
 
 

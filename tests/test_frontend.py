@@ -47,6 +47,7 @@ from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import module_conformance
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.linear import read_fans
+from tests import bands
 from tests.cached import cache, copied
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
@@ -3709,7 +3710,9 @@ def test_param_groups_and_init_apply_to_a_real_model():
     assert abs(groups["h.0.c_fc.weight"]["lr"] - 1e-2 / 4) < 1e-12     # width 128 = 4x base 32
     assert groups["wte.weight"]["lr"] == 1e-2
     base_std = t.base_init["h.0.c_fc.weight"][1]
-    assert abs(model.h[0].c_fc.weight.std().item() - base_std / 2) < 0.1 * base_std
+    weight = model.h[0].c_fc.weight
+    low, high = bands.std_ratio(weight.numel())     # the sample std of iid Gaussian entries
+    assert low < weight.std().item() / (base_std / 2) < high
 
 
 def test_init_is_reproducible_across_independent_traces():

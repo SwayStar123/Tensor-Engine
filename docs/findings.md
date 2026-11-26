@@ -697,6 +697,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Derived Monte Carlo bands: many hand tolerances were over-confident, some hid engine approximations](findings_log.md#2026-11-25--derived-monte-carlo-bands-many-hand-tolerances-were-over-confident-some-hid-engine-approximations)
 - [Packed `nn.MultiheadAttention` takes timm's fused-qkv eps (correction)](findings_log.md#2026-11-24--packed-nnmultiheadattention-takes-timms-fused-qkv-eps-correction)
 - [Inits float on joint rays where a dim crosses the axes; the heads coordinates agree](findings_log.md#2026-11-24--inits-float-on-joint-rays-where-a-dim-crosses-the-axes-the-heads-coordinates-agree)
 - [Attention's rules depend on the coordinates of the heads axis](findings_log.md#2026-11-24--attentions-rules-depend-on-the-coordinates-of-the-heads-axis) (resolved above)
