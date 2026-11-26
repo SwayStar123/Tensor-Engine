@@ -44,6 +44,7 @@ from tensor_engine.capture import ROW_SPACE_SHARE
 from tensor_engine.claims import SELECTED_RMS, SPENT_LEVEL
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
 from tensor_engine.parameterization import Status, UnitInit, parameterize
+from tensor_engine.verification import Level
 from tensor_engine.sde import TrainingScale, Undetermined, parameter_exposures, parameter_schedules
 from tensor_engine.assumptions import attained_change_uncancelled
 from tensor_engine.graph import Count, Reduction
@@ -291,7 +292,7 @@ def test_a_reference_k_of_one_leaves_the_router_untrained_where_k_does_not_grow(
 def test_a_normaliser_eps_keeps_the_router_trained_at_one_member_and_refuses_a_vanishing_mass():
     """w = s / (S + eps), eps = 0.5. One selected member's weight is not 1, so the router is trained where the eps-free
     one is not. Sigmoid scores keep S = Theta(k): the eps-free exponents. A softmax's selected mass k / N vanishes along
-    the experts: every parameter upstream is refused."""
+    the experts: every parameter upstream of the route or of an op its output reaches is refused, the readout too."""
     one = _rebased(moe_block(eps=0.5), {"experts": 1, "topk": 1})
     assert not untrained(one.along({"experts": F_(1)}))
     assert not any("k = 1 at the reference" in issue for issue in derive_for(one, ADAM).issues)
@@ -303,11 +304,34 @@ def test_a_normaliser_eps_keeps_the_router_trained_at_one_member_and_refuses_a_v
         return [issue for issue in d.issues if isinstance(issue, NotDerived) and "normaliser's eps" in issue]
     plain, kept = (derive_for(moe_block(eps=eps), ADAM) for eps in (0.0, 0.5))
     assert exponents(plain) == exponents(kept) and not refused(kept)
-    (vanishing,) = refused(derive_for(moe_block("softmax", eps=0.5), ADAM))
+    softmax = derive_for(moe_block("softmax", eps=0.5), ADAM)
+    (vanishing,) = refused(softmax)
     assert vanishing == ("coefficients not derived: route routed: the selected scores' sum under its normaliser's "
                          "eps = 0.5 vanishes on some ray: the weights leave s / S for s / eps, which no rule reads")
-    assert vanishing.params == ("W_down", "W_gate", "W_router", "W_up", "embed", "ln")
+    assert vanishing.params == ("W_down", "W_gate", "W_router", "W_shared_down", "W_shared_up", "W_up", "embed", "ln",
+                                "ln_f", "unembed")
+    readout = parameterize(softmax, ADAM)["unembed"].verification
+    assert readout and all(v.level not in (Level.DERIVED, Level.PROVED) and str(vanishing) in v.issues
+                           for v in readout.values())
     assert not refused(derive_for(moe_block("softmax"), ADAM))
+
+
+def test_a_vanishing_selected_mass_refuses_a_readout_of_input_scores_and_values():
+    """Scores (a softmax of input logits) and values are graph inputs, eps = 0.5: no parameter is upstream of the
+    route, but its selected mass k / N vanishes along the experts, so its output scale is not derived and the trainable
+    readout's returned rules carry the refusal (stated, not derived)."""
+    g = Graph()
+    members = g.dim("members", base_size=4, experts=1)
+    scores = g.feature_softmax(g.input("logits", members, encoding="dense"), members, "scores")
+    values = g.input("values", (members, g.dim("hidden", width=1)), encoding="dense")
+    routed = g.route(scores, values, members, g.dim("top", base_size=2), "routed", eps=0.5)
+    g.loss(g.linear(routed, g.dim("classes"), "W_out"))
+    d = derive_for(g, ADAM)
+    (refused,) = [issue for issue in d.issues if isinstance(issue, NotDerived) and "normaliser's eps" in issue]
+    assert refused.params == ("W_out",)
+    found = parameterize(d, ADAM)["W_out"].verification
+    assert found and all(v.level not in (Level.DERIVED, Level.PROVED) and str(refused) in v.issues
+                         for v in found.values())
 
 
 def test_a_selection_bias_without_a_buffer_derives_and_refuses_to_execute():

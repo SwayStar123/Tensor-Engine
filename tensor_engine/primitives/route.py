@@ -23,8 +23,9 @@ Theory (claims in `claims/routing.py`):
 * backward: the values' gradient is c w_e g for the selected members and 0 for the others, so its RMS over the
   members carries their exposure k / N (claims.ROUTE_BACKWARD_VALUES): this is where each member's data exposure
   B k / N enters the members' parameter gradients, Adam's eps and SGD's lr; a sign-like update sums over the positions
-  selecting the member (claims.ROUTED_EFFECTIVE_POSITIONS); the scores' gradient is c <g, v_e - u> / S over the value
-  coordinates (CLT at init, aligned in training: coefficient-gradient independence) on the selected members
+  selecting the member (claims.ROUTED_EFFECTIVE_POSITIONS); the scores' gradient is c <g, v_e - u> / (S + eps), u the
+  weighted sum of the selected values (normalised weights; the rules read S + eps as S, `NORMALIZER_EPS`), over the
+  value coordinates (CLT at init, aligned in training: coefficient-gradient independence) on the selected members
   (claims.SPARSE_RMS over the N members).
 
 `refresh_routed_support` marks the matrix parameters whose output gradient the route supports on its selected members
@@ -478,15 +479,23 @@ class Route(Primitive):
     @staticmethod
     def eps_refused(op, d) -> tuple[NotDerived, ...]:
         """With eps > 0, the refusal where the selected scores' sum S (claims.ROUTE_NORMALIZER) vanishes on some ray,
-        at init or trained: there w = s / (S + eps) leaves s / S for s / eps, which no rule reads. (Stable scores are
-        O(1), so one selected member's S is Theta(1) wherever it does not vanish: its weight's change
-        eps ds / (s + eps)^2 has the rules' exponent ds / S.)"""
+        at init or trained: there w = s / (S + eps) leaves s / S for s / eps, which no rule reads, so the route's
+        output scale the solve read is not derived. It names every parameter upstream of the route or of an op its
+        output reaches (those ops' own included): their rows read that scale. (Stable scores are O(1), so one selected
+        member's S is Theta(1) wherever it does not vanish: its weight's change eps ds / (s + eps)^2 has the rules'
+        exponent ds / S.)"""
         scores = op.inputs[0].name
         if not op.attrs["eps"] or all(ONE.le(semantics.quantity(NORMALIZER, op, [scale]))
                                       for scale in (d.forward[scores], d.trained(scores))):
             return ()
         from ..solve import upstream_params
-        names = tuple(sorted(upstream_params(list(op.inputs)) & d.params.keys()))
+        reached, readers = {op.output}, []
+        for later in d.graph.ops:
+            if reached.intersection(later.inputs):
+                reached.add(later.output)
+                readers.append(later)
+        read = upstream_params([*op.inputs, *(t for r in readers for t in r.inputs)])
+        names = tuple(sorted((read | {r.param.name for r in readers if r.param is not None}) & d.params.keys()))
         return (NotDerived(f"coefficients not derived: route {op.output.name}: the selected scores' sum under its "
                            f"normaliser's eps = {op.attrs['eps']} vanishes on some ray: the weights leave s / S for "
                            "s / eps, which no rule reads", names),)
