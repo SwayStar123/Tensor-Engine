@@ -483,7 +483,7 @@ class LimitModel:
         self._runtime_shapes: dict[str, tuple[int, ...]] = {}
         self._symmetry: dict[Op, tuple] = {}
         self.rows = None if rows is None else rows.unique()
-        self.row_held: dict[str, int] = {}      # a row-held parameter -> its lookup axis's full size
+        self.row_held: dict[str, tuple[int, int]] = {}      # a row-held parameter -> (its lookup axis, that axis's size)
         self.params: dict[str, object] = {}
         self.state: dict[str, dict] = {}
         for op in graph.ops:
@@ -572,7 +572,7 @@ class LimitModel:
         axis = self._held_axis(op, axes, shape)
         full = shape
         if axis is not None:
-            self.row_held[p.name] = shape[axis]
+            self.row_held[p.name] = (axis, shape[axis])
             shape = tuple(len(self.rows) if k == axis else n for k, n in enumerate(shape))
         if init is None:
             return Node.leaf(Series(), axes, shape, key)
@@ -903,12 +903,17 @@ class LimitModel:
     def lookup(self, op: Op, w: Node, x: "LookupInput", transpose: bool, axes: tuple, name: str) -> Node:
         """W x of a one-hot input held as its ids: a fixed linear map of W, its rows gathered (`torch_ops.lookup`; a
         row-held W's at each id's place in `rows`)."""
-        n_out, ids = len(op.param.out_dims), x.ids
-        if op.param.name in self.row_held:
-            ids = torch.searchsorted(self.rows, x.ids).clamp(max=len(self.rows) - 1)
-            if not torch.equal(self.rows[ids], x.ids):
-                raise ValueError(f"{name}: a token id outside the run's rows")
+        n_out, ids = len(op.param.out_dims), self.held_ids(op.param.name, x.ids)
         return self.tape.linear_map(w, lambda ww: ops.lookup(ids, ww, n_out, transpose=transpose), axes, name)
+
+    def held_ids(self, name: str, ids: torch.Tensor) -> torch.Tensor:
+        """Token ``ids`` as rows of parameter ``name``'s table: their places in `rows` where it is row-held."""
+        if name not in self.row_held:
+            return ids
+        held = torch.searchsorted(self.rows, ids).clamp(max=len(self.rows) - 1)
+        if not torch.equal(self.rows[held], ids):
+            raise ValueError(f"{name}: a token id outside the run's rows")
+        return held
 
     @staticmethod
     def is_lookup(x: Node) -> bool:
@@ -1406,10 +1411,16 @@ class LimitModel:
         if delta.is_zero:
             return None
         coef = delta.terms[delta.lead].coef
-        if name not in self.row_held:
-            return delta.lead, coef.pow(2).mean().sqrt().item()
-        entries = coef.numel() // len(self.rows) * self.row_held[name]     # the dense table's (up to rounding)
-        return delta.lead, (coef.pow(2).sum() / entries).sqrt().item()
+        square = coef.pow(2)
+        if name in self.row_held:       # the dense table's squares, in their memory order: its mean to the bit
+            axis, size = self.row_held[name]
+            if square.ndim != len(node.shape) or square.shape[axis] != len(self.rows):
+                raise LimitRefusal(f"{key}: a row-held parameter's update is not held on its rows")
+            order = sorted(range(square.ndim), key=lambda k: -square.stride(k))
+            full = [size if k == axis else n for k, n in enumerate(square.shape)]
+            dense = square.new_zeros([full[k] for k in order]).permute(*(order.index(k) for k in range(square.ndim)))
+            square = dense.index_copy_(axis, self.rows, square)
+        return delta.lead, square.mean().sqrt().item()
 
     @_kept
     def noise(self, tokens: torch.Tensor, inputs: dict | None = None, step: int = 0) -> dict:

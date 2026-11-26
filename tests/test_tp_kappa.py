@@ -201,8 +201,8 @@ def test_a_row_held_draw_is_the_one_shot_draws_rows_with_every_rows_peak(monkeyp
 @pytest.mark.parametrize("optimizer", [SGD, ADAM])
 def test_a_run_holding_its_embedding_on_the_probes_rows_is_the_dense_runs_bytes(monkeypatch, optimizer, virtual):
     """`kappa._stepped` with its embedding held on the rows its batches read (`LimitModel.rows`) and dense, at one seed:
-    each group's logits along its step, the embedding's moves (zero off the rows) and the conv group's replica row
-    (`kappa._run`) equal to the bit."""
+    each group's logits along its step, every step's sizes (`LimitModel.step`'s RMS), the embedding's moves (zero off
+    the rows) and the conv group's replica row (`kappa._run`) equal to the bit."""
     m = _conv_embedding(optimizer)
     data, init = PROBE["data"], LimitModel.__init__
     gen = torch.Generator().manual_seed(0)
@@ -214,20 +214,26 @@ def test_a_run_holding_its_embedding_on_the_probes_rows_is_the_dense_runs_bytes(
         for dense in (True, False):
             monkeypatch.setattr(LimitModel, "__init__", lambda self, *a, rows=None, **k: init(
                 self, *a, rows=None if dense else rows, **k))
+            sizes = []
+            monkeypatch.setattr(LimitModel, "step", lambda self, t, f=step: sizes.append(f(self, t)) or sizes[-1])
             out.append((kappa._stepped(m, group, rules, optimizer, DEFAULT_BETAS, virtual, 0, data, *batches),
                         kappa._run(m, group, rules, optimizer, DEFAULT_BETAS, virtual, 0, data, batches, None)
-                        if group == "conv" else None))
+                        if group == "conv" else None, sizes))
         monkeypatch.setattr(LimitModel, "__init__", init)
+        monkeypatch.setattr(LimitModel, "step", step)
         return out
+    step = LimitModel.step
     for group in ("W_in", "conv"):
-        (dense, dense_run), (held, held_run) = runs(group)
-        assert held.limit.row_held == {"W_in": 64} and not dense.limit.row_held
+        (dense, dense_run, dense_sizes), (held, held_run, held_sizes) = runs(group)
+        (axis,) = [k for k, d in enumerate(held.limit.params["W_in__0"].axes) if d.name == "vocab"]
+        assert held.limit.row_held == {"W_in": (axis, 64)} and not dense.limit.row_held
+        assert any(s is not None for s in held_sizes[0].values())
+        assert held_sizes == dense_sizes
         assert all(torch.equal(dense.forward(c), held.forward(c)) for c in (1.0, 0.5, -0.25, 0.0))
         if group == "conv":
             assert [*dense_run.row, *dense_run.radial, dense_run.step] == [*held_run.row, *held_run.radial,
                                                                            held_run.step]
             continue
-        (axis,) = [k for k, d in enumerate(held.limit.params["W_in__0"].axes) if d.name == "vocab"]
         rows, moves = held.limit.rows, held.limit.moves["W_in__0"].terms
         off = torch.tensor([i for i in range(64) if i not in rows.tolist()])
         for e, term in dense.limit.moves["W_in__0"].terms.items():
@@ -256,12 +262,28 @@ def test_what_would_read_a_row_held_inits_unheld_rows_refuses(monkeypatch):
         limit._step_explicit("W_in__0", node, 1)
 
 
+@pytest.mark.parametrize("ids, unread", [([1], False), ([2], True)])
+def test_unread_reads_a_row_held_tables_moves_at_each_ids_row(ids, unread):
+    """`kappa._unread` over an embedding held on ids 1 and 2 whose step moved id 1's row alone: held-out id 1 reads a
+    moved row, id 2 an unmoved one (each at its place in `LimitModel.rows`, not at the raw id). Its move is set, not
+    stepped."""
+    m = _conv_embedding(ADAM)
+    limit = LimitModel(m.graph, m.derivation, m.rules, ADAM, dict(m.shape.base), rows=torch.tensor([1, 2]))
+    node = limit.params["W_in__0"]
+    (axis,) = [k for k, d in enumerate(node.axes) if d.name == "vocab"]
+    coef = torch.zeros(node.shape, dtype=limit.dtype)
+    coef.select(axis, 0).fill_(1.0)
+    limit.moves["W_in__0"] = Series.of(coef, 1)
+    assert kappa._unread(limit, ["W_in__0"], torch.tensor(ids), {}) is unread
+
+
 def test_muon_holds_no_embedding_on_rows():
     """Muon's explicit step couples a weight's rows (`limits.Orthogonal`): its embedding stays dense, Adam's is held."""
-    for optimizer, held in ((MUON, {}), (ADAM, {"W_in": 64})):
+    for optimizer, held in ((MUON, set()), (ADAM, {"W_in"})):
         m = _conv_embedding(optimizer)
         rows = torch.tensor([0, 3])
-        assert LimitModel(m.graph, m.derivation, m.rules, optimizer, dict(m.shape.base), rows=rows).row_held == held
+        limit = LimitModel(m.graph, m.derivation, m.rules, optimizer, dict(m.shape.base), rows=rows)
+        assert limit.row_held.keys() == held
 
 
 def _frozen_embedding(mixer: str) -> tuple[Graph, dict]:

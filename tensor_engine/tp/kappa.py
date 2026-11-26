@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import copy
 import functools
+import gc
 import math
 import sys
 from itertools import product
@@ -643,7 +644,7 @@ def _unread(limit: LimitModel, explicit: list, ids: torch.Tensor, given: dict) -
             moved = torch.zeros(node.shape[axis], dtype=torch.bool)
             for term in moves.terms.values():
                 moved |= (term.coef.expand(node.shape) != 0).movedim(axis, 0).flatten(1).any(1)
-            if bool(moved[ids.flatten()].any()):
+            if bool(moved[limit.held_ids(name, ids.flatten())].any()):
                 return False
             moved_any |= bool(moved.any())
     return moved_any
