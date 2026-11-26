@@ -13,7 +13,7 @@ from experiments.release import arms
 from experiments.release.config import RunConfig
 from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.frontend import trace
-from tensor_engine.init_law import ENTRY_KURTOSIS, InitLaw
+from tests import bands
 from tests.test_init_law import Convolutions
 
 SEED = 5
@@ -96,11 +96,11 @@ def test_tile_generators_use_the_full_key_and_tiles_are_independent():
     big = nested_normal_(torch.empty(4 * TILE, 4 * TILE, dtype=torch.float64), 1.0, SEED, "w")
     other = nested_normal_(torch.empty(4 * TILE, 4 * TILE, dtype=torch.float64), 1.0, SEED + 1, "w")
     tiles = [big[i * TILE:(i + 1) * TILE, j * TILE:(j + 1) * TILE].flatten() for i in range(4) for j in range(4)]
-    bound = 4 / TILE
     pairs = [(a, b) for a, b in zip(tiles, tiles[1:])] + [(tiles[0], other[:TILE, :TILE].flatten())]
+    pairs.append((big.flatten(), other.flatten()))
     for a, b in pairs:
-        assert abs(torch.corrcoef(torch.stack([a, b]))[0, 1]) <= bound
-    assert abs(torch.corrcoef(torch.stack([big.flatten(), other.flatten()]))[0, 1]) <= 4 / big.numel() ** 0.5
+        low, high = bands.correlation(a.numel(), tests=len(pairs))     # independent tiles: r over n iid pairs, rho = 0
+        assert low <= torch.corrcoef(torch.stack([a, b]))[0, 1] <= high
 
 
 @pytest.mark.parametrize("law", ["gaussian", "uniform"])
@@ -124,14 +124,16 @@ def test_the_nested_marginal_is_the_independent_draw_at_every_width(setup, law, 
     nested, plan = _init(setup, width, law)
     default, _ = _init(setup, width, law, nested=None, manual_seed=3)
     kind = "normal" if law == "gaussian" else "uniform"
-    kurtosis = ENTRY_KURTOSIS[InitLaw(law)]
     names = _random(plan, kind)
     assert names
+    tests = 2 * len(names)
     for name in names:
         std, w = plan[name][1], nested.get_parameter(name).detach().double().flatten()
         n = w.numel()
-        assert abs(w.mean()) <= 4 * std / n ** 0.5, name
-        assert abs(w.var() / std ** 2 - 1) <= 4 * ((kurtosis - 1) / n) ** 0.5, name
+        assert abs(w.mean()) <= bands.gaussian_mean(n, std, tests), name
+        # the mean square about the law's known mean 0: exact (chi^2_n / n for a Gaussian)
+        low, high = bands.uniform_mean_square(n, tests) if law == "uniform" else bands.variance_ratio(n + 1, tests)
+        assert low <= w.pow(2).mean() / std ** 2 <= high, name
         assert ks_2samp(w.numpy(), default.get_parameter(name).detach().double().flatten().numpy()).pvalue > LEVEL, name
 
 

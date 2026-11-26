@@ -14,6 +14,14 @@ def tokens_example(model):
     return (torch.randn(2, POSITIONS, FEATURES),)
 
 
+def cancelling_example(model):
+    """Tokens whose second half has features (a, -a, 0), which `TiedGated`'s gate maps to exactly 0."""
+    x = torch.randn(2, POSITIONS, FEATURES)
+    x[:, POSITIONS // 2:, 1] = -x[:, POSITIONS // 2:, 0]
+    x[:, POSITIONS // 2:, 2] = 0.0
+    return (x,)
+
+
 # ----- Mamba's decay exp(dt A), dt = softplus(W h + dt_bias), A = -exp(A_log), h an RMSNorm output ------------------
 
 DECAYS = {
@@ -167,7 +175,7 @@ GATES = {
     "clamp": lambda g: torch.clamp(g, -2.0, 3.0),
     "clip_method": lambda g: g.clip(min=-2.0, max=3.0),
     "hardtanh": lambda g: F.hardtanh(g, -2.0, 3.0),
-    "relu6_rescaled": lambda g: F.relu6((g + 2.0) * 1.2) * (1 / 1.2) - 2.0,
+    "relu6_rescaled": lambda g: 3.0 - F.relu(3.0 - (F.relu6(g + 2.0) - 2.0)),
     "clamp_min": lambda g: g.clamp_min(0.5),
     "relu_shifted": lambda g: F.relu(g - 0.5) + 0.5,
     "clamp_max": lambda g: torch.clamp(g, max=0.5),
@@ -190,6 +198,10 @@ GATES = {
     "clip_": lambda g: g.clip_(min=-2.0, max=3.0),
     "clamp_min_": lambda g: g.clamp_min_(0.5),
     "clamp_max_": lambda g: g.clamp_max_(0.5),
+    "clamp_to_zero": lambda g: torch.clamp(g, -0.7, 0.0),
+    "clamp_from_zero": lambda g: torch.clamp(g, 0.0, 0.7),
+    "clamp_min_zero": lambda g: g.clamp_min(0.0),
+    "clamp_max_zero": lambda g: g.clamp_max(0.0),
     "clamp_read": lambda g: g.clamp_(-1.0, 1.0) + g,           # the write seen by another reader of g
     "hardtanh_read": lambda g: F.hardtanh(g, -1.0, 1.0, True) + g,
 }
@@ -205,6 +217,14 @@ class Gated(nn.Module):
 
     def forward(self, x):
         return self.out(self.inp(x) * self.map(self.gate(x)))
+
+
+class TiedGated(Gated):
+    """`Gated` whose gate reads its first two features with equal weights."""
+    def __init__(self, width, form):
+        super().__init__(width, form)
+        with torch.no_grad():
+            self.gate.weight[:, 1] = self.gate.weight[:, 0]
 
 
 # ----- a clamp of token ids: a fixed relabel of ids, the identity on ids inside the vocabulary ----------------------

@@ -29,6 +29,7 @@ import torch
 
 from tensor_engine.claims.no_rank import CLAIMS
 
+from tests import bands
 from .test_claims_programs import ETA, RHO_M, _limit_deg, _prog_mlp, _run_m
 from .tp_helpers import _chol_rec_c, _cls_g, _limit_m, _moment
 
@@ -98,7 +99,9 @@ def test_witness_limit_row_map_is_xi0_then_xi1_plus_one():
     n_mc = LIMIT_SAMPLES
     c, L, z, m = _limit_m(WITNESS, samples=n_mc, seed=0)
     xi = np.random.default_rng(0).standard_normal((4, n_mc))
-    assert abs(m[1]) < 5 / math.sqrt(n_mc) and L[0, 0] == 1.0 and abs(L[1, 1] - 1) < 5 * math.sqrt(2 / n_mc)
+    assert abs(m[1]) < bands.gaussian_mean(n_mc, 1.0, tests=2)
+    assert L[0, 0] == 1.0
+    assert abs(L[1, 1] ** 2 - 1) < bands.second_moment_rel(n_mc, 3, tests=2)       # L_11^2 = mean xi_0^2
     assert L[2, 2] < 5 * math.sqrt(3 / n_mc) and L[3, 3] < 1e-6
     assert np.mean((z[0] - xi[0]) ** 2) < 1e-20
     assert np.mean((z[1] - xi[1] - 1) ** 2) < 1.25 * 25 * 2 / n_mc
@@ -140,9 +143,9 @@ def test_witness_empirical_pivot_is_positive_and_vanishes_like_n_to_minus_half()
             pivots.append(pivot[2])
         mean_pivot[n] = np.mean(pivots)
         scaled.append(mean_pivot[n] * math.sqrt(n))
-    sd = math.sqrt(3 * (1 - 2 / math.pi)) / math.sqrt(seeds)           # of each width's mean of sqrt(n) pivot
+    band = bands.gaussian_mean(seeds, math.sqrt(3 * (1 - 2 / math.pi)), tests=len(widths))   # a width's mean sqrt(n) pivot
     for n, v in zip(widths, scaled):                                      # per width: the n^(-1/2) rate, not just a trend
-        assert abs(v - math.sqrt(6 / math.pi)) < 5 * sd, (n, scaled)
+        assert abs(v - math.sqrt(6 / math.pi)) < band, (n, scaled)
 
 
 def test_witness_fourth_moments_approach_the_limit():
@@ -186,7 +189,7 @@ def test_transposed_program_limit_row_map_and_pivots():
     N = LIMIT_SAMPLES
     for value, target, var in ((np.mean(z[0] ** 4), 3, 96), (np.mean(z[2] ** 4), 3, 96),
                                (np.mean(z[0] ** 2 * z[2] ** 2), 1, 8), (np.mean(z[4] ** 4), 3, 384)):
-        assert abs(value - target) < 5 * math.sqrt(var / N)
+        assert abs(value - target) < bands.gaussian_mean(N, math.sqrt(var), tests=4)
 
 
 def test_transposed_program_is_rank_stable_opp_but_not_rank_stable_g():
@@ -336,7 +339,7 @@ def test_mlp_sgd_step_degree_three_averages_with_zero_loss_derivative():
     limit_var = np.array([row.var() / samples for row in rows] + [0.0])
     a, b = np.mean(np.tanh(z[3]) ** 2), np.mean((z[2] * (1 - np.tanh(z[3]) ** 2)) ** 2)
     stats, scaled = {}, {}
-    for n, seeds in ((256, 60), (1024, 40), (1536, 30)):
+    for n, seeds in ((256, 240), (1024, 160), (1536, 120)):
         gen = torch.Generator().manual_seed(700 + n)
         rows, pivots = [], []
         for _ in range(seeds):
@@ -346,10 +349,10 @@ def test_mlp_sgd_step_degree_three_averages_with_zero_loss_derivative():
         assert min(pivots) > 0.0
         stats[n] = np.array(rows)
         scaled[n] = np.mean(pivots) * math.sqrt(n)
-        # sqrt(n) pivot -> sqrt(a b) |N(0, 1)|: mean sqrt(2 a b / pi), variance a b (1 - 2 / pi) (seed mean: / seeds)
-        sd = math.sqrt(a * b * (1 - 2 / math.pi)) / math.sqrt(seeds)
+        # sqrt(n) pivot -> sqrt(a b) |N(0, 1)|: mean sqrt(2 a b / pi), variance a b (1 - 2 / pi), a mean over the seeds
+        band = bands.gaussian_mean(seeds, math.sqrt(a * b * (1 - 2 / math.pi)), tests=3)
         # power: no shrinkage after n = 256 puts the scaled mean at n = 1536 10.5 sd off the limit
-        assert abs(scaled[n] - math.sqrt(2 * a * b / math.pi)) < 5 * sd, (n, scaled)
+        assert abs(scaled[n] - math.sqrt(2 * a * b / math.pi)) < band, (n, scaled)
     _assert_converges(stats, limit, limit_var=limit_var)
 
 
@@ -399,7 +402,7 @@ def test_spiky_gram_schmidt_direction_has_growing_fourth_moment_while_g_vars_sta
     error over 400 draws, about 6%, is far below the margin to 3). The G-vars stay bounded: h^1, h^2 given the inputs
     are iid N(0, ms), so (1/n) sum h^4 -> 3 with n Var = 96 (rows) + 72 (3 ms^2 fluctuates); g^3, h^4 have the law of
     the frozen program (m = m*, no tent: the limit row map), compared by seed means with their sample standard errors."""
-    medians, ratios = {}, []
+    medians = {}
     for n in (500, 8000):
         rng = np.random.default_rng(n)
         q4, pred = [], []
@@ -409,7 +412,7 @@ def test_spiky_gram_schmidt_direction_has_growing_fourth_moment_while_g_vars_sta
             if np.any(q):
                 pred.append(np.mean(q ** 4) * 10 * PHI_K0 * delta / 9)
         medians[n] = np.median(q4)
-        assert abs(np.mean(pred) - 1) < 5 * np.std(pred, ddof=1) / math.sqrt(len(pred)), (n, np.mean(pred))
+        assert abs(np.mean(pred) - 1) < bands.mean(pred, tests=2), (n, np.mean(pred))
     assert medians[8000] > 3 * medians[500], medians
     stats, frozen_stats = {}, {}
     for n, seeds in ((500, 24), (2000, 12), (4000, 6)):

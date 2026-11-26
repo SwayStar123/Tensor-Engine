@@ -28,6 +28,7 @@ from tensor_engine.effective_positions import declared
 from tensor_engine.exponents import ONE
 from tensor_engine.rules_data import COEFFICIENTS
 from tensor_engine.sde import Exposure, Undetermined
+from tests import bands
 from tests.known_misses import listed
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -352,7 +353,9 @@ def test_width_verdicts_pass_a_fixed_optimum_and_leave_a_diverged_grid_undetermi
     rows = _curves("dense", "engine", _fixed(-9.0))
     rows += [{**row, plan.LOSS: math.inf} for row in _curves("dense", "sp", _fixed(-9.0))]
     found = _verdicts(predicting, rows, "falls")
-    assert found["dense", "engine"][:2] == ("none", "PASS") and abs(found["dense", "engine"][2]) < 1e-3
+    assert found["dense", "engine"][:2] == ("none", "PASS")
+    low, high = found["dense", "engine"][3]
+    assert low <= 0 <= high         # the fixed optimum's true drift is 0: inside the gate's own interval
     assert found["dense", "sp"][:2] == ("falls", "undetermined")
     assert plan.compared(rows, "dense", "engine") == plan.compared(rows, "dense", "sp") == FIRST
 
@@ -1032,9 +1035,10 @@ def test_graph_model_holds_every_block_of_an_untraced_depth():
 def _match(name, ratio, exposure=1.0, relative_se=1e-3):
     """A match whose κ_g/κ_h estimate is ``ratio`` (None: undetermined) with standard error ``relative_se`` · ratio."""
     if ratio is None:
-        return {"name": name, "exposure": exposure, "ratio": None, "ratio_se": None,
+        return {"name": name, "exposure": exposure, "ratio": None, "ratio_se": None, "ratio_rounding": None,
                 "ratio_why": "first-step constants refused: an L2 norm"}
-    return {"name": name, "exposure": exposure, "ratio": ratio, "ratio_se": relative_se * ratio, "ratio_why": None}
+    return {"name": name, "exposure": exposure, "ratio": ratio, "ratio_se": relative_se * ratio, "ratio_rounding": 0.0,
+            "ratio_why": None}
 
 
 def _export(exposure=1.0, scale=1.0, relative_se=1e-3, **engine_arm):
@@ -1103,6 +1107,19 @@ def test_arm_d_log_error_is_the_bands_farthest_endpoint_and_replicas_scale_its_s
         return arm_d.log_error({**match, "ratio_se": match["ratio_se"] * math.sqrt(12 / n)})
     assert width(needed) <= tau < width(needed - 1)
     assert arm_d.log_error(_match("w1", 3.0, relative_se=0.5)) == math.inf
+
+
+def test_arm_d_plans_replicas_by_its_neediest_match_and_none_under_a_rounding_floor():
+    """A group's replica count is the most any of its matches needs; a match whose estimated rounding alone exceeds
+    the band's room (r (1 - 2^-tau)) gives no finite count, whatever the other matches need."""
+    tight, loose = _match("w1", 3.0, relative_se=0.05), _match("w2", 3.0, relative_se=0.02)
+    floored = {**_match("w3", 3.0, relative_se=0.001), "ratio_rounding": 3.0 * (1 - 2.0 ** -0.05)}
+    assert arm_d.replicas(floored, 12, 0.05) == math.inf
+    pair = {"stepped": {"gdn": ["w1"]}, "B": "gdn", "replicas": 12,
+            "groups": {"w1": {"matches": [loose, tight], "share": "1", "gates": [], "unmatched": None}}}
+    assert arm_d.tolerance(pair, 0.05)["w1"]["replicas"] == arm_d.replicas(tight, 12, 0.05)
+    pair["groups"]["w1"]["matches"].append(floored)
+    assert arm_d.tolerance(pair, 0.05)["w1"]["replicas"] == math.inf
 
 
 def test_arm_d_blockers_from_the_runs_shrink_tau_by_the_curvatures_bounds():
@@ -1177,8 +1194,8 @@ def test_arm_d_tolerance_passes_inside_tau_and_blocks_outside_naming_the_replica
 
 def test_arm_d_power_is_the_paired_t_tests_rejection_rate():
     """`arm_d.power` against the stated model drawn: per seed d0 − b ~ N(−κ max m²/2, 2σ²) (Σ_C k_h ≤ κ, all on the
-    farthest moved group), σ = r κ h², the one-sided t test at `verdicts.LEVEL` with seeds − 1 df; within 4 Monte Carlo
-    SEs."""
+    farthest moved group), σ = r κ h², the one-sided t test at `verdicts.LEVEL` with seeds − 1 df; within the
+    binomial band."""
     pair, seeds, r, draws = _export(scale=2.0), 3, 5.0, 20000
     expected = arm_d.power(pair, seeds, r=r)
     assert 0.2 < expected < 0.8
@@ -1187,7 +1204,7 @@ def test_arm_d_power_is_the_paired_t_tests_rejection_rate():
     d = np.random.default_rng(5).normal(-gain, math.sqrt(2) * sigma, size=(draws, seeds))
     t = d.mean(axis=1) / (d.std(axis=1, ddof=1) / math.sqrt(seeds))
     rate = float(np.mean(t < -stats.t.isf(verdicts.LEVEL, seeds - 1)))
-    assert abs(rate - expected) <= 4 * math.sqrt(expected * (1 - expected) / draws), (rate, expected)
+    assert abs(rate - expected) <= bands.proportion(draws, expected), (rate, expected)
 
 
 def test_arm_d_blockers_name_a_refusal_a_vacuous_pair_and_let_a_detectable_one_fire():
@@ -1282,14 +1299,13 @@ def test_arm_d_cost_counts_the_runs_and_waits_for_each_scan_step(monkeypatch):
 
 
 @pytest.mark.parametrize("name", list(plan.PAIRS))
-def test_every_hybrid_pair_is_held_back_by_kappas_readout_refusal(name):
-    """The export holds arm (d) back on each dense → hybrid pair: both engine arms run, but the TP limit's kappa refuses
-    every group for its shared readout's particle bias (`tp.kappa`), so no paired ratio is estimated, no group converts
-    and phase D notes the pair with no runs."""
+def test_every_hybrid_pair_is_held_back_by_its_stale_export(name):
+    """The frozen export holds arm (d) back on each dense → hybrid pair: both engine arms run, but it predates
+    `tp.kappa.estimate`, so no paired ratio is estimated, no group converts and phase D notes the pair with no runs."""
     pair = arm_d.inputs()[name]
     assert (pair["A"], pair["B"]) == plan.PAIRS[name] and pair["engine_arm"] == dict.fromkeys(plan.PAIRS[name])
     (route,) = {m["ratio_why"] for group in pair["groups"].values() for m in group["matches"]}
-    assert "`KAPPA_PARTICLE_BIAS`" in route
+    assert "predates `tp.kappa.estimate`" in route
     assert {detail for kind, detail in arm_d.unconverted(pair).values() if kind == "κ ratio undetermined"} == {route}
     assert arm_d.conversion(pair, dict.fromkeys(pair["stepped"][pair["A"]], -9.0)) == {}
     blocked = arm_d.blockers(pair, len(plan.ARM_D_SEEDS))

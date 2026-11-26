@@ -117,7 +117,9 @@ def test_position_reduction_counts_of_each_position_axis_are_evaluated():
     predicted = engine.predicted_rms(7)
     for y, count in zip(ys, (3, 5)):
         assert predicted[y.name][0] == pytest.approx(count ** -0.5)
-        assert values[y.name][0].pow(2).mean().sqrt().item() == pytest.approx(count ** -0.5, rel=0.03)
+        # exact: each reduced slice has unit norm, so the mean square is 1/count up to the rounding of an n-term sum
+        assert values[y.name][0].pow(2).mean().sqrt().item() == pytest.approx(
+            count ** -0.5, rel=sample.numel() * torch.finfo(sample.dtype).eps)
     assert ys[0].producer.attrs["over"].size == Mono.of(tokens=1)
     assert ys[1].producer.attrs["over"].size == Mono.of(width=1)
 
@@ -187,14 +189,14 @@ def test_l2_init_prediction_uses_the_reduced_count_not_the_feature_dims(axis, co
                    over=_reduce(graph, _layout(graph, x), (0 if axis == "batch" else 1,)))
     batch, positions = (8, 3) if axis == "batch" else (2, 6)
     engine = GraphModel(graph, None, {}, Shape({"feature": 5}, {}, {})).double()
-    # many independent slices of the other axis make the executed mean square close to its expectation
-    shape = (batch, positions * 20000, 5) if axis == "batch" else (batch * 20000, positions, 5)
+    # every slice of the reduced axis has unit norm: the mean square is 1/count up to the rounding of an n-term sum
+    shape = (batch, positions * 20, 5) if axis == "batch" else (batch * 20, positions, 5)
     sample = torch.randn(shape, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
     _, values = engine(None, inputs={"x": sample}, record=True)
     executed = values[y.name][0].pow(2).mean().sqrt().item()
     predicted = engine.predicted_rms(positions, batch=batch)["l2"][0]
     assert predicted == pytest.approx(count ** -0.5)
-    assert executed == pytest.approx(predicted, rel=0.03)
+    assert executed == pytest.approx(predicted, rel=sample.numel() * torch.finfo(sample.dtype).eps)
     assert y.producer.attrs["over"].size == (Mono.of(batch=1) if axis == "batch" else Mono.of(tokens=1))
 
 

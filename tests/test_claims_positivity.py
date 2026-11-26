@@ -26,6 +26,7 @@ from unittest import mock
 import pytest
 import torch
 
+from tests import bands
 from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, primitives, roles, rules,
                            torch_ops)
 from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, CONTRACT_SELF_DIAGONAL, L2_NORM_BACKWARD,
@@ -945,9 +946,12 @@ def test_glu_fourth_moment_exceeds_product():
 def test_gaussian_layer_kurtosis_is_three():
     torch.manual_seed(4)
     a = torch.randn(10, dtype=torch.float64)
-    y = torch.randn(1_000_000, 10, dtype=torch.float64) @ a
+    draws = 1_000_000
+    y = torch.randn(draws, 10, dtype=torch.float64) @ a
     kappa = (y ** 4).mean() / (y ** 2).mean() ** 2
-    assert abs(float(kappa) - float(positivity.GAUSSIAN_LAYER_KURTOSIS.value("kurtosis"))) < 0.05
+    # y is Gaussian: the sample kurtosis of n draws has asymptotic variance 96 / n
+    assert abs(float(kappa) - float(positivity.GAUSSIAN_LAYER_KURTOSIS.value("kurtosis"))) < bands.gaussian_mean(
+        draws, math.sqrt(96))
 
 
 def test_strict_dominance_constant():
@@ -1227,3 +1231,18 @@ def test_solver_reads_the_normalized_residual_as_attained_only_where_derived():
     assert "attained divisors" not in derived and "init stream/branch orthogonality" in derived
     assert "forward scales of W_down," in tied["attained divisors"]
     assert "init stream/branch orthogonality" not in tied
+
+
+def test_a_backward_rule_lists_only_its_uncut_inputs_gradients(monkeypatch):
+    """`Symbolic.run` reads a backward rule's gradients for the leading inputs; the inputs past them must be ones the
+    primitive declares cut (`backward_cuts`): stop_gradient's none, else a rule that drops a live input's is a bug."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d)
+    y = g.stop_gradient(x)
+    g.loss(g.linear(y, d, "w"))
+    a = resolve_assumptions(g, Assumptions())
+    assert attainment.Symbolic().run(y.producer, "backward", None, a, None, (True,)) == []
+    monkeypatch.setattr(attainment, "backward_cuts", lambda op: ([False], None))
+    with pytest.raises(ValueError, match="lists 0 of 1 gradients"):
+        attainment.Symbolic().run(y.producer, "backward", None, a, None, (True,))

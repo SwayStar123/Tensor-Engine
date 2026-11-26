@@ -7,6 +7,7 @@ ones."""
 from __future__ import annotations
 
 import functools
+import math
 import operator
 from fractions import Fraction
 import string
@@ -756,11 +757,9 @@ HARDTANH_BOUNDS = (-1.0, 1.0)
 def canonical_maps(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
     """Rewrite floating-point elementwise maps to the identical composition of calls the builder reads:
     ``log_sigmoid(x)`` to ``-softplus(-x)``, ``addcmul(a, b, c, value=v)`` to ``a + b * c * v`` and a clamp with
-    constant bounds (``clamp``, ``clip``, ``clamp_min``, ``clamp_max``, ``hardtanh``) to ``relu(x - lo) + lo``,
-    ``hi - relu(hi - x)`` or, with both, ``relu6((x - lo) k) / k + lo`` at k = 6 / (hi - lo): a bounded 1-Lipschitz
-    map (relu6's class); an in-place clamp (``clamp_``, ``inplace=True``) likewise where no other node sees its write
-    (`fx_ops.overwritten`). An integer one (a clamp of token ids: `frontend._Builder.relabel`) is left as is. Returns
-    whether it rewrote."""
+    constant bounds (``clamp``, ``clip``, ``clamp_min``, ``clamp_max``, ``hardtanh``) to `clamped`; an in-place clamp
+    (``clamp_``, ``inplace=True``) likewise where no other node sees its write (`fx_ops.overwritten`). An integer one
+    (a clamp of token ids: `frontend._Builder.relabel`) is left as is. Returns whether it rewrote."""
     seen = set(overwritten(list(gm.graph.nodes), record).values())
     rewritten = False
     for node in list(gm.graph.nodes):
@@ -777,7 +776,7 @@ def canonical_maps(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
             elif key == "addcmul":
                 last = _addcmul(gm.graph, node)
             else:
-                last = _clamp(gm.graph, node, clamp, node in seen)
+                last = _clamp(gm.graph, node, clamp, node in seen, record[node.name].dtype)
         inherit_inserted(start, node)
         _computed_by(node, last)
         rewritten = True
@@ -793,11 +792,12 @@ def _addcmul(graph: fx.Graph, node: fx.Node) -> fx.Node:
     value = node.kwargs.get("value", 1)
     if isinstance(value, fx.Node):
         raise FrontendError(f"{node.name}: addcmul with a computed value is not traced; write a + v * b * c")
-    return graph.call_function(operator.add, (a, _times(graph, graph.call_function(operator.mul, (b, c)), value)))
+    tracer = fx.proxy.GraphAppendingTracer(graph)
+    return (fx.Proxy(a, tracer) + _times(fx.Proxy(b, tracer) * fx.Proxy(c, tracer), value)).node
 
 
-def _clamp(graph: fx.Graph, node: fx.Node, key: str, seen: bool) -> fx.Node:
-    """``seen``: whether another node reads the value an in-place spelling writes."""
+def _clamp(graph: fx.Graph, node: fx.Node, key: str, seen: bool, dtype: torch.dtype) -> fx.Node:
+    """``seen``: whether another node reads the value an in-place spelling writes; ``dtype``: the traced one."""
     if "out" in node.kwargs:
         raise FrontendError(f"{node.name}: {key} with out= is not traced")
     if seen:
@@ -814,22 +814,35 @@ def _clamp(graph: fx.Graph, node: fx.Node, key: str, seen: bool) -> fx.Node:
         raise FrontendError(f"{node.name}: {key} with neither bound")
     if lo is not None and hi is not None and not lo < hi:
         raise FrontendError(f"{node.name}: {key} to [{lo}, {hi}] is a constant, which no rule reads as a map")
-    x = node_argument(node, "input", 0)
+    for dtype in {dtype, torch.float64}:          # the graph check runs in float64
+        bounds = torch.tensor([b for b in (lo, hi) if b is not None], dtype=dtype, requires_grad=True)
+        native, lowered = (torch.autograd.grad(f(bounds).sum(), bounds)[0]
+                           for f in (lambda t: t.clamp(lo, hi), lambda t: clamped(t, lo, hi)))
+        if not torch.equal(native, lowered):
+            raise FrontendError(f"{node.name}: {key} to [{lo}, {hi}] lowered has gradient {lowered.tolist()} at its "
+                                f"bounds in {dtype}, torch's clamp {native.tolist()}")
+    return clamped(fx.Proxy(node_argument(node, "input", 0), fx.proxy.GraphAppendingTracer(graph)), lo, hi).node
+
+
+def clamped(x, lo: float | None, hi: float | None):
+    """``x`` clamped to [lo, hi] (None: unbounded) as relus: ``relu(x - lo) + lo``, ``hi - relu(hi - x)`` or, with both,
+    ``hi - relu(hi - y)`` of y = ``relu6((x - lo) k) / k + lo``, a bounded 1-Lipschitz map (relu6's class). k is the
+    power of two putting relu6's cap at or past hi, so the scaling is exact: y is ``max(x, lo)`` up to the roundings of
+    ``x - lo`` and ``+ lo``, and the gradient is torch's clamp's at both bounds wherever ``hi - lo`` is exact (`_clamp`
+    checks it; within a rounding of hi it may differ, as the value does)."""
     if hi is None:
-        return _plus(graph, graph.call_function(F.relu, (_plus(graph, x, -lo),)), lo)
-    if lo is None:
-        below = graph.call_function(F.relu, (_plus(graph, graph.call_function(operator.neg, (x,)), hi),))
-        return _plus(graph, graph.call_function(operator.neg, (below,)), hi)
-    gain = 6 / (hi - lo)
-    capped = graph.call_function(F.relu6, (_times(graph, _plus(graph, x, -lo), gain),))
-    return _plus(graph, _times(graph, capped, 1 / gain), lo)
+        return _plus(F.relu(_plus(x, -lo)), lo)
+    if lo is not None:
+        gain = 2.0 ** math.floor(math.log2(6 / (hi - lo)))
+        x = _plus(_times(F.relu6(_times(_plus(x, -lo), gain)), 1 / gain), lo)
+    return _plus(-F.relu(_plus(-x, hi)), hi)
 
 
-def _plus(graph: fx.Graph, x: fx.Node, c) -> fx.Node:
+def _plus(x, c):
     """``x + c``, or ``x`` itself for c = 0."""
-    return x if c == 0 else graph.call_function(operator.add, (x, c))
+    return x if c == 0 else x + c
 
 
-def _times(graph: fx.Graph, x: fx.Node, c) -> fx.Node:
+def _times(x, c):
     """``x * c``, or ``x`` itself for c = 1."""
-    return x if c == 1 else graph.call_function(operator.mul, (x, c))
+    return x if c == 1 else x * c

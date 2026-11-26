@@ -10,8 +10,9 @@ from tensor_engine.errors import FrontendError
 from tensor_engine.exponents import ONE
 from tests.cached import cache
 from tests.frontend_cases_maps import (AXES, NORMALISED_MISUSES, ClampedIds, Decay, Gated, LogVariance, Modulate,
-                                       Normalised, PrefixDecay, Stacked, growing_positions_example, ids_example,
-                                       modulate_example, out_of_range_ids_example, tokens_example)
+                                       Normalised, PrefixDecay, Stacked, TiedGated, cancelling_example,
+                                       growing_positions_example, ids_example, modulate_example,
+                                       out_of_range_ids_example, tokens_example)
 from tests.test_frontend_cases import rendered
 
 TOKENS = {"x": "BTF"}
@@ -139,6 +140,13 @@ def test_a_clamp_spelling_has_the_rules_of_the_clamp_with_its_bounds(form, equal
         return derive_for(trace(lambda width: Gated(width, name), tokens_example, None, TOKENS, axes=AXES,
                                 use_export=use_export).graph, ADAM)
     assert rendered(derivation(form)) == rendered(derivation(equal))
+
+
+@pytest.mark.parametrize("form", ["clamp_to_zero", "clamp_from_zero", "clamp_min_zero", "clamp_max_zero"])
+def test_a_clamp_input_at_its_bound_keeps_torch_s_gradient(form):
+    """Half the tokens put the gate exactly at a bound of 0 through a nonzero input, where torch's clamp passes no
+    gradient; the graph check compares the gate's gradient there."""
+    trace(lambda width: TiedGated(width, form), cancelling_example, None, TOKENS, axes=AXES)
 
 
 @pytest.mark.parametrize("use_export", [False, True], ids=["fx", "dynamo"])
