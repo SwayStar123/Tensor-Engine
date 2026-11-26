@@ -1,4 +1,5 @@
 """`validate.measure_signals_batched`: the seed-vectorised executor equals `measure_signals` seed by seed."""
+from tensor_engine.objectives import CROSS_ENTROPY
 import functools
 
 import numpy as np
@@ -53,7 +54,7 @@ def test_a_forward_that_draws_raises():
     g = Graph()
     width, classes = g.dim("width"), g.dim("classes")
     hidden = g.dropout(g.linear(g.input("x", width, encoding="dense"), width, "W_1"), 0.1)
-    g.loss(g.linear(hidden, classes, "W_out"))
+    g.loss(g.linear(hidden, classes, "W_out"), CROSS_ENTROPY)
     with pytest.raises(RuntimeError, match="randomness"):
         measure_signals_batched(g, ADAM, {"width": 8, "classes": 4}, {}, batch=4, seq=4, seeds=[0, 1])
 

@@ -12,10 +12,11 @@ from unittest import mock
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, Mono, derive, frontend, parameterize
+from tensor_engine import ADAM, Mono, derive, frontend, linting, parameterize
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import Axis, _Builder, _data_dependent_branch, checked_key_count, trace
 from tensor_engine.model_zoo.torch_models import MLP
+from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.parameterization import UnitInit
 from tensor_engine.torch_model import GraphModel
 from tests.plants import Plant
@@ -23,8 +24,11 @@ from tests.test_codegen import FrozenHidden, MappedGain, mapped_setup
 from tests.test_embedding_max_norm import TOKENS as TABLE_TOKENS, Table, _trace as _table_trace
 from tests.test_frontend import SCENARIOS, MaybeUnused, _tabled
 from tests.test_frontend_refusals import TOKENS, _Stacked
+from tests.test_frontend_postnorm import (DECLARED, Early, GatedBlock, LaterGated, MixedStream, PostNorm, TupleStack,
+                                         example as postnorm_example, stack)
 from tests.test_frontend_third_build import _trace as _hidden_trace
 from tests.test_generality_audit_frontend import TOKENS as PAIRED_TOKENS, _TiedNorms
+from tests.test_lint import _unscaled
 
 
 class _Unconvertible(MLP):
@@ -69,11 +73,6 @@ def _doubled_executor():
 
 GRAPH_CHECK_FAULTS = (_doubled_executor, lambda: _mlp("lock"), lambda: _mlp("integer parameter"),
                       lambda: _mlp("complex buffer"), _complex_input)
-
-
-def _forward_without_inputs():
-    """An example with one more input than the module's forward takes."""
-    return trace(MLP, lambda m: (torch.randn(2, 32), torch.randn(2, 32)), (16, 32), {"x": "BF"})
 
 
 @functools.cache
@@ -254,6 +253,12 @@ def _rerun(model=None, inputs=None):
     return frontend._run_check_graph(traced, model or checked, engine, inputs or given, gm, recorded)
 
 
+def _graph_checked(*extra):
+    """`_check_graph` on `_Shifted`'s graph check's arguments, ``extra`` inputs passed beyond the module's one."""
+    traced, _, _, given, gm, recorded = _graph_check()
+    return frontend._check_graph(traced, _module(), (*given, *extra), gm, recorded)
+
+
 def _rerouted(outputs):
     """The `_Shifted` trace with the graph check's module outputs replaced by ``outputs(model, inputs, outputs)``."""
     real = frontend._run_check_graph
@@ -296,12 +301,58 @@ def _balled(change=lambda stored: None):
         return _table_trace(max_norm=0.5)
 
 
+class _Returned(nn.Module):
+    """A projection handed to ``body(y)``, whose value the module returns."""
+    def __init__(self, width, body):
+        super().__init__()
+        self.width, self.body = width, body
+        self.proj = nn.Linear(width, width)
+
+    def forward(self, x):
+        return self.body(self.proj(x))
+
+
+def _returned(body, objective=None):
+    return trace(lambda width: _Returned(width, body), TOKENS, (8, 16), {"x": "BTF"}, check=False,
+                 objective=objective)
+
+
+def _edges(build=PostNorm, shape=(32, 16)):
+    """`_check_stack_edges` of ``build`` at depth 2, its stream taken to be of ``shape`` (`_stream_leaves`)."""
+    model = build(16, 2)
+    calls = frontend._block_calls(model, postnorm_example(model), {"blocks": ("0", "1")})
+    return frontend._check_stack_edges(calls, frontend._stream_leaves(calls, {"blocks": shape}))
+
+
+class _Broadcast(PostNorm):
+    """The first block gated by a stream-shaped tensor, later ones by one row broadcast over the stream."""
+    block = GatedBlock
+
+    def forward(self, x):
+        x = self.embed_norm(self.embed(x))
+        for index, block in enumerate(self.blocks):
+            x = block(torch.ones_like(x) if index == 0 else torch.ones(1, x.shape[-1]), x)
+        return self.head(x)
+
+
+def _postnorm(build=PostNorm, **declared):
+    """``build`` traced along width without a deeper build, or along width and depth unchecked."""
+    return trace(build, postnorm_example, None, {"x": "BF"}, **(declared or DECLARED[1]))
+
+
+def _size_scalars(eps):
+    traced, _ = _unscaled(lambda w: nn.LayerNorm(w, eps=eps(w)))
+    return linting._size_scalars(traced, traced.graph)
+
+
 VALUE = torch.tensor([[1.0, -2.0], [3.0, 4.0]], dtype=torch.float64)
 
 
 PLANTS = {
     "tensor_engine.frontend:_check_graph": tuple(Plant(fault=fault, clean=_mlp, raises=FrontendError)
-                                                 for fault in (*GRAPH_CHECK_FAULTS, _forward_without_inputs)),
+                                                 for fault in GRAPH_CHECK_FAULTS)
+    + (Plant(lambda: _graph_checked(torch.zeros(2, 32, dtype=torch.float64)), _graph_checked,
+             raises=FrontendError),),
     "tensor_engine.frontend:_Builder._check_third_build": Plant(
         fault=lambda: _hidden_trace(lambda width: max(width, 128), (64, 128)),
         clean=lambda: _hidden_trace(lambda width: 2 * width, (64, 128)), raises=FrontendError),
@@ -366,6 +417,27 @@ PLANTS = {
         lambda: _rerouted(_spent), lambda: _rerouted(lambda model, inputs, outputs: outputs), raises=FrontendError),
     "tensor_engine.frontend:_compare_check_constrained_parameters": Plant(
         lambda: _balled(lambda stored: stored.mul_(2)), _balled, raises=FrontendError),
+    "tensor_engine.frontend:_engine_outputs": Plant(
+        lambda: _rerun(inputs=(torch.zeros(2, 7, dtype=torch.float64),)), _rerun, raises=FrontendError),
+    "tensor_engine.frontend:_module_outputs": Plant(
+        lambda: _rerun(model=nn.Linear(5, 5).double()), _rerun, raises=FrontendError),
+    "tensor_engine.frontend:_Builder.objective_reduction": tuple(
+        Plant(lambda body=body: _returned(body), lambda: _returned(lambda y: y.mean()), raises=FrontendError)
+        for body in (lambda y: y.mean(0), lambda y: y.sum((0, 1, 2), keepdim=True))),
+    "tensor_engine.frontend:_Builder.boundary_objective": Plant(
+        lambda: _returned(lambda y: y.mean(), CROSS_ENTROPY),
+        lambda: _returned(lambda y: y.mean(), Objective(batch="mean")), raises=FrontendError),
+    "tensor_engine.frontend:_Builder.continuation": Plant(
+        lambda: _postnorm(stack(MixedStream)), _postnorm, raises=FrontendError),
+    "tensor_engine.frontend:_Builder.refuse_other_feedback": Plant(
+        lambda: _postnorm(Early, **DECLARED[0]), lambda: _postnorm(**DECLARED[0]), raises=FrontendError),
+    "tensor_engine.frontend:_stream_leaves": Plant(lambda: _edges(shape=(32, 8)), _edges, raises=FrontendError),
+    "tensor_engine.frontend:_check_stack_edges": tuple(
+        Plant(lambda build=build: _edges(build), _edges, raises=FrontendError)
+        for build in (LaterGated, _Broadcast, TupleStack)),
+    "tensor_engine.linting:_size_scalars": Plant(
+        lambda: _size_scalars(lambda w: 1.0 / w), lambda: _size_scalars(lambda w: 1e-5),
+        fired=lambda found: [f.kind for f in found] == ["size_scalar"], silent=lambda found: found == []),
     "tensor_engine.frontend:_data_dependent_branch": Plant(
         fault=lambda: _data_dependent_branch(_export_error(Branch)),
         clean=lambda: _data_dependent_branch(_export_error(_TwoInputs))),

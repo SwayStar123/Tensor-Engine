@@ -24,6 +24,7 @@ acting on the concatenation of the heads (blocks W_O^h, multiplier 1/√n), read
 from __future__ import annotations
 
 
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.primitives.attend import attend
 
@@ -397,7 +398,7 @@ def _engine_graph():
     scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
     o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "attn"), (width,), "merge")
     y = g.linear(o, width, "W_o")
-    g.loss(g.linear(y, g.dim("out"), "readout"))
+    g.loss(g.linear(y, g.dim("out"), "readout"), CROSS_ENTROPY)
     return g
 
 

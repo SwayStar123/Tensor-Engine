@@ -8,6 +8,7 @@ order of its uses, the head owning the weight), a weight used in both orientatio
 and without its exchange), delta-rule scans with an unnormalised erasing key (one deeper than v), depth-scaled stacks (a
 residual stream, multi-stream mixing with deferred parameters), a scale read twice at the depth of a sibling it trades
 with, swapped operands of a contraction, attention scores, a product and a sum."""
+from tensor_engine.objectives import CROSS_ENTROPY
 import copy
 import random
 from dataclasses import replace
@@ -104,7 +105,7 @@ def pair(combine, swap=False, coupled=False, relu=False):
          "lerp": lambda: g.lerp(a, b, "m", "t")}[combine](), k, "R")
     if coupled:
         y = g.add(y, g.linear(joined("sum") if coupled == "concat" else g.add(a, b, "sum"), k, "S"), "y")
-    g.loss(y)
+    g.loss(y, CROSS_ENTROPY)
     return g
 
 

@@ -3,6 +3,7 @@ sign-flip null fires at the level on independent symmetric contributions in eith
 confirms, odd zero-mean contributions are not shown aligned (partial) and cancelling (alternating) uses refute, on the
 shipped model and on a user's module, in its recorded layout; repeated data is pooled once; undeclared data and a
 surrogate loss are unmeasured, and the remainder is stated beside it."""
+from tensor_engine.objectives import CROSS_ENTROPY, Objective
 import math
 from fractions import Fraction
 
@@ -69,7 +70,8 @@ def _dense_mlp(act: str) -> Graph:
     """Dense x -> W_in -> act -> W_out, every use counted per position (a count growing along seq)."""
     g = Graph(uses=Mono.of(seq=1))
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-    g.loss(g.linear(g.act(g.linear(g.input("x", d_in, encoding="dense"), n, "W_in"), act, name="h"), d_out, "W_out"))
+    g.loss(g.linear(g.act(g.linear(g.input("x", d_in, encoding="dense"), n, "W_in"), act, name="h"), d_out, "W_out"),
+           CROSS_ENTROPY)
     return g
 
 
@@ -111,10 +113,11 @@ class Net(nn.Module):
         return y if self.logits else y.sum(-1)
 
 
-def _module(positions: str, layout: str = "BTF", fixed: bool = False, logits: bool = False) -> UserModule:
+def _module(positions: str, layout: str = "BTF", fixed: bool = False, logits: bool = False,
+            objective: Objective = CROSS_ENTROPY) -> UserModule:
     """``positions``: "repeated" (one input at every position: aligned), "alternating" (it times (-1)^t: the loss's
     constant output gradient makes each position's contribution cancel its neighbour's) or "independent". ``fixed``:
-    the same examples at every seed (a fixed tracing tensor)."""
+    the same examples at every seed (a fixed tracing tensor). ``objective``: the logits' (``logits``)."""
     def build(width, seq):
         return Net(width, seq, logits)
 
@@ -125,7 +128,9 @@ def _module(positions: str, layout: str = "BTF", fixed: bool = False, logits: bo
         if positions == "alternating":
             x = x * torch.tensor([(-1.0) ** t for t in range(model.seq)]).view(1, -1, 1)
         return ((x.transpose(0, 1) if layout == "TBF" else x).contiguous(),)
-    traced = trace(build, example, None, {"x": layout}, axes={"width": (16, 32), "seq": (8, 16)})
+    # outputs, or their per-position losses: both meaned over the growing positions
+    objective = objective if logits else Objective("value", None, "mean", "mean")
+    traced = trace(build, example, None, {"x": layout}, axes={"width": (16, 32), "seq": (8, 16)}, objective=objective)
     d = derive_for(traced.graph, ADAM)
     return UserModule(build, example, traced, d, parameterize(d, ADAM), inputs_are_data=True)
 
@@ -151,9 +156,15 @@ def test_alternating_positions_refute():
     assert all(why.startswith("the uses cancel on 24 examples of 3 seeds") for why in found.failures.values())
 
 
-def test_a_module_returning_its_outputs_reads_a_surrogate_loss():
+def test_a_module_returning_its_logits_reads_its_declared_objective():
+    """Logits under a declared cross-entropy: the backward reads it, on uniform random targets, whose residuals cancel
+    the repeated inputs' alignment (not shown, never refuted); an undeclared law reads no loss: unmeasured."""
     found = use_sum_noncancellation(_module("repeated", logits=True))
-    assert not found.margins and all("surrogate" in why for why in found.unmeasured.values())
+    assert not found.unmeasured and not found.refuted and set(found.partial) == PARAMS
+    model = _module("repeated", logits=True, objective=Objective(None, "sum", "mean", "mean"))
+    undeclared, (boundary,) = use_sum_noncancellation(model), model.derivation.graph.return_inputs
+    assert not undeclared.margins and dict(undeclared.unmeasured) == {
+        name: f"{boundary.name}: its objective's law is undeclared: the backward reads no loss" for name in PARAMS}
 
 
 def test_seeds_repeating_the_examples_pool_them_once():

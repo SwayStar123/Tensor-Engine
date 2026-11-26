@@ -4,6 +4,7 @@ import pytest
 import torch
 
 from tensor_engine import Mono
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Graph
 from tensor_engine.input_set import distinct_inputs, use_bound
@@ -131,7 +132,7 @@ def test_depth_and_hyper_residual_streams_carry_their_writes(depth_stack):
                 heads, head_dim = g.dim("heads", base_size=2), g.dim("head_dim", width=1)
                 write = g.add(write, _attention(g, g.norm(g.depth_read(stack, "read"), "ln_read"), heads, head_dim, d),
                               "write+attn")
-            g.loss(g.depth_push(stack, write, "push"))
+            g.loss(g.depth_push(stack, write, "push"), CROSS_ENTROPY)
             return g, vocab, ("stack", "push")
         hyper = g.stream(g.expand(x, (n, d), "copies", new=(0,)), "hyper", depth=Mono.of(depth=1))
         xh = g.norm(hyper, "xh", gain=False)
@@ -141,7 +142,7 @@ def test_depth_and_hyper_residual_streams_carry_their_writes(depth_stack):
         if attention:
             heads, head_dim = g.dim("heads", base_size=2), g.dim("head_dim", width=1)
             branch = g.add(branch, _attention(g, g.norm(branch, "ln_attn"), heads, head_dim, d), "branch+attn")
-        g.loss(g.hyper_residual(hyper, mixing, gate, branch, "res", scale=Mono.of(depth=-1)))
+        g.loss(g.hyper_residual(hyper, mixing, gate, branch, "res", scale=Mono.of(depth=-1)), CROSS_ENTROPY)
         return g, vocab, ("hyper", "xh", "mixing", "gate", "res")
 
     g, vocab, tensors = build(attention=False)
@@ -187,7 +188,8 @@ def test_traced_embedding_chain_is_bounded_by_its_vocab():
         def forward(self, idx):
             return self.fc(self.ln(self.embed(idx)))
 
-    traced = trace(Net, lambda m: (torch.randint(0, vocab, (2, 5)),), widths=(8, 16), layouts={"idx": "BT"})
+    traced = trace(Net, lambda m: (torch.randint(0, vocab, (2, 5)),), widths=(8, 16), layouts={"idx": "BT"},
+                   objective=CROSS_ENTROPY)
     g = traced.graph
     lookups = [t for t in g.tensors.values() if is_lookup_input(t)]
     assert len(lookups) == 1
@@ -242,7 +244,7 @@ def test_tables_read_by_position_multiply_by_their_rows():
     for name, table in tables.items():
         g.tensors[name].producer.attrs["table_value"] = table
     out = g.linear(g.norm(x, "ln"), d, "W")
-    g.loss(out)
+    g.loss(out, CROSS_ENTROPY)
     rows = {name: _table_rows(table) for name, table in tables.items()}
     bounds = distinct_inputs(g)
     assert bounds["scaled"] == (vocab.size, 3 * rows["scaled"])
@@ -270,7 +272,8 @@ def test_traced_position_tables_count_their_buffers_rows():
         def forward(self, idx):
             return self.fc(self.embed(idx) * self.mask + self.shift)
 
-    g = trace(Net, lambda m: (torch.randint(0, vocab, (2, positions)),), widths=(8, 16), layouts={"idx": "BT"}).graph
+    g = trace(Net, lambda m: (torch.randint(0, vocab, (2, positions)),), widths=(8, 16), layouts={"idx": "BT"},
+              objective=CROSS_ENTROPY).graph
     fc = next(op for op in g.ops if of(op).applies_matrix(op) and not is_lookup_input(op.inputs[0]))
     (lookup,) = (t for t in g.tensors.values() if is_lookup_input(t))
     assert use_bound(fc, distinct_inputs(g)) == (lookup.size, vocab * len(set(mask.tolist())) * len(set(shift.tolist())))
@@ -286,9 +289,9 @@ def test_a_positions_concat_sums_its_parts():
     e2 = g.linear(g.input("tokens2", v2), d, "embed2")
     joined = g.concat([e1, e2], (d,), "joined", along="positions")
     out = g.linear(g.norm(joined, "ln"), d, "W")
-    g.loss(out)
-    g.loss(g.concat([e1, e1], (d,), "repeated", along="positions"))
-    g.loss(g.concat([e1, e1b], (d,), "two_maps", along="positions"))
+    g.loss(out, CROSS_ENTROPY)
+    g.loss(g.concat([e1, e1], (d,), "repeated", along="positions"), CROSS_ENTROPY)
+    g.loss(g.concat([e1, e1b], (d,), "two_maps", along="positions"), CROSS_ENTROPY)
     bounds = distinct_inputs(g)
     assert bounds["joined"] == bounds["ln"] == use_bound(out.producer, bounds) == (ONE, 3 + 5)
     assert bounds["repeated"] == (ONE, 3) and bounds["two_maps"] == (ONE, 3 + 3)
@@ -316,8 +319,8 @@ def test_a_constant_takes_one_value():
     zeroed = g.zero(g.input("x", d, encoding="dense"), "zeroed")
     summed = g.add(zeroed, _embedded(g, vocab, d), "summed")
     out = g.linear(zeroed, d, "W")
-    g.loss(out)
-    g.loss(summed)
+    g.loss(out, CROSS_ENTROPY)
+    g.loss(summed, CROSS_ENTROPY)
     bounds = distinct_inputs(g)
     assert bounds["x"] is None and bounds["zeroed"] == use_bound(out.producer, bounds) == (ONE, 1)
     assert bounds["summed"] == (ONE, 3)
@@ -330,7 +333,7 @@ def test_tied_embedding_and_head_sum_their_uses_bounds():
     g = Graph()
     vocab, d = g.dim("vocab", base_size=16, width=1), g.dim("d", base_size=32, width=1)
     head = g.linear(g.norm(_embedded(g, vocab, d), "ln"), vocab, "head", shared="embed")
-    g.loss(head)
+    g.loss(head, CROSS_ENTROPY)
     bounds = distinct_inputs(g)
     uses = [use_bound(op, bounds) for op in g.ops if op.param is not None and op.param.name == "embed"]
     assert uses == [(vocab.size, 16)] * 2
@@ -369,7 +372,8 @@ def test_traced_position_buffers_count_their_rows(sliced):
             return self.fc((self.embed(idx) + pe) * gate)
 
     example = (2, 5 if sliced else length)
-    traced = trace(Net, lambda m: (torch.randint(0, vocab, example),), widths=(8, 16), layouts={"idx": "BT"})
+    traced = trace(Net, lambda m: (torch.randint(0, vocab, example),), widths=(8, 16), layouts={"idx": "BT"},
+                   objective=CROSS_ENTROPY)
     g, model = traced.graph, Net(8).double()
     shifted, gated = (op for op in g.ops if op.kind in ("offset", "scale"))
     rows = {"pe": model.pe.shape[1], "gate": len(torch.unique(model.gate.flatten()))}

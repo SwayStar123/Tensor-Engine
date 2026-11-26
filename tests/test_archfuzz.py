@@ -436,24 +436,38 @@ def test_the_referee_fires_on_a_planted_control_and_not_on_the_null():
     assert planted["kind"] == "miss" and planted["signature"] == "miss:forward:bias:width:+0.5", planted
 
 
-def test_a_later_optimizer_reuses_the_looks_its_init_time_suspects_already_have():
-    """The same init-time suspects on the same seeds are one measurement: measured once, judged per optimizer; a
-    suspect update is measured again."""
+def test_each_optimizer_measures_its_own_looks_though_its_pilot_slopes_equal_anothers(monkeypatch):
+    """A module's optimizers in the fuzzer's order (`run.stages`): equal init-time pilot slopes are no evidence of one
+    measurement (each look runs its optimizer's step and deterministic checks), so every optimizer's suspect is
+    confirmed on its own measurement."""
     calls = []
 
-    def at_init(*args, seeds, first_seed, scale=1):
-        calls.append((seeds, scale))
-        return _checks(0.5, seeds=seeds)
+    def conformance(build, example, traced, derivation, rules, optimizer, *, seeds, **rest):
+        calls.append((optimizer, seeds))
+        error = 0.5 if seeds == gate.PILOT else 0.0        # a pilot suspect the confirmation clears
+        checks = {"width": [Check("forward", "h", 0.0, error, 0.01, seeds)]}
+        return SimpleNamespace(items=checks.items, unobservable=())
+    monkeypatch.setattr(gate, "module_conformance", conformance)
+    monkeypatch.setattr(run, "model", lambda spec: ({"kind": "ok"}, (SimpleNamespace(build=None, example=None,
+                                                                                       ratios={"width": (1, 2)}),
+                                                                      SimpleNamespace(graph=None))))
+    monkeypatch.setattr(run.synth, "from_json", lambda spec_json: spec_json)
+    monkeypatch.setattr(run, "derive_for", lambda graph, optimizer: None)
+    monkeypatch.setattr(run, "parameterize", lambda derivation, optimizer: {})
+    sent = []
+    run.stages(sent.append, "spec", ("adam", "muon"), {})
+    assert [(name, outcome["kind"]) for name, outcome in sent if name in ("adam", "muon")] == [("adam", "pass"),
+                                                                                             ("muon", "pass")]
+    assert calls == [(gate.OPTIMIZERS[name], seeds) for name in ("adam", "muon") for seeds in (gate.PILOT, gate.CONFIRM)]
 
-    def stepped(*args, seeds, first_seed, scale=1):
-        calls.append((seeds, scale))
-        return gate.Look({("width", "delta", "h"): Check("delta", "h", 0.0, 0.5, 0.01, seeds)})
-    looks = []
-    verdicts = [gate.referee(None, None, None, None, None, band=0.25, earlier=looks, look=at_init) for _ in range(2)]
-    assert [v.kind for v in verdicts] == ["miss", "miss"]
-    assert calls == [(gate.PILOT, 1), (gate.CONFIRM, 1), (gate.CONFIRM, gate.SCALE_UP), (gate.PILOT, 1)]
-    gate.referee(None, None, None, None, None, band=0.25, earlier=looks, look=stepped)
-    assert len(calls) == 4 + 3
+
+def test_a_null_unit_records_a_deterministic_miss_as_the_referees_verdict(monkeypatch):
+    """A failed deterministic check is the referee's miss (`run.optimizer_outcome`), recorded, not an abort."""
+    def measure(case, traced, derivation, rules, optimizer, **window):
+        raise gate.DeterministicMiss([("width", "planted finding")])
+    monkeypatch.setattr(gate, "measure", measure)
+    row = null.unit(next(u for u in null.units() if u[1] == "mlp"))
+    assert {kind for kinds in row["kinds"].values() for kind in kinds.values()} == {"miss"}
 
 
 def _identity(spec):

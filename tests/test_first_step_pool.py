@@ -5,6 +5,7 @@ pooled positions, plain, overlapped and with a positional bias, at random and at
 The values and the logits are maps of independent inputs, or (``shared``) maps of one input h = W_in x, whose logit
 map's gradient energy carries the derived factor F (`pool._shared_input`).
 """
+from tensor_engine.objectives import CROSS_ENTROPY
 import functools
 import math
 
@@ -59,7 +60,7 @@ def pool_graph(overlap=False, bias=False, zero_logits=False, shared=False, rando
     values, logits = g.linear(h, wide, "W_v"), g.linear(source, wide, "W_z", zero_init=zero_logits)
     pooled = g.pool(values, logits, g.dim("block"), "pooled", overlap=overlap, out=(d,), bias=bias,
                     zero_init=not random_bias)
-    g.loss(g.linear(pooled, g.dim("classes"), "W_out"))
+    g.loss(g.linear(pooled, g.dim("classes"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -215,7 +216,7 @@ def chain_graph(widths, overlap, logit_scale=0.0):
     if logit_scale:
         logits.producer.attrs["base_factor"] = logit_scale
     pooled = g.pool(values, logits, g.dim("block"), "pooled", overlap=overlap, out=(d,), bias=False)
-    g.loss(g.linear(pooled, g.dim("classes"), "W_out"))
+    g.loss(g.linear(pooled, g.dim("classes"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -420,7 +421,8 @@ def strided_graph():
     """No pool: x -> W_in, every other position kept, read out by W_out: the logits sit at T / 2 positions."""
     g = Graph()
     h = g.linear(g.input("x", g.dim("feats"), encoding=DENSE), g.dim("d", width=1), "W_in")
-    g.loss(g.linear(g.slice(h, h.dims, "strided", position_index=(1, slice(0, None, 2))), g.dim("classes"), "W_out"))
+    g.loss(g.linear(g.slice(h, h.dims, "strided", position_index=(1, slice(0, None, 2))), g.dim("classes"), "W_out"),
+        CROSS_ENTROPY)
     return g
 
 
@@ -451,7 +453,7 @@ def test_shared_pool_refuses_diagonal_but_unequal_output_gradient_variances():
     graph = pool_graph(shared=True, zero_logits=True)
     logits = graph.loss_inputs.pop()
     selected = graph.slice(logits, logits.dims, "strided", position_index=(1, slice(0, None, 2)))
-    graph.loss(selected)    # independent gradients on the kept rows, zero gradients on the dropped rows
+    graph.loss(selected, CROSS_ENTROPY)    # independent gradients on the kept rows, zero gradients on the dropped rows
     with pytest.raises(UnsupportedFirstStepError, match="requires equal per-row output gradient variances"):
         predict(graph, SGD, BASE, {}, BATCH, SEQ)
 
@@ -521,7 +523,7 @@ def test_refusals_name_what_is_missing():
     g = Graph()
     d = g.dim("d")
     h = g.linear(g.input("x", d, encoding=DENSE), d, "W")
-    g.loss(g.linear(g.pool(h, h, g.dim("block"), "pooled", bias=False), g.dim("classes"), "W_out"))
+    g.loss(g.linear(g.pool(h, h, g.dim("block"), "pooled", bias=False), g.dim("classes"), "W_out"), CROSS_ENTROPY)
     with pytest.raises(FirstStepRefused, match="pool reads W and W as independent.*no rule for correlated"):
         predict(g, ADAM, {"d": 8, "block": 2, "classes": 4}, {}, 2, 4)
     with pytest.raises(UnsupportedFirstStepError, match="no complete block"):
@@ -530,7 +532,7 @@ def test_refusals_name_what_is_missing():
     d = g.dim("d", width=1)
     h = g.act(g.linear(g.input("x", g.dim("feats"), encoding=DENSE), d, "W_in"), "tanh", name="h")
     g.loss(g.linear(g.pool(g.linear(h, d, "W_v"), g.linear(h, d, "W_z", zero_init=True), g.dim("block"), "pooled",
-                           bias=False), g.dim("classes"), "W_out"))
+                           bias=False), g.dim("classes"), "W_out"), CROSS_ENTROPY)
     with pytest.raises(UnsupportedFirstStepError, match="h is not a Gaussian map"):
         predict(g, SGD, BASE, {}, BATCH, SEQ)
     g = Graph()                         # one weight on two independent inputs
@@ -538,6 +540,6 @@ def test_refusals_name_what_is_missing():
     h, h2 = (g.linear(g.input(x, feats, encoding=DENSE), d, f"W_{x}", shared=None if x == "x" else "W_x")
              for x in ("x", "x2"))
     g.loss(g.linear(g.pool(g.linear(h, d, "W_v"), g.linear(h2, d, "W_z", zero_init=True), g.dim("block"), "pooled",
-                           bias=False), g.dim("classes"), "W_out"))
+                           bias=False), g.dim("classes"), "W_out"), CROSS_ENTROPY)
     with pytest.raises(UnsupportedFirstStepError, match="through a shared input or weight"):
         predict(g, SGD, BASE, {}, BATCH, SEQ)
