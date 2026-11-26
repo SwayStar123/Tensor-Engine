@@ -346,7 +346,7 @@ def normalise(message, basetemp, root):
     as whole path prefixes (relative suffixes kept), made run-independent; nothing else changes."""
     message = ADDRESS.sub(r"\g<1>0x?>", message)
     for prefix, name in sorted(((basetemp, "<tmp>"), (root, "<root>")), key=lambda pair: -len(pair[0])):
-        message = re.sub(re.escape(prefix) + r"(?![\w.-])", name, message)
+        message = re.sub(r"(?<![\w.\-/\\])" + re.escape(prefix) + r"(?![\w-]|\.\w)", name, message)
     return WORKER_DIR.sub(r"<tmp>\g<1><worker>", message)
 
 
@@ -514,8 +514,10 @@ def rerun_verdicts(ids, records, failed):
             outcome = records[nodeid][0]["outcome"]
             if nodeid not in failed:
                 verdicts[nodeid] = outcome
-            else:     # a failed id needs a real pass
-                verdicts[nodeid] = "passed on rerun (flaky in the shard)" if outcome == "passed" else f"{outcome} on rerun"
+            elif outcome == "passed":     # a failed id needs a real pass
+                verdicts[nodeid] = "passed on rerun (flaky in the shard)"
+            else:
+                verdicts[nodeid] = f"{outcome} on rerun"
     return verdicts
 
 

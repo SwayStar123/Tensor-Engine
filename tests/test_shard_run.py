@@ -120,6 +120,9 @@ def test_messages_keep_bare_hex_values_operands_and_paths_that_only_share_a_pref
     workers = [f"/tmp/shard-1/base/popen-gw{index}/test_x0/f" for index in (0, 3)]
     assert {normalise(path, *rules) for path in workers} == {"<tmp>/<worker>/test_x0/f"}
     assert normalise("/tmp/shard-1/base/popen-gw3x/f", *rules) == "<tmp>/popen-gw3x/f"
+    assert normalise("/mnt/tmp/shard-1/base/f", *rules) == "/mnt/tmp/shard-1/base/f"
+    assert normalise("no '/tmp/shard-1/base'; not in /srv/vm/Tensor-Engine.", *rules) == "no '<tmp>'; not in <root>."
+    assert normalise("/co/base/x and /co/x", "/co/base", "/co") == "<tmp>/x and <root>/x"    # basetemp in the root
 
 
 def failures_of(*cases):
