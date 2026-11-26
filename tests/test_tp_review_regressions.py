@@ -19,6 +19,8 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.frontend import ParameterMap
 from tensor_engine.model_zoo.models import dropout_mlp, prenorm_mlp_stack
 from tensor_engine.errors import LimitRefusal
+from tests import bands
+from tests.test_tp_limit import SEEDS, _rms_ratio_band
 
 
 def _downstream_matrix_input(value):
@@ -454,8 +456,6 @@ def test_fading_dropout_in_eval_mode_is_identity():
 
 def test_fading_per_example_dropout_has_the_rare_event_limit_and_correct_order():
     """Finite masks and the TP correction follow the fading per-example law."""
-    import math
-
     from tensor_engine.torch_model import GraphModel
 
     exponent = -Fraction(1, 4)
@@ -480,8 +480,7 @@ def test_fading_per_example_dropout_has_the_rare_event_limit_and_correct_order()
         rho2 = (0.2 / 0.8) * width ** float(2 * exponent)
         probability = rho2 / (1 + rho2)
         samples = batch * trials
-        error = math.sqrt(probability * (1 - probability) / samples)
-        assert abs(dropped / samples - probability) <= 4 * error
+        assert abs(dropped / samples - probability) <= bands.proportion(samples, probability, tests=3)
         assert kept_values == pytest.approx([1 + rho2] * len(kept_values), rel=2e-6)
 
     limit = LimitModel(graph, derivation, rules, ADAM, base, virtual=16, sample=32)
@@ -581,15 +580,16 @@ def test_depth_tied_stack_finite_width_converges_to_limit():
     inputs = {"x": torch.randn(2, 1, 4, generator=torch.Generator().manual_seed(42), dtype=torch.float64)}
     limits = [LimitModel(graph, d, rules, SGD, base, {"stream": 3},
                          virtual=128, sample=256, base_lr=0.5, seed=s)
-              .train(tokens, targets, 1, inputs=inputs) for s in range(3)]
+              .train(tokens, targets, 1, inputs=inputs) for s in range(SEEDS)]
     finite = [finite_trace(graph, d, rules, SGD, base, {"width": 32}, tokens, targets, 1,
                            base_depth={"stream": 3}, base_lr=0.5, seed=s,
-                           inputs={"x": inputs["x"].float()}) for s in range(3)]
-    for key in [("res", 2), ("act", 2), ("W_out", 0)]:
-        lim = math.sqrt(sum((t.values[1][key] - t.values[0][key]).value_rms(32) ** 2 for t in limits) / 3)
-        fin = math.sqrt(sum(rms(t["values"][1][key] - t["values"][0][key]) ** 2 for t in finite) / 3)
-        # Measured finite/limit ratios: 0.947-1.083 over 8 seed offsets.
-        assert abs(fin / lim - 1) < 0.10, (key, fin, lim)
+                           inputs={"x": inputs["x"].float()}) for s in range(SEEDS)]
+    keys = [("res", 2), ("act", 2), ("W_out", 0)]
+    for key in keys:
+        lim_sq = [(t.values[1][key] - t.values[0][key]).value_rms(32) ** 2 for t in limits]
+        fin_sq = [rms(t["values"][1][key] - t["values"][0][key]) ** 2 for t in finite]
+        lim, fin = math.sqrt(sum(lim_sq) / SEEDS), math.sqrt(sum(fin_sq) / SEEDS)
+        assert abs(fin / lim - 1) < _rms_ratio_band(fin_sq, lim_sq, len(keys)), (key, fin, lim)
 
 
 def test_adam_damping_crossover_beyond_the_float_range_is_recorded_not_raised():

@@ -697,6 +697,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Derived Monte Carlo bands: many hand tolerances were over-confident, some hid engine approximations](findings_log.md#2026-11-25--derived-monte-carlo-bands-many-hand-tolerances-were-over-confident-some-hid-engine-approximations)
 - [eps is checked against the statistic it is added to](findings_log.md#2026-11-24--eps-is-checked-against-the-statistic-it-is-added-to)
 - [A concrete oracle and review refute primitive declarations and asserting defaults](findings_log.md#2026-11-24--a-concrete-oracle-and-review-refute-primitive-declarations-and-asserting-defaults)
 - [Random-architecture fuzzing on master: 14 minimal repros; counts are coverage, not a defect rate](findings_log.md#2026-11-25--random-architecture-fuzzing-on-master-14-minimal-repros-counts-are-coverage-not-a-defect-rate)

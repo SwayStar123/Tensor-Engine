@@ -37,7 +37,7 @@ import torch
 import torch.nn.functional as F
 from scipy import stats
 
-from . import roles
+from . import fixpoint, roles
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION, NORM_EPS_DOMINANCE,
                           SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, GradientScale, Stated)
 from .bounds import LOWER, UPPER, Bound, _merged, bounds, rank_one_lifts
@@ -1635,10 +1635,10 @@ OWN_SUPPRESSION = 8
 
 def reading(d: Derivation, scales: Mapping) -> Derivation:
     """``d``'s rows with ``scales`` in place of its own, its propagation and grown starts re-derived at them, read in its
-    zero set with top-k selections held (as `held_reading`)."""
+    zero set with top-k selections held (as `held_reading`); a stream solve its sweeps repeat is reused."""
     assumptions = replace(d.assumptions, propagation=None, grown_starts=None,
                           held_selection=d.assumptions.held_selection or any(map(reselects, d.graph.ops)))
-    with scoped(zero_set(d)):
+    with scoped(zero_set(d)), fixpoint.memoized():
         return evaluate(d.graph, scales, assumptions, d.evaluated_factors)
 
 

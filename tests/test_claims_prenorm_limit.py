@@ -25,6 +25,7 @@ import pytest
 import torch
 
 from tensor_engine.gaussian_quadrature import normal_nodes
+from tests import bands
 
 from tensor_engine import SGD, Assumptions, Graph, Mono, derive_for, parameterize, torch_ops
 
@@ -483,13 +484,15 @@ def test_limit_moments_at_init_are_the_recursion_and_outputs_converge():
     gamma, eps = 1.2, 0.5
     P = _params(2, 1, 0.5, 0.7, 0.9, 0.5, gamma=gamma, eps=eps)
     lay = P["lay"]
-    _, _, _, m = _limit_m(_spec(P), samples=100000, seed=0)
+    runs = [_limit_m(_spec(P), samples=100000, seed=s)[3] for s in range(8)]     # independent Monte Carlo runs
     qs = _preq(ACT, eps, gamma, 1.0, P["c"], P["L"])
     for l in range(P["L"]):
-        assert abs(m[lay.iM(l, 0)] - qs[l]) < 0.02 * qs[l] + 0.01
+        draws = [m[lay.iM(l, 0)] for m in runs]
+        assert abs(np.mean(draws) - qs[l]) <= bands.mean(draws, tests=P["L"] + 1)
     watch = [lay.iO(t) for t in range(P["T"] + 1)] + [lay.iM(l, t) for t in range(P["T"] + 1) for l in range(P["L"])]
-    lim = np.array([m[b] for b in watch])
-    assert abs(lim[0]) < 0.02                      # f_0 -> 0: v is independent of the stream
+    lim = np.array([runs[0][b] for b in watch])
+    f0 = [m[watch[0]] for m in runs]
+    assert abs(np.mean(f0)) <= bands.mean(f0, tests=P["L"] + 1)     # f_0 -> 0: v is independent of the stream
     errs = []
     for n in (50, 200, 800):
         e = []
