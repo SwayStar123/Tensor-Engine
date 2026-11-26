@@ -4,23 +4,23 @@ executed code reads (`tools/dep_map.py`).
 A module's top-level statements are *units* (an import of several names is one per name; a docstring is one, binding
 `__doc__`). A unit is *binding-only* when running it can do nothing but bind its names or raise: its expressions are
 literals, names, attribute reads, operators, subscripts, displays, comprehensions, lambdas and calls of `PURE`
-callables (their key functions too); its decorators are such calls or names; a class has no keywords, bases outside
-`Index.hooked` and a binding-only body; `if` / `try` hold binding-only units. Comparing two versions of a module
-(`compare`): a name whose binding units (skeletons: function bodies and docstrings left out) differ is changed; in a
-*plain* class (`plain`) only its changed non-dunder, unannotated attributes are (attribute names), else the class's
-name; any difference in the units that are not binding-only, or in the order of the common units, is a change *with
-effects* of the module. An import unit's change also changes what loads and when: an effect unless what it imports
-is the standard library or repository modules binding-only throughout (`changes`).
+callables (their key functions too); its decorators are such calls or names; a class has no keywords, no base in
+`Index.hooked`, and its body's units with effects are its own (`effects_of`). Comparing two versions (`compare`):
+- a name whose binding units (skeletons: function bodies and docstrings left out) differ is changed; a class with an
+  unchanged header compares its body's units as attributes, and a class that is not *plain* (`Index.plain`) changes
+  its name too; a changed dunder or annotated attribute changes the class's name;
+- a difference in the parts with effects, in the order of the common units or in the `__future__` features is a change
+  *with effects* of the module;
+- a change in what the module imports, or in what order, binds the moved submodules on their packages and records
+  the moved modules with effects (`Index.loud`, lazy packages' exports included) for the per-test load-order check.
+A change flows through the top-level code of every module (`flow`): a unit reading a changed name (a class body's own
+names are attributes) changes what it binds, and its module with effects when it is not binding-only.
 
-The change flows through the top-level code of every module (`flow`): a unit reading a changed name (or attribute
-name) changes the names it binds, and its module with effects when it is not binding-only. A changed module in an
-import cycle has effects (the order its units run in depends on the importer).
-
-A test file reads (`reads`) what its executed functions name: global names (module-qualified; `globals()`, `vars()`,
-`dir()`, `locals()`, `eval` and `exec` read all of their module's), attribute names and identifier strings (the
-docstring readers read `__doc__`); `__globals__` reads every module's names, `__dict__` and `getmembers` every
-attribute. A module's and a module-level class body's code (and their generator expressions) runs at import: its reads
-are the flow's. The recorder adds the attributes read from repository modules, classes and instances at run time.
+A test file reads (`reads`) what its executed functions name: global names, module-qualified (`globals()`, `vars()`,
+`dir()`, `locals()`, `eval` and `exec`: all of their module's; an attribute of a name bound to a repository module:
+that module's), attribute names and identifier strings (`getdoc` / `cleandoc` read `__doc__`); `__globals__` reads
+every module's names, `__dict__` every attribute. A module's and a module-level class body's code runs at import: its
+reads are the flow's. The recorder adds the attributes read from repository modules, classes and instances at run time.
 """
 import ast
 import builtins
@@ -46,7 +46,7 @@ PURE_MODULES = ("math.", "operator.", "itertools.", "pytest.mark.")     # every 
 KEYED = frozenset({"builtins.sorted", "builtins.min", "builtins.max"})  # call their `key`
 HOOKS = frozenset({"__init_subclass__", "__set_name__", "__class_getitem__", "__prepare__"})
 WHOLE = frozenset({"globals", "vars", "dir", "locals", "eval", "exec"})     # read all names of their module
-ATTRS_WHOLE = frozenset({"__dict__"})       # reads every attribute (`vars`, `dir`, `getattr`: the recorder's)
+ATTRS_WHOLE = frozenset({"__dict__"})       # reads every attribute (`vars` / `dir` at run time: the recorder's)
 DOC_READERS = frozenset({"__doc__", "getdoc", "cleandoc"})
 DEFS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
@@ -335,7 +335,8 @@ class Index:
             module, found = self.module(rel), set()
             for name in self.loaded(rel):
                 parts = name.split(".")
-                found |= {self.modules[p] for i in range(1, len(parts) + 1) if (p := ".".join(parts[:i])) in self.modules}
+                found |= {self.modules[p] for i in range(1, len(parts) + 1)
+                          if (p := ".".join(parts[:i])) in self.modules}
             self._imports[rel] = found - {rel}
         return self._imports[rel]
 
@@ -366,7 +367,8 @@ class Index:
             if module is not None and rel not in self._scopes:
                 self._scopes[rel] = scopes(module.tree)
             nodes = [] if qualname == "<module>" else self._scopes[rel].get(qualname) if module is not None else None
-            names, attrs = (set(), set()) if nodes is not None else ({f"{'*' if module is None else rel}:*"}, {"__dict__"})
+            names, attrs = (set(), set()) if nodes is not None else (
+                {f"{'*' if module is None else rel}:*"}, {"__dict__"})
             for node in filter(None, nodes or ()):
                 body = node.body if isinstance(node, (*DEFS, ast.ClassDef, ast.Lambda)) else [node]
                 for stmt in body if isinstance(body, list) else [body]:
@@ -379,7 +381,7 @@ class Index:
 
     def loaded(self, rel: str) -> list[str]:
         """The dotted modules a module's top-level code imports, in first-import order; a name a lazy package (a
-        module-level `__getattr__`) does not bind loads its `_EXPORTS` submodule (any of its submodules, without one)."""
+        module-level `__getattr__`) does not bind loads its `_EXPORTS` submodule (without one: any submodule)."""
         module, found = self.module(rel), {}
         for stmt in module.tree.body if module else ():
             for node in evaluated(stmt, class_bodies=True):
@@ -394,7 +396,7 @@ class Index:
 
     def lazy(self, package: str, name: str) -> list[str]:
         """The submodules reading ``name`` from the dotted ``package`` may load through its `__getattr__`."""
-        module = self.module(self.modules.get(package, ""))
+        module = self.module(self.modules[package]) if package in self.modules else None
         if module is None or "__getattr__" not in module.local or name in module.local | set(module.bound):
             return []
         exports = next((ast.literal_eval(stmt.value) for stmt in module.tree.body if isinstance(stmt, ast.Assign)

@@ -39,8 +39,10 @@ audit event (C readers such as mmap or safetensors) and the stats of `os.scandir
 not depend on line numbers of code it does not read as text, nor on a path's times, owner or permissions but the
 executable bit; the checkout is reached by its own path; code outside the repository reads a module's globals only
 through the module object, and a plain class's attributes only through the recorded builtins, by their protocol
-(dunders) or as `__doc__`; module-level operators, attribute reads, hashing and formatting act only on their operands;
-the order of a cycle's modules does not change what a binding-only unit binds; a python child's finalizers after its `atexit` handlers read
+(dunders) or as `__doc__`, which only `__doc__` / `getdoc` / `cleandoc` read; module-level operators, attribute reads
+(but a lazy package's), hashing and formatting act only on their operands; creating a class with bases outside the
+repository runs no code of its own beyond building the class; the order of a cycle's modules does not change what a
+binding-only unit binds; a python child's finalizers after its `atexit` handlers read
 nothing; a file killed at the budget wrote no path another file read.
 """
 import argparse
@@ -50,6 +52,7 @@ import builtins
 import collections
 import concurrent.futures
 import contextlib
+import functools
 import gzip
 import hashlib
 import importlib
@@ -163,7 +166,8 @@ def environment(workers: int) -> str:
     paths = [path for path in sys.path if path and not Path(path).resolve().is_relative_to(ROOT)]
     distributions = sorted({f"{d.metadata['Name']}=={d.version}" for d in importlib.metadata.distributions(path=paths)})
     variables = sorted((k, v) for k, v in os.environ.items() if k == "PYTHONHASHSEED" or k.startswith("TE_"))
-    facts = [FORMAT, sys.version, sys.platform, platform.machine(), platform.processor(), shutil.which("lake") is not None,
+    facts = [FORMAT, sys.version, sys.platform, platform.machine(), platform.processor(),
+             shutil.which("lake") is not None,
              threads(workers), distributions, variables]
     return hashlib.sha256(json.dumps(facts).encode()).hexdigest()
 
@@ -214,7 +218,7 @@ class Recorder:
         self.running = running      # pytest's own reads, probes and listings before its test loop decide collection
         self.tops = {path.stem if path.suffix == ".py" else path.name  # test-select: names only
                      for path in ROOT.iterdir() if path.suffix == ".py" or (path / "__init__.py").exists()}
-        self.order, self.listed = [], 0     # `loaded`; how much of `sys.modules` it has seen
+        self.order, self.listed = [], set()     # `loaded`; the names of `sys.modules` it has seen
         for module in list(sys.modules.values()):     # imported before recording (by this script): their `<module>` ran
             if (file := repository_file(getattr(module, "__file__", None))) not in (None, OWN):
                 self.found["functions"].add(f"{file}:<module>")
@@ -236,9 +240,7 @@ class Recorder:
         import multiprocessing.util
         self.patch(multiprocessing.util, "spawnv_passfds", self.spawning)
         self.owners = {}     # class -> whether the repository defines it or a base
-        self.watched = self.watching()
-        self.patch(bootstrap, "_new_module", lambda original: lambda name: (
-            self.watched(name) if name.partition(".")[0] in self.tops else original(name)))
+        self.watched = self.watching()     # a repository module's class from its code's start (`started`)
         for module in list(sys.modules.values()):
             if repository_file(getattr(module, "__file__", None)) not in (None, OWN):
                 module.__class__ = self.watched
@@ -267,25 +269,29 @@ class Recorder:
         """Whether ``value`` is a class or an instance of one the repository defines (or derives from)."""
         cls = value if isinstance(value, type) else type(value)
         if cls not in self.owners:
-            self.owners[cls] = any(self.file(getattr(sys.modules.get(c.__module__), "__file__", None)) not in (None, OWN)
-                                   for c in cls.__mro__)
+            self.owners[cls] = any(self.file(getattr(sys.modules.get(c.__module__), "__file__", None))
+                                   not in (None, OWN) for c in cls.__mro__)
         return self.owners[cls]
 
     def attribute(self, original):
+        """`getattr` / `hasattr` / `setattr` / `delattr` of a repository class or instance read that attribute (every
+        one: `__dict__`)."""
+        @functools.wraps(original)
         def call(value, name, *args):
             if self.recording and isinstance(name, str) and not isinstance(value, types.ModuleType) and \
                     self.owned(value):
-                self.found["attrs"].add(name)
+                self.found["wholesale" if name == "__dict__" else "attrs"].add("attrs" if name == "__dict__" else name)
             return original(value, name, *args)
         return call
 
     def enumerating(self, original):
         """`vars` / `dir` of a repository class or instance read every attribute; without an argument they read the
-        caller's names (a module's: its `__dict__`, `dep_map_names.WHOLE`)."""
+        caller's names as the originals do (a function's: a copy)."""
+        @functools.wraps(original)
         def call(*args):
             if not args:
                 frame = sys._getframe(1)
-                names = frame.f_locals if frame.f_locals is frame.f_globals else dict(frame.f_locals)
+                names = dict(frame.f_locals) if frame.f_code.co_flags & inspect.CO_OPTIMIZED else frame.f_locals
                 return names if original.__name__ == "vars" else sorted(names)
             if self.recording and not isinstance(args[0], types.ModuleType) and self.owned(args[0]):
                 self.found["wholesale"].add("attrs")
@@ -310,18 +316,21 @@ class Recorder:
         if (file := self.file(code.co_filename)) is not None and file != OWN and self.recording:
             self.found["functions"].add(f"{file}:{code.co_qualname}")
             if code.co_name == "<module>":
+                namespace = sys._getframe(1).f_globals
+                if type(module := sys.modules.get(namespace.get("__name__"))) is types.ModuleType and \
+                        vars(module) is namespace:
+                    module.__class__ = self.watched
                 self.loaded()
         return None if thrown else sys.monitoring.DISABLE      # a throw cannot be disabled
 
     def loaded(self):
-        """Extend the order modules first loaded in (`sys.modules` keeps it): repository files, other top packages."""
-        names = list(sys.modules)
-        for name in names[self.listed:]:
+        """Extend the order modules first loaded in: repository files, other top packages."""
+        for name in sys.modules.keys() - self.listed:
             file = repository_file(getattr(sys.modules.get(name), "__file__", None))
             entry = file if file is not None else name.partition(".")[0]
             if entry != OWN and entry not in self.order:
                 self.order.append(entry)
-        self.listed = len(names)
+            self.listed.add(name)
 
     def touched(self, name, fromlist=()):
         """After an import or `find_spec` of ``name``, also one that raised: a repository module of such a name, added

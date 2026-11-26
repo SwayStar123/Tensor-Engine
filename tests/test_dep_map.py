@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 import tests.merge_train
-from tools import dep_map
+from tools import dep_map, dep_map_names
 from tools.dep_map import MAX_BEHIND, ROOT, map_select, merge, newest, read_map, weighted_parts, written_or_seen
 
 CONFTEST = '''
@@ -492,3 +492,42 @@ def test_parts_weigh_split_files_by_their_per_test_rows(monkeypatch, tmp_path):
     files = ["tests/test_light.py", "tests/test_whole.py", "tests/test_split.py", "tests/test_new.py"]
     assert weighted_parts(files, 2) == [["tests/test_split.py"],
                                         ["tests/test_whole.py", "tests/test_light.py", "tests/test_new.py"]]
+
+
+def delta(old: dict[str, str], new: dict[str, str]) -> dep_map_names.Delta:
+    """What changing the toy tree ``old`` into ``new`` (path -> source) changes, flowed through every module."""
+    trees = [dep_map_names.Index(sorted(tree), tree.__getitem__) for tree in (old, new)]
+    found = dep_map_names.Delta()
+    for path in sorted(p for p in new if p in old and old[p] != new[p]):
+        dep_map_names.changes(*trees, path, found)
+    dep_map_names.flow(trees[1], sorted(new), found)
+    return found
+
+
+LAZY = {"pkg/__init__.py": "_EXPORTS = {'eff': ('B',)}\n\n\ndef __getattr__(name):\n    return name\n",
+        "pkg/eff.py": "import os\n\nos.environ['X'] = '1'\nB = 1\n", "pkg/sub.py": "X = 1\n"}
+
+
+@pytest.mark.parametrize("old, new, expected", [
+    ("class C:\n    y = 1\n    z = y + 1\n", "class C:\n    y = 2\n    z = y + 1\n", ("attrs", {"y", "z"})),
+    ("from pkg.eff import B as register\n\n\nclass C:\n    y = 1\n    x = register(y)\n",
+     "from pkg.eff import B as register\n\n\nclass C:\n    y = 2\n    x = register(y)\n", ("effects", {"m.py"})),
+    ("import torch.nn as nn\n\n\nclass B(nn.Module):\n    forward = 1\n",
+     "import torch.nn as nn\n\n\nclass B(nn.Module):\n    forward = 2\n", ("names", {"m.py:B"})),
+    ("X = 1\n", "import pkg.sub\n\nX = 1\n", ("names", {"pkg/__init__.py:sub", "m.py:pkg"})),
+    ("X = 1\n", "from __future__ import annotations\n\nX = 1\n", ("effects", {"m.py"})),
+    ("from pkg import sub\n", "from pkg import sub, B\n", ("loads", {"m.py": {"pkg/eff.py"}})),
+    ("def f():\n    return 1\n", "def f():\n    return 1\n\n\ndef g():\n    return 2\n", ("names", {"m.py:g"})),
+], ids=["class-body-names-are-attributes", "class-body-effect-reads-a-changed-attribute", "base-outside-the-repository",
+        "submodule-bound-on-its-package", "future-feature", "lazy-export-loads-its-module", "added-function"])
+def test_the_name_rule_changes_what_a_change_reaches(old, new, expected):
+    kind, value = expected
+    found = getattr(delta({**LAZY, "m.py": old}, {**LAZY, "m.py": new}), kind)
+    assert found == value if kind in ("loads", "names") else value <= found, found
+
+
+def test_a_lambda_in_a_default_is_its_enclosing_scope_s_code():
+    source = "K = lambda: 0\nC = 1\n\n\ndef f(cb=lambda: C):\n    return cb()\n"
+    index = dep_map_names.Index(["h.py"], {"h.py": source}.__getitem__)
+    assert "h.py:C" in dep_map_names.reads(["h.py:<lambda>"], index)["globals"]
+    assert "h.py:C" not in dep_map_names.reads(["h.py:f"], index)["globals"]
