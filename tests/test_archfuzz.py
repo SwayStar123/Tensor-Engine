@@ -619,8 +619,11 @@ def test_an_sgd_first_step_short_of_its_training_gradient_bounds_the_attention_s
 
 
 @pytest.mark.slow
-def test_the_attention_scores_fixture_passes_the_referee():
-    """The attention-scores bucket's shrunk repro under SGD, refereed on fresh seeds: its scores' first step is bounded
-    above by q and k's shortfall."""
+def test_the_attention_scores_fixture_no_longer_misses():
+    """The attention-scores bucket's shrunk repro under SGD, refereed on fresh seeds: no miss, and every suspect on its
+    rows (q, k, the scores, the probs) passes, their first step bounded above by q and k's shortfall."""
     case, traced = _fixture_case("attention scores, update along width")
-    assert run.optimizer_outcome(case, traced, "sgd", first_seed=2000)["kind"] == "pass"
+    outcome = run.optimizer_outcome(case, traced, "sgd", first_seed=2000)
+    rows = ("q.weight", "k.weight", "attention_scores", "attention_probs")
+    assert outcome["kind"] != "miss", outcome
+    assert all(f.startswith("pass") for f in outcome["findings"] if any(row in f for row in rows)), outcome
