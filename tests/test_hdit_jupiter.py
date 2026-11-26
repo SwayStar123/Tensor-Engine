@@ -212,7 +212,7 @@ def test_a_run_refuses_another_engine_tree_other_protocols_and_a_changed_protoco
 def fill(out, p, points, train=landscape_train()):
     """Run files of the synthetic landscape (noise-free by default; SP's optimum falls with width) for the points."""
     for point in points:
-        ht.write_atomic(ht.run_path(Path(out), point), json.dumps(train(p, point, "unused", {}, {})))
+        ht.write_atomic(ht.run_path(Path(out), point), json.dumps(train(p, point, "unused", {}, {}, {})))
 
 
 def play(out, p):

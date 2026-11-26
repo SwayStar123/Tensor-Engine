@@ -47,8 +47,7 @@ from torch.nn.utils import parametrize
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
-from tensor_engine.parameterization import factor_branches
-from tensor_engine import ADAM, validate
+from tensor_engine import ADAM, factor_branches, validate
 from experiments.hdit_diffusion import (BASES, TRACE_CHECK, build_hdit, eval_batch, example, hdit_engine,
                                         load_cifar, loss_fn, train_batch)
 from experiments.hf_transfer import code_version, tree_hash, write_atomic

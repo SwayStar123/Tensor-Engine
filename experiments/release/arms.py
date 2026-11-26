@@ -23,6 +23,7 @@ from tensor_engine import (
     TrainingScale,
     Undetermined,
     derive_for,
+    factor_branches,
     parameterize,
     trace,
 )
@@ -30,7 +31,7 @@ from tensor_engine.exponents import ONE
 from tensor_engine.frontend import original_parameter_name
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.parameterization import Status, factor_branches
+from tensor_engine.parameterization import Status
 from tensor_engine.roles import stream_contacts
 from tensor_engine.rules import ParamScales
 from tensor_engine.sde import parameter_exposures

@@ -46,7 +46,8 @@ def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=
     model = build()
     depths = depths or {}
     code = generate(traced, model, rules, {"width": width, **depths}, base_lr, base_eps, factors=factors,
-                    branches=factor_branches(derivation), derivation=derivation, base_weight_decay=base_weight_decay, premises=premises,
+                    branches=derivation and factor_branches(derivation), derivation=derivation,
+                    base_weight_decay=base_weight_decay, premises=premises,
                     numeric_scales=numeric_scales, init_law=init_law, base_betas=(0.9, 0.99), reference=traced.bases)
     law = stated(init_law, traced.graph) + plan_stated(code.init)
     assert code.stated[:len(law)] == law        # then the rules' (`Traced.init_`, below)
@@ -764,7 +765,7 @@ def test_an_envelope_factor_round_trips_through_export_load_and_codegen():
     loaded = load_rules(json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes=traced.bases))))
     assert loaded.factors == d.factors and loaded.rules == rules and loaded.premises == coefficient_premises(d)
     common = dict(factors=loaded.factors, premises=loaded.premises, numeric_scales=d.numeric_scales,
-                  base_betas=(0.9, 0.99), reference=traced.bases, derivation=d)
+                  base_betas=(0.9, 0.99), reference=traced.bases, branches=factor_branches(d), derivation=d)
     code = generate(traced, _Grams(64, 64), loaded.rules, {"a": 64, "b": 64}, 1e-3, 1e-8, **common)
     assert code.multipliers == code.load()["MULTIPLIERS"] == {"mix": 64 / 16}
     with pytest.raises(OpenBranchConstants, match=r"mix = min\(a, b\)"):

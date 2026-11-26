@@ -45,8 +45,7 @@ from experiments import verdicts
 from experiments.reporting import quadratic_vertex
 from experiments.tinystories import path as default_shard
 from experiments.tinystories import splits, windows
-from tensor_engine.parameterization import factor_branches
-from tensor_engine import ADAM, Undetermined, derive_for, format_table, parameterize, trace
+from tensor_engine import ADAM, Undetermined, derive_for, factor_branches, format_table, parameterize, trace
 
 MODELS = ("llama", "vit")
 ARMS = {"W": ("sp", "mup", "engine"), "L": ("sp", "engine")}

@@ -604,6 +604,7 @@ def real_derivation(toy, toy_trace, monkeypatch):
 
     monkeypatch.setattr(hd, "trace_hdit", traced_at)
     monkeypatch.setattr(hd, "derive_for", lambda graph, optimizer: derivation)
+    monkeypatch.setattr(ht, "factor_branches", lambda d: dict.fromkeys(d.factors, ()))  # the stand-in records none
     return derivation
 
 

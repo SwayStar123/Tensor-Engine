@@ -140,8 +140,8 @@ PLANTS = {
     "tensor_engine.parameterization:require_branch": guards(
         lambda width: require_branch(_ended(), {"width": width}, STEP_FIELDS), (64,), [(128,)], raises=DerivationError),
     "tensor_engine.parameterization:require_factor_branch": guards(
-        lambda width: require_factor_branch(factor_branches(_free()), ["free"], {"width": width}), (2,), [(100,)],
-        raises=DerivationError),
+        lambda names, width: require_factor_branch(factor_branches(_free()), names, {"width": width}), (("free",), 2),
+        {(("free",), 100): DerivationError, (("ghost",), 2): ValueError}),
     "tensor_engine.validate:floor_branch": Plant(lambda: _branch(1e3), _branch),
     "tensor_engine.validate:upstream_floor_rows": Plant(lambda: _upstream(1e-5), lambda: _upstream(1.0)),
     "tensor_engine.validate:_row_margins": (Plant(lambda: _branch(1e3), _branch),

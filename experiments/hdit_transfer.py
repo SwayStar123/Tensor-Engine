@@ -38,8 +38,7 @@ from experiments.hf_transfer import (BETAS, COLORS, EPS, LOG2_STEP, MARKERS, SEE
                                      ordinary_groups, paired_design, paired_line, plan, read_protocol, seed1_grid,
                                      seed_shift_line, seed_shifts, spawn_pool, transfer_indices, transfer_table,
                                      tree_hash, tuned_row, verdict_text, width_role, write_atomic)
-from tensor_engine import DerivationError, format_table
-from tensor_engine.parameterization import factor_branches
+from tensor_engine import DerivationError, factor_branches, format_table
 
 AXES = tuple(BASES)                         # a condition is the tuple of these four values, in this order
 WIDTH_AXES = (0, 1)                         # indices of the width axes in a condition

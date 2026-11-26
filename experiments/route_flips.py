@@ -38,8 +38,7 @@ import torch.nn.functional as F
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 from experiments._context import default_dtype
-from tensor_engine.parameterization import factor_branches
-from tensor_engine import ADAM, EngineOptimizer, Mono, derive_for, parameterize, trace
+from tensor_engine import ADAM, EngineOptimizer, Mono, derive_for, factor_branches, parameterize, trace
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.onset import invariant_params
 from tensor_engine.primitives.grouped import grouped_linear
