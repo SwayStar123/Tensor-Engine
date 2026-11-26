@@ -21,7 +21,7 @@ from tensor_engine.claims.attainment import InitStructure, Symbolic, concrete, f
 from tensor_engine.claims.coefficient_certificates import C, Q, theta
 from tensor_engine.claims.shift_exp import _difference
 from tensor_engine.errors import DerivationError, FrontendError, LimitRefusal
-from tensor_engine.frontend import Axis, _Builder, trace
+from tensor_engine.frontend import Axis, Value, _Builder, trace
 from tensor_engine.graph import Graph
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo import models as M
@@ -354,6 +354,7 @@ PADDED = _net(lambda m, x: F.pad(x, (1, 1)), layout="BFT")
 ROLLED = _net(lambda m, x: torch.roll(x, 1, 1))
 LINEAR = _net(lambda m, x: m.fc(x), lambda w: {"fc": nn.Linear(w, w)})
 CUMSUM = _net(lambda m, x: torch.cumsum(x, 1))
+SHIFTED = _ids(lambda m, x: m.emb(F.pad(x, (1, 0))[:, :-1]))
 
 
 def _corrupt(method: str, change, case):
@@ -544,7 +545,8 @@ FRONTEND = {
         _net(lambda m, x: F.pad(x, (1, 1), value=_by_width(0.0, 1.0)(m.width)), layout="BFT"),
         _net(lambda m, x: F.pad(x, (1, 1), mode="reflect"), layout="BFT"),
         _net(lambda m, x: F.pad(x, x.shape[1:2] * 2), layout="BFT"),
-        _net(lambda m, x: F.pad(x, _by_width((1, 1), (2, 2))(m.width)), layout="BFT")]),
+        _net(lambda m, x: F.pad(x, _by_width((1, 1), (2, 2))(m.width)), layout="BFT"),
+        _ids(lambda m, x: m.emb(F.pad(x, (x.shape[1] // 2, 0))[:, :x.shape[1]]))]),
     "feature_pad": (_net(lambda m, x: F.pad(x, (0, m.width))), [
         _net(lambda m, x: F.pad(x, (0, m.width), value=1.0)),
         _net(lambda m, x: F.pad(x, (0, m.width, 1, 1))),
@@ -584,7 +586,20 @@ FRONTEND = {
     "positional_operands": (_net(lambda m, x: torch.add(x, x)), [_net(lambda m, x: torch.add(x, other=x))]),
     "combination": (_net(lambda m, x: torch.add(x, x, alpha=2.0)), [
         _net(lambda m, x: torch.add(x, x, alpha=_by_width(1.0, 2.0)(m.width))),
-        _ids(lambda m, x: m.emb(torch.sub(x, x)))]),
+        _net(lambda m, x: x + m.emb(torch.rsub(torch.arange(x.shape[1]), 8, alpha=2))[None],
+             lambda w: {"emb": nn.Embedding(10, w)})]),
+    "window_ids": (_ids(lambda m, x: m.emb((x * 7 + F.pad(x, (1, 0))[:, :-1] * 3) % 10)), [
+        _ids(lambda m, x: m.emb((x + torch.arange(x.shape[1])) % 10)),
+        _ids(lambda m, x: m.emb((x + torch.ones(3, 1, 1, dtype=torch.long)) % 10)),
+        _ids(lambda m, x: m.emb(x + torch.arange(8)[x])),
+        _ids(lambda m, x: m.emb((x + torch.arange(5)[None]) % 10))]),
+    "shift_ids": (SHIFTED, [_ids(lambda m, x: m.emb(F.pad(x, (1, 0), value=1.5)[:, :-1])),
+                            _ids(lambda m, x: m.emb(F.pad(x, (0, 0, 1, 0))[:-1]))]),
+    "slice_ids": (SHIFTED, [
+        _ids(lambda m, x: m.emb(F.pad(x, (1, 0))[:, :_by_width(-1, -2)(m.width)])),
+        _ids(lambda m, x: m.emb(F.pad(x, (1, 0))[:1, :-1])),
+        _ids(lambda m, x: m.emb(F.pad(x, (1, 0))[:, -5:]))]),
+    "window_lookup": (SHIFTED, [_ids(lambda m, x: m.emb(F.pad(x, (1, 0))))]),
     "addition": (_net(lambda m, x: x + x), [_net(lambda m, x: x + x.mean(-1, keepdim=True))]),
     "materialize_virtual_broadcast": (_net(lambda m, x: x + x), [
         _net(lambda m, x: x.transpose(0, 1) + x.mean(1))]),
@@ -634,6 +649,12 @@ FRONTEND = {
     "count": (GROUP_NORM, [_net(lambda m, x: x + F.normalize(m.emb(torch.arange(m.width)[None].expand(
         x.shape[0], -1)), dim=1).mean(1, keepdim=True), lambda w: {"emb": nn.Embedding(64, w)})]),
 }
+
+PLANTS["tensor_engine.frontend:_Builder.position_axis_of"] = tuple(
+    Plant(lambda axes=axes: _Builder.position_axis_of(SimpleNamespace(name="ids"), Value(None, axes, "ids")),
+          lambda: _Builder.position_axis_of(SimpleNamespace(name="ids"), Value(None, [Axis("batch"), Axis("pos")],
+                                                                              "ids")), raises=FrontendError)
+    for axes in ([Axis("batch")], [Axis("pos"), Axis("pos")]))
 
 PLANTS |= {f"tensor_engine.frontend:_Builder.{method}": tuple(Plant(fault, clean, raises=FrontendError)
                                                              for fault in faults)

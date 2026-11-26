@@ -6,8 +6,8 @@ model stay fixed: head dims, the indexer's heads, block size and token budget, n
 * the 3 : 1 hybrid: a block is 3 Gated DeltaNet layers and 1 attention layer, each followed by a MoE (report Fig. 1);
 * Gated DeltaNet (report Eqs. 6-11): per-head q / k / v projections (Muon splits the GDN input projection per head,
   report Section 3.1), 3 value heads per key head, short causal convolutions + SiLU, L2-normalised q / k,
-  beta = sigmoid(W_b x), a decay per value head, the delta rule, a head-wise RMSNorm (gain initialised to 1) times a
-  sigmoid output gate, the output projection;
+  beta = sigmoid(W_b x), the decay exp(-e^A softplus(W_a x + b)) per value head (A = log U(0.01, 16), b = 1), the
+  delta rule, a head-wise RMSNorm (gain initialised to 1) times a sigmoid output gate, the output projection;
 * attention (HF `Qwen4ExpTextAttention`): per-head queries with their sigmoid output gate, GQA keys and values,
   zero-centred per-head q / k RMSNorm, partial RoPE (a quarter of the head); ``qsa=False`` dense, as in pre-training;
   ``qsa=True`` adds QSA (report Eqs. 12-16): an indexer (an MQA of fixed heads and one key head, zero-centred RMSNorm,
@@ -21,18 +21,16 @@ model stay fixed: head dims, the indexer's heads, block size and token budget, n
   branches as the sublayer's input (no pre-norm), a write 2 sigmoid(W_w vec R / n_r) per branch; a final read without
   a write before the head (no final norm).
 
-Stand-ins, each for a frontend refusal (docs/todo.md P0.10.3): `bounded_decay(W_a x + b)` (b = -4, as
-`experiments.models.llama`) for GDN's exp(-e^A softplus(W_a x + b)) (A dropped, b = 1 in HF); the window's keys may repeat
-selected ones (QSA attends to each once), and a block is selectable once the next begins (QSA: once complete). Head
-counts grow with width at fixed head dims (KV heads half the query heads); inits are the engine's to derive, not HF's
-N(0, 0.02). The q / k / v projections the source fuses but splits per head before Muon (report Section 3.1) are
-per-head stacks, the structure the engine reads that split from (`param_geometry`); GR's W_u, the output gates and
-the indexer's key are plain linears as in the source. The n-gram embedding (HF `Qwen4ExpTextNGramEmbedding` /
-`PLELayer`, report Section 2.3.1): bigram and trigram heads hashing the EOS-padded shifted ids into one table, the key /
-value projections and the sigmoid gate, applied to the branches before the first block (HF: before layer 2; the blocks
-are the depth stack); stand-ins: no reset of the shift at each EOS (data-dependent), the gate without its signed square
-root (clamp_min is refused), no dilated conv of the gated value (zero init: exact at init; its layout is refused).
-Left out: MTP (not in the released code), vision.
+Stand-ins: the window's keys may repeat selected ones (QSA attends to each once), and a block is selectable once the
+next begins (QSA: once complete). Head counts grow with width at fixed head dims (KV heads half the query heads); inits
+are the engine's to derive, not HF's N(0, 0.02). The q / k / v projections the source fuses but splits per head before
+Muon (report Section 3.1) are per-head stacks, the structure the engine reads that split from (`param_geometry`); GR's
+W_u, the output gates and the indexer's key are plain linears as in the source. The n-gram embedding (HF
+`Qwen4ExpTextNGramEmbedding` / `PLELayer`, report Section 2.3.1): bigram and trigram heads hashing the EOS-padded
+shifted ids into one table, the key / value projections and the sigmoid gate, applied to the branches before the first
+block (HF: before layer 2; the blocks are the depth stack); stand-ins: no reset of the shift at each EOS
+(data-dependent), the gate without its signed square root (clamp_min is refused), no dilated conv of the gated value
+(zero init: exact at init; its layout is refused). Left out: MTP (not in the released code), vision.
 """
 from __future__ import annotations
 
@@ -40,8 +38,6 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from experiments.models.llama import DECAY_BIAS
-from tensor_engine.activations import bounded_decay
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.keymask import keymask, objective
 from tensor_engine.primitives.pool import pool
@@ -93,7 +89,8 @@ class GatedDeltaNet(nn.Module):
         self.q_conv, self.k_conv = (nn.Parameter(torch.randn(hk, LINEAR_DIM, KERNEL) / KERNEL ** 0.5) for _ in range(2))
         self.v_conv = nn.Parameter(torch.randn(hv, LINEAR_DIM, KERNEL) / KERNEL ** 0.5)
         self.b_proj, self.a_proj = nn.Linear(d, hv, bias=False), nn.Linear(d, hv, bias=False)
-        self.decay_bias = nn.Parameter(torch.full((hv,), DECAY_BIAS))
+        self.A_log = nn.Parameter(torch.empty(hv).uniform_(0.01, 16).log())     # A = log U(0.01, 16) per head [hf:488]
+        self.decay_bias = nn.Parameter(torch.ones(hv))                          # b = 1 [hf:1331]
         self.wz = nn.Linear(d, hv * LINEAR_DIM, bias=False)
         self.norm = nn.Parameter(torch.ones(LINEAR_DIM))
         self.o_proj = nn.Linear(hv * LINEAR_DIM, d, bias=False)
@@ -105,7 +102,7 @@ class GatedDeltaNet(nn.Module):
         v = F.silu(short_conv(grouped_linear(x, self.wv), self.v_conv))
         q, k = q.repeat_interleave(V_PER_K, dim=2), k.repeat_interleave(V_PER_K, dim=2)
         beta = torch.sigmoid(self.b_proj(x))
-        decay = bounded_decay(self.a_proj(x) + self.decay_bias)        # stands in for exp(-e^A softplus(.))
+        decay = torch.exp(-torch.exp(self.A_log) * F.softplus(self.a_proj(x) + self.decay_bias))
         y = F.rms_norm(delta_rule(q, k, v, decay, beta), (LINEAR_DIM,)) * self.norm
         gate = torch.sigmoid(self.wz(x).view(B, T, self.v_heads, LINEAR_DIM))
         return self.o_proj((gate * y).reshape(B, T, self.v_heads * LINEAR_DIM))

@@ -1,18 +1,17 @@
-"""Qwen3.8-Flash-Next (docs/papers/qwen38_flash_next.md): the refusals behind the replica's stand-ins and the released
-HF model's, and the dense replica (`experiments/models/qwen.py`) traced along width, depth and experts, derived under
-Adam and the source's Muon / AdamW split rendered structurally, with its depth law."""
+"""Qwen3.8-Flash-Next (docs/papers/qwen38_flash_next.md): the released HF model's refusal, the replica's general
+primitives (QSA's grouped top-k, GDN's derived decay bound, the n-gram embedding's window ids), and the dense replica
+(`experiments/models/qwen.py`) traced along width, depth and experts, derived under Adam and the source's Muon /
+AdamW split rendered structurally, with its depth law."""
 import pytest
 import torch
-import torch.nn as nn
-import torch.nn.functional as F
 
-from experiments.models.qwen import BLOCK, BRANCHES, BUDGET, NGRAM, NGRAM_HEADS, GatedResidual, QwenFlashNext
+from experiments.models.qwen import BLOCK, BUDGET, NGRAM, NGRAM_HEADS, QwenFlashNext
 from tensor_engine import ADAM, derive_for, parameterize
-from tensor_engine.activations import bounded_decay
 from tensor_engine.assumptions import WINDOW_IDS
 from tensor_engine.depth_law import OP_FACTOR, depth_factors
 from tensor_engine.geometry import BLOCK_UNIT_RMS
 from tensor_engine.param_geometry import param_geometry
+from tensor_engine.primitives.act import capped, nonpositive_read
 from tensor_engine.parameterization import PRODUCT_COEFFICIENTS
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import trace
@@ -24,42 +23,6 @@ AXES = {"width": (64, 128), "depth": (1, 2), "experts": (4, 8)}
 # the released indexer loops over queries in Python and branches on each query's count of complete blocks
 HF_INDEXER = ("Caused by: if num_complete_blocks > 0:  # transformers/models/qwen4_exp/modeling_qwen4_exp.py:727 in "
               "forward")
-
-
-class _Probe(nn.Module):
-    """One stand-in's site: embedding -> 4 branches -> GR read -> ``part`` -> head; ``faithful`` the released form."""
-
-    def __init__(self, width: int, part: str, faithful: bool):
-        super().__init__()
-        self.part, self.faithful, self.heads = part, faithful, width // 16
-        self.embed, self.read = nn.Embedding(256, width), GatedResidual(width, write=False)
-        self.proj = nn.Linear(width, width, bias=False)
-        self.A_log = nn.Parameter(torch.empty(self.heads).uniform_(0.01, 16).log())
-        self.bias = nn.Parameter(torch.ones(self.heads))
-        self.head = nn.Linear(width, 256, bias=False)
-
-    def forward(self, idx):
-        x = self.read(self.embed(idx).unsqueeze(2).expand(-1, -1, BRANCHES, -1))
-        if self.part == "decay":            # GDN's exp(-e^A softplus(W_a x + b)) against `bounded_decay`
-            a = self.proj(x)[..., :self.heads] + self.bias
-            decay = torch.exp(-torch.exp(self.A_log) * F.softplus(a)) if self.faithful else bounded_decay(a)
-            x = x * decay.mean(-1, keepdim=True)
-        return self.head(x)
-
-
-@pytest.mark.parametrize("part, refusal", [
-    ("decay", "requires a fixed O(1) initial constant"),
-])
-def test_each_stand_in_replaces_a_refused_form(part, refusal):
-    """The released form refuses with its reason; the replica's stand-in traces."""
-    def probe(faithful):
-        torch.manual_seed(0)
-        return trace(lambda width: _Probe(width, part, faithful), lambda m: (torch.randint(0, 256, (2, 16)),),
-                     (64, 128), {"idx": "BT"})
-    with pytest.raises(FrontendError) as error:
-        probe(True)
-    assert refusal in str(error.value)
-    assert probe(False).graph.params
 
 
 def _trace(**options):
@@ -98,6 +61,22 @@ def _traced():
     return _trace(gdn_layers=1)
 
 
+def test_gdn_decay_is_bounded_by_its_composition():
+    """GDN's exp(-e^A softplus(W_a x + b)) in its released form: -e^A softplus(.) is nonpositive at every step, so exp
+    reads a nonpositive input (`assumptions.nonpositive_input`) and is capped in (0, 1] (no `bounded_decay`)."""
+    (decay,) = [op.inputs[op.attrs["slots"].index("decay")].producer for op in _traced().graph.ops
+                if op.kind == "delta_rule"]
+    assert decay.attrs["fn"] == "exp" and nonpositive_read(decay) and capped(decay.output)
+
+
+def _uncertified_horizons(graph) -> list[str]:
+    """findings 2026-11-26: the decay reaches 1 as softplus's input falls (in float32 exactly), so no rule establishes a
+    contraction gap and each delta rule's Theta(1) horizon stays uncertified (`DeltaRule._decay_issues`)."""
+    return [f"{op.output.name}: delta_rule reads a fixed memory 1 next to a decay gate whose primitive rule "
+            "establishes no contraction gap: the Theta(1) decay horizon (`EFFECTIVE_MEMORY`) is not certified"
+            for op in graph.ops if op.kind == "delta_rule"]
+
+
 OPTIMIZERS = {"adam": ADAM, "block_unit_rms": BLOCK_UNIT_RMS}
 
 
@@ -121,15 +100,17 @@ def test_ngram_replica_reads_its_hashed_ids_as_window_ids_and_stops_at_its_heads
 @pytest.mark.slow
 def test_qsa_replica_derives_with_its_selection_a_grouped_topk():
     """QSA's top K / r blocks expanded to their tokens trace as one grouped top-k keymask over the indexer's block
-    scores; the replica derives every parameter, its issues each router's held init as the dense form's."""
+    scores; the replica derives every parameter, its issues and unresolved as the dense form's."""
     traced = _trace(qsa=True, gdn_layers=1)
     (grouped,) = [op for op in traced.graph.ops if op.kind == "keymask" and op.attrs["mode"] == "topk"]
     assert (grouped.attrs["count"], grouped.attrs["block"].base_size) == (BUDGET // BLOCK, BLOCK)
     assert grouped.inputs[1].producer.attrs["mode"] == "blocks"           # selected among complete earlier blocks
     derivation = derive_for(traced.graph, ADAM)
-    assert set(parameterize(derivation, ADAM)) == set(traced.graph.params) and not derivation.unresolved
+    assert set(parameterize(derivation, ADAM)) == set(traced.graph.params)
+    assert derivation.unresolved == _uncertified_horizons(traced.graph)
     routers = sorted(p for p in traced.graph.params if p.endswith("router.weight"))
-    assert derivation.issues == [Issue(HELD_INIT_ISSUE, router) for router in routers]
+    held = [Issue(HELD_INIT_ISSUE, router) for router in routers]
+    assert derivation.issues == _uncertified_horizons(traced.graph) + held
 
 
 @pytest.mark.slow
@@ -146,13 +127,14 @@ def test_released_model_refuses_at_the_qsa_indexer():
 @pytest.mark.parametrize("name", ["adam", "block_unit_rms"])
 def test_dense_replica_derives_every_parameter(name):
     """Rules for every parameter; the issues are exactly each router's crossed init held (the MoE replicas' known
-    issue) and nothing is unresolved."""
+    issue) and the unresolved are exactly the GDN decay horizons (`_uncertified_horizons`)."""
     traced, derivation = _traced(), _derived(name)
     assert set(parameterize(derivation, OPTIMIZERS[name])) == set(traced.graph.params)
-    assert not derivation.unresolved
+    assert derivation.unresolved == _uncertified_horizons(traced.graph)
     routers = sorted(p for p in traced.graph.params if p.endswith("router.weight"))
     assert len(routers) == sum(op.kind == "route" for op in traced.graph.ops) > 0
-    assert derivation.issues == [Issue(HELD_INIT_ISSUE, router) for router in routers]
+    held = [Issue(HELD_INIT_ISSUE, router) for router in routers]
+    assert derivation.issues == _uncertified_horizons(traced.graph) + held
 
 
 @pytest.mark.slow

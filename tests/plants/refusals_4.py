@@ -442,6 +442,7 @@ ATTENTION = {
         for a, raises in (({"mode": "planted"}, ValueError),
                           ({"mode": "window", "count": 2, "selector": "planted"}, ValueError),
                           ({"mode": "topk", "count": 1, "selector": _stray()}, ValueError),
+                          ({"mode": "window", "count": 2, "block": Graph().dim("planted")}, ValueError),
                           ({"mode": "blocks"}, ValueError), ({"mode": "window"}, ValueError),
                           ({"mode": "window", "count": 2, "keys": mono_max([Mono.of(width=1), Mono.of(seq=1)])},
                            DerivationError))),

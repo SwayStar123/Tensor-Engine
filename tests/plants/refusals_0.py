@@ -385,12 +385,6 @@ def _mapped(f, fill=1.0):
     return _block(lambda self, y: y * f(self.gain), _gain(lambda width: fill))
 
 
-def _random_gain(f):
-    def make(self, width):
-        self.gain = nn.Parameter(torch.randn(width))
-    return _block(lambda self, y: y * f(self.gain), make)
-
-
 def _cast_dependent(w):
     """A copy of its parameter at its own dtype, one entry of it at another."""
     return w * 1.0 if w.dtype == torch.float32 else w[:1] * 1.0
@@ -605,25 +599,33 @@ PERMUTATIONS = (("permute", (), {"dims": 3}), ("permute", (0, 0)), ("movedim", (
 
 
 class _Exponentiated(nn.Module):
-    def __init__(self):
+    def __init__(self, entries: int):
         super().__init__()
-        self.gain = nn.Parameter(torch.ones(3))
+        self.gain = nn.Parameter(torch.ones(entries))
 
     def forward(self, x):
         return x * self.gain.exp()
 
 
 @functools.cache
-def _exponentiated():
-    """The traced `_Exponentiated`, its record, and its nodes by name."""
-    gm = frontend._symbolic_trace(_Exponentiated())
-    return gm, _record(gm, (torch.ones(3),)), {node.name: node for node in gm.graph.nodes}
+def _exponentiated(entries: int = 3):
+    """The traced `_Exponentiated` of ``entries`` gain entries, its record, and its nodes by name."""
+    gm = frontend._symbolic_trace(_Exponentiated(entries))
+    return gm, _record(gm, (torch.ones(entries),)), {node.name: node for node in gm.graph.nodes}
 
 
 def _reapplied(name: str, replacement):
     gm, record, nodes = _exponentiated()
     return _apply_parameter_operation(nodes[name], record, nodes["gain"], dict(gm.named_modules()), replacement,
                                       "gain")
+
+
+def _entryless():
+    """`_parameter_operation` on the exponential of a gain with no entries (no traced model has one), a view of a
+    nonempty storage so that the output does not share the source's."""
+    gm, record, nodes = _exponentiated(0)
+    return frontend._parameter_operation(nodes["exp"], record, nodes["gain"], torch.ones(1)[:0], record["exp"],
+                                         dict(gm.named_modules()), "gain")
 
 
 def _recorded(features: int):
@@ -973,7 +975,7 @@ PLANTS = {
                         example=lambda m: (torch.randn(4, 5, m.proj.in_features),)),
          lambda: _sliced(lambda width: width // 3), lambda: _sliced(lambda width: 8)), _block),
     "tensor_engine.frontend:_parameter_operation": _faults(
-        (*(lambda f=f, fill=fill: _mapped(f, fill) for f, fill in MAPPED.values()), lambda: _random_gain(torch.exp),
+        (*(lambda f=f, fill=fill: _mapped(f, fill) for f, fill in MAPPED.values()), _entryless,
          lambda: _block(lambda self, y: y * (self.gain * self.ramp), _ramped),
          lambda: _block(lambda self, y: y * _cast_dependent(self.gain), _gain()),
          lambda: _block(lambda self, y: y * _value_dependent(self.gain), _gain())), lambda: _mapped(lambda w: w * 2)),
