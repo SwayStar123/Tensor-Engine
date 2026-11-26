@@ -2155,8 +2155,12 @@ def first_scales(d: Derivation, name: str, optimizer: Optimizer, alpha, gradient
                  gain: Mono) -> Mapping | Undetermined:
     """``d.scales`` with ``name``'s update at its first step's (`first_update`), moved by the action ``gain`` its
     first step's rank adds (`_first_gain`): what its own change reads there. Undetermined where it takes no step at
-    step 1 (`first_updates`: its first gradient comes after another's first step)."""
-    if first_step_reading(d, optimizer)[0][name].mu is None:
+    step 1 (`first_updates`: its first gradient comes after another's first step) or that step does not evaluate."""
+    try:
+        first = first_step_reading(d, optimizer)[0][name].mu
+    except UNSOLVED as error:
+        return Undetermined(f"its first step does not evaluate: {type(error).__name__}: {error}")
+    if first is None:
         return Undetermined(f"{name} has no update at step 1 (`onset`), so no first-step own change")
     u = first_update(d, name, optimizer, alpha, gradient)
     if isinstance(u, Undetermined):
