@@ -564,10 +564,10 @@ class Primitive:
         count none of them is has an unknown base value."""
         return ()
 
-    def centred_params(self, op: Op, graph) -> tuple[str, ...]:
-        """The parameters whose gradient this op centres over each group its output position reads, so that at init its
-        mean over those positions is zero (claims.SUM_OF_MEAN_PLUS_NOISE with m = 0): noise over B x the output's
-        count (`solve.labelled_eps_readings`)."""
+    def grouped_gradients(self, op: Op, graph) -> tuple[tuple[str, bool], ...]:
+        """The parameters whose gradient this op sums over each group its output position reads, each with whether that
+        sum's mean over the groups is zero at init (claims.SUM_OF_MEAN_PLUS_NOISE with m = 0: noise over B x the
+        output's count); else that mean is open (`solve.labelled_eps_readings`)."""
         return ()
 
     def layer_spread(self, op: Op, block: tuple[Op, ...], graph) -> tuple[Mono, Stated] | None:

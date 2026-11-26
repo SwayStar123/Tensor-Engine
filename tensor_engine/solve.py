@@ -3190,10 +3190,13 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
         return None
     slices = parts.slices_of(d.graph)
     counts = position_counts(d.graph)
-    # a gradient an op centres over the groups its outputs read: mean zero at init, its noise over B x the op's own
-    # output count (claims.SUM_OF_MEAN_PLUS_NOISE with m = 0; a second pool's T / (r1 r2))
-    centred = [(name, count.scale) for op in d.graph.ops for name in primitives.of(op).centred_params(op, d.graph)
-               if (count := absolute(counts.get(op.output.name))) is not None and count.source is None]
+    # a gradient an op sums over the groups its outputs read: mean zero at init (centred) or open, over B x the op's
+    # own output count (claims.SUM_OF_MEAN_PLUS_NOISE; a second pool's T / (r1 r2))
+    from .provenance import scoped, zero_set     # cycle: provenance imports solve
+    with scoped(zero_set(d)):
+        grouped = [(name, centred, count.scale) for op in d.graph.ops
+                   for name, centred in primitives.of(op).grouped_gradients(op, d.graph)
+                   if (count := absolute(counts.get(op.output.name))) is not None and count.source is None]
     from .roles import blocks       # (roles imports the primitives, as this module does)
     layered = [(op, spread) for block in blocks(d.graph).values() for op in block.ops if op.param is not None
                if (spread := primitives.of(op).layer_spread(op, tuple(block.ops), d.graph)) is not None]
@@ -3224,11 +3227,13 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
         # what the step executes: one use's reading s is the mean's coherent part (`rules.param_activation`); the mean of
         # K terms is max(m, s K^-1/2) (claims.SUM_OF_MEAN_PLUS_NOISE). Where an op centres it (m = 0) the noise is
         # derived: s over sqrt(B x its count); where a use's count shrinks along an axis and m is not derived, the
-        # executed gradient rests on that open mean, so no step reading is the step's (`EpsReading.open_mean`)
-        noise = [scale * Fraction(-1, 2) for centred_name, scale in centred if centred_name == name]
-        uses = [count for op in d.graph.ops if op.param is not None and op.param.name == name
-                if (count := absolute(counts.get(op.output.name))) is not None]
-        shrinking = [count.scale for count in uses if count.source is None and not ONE.le(count.scale)]
+        # executed gradient rests on that open mean, so no step reading is the step's (`EpsReading.open_mean`); so too
+        # where an op sums it over groups and its mean over them is open
+        noise = [scale * Fraction(-1, 2) for summed, centred, scale in grouped if summed == name and centred]
+        uses = [count.scale for op in d.graph.ops if op.param is not None and op.param.name == name
+                if (count := absolute(counts.get(op.output.name))) is not None and count.source is None]
+        shrinking = [scale for scale in [scale for summed, centred, scale in grouped if summed == name and not centred]
+                     + uses if not ONE.le(scale)]
         open_mean = shrinking[0] if shrinking and not noise else None
         readings = [reading if reading.gradient is None else
                     reading._replace(gradient=mono_max([reading.gradient] + [reading.gradient + n for n in noise]),

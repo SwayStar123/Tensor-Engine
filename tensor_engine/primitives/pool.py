@@ -160,9 +160,16 @@ class Pool(Primitive):
     def capture_stated(self, op, laws, scales):
         return (JOINT_CAPTURE_INDEPENDENCE,) if self.capture_law(op, laws, scales) is not Law.UNKNOWN else ()
 
-    def centred_params(self, op, graph):
-        """A gradient through the logits, p_j (v_j - out) g, is centred over each block (`_through_logits`)."""
-        return tuple(_through_logits(graph, op))
+    def grouped_gradients(self, op, graph):
+        """A gradient through the logits, p_j (v_j - out) g, sums to zero over each block. The bias reads its slot j:
+        mean zero over the blocks where the slots are exchangeable (a zero bias; values and logits reaching the loss
+        only through ``op``). A map reads sum_j (x_j - mean x) p_j (v_j - out) g, coherent within a block only through
+        its input's covariance with the values, which also gives it a mean wherever g has one: open."""
+        from ..provenance import zero_at_init
+        maps = [name for name in _through_logits(graph, op) if op.param is None or name != op.param.name]
+        bias = op.param is not None and op.param.trainable
+        exchangeable = bias and zero_at_init(op.param) and not any(_bypasses(graph, op, t) for t in op.inputs)
+        return tuple((name, False) for name in maps) + (((op.param.name, exchangeable),) if bias else ())
 
     def sum_rule(self, op, d):
         """Over a block's n slots: the softmax's normaliser (positive terms: aligned), the weighted values (terms the
@@ -434,7 +441,7 @@ class Pool(Primitive):
                                deviations=lambda: tuple(
                                    Deviation("param", name, "lower", pooled, axis="compression", offset=offset,
                                              derived=True)
-                                   for name, offset in offsets.items()))     # eps reads the noise itself
+                                   for name, offset in offsets.items()))     # the bias's eps reads the noise itself
 
     # ----- frontend --------------------------------------------------------------------------------------------------
     def traced(self):
@@ -495,21 +502,23 @@ def _through_logits(graph: Graph, op) -> list[str]:
     and the logits' own maps (upstream of the logits, not of the values, reaching no loss input but through ``op``).
     Not every parameter with the init-noise deviation: with random logits or a bias after the pool others carry it
     too (docs/todo.md)."""
-    values, losses = set(Graph.upstream_ops(op.inputs[:1])), set(graph.loss_inputs)
-
-    def bypasses(t) -> bool:
-        seen, todo = set(), [t]
-        while todo:
-            x = todo.pop()
-            if x in losses:
-                return True
-            if x not in seen:
-                seen.add(x)
-                todo += [o.output for o in graph.ops if o is not op and x in o.inputs]
-        return False
+    values = set(Graph.upstream_ops(op.inputs[:1]))
     maps = [p.param.name for p in Graph.upstream_ops(op.inputs[1:2])
-            if p.param is not None and p.param.trainable and p not in values and not bypasses(p.output)]
+            if p.param is not None and p.param.trainable and p not in values and not _bypasses(graph, op, p.output)]
     return maps + ([op.param.name] if op.param is not None and op.param.trainable else [])
+
+
+def _bypasses(graph: Graph, op, t: Tensor) -> bool:
+    """Whether ``t`` reaches a loss input other than through ``op``."""
+    losses, seen, todo = set(graph.loss_inputs), set(), [t]
+    while todo:
+        x = todo.pop()
+        if x in losses:
+            return True
+        if x not in seen:
+            seen.add(x)
+            todo += [o.output for o in graph.ops if o is not op and x in o.inputs]
+    return False
 
 
 class _SlotKeys:

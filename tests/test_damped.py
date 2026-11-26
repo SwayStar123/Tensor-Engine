@@ -254,15 +254,19 @@ def test_only_a_read_of_its_own_growing_history_sizes_eps_at_the_smallest_layer(
 
 
 def test_eps_reads_a_centred_gradients_noise_and_leaves_an_open_mean_one_sided():
-    """claims.SUM_OF_MEAN_PLUS_NOISE: a mean of K terms is max(m, s K^-1/2). The parameters a pool's logits centre have
-    m = 0 at init, so their eps reads the noise over B x the pool's count (`Pool.centred_params`): two-sided rows, no
-    deviation, passing. The readout after the pool has m open: its row is a lower bound naming it, and passes."""
+    """claims.SUM_OF_MEAN_PLUS_NOISE: a mean of K terms is max(m, s K^-1/2). A pool's bias has m = 0 over its blocks at
+    init (`Pool.grouped_gradients`), so its eps reads the noise over B x the pool's count: a two-sided row, passing.
+    The logits' maps (their mean over the blocks open) and the readout after the pool (m open) are lower bounds naming
+    it, and pass."""
     from tensor_engine.primitives.pool import Pool
     case = Pool().conformance_case()
     checks = case.measure("compression", ADAM)
-    rows = {c.name: c for c in _damped(checks) if c.name in ("W_out", "W_z", "pooled_bias")}
-    assert all(rows[name].bound is None and rows[name].expected is None for name in ("W_z", "pooled_bias"))
-    assert rows["W_out"].bound.side == "lower" and "is not derived" in rows["W_out"].incomplete
+    rows = {c.name: c for c in _damped(checks)
+            if c.name in ("W_out", "W_z", "W_z2", "pooled_bias", "pooled_overlap_bias")}
+    assert all(rows[name].bound is None and rows[name].expected is None
+               for name in ("pooled_bias", "pooled_overlap_bias"))
+    assert all(rows[name].bound.side == "lower" and "is not derived" in rows[name].incomplete
+               for name in ("W_out", "W_z", "W_z2"))
     level = ERROR_RATE / n_tests(checks)
     assert all(c.failure(case.allowance, level) is None for c in rows.values())
 
@@ -282,25 +286,54 @@ def _pooled(squash: bool = False, twice: bool = False):
 
 
 def test_a_pools_noise_is_read_at_its_own_count_and_only_where_the_mean_is_zero():
-    """The noise term enters only for a centred gradient, at the centring pool's own count: a second pool's logits
-    read B T / (r1 r2), 1 above their coherent reading along compression where the first's read 1/2. A readout behind
-    a sigmoid (an O(1) common input, its mean not derived) gets no noise term: its readings stay one use's, flagged."""
+    """The noise term enters only for a centred gradient, at the centring pool's own count: a second pool's bias reads
+    B T / (r1 r2), 1 above its coherent reading along compression where the first's reads 1/2. The logits' maps keep
+    their coherent reading, its mean over that count open; so does a readout behind a sigmoid (an O(1) common input)."""
     from tensor_engine.counts import position_counts
     from tensor_engine.solve import _at_other_scale, executed_eps_readings
     d = derive_for(_pooled(twice=True), ADAM)
     other, counts = _at_other_scale(d), position_counts(d.graph)
-    readings = executed_eps_readings(d, ADAM, ["W_z", "W_z2"], frozenset())[0]
-    for name, pool, along in (("W_z", "pooled", Fraction(1, 2)), ("W_z2", "pooled2", Fraction(1))):
+    names = ["W_z", "W_z2", "pooled_bias", "pooled2_bias"]
+    readings = executed_eps_readings(d, ADAM, names, frozenset())[0]
+    for name, pool, along in (("pooled_bias", "pooled", Fraction(1, 2)), ("pooled2_bias", "pooled2", Fraction(1)),
+                              ("W_z", "pooled", None), ("W_z2", "pooled2", None)):
         shift = counts[pool].scale * Fraction(-1, 2)
-        assert shift.get("compression") == along
+        assert shift.get("compression") == along or along is None
         coherent = {d.assumptions.gradient_scale.value: d.params[name].grad,
                     other.assumptions.gradient_scale.value: other.params[name].grad}
         assert {r.scale: r.gradient for r in readings[name] if r.scale} == {
-            scale: g + shift for scale, g in coherent.items()}
+            scale: g + shift if along else g for scale, g in coherent.items()}
+        assert {r.open_mean for r in readings[name]} == ({None} if along else {counts[pool].scale})
     squashed = derive_for(_pooled(squash=True), ADAM)
     out = executed_eps_readings(squashed, ADAM, ["W_out"], frozenset())[0]["W_out"]
     assert all(r.open_mean is not None for r in out)
     assert {r.gradient for r in out if r.scale == "training"} == {squashed.params["W_out"].grad}
+
+
+# blocks of 8 to 128 positions over 32 x 128: past the small blocks' transient, the logits' map's mean visible
+SQUASHED = dict(base={"feats": 16, "d": 32, "block": 8, "classes": 8}, ratios=(1, 4, 16), seq=128, batch=32,
+                seeds=14)
+
+
+def test_a_logit_maps_eps_is_not_the_noise_where_its_mean_is_nonzero(monkeypatch):
+    """Behind a sigmoid the classifier sends the pooled output a gradient g with a mean, and the logits' map reads its
+    input's covariance with the values (they share h): its gradient's mean over the blocks is nonzero, so its eps
+    keeps the coherent reading, a lower bound, and passes. Read as centred (the noise, +1/2 along compression) the same
+    run fails it; the bias, centred, passes two-sided."""
+    from tensor_engine.primitives.pool import Pool, _through_logits
+
+    def run():
+        checks = conformance(_pooled(squash=True), ADAM, "compression", **SQUASHED)
+        level = ERROR_RATE / n_tests(checks)
+        return {c.name: (c, c.failure(SMALL_SIZES, level)) for c in _damped(checks)}
+    rows = run()
+    (z, failed), (bias, bias_failed) = rows["W_z"], rows["pooled_bias"]
+    assert z.bound.side == "lower" and z.engine == 0 and failed is None
+    assert bias.bound is None and bias.engine == -0.5 and bias_failed is None
+    monkeypatch.setattr(Pool, "grouped_gradients", lambda self, op, graph: tuple(
+        (name, True) for name in _through_logits(graph, op)))
+    z, failed = run()["W_z"]
+    assert z.bound is None and z.engine == 0.5 and failed is not None
 
 
 def test_an_eps_on_an_upper_bounded_gradient_names_the_claims_it_rests_on():
