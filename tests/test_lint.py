@@ -30,6 +30,7 @@ from tensor_engine.parameterization import parameterize
 from tensor_engine.errors import CaseSplitLimitError, DerivationError
 from tensor_engine.sde import Undetermined
 from tensor_engine.solve import evaluate
+from tensor_engine.liveness import executed
 from tests.cached import cache, copied
 from tests.patching import patch_depth_coherence
 from tests.test_liveness import (FUSED, MARGIN, at_point, built, cancelled, fused_attention_graph,
@@ -763,6 +764,49 @@ def test_traced_fused_key_bias_slice_is_redundant(bias):
             changes.append(((model(x) - reference).abs().max() / reference.abs().max()).item())
             model.qkv.bias.copy_(original)
     assert changes[1] < dead and min(changes[0], changes[2]) > live, (changes, dead, live)
+
+
+class _Losses(nn.Module):
+    """An executed `GraphModel`'s loss inputs, flattened, as a function of its graph inputs (for `rounding_bounds`)."""
+    def __init__(self, model, names):
+        super().__init__()
+        self.model, self.names = model, names
+
+    def forward(self, *xs):
+        return torch.cat([y.flatten() for y in self.model(None, inputs=dict(zip(self.names, xs)))[0]])
+
+
+@pytest.mark.parametrize("detached", [False, True])
+def test_a_finite_change_through_a_stop_gradient_is_not_redundant(detached):
+    """The fused bias's key slice, its keys also read out through a stop-gradient: its gradient still cancels in the
+    softmax, but a finite change reaches the loss through the detached read, so it is dead (freeze it), never
+    redundant; without that read, redundant. Executed: a finite change of the slice moves the loss beyond rounding
+    exactly where it is not redundant."""
+    graph = fused_attention_graph(key_readout=detached, detached=True)
+    found = [(f.kind, f.reason, f.scaling, f.fix) for f in lint(graph, sizes=FUSED) if f.params == ("b_qkv",)]
+    if detached:
+        carrier = "stop_gradient 'k_detached'@0"
+        assert found == [("dead", "gets no gradient from the loss (fused [4-7]): softmax 'probs'@0 is invariant to its "
+                          f"changes, but {carrier} carries them to the loss with no gradient",
+                          "a zero gradient by a declared invariance (up to rounding) at the executed sizes",
+                          f"freeze it: a finite change of it reaches the loss through {carrier}, which passes it no "
+                          "gradient (removing it changes the model)")]
+    else:
+        reason, *rest = INVARIANT_SLICE
+        assert found == [("redundant", reason.format("fused [4-7]", "softmax 'probs'@0"), *rest)]
+    model, inputs = executed(graph, FUSED)
+    losses, xs = _Losses(model, list(inputs)), tuple(inputs.values())
+    dead, live = rounding_bounds(losses, xs)
+    bias = model.params["b_qkv__0"]
+    original = bias.detach().clone()
+    changes = []
+    with torch.no_grad():
+        reference = losses(*xs)
+        for seed in range(3):
+            bias[4:8] += torch.randn(4, generator=torch.Generator().manual_seed(seed), dtype=torch.float64)
+            changes.append(((losses(*xs) - reference).abs().max() / reference.abs().max()).item())
+            bias.copy_(original)
+    assert all(c > live for c in changes) if detached else all(c < dead for c in changes), (changes, dead, live)
 
 
 def test_parameters_the_forward_never_reads():

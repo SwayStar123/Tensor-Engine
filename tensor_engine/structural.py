@@ -696,20 +696,20 @@ def gradients(run, inputs: list, param, demanded: torch.Tensor, same=lambda i, j
     return found[:len(inputs)], found[len(inputs)] if param is not None else None
 
 
-def reads(run, inputs: list, param_shape: tuple, entries: torch.Tensor) -> bool:
-    """Whether the forward of ``run`` varies with the parameter's ``entries`` alone, inputs (``inputs`` as for
-    `gradients`) and the other entries held at a generic point: a read, whatever the backward does. No `_Guard`: it
-    would make a custom `autograd.Function`'s output vary everywhere."""
+def reads(run, inputs: list, param_shape: tuple | None, slot: int, entries: torch.Tensor,
+          out: torch.Tensor | bool = True) -> bool:
+    """Whether the forward of ``run`` varies at its ``out`` entries with the ``entries`` alone of operand ``slot`` (the
+    inputs, ``inputs`` as for `gradients`, then the parameter), the other operands' entries held at a generic point: a
+    read, whatever the backward does. No `_Guard`: it would make a custom `autograd.Function`'s output vary
+    everywhere."""
     ip = _Interpreter()
-    leaves = []
-    for k, (shape, fixed) in enumerate(inputs):
-        leaves.append(generic(shape, fixed, k)[0])
-        ip.set(leaves[-1], torch.zeros(shape, dtype=torch.bool))
-    w = generic(param_shape, None, len(inputs))[0]
-    ip.set(w, entries)
+    shapes = [shape for shape, _ in inputs] + ([] if param_shape is None else [param_shape])
+    leaves = [generic(shape, inputs[k][1] if k < len(inputs) else None, k)[0] for k, shape in enumerate(shapes)]
+    for k, leaf in enumerate(leaves):
+        ip.set(leaf, entries if k == slot else torch.zeros(leaf.shape, dtype=torch.bool))
     with torch.no_grad(), ip:
-        out = run(leaves, w)
-    return bool(ip.mask(out).any())
+        y = run(leaves[:len(inputs)], None if param_shape is None else leaves[-1])
+    return bool((ip.mask(y) & torch.as_tensor(out).expand(y.shape)).any())
 
 
 def _fields(v: Verdict) -> tuple:

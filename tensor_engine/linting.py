@@ -100,13 +100,15 @@ FIXES = {       # `liveness.Cut.kind` -> the design change that removes it
     "parameter": "remove what {op} never reads of it (where it reads none: the parameter at that use)",
     "zeroed": "check whether {op}'s forward reads them (the interpreter refused it); drop them if it does not",
     "local": "freeze it: a finite change of it changes {op}'s output (removing it changes the model)",
+    "carried": "freeze it: a finite change of it reaches the loss through {op}, which passes it no gradient (removing "
+               "it changes the model)",
     "stops": "deliberate in {op}'s own definition (e.g. an embedding's padding_idx stops that row's lookup gradient; "
              "weight decay still moves a nonzero row): accept it, or drop that option to train those entries"}
 # how a `liveness.Cut.kind` leaves the gradient zero; a blocked, stopped or detached value still reaches the loss
 EFFECTS = {"drops": "never reaches the loss", "unread": "never reaches the loss", "parameter": "never reaches the loss",
            "blocks": "gets no gradient from the loss", "detached": "gets no gradient from the loss",
            "stops": "gets no gradient from the loss", "zeroed": "gets no gradient from the loss",
-           "local": "gets no gradient from the loss"}
+           "local": "gets no gradient from the loss", "carried": "gets no gradient from the loss"}
 SCHEDULED = ("lr", "eps", "weight_decay")     # the coefficients `sde.schedule` sets from B*E and D*E
 
 
@@ -149,7 +151,7 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
         name, layer = key.rsplit("__", 1)
         copies[name] = copies.get(name, 0) + 1
         alive[name] = alive.get(name, False) or bool(mask.any())
-        # an entry invariant to small changes only (a finite change matters) is dead, never redundant
+        # an entry the loss is invariant to under small changes only (a finite change matters) is dead, never redundant
         invariant = live.invariant.get(key, torch.zeros_like(mask))
         local = live.local.get(key, torch.zeros_like(mask))      # a part of ``invariant``
         for where, dead_mask, kinds, into in ((dead_where, ~mask & ~invariant | local, set(CUTS) - {"invariant"}, cuts),
@@ -170,7 +172,7 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
         ordered = sorted(cuts[name], key=str)
         fix = "; ".join(dict.fromkeys(FIXES[cut.kind].format(op=cut.op) for cut in ordered))
         effects = [e for e in dict.fromkeys(EFFECTS.values()) if e in {EFFECTS[cut.kind] for cut in ordered}]
-        kinds = {cut.kind == "local" for cut in ordered}      # a declared invariance's zero is one up to rounding
+        kinds = {cut.kind in ("local", "carried") for cut in ordered}   # a declared invariance's zero: up to rounding
         why = " or ".join(w for w, k in (("an exact zero gradient by structure", False),
                                          ("a zero gradient by a declared invariance (up to rounding)", True))
                           if k in kinds)
