@@ -15,7 +15,7 @@ import pytest
 
 import tests.prebuild
 from tests import disk_cache
-from tests.conftest import FILE_TIMES, ROOT, assign_shards, file_weights, reader_units, shard_units, suite_files
+from tests.conftest import FILE_TIMES, ROOT, assign_shards, reader_units, shard_units, shard_weights, suite_files
 from tests.prebuild import readers
 
 BUILDER = """import os, subprocess, sys, time
@@ -170,7 +170,8 @@ def test_a_shard_without_the_shared_build_unit_starts_no_build(tmp_path, monkeyp
     unit = reader_units(found.found)
     reader = sorted(unit)[0]
     count = 3
-    shard_of = assign_shards(shard_units(file_weights(json.loads(FILE_TIMES.read_text()), suite_files()), unit), count)
+    weights = shard_weights(json.loads(FILE_TIMES.read_text()), suite_files(), release=False)
+    shard_of = assign_shards(shard_units(weights, unit), count)
     other = next(file for file in sorted(shard_of) if shard_of[file] != shard_of[unit[reader]])
     files = [*(str(ROOT / file) for file in sorted(unit)), str(ROOT / other), "--rootdir", str(ROOT)]
     assert _started(tmp_path, monkeypatch, *files, "--shard", f"{shard_of[other] + 1}/{count}") is False
