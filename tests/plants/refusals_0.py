@@ -53,6 +53,7 @@ from tests.test_frontend import InputReadingStackNet, _tabled
 from tests.test_frontend_reach import (TOKENS as REACH_TOKENS, GrowingAttribute, _Block as _ReachBlock, _Cropped,
                                        _IndexedTable, _Rotary, _scalar_trace)
 from tests.test_frontend_refusals import TOKENS as STACK_TOKENS, _Residual, _Stacked
+from tests.test_forward_check import Side
 from tests.test_min_width import dense_mlp, model_of
 from tests.test_tp_limit import dense_tanh_mlp
 
@@ -436,6 +437,12 @@ def _selected():
 
 def _based(**bases):
     return _block(scale_bases=bases)
+
+
+def _unread_stack():
+    """A declared stack whose blocks feed only each other: no stream leaves it (`tests.test_forward_check.Side`)."""
+    return trace(lambda width: Side(width, 1), lambda _: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"},
+                 stacks={"blocks": "depth"})
 
 
 def _faults(check_thunks, clean, raises=FrontendError) -> tuple[Plant, ...]:
@@ -985,7 +992,7 @@ PLANTS = {
     "tensor_engine.frontend:_Builder.reject_runtime_literal": _faults(
         (lambda: _block(lambda self, y: F.dropout(y, 0.0 * y.shape[1])),),
         lambda: _block(lambda self, y: F.dropout(y, 0.0))),
-    "tensor_engine.frontend:_Builder.find_stream_inputs": _faults((lambda: _stack(_Plain),), _stack),
+    "tensor_engine.frontend:_Builder.find_stream_inputs": _faults((lambda: _stack(_Plain), _unread_stack), _stack),
     "tensor_engine.frontend:_Builder.start_stream": _faults(
         (lambda: _input_stack(_early),), lambda: _input_stack(lambda width: InputReadingStackNet(width, "embedding"))),
     "tensor_engine.frontend:_Builder.refuse_zero_gain": _faults(
