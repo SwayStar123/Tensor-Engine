@@ -235,3 +235,21 @@ def test_a_sphere_reached_through_mixed_coordinates_refuses_b_perp():
     found = kappa.first_steps(_model(mlp(), ADAM, MLP_BASE), ADAM, **SIGN_PROBE, replicas=2, virtual=8,
                               groups={"W_in"})["W_in"]
     assert "but W_h mixes its input's coordinates along hidden" in found.reason, found
+
+
+@pytest.mark.parametrize("shared", [False, True], ids=["scalar", "twice"])
+def test_a_sphere_reached_through_one_slice_for_every_coordinate_or_a_reused_parameter_refuses_b_perp(shared):
+    """A scalar gain hands every z_j the same slice (its sign reads every readout column); a gain applied twice is not
+    one linear use: both refused by name."""
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    h = g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), "tanh")
+    s = g.gain(g.gain(h, "s1", (n,), param_name="S"), "s2", (n,), param_name="S") if shared else g.gain(h, "S", ())
+    g.loss(g.linear(g.norm(s, "norm", gain=False, eps=0.0), g.dim("out"), "out"))
+    derivation = derive_for(g, ADAM)
+    m = GraphModel(g, derivation, parameterize(derivation, ADAM),
+                   Shape({"in": 8, "hidden": 1, "out": 64}, _ratios_of({"width": float(WIDTH)}), {}))
+    op = m.graph.tensors[m.graph.loss_inputs[0].name].producer
+    reason = "S enters s2 other than once" if shared else "S sums S's slices along hidden"
+    with pytest.raises(kappa.LimitRefusal, match=reason):
+        kappa._radial(m, "S", op)

@@ -83,12 +83,12 @@ def _replica_rows(model, group: str, weight_decay: float) -> torch.Tensor:
 def test_decoupled_weight_decay_is_null_on_the_readout_and_active_on_a_hidden_group():
     """AdamW's decoupled decay on the limit's line theta0 (1 - c lr wd) + c u: an unconstrained readout's own decay
     leaves every replica row unchanged (its init logits vanish in the limit, and with them theta0's share of the
-    logits), a hidden group's moves them (W_in), and W_h's limit kappa under wd 0.5 still holds the executed one at
+    logits), a hidden group's moves them (W_h), and W_h's limit kappa under wd 0.5 still holds the executed one at
     width ratio 16 (the decay's size: the scale-invariant norm test below)."""
     free = _model(mlp(sphere=False), ADAM, MLP_BASE)     # a readout that decays (a sphere's radius replaces decay)
     assert torch.equal(_replica_rows(free, "W_out", 0.0), _replica_rows(free, "W_out", 5.0))
     model = _model(mlp(), ADAM, MLP_BASE)
-    assert not torch.equal(_replica_rows(model, "W_in", 0.0), _replica_rows(model, "W_in", 0.5))
+    assert not torch.equal(_replica_rows(model, "W_h", 0.0), _replica_rows(model, "W_h", 0.5))
     run = Run(eps=0.0, weight_decay=0.5)
     found = first_steps(model, ADAM, **{**PROBE, "run": run}, replicas=REPLICAS, groups={"W_h"})["W_h"]
     assert isinstance(found, FirstStep), found
