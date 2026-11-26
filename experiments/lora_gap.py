@@ -139,10 +139,10 @@ def modify_engine_groups(groups, model, spec: dict, width: int, depth: int, task
     for g in groups:
         g["name"] = names[id(g["params"][0])]
     if spec.get("free_A"):
-        traced, rules, _ = xc.engine(task.name, "mup")
+        traced, rules, geometry = xc.engine(task.name, "mup")
         mup = {g["name"]: g for g in xc.trainable(traced.param_groups(
-            model, rules, xc.scale_of(task, width, depth), 1.0, xc.ADAM_EPS, base_betas=(0.9, 0.99),
-            reference=xc.scale_of(task, *xc.trace_base(task))))}
+            model, rules, xc.scale_of(task, width, depth), 1.0, xc.ADAM_EPS, optimizer=geometry.optimizer,
+            base_betas=(0.9, 0.99), reference=xc.scale_of(task, *xc.trace_base(task))))}
         base_lr = 2.0 ** spec["lr"]
         for g in groups:
             if is_A(g["name"]):

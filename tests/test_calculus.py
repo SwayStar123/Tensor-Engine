@@ -259,7 +259,7 @@ def test_engine_optimizer_runs_every_chain_as_its_transform_on_free_groups(chain
     a = _tiny_model(graph, d, rules)
     b = _tiny_model(graph, d, rules)
     ga = param_groups(a, 1e-3, 1e-8, optimizer=chain, base_betas=(0.9, 0.99))
-    gb = param_groups(b, 1e-3, 1e-8, base_betas=(0.9, 0.99))
+    gb = param_groups(b, 1e-3, 1e-8, optimizer=chain, base_betas=(0.9, 0.99))
     transform = transform_named(chain.transform.name)
     for g in gb:
         name = g["name"].rsplit("__", 1)[0]

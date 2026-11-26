@@ -1781,7 +1781,7 @@ def test_learned_scalar_skip_uses_gain_and_preserves_parameter_storage(stored_sh
     assert tuple(gradient.shape) == stored_shape
 
     rules = parameterize(derive(traced.graph), ADAM)
-    group = next(group for group in traced.param_groups(model, rules, {"width": 4}, 1e-3, 1e-8, base_betas=(0.9, 0.99),
+    group = next(group for group in traced.param_groups(model, rules, {"width": 4}, 1e-3, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99),
                                                         reference=traced.bases)
                  if group["name"] == "alpha")
     assert group["params"][0] is model.alpha
@@ -1822,7 +1822,7 @@ def test_scalar_lerp_executes_with_outputs_gradients_and_generated_group(stored_
     d = derive(traced.graph)
     rules = parameterize(d, ADAM)
     runtime = generate(traced, model, rules, {"width": 4}, 1e-3, 1e-8,
-                       premises=coefficient_premises(d), numeric_scales={}, base_betas=(0.9, 0.99),
+                       premises=coefficient_premises(d), numeric_scales={}, optimizer=ADAM, base_betas=(0.9, 0.99),
                        reference=traced.bases).load()
     group = next(group for group in runtime["param_groups"](model) if group["name"] == "weight")
     assert group["params"][0] is model.weight
@@ -2154,7 +2154,7 @@ def test_traced_module_with_an_unused_head_keeps_the_head_out_of_the_optimizer_a
     assert all(rules[name].status is Status.UNREACHED and UNREACHED_PARAMETER in rules[name].assumes
                and rules[name].lr is None for name in dead)
     before = {name: p.detach().clone() for name, p in model.named_parameters() if name.split(".")[0] in ("aux", "norm")}
-    groups = traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99), reference=traced.bases)
+    groups = traced.param_groups(model, rules, scale, 1e-3, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99), reference=traced.bases)
     assert {g["name"] for g in groups} == {"fc.weight", "out.weight"}
     kept = traced.init_(model, rules, scale)
     assert UNREACHED_PARAMETER in kept
@@ -3768,7 +3768,7 @@ def test_param_groups_and_init_apply_to_a_real_model():
     model = GPT(128)
     t.init_(model, r, {"width": 128})
     groups = {g["name"]: g for g in t.param_groups(model, r, {"width": 128}, base_lr=1e-2, base_eps=1e-8,
-                                                   base_betas=(0.9, 0.99), reference=t.bases)}
+                                                   optimizer=ADAM, base_betas=(0.9, 0.99), reference=t.bases)}
     assert abs(groups["h.0.c_fc.weight"]["lr"] - 1e-2 / 4) < 1e-12     # width 128 = 4x base 32
     assert groups["wte.weight"]["lr"] == 1e-2
     base_std = t.base_init["h.0.c_fc.weight"][1]
@@ -3793,7 +3793,7 @@ def test_init_is_reproducible_across_independent_traces():
         inits.append(model.state_dict())
         plans.append(generate(t, model, r, {"width": 256}, 1e-3, 1e-8,
                               premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
-                              base_betas=(0.9, 0.99), reference=t.bases).init)
+                              optimizer=ADAM, base_betas=(0.9, 0.99), reference=t.bases).init)
     assert inits[0].keys() == inits[1].keys()
     for name in inits[0]:
         assert torch.equal(inits[0][name], inits[1][name]), name
@@ -3981,7 +3981,7 @@ def test_param_groups_cover_every_block_of_a_deeper_model():
     t, _, r = gpt_stacks()
     model = GPT(32, n_layer=4)
     groups = {g["name"]: g for g in t.param_groups(model, r, {"width": 32, "depth": 4}, base_lr=1e-2, base_eps=1e-8,
-                                                   base_betas=(0.9, 0.99), reference=t.bases)}
+                                                   optimizer=ADAM, base_betas=(0.9, 0.99), reference=t.bases)}
     assert abs(groups["h.3.c_proj.weight"]["lr"] - 1e-2 / 4) < 1e-12
     assert groups["h.3.c_fc.weight"]["lr"] == 1e-2
 
@@ -4001,7 +4001,7 @@ class MaybeUnused(nn.Module):
 SETUPS = {
     "init_": lambda t, model, rules, scale: t.init_(model, rules, scale),
     "param_groups": lambda t, model, rules, scale: t.param_groups(model, rules, scale, 1e-2, 1e-8,
-                                                                  base_betas=(0.9, 0.99), reference=t.bases),
+                                                                  optimizer=ADAM, base_betas=(0.9, 0.99), reference=t.bases),
     "apply_multipliers": lambda t, model, rules, scale: t.apply_multipliers(model, rules, scale),
 }
 
@@ -4234,11 +4234,11 @@ def test_codegen_accepts_a_hidden_width_the_builder_floors():
     rules = parameterize(d, ADAM)
     assert generate(t, FloorHidden(100), rules, {"width": 100}, 1e-3, 1e-8,
                     premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
-                    base_betas=(0.9, 0.99), reference=t.bases).groups
+                    optimizer=ADAM, base_betas=(0.9, 0.99), reference=t.bases).groups
     with pytest.raises(ValueError, match="is not its shape at scale"):
         generate(t, FloorHidden(104), rules, {"width": 100}, 1e-3, 1e-8,
                  premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
-                 base_betas=(0.9, 0.99), reference=t.bases)
+                 optimizer=ADAM, base_betas=(0.9, 0.99), reference=t.bases)
 
 
 @pytest.mark.parametrize("width", [64, 100, 130])
@@ -4252,7 +4252,7 @@ def test_orthogonal_init_follows_the_size_the_model_was_built_with(width):
     rules = parameterize(d, ADAM)
     generated = generate(t, FloorHidden(width), rules, {"width": width}, 1e-3, 1e-8,
                          premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
-                         init_law="orthogonal", base_betas=(0.9, 0.99), reference=t.bases).load()
+                         init_law="orthogonal", optimizer=ADAM, base_betas=(0.9, 0.99), reference=t.bases).load()
     for init in (lambda m: t.init_(m, rules, {"width": width}, init_law="orthogonal"), generated["init_"]):
         model = FloorHidden(width)
         init(model)

@@ -99,12 +99,13 @@ def test_graph_model_freezes_and_param_groups_skip_frozen():
     model = _model()
     assert {k for k, p in model.params.items() if p.requires_grad} == {"A__0", "B__0"}
     groups = param_groups(model.params, model.rules, {"width": 1.0}, 1e-3, 1e-8,
-                          engine_name=lambda k: k.rsplit("__", 1)[0], base_betas=(0.9, 0.99))
+                          engine_name=lambda k: k.rsplit("__", 1)[0], optimizer=ADAM, graph=model.graph,
+                          base_betas=(0.9, 0.99))
     assert [g["name"] for g in groups] == ["A__0", "B__0"]
     # the engine flag alone (lr None) also excludes a parameter that requires grad
     params = {k: nn.Parameter(p.detach().clone()) for k, p in model.params.items()}
     groups = param_groups(params, model.rules, {"width": 1.0}, 1e-3, 1e-8, engine_name=lambda k: k.rsplit("__", 1)[0],
-                          base_betas=(0.9, 0.99))
+                          optimizer=ADAM, graph=model.graph, base_betas=(0.9, 0.99))
     assert [g["name"] for g in groups] == ["A__0", "B__0"]
 
 
@@ -129,7 +130,7 @@ def test_frontend_reads_requires_grad():
     t.init_(model, rules, {"width": 32})                                       # the dropped zero bias stays zero
     assert torch.all(model.fc2.bias == 0)
     assert [g["name"] for g in t.param_groups(model, rules, {"width": 32}, 1e-3, 1e-8,
-                                              base_betas=(0.9, 0.99), reference=t.bases)] == ["fc2.weight"]
+                                              optimizer=ADAM, base_betas=(0.9, 0.99), reference=t.bases)] == ["fc2.weight"]
 
 
 def test_frozen_zero_init_is_an_error():
@@ -277,7 +278,7 @@ def test_frontend_init_preserves_pretrained_but_initialises_fresh_frozen_paramet
     before = {name: value.detach().clone() for name, value in model.named_parameters()}
     generated = generate(pretrained, model, rules, {"width": 32}, base_lr=1e-3, base_eps=1e-8,
                          premises=coefficient_premises(derivation), numeric_scales=derivation.numeric_scales,
-                         base_betas=(0.9, 0.99), reference=pretrained.bases)
+                         optimizer=ADAM, base_betas=(0.9, 0.99), reference=pretrained.bases)
     assert not ({"fc1.weight", "fc1.bias", "fc2.bias"} & {name for name, _, _ in generated.init})
     pretrained.init_(model, rules, {"width": 32})
     assert torch.equal(model.fc1.weight, before["fc1.weight"])

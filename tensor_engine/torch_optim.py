@@ -109,7 +109,8 @@ class EngineOptimizer(torch.optim.Optimizer):
     parameter's init radius (per matrix or per row), with the step either raw or normalised to
     lr * radius (see module docstring).
 
-    Each group carries its ``betas``, and an ``eps`` (not None) if its step is damped (`calculus.Transform.
+    Each group carries the ``optimizer`` descriptor it was derived for (`torch_bridge.param_groups`), the same for
+    all groups, and its ``betas``, and an ``eps`` (not None) if its step is damped (`calculus.Transform.
     damping`, not on a tangent step: `calculus.Manifold.undamped`); no default.
 
     ``momentum`` (or a group's ``momentum``): sets the transforms' own momentum where they have one (Muon's Nesterov
@@ -147,6 +148,15 @@ class EngineOptimizer(torch.optim.Optimizer):
         if clocks:
             raise ValueError(f"param group {group.get('name', '')!r} has {clocks}: the beta clocks are declared on the "
                              "engine descriptor and rendered into the group's 'betas' (`torch_bridge.param_groups`)")
+        descriptor = group.get("optimizer")
+        if descriptor is None:
+            raise ValueError(f"param group {group.get('name', '')!r} carries no 'optimizer' descriptor (the transform "
+                             "it executes is read from it); build groups with param_groups(..., optimizer=...)")
+        mixed = [g for g in self.param_groups if g["optimizer"] != descriptor]
+        if mixed:
+            raise ValueError(f"param group {group.get('name', '')!r} was derived for {descriptor.name} but group "
+                             f"{mixed[0].get('name', '')!r} for {mixed[0]['optimizer'].name}: derive every group for "
+                             "one optimizer, or use one EngineOptimizer per optimizer")
         group = dict(group)
         if "per" in group:
             group["per"] = ManifoldPer(group["per"]).value

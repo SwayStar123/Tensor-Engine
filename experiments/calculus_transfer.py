@@ -35,7 +35,7 @@ OPTIMIZERS = {"adam": ADAM, "lion": LION, "muon": MUON, "shampoo": SHAMPOO, "soa
 
 
 def chain_groups(groups: list[dict], graph, kind: str, base_eps: float, precondition_every: int = 10) -> list[dict]:
-    """``groups`` (`param_groups`, one per parameter, no descriptor) made to run the transform called ``kind``
+    """``groups`` (`param_groups`, one per parameter) made to run the transform called ``kind``
     (`calculus.transform_named`; Shampoo / SOAP refresh their bases every ``precondition_every`` steps) for
     `EngineOptimizer`: matrices the transform, vectors its vector rule, never on a sphere."""
     transform = transform_named(kind, momentum=0.95, e_left="1/4", e_right="1/4", every=precondition_every)
@@ -58,7 +58,7 @@ def train(kind: str, width: float, lr: float, seed: int, steps: int, split, base
     rules = parameterize(d, descriptor)
     torch.manual_seed(seed)
     model = GraphModel(graph, d, rules, Shape(BASE, {"width": width, "depth": 1.0}, BASE_DEPTH)).cuda()
-    opt = EngineOptimizer(chain_groups(param_groups(model, lr, base_eps,
+    opt = EngineOptimizer(chain_groups(param_groups(model, lr, base_eps, optimizer=descriptor,
                                                     base_betas=(0.9, 0.99)), graph, kind, base_eps, precondition_every))
     rng = np.random.default_rng(seed)
     warmup = max(1, steps // 20)

@@ -74,7 +74,7 @@ def _module(traced, d, rules, case):
     stated = traced.init_(model, rules, scale)
     traced.apply_multipliers(model, rules, scale, d.factors, derivation=d, seq_len=seq_len)
     model.double()
-    groups = traced.param_groups(model, rules, scale, LR, EPS, base_betas=BETAS, base_weight_decay=DECAY,
+    groups = traced.param_groups(model, rules, scale, LR, EPS, optimizer=ADAM, base_betas=BETAS, base_weight_decay=DECAY,
                                  reference=traced.bases)
     return model, torch.optim.AdamW(groups), stated
 
@@ -90,7 +90,7 @@ def _engine(traced, d, rules, model, inputs, case):
     members = _concrete_stack_members(traced, gm) if traced.stacks else None
     _load_check_buffers(traced, model, engine, members)
     _load_check_parameters(traced, model, engine, members)
-    groups = param_groups(dict(engine.params.items()), rules, ratios, LR, EPS, base_betas=BETAS,
+    groups = param_groups(dict(engine.params.items()), rules, ratios, LR, EPS, optimizer=ADAM, graph=traced.graph, base_betas=BETAS,
                           engine_name=lambda key: key.rsplit("__", 1)[0], base_weight_decay=DECAY)
     return engine, torch.optim.AdamW(groups), gm, _record(gm, inputs)
 

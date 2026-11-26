@@ -71,10 +71,10 @@ def test_optimizer_values_are_the_base_constants_at_the_reference():
     assert rules["W_a.weight"].lr == Mono.of(width=-1)
     for width, lr in ((32, 3e-3), (64, 1.5e-3)):
         groups = traced.param_groups(Hourglass(width, width), rules, {"width": width}, 3e-3, 1e-8,
-                                     reference={"width": 32}, base_betas=BETAS)
+                                     reference={"width": 32}, optimizer=ADAM, base_betas=BETAS)
         assert next(g for g in groups if g["name"] == "W_a.weight")["lr"] == pytest.approx(lr, rel=1e-12)
     with pytest.raises(ValueError, match="missing scaling axis 'width'"):
-        traced.param_groups(Hourglass(64, 64), rules, {"width": 64}, 3e-3, 1e-8, reference={}, base_betas=BETAS)
+        traced.param_groups(Hourglass(64, 64), rules, {"width": 64}, 3e-3, 1e-8, reference={}, optimizer=ADAM, base_betas=BETAS)
 
 
 def test_an_envelope_eps_moves_from_the_reference_where_every_branch_moves_alike():
@@ -158,7 +158,7 @@ def test_generate_renders_groups_from_a_reference_off_the_trace():
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM)
     code = generate(traced, Hourglass(64, 64), rules, {"width": 64}, 3e-3, 1e-8, reference={"width": 32},
-                    premises=coefficient_premises(d), numeric_scales=d.numeric_scales, base_betas=BETAS,
+                    premises=coefficient_premises(d), numeric_scales=d.numeric_scales, optimizer=ADAM, base_betas=BETAS,
                     factors=d.factors)
     assert {g["name"]: g["lr"] for g in code.groups}["W_a.weight"] == pytest.approx(1.5e-3, rel=1e-12)
     init = {name: value for name, _, value in code.init}

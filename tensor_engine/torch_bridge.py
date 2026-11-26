@@ -24,20 +24,21 @@ from .errors import DerivationError
 
 
 def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], ratios: Mapping[str, float],
-                 base_lr: float, base_eps: float | None = None, *, base_betas: tuple[float, float], optimizer=None,
+                 base_lr: float, base_eps: float | None = None, *, base_betas: tuple[float, float], optimizer,
                  graph: Graph | None = None, engine_name: Callable[[str], str] | None = None,
                  transposed: Collection[str] = (), base_weight_decay: float | None = None,
                  base_steps: float | None = None, member_shapes: Mapping[str, tuple[int, int]] | None = None,
                  moving: Callable[[Scale, Mapping[str, float], str], Scale] = joint) -> list[dict]:
     """One optimizer param group per trainable parameter (frozen ones, requires_grad=False or a frozen engine
     parameter, `Param.trainable`, get none), with its engine-scaled lr (and eps, for Adam-like optimizers:
-    ``base_eps`` is required where the rule scales eps). With an engine ``optimizer`` descriptor, also how the
-    parameter is updated (`torch_optim.update_config`, plus ``out_ndim``), for `torch_optim.EngineOptimizer`.
+    ``base_eps`` is required where the rule scales eps). ``optimizer``: the engine descriptor the rules were derived
+    for; each group carries it (key "optimizer") and how the parameter is updated (`torch_optim.update_config`, plus
+    ``out_ndim``), for `torch_optim.EngineOptimizer`.
 
     ``params``: name -> tensor (e.g. ``dict(model.named_parameters())``); each group is named by its key.
     ``engine_name`` maps a key to its engine parameter (default: the key itself; e.g. every block of a
-    repeated stack maps to the representative block). ``graph``: the engine graph, needed with
-    ``optimizer`` (each parameter's dims, and which side of it is the residual stream, the side of a
+    repeated stack maps to the representative block). ``graph``: the engine graph (each parameter's dims,
+    and which side of it is the residual stream, the side of a
     per-row sphere: `stream_sides`; and each parameter's geometry, `param_geometry`, which the descriptor assigns
     its update by). ``transposed``: engine parameters stored as (fan-in, fan-out), e.g.
     nn.Embedding's (vocab, d) weight, whose engine shape is (d, vocab). ``base_weight_decay``: each group's
@@ -51,13 +52,14 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     groups read is rendered from ``moving``'s scale (`exponents.joint`: one branch, refused where an envelope's
     branches move apart).
     """
-    if optimizer is not None and graph is None:
-        raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides); pass graph=...")
+    if graph is None:
+        raise ValueError("the optimizer descriptor needs the engine graph (parameter dims, stream sides); "
+                         "pass graph=...")
     if len(base_betas) != 2:
         raise ValueError(f"base_betas must contain beta1 and beta2, got {base_betas}")
     engine_name = engine_name or (lambda key: key)
-    sides = stream_sides(graph) if optimizer is not None else {}
-    geometry = param_geometry(graph) if optimizer is not None else {}
+    sides = stream_sides(graph)
+    geometry = param_geometry(graph)
     groups = []
     for key, p in params.items():
         if not p.requires_grad:
@@ -123,20 +125,20 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                                       f"(`decay_reading.holds_at`, run {chosen[0].reason})")
         if base_weight_decay is not None:
             group["gradient_coupled_l2"] = rule.gradient_coupled_l2
-        if optimizer is not None:
-            declared = optimizer.coupled_l2_decay(graph.params[name], geometry[name])
-            if declared is not None and declared != (base_weight_decay or 0.0):
-                raise ValueError(f"{name}: the descriptor declares coupled L2 lambda {declared}, the groups "
-                                 f"base_weight_decay {base_weight_decay}")
-            group.update(_stored_update_config(optimizer, graph.params[name], geometry[name], sides.get(name, "in"),
-                                               name in transposed))
-            # stored with extra leading size-1 dims (e.g. a (1, positions, d) table): they carry no
-            # coordinates, so the rows the optimizer sees start after them (a stack of matrices: before its members)
-            extra = p.dim() - len(graph.params[name].shape)
-            if extra > 0 and all(size == 1 for size in p.shape[:extra]):
-                group["group_ndim" if group["group_ndim"] else "out_ndim"] += extra
-            if member_shapes and name in member_shapes:
-                group["member_shape"] = member_shapes[name]
+        group["optimizer"] = optimizer
+        declared = optimizer.coupled_l2_decay(graph.params[name], geometry[name])
+        if declared is not None and declared != (base_weight_decay or 0.0):
+            raise ValueError(f"{name}: the descriptor declares coupled L2 lambda {declared}, the groups "
+                             f"base_weight_decay {base_weight_decay}")
+        group.update(_stored_update_config(optimizer, graph.params[name], geometry[name], sides.get(name, "in"),
+                                           name in transposed))
+        # stored with extra leading size-1 dims (e.g. a (1, positions, d) table): they carry no
+        # coordinates, so the rows the optimizer sees start after them (a stack of matrices: before its members)
+        extra = p.dim() - len(graph.params[name].shape)
+        if extra > 0 and all(size == 1 for size in p.shape[:extra]):
+            group["group_ndim" if group["group_ndim"] else "out_ndim"] += extra
+        if member_shapes and name in member_shapes:
+            group["member_shape"] = member_shapes[name]
         groups.append(group)
     return groups
 

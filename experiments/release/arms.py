@@ -117,7 +117,7 @@ def make_groups(cfg, model, info):
         return _ordinary_groups(cfg, model, base_lr, info["mup_shapes"])
     traced, rules = info["traced"], info["rules"]
     with reference_executors(model):
-        groups = traced.param_groups(model, rules, target_scale(cfg), base_lr, cfg.eps,
+        groups = traced.param_groups(model, rules, target_scale(cfg), base_lr, cfg.eps, optimizer=ADAM,
                                      base_weight_decay=cfg.weight_decay, base_betas=tuple(cfg.betas),
                                      reference=tuned_scale(cfg))
     _require_adamw_executes_rules(rules, model, groups)
@@ -140,8 +140,7 @@ def make_groups(cfg, model, info):
 def _require_adamw_executes_rules(rules, model, groups):
     """Fail where torch's AdamW would silently drop a rule: an engine transform, sphere or gradient-coupled L2, a
     parameter without a group (frozen engine rule) or a group missing an AdamW hyperparameter. A norm ball (max_norm)
-    is executed by the module's forward, not the optimizer. Here, not in `param_groups`: descriptor-less groups also
-    seed hand-built EngineOptimizer groups (calculus_transfer)."""
+    is executed by the module's forward, not the optimizer."""
     not_plain = sorted(name for name, rule in rules.items() if rule.lr is not None and not rule.plain_step)
     if not_plain:
         raise ValueError(f"AdamW cannot execute the engine rules of {not_plain} (transform, sphere or coupled L2): "

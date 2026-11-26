@@ -289,7 +289,7 @@ def _group(transform=ADAM.transform, weight=None, **extra):
     param = nn.Parameter(torch.randn(3, 4, generator=torch.Generator().manual_seed(0)) if weight is None else weight)
     param.grad = torch.randn(3, 4, generator=torch.Generator().manual_seed(1))
     return {"name": "probe", "betas": (0.9, 0.99), "params": [param], "lr": 0.1, "transform": transform, "eps": 1e-8,
-            **extra}
+            "optimizer": ADAM, **extra}
 
 
 def _optimizer(**extra):
@@ -325,9 +325,11 @@ TORCH_OPTIM = {
                                                       UnsupportedMeasurementError),
     "tensor_engine.torch_optim:EngineOptimizer.__init__": Plant(lambda: EngineOptimizer([{"params": []}]), _optimizer,
                                                                 raises=ValueError),
-    "tensor_engine.torch_optim:EngineOptimizer.add_param_group": guards(lambda kw: _optimizer(**kw), ({},), [
-        ({"kind": "adam"},), ({"memory_class": "slow"},), ({"transform": SHAMPOO_BLOCKS.transform},), ({"eps": None},)],
-        (ValueError, ValueError, UnsupportedMeasurementError, ValueError)),
+    "tensor_engine.torch_optim:EngineOptimizer.add_param_group": guards(
+        lambda kw: EngineOptimizer([_group(), _group(**kw)]), ({},), [
+        ({"kind": "adam"},), ({"memory_class": "slow"},), ({"transform": SHAMPOO_BLOCKS.transform},), ({"eps": None},),
+        ({"optimizer": None},), ({"optimizer": SGD},)],
+        (ValueError, ValueError, UnsupportedMeasurementError, ValueError, ValueError, ValueError)),
     "tensor_engine.torch_optim:EngineOptimizer._validate_tangent": guards(
         EngineOptimizer._validate_tangent, ({"step": "raw"},), [({"step": "raw", "tangent_gap": 1e-3},),
                                                                ({"step": "tangent", "sphere": False},),

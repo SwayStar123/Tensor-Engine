@@ -1016,13 +1016,14 @@ class Traced:
         return folded
 
     def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
-                     base_eps: float | None = None, optimizer=None, base_weight_decay: float | None = None,
-                     *, reference: Mapping[str, float], base_betas: tuple[float, float],
+                     base_eps: float | None = None, base_weight_decay: float | None = None,
+                     *, optimizer, reference: Mapping[str, float], base_betas: tuple[float, float],
                      base_steps: float | None = None) -> list[dict]:
         """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its
         engine-scaled lr, betas (``base_betas``, required), eps (``base_eps``, required where the rule scales it) and
-        weight decay (0 unless ``base_weight_decay``); with an engine ``optimizer`` descriptor (e.g. a `Sphere`), also
-        how it is updated, for `torch_optim.EngineOptimizer`. ``scale`` must be the one the model is built at;
+        weight decay (0 unless ``base_weight_decay``); ``optimizer``: the engine descriptor (e.g. a `Sphere`) the
+        rules were derived for, carried by each group with how it is updated, for `torch_optim.EngineOptimizer`.
+        ``scale`` must be the one the model is built at;
         ``base_steps`` as `torch_bridge.param_groups` takes it. The base values are those at ``reference``, the build
         they were tuned at: each group gets base x F(scale) / F(reference) (`exponents.moved`)."""
         built, at = self._check_built_at(model, scale, frozenset())
