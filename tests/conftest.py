@@ -25,8 +25,8 @@ Useful runs (the dev extra installs pytest-xdist; `--basetemp` avoids a stale pe
     ... --write-file-times --expect-failure NODEID             # same, the run failing exactly NODEID (repeatable)
 `--write-file-times` records durations by test class in `file_times.json` and Linux per-file peak RSS in
 `file_memory.json`. With `--dist loadfile`, files above one worker's share of `--memory-budget GiB` (Linux default:
-MemTotal minus 1.5 GiB; required elsewhere) run first on one worker, largest first, and other workers start as
-the budget allows.
+`memory_limit_gib` minus 1.5 GiB; required elsewhere) run first on one worker, largest first, and other workers start
+as the budget allows.
 Other scopes go out longest first by the collected classes, with background-build readers last (`tests.prebuild`).
 Lean tests need `lake` on PATH, otherwise they skip.
 """
@@ -435,7 +435,7 @@ def pytest_addoption(parser):
                      help="merge per-file durations and peak RSS into file_times.json and file_memory.json")
     parser.addoption("--memory-budget", type=float, metavar="GiB",
                      help="loadfile test-worker memory budget in GiB "
-                          "(Linux default: MemTotal minus 1.5 GiB; required elsewhere)")
+                          "(Linux default: MemTotal or a lower cgroup limit, minus 1.5 GiB; required elsewhere)")
     parser.addoption("--expect-failure", action="append", default=[], metavar="NODEID",
                      help="with --write-file-times: a test that is known to fail here; the run must fail exactly these")
     parser.addoption("--replicas", choices=("full", "reduced"), default="full",
@@ -655,6 +655,28 @@ def proc_gib(path, field):
         return next(int(line.split()[1]) / 2**20 for line in lines if line.startswith(field))
 
 
+def memory_limit_gib(root=Path("/")):
+    """The memory this process and its children may hold, in GiB: MemTotal, or the lowest limit of its memory cgroup
+    and that cgroup's ancestors (v1 `memory.limit_in_bytes`, v2 `memory.max`) where lower."""
+    limit = proc_gib(root / "proc/meminfo", "MemTotal:")
+    for line in (root / "proc/self/cgroup").read_text().splitlines():
+        _, controllers, path = line.split(":", 2)
+        if controllers == "":
+            base, name = root / "sys/fs/cgroup", "memory.max"
+        elif "memory" in controllers.split(","):
+            base, name = root / "sys/fs/cgroup/memory", "memory.limit_in_bytes"
+        else:
+            continue
+        group = base / path.lstrip("/")
+        for folder in (group, *group.parents):
+            value = folder / name
+            if value.is_file() and (text := value.read_text().strip()) != "max":
+                limit = min(limit, int(text) / 2**30)
+            if folder == base:
+                break
+    return limit
+
+
 def pytest_unconfigure(config):
     if config.stash.get(FREEZING, False):
         gc.unfreeze()       # `module_boundary`'s freezes end with the run
@@ -789,7 +811,7 @@ def memory_plan(config, workers):
     if MEMORY_PLAN not in config.stash:
         budget = config.getvalue("memory_budget")
         if budget is None and sys.platform == "linux":
-            budget = proc_gib("/proc/meminfo", "MemTotal:") - 1.5
+            budget = memory_limit_gib() - 1.5
         peaks = {}
         heavy = {}
         if budget is not None:

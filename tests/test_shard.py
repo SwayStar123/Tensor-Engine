@@ -830,3 +830,28 @@ def test_a_file_whose_collection_was_skipped_or_failed_refuses_to_shard(tmp_path
     code, out = shard_run(tmp_path, files, 1)
     assert code == pytest.ExitCode.USAGE_ERROR, out
     assert "--shard: the collection of ['t/test_broken.py', 't/test_skipped.py'] was skipped or failed" in out
+
+
+@pytest.mark.parametrize("version", ["v1", "v2"])
+def test_the_memory_limit_is_the_lowest_of_memtotal_and_the_cgroup_chain(tmp_path, version):
+    """`memory_limit_gib` reads MemTotal and every limit from the process's memory cgroup up to the hierarchy's root,
+    v1 (`memory` controller) or v2 (unified), skipping an unlimited `max`; MemTotal stands where no limit is lower."""
+    from tests.conftest import memory_limit_gib
+
+    (tmp_path / "proc/self").mkdir(parents=True)
+    (tmp_path / "proc/meminfo").write_text(f"MemTotal:       {16 * 2**20} kB\n")
+    if version == "v1":
+        (tmp_path / "proc/self/cgroup").write_text("5:cpu:/\n4:memory:/outer/inner\n0::/\n")
+        base, name, unlimited = tmp_path / "sys/fs/cgroup/memory", "memory.limit_in_bytes", str(2**63 - 4096)
+    else:
+        (tmp_path / "proc/self/cgroup").write_text("0::/outer/inner\n")
+        base, name, unlimited = tmp_path / "sys/fs/cgroup", "memory.max", "max"
+    (base / "outer/inner").mkdir(parents=True)
+    (base / "outer/inner" / name).write_text(unlimited + "\n")
+    assert memory_limit_gib(tmp_path) == 16
+    (base / "outer" / name).write_text(f"{12 * 2**30}\n")
+    assert memory_limit_gib(tmp_path) == 12
+    (base / "outer/inner" / name).write_text(f"{10 * 2**30}\n")
+    assert memory_limit_gib(tmp_path) == 10
+    (base / "outer" / name).write_text(f"{20 * 2**30}\n")
+    assert memory_limit_gib(tmp_path) == 10
