@@ -444,3 +444,23 @@ def test_the_effective_writes_are_derived_from_the_stream_structure(graph, form,
     law = depth_factors(derive_for(graph(), ADAM), ADAM, L0, L)
     (found,) = [s for s in law.rests_on if s.name.startswith("d6 effective writes")]
     assert found.name == f"d6 effective writes: {form}" and names in found.statement
+
+
+def _chained() -> Graph:
+    """Two pre-norm stacks along depth, the second's stream starting at the first's end (an encoder into a decoder)."""
+    g = Graph()
+    d_in, d, d_out = g.dim("in"), g.dim("d_model", width=1), g.dim("out")
+    h = g.linear(g.input("x", d_in, encoding=DENSE), d, "W_e")
+    for name in ("enc", "dec"):
+        h = g.stream(h, name, depth=Mono.of(depth=1))
+        h = g.residual(h, g.linear(g.act(g.linear(g.norm(h, f"{name}.ln"), d, f"{name}.W_a"), "relu",
+                                         name=f"{name}.act"), d, f"{name}.W_b"), f"{name}.res")
+    g.loss(g.linear(g.norm(h, "ln_f"), d_out, "W_out"), CROSS_ENTROPY)
+    return g
+
+
+def test_a_stream_continued_into_the_next_is_not_a_read():
+    law = depth_factors(derive_for(_chained(), ADAM), ADAM, L0, L)
+    assert _d6_structure(_chained()) == {}
+    (found,) = [s for s in law.rests_on if s.name.startswith("d6 effective writes")]
+    assert found.name == "d6 effective writes: summed"

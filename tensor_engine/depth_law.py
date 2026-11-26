@@ -243,8 +243,8 @@ def _structure(graph, optimizer) -> tuple[Stated, ...]:
                 feeding.update(id(t) for t in op.inputs)
         for op in graph.ops:
             for slot, t in enumerate(op.inputs):
-                if id(t) not in states or id(op) in updates:
-                    continue
+                if id(t) not in states or id(op) in updates or of(op).stream_role == "start":
+                    continue                    # a stream continued into the next one is not read
                 rule = of(op).rescaling(op)
                 if any(tie.get(slot) for tie in rule.ties) or (rule.degrees.get(slot, 0)
                                                                and op.output.name not in invariant):
@@ -301,7 +301,8 @@ def _effective_writes(graph) -> Stated:
                 rule = of(op).rescaling(op)
                 if not any(tie.get(slot) for tie in rule.ties) and not rule.degrees.get(slot, 0):
                     continue                        # the scale-invariant read: the walk ends here
-                carried[op.output.name] = None
+                if of(op).stream_role is None:      # a later stream's start and updates carry it as they are
+                    carried[op.output.name] = None
                 frontier.add(id(op.output))
     form = "chord" if chords else "transported" if carried else "summed"
     how = {"chord": f"the realized chords h_(l+1) - h_l of the stream normalised at {', '.join(chords)} (raw-write "
@@ -315,8 +316,12 @@ def _effective_writes(graph) -> Stated:
 
 
 def _depth_units(graph) -> None:
-    """Refuse a graph whose growing streams are not counted in units of the depth axis (L^1)."""
+    """Refuse a graph with no stream along depth, or whose growing streams are not counted in units of the depth axis
+    (L^1)."""
     from .primitives import of
+    if not any(of(op).stream_role == "start" and of(op).stream_depth(op).get("depth") for op in graph.ops):
+        raise DerivationError("no stream grows along depth: d6 has no blocks to transfer (a stack must be traced "
+                              "with its repeat unit as one block)")
     for op in graph.ops:
         if of(op).stream_role == "start" and of(op).stream_depth(op) not in (Mono(), Mono.of(depth=1)):
             raise DerivationError(f"stream {op.output.name} has depth {of(op).stream_depth(op)}: the law counts "

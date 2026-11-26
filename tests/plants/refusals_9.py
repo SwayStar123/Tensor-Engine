@@ -583,17 +583,19 @@ def _kinked(how, exponents):
     return {k: e + 1 if interior else e for k, e in exponents.items()}
 
 
-def _stream_depth(depth: Mono):
+def _stream_depth(depth: Mono | None):
+    """A graph whose one stream grows as ``depth`` (None: no stream)."""
     g = Graph()
     d = g.dim("d", width=1)
-    g.loss(g.stream(g.input("x", d, encoding="dense"), "stream", depth=depth))
+    x = g.input("x", d, encoding="dense")
+    g.loss(x if depth is None else g.stream(x, "stream", depth=depth))
     return depth_law._depth_units(g)
 
 
 DEPTH_LAW = {
     "tensor_engine.depth_law:RunCoherence.__post_init__": guards(depth_law.RunCoherence, (Fraction(1, 2), 0), [
         (0.5, 0), (Fraction(3, 2), 0)]),
-    "tensor_engine.depth_law:_depth_units": guards(_stream_depth, (Mono.of(depth=1),), [(Mono.of(depth=2),)],
+    "tensor_engine.depth_law:_depth_units": guards(_stream_depth, (Mono.of(depth=1),), [(Mono.of(depth=2),), (None,)],
                                                    raises=DerivationError),
     "tensor_engine.depth_law:depth_factors": _against(
         _depth_factors, (lambda: _depth_factors(coherence=Coherence.INDEPENDENT), ValueError),

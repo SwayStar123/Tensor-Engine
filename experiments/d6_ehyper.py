@@ -8,7 +8,8 @@ eta / n at every depth and eps eps0 / (n L) outside the root ("plain": m / (sqrt
 fixed teacher. R(a): held-out squared error; R'(a): its central difference in a at the same draws (seed-paired); the
 floor statistic: min over held-out examples of the final norm input's RMS.
 
-    python -m experiments.d6_ehyper OUT.jsonl --depths 4,8,16,32,64,256 --a 2 --steps 1 --update smoothed --seeds 0:16
+    python -m experiments.d6_ehyper OUT.jsonl --depths 4,8,16,32,64,256 --a 0.5 --steps 1 --update smoothed --seeds 0:16
+    python -m experiments.d6_ehyper OUT.jsonl --analyze
 """
 from __future__ import annotations
 
@@ -86,19 +87,55 @@ def point(seed: int, width: int, depth: int, a: float, steps: int, update: str, 
             "floor": mid["floor"], "secs": round(time.time() - start, 1)}
 
 
+def analyze(rows: list[dict], reference: int = 256, draws: int = 4000) -> dict:
+    """Per (steps, update, width): Delta_L = mean_s (R_L' - R_ref') and the Newton optimum displacement, and the slope
+    of their logs on log L with whole-seed bootstrap 95 % intervals; the floor per depth."""
+    import numpy as np
+    out = {}
+    for cfg in sorted({(r["steps"], r["update"], r["width"]) for r in rows}):
+        by = {(r["depth"], r["seed"]): r for r in rows if (r["steps"], r["update"], r["width"]) == cfg}
+        depths = sorted({d for d, _ in by} - {reference})
+        seeds = sorted(s for s in {s for _, s in by} if all((d, s) in by for d in [*depths, reference]))
+        if not seeds or not depths:
+            continue
+        x = np.log(depths)
+
+        def table(f):
+            return np.array([[f(by[d, s]) - f(by[reference, s]) for s in seeds] for d in depths])
+        grad, shift = table(lambda r: r["R'"]), table(lambda r: -r["R'"] / r["R''"])
+        boots = np.random.default_rng(0).integers(0, len(seeds), (draws, len(seeds)))
+        res = {"seeds": len(seeds)}
+        for name, t in (("R'", grad), ("a_L", shift)):
+            mean = t.mean(1)
+            slopes = [np.polyfit(x, np.log(np.abs(t[:, b].mean(1))), 1)[0] for b in boots]
+            res[name] = {"Delta": dict(zip(depths, mean.round(6).tolist())),
+                         "se": dict(zip(depths, (t.std(1, ddof=1) / len(seeds) ** 0.5).round(6).tolist())),
+                         "slope": float(np.polyfit(x, np.log(np.abs(mean)), 1)[0]), "slope se": float(np.std(slopes)),
+                         "ci95": [float(np.quantile(slopes, 0.025)), float(np.quantile(slopes, 0.975))]}
+        res["floor"] = {d: float(min(by[d, s]["floor"] for s in seeds)) for d in [*depths, reference]}
+        res["train residual"] = {d: float(np.mean([by[d, s]["train residual"] for s in seeds]))
+                                 for d in [*depths, reference]}
+        out[f"T={cfg[0]} {cfg[1]} n={cfg[2]}"] = res
+    return out
+
+
 def main():
     from concurrent.futures import ProcessPoolExecutor
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
-    ap.add_argument("--depths", required=True)
-    ap.add_argument("--a", type=float, required=True)
-    ap.add_argument("--steps", type=int, required=True)
-    ap.add_argument("--update", choices=("plain", "smoothed"), required=True)
-    ap.add_argument("--seeds", required=True)
+    ap.add_argument("--analyze", action="store_true")
+    ap.add_argument("--depths")
+    ap.add_argument("--a", type=float)
+    ap.add_argument("--steps", type=int)
+    ap.add_argument("--update", choices=("plain", "smoothed"))
+    ap.add_argument("--seeds")
     ap.add_argument("--width", type=int, default=1024)
     ap.add_argument("--n-train", type=int, default=1)
     ap.add_argument("--workers", type=int, default=4)
     a = ap.parse_args()
+    if a.analyze:
+        print(json.dumps(analyze([json.loads(line) for line in Path(a.out).read_text().splitlines()]), indent=1))
+        return
     lo, hi = map(int, a.seeds.split(":"))
     jobs = [(s, a.width, int(d), a.a, a.steps, a.update, a.n_train) for d in a.depths.split(",") for s in range(lo, hi)]
     with ProcessPoolExecutor(a.workers) as pool, Path(a.out).open("a") as f:
