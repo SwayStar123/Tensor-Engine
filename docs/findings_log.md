@@ -63,6 +63,64 @@ Null failures after: the release Llama proxy's own rows (below), zoo Llama's lis
     spectrum (σ2/σ1 ≈ 3e-2); a float64 replay gives exactly √r/n.
 - The own row closes the score_bias delta −½ mutation miss (findings 2026-11-06): the mutant's lr moves rel's own
   change +0.50 (update row +0.50, as derived) while its derivation keeps it flat.
+## 2026-11-25 — Derived Monte Carlo bands: many hand tolerances were over-confident, some hid engine approximations
+
+Every Monte Carlo tolerance in the tests is now z(level, Bonferroni) x the statistic's standard error at the test's
+own sample size (`tests/bands.py`, calibrated in `tests/test_bands.py`).
+- Over-confident (the derived band is wider than the old literal at the old draws). Draws were raised where affordable:
+  - lineage growth tests at 8 draws (bands up to 2x the 15% literals; now 64);
+  - `test_claims_trained_deep` exponents (per-seed slope sd ~0.8; 2 -> 32 seeds);
+  - `test_tp_primitives` mean squares (8-seed band 0.48 vs 0.2; now 32 seeds);
+  - `test_head_score_tails` growth (3-seed band ~14 vs an effect of 2.2; now 16 seeds);
+  - `test_measurable_controls` (the binomial band ignored the shared router: sd 0.045, not 0.019);
+  - fixed z = 3 on standard errors from 24-64 draws (`test_tp_kappa`, `test_routed_product_rho`, routing);
+  - looser and kept: `test_batch_duration` first-moment rms, `test_init_law` readout anisotropy, `test_muon_rank`
+    switch (now the per-seed K* = c2 n / (c1 n) over 8 seeds, band 0.05-0.07, rejecting r = 0.5K | 0.9n; the rank-cap
+    bound log 3.17 was 24x weaker than the hand log 1.6), `test_two_moment_protocol` skew slopes.
+- Bugs the bands exposed:
+  - `test_transpose_reuse_rectangular` averaged per-draw ratios (biased 2-3% against its own claim): ratio of means;
+  - `test_stall_ratio` compared a simulation at r(1 - 1e-3) with the prediction at r (bias ~ its SE).
+- Engine approximations the old literals hid, now stated or tested exactly:
+  - `GraphModel.predicted_rms` for a layer norm is the mean field c / (c + eps); the exact law sits 2.0% below at
+    d = 8, eps = 4 (the old 2% passed by sampling luck). The test now checks both exactly.
+  - The score-row law's row-energy error (plain 4%, sink 6.5% measured) has no derived bound: `SCORE_ENERGY_BUDGET`
+    (`test_first_step_softmaxes`) states it as a budget.
+  - The mean-field accumulation (`accumulation_path`) misses the noisy-gradient sum by -1.1e-4 (sd 0.3) and -2.2e-3
+    (sd 1.0), 1.4 and 2.2 bands: `MEAN_FIELD_BUDGET` (`test_compounding_bias`) states the old 1% until it is derived.
+  - Finite-size biases beyond the seed band (every seed off-centre): `test_rule_findings` logit-gain second/first
+    slope +0.003 to +0.004 at d_model 32..256 (band 0.002; +0.0013 at 256..2048, band 0.0008: it decays slower than
+    the band), the budget `LOGIT_FINITE_WIDTH` (0.005; old literal 0.05); the lerp gap (0.4924 vs 0.5, band 0.0019)
+    is -0.001 at hidden 256..2048 (band 0.0036), now measured there. `test_update_norms`' full-rank entry slope sits
+    0.0196 off (band 0.0052), within the 40-seed null's measured offset `FINITE_SIZE_OFFSET` (0.024), now a budget.
+    `test_copy_sum`'s per-copy weight gradient (a K + b K^2): slope 0.92 at ratios 4..64, 0.98 at 16..256, now
+    measured there.
+  - Derived finite-C excesses: `_rotated_self`'s RoPE Gram (the coherent part shrinks by the mean cos of the pair
+    angles; growth 2.624 predicted, 2.593 measured, the old prediction 2.828) and a relu shared mean over C B terms
+    (excess (pi - 1) / (C B), pi^2 - 1 for a product of two: 63.93 predicted and measured vs 64).
+  - `test_claims_training_noatom`'s Adam limit density is bounded but not smooth at 0 (one-sided densities 0.51 vs
+    0.75 at step 2, a peak 0.55 -> 0.66 as the window shrinks 0.004 -> 0.0005, 3M rows): the nested-window check
+    sits +2.7 bands off over 7 held-out row sets. `DENSITY_SHAPE_BUDGET` (0.25 dens; old literal 0.25 dens + 0.08).
+  - `test_claims_trained_rules`' Adam witness ran a fixed eps = 1e-3 against W_in's ~1/N gradient: the dh1 slope
+    sat at -0.40 (-0.01 at eps = 1e-9; the old |slope| < 0.6 hid it). Its eps now tracks each gradient's rms.
+- Small-n t bands (Codex review): a band is valid only at its own n and dependence. Skewed per-seed values at n <= 32
+  over-rejected 2-5x (`test_depthmix`, whose 32 width coordinates of one model are correlated, 1.43x the iid variance;
+  `test_tp_primitives`, `test_tp_limit`): bootstrap-t over 64 seeds. Over 3000 seeds `test_tp_primitives`' fluctuation
+  mean square sits at 0.1071 +- 0.0013 against the limit's 0.1130 (z -4.6), and depthmix's prediction 1% (2.2 SE over
+  400 seeds) below the executed mean square: open gaps, unresolved at the tests' 64 seeds.
+- `test_growing_slot_step_one_relu_mask_is_pre_asymptotic` compared the limit's mask with the sign of the r^-1 change
+  at the ~6% of W_c's units dead at step 0 (the limit's lead there is exactly zero): an r-independent 8% excess; the
+  mask now keeps only updated units. `_contracted_copies` sat 3.3 sigma below its exact growth 8 at seeds 0-63 (the
+  per-draw ratio's exact finite-a bias is 3e-5, the band calibrated at 0.15% by simulation): every `_grows_as` case now
+  reads 256 draws, which resolved `_tied_scaled_heads`' derived finite-C excess 1 + 2 / C (each copy's terms carry
+  variance 2 sum_h V_h^2 against (sum_h V_h)^2 in mean). At 256 draws two more derived: `mix`'s shared mean,
+  sigmoid(u) relu(z), excess 1 + (4 pi E[sigmoid(u)^2] - 1) / (C B) (k = 2.687; numpy 2.65 +- 0.15); the dense-data
+  mean's growth is a per-draw ratio mean S^2 / mean y^2, whose denominator, for relu(x + B) with B drawn once per cell
+  and shared by its 32 samples, varies by O(1/C): its delta-method expectation (growth^2 0.9491, not 0.9451) matches
+  a numpy draw of the law within 1 SE.
+- Open (review): `MEAN_FIELD_BUDGET` keeps the old 1% claim while the measured misses are 1.1e-4 and 2.2e-3; the
+  mean field's second-order term is underived.
+- Open: `gamma_root`'s approximation (-0.45%), the softmax rules' 20000-draw tables (`softmax.SAMPLES`) as an
+  engine-side sampling error, and `test_tp_limit`'s participation slope (finite-size bias +0.065 at the rank-8 null).
 
 ## 2026-11-24 — A concrete oracle and review refute primitive declarations and asserting defaults
 
