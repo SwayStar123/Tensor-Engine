@@ -2755,7 +2755,7 @@ def _routed_terms(monkeypatch, router_lr: float, ratios, seeds: int, step: int):
     ``step`` at the training reading (`moe_block` without a shared expert), with W_router's lr scaled by
     ``router_lr``. Each reconstructed routed output is checked against the executed one."""
     from tensor_engine import validate
-    grouped = validate.param_groups
+    grouped = validate._measuring_param_groups
 
     def scaled(*args, **kwargs):
         return [{**g, "lr": g["lr"] * router_lr} if g["name"].startswith("W_router") else g
@@ -2786,7 +2786,7 @@ def _routed_terms(monkeypatch, router_lr: float, ratios, seeds: int, step: int):
         before = None
 
     with monkeypatch.context() as patch:
-        patch.setattr(validate, "param_groups", scaled)
+        patch.setattr(validate, "_measuring_param_groups", scaled)
         _watch_routes(patch, observe)
         d, _, _, _ = measure(moe_block("sqrt_softplus", shared_act=None), ADAM, "granularity", ratios, MOE_BASE, {},
                              seeds=seeds, step=step, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"],
