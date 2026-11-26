@@ -252,7 +252,8 @@ def _compared(labels):
 
 def _landscapes(runs, root, variant):
     missing, stable, duplicated = landscapes(runs, variant)
-    return Input(None if duplicated else missing, (stable, duplicated))    # two outcomes of one point: final
+    final = duplicated or not stable    # two outcomes of one point, or a complete curve unstable: no run changes it
+    return Input(None if final else missing, (stable, duplicated))
 
 
 RUN_SETS = {
@@ -694,7 +695,7 @@ def authorizer(root):
             return reason
         return once(("prerequisites", variant, stage), compute)
 
-    def check(config):
+    def check(config) -> str | None:
         if reason := _content(config, root):
             return reason
         stage = config["stage"]

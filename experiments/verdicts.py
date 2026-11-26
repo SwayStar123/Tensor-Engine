@@ -17,7 +17,7 @@ from scipy import integrate, special, stats
 from experiments import quantiles
 from experiments.looks import look_level, look_schedule
 from tensor_engine.assumptions import GAUSSIAN_DRIFT_SEEDS
-from tensor_engine.checks import Passed, Record
+from tensor_engine.checks import Fired, Passed, Record
 from tensor_engine.claims import DRIFT_LEVEL
 from tensor_engine.validate import t_isf
 
@@ -583,7 +583,7 @@ STEP_MARGIN = Fraction(1, 8)    # half the planted exponent error: a read within
 PLANTED = Fraction(1, 4)        # the control's lr exponent error, octaves per width doubling
 
 
-def step_conformance(checks, level=LEVEL, margin=STEP_MARGIN):
+def step_conformance(checks, level=LEVEL, margin=STEP_MARGIN) -> Record:
     """Gate 2.1's step test on `validate.Check`s of the reads' own-output changes along width: per read with a derived
     exponent, the TOST of its slope's error within ±``margin`` (t on the seeds' slopes, `Check.se`, n − 1 df, each side
     at ``level``); "shown": every read's (intersection-union: no split); "undetermined": the reads measured across a
@@ -596,20 +596,20 @@ def step_conformance(checks, level=LEVEL, margin=STEP_MARGIN):
             "undetermined": sorted(c.name for c in checks if c not in tested)}
 
 
-def tost(error, se, seeds, margin, level) -> bool:
+def tost(error, se, seeds, margin, level) -> Passed:
     """The TOST: ``error`` (a mean with standard error ``se`` over ``seeds``) shown inside ±``margin``."""
     half = t_isf(level, seeds - 1) * se
     return -margin < error - half and error + half < margin
 
 
-def step_control(check, planted, level=LEVEL, margin=STEP_MARGIN):
+def step_control(check, planted, level=LEVEL, margin=STEP_MARGIN) -> Fired:
     """Whether the planted control fires: the read whose lr exponent was moved by ``planted`` octaves per doubling
     shows its slope's error beyond ``margin`` on that side (one-sided t at ``level``)."""
     side = math.copysign(1, planted)
     return side * check.error - t_isf(level, check.seeds - 1) * check.se > float(margin)
 
 
-def drift_difference(reference, engine, axis, look):
+def drift_difference(reference, engine, axis, look) -> Record:
     """Gate 2.1's reported slope difference at registered look ``look``: bounds on θ_ref − θ_E from each arm's `optimum_drift`
     (``reference``, ``engine``: their curves on the same seeds) at half the look's shares, so the difference keeps
     them (union bound), resolved fully; "falls": the upper bound below 0. A width-shared finite-size drift (several τ
@@ -620,10 +620,10 @@ def drift_difference(reference, engine, axis, look):
     ref, eng = (optimum_drift(curves, axis, math.inf, levels, exact=True) for curves in (reference, engine))
     slope = None if None in (ref["slope"], eng["slope"]) else ref["slope"] - eng["slope"]
     bounds = [ref["bounds"][0] - eng["bounds"][1], ref["bounds"][1] - eng["bounds"][0]]
-    return {"slope": slope, "bounds": bounds, "falls": bounds[1] < 0, "assumes": GAUSSIAN_DRIFT_SEEDS.statement}
+    return {"slope": slope, "bounds": bounds, "falls": bool(bounds[1] < 0), "assumes": GAUSSIAN_DRIFT_SEEDS.statement}
 
 
-def regret_bound(carried, rivals, level):
+def regret_bound(carried, rivals, level) -> float:
     """A one-sided (1 − ``level``) upper bound on the regret of the carried lr c (``carried``: {seed: loss}) against the
     ``rivals`` g ({lr: {seed: loss}}, the same seeds; a diverged run inf): inf if c diverged on any seed (checked first,
     with or without rivals); else the largest paired t bound on E[L(c) − L(g) | c and g finish], each over the seeds
@@ -641,7 +641,7 @@ def regret_bound(carried, rivals, level):
     return bound
 
 
-def regret_look(targets, tolerance, look):
+def regret_look(targets, tolerance, look) -> Record:
     """Gate 2.1's regret test at registered look ``look`` (``targets``: per target width (carried, rivals) as
     `regret_bound`'s): {"bounds": per width at `looks.look_level` of LEVEL, "shown": every bound below ``tolerance``,
     "divergence": `divergence_bound`, what a pass certifies of the carried lr's divergence rate at each width}.
@@ -654,7 +654,7 @@ def regret_look(targets, tolerance, look):
     return {"bounds": bounds, "shown": all(bound < tolerance for bound in bounds), "divergence": divergence_bound(look)}
 
 
-def divergence_bound(look):
+def divergence_bound(look) -> float:
     """The one-sided (1 − level) upper bound on a divergence probability that no divergence in look ``look``'s
     DRIFT_LOOKS seeds certifies, 1 − level^(1/n) at `looks.look_level` of LEVEL: what a regret pass, which fails on any
     observed carried divergence, says of that rate. A rate below it can pass, so the infinite-loss regret of a rarer
@@ -662,7 +662,7 @@ def divergence_bound(look):
     return 1 - look_level(LEVEL, look) ** (1 / DRIFT_LOOKS[look])
 
 
-def bounds_power(gaps, tolerance, spread, seeds, level):
+def bounds_power(gaps, tolerance, spread, seeds, level) -> float:
     """A lower bound on P(every one-sided t upper bound on the means ``gaps`` is below ``tolerance``), per-seed values
     Gaussian with sd ``spread``: 1 − Σ P(a bound ≥ tolerance), each a noncentral t. `regret_bound`'s power (one gap
     per rival); `step_conformance`'s (each read's deviation and its negative)."""

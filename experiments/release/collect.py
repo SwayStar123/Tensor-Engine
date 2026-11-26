@@ -212,7 +212,7 @@ def _data_order(runs, root) -> Record:
     return "PASS" if valid else "FAIL"
 
 
-def _arm21(runs, arch, arm):
+def _arm21(runs, arch, arm) -> Record:
     """One arm's absolute drift-slope decision as (status, note, its `analyze.drift_walk`), which gates nothing:
     `coupled_optimum`'s power Monte Carlo of the per-arm bounds `verdicts.drift_difference` combines. The walk over the
     registered looks (`verdicts.DRIFT_LOOKS`; per look the compared seeds on each W width's seed-1 block, a compared seed's divergence
@@ -251,7 +251,7 @@ CRITERIA = {    # each Stage 2 gate's title and criterion; its inputs and prereq
 }
 
 
-def _stage2(runs, root, variant):
+def _stage2(runs, root, variant) -> Record:
     """The rows of the gates ``variant``'s stage decides, rendered from their `gates.Verdict`s alone."""
     found = gates.verdicts_of(variant, runs, root)
     return [(f"{number} {CRITERIA[number][0]}", CRITERIA[number][1] + verdict.text(), verdict.status)
@@ -419,10 +419,10 @@ def collect(stage, root) -> Path:
     output.mkdir(parents=True)
     bench = [c["name"] for c in sweep.bench_configs(root)]
 
-    def recorded():    # what the persisted verdicts or calibration record (`gates.launch`, `sweep.calibration`)
+    def recorded() -> str:    # the hash the persisted verdicts or calibration record ("" for none)
         if stage in STAGE_VARIANTS:
             return gates.stage_inputs(root, STAGE_VARIANTS[stage])
-        return sweep.inputs_hash(root, bench) if stage == "1b" else None
+        return sweep.inputs_hash(root, bench) if stage == "1b" else ""
 
     inputs = recorded()    # before reading the runs, and checked after
     runs = gates.stage_runs(root, STAGE_VARIANTS[stage]) if stage in STAGE_VARIANTS else analyze.load_runs(root)
