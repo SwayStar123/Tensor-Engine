@@ -2042,7 +2042,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 f"its derived exponent rests on rule requirements violated along {axis}, so bounds nothing: "
                 f"{violated}")))
             continue
-        if off := list(dict.fromkeys(why for k in rows for why in off_branch.get(k, ()))):
+        reads = rows + [("param", name)] * (quantity == "damped")    # its eps is sized on the gradient's row
+        if off := list(dict.fromkeys(why for k in reads for why in off_branch.get(k, ()))):
             checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
                                 undetermined=f"not derived for this run: {'; '.join(off)}"))
             continue

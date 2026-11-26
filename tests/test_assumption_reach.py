@@ -589,7 +589,7 @@ def _moving_norm_mlp(built: bool = True) -> Graph:
     d_in, n, d_out = (g.dim(name, base_size=size if built else None, **axes)
                       for name, size, axes in (("in", 16, {}), ("hidden", 32, {"width": 1}), ("out", 8, {})))
     h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono.of(width=-1), "scaled")
-    g.loss(g.linear(g.norm(h, "norm", eps=1e-6), d_out, "W_out"))
+    g.loss(g.linear(g.norm(h, "norm", eps=1e-6), d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -660,7 +660,7 @@ def _module(eps: float, inputs_are_data: bool = True) -> dict:
 
     def example(model):
         return (torch.randn(8, 16),)
-    traced = trace(build, example, (16, 32), {"x": "BF"})
+    traced = trace(build, example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
     d = derive(traced.graph)
     rules = parameterize(d, ADAM)
     return _assess(d, [rules], validate.UserModule(build, example, traced, d, rules, inputs_are_data=inputs_are_data))

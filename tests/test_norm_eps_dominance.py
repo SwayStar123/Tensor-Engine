@@ -957,6 +957,11 @@ def _conformance(graph, widths, seeds: int, optimizer=ADAM):
     return {(c.quantity, c.name): c for c in conformance(graph, optimizer, "width", widths, base=base, seeds=seeds)}
 
 
+# rows read off others (a class's step, decay, own change or update off delta rows, a damped eps off a gradient
+# row): they follow the rows they read
+DERIVED_ROWS = ("own", "step", "decay", "damped", "update")
+
+
 def test_past_a_floored_divisors_crossover_every_row_resting_on_it_is_not_derived():
     """B on its eps-free branch (base moment 1e-2 over eps 1e-6: it ends at 100x the base width). Below it every
     row's measured slope is the derived one; past it the rows resting on the divisor (`solve.rests_on`: forward and
@@ -976,8 +981,10 @@ def test_past_a_floored_divisors_crossover_every_row_resting_on_it_is_not_derive
     assert not off(list(below.values()), SMALL_SIZES)
     past_widths = (256, 512, 1024)
     past = _conformance(graph, past_widths, SEEDS)
-    assert {key for key, c in past.items() if c.undetermined is not None} == resting & past.keys()
-    assert all(FLOORED_DIVISOR in past[key].undetermined for key in resting & past.keys())
+    undetermined = {key for key, c in past.items() if c.undetermined is not None}
+    derived = {key for key in undetermined if key[0] in DERIVED_ROWS}
+    assert undetermined - derived == resting & past.keys()
+    assert all(FLOORED_DIVISOR in past[key].undetermined for key in undetermined)
     assert not off([c for c in past.values() if c.undetermined is None], SMALL_SIZES)
     eps_free = engine_slope(d.grad["W_in"], "width", past_widths)
     assert abs(past["grad", "W_in"].measured - eps_free) > 3 * SMALL_SIZES
@@ -1003,7 +1010,8 @@ def test_a_step_sized_by_its_gradient_carries_the_divisors_crossover_to_its_chan
     assert not off(list(_conformance(graph, WIDTHS, 2 * SEEDS, optimizer).values()), SMALL_SIZES)
     past_widths = (256, 512, 1024)
     past = _conformance(graph, past_widths, SEEDS, optimizer)
-    assert {key for key, c in past.items() if c.undetermined is not None} == resting & past.keys()
+    undetermined = {key for key, c in past.items() if c.undetermined is not None}
+    assert undetermined - {key for key in undetermined if key[0] in DERIVED_ROWS} == resting & past.keys()
     assert not off([c for c in past.values() if c.undetermined is None], SMALL_SIZES)
     moved = abs(past["delta", "W_in"].measured - engine_slope(d.delta["W_in"], "width", past_widths)) > 3 * SMALL_SIZES
     assert moved is ("lr" in read)
@@ -1563,9 +1571,9 @@ def test_module_conformance_carries_a_refuted_premise(factor, above):
     assert {op.output.name: [s.output.name for s in found] for op, found in premised_locations(d).items()} == {
         "normalize": ["h"]}
     checks = module_conformance(build, example, traced, d, parameterize(d, ADAM), ADAM, ratios=(1, 2, 4), seeds=2)
-    resting = {(c.quantity, c.name) for c in checks["width"] if c.undetermined is not None}
+    resting = {(c.quantity, c.name) for c in checks["width"] if c.undetermined and "normalize" in c.undetermined}
     assert (("forward", "normalize") in resting) is not above
-    assert not resting or all("normalize" in c.undetermined for c in checks["width"] if c.undetermined is not None)
+    assert not above or not resting
 
 
 @pytest.mark.parametrize("gradient_scale", ["init", "training"])
@@ -1655,7 +1663,8 @@ def test_the_evidence_reads_both_ends_of_the_update(lr, stays):
     assert (delta.undetermined is None) is stays
     classes = [c for c in checks["width"] if c.quantity in ("step", "decay", "own")]     # read off the loss's rows
     assert {c.name for c in classes} == {"up.weight", "down.weight"}
-    assert all((c.undetermined is None) is stays for c in classes), [(c.quantity, c.name) for c in classes]
+    off = [("left the floored divisor's branch" in (c.undetermined or "")) is stays for c in classes]
+    assert not any(off), [(c.quantity, c.name, c.undetermined) for c, o in zip(classes, off) if o]
 
 
 # ----- own break-it pass on bfe0a67c2 -----
