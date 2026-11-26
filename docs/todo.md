@@ -385,8 +385,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     draws in forward (R4).
     - R19: two-sided SOAP's spread / decay at a counted rank > 1 (refused; `rank='auto'` reads the same fixed count as
       `check_rank_one`, never the rank-one regime).
-    - U: fused qkv's choice at `sigma[inp.weight]` has a witness in S that is not exact (`exact_at`: probs lazy along
-      it; strict xfail in `test_frontend_cases_undet.py`): the choice or S is too loose.
+    - U: fused and separate qkv's choice at `sigma[inp.weight]` has a witness in S that is not exact (`exact_at`: probs
+      lazy along it; reported provisional, strict xfail in `test_frontend_cases_undet.py`): the choice or S is too loose.
   - depth-tied parameters (shared across a stack's blocks; refused today): then restore the module path's step-0
     use-count skip for inputs coinciding at init (`roles.init_coincident`, as `validate.measure`'s).
 - **P0.10.2 Conformance on the user's module.** DeepSeek's misses fixed at their roots (task 38), not by gate changes.
@@ -624,8 +624,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   row. A case-split row failing at a held per-axis product: no instance known.
 - **Joint-ray exchange midpoint.** An exchange midpoint is a mean of per-axis exponents; where a traded init is solved
   on joint rays (hand-split q / k along width and heads) the derivation is refused ("joint-ray midpoint not derived").
-  Derive it as the mean of the orders' envelopes on each ray. The out-of-budget gain report has no bounded-gain case
-  since the midpoint (strict xfail in `test_frontend_cases_undet.py`).
+  Derive it as the mean of the orders' envelopes on each ray.
 - **Router inits held on a work budget.** With every init whose dims cross the axes floated, the DeepSeek replicas'
   router atlas exhausts `PARAMETRIC_REGION_BUDGET` before the coupled derivation is evaluated (master evaluated it and
   it failed): same held inits and coefficients, but the reason is a budget, not a derived failure.

@@ -28,7 +28,8 @@ split) and the rows alone do not.
     A **choice**: a pivot that no symmetry moves and that is not itself determined by the others. Lowering it raises a
     later objective: a trade-off the constraints do not decide, which the order does (alpha = 1 against alpha = 1/2
     without the non-laziness desideratum). A `Tradeoff` reports the choice with the objective it competes with and a
-    witness point, checked exact (`exact_at`: stable and meeting the desiderata, not only a point of S).
+    witness point, checked exact (`exact_at`: stable and meeting the desiderata, not only a point of S); a choice whose
+    witness is not shown exact is reported as provisional.
 
     If the analysis finds no tradeoff, its pivots are the gauge: every pivot is
     either moved by a certified symmetry direction (`GaugeDirection`) or determined both ways by the earlier pivots
@@ -97,7 +98,7 @@ class Tradeoff:
     competitors: dict[Var, Fraction]       # objectives that drop at the witness, with their change
     comoving: dict[Var, Fraction]          # objectives that rise, with their change
     effects: dict[str, Fraction] | None = None        # change on this axis of forward / delta / grad exponents
-    exact: bool | None = None              # the witness is stable and meets the desiderata exactly (`exact_at`), not only in S
+    exact: bool | None = None              # the witness is exact (`exact_at`), not only in S; else the choice is provisional
     symmetry_obstructions: list[str] | None = None    # tensors / non-homogeneous ops preventing this move being a gauge
     gain_unchecked: str = ""               # why ``gain`` (then None) was not computed: it is at least the witness's
 
@@ -110,6 +111,8 @@ class Tradeoff:
             text += "; competes with " + ", ".join(f"{v} {_signed(c)}" for v, c in self.competitors.items())
         if self.comoving:
             text += "; moves with " + ", ".join(f"{v} {_signed(c)}" for v, c in self.comoving.items())
+        if self.exact is not True:
+            text += "; provisional: its witness is not shown exact (only a point of S)"
         return text
 
 

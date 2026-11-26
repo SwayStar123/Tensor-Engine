@@ -19,7 +19,7 @@ from tensor_engine import primitives, rules
 from tensor_engine.primitives.base import RegimeRead
 from tensor_engine import uniqueness as uq
 from tensor_engine.claims import solver_certificates as sc
-from tensor_engine.errors import CertificateValidationError
+from tensor_engine.errors import CaseSplitLimitError, CertificateValidationError
 from tensor_engine.exponents import Affine, Var
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tests.cached import cache
@@ -662,6 +662,31 @@ def test_tradeoff_gain_is_the_union_maximum(relaxed_cap):
     assert (tradeoff.objective, tradeoff.partner, tradeoff.gain) == (A, B, 2)
     assert "up to 2" in str(tradeoff) and "unbounded" not in str(tradeoff)
     assert sc.verify_uniqueness(analysis.certificate) == []
+
+
+def test_a_gain_whose_case_split_runs_out_of_budget_is_reported_as_not_computed(monkeypatch):
+    """The partner's maximum over the union of the desiderata's alternatives is a budgeted search (`solve._enforce`):
+    out of budget, the choice is reported with the witness's rise as what is known, not raised. A partner unbounded
+    on the witness's own piece (a <= 0, a + b <= 0, 2a + b <= 0: no gauge, b <= a) is unbounded without the search."""
+    split = solve.Desideratum("non_lazy", (_alt({A: -1}, 1), _alt({B: 1}, 2)), "split")
+    calls = [_lp([A, B], [({A: 1}, 0), ({A: 1, B: 1}, 0)], [split]),
+             _lp([A, B], [({A: 1}, 0), ({A: 1, B: 1}, 0), ({A: 2, B: 1}, 0)])]
+    certs = [sc.certify(call, "lp") for call in calls]         # the levels' solves search the union too
+    searched = [uq.analyse(call, cert).tradeoffs for call, cert in zip(calls, certs)]
+    assert [[(t.objective, t.partner, t.gain, t.gain_unchecked) for t in ts] for ts in searched] == [
+        [(A, B, 2, "")], [(A, B, None, "")]]
+    why = "the case split over the desiderata's alternatives is too large"
+
+    def out_of_budget(*args):
+        raise CaseSplitLimitError(why)
+
+    monkeypatch.setattr(solve, "_enforce", out_of_budget)
+    (bounded,), (unbounded,) = [uq.analyse(call, cert).tradeoffs for call, cert in zip(calls, certs)]
+    (known,), (free,) = searched
+    assert (bounded.alternative, unbounded.alternative) == (known.alternative, free.alternative)
+    assert bounded.gain is None and bounded.gain_unchecked == why
+    assert f"rises (to {bounded.alternative[B]} at least; maximum not computed: {why})" in str(bounded)
+    assert unbounded.gain is None and unbounded.gain_unchecked == "" and "rises (unbounded)" in str(unbounded)
 
 
 def test_a_pivot_determined_both_ways_is_rigid():
