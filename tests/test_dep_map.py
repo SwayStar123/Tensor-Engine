@@ -345,8 +345,8 @@ def test_a_rename_is_a_write_and_a_recording_that_changes_the_tree_is_refused(tm
     assert "the tests changed the tree" in record("tests/test_dirty.py").stderr
     git(root, "checkout", "--", ".")
     assert record("tests/test_move.py").returncode == 0
-    assert read_map(tmp_path / "map.json")["files"]["tests/test_move.py"]["written"] == ["data/a.txt",
-                                                                                                 "data/b.txt", "data/c.txt"]
+    written = read_map(tmp_path / "map.json")["files"]["tests/test_move.py"]["written"]
+    assert written == ["data/a.txt", "data/b.txt", "data/c.txt"]
 
 
 def test_the_suite_configuration_is_the_tracked_one_a_fresh_checkouts_pytest_finds(tmp_path):

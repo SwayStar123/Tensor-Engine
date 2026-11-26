@@ -66,7 +66,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if __name__ == "__main__":
     sys.path[0] = str(ROOT)     # this checkout, as `python -m pytest` from it sees it
 
-from _pytest.config.findpaths import load_config_dict_from_file  # noqa: E402  (pytest's own; its version is in `environment`)
+# pytest's own config reader (its version is in `environment`)
+from _pytest.config.findpaths import load_config_dict_from_file  # noqa: E402
 from tests.child_process import cores  # noqa: E402
 from tools import test_select  # noqa: E402
 
