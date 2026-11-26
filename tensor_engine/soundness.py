@@ -190,9 +190,10 @@ def _within(index: int, extent: int, read) -> bool:
 
 def check_index_map(site: Site):
     """`Primitive.index_map` (`index_maps.pulled`): with the loss reading one output position (its first, its last;
-    the first's first half of its last feature dim), the executed backward (autograd of `run`, at finite inputs: an
+    the first's first half of its last feature dim) or every one, the executed backward (autograd of `run`, at finite inputs: an
     upstream mask's -inf is a value no rule sees) reaches each input only at positions the pulled read ``may`` hold, at
-    every one it ``must``, and only within the feature parts it reads."""
+    every one it ``must`` (every one but its ``missing``, where it reads every one), and only within the feature parts
+    it reads."""
     from .index_maps import Reads, exactly, pulled
     op, out = site.op, site.run()
     if positions(op.output, out) != 2:
@@ -203,15 +204,16 @@ def check_index_map(site: Site):
     dims = op.output.dims
     halves = [(dims[-1], ((Fraction(0), Fraction(1, 2)),))] if dims and dims.count(dims[-1]) == 1 and \
         out.shape[-1] >= 2 and lead(op.output, out) is not None else []
-    for k, half in [(0, None), (-1, None), *((0, h) for h in halves)]:
-        read = exactly(frozenset({k}))
+    for k, half in [(0, None), (-1, None), (None, None), *((0, h) for h in halves)]:    # None: every position
+        read = exactly(None if k is None else frozenset({k}))
         expected = pulled(site.model.graph, op, read if half is None else Reads(read.must, read.may, True, (half,)))
         with torch.enable_grad():
             xs = tuple(torch.where(x.isfinite(), x, noise_like(x, g)).requires_grad_() if x.is_floating_point() else
                        x.clone() for x in site.xs)
             y = site.run(xs, w)
             cotangent = torch.zeros_like(y)
-            cotangent[:, k] = torch.randn(cotangent[:, k].shape, dtype=y.dtype, generator=g)
+            at, where = (slice(None), "every") if k is None else (k, k)
+            cotangent[:, at] = torch.randn(cotangent[:, at].shape, dtype=y.dtype, generator=g)
             if half is not None:        # its last feature dim's second half not read
                 cotangent[..., y.shape[-1] // 2:] = 0
             floating = [i for i, x in enumerate(xs) if x.requires_grad]
@@ -228,12 +230,16 @@ def check_index_map(site: Site):
                     found.append(refute(site, "index_map", f"input {i}, read at none, reached at {sorted(hit)}"))
                 continue
             if any(not _within(j, extent, read.may) for j in hit):
-                found.append(refute(site, "index_map", f"output position {k} reaches input {i} at {sorted(hit)}, "
+                found.append(refute(site, "index_map", f"output position {where} reaches input {i} at {sorted(hit)}, "
                                                        f"outside {read.may}"))
             if read.must is not None and any(not any(_within(j, extent, {m}) for j in hit) for m in read.must):
-                found.append(refute(site, "index_map", f"output position {k} misses input {i}'s {read.must}"))
+                found.append(refute(site, "index_map", f"output position {where} misses input {i}'s {read.must}"))
+            if read.must is None and (missed := [j for j in range(extent) if j not in hit and
+                                                 not _within(j, extent, read.missing)]):
+                found.append(refute(site, "index_map", f"output position {where} misses input {i} at {missed}, read at "
+                                                       f"every position but {set(read.missing)}"))
             if read.some and not hit:
-                found.append(refute(site, "index_map", f"output position {k} reaches no position of input {i}"))
+                found.append(refute(site, "index_map", f"output position {where} reaches no position of input {i}"))
             features = lead(op.inputs[i], x)
             for dim, parts in read.features if features is not None else ():
                 axis = features + op.inputs[i].dims.index(dim)

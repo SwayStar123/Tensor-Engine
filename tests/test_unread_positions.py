@@ -176,30 +176,34 @@ def test_an_identity_read_is_sound_through_a_broadcast():
 
 
 class FeatureHalves(nn.Module):
-    """cat([p, q], -1)[..., :w].sum(-1) + w^-1 q.sum(-1): q reaches the loss through its sum alone, n^-1 per entry."""
+    """cat([p, q], -1)[..., :w].sum(-1) + w^-1 q.sum(-1), at every position or (``first``) the first only: q reaches the
+    loss through its sum alone, n^-1 per entry."""
 
-    def __init__(self, width):
+    def __init__(self, width, first=False):
         super().__init__()
-        self.width = width
+        self.width, self.first = width, first
         self.p = nn.Linear(FEATURES, width)
         self.q = nn.Linear(FEATURES, width)
 
     def forward(self, x):
         p, q = self.p(x), self.q(x)
+        if self.first:      # one selection of a position and a feature part
+            return torch.cat([p, q], -1)[:, 0, :self.width].sum(-1) + q[:, 0].sum(-1) / self.width
         return torch.cat([p, q], -1)[..., :self.width].sum(-1) + q.sum(-1) / self.width
 
 
-def test_a_feature_part_a_slice_drops_sends_none_and_eps_reads_the_live_gradient():
-    """q's concat part is read at no feature (the slice keeps p's half): its eps is its live n^-1 gradient's, not the
-    dropped part's O(1), two-sided against the measured slope."""
-    traced = trace(FeatureHalves, lambda m: (torch.randn(4, 5, FEATURES),), None, {"x": "BTF"},
-                   axes={"width": (32, 64)})
+@pytest.mark.parametrize("first", [False, True])
+def test_a_feature_part_a_slice_drops_sends_none_and_eps_reads_the_live_gradient(first):
+    """q's concat part is read at no feature (the slice keeps p's half, with or without a position pick): its eps is its
+    live n^-1 gradient's, not the dropped part's O(1), two-sided against the measured slope."""
+    traced = trace(lambda width: FeatureHalves(width, first), lambda m: (torch.randn(4, 5, FEATURES),), None,
+                   {"x": "BTF"}, axes={"width": (32, 64)})
     rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
     points = []
     for width in (32, 64, 128, 256, 512):
         for seed in range(SEEDS):
             torch.manual_seed(seed)
-            model = FeatureHalves(width).double()
+            model = FeatureHalves(width, first).double()
             model(torch.randn(8, 5, FEATURES, dtype=torch.float64)).mean().backward()
             points.append((width, model.q.weight.grad.square().mean().sqrt().item()))
     eps, measured = rules["q.weight"].eps, slope(points)

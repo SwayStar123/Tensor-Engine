@@ -17,6 +17,13 @@ position scales a zero state; a top-k selector sends no gradient; a positions co
 placed by parts. A read now carries the positions missing from "every" (`Reads.missing`), so the scores' read count
 keeps its seq scale. Derivation goldens unchanged.
 
+The pre-train review found the feature-part rule a no-op wherever a slice was read across its whole output dim (a
+`take` or `place` applied only to a part-restricted read): `cat([p, q], -1)[:, 0, :w]` credited q's dropped half with
+an O(1) gradient (eps 0 against the measured -1.09). The plain `[..., :w]` case passed only because the frontend
+fuses it away. A position pick now keeps its feature select, the sweep sends a feature-unread edge only its unread
+positions' gradient, and a parameter so reached at no part is reported, not given a rule. The probe's every-position
+lower bound refuted the "all" default for causal mixers: a partly read output now proves some input position only.
+
 ## 2026-11-24 — A concrete oracle and review refute primitive declarations and asserting defaults
 
 `tensor_engine.soundness` probes declared primitive facts on each op's own `run` (`tests/test_soundness.py`). Refuted on

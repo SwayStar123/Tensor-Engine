@@ -183,19 +183,20 @@ class Reshape(Gather, Primitive):
 
     def index_map(self, op):
         # a selection on the position axis (1): an integer removes the axis, a slice keeps the positions it picks; a
-        # feature select reads each selected dim's kept fraction (`index_maps.Map` "take")
+        # feature select, alone or with it, reads each selected dim's kept fraction (`index_maps.Map` "take")
         from ..index_maps import Map
         selected = op.attrs.get("position_index")      # (axis, index), or a slice of every axis
         axis, index = selected if isinstance(selected, tuple) and len(selected) == 2 else (None, None)
-        if axis == 1:       # an integer picks one; any other selector is a slice (an unplaced one reads some)
-            return [Map(("pick", index) if isinstance(index, Integral) else ("slice", index))]
+        # an integer picks one; any other selector is a slice (an unplaced one reads some)
+        positions = None if axis != 1 else ("pick", index) if isinstance(index, Integral) else ("slice", index)
         select = op.attrs.get("select") if op.attrs.get("slice") else None
         x = op.inputs[0]
-        if select and len(x.dims) == len(op.output.dims) and all(
-                x.dims[j] is op.output.dims[j] for j in range(len(x.dims)) if j not in select):
-            return [Map(features=tuple(("take", op.output.dims[j], x.dims[j], Fraction(lo), Fraction(hi))
-                                       for j, (lo, hi) in select.items()))]
-        return super().index_map(op)
+        taken = () if not select or len(x.dims) != len(op.output.dims) or any(
+            x.dims[j] is not op.output.dims[j] for j in range(len(x.dims)) if j not in select) else tuple(
+            ("take", op.output.dims[j], x.dims[j], Fraction(lo), Fraction(hi)) for j, (lo, hi) in select.items())
+        if positions is None and not taken:
+            return super().index_map(op)
+        return [Map(positions or "identity", features=taken)]
 
     def position_map(self, op):
         if _keeps_positions(op):

@@ -54,12 +54,16 @@ def _one_row_members():
 
 
 def _feature_halves():
-    """cat([p, q]) along the features, read through the first half (p's): q's part is read at no feature."""
+    """cat([p, q]) along the features, read through the first half (p's): q's concat part is read at no feature, q
+    itself through its own head."""
     g = Graph()
     d, e, joint, half = (g.dim(name, width=1) for name in ("d", "e", "joint", "half"))
+    out = g.dim("out")
     x = g.input("x", d, encoding="dense")
-    joined = g.concat([g.linear(x, d, "W_p"), g.linear(x, e, "W_q")], (joint,), "joined")
-    g.loss(g.linear(g.slice(joined, (half,), "first", select={0: (Fraction(0), Fraction(1, 2))}), g.dim("out"), "head"))
+    q = g.linear(x, e, "W_q")
+    joined = g.concat([g.linear(x, d, "W_p"), q], (joint,), "joined")
+    first = g.slice(joined, (half,), "first", select={0: (Fraction(0), Fraction(1, 2))})
+    g.loss(g.add(g.linear(first, out, "head"), g.linear(q, out, "head_q"), "sum"))
     return g
 
 
@@ -201,6 +205,7 @@ PLANTED = [
     ("noise_channel", "dropout", "noise_channel", _plant(None)),
     ("constant_param", "linear", "constant_param", True),
     ("index_map", "stop_gradient", "index_map", _plant(lambda op: [Map()])),           # its gradient reads none
+    ("index_map", "attend", "index_map", _plant(lambda op: [Map("all")] * len(op.inputs))),   # a key no row shows
     ("index_map", "softmax", "index_map", _plant(lambda op: [Map()] * len(op.inputs))),  # its causal first row read
     ("index_map", "delta_rule", "index_map", _plant(lambda op: [Map("prefix")] * len(op.inputs))),  # a first decay
     ("index_map", "keymask", "index_map", _plant(lambda op: [Map("all")] * len(op.inputs))),   # a top-k selector

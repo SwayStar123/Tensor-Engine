@@ -83,9 +83,9 @@ def join(a: Reads, b: Reads) -> Reads:
 # ----- the relations an op's `index_map` states, per input ------------------------------------------------------------
 @dataclass(frozen=True)
 class Map:
-    """How an output entry's position reads input positions (``positions``: "identity", broadcast-aware; "all"; "top";
-    "none"; "prefix", each position up to its own (a causal scan); ("pick", k); ("slice", slice); ("part", i), a
-    positions concat's part i), none before ``lag`` (a constant first row, a state's factor before the state exists),
+    """How an output entry's position reads input positions (``positions``: "identity", broadcast-aware; "all"; "some",
+    some position, which not known; "top"; "none"; "prefix", each position up to its own (a causal scan); ("pick", k);
+    ("slice", slice); ("part", i), a positions concat's part i), none before ``lag`` (a constant first row, a state's factor before the state exists),
     and its features the input's:
     ``features`` (kind, output dim, input dim, lo, hi): "place" puts the input dim at [lo, hi) of the output's (a
     feature concat), "take" reads the output dim from [lo, hi) of the input's (a feature select); ``passes``: each
@@ -106,8 +106,10 @@ def _positions(m: Map, out: Reads, extent, out_extent, parts, same: bool) -> Rea
         return NONE
     if kind == "top":
         return TOP
-    if kind == "all":
-        return replace(ALL, missing=out.missing) if out.some else TOP
+    if kind == "all":           # every position where the output's every one is read, else some (which: not known)
+        return TOP if not out.some else replace(ALL, missing=out.missing) if out.must is None else SOME
+    if kind == "some":
+        return SOME if out.some else TOP
     if extent is FREE or kind == "identity" and _one(extent) and not _one(out_extent):
         return ALL if out.some else TOP         # its entries read wherever the output is: all, if any is
     if kind == "identity":
@@ -208,8 +210,8 @@ def _features(m: Map, out: Reads, x: Tensor, y: Tensor) -> tuple:
     related = set()
     for kind, out_dim, in_dim, lo, hi in m.features:
         related.add(in_dim)
-        parts = dict(out.features).get(out_dim)
-        if parts is None or x.dims.count(in_dim) != 1 or y.dims.count(out_dim) != 1:
+        parts = dict(out.features).get(out_dim, ((0, 1),))      # absent: the whole dim
+        if x.dims.count(in_dim) != 1 or y.dims.count(out_dim) != 1:
             continue
         if kind == "place":     # its fraction x lands at lo + x (hi - lo) of the output's
             found.append((in_dim, _merged(((max(a, lo) - lo) / (hi - lo), (min(b, hi) - lo) / (hi - lo))

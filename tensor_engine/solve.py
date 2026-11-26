@@ -6835,8 +6835,9 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         ctx.weak_params, ctx.unattained = weak
     read, held, free = loss_read(graph), untrained(graph), gradient_free(graph)
     for name, param in graph.params.items():
-        if name not in param_grads and name not in read:
-            ctx.issues.append(f"parameter {name} does not reach the loss")
+        if name not in param_grads and name not in free:    # reached only through feature parts read at none
+            ctx.issues.append(f"parameter {name} does not reach the loss" if name not in read else
+                              f"parameter {name} reaches the loss only at feature parts it reads none of")
             continue
         if name in held:
             ctx.issues.append(f"parameter {name} gets an identically zero gradient: held at its init (no step)")
@@ -8402,13 +8403,15 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         uxs = rules.backward(op, xs, u, p, factor, ctx.assumptions) if u is not None else [None] * len(op.inputs)
         for i, (t, gx) in enumerate(zip(op.inputs, gxs)):
             read = edge_reads.get((id(op), i))
-            # an edge the loss reads at no feature part (a concat part a slice drops) sends none where no branch
-            # reaches the output's other positions (a position read at none is the sweep's unread-position case); a
-            # cut branch edge reads a stream tensor, never a feature part, so its own reads do not enter this one
-            if (id(op), i) in drop or read is not None and read.unread and read.may != frozenset() and not _partial(
-                    positions.get(op.output)) and (id(op), i) not in branch:
+            if (id(op), i) in drop:
                 continue
             cx_of, ux = cxs[i], None
+            # an edge the loss reads at no feature part (a concat part a slice drops) sends only what reaches the
+            # output's unread positions (none where it is read at every one); a cut branch edge reads a stream tensor,
+            # never a feature part, so its own reads do not enter this one
+            if read is not None and read.unread and read.may != frozenset() and (id(op), i) not in branch:
+                gx = uxs[i]
+                cx_of = {a: None if cx is None or gx is None else mono_min([cx, gx]) for a, cx in cx_of.items()}
             if _partial(positions.get(t)):      # read at some positions only
                 summed = (id(op), i) in branch
                 # a branch's read of it reaches its unread positions (where undetermined, it may)

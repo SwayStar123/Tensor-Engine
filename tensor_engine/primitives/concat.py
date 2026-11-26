@@ -51,15 +51,11 @@ Along = Literal["features", "positions"]
 ALONG = get_args(Along)
 
 
-def _placed(op: Op) -> list[tuple] | None:
+def _placed(prim, op: Op) -> list[tuple] | None:
     """Per part of a feature concat, ("place", the output's joined dim, its own, lo, hi): its share [lo, hi) of the
-    joined dim, the same at every shape (every part growing as the joint does); None where not."""
-    out = op.output.dims
-    axes = {a for x in op.inputs for a in range(len(out)) if x.dims[a] is not out[a]}
-    if len(axes) != 1:
-        return None
-    (axis,) = axes
-    joint, parts = out[axis], [x.dims[axis] for x in op.inputs]
+    joined dim (`run`'s axis), the same at every shape (every part growing as the joint does); None where not."""
+    axis = attr_axes(prim, op, None, "axis")[0]
+    joint, parts = op.output.dims[axis], [x.dims[axis] for x in op.inputs]
     if joint.base_size is None or any(d.base_size is None or d.size != joint.size for d in parts) or \
             sum(d.base_size for d in parts) != joint.base_size:
         return None
@@ -134,7 +130,7 @@ class Concat(Gather, Primitive):
             pairwise = layout is not None and len(layout) == 3 + len(op.output.dims)
             keys = (op.attrs["physical_axis"] if "physical_axis" in op.attrs else 2 if pairwise else 1) == 2
             return [Map() if keys else Map(("part", i)) for i in range(len(op.inputs))]
-        placed = _placed(op) if op.attrs["along"] == "features" else None
+        placed = _placed(self, op) if op.attrs["along"] == "features" else None
         if placed is None:
             return super().index_map(op)
         return [Map(features=(relation,), passes=True) for relation in placed]
