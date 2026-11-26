@@ -122,7 +122,8 @@ def _module(positions: str, layout: str = "BTF", fixed: bool = False, logits: bo
             per: int = 1) -> UserModule:
     """``positions``: "repeated" (one input at every position: aligned), "alternating" (it times (-1)^t: the loss's
     constant output gradient makes each position's contribution cancel its neighbour's) or "independent". ``fixed``:
-    the same examples at every seed (a fixed tracing tensor). ``per``: the module's seq per position executed."""
+    the same examples at every seed (a fixed tracing tensor). ``per``: seq / positions executed (8: one at the base
+    build)."""
     def build(width, seq):
         return Net(width, seq, logits)
 
@@ -131,7 +132,7 @@ def _module(positions: str, layout: str = "BTF", fixed: bool = False, logits: bo
         x = torch.randn(8, 1 if positions != "independent" else model.seq // per, 16, generator=generator)
         x = x.expand(8, model.seq // per, 16)
         if positions == "alternating":
-            x = x * torch.tensor([(-1.0) ** t for t in range(model.seq)]).view(1, -1, 1)
+            x = x * torch.tensor([(-1.0) ** t for t in range(model.seq // per)]).view(1, -1, 1)
         return ((x.transpose(0, 1) if layout == "TBF" else x).contiguous(),)
     traced = trace(build, example, None, {"x": layout}, axes={"width": (16, 32), "seq": (8, 16)})
     d = derive_for(traced.graph, ADAM)
@@ -202,7 +203,8 @@ def test_a_projected_use_counted_once_per_example_states_no_growing_sum():
 
 def test_one_position_per_example_at_the_base_build_is_unmeasured_and_never_searched():
     """seq 8 executes one position per example (its use count still grows along seq): no sum to read, so no test
-    enters `_underpowered`'s seed search (whose bound 0 once looped forever)."""
+    enters `_underpowered`'s seed search."""
     found = use_sum_noncancellation(_module("independent", per=8))
     assert not found.margins and not found.inconclusive and not found.partial
-    assert dict(found.unmeasured) == dict.fromkeys(PARAMS, "one use per example: the base build sums none")
+    assert dict(found.unmeasured) == dict.fromkeys(PARAMS, "one unit per example carries a gradient: the base build "
+                                                           "sums none")
