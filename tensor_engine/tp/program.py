@@ -1442,11 +1442,12 @@ class LimitModel:
             return None
         coef = delta.terms[delta.lead].coef
         square = coef.pow(2)
-        if name in self.row_held:       # the dense table's squares, in their memory order: its mean to the bit
+        if name in self.row_held:       # the dense table's squares in its memory order: its mean to the bit
             axis, size = self.row_held[name]
             if square.ndim != len(node.shape) or square.shape[axis] != len(self.rows):
                 raise LimitRefusal(f"{key}: a row-held parameter's update is not held on its rows")
-            order = sorted(range(square.ndim), key=lambda k: -square.stride(k))
+            # its lookup gradient's layout (`_held_axis`: only gathers read it): the held axis outermost
+            order = [axis] + sorted((k for k in range(square.ndim) if k != axis), key=lambda k: -square.stride(k))
             full = [size if k == axis else n for k, n in enumerate(square.shape)]
             dense = square.new_zeros([full[k] for k in order]).permute(*(order.index(k) for k in range(square.ndim)))
             square = dense.index_copy_(axis, self.rows, square)

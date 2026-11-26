@@ -180,7 +180,7 @@ def _conv_embedding(optimizer, vocab: int = 64):
     g = Graph()
     d_model = g.dim("d_model", width=1)
     h = g.shortconv(g.linear(g.input("tokens", g.dim("vocab")), d_model, "W_in"), g.dim("kernel"), "conv")
-    g.loss(g.linear(g.norm(g.act(h, "silu"), "norm", eps=0.0), g.dim("classes"), "out"))
+    g.loss(g.linear(g.norm(g.act(h, "silu"), "norm", eps=0.0), g.dim("classes"), "out"), CROSS_ENTROPY)
     return _model(g, optimizer, {"vocab": vocab, "d_model": 4, "kernel": 3, "classes": 8})
 
 
@@ -262,6 +262,26 @@ def test_what_would_read_a_row_held_inits_unheld_rows_refuses(monkeypatch):
                         lambda *a: Series(floor=floor))
     with pytest.raises(LimitRefusal, match="unknown part on some coordinates"):
         limit._step_explicit("W_in__0", node, 1)
+
+
+@pytest.mark.parametrize("tokens", [[5, 5], [5, 9]])
+@pytest.mark.parametrize("optimizer", [SGD, ADAM])
+def test_a_row_held_steps_rms_is_the_dense_runs_bytes(optimizer, tokens):
+    """An embedding held on one token's row (its compact update's strides then say nothing of the dense layout) or
+    two: `LimitModel.step`'s sizes equal the dense run's to the bit."""
+    m = _model(_embedding(False), optimizer, {"vocab": 64, "d_model": 128, "classes": 8})
+    tokens = torch.tensor([tokens])
+
+    def sizes(limit):
+        limit.forward(tokens, step=0)
+        limit.backward(torch.zeros_like(tokens))
+        return limit.step(1)
+    dense = LimitModel(m.graph, m.derivation, m.rules, optimizer, dict(m.shape.base))
+    held = LimitModel(m.graph, m.derivation, m.rules, optimizer, dict(m.shape.base), rows=tokens)
+    assert held.row_held.keys() == {"embed"}
+    held_sizes = sizes(held)
+    assert held_sizes["embed__0"] is not None
+    assert held_sizes == sizes(dense)
 
 
 @pytest.mark.parametrize("ids, unread", [([1], False), ([2], True)])
