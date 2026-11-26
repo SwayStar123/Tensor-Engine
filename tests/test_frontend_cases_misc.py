@@ -143,7 +143,7 @@ def test_a_returned_batch_reduction_of_the_per_example_loss_is_the_module_s_obje
 
 
 @pytest.mark.parametrize("loss, message", [
-    ("centred", "mean_1: reads a reduction over the batch axis, the module's objective")])
+    ("centred", "reads a reduction over the batch axis, the module's objective: return it, read it nowhere")])
 def test_a_batch_statistic_is_refused_by_its_reason(loss, message):
     with pytest.raises(FrontendError, match=message):
         vae(loss=loss)

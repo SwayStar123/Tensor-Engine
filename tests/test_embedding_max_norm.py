@@ -125,7 +125,8 @@ def test_a_gauge_multiplier_on_a_balled_table_rejects_on_the_users_module(genera
                                                "binds along width"):
         if generated:
             generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8, premises=coefficient_premises(derivation),
-                     numeric_scales={}, base_betas=(0.9, 0.99), derivation=derivation, seq_len=TOKENS.shape[1])
+                     numeric_scales={}, base_betas=(0.9, 0.99), derivation=derivation, seq_len=TOKENS.shape[1],
+                     reference=traced.bases)
         else:
             traced.apply_multipliers(model, rules, {"width": 64}, derivation=derivation, seq_len=TOKENS.shape[1])
     assert not parametrize.is_parametrized(model.embed) and not parametrize.is_parametrized(model.head)
@@ -142,7 +143,7 @@ def test_a_multiplier_on_an_unrefused_balled_table_rejects_on_the_users_module(g
         built.append(Table(width, dim=8, max_norm=0.5))
         return built[-1]
 
-    traced = trace(build, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"})
+    traced = trace(build, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"}, objective=CROSS_ENTROPY)
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     rules["embed.weight"] = dataclasses.replace(rules["embed.weight"], multiplier=Mono.of(width=Fraction(1, 2)))
@@ -780,7 +781,8 @@ def test_both_precision_replays_start_before_the_forward_and_clip_again(monkeypa
     monkeypatch.setattr(torch, "embedding_renorm_", module_renorm)
     monkeypatch.setattr(torch_ops, "renorm_columns_", graph_renorm)
     parameters = list(run.model.parameters())
-    size = sum(output.numel() for output in frontend._module_outputs(copy.deepcopy(run.start[0]), run.inputs))
+    size = sum(output.numel() for output in frontend._module_outputs(copy.deepcopy(run.start[0]), run.inputs, run.gm,
+                                                                          run.recorded))
     projection = torch.ones(size, dtype=torch.float64) / size
     for lost in roundoff.PRECISIONS:
         seen.clear()
