@@ -1,10 +1,6 @@
 """Structural constants (`Primitive.constants`) through every op that declares them: an exact zero entering the op
 must make exactly the dependent parameters dead, checked against autograd. Plus the copy guard of the gather rules."""
 import copy
-import os
-
-os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
-
 import pytest
 import torch
 

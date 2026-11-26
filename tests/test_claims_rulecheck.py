@@ -2,11 +2,15 @@
 executed ops (tensor_engine/torch_ops.py), float64 CPU: the RMS norm's change bound (NormLip.lean,
 `rmsnorm_change_le`), the flat (orthonormal-rows) update's action (LinkActions.lean, `updateAction_flat`) and the
 coherent-sum bound of the contraction's change (LinkContract.lean, `sq_sum_le_card_mul`)."""
+import pytest
 import torch
 
 from tensor_engine import torch_ops
 
-torch.manual_seed(0)
+
+@pytest.fixture(autouse=True)
+def _seeded():
+    torch.manual_seed(0)
 
 
 def _ms(x: torch.Tensor) -> torch.Tensor:

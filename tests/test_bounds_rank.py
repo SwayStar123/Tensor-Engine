@@ -1,11 +1,12 @@
 """Rank-one bounds come from update gain declarations, independently of named assumptions."""
 from dataclasses import dataclass
 from fractions import Fraction
+from unittest import mock
 
 import numpy as np
 import pytest
 
-from tensor_engine import ADAM, derive_for
+from tensor_engine import ADAM, calculus, derive_for
 from tensor_engine.assumptions import ExactRank, Stated
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.bounds import LOWER, UPPER, bounds, rank_one_lifts
@@ -420,14 +421,15 @@ def test_a_renormalised_step_keeps_its_lift_past_its_inner_damping():
     assert rank_one_lifts(d, "width", ADAMUON)["W_h1"] != 0
 
 
-@dataclass(frozen=True)
-class _StatedFullSign(SignOrthogonal):
-    """Fixture: Sign-Muon with "full" stated, never read off declared counts (`calculus.declared_rank` reads every
-    shipped flat rule's, AdaMuon's included, so none keeps a one-use lift there): the lift machinery's subject."""
+with mock.patch.object(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS)):    # a fixture, never executed
+    @dataclass(frozen=True)
+    class _StatedFullSign(SignOrthogonal):
+        """Fixture: Sign-Muon with "full" stated, never read off declared counts (`calculus.declared_rank` reads every
+        shipped flat rule's, AdaMuon's included, so none keeps a one-use lift there): the lift machinery's subject."""
 
-    @property
-    def assumes(self):
-        return tuple(STATED_FULL if s is FULL_RANK_GRADIENT else s for s in super().assumes)
+        @property
+        def assumes(self):
+            return tuple(STATED_FULL if s is FULL_RANK_GRADIENT else s for s in super().assumes)
 
 
 STATED_FULL = Stated("stated full rank", "Fixture: a full rank stated, never read off counts.", gradient_rank=True,

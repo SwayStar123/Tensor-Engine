@@ -1,17 +1,13 @@
 """tools/axis_rule_diff.py: its rows are the derivation's exponents; SP and the release muP arm are flagged against them."""
-import sys
 from fractions import Fraction
-from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
-
-from axis_rule_diff import diff, format_diff
 from experiments.release import arms
 from tensor_engine import ADAM, MultiplierFree, derive_for, parameterize
 from tensor_engine.graph import Graph
 from tensor_engine.primitives.route import moe_block
+from tools.axis_rule_diff import diff, format_diff
 
 VALUES = (2, 4, 8)
 

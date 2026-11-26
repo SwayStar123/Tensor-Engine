@@ -3,10 +3,7 @@
 Each expectation is stated from the architecture alone, and the same traced graph also runs through the autograd
 harness of tests/test_liveness.py (`check`), so what liveness says is confirmed numerically. The graph executes at its
 traced base sizes (a trace names each dim by its base size) with 5 positions per input."""
-import os
 from functools import partial
-
-os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
 
 import pytest
 import torch

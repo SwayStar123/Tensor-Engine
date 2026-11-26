@@ -38,8 +38,13 @@ from tensor_engine.exponents import Mono
 
 MATCHED_SCALE = dg.TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))    # the matched horizon
 
-SLOPE = dg.engine_gamma("mup")
 X = np.log2(1000 * 2 ** np.arange(6))
+
+
+@pytest.fixture(scope="module")
+def slope():
+    """The engine's gamma of the muP preset."""
+    return dg.engine_gamma("mup")
 
 
 def null_interval(reps, level=LEVEL):
@@ -233,9 +238,9 @@ def test_contrasts_are_the_documented_statistics():
     assert labels[:5] == [f"{1000 * 2**i}->{1000 * 2 ** (i + 1)}" for i in range(5)]
 
 
-def test_fits_recover_power_law_and_cap():
-    cap = np.minimum(-4.0, -4 - SLOPE * (X - 12.5))
-    gamma, ss_power, ss_cap, brk = fits(np.stack([cap, -4 - 0.3 * (X - 10)]), X, SLOPE)
+def test_fits_recover_power_law_and_cap(slope):
+    cap = np.minimum(-4.0, -4 - slope * (X - 12.5))
+    gamma, ss_power, ss_cap, brk = fits(np.stack([cap, -4 - 0.3 * (X - 10)]), X, slope)
     assert gamma[1] == pytest.approx(0.3) and ss_power[1] == pytest.approx(0, abs=1e-12)
     assert (
         ss_cap[0] < 1e-3 and brk[0] == pytest.approx(12.5, abs=0.05) and ss_power[0] > 0.1
@@ -307,7 +312,7 @@ def test_slow_sweep_hits_about_a_tenth_of_the_runs():
     assert hit == pytest.approx(0.08, abs=0.01)
 
 
-def test_median_gamma_intervals_cover_and_the_verdict_rule_does_not_over_alarm(capsys):
+def test_median_gamma_intervals_cover_and_the_verdict_rule_does_not_over_alarm(slope, capsys):
     gamma = 0.3
     optimum = lambda x: -4 - gamma * (x - 10)
     rng = np.random.default_rng(0)
@@ -318,7 +323,7 @@ def test_median_gamma_intervals_cover_and_the_verdict_rule_does_not_over_alarm(c
         for i in range(REPS):
             curves, _ = slow_sweep(rng, optimum, slow)
             full = next(
-                s for s in curve_report(curves, GRID_X, SLOPE, BOOT_DRAWS, seed=i)["slopes"] if s["label"] == "full"
+                s for s in curve_report(curves, GRID_X, slope, BOOT_DRAWS, seed=i)["slopes"] if s["label"] == "full"
             )
             for k in INTERVALS:
                 covered[k].append(full[k][0] <= gamma <= full[k][1])
@@ -344,13 +349,13 @@ def test_interval_summary_matches_hand_values_and_flags_a_shifted_bootstrap():
     assert not interval_summary(0.5, draws, [0.4, 0.6, 0.5, 0.45, 0.55])["bias_flag"]
 
 
-def test_median_bend_test_is_not_anticonservative_under_power_law_and_fires_on_cap():
+def test_median_bend_test_is_not_anticonservative_under_power_law_and_fires_on_cap(slope):
     hi = null_interval(REPS)[1]
     rng = np.random.default_rng(3)
-    cases = {"power": lambda x: -4 - 0.3 * (x - 10), "cap": lambda x: min(-4.0, -4 - SLOPE * (x - 12.5))}
+    cases = {"power": lambda x: -4 - 0.3 * (x - 10), "cap": lambda x: min(-4.0, -4 - slope * (x - 12.5))}
     rate = {}
     for name, optimum in cases.items():
-        b = [curve_report(slow_sweep(rng, optimum)[0], GRID_X, SLOPE, BOOT_DRAWS, seed=i)["bend"] for i in range(REPS)]
+        b = [curve_report(slow_sweep(rng, optimum)[0], GRID_X, slope, BOOT_DRAWS, seed=i)["bend"] for i in range(REPS)]
         rate[name] = np.array([[v["p_delta_ss"] < LEVEL, v["p_trend"] < LEVEL, v["rejects"]] for v in b]).mean(0)
     assert (rate["power"] <= hi).all(), rate
     assert rate["power"][2] <= hi  # conservative, never anti-conservative, under the slow mode
@@ -364,7 +369,7 @@ def test_mapped_percentiles_handle_undefined_draws():
     assert value == q_of_gamma(0.5) and lo == pytest.approx(q_of_gamma(0.2), rel=0.2) and undefined == 0.25
 
 
-def test_report_prints_median_and_mean_reports_and_warns_on_fallback(tmp_path, capsys):
+def test_report_prints_median_and_mean_reports_and_warns_on_fallback(slope, tmp_path, capsys):
     rng = np.random.default_rng(0)
     rows = []
     for T, x in zip((1000, 2000, 4000, 8000), GRID_X):
@@ -394,12 +399,12 @@ def test_report_prints_median_and_mean_reports_and_warns_on_fallback(tmp_path, c
     out = capsys.readouterr().out
     assert (
         "Estimand" in out
-        and f"engine gamma (weak-force fixed-horizon rule, {SLOPE:g})" in out
+        and f"engine gamma (weak-force fixed-horizon rule, {slope:g})" in out
         and "mean-curve NO optimum" in out
     )
     assert out.count("WARNING T") == 4 and "POINT ESTIMATE FELL BACK" in out
     summary = json.loads((tmp_path / "s.json").read_text())["mup|0.5|cosine"]
-    assert summary["median"]["fallback"] == [1.0] * 4 and summary["engine_gamma"] == SLOPE
+    assert summary["median"]["fallback"] == [1.0] * 4 and summary["engine_gamma"] == slope
 
 
 def test_operating_point_recovers_the_simulated_curvature_noise_level_and_slow_mode():
@@ -434,23 +439,23 @@ def test_simulated_seeds_share_their_optimum_shift_across_T_and_the_shift_sd_is_
     assert np.mean(est) == pytest.approx(0.2, rel=0.15)  # robust sd of 20 seeds, small optimum noise
 
 
-def test_mean_curve_has_no_optimum_where_a_run_diverged():
+def test_mean_curve_has_no_optimum_where_a_run_diverged(slope):
     grid = np.arange(-4, 5) * 0.5
     V = 0.3 * (grid - 0.2) ** 2 + np.array([0.0, 0.01, 0.02, -0.01])[:, None]
     curves = [(grid, V)] * 4
-    assert not any(curve_report(curves, GRID_X[:4], SLOPE, 20, reduce=np.mean, bend=False)["point_fallback"])
+    assert not any(curve_report(curves, GRID_X[:4], slope, 20, reduce=np.mean, bend=False)["point_fallback"])
     V = V.copy()
     V[0, 4] = np.inf  # a diverged run at the best point
     assert (
-        curve_report([(grid, V)] * 4, GRID_X[:4], SLOPE, 20, reduce=np.mean, bend=False)["point_fallback"] == [True] * 4
+        curve_report([(grid, V)] * 4, GRID_X[:4], slope, 20, reduce=np.mean, bend=False)["point_fallback"] == [True] * 4
     )
-    assert not any(curve_report([(grid, V)] * 4, GRID_X[:4], SLOPE, 20)["point_fallback"])  # the median ignores it
+    assert not any(curve_report([(grid, V)] * 4, GRID_X[:4], slope, 20)["point_fallback"])  # the median ignores it
 
 
-def test_engine_gamma_reads_the_duration_exponent_of_every_lr_and_refuses_undetermined_or_mixed(monkeypatch):
+def test_engine_gamma_reads_the_duration_exponent_of_every_lr_and_refuses_undetermined_or_mixed(slope, monkeypatch):
     geometry, _, d, _ = dg._derived("mup")
     lrs = [s.lr for s in dg.parameter_schedules(d, geometry.optimizer, MATCHED_SCALE).values()]
-    assert SLOPE == dg.engine_gamma("mup") == -float(lrs[0].get("tokens")) and len({str(lr) for lr in lrs}) == 1
+    assert slope == dg.engine_gamma("mup") == -float(lrs[0].get("tokens")) and len({str(lr) for lr in lrs}) == 1
     with pytest.raises(ValueError, match="W_q"):
         dg.engine_gamma("hyperp")
     real = dg.parameter_schedules
@@ -465,21 +470,21 @@ def test_engine_gamma_reads_the_duration_exponent_of_every_lr_and_refuses_undete
         dg.engine_gamma("mup")
 
 
-def test_trajectories_recover_a_power_law_and_a_cap():
+def test_trajectories_recover_a_power_law_and_a_cap(slope):
     x = np.log2(1000 * 2 ** np.arange(6))
-    capped = np.minimum(-4.0, -4 - SLOPE * (x - 12))
-    power, _ = trajectories(-4 - 0.3 * (x - 10), x, SLOPE)
-    cap, fit = trajectories(capped, x, SLOPE)
+    capped = np.minimum(-4.0, -4 - slope * (x - 12))
+    power, _ = trajectories(-4 - 0.3 * (x - 10), x, slope)
+    cap, fit = trajectories(capped, x, slope)
     assert power["power"] == pytest.approx(-4 - 0.3 * (x - 10))
     assert cap["cap"] == pytest.approx(capped, abs=0.01) and fit["C"] == pytest.approx(-4, abs=0.01)
     assert fit["T_c"] == pytest.approx(2**12, rel=0.05)
 
 
-def test_verdict_discrimination_rises_with_seeds():
+def test_verdict_discrimination_rises_with_seeds(slope):
     x = GRID_X
-    truths = {"flat": -4 + 0 * x, "steep": -4 - SLOPE * (x - x[0])}  # gamma 0 against the engine's
+    truths = {"flat": -4 + 0 * x, "steep": -4 - slope * (x - x[0])}  # gamma 0 against the engine's
     op = [{"curvature": 0.02, "level_sd": 0.0, "sd": 0.04, "slow_rate": 0.0, "slow_size": 0.0}] * len(x)
-    rate = {n: power_study(op, 0.0, x, truths, SLOPE, n, 9, 40, 150, seed=n)["flat"] for n in (5, 40)}
+    rate = {n: power_study(op, 0.0, x, truths, slope, n, 9, 40, 150, seed=n)["flat"] for n in (5, 40)}
     full = rate[5]["labels"].index("full")
     assert (
         rate[40]["discrimination"][full] > 0.5

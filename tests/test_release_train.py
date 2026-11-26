@@ -790,8 +790,7 @@ def test_mup_classifies_every_parameter_from_its_shape(arch):
 def test_axis_rule_diff_width_classes_agree_with_the_arms_shapes():
     """`tools/axis_rule_diff.width_classes` (a graph parameter's class from its fans along width) equals the muP arm's
     `_width_scaled_shapes` (from the shapes of two builds) on the release Llama, for every traced parameter."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
-    from axis_rule_diff import width_classes
+    from tools.axis_rule_diff import width_classes
     from experiments.release import arms
     cfg = _classification_config("llama")
     traced, _, _ = arms.engine(cfg)

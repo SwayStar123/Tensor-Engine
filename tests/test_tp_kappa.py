@@ -245,7 +245,10 @@ def test_a_checkpoints_replay_reads_no_unread_id():
     assert seen == [frozenset()]
 
 
-_TINY = _model(mlp(), ADAM, MLP_BASE)    # the synthetic tests' models: only the guards read them
+@pytest.fixture(scope="module")
+def tiny():
+    """The synthetic tests' model: only the guards read it."""
+    return _model(mlp(), ADAM, MLP_BASE)
 
 
 def _synthetic_rows(calls, shift=0.0, live=True, rounding=0.0):
@@ -266,18 +269,18 @@ def _synthetic_rows(calls, shift=0.0, live=True, rounding=0.0):
     return seed_row
 
 
-def test_the_ratio_estimate_fixes_step_and_controls_on_an_independent_pilot(monkeypatch):
+def test_the_ratio_estimate_fixes_step_and_controls_on_an_independent_pilot(monkeypatch, tiny):
     """`estimate` at R = 12 with active controls: the pilot's seeds (0..11) precede the production seeds (12..23), each
     side's first pilot replica picks the step every later run uses, and the production rows are adjusted by
     coefficients fitted on the pilot only (recomputed here); the value is the 2V ratio of Richardson means."""
     calls = []
     shifted = []
     monkeypatch.setattr(kappa, "_seed_row", _synthetic_rows(shifted))
-    kappa.estimate(_TINY, _TINY, "g", "h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(), replicas=12,
+    kappa.estimate(tiny, tiny, "g", "h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(), replicas=12,
                    pilot=12, virtual=8, seed=3)
     assert [step for _, _, step in shifted] == [None, None] + [0.04] * 46    # seed 3's pilot step, 0.01 · (1 + 3)
     monkeypatch.setattr(kappa, "_seed_row", _synthetic_rows(calls))
-    found = kappa.estimate(_TINY, _TINY, "g", "h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(),
+    found = kappa.estimate(tiny, tiny, "g", "h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(),
                            replicas=12, pilot=12, virtual=8)
     assert [seed for _, seed, _ in calls] == [s for s in range(24) for _ in "gh"]
     assert [step for _, _, step in calls] == [None, None] + [0.01] * 46    # seed 0's step, 0.01 · (1 + 0)
@@ -298,7 +301,7 @@ def test_the_ratio_estimate_fixes_step_and_controls_on_an_independent_pilot(monk
 
 
 @pytest.mark.parametrize("zeros", [2, 12], ids=["pilot-moves", "all-zero-pilot"])
-def test_zero_stratum_replicas_leave_the_step_to_the_first_moving_pilot_replica(monkeypatch, zeros):
+def test_zero_stratum_replicas_leave_the_step_to_the_first_moving_pilot_replica(monkeypatch, tiny, zeros):
     """The first ``zeros`` seeds the exact zero stratum (`_unread`: a zero row, no step read) on both sides. Seed 2 of
     the 12 pilot seeds pilots (its step 0.01 · (1 + 2)) and every later run uses that step; a pilot all zero (about
     0.98^24 = 62% at a 2% coincidence rate) leaves the step unfixed apart from production: undetermined, no production
@@ -311,7 +314,7 @@ def test_zero_stratum_replicas_leave_the_step_to_the_first_moving_pilot_replica(
             return SimpleNamespace(row=[0.0] * 4, rounding=[0.0] * 4, step=args[9], stated=()), torch.zeros(3)
         return rows(*args)
     monkeypatch.setattr(kappa, "_seed_row", seed_row)
-    found = kappa.estimate(_TINY, _TINY, "g", "h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(),
+    found = kappa.estimate(tiny, tiny, "g", "h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(),
                            replicas=12, pilot=12, virtual=8)
     if zeros == 2:
         assert calls == [None] * 6 + [0.03] * 42 and isinstance(found, kappa.Estimate), (calls, found)
@@ -319,13 +322,13 @@ def test_zero_stratum_replicas_leave_the_step_to_the_first_moving_pilot_replica(
         assert calls == [None] * 24 and "no pilot replica of g moves" in found.reason, (calls, found)
 
 
-def test_the_ratio_estimate_carries_its_stencils_rounding_and_refuses_where_it_reaches_a_kappa(monkeypatch):
+def test_the_ratio_estimate_carries_its_stencils_rounding_and_refuses_where_it_reaches_a_kappa(monkeypatch, tiny):
     """Every replica column's estimated rounding r: the estimate reports the ratio's shift over that box (`_enclosed`,
     linear in r for small r); r of the source's kappa's size leaves it undetermined, naming the rounding."""
     found = []
     for rounding in (1e-6, 2e-6, 0.5):
         monkeypatch.setattr(kappa, "_seed_row", _synthetic_rows([], rounding=rounding))
-        found.append(kappa.estimate(_TINY, _TINY, "g", "h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4,
+        found.append(kappa.estimate(tiny, tiny, "g", "h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4,
                                     data=DataLaw(), replicas=12, pilot=12, virtual=8))
     assert 0 < found[0].rounding and found[1].rounding == pytest.approx(2 * found[0].rounding, rel=1e-4), found
     assert isinstance(found[2], Undetermined) and "Monte Carlo and rounding terms" in found[2].reason, found[2]
@@ -612,7 +615,7 @@ def test_a_regroup_mixing_examples_is_not_batch_local_and_its_replica_is_no_zero
     assert unread == [True, False], unread
 
 
-def test_the_ratio_estimates_se_is_calibrated_with_active_controls_at_r_12(monkeypatch):
+def test_the_ratio_estimates_se_is_calibrated_with_active_controls_at_r_12(monkeypatch, tiny):
     """Over 1000 independent pilot + production draws at R = 12 with controls explaining most of the variance, the mean
     reported se^2 equals the values' variance within 4 of its Monte Carlo SEs (sqrt(2 / (n - 1)) relative), and the
     values centre on the true ratio 1/2; the controls shrink the se below an unadjusted run's (controls all 0). Negative
@@ -623,7 +626,7 @@ def test_the_ratio_estimates_se_is_calibrated_with_active_controls_at_r_12(monke
         def seed_row(*args):
             return rows(*args[:8], offset + (args[8] - offset) % 12 if reuse else args[8], args[9])
         monkeypatch.setattr(kappa, "_seed_row", seed_row)
-        return kappa.estimate(_TINY, _TINY, "g", "h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(),
+        return kappa.estimate(tiny, tiny, "g", "h", ADAM, betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(),
                               replicas=12, pilot=12, virtual=8, seed=offset)
     draws = 1000
 
@@ -651,7 +654,7 @@ def test_the_ratio_estimate_runs_the_limit_and_pairs_a_model_with_itself_to_one(
     assert other.value > 0 and other.se > 0 and KAPPA_LIMIT_READOUT in other.stated
 
 
-def test_the_ratio_estimate_refuses_what_it_reads_and_nothing_it_does_not(monkeypatch):
+def test_the_ratio_estimate_refuses_what_it_reads_and_nothing_it_does_not(monkeypatch, tiny):
     """A model the limit does not run (no derivation) is refused before any run; a refusal raised by a run is the
     estimate's reason; non-positive stencil means are undetermined; the estimate does not apply the step-remainder
     refusal (a run whose stencil reach is 0.7, which `_step_bound` refuses, still estimates)."""
@@ -661,11 +664,11 @@ def test_the_ratio_estimate_refuses_what_it_reads_and_nothing_it_does_not(monkey
     underived = _model(mlp(), ADAM, MLP_BASE)
     underived.derivation = None
     settings = dict(betas=DEFAULT_BETAS, batch=1, seq_len=4, data=DataLaw(), replicas=12, pilot=12, virtual=8)
-    assert kappa.estimate(underived, _TINY, "g", "h", ADAM, **settings).reason == (
+    assert kappa.estimate(underived, tiny, "g", "h", ADAM, **settings).reason == (
         "the limit does not run this model: the model carries no derivation")
-    assert kappa.estimate(_TINY, _TINY, "g", "h", ADAM, **settings).reason == "the init forward saturates a bounded map: x"
+    assert kappa.estimate(tiny, tiny, "g", "h", ADAM, **settings).reason == "the init forward saturates a bounded map: x"
     monkeypatch.setattr(kappa, "_seed_row", _synthetic_rows([], shift=-3.0))
-    assert "no quadratic optimum" in kappa.estimate(_TINY, _TINY, "g", "h", ADAM, **settings).reason
+    assert "no quadratic optimum" in kappa.estimate(tiny, tiny, "g", "h", ADAM, **settings).reason
     with pytest.raises(LimitRefusal, match=r"at rho\^2 >= 3/7"):
         kappa._step_bound(1.0, 0.7)
     def far(*args):
@@ -673,7 +676,7 @@ def test_the_ratio_estimate_refuses_what_it_reads_and_nothing_it_does_not(monkey
         replica.reach = 0.7
         return replica, c
     monkeypatch.setattr(kappa, "_seed_row", far)
-    assert isinstance(kappa.estimate(_TINY, _TINY, "g", "h", ADAM, **settings), kappa.Estimate)
+    assert isinstance(kappa.estimate(tiny, tiny, "g", "h", ADAM, **settings), kappa.Estimate)
 
 
 def test_a_keyed_stream_draws_a_shared_parameter_alike_whatever_precedes_it():
