@@ -72,7 +72,7 @@ from . import (absorption, backward_scale, certified, coordinates, copies, cross
                measurable, parts,
                primitives, rule_memo, rules)
 from .crossover import Crossover, Rise
-from .primitives.base import (AT_LEAST, AT_MOST, EXACT, SOME_POSITIONS, UNKNOWN_POSITIONS, DepthScales, above_floor,
+from .primitives.base import (AT_LEAST, AT_MOST, EXACT, SOME_POSITIONS, UNKNOWN_POSITIONS, DepthScales,
                               declared_base, floor_bound, floored_sources, loss_key_count, pairwise_contractions,
                               positions_stated, unknown_value, use_positions)
 from .primitives.concat import contracts_joined_axis
@@ -7423,9 +7423,10 @@ def _grown_response_unchecked(updates: list[str]) -> Stated:
 def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, str], tuple[Crossover, ...]]:
     """At the forward row of each op with a floored divisor (`Primitive.eps_moment`), along each axis its moment's init
     scale moves on: the ratio where the moment, from its declared base value (`primitives.base.declared_base`), meets
-    eps and the branch the rules read (`primitives.base.floor_bound`) changes. The eps-free branch holds below it for a
-    falling moment and only above it (an onset) for a growing one not proved above eps (`above_floor`); the
-    floor-bound one below it for a growing moment. Its location is derived only where the base value bounds the
+    eps and the branch the rules read (`primitives.base.floor_bound`) changes, on whichever side of the base the moment
+    moves toward eps: the eps-free branch holds below it for a falling moment and above it (an onset, below the base
+    when the base is above eps) for a growing one; the floor-bound one below it for a growing moment and above it for
+    a falling one. Its location is derived only where the base value bounds the
     moment on the side that makes it conservative (the eps-free branch: exact or a lower bound; the floor-bound one:
     exact or an upper bound); a base value not derived (`UNIT`) or bounded the other way leaves it unknown (None). It
     is read only over the interval where every upstream divisor's reading holds (`_inside`; outside it the moment
@@ -7462,12 +7463,9 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
         records = []
         for axis in sorted(moment.axes):
             order = moment.get(axis)
-            if bound and order > 0:
-                records.append(record(axis, order, Fraction(0), order, "below"))
-            elif not bound and order < 0:
-                records.append(record(axis, order, order, Fraction(0), "below"))
-            elif not bound and order > 0 and not above_floor(found):
-                records.append(record(axis, order, order, Fraction(0), "above"))
+            if order != 0:      # the branch ends where the moment moves toward eps: above the base or below it
+                leading, dropped = (Fraction(0), order) if bound else (order, Fraction(0))
+                records.append(record(axis, order, leading, dropped, "below" if (order > 0) == bound else "above"))
         if records:
             out["forward", op.output.name] = tuple(records)
             supported[op.output] = _intersected([upstream, {c.axis: _validity(c) for c in records}])

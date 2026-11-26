@@ -1682,6 +1682,33 @@ def test_an_onset_below_the_base_build_refuses_a_target_below_it():
             require_branch(rule, target, STEP_FIELDS, confirmed)
 
 
+def _clamped_l2(eps: float) -> Graph:
+    """x -> W_in -> a clamped L2 norm q (``eps``) over the width (base 64), moment order +1 -> W_out."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=64, width=1), g.dim("out", base_size=8)
+    g.loss(g.linear(g.norm(g.linear(g.input("x", d_in), n, "W_in"), "q", eps=eps, kind="l2", clamp=True, gain=False),
+                    d_out, "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("graph, at, branch, below, above", [
+    (lambda: _clamped_l2(6.0), 36 / 64, "eps-dominated", 16 / 64, 2.0),
+    (lambda: _scaled_mlp(Mono.of(width=-1), 1e-4), 0.1, "eps-free", 0.05, 2.0)], ids=["growing_onset", "falling_mirror"])
+def test_a_branch_end_below_the_base_build_refuses_a_smaller_target(graph, at, branch, below, above):
+    """The boundary is recorded on whichever side of the base the moment moves toward eps. A clamped L2 norm (eps 6,
+    moment width over its 64 base entries) is eps-free at the base and clamped below width 36: a build at width 16
+    reads another output exponent (0, not -1/2), so it is refused. Its mirror, a norm on its floor at the base whose
+    moment falls as width^-2 (1e-8 against eps 1e-6), leaves the floor below 0.1x. Larger builds stay on the branch."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.parameterization import STEP_FIELDS, require_branch
+    rule = parameterize(derive_for(graph(), ADAM), ADAM)["W_out"]
+    (end,) = rule.past_crossover
+    assert (end.side, end.at, end.branch) == ("below", pytest.approx(at), branch)
+    require_branch(rule, {"width": above}, STEP_FIELDS)
+    with pytest.raises(DerivationError):
+        require_branch(rule, {"width": below}, STEP_FIELDS)
+
+
 @pytest.mark.parametrize("traced, applies", [(torch.float64, True), (torch.float32, False)], ids=["float64", "float32"])
 def test_a_premised_location_applies_only_where_the_target_build_confirms_its_premise(traced, applies):
     """`_machine_premised`: q's onset is located under h's rows above eps (moment 2^-30). Without evidence a build at
