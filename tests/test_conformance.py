@@ -2517,7 +2517,7 @@ def test_a_frozen_stream_input_is_read_literally_at_the_stream_start(tied):
     assert ("delta", "stream") not in expected_quantities(g)
     checks = conformance(g, ADAM, "width", ratios=(1, 2), base=TRANSFORMER, base_depth={"stream": 2}, batch=1, seq=2,
                          seeds=1)
-    assert measured(checks) == expected_quantities(g)
+    assert measured(checks) == expected_quantities(g, first_step=True)
 
 
 def test_primitive_case_rejects_a_quantity_missing_at_all_ratios(monkeypatch):
@@ -2562,7 +2562,7 @@ def _grown_branch_checks(gradient_scale: str) -> dict:
     n = g.dim("n", width=1)
     h = g.norm(g.linear(g.input("x", g.dim("in")), n, "W_in"), "h", gain=False, kind="l2")
     y = g.add(h, g.linear(g.act(g.linear(h, n, "W_up"), "relu", name="a"), n, "W_down", zero_init=True), "y")
-    g.loss(g.linear(y, g.dim("out"), "W_out"))
+    g.loss(g.linear(y, g.dim("out"), "W_out"), CROSS_ENTROPY)
     assert derive(g).forward["y"] == ONE        # W_down's grown branch
     return {(c.quantity, c.name): c for c in conformance(g, ADAM, "width", ratios=(2, 8, 32),
                                                          base={"in": 32, "n": 32, "out": 32}, batch=1, seq=1, seeds=4,
