@@ -23,7 +23,7 @@ from tensor_engine.claims.core import claim_reads, gradient_of, read_under, regi
 from tensor_engine.constants import _scaled_corr
 from tensor_engine.crossover import BaseCount
 from tensor_engine.decay_reading import DecayRun
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, OpenBranchConstants
 from tensor_engine.exponents import ONE, NotUniform, SearchExhausted, mono_max
 from tensor_engine.graph import Graph
 from tensor_engine.latent import LATENT_QUADRATURE
@@ -99,6 +99,10 @@ EXPONENTS = {
     "tensor_engine.exponents:_spend": guards(_inside(exponents.search_budget, 0, exponents._spend), (0,), [(1,)],
                                              SearchExhausted),
     "tensor_engine.exponents:_positive_ray": guards(_ray, (False,), [(True,)], ArithmeticError),
+    # an envelope whose branches move alike, then one read without an axis, then one whose branches move apart
+    "tensor_engine.exponents:joint": guards(exponents.joint, (mono_max([N, H1]), {"n": 2, "h1": 2}, "x"), [
+        (mono_max([N, H1]), {"n": 2}, "x"), (mono_max([N, H1]), {"n": 2, "h1": 3}, "x")],
+        (ValueError, OpenBranchConstants)),
     "tensor_engine._parametric_affine:_charge_work": guards(lambda done: _in(PA._work_budget, [done, 1], (
         PA._charge_work)), (0,), [(1,)], PA.WorkBudgetExceeded),
 }
@@ -166,6 +170,7 @@ HELPERS = {
 def _cell_ray(*extra):
     """The first cell's ray of the arrangement of a - b, ``extra`` rows added to the cell (a corrupted cell)."""
     cells = fixpoint._Cells(["a", "b"], [Mono.of(a=1, b=-1)])
+    cells.more()
     cells._rows_of[cells.signs[0]] = [*cells._rows_of[cells.signs[0]], *extra]
     return cells.ray(0)
 

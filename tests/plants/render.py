@@ -115,7 +115,7 @@ def _generated(optimizer=ADAM, training=None, **change):
         rules = parameterize(derive_for(traced.graph, optimizer), optimizer, training=training)
     call = {"factors": d.factors, "premises": coefficient_premises(d), "numeric_scales": d.numeric_scales} | change
     return generate(traced, MarkerGPT(32, n_layer=1, tied=True), rules, {"width": 32}, 1e-3, 1e-8,
-                    base_betas=(0.9, 0.99), **call)
+                    base_betas=(0.9, 0.99), reference=traced.bases, **call)
 
 
 def _factors(*names):
@@ -142,7 +142,7 @@ def _alias_generated(factor_premises: tuple = ()):
     premises = coefficient_premises(d)
     premises["blocks.1.fc.weight"] += factor_premises
     return generate(traced, _AliasMarked(8, 2), rules, {"width": 8, "depth": 2}, 1e-3, 1e-8, factors=d.factors,
-                    premises=premises, numeric_scales=d.numeric_scales, base_betas=(0.9, 0.99))
+                    premises=premises, numeric_scales=d.numeric_scales, base_betas=(0.9, 0.99), reference=traced.bases)
 
 
 GENERATE_FAULTS = (
@@ -243,12 +243,13 @@ PLANTS = {
         *(Plant(fault=fault, clean=_generated, raises=error) for fault, error in GENERATE_FAULTS),
         Plant(fault=lambda: _alias_generated((DECAY_EQUILIBRIUM,)), clean=_alias_generated, raises=ValueError)),
     "tensor_engine.torch_bridge:param_groups": (
-        Plant(fault=lambda: _groups(_undetermined()), clean=lambda: _groups(_adam()[1]), raises=DerivationError),
         Plant(fault=lambda: _coupled(0.02), clean=lambda: _coupled(0.01), raises=ValueError),
         *(Plant(fault=lambda rule=rule, call=call: _clocked(rule, **call), clean=_clocked, raises=error)
           for rule, call, error in GROUP_FAULTS.values()),
         Plant(fault=lambda: _run_chosen(base_steps=None), clean=_run_chosen, raises=ValueError),
         Plant(fault=lambda: _run_chosen(None), clean=_run_chosen, raises=DerivationError)),
+    "tensor_engine.torch_bridge:param_groups.<locals>.read": Plant(
+        fault=lambda: _groups(_undetermined()), clean=lambda: _groups(_adam()[1]), raises=DerivationError),
     "tensor_engine.parameterization:rule_for": Plant(
         fault=lambda: _groups({name: r for name, r in _adam()[1].items() if name != "W_h1"}),
         clean=lambda: _groups(_adam()[1]), raises=DerivationError),

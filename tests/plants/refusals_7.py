@@ -923,7 +923,7 @@ STRICT = (((Fraction(1),), Fraction(1), True),)      # x < 1
 
 
 def _strict(fault: str | None = None):
-    """`_strict_feasible_uncached` of x < 1, its LP without a finite optimum ("unbounded"), or its rational point and
+    """`_strict_witness_uncached` of x < 1, its LP without a finite optimum ("unbounded"), or its rational point and
     vertex at a zero margin against a positive dual bound ("disagree")."""
     unbounded = SimpleNamespace(status="unbounded", optimal=False, x=None, dual=None)
     patches = {"unbounded": {"maximize": mock.patch.object(PA.Polyhedron, "maximize", return_value=unbounded)},
@@ -932,7 +932,7 @@ def _strict(fault: str | None = None):
     with contextlib.ExitStack() as stack:
         for patch in patches.values():
             stack.enter_context(patch)
-        return PA._strict_feasible_uncached(STRICT)
+        return PA._strict_witness_uncached(STRICT)
 
 
 def _pushed(start: str):
@@ -951,8 +951,7 @@ REST = {
                                                         [(STATE, SIZE)], grades.GradeError),
     "tensor_engine.grades:Expression.without": guards(lambda e: e.without((SIZE,)), (SIZE,), [(STATE,)],
                                                       grades.GradeError),
-    "tensor_engine._parametric_affine:_strict_feasible_uncached": guards(_strict, (), [("unbounded",),
-                                                                                       ("disagree",)]),
+    "tensor_engine._parametric_affine:_strict_witness_uncached": guards(_strict, (), [("unbounded",), ("disagree",)]),
     "tensor_engine.primitives.depth_push:DepthPush.depth_push": guards(_pushed, ("stack",), [("input",),
                                                                                               ("stream",)]),
     "tensor_engine.formats:Format.round": guards(E4M3.round, (Fraction(1, 3),), [(Fraction(1000),)]),
