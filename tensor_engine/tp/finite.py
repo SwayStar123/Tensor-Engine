@@ -2,8 +2,8 @@
 
 Records, per step, every tensor (block tensors per layer) and its loss gradient, with the same
 semantics as `LimitModel.train`: values[t] is the forward pass before update t+1, grads[t] its
-gradients. Loss: the mean loss over the batch and positions (`validate.mean_loss`). float32 (GraphModel's one-hot
-inputs).
+gradients. Loss: the declared objective over the batch and positions (`validate.mean_loss`). float32 (GraphModel's
+one-hot inputs).
 """
 from __future__ import annotations
 

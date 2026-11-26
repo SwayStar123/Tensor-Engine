@@ -689,13 +689,14 @@ def _loss_read(graph, t) -> str:
 
 
 class _HeldObjective:
-    """Loss boundary ``t``'s declared objective (`_objective`, summed) times its ``seed`` (`objectives.seed`) and its
-    batch factor (`objectives.batch_scale`), on its laid-out value (`_ModuleRecorder.laid_out`). Its random targets
-    (uniform classes or visible keys for a cross-entropy, ``data``'s for a squared error) are drawn at the first pass
-    from generator seed ``draw`` and held, so every pass of a measurement reads one loss. With no law declared: the
-    outputs' sum times ``seed``, a probe (`_loss_read`)."""
+    """Boundary ``t``'s declared objective (`_objective`) times its ``seed`` and `objectives.batch_scale`, its targets
+    (``data``'s for a squared error) drawn once from seed ``draw`` and held across passes; no law: a probe
+    (`_loss_read`)."""
 
     def __init__(self, graph, t, seed: float, draw: int, data=None):
+        if summed := [u.name for u in graph.loss_inputs if u is not t and graph.objectives[u].batch == "sum"]:
+            raise UnsupportedMeasurementError(f"auxiliary objectives {summed} summed over the batch: the module loss "
+                                              "reads auxiliary objectives as batch means")
         self.graph, self.t, self.seed, self.data = graph, t, seed, data
         self.law = graph.objectives[t].law
         self.generator = torch.Generator().manual_seed(draw)
@@ -716,7 +717,8 @@ class _HeldObjective:
             if self.data is None:
                 raise ValueError("a squared error reads its targets' law: pass data_law=DataLaw(gaussian_target_rms=...)")
             self.data.mse_targets()
-            return torch.randn(y.shape, generator=self.generator, dtype=y.dtype) * self.data.gaussian_target_rms
+            drawn = torch.randn(y.shape, generator=self.generator, dtype=torch.float64)     # alike in every dtype
+            return drawn.to(y.dtype) * self.data.gaussian_target_rms
         if self.law != "cross_entropy":
             return None
         if y.dim() == 3 + len(self.t.dims):
@@ -1958,7 +1960,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                         "cannot be matched draw for draw" for name in unmatched})
     rerun = partial(_module_measure, build, example, traced, d, rules, optimizer, axis, ratios, base_lr=base_lr,
                     base_eps=base_eps, base_betas=base_betas, seeds=1, steps=1, device=device,  # init: one step
-                    stack_sizes=stack_sizes, first_seed=first_seed, init_law=init_law, seq_len=seq_len)
+                    stack_sizes=stack_sizes, first_seed=first_seed, init_law=init_law, seq_len=seq_len,
+                    data_law=data_law)
     nulls = _cancellations(residues, tuple(range(first_seed, first_seed + seeds)), (axis, tuple(ratios), 1),
                            lambda: rerun()[1], None)
     return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, nulls, _varying(pooled)), unchecked, signal
@@ -2182,9 +2185,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     compared with. They are measured at the first step, so the default is its init reading (CLT sums, activations at
     their init sizes), which `ParamResult.eps_gradient` sizes an onset eps at; the training reading (grown
     activations, sums training correlates) is one a first step cannot confirm. ``axes``: the traced axes measured
-    (default: all). The gradients and updates are the loss boundary's declared objective's (`_HeldObjective`; its
-    random targets uniform classes, or ``data_law``'s for a squared error); with no law declared, a stated probe's
-    (``loss``).
+    (default: all). The gradients and updates read the declared objective (`_HeldObjective`; ``data_law``: a squared
+    error's targets).
     """
     if steps < 1:
         raise ValueError("module conformance requires at least one optimizer step")
@@ -2640,6 +2642,7 @@ class UserModule:
     device: str = "cpu"
     init_law: InitLaw | str = InitLaw.GAUSSIAN
     inputs_are_data: bool = False
+    data_law: DataLaw | None = None     # a squared error's targets (`_HeldObjective`)
     inputs_read = "the module's example inputs"
 
     undeclared = ShippedModel.undeclared
@@ -2721,8 +2724,9 @@ class UserModule:
                 roles_at = {self._base_positions[node]: roles for node, roles in self.traced.loss_roles.items()}
                 try:
                     boundary = self.traced.graph.return_inputs[0]   # at the bases: its seed is one
-                    loss = recorder.loss(roles_at, _HeldObjective(self.traced.graph, boundary, 1.0, seed))
-                except (ValueError, NotImplementedError) as error:
+                    loss = recorder.loss(roles_at, _HeldObjective(self.traced.graph, boundary, 1.0, seed,
+                                                                  self.data_law))
+                except (ValueError, NotImplementedError, UnsupportedMeasurementError) as error:
                     return f"no loss located on the module: {error}"
                 loss.backward()
         return model, recorder, multipliers

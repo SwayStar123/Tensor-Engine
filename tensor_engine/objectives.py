@@ -49,7 +49,7 @@ def seed(graph, t) -> Mono:
     feature entries, a mean over its positions and the batch): the inverse of the feature count under a feature mean,
     times the position count under a position sum. Exponents and transfer ratios read it relative to the base (base
     constants absorb the base counts); first-step constants read absolute counts (`at_shape`). The batch's reduction
-    is read by `sde` alone (a fixed batch here)."""
+    is read by `sde` and the executors (`batch_scale`), not here (a fixed batch)."""
     from .counts import absolute, position_counts
     objective = graph.objectives[t]
     features = _count(objective.features, sum((dim.size for dim in t.dims), ONE), t, "feature entries")

@@ -482,3 +482,22 @@ def test_the_executors_seed_a_batch_sum():
         assert set(total.terms) == set(limit_grads["mean"][key].terms), key
         for e, term in total.terms.items():
             torch.testing.assert_close(term.coef, batch * limit_grads["mean"][key].terms[e].coef)
+
+
+def test_the_module_loss_seeds_a_batch_sum():
+    """`UserModule.gradients` under a batch-sum cross-entropy: B = 2 times the batch mean's (the same held targets);
+    an auxiliary objective summed over the batch is refused."""
+    grads = {}
+    for reduction in ("mean", "sum"):
+        traced, derivation, rules = _derived(_Regressor, objective=Objective("cross_entropy", "sum", "mean", reduction),
+                                             optimizer=ADAM)
+        found = validate.UserModule(_Regressor, _Regressor.example, traced, derivation, rules).gradients(
+            [], ["fc1.weight", "fc2.weight"], 0)
+        grads[reduction] = {name: stored[0][1].grad for name, stored in found.stored.items()}
+    for name, total in grads["sum"].items():
+        torch.testing.assert_close(total, 2 * grads["mean"][name])
+    graph = _hand_built(CROSS_ENTROPY)
+    auxiliary = graph.linear(graph.input("z", graph.dims["in"], encoding="dense"), graph.dim("aux"), "W_aux")
+    graph.loss(auxiliary, Objective("mse", "sum", "mean", "sum"))
+    with pytest.raises(validate.UnsupportedMeasurementError, match=r"auxiliary objectives \['W_aux'\] summed"):
+        validate._HeldObjective(graph, graph.loss_inputs[0], 1.0, 0)
