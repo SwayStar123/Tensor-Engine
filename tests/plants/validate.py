@@ -332,7 +332,7 @@ def _confirmed(margins: dict, unmeasured: dict | None = None, partial: dict | No
 
 # a copy's second coordinate proved dead
 LIVE = Liveness(tensors={}, params={"W": torch.tensor([True, False])}, dims={"W": ("hidden",)}, reasons={},
-                invariant={"W": torch.zeros(2, dtype=torch.bool)}, relies={})
+                invariant={"W": torch.zeros(2, dtype=torch.bool)}, local={})
 
 
 def _witnessed(reads: list[int], zeros: list[int]) -> bool:
