@@ -1,0 +1,150 @@
+warning: TensorEngine/Generated/TP4Class.lean:39:13: Variable name `hL` is not explicitly referenced.
+
+Hint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:
+  [apply] _hL
+
+Note: This linter can be disabled with `set_option linter.unusedVariables false`
+warning: TensorEngine/Generated/TP4Class.lean:45:13: Variable name `hL` is not explicitly referenced.
+
+Hint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:
+  [apply] _hL
+
+Note: This linter can be disabled with `set_option linter.unusedVariables false`
+warning: TensorEngine/Generated/TP4Class.lean:45:37: Variable name `h` is not explicitly referenced.
+
+Hint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:
+  [apply] _h
+
+Note: This linter can be disabled with `set_option linter.unusedVariables false`
+warning: TensorEngine/Generated/TP4Class.lean:73:13: Variable name `hL` is not explicitly referenced.
+
+Hint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:
+  [apply] _hL
+
+Note: This linter can be disabled with `set_option linter.unusedVariables false`
+warning: TensorEngine/Generated/TP4Class.lean:80:13: Variable name `hL` is not explicitly referenced.
+
+Hint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:
+  [apply] _hL
+
+Note: This linter can be disabled with `set_option linter.unusedVariables false`
+warning: TensorEngine/Generated/TP4Class.lean:86:13: Variable name `hL` is not explicitly referenced.
+
+Hint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:
+  [apply] _hL
+
+Note: This linter can be disabled with `set_option linter.unusedVariables false`
+warning: TensorEngine/Generated/TP4Class.lean:92:13: Variable name `hL` is not explicitly referenced.
+
+Hint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:
+  [apply] _hL
+
+Note: This linter can be disabled with `set_option linter.unusedVariables false`
+warning: TensorEngine/Generated/TP4Class.lean:99:13: Variable name `hL` is not explicitly referenced.
+
+Hint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:
+  [apply] _hL
+
+Note: This linter can be disabled with `set_option linter.unusedVariables false`
+warning: TensorEngine/Generated/TP4Class.lean:107:13: Variable name `hL` is not explicitly referenced.
+
+Hint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:
+  [apply] _hL
+
+Note: This linter can be disabled with `set_option linter.unusedVariables false`
+warning: TensorEngine/Generated/TP4Class.lean:107:46: Variable name `h` is not explicitly referenced.
+
+Hint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:
+  [apply] _h
+
+Note: This linter can be disabled with `set_option linter.unusedVariables false`
+warning: TensorEngine/Generated/TP4Class.lean:128:13: Variable name `hL` is not explicitly referenced.
+
+Hint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:
+  [apply] _hL
+
+Note: This linter can be disabled with `set_option linter.unusedVariables false`
+warning: TensorEngine/Generated/TP4Class.lean:137:13: Variable name `hL` is not explicitly referenced.
+
+Hint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:
+  [apply] _hL
+
+Note: This linter can be disabled with `set_option linter.unusedVariables false`
+warning: TensorEngine/Generated/TP4Class.lean:145:13: Variable name `hL` is not explicitly referenced.
+
+Hint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:
+  [apply] _hL
+
+Note: This linter can be disabled with `set_option linter.unusedVariables false`
+warning: TensorEngine/Generated/TP4Class.lean:156:15: Variable name `hs` is not explicitly referenced.
+
+Hint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:
+  [apply] _hs
+
+Note: This linter can be disabled with `set_option linter.unusedVariables false`
+warning: TensorEngine/Generated/TP4Class.lean:156:28: Variable name `ht` is not explicitly referenced.
+
+Hint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:
+  [apply] _ht
+
+Note: This linter can be disabled with `set_option linter.unusedVariables false`
+✔ [6562/6565] Built TensorEngine.Proofs.TP4Class (2.7s)
+ℹ [6563/6565] Built TensorEngine.Axioms.TP4Class (2.4s)
+info: TensorEngine/Axioms/TP4Class.lean:9:0: 'TensorEngine.tp4_mup_characterization_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:10:0: 'TensorEngine.tp4_mup_literal_counterexample_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:11:0: 'TensorEngine.tp4_ntp_characterization_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:12:0: 'TensorEngine.tp4_uniform_characterization_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:13:0: 'TensorEngine.tp4_standard_positive_rate_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:14:0: 'TensorEngine.tp4_standard_one_layer_table_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:15:0: 'TensorEngine.tp4_single_layer_shift_counterexample_identity_holds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:16:0: 'TensorEngine.tp4_stored_weight_shift_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:17:0: 'TensorEngine.tp4_quotient_chart_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:18:0: 'TensorEngine.tp4_stable_polyhedron_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:19:0: 'TensorEngine.tp4_nontrivial_facets_unbounded_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:20:0: 'TensorEngine.tp4_update_facet_span_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:21:0: 'TensorEngine.tp4_init_facet_span_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:22:0: 'TensorEngine.tp4_nontrivial_facets_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:23:0: 'TensorEngine.tp4_two_layer_init_boundary_counterexample_identity_holds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:24:0: 'TensorEngine.tp4_uniform_slice_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:25:0: 'TensorEngine.tp4_uniform_exposed_edge_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:26:0: 'TensorEngine.tp4_mup_ntp_vertices_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:27:0: 'TensorEngine.tp4_certified_mup_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:28:0: 'TensorEngine.tp4_certified_gauges_vs_tp4_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:29:0: 'TensorEngine.tp4_stable_of_conditions_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:30:0: 'TensorEngine.tp4_stability_iff_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:31:0: 'TensorEngine.tp4_uniform_stable_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:32:0: 'TensorEngine.tp4_ntp_kernel_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:33:0: 'TensorEngine.tp4_positive_r_kernel_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:34:0: 'TensorEngine.tp4_gram_change_vanishes_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:35:0: 'TensorEngine.tp4_trivial_of_strict_facets_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:36:0: 'TensorEngine.tp4_fixes_of_prefix_pos_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:37:0: 'TensorEngine.tp4_action_upper_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:38:0: 'TensorEngine.tp4_deterministic_of_zero_r_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:39:0: 'TensorEngine.tp4_nontrivial_of_readout_tight_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:40:0: 'TensorEngine.tp4_maximal_of_rate_zero_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:41:0: 'TensorEngine.tp4_nontriviality_iff_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:42:0: 'TensorEngine.tp4_moves_of_zero_prefix_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:43:0: 'TensorEngine.tp4_feature_learning_iff_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:44:0: 'TensorEngine.tp4_kernel_regime_iff_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:45:0: 'TensorEngine.tp4_dynamical_dichotomy_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:46:0: 'TensorEngine.tp4_classification_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:47:0: 'TensorEngine.tp4_maximal_hidden_iff_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:48:0: 'TensorEngine.tp4_maximal_readout_iff_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:49:0: 'TensorEngine.tp4_maximal_mup_orbit_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:50:0: 'TensorEngine.tp4_deterministic_positive_r_example_identity_holds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:51:0: 'TensorEngine.tp4_standard_parametrization_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:52:0: 'TensorEngine.tp4_engine_step_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:53:0: 'TensorEngine.tp4_certified_matrix_trajectory_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TP4Class.lean:54:0: 'TensorEngine.tp4_trajectory_mup_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+✔ [6564/6565] Built TensorEngine (2.6s)
+Build completed successfully (6565 jobs).
+lean cache: uploaded 12 objects, 696 bytes (211s)
+lean cache: 3013 modules fetched, 12 objects uploaded
+EXIT=0
+Thu Nov 26 12:57:21 UTC 2026
