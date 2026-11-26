@@ -347,6 +347,21 @@ def test_pooled_features_written_into_every_position_are_not_a_concatenation(use
         trace(lambda width: _Block(width, body), one_position, (8, 16), {"x": "BTF"}, use_export=use_export)
 
 
+@pytest.mark.parametrize("use_export", [False, True])
+def test_tokens_written_into_fixed_length_slices_are_not_a_concatenation(use_export):
+    """(B, T, D) tokens and twice them copied into two length-2 token slices of a fresh (B, 4, D) tensor tile it at
+    T = 2; at T = 1, copy_ broadcasts each over its slice where the concatenation is two tokens long."""
+    def body(self, y):
+        tiles = y.new_zeros(y.shape[0], 4, y.shape[2])
+        tiles[:, :2].copy_(y)
+        tiles[:, 2:].copy_(2 * y)
+        return tiles.sum(1, keepdim=True) + y
+    two_positions = lambda m: (torch.randn(2, 2, m.width),)  # noqa: E731
+    with pytest.raises(FrontendError, match="copy_ into a slice .* on axis 1 provably equals the tensor's \\(the "
+                                            "slice's"):
+        trace(lambda width: _Block(width, body), two_positions, (8, 16), {"x": "BTF"}, use_export=use_export)
+
+
 def test_one_element_buffer_is_a_scalar_constant():
     """Gemma's embedding scale: a 0-d buffer sqrt(width)."""
     class Scaled(_Block):

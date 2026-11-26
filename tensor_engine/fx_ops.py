@@ -125,8 +125,8 @@ def _scalar_extent(value, record):
 def extent_term(node, axis: int, record):
     """``node``'s extent along ``axis`` as a term that is the same at every input shape wherever two extents have equal
     terms: the integer `fixed_extent` proves, the Dynamo symbol it carries, or the input extent it is read from through
-    shape-keeping ops, linear maps (not their output features), broadcasting arithmetic and reductions; None where none
-    of these proves one (nor for a Dynamo node's extent of 0 or 1, which may be the traced input's)."""
+    shape-keeping ops, linear maps (their output features: the weight's rows), broadcasting arithmetic and reductions;
+    None where none of these proves one (nor for a Dynamo node's extent of 0 or 1, which may be the traced input's)."""
     value = record[node.name]
     if not isinstance(value, torch.Tensor) or value.dim() == 0:
         return None
@@ -146,9 +146,13 @@ def extent_term(node, axis: int, record):
         sizes = node_argument(node, "shape" if key in RESHAPES else "size", first)
         sizes = sizes if isinstance(sizes, (tuple, list)) else node.args[first:]
         return _scalar_extent(sizes[axis], record)
-    linear = key == "linear" or node.op == "call_module" and isinstance(
-        node.graph.owning_module.get_submodule(node.target), torch.nn.Linear)
-    if (key in SHAPE_KEEPING or linear and axis < value.dim() - 1) and isinstance(source, fx.Node):
+    module = node.graph.owning_module.get_submodule(node.target) if node.op == "call_module" else None
+    linear = key == "linear" or isinstance(module, torch.nn.Linear)
+    if linear and axis == value.dim() - 1:          # the stored weight's rows
+        weight = node_argument(node, "weight", 1) if module is None else None
+        return module.out_features if module is not None else \
+            extent_term(weight, 0, record) if isinstance(weight, fx.Node) else None
+    if (key in SHAPE_KEEPING or linear) and isinstance(source, fx.Node):
         return extent_term(source, axis, record)
     if key in ARITHMETIC:
         terms = set()
