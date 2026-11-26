@@ -3641,7 +3641,7 @@ def _mean_square(copies) -> tuple[float, float] | str:
 def _positions(d: Derivation, name: str) -> list[float]:
     """The 1/P_eff values the step-one crossovers of read ``name`` carry (`finite_width._declared`'s count)."""
     return sorted({1 / b.base for found in d.crossovers.values() for c in found if c.tensor == name
-                   and c.damping is not None for b in c.base if b.input == SignAction.reads})
+                   and c.damping is not None for b in c.base if b.input == SignAction.reads and b.base is not None})
 
 
 @checks(DECLARED_DAMPING)
@@ -3670,6 +3670,9 @@ def declared_damping(model: ShippedModel | UserModule, *, seeds: int = MEAN_SEED
             unmeasured.setdefault(name, f"its crossovers are declared at dampings {found}: no one u to read")
         elif found == [0.0] and len(_positions(d, name)) != 1:
             unmeasured.setdefault(name, f"its crossovers read P_eff at {_positions(d, name)}: no one meeting to read")
+        elif found == [0.0] and any(c.conservative for cs in d.crossovers.values() for c in cs if c.tensor == name):
+            unmeasured.setdefault(name, "its P_eff is a declared bracket and its crossover carries only the upper end: "
+                                        "the meeting's shift at the lower end is not read")
     read = [name for name in premises if name not in unmeasured]
     squares: dict[str, list[float]] = {name: [] for name in read}
     exact: dict[str, list[float]] = {name: [] for name in read}

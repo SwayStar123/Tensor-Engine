@@ -681,3 +681,12 @@ def test_a_tied_read_is_undetermined_when_the_law_misses_its_other_use():
                                             **SIGN)}
     assert "2 uses" in reads["W"].undetermined and not reads["W"].widths
     assert "not an odd map" in reads["W2"].undetermined
+
+
+@pytest.mark.parametrize("inverse", [1 / 40, 1 / 4, 1.0])
+def test_negligible_damping_is_the_first_u_moving_the_meeting_by_the_tolerance(inverse):
+    """Every u below the returned one moves the meeting by less than `ONSET_TOLERANCE` (read on a grid finer than the
+    search's), and the returned one sits at the tolerance: the first crossing, whether or not the shift is monotone."""
+    u = fw.negligible_damping(inverse)
+    assert all(abs(fw.meeting_shift(u * 10 ** (-k / 16), inverse)) < fw.ONSET_TOLERANCE for k in range(1, 16 * 14))
+    assert math.isclose(abs(fw.meeting_shift(u, inverse)), fw.ONSET_TOLERANCE, rel_tol=1e-6)

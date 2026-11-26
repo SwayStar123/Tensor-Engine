@@ -91,12 +91,17 @@ def meeting_shift(u: float, inverse: float) -> float:
 
 @functools.lru_cache(maxsize=None)
 def negligible_damping(inverse: float, tolerance: float = ONSET_TOLERANCE) -> float:
-    """The u at which the meeting has moved by ``tolerance`` from the sign limit's at 1/P_eff ``inverse``
-    (`meeting_shift`, bisected in log u over [1e-12, 1e6]; inf where it never does): a smaller u is negligible."""
-    if abs(meeting_shift(1e6, inverse)) < tolerance:
+    """The least u at which the meeting has moved by ``tolerance`` from the sign limit's at 1/P_eff ``inverse``
+    (`meeting_shift`: the first crossing on a grid of log u over [1e-12, 1e6], then bisected; inf where it never
+    does): a smaller u is negligible."""
+    grid = [-12.0 + k / 4 for k in range(73)]
+    first = next((k for k, e in enumerate(grid) if abs(meeting_shift(10 ** e, inverse)) >= tolerance), None)
+    if first is None:
         return math.inf
-    low, high = -12.0, 6.0
-    for _ in range(60):
+    if first == 0:
+        return 10 ** grid[0]
+    low, high = grid[first - 1], grid[first]
+    for _ in range(40):
         mid = (low + high) / 2
         low, high = (mid, high) if abs(meeting_shift(10 ** mid, inverse)) < tolerance else (low, mid)
     return 10 ** low
