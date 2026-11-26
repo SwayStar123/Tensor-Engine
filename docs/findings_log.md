@@ -55,8 +55,9 @@ Null failures after: the release Llama proxy's own rows (below), zoo Llama's lis
     (conforms at B·T = 2). W_o's own row: alignment refuted (undetermined).
   - pool-compression pooled_bias: the sign step over B·T / r block instances dilutes coherence (B = 1 +0.05, 8 −0.28,
     64 −0.45 vs 0). W_out's own row (Adam): alignment refuted.
-  - routed experts W_gate / W_up / W_down (Muon): routed pairs flat (conform), unrouted fall N^-1/2, pooled ≈ −0.42:
-    read the routed support entries or carry `MEMBER_CHANGE`.
+  - routed experts W_gate / W_up / W_down (Muon): routed pairs flat (conform), unrouted fall N^-1/2, pooled ≈ −0.42.
+    Their first step's rank reads the routing share, which one step does not show: these rows and the changes
+    downstream are now undetermined, and `MEMBER_CHANGE` (a deviation on them) is dropped.
   - Muon granularity W_router: a harness bug, the own row was compared across the first step's rank crossover the
     update row already refused; both now undetermined there (`validate.first_step_crossings`).
   - SOAP c_proj / wo update: `DAMPING_ABOVE_ROUNDOFF` fails at step 1, float32 eigh on a steep attention-output

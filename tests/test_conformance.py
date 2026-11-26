@@ -49,7 +49,7 @@ from tests import bands
 from tests.cached import cache, copied
 from tests.conftest import is_slow
 from tests.known_misses import listed
-from tests.rank_counts import first_step_crossed
+from tests.rank_counts import first_step_crossed, first_step_unverified
 from tests.slope_null import LEVEL, POWER, SETS, Mean, expected_miss, log_slope, misses, planned
 
 TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
@@ -1776,16 +1776,12 @@ QUERY_UPDATE = lr_miss("pooled own reads: QUERY_UPDATE's representative block l=
                        ("own", "read_mlp0"))
 SIGN_OVER_POOL = ("pooled_bias own row: its sign step over B·T/r block instances dilutes coherence (B=1 +0.05, B=8 "
                   "-0.28, B=64 -0.45 vs 0)")
-MEMBER_CHANGE = lr_miss("routed W_gate / W_up / W_down own rows ≈ -0.42 vs 0: routed pairs conform flat, unrouted "
-                        "fall N^-1/2, pooled mixed; read the routed support entries or carry MEMBER_CHANGE")
 # the diagnosed first-step misses of `test_primitive_case`, by run
 CASE_MISSES = {
     ("depth_push", "depth", "adam"): QUERY_UPDATE,
     ("depth_stack", "depth", "muon"): QUERY_UPDATE,
     ("pool", "compression", "adam"): lr_miss(SIGN_OVER_POOL, ("own", "pooled_bias")),
     ("pool", "compression", "muon"): lr_miss(SIGN_OVER_POOL, ("own", "pooled_bias")),
-    ("feature_softmax", "experts", "muon"): MEMBER_CHANGE,
-    ("route", "experts", "muon"): MEMBER_CHANGE,
 }
 
 
@@ -1894,16 +1890,17 @@ def _case_checks(kind, axis, opt):
 @pytest.mark.parametrize("kind,axis,opt", _case_ids(), ids=lambda v: str(v))
 def test_primitive_case(kind, axis, opt):
     """The run conforms: no check fails or is underpowered. The only rows without an exponent are the first
-    displacements and own changes whose first step crosses a crossover inside the ratios (`first_step_crossed`), and
-    the own rows whose first steps refute or do not decide `FIRST_STEP_ALIGNMENT` (`validate.aligned_rows`; the
-    undecided pinned in `UNDECIDED`)."""
+    displacements and own changes whose first step crosses a crossover inside the ratios (`first_step_crossed`), the
+    first-step rows resting on a count no one step shows (`first_step_unverified`), and the own rows whose first steps
+    refute or do not decide `FIRST_STEP_ALIGNMENT` (`validate.aligned_rows`; the undecided pinned in `UNDECIDED`)."""
     checks, d = _case_run(kind, axis, opt)
     case = _cases()[kind]
     crossed = first_step_crossed(d, _optimizer(opt), axis, dict(case.kwargs).get("ratios", validate.DEFAULT_RATIOS))
     labels = {c.name: _alignment_label(c) for c in checks if c.quantity == "own" and FIRST_STEP_ALIGNMENT in c.stated}
     unaligned = {("own", name) for name, label in labels.items() if label in ("refuted", "undecided")}
     assert {name for name, label in labels.items() if label == "undecided"} == UNDECIDED.get((kind, axis, opt), set())
-    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed | unaligned
+    unverified = first_step_unverified(d, _optimizer(opt), case.graph())
+    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed | unverified | unaligned
     gate_rows([c for c in checks if c.undetermined is None], case.allowance, CASE_MISSES.get((kind, axis, opt)))
 
 
@@ -2032,16 +2029,15 @@ ROUTED_FAST_SEEDS = powered_seeds(16)
 
 
 def test_routed_experts_run_in_the_fast_tier():
-    """Route's full runs and its `stale` are slow: its experts / Muon run at ROUTED_FAST_SEEDS conforms, and the case's
-    deviations resting on an assumption this run states (`Deviation.rests_on`: Muon's) are seen in it."""
+    """Route's full runs and its `stale` are slow: its experts / Muon run at ROUTED_FAST_SEEDS conforms, its members'
+    first-step rows undetermined (their rank reads a routing share no one step shows: `first_step_unverified`)."""
     case = _cases()["route"]
     assert dict(case.kwargs)["seeds"] == ROUTED_FAST_SEEDS
     checks, d = _case_run("route", "experts", "muon")
-    own = [dev for dev in case.deviations() if dev.rests_on in checks[0].stated and dev.axis in (None, "experts")]
     crossed = first_step_crossed(d, _optimizer("muon"), "experts", dict(case.kwargs)["ratios"])
-    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed
-    assert own and stale([checks], own, case.allowance) == []
-    gate_rows([c for c in checks if c.undetermined is None], case.allowance, MEMBER_CHANGE)
+    unverified = first_step_unverified(d, _optimizer("muon"), case.graph())
+    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed | unverified
+    assert gate([c for c in checks if c.undetermined is None], case.allowance) == ([], [])
 
 
 def test_final_gain_bend_is_the_same_under_each_case_optimizer():
