@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-26 — The earliest layer is evaluated, not shifted: the queries' eps on joint rays and under partial depth coherence
+
+The solver now reads each stream block at its earliest layer too (`solve.earliest_layer`: O(1) blocks so far, the
+later blocks' sums unchanged) with the same rules, replacing `layer_spread`'s uniform L^-1 shift of the AttnRes
+queries. On each axis alone the queries' eps is unchanged (Adam, aligned: L^-2, n^-1/2). It moves:
+- On joint rays, max(L^-5/2 n^-1/2, L^-2 n^-1) → L^-2 n^-1/2. The shift kept the representative's keys' mean term
+  (n sources against the width), which O(1) sources lack. Measured at init along L = n (4 .. 32 blocks, 16 sets),
+  block 1's queries slope −2.42, −2.35, −2.40 against the earliest reading's −2.5. The shift's −3 is rejected
+  (`test_block_one_queries_follow_their_earliest_layer_on_the_joint_ray`).
+- Under depth coherence 1/2, along depth L^-7/4 → L^-3/2. One block's write changes L^-3/4 against the L writes' 1, so
+  the earliest query is L^-3/4 below the representative, not L^-1, the sources' count. The training reading rests on
+  that asserted coherence and has no executed check; the init reading's joint ray passes the same test.
+An un-normed read (`_plain_stack`) drives block 1's maps to Θ(L): the derived parameterization undoes the
+representative read's 1/L. This was formerly stated as `EARLY_READS`; it is now reported as an issue.
+
 ## 2026-11-24 — eps is checked against the statistic it is added to
 
 Every eps use passes through `damped.consumed` with its operand (sqrt(V), g^2, ||M||_F, a Gram's eigenvalues, the

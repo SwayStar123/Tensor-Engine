@@ -60,7 +60,7 @@ from .provenance import backward_regimes_at, init_provenance, scoped, zero_set
 from .parts import slices_of
 from .sde import Undetermined
 from .solve import (Derivation, EpsReading, derive_for, eps_params, evaluate, evaluate_resolved, executed_eps_readings,
-                    profiled_reads, unattained_reasons)
+                    unattained_reasons)
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -972,7 +972,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             raise ValueError(f"edit_rules changed the rule keys: dropped {sorted(map(str, rendered - rules.keys()))}, "
                              f"added {sorted(map(str, rules.keys() - rendered))}")
     out, executed = {}, {}
-    earliest = earliest_layer(graph)
+    earliest = d.earliest_read
     flags, residues, pooled = _null_flags(d, step), {}, {}
     blocks, keyed, unread = slice_rows(d), set(), {}
     for ratio in ratios:
@@ -1259,19 +1259,6 @@ def _layer_name(key: str) -> str:
     return key.rsplit("__", 1)[0]
 
 
-def earliest_layer(graph) -> frozenset[str]:
-    """The tensors and parameters of a block whose stream keeps every block's writes (a depth stack) and is read with
-    its scale seen by the loss (`solve.profiled_reads`): the engine reads their gradients at the earliest entries'
-    (`Primitive.earliest_gradient`), measured at the earliest layer where they are not identically zero
-    (`_first_nonzero`). A block reading its stack only through normalisers has one gradient at every layer."""
-    profiled = profiled_reads(graph)
-    out: set[str] = set()
-    for block in roles.blocks(graph).values():
-        if any(op.output.name in profiled for op in block.ops):
-            out |= {op.output.name for op in block.ops} | {op.param.name for op in block.ops if op.param is not None}
-    return frozenset(out)
-
-
 def _varying(pooled: Mapping) -> frozenset:
     """The rows whose pooled copy count (``pooled``: row -> {(ratio, count)}) changes across the ratios."""
     return frozenset(key for key, counts in pooled.items() if len({count for _, count in counts}) > 1)
@@ -1443,8 +1430,7 @@ def held_reading(d: Derivation) -> Derivation:
 def _reading_label(reading: EpsReading) -> str:
     where = f"{reading.scale} scale" if reading.step is None else f"step {reading.step} ({reading.bracket})"
     where = where if reading.slice is None else f"{where}, slice {reading.slice}"
-    layer = reading.smallest_layer
-    return f"{where}, at its smallest layer (a bound under `{layer.name}`)" if layer else where
+    return f"{where}, at its block's earliest layer" if reading.earliest else where
 
 
 def damped_bounds(d: Derivation, optimizer, rules, names, executed: Executed, axis, ratios) -> dict[str, tuple]:
@@ -1452,7 +1438,7 @@ def damped_bounds(d: Derivation, optimizer, rules, names, executed: Executed, ax
     (`solve.executed_eps_readings`). Two-sided where the rendered eps is not that sizing (it rests on readings the step
     does not make), or where it is the reading of an onset step the run executes (``executed.steps`` from a fresh
     model, whatever gradient scale the rows compare with), both brackets alike there. Else LOWER, eps sized on a reading
-    not executed (a gradient scale's state, a later step, one bracket only, a bound at a block's smallest layer):
+    not executed (a gradient scale's state, a later step, one bracket only):
     ceiled at the executed steps' larger bracket, and its coverage reported incomplete."""
     read = executed_eps_readings(d, optimizer, names, executed.row_keyed)
     found = {}
@@ -1471,8 +1457,8 @@ def damped_bounds(d: Derivation, optimizer, rules, names, executed: Executed, ax
             continue
         observed: dict[int, dict[str, list]] = {}       # per executed step, per bracket
         for reading in readings:
-            # a bound on the smallest layer, or a step with an open init mean along the axis, is no reading the run makes
-            if (not reading.smallest_layer and (reading.open_mean is None or reading.open_mean.get(axis) == 0)
+            # a step with an open init mean along the axis is no reading the run makes
+            if ((reading.open_mean is None or reading.open_mean.get(axis) == 0)
                     and reading.step is not None and reading.step <= executed.steps):
                 observed.setdefault(reading.step, {}).setdefault(reading.bracket, []).append(reading.gradient)
         step_eps = {k: [at(mono_min(grads)) for grads in by.values()] for k, by in observed.items()

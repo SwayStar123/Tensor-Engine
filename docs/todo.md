@@ -160,8 +160,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     the finite-depth law'): the loss-scan width contrast; the gate channel's incoherence and a coherence-aware grown
     check in `residual` / `hyper_residual` (mHC-gated lead); an executed check isolating the push's summed per-step
     change; AbsInt `depth_read_state`; why the derived gauge degenerates the
-    AttnRes norms after the reads (the stream gauge could move the branch's L^-1 onto the start); the early blocks'
-    forward under a read whose scale the loss sees (`EARLY_READS`); behind a norm `logit_read` (the forward dual of
+    AttnRes norms after the reads (the stream gauge could move the branch's L^-1 onto the start); a read whose scale
+    the loss sees drives block 1 past O(1) (`solve.earliest_layer` reports it; the solve does not impose the earliest
+    layer's requirements); behind a norm `logit_read` (the forward dual of
     the query's gradient) still reads the state, a bound where the gradient reads the writes' sum; a query's exactly
     zero first-step gradient under zero-initialised last maps is not in `DepthRead.backward_zero`; the early blocks'
     queries are read at the representative's writes, up to (L / l)^1/2 over (findings 2026-11-23); the keys' mean
@@ -250,8 +251,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     n^(-0.43 ± 0.02) against 0 (8 seeds, widths 64 .. 256); the derived sign-coherence crossover gives -0.30. The seven
     mHC alpha uses change like n^-0.40 .. n^-0.51 against 0: a small alpha_0 is a hypothesis, the amplitudes and the
     crossover's place are not derived. All eight cells are listed misses (`tests/known_misses.py`).
-  - **O24 Earliest-layer stream evaluation in the solver.** Solve the stream state at a block's earliest layer by the
-    representative's rules; replaces `layer_spread`, `earliest_gradient` and `EARLY_READS`. In progress (design on its PR).
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion

@@ -2151,6 +2151,9 @@ class Assumptions:
         readout's output): their zero-init writes are bounded over depth against max(init, the start's change)
         (`solve._start_change`); the stream's init scale is unchanged. None (default): derived by `derive` and
         `evaluate` from the parameterization (rule-level calls read none). A tuple overrides it.
+    earliest: output names of the ops read at their stream block's earliest layer, an evaluation point as
+        ``gradient_scale`` is (`solve.earliest_layer`): a stream op's blocks so far and a read's entries so far are
+        O(1) there (`rulelang.vocabulary.attr`). Empty (default): the representative layer.
     sinkhorn_defect_decay: declared growth of the Sinkhorn iteration count: the copied-stream column-sum defect
         eps C rho^(K-1), C with any matrix-size factor (claims.SINKHORN_COLUMN_SENSITIVITY: C n-free in l1 over
         the logits, not per entry), is at most c eps prod N_axis^(-gamma_axis), a Mono of the gammas > 0
@@ -2222,6 +2225,7 @@ class Assumptions:
     depth_tied: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     copy_common: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     grown_starts: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
+    earliest: tuple[str, ...] = field(default=(), metadata={"names": "tensor"})
     sinkhorn_defect_decay: Mono = field(default=Mono(), metadata=UNNAMED)
     broadcast_means: tuple[tuple[str, BroadcastMean], ...] | None = field(default=None, metadata={"names": "tensor"})
     desiderata: tuple[str, ...] = field(default=DESIDERATA, metadata=UNNAMED)

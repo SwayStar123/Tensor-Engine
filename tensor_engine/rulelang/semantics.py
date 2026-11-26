@@ -17,7 +17,7 @@ from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, 
                EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not,
                OnCopies, OnTestedInput, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
                StrIn, Sub, Sum, SumGains, Term, Times, Under, Unit, UpdateGains, Var)
-from .vocabulary import FLAGS, ITEMS, STRS, VARS, current_item, fixes_sums, slot_index
+from .vocabulary import FLAGS, ITEMS, STRS, VARS, attr, current_item, fixes_sums, slot_index
 
 _recording: list[set] = []
 
@@ -210,7 +210,7 @@ def _eval_Each(node, env) -> list:
 
 
 def _eval_Attr(node, env) -> list:
-    return _terms(env.op.attrs.get(node.name))
+    return _terms(attr(env.op, node.name, env.a))
 
 
 def _eval_Unit(node, env) -> list:

@@ -236,21 +236,19 @@ def _encoder_decoder():
     return g
 
 
-def test_only_a_read_of_its_own_growing_history_sizes_eps_at_the_smallest_layer(monkeypatch):
-    """`DepthRead.layer_spread` (`QUERY_UPDATE`): the encoder block's read of the stack it pushes to is sized at its
-    smallest layer; the decoder block reads the completed stack, the full history at every layer, and a read outside
-    any block has one layer: neither moves (their eps is the one without the spread)."""
-    from tensor_engine.primitives.depth_read import DepthRead
+def test_only_a_read_of_its_own_growing_history_sizes_eps_at_its_earliest_layer():
+    """`solve.earliest_layer`: the encoder block's read of the stack it pushes to reads O(1) entries at its earliest
+    layer, below its representative reading, and its eps is sized there (no other reading is that small); the decoder
+    block reads the completed stack, the full history at every layer, and a read outside any block has one layer:
+    neither has an earliest reading."""
+    from tensor_engine.exponents import mono_min
     from tensor_engine.solve import executed_eps_readings
     names = ["read_enc", "read_dec", "enc_out"]
     d = derive_for(_encoder_decoder(), ADAM, init_independent_of=())
-    readings = executed_eps_readings(d, ADAM, names, frozenset())[0]
-    spread = {name: {r.smallest_layer.name for r in found if r.smallest_layer} for name, found in readings.items()}
-    assert spread == {"read_enc": {"query update as a readout"}, "read_dec": set(), "enc_out": set()}
-    monkeypatch.setattr(DepthRead, "layer_spread", lambda self, op, block, graph: None)
-    unspread = parameterize(derive_for(_encoder_decoder(), ADAM, init_independent_of=()), ADAM)
-    eps = parameterize(d, ADAM)
-    assert {name for name in names if eps[name].eps != unspread[name].eps} == {"read_enc"}
+    readings, sizes = executed_eps_readings(d, ADAM, names, frozenset())[:2]
+    assert {name for name, found in readings.items() if any(r.earliest for r in found)} == {"read_enc"}
+    representative = mono_min([r.gradient for r in readings["read_enc"] if not r.earliest])
+    assert sizes["read_enc"] == mono_min([r.gradient for r in readings["read_enc"]]) != representative
 
 
 def test_a_pools_merged_gradients_leave_their_mean_open_one_sided():

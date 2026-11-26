@@ -564,13 +564,6 @@ class Primitive:
         count none of them is has an unknown base value."""
         return ()
 
-    def layer_spread(self, op: Op, block: tuple[Op, ...], graph) -> tuple[Mono, Stated] | None:
-        """In a repeated ``block`` (its ops): how far below its representative layer's gradient (the one the rules
-        read) the op's parameter's gradient sits at its smallest layer, where the layers differ in what they read (an
-        exponent <= 0), and the premise that bound rests on; None: every layer reads it. eps, shared by the layers, is
-        sized there (`solve.labelled_eps_readings`)."""
-        return None
-
     def eps_moment(self, op: Op, ins: list[Mono]) -> tuple[Mono, float | None] | None:
         """(the scale of the quantity this op adds a fixed epsilon to, from its inputs' scales; that epsilon over the
         quantity's base value with every base constant at 1, None: unknown), None: no epsilon."""
@@ -734,6 +727,9 @@ class Primitive:
     # "update": adds a block's branch into the stream that is its input 0, once per block (`Graph.residual`).
     # The solver gives every stream op's output the stream's single accumulated change.
     stream_role: str | None = None
+    # a stream start whose stream keeps every block's write as an entry that every later block reads (a depth stack),
+    # not one tensor each block adds into: a read of it at block l sees l entries (`solve.earliest_layer`)
+    keeps_writes = False
     first_step_excluded: str | None = None   # why the primitive has no `first_step` rule
     # how its first-step backward treats a gradient's per-coordinate scale (`step_constants.Stat.profile`): CARRIES
     # (elementwise in the features or mixing positions only: each input of the output's dims gets it), MAPS (its rule
@@ -920,15 +916,6 @@ class Primitive:
         a common part adds coherently, an independent one as a CLT sum (claims.BROADCAST_BACKWARD_SUM;
         `provenance.copy_common` derives whether the common part exists)."""
         return ()
-
-    def earliest_gradient(self, op: Op, g, reads: list) -> object:
-        """For a stream-starting op whose stream keeps what every block writes as a separate entry that every later
-        block reads (a depth stack; an op of the block reading it reads every earlier entry, so the gradient it sends
-        sums over the later blocks, `solve._repeated_reads`): the gradient of its earliest entries (the start's and the
-        first blocks' writes), given the stream's typical gradient ``g`` and, per read of the block whose scale the loss
-        sees (`solve.profiled_reads`), the gradient it sends per copy; `solve._backward` reports every gradient at it.
-        None: a stream each block adds into (a residual stream, read once per layer)."""
-        return None
 
     def added_table(self, op: Op) -> str | None:
         """The fixed table (a buffer's name) the op adds to its input, if any (`frontend`)."""

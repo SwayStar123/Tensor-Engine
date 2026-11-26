@@ -8,7 +8,7 @@ from typing import Callable
 from .. import rules
 from ..assumptions import Coherence, GradientScale
 from ..claims import LINEAR_LOOKUP_ROWS
-from ..exponents import Mono, is_mono, leading, mono_max, mono_min
+from ..exponents import ONE, Mono, is_mono, leading, mono_max, mono_min
 from ..graph import as_dims, total_size
 from ..param_geometry import LOOKUP_ENCODINGS, is_lookup_input, sequence_uses
 from ..errors import DerivationError
@@ -86,13 +86,26 @@ def _dominant_input_size(env):
     return leading([t.size for t in env.op.inputs], f"{env.op.kind} {env.op.output.name}")
 
 
+def earliest(op, a) -> bool:
+    """Whether the op is read at its stream block's earliest layer (`Assumptions.earliest`)."""
+    return a is not None and op.output.name in a.earliest
+
+
+def attr(op, name: str, a):
+    """An op's attribute as the evaluation reads it: a stream op's ``depth`` (its stream's blocks so far) is O(1) at its
+    block's earliest layer."""
+    return ONE if name == "depth" and earliest(op, a) else op.attrs.get(name)
+
+
 def _stack_depth(env):
-    """The depth of the residual stream or depth stack input 0 is a view of (absent if it is neither)."""
+    """The depth so far of the residual stream or depth stack input 0 is a view of (absent if it is neither): O(1) at
+    the op's block's earliest layer."""
     from ..primitives.depth_stack import stack_depth
     try:
-        return stack_depth(env.op.inputs[0])
+        depth = stack_depth(env.op.inputs[0])
     except ValueError:
         return None
+    return ONE if earliest(env.op, env.a) else depth
 
 
 def current_item(env) -> int:

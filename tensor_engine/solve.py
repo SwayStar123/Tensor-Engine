@@ -301,6 +301,9 @@ class ParamResult:
     # bound its eps reads (None: none placed)
     unproven: bool = False
     proven_grad: Mono | Envelope | None = None
+    # where its stream block's layers read it differently, (representative, earliest) layer's gradient
+    # (`earliest_layer`): ``grad`` is their larger, its eps reads both
+    layer_grads: tuple[Mono | Envelope, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -420,6 +423,9 @@ class Derivation(DesiderataReport):
     grown_operators: dict[str, tuple[Stated, ...] | None] = field(default_factory=dict)
     # the output names of the parameter uses a gradient reaches (`_param_uses`; at the init scale, copies broken too)
     gradient_uses: frozenset[str] = frozenset()
+    # the tensors and parameters whose gradient is their stream block's earliest layer's, above the representative's
+    # (`earliest_layer`)
+    earliest_read: frozenset[str] = frozenset()
     # derive's own arguments (init_independent_of, init), so `uniqueness.report` can re-run the solves it made
     derived_with: tuple = ()
     # the graph `derive` was given (``graph``: its copy without the steps it does not take), and the parameters given no
@@ -3187,15 +3193,15 @@ def merged_counts(graph: Graph) -> dict[str, list[Mono]]:
 class EpsReading(NamedTuple):
     """One gradient reading eps is sized on (`labelled_eps_readings`): a gradient ``scale``'s state (``step`` None), or
     onset step ``step`` of the undamped recurrence's ``bracket`` ("aligned" or "lower", `onset.Orders.lower`); of the
-    whole parameter (``slice`` None) or of its row slice ``slice``; ``smallest_layer``: moved to a block parameter's
-    smallest layer, a bound on it, under this premise (`Primitive.layer_spread`); ``open_mean``: the shrinking count of
+    whole parameter (``slice`` None) or of its row slice ``slice``; ``earliest``: a block parameter's at its stream
+    block's earliest layer (`earliest_layer`); ``open_mean``: the shrinking count of
     positions its init gradient's mean is not derived over, along whose axes no step reading is the executed step's."""
     gradient: Mono | Envelope | None
     scale: str | None = None
     step: int | None = None
     bracket: str | None = None
     slice: str | None = None
-    smallest_layer: Stated | None = None
+    earliest: bool = False
     open_mean: Mono | None = None
 
 
@@ -3219,9 +3225,6 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
         return None
     slices = parts.slices_of(d.graph)
     merged = merged_counts(d.graph)
-    from .roles import blocks       # (roles imports the primitives, as this module does)
-    layered = [(op, spread) for block in blocks(d.graph).values() for op in block.ops if op.param is not None
-               if (spread := primitives.of(op).layer_spread(op, tuple(block.ops), d.graph)) is not None]
     found, by_slice, per_entry_names = {}, [], set()
     scales = (d.assumptions.gradient_scale.value, scale.value)
     for name in names:
@@ -3229,6 +3232,9 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
         # the other gradient scale's reading too: a state at no one time (an extra reading only lowers eps)
         readings = [EpsReading(r.grad, scales[0]),
                     EpsReading(other.params[name].grad if name in other.params else None, scales[1])]
+        # a block parameter's layers' readings, the earliest one's too (`earliest_layer`)
+        readings += [EpsReading(g, at_scale, earliest=k == 1) for at, at_scale in zip((d, other), scales)
+                     if name in at.params for k, g in enumerate(at.params[name].layer_grads)]
         # a gradient an unplaced read may not send: its placed reads' alone, a lower bound (None: no size derived)
         readings += [EpsReading(at.params[name].proven_grad, at_scale) for at, at_scale in zip((d, other), scales)
                      if name in at.params and at.params[name].unproven]
@@ -3252,11 +3258,7 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
         # step's (`EpsReading.open_mean`): the fewest groups its terms are merged into (`merged_counts`)
         shrinking = [scale for scale in merged.get(name, ()) if not ONE.le(scale)]
         open_mean = next((s for s in shrinking if all(s.le(t) for t in shrinking)), shrinking[0]) if shrinking else None
-        readings = [reading._replace(open_mean=open_mean) for reading in readings]
-        # a block parameter's readings at its smallest layer too (`Primitive.layer_spread`): the one eps damps most
-        spreads = [spread for op, spread in layered if op.param.name == name]
-        found[name] = readings + [reading._replace(gradient=reading.gradient + factor, smallest_layer=premise)
-                                  for factor, premise in spreads for reading in readings if reading.gradient is not None]
+        found[name] = [reading._replace(open_mean=open_mean) for reading in readings]
     return found, by_slice, per_entry_names, sliced_regimes
 
 
@@ -3480,6 +3482,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     _concat_consumers(d, optimizer, geometry)
     _state_upstream_premises(d, optimizer)
     _state_read_premises(d)
+    _earliest_layer_premises(d)
     switched_off = () if assumptions.grown_starts is not None else _grown_starts(graph, d)
     if switched_off and not d.assumptions.grown_starts:
         d.stated += (_grown_starts_off(switched_off),)
@@ -6076,6 +6079,7 @@ class _EvalContext(_Channels):
         self.claim_reads: dict[tuple[str, str], list] = {}     # (quantity, output) -> its rule's last readings (`rule`)
         self.param_reads: dict[str, list] = {}      # use -> its parameter gradient rule's last readings (`_param_uses`)
         self.unsettled: list[str] = []      # why a residual stream's fixed point was not reached (`unsettle`)
+        self.stream_gradients: dict | None = None      # the streams' solved gradients (`_backward`)
         self.attained_change: dict[str, Mono | None] = {}     # `_propagate`: change resting on attained terms only
         self.attained_own: dict[str, Mono | None] = {}        # `_propagate`: its own channels' part
         self.unattained_change: dict[str, Mono | None] = {}   # `_propagate`: a bound on a change's unattained part
@@ -6539,13 +6543,15 @@ def _with_issues(derivation, issues: list[str]):
 
 def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
            injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None, like=None,
-           sweeps: int | None = None, weak: tuple | None = None, ceiling: dict | None = None):
+           sweeps: int | None = None, weak: tuple | None = None, ceiling: dict | None = None,
+           held: dict | None = None):
     """Forward scales and changes of a parameterization, the residual streams' accumulated changes iterated to their fixed
     point (a stream feeds its own blocks), at the copies' trained deviations (`_trained_deviations`, which the changes
     read where a fixed-sum mixing acts on them), iterated from exact copies up. ``injected``: changes entering at given
     tensors besides the parameters' updates (`provenance.built_parts`). ``forward``: init scales to read instead of
     propagating them (`state`). ``like``: see `_EvalContext`. ``sweeps``: the most rounds (default
     `MAX_STREAM_ITERATIONS`, read at the call; a round's streams are solved without a count, `_sweep_changes`).
+    ``held``: tensor -> (forward scale, change per channel) its producer is read at instead of run (`earliest_layer`).
     ``weak``: the unattained parameters and tensors (default `unattained_gradients`). ``ceiling``: streams above their
     least fixed point (`_sweep_changes`). A growth per round proved constant (`_jump`) is extrapolated to the cap.
     Returns the evaluation context (with its issues and deviations), forward scales, changes per channel and the
@@ -6558,7 +6564,7 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
     def round_(deviations, like, checking):
         """(context, forward scales, changes, streams, the next deviations) of one round from ``deviations``."""
         ctx, fwd, change, streams = _sweep_changes(graph, scales, assumptions, factors, injected, deviations, forward,
-                                                   like, checking, weak, ceiling)
+                                                   like, checking, weak, ceiling, held)
         return ctx, fwd, change, streams, _trained_deviations(graph, flows, fwd, change, scales, ctx, sweeps=sweeps)
 
     for index in range(sweeps):
@@ -6584,7 +6590,8 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
 
 def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
                    injected: dict[Tensor, Mono] | None, deviations: dict, forward: dict[str, Mono] | None = None,
-                   like=None, checking: bool = True, weak: tuple | None = None, ceiling: dict | None = None):
+                   like=None, checking: bool = True, weak: tuple | None = None, ceiling: dict | None = None,
+                   held: dict | None = None):
     """`_sweep` at fixed copy deviations: the streams' changes from none up to their least fixed point. The sweeps reach
     it within `SOLVE_AFTER` sweeps, or `_least_fixed_point` decides it exactly: the solution, or a derived divergence
     or jump (`fixpoint.Diverges`, `fixpoint.Jumps`), or a refusal (the sweep's map not extractable, the solve past the
@@ -6600,7 +6607,8 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         weak = unattained_gradients(graph, assumptions, {n for n, p in graph.params.items() if p.zero_init})
 
     def sweep(state, checking):
-        return _pass(graph, scales, assumptions, factors, injected, deviations, forward, like, state, weak, checking)
+        return _pass(graph, scales, assumptions, factors, injected, deviations, forward, like, state, weak, checking,
+                     held)
 
     def solved():
         """The sweep's results at the least fixed point (`_least_fixed_point` over every change), or the solve's
@@ -6843,9 +6851,10 @@ def _grown(state: dict, growth: dict, times: int, path: tuple = ()) -> dict:
 
 
 def _pass(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
-          injected, deviations: dict, forward, like, streams: dict, weak: tuple, checking: bool = True):
+          injected, deviations: dict, forward, like, streams: dict, weak: tuple, checking: bool = True,
+          held: dict | None = None):
     """One sweep of `_sweep_changes`: (its context, forward scales, changes, the updated streams). ``weak``:
-    `unattained_gradients`' parameters and tensors. ``checking``: whether
+    `unattained_gradients`' parameters and tensors. ``held``: see `_sweep`. ``checking``: whether
     the rules' requirements are imposed (`_Channels.checking`). The context keeps the regimes its forward and change
     readings rest on (`claims.core.regimes_read`), each once: the returned pass's are the evaluation's."""
     ctx = _EvalContext(graph, assumptions, factors, like)
@@ -6853,7 +6862,7 @@ def _pass(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions
     ctx.weak_params, ctx.unattained = weak
     ctx.checking = checking
     with regimes_read(None) as log:
-        out = _propagate(graph, scales, ctx, streams, injected, forward)
+        out = _propagate(graph, scales, ctx, streams, injected, forward, held)
     ctx.regimes = tuple(dict.fromkeys(regime for _, regime in log))
     ctx.certified_map = bool(freed())     # the engine's propagation ran on free axes, every rule a rule set's
     return (ctx, *out)
@@ -6924,6 +6933,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     acts = _activations(assumptions, fwd, change)
     symmetry = _copy_symmetry(graph, ctx, fwd, scales, assumptions)
     grad, _ = _backward(graph, acts, scales, ctx, symmetry=symmetry)
+    solved = ctx.stream_gradients
     params = {}
     geometry = param_geometry(graph)
     seen = read_states(graph, DepthScales(assumptions, {t.name: v for t, v in fwd.items()}, _changes(change), scales,
@@ -6956,6 +6966,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         ctx.attained_change, ctx.unattained_change, ctx.attained_own = (
             refined.attained_change, refined.unattained_change, refined.attained_own)
         ctx.weak_params, ctx.unattained = weak
+    layers, raised = _read_earliest(graph, scales, assumptions, factors, fwd, change, solved, ctx, grad, param_grads)
     read, held, free = loss_read(graph), untrained(graph), gradient_free(graph)
     for name, param in graph.params.items():
         if name not in param_grads and name not in read:
@@ -6970,7 +6981,8 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         structure = dict(assumptions.structures).get(name, assumptions.update_alignment)
         params[name] = (ParamResult(param, s.sigma, None, None, geometry[name], structure) if name in free
                         else ParamResult(param, s.sigma, s.mu, param_grads[name], geometry[name], structure,
-                                         unproven=name in proven, proven_grad=proven.get(name)))
+                                         unproven=name in proven, proven_grad=proven.get(name),
+                                         layer_grads=layers.get(name, ())))
     grown = _grown_maps(graph, assumptions, change)
     ctx.issues.extend(_grown_operator_issues(grown, assumptions))
 
@@ -6986,7 +6998,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    unattained_grads=(frozenset(ctx.weak_params), frozenset(t.name for t in ctx.unattained)),
                    own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                    grad={t.name: v for t, v in grad.items()},
-                   gradient_uses=frozenset(use for by in uses.values() for use in by) | broken,
+                   gradient_uses=frozenset(use for by in uses.values() for use in by) | broken, earliest_read=raised,
                    issues=ctx.issues, violations=tuple(ctx.violations),
                    unsound=_unsound(graph, [v for v in ctx.violations if v.rule], assumptions),
                    crossovers=crossovers,
@@ -7005,6 +7017,73 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    deviation={} if symmetry is None else {(t.name, a): v for (t, a), v in symmetry.deviations.items()},
                    scales=scales, evaluated_factors=dict(factors), unsettled=tuple(ctx.unsettled))
     return _settled(d, unsettled)
+
+
+EARLIEST_LAYER = Stated(
+    "earliest-layer reading",
+    "a stream block's ops are read at its representative layer (the stream's state over its L blocks) and at its "
+    "earliest (O(1) blocks so far: the stream's start and O(1) blocks' writes, a depth stack read over O(1) entries; "
+    "the sums over the later blocks' copies unchanged): each parameter's gradient is the larger reading, its eps "
+    "sized at the smaller. A layer between them reads between them: each reading monotone in the blocks so far, a "
+    "coherent sum over the layers within a log")
+
+
+def earliest_layer(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
+                   fwd: dict, change: dict, streams: dict) -> tuple[dict, dict, _EvalContext]:
+    """Each stream block's ops (its start's too) read at the block's earliest layer (`EARLIEST_LAYER`,
+    `Assumptions.earliest`) with the same rules and scales, every other op held at the representative's ``fwd`` and
+    ``change`` and the streams' gradients at their solved ``streams`` (`_backward`'s ``at``): (gradient by tensor
+    name, gradient by parameter name) of the blocks' tensors and untied parameters, and a context with the
+    evaluations' issues and unsettled sweeps."""
+    from .roles import blocks
+    tied = _tied_gradient_gains(graph, assumptions)
+    grads, params = {}, {}
+    out = _EvalContext(graph, assumptions, factors)
+    for block in blocks(graph).values():
+        names = tuple(op.output.name for op in (block.stream.producer, *block.ops))
+        own = {op.param.name for op in block.ops if op.param is not None} - set(tied)
+        held = {t: (fwd[t], change[t]) for t in fwd if t.producer is not None and t.name not in names}
+        a = replace(assumptions, earliest=names)
+        ctx, at_fwd, at_change, _ = _sweep(graph, scales, a, factors, held=held)
+        acts = _activations(a, at_fwd, at_change)
+        symmetry = _copy_symmetry(graph, ctx, at_fwd, scales, a)
+        grad, _ = _backward(graph, acts, scales, ctx, symmetry=symmetry, at=streams)
+        seen = read_states(graph, DepthScales(a, {t.name: v for t, v in at_fwd.items()}, _changes(at_change), scales,
+                                              factors, *_mean_scales(graph, at_fwd, scales, ctx)))
+        uses = _param_uses(graph, grad, acts, ctx, seen, own)
+        grads.update({t.name: g for t, g in grad.items() if t.name in names})
+        params.update({name: mono_max(by.values()) for name, by in uses.items()})
+        out.issues.extend(f"at the earliest layer of {block.stream.name}: {issue}" for issue in ctx.issues)
+        for why in ctx.unsettled:
+            out.unsettle(f"at the earliest layer of {block.stream.name}: {why}")
+    return grads, params, out
+
+
+def _read_earliest(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
+                   fwd: dict, change: dict, solved: dict | None, ctx: _EvalContext, grad: dict, param_grads: dict
+                   ) -> tuple[dict, frozenset[str]]:
+    """``grad`` and ``param_grads`` raised to their earliest layer's readings (`earliest_layer`, at the streams'
+    ``solved`` gradients) in place, the evaluation's issues and unsettled sweeps added to ``ctx``: by parameter whose
+    layers read it differently, its (representative, earliest) gradients; the tensors and parameters raised."""
+    if solved is None:      # unsettled: nothing is read off it
+        return {}, frozenset()
+    grads, params, found = earliest_layer(graph, scales, assumptions, factors, fwd, change, solved)
+    ctx.issues.extend(found.issues)
+    for why in found.unsettled:
+        ctx.unsettle(why)
+    raised = set()
+    for t in grad:
+        if (g := grads.get(t.name)) is not None and (grad[t] is None or not g.le(grad[t])):
+            raised.add(t.name)
+            grad[t] = g if grad[t] is None else mono_max([grad[t], g])
+    layers = {}
+    for name, g in params.items():
+        if name in param_grads and g != param_grads[name]:
+            layers[name] = (param_grads[name], g)
+            if not g.le(param_grads[name]):
+                raised.add(name)
+            param_grads[name] = mono_max([param_grads[name], g])
+    return layers, frozenset(raised)
 
 
 def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str, ParamScales],
@@ -8168,10 +8247,11 @@ def _in_stream(op: Op) -> bool:
 
 
 def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, streams: dict[str, Mono],
-               injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None):
+               injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None,
+               held: dict | None = None):
     """One forward sweep. Returns scales per tensor and the updated stream changes. ``injected``: a change entering at a
     tensor (a random rotation of an upstream change: the "local" channel) besides the parameters' updates. ``forward``:
-    the init scales, by tensor name, read instead of propagated."""
+    the init scales, by tensor name, read instead of propagated. ``held``: see `_sweep`."""
     frozen = {name: ParamScales(s.sigma, None, s.grown) for name, s in scales.items()}
     fwd: dict[Tensor, Mono] = {}
     change: dict[Tensor, dict] = {}
@@ -8186,6 +8266,9 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         name = op.param.name if op.param else None
         xs = [fwd[t] for t in rules.operands(op)]
         zero[out] = primitives.of(op).forward_zero(op, [zero[t] for t in op.inputs], _zero_init(scales.get(name)))
+        if held is not None and out in held:
+            fwd[out], change[out] = held[out]
+            continue
         read = _start_change(op, change, ctx.assumptions, all(zero[t] for t in op.inputs[1:]))
         if forward is not None:     # read, not run: its callers record no crossovers (`_crossovers` refuses a context without them)
             fwd[out] = forward[out.name]
@@ -8357,7 +8440,8 @@ def _propagate_noise(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalCon
 
 def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],
               ctx: _EvalContext, seeds: dict[Tensor, list[Mono]] | None = None, symmetry=None,
-              drop: frozenset = frozenset(), withheld: frozenset = frozenset()) -> tuple[dict, dict]:
+              drop: frozenset = frozenset(), withheld: frozenset = frozenset(), at: dict | None = None
+              ) -> tuple[dict, dict]:
     """Gradient scale of every tensor (the max of its consumers' contributions), and with ``symmetry``
     (`copies.Symmetry`) by (tensor, copy axis) the centered part of every gradient on a copy flow (None: copy-constant;
     else empty). ``seeds``: gradients entering at given tensors instead of the loss's (O(1) at the loss inputs): what is
@@ -8373,9 +8457,12 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
       (the largest over its stream ops; swept to a fixed point, or solved exactly as the stream's change is in
       `_sweep_changes`: the outcome or refusal unsettles ``ctx``, inside `fixpoint.bounded` a pre-fixed point): what
       the representative block's consumers send to the stream reaches the stream's later ops too (e.g. a stream
-      update passing the stream's gradient on to the tensor it writes). A stream whose start keeps every block's
-      writes (a depth stack) has no single gradient: its earliest entries' (`Primitive.earliest_gradient`) is read
-      in one more sweep, so every tensor carries the largest over the entries it writes (the first block's)."""
+      update passing the stream's gradient on to the tensor it writes). The solved streams are kept as
+      ``ctx.stream_gradients``.
+
+    ``at``: the streams' solved gradients, read at the earliest layer (`earliest_layer`) instead of solved: there a read
+    of a stream that keeps every block's writes (`Primitive.keeps_writes`) sends its one copy unsummed, and the
+    stream's gradient is the larger of the solved one and those (`_earliest`), swept once more."""
     from .onset import loss_ignored           # cycle: onset imports solve
     repeated = _repeated_reads(graph, ctx.assumptions)
     # the loss's seeds only: other seeds read other positions
@@ -8407,13 +8494,14 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
         return target, grad, centered, reads, updated
 
     def settled(state, grad, centered, reads):
-        """The sweep at the fixed point ``state``, history streams read at their earliest entries (`_earliest`)."""
-        earliest = _earliest(state, reads)
-        if earliest == state:
-            return grad, centered
-        return _backward_sweep(graph, fwd, scales, ctx, repeated, stream_of, earliest, ignored, seeds, symmetry,
-                               drop, unread, cones, withheld)[:2]
+        """The sweep at the fixed point ``state``, kept."""
+        ctx.stream_gradients = state
+        return grad, centered
 
+    if at is not None:
+        _, grad, centered, reads, _ = sweep(at)
+        raised = _earliest(at, reads)
+        return (grad, centered) if raised == at else sweep(raised)[1:3]
     streams: dict = {}               # stream -> gradient; (stream, axis) -> centered part
     count, capped = 0, ""
     while count < SOLVE_AFTER:       # sweeps that reach a new leaf do not count: the leaves are finitely many
@@ -8462,11 +8550,11 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
     """One reverse sweep of `_backward`, with the streams' gradients (and centered parts) of the previous sweep; the
     tensors the loss is invariant to (``ignored``, `onset.loss_ignored`) have none; the edges ``drop`` (id(op), input
     index) pass none (`_attained_by_order`). Also returns, by history stream start, what each of its reads sends it
-    per copy (`_earliest`). ``unread``: (`position_reads`, the branch reads' `_depth_sums`): where the loss reads a
-    tensor at some positions only, the gradient at the others is also swept (its branch reads summed over the blocks,
-    the rest the outputs' such gradient through `rules.backward`), and a tensor read at none of them carries that. A
-    vanishing source of the ``cones`` (`entrywise_cones`) reads each exit's gradient times its own scale to the exit's
-    order, not its paths' max."""
+    at the earliest layer, one copy each (`_earliest`). ``unread``: (`position_reads`, the branch reads'
+    `_depth_sums`): where the loss reads a tensor at some positions only, the gradient at the others is also swept (its
+    branch reads summed over the blocks, the rest the outputs' such gradient through `rules.backward`), and a tensor
+    read at none of them carries that. A vanishing source of the ``cones`` (`entrywise_cones`) reads each exit's
+    gradient times its own scale to the exit's order, not its paths' max."""
     contributions: dict[Tensor, list[Mono]] = {t: [] for t in graph.tensors.values()}
     positions, branch = unread or ({}, {})
     elsewhere: dict[Tensor, list[Mono]] = {t: [] for t in positions}    # the gradient at the unread positions
@@ -8547,9 +8635,10 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             if gx is None or (id(op), i) in cut:   # none reaches it (e.g. a stopped one), or its cone's exits send it
                 continue
             gains, start = repeated.get((id(op), i), (None, None))
-            contributions[t].extend([gx] if gains is None else [gx + gain for gain in gains])
-            if start is not None:
+            if start is not None and op.output.name in ctx.assumptions.earliest:     # one copy: the earliest layer's
+                gains = None
                 reads.setdefault(start, []).append(gx)
+            contributions[t].extend([gx] if gains is None else [gx + gain for gain in gains])
             for a, cx in cx_of.items():
                 if cx is not None:
                     parts.setdefault((t, a), []).extend([cx] if gains is None else [cx + gain for gain in gains])
@@ -8578,28 +8667,22 @@ def _vanishing(x: Mono | Envelope | None) -> bool:
     return x is None or (x.le(ONE) and not ONE.le(x))
 
 
-def keeps_history(start: Op) -> bool:
-    """Whether the stream ``start`` starts keeps every block's writes as entries (`Primitive.earliest_gradient`)."""
-    return primitives.of(start).earliest_gradient(start, ONE, []) is not None
-
-
 def profiled_reads(graph: Graph) -> frozenset[str]:
-    """The outputs of the ops reading a depth stack (`keeps_history`) whose scale the loss sees (no normaliser after
-    them: `onset.loss_scale_invariant`). A read at block l is the stack's state over l; only there does its 1/l reach
-    the loss, so that the early blocks' reads send the early entries more than the representative read
-    (`depth_stack.EARLY_READS`)."""
+    """The outputs of the ops reading a depth stack (`Primitive.keeps_writes`) whose scale the loss sees (no normaliser
+    after them: `onset.loss_scale_invariant`)."""
     from .onset import loss_scale_invariant        # cycle: onset imports solve
     invariant = loss_scale_invariant(graph)
     return frozenset(op.output.name for op, _, _ in _history_reads(graph) if op.output.name not in invariant)
 
 
 def _history_reads(graph: Graph):
-    """(op, input index, stream start) of every read of a history stream (`keeps_history`) by an op outside it."""
+    """(op, input index, stream start) of every read of a history stream (`Primitive.keeps_writes`) by an op outside
+    it."""
     for op in graph.ops:
         for i, t in enumerate(op.inputs):
             if not _in_stream(op) and t.producer is not None and _in_stream(t.producer):
                 start = graph.stream_of(t).producer
-                if keeps_history(start):
+                if primitives.of(start).keeps_writes:
                     yield op, i, start
 
 
@@ -8608,13 +8691,14 @@ def state_reads(graph: Graph, d) -> dict[tuple[int, int], tuple[Op, Mono | None,
     inputs a trained read of a history stream declares its projection off the state removes
     (`Primitive.state_projection`) where the loss ignores the read's scale (not `profiled_reads`): what is left of
     them is minus the sources the projection keeps (g . sum_s alpha_s v_s = 0): the updates' writes summed over the
-    depth, as their own `Primitive.depth_share` sums them at ``d``'s scales (a derivation's, or `DepthScales`), and the
-    read's other inputs: the init sums, at the training scale the changes' too. None where an update's sum is not
+    depth, as their own `Primitive.depth_share` sums them at ``d``'s scales (a derivation's, or `DepthScales`; one
+    block's at the earliest layer, `earliest_layer`), and the read's other inputs: the init sums, at the training scale
+    the changes' too. None where an update's sum is not
     derived: the state is kept, not a derived reading. A read no source survives the projection of is refused."""
     from .roles import blocks
     profiled, found = profiled_reads(graph), blocks(graph)
     training = d.assumptions.gradient_scale == GradientScale.TRAINING
-    writes: dict[Op, list[Mono | None]] = {}
+    writes: dict[tuple[Op, bool], list[Mono | None]] = {}
     out = {}
 
     def trained(init: Mono, change: Mono | None) -> Mono:
@@ -8631,11 +8715,13 @@ def state_reads(graph: Graph, d) -> dict[tuple[int, int], tuple[Op, Mono | None,
                 f"{op.output.name}: no source survives the projection off the read's direction (no update op writes "
                 f"to the stream {start.output.name}, and the read has no other input), so the gradient of its "
                 f"parameter {op.param.name} sees none: freeze the parameter or write through an update")
-        if block is not None and start not in writes:
+        first = op.output.name in d.assumptions.earliest
+        if block is not None and (start, first) not in writes:
             shares = [primitives.of(update).depth_share(update, d) for update in block.updates]
-            writes[start] = [None if s.init is None else trained(s.init, s.change) for s in shares]
-        sums = (writes[start] if block is not None else []) + [trained(d.forward[t.name], d.delta.get(t.name))
-                                                               for t in kept]
+            writes[(start, first)] = [trained(s.each, s.each_change) if first else
+                                      None if s.init is None else trained(s.init, s.change) for s in shares]
+        sums = (writes[(start, first)] if block is not None else []) + [
+            trained(d.forward[t.name], d.delta.get(t.name)) for t in kept]
         seen = None if None in sums else mono_max(sums)
         out.update({(id(op), j): (op, seen, premise) for j in removed})
     return out
@@ -8669,16 +8755,25 @@ def _state_read_premises(d: Derivation) -> None:
         d.param_stated[op.param.name] = tuple(dict.fromkeys(d.param_stated.get(op.param.name, ()) + (premise,)))
 
 
+def _earliest_layer_premises(d: Derivation) -> None:
+    """State `EARLIEST_LAYER` on each parameter whose stream block's layers read it differently."""
+    for name, r in d.params.items():
+        if r.layer_grads:
+            d.stated = tuple(dict.fromkeys(d.stated + (EARLIEST_LAYER,)))
+            d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (EARLIEST_LAYER,)))
+
+
 def _earliest(streams: dict, reads: dict) -> dict:
-    """``streams`` with each history stream's gradient at its earliest entries' (`Primitive.earliest_gradient`, from its
-    reads per copy ``reads``), its centered parts at least that gradient (an upper bound: raising a part by the total's
-    raise can under-state a part the reads dominate where another term sets the typical total)."""
+    """``streams`` with each history stream's gradient at its earliest entries': the larger of the solved one (the sum
+    over the later blocks' copies) and what its reads send at the earliest layer, one copy each (``reads``); its
+    centered parts at least that gradient (an upper bound: raising a part by the total's raise can under-state a part
+    the reads dominate where another term sets the typical total)."""
     out = dict(streams)
     for start, found in reads.items():
         typical = streams.get(start.output.name)
         if typical is None:
             continue
-        earliest = primitives.of(start).earliest_gradient(start, typical, found)
+        earliest = mono_max([typical, *found])
         for key, value in streams.items():
             if isinstance(key, tuple) and key[0] == start.output.name:
                 out[key] = mono_max([value, earliest])
@@ -8690,19 +8785,19 @@ def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], tuple
     """(id(op), input index) -> the gain terms of the sum over blocks, for every input of an op in a stream's block
     (`roles.blocks`) that every copy of the block reads: a tensor computed outside the block that is not part of a
     stream, or the stream itself when its start keeps every block's writes as entries that every later block reads
-    (`keeps_history`, a depth stack) and the op reads it (is not a stream op), paired with that start where the loss
-    sees the read's scale (`profiled_reads`: the read's 1/l at block l reaches it, `Primitive.earliest_gradient`; else
-    None). The executor runs the block once per layer, every copy reading the same tensor (or entry), so its gradient
-    sums the copies' contributions (the multivariate chain rule). The sum's coherence is that of the copies' backward
-    signals: independent at init (``gradient_scale`` "init": each block's own random weights), else that of their grown
-    parts, which carry the stream's gradient (the init parts do not, an upper bound): the transpose of the grown maps
-    acting on a change, so read as the forward reads those ("prop_grown", `rules.depth_coherence`). A read into a gate
-    zero at init (`_built_repeated_reads`) reads at that coherence at init too: its term is already the gate's grown part. Any other
-    stream tensor is left out: a stream op's output stands for the stream at one typical layer, read once per layer."""
+    (`Primitive.keeps_writes`, a depth stack) and the op reads it (is not a stream op), paired with that start (at the
+    earliest layer it sends its one copy, `_backward`; else None). The executor runs the block once per layer, every
+    copy reading the same tensor (or entry), so its gradient sums the copies' contributions (the multivariate chain
+    rule). The sum's coherence is that of the copies' backward signals: independent at init (``gradient_scale`` "init":
+    each block's own random weights), else that of their grown parts, which carry the stream's gradient (the init parts
+    do not, an upper bound): the transpose of the grown maps acting on a change, so read as the forward reads those
+    ("prop_grown", `rules.depth_coherence`). A read into a gate zero at init (`_built_repeated_reads`) reads at that
+    coherence at init too: its term is already the gate's grown part. Any other stream tensor is left out: a stream op's
+    output stands for the stream at one typical layer, read once per layer."""
     found = _block_reads(graph)
     gains = _depth_sums(graph, a, found)
-    return {key: (gains[key], block.stream.producer if profiled else None)
-            for block, reads in found for key, profiled in reads.items()}
+    return {key: (gains[key], block.stream.producer if history else None)
+            for block, reads in found for key, history in reads.items()}
 
 
 def _depth_sums(graph: Graph, a: Assumptions, found: list[tuple[Block, Iterable[tuple[int, int]]]]) -> dict:
@@ -8765,12 +8860,11 @@ def position_reads(graph: Graph) -> dict:
 
 def _block_reads(graph: Graph) -> list[tuple[Block, dict[tuple[int, int], bool]]]:
     """Per stream block, the reads `_repeated_reads` sums over blocks: (id(op), input index) -> whether it is a read of
-    the stream's history (a depth stack's entries) whose scale the loss sees (`profiled_reads`)."""
+    the stream's history (a depth stack's entries)."""
     from .roles import blocks
-    profiled = profiled_reads(graph)
     out = []
     for block in blocks(graph).values():
-        history = keeps_history(block.stream.producer)
+        history = primitives.of(block.stream.producer).keeps_writes
         inside = {op.output for op in block.ops}
         reads: dict[tuple[int, int], bool] = {}
         out.append((block, reads))
@@ -8778,7 +8872,7 @@ def _block_reads(graph: Graph) -> list[tuple[Block, dict[tuple[int, int], bool]]
             for i, t in enumerate(op.inputs):
                 if t.producer is not None and _in_stream(t.producer):
                     if history and not _in_stream(op) and graph.stream_of(t) is block.stream:
-                        reads[(id(op), i)] = op.output.name in profiled
+                        reads[(id(op), i)] = True
                 elif t not in inside:
                     reads[(id(op), i)] = False
     return out
