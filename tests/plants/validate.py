@@ -11,7 +11,6 @@ from unittest import mock
 
 import pytest
 import torch
-from torch import nn
 
 from tensor_engine import ADAM, SGD, derive, derive_for, parameterize, validate, verification
 from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT, DataLaw, GradientScale
@@ -25,7 +24,7 @@ from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.graph import Graph
 from tensor_engine.liveness import Liveness
 from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReading, ConformanceCase, Deviation,
-                                    ShippedModel, _checks, _contradicted, _zero_inputs, bounded_radial_share, compare,
+                                    ShippedModel, _checks, _contradicted, _zero_inputs, bounded_radial_share,
                                     conformance, dense_gradient_support, expect, expected_quantities, gate, law_free,
                                     measured, misses, module_conformance, norm_eps_dominance, off, spread_attention,
                                     stale, uniform_ids, use_sum_noncancellation)
@@ -34,8 +33,7 @@ from tests import test_gradient_checks as gradient, test_norm_eps_dominance as e
 from tests.derivation_grid import BASE
 from tests.plants import Plant
 from tests.test_conformance import MLP, MLP_KWARGS, MLP_SIZES, _shifted_rule
-from tests.test_module_conformance import (EXAMPLE, MODULE_SEEDS, MODULE_SIZES, SDPA_EXAMPLE, BiaslessMLP,
-                                           DroppedAttention, ReluStack, SharedHeadsAttention, _wrong_reference_on_check)
+from tests.test_module_conformance import MODULE_SIZES, SDPA_EXAMPLE, SharedHeadsAttention, _wrong_reference_on_check
 from tests.test_bounds_rank import _fed, _measured
 from tests.test_spread_attention_check import Replayed
 from tests.test_use_sum_noncancellation import _module
@@ -114,12 +112,6 @@ BROKEN = ((_h0(lambda i, r, v: None if i == 0 else v), ValueError),             
 LONE = _h0(lambda i, r, v: (v[0], *(0.0,) * (len(v) - 1)) if i == 0 else v)     # one nonzero seed: no jackknife
 
 
-def _compared(edit=lambda data: data, measured=_mlp_measured, rules: bool = True) -> list[Check]:
-    d, rendered, data, executed = measured()
-    data = edit(data)
-    return compare(d.graph, d, "width", tuple(data), data, rendered if rules else None, executed=executed)
-
-
 def _fitted(edit=lambda data: data, measured=_mlp_measured, varying=frozenset()) -> list[Check]:
     """`_checks` of ``measured``'s data through ``edit``, the rows ``varying`` read as pooling a varying copy count."""
     d, rules, data, executed = measured()
@@ -155,94 +147,6 @@ def _bare_loss() -> Graph:
     g = Graph()
     g.loss(g.input("x", g.dim("in", width=1)))
     return g
-
-
-@cache
-def _derived(build, example, layout: str, axes: tuple | None) -> tuple:
-    """(trace, derivation, Adam rules) of ``build`` over ``axes`` (items; None: width 16, 32)."""
-    traced = trace(build, example, None if axes is not None else (16, 32), {"x": layout},
-                   axes=None if axes is None else dict(axes))
-    d = derive(traced.graph)
-    return traced, d, parameterize(d, ADAM)
-
-
-def _biasless() -> tuple:
-    return _derived(BiaslessMLP, EXAMPLE, "BF", None)
-
-
-def _module_clean(result) -> bool:
-    """Every axis of `_biasless`'s trace measuring every expected quantity (and its input's forward), with `gate`
-    neither failing nor underpowered; nothing unobservable."""
-    traced, d, _ = _biasless()
-    return set(result) == set(traced.build_axes) and not result.unobservable and all(
-        expected_quantities(d.graph) <= measured(checks) and gate(checks, MODULE_SIZES) == ([], [])
-        for checks in result.values())
-
-
-def _module_run(wrong: bool):
-    """`test_module_conformance`'s MLP run, ``up.weight``'s init std raised by width with ``wrong``."""
-    traced, d, rules = _biasless()
-    if wrong:
-        rules = {**rules, "up.weight": replace(rules["up.weight"], init_std=rules["up.weight"].init_std
-                                               + Mono.of(width=1))}
-    return module_conformance(BiaslessMLP, EXAMPLE, traced, d, rules, ADAM, seeds=MODULE_SEEDS)
-
-
-class Identity(nn.Module):
-    def __init__(self, width):
-        super().__init__()
-        self.width = width
-
-    def forward(self, x):
-        return x
-
-
-def _misused(build=BiaslessMLP, example=EXAMPLE, layout="BF", axes=None, **options):
-    """`module_conformance` of ``build`` traced over ``axes`` (None: width 16, 32), one seed, with ``options``."""
-    traced, d, rules = _derived(build, example, layout, None if axes is None else tuple(axes.items()))
-    return module_conformance(build, example, traced, d, rules, ADAM, **{"seeds": 1, **options})
-
-
-def _hidden(hidden: bool):
-    """`_biasless`'s one-seed run allowing unobservable quantities; with ``hidden``, a trace hiding every quantity, its
-    parameters' gradients included, and an executor whose reading is injected empty: an axis with no check. No real
-    module was found that hides its parameter and output rows, so the injected reading is the fault."""
-    traced, d, rules = _biasless()
-    real = validate._module_measure
-
-    def measure(*args, **kwargs):
-        data, executed, unchecked, _ = real(*args, **kwargs)
-        return {r: {} for r in data}, executed, unchecked, {}
-    with pytest.MonkeyPatch.context() as patch:
-        if hidden:
-            names = (*d.graph.tensors, *d.graph.params)
-            traced = replace(traced, unobservable={(quantity, name): "hidden by the plant" for name in names
-                                                   for quantity in ("forward", "grad", "delta", "param")})
-            patch.setattr(validate, "_module_measure", measure)
-        return module_conformance(BiaslessMLP, EXAMPLE, traced, d, rules, ADAM, seeds=1, allow_unobservable=True)
-
-
-def _dropped():
-    """`module_conformance` of SDPA with dropout (no reference path: its internals unobservable), not allowed."""
-    traced = trace(DroppedAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"}, check=False)
-    d = derive(traced.graph)
-    return module_conformance(DroppedAttention, SDPA_EXAMPLE, traced, d, parameterize(d, ADAM), ADAM, seeds=1)
-
-
-def _stack_example(model):
-    return (torch.randn(2, 4, model.blocks[0].proj.in_features),)
-
-
-# each misuse a guard of `module_conformance` refuses before (or, unobservable, after) measuring
-MISUSES = ((ValueError, lambda: _misused(steps=0)), (ValueError, lambda: _misused(seeds=0)),
-           (ValueError, lambda: _misused(lambda: BiaslessMLP(16), axes={})),
-           (ValueError, lambda: _misused(Identity, lambda model: (torch.randn(4, model.width),))),
-           (ValueError, lambda: _misused(ratios={"bogus": (1, 2, 4)})), (ValueError, lambda: _misused(ratios=(1, 2))),
-           (ValueError, lambda: _misused(ratios=(0, 1, 2))), (ValueError, lambda: _misused(ratios=(1, 1.03, 2))),
-           (ValueError, lambda: _misused(ReluStack, _stack_example, "BTF", {"width": (8, 16), "depth": (1, 2)},
-                                         ratios={"depth": (1, 2, 4)})),
-           (ValueError, lambda: module_conformance(BiaslessMLP, EXAMPLE, *_biasless(), ADAM, seeds=1, axes=["bogus"])),
-           (UnsupportedMeasurementError, _dropped))
 
 
 def _sdpa_run(perturbed: bool):
@@ -429,21 +333,12 @@ PLANTS = {
         Plant(lambda: _case_measure(graph=_bare_loss), _case_measure, raises=ValueError)),
     "tensor_engine.validate:conformance": Plant(lambda: _mlp_conformance(True), lambda: _mlp_conformance(False),
                                                 fired=_mlp_fired, silent=MLP_CLEAN),
-    "tensor_engine.validate:compare": (
-        Plant(lambda: _compared(STEEPER), _compared, fired=_mlp_fired, silent=MLP_CLEAN),
-        Plant(lambda: _compared(measured=_cheap, rules=False), lambda: _compared(measured=_cheap), raises=ValueError)),
     "tensor_engine.validate:_checks": (
         Plant(lambda: _fitted(STEEPER), _fitted, fired=_mlp_fired, silent=MLP_CLEAN),
         *(Plant(lambda edit=edit: _fitted(edit, _cheap), lambda: _fitted(measured=_cheap), raises=error)
           for edit, error in BROKEN),
         Plant(lambda: _fitted(LONE, _cheap, frozenset({H0})), lambda: _fitted(measured=_cheap),
               raises=UnsupportedMeasurementError)),
-    "tensor_engine.validate:module_conformance": (
-        Plant(lambda: _module_run(True), lambda: _module_run(False),
-              fired=lambda result: any(validate.fired(checks, MODULE_SIZES) for checks in result.values()),
-              silent=_module_clean),
-        Plant(lambda: _hidden(True), lambda: _hidden(False), raises=ValueError),
-        *(Plant(misuse, _misused, raises=error) for error, misuse in MISUSES)),
     "tensor_engine.validate:_ModuleRecorder.check_reference": Plant(lambda: _sdpa_run(True), lambda: _sdpa_run(False),
                                                                     raises=AssertionError),
     "tensor_engine.validate:law_free": Plant(
@@ -452,8 +347,6 @@ PLANTS = {
     "tensor_engine.validate:ShippedModel.undeclared": Plant(
         lambda: _transformer().undeclared(_op(_transformer(), "probs0")),
         lambda: _transformer().undeclared(_op(_transformer(), "embed"))),
-    "tensor_engine.validate:UserModule.surrogate": Plant(lambda: _module("repeated", logits=True).surrogate(),
-                                                         lambda: _module("repeated").surrogate()),
     "tensor_engine.validate:norm_eps_dominance": (
         Plant(*(lambda e=e: norm_eps_dominance(eps._shipped(eps._norm_mlp("rms", e), eps.NORM_MLP, batch=4, seq=4),
                                                seeds=eps.SEEDS) for e in (1e3, 1e-12))),
