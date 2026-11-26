@@ -1004,6 +1004,9 @@
  "tests/test_kappa_breakit.py": {
   "fast": 15.6
  },
+ "tests/test_kappa_init_law.py": {
+  "slow": 457.0
+ },
  "tests/test_kappa_limit_readout.py": {
   "fast": 80.2
  },

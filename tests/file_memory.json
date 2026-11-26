@@ -300,6 +300,7 @@
  "tests/test_input_set.py": 1.1,
  "tests/test_intervals.py": 1.6,
  "tests/test_kappa_breakit.py": 2.4,
+ "tests/test_kappa_init_law.py": 8.7,
  "tests/test_kappa_limit_readout.py": 1.9,
  "tests/test_kappa_radial.py": 1.3,
  "tests/test_kappa_strata.py": 0.7,
