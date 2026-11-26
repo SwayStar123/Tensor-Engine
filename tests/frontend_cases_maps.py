@@ -175,31 +175,27 @@ GATES = {
     "clamp": lambda g: torch.clamp(g, -2.0, 3.0),
     "clip_method": lambda g: g.clip(min=-2.0, max=3.0),
     "hardtanh": lambda g: F.hardtanh(g, -2.0, 3.0),
-    "relu6_rescaled": lambda g: 3.0 - F.relu(3.0 - (F.relu6(g + 2.0) - 2.0)),
     "clamp_min": lambda g: g.clamp_min(0.5),
     "relu_shifted": lambda g: F.relu(g - 0.5) + 0.5,
-    "clamp_max": lambda g: torch.clamp(g, max=0.5),
-    "relu_reflected": lambda g: 0.5 - F.relu(0.5 - g),
+    "clamp_max": lambda g: torch.clamp(g, max=-0.5),
+    "relu_reflected": lambda g: -0.5 - F.relu(-0.5 - g),
+    "clamp_min_inf": lambda g: torch.clamp(g, 0.5, float("inf")),   # an infinite bound on its open side is none
+    "clamp_min_to_inf": lambda g: g.clamp_min(float("inf")),        # every entry inf
+    "clamp_max_to_minus_inf": lambda g: g.clamp_max(-float("inf")),
+    "clamp_min_nan": lambda g: g.clamp_min(float("nan")),
     "logsigmoid": lambda g: F.logsigmoid(g),
     "neg_softplus": lambda g: -F.softplus(-g),
     "clamp_tensor": lambda g: torch.clamp(g, min=torch.zeros_like(g)),
-    "clamp_unit": lambda g: torch.clamp(g, -1.0, 1.0),          # hardtanh's default bounds
+    "clamp_min_below_zero": lambda g: g.clamp_min(-0.5),           # the identity on a vanishing input
+    "clamp_max_above_zero": lambda g: g.clamp_max(0.5),
+    "clamp_unit": lambda g: torch.clamp(g, 0.0, 1.0),
     "hardtanh_default": lambda g: F.hardtanh(g),
-    "clamp_low": lambda g: torch.clamp(g, -2.0, 1.0),
-    "hardtanh_min": lambda g: F.hardtanh(g, -2.0),
-    "clamp_high": lambda g: torch.clamp(g, -1.0, 3.0),
-    "hardtanh_max": lambda g: F.hardtanh(g, max_val=3.0),
     "hardtanh_inplace": lambda g: F.hardtanh(g, -1.0, 1.0, True),
-    "hardtanh_inplace_keyword": lambda g: F.hardtanh(g, inplace=True),
-    "hardtanh_": lambda g: F.hardtanh_(g),
     "hardtanh_module": nn.Hardtanh(inplace=True),
     "clamp_": lambda g: g.clamp_(-1.0, 1.0),
-    "torch_clamp_": lambda g: torch.clamp_(g, -1.0, 1.0),
-    "clip_": lambda g: g.clip_(min=-2.0, max=3.0),
+    "clip_": lambda g: g.clip_(min=0.5),
     "clamp_min_": lambda g: g.clamp_min_(0.5),
-    "clamp_max_": lambda g: g.clamp_max_(0.5),
-    "clamp_to_zero": lambda g: torch.clamp(g, -0.7, 0.0),
-    "clamp_from_zero": lambda g: torch.clamp(g, 0.0, 0.7),
+    "clamp_max_": lambda g: g.clamp_max_(-0.5),
     "clamp_min_zero": lambda g: g.clamp_min(0.0),
     "clamp_max_zero": lambda g: g.clamp_max(0.0),
     "clamp_read": lambda g: g.clamp_(-1.0, 1.0) + g,           # the write seen by another reader of g
@@ -217,6 +213,19 @@ class Gated(nn.Module):
 
     def forward(self, x):
         return self.out(self.inp(x) * self.map(self.gate(x)))
+
+
+class VanishingGate(nn.Module):
+    """A gate clamp(z / width, 0, 1): below its cap it keeps z / width's width^-1 scale."""
+    def __init__(self, width):
+        super().__init__()
+        self.width = width
+        self.inp = nn.Linear(FEATURES, width, bias=False)
+        self.gate = nn.Linear(FEATURES, width, bias=False)
+        self.out = nn.Linear(width, 2, bias=False)
+
+    def forward(self, x):
+        return self.out(self.inp(x) * torch.clamp(self.gate(x) / self.width, 0.0, 1.0))
 
 
 class TiedGated(Gated):
