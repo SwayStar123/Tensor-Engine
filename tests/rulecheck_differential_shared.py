@@ -677,7 +677,7 @@ def _op_fields(op) -> dict:
     f["top"] = _o(at.get("top"))
     f["rows"] = _m(getattr(at["rows"], "size", at["rows"])) if at.get("rows") is not None else "_"
     f["block"] = _m(at["block"].size) if at.get("block") is not None else "_"
-    f["stack_depth"] = _o(vocabulary.VARS["stack_depth"](SimpleNamespace(op=op)))
+    f["stack_depth"] = _o(vocabulary.VARS["stack_depth"](SimpleNamespace(op=op, a=None)))
     lookup = p is not None and is_lookup_input(op.inputs[0])
     f["read_share"] = _o(vocabulary.VARS["read_share"](SimpleNamespace(op=op)) if lookup else None)
     from tensor_engine.overlap import mean_collision
