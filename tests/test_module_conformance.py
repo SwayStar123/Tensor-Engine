@@ -20,8 +20,8 @@ from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, P
 from tensor_engine.fx_ops import node_argument
 from tensor_engine.graph import Graph
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, _HeldObjective, _change,
-                                    _corresponds, _ModuleRecorder, _module_measure, _node_layout, _node_positions, _rms,
+from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, _HeldObjective, _auxiliary,
+                                    _change, _corresponds, _visible_rows, _ModuleRecorder, _module_measure, _node_layout, _node_positions, _rms,
                                     expected_quantities, fired, measured, module_conformance, off, powered_seeds)
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.keymask import keymask, objective
@@ -1008,9 +1008,16 @@ def test_the_module_loss_is_the_mean_over_batch_and_positions_with_pairwise_scor
     assert traced.loss_roles[index] == ("batch", "pos", "key")
     assert recorder.rows(roles_at) == (2, 6)
     scores = recorder.values[index]
-    total = out.sum() + scores[~torch.isneginf(scores)].sum()
     probe = _HeldObjective(traced.graph, traced.graph.return_inputs[0], 1.0, 0)      # no law declared: the outputs' sum
-    assert recorder.loss(roles_at, probe).item() == pytest.approx(total.item() / 12, rel=1e-6)
+    auxiliary = _auxiliary(traced.graph, traced, recorder.positions, None, 0)
+    loss = recorder.loss(roles_at, probe, auxiliary)
+    (held,) = auxiliary.values()            # the selector's declared cross-entropy over its visible keys, held targets
+    total = out.sum() + F.cross_entropy(_visible_rows(scores)[0], held.targets, reduction="sum")
+    assert loss.item() == pytest.approx(total.item() / 12, rel=1e-6)
+    # a uniform shift of an auxiliary row's visible logits moves its cross-entropy by nothing (a sum would by 1 / 12)
+    (grad,) = torch.autograd.grad(loss, scores)
+    rows = grad.where(torch.isfinite(scores), 0).sum(-1)
+    assert rows.abs().max() < 1e-6 * grad.abs().max(), rows
 
 
 class FlatScores(nn.Module):

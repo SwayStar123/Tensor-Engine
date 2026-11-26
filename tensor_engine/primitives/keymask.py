@@ -358,6 +358,7 @@ class Keymask(Primitive):
             x = args[0]
             # a cross-entropy over the keys per query row (`validate._objective`), O(1) per entry
             builder.g.loss(x.tensor, Objective("cross_entropy", "sum" if x.tensor.dims else None, "mean", "mean"))
+            builder.traced.objective_tensors[node.name] = x.tensor.name
             if (roles := x.loss_roles()) is not None:
                 builder.traced.loss_roles[node.name] = roles
             return x

@@ -8,7 +8,7 @@ import torch
 from torch import nn
 
 from tensor_engine import (ADAM, CROSS_ENTROPY, MSE, SGD, EngineOptimizer, Graph, Mono, Objective, derive_for,
-                           parameterize, trace, validate)
+                           format_table, parameterize, trace, validate)
 from tensor_engine.assumptions import UNIT_LOSS_GRADIENT, DataLaw
 from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError
 from tensor_engine.sde import TrainingScale, parameter_schedules
@@ -500,3 +500,15 @@ def test_the_module_loss_seeds_a_batch_sum():
     graph.loss(auxiliary, Objective("mse", "sum", "mean", "sum"))
     with pytest.raises(validate.UnsupportedMeasurementError, match=r"auxiliary objectives \['W_aux'\] summed"):
         validate._HeldObjective(graph, graph.loss_inputs[0], 1.0, 0)
+
+
+def test_the_table_carries_the_unit_loss_gradient_caveat():
+    """`format_table` marks the rules resting on `UNIT_LOSS_GRADIENT` (a boundary growing with the width) and states it;
+    a fixed boundary's rules carry neither."""
+    growing, fixed = (parameterize(derive_for(_hand_built(MSE, out), SGD), SGD) for out in (None, lambda g: g.dim("o")))
+    table = format_table(growing)
+    marked = {name for name, rule in growing.items() if UNIT_LOSS_GRADIENT in rule.assumes}
+    assert marked and all(line.split()[0].endswith("+") == (line.split()[0].rstrip("*+") in marked)
+                          for line in table.splitlines()[2:] if line.split()[0].rstrip("*+") in growing)
+    assert f"+ {UNIT_LOSS_GRADIENT.name}: {UNIT_LOSS_GRADIENT.statement}" in table
+    assert UNIT_LOSS_GRADIENT.name not in format_table(fixed)

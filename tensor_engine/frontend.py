@@ -671,6 +671,7 @@ class Traced:
     # base-build FX node of a returned or `objective`-marked value -> its torch axes' roles (`Value.loss_roles`; absent
     # where they are not located: module conformance then raises)
     loss_roles: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    objective_tensors: dict[str, str] = field(default_factory=dict)   # `objective`-marked base-build node -> loss input
     # "mean" or "sum": the module returns its objective, that reduction of the loss boundary over every axis
     objective_reduction: str | None = None
     stored_shapes: dict[str, tuple[int, ...]] = field(default_factory=dict)   # engine parameter -> base-build shape

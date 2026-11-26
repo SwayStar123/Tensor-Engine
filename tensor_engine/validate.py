@@ -693,9 +693,6 @@ class _HeldObjective:
     (`_loss_read`)."""
 
     def __init__(self, graph, t, seed: float, draw: int, data=None):
-        if summed := [u.name for u in graph.loss_inputs if u is not t and graph.objectives[u].batch == "sum"]:
-            raise UnsupportedMeasurementError(f"auxiliary objectives {summed} summed over the batch: the module loss "
-                                              "reads auxiliary objectives as batch means")
         self.graph, self.t, self.seed, self.data = graph, t, seed, data
         self.law = graph.objectives[t].law
         self.generator = torch.Generator().manual_seed(draw)
@@ -727,6 +724,14 @@ class _HeldObjective:
         if y.dim() == 3 + len(self.t.dims):
             return torch.multinomial(_visible_rows(y)[1].double(), 1, generator=self.generator).squeeze(1)
         return torch.randint(0, y.shape[-1], y.shape[:2], generator=self.generator)
+
+
+def _auxiliary(graph, traced, base_positions: Mapping, ratios, draw: int, data=None) -> dict:
+    """Each auxiliary objective's `_HeldObjective` (`Traced.objective_tensors`) by its structural position; its seed
+    at ``ratios`` (None: one, the bases)."""
+    return {base_positions[node]: _HeldObjective(graph, t := graph.tensors[name], 1.0 if ratios is None else
+                                                 _seeded(graph, t, ratios), draw, data)
+            for node, name in traced.objective_tensors.items()}
 
 
 def _expected_objective(graph, t, y, law: torch.Tensor, batch: int):
@@ -1511,20 +1516,21 @@ class _ModuleRecorder(torch.fx.Interpreter):
                                               "the count rescaling tensor gradients to the summed loss is ambiguous")
         return rows.pop()
 
-    def loss(self, roles_at, objective: "_HeldObjective"):
+    def loss(self, roles_at, objective: "_HeldObjective", auxiliary: Mapping):
         """The mean loss (`mean_loss`'s convention) over the batch and positions (`rows`): the loss boundary's declared
-        ``objective`` on the first returned value (`Graph.loss`, laid out by `laid_out`), plus every auxiliary
-        objective's visible entries (O(1) sensitivity each, as the graph puts them among its loss inputs); a mask's
-        -inf scores carry no loss."""
+        ``objective`` on the first returned value (`Graph.loss`), plus each auxiliary objective's (``auxiliary``: by
+        its structural position, `_auxiliary`), each on its value laid out by `laid_out`."""
         batch, positions = self.rows(roles_at)
-        total = (objective(*self.laid_out(roles_at), batch)
-                 + sum((x := self.values[name])[~torch.isneginf(x)].sum() for name in self.objectives))
+        total = objective(*self.laid_out(roles_at, self.returned[0]), batch)
+        for name in self.objectives:
+            if (held := auxiliary.get(self.positions[name])) is None:
+                raise UnsupportedMeasurementError(f"{name}: an auxiliary objective with no declared loss input")
+            total = total + held(*self.laid_out(roles_at, name), batch)
         return total / (batch * positions)
 
-    def laid_out(self, roles_at) -> tuple[torch.Tensor, int]:
-        """The first returned value laid out as `_objective` reads it, (batch, positions[, keys], *features): each
-        role's axes in order, its batch and position axes merged; and its feature axis count."""
-        name = self.returned[0]
+    def laid_out(self, roles_at, name: str) -> tuple[torch.Tensor, int]:
+        """Value ``name`` laid out as `_objective` reads it, (batch, positions[, keys], *features): each role's axes in
+        order, its batch and position axes merged; and its feature axis count."""
         x, roles = self.values[name], roles_at[self.positions[name]]
         order = [k for role in ("batch", "pos", "key", "feat") for k, r in enumerate(roles) if r == role]
         if len(order) != x.dim():
@@ -1832,9 +1838,10 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     drawn = _rng_state()        # the after pass replays the first pass's random draws (dropout)
                     objective = _HeldObjective(d.graph, boundary, _seeded(d.graph, boundary, traced.ratios(scale)),
                                                seed, data_law)
+                    auxiliary = _auxiliary(d.graph, traced, base_positions, traced.ratios(scale), seed, data_law)
                     recorder = _ModuleRecorder(graph, traced, reference_positions)
                     recorder.run(*inputs)
-                    recorder.loss(roles_at, objective).backward()
+                    recorder.loss(roles_at, objective, auxiliary).backward()
                     batch, T = recorder.rows(roles_at)
                     rows.add(batch * T)
                     eps = base_eps / T if eps is None else eps
@@ -1860,7 +1867,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         traced.hold_modes(model.train())
                         stepper = _ModuleRecorder(train_graph, traced, reference_positions)
                         stepper.run(*inputs)
-                        stepper.loss(roles_at, objective).backward()
+                        stepper.loss(roles_at, objective, auxiliary).backward()
                         if counted:
                             ratios_now, built = traced.ratios(scale), traced.built_sizes(model, scale)
 
@@ -1900,7 +1907,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                 pooled.setdefault(("param", name), set()).add((ratio, len(ms)))
                             stepped = {n for n in layers if rules[n].lr is not None and not zero("param", n)}
                             found_signal = _gradient_signal(graph, inputs, traced, roles_at, held, stepped,
-                                                            objective)
+                                                            objective, auxiliary)
                             if found_signal is None:
                                 unmatched |= stepped
                             for name, found in (found_signal or {}).items():
@@ -1986,14 +1993,14 @@ def _same_rng_state(a: tuple, b: tuple) -> bool:
     return len(a[1]) == len(b[1]) and all(map(torch.equal, (a[0], *a[1]), (b[0], *b[1])))
 
 
-def _gradient_signal(graph, inputs, traced, roles_at, held, classes,
-                     objective: _HeldObjective) -> dict[str, tuple[float, float]] | None:
+def _gradient_signal(graph, inputs, traced, roles_at, held, classes, objective: _HeldObjective,
+                     auxiliary: Mapping) -> dict[str, tuple[float, float]] | None:
     """Per stepped parameter class (engine name), its float64 gradient's RMS over its float32 one's (same parameters,
     inputs, eval mode and held selections), under a random cotangent on the module's outputs and under the measured
-    loss (`_ModuleRecorder.loss` under ``objective``). A real gradient does not depend on the precision (about 1),
-    rounding residue scales with it (about eps64 / eps32): below `SIGNAL_FLOOR` the outputs, or that loss, do not depend
-    on the class; zero over zero is residue. None where a pass draws random numbers: the two precisions' draws need not
-    agree."""
+    loss (`_ModuleRecorder.loss` under ``objective`` and ``auxiliary``). A real gradient does not depend on the
+    precision (about 1), rounding residue scales with it (about eps64 / eps32): below `SIGNAL_FLOOR` the outputs, or
+    that loss, do not depend on the class; zero over zero is residue. None where a pass draws random numbers: the two
+    precisions' draws need not agree."""
     grads, cotangents, state = {}, None, _rng_state()
     previous = torch.get_default_dtype()     # tensors the module creates itself take each pass's precision
     try:
@@ -2017,7 +2024,7 @@ def _gradient_signal(graph, inputs, traced, roles_at, held, classes,
             outputs = sum(torch.where(torch.isfinite(x), x * c.to(x), 0).sum() for x, c in zip(values, cotangents))
             grads[dtype] = [dict(zip(params, torch.autograd.grad(loss, list(params.values()), retain_graph=True,
                                                                  allow_unused=True)))
-                            for loss in (outputs, recorder.loss(roles_at, objective))]
+                            for loss in (outputs, recorder.loss(roles_at, objective, auxiliary))]
     finally:
         torch.set_default_dtype(previous)
     out = {}
@@ -2726,9 +2733,10 @@ class UserModule:
             if backward:
                 roles_at = {self._base_positions[node]: roles for node, roles in self.traced.loss_roles.items()}
                 try:
-                    boundary = self.traced.graph.return_inputs[0]   # at the bases: its seed is one
-                    loss = recorder.loss(roles_at, _HeldObjective(self.traced.graph, boundary, 1.0, seed,
-                                                                  self.data_law))
+                    engine = self.traced.graph
+                    boundary = engine.return_inputs[0]      # at the bases: its seed is one
+                    loss = recorder.loss(roles_at, _HeldObjective(engine, boundary, 1.0, seed, self.data_law),
+                                         _auxiliary(engine, self.traced, self._base_positions, None, seed, self.data_law))
                 except (ValueError, NotImplementedError, UnsupportedMeasurementError) as error:
                     return f"no loss located on the module: {error}"
                 loss.backward()
