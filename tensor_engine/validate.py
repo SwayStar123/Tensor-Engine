@@ -1425,9 +1425,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 f"its derived exponent rests on rule requirements violated along {axis}, so bounds nothing: "
                 f"{violated}")))
             continue
-        if key in off_branch:
+        if off := list(dict.fromkeys(why for k in rows for why in off_branch.get(k, ()))):
             checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
-                                undetermined=f"not derived for this run: {'; '.join(off_branch[key])}"))
+                                undetermined=f"not derived for this run: {'; '.join(off)}"))
             continue
         if crossings := [c for k in rows for c in crossed.get(k, ())]:
             checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share, undetermined=(

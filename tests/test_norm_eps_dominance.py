@@ -1615,7 +1615,8 @@ def test_a_run_off_its_branch_is_not_compared_wherever_the_crossover_lies(execut
 def test_the_evidence_reads_both_ends_of_the_update(lr, stays):
     """A norm at eps 4 on rows of moment ~1 (eps/4, the floor-bound branch): an lr-3 Adam step moves the rows' RMS by
     ~3 (moment ~10, above eps) after the measured pass before it, where nothing moved: both executors read the
-    divisor off its branch only from the update's far end, and its delta row is then undetermined, not compared."""
+    divisor off its branch only from the update's far end, and its delta row is then undetermined, not compared, as
+    is every class row read off the delta rows resting on it (each class's step and decay, its uses' own change)."""
     from tensor_engine.validate import _checks, _module_measure, measure, module_conformance
     graph = _crossing_update(4.0)
     base = {name: dim.base_size for name, dim in graph.dims.items()}
@@ -1643,6 +1644,9 @@ def test_the_evidence_reads_both_ends_of_the_update(lr, stays):
                                 base_lr=lr, base_eps=1e-8, base_betas=(0.9, 0.95))
     (delta,) = [c for c in checks["width"] if (c.quantity, c.name) == ("delta", name)]
     assert (delta.undetermined is None) is stays
+    classes = [c for c in checks["width"] if c.quantity in ("step", "decay", "own")]     # read off the loss's rows
+    assert {c.name for c in classes} == {"up.weight", "down.weight"}
+    assert all((c.undetermined is None) is stays for c in classes), [(c.quantity, c.name) for c in classes]
 
 
 # ----- own break-it pass on bfe0a67c2 -----
