@@ -76,12 +76,13 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                 raise DerivationError(f"{name}: {coefficient} is undetermined: {value.reason}")
             return moving(value, ratios, f"{name}.{coefficient}")
 
-        # an undetermined lr, eps or decay is refused before any base value is asked for
+        # a build off the branch the step fields rest on is refused first; then an undetermined lr, eps or decay,
+        # before any base value is asked for
+        require_branch(rule, ratios if branch_ratios is None else branch_ratios, STEP_FIELDS, confirmed)
         lr = read("lr")
         eps = None if rule.eps is None else read("eps")
         if isinstance(rule.weight_decay, Undetermined):     # refused even unread; a determined one renders when read
             read("weight_decay")
-        require_branch(rule, ratios if branch_ratios is None else branch_ratios, STEP_FIELDS, confirmed)
         chosen = [o for o in rule.decided if o.name == DECAY_BOX.name]
         if chosen and (base_steps is None or base_weight_decay is None
                        or chosen != [run_record(DecayRun(base_lr, base_weight_decay, base_steps))]):

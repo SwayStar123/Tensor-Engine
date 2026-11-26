@@ -12,6 +12,7 @@ import pytest
 import torch
 from torch import nn
 
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, LION, SGD, derive, derive_for, parameterize, roles, torch_ops
 from tensor_engine.assumptions import CHECKS, FLOOR_SIDES, Rung, floor_attained
 from tensor_engine.errors import UnsupportedMeasurementError
@@ -98,7 +99,7 @@ def _norm_mlp(kind: str, eps: float, clamp: bool = False) -> Graph:
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.norm(g.linear(g.input("x", d_in), n, "W_in"), "norm", kind=kind, eps=eps, clamp=clamp)
-    g.loss(g.linear(h, d_out, "W_out"))
+    g.loss(g.linear(h, d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -115,7 +116,7 @@ def _scaled_norm(base_factor: float) -> Graph:
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), ONE, "scaled", base_factor=base_factor)
-    g.loss(g.linear(g.norm(h, "norm", eps=1e-6), d_out, "W_out"))
+    g.loss(g.linear(g.norm(h, "norm", eps=1e-6), d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -295,7 +296,7 @@ def _module_read(norm, net=DENSE):
     def read(eps):
         def build(width):
             return module(width, lambda n: norm(n, eps=eps))
-        traced = trace(build, example, (16, 32), layout)
+        traced = trace(build, example, (16, 32), layout, objective=CROSS_ENTROPY)
         d = derive(traced.graph)
         return norm_eps_dominance(_declared(build, example, traced, d), seeds=SEEDS)
     return read
@@ -320,7 +321,7 @@ def test_a_module_op_without_a_recorded_layout_is_unmeasured():
     def build(width):
         return NormMLP(width, nn.LayerNorm)
     example, layout = DENSE[1:]
-    traced = trace(build, example, (16, 32), layout)
+    traced = trace(build, example, (16, 32), layout, objective=CROSS_ENTROPY)
     traced.executed_layouts.clear()
     d = derive(traced.graph)
     found = norm_eps_dominance(_declared(build, example, traced, d), seeds=1)
@@ -393,7 +394,8 @@ def _pre_norm_stack(kind):
 
     def build(width, depth):
         return PreNormStack(width, depth, lambda n: norm(n, eps=1e-5), scale, offset)
-    traced = trace(build, example, None, {"x": "BF"}, axes={"width": (32, 64), "depth": (1, 2)})
+    traced = trace(build, example, None, {"x": "BF"}, axes={"width": (32, 64), "depth": (1, 2)},
+                   objective=CROSS_ENTROPY)
     return build, example, traced, derive(traced.graph)
 
 
@@ -440,7 +442,7 @@ def _dense_norm_mlp() -> Graph:
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.norm(g.linear(g.input("x", d_in, encoding="dense"), n, "W_in"), "norm", eps=1e-5)
-    g.loss(g.linear(h, d_out, "W_out"))
+    g.loss(g.linear(h, d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -474,7 +476,7 @@ def test_negative_control_the_module_check_refutes_on_the_users_small_dense_data
     def read(scale):
         def example(model):
             return (torch.randn(8, 16) * scale,)
-        traced = trace(build, example, (16, 32), {"x": "BF"})
+        traced = trace(build, example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
         d = derive(traced.graph)
         return norm_eps_dominance(_declared(build, example, traced, d), seeds=SEEDS)
     assert read(1.0).confirmed
@@ -498,7 +500,7 @@ class _ScaledDefaultEps(nn.Module):
 def default_eps_case():
     def example(model):
         return (torch.randn(8, 16),)
-    traced = trace(_ScaledDefaultEps, example, (16, 32), {"x": "BF"})
+    traced = trace(_ScaledDefaultEps, example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
     d = derive(traced.graph)
     return example, traced, d, _module_attenuation(traced, d, example)
 
@@ -548,7 +550,7 @@ def _centring_stream(eps: float, upstream: bool) -> Graph:
     s = g.residual(s, g.linear(g.norm(s, "ln", eps=eps), n, "W"), "res")
     if not upstream:
         s = g.residual(s, g.scale(g.position_reduce(s, "mean", keepdim=True), ONE, "neg", base_factor=-1.0), "centre")
-    g.loss(g.linear(s, vocab, "U"))
+    g.loss(g.linear(s, vocab, "U"), CROSS_ENTROPY)
     return g
 
 
@@ -561,7 +563,7 @@ def _tied_difference(eps: float, vocab: int, mixed: bool) -> Graph:
     eb = (g.position_reduce(ea, "mean", keepdim=True) if mixed else
           g.linear(g.input("b", v), n, "E_b", shared="E"))
     x = g.offset(g.add(ea, g.scale(eb, ONE, "neg", base_factor=-1.0), "diff"), "c", value=0.1)
-    g.loss(g.linear(g.norm(x, "ln", eps=eps), v, "U"))
+    g.loss(g.linear(g.norm(x, "ln", eps=eps), v, "U"), CROSS_ENTROPY)
     return g
 
 
@@ -635,7 +637,7 @@ def test_a_module_traced_on_a_synthetic_example_is_not_confirmed_by_default():
 
     def example(model):
         return (torch.randn(8, 16),)            # a tracing example, not the user's data
-    traced = trace(build, example, (16, 32), {"x": "BF"})
+    traced = trace(build, example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
     d = derive(traced.graph)
     model = build(traced.bases["width"])
     traced.init_(model, parameterize(d, ADAM), dict(traced.bases))
@@ -655,7 +657,7 @@ def _token_minus_position(eps: float) -> Graph:
     ea = g.linear(g.input("a", v), n, "E")
     ep = g.linear(g.input("p", v, encoding="position_index"), n, "E_p", shared="E")
     x = g.offset(g.add(ea, g.scale(ep, ONE, "neg", base_factor=-1.0), "diff"), "c", value=0.1)
-    g.loss(g.linear(g.norm(x, "ln", eps=eps), v, "U"))
+    g.loss(g.linear(g.norm(x, "ln", eps=eps), v, "U"), CROSS_ENTROPY)
     return g
 
 
@@ -686,7 +688,7 @@ def _scaled_mlp(factor, base_factor: float, kind: str = "rms", clamp: bool = Fal
     g = Graph()
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
     h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), factor, "scaled", base_factor=base_factor)
-    g.loss(g.linear(g.norm(h, "norm", kind=kind, eps=eps, clamp=clamp), d_out, "W_out"))
+    g.loss(g.linear(g.norm(h, "norm", kind=kind, eps=eps, clamp=clamp), d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -808,12 +810,14 @@ def test_p402_negative_control_b_a_moment_falling_below_eps_takes_its_eps_domina
 @pytest.mark.parametrize("kind", ["rms", "layer"])
 def test_b_reads_its_base_moment_below_eps_on_the_limits_side(kind):
     """B's base moment, 1e-8 over eps 1e-6 (a centred statistic only bounded by the input's), proves the floor-bound
-    branch, which a falling moment never leaves: no crossover, and the diagnostic refutes at the base build."""
+    branch, which a falling moment leaves only below the base build, at 0.1x (moment order -2), and the diagnostic
+    refutes at the base build."""
     d = derive_for(_scaled_mlp(Mono.of(width=-1), 1e-4, kind=kind), ADAM)
     op = _norm(d, "norm")
     _, ratio, side = of(op).eps_moment(op, [d.forward["scaled"]], [declared_base(op.inputs[0])])
     assert ratio == pytest.approx(100) and side == (EXACT if kind == "rms" else AT_MOST) and floor_bound(op)
-    assert not d.crossovers.get(("forward", "norm"))
+    (onset,) = d.crossovers[("forward", "norm")]
+    assert (onset.holds, onset.crossover) == ("above", pytest.approx(0.1))
     assert _diagnostic(d, 1).refuted == ("norm",)       # it reads the base build only, where the multiplier is 1e-4
 
 
@@ -846,7 +850,8 @@ def _release_gdn():
 
     def example(model):
         return (torch.randint(0, 64, (2, 8)),)
-    return derive_for(trace(build, example, None, {"idx": "BT"}, axes={"width": (32, 64)}).graph, ADAM)
+    return derive_for(trace(build, example, None, {"idx": "BT"}, axes={"width": (32, 64)},
+                            objective=CROSS_ENTROPY).graph, ADAM)
 
 
 @pytest.mark.slow       # the release model's trace alone takes ~30 s
@@ -1009,7 +1014,7 @@ def _through(mid, eps: float) -> Graph:
     g = Graph()
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
     h = mid(g, g.linear(g.input("x", d_in), n, "W_in"), n)
-    g.loss(g.linear(g.norm(h, "norm", eps=eps), d_out, "W_out"))
+    g.loss(g.linear(g.norm(h, "norm", eps=eps), d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -1076,7 +1081,7 @@ def _ids_through(direct: bool, vocab: int | None = 1024) -> Graph:
     v, n, o = g.dim("vocab", base_size=vocab), g.dim("d", base_size=32, width=1), g.dim("out", base_size=8)
     x = g.input("tokens", v)
     h = g.scale(g.linear(x if direct else g.scale(x, ONE, "ids"), n, "W"), Mono.of(width=-1), "s")
-    g.loss(g.linear(g.norm(h, "norm", eps=0.02, gain=False), o, "U"))
+    g.loss(g.linear(g.norm(h, "norm", eps=0.02, gain=False), o, "U"), CROSS_ENTROPY)
     return g
 
 
@@ -1107,7 +1112,7 @@ def test_a_floored_norm_over_a_fixed_entry_count_has_no_base_value(kind, clamp, 
     vocab, heads, per = g.dim("vocab", base_size=64), g.dim("heads", base_size=32, width=1), g.dim("h", base_size=head)
     a = g.norm(g.linear(g.input("tokens", vocab), (heads, per), "E"), "a", over=(per,), kind=kind, eps=1.0,
                clamp=clamp, gain=False)
-    g.loss(g.linear(g.norm(a, "b", eps=0.42, gain=False), g.dim("out", base_size=8), "U"))
+    g.loss(g.linear(g.norm(a, "b", eps=0.42, gain=False), g.dim("out", base_size=8), "U"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     b = _norm(d, "b")
     assert declared_base(a) is None and of(b).eps_moment(b, [d.forward["a"]], [declared_base(a)])[2] == UNIT
@@ -1127,7 +1132,7 @@ def test_a_default_eps_branch_is_neither_confirmed_nor_compared_in_another_dtype
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
     h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono.of(width=-1), "scaled", base_factor=1e-5)
     eps = torch.finfo(torch.float32).eps
-    g.loss(g.linear(g.norm(h, "norm", eps=eps, default_eps=True), d_out, "W_out"))
+    g.loss(g.linear(g.norm(h, "norm", eps=eps, default_eps=True), d_out, "W_out"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     (stated,) = _branch(d)
     assert floor_bound(_norm(d, "norm")) and f"default epsilon at the traced dtype ({eps:g})" in stated.statement
@@ -1153,8 +1158,9 @@ def test_a_default_eps_branch_is_neither_confirmed_nor_compared_in_another_dtype
 
 @pytest.mark.parametrize("eps", [1e-2, 5e-2], ids=["eps_free", "floor_bound"])
 def test_a_norm_after_a_unit_l2_norm_reads_its_branch_at_the_unit_vectors_entries(eps):
-    """A unit-l2 vector over 32 entries has moment 1/32: above eps 1e-2 (the eps-free branch, ending at 3.125x the
-    base width), below 5e-2 (floor-bound, the measured slopes the derived ones). The branch check confirms each."""
+    """A unit-l2 vector over 32 entries has moment 1/32, falling as the width: above eps 1e-2 (the eps-free branch,
+    ending at 3.125x the base width), below 5e-2 (floor-bound, the measured slopes the derived ones, left below 0.625x).
+    The branch check confirms each."""
     from tensor_engine.crossover import FLOORED_DIVISOR
     from tensor_engine.validate import SMALL_SIZES, floor_branch, off
     graph = _through(_unit_l2, eps)
@@ -1163,7 +1169,7 @@ def test_a_norm_after_a_unit_l2_norm_reads_its_branch_at_the_unit_vectors_entrie
     assert floor_bound(_norm(d, "norm")) is bound
     assert floor_branch(ShippedModel(d, ADAM, _base_sizes(d, 1), batch=4, seq=4), seeds=SEEDS).confirmed
     ends = [c.crossover for c in d.crossovers.get(("forward", "norm"), ()) if c.claim == FLOORED_DIVISOR]
-    assert ends == ([] if bound else [pytest.approx(1 / (32 * eps))])
+    assert ends == [pytest.approx(1 / (32 * eps))]
     if bound:
         assert not off(list(_conformance(graph, WIDTHS, 2 * SEEDS).values()), SMALL_SIZES)
 
@@ -1175,7 +1181,7 @@ def _small_start_stream() -> Graph:
     x = g.scale(g.linear(g.input("tokens", vocab), n, "embed"), Mono.of(width=-1), "start", base_factor=1e-4)
     s = g.stream(x, "s", depth=ONE)
     write = g.scale(g.linear(g.norm(s, "pre", eps=P402_EPS, gain=False), n, "W"), Mono.of(width=-1), "write")
-    g.loss(g.linear(g.residual(s, write, "res", scale=ONE), vocab, "U"))
+    g.loss(g.linear(g.residual(s, write, "res", scale=ONE), vocab, "U"), CROSS_ENTROPY)
     return g
 
 
@@ -1224,7 +1230,7 @@ def test_a_divisor_after_one_that_crosses_is_placed_no_later_than_it_under_the_u
         d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
         h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono.of(width=-1), "s1")
         h = g.scale(g.norm(h, "n1", eps=first_eps, gain=False), Mono.of(width=-1), "s2", base_factor=10.0)
-        g.loss(g.linear(g.norm(h, "n2", eps=P402_EPS, gain=False), d_out, "W_out"))
+        g.loss(g.linear(g.norm(h, "n2", eps=P402_EPS, gain=False), d_out, "W_out"), CROSS_ENTROPY)
         return derive_for(g, ADAM)
 
     def located(d, name):
@@ -1244,7 +1250,7 @@ def test_a_floored_norms_base_value_bounds_a_row_moment_that_does_not_concentrat
     g = Graph()
     one, n, d_out = g.dim("one", base_size=1), g.dim("hidden", base_size=512, width=1), g.dim("out", base_size=8)
     z = g.linear(g.input("tokens", one), g.dim("z", base_size=1), "E")
-    g.loss(g.linear(g.norm(g.linear(z, n, "W"), "norm", eps=1.0, gain=False), d_out, "U"))
+    g.loss(g.linear(g.norm(g.linear(z, n, "W"), "norm", eps=1.0, gain=False), d_out, "U"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     base = declared_base(d.graph.tensors["norm"])
     assert base.side == AT_MOST and base.value == pytest.approx(0.5 ** 0.5, rel=1e-12)
@@ -1296,7 +1302,7 @@ def _onset_l2(base_size):
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1, base_size=base_size), g.dim("out")
     h = g.linear(g.linear(g.input("x", d_in), n, "W_in"), n, "W_mid")
     h = g.scale(h, Mono.of(width=1), "scaled", base_factor=1e-4)
-    g.loss(g.linear(g.norm(h, "norm", eps=P402_EPS, kind="l2"), d_out, "W_out"))
+    g.loss(g.linear(g.norm(h, "norm", eps=P402_EPS, kind="l2"), d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -1325,7 +1331,7 @@ def _relu_feed(relu: bool):
     h = g.linear(g.input("x", d_in), n, "W_in")
     h = g.linear(g.act(h, "relu", name="act") if relu else h, n, "W_mid")
     h = g.scale(h, Mono.of(width=-1), "scaled", base_factor=1e-4)
-    g.loss(g.linear(g.norm(h, "norm", eps=P402_EPS), d_out, "W_out"))
+    g.loss(g.linear(g.norm(h, "norm", eps=P402_EPS), d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -1348,7 +1354,8 @@ def test_an_underived_base_value_leaves_its_crossover_location_unknown():
     g = Graph()
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
     h = g.linear(g.act(g.linear(g.input("x", d_in), n, "W_in"), "gelu", name="act"), n, "W_mid")
-    g.loss(g.linear(g.norm(g.scale(h, Mono.of(width=-1), "scaled"), "norm", eps=P402_EPS), d_out, "W_out"))
+    g.loss(g.linear(g.norm(g.scale(h, Mono.of(width=-1), "scaled"), "norm", eps=P402_EPS), d_out, "W_out"),
+           CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     assert declared_base(_norm(d, "norm").inputs[0]) is None
     for rule in parameterize(d, ADAM).values():
@@ -1363,7 +1370,7 @@ def _premised(input_factor: float) -> Graph:
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
     h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), ONE, "scaled", base_factor=input_factor)
     q = g.linear(g.norm(h, "h", eps=P402_EPS, gain=False), n, "W_q")
-    g.loss(g.linear(g.norm(q, "q", eps=P402_EPS, kind="l2", gain=False), d_out, "W_out"))
+    g.loss(g.linear(g.norm(q, "q", eps=P402_EPS, kind="l2", gain=False), d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -1396,7 +1403,7 @@ def _gelu_feed(base_factor: float) -> Graph:
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
     h = g.linear(g.act(g.linear(g.input("x", d_in), n, "W_in"), "gelu", name="act"), n, "W_mid")
     h = g.scale(h, Mono.of(width=-1), "scaled", base_factor=base_factor)
-    g.loss(g.linear(g.norm(h, "norm", eps=P402_EPS, gain=False), d_out, "W_out"))
+    g.loss(g.linear(g.norm(h, "norm", eps=P402_EPS, gain=False), d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -1431,7 +1438,8 @@ def test_a_downstream_location_outside_the_upstream_branch_is_unknown():
     h = g.scale(g.norm(g.linear(g.input("x", d_in), n, "W_in"), "h0", eps=P402_EPS, gain=False), Mono.of(width=-1),
                 "s1")
     h = g.scale(g.norm(h, "h", eps=0.4, gain=False), Mono.of(width=Fraction(-1, 4)), "s2")
-    g.loss(g.linear(g.norm(h, "q", eps=math.sqrt(22.4), kind="l2", clamp=True, gain=False), d_out, "W_out"))
+    g.loss(g.linear(g.norm(h, "q", eps=math.sqrt(22.4), kind="l2", clamp=True, gain=False), d_out, "W_out"),
+           CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     found = {c.tensor: (c.holds, c.crossover) for key, cs in d.crossovers.items() if key[0] == "forward"
              for c in cs if c.claim == FLOORED_DIVISOR and c.tensor == key[1]}
@@ -1445,7 +1453,7 @@ def _machine_premised(dtype: torch.dtype) -> Graph:
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
     h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), ONE, "scaled", base_factor=2.0 ** -15)
     q = g.linear(g.norm(h, "h", eps=torch.finfo(dtype).eps, default_eps=True, gain=False), n, "W_q")
-    g.loss(g.linear(g.norm(q, "q", eps=P402_EPS, kind="l2", gain=False), d_out, "W_out"))
+    g.loss(g.linear(g.norm(q, "q", eps=P402_EPS, kind="l2", gain=False), d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -1550,7 +1558,7 @@ def test_module_conformance_carries_a_refuted_premise(factor, above):
 
     def example(model):
         return (torch.randn(8, 16),)
-    traced = trace(build, example, (32, 64), {"x": "BF"})
+    traced = trace(build, example, (32, 64), {"x": "BF"}, objective=CROSS_ENTROPY)
     d = derive_for(traced.graph, ADAM)
     assert {op.output.name: [s.output.name for s in found] for op, found in premised_locations(d).items()} == {
         "normalize": ["h"]}
@@ -1575,7 +1583,8 @@ def test_a_refuted_premise_survives_a_gradient_reread(gradient_scale):
 def _crossing_update(eps: float) -> Graph:
     g = Graph()
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
-    g.loss(g.linear(g.norm(g.linear(g.input("x", d_in), n, "W_in"), "norm", eps=eps, gain=False), d_out, "W_out"))
+    g.loss(g.linear(g.norm(g.linear(g.input("x", d_in), n, "W_in"), "norm", eps=eps, gain=False), d_out, "W_out"),
+           CROSS_ENTROPY)
     return g
 
 
@@ -1632,7 +1641,7 @@ def test_the_evidence_reads_both_ends_of_the_update(lr, stays):
 
     def example(model):
         return (torch.randn(8, 16),)
-    traced = trace(build, example, (32, 64), {"x": "BF"})
+    traced = trace(build, example, (32, 64), {"x": "BF"}, objective=CROSS_ENTROPY)
     d = derive_for(traced.graph, ADAM)
     (name,) = [op.output.name for op in d.graph.ops if op.kind == "norm"]
     assert floor_bound(_norm(d, name))
@@ -1659,7 +1668,7 @@ def test_a_joint_move_along_several_axes_is_read_as_one():
     g = Graph()
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
     h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono.of(width=-1, batch=-1), "scaled")
-    g.loss(g.linear(g.norm(h, "norm", eps=1e-1), d_out, "W_out"))
+    g.loss(g.linear(g.norm(h, "norm", eps=1e-1), d_out, "W_out"), CROSS_ENTROPY)
     rule = parameterize(derive_for(g, ADAM), ADAM)["W_out"]
     assert [dict(p.orders) for p in rule.past_crossover] == [{"batch": -2, "width": -2}] * 2
     require_branch(rule, {"width": 2}, STEP_FIELDS)
@@ -1676,7 +1685,8 @@ def test_an_onset_below_the_base_build_refuses_a_target_below_it():
     g = Graph()
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
     q = g.linear(g.norm(g.linear(g.input("x", d_in), n, "W_in"), "h", eps=P402_EPS, gain=False), n, "W_q")
-    g.loss(g.linear(g.norm(q, "q", eps=math.sqrt(8.0), kind="l2", clamp=True, gain=False), d_out, "W_out"))
+    g.loss(g.linear(g.norm(q, "q", eps=math.sqrt(8.0), kind="l2", clamp=True, gain=False), d_out, "W_out"),
+           CROSS_ENTROPY)
     rule = parameterize(derive_for(g, ADAM), ADAM)["W_out"]
     (onset,) = [p for p in rule.past_crossover if p.tensor == "q"]
     assert (onset.side, onset.at, onset.premise) == ("below", pytest.approx(0.5), ("h",))
@@ -1710,7 +1720,7 @@ def _clamped_l2(eps: float) -> Graph:
     g = Graph()
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=64, width=1), g.dim("out", base_size=8)
     g.loss(g.linear(g.norm(g.linear(g.input("x", d_in), n, "W_in"), "q", eps=eps, kind="l2", clamp=True, gain=False),
-                    d_out, "W_out"))
+                    d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -1764,7 +1774,7 @@ def test_a_derived_factor_past_a_crossover_is_refused():
     g = Graph()
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
     h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono.of(width=-1), "scaled")
-    g.loss(g.linear(g.scale(g.norm(h, "norm", eps=1e-1), None, "free"), d_out, "W_out"))
+    g.loss(g.linear(g.scale(g.norm(h, "norm", eps=1e-1), None, "free"), d_out, "W_out"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     assert "free" in d.factors
     require_factor_branch(d, ["free"], {"width": 2})
@@ -1781,7 +1791,7 @@ def test_an_unbounded_branch_end_exports_as_strict_json():
     g = Graph()
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
     h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono.of(width=Fraction(-1, 2000)), "scaled")
-    g.loss(g.linear(g.norm(h, "norm", eps=P402_EPS), d_out, "W_out"))
+    g.loss(g.linear(g.norm(h, "norm", eps=P402_EPS), d_out, "W_out"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     rules = parameterize(d, ADAM)
     assert [p.at for p in rules["W_out"].past_crossover] == [sys.float_info.max]
@@ -1821,7 +1831,7 @@ def _centred_stream(write_source: str) -> Graph:
         if write_source == "zero":
             g.params["W"].zero_init = True
     h = g.residual(s, write, "res", scale=ONE)
-    g.loss(g.linear(g.norm(h, "ln", kind="layer", eps=P402_EPS, gain=False), vocab, "U"))
+    g.loss(g.linear(g.norm(h, "ln", kind="layer", eps=P402_EPS, gain=False), vocab, "U"), CROSS_ENTROPY)
     return g
 
 

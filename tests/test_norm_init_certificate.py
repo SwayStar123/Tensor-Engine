@@ -7,6 +7,7 @@ import math
 import pytest
 import torch
 
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, derive_for, measurable, parameterize, verification
 from tensor_engine.assumptions import Decision, floor_attained
 from tensor_engine.exponents import ONE, Mono
@@ -42,7 +43,7 @@ def _stream(writes: int = 2, **last) -> Graph:
     x = g.linear(g.input("tokens", vocab), n, "embed")
     for k in range(writes):
         x = g.add(x, _block(g, x, hidden, k, **(last if k == writes - 1 else {})), f"x{k + 1}")
-    g.loss(g.linear(g.norm(x, "norm_f", eps=P402_EPS), vocab, "unembed"))
+    g.loss(g.linear(g.norm(x, "norm_f", eps=P402_EPS), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -51,7 +52,7 @@ def _read(build) -> Graph:
     g = Graph()
     vocab, n = _dims(g)
     x = build(g, g.linear(g.input("tokens", vocab), n, "embed"), vocab, n)
-    g.loss(g.linear(g.norm(x, "ln", eps=P402_EPS), vocab, "unembed"))
+    g.loss(g.linear(g.norm(x, "ln", eps=P402_EPS), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -151,7 +152,8 @@ def test_a_fresh_map_of_a_dense_data_input_has_no_row_floor():
     """W x of a data row x: its moment follows |x|^2, whose law is the data's, not the init's."""
     g = Graph()
     d_in, (vocab, n) = g.dim("in", base_size=16), _dims(g)
-    g.loss(g.linear(g.norm(g.linear(g.input("x", d_in, encoding="dense"), n, "W_in"), "ln", eps=P402_EPS), vocab, "U"))
+    g.loss(g.linear(g.norm(g.linear(g.input("x", d_in, encoding="dense"), n, "W_in"), "ln", eps=P402_EPS), vocab, "U"),
+           CROSS_ENTROPY)
     assert _levels(g) == {"ln": None}
 
 
@@ -237,7 +239,7 @@ def test_a_fixed_size_statistic_is_certified_for_a_share_of_rows_only():
     vocab, n = _dims(g)
     heads, head = g.dim("heads", base_size=4, width=1), g.dim("head", base_size=8)
     x = g.norm(g.linear(g.input("tokens", vocab), (heads, head), "embed"), "per_head", over=(head,), eps=P402_EPS)
-    g.loss(g.linear(g.norm(g.reshape(x, (n,), "flat"), "ln", eps=P402_EPS), vocab, "unembed"))
+    g.loss(g.linear(g.norm(g.reshape(x, (n,), "flat"), "ln", eps=P402_EPS), vocab, "unembed"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     assert _level(d, "per_head") == SOME
     rows, t = measurable.rows(d), d.graph.tensors
@@ -251,7 +253,7 @@ def test_a_plain_regroup_of_every_feature_passes_the_row_and_a_sub_block_does_no
     heads, head = g.dim("heads", base_size=4, width=1), g.dim("head", base_size=8)
     x = g.reshape(g.linear(g.input("tokens", vocab), n, "embed"), (heads, head), "view")
     g.loss(g.linear(g.norm(g.reshape(g.norm(x, "per_head", over=(head,), eps=P402_EPS), (n,), "flat"), "ln",
-                           eps=P402_EPS), vocab, "unembed"))
+                           eps=P402_EPS), vocab, "unembed"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     rows, t = measurable.rows(d), d.graph.tensors
     assert rows.of(t["view"], (heads, head)) == EVERY and rows.of(t["view"], (head,)) is None
@@ -265,7 +267,7 @@ def test_a_statistic_that_is_not_an_uncentred_feature_group_is_refused():
         vocab, n = _dims(g)
         x = g.linear(g.input("tokens", vocab), n, "embed")
         over = {"over": Reduction.of(g, (n,), "ln", groups=2)} if norm.pop("grouped", False) else {}
-        g.loss(g.linear(g.norm(x, "ln", eps=P402_EPS, **norm, **over), vocab, "unembed"))
+        g.loss(g.linear(g.norm(x, "ln", eps=P402_EPS, **norm, **over), vocab, "unembed"), CROSS_ENTROPY)
         return _levels(g)
     assert read() == {"ln": EVERY} and read(kind="l2") == {"ln": EVERY}
     assert read(kind="layer") == {"ln": None} and read(grouped=True) == {"ln": None}
@@ -302,7 +304,7 @@ def _residual_stream(depth: Mono, tied: bool = False, normalized: bool = False) 
     x = g.residual(x, b, "res", normalized="step" if normalized else None)
     if tied:
         g.tie_depth("W_block")
-    g.loss(g.linear(g.norm(x, "ln", eps=P402_EPS), vocab, "unembed"))
+    g.loss(g.linear(g.norm(x, "ln", eps=P402_EPS), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -345,7 +347,7 @@ def _llama(mixers: tuple, axes: dict, **held):
 
     def example(model):
         return (torch.randint(0, 64, (2, 8)),)
-    return derive_for(trace(build, example, None, {"idx": "BT"}, axes=axes).graph, ADAM)
+    return derive_for(trace(build, example, None, {"idx": "BT"}, axes=axes, objective=CROSS_ENTROPY).graph, ADAM)
 
 
 def _wide(op) -> bool:
