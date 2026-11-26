@@ -25,6 +25,7 @@ from tensor_engine.primitives.base import weight_std
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.series import Origin, Series
+from tests import bands
 from tests.cached import cache
 
 
@@ -600,7 +601,8 @@ def _executed_residual_statistics(width, seeds, statistics):
                 for l in (1, 2):
                     op = graph.tensors[f"g{l}"].producer
                     assert model.weight_std(op) == pytest.approx(1 / math.sqrt(width), rel=1e-15)
-                    assert float(model.used_parameter(op, 0).std()) * math.sqrt(width) == pytest.approx(1, abs=0.01)
+                    lo, hi = bands.std_ratio(width * width, tests=2)
+                    assert lo <= float(model.used_parameter(op, 0).std()) * math.sqrt(width) <= hi
                     torch.testing.assert_close(g[:, l], model.used_parameter(op, 0) @ g[:, :l].sum(-1).tanh(),
                                                rtol=1e-14, atol=1e-14)
                 assert model.weight_std(graph.tensors["g0"].producer) == pytest.approx(1.0, rel=1e-15)

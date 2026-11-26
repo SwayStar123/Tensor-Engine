@@ -121,9 +121,10 @@ forward is not the traced graph at its scale (`Traced.check_forward`), naming th
 reads module settings and FX arguments only through logged views (`read_log`) and tensor values through each build's
 recorded run, so the check replays what the coefficients rest on; `Traced.reads` logs each reading with its law.
 
-- Checked: module parameters' shapes, layouts, sharing and trainability, buffers, attributes (private ones too) as
-  the rules read them, and the primitive member a setting selects; FX-visible operations, their wiring and arguments;
-  every registered block run once; the globals the module's code names directly.
+- Checked: module parameters' shapes, layouts, sharing (across blocks too) and trainability, buffers, attributes
+  (private ones too) as the rules read them, and the primitive member a setting selects; FX-visible operations, their
+  wiring (a later block reads the outputs a deeper probe's do) and arguments; every registered block run once; the
+  globals the module's code names directly; the state of a callback's receiver, an unregistered module included.
 - Refused: module and tensor hooks, tensors on the meta device, a reading with no power law over the probes, a
   rounded extent the target holds differently at two places the probes read it (unrelated places can coincide at
   tiny probe widths, a false refusal: trace wider probes).

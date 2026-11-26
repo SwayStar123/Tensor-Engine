@@ -22,6 +22,8 @@ import torch.nn as nn
 from torch.fx.node import _get_qualified_name
 from torch.nn.utils import parametrize
 
+from .errors import FrontendError
+
 
 NUMBER = "<number>"     # the slot of a literal number in an operation's form
 REMEDY = ("the coefficients are for the traced function: build the target with the forward the traced builds ran (e.g. "
@@ -119,9 +121,11 @@ class Law:
 
 @dataclass(frozen=True)
 class TracedForward:
-    """The base build's operations, the builder's inputs from the probe builds (`Probes`, kept unconsumed), and how to
-    bind a target: its ``example`` inputs and the trace's ``use_export``."""
+    """The base build's operations, where a deeper build's later blocks read earlier ones (`links`), the builder's
+    inputs from the probe builds (`Probes`, kept unconsumed), and how to bind a target: its ``example`` inputs and the
+    trace's ``use_export``."""
     entries: tuple[Entry, ...]
+    links: Mapping[str, Mapping[int, tuple[Ref, ...]]]
     probes: Any
     example: Callable[[nn.Module], tuple]
     use_export: bool
@@ -209,14 +213,54 @@ def _backs(form) -> list[Ref]:
     return [ref for item in form for ref in _backs(item)] if isinstance(form, tuple) else []
 
 
-def _outputs(base: tuple[Entry, ...]) -> dict[str, set[int]]:
-    """Per stack, the positions in the traced block of the operations read outside it: where a later block reads
-    the block before it."""
-    blocks: dict[tuple, list[int]] = {}
-    for k, entry in enumerate(base):
+def _members(operations: list[Entry]) -> dict[tuple[str, str], list[int]]:
+    """Each block's operations (indices into ``operations``), blocks in the order they first run."""
+    members: dict[tuple[str, str], list[int]] = {}
+    for k, entry in enumerate(operations):
         if entry.block is not None:
-            blocks.setdefault(entry.block, []).append(k)
-    position = {k: i for indices in blocks.values() for i, k in enumerate(indices)}
+            members.setdefault(entry.block, []).append(k)
+    return members
+
+
+def _block_refs(operations: list[Entry], members: Mapping[tuple[str, str], list[int]],
+                outside: Callable[[int], Ref]) -> Callable[[tuple[str, str], Ref], Ref]:
+    """A read by an operation of a block, relative to it: "local", "back" or, outside its stack, ``outside``."""
+    position = {k: i for indices in members.values() for i, k in enumerate(indices)}
+    order, counts = {}, {}         # a block's index among its stack's blocks
+    for block in members:
+        counts[block[0]] = counts.get(block[0], -1) + 1
+        order[block] = counts[block[0]]
+
+    def block_ref(block, ref: Ref) -> Ref:
+        read = operations[ref.index].block
+        if read == block:
+            return Ref("local", position[ref.index])
+        if read is not None and read[0] == block[0]:
+            return Ref("back", (order[block] - order[read], position[ref.index]))
+        return outside(ref.index)
+    return block_ref
+
+
+def links(operations: list[Entry]) -> dict[str, dict[int, tuple[Ref, ...]]]:
+    """Per stack, per operation of a block past the first (its index in the block), the earlier blocks' operations it
+    reads ("back" `Ref`s), as ``operations`` (a deeper build's) wire them; refused where its later blocks differ."""
+    members = _members(operations)
+    block_ref = _block_refs(operations, members, lambda k: Ref("out", None))
+    found: dict[str, dict[int, tuple[Ref, ...]]] = {}
+    firsts: dict[str, tuple[str, str]] = {}
+    for block, indices in members.items():
+        if firsts.setdefault(block[0], block) != block:
+            for i, k in enumerate(indices):
+                backs = tuple(_backs(_relative(operations[k].form, lambda ref: block_ref(block, ref))))
+                if found.setdefault(block[0], {}).setdefault(i, backs) != backs:
+                    raise FrontendError(f"stack {block[0]!r}: the deeper build's later blocks read earlier ones "
+                                        f"differently at {operations[k].described()}")
+    return found
+
+
+def _outputs(base: tuple[Entry, ...]) -> dict[str, set[int]]:
+    """Per stack, the positions in the traced block of the operations read outside it."""
+    position = {k: i for indices in _members(base).values() for i, k in enumerate(indices)}
     out: dict[str, set[int]] = {}
     for entry in base:
         for k in _reads(entry.form):
@@ -236,15 +280,13 @@ def _same_block(first, other, stream: tuple[Ref, Ref]) -> bool:
     return first == other
 
 
-def check(base: tuple[Entry, ...], target: list[Entry], streams: Mapping[tuple[str, str], int],
-          registered: Mapping[str, tuple[str, ...]], refuse: Callable[[str], None]) -> Fold:
+def check(base: tuple[Entry, ...], carried: Mapping[str, Mapping[int, tuple[Ref, ...]]], target: list[Entry],
+          streams: Mapping[tuple[str, str], int], registered: Mapping[str, tuple[str, ...]],
+          refuse: Callable[[str], None]) -> Fold:
     """``target`` (`entries` of the target module; ``streams``: each block's stream input, by index; ``registered``:
-    each stack's blocks) folded onto the base build's operations ``base``; ``refuse`` where it is not the traced
-    graph."""
-    members: dict[tuple[str, str], list[int]] = {}
-    for k, entry in enumerate(target):
-        if entry.block is not None:
-            members.setdefault(entry.block, []).append(k)
+    each stack's blocks) folded onto the base build's operations ``base``, its later blocks reading earlier ones where
+    a deeper build's do (``carried``, `links`); ``refuse`` where it is not the traced graph."""
+    members = _members(target)
     for stack, blocks in registered.items():
         idle = sorted(set(blocks) - {block for s, block in members if s == stack})
         if idle:
@@ -262,31 +304,21 @@ def check(base: tuple[Entry, ...], target: list[Entry], streams: Mapping[tuple[s
     folded.update((k, folded[f]) for k, f in counterpart.items())
     if len(kept) != len(base):
         refuse(f"it runs {len(kept)} operations outside its stacks' later blocks, the trace {len(base)}")
-
+    block_ref = _block_refs(target, members, lambda k: Ref("out", folded[k]))
     position = {k: i for indices in members.values() for i, k in enumerate(indices)}     # index in its block
-    order, counts = {}, {}         # a block's index among its stack's blocks
-    for block in members:
-        counts[block[0]] = counts.get(block[0], -1) + 1
-        order[block] = counts[block[0]]
-
-    def block_ref(block, ref: Ref) -> Ref:
-        read = target[ref.index].block
-        if read == block:
-            return Ref("local", position[ref.index])
-        if read is not None and read[0] == block[0]:
-            return Ref("back", (order[block] - order[read], position[ref.index]))
-        return Ref("out", folded[ref.index])
-
     last = {block[0]: block for block in members}     # each stack's last block
-    entered: dict[str, Ref] = {}       # per stack, where a later block's stream comes from
     outputs = _outputs(base)
 
-    def wired(stack, stream: tuple[Ref | None, Ref | None]) -> bool:
-        """A later block's stream is one fixed node of the block before it, as its first block's is a node outside."""
-        if stream == (None, None):
-            return True
-        return None not in stream and stream[1].kind == "back" and stream[1].index[0] == 1 \
-            and entered.setdefault(stack, stream[1]) == stream[1]
+    def reads_back(stack: str, at: int, backs: tuple[Ref, ...]) -> bool:
+        """Whether a later block's operation ``at`` reads earlier blocks where the deeper build's does, or, with no
+        deeper build, the traced block's one output read outside it (the stream, by `_same_block`)."""
+        if stack in carried:
+            return carried[stack][at] == backs
+        read = sorted(outputs.get(stack, ()))
+        if len(read) != 1:
+            refuse(f"stack {stack!r}: no deeper build shows which of its traced block's outputs read outside it "
+                   f"({read}) a later block reads; trace its depth axis")
+        return all(ref.index == (1, *read) for ref in backs)
 
     for k, entry in enumerate(target):
         expected = base[folded[k]]
@@ -296,9 +328,9 @@ def check(base: tuple[Entry, ...], target: list[Entry], streams: Mapping[tuple[s
             stream = tuple(block_ref(block, Ref("node", streams[block])) if block in streams else None
                            for block in (first.block, entry.block))
             relative = _relative(entry.form, lambda ref: block_ref(entry.block, ref))
-            same = wired(stack, stream) and _same_block(_relative(first.form, lambda ref: block_ref(first.block, ref)),
-                                                        relative, stream) \
-                and all(ref.index[0] == 1 and ref.index[1] in outputs.get(stack, ()) for ref in _backs(relative))
+            same = (stream == (None, None) or None not in stream) \
+                and _same_block(_relative(first.form, lambda ref: block_ref(first.block, ref)), relative, stream) \
+                and reads_back(stack, position[k], tuple(_backs(relative)))
         else:
             same = _relative(entry.form, lambda ref: Ref("node", folded[ref.index])) == expected.form
         # a read of another stack must be of its last block

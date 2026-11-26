@@ -23,6 +23,7 @@ import pytest
 import torch
 
 from tensor_engine import torch_ops
+from tests import bands
 
 D = torch.float64
 D_IN = 3
@@ -184,7 +185,7 @@ def test_sharpness_atom_when_degenerate():
     thetas = torch.tensor([1 / eta, -1 / eta, 0.3], dtype=D)
     rows = _limit_rows(u0, v0, thetas, xis, eta, 3)
     h2 = rows[2][0][:, 0]
-    assert abs(float((h2.abs() < 1e-12).to(D).mean()) - 3 / 8) < 0.005
+    assert abs(float((h2.abs() < 1e-12).to(D).mean()) - 3 / 8) < bands.proportion(N, 3 / 8)
     h1 = rows[1][0][:, 0]
     assert float((h1.abs() < 1e-12).to(D).mean()) < 1e-5                # step 1 has no atom, as proved
     # nondegeneracy fails exactly there: eta^2 theta_0^2 xi^2 = 1 = B^2 d for the all-active pattern
@@ -211,6 +212,7 @@ def test_chi_converges_with_width(mc):
 from tensor_engine.torch_optim import EngineOptimizer  # noqa: E402
 
 BETAS = (0.9, 0.99)
+DENSITY_SHAPE_BUDGET = 0.25  # budget: the Adam limit density's jump and peak at 0, underived (findings 2026-11-25)
 
 
 def _lip_seq(R, eta, b1, b2, eps, steps):
@@ -363,12 +365,21 @@ def test_adam_noatom_regime():
     assert _lip_seq(R, ETA_A, BETAS[0], BETAS[1], EPS_A, steps)[-1][0] < 1.0
     assert _lip_seq(R, 0.5, BETAS[0], BETAS[1], 0.3, steps)[-1][0] > 1.0
     states = _adam_rows(u0, v0, thetas, XIS, ETA_A, EPS_A, BETAS, steps)
+    widest, narrowest = 0.004, 0.001
     for t in range(steps):
         u = states[t][0]
         h = u @ XIS.T / math.sqrt(D_IN)
         for b in range(B):
-            dens = [float((h[:, b].abs() < dl).to(D).mean()) / (2 * dl) for dl in (0.004, 0.002, 0.001)]
-            assert abs(dens[2] - dens[0]) < 0.25 * dens[0] + 0.08, (t, b, dens)
+            dens = [float((h[:, b].abs() < dl).to(D).mean()) / (2 * dl) for dl in (widest, 0.002, narrowest)]
+            # nested window counts of N iid rows: multinomial variance of the density difference from the two counts
+            # (inner window, and the ring between); bounded density is all the theory gives (the mask switches the
+            # update at 0), its shape at the windows' scale a budget
+            p_in = dens[2] * 2 * narrowest
+            p_ring = dens[0] * 2 * widest - p_in
+            a, c = 1 / (2 * narrowest) - 1 / (2 * widest), -1 / (2 * widest)
+            variance = (a * a * p_in + c * c * p_ring - (a * p_in + c * p_ring) ** 2) / N_rows
+            shape = DENSITY_SHAPE_BUDGET * dens[0]
+            assert abs(dens[2] - dens[0]) < bands.z(steps * B) * math.sqrt(variance) + shape, (t, b, dens)
             assert dens[2] < 2.0, (t, b, dens)
             assert float((h[:, b].abs() < 1e-9).to(D).mean()) < 1e-5
     errs = []

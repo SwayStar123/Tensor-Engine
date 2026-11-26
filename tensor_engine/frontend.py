@@ -80,7 +80,8 @@ from .assumptions import IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, structu
 from .buffers import BufferFamily
 from .errors import DerivationError, FrontendError, UnsupportedMeasurementError
 from .read_log import Reads, kind_of
-from .forward_check import REMEDY, Fold, Law, Rounded, TracedForward, check, entries, qualified, rounds_power_law
+from .forward_check import (REMEDY, Fold, Law, Rounded, TracedForward, check, entries, links, qualified,
+                            rounds_power_law)
 from .exponents import ONE, Envelope, Mono
 from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
@@ -903,11 +904,14 @@ class Traced:
         registered = {prefix: tuple(name for name, block in isolated.get_submodule(prefix)._modules.items()
                                     if block is not None and name not in self.stack_outside[prefix])
                       for prefix in self.stacks}      # every slot, one block object in two included
-        fold = check(self.forward.entries, target, streams, registered, refuse)
+        fold = check(self.forward.entries, self.forward.links, target, streams, registered, refuse)
         try:       # the folds draw their own selections, outside any caller's chooser (e.g. `validate.HeldSelection`)
             with _fixed_rng(0), torch.inference_mode(False), torch.enable_grad(), ops.selection_chooser(None):
                 self._check_folds(isolated, gm, _placed(inputs, isolated, self.forward.probes.dtype), target, fold,
                                   scale)
+            # a fold holds one block per stack, and the copy one Parameter per Parameter: checked on the target itself
+            _check_parameter_sharing({"the base build": self.forward.probes.models[0], "the target": model},
+                                     self.forward.probes.outside)
         except FrontendError as error:
             refuse(str(error))
         self.checked[model] = (key, fold.blocks)
@@ -1403,13 +1407,14 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     exact_records = [_exact_record(gm, inputs) for gm, inputs in zip(gms, examples)]
     # where a deeper build's blocks carry the stream: in its trace as `Traced.check_forward` reads a target's, and in
     # the canonical graph the builder reads and the module measurements execute
-    traced_carried, carried = {}, {}
+    traced_carried, carried, traced_links = {}, {}, {}
     for a in dict.fromkeys(found.values()):
         with _fixed_rng(3):
             inputs = example(built[a])
         with torch.enable_grad():
             deeper = _symbolic_trace(built[a], inputs, use_export=use_export)
         traced_carried |= stream_positions(deeper.graph.nodes, block_of)
+        traced_links |= links(entries(deeper, block_of))
         _canonical(deeper, built[a], inputs)
         carried |= stream_positions(deeper.graph.nodes, block_of)
     probes = Probes(dict(axes), models, gms, records, exact_records, dict(layouts), dict(free or {}), dict(stacks),
@@ -1420,7 +1425,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     builder.result.use_export = use_export
     builder.result.reads = tuple(builder.reads)
     _check_families_consumed(models, builder.attached)
-    builder.result.forward = TracedForward(tuple(forward), probes, example, use_export)
+    builder.result.forward = TracedForward(tuple(forward), traced_links, probes, example, use_export)
     builder.g.stated.extend(traced_power_law(a, v) for a, v in axes.items() if v[2] != v[1])
     builder.g.stated.extend(structural_depth(a) for a in sorted(set(stacks.values())))
     if probe_loss is not None:
@@ -1470,11 +1475,12 @@ def _sharing_key(outside: Mapping[str, frozenset[str]], name: str) -> str:
     return name if member is None else child_path(member[0], "*") + name[len(child_path(*member)):]
 
 
-def _sharing(model: nn.Module, outside: Mapping[str, frozenset[str]]) -> dict[str, set[tuple[str, ...]]]:
-    """Each parameter name (`_sharing_key`) -> the name tuples of the tensors it names."""
-    tensors: dict[tuple, list[str]] = {}
+def _sharing(model: nn.Module, outside: Mapping[str, frozenset[str]],
+             identity: Callable) -> dict[str, set[tuple[str, ...]]]:
+    """Each parameter name (`_sharing_key`, unparametrized) -> the name tuples of the tensors (by ``identity``) it names."""
+    tensors: dict[Any, list[str]] = {}
     for name, parameter in model.named_parameters(remove_duplicate=False):
-        tensors.setdefault(parameter_identity(parameter), []).append(_sharing_key(outside, name))
+        tensors.setdefault(identity(parameter), []).append(_sharing_key(outside, original_parameter_name(name)))
     out: dict[str, set[tuple[str, ...]]] = {}
     for names in tensors.values():
         for name in names:
@@ -1495,20 +1501,22 @@ def _parameter_fact(model: nn.Module, sharing: Mapping[str, set], common: set, o
 
 
 def _check_parameter_sharing(builds: Mapping[str, nn.Module], outside: Mapping[str, frozenset[str]]) -> None:
-    """Every build reads the same parameter names as one tensor (aliases and owners are derived from the base build);
-    names in a stack block are compared with the block index elided."""
-    def shown(tensor: tuple[str, ...]) -> str:
-        return "its own tensor" if len(tensor) == 1 else f"one tensor with {', '.join(tensor)}"
+    """Every build reads the same parameter names as one storage and as one `nn.Parameter` (aliases and owners are
+    derived from the base build); names in a stack block are compared with the block index elided."""
+    def shown(tensors: set[tuple[str, ...]], kind: str) -> str:
+        return " and ".join(f"its own {kind}" if len(names) == 1 else f"one {kind} with {', '.join(names)}"
+                            for names in sorted(tensors))
 
     (base_label, base), *others = builds.items()
-    reference = _sharing(base, outside)
-    for label, model in others:
-        found = _sharing(model, outside)
-        name = next((n for n in sorted(reference.keys() & found.keys()) if reference[n] != found[n]), None)
-        if name is not None:
-            raise FrontendError(f"parameter {name!r} is {' and '.join(map(shown, sorted(reference[name])))} in "
-                                f"{base_label} but {' and '.join(map(shown, sorted(found[name])))} in {label}: "
-                                "parameter sharing must be the same in every build")
+    for identity, kind in _IDENTITIES:
+        reference = _sharing(base, outside, identity)
+        for label, model in others:
+            found = _sharing(model, outside, identity)
+            name = next((n for n in sorted(reference.keys() & found.keys()) if reference[n] != found[n]), None)
+            if name is not None:
+                raise FrontendError(f"parameter {name!r} is {shown(reference[name], kind)} in {base_label} but "
+                                    f"{shown(found[name], kind)} in {label}: parameter sharing must be the same in "
+                                    "every build")
 
 
 def canonical_graph(model: nn.Module, inputs: tuple, *,
@@ -2131,6 +2139,9 @@ def parameter_identity(tensor: torch.Tensor) -> tuple:
     return tensor.device, tensor.data_ptr(), tensor.shape, tensor.stride()
 
 
+_IDENTITIES = ((parameter_identity, "storage"), (id, "parameter"))    # a tie by storage, and by `nn.Parameter`
+
+
 def _data_dependent_branch(error: Exception) -> str | None:
     """The rejection for a forward that branches on a tensor value (torch's graph-break type), naming the ops torch
     reports computing the condition; it is a random draw only if a random op is among them (torch may list only the
@@ -2320,7 +2331,9 @@ def _state_digest(model: nn.Module, contents: list | None = None) -> bytes:
                                                   parameter.storage_offset(), parameter.is_contiguous())
                   for name, parameter in model.named_parameters(remove_duplicate=False)}
     digest.update(repr(sorted(parameters.items())).encode())
-    digest.update(repr(sorted((name, sorted(tensors)) for name, tensors in _sharing(model, {}).items())).encode())
+    for identity, _ in _IDENTITIES:
+        digest.update(repr(sorted((name, sorted(tensors)) for name, tensors in _sharing(model, {}, identity).items()))
+                      .encode())
     return digest.digest()
 
 
@@ -2356,9 +2369,12 @@ def _forward_state(model: nn.Module) -> bytes | None:
     return hashlib.sha256(structure + repr(contents).encode()).digest()
 
 
-def _state(model: nn.Module, contents: list | None) -> bytes:
-    digest, memo = hashlib.sha256(), {}
-    encode = functools.partial(_encoded, memo=memo, contents=contents)
+def _state(model: nn.Module, contents: list | None, memo: dict | None = None) -> bytes:
+    digest, memo = hashlib.sha256(), {} if memo is None else memo
+    for path, module in model.named_modules(remove_duplicate=False):    # encoded below: met again, only their index
+        if "parametrizations" not in path.split("."):
+            memo.setdefault(id(module), (len(memo), module))
+    encode = functools.partial(_encoded, memo=memo, contents=contents, modules=True)
     for path, module in model.named_modules(remove_duplicate=False):
         if "parametrizations" in path.split("."):
             continue
@@ -2414,10 +2430,10 @@ def _state_of(value) -> tuple:
     return _encoded(value, contents=contents), tuple(contents)
 
 
-def _encoded(value, memo: dict | None = None, contents: list | None = None):
+def _encoded(value, memo: dict | None = None, contents: list | None = None, modules: bool = False):
     """``value`` as nested builtins equal for equal states (`_forward_state`; tensors and arrays by dtype and shape,
-    their entries' digests appended to ``contents``). An object met again in ``memo`` (one per state) is its index
-    there."""
+    their entries' digests appended to ``contents``; a module by class, or with ``modules`` by its whole state). An
+    object met again in ``memo`` (one per state) is its index there."""
     if value is None or isinstance(value, (bool, int, float, complex, str, bytes, enum.Enum, torch.dtype,
                                            torch.device)):
         return type(value).__qualname__, repr(value)
@@ -2425,7 +2441,7 @@ def _encoded(value, memo: dict | None = None, contents: list | None = None):
     if id(value) in memo:
         return "seen", memo[id(value)][0]
     memo[id(value)] = (len(memo), value)       # holding the value keeps its id from being reused
-    encode = functools.partial(_encoded, memo=memo, contents=contents)
+    encode = functools.partial(_encoded, memo=memo, contents=contents, modules=modules)
     if isinstance(value, torch.Tensor):
         return "tensor", value.dtype, tuple(value.shape), _entries(value, contents)
     if isinstance(value, np.ndarray):
@@ -2433,8 +2449,8 @@ def _encoded(value, memo: dict | None = None, contents: list | None = None):
             entries = repr(value.tolist()).encode() if value.dtype.hasobject else np.ascontiguousarray(value).tobytes()
             contents.append(hashlib.sha256(entries).hexdigest())
         return "array", value.dtype.str, value.shape
-    if isinstance(value, nn.Module):
-        return "module", qualified(type(value))
+    if isinstance(value, nn.Module):      # with ``modules``, one outside the model's registry (a method's receiver)
+        return "module", _state(value, contents, memo) if modules else qualified(type(value))
     if isinstance(value, ModuleType):
         return "python module", value.__name__
     if isinstance(value, (staticmethod, classmethod)):
@@ -2444,8 +2460,8 @@ def _encoded(value, memo: dict | None = None, contents: list | None = None):
     if isinstance(value, (tuple, list)):
         return type(value).__qualname__, tuple(map(encode, value))
     if isinstance(value, (set, frozenset)):      # in a canonical order: each item on its own
-        items = sorted(((repr(_encoded(item, contents=entries)), entries) for item in value for entries in [[]]),
-                       key=lambda item: item[0])
+        items = sorted(((repr(_encoded(item, contents=entries, modules=modules)), entries)
+                        for item in value for entries in [[]]), key=lambda item: item[0])
         if contents is not None:
             contents.extend(entry for _, entries in items for entry in entries)
         return type(value).__qualname__, tuple(item for item, _ in items)
@@ -4979,7 +4995,7 @@ class _Builder:
         law (`law`), a sequence entry by entry, anything else to the base build's value (logged in `reads`). A reading
         made in every build is its rule's to compare."""
         builds, outside = len(self.models), self.traced.stack_outside
-        sharing = [_sharing(self.raw_modules[k][""], outside) for k in range(builds)]
+        sharing = [_sharing(self.raw_modules[k][""], outside, parameter_identity) for k in range(builds)]
         common = set.intersection(*(set(names) for names in sharing))
         found: dict[tuple, set] = {}
         for kind, where, slot, build in self.read_log.seen:
