@@ -346,21 +346,39 @@ def test_present_ids_must_be_sorted_distinct_ids_of_the_dim(ids):
         LimitModel(g, d, parameterize(d, SGD), SGD, base, virtual=16, present_ids=ids)
 
 
+def _sphere_lookup_net() -> Graph:
+    """Token ids -> embedding -> tanh -> a spherical readout onto classes of their own dim (the embedding's kappa has an
+    estimate: its b_perp is zero behind the sphere)."""
+    g = Graph()
+    h = g.act(g.linear(g.input("tokens", g.dim("vocab")), g.dim("d_model", width=1), "embed"), "tanh", name="h")
+    g.loss(readout(g, h, g.dim("classes"), "unembed"))
+    return g
+
+
+def _rows(found) -> tuple[torch.Tensor, ...]:
+    estimate = found.estimate if isinstance(found, kappa.Unbounded) else found
+    assert isinstance(estimate, FirstStep), found       # an estimate, not a refusal
+    return estimate.replicas, estimate.rounding, estimate.controls
+
+
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
 def test_the_kappa_first_step_at_the_present_ids_is_the_full_vocabulary_run(monkeypatch, optimizer):
     """`kappa._stepped` runs at the two batches' ids (`torch.unique(tokens)`): with that call alone patched to all K ids
-    the same replicas (same per-id streams) give the same first-step rows, the decoupled weight decay 0.5 included."""
+    the same replicas (same per-id streams) give the same first-step rows to the bit, the embedding's and the readout's
+    replicas, rounding and controls, without decay and under decoupled weight decay 0.1, which changes the embedding's
+    rows (it shrinks every row the held-out batch reads)."""
     base = {"vocab": 6, "classes": 4, "d_model": 4}
-    g = _lookup_net()
+    g = _sphere_lookup_net()
     settings = dict(betas=DEFAULT_BETAS, batch=1, seq_len=2, data=DataLaw(targets=(0.7, 0.1, 0.1, 0.1)),
-                    run=kappa.Run(weight_decay=0.5), replicas=2, virtual=8, seed=1, groups={"embed", "unembed"})
+                    replicas=2, virtual=8, seed=1, groups={"embed", "unembed"})
+    runs = (kappa.Run(), kappa.Run(weight_decay=0.1))
     compacted, built = [], LimitModel.__init__
 
     def record(self, *args, **kwargs):
         built(self, *args, **kwargs)
         compacted.append((self.compacted, len(self.present_ids)))
     monkeypatch.setattr(LimitModel, "__init__", record)
-    present = first_steps(_model(g, optimizer, base), optimizer, **settings)
+    present = [first_steps(_model(g, optimizer, base), optimizer, run=run, **settings) for run in runs]
     assert compacted and all(dims == {"vocab"} and n < base["vocab"] for dims, n in compacted), compacted
     unique, fired = torch.unique, []
 
@@ -370,11 +388,14 @@ def test_the_kappa_first_step_at_the_present_ids_is_the_full_vocabulary_run(monk
             return torch.arange(base["vocab"])
         return unique(tokens, *args, **kwargs)
     monkeypatch.setattr(torch, "unique", all_ids)
-    full = first_steps(_model(g, optimizer, base), optimizer, **settings)
+    full = [first_steps(_model(g, optimizer, base), optimizer, run=run, **settings) for run in runs]
     assert fired and all(n < base["vocab"] for n in fired), fired
-    assert present.keys() == full.keys() == {"embed", "unembed"}
-    assert present == full
-    assert isinstance(present["unembed"], kappa.Unbounded)     # a run with an estimate, not a refusal
+    for p, f in zip(present, full):
+        assert p.keys() == f.keys() == {"embed", "unembed"}
+        assert p == f
+        for group in p:
+            assert all(torch.equal(x, y) for x, y in zip(_rows(p[group]), _rows(f[group]))), group
+    assert not torch.equal(_rows(present[0]["embed"])[0], _rows(present[1]["embed"])[0])
 
 
 _TINY = _model(mlp(), ADAM, MLP_BASE)    # the synthetic tests' models: only the guards read them
