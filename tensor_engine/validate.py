@@ -1603,13 +1603,10 @@ def earliest_on(grads: Derivation, axis: str, ratios) -> frozenset[str]:
     """The tensors and parameters whose gradient in the reading ``grads`` (`gradient_reading`) is, along ``axis`` over
     ``ratios``, an earliest layer's above the representative's (`solve.earliest_layer`): measured at their earliest live
     copy, every other one over its copies."""
-    def leads(layers) -> bool:          # no representative gradient: the earliest layer's is the one
-        if layers[0] is None:
-            return True
-        representative = engine_slope(layers[0], axis, ratios)
-        return any(engine_slope(g, axis, ratios) > representative + 1e-9 for g in layers[1:])
     found = [*grads.tensor_layers.items(), *((name, r.layer_grads) for name, r in grads.params.items())]
-    return frozenset(name for name, layers in found if layers and leads(layers))
+    # no representative gradient: the earliest layer's is the one
+    return frozenset(name for name, layers in found if layers and (layers[0] is None or any(
+        engine_slope(g, axis, ratios) > engine_slope(layers[0], axis, ratios) + 1e-9 for g in layers[1:])))
 
 
 def unfed_first_layer(graph) -> frozenset[str]:
