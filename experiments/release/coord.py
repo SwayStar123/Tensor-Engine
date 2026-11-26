@@ -545,7 +545,7 @@ def polar_support(c, fit, budget, limit) -> tuple[Fraction, bool]:
 
             monomials = {(): iv.mpf(1)}
 
-            def monomial(key):
+            def monomial(key) -> iv.mpf:
                 """steps[k] ** key[k] over k (prefixes computed once per box)."""
                 if key not in monomials:
                     monomials[key] = monomial(key[:-1]) * step_power(len(key) - 1, key[-1])
@@ -771,7 +771,7 @@ def _integers(samples) -> list[list[int]]:
 
 
 @cache
-def _annihilator(ratios, exponents, bits):
+def _annihilator(ratios, exponents, bits) -> tuple | None:
     """`exact_hotelling`'s B (rows of Bᵀ) enclosed at ``bits``, None where X₁'s enclosure is singular."""
     with iv_precision(bits):
         k = len(exponents)
