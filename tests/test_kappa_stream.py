@@ -17,6 +17,7 @@ BASE = {"vocab": 8, "d_model": 16}
 PERIODIC = DataLaw(stream=(0, 1, 2) * 20, vocab=8)      # each token determines the next
 WALK = DataLaw(stream=torch.randint(0, 8, (40,), generator=torch.Generator().manual_seed(1)), vocab=8)
 SEQ = PROBE["seq_len"]
+COVERED = {**PROBE, "batch": 4}     # the periodic stream's strata each weigh >= 1/81: 64 replicas cover them
 
 
 def _lookup_net() -> Graph:
@@ -28,7 +29,7 @@ def _lookup_net() -> Graph:
     return g
 
 
-def _limit(optimizer, data: DataLaw, group: str, seed: int = 0, probe: dict = PROBE) -> FirstStep:
+def _limit(optimizer, data: DataLaw, group: str, seed: int = 0, probe: dict = COVERED) -> FirstStep:
     (found,) = first_steps(_model(_lookup_net(), optimizer, BASE), optimizer, **{**probe, "data": data},
                            replicas=REPLICAS, groups={group}, seed=seed).values()
     assert isinstance(found, FirstStep), found
@@ -96,7 +97,7 @@ def test_the_limit_bounds_the_executed_first_step_on_a_periodic_stream_and_an_in
     within the limit's error bounds plus Z of its own standard errors, in a and kappa. Negative control: the limit
     under the same unigram laws with independent targets puts a outside that band. W sits behind the spherical
     readout's norm, whose b_perp zero is derived under a pure sign step only (`kappa._perp`): Adam at eps 0."""
-    probe = {**PROBE, "run": kappa.Run(eps=0.0)}
+    probe = {**COVERED, "run": kappa.Run(eps=0.0)}
     if optimizer is SGD:
         (refused,) = first_steps(_model(_lookup_net(), SGD, BASE), SGD, **{**probe, "data": PERIODIC},
                                  replicas=2, groups={"W"}).values()
@@ -113,13 +114,13 @@ def test_the_limit_bounds_the_executed_first_step_on_a_periodic_stream_and_an_in
 
 def test_a_stream_whose_tokens_determine_the_next_moves_the_held_out_gain_and_an_iid_one_does_not():
     """Witness: on the periodic stream the held-out a (its targets the actual next tokens) is beyond Z joint standard
-    errors of the a under the same unigram laws drawn independently; on a stream drawn i.i.d. from a law the two agree
-    within them (disjoint seeds: independent estimates)."""
-    drawn = torch.multinomial(torch.tensor([0.3, 0.2, 0.15, 0.1, 0.1, 0.05, 0.05, 0.05]), 20000, True,
-                              generator=torch.Generator().manual_seed(2))
-    iid = DataLaw(stream=drawn, vocab=8)
-    for data, apart in ((PERIODIC, True), (iid, False)):
-        stream, law = _limit(ADAM, data, "unembed"), _limit(ADAM, _independent(data), "unembed", 2000)
+    errors of the a under the same unigram laws drawn independently; on a stream of two tokens drawn i.i.d. the two
+    agree within them (disjoint seeds: independent estimates). Each at a batch whose strata the replicas cover (the
+    i.i.d. stream's at one window weigh >= 0.015)."""
+    iid = DataLaw(stream=torch.randint(0, 2, (20000,), generator=torch.Generator().manual_seed(2)), vocab=8)
+    for data, apart, probe in ((PERIODIC, True, COVERED), (iid, False, {**PROBE, "batch": 1})):
+        stream = _limit(ADAM, data, "unembed", probe=probe)
+        law = _limit(ADAM, _independent(data), "unembed", 2000, probe)
         assert (abs(stream.a - law.a) > Z * math.hypot(stream.a_se, law.a_se)) is apart, (stream, law)
 
 
