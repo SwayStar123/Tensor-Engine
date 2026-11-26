@@ -485,7 +485,7 @@ def test_the_executors_seed_a_batch_sum():
 
 def test_the_module_loss_seeds_a_batch_sum():
     """`UserModule.gradients` under a batch-sum cross-entropy: B = 2 times the batch mean's (the same held targets);
-    an auxiliary objective summed over the batch is refused."""
+    an auxiliary objective's held loss takes its own batch factor."""
     grads = {}
     for reduction in ("mean", "sum"):
         traced, derivation, rules = _derived(_Regressor, objective=Objective("cross_entropy", "sum", "mean", reduction),
@@ -495,11 +495,13 @@ def test_the_module_loss_seeds_a_batch_sum():
         grads[reduction] = {name: stored[0][1].grad for name, stored in found.stored.items()}
     for name, total in grads["sum"].items():
         torch.testing.assert_close(total, 2 * grads["mean"][name])
-    graph = _hand_built(CROSS_ENTROPY)
-    auxiliary = graph.linear(graph.input("z", graph.dims["in"], encoding="dense"), graph.dim("aux"), "W_aux")
-    graph.loss(auxiliary, Objective("mse", "sum", "mean", "sum"))
-    with pytest.raises(validate.UnsupportedMeasurementError, match=r"auxiliary objectives \['W_aux'\] summed"):
-        validate._HeldObjective(graph, graph.loss_inputs[0], 1.0, 0)
+    held = {}
+    for reduction in ("mean", "sum"):
+        graph = _hand_built(CROSS_ENTROPY)
+        auxiliary = graph.linear(graph.input("z", graph.dims["in"], encoding="dense"), graph.dim("aux"), "W_aux")
+        graph.loss(auxiliary, Objective("value", "sum", "mean", reduction))
+        held[reduction] = validate._HeldObjective(graph, auxiliary, 1.0, 0)(torch.ones(3, 2, 5), 1, 3)
+    torch.testing.assert_close(held["sum"], 3 * held["mean"])
 
 
 def test_the_table_carries_the_unit_loss_gradient_caveat():
