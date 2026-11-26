@@ -295,12 +295,13 @@ def main():
                     if identity in done:
                         continue
                     from experiments.frontier_transfer import build
-                    initial, _, _ = build(model, arm, sizes, seed, 2.0 ** args.lr, traced, rules)
+                    # --lr states no build: the base lr is its value at the trace base
+                    initial, _, _ = build(model, arm, sizes, seed, 2.0 ** args.lr, traced, rules, traced.bases)
                     baseline = [gate_parameters(module.hc) for module in initial.modules()
                                 if isinstance(module, Sublayer)]
                     del initial
                     net, loss = train(model, arm, sizes, 2.0 ** args.lr, seed, args.steps, args.batch,
-                                      data, traced, rules)
+                                      data, traced, rules, traced.bases)
                     if not math.isfinite(loss):
                         raise RuntimeError(f"non-finite training loss for {model}/{arm}, depth={depth}, seed={seed}: {loss}")
                     require_finite_parameters(net, f"for {model}/{arm}, depth={depth}, seed={seed}")

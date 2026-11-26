@@ -102,6 +102,7 @@ def make_groups(cfg, model, info):
         cfg.eps,
         base_weight_decay=cfg.weight_decay,
         base_betas=tuple(cfg.betas),
+        reference=tuned_scale(cfg),
     )
     _require_adamw_executes_rules(rules, model, groups)
     roles = engine_roles(traced)
@@ -220,7 +221,7 @@ def _replace_width(cfg, width):
 
 
 SCALE_FIELDS = {"width": "width", "depth": "depth", "batch": "batch_seqs", "tokens": "tokens", "experts": "experts"}
-REFERENCE_AXES = ("batch", "tokens")    # axes whose bases the config's reference records; the others only where traced
+REFERENCE_AXES = ("batch", "tokens")    # the trace's bases of these are the reference's; other axes where traced
 
 
 def target_scale(cfg):
@@ -228,6 +229,11 @@ def target_scale(cfg):
     bases the config's reference). An untraced axis is held at the config's value (`_builders`)."""
     return {axis: getattr(cfg, field) for axis, field in SCALE_FIELDS.items()
             if axis in REFERENCE_AXES or axis in cfg.trace_axes}
+
+
+def tuned_scale(cfg):
+    """The build the base optimizer constants are tuned at: the config's reference on `target_scale`'s axes."""
+    return {axis: cfg.reference[SCALE_FIELDS[axis]] for axis in target_scale(cfg)}
 
 
 def _engine_key(cfg):

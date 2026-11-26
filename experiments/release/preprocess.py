@@ -11,9 +11,13 @@ import os
 from pathlib import Path
 import shutil
 import time
+from typing import TYPE_CHECKING
 import zlib
 
 import numpy as np
+
+if TYPE_CHECKING:    # the preprocessor runs without importing the engine
+    from tensor_engine.checks import Passed
 
 DATASET = "HuggingFaceFW/fineweb-edu"
 CONFIG = "sample-100BT"
@@ -333,7 +337,7 @@ def download(args) -> None:
     os.replace(temporary, sources)
 
 
-def verify(data: Path) -> bool:
+def verify(data: Path) -> Passed:
     manifest = json.loads((data / "manifest.json").read_text())
     ok = True
     for entries in manifest["splits"].values():

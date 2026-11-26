@@ -73,7 +73,8 @@ def _module(traced, d, rules, case):
     stated = traced.init_(model, rules, scale)
     traced.apply_multipliers(model, rules, scale, d.factors, derivation=d, seq_len=seq_len)
     model.double()
-    groups = traced.param_groups(model, rules, scale, LR, EPS, base_betas=BETAS, base_weight_decay=DECAY)
+    groups = traced.param_groups(model, rules, scale, LR, EPS, base_betas=BETAS, base_weight_decay=DECAY,
+                                 reference=traced.bases)
     return model, torch.optim.AdamW(groups), stated
 
 

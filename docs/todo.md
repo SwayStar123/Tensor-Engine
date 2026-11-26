@@ -517,6 +517,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- `codegen.init_` redraws an embedding's padding_idx row (torch keeps it at zero; liveness's `stops` cut freezes it).
 - **P0.14 Primitive facts as abstract interpretations.** Stage 2: one dataflow driver (`dataflow`), each analysis a
   domain. Done (A1): read sets (`index_maps`: hook `index_map` replacing `read_positions`, `TOP` distinct from `ALL`,
   feature parts, broadcasts). Next, A2: extents through every op, folding `position_map` / `position_count` into

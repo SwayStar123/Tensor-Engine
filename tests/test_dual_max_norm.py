@@ -629,7 +629,7 @@ def test_a_traced_packed_bias_derives_and_steps_each_slice_on_its_own():
     rules = parameterize(derive_for(traced.graph, DUAL), DUAL)
     model = _Attention(16).double()
     (group,) = [g for g in traced.param_groups(model, rules, {"width": 16}, 1e-3, 1e-12, optimizer=DUAL,
-                                               base_betas=(0.9, 0.99))
+                                               base_betas=(0.9, 0.99), reference=traced.bases)
                 if g["name"] == "attn.in_proj_bias"]
     (bias,) = group["params"]
     torch.manual_seed(6)

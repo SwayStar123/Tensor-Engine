@@ -120,6 +120,8 @@ or stated, never filled in empirically. Results resting on an approximation say 
 ## Experiment protocol
 
 - Every primitive and optimizer transform has a numerical conformance test (`tests/test_conformance.py`).
+- Every check registers a planted fault it fires on and a clean case it passes (`tests/plants/`, enforced by
+  `tests/test_plants.py`); a bool verdict names its polarity (`tensor_engine.checks`).
 - Every statistic is calibrated against its null at the operating point; detectors must be shown able to fire at
   different times.
 - Constants are selected on held-out data; baselines are tuned per condition; three seeds before a claim enters

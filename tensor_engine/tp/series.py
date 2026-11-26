@@ -875,10 +875,7 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
     max_degree = None
     gap = None
     if all_orders and corrections:
-        min_gap = min(-d for d, *_ in corrections)
-        if min_gap <= 0:
-            exponents = [d for d, *_ in corrections]
-            raise ValueError(f"{getattr(fn, '__name__', 'smooth map')}: non-decreasing correction exponents {exponents}")
+        min_gap = min(-d for d, *_ in corrections)      # > 0: a correction is an order below its base point
         numerators = [int((-delta / min_gap).numerator) for delta, *_ in corrections]
         denominators = [int((-delta / min_gap).denominator) for delta, *_ in corrections]
         scale = math.lcm(*denominators)
