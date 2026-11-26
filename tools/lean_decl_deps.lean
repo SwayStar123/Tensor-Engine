@@ -814,12 +814,12 @@ unsafe def dumpPrimcheck (outFile : String) : MetaM Unit := do
         (← findDeclarationRanges? n).isSome then
       ops := ops.push n.toString
     kept := kept.push (n, mod)
-  -- Recorded: the closure over runtime and proof references of `main` and the probe's own declarations (holding every
-  -- closure coverage follows), and the certificate candidates, whose references are not followed.
+  -- Recorded: the closure over runtime and proof references of `main`, `run` and the probe's own declarations
+  -- (holding every closure coverage follows), and the certificate candidates, whose references are not followed.
   let keptNames := kept.foldl (fun set (n, _) => set.insert n) ({} : NameSet)
   let mut bodies : Std.HashMap Name (List Name) := {}
   let mut visited : NameSet := {}
-  let mut pending : Array Name := #[`main] ++ (kept.filter (·.2 == env.mainModule)).map (·.1)
+  let mut pending : Array Name := #[`main, `run] ++ (kept.filter (·.2 == env.mainModule)).map (·.1)
   while !pending.isEmpty do
     let n := pending.back!
     pending := pending.pop
