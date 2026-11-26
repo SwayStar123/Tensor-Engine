@@ -560,6 +560,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %;
   `tests/file_times.json`'s slow / lean classes are estimates until a complete `--write-file-times` run; after it, a
   test that every suite file has a positive weight for the classes the scheduler runs (89 files had none, 2026-11-21).
+  The slow / lean classes of the 51 files above `SPLIT_SECONDS` get per-test rows from the next full
+  `--write-file-times` train run; until then their split units are even-share guesses.
   The replica width-coverage test stays slow: alpha_pre's own reading holds a continuous stream equation (96 keys,
   5 axes) whose envelope needs every cell (> 250k); its exact cell split is no longer the cost elsewhere.
   → `research/engine_speed.md`

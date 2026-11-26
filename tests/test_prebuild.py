@@ -15,7 +15,7 @@ import pytest
 
 import tests.prebuild
 from tests import disk_cache
-from tests.conftest import FILE_TIMES, ROOT, assign_shards, file_weights, reader_units, shard_units, suite_files
+from tests.conftest import FILE_TIMES, ROOT, SPLIT_SECONDS, file_weights, shard_plan, suite_files
 from tests.prebuild import readers
 
 BUILDER = """import os, subprocess, sys, time
@@ -154,27 +154,30 @@ def test_only_a_run_selecting_a_reader_starts_the_build_and_never_one_that_only_
     assert _started(tmp_path, monkeypatch, "-p", "tests.conftest", str(suite), "--collect-only") is None
 
 
-class _Readers:
+class _Items:
     def pytest_collection_finish(self, session):
-        self.found = readers(session.items)
+        self.items = list(session.items)
 
 
 def test_a_shard_without_the_shared_build_unit_starts_no_build(tmp_path, monkeypatch):
     """The real reader files of `rulecheck_corpus`, found by their declaration (all of them: the unit is read off the
-    collection), and a file of another shard."""
-    found = _Readers()
+    collection), and an unsplit file of another shard."""
+    found = _Items()
     monkeypatch.setenv("PYTEST_ADDOPTS", "")
     assert pytest.main(["--collect-only", "-q", "-p", "no:xdist", "-p", "no:cacheprovider", "--basetemp",
                         str(tmp_path / "collect"), *map(str, ROOT.glob("tests/test_rulecheck_differential*.py"))],
                        plugins=[found]) == pytest.ExitCode.OK
-    unit = reader_units(found.found)
-    reader = sorted(unit)[0]
-    count = 3
-    shard_of = assign_shards(shard_units(file_weights(json.loads(FILE_TIMES.read_text()), suite_files()), unit), count)
-    other = next(file for file in sorted(shard_of) if shard_of[file] != shard_of[unit[reader]])
-    files = [*(str(ROOT / file) for file in sorted(unit)), str(ROOT / other), "--rootdir", str(ROOT)]
+    times, count = json.loads(FILE_TIMES.read_text()), 3
+    unit_of, shard_of, _ = shard_plan(found.items, times, count)
+    reading = readers(found.items)["rulecheck_corpus"]
+    (unit,) = {unit_of[nodeid] for nodeid in reading}
+    collected = {item.nodeid.split("::")[0] for item in found.items}    # the same collection, so the same plan
+    weights = file_weights(times, suite_files())
+    other = next(file for file in sorted(weights) if file not in collected and weights[file] <= SPLIT_SECONDS
+                 and shard_of[file] != shard_of[unit])
+    files = [*(str(ROOT / file) for file in sorted(collected)), str(ROOT / other), "--rootdir", str(ROOT)]
     assert _started(tmp_path, monkeypatch, *files, "--shard", f"{shard_of[other] + 1}/{count}") is False
-    assert _started(tmp_path, monkeypatch, *files, "--shard", f"{shard_of[unit[reader]] + 1}/{count}") is True
+    assert _started(tmp_path, monkeypatch, *files, "--shard", f"{shard_of[unit] + 1}/{count}") is True
 
 
 UNDECLARED = {"test_undeclared.py": "from probe_build import probe\n\ndef test_a():\n    probe()\n",
