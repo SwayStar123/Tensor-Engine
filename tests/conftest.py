@@ -65,8 +65,8 @@ CLASSES = pytest.StashKey[dict]()     # the xdist controller's {file: classes of
 CHANGED_SELECTION = pytest.StashKey[list]()     # --changed-since: the test files to collect
 # whether this run freezes survivors (`module_boundary`): only if nothing was frozen when it configured
 FREEZING = pytest.StashKey[bool]()
-RESCANNED = pytest.StashKey[float]()  # the RSS in GiB after `module_boundary` last rescanned the frozen survivors
-RESCAN_GROWTH = 0.5     # GiB of RSS growth past that rescan that makes a boundary rescan them
+RESCANNED = pytest.StashKey[float]()    # the lowest RSS since `module_boundary` last rescanned the frozen survivors
+RESCAN_GROWTH = 0.5     # GiB of RSS growth past it that makes a boundary rescan them
 FILE_TIMES = Path(__file__).with_name("file_times.json")
 FILE_MEMORY = Path(__file__).with_name("file_memory.json")
 MEMORY_PLAN = pytest.StashKey[tuple[float | None, dict[str, float], set[str]]]()
@@ -663,26 +663,29 @@ def pytest_unconfigure(config):
 
 
 def module_boundary(config):
-    """A module's end, in every run: cached values and a failure's frames dropped, cyclic garbage collected, the freed
-    pages returned. In a run that owns its freezes (`FREEZING`) the survivors are frozen out of later collections, and
-    the frozen ones are rescanned for garbage released among them (unfreeze, collect, refreeze: ~2 s on a worker's
-    heap, for some hundred objects) once the RSS has grown `RESCAN_GROWTH` GiB past the last rescan, at every boundary
-    off Linux: what that garbage holds stays bounded."""
+    """A module's end, in every run: cached values and a failure's frames dropped, the unfrozen cyclic garbage
+    collected, the freed pages returned. In a run that owns its freezes (`FREEZING`) the survivors are frozen out of
+    later collections, and the frozen ones are rescanned for cycles released among them once the RSS exceeds its
+    lowest reading since the last rescan by `RESCAN_GROWTH` (at every boundary off Linux)."""
     sys.last_exc = sys.last_type = sys.last_value = sys.last_traceback = None
     cached.clear()
     freezing = config.stash[FREEZING]
     gc.collect()
-    if freezing:
-        gc.freeze()
+    if not freezing:
+        release_freed_memory()
+        return
+    gc.freeze()
     release_freed_memory()
     rss = proc_gib("/proc/self/status", "VmRSS:") if sys.platform == "linux" else None
-    if freezing and (rss is None or rss > config.stash.get(RESCANNED, -RESCAN_GROWTH) + RESCAN_GROWTH):
-        gc.unfreeze()
-        gc.collect()
-        gc.freeze()
-        release_freed_memory()
-        if rss is not None:
-            config.stash[RESCANNED] = proc_gib("/proc/self/status", "VmRSS:")
+    if rss is not None and RESCANNED in config.stash and rss <= config.stash[RESCANNED] + RESCAN_GROWTH:
+        config.stash[RESCANNED] = min(config.stash[RESCANNED], rss)
+        return
+    gc.unfreeze()
+    gc.collect()
+    gc.freeze()
+    release_freed_memory()
+    if rss is not None:
+        config.stash[RESCANNED] = proc_gib("/proc/self/status", "VmRSS:")
 
 
 @pytest.hookimpl(optionalhook=True)
