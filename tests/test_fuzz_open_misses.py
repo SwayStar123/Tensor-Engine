@@ -6,11 +6,26 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, MUON, derive_for, parameterize, trace, validate
-from tests.test_conformance import _ReluResidual
 
 BAND = 0.25     # the fuzzer's gate band (`experiments.archfuzz.gate.BAND`), tighter than the init-law module band (0.4)
 SEEDS, FIRST_SEED = 24, 100
 RATIOS = (2, 4, 8)
+
+
+class _ReluResidual(nn.Module):
+    """A series stem, then x + down(relu(up x + b) + c) at a hidden width of its own, then a readout; biases zero."""
+
+    def __init__(self, width, hidden):
+        super().__init__()
+        self.stem = nn.Conv1d(12, width, 3, padding=1, bias=False)
+        self.up, self.down = nn.Linear(width, hidden), nn.Linear(hidden, width)
+        self.head = nn.Linear(width, 32, bias=False)
+        nn.init.zeros_(self.up.bias)
+        nn.init.zeros_(self.down.bias)
+
+    def forward(self, x):
+        x = self.stem(x).transpose(1, 2)
+        return self.head(x + self.down(torch.relu(self.up(x))))
 
 
 class _Glu(nn.Module):
