@@ -847,7 +847,7 @@ unsafe def dumpPrimcheck (outFile : String) : MetaM Unit := do
       else pure Json.null
     let body ← match bodies[n]? with
       | some body => pure body
-      | none => do return (← valueConstants value).eraseDups
+      | none => List.eraseDups <$> valueConstants value
     runtime := runtime.insert n body.toArray
     declarations := declarations.push <| Json.mkObj [
       ("name", toJson n.toString), ("module", toJson mod.toString), ("kind", toJson kind),
