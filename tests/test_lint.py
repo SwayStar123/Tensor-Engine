@@ -691,11 +691,12 @@ def test_a_gain_before_a_norm_is_never_redundant(vector, eps):
         assert dead.reason.endswith("is invariant to its small changes only") == (eps == 0)
 
 
-def test_a_carried_cut_names_only_the_read_that_carries():
+def test_no_carried_cut_without_a_carried_entry():
     """One fused bias: its key part shifts the scores (exactly invariant), its routing part sits before normalised top-1
-    weights (invariant to small changes only), its last part is read out only through a stop-gradient. No invariant
-    entry is carried (the routing part's finite change matters through the route, the last part is not invariant), so
-    the stop-gradient downstream of the bias is named nowhere: dead by the route's local cut, no ``carried`` cut."""
+    weights (invariant to small changes only), its last part is read out only through a stop-gradient. Carried entries
+    are found per entry: none of the invariant ones is carried (the routing part's finite change matters through the
+    route already, the last part is not invariant), so though a stop-gradient widens downstream of the bias, no
+    carrier is sought: dead by the route's local cut, no ``carried`` cut."""
     g = Graph()
     d = g.dim("d", width=1)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in")
@@ -743,6 +744,12 @@ def test_every_read_that_carries_is_named(chains):
     assert (dead.kind, dead.reason) == ("dead", f"gets no gradient from the loss (fused [4-7]): {carried_by(names)}")
 
 
+UNPROVED = ("gets no gradient from the loss (fused [4-7]): softmax 'probs'@0 is invariant to its changes; whether {} "
+            "carries them to the loss with no gradient is unchecked (the interpreter refused it)")
+UNPROVED_FIX = ("check whether {} carries a finite change of it to the loss with no gradient (the interpreter refused "
+                "it): if it does, freeze it; if not, those entries are redundant")
+
+
 def test_a_refused_forward_read_is_unproved(monkeypatch):
     """Where the interpreter refuses the stop-gradient's forward, its read still counts (a finite change may reach the
     loss), but it is not called a carrier: unproved, with a fix to check it."""
@@ -756,11 +763,40 @@ def test_a_refused_forward_read_is_unproved(monkeypatch):
     monkeypatch.setattr(live_module, "_varies", refuse)
     (dead,) = [f for f in lint(detached_key_reads((1,)), sizes=FUSED) if f.params == ("b_qkv",)]
     read = "stop_gradient 'k_detached0_0'@0"
-    assert (dead.kind, dead.reason, dead.fix) == (
-        "dead", f"gets no gradient from the loss (fused [4-7]): softmax 'probs'@0 is invariant to its changes; whether "
-                f"{read} carries them to the loss is unchecked (the interpreter refused its forward)",
-        f"check whether {read}'s forward reads it (the interpreter refused it): if it does, freeze it; if not, those "
-        "entries are redundant")
+    assert (dead.kind, dead.reason, dead.fix) == ("dead", UNPROVED.format(read), UNPROVED_FIX.format(read))
+
+
+def test_a_refused_backward_the_change_reaches_is_unproved(monkeypatch):
+    """The queries read out again through a slice and a stop-gradient, the interpreter refusing the slice's backward
+    wherever an output entry is demanded (as autograd may), so that it demands the whole fused map, key part too, in
+    the forward-read sweep only: the key part is carried, but its change never reaches the stop-gradient (the slice
+    does not read it), so the refused slice it reaches is named unproved."""
+    g = fused_attention_graph()
+    fused = g.tensors["q_flat"].producer.inputs[0]
+    queries = g.slice(fused, (g.dims["d"],), "q_again", select={0: (Fraction(0), Fraction(1, 3))})
+    g.loss(g.linear(g.stop_gradient(queries, "q_detached"), g.dims["out"], "W_read"))
+    demand = live_module._demand
+
+    def refuse(step, out):
+        if step.op.output.name == "q_again" and out.any():
+            return ([torch.ones(shape, dtype=torch.bool) for shape in step.shapes], None, True)
+        return demand(step, out)
+
+    monkeypatch.setattr(live_module, "_demand", refuse)
+    (dead,) = [f for f in lint(g, sizes=FUSED) if f.params == ("b_qkv",)]
+    read = "reshape 'q_again'@0"
+    assert (dead.kind, dead.reason, dead.fix) == ("dead", UNPROVED.format(read), UNPROVED_FIX.format(read))
+
+
+def test_a_change_an_invariance_stops_is_carried_no_further():
+    """The keys read out detached, and the attention probabilities too: the key part's change leaves the softmax's
+    output unchanged (a shift along the keys), so only the keys' stop-gradient carries it, not the probabilities'."""
+    g = detached_key_reads((1,))
+    again = g.attend(g.stop_gradient(g.tensors["probs"], "probs_detached"), g.tensors["v"], "attended_detached")
+    g.loss(g.linear(g.reshape(again, (g.dims["d"],), "merge_detached"), g.dims["out"], "W_again"))
+    (dead,) = [f for f in lint(g, sizes=FUSED) if f.params == ("b_qkv",)]
+    carrier = carried_by(["stop_gradient 'k_detached0_0'@0"])
+    assert (dead.kind, dead.reason) == ("dead", f"gets no gradient from the loss (fused [4-7]): {carrier}")
 
 
 def test_a_bias_before_a_top1_route_is_not_redundant():

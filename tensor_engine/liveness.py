@@ -63,7 +63,7 @@ class Cut:
     demand, an op whose forward reads entries of it that its backward ``stops`` (a custom gradient; ``zeroed`` where
     the forward's read was not checked), or an op whose output a change of it reaches unchanged, the loss thereby
     ``invariant`` to it (``local``: a small change only; ``carried``: the ops in ``detail`` are, but this op carries a
-    finite change to the loss without a gradient; ``unproved``: may, the interpreter refused its forward)."""
+    finite change to the loss without a gradient; ``unproved``: may, the interpreter refused it)."""
     kind: str               # one of `CUTS`
     op: str = ""            # the op, as "kind 'output'@layer"
     detail: str = ""
@@ -79,8 +79,8 @@ class Cut:
                 "local": f"{self.op} is invariant to its small changes only",
                 "carried": f"{self.detail} is invariant to its changes, but {self.op} carries them to the loss with no "
                            "gradient",
-                "unproved": f"{self.detail} is invariant to its changes; whether {self.op} carries them to the loss is "
-                            "unchecked (the interpreter refused its forward)"}[self.kind]
+                "unproved": f"{self.detail} is invariant to its changes; whether {self.op} carries them to the loss "
+                            "with no gradient is unchecked (the interpreter refused it)"}[self.kind]
 
 
 @dataclass(frozen=True)
@@ -112,8 +112,9 @@ class Sweep:
     """`liveness`'s invariance pass."""
     visible: dict[str, torch.Tensor]    # parameter copy -> the entries whose changes the loss sees
     stopped: dict[str, set[str]]        # parameter copy -> the ops its changes reach with their output unchanged
-    # (tape entry, operand slot) whose forward read widened what it reads -> whether the interpreter refused that read
-    widened: dict[tuple[int, int], bool]
+    # (tape entry, operand slot) whose forward read widened what it reads -> whether the interpreter refused that read,
+    # and the entries the widening added (the forward reads, the backward does not)
+    widened: dict[tuple[int, int], tuple[bool, torch.Tensor]]
 
 
 class Unexecuted(Exception):
@@ -150,19 +151,19 @@ def _covers(op, finite: bool) -> list[dict[str, frozenset | None]]:
              for k in kinds} for slot, kinds in enumerate(slots)]
 
 
-def _demand(step: Step, out: torch.Tensor) -> tuple[list, torch.Tensor | None]:
+def _demand(step: Step, out: torch.Tensor) -> tuple[list, torch.Tensor | None, bool]:
     """Which entries of each input and of the parameter some demanded entry of the output (``out``) depends on: those
     whose gradient the executed definition does not prove zero (`structural.gradients`; an open entry is demanded).
-    A definition the interpreter refuses (`structural.Refused`: a varying value read in Python) demands every entry."""
+    A definition the interpreter refuses (`structural.Refused`: a varying value read in Python) demands every entry;
+    and whether it did."""
     try:
         ins, w = structural.gradients(step.run, list(zip(step.shapes, step.constants)),
                                       None if step.w_shape is None else (step.w_shape, None), out, step.same,
                                       seeds=1)      # only the zeros are read, and one point proves them
-        ins, w = [~v.zero for v in ins], None if w is None else ~w.zero
+        return [~v.zero for v in ins], None if w is None else ~w.zero, False
     except structural.Refused:
-        ins = [torch.ones(shape, dtype=torch.bool) for shape in step.shapes]
-        w = None if step.w_shape is None else torch.ones(step.w_shape, dtype=torch.bool)
-    return ins, w
+        return ([torch.ones(shape, dtype=torch.bool) for shape in step.shapes],
+                None if step.w_shape is None else torch.ones(step.w_shape, dtype=torch.bool), True)
 
 
 def _forward(step: Step, out: torch.Tensor, ins: list, w) -> tuple[list, torch.Tensor | None, set[int], set[int]]:
@@ -273,9 +274,12 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
     uses: dict[str, list[int]] = {}
     keys = [None if op.param is None else model._key(op, layer) for op, layer, _, _ in tape]
     memo: dict[tuple, tuple] = {}       # (tape entry, forward, output entries) -> its `reads`
+    opaque: set[int] = set()            # the tape entries whose backward the interpreter refused (`_demand`)
     for i in reversed(range(len(tape))):
         op, layer, xs, out = tape[i]
-        ins, w = _demand(steps[i], demand[i])
+        ins, w, refused = _demand(steps[i], demand[i])
+        if refused:
+            opaque.add(i)
         for slot, m in enumerate(ins):
             if tuple(m.shape) != steps[i].shapes[slot]:
                 raise ValueError(f"liveness: {_name(op, layer)} returned demand {tuple(m.shape)} for input {slot}")
@@ -296,8 +300,12 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
         the forward's reads (`_forward`); cached."""
         at = (i, forward, entries.numpy().tobytes())
         if at not in memo:
-            back = reads(i, entries, False)[:2] if forward else _demand(steps[i], entries)
-            memo[at] = _forward(steps[i], entries, *back) if forward else (*back, set(), set())
+            if forward:
+                memo[at] = _forward(steps[i], entries, *reads(i, entries, False)[:2])
+            else:
+                *back, refused = _demand(steps[i], entries)
+                opaque.update({i} if refused else ())
+                memo[at] = (*back, set(), set())
         return memo[at]
 
     def sweep(finite: bool, forward: bool) -> Sweep:
@@ -317,9 +325,14 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
             needed = set().union(*(outs for slot in covers for outs in slot.values() if outs is not None)) - {ANY}
             read = {kind: reads(i, entries, forward) for kind, entries in ((ANY, reach[i]),
                                                                             *((k, fix[i][k]) for k in needed))}
-            for _, _, checked, refused in read.values():
+            for kind, (_, _, checked, refused) in read.items():
+                if not checked | refused:
+                    continue
+                ins, w = reads(i, reach[i] if kind == ANY else fix[i][kind], False)[:2]
+                backward = [*ins, *([] if w is None else [w])]
                 for slot in checked | refused:      # refused only if no read of it was checked
-                    result.widened[i, slot] = result.widened.get((i, slot), True) and slot not in checked
+                    was, added = result.widened.get((i, slot), (True, torch.zeros_like(backward[slot])))
+                    result.widened[i, slot] = (was and slot not in checked, added | ~backward[slot])
             for slot, src in enumerate(sources[i]):
                 if src is None:
                     continue
@@ -339,7 +352,7 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
                     {name} if outs is None else set().union(*(stop[i][o] for o in outs - {ANY})))
                 if op.attrs.get("parameter_detached"):      # read by its forward only
                     if forward and seen.any():
-                        result.widened[i, len(op.inputs)] = False
+                        result.widened[i, len(op.inputs)] = (False, seen)
                     else:
                         seen = torch.zeros_like(seen)
                 result.visible[key] = result.visible[key] | seen if key in result.visible else seen
@@ -419,25 +432,38 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
 
     exact, finite, forward = sweep(False, False), sweep(True, False), sweep(True, True)
 
-    def carriers(key: str, entries: torch.Tensor) -> set[tuple[int, int]]:
-        """The widened reads (`Sweep.widened`) whose operand a change of the parameter's ``entries`` reaches: carried
-        forward through the tape from its uses (`_varies`; a refusal varies everywhere). Coarse: one an invariance
-        downstream stops is named too."""
-        varied: dict[int, torch.Tensor] = {}       # tape entry -> its output entries the change reaches
-        found = set()
+    def carriers(key: str, entries: torch.Tensor) -> set[tuple[int, int | None]]:
+        """The widened reads (`Sweep.widened`) whose added entries a finite change of the parameter's ``entries``
+        reaches: carried forward through the tape from its uses (`_varies`; a refusal varies everywhere), with the
+        kinds the change is of (`_covers`, finite), stopped at an op whose output it leaves unchanged. Coarse: a read
+        whose change an invariance further on stops is named too. Where it reaches none, the refused backwards it
+        reaches (`_demand`; slot None): whether those pass a gradient is unchecked."""
+        varied: dict[int, tuple[torch.Tensor, frozenset]] = {}  # tape entry -> the output entries changed, the kinds
+        found, refused = set(), set()
         for i in range(min(uses[key]), len(tape)):
             at = {slot: varied[src] for slot, src in enumerate(sources[i]) if src in varied}
             if keys[i] == key:
-                at[len(sources[i])] = entries
-            found |= {(i, slot) for slot in at if (i, slot) in forward.widened}
-            if at:
-                try:
-                    out = _varies(steps[i], at)
-                except structural.Refused:
-                    out = torch.ones(steps[i].out_shape, dtype=torch.bool)
-                if out.any():
-                    varied[i] = out
-        return found
+                at[len(sources[i])] = (entries, frozenset({ANY}))
+            covers, kinds, moved = _covers(tape[i][0], True), [], {}
+            for slot, (mask, of_kinds) in at.items():
+                outs = [covers[slot].get(k) for k in of_kinds if k in covers[slot]]
+                if outs and any(o is None for o in outs):
+                    continue                    # a change of one of its kinds leaves the output unchanged
+                moved[slot] = mask
+                kinds.append(frozenset().union(*outs) if outs else frozenset({ANY}))
+                widened = forward.widened.get((i, slot))
+                if widened is not None and (mask & widened[1]).any():
+                    found.add((i, slot))
+            if not moved:
+                continue
+            refused |= {(i, None)} if i in opaque else set()
+            try:
+                out = _varies(steps[i], moved)
+            except structural.Refused:
+                out = torch.ones(steps[i].out_shape, dtype=torch.bool)
+            if out.any():                       # a sum of the slots' changes is of the kinds they share
+                varied[i] = (out, frozenset.intersection(*kinds))
+        return found or refused
     reasons, dims, invariant, local = {}, {}, {}, {}
     for key, demanded in params.items():
         param = tape[uses[key][0]][0].param
@@ -465,10 +491,10 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
                 carried = seen & ~finite.visible[key]
                 if carried.any():
                     named = carriers(key, carried)
-                    if not named:   # a carried entry reaches the loss through some widened read
+                    if not named:   # a carried entry reaches the loss through a widened read or a refused one
                         raise RuntimeError(f"liveness: {key} has entries carried by no widened read")
-                    found |= {Cut("unproved" if forward.widened[i, slot] else "carried", _name(*tape[i][:2]), at)
-                              for i, slot in named}
+                    found |= {Cut("unproved" if slot is None or forward.widened[i, slot][0] else "carried",
+                                  _name(*tape[i][:2]), at) for i, slot in named}
         if not zero.all():
             reasons[key] = tuple(sorted(found, key=str))
     tensors = {}

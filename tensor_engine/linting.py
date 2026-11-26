@@ -102,8 +102,8 @@ FIXES = {       # `liveness.Cut.kind` -> the design change that removes it
     "local": "freeze it: a finite change of it changes {op}'s output (removing it changes the model)",
     "carried": "freeze it: a finite change of it reaches the loss through {op}, which passes it no gradient (removing "
                "it changes the model)",
-    "unproved": "check whether {op}'s forward reads it (the interpreter refused it): if it does, freeze it; if not, "
-                "those entries are redundant",
+    "unproved": "check whether {op} carries a finite change of it to the loss with no gradient (the interpreter "
+                "refused it): if it does, freeze it; if not, those entries are redundant",
     "stops": "deliberate in {op}'s own definition (e.g. an embedding's padding_idx stops that row's lookup gradient; "
              "weight decay still moves a nonzero row): accept it, or drop that option to train those entries"}
 # how a `liveness.Cut.kind` leaves the gradient zero; a blocked, stopped or detached value still reaches the loss
