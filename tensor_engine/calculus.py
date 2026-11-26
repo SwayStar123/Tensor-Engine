@@ -128,6 +128,10 @@ class Optimizer:
         """The rank reading this parameter's transform rests on (`Transform.rank_reading`; None: none)."""
         return None
 
+    def first_step_reads_counts(self, param, geometry: ParamGeometry) -> bool:
+        """Whether its first step's entry (`step_entry` with ``first``) reads the declared counts (`step_one_rank`)."""
+        return False
+
     def noise_powers(self, param, geometry: ParamGeometry) -> tuple:
         """(e, p) for the batch/duration rules (`sde.schedule`): the update ~ g^e, and the damping is added
         to a quantity ~ g^p (None: no damping)."""
@@ -3304,6 +3308,9 @@ class Chain(Optimizer):
     def transform_for(self, param, geometry: ParamGeometry) -> Transform:
         return self._for(param, geometry)
 
+    def first_step_reads_counts(self, param, geometry: ParamGeometry) -> bool:
+        return param.is_matrix and reads_rank(self._for(param, geometry))
+
     def structure_for(self, param, geometry: ParamGeometry) -> str:
         return self._for(param, geometry).structure
 
@@ -3348,7 +3355,7 @@ class Chain(Optimizer):
         setting is the one its declared counts read (`step_one_rank`), undetermined where none are declared."""
         from .sde import Undetermined
         transform = self._for(r.param, r.geometry)
-        if first and r.param.is_matrix and reads_rank(transform):
+        if first and self.first_step_reads_counts(r.param, r.geometry):
             if (one := step_one_rank(r.geometry)) is None:
                 return Undetermined("its first step's rank is not read: the graph does not declare its counts")
             transform = with_settings(transform, moving=True, rank=one.rank)
@@ -3653,6 +3660,9 @@ class Assignment(Optimizer):
 
     def rank_for(self, param, geometry):
         return self._update(param, geometry)[0].rank_for(param, geometry)
+
+    def first_step_reads_counts(self, param, geometry):
+        return self._update(param, geometry)[0].first_step_reads_counts(param, geometry)
 
     def rank_reading(self, param, geometry):
         """The optimizer's; else, where the manifold's rules rest on `FULL_RANK_GRADIENT`, that premise checked

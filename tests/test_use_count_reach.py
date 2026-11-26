@@ -148,7 +148,7 @@ def _run(case, optimizer, plant=None):
 @pytest.mark.parametrize("case", CASES)
 def test_counted_uses_run_without_refusal(case, optimizer):
     derivation, result = _run(case, optimizer)
-    assert CASES[case][3] in counted_uses(derivation, optimizer, {})[0]
+    assert CASES[case][3] in counted_uses(derivation, optimizer, {}, first=False)[0]
     quantities = {c.quantity for c in result["width"]}
     assert {"delta", "own"} <= quantities
     assert fired(result["width"], SMALL_SIZES) == []
@@ -166,7 +166,7 @@ def _routed(build, example, axes, ratios):
     derivation = derive_for(traced.graph, SOAP)
     result = module_conformance(build, example, traced, derivation, parameterize(derivation, SOAP), SOAP, seeds=2,
                                 ratios=ratios)
-    return counted_uses(derivation, SOAP, {})[1], result
+    return counted_uses(derivation, SOAP, {}, first=False)[1], result
 
 
 UNVERIFIED_ROW = "is not verified"

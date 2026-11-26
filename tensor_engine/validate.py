@@ -49,7 +49,7 @@ from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, 
 from .bounds import LOWER, UPPER, Bound, _merged, bounds, rank_one_lifts
 from .claims.core import growing
 from .input_set import further_uses
-from .calculus import TANGENT_STEP, Manifold, Optimizer, Stiefel, reads_rank, step_degree, step_one_rank
+from .calculus import TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declared, step_degree, step_one_rank
 from .errors import REFUSALS, FrontendError, UnsupportedMeasurementError
 from .exponents import ONE, Mono, is_mono, mono_max
 from .init_law import InitLaw
@@ -852,17 +852,22 @@ def _stored_lead(x, lead: tuple) -> tuple:
     return (None,) * len(lead) if stored is None else tuple(stored[:len(lead)])
 
 
-def counted_uses(d: Derivation, optimizer, lifted) -> tuple[dict[str, ParamGeometry], dict[str, str]]:
+def counted_uses(d: Derivation, optimizer, lifted, *, first: bool
+                 ) -> tuple[dict[str, ParamGeometry], dict[str, str]]:
     """The parameters whose rules rest on their declared use count (`ParamGeometry.uses`): a first-step lift (one use,
-    `bounds.rank_one_lifts`) or a rank read off the counts (`calculus.read_rank`: a reading with a uses term; the
-    full-rank premise's checks only the distinct-input cap). A routed member's count is its routing share, which no
-    one executed step reproduces: returned apart, with why, as unverifiable."""
+    `bounds.rank_one_lifts`), a rank read off the counts (`calculus.read_rank`: a reading with a uses term; the
+    full-rank premise's checks only the distinct-input cap), or with ``first`` (first-step rows compared) the first
+    step's rank (`Optimizer.first_step_reads_counts`). A routed member's count is its routing share, which no one
+    executed step reproduces: returned apart, with why, as unverifiable."""
     def reads_uses(r) -> bool:
         reading = optimizer.rank_reading(r.param, r.geometry)
         return reading is not None and any(term.input == "uses" for term in reading.terms)
+
+    def first_reads(r) -> bool:
+        return first and counts_declared(r.geometry) and optimizer.first_step_reads_counts(r.param, r.geometry)
     out = {name: r.geometry for name, r in d.params.items()
            if name in lifted or (r.mu is not None and r.param.is_matrix and r.geometry.base_uses is not None
-                                 and reads_uses(r))}
+                                 and (reads_uses(r) or first_reads(r)))}
     unverifiable = {name: "a routed member's rank rests on its routing share of the step's uses, which one executed "
                           "step does not show"
                     for name, g in out.items() if any(share is not None for share in g.routed)}
@@ -1003,7 +1008,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     graph = d.graph             # what the derivation steps: the dead ops and the unstepped parameters do not execute
     first = optimizer if first_step_rows(step, positions, axis) else None
     lifted = rank_one_lifts(d, axis, first) if first is not None else {}
-    counted, unverified = counted_uses(d, optimizer, lifted)
+    counted, unverified = counted_uses(d, optimizer, lifted, first=first is not None)
     if unverified:
         raise UnsupportedMeasurementError("; ".join(f"{name}: use-count: {why}" for name, why in unverified.items()))
     rules = parameterize(d, optimizer, gauge)
@@ -1926,7 +1931,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     uses = _class_uses(d, rules)        # where a node records them
     observed_uses = {t for ts in uses.values() for t in ts if t in positions and ("delta", t) not in traced.unobservable}
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
-    counted, unverified = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
+    counted, unverified = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {},
+                                       first=steps == 1)
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out, rows, signal, unmatched, retraction, alignment = {}, set(), {}, set(), {}, {}
     unverified = _unverified_rows(d, unverified)
@@ -1973,9 +1979,6 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                             acc.setdefault(("grad", name), []).append(batch * T * _rms([x.grad for x in xs], xs))
                             pooled.setdefault(("grad", name), set()).add((ratio, len(xs)))
                     before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
-                    if steps == 1:
-                        _read_alignment(alignment, ratio, d, uses, lambda op: recorded[op.inputs[0].name],
-                                        _built_size(traced, model, scale))
                     groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
                                                  base_betas=base_betas)
                     opt = EngineOptimizer(groups)
@@ -1988,6 +1991,10 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         stepper = _ModuleRecorder(train_graph, traced, reference_positions)
                         stepper.run(*inputs)
                         stepper.loss(roles_at).backward()
+                        if steps == 1:      # the rows the update is built from: the training forward's (dropout)
+                            _read_alignment(alignment, ratio, d, uses, lambda op: _recorded_values(
+                                stepper, op.inputs[0].name, *positions[op.inputs[0].name]),
+                                _built_size(traced, model, scale))
                         if counted:
                             size = _built_size(traced, model, scale)
 
@@ -2328,8 +2335,7 @@ def first_step_crossings(d: Derivation, name: str, optimizer: Optimizer, axis: s
     """The crossovers ``name``'s first step crosses along ``axis`` over ``ratios``: its first step's rank
     (`step_one_rank`) and its uses' step crossovers (`solve.step_crossovers`)."""
     r, geometry = d.params[name], param_geometry(d.graph)
-    one = (step_one_rank(r.geometry) if r.param.is_matrix and reads_rank(optimizer.transform_for(r.param, r.geometry))
-           else None)
+    one = step_one_rank(r.geometry) if optimizer.first_step_reads_counts(r.param, r.geometry) else None
     found = (() if one is None else one.crossovers_at(name)) + tuple(
         c for op in param_uses(d.graph, name) for c in step_crossovers(d, optimizer, geometry, op))
     return [c for c in found if c.axis == axis and c.applies(1) and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)]

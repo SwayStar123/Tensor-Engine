@@ -212,8 +212,9 @@ def test_an_unread_premise_leaves_the_own_row_undetermined():
 
 
 def _executed_overlaps(case, traced, d, rules, stating, ratios, seeds):
-    """Each stating class's nu per ratio and seed, from its linear's executed inputs (forward hooks, the explicit
-    overlap matrix), the module built and initialised as `module_conformance` builds it."""
+    """Each stating class's nu per ratio and seed, from its linear's executed inputs in the training forward the update
+    is built from (forward hooks, the explicit overlap matrix), the module built and initialised as `module_conformance`
+    builds it."""
     found = {name: [[] for _ in ratios] for name in stating}
     fixed = {k: v for k, v in traced.bases.items() if k not in traced.build_axes}
     for i, ratio in enumerate(ratios):
@@ -227,7 +228,7 @@ def _executed_overlaps(case, traced, d, rules, stating, ratios, seeds):
                 lambda module, args, out, name=name: rows.__setitem__(name, args[0].detach()))
                 for name in stating]
             with torch.no_grad():
-                model.eval()(*inputs)
+                model.train()(*inputs)
             for hook in hooks:
                 hook.remove()
             for name in stating:
@@ -260,3 +261,37 @@ def test_the_release_proxy_s_own_rows_read_through_it():
     assert {name for name, c in own.items() if c.undetermined} == refuted | undecided
     assert all(f"`{FIRST_STEP_ALIGNMENT.name}`, {'refuted' if name in refuted else 'undecided'}"
                in own[name].undetermined for name in refuted | undecided)
+
+
+class _Dropped(torch.nn.Module):
+    """Dropout before a width matrix: its training forward's rows are masked, its eval forward's are not."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.inp, self.fc = torch.nn.Linear(8, width, bias=False), torch.nn.Linear(width, width, bias=False)
+        self.drop, self.out = torch.nn.Dropout(0.5), torch.nn.Linear(width, 4, bias=False)
+
+    def forward(self, x):
+        return self.out(self.fc(self.drop(self.inp(x))))
+
+
+def test_module_alignment_reads_the_training_forward(monkeypatch):
+    """The rows a module's first update is built from are its training forward's: behind dropout at rate 1/2, about
+    half of fc.weight's rows' entries read are zero (the eval forward's Gaussian rows have none)."""
+    from tensor_engine.frontend import trace
+    from tensor_engine.parameterization import parameterize
+    read, overlaps = [], validate._alignment_overlaps
+
+    def recording(graph, name, inputs, size):
+        if name == "fc.weight":
+            read.extend(x for op in validate.param_uses(graph, name) for x in inputs(op))
+        return overlaps(graph, name, inputs, size)
+
+    monkeypatch.setattr(validate, "_alignment_overlaps", recording)
+    example = lambda model: (torch.randn(64, 8),)  # noqa: E731
+    traced = trace(_Dropped, example, (16, 32), {"x": "BF"})
+    d = derive_for(traced.graph, ADAM)
+    assert validate.states_first_step_alignment(d.params["fc.weight"])
+    validate.module_conformance(_Dropped, example, traced, d, parameterize(d, ADAM), ADAM, ratios=(1, 2, 4), seeds=2)
+    assert len(read) == 6
+    assert all(0.4 < (x == 0).double().mean().item() < 0.6 for x in read)

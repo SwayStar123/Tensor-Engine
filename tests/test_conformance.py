@@ -758,10 +758,46 @@ SLOW_LAWS = [pytest.param("gaussian"), pytest.param("uniform", marks=pytest.mark
              pytest.param("orthogonal", marks=pytest.mark.slow)]
 
 
-def lr_miss(diagnosis: str):
-    """A diagnosed first-step miss the lr-conformance lead owns: a strict xfail."""
-    return pytest.mark.xfail(strict=True, raises=AssertionError,
-                             reason=f"lr-conformance lead; docs/todo.md 'lr detection': {diagnosis}")
+@dataclasses.dataclass(frozen=True)
+class LrMiss:
+    """A diagnosed first-step miss the lr-conformance lead owns, on its ``rows`` ((quantity, name)) alone."""
+    rows: frozenset
+    diagnosis: str
+
+
+def lr_miss(diagnosis: str, *rows: tuple[str, str]) -> LrMiss:
+    return LrMiss(frozenset(rows), f"lr-conformance lead; docs/todo.md 'lr detection': {diagnosis}")
+
+
+def gate_rows(checks, allowance: float, miss: LrMiss | None = None) -> None:
+    """`gate` at one level over every check, a hard failure on any row but ``miss``'s; ``miss``'s rows each missing are
+    a strict expected failure (`expected_miss`), any of them conforming fails (XPASS)."""
+    level = validate.ERROR_RATE / max(validate.n_tests(checks), 1)
+    missed = {}
+    for c in checks:
+        failing, underpowered = gate([c], allowance, level)
+        if failing or underpowered:
+            missed.setdefault((c.quantity, c.name), []).extend(failing + underpowered)
+    rows = frozenset() if miss is None else miss.rows
+    assert {key: found for key, found in missed.items() if key not in rows} == {}
+    if miss is not None:
+        if conforming := sorted(rows - missed.keys()):
+            pytest.fail(f"XPASS(strict): {conforming} conform: {miss.diagnosis}")
+        expected_miss([m for key in sorted(rows) for m in missed[key]], miss.diagnosis)
+
+
+def test_a_diagnosed_miss_excuses_its_rows_alone():
+    """`gate_rows`: a diagnosed row missing xfails; a miss on any other row is a hard failure beside it; a diagnosed row
+    conforming fails as XPASS."""
+    miss = lr_miss("planted", ("own", "W"))
+    hit, wrong, ok = (Check("own", "W", 0.0, 1.0, 0.01, 4), Check("forward", "h", 0.0, 1.0, 0.01, 4),
+                      Check("forward", "h", 0.0, 0.0, 0.01, 4))
+    with pytest.raises(pytest.xfail.Exception, match="planted"):
+        gate_rows([hit, ok], validate.SMALL_SIZES, miss)
+    with pytest.raises(AssertionError, match="forward"):
+        gate_rows([hit, wrong], validate.SMALL_SIZES, miss)
+    with pytest.raises(pytest.fail.Exception, match=r"XPASS\(strict\): \[\('own', 'W'\)\]"):
+        gate_rows([replace(hit, measured=0.0), ok], validate.SMALL_SIZES, miss)
 
 
 WIDTH_OPTIMIZERS = {o.name: o for o in (ADAM, *map(_reading, (MUON, DUAL, NORMUON, ADAMUON)))}
@@ -783,10 +819,9 @@ WIDTH_MISSES = {"adamuon": lr_miss("own rows -0.31 .. -0.66 vs 0: the polar of S
 
 
 @pytest.mark.parametrize("opt,init_law", [
-    pytest.param(opt, *law.values, marks=(*law.marks, *([WIDTH_MISSES[opt]] if opt in WIDTH_MISSES else [])))
-    for opt in WIDTH_OPTIMIZERS for law in SLOW_LAWS])
+    pytest.param(opt, *law.values, marks=law.marks) for opt in WIDTH_OPTIMIZERS for law in SLOW_LAWS])
 def test_transformer_width(opt, init_law):
-    assert off(_transformer_width(opt, init_law), TRANSFORMER_SIZES) == []
+    gate_rows(_transformer_width(opt, init_law), TRANSFORMER_SIZES, WIDTH_MISSES.get(opt))
 
 
 def test_transformer_width_head_change_is_seen():
@@ -1759,7 +1794,7 @@ UNDECIDED = {("grouped", "width", "adam"): {"W_block", "W_o", "unembed"}}
 
 def _case_ids():
     from tensor_engine.primitives import conformance_cases
-    return [pytest.param(kind, axis, opt, marks=CASE_MISSES.get((kind, axis, opt), ()))
+    return [pytest.param(kind, axis, opt)
             for kind, case in sorted(conformance_cases().items()) for axis, opt in _runs(case)]
 
 
@@ -1867,7 +1902,7 @@ def test_primitive_case(kind, axis, opt):
     unaligned = {("own", name) for name, label in labels.items() if label in ("refuted", "undecided")}
     assert {name for name, label in labels.items() if label == "undecided"} == UNDECIDED.get((kind, axis, opt), set())
     assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed | unaligned
-    assert gate([c for c in checks if c.undetermined is None], case.allowance) == ([], [])
+    gate_rows([c for c in checks if c.undetermined is None], case.allowance, CASE_MISSES.get((kind, axis, opt)))
 
 
 def _blocks(d, name):
@@ -1994,7 +2029,6 @@ def test_state_direction_bends_are_the_same_under_each_case_optimizer():
 ROUTED_FAST_SEEDS = powered_seeds(16)
 
 
-@MEMBER_CHANGE
 def test_routed_experts_run_in_the_fast_tier():
     """Route's full runs and its `stale` are slow: its experts / Muon run at ROUTED_FAST_SEEDS conforms, and the case's
     deviations resting on an assumption this run states (`Deviation.rests_on`: Muon's) are seen in it."""
@@ -2004,8 +2038,8 @@ def test_routed_experts_run_in_the_fast_tier():
     own = [dev for dev in case.deviations() if dev.rests_on in checks[0].stated and dev.axis in (None, "experts")]
     crossed = first_step_crossed(d, _optimizer("muon"), "experts", dict(case.kwargs)["ratios"])
     assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed
-    assert own and gate([c for c in checks if c.undetermined is None], case.allowance) == ([], [])
-    assert stale([checks], own, case.allowance) == []
+    assert own and stale([checks], own, case.allowance) == []
+    gate_rows([c for c in checks if c.undetermined is None], case.allowance, MEMBER_CHANGE)
 
 
 def test_final_gain_bend_is_the_same_under_each_case_optimizer():

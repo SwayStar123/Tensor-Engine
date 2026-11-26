@@ -499,7 +499,7 @@ def test_measure_validates_the_counts_a_polar_rank_is_read_from(batch):
 
     d = derive_for(_copied(None), AUTO_MUON)
     assert rank_one_lifts(d, "width", AUTO_MUON) == {}
-    assert "W" in counted_uses(d, AUTO_MUON, {})[0]
+    assert "W" in counted_uses(d, AUTO_MUON, {}, first=False)[0]
     base = {name: dim.base_size for name, dim in d.graph.dims.items()}
     run = lambda: measure(d.graph, AUTO_MUON, "width", (1, 2), base, {}, batch=batch, seq=1,  # noqa: E731
                           seeds=1, derivation=d)
@@ -509,6 +509,22 @@ def test_measure_validates_the_counts_a_polar_rank_is_read_from(batch):
         with pytest.raises(ValueError, match=f"W: use-count: executed {batch} outer-product terms per step; the "
                                              "derivation declares 1"):
             run()
+
+
+def test_measure_validates_the_counts_a_first_step_rank_is_read_from():
+    """Default (full-rank) polar Muon reads no count in its rules, but its first step's rank is read off the declared
+    counts (`Optimizer.first_step_reads_counts`): its first-step rows rest on them, so an MLP derived at 8 rows per step
+    and executed at 64 is refused, not compared against the 8-row prediction."""
+    from tensor_engine.validate import counted_uses, measure
+
+    base = {"in": 16, "hidden": 16, "out": 16}
+    d = derive_for(at_measurement(mlp(), base, {}, batch=8, seq=1), MUON, init_independent_of=("depth",))
+    assert "W_h1" not in counted_uses(d, MUON, {}, first=False)[0]
+    assert "W_h1" in counted_uses(d, MUON, {}, first=True)[0]
+    with pytest.raises(ValueError, match="use-count: executed 64 outer-product terms per step; the derivation "
+                                         "declares 8"):
+        measure(d.graph, MUON, "width", (1, 2), base, {}, batch=64, seq=1, seeds=1, derivation=d)
+    measure(d.graph, MUON, "width", (1, 2), base, {}, batch=8, seq=1, seeds=1, derivation=d)
 
 
 @pytest.mark.parametrize("batch", [1, 64])
@@ -1061,7 +1077,7 @@ def test_a_routed_members_count_is_not_verified_from_one_step():
     base = {name: dim.base_size or 16 for name, dim in g.dims.items()}
     d = derive_for(at_measurement(g, base, {}, batch=2, seq=8), AUTO_MUON)
     assert d.params["W_up"].geometry.routed != (None,)
-    counted, unverified = counted_uses(d, AUTO_MUON, {})
+    counted, unverified = counted_uses(d, AUTO_MUON, {}, first=False)
     assert "W_up" in unverified and "W_up" not in counted
     with pytest.raises(UnsupportedMeasurementError, match="W_up: use-count: a routed member"):
         measure(d.graph, AUTO_MUON, "width", (1, 2), base, {}, batch=2, seq=8, seeds=1, derivation=d)

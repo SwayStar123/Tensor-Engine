@@ -412,7 +412,7 @@ def test_use_counts_read_an_embeddings_ids_and_a_floored_dim_at_their_built_size
     traced = trace(FlooredLM, example, (32, 64), {"idx": "BT"})
     derivation = derive_for(traced.graph, SOAP)
     rules = parameterize(derivation, SOAP)
-    assert {"emb.weight", "down.weight"} <= set(validate.counted_uses(derivation, SOAP, {})[0])
+    assert {"emb.weight", "down.weight"} <= set(validate.counted_uses(derivation, SOAP, {}, first=False)[0])
     module_conformance(FlooredLM, example, traced, derivation, rules, SOAP, seeds=1)
     expected = validate._expected_uses
     monkeypatch.setattr(validate, "_expected_uses", lambda counted, ratios: {
