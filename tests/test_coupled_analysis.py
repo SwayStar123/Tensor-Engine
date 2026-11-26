@@ -14,6 +14,7 @@ from experiments import coupling_stats as cs
 from experiments.release import arms, coord
 from experiments.release import seeds as release_seeds
 from tensor_engine import crossover
+from tests import bands
 
 WIDTHS = [128, 160, 192, 224, 256]
 RATIOS = [w / WIDTHS[0] for w in WIDTHS]
@@ -46,6 +47,12 @@ def variance_bound(count):
 def rate_bound(level, reps):
     """Four Monte Carlo se of a rejection rate at ``level``."""
     return 4 * math.sqrt(level * (1 - level) / reps)
+
+
+def binom_band(p, reps, tests):
+    """(lo, hi) counts of ``reps`` Bernoulli(p) draws at the bands' level over ``tests`` assertions, exact binomial
+    quantiles (the normal band degenerates as p nears 1)."""
+    return stats.binom.interval(1 - (1 - bands.LEVEL) / tests, reps, p)
 
 
 def _rows(noise):
@@ -120,7 +127,8 @@ def test_widths_calibration(widths_result):
     (row,) = widths_result["rows"].values()
     (fit,) = row["fits"]
     level = coupled_widths.CALIBRATION_LEVEL
-    bound = rate_bound(level, REPS)
+    tests = 8     # four banded assertions per design
+    bound = bands.proportion(REPS, level, tests)
     for design in ("coupled", "registered"):
         found = fit["calibration"][design]
         assert found["reason"] is None
@@ -130,7 +138,8 @@ def test_widths_calibration(widths_result):
         assert rates["exclusion at its decay"][0] == pytest.approx(level, abs=bound)
         recorded = next(r for r in widths_record()["designs"][design]["criteria"] if r["low_side"])
         power = exclusion_power(recorded, SEEDS, level)
-        assert rates["exclusion at the law"][0] == pytest.approx(power, abs=rate_bound(power, REPS) + 1 / REPS)
+        low, high = binom_band(power, REPS, tests)     # exact: the power is 1 up to round-off
+        assert low <= round(rates["exclusion at the law"][0] * REPS) <= high
         assert rates["exclusion at the law"][0] > level + bound
 
 
@@ -928,12 +937,14 @@ def test_operating_point_holds_the_level_and_the_decay_exclusion_has_its_exact_p
     result = coupled_widths.operating_point(record, "registered", [10], [6, 12], reps)
     (found,) = result["fits"]
     assert result["level"] == coord.pass_level(0) and found["p"] == 3
-    assert found["level"][10]["law"][0] == pytest.approx(coupled_widths.CALIBRATION_LEVEL,
-                                                         abs=rate_bound(coupled_widths.CALIBRATION_LEVEL, reps))
+    tests = 5     # the level on the law, then two exclusion rates and two decay rates
+    assert found["level"][10]["law"][0] == pytest.approx(
+        coupled_widths.CALIBRATION_LEVEL, abs=bands.proportion(reps, coupled_widths.CALIBRATION_LEVEL, tests))
     row = record["designs"]["registered"]["criteria"][0]
     for n, rates in found["exclusion"].items():
         exact = exclusion_power(row, n, result["level"])
-        assert abs(rates["law"][0] - exact) <= 4 * math.sqrt(max(exact * (1 - exact), 1 / reps) / reps)
-        assert rates["decay"][0] <= result["level"] + rate_bound(result["level"], reps)
+        low, high = binom_band(exact, reps, tests)
+        assert low <= round(rates["law"][0] * reps) <= high
+        assert rates["decay"][0] <= result["level"] + bands.proportion(reps, result["level"], tests)
         assert 0 <= rates["planned"] <= 1
     assert found["exclusion"][6]["law"][0] < found["exclusion"][12]["law"][0]

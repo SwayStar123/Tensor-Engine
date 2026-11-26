@@ -26,6 +26,7 @@ from unittest import mock
 import pytest
 import torch
 
+from tests import bands
 from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, primitives, roles, rules,
                            torch_ops)
 from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, CONTRACT_SELF_DIAGONAL, L2_NORM_BACKWARD,
@@ -974,9 +975,12 @@ def test_glu_fourth_moment_exceeds_product():
 def test_gaussian_layer_kurtosis_is_three():
     torch.manual_seed(4)
     a = torch.randn(10, dtype=torch.float64)
-    y = torch.randn(1_000_000, 10, dtype=torch.float64) @ a
+    draws = 1_000_000
+    y = torch.randn(draws, 10, dtype=torch.float64) @ a
     kappa = (y ** 4).mean() / (y ** 2).mean() ** 2
-    assert abs(float(kappa) - float(positivity.GAUSSIAN_LAYER_KURTOSIS.value("kurtosis"))) < 0.05
+    # y is Gaussian: the sample kurtosis of n draws has asymptotic variance 96 / n
+    assert abs(float(kappa) - float(positivity.GAUSSIAN_LAYER_KURTOSIS.value("kurtosis"))) < bands.gaussian_mean(
+        draws, math.sqrt(96))
 
 
 def test_strict_dominance_constant():

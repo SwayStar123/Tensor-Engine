@@ -8,8 +8,10 @@ EngineOptimizer) are compared with them at several widths and depths; `experimen
 import functools
 from dataclasses import replace
 import importlib
+import math
 from fractions import Fraction
 
+import numpy as np
 import pytest
 import torch
 
@@ -24,6 +26,7 @@ from tensor_engine.torch_ops import dropout as dropout_op
 from tensor_engine.validate import measure_noise, measure_noise_layers
 
 from tensor_engine.model_zoo.models import dropout_mlp, dropout_stack
+from tests import bands
 from tests.cached import copied
 from tests.known_misses import listed
 from tests.slope_null import FINDING, SETS, Mean, expected_miss, misses
@@ -51,13 +54,18 @@ def test_eval_is_identity_and_training_is_inverted_dropout():
     assert torch.equal(model(None, inputs={"x": x})[0][0], x)
     model.train()
     ys = torch.stack([model(None, inputs={"x": x})[0][0] for _ in range(8)])
+    tests = 3       # the kept share, the mean and the second moment
     keep = (ys != 0).double().mean().item()
-    assert keep == pytest.approx(1 - p, abs=0.01)
+    assert keep == pytest.approx(1 - p, abs=bands.proportion(ys.numel(), 1 - p, tests))
     scale = ys[ys != 0] / x.expand_as(ys)[ys != 0]
     assert torch.allclose(scale, torch.full_like(scale, 1 / (1 - p)), rtol=1e-5)       # kept entries are x / (1 - p)
-    # the mean passes and the second moment grows by 1 / (1 - p), entry by entry in expectation
-    assert ys.mean().item() == pytest.approx(x.mean().item(), abs=0.02)
-    assert ys.pow(2).mean().item() == pytest.approx(x.pow(2).mean().item() / (1 - p), rel=0.02)
+    # the mean passes and the second moment grows by 1 / (1 - p), entry by entry in expectation; each draw of
+    # x m / (1 - p) (m ~ Bernoulli(1 - p)) has variance x^2 p / (1 - p), its square x^4 p / (1 - p)^3
+    assert ys.mean().item() == pytest.approx(
+        x.mean().item(), abs=bands.gaussian_mean(ys.numel(), (x.pow(2).mean() * p / (1 - p)).sqrt().item(), tests))
+    kurtosis = (x.pow(4).mean() / x.pow(2).mean() ** 2).item()
+    assert ys.pow(2).mean().item() == pytest.approx(
+        x.pow(2).mean().item() / (1 - p), rel=bands.second_moment_rel(ys.numel(), 1 + kurtosis * p / (1 - p), tests))
 
 
 def test_zero_rate_is_identity_in_training():
@@ -197,10 +205,14 @@ def test_measure_noise_matches_its_definition():
     """The helper's noise of a bare dropout layer is its rate: sqrt(p / (1 - p)) times the input's RMS."""
     p = 0.2
     model = single_dropout(p)
-    x = torch.randn(512, 4, 7)
-    ((noise, signal),) = measure_noise_layers(model, {"x": x}, ["drop"], pairs=8)["drop"]
+    x, pairs = torch.randn(512, 4, 7), 8
+    ((noise, signal),) = measure_noise_layers(model, {"x": x}, ["drop"], pairs=pairs)["drop"]
     assert signal == pytest.approx(x.pow(2).mean().sqrt().item(), rel=1e-5)
-    assert noise / signal == pytest.approx((p / (1 - p)) ** 0.5, rel=0.05)
+    # noise^2 / signal^2 averages x^2 w / n over n = pairs x entries draws, w = (m - m')^2 / (2 (1 - p)^2) (mean
+    # p / (1 - p), nonzero with probability q = 2 p (1 - p)); the ratio is its square root, half its relative band
+    q, kurtosis = 2 * p * (1 - p), (x.pow(4).mean() / x.pow(2).mean() ** 2).item()
+    rel = bands.second_moment_rel(pairs * x.numel(), 1 + kurtosis * (1 - q) / q) / 2
+    assert noise / signal == pytest.approx((p / (1 - p)) ** 0.5, rel=rel)
     assert model.training                                              # the flag is restored
 
 
@@ -517,9 +529,14 @@ def test_traced_dropout_changes_no_rule():
 # trained scale of 1, composed from `DROPOUT_NOISE` (relative size rho on p), the attend's incoherent sum over keys
 # (sqrt K) and the weights' scale (1/K).
 
-def probs_noise(T: int, score_scale: float, p: float = 0.2, rows: int = 256, draws: int = 64, seed: int = 0):
-    """(measured noise RMS, predicted rho sqrt(mean sum p^2), signal RMS) of the output of dropout(softmax(s)) @ v for
-    values common to the T keys (|v| = 1) and i.i.d. Gaussian scores of std ``score_scale``, rows of T keys each."""
+PROBS_DRAWS = 64
+PROBS_SEEDS = 4     # independent sets of rows pooled by the noise check
+
+
+def probs_noise(T: int, score_scale: float, p: float = 0.2, rows: int = 256, draws: int = PROBS_DRAWS, seed: int = 0):
+    """(measured noise RMS, predicted rho sqrt(mean sum p^2), signal RMS, per-row noise variance minus its rho^2 sum p^2,
+    per-row mean of the draws minus 1) of the output of dropout(softmax(s)) @ v for values common to the T keys
+    (|v| = 1) and i.i.d. Gaussian scores of std ``score_scale``, rows of T keys each: the rows are independent."""
     gen = torch.Generator().manual_seed(seed)
     probs = torch.softmax(torch.randn(rows, T, generator=gen, dtype=torch.double) * score_scale, -1)
     v = torch.ones(T, dtype=torch.double)
@@ -528,17 +545,25 @@ def probs_noise(T: int, score_scale: float, p: float = 0.2, rows: int = 256, dra
         keep = (torch.rand(probs.shape, generator=gen, dtype=torch.double) >= p).double() / (1 - p)
         outs.append((keep * probs) @ v)
     outs = torch.stack(outs)                                   # (draws, rows)
-    noise = outs.std(0, unbiased=True).pow(2).mean().sqrt().item()
+    variance = outs.var(0, unbiased=True)
     rho = (p / (1 - p)) ** 0.5
-    return noise, rho * probs.pow(2).sum(-1).mean().sqrt().item(), outs.mean(0).pow(2).mean().sqrt().item()
+    exact = rho ** 2 * probs.pow(2).sum(-1)
+    return (variance.mean().sqrt().item(), exact.mean().sqrt().item(), outs.mean(0).pow(2).mean().sqrt().item(),
+            (variance - exact).numpy(), (outs.mean(0) - 1).numpy())
 
 
 @pytest.mark.parametrize("score_scale", [0.5, 30.0], ids=["spread", "sharp"])
 def test_attention_probability_noise_is_rho_sqrt_sum_of_squared_weights(score_scale):
+    tests = 6       # noise and signal at each key count
     for T in (16, 64, 256):
-        noise, predicted, signal = probs_noise(T, score_scale)
-        assert noise == pytest.approx(predicted, rel=0.06)
-        assert signal == pytest.approx(1.0, rel=0.02)           # (the mean of the draws) the mask's mean passes: sum_k p_k v_k = |v|
+        runs = [probs_noise(T, score_scale, seed=seed) for seed in range(PROBS_SEEDS)]
+        noise, predicted, signal = (math.sqrt(np.mean([run[i] ** 2 for run in runs])) for i in range(3))
+        variance_error, mean_error = (np.concatenate([run[i] for run in runs]) for i in (3, 4))
+        # RMS of the rows' unbiased variances: half the relative band of their mean about the exact variance
+        assert noise == pytest.approx(predicted, rel=bands.mean(variance_error, tests) / (2 * predicted ** 2))
+        # (the mean of the draws) the mask's mean passes: sum_k p_k v_k = |v|; the RMS of the rows' means adds the
+        # variance of a mean of PROBS_DRAWS draws, half of it on the RMS
+        assert signal == pytest.approx(1 + predicted ** 2 / (2 * PROBS_DRAWS), abs=bands.mean(mean_error, tests))
 
 
 def _probs_noise_slopes(score_scale: float, seed: int, lengths=(16, 64, 256, 1024)) -> tuple[float, float]:

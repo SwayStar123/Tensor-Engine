@@ -13,6 +13,7 @@ from tensor_engine.codegen import generate
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.init_law import ZERO_MEAN_ALPHA, base_law, rms
+from tests import bands
 
 KEPT = ("log_bias", "slopes", "shift")
 
@@ -191,4 +192,4 @@ def test_a_dependent_zero_mean_draw_is_read_by_its_own_law():
              for _ in range(trials)]
     assert set(kinds) == {"rescaled", "normal"}
     kept = kinds.count("rescaled") / trials
-    assert abs(kept - expected) < 4 * (expected * (1 - expected) / trials) ** 0.5, (kept, expected)
+    assert abs(kept - expected) < bands.proportion(trials, expected), (kept, expected)
