@@ -1,0 +1,62 @@
+373f82e83189420d71d76aca007c98347971f8d0
+Thu Nov 26 14:15:01 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [1667 items]
+
+........................................................................ [  4%]
+........................................................................ [  8%]
+........................................................................ [ 12%]
+........................................................................ [ 17%]
+........................................................................ [ 21%]
+........................................................................ [ 25%]
+........................................................................ [ 30%]
+........................................................................ [ 34%]
+........................................................................ [ 38%]
+........................................................................ [ 43%]
+........................................................................ [ 47%]
+........................................................................ [ 51%]
+........................................................................ [ 56%]
+........................................................................ [ 60%]
+........................................................................ [ 64%]
+........................................................................ [ 69%]
+........................................................................ [ 73%]
+........................................................................ [ 77%]
+........................................................................ [ 82%]
+........................................................................ [ 86%]
+........................................................................ [ 90%]
+........................................................................ [ 95%]
+..............................................x.x....................... [ 99%]
+...........                                                              [100%]
+=============================== warnings summary ===============================
+tests/test_delta_mixers_gate.py::test_every_row_of_the_limit_agrees_under_the_engines_rules[kda]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 1
+============================= slowest 15 durations =============================
+679.88s call     tests/test_tp_kappa_architecture.py::test_identical_models_give_ratio_one_for_every_group
+574.69s call     tests/test_tp_kappa_architecture.py::test_a_jacobian_only_rescale_scales_kappa_by_its_power[sgd]
+216.69s call     tests/test_release_stage1_vanishing.py::test_coord_low_side_fails_an_engine_arm_whose_update_vanishes_fast
+158.08s call     tests/test_lineage.py::test_a_sum_over_a_copy_axis_and_a_clt_axis_is_coherent_along_the_copy_axis_alone[mix-shared_mean]
+150.31s call     tests/test_lineage.py::test_a_sum_over_a_copy_axis_and_a_clt_axis_is_coherent_along_the_copy_axis_alone[mix-centred]
+149.19s call     tests/test_lineage.py::test_a_sum_over_a_copy_axis_and_a_clt_axis_is_coherent_along_the_copy_axis_alone[mix-copy_c]
+131.51s call     tests/test_claims.py::test_every_claim_a_derivation_computes_from_is_read_statically
+57.14s call     tests/test_lineage.py::test_a_sum_along_an_axis_one_weight_is_applied_along_follows_its_input_s_correlation[shared_mean-grouped-mix-False]
+55.70s call     tests/test_lineage.py::test_a_sum_over_a_copy_axis_and_a_clt_axis_is_coherent_along_the_copy_axis_alone[contract-prefix]
+53.77s call     tests/test_lineage.py::test_a_sum_along_an_axis_one_weight_is_applied_along_follows_its_input_s_correlation[shared_mean-grouped-sum-False]
+53.60s call     tests/test_lineage.py::test_a_sum_over_a_copy_axis_and_a_clt_axis_is_coherent_along_the_copy_axis_alone[contract-shared_mean]
+50.81s call     tests/test_lineage.py::test_a_bias_copied_along_c_on_one_operand_leaves_a_clt_contract[b-cb]
+49.70s call     tests/test_lineage.py::test_a_bias_copied_along_c_on_one_operand_leaves_a_clt_contract[b-]
+49.66s call     tests/test_lineage.py::test_a_bias_copied_along_c_on_one_operand_leaves_a_clt_contract[cb-cb]
+49.29s call     tests/test_lineage.py::test_a_bias_copied_along_c_on_one_operand_leaves_a_clt_contract[0-0]
+=========== 1665 passed, 2 xfailed, 1 warning in 1582.79s (0:26:22) ============
+EXIT=0
+Thu Nov 26 14:42:19 UTC 2026
