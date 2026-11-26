@@ -8,6 +8,7 @@ erasure).
 """
 from __future__ import annotations
 
+from tensor_engine.objectives import CROSS_ENTROPY
 from dataclasses import replace
 from fractions import Fraction
 
@@ -347,7 +348,7 @@ def test_a_pool_without_a_bias_has_no_positional_bias_read():
     block = g.dim("block", compression=1)
     h = g.linear(g.input("x", feats, encoding="dense"), d, "W_in")
     g.loss(g.linear(g.pool(g.linear(h, d, "W_v"), g.linear(h, d, "W_z", zero_init=True), block, "pooled", bias=False),
-                    g.dim("classes"), "W_out"))
+                    g.dim("classes"), "W_out"), CROSS_ENTROPY)
     (op,) = [o for o in g.ops if o.kind == "pool"]
     assert op.param is None and [r.input_index for r in PRIMITIVES["pool"].regime_reads(op)] == [1]
     d = derive_for(g, ADAM)

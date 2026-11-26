@@ -39,6 +39,7 @@ import torch.nn.functional as F
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 from experiments._context import default_dtype
 from tensor_engine import ADAM, EngineOptimizer, Mono, derive_for, parameterize, trace
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.onset import invariant_params
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.route import route
@@ -85,7 +86,7 @@ def traced_rules(top: int = TOP, pinned: bool = False, training: TrainingScale |
     """The traced block, its Adam derivation and rules; ``pinned``: the router's effective init held at n^-1/2 and its
     norm's at 1, so the logits are Theta(1) at every width (a fixed-gap router)."""
     traced = trace(lambda width: MoE(width, top), example, (32, 64), {"x": "BTF"},
-                   scale_bases={"batch": BATCH, "tokens": BASE_TOKENS})
+                   scale_bases={"batch": BATCH, "tokens": BASE_TOKENS}, objective=CROSS_ENTROPY)
     init = {ROUTER: Mono.of(width=-0.5), "norm.weight": Mono()} if pinned else None
     derivation = derive_for(traced.graph, ADAM, init=init)
     return traced, derivation, parameterize(derivation, ADAM, training=training)

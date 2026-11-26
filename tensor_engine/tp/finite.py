@@ -2,8 +2,8 @@
 
 Records, per step, every tensor (block tensors per layer) and its loss gradient, with the same
 semantics as `LimitModel.train`: values[t] is the forward pass before update t+1, grads[t] its
-gradients. Loss: the mean loss over the batch and positions (`validate.mean_loss`). float32 (GraphModel's one-hot
-inputs).
+gradients. Loss: the declared objective over the batch and positions (`validate.mean_loss`). float32 (GraphModel's
+one-hot inputs).
 """
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ def finite_trace(graph, derivation, rules, optimizer, base: dict, ratios: dict, 
         if t == steps:
             break
         opt.zero_grad()
-        mean_loss(graph, logits, targets, targets.shape[0]).backward()
+        mean_loss(graph, logits, targets, targets.shape[0], model.shape.ratios).backward()
         grads.append({(name, i): x.grad.detach().clone() for name, xs in rec.items() for i, x in enumerate(xs)
                       if x.grad is not None})
         opt.step()

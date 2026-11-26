@@ -68,7 +68,7 @@ def test_muon_nesterov_filter_power_sums_match_executed_filter(mu, monkeypatch):
     filt = transform.momentum_filter(None)
     captured = []
 
-    def capture(value, *, eps):
+    def capture(value, *, eps, quantity):
         captured.append(value.detach().clone())
         return value
 

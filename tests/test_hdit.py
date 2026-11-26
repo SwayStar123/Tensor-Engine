@@ -5,6 +5,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Envelope, Mono, derive, parameterize, solve
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import Checked
 from tensor_engine.exponents import mono_max, mono_min
 from tensor_engine.errors import FrontendError
@@ -259,7 +260,7 @@ def test_hdit_rotary_executes_after_zero_projection_is_perturbed():
         return block
 
     traced = trace(build, lambda block: (torch.randn(2, 4, block.d_model),),
-                   (32, 64), {"x": "BTF"})
+                   (32, 64), {"x": "BTF"}, objective=CROSS_ENTROPY)
     assert any(op.kind == "scale" and op.attrs.get("base_factor") == -1 for op in traced.graph.ops)
 
 
@@ -278,4 +279,4 @@ def test_hdit_attention_remaining_slice_diagnostic_names_op():
     with pytest.raises(FrontendError,
                        match=r"slice getitem_5 changes the number of features \(96 -> 32\): not executed"):
         trace(build, lambda block: (torch.randn(2, 2, 2, block.d_model), torch.randn(2, block.d_model)),
-              (32, 64), {"x": "BHWF", "cond": "BF"})
+              (32, 64), {"x": "BHWF", "cond": "BF"}, objective=CROSS_ENTROPY)

@@ -8,6 +8,7 @@ makes a full-size step (`EXACT_CANCELLATION`). (c) Copies computed from copies s
 arithmetic; a shuffled reduction order, stochastic rounding or (on some CPU kernels) a tile remainder breaks them at ~u
 (`EXACT_COPIES`). Stochastic rounding to bf16 and nondeterministic reduction order are emulated on CPU.
 """
+from tensor_engine.objectives import CROSS_ENTROPY
 import numpy as np
 import pytest
 import torch
@@ -290,7 +291,7 @@ def test_a_stream_carries_a_known_value_only_while_every_block_writes_zero(writt
 def _zero_readout(prefix: str) -> Graph:
     g = Graph()
     hidden = g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), prefix + "first"), "relu")
-    g.loss(g.linear(hidden, g.dim("out"), prefix + "last", zero_init=True))
+    g.loss(g.linear(hidden, g.dim("out"), prefix + "last", zero_init=True), CROSS_ENTROPY)
     return g
 
 

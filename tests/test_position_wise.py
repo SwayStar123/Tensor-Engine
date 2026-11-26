@@ -5,6 +5,7 @@ import pytest
 import torch
 
 from tensor_engine import Graph, Mono
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.parameterization import Rule, Status
 from tensor_engine.primitives import of
@@ -86,7 +87,7 @@ def _pointwise():
     one, copies, cls = g.dim("one", base_size=1), g.dim("copies", base_size=2), g.dim("cls", base_size=3)
     g.loss(g.expand(g.feature_reduce(z, ff, one, "pooled", "mean", (2,), True), (copies, one), "expanded", new=(0,)))
     split = g.reshape(z, (h, hd), "split")
-    g.loss(g.concat([split, split], (h, g.dim("hd2", width=1)), "cat_features"))
+    g.loss(g.concat([split, split], (h, g.dim("hd2", width=1)), "cat_features"), CROSS_ENTROPY)
     g.loss(g.feature_softmax(g.linear(z, cls, "W_cls"), cls, "soft"))
     return g, {"d": 4, "ff": 6, "hd": 3, "hd2": 6}
 
@@ -107,15 +108,15 @@ def _stream_ops():
     out = g.residual(s, mlp, "res", scale=Mono.of(depth=-1))
     stack = g.depth_stack(x, "stack", depth=Mono.of(depth=1))
     block = g.linear(x, d, "W_block")
-    g.loss(g.depth_read(stack, "read", partial=block))
-    g.loss(g.depth_push(stack, block, "push"))
+    g.loss(g.depth_read(stack, "read", partial=block), CROSS_ENTROPY)
+    g.loss(g.depth_push(stack, block, "push"), CROSS_ENTROPY)
     hyper = g.stream(g.expand(g.linear(x, d, "embed_n"), (n, d), "copies", new=(0,)), "hyper", depth=Mono.of(depth=1))
     xh = g.norm(hyper, "xh", gain=False)
     mixing = g.sinkhorn(g.bias(g.linear(xh, (n, n), "W_mix"), "S_mix"), n, n, "mixing", eps=0.0)
     write = g.act(g.bias(g.linear(xh, (n,), "W_write"), "S_write"), "sigmoid", "write")
     branch = g.linear(g.norm(g.mix(write, hyper, n, "read_in"), "ln_in"), d, "W_branch")
-    g.loss(g.hyper_residual(hyper, mixing, write, branch, "res_hyper", scale=Mono.of(depth=-1)))
-    g.loss(out)
+    g.loss(g.hyper_residual(hyper, mixing, write, branch, "res_hyper", scale=Mono.of(depth=-1)), CROSS_ENTROPY)
+    g.loss(out, CROSS_ENTROPY)
     return g, {"d": 4, "ff": 6}
 
 
@@ -131,8 +132,8 @@ def test_route_and_mix_permute():
     members, hidden = g.dim("members", base_size=4), g.dim("hidden", width=1)
     x = _dense(g, "x", g.dim("in", width=1))
     scores, values = g.linear(x, members, "W_scores"), g.linear(x, (members, hidden), "W_values")
-    g.loss(g.route(scores, values, members, g.dim("top", base_size=2), "routed", scale=Mono()))
-    g.loss(g.mix(scores, values, members, "mixed"))
+    g.loss(g.route(scores, values, members, g.dim("top", base_size=2), "routed", scale=Mono()), CROSS_ENTROPY)
+    g.loss(g.mix(scores, values, members, "mixed"), CROSS_ENTROPY)
     assert _declared_true(g, {"in": 3, "hidden": 5}) == {"linear", "route", "mix"}
 
 
@@ -164,7 +165,8 @@ def test_norm_over_slots_does_not_permute():
     over = {"batch_norm": (0,), "position_norm": (1,)}
     for name, axes in over.items():
         extents = tuple(Count(Mono.of(batch=1), "batch") if layout[a] == "batch" else Count(g.seq) for a in axes)
-        g.loss(g.norm(x, name, gain=False, kind="l2", eps=0.0, over=Reduction.of(g, extents, "norm", (axes, 3))))
+        g.loss(g.norm(x, name, gain=False, kind="l2", eps=0.0, over=Reduction.of(g, extents, "norm", (axes, 3))),
+               CROSS_ENTROPY)
     _fires(g, {"d": 3}, set(over))
 
 
@@ -172,9 +174,9 @@ def test_positions_do_not_permute():
     g = Graph()
     d = g.dim("d", width=1)
     x = _dense(g, "x", d)
-    g.loss(g.concat([x, x], (d,), "cat_positions", along="positions"))
+    g.loss(g.concat([x, x], (d,), "cat_positions", along="positions"), CROSS_ENTROPY)
     two = g.dim("two", base_size=2)
-    g.loss(g.rope(_dense(g, "q", g.dim("pairs", width=1), two), "rotated", over=two))
+    g.loss(g.rope(_dense(g, "q", g.dim("pairs", width=1), two), "rotated", over=two), CROSS_ENTROPY)
     _fires(g, {"d": 4, "pairs": 3}, {"cat_positions", "rotated"})
 
 
@@ -186,8 +188,8 @@ def test_tables_read_by_position_permute_within_their_rows():
     x = _dense(g, "x", d)
     tables = {"scale_table": [[[1.0, 2.0, 3.0, 4.0], [1.0, 2.0, 3.0, 5.0]] * (POSITIONS // 2)],     # rows over d
               "offset_table": [[[1.0], [2.0]] * (POSITIONS // 2)]}
-    g.loss(g.scale(x, Mono(), "scale_table"))
-    g.loss(g.offset(x, "offset_table", table="positions"))
+    g.loss(g.scale(x, Mono(), "scale_table"), CROSS_ENTROPY)
+    g.loss(g.offset(x, "offset_table", table="positions"), CROSS_ENTROPY)
     for name, table in tables.items():
         op = g.tensors[name].producer
         op.attrs["table_value"] = table
@@ -203,7 +205,7 @@ def test_tables_read_by_position_permute_within_their_rows():
 
 def test_dropout_in_training_does_not_permute():
     g = Graph()
-    g.loss(g.dropout(_dense(g, "x", g.dim("d", width=1)), 0.5, "dropped"))
+    g.loss(g.dropout(_dense(g, "x", g.dim("d", width=1)), 0.5, "dropped"), CROSS_ENTROPY)
     _fires(g, {"d": 8}, {"dropped"}, training=True)
 
 

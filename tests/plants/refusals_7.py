@@ -14,7 +14,7 @@ from unittest import mock
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, SGD, Graph, Mono, derive, derive_for
+from tensor_engine import ADAM, SGD, Graph, Mono, derive_for
 from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT, DataLaw
 from tensor_engine import _parametric_affine as PA, crossover, fx_rewrites, grades, param_geometry as PG, rulelang
 from tensor_engine import validate as V
@@ -34,6 +34,7 @@ from tensor_engine.formats import E4M3
 from tensor_engine.frontend import _symbolic_trace, trace
 from tensor_engine.intervals import I
 from tensor_engine.model_zoo import models as M
+from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective
 from tensor_engine.parameterization import parameterize
 from tensor_engine.rulelang import X
 from tensor_engine.score_clip import clip_plan
@@ -46,13 +47,12 @@ from tensor_engine.tp.series import Series
 from tensor_engine.validate import UPPER, Check, Deviation, GradientPass, Use, UserModule, _ModuleRecorder
 from tests.first_step_mhc_cases import BASE as MHC_BASE, _predict as mhc_predict
 from tests.plants import Plant, guards
-from tests.plants.refusals_6 import mlp_derivation, routed_derivation
+from tests.plants.refusals_6 import mlp_derivation
 from tests.plants.validate import AT
-from tests.test_bounds_rank import FEEDS, _fed, _measured
+from tests.test_bounds_rank import AUTO_MUON, FEEDS, _fed, _measured
 from tests.test_crossovers import _coverage as coverage_crossover
 from tests.test_frontend_moe import TOKENS as MOE_TOKENS, _Selection as Selection, _trace as moe_trace
 from tests.test_kappa_radial import model as radial_model
-from tests.test_module_conformance import EXAMPLE, ShiftedActivation
 from tests.test_tp_kappa import _estimate as estimate
 from tests.test_update_norms import _concatenated_score as concatenated_score
 from tests.tp_kappa_helpers import CONSTANT_BASE, MLP_BASE as KAPPA_BASE, PROBE as KAPPA_PROBE, \
@@ -90,8 +90,8 @@ class _Residual(nn.Module):
 
 
 class _Blocks(nn.Module):
-    """Two blocks of a stack: residual (``kind`` "residual") or plain maps ("plain"); returning a pair of different
-    (batch, positions) ("pair") or a non-tensor ("int")."""
+    """Two blocks of a stack: residual (``kind`` "residual") or plain maps ("plain"); returning a non-tensor too
+    ("int")."""
 
     def __init__(self, kind: str):
         super().__init__()
@@ -103,7 +103,7 @@ class _Blocks(nn.Module):
     def forward(self, x):
         for block in self.blocks:
             x = block(x)
-        return {"pair": (x, x.transpose(0, 1)), "int": (x, 3)}.get(self.kind, x)
+        return (x, 3) if self.kind == "int" else x
 
 
 STACKS = {"blocks": frozenset()}
@@ -116,11 +116,6 @@ def _recorder(kind: str = "residual") -> _ModuleRecorder:
                                SimpleNamespace(stack_outside=STACKS, stream_carried={}))
     recorder.run(BATCH_X)
     return recorder
-
-
-def _rows(kind: str, roles=ROLES):
-    recorder = _recorder(kind)
-    return recorder.rows({recorder.positions[name]: roles for name in recorder.returned if roles is not None})
 
 
 def _at(recorder, node: str):
@@ -174,6 +169,27 @@ def _tiny_measure(**kwargs):
     return V.measure(M.mlp(), ADAM, "width", (1,), MLP_BASE, {}, batch=1, seq=1, seeds=1, **kwargs)
 
 
+def _routed_measure():
+    """`measure` of a MoE block whose routed expert's rules read its count (auto-rank Muon): no one step shows it."""
+    from tensor_engine.primitives.route import moe_block
+    g = moe_block()
+    base = {name: dim.base_size or 16 for name, dim in g.dims.items()}
+    d = derive_for(V.at_measurement(g, base, {}, batch=2, seq=8), AUTO_MUON)
+    return V.measure(d.graph, AUTO_MUON, "width", (1, 2), base, {}, batch=2, seq=8, seeds=1, derivation=d)
+
+
+def _unfed(missed: bool):
+    """`measure` of a block whose first layer's tanh reads the untracked stream start (no gradient there); with
+    ``missed``, `unfed_first_layer` missing it, so its gradient is read at every layer."""
+    g = Graph()
+    n = g.dim("n", width=1, base_size=16)
+    h = g.stream(g.input("x", n, encoding="dense"), "stream", depth=Mono.of(depth=1))
+    h = g.residual(h, g.linear(g.act(h, "tanh", "a"), n, "B"), "res")
+    g.loss(g.linear(h, g.dim("out", base_size=8), "head"), CROSS_ENTROPY)
+    with mock.patch.object(V, "unfed_first_layer", lambda graph: frozenset()) if missed else contextlib.nullcontext():
+        return V.measure(g, ADAM, "width", (1, 2), {"n": 16, "out": 8}, {"stream": 2}, batch=1, seq=2, seeds=1)
+
+
 def _distinct(start: bool, recorded: int):
     """`_distinct_inputs` of W's input in the looped block of `test_bounds_rank._fed` (``start``: the stream, else the
     graph input c), ``recorded`` values recorded for its four executions, none for the block's output."""
@@ -209,32 +225,6 @@ def _first_step(zero: bool):
         return V.measure_first_step(M.mlp(), ADAM, MLP_BASE, {}, batch=2, seq=2, groups={"all": ["W_out"]})
 
 
-@cache
-def _shifted():
-    traced = trace(ShiftedActivation, EXAMPLE, (16, 32), {"x": "BF"})
-    return traced, derive(traced.graph)
-
-
-def _module_measured(fault: str | None):
-    """`_module_measure` of `ShiftedActivation` at two widths; ``fault`` "unstepped": its derivation declares the
-    stepped ``up`` unstepped; "recording": the after-step recording holds one value more; "null": the derivation calls
-    a block of ``up`` null, which no stack holds."""
-    traced, d = _shifted()
-    rules = parameterize(d, ADAM)
-    real = V._recorded_values
-
-    def grown(recorder, name, position, role=None):
-        xs = real(recorder, name, position, role)
-        return xs if xs[0].requires_grad else [*xs, xs[0]]
-    patches = {"recording": ("_recorded_values", grown),
-               "null": ("null_blocks", lambda graph, zero: {("param", "up.weight"): (True,)})}
-    with mock.patch.object(V, *patches[fault]) if fault in patches else contextlib.nullcontext():
-        return V._module_measure(ShiftedActivation, EXAMPLE, traced,
-                                 replace(d, unstepped={"up.weight": ()}) if fault == "unstepped" else d, rules, ADAM,
-                                 "width", (1, 2), base_lr=1e-3, base_eps=1e-8, base_betas=(0.9, 0.99), seeds=1,
-                                 steps=1, device="cpu", stack_sizes={})
-
-
 VALIDATE = {
     "tensor_engine.validate:Check._require_calibrated": Plant(replace(AT, uncalibrated="no null")._require_calibrated,
                                                              AT._require_calibrated, raises=ValueError),
@@ -251,7 +241,6 @@ VALIDATE = {
                                                               lambda: _contribution(torch.ones(2)), raises=ValueError),
     "tensor_engine.validate:UserModule._nodes": Plant(lambda: _nodes_of("output", ROLES), lambda: _nodes_of("x", ROLES),
                                                       raises=ValueError),
-    "tensor_engine.validate:_ModuleRecorder.rows": guards(_rows, ("residual",), [("residual", None), ("pair",)], U),
     "tensor_engine.validate:_ModuleRecorder.run_node": Plant(lambda: _recorder("int"), _recorder, raises=U),
     "tensor_engine.validate:_ModuleRecorder.stream_nodes": Plant(lambda: _recorder("plain").stream_nodes("blocks"),
                                                                  lambda: _recorder().stream_nodes("blocks"), raises=U),
@@ -259,32 +248,19 @@ VALIDATE = {
         lambda: V._classes(SimpleNamespace(loss_inputs=(_tensor(2),)), None),
         lambda: V._classes(M.mlp(), Shape(MLP_BASE, {}, {})), raises=U),
     "tensor_engine.validate:_distinct_inputs": guards(_distinct, (True, 4), [(True, 1), (False, 2)], U),
-    "tensor_engine.validate:_expected_objective": guards(
-        lambda dims, classes: V._expected_objective(_tensor(dims), torch.ones(2, 3, classes), torch.ones(3) / 3, 2),
-        (1, 5), [(2, 5), (1, 2)], (U, ValueError)),
     "tensor_engine.validate:_finite_reading": guards(V._finite_reading, (1.0, "q"), [(math.nan, "q")], U),
-    "tensor_engine.validate:_mean": guards(
-        lambda seq: V._mean(SimpleNamespace(loss_inputs=(_tensor(1),) * 2),
-                            [torch.ones(2, 3, 4), torch.ones(2, seq, 4)],
-                            2, lambda t, y: y.sum()), (3,), [(5,)], U),
-    "tensor_engine.validate:_module_measure": guards(_module_measured, (None,), {
-        ("unstepped",): ValueError, ("recording",): ValueError, ("null",): U}),
-    "tensor_engine.validate:_objective": guards(
-        lambda dims, targets: V._objective(_tensor(dims), torch.ones(2, 3, 5), targets, 2), (1, None),
-        [(2, None), (1, torch.zeros(2, dtype=torch.long))], (U, ValueError)),
     "tensor_engine.validate:_recorded_nodes": guards(lambda at: V._recorded_nodes(_recorder(), "t", at),
                                                      (("outside", 0),), [(("outside", 99),)], U),
     "tensor_engine.validate:_recorded_values": guards(_values, ("x",), [("x", "role"), ("output",)], U),
     "tensor_engine.validate:_structural_position": guards(
         lambda name, positions: V._structural_position(TRACED, positions, name), ("t", {"x": ("outside", 0)}),
         [("u", {}), ("t", {})], U),
-    "tensor_engine.validate:counted_uses": Plant(
-        lambda: V.counted_uses(routed_derivation(), ADAM, set(routed_derivation().params)),
-        lambda: V.counted_uses(mlp_derivation(), ADAM, {}), raises=U),
     "tensor_engine.validate:draw_inputs": guards(_drawn, (), [([2, 3],)], U),
     "tensor_engine.validate:measure": guards(lambda kw: _tiny_measure(**kw), ({},), [
         ({"step": 0},), ({"edit_rules": list},), ({"edit_rules": lambda rules: {}},)]) + (
-        Plant(lambda: _measured(_fed(FEEDS["untied ones gain"][0]), 4, 8), _tiny_measure, raises=U),),
+        Plant(lambda: _measured(_fed(FEEDS["untied ones gain"][0]), 4, 8), _tiny_measure, raises=U),
+        Plant(_routed_measure, _tiny_measure, raises=U),
+        Plant(lambda: _unfed(True), lambda: _unfed(False), raises=U)),
     "tensor_engine.validate:measure_first_step": guards(_first_step, (False,), [(True,)], U),
     "tensor_engine.validate:measure_noise": guards(_noise, ("mean",), [("first",)]),
     "tensor_engine.validate:measure_spectra.<locals>.eigenvalues": guards(_spectra, (False,), [(True,)], U),
@@ -293,11 +269,11 @@ VALIDATE = {
 
 
 # ----- tp.kappa -------------------------------------------------------------------------------------------------------
-def _sphere_mlp(tail: str = "sphere") -> Graph:
+def _sphere_mlp(tail: str = "sphere", objective: Objective = CROSS_ENTROPY) -> Graph:
     """`tp_kappa_helpers.mlp` with its readout input on a sphere ("sphere"), a tanh ("tanh"), a pooled tanh ("pooled"),
     a zero-initialised readout ("zero"),
     a norm of a zero-initialised map ("vanishing"); or readouts that are not the limit's: two loss inputs ("two"), an
-    activation ("act"), growing classes ("growing"), two class dims ("classes")."""
+    activation ("act"), growing classes ("growing"), two class dims ("classes"); each loss under ``objective``."""
     if tail in ("sphere", "tanh"):
         return kappa_mlp(sphere=tail == "sphere")
     if tail == "zero":
@@ -307,18 +283,18 @@ def _sphere_mlp(tail: str = "sphere") -> Graph:
     h = g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), "tanh")
     match tail:
         case "pooled":
-            g.loss(g.linear(g.position_reduce(h, "pooled"), out, "W_out"))
+            g.loss(g.linear(g.position_reduce(h, "pooled"), out, "W_out"), objective)
         case "vanishing":
-            g.loss(g.linear(g.norm(g.linear(h, n, "Z", zero_init=True), "nz"), out, "W_out"))
+            g.loss(g.linear(g.norm(g.linear(h, n, "Z", zero_init=True), "nz"), out, "W_out"), objective)
         case "two":
-            g.loss(g.linear(h, out, "W_out"))
-            g.loss(g.linear(h, out, "W_aux"))
+            g.loss(g.linear(h, out, "W_out"), objective)
+            g.loss(g.linear(h, out, "W_aux"), objective)
         case "act":
-            g.loss(g.act(g.linear(h, out, "W_out"), "tanh"))
+            g.loss(g.act(g.linear(h, out, "W_out"), "tanh"), objective)
         case "growing":
-            g.loss(g.linear(h, g.dim("wide", width=1), "W_out"))
+            g.loss(g.linear(h, g.dim("wide", width=1), "W_out"), objective)
         case "classes":
-            g.loss(g.linear(h, (out, g.dim("out2")), "W_out"))
+            g.loss(g.linear(h, (out, g.dim("out2")), "W_out"), objective)
     return g
 
 
@@ -428,8 +404,9 @@ KAPPA = {
     "tensor_engine.tp.kappa:_quadratic": guards(kappa._quadratic, (torch.ones(3, 4),), [(-torch.ones(3, 4),)],
                                                 LimitRefusal),
     "tensor_engine.tp.kappa:_radial": guards(_radial, ("W_out",), [("W_h",)], LimitRefusal),
-    "tensor_engine.tp.kappa:_readout": guards(lambda tail: kappa._readout(_sphere_mlp(tail)), ("sphere",),
-                                              [("two",), ("act",), ("growing",), ("classes",)], LimitRefusal),
+    "tensor_engine.tp.kappa:_readout": guards(
+        lambda tail, objective=CROSS_ENTROPY: kappa._readout(_sphere_mlp(tail, objective)), ("sphere",),
+        [("two",), ("pooled", MSE), ("act",), ("growing",), ("classes",)], LimitRefusal),
     "tensor_engine.tp.kappa:_replica": (
         Plant(lambda: kappa._replica(_fake_line(1.0, 0.5), 0.1, False), lambda: _kappa_run("W_out"),
               raises=LimitRefusal),
@@ -619,7 +596,7 @@ def _mixed(width: int = 1, targets: bool = True, keys=None, copies: bool = True)
     weights = g.act(g.linear(tokens, (n, n) if targets else (n,), "W_res"), "sigmoid", name="B")
     values = (g.expand(g.linear(tokens, d, "embed"), (n, d), "copies", new=(0,)) if copies else
               g.linear(tokens, (n, d), "V"))
-    g.loss(g.linear(g.mix(weights, values, n, "mixed", keys=keys), vocab, "head"))
+    g.loss(g.linear(g.mix(weights, values, n, "mixed", keys=keys), vocab, "head"), CROSS_ENTROPY)
     derivation = derive_for(g, ADAM, init_independent_of=("depth",))
     model = GraphModel(g, derivation, parameterize(derivation, ADAM), Shape(MHC_BASE, V._ratios_of({"width": 1}), {}))
     return step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)

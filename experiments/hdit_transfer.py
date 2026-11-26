@@ -299,16 +299,15 @@ def derive_engine(p: Protocol) -> Derived:
 
 
 def refusals(p: Protocol, setup: Setup) -> Refused:
-    """The engine's refusal (a `DerivationError` from `engine_groups`, on a meta-device build) at each condition of the
-    protocol's sweeps; a condition that moves an axis the engine did not trace is left to `engine_groups`' own error."""
+    """The engine's refusal (a `DerivationError` from `engine_groups`, on a CPU build: setup runs its forward) at each
+    condition of the protocol's sweeps; a condition that moves an axis the engine did not trace is left to
+    `engine_groups`' own error."""
     refused = {}
     for cond in dict.fromkeys(c for sweep in p.sweeps for c in conditions(p, sweep)):
         if untraced(p, setup.traced, cond):
             continue
-        with torch.device("meta"):
-            net = build_hdit(*cond)
         try:
-            engine_groups(replace(p, device="meta"), setup, net, cond, 1.0)
+            engine_groups(replace(p, device="cpu"), setup, build_hdit(*cond), cond, 1.0)
         except DerivationError as error:
             refused[cond] = f"{type(error).__name__}: {error}"
     if p.proxy in refused:
@@ -365,18 +364,24 @@ def untraced(p: Protocol, traced, cond: tuple) -> list[str]:
 
 
 def engine_groups(p: Protocol, setup: Setup, net: nn.Module, cond: tuple, lr: float) -> list[dict]:
-    """The rules' init and multipliers (on the CPU), then `net` moved to `p.device` and its AdamW groups at `cond`;
-    1-D tensors do not decay (the matched policy)."""
+    """The rules' init, multipliers and AdamW groups at `cond` (on the CPU, where setup checks the forward), then
+    `net` moved to `p.device`; 1-D tensors do not decay (the matched policy)."""
     traced, factors, rules = setup
     scale = {axis: v for axis, v in zip(AXES, cond) if axis in traced.bases}
     if moved := untraced(p, traced, cond):
         raise ValueError(f"the engine did not trace {moved}, which differ from the proxy in {cond}")
     traced.init_(net, rules, scale)
     traced.apply_multipliers(net, rules, scale, factors=factors)
-    net.to(p.device)
     proxy = {axis: v for axis, v in zip(AXES, p.proxy) if axis in traced.bases}     # where the base lr is tuned
     groups = traced.param_groups(net, rules, scale, lr, base_eps=EPS, base_weight_decay=WEIGHT_DECAY, base_betas=BETAS,
                                  reference=proxy)
+    names = {id(parameter): name for name, parameter in net.named_parameters()}
+    for group in groups:
+        group["params"] = [names[id(parameter)] for parameter in group["params"]]
+    net.to(p.device)        # a move to another kind of device makes new parameters: the groups take them by name
+    moved = dict(net.named_parameters())
+    for group in groups:
+        group["params"] = [moved[name] for name in group["params"]]
     for group in groups:
         if group["params"][0].ndim < 2:
             group["weight_decay"] = 0.0
@@ -426,7 +431,7 @@ def mup_groups(net: nn.Module, roles: dict, lr: float) -> list[dict]:
 
 def make_arm(p: Protocol, arm: str, cond: tuple, log2_lr: float, seed: int, setup: Setup | None):
     """Seeded network (on `p.device`) and AdamW of one arm; the seed controls the init, drawn on the CPU, and nothing
-    else. The groups are built after the move, so they hold the device parameters."""
+    else. The groups hold the moved parameters."""
     lr = 2.0 ** log2_lr
     torch.manual_seed(seed)
     net = build_hdit(*cond)

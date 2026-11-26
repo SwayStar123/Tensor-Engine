@@ -1,0 +1,65 @@
+"""Plants of the declared objectives (`tensor_engine.objectives`) and their readers: the law, reductions and targets a
+coefficient reads, refused where undeclared."""
+from __future__ import annotations
+
+from tensor_engine import ADAM, derive_for
+from tensor_engine.assumptions import DataLaw
+from tensor_engine.errors import DerivationError
+from tensor_engine.exponents import Mono
+from tensor_engine.graph import Graph
+from tensor_engine.objectives import CROSS_ENTROPY, Objective, _count, at_shape, batch_scale, law
+from tensor_engine.sde import _objective_batch
+from tests.plants import Plant, guards
+
+
+def _head(objective: Objective, second: Objective | None = None) -> Graph:
+    """x -> W_in -> W_out to fixed classes, the loss under ``objective`` (and a second head under ``second``)."""
+    g = Graph()
+    d, classes = g.dim("d", width=1), g.dim("classes")
+    h = g.linear(g.input("x", d, encoding="dense"), d, "W_in")
+    g.loss(g.linear(h, classes, "W_out"), objective)
+    if second is not None:
+        g.loss(g.linear(h, classes, "W_aux"), second)
+    return g
+
+
+def _read(reader, objective: Objective, *args):
+    g = _head(objective)
+    return reader(g, g.loss_inputs[0], *args)
+
+
+def _shifted(both: bool):
+    """Pairwise scores under a key bias their cross-entropy ignores (dropped from the derived graph); ``both``: the
+    scores a loss boundary too, which the dropped bias would make two."""
+    g = Graph()
+    copies, features, channel = g.dim("copies", width=1), g.dim("features"), g.dim("channel")
+    vectors = g.input("vectors", (copies, features, channel), encoding="dense")
+    scores = g.contract(vectors, vectors, over=channel, name="scores")
+    g.loss(g.bias(scores, "score_shift", dims=(features,), param_name="shift"), CROSS_ENTROPY)
+    if both:
+        g.loss(scores, CROSS_ENTROPY)
+    return derive_for(g, ADAM)
+
+
+UNDECLARED = Objective()
+WIDE = Mono.of(width=1)
+
+PLANTS = {
+    "tensor_engine.objectives:Objective.__post_init__": guards(
+        Objective, ("mse", "mean", "mean", "mean"), [("planted",), (None, "planted")]),
+    "tensor_engine.objectives:law": guards(lambda o: _read(law, o), (CROSS_ENTROPY,), [(UNDECLARED,)]),
+    "tensor_engine.objectives:_count": guards(
+        lambda reduction, count: _count(reduction, count, _head(UNDECLARED).loss_inputs[0], "feature entries"),
+        ("sum", WIDE), [("sum", None), (None, WIDE)]),
+    "tensor_engine.objectives:at_shape": guards(lambda o: _read(at_shape, o, 4, 8, 2), (CROSS_ENTROPY,),
+                                                [(Objective("cross_entropy", "sum", "mean"),)]),
+    "tensor_engine.objectives:batch_scale": guards(lambda o: _read(batch_scale, o, 4), (CROSS_ENTROPY,),
+                                                   [(Objective("cross_entropy", "sum", "mean"),)]),
+    "tensor_engine.sde:_objective_batch": guards(
+        lambda *objectives: _objective_batch(_head(*objectives)), (CROSS_ENTROPY, CROSS_ENTROPY),
+        [(UNDECLARED,), (CROSS_ENTROPY, Objective("cross_entropy", "sum", "mean", "sum"))], DerivationError),
+    "tensor_engine.assumptions:DataLaw.mse_targets": Plant(lambda: DataLaw().mse_targets(),
+                                                          lambda: DataLaw(gaussian_target_rms=1.0).mse_targets(),
+                                                          raises=ValueError),
+    "tensor_engine.solve:_bypass": guards(_shifted, (False,), [(True,)], DerivationError),
+}
