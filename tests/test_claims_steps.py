@@ -23,6 +23,7 @@ from tensor_engine.claims import (ALIGNED_UPDATE_ACTION, LINEAR_BACKWARD_RANDOM,
                                   SIGN_RANK_ONE_ACTION, SIGN_UPDATE_COHERENCE, TRANSPOSE_REUSE_ACTION)
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.model_zoo.models import transformer
+from tests import bands
 from tests.patching import patch_claim
 
 F = Fraction
@@ -82,38 +83,43 @@ def test_transpose_reuse_moments_monte_carlo():
     z = torch.einsum("bpm,bm->bp", W, dx) * k                    # linear k W dx
     dy2 = (dy * dy).sum()
     mean_claim = k ** 2 * m * s ** 2 * dy
-    se = z.std(0) / math.sqrt(draws)
-    assert ((z.mean(0) - mean_claim).abs() < 5 * se).all()
+    tests = p + 1 + m + 1                                        # the banded asserts below
+    band = torch.tensor([bands.mean(z[:, i].numpy(), tests) for i in range(p)], dtype=DT)
+    assert ((z.mean(0) - mean_claim).abs() < band).all()
     second = (z * z).sum(1)
     second_claim = k ** 4 * m * ((m + p - 2) * s ** 4 + 3 * s ** 4) * dy2
-    assert abs(second.mean() - second_claim) < 5 * second.std() / math.sqrt(draws)
-    assert abs((dx * dx).mean(0) - k ** 2 * s ** 2 * dy2).max() < 0.02 * k ** 2 * s ** 2 * dy2
+    assert abs(second.mean() - second_claim) < bands.mean(second.numpy(), tests)
+    dx_claim = k ** 2 * s ** 2 * dy2                             # each dx coordinate is Gaussian
+    assert abs((dx * dx).mean(0) - dx_claim).max() < dx_claim * bands.second_moment_rel(draws, 3, tests)
     X = torch.randn(draws, m, generator=g, dtype=DT) * (k * s * dy2.sqrt())   # independent, same second moments
     zi = torch.einsum("bpm,bm->bp", W, X) * k
     indep = (zi * zi).sum(1)
-    assert abs(indep.mean() - k ** 4 * s ** 4 * m * p * dy2) < 5 * indep.std() / math.sqrt(draws)
+    assert abs(indep.mean() - k ** 4 * s ** 4 * m * p * dy2) < bands.mean(indep.numpy(), tests)
 
 
 def test_transpose_reuse_scaling_in_fan_in():
     """|W W^T dy| grows like m^2 / p + m in mean square (coherent: linear in m s^2 per coordinate), the CLT
     reading of an independent input only like m (`linear_init_forward`). Fixed p, s = 1, m = 64 .. 4096."""
     g = torch.Generator().manual_seed(1)
-    p, reps = 16, 8
+    p, reps = 16, 64
     dy = torch.randn(p, generator=g, dtype=DT)
     dy2 = (dy * dy).sum()
-    ratios = []
-    for m in [64, 256, 1024, 4096]:
+    ratios, bands_rel = [], []
+    sizes = [64, 256, 1024, 4096]
+    for m in sizes:
         W = torch.randn(reps, p, m, generator=g, dtype=DT)
         z = torch.einsum("bpm,bqm,q->bp", W, W, dy)
         ms = (z * z).sum(1).mean()
         exact = m * (m + p + 1) * dy2                           # the claim with mu4 = 3 (Gaussian), k = s = 1
-        assert abs(ms / exact - 1) < 0.15
+        # the independent draws are the reps; the ratio below is the same statistic, so it shares the band
+        bands_rel.append(bands.mean_rel((z * z).sum(1).numpy(), exact, tests=len(sizes)))
+        assert abs(ms / exact - 1) < bands_rel[-1]
         # the mean part: E z = m dy (coherent), relative error of the sample mean shrinks like sqrt(p / m)
         assert ((z.mean(0) / m - dy).norm() / dy.norm()) < 2 * math.sqrt(p / m) + 0.05
         ratios.append(ms / (m * p * dy2))                       # actual / CLT prediction for an independent input
     # the excess over the CLT prediction grows linearly in m (ratio ~ (m + p + 1) / p)
-    for r, m in zip(ratios, [64, 256, 1024, 4096]):
-        assert abs(r / ((m + p + 1) / p) - 1) < 0.15
+    for r, m, band in zip(ratios, sizes, bands_rel):
+        assert abs(r / ((m + p + 1) / p) - 1) < band
 
 
 # ----- (a) sgd_step_correlation: after one step W2 and layer 1's output are correlated ------------------
@@ -331,8 +337,8 @@ def test_transpose_reuse_mixed_monte_carlo():
     in_claim = k ** 2 * s ** 2 * m * v2 + e2
     out_claim = k ** 4 * m * ((m + p - 2) * s ** 4 + 3 * s ** 4) * v2 + k ** 2 * s ** 2 * p * e2
     din, dout = (dx * dx).sum(1), (z * z).sum(1)
-    assert abs(din.mean() - in_claim) < 5 * din.std() / math.sqrt(draws)
-    assert abs(dout.mean() - out_claim) < 5 * dout.std() / math.sqrt(draws)
+    assert abs(din.mean() - in_claim) < bands.mean(din.numpy(), tests=2)
+    assert abs(dout.mean() - out_claim) < bands.mean(dout.numpy(), tests=2)
 
 
 @pytest.mark.parametrize("rho", [1.0, 0.5, 0.0])
@@ -374,7 +380,7 @@ def test_transpose_reuse_upper_any_dependence():
     W = torch.randn(draws, p, m, generator=g, dtype=DT) * s
     frob2 = (torch.einsum("bij,bik->bjk", W, W) ** 2).sum((1, 2))
     claim = m * p * ((m + p - 2) * s ** 4 + 3 * s ** 4)
-    assert abs(frob2.mean() - claim) < 5 * frob2.std() / math.sqrt(draws)
+    assert abs(frob2.mean() - claim) < bands.mean(frob2.numpy())
     top = torch.linalg.svd(W).Vh[:, 0]                                      # (draws, m), unit norm, depends on W
     dy = torch.tensor([1.0, -0.5], dtype=DT)
     for dx in [top, torch.einsum("bpm,p->bm", W, dy) * k]:

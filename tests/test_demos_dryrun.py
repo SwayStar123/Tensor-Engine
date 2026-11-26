@@ -28,6 +28,7 @@ from tensor_engine.effective_positions import declared
 from tensor_engine.exponents import ONE
 from tensor_engine.rules_data import COEFFICIENTS
 from tensor_engine.sde import Exposure, Undetermined
+from tests import bands
 from tests.known_misses import listed
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -352,7 +353,9 @@ def test_width_verdicts_pass_a_fixed_optimum_and_leave_a_diverged_grid_undetermi
     rows = _curves("dense", "engine", _fixed(-9.0))
     rows += [{**row, plan.LOSS: math.inf} for row in _curves("dense", "sp", _fixed(-9.0))]
     found = _verdicts(predicting, rows, "falls")
-    assert found["dense", "engine"][:2] == ("none", "PASS") and abs(found["dense", "engine"][2]) < 1e-3
+    assert found["dense", "engine"][:2] == ("none", "PASS")
+    low, high = found["dense", "engine"][3]
+    assert low <= 0 <= high         # the fixed optimum's true drift is 0: inside the gate's own interval
     assert found["dense", "sp"][:2] == ("falls", "undetermined")
     assert plan.compared(rows, "dense", "engine") == plan.compared(rows, "dense", "sp") == FIRST
 
@@ -1191,8 +1194,8 @@ def test_arm_d_tolerance_passes_inside_tau_and_blocks_outside_naming_the_replica
 
 def test_arm_d_power_is_the_paired_t_tests_rejection_rate():
     """`arm_d.power` against the stated model drawn: per seed d0 − b ~ N(−κ max m²/2, 2σ²) (Σ_C k_h ≤ κ, all on the
-    farthest moved group), σ = r κ h², the one-sided t test at `verdicts.LEVEL` with seeds − 1 df; within 4 Monte Carlo
-    SEs."""
+    farthest moved group), σ = r κ h², the one-sided t test at `verdicts.LEVEL` with seeds − 1 df; within the
+    binomial band."""
     pair, seeds, r, draws = _export(scale=2.0), 3, 5.0, 20000
     expected = arm_d.power(pair, seeds, r=r)
     assert 0.2 < expected < 0.8
@@ -1201,7 +1204,7 @@ def test_arm_d_power_is_the_paired_t_tests_rejection_rate():
     d = np.random.default_rng(5).normal(-gain, math.sqrt(2) * sigma, size=(draws, seeds))
     t = d.mean(axis=1) / (d.std(axis=1, ddof=1) / math.sqrt(seeds))
     rate = float(np.mean(t < -stats.t.isf(verdicts.LEVEL, seeds - 1)))
-    assert abs(rate - expected) <= 4 * math.sqrt(expected * (1 - expected) / draws), (rate, expected)
+    assert abs(rate - expected) <= bands.proportion(draws, expected), (rate, expected)
 
 
 def test_arm_d_blockers_name_a_refusal_a_vacuous_pair_and_let_a_detectable_one_fire():

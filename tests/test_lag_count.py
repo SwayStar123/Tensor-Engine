@@ -25,6 +25,7 @@ import torch
 from tensor_engine.calculus import Kronecker, Orthogonal, Rotated, lag_bounds, lag_count
 from tensor_engine.linear_filter import Filter
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial
+from tests import bands
 
 D = torch.float64
 SEEDS = 4
@@ -99,8 +100,8 @@ def test_the_executed_lift_is_the_derived_lag_count(name, uses):
     runs = [_measured(transform, uses, steps, seed, eps) for seed in range(SEEDS)]
     for t in steps:
         values = np.array([run[t] for run in runs])
-        tolerance = 10 * np.max(np.abs(values / values.mean() - 1)) + _damping_bias(transform, eps, t)
         derived = _lift(transform, t, uses)
+        tolerance = bands.mean_rel(values, derived, tests=len(steps)) + _damping_bias(transform, eps, t)
         assert abs(values.mean() / derived - 1) <= tolerance, (t, values.mean(), derived, tolerance)
         if t > 1:
             assert abs(values.mean() / 1.0 - 1) > 100 * tolerance, (t, values.mean())    # the mutant: no lift

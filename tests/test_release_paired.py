@@ -16,6 +16,7 @@ from experiments import verdicts
 from experiments.looks import look_level
 from experiments.release import coord
 from tensor_engine.validate import Check
+from tests import bands
 
 DRAWS = 3000
 INF = math.inf
@@ -576,12 +577,12 @@ def test_a_hidden_high_endpoint_leaves_the_local_argmin_and_no_test_reading_it_c
 def test_sign_tests_hold_their_level_at_the_binomial_edge(n):
     """Quadratic means, noise a per-seed tilt only: each seed's slope at the argmin m* is its tilt, so the slope sign test
     cuts m* (and every m past it) exactly when at least `sign_count`(n, level / 2) tilts are positive. The sign reach
-    falls short of m* at that binomial rate b_n(k) (0.0106 at 16 seeds, 0.0245 at 17), within four Monte Carlo se on
+    falls short of m* at that binomial rate b_n(k) (0.0106 at 16 seeds, 0.0245 at 17), within the Monte Carlo band on
     both sides: a count off by one (b_16(12) = 0.038) fails it."""
     rng = np.random.default_rng(n)
     x, optimum, draws = np.asarray(GRID), -7.83, 2000
     edge = float(verdicts.sign_tail(n, verdicts.sign_count(n, Fraction(1, 40))))
-    band = 4 * math.sqrt(edge * (1 - edge) / draws)
+    band = bands.proportion(draws, edge, tests=2)
     for sign in (1, -1):
         misses = np.mean([sign * (verdicts.argmin_reach(GRID, 1 + (x - optimum) ** 2 + rng.standard_normal((n, 1))
                                                         * (x - optimum), sign, 0, 0, Fraction(1, 20)) - optimum) < 0
@@ -605,7 +606,7 @@ def test_sign_tests_hold_their_edge_when_missingness_depends_on_the_signs():
         table[tilt[:, 0] < 0, 4] = math.inf
         shipped += verdicts.argmin_reach(GRID, table, 1, 0, 0, Fraction(1, 20)) < optimum
         dropped += verdicts.argmin_reach(GRID, table[tilt[:, 0] > 0], 1, 0, 0, Fraction(1, 20)) < optimum
-    assert abs(shipped / draws - edge) <= 4 * math.sqrt(edge * (1 - edge) / draws)
+    assert abs(shipped / draws - edge) <= bands.proportion(draws, edge)
     assert dropped / draws > 0.5
 
 
@@ -730,7 +731,7 @@ def test_joint_reach_never_falls_short_of_a_kept_scan_point():
 def test_joint_reach_cuts_the_argmin_at_its_level():
     """Quadratics at two widths, noise per-seed tilts correlated 0.8 across widths, 8 seeds: T_s(m*) = Σ w_k tilt_{s,k},
     and moving m into Σ w_k m_k ≥ θ only raises T's mean, so the bound falls below θ = Σ w_k m*_k exactly when the
-    joint t rejects at m*: at its level, within four Monte Carlo se (a level off by 2× fails), and not by never firing."""
+    joint t rejects at m*: at its level, within the Monte Carlo band (a level off by 2× fails), and not by never firing."""
     rng = np.random.default_rng(18)
     x, optima, weights, level, draws = np.asarray(GRID), np.array([-8.2, -7.9]), np.array([-0.5, 0.5]), 0.05, 2000
     tilt = rng.multivariate_normal(np.zeros(2), [[1, 0.8], [0.8, 1]], (draws, 8))
@@ -739,7 +740,7 @@ def test_joint_reach_cuts_the_argmin_at_its_level():
     misses = np.mean([verdicts.joint_reach([(GRID, 1 + (x - m) ** 2 + tilt[i, :, k, None] * (x - m))
                                             for k, m in enumerate(optima)], weights, spans, level, (theta,)) < theta
                       for i in range(draws)])
-    assert abs(misses - level) <= 4 * math.sqrt(level * (1 - level) / draws)
+    assert abs(misses - level) <= bands.proportion(draws, level)
 
 
 def joint_t_rejects(slopes, level):
@@ -810,19 +811,19 @@ def test_drift_tost_holds_its_level_at_the_tolerance_under_correlated_vertices(s
     sigma = 0.1**2 * (0.1 * np.eye(4) + 0.9)
     hits = sum(verdicts.drift_tost(AXIS, slope * (np.asarray(AXIS) - 9.5) + rng.multivariate_normal(np.zeros(4), sigma, 5),
                                    ENDS, TAU)["fixed"] for _ in range(DRAWS))
-    assert abs(hits / DRAWS - LEVEL) <= 4 * math.sqrt(LEVEL * (1 - LEVEL) / DRAWS)
+    assert abs(hits / DRAWS - LEVEL) <= bands.proportion(DRAWS, LEVEL)
 
 
 def test_the_sufficient_statistic_draw_passes_at_the_rate_of_non_inferior():
     """`paired_power` draws the non-inferiority test from the sample mean and variance's laws when n is too large to
-    materialise: two independent estimates of one rate differ by more than 4 binomial sds with probability ~6e-5."""
+    materialise: two independent estimates of one rate differ by more than the band's binomial sds with probability ~3e-3."""
     rng = np.random.default_rng(3)
     n, gap, bound = 20, 0.5, 0.9
     exact = rate(non_inferior, draws(rng, "normal", n, DRAWS), gap, bound)
     drawn = sum(non_inferior_passes(rng, n, gap, 1.0, bound) for _ in range(DRAWS)) / DRAWS
     pooled = (exact + drawn) / 2
     assert 0.1 < pooled < 0.9    # a rate the comparison can resolve
-    assert abs(exact - drawn) < 4 * math.sqrt(2 * pooled * (1 - pooled) / DRAWS)
+    assert abs(exact - drawn) < math.sqrt(2) * bands.proportion(DRAWS, pooled)
 
 
 def test_an_inaccurate_power_integral_raises_instead_of_steering_the_seed_count(monkeypatch):
