@@ -580,7 +580,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   (u - z).sum(-1) + n^-1 z.sum(-1); on the feature axis, `cat([p, q], -1)[..., :w] + w^-1 q.sum(1)` (q's eps read
   O(1), its live gradient n^-1): concats sliced alike on feature and position axes, an unknown read never in an eps
   lower bound (#442's `unproven_edges`). Base it on #442 (07b8dfe) once on master. Stage 1 done (2026-11-26); open:
-  the 16 constant defaults left in `tools/code_check_allow.py`, sinkhorn's undeclared eps (findings 2026-11-26). Stage 3: results carry provenance. Open defaults: `research/primitive_defaults.md`
+  the constant defaults left in `tools/code_check_allow.py`, sinkhorn's undeclared eps (findings 2026-11-26). Stage 3: results carry provenance. Open defaults: `research/primitive_defaults.md`
   (lerp's gate is its parameter's, declared); Grouped and ScoreBias subclass Linear and Bias.
 - **Decay readings (2026-11-24, `decay_reading`).** An undeclared run keeps the horizon reading with `decay horizon`
   stated (owner decision). Open: the fixed-point arm's loss optimum on a coherent task and c = 40 at enough steps; a

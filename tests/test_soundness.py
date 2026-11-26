@@ -175,7 +175,7 @@ PLANTED = [
     ("normalises", "sink_softmax", "normalises", None),                                      # a hidden sink's mass
     ("contracts_pairs", "contract", "contracts_pairs", False),
     ("copy_axes", "expand", "copy_axes", Primitive.copy_axes),                               # the default's claim
-    ("unit_l2_over", "norm", "unit_l2_over", _plant(None)),                                  # the default's claim
+    ("unit_l2_over", "norm", "unit_l2_over", Primitive.unit_l2_over),                        # the default's claim
     ("noise_channel", "dropout", "noise_channel", Primitive.noise_channel),                  # the default's claim
     ("eps_moment", "norm", "eps_moment", Primitive.eps_moment),                              # the default's claim
     ("added_table", "bias", "keeps_entries", _plant(True)),          # an added parameter, the default's "no table"
@@ -231,9 +231,11 @@ def test_controls_cover_every_probe():
 def test_every_probed_default_has_a_control_where_the_default_is_wrong():
     """A `Primitive` hook whose constant default is admitted as `Probed:` (`tools.code_check`, rule constant-hook) names
     a probe, and a control has a kind rely on that default where it is false (the probe must refute it)."""
-    import re
-    probed = {name: m[1] for name, fn in vars(Primitive).items() if callable(fn)
-              and (m := re.search(r"^Probed: `soundness\.check_(\w+)`", fn.__doc__ or "", re.M))}
+    import inspect
+
+    from tools import code_check
+    probed = {name: m[2] for name, fn in vars(Primitive).items() if callable(fn)
+              and (m := code_check.JUSTIFIED.search(inspect.getdoc(fn) or "")) and m[2]}
     assert probed
     for hook, fact in probed.items():
         base = getattr(Primitive, hook)

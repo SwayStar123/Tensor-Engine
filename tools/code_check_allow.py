@@ -45,6 +45,8 @@ EPS_MOMENT = 'todo: claims no fixed epsilon; `soundness.check_eps_moment` refute
 STREAM_UPDATE = 'todo: a stream update claim (identity stream, objective order), true where relied on today, unprobed'
 COMPOSITION_DEPTH = 'todo: claims a consumer composes no Sinkhorn output over depth; false for mix in a repeated block'
 IMPOSED_SCALE = 'todo: claims no imposed-scale input; read only under `imposed_scale_inputs`, set by residual alone'
+FLOORED = ('todo: claims the op divides by no norm; false for a normalised residual and depth_read, which `roles` reads '
+           'as "not a normaliser" (findings 2026-11-26)')
 PAIR_RESTRICTION = 'todo: claims the op restricts no (query, key) pair; true where relied on today (keymask), unprobed'
 LAYER_SPREAD = 'todo: O24 (earliest-layer stream evaluation in the solver) replaces this per-family hook'
 INF = 'an infinity sentinel: compared exactly'
@@ -466,6 +468,7 @@ DEFECTS: tuple[Site, ...] = (
          1, STREAM_UPDATE),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.derived_extents', 'return {}', 1, PLUMBING),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.eps_moment', 'return None', 1, EPS_MOMENT),
+    Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.floored', 'return None', 1, FLOORED),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.input_composition_depth', 'return None',
          1, COMPOSITION_DEPTH),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.numeric_scales', 'return {}', 1, PLUMBING),

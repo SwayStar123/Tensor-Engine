@@ -606,9 +606,8 @@ class Primitive:
         return None
 
     def floored(self, op: Op) -> bool | None:
-        """Whether the norm this op divides by is bounded below by a positive constant (None: it divides by none).
-        Default: floored where it adds a fixed epsilon (`eps_moment`), else None."""
-        return True if self.eps_moment(op, [ONE] * len(op.inputs)) is not None else None
+        """Whether the norm this op divides by is bounded below by a positive constant (None: it divides by none)."""
+        return None
 
     def renormalises_output(self, op: Op) -> bool:
         """Whether its output at init is c x / sqrt(m + eps) for a fixed c != 0, m the mean square of the x it divides
@@ -687,7 +686,7 @@ class Primitive:
 
     def unit_l2_over(self, op: Op) -> tuple | None:
         """The extents over which the output has unit L2 norm on every input (up to an epsilon), or None.
-        Top: no unit norm is read (`check_unit_l2_over` also refutes an undeclared one)."""
+        Probed: `soundness.check_unit_l2_over` refutes the default's claim wherever it is false."""
         return None
 
     def value_preserving_inputs(self, op: Op) -> tuple[int, ...]:

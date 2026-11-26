@@ -16,10 +16,10 @@ import numpy as np
 import torch
 
 from .errors import DerivationError
+from .exponents import ONE
 from .graph import Dim
 from .lipschitz import feature_axes
 from .primitives import of
-from .exponents import ONE
 from .primitives.base import NONNEGATIVE, PARAM, entry_floor
 from .uniform_value import DTYPES, Uniform
 

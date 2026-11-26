@@ -1229,6 +1229,9 @@ def frontend_direct_reads(project: Project, src: Source):
 
 
 # ----- rule 5: no constant-default hooks -----------------------------------------------------------------------------
+# a docstring line saying why the constant is top, or naming the probe refuting it (tests/test_soundness.py checks it)
+JUSTIFIED = re.compile(r"^(Top: |Probed: `soundness\.check_(\w+)`)", re.M)
+
 def constant_hooks(project: Project, src: Source):
     if src.path != "tensor_engine/primitives/base.py":
         return
@@ -1237,7 +1240,7 @@ def constant_hooks(project: Project, src: Source):
         if not isinstance(fn, ast.FunctionDef) or fn.name.startswith("_") or len(all_args(fn.args)) < 2:
             continue                # private, or class metadata taking only self
         body = [s for s in fn.body if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))]
-        if re.search(r"^(Top|Probed): ", ast.get_docstring(fn) or "", re.M):
+        if JUSTIFIED.search(ast.get_docstring(fn) or ""):
             continue                # the constant claims nothing (a reason stated), or a probe refutes it
         if len(body) == 1 and (isinstance(body[0], ast.Pass) or isinstance(body[0], ast.Return) and (
                 body[0].value is None or project.constant(src, body[0].value))):

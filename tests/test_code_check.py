@@ -36,11 +36,11 @@ class Primitive:
         return ()
 
     def probed(self, op):
-        '''Probed: `check_probed`.'''
+        '''Probed: `soundness.check_probed`.'''
         return False
 
     def mentions(self, op):
-        '''A line not starting Top: or Probed: names neither.'''
+        '''Probed: a probe not named as `soundness.check_x`.'''
         return False
 
     def traced(self):

@@ -29,5 +29,5 @@ it as unknown. Stage 1 of todo P0.14; the `soundness` oracle probes every row ma
 | eps_moment | None | — | `solve` eps crossovers and uncertified lists | probed (output moves with the op's `eps` attribute): sinkhorn refuted, open |
 | added_table | None | — | `frontend.added_table` (keeps-entries walk) | default probed (zero inputs give unequal entries) |
 | earliest_gradient | raises | — | `solve.keeps_history` (stream starts) | required on every stream start |
-| floored | from `eps_moment` | `roles` (not a normaliser: refused) | `roles.map_refusal` | derived; norm owns |
+| floored | None | `roles` (not a normaliser: refused) | `roles.map_refusal` | open: false for normalised residual, depth_read |
 | divisor_nonzero | False (not proven) | every zero, constant and change rule | — | top; dividing ops own or are listed `NONVANISHING` |
