@@ -238,19 +238,20 @@ def position_counts(graph: Graph) -> dict[str, Positions | None]:
 
 
 def on_sequence(graph: Graph, t) -> bool:
-    """Whether ``t`` has exactly the positions of a graph input on the sequence (no layout, or a (batch, `Graph.seq`)
-    lead), through ops keeping every positioned input's positions or one input's (`index_maps.extents`)."""
+    """Whether ``t`` (read by name) has exactly the positions of a graph input on the sequence (no layout, or a (batch,
+    `Graph.seq`) lead), through ops keeping every positioned input's positions or one input's (`index_maps.extents`)."""
     from .index_maps import extents
-    return extents(graph)[t].sequence
+    return extents(graph)[graph.tensors[t.name]].sequence
 
 
 def positions_at(graph: Graph, t, building: bool = False) -> tuple[Mono, bool]:
     """P_eff over ``t``'s positions, and whether it is derived: the graph's (`Graph.positions`) on the sequence's own
     positions (`on_sequence`); the count where it is fixed (P_eff at most it) or the graph declares its growing
     sequence's positions independent. Else not derived (`assumptions.USE_EFFECTIVE_POSITIONS`): the smaller of the
-    graph's and the count where comparable, else the graph's. ``building``: on a graph being built, its counts so far."""
+    graph's and the count where comparable, else the graph's. ``building``: on a graph being built, its counts so far.
+    ``t`` is read by name: a derivation's graph is a copy of the one its ops may come from."""
     from .index_maps import extents
-    found = extents(graph, building)[t]
+    found = extents(graph, building)[graph.tensors[t.name]]
     if found.sequence:
         return graph.positions, True
     count = absolute(found.count)
