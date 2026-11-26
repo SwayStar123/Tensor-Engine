@@ -60,7 +60,7 @@ from .primitives.keymask import objective
 from .provenance import backward_regimes_at, scoped, zero_set
 from .sde import Undetermined
 from .solve import Derivation, derive_for, evaluate, evaluate_resolved, profiled_reads, rests_on
-from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
+from .torch_model import AxisRatios, GraphModel, Shape, _Params, _measuring_param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
 from .frontend import (_MULTIPLIERS, canonical_graph, child_path, node_block, original_parameter_name,
@@ -963,8 +963,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             torch.manual_seed(seed)
             model = GraphModel(graph, d, rules, shape, init_law=init_law)
             single = len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
-            opt = EngineOptimizer(param_groups(model, base_lr, base_eps / seq, optimizer=optimizer,
-                                               base_betas=base_betas))
+            opt = EngineOptimizer(_measuring_param_groups(model, base_lr, base_eps / seq, optimizer=optimizer,
+                                                          base_betas=base_betas))
 
             def batch_and_targets():
                 inputs = _inputs(graph, shape, batch, T)
@@ -3826,7 +3826,7 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
 
     def step(active):
         saved = {key: p.detach().clone() for key, p in keys.items()}
-        pgroups = param_groups(model, eta, base_eps, optimizer=optimizer, base_betas=base_betas)
+        pgroups = _measuring_param_groups(model, eta, base_eps, optimizer=optimizer, base_betas=base_betas)
         for g in pgroups:
             if g["name"] not in active:
                 g["lr"] = 0.0

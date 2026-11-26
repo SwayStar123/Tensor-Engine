@@ -1686,6 +1686,25 @@ def test_an_onset_below_the_base_build_refuses_a_target_below_it():
             require_branch(rule, target, STEP_FIELDS, confirmed)
 
 
+def test_training_a_graph_model_past_a_crossover_is_refused_and_only_measuring_bypasses_it():
+    """B (crossover 100x): the `GraphModel` groups an optimizer trains with keep the application guard, so a 200x
+    build is refused; the engine's measuring executors alone build them there, to check the rules past it."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.torch_model import GraphModel, Shape, _measuring_param_groups, param_groups
+    graph = _scaled_mlp(Mono.of(width=-1), 1e-1)
+    d = derive_for(graph, ADAM)
+    rules = parameterize(d, ADAM)
+    for ratio, refused in ((2.0, False), (200.0, True)):
+        model = GraphModel(graph, d, rules, Shape({n: dim.base_size for n, dim in graph.dims.items()},
+                                                   {"width": ratio}, {}))
+        assert _measuring_param_groups(model, 1e-3, 1e-8, base_betas=(0.9, 0.95))
+        if refused:
+            with pytest.raises(DerivationError, match="undetermined past crossover"):
+                param_groups(model, 1e-3, 1e-8, base_betas=(0.9, 0.95))
+        else:
+            assert param_groups(model, 1e-3, 1e-8, base_betas=(0.9, 0.95))
+
+
 def _clamped_l2(eps: float) -> Graph:
     """x -> W_in -> a clamped L2 norm q (``eps``) over the width (base 64), moment order +1 -> W_out."""
     g = Graph()

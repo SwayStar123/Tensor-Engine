@@ -1534,7 +1534,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     from .onset import gradient_tracked
     from .primitives.base import GatedStatistic, pairwise_contractions
     from .provenance import coherent_copies_stated, copy_sums
-    from .torch_model import param_groups
+    from .torch_model import _measuring_param_groups
     from .torch_optim import DEFAULT_EPS
 
     graph = model.graph
@@ -1572,8 +1572,8 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
                if not c.identical and c.site in model.init_coherent}
     facts = measurable.analyse(graph)
     # eps unused: only transform / lr / sphere / step are read
-    groups = {g["name"]: g for g in param_groups(model, base_lr, DEFAULT_EPS, optimizer=optimizer,
-                                                 base_betas=betas)}
+    groups = {g["name"]: g for g in _measuring_param_groups(model, base_lr, DEFAULT_EPS, optimizer=optimizer,
+                                                            base_betas=betas)}
 
     def compose(latent=None) -> _Composition:
         sc = StepContext(ctx, batch, seq_len, tracked=tracked, coherent=model.init_coherent, bounded=bounded,

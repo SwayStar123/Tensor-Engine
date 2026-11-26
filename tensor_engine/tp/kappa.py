@@ -1386,7 +1386,7 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
     kappa Richardson-extrapolated and adjusted by the same controls (`_controls`); refused
     (`UnsupportedMeasurementError`: the finite network, not the limit) without a quadratic optimum, a step moving the
     logits, or under uniform targets with class-constant init logits (`_NO_GRADIENT`)."""
-    from ..torch_model import GraphModel, param_groups
+    from ..torch_model import GraphModel, _measuring_param_groups
     from ..torch_optim import EngineOptimizer
     rows, controls, h = [], [], None
     law = _laws(model.graph, model.shape.base, data)[1]
@@ -1399,7 +1399,8 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
         controls.append(_controls(model.graph, model.shape.base, data, batches))
         mean_loss(model.graph, net(tokens, inputs=inputs or None)[0], targets, batch).backward()
         before = {k: p.detach().clone() for k, p in net.params.items()}
-        EngineOptimizer([g for g in param_groups(net, 1.0, DEFAULT_EPS, optimizer=optimizer, base_betas=betas)
+        EngineOptimizer([g for g in _measuring_param_groups(net, 1.0, DEFAULT_EPS, optimizer=optimizer,
+                                                            base_betas=betas)
                          if g["name"].rsplit("__", 1)[0] == group]).step()
         step = {k: net.params[k].detach() - before[k] for k in before}
 
