@@ -376,11 +376,12 @@ def untrained(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
 
 
 def _joined(kinds: list[frozenset]) -> frozenset:
-    """A tensor's invariances from its uses': those of every use, `LOCAL` if any use's is only local."""
+    """A tensor's invariances from its uses': those of every use, `LOCAL` if any use's is only local (a meet with a
+    local invariance holds of small changes only)."""
     if not kinds:
         return frozenset()
     every = frozenset.intersection(*kinds)
-    return every | frozenset.union(*kinds) & {LOCAL} if ANY in every else every
+    return every | frozenset.union(*kinds) & {LOCAL} if every - {LOCAL} else every
 
 
 def block_null(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:

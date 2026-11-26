@@ -25,7 +25,7 @@ from tensor_engine.primitives.route import moe_block
 from tensor_engine.rescaling import LAYER, STREAM, gauges
 from tensor_engine.roles import blocks
 from tensor_engine.rules import _present, aligned_gain
-from tensor_engine import effective_positions, finite_width, solve, structural
+from tensor_engine import effective_positions, finite_width, onset, solve, structural
 from tensor_engine.parameterization import parameterize
 from tensor_engine.errors import CaseSplitLimitError, DerivationError
 from tensor_engine.sde import Undetermined
@@ -34,7 +34,7 @@ import tensor_engine.liveness as live_module
 from tensor_engine.liveness import executed
 from tests.cached import cache, copied
 from tests.patching import patch_depth_coherence
-from tests.test_liveness import (FUSED, MARGIN, at_point, built, cancelled, fused_attention_graph,
+from tests.test_liveness import (FUSED, MARGIN, at_point, built, cancelled, dense, fused_attention_graph,
                                  window_blocks_graph)
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -916,6 +916,45 @@ def test_a_finite_change_through_a_stop_gradient_is_not_redundant(readout):
             changes.append(((losses(*xs) - reference).abs().max() / reference.abs().max()).item())
             bias.copy_(original)
     assert all(c > live for c in changes) if readout else all(c < dead for c in changes), (changes, dead, live)
+
+
+def scores_for_keys_and_router() -> Graph:
+    """One biased score tensor read twice: as attention's keys (a position-constant bias shift cancels in the softmax)
+    and as a normalised top-1 router's scores (it cancels only locally: a finite one re-selects)."""
+    g = Graph()
+    h, d = dense(g)
+    experts, top, ff = g.dim("experts", base_size=4), g.dim("top", base_size=1), g.dim("ff", width=1)
+    scores = g.bias(g.linear(h, experts, "W_s"), "b", (experts,))
+    probs = g.softmax(g.contract(g.linear(h, experts, "W_q"), scores, over=experts, name="logits"), "probs")
+    attended = g.attend(probs, g.linear(h, d, "W_v"), "attended")
+    x = g.norm(h, "ln")
+    values = g.grouped(g.act(g.grouped(x, experts, ff, "expert_up"), "relu", "hidden"), experts, d, "expert_down")
+    routed = g.route(scores, values, experts, top, "routed", normalize=True)
+    g.loss(g.linear(g.add(attended, routed, "res"), g.dim("out"), "head"))
+    return g
+
+
+def test_a_meet_with_a_local_invariance_stays_local():
+    """Without liveness (`_unstepped`'s fallback), the bias is invariant to every change through attention's keys but
+    only to small ones through the router: the meet is local, so the fallback calls it dead (freeze it), never
+    redundant. Executed: finite changes of the bias move the loss beyond rounding (the router re-selects)."""
+    graph = scores_for_keys_and_router()
+    assert "b" in onset.invariant_params(graph) and "b" not in onset.invariant_params(graph, finite=True, every=True)
+    (found,) = [f for f in linting._unstepped(derive_for(graph, ADAM), set(), False) if f.params == ("b",)]
+    assert found.kind == "dead" and found.fix.startswith("freeze it")
+    model, inputs = executed(graph, {"experts": 4, "top": 1})
+    losses, xs = _Losses(model, list(inputs)), tuple(inputs.values())
+    _, live = rounding_bounds(losses, xs)
+    bias = model.params["b__0"]
+    original = bias.detach().clone()
+    changes = []
+    with torch.no_grad():
+        reference = losses(*xs)
+        for seed in range(3):
+            bias += 4 * torch.randn(4, generator=torch.Generator().manual_seed(seed), dtype=torch.float64)
+            changes.append(((losses(*xs) - reference).abs().max() / reference.abs().max()).item())
+            bias.copy_(original)
+    assert all(c > live for c in changes), (changes, live)
 
 
 def test_parameters_the_forward_never_reads():
