@@ -140,7 +140,7 @@ def test_a_norm_over_its_whole_statistic_vanishes_like_its_input_unless_eps_free
     x = g.linear(g.input("x", g.dim("in"), encoding="dense"), (g.dim("heads", width=1), g.dim("dv")), "xn")
     inner = g.norm(x, "inner", gain=False, over=(x.dims[-1],), eps=eps)
     o = g.norm(inner, "on", gain=False, over=(x.dims[-1],), eps=0.0)
-    g.loss(g.linear(g.reshape(o, (g.dim("hv_out", width=1),), "merge"), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.reshape(o, (g.dim("hv_out", width=1),), "merge"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     assert Orders(limit_of(g).ctx).of(inner, 8) == expected
 
 
@@ -153,7 +153,7 @@ def test_a_layer_norm_reads_no_input_as_radial():
     q, k = (g.norm(g.linear(h, (heads, dk), f"W_{n}"), n, gain=False, over=(dk,), kind="l2") for n in "qk")
     o = g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), None, None, "o")
     o = g.norm(o, "on", gain=False, over=(dv,), kind="layer", eps=0.0)
-    g.loss(g.linear(g.reshape(o, (g.dim("hv_out", width=1),), "merge"), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.reshape(o, (g.dim("hv_out", width=1),), "merge"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     limit = limit_of(g)
     refused = [why for node in limit.values.values() for why in node.grad_refused if why.startswith("on@0: ")]
     assert refused and not any("(via " in why for why in refused), refused     # refused through the norm, v included
@@ -168,7 +168,7 @@ def test_a_fixed_fan_in_map_vanishes_with_its_inputs_order_over_the_fan_in():
     x = g.linear(g.input("x", g.dim("in"), encoding="dense"), (heads, four), "W_x")
     y = g.linear(x, dv, "xn", over=(four,))
     o = g.norm(y, "on", gain=False, over=(dv,), eps=0.0)
-    g.loss(g.linear(g.reshape(o, (g.dim("hv_out", width=1),), "merge"), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.reshape(o, (g.dim("hv_out", width=1),), "merge"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     base = {**BASE, "four": 4, "hv_out": 32}
     d = derive_for(g, ADAM)
     model = GraphModel(g, d, parameterize(d, ADAM), _model(g, ADAM, base).shape).double()
