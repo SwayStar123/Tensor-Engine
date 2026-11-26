@@ -49,7 +49,7 @@ PROPAGATION_ROWS = (("linear", "delta", "propagation_split", 0, "dx0+factor+gain
 SCORE_GRADIENT_ROWS = (("attend", "backward", "attend_backward_probs", 0, "in0: g+x1"),
                        ("contract", "backward", "contract_backward_keys", 0, "in0: factor+g+x1"),
                        ("contract", "backward", "contract_backward_queries", 0, "in1: factor+g+x0"))
-BIAS_UPDATE = ("bias", "delta", "add_bound", 1, "mu")      # a bias's own update term: upper_only
+BIAS_UPDATE = ("bias", "delta", "add_bound", 1, "mu")      # a bias's own update term: conditional (a sum's tie)
 TANH_CHANGE = ("act", "delta", "act_lipschitz", 0, "tanh: dx0")     # tanh's change: its Lipschitz bound, upper_only
 
 
@@ -640,16 +640,21 @@ def test_reads_are_found_from_the_rules_not_from_names():
         ("norm", "ln", "embed", False), ("softmax", "probs", "scores", True), ("norm", "ln_f", "res", False)]
 
 
-def test_nondegeneracy_removes_the_gauge_a_bounded_activation_breaks():
+def test_nondegeneracy_removes_the_gauge_a_bounded_activation_breaks(monkeypatch):
     """A relu MLP's hidden scales are a gauge (homogeneous); after a tanh the pre-activation's scale is pinned to Theta(1):
     no pivot, every objective determined. Without the desideratum the LP cannot see the nonlinearity and the gauge is
-    there for tanh as for relu. With biases the trained reads rest on upper_only rows (the biases' own update terms,
-    `BIAS_UPDATE`; tanh's change, `TANH_CHANGE`): nothing pins the gauge there."""
+    there for tanh as for relu. With biases W_h1's trained reads rest on upper_only rows and its gauge stays; W_in's is
+    pinned through its bias's attained own update (`BIAS_UPDATE`), and stays a gauge with that row read upper_only."""
     relu = derive_for(mlp(act="relu", biases=False), ADAM).uniqueness().solves[0]
     tanh = derive_for(mlp(act="tanh", biases=False), ADAM).uniqueness().solves[0]
     assert len(relu.pivots) == 2 and tanh.pivots == [] and len(tanh.determined) == len(tanh.lp.order)
     assert len(derive_for(mlp(act="tanh", biases=False), ADAM, OFF).uniqueness().solves[0].pivots) == 2
-    assert len(derive_for(mlp(act="tanh"), ADAM).uniqueness().solves[0].pivots) == 2
+
+    def biased_pivots():
+        return {pivot.owner for pivot in derive_for(mlp(act="tanh"), ADAM).uniqueness().solves[0].pivots}
+    assert biased_pivots() == {"W_h1"}
+    monkeypatch.setitem(positivity.ATTAINS, BIAS_UPDATE, "upper_only: read unattained")
+    assert biased_pivots() == {"W_in", "W_h1"}
 
 
 def test_an_evaluated_parameterization_reports_degenerate_reads(monkeypatch):

@@ -1442,9 +1442,8 @@ def test_a_scalar_drawn_gain_leaves_a_coherent_mean_coherent(case):
 
 
 def _sum_gain(d, name: str) -> Fraction:
-    """The width exponent sum ``name`` adds to its summand's init scale (each derivation sizes the inits its own way:
-    a bias's own update is upper-only, `positivity.ATTAINS` ('bias', 'delta', 'add_bound', 1, 'mu'), so no non-lazy
-    row ties its init to its update)."""
+    """The width exponent sum ``name`` adds to its summand's init scale (each derivation sizes the inits its own
+    way)."""
     (op,) = [op for op in d.graph.ops if op.output.name == name]
     return d.forward[name].get("width") - d.forward[op.inputs[0].name].get("width")
 

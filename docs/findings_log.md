@@ -3,14 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-26 — GPT's residual-branch bias init moves to L^-1/2 once its own update is typed upper
+## 2026-11-26 — GPT's residual-branch biases start at their own step, L^-1, in both written forms
 
-With the bias own-update row (`('bias', 'delta', 'add_bound', 1, 'mu')`, a training statement) typed upper_only, GPT's
-module-form `h.*.c_out.bias` / `c_proj.bias` init_std moves from L^-1 to L^-1/2 (μP and unit gauges). Reading the row
-attained restores L^-1: master's value rested on that row's non-lazy reading. The manual-norms rewrite of the same
-model already derived L^-1/2 on master (metamorphic finding c, now closed), so the two forms agree. No derivation-grid
-shard has this structure (goldens unchanged); the CompleteP reference for branch biases is not yet checked against
-the paper notes.
+GPT's `c_proj.bias` / `c_out.bias` init_std is L^-1 (μP; unit gauge: init 1 under an L^-1 multiplier), equal to the
+bias's own derived step, in the module form and with the norms written out. This is CompleteP's appendix bias at
+α = 1 ([app:112-114]: "initialized with unit variance", Δb = Θ(L^(α-1)), inside the L^-α branch). An earlier entry
+here took L^-1/2 as closing the forms' disagreement: that was the wrong side. Two causes, both fixed by general rules:
+- The bias's (and gain's) own-update row was upper_only, so the solver exempted the whole output from non-laziness.
+  Its stated cancellation is the sum's tie (`change terms not anticorrelated`, as the input-change row reads); the
+  update itself rests on the training statement linear's own update does, which cuts nothing. Both rows now read
+  conditional.
+- Master bug in the rewrite: a parameter-free norm reading the stream got a non-lazy row on its init-map change alone,
+  infeasible along depth, which dropped the desiderata there; the row now reads the whole inherited change, as `lazy`.
+Outputs no longer exempt now state `attained change not cancelled` where their change has an unattained part.
 
 ## 2026-11-25 — The solver read upper-bound claims as attained
 

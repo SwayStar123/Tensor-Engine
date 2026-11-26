@@ -21,6 +21,7 @@ from tensor_engine.errors import FrontendError
 from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP, Llama
 from tensor_engine.parameterization import Status
 from tensor_engine.rescaling import moved_rule
+from tests import references as ref
 from tests.metamorphic import (REWRITES, Case, _in_every_build, _prepared, _rewritten_build, compare, rules_of,
                                unchecked)
 
@@ -348,6 +349,26 @@ def test_the_unit_gauge_executes_as_the_multiplier_free_rules(references):
         torch.testing.assert_close(unit.get_parameter(name.rpartition(".")[0] + ".parametrizations."
                                                       + name.rpartition(".")[2] + ".original")
                                    * factor(rules["unit"][traced.engine_name(name)].multiplier), p, rtol=1e-9, atol=0)
+
+
+@pytest.mark.parametrize("name", [None, "manual_norms"])
+def test_gpt_branch_biases_start_at_their_step(name, references):
+    """GPT's residual-branch biases, its norms modules or written out: each starts at its own derived step (the
+    non-lazy cap), CompleteP's appendix bias (`references.COMPLETEP_BRANCH_BIAS`): unit init and step inside the
+    L^-1 branch, which the unit gauge's multiplier carries."""
+    case = CASES["gpt"]
+    if name is None and "gpt" not in references:
+        references["gpt"] = rules_of(case, case.build)
+    _, d, rules = references["gpt"] if name is None else rules_of(case, _rewritten_build(case, _prepared(case, name)))
+    claims = ref.COMPLETEP_BRANCH_BIAS
+    biases = [t.producer.param.name for op in d.graph.ops if op.kind == "residual" for t in op.inputs
+              if t.producer is not None and t.producer.kind == "bias"]
+    assert biases == ["h.0.c_proj.bias", "h.0.c_out.bias"]
+    for bias in biases:
+        derived, unit = d.params[bias], rules["unit"][bias]
+        assert derived.sigma == derived.mu == claims[("bias", "update")] + claims[("branch", "multiplier")], bias
+        assert (unit.init_std, unit.multiplier) == (claims[("bias", "init_std")], claims[("branch", "multiplier")])
+        assert rules["mup"][bias].init_std == derived.sigma, bias
 
 
 class _Cuts(nn.Module):

@@ -79,6 +79,12 @@ COMPLETEP_BRANCH_SCALE = {
     Fraction(1, 2): Mono.of(depth="-1/2"),
     Fraction(1): Mono.of(depth=-1),
 }
+# CompleteP's appendix bias model at alpha = 1 (`docs/papers/completep.md`, §4.3, [app:109-115]): a block's bias inside
+# its L^-alpha branch, unit-variance init, step Delta b = Theta(L^(alpha-1)). Native gauge: the multiplier-free values
+# are these times the branch multiplier.
+COMPLETEP_BRANCH_BIAS = {
+    ("branch", "multiplier"): Mono.of(depth=-1), ("bias", "init_std"): ONE, ("bias", "update"): ONE,
+}
 
 # u-muP (Blake et al. 2024): unit-scale init, width in multipliers; Adam LR per role
 # (`docs/papers/u_mup.md`, §4, [s4:45-56]).
@@ -715,7 +721,7 @@ NOT_ENGINE_COEFFICIENTS = {
 PAPER_CLAIM_RECORDS = {
     name: globals()[name] for name in (
         "TP5_TABLE3", "COMPLETE_D_P_EPS", "COMPLETEP_ALPHA_HALF", "COMPLETEP_ALPHA_ONE",
-        "COMPLETEP_BRANCH_SCALE", "U_MUP", "MUON_SPECTRAL", "COMPLETE_D_P_TRANSFORMER",
+        "COMPLETEP_BRANCH_SCALE", "COMPLETEP_BRANCH_BIAS", "U_MUP", "MUON_SPECTRAL", "COMPLETE_D_P_TRANSFORMER",
         "COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF", "COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE", "COMPLETE_D_P_REST_WD_ALPHA_HALF",
         "COMPLETE_D_P_REST_WD_ALPHA_ONE", "COMPLETE_D_P_SCHEDULE", "SCG_BATCH",
         "POWER_LINES_ADAMW", "MUP_MOE_ROUTER_FIXED",
@@ -951,6 +957,12 @@ PAPER_CLAIM_EVIDENCE = {
         alpha: Source(_CP, f"main:{_CP_ROWS['branch']}-{_CP_ROWS['branch'] + 2}", 3, term=r"{m_L}^{-\alpha}",
                       bind=((r"\alpha", alpha),))
         for alpha in (Fraction(1, 2), Fraction(1))
+    },
+    "COMPLETEP_BRANCH_BIAS": {
+        ("branch", "multiplier"): Source(_CP, "app:110", term=r"\frac{1}{L^{\alpha}}",
+                                         bind=((r"\alpha", Fraction(1)),)),
+        ("bias", "init_std"): Source(_CP, "app:112", variance=True, term=r"\mathbf I", bind=((r"\mathbf I", None),)),
+        ("bias", "update"): Source(_CP, "app:114", term=r"L^{\alpha - 1}", bind=((r"\alpha", Fraction(1)),)),
     },
     "U_MUP": {
         (role, quantity): Source(_UMUP, _UMUP_ROWS[row], column, bind=_ETA)

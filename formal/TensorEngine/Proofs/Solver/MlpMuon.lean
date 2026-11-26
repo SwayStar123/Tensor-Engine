@@ -25,7 +25,7 @@ def uniqueness : List Uniqueness := [u0]
 theorem unique_checks : uniqueness.all uniqueOk = true := by
   simp [uniqueness, unique0_check]
 
-def uniquenessCertificates : List Certificate := [lp0]
+def uniquenessCertificates : List Certificate := [u0_lp]
 
 /-- `uniqueness` holds exactly the union-feasible certificates. -/
 theorem certificates_eq : uniqueness.map (·.lp) = uniquenessCertificates := rfl

@@ -697,7 +697,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [GPT's residual-branch bias init moves to L^-1/2 once its own update is typed upper](findings_log.md#2026-11-26--gpts-residual-branch-bias-init-moves-to-l-12-once-its-own-update-is-typed-upper)
+- [GPT's residual-branch biases start at their own step, L^-1, in both written forms](findings_log.md#2026-11-26--gpts-residual-branch-biases-start-at-their-own-step-l-1-in-both-written-forms)
 - [The solver read upper-bound claims as attained](findings_log.md#2026-11-25--the-solver-read-upper-bound-claims-as-attained)
 - [Derived Monte Carlo bands: many hand tolerances were over-confident, some hid engine approximations](findings_log.md#2026-11-25--derived-monte-carlo-bands-many-hand-tolerances-were-over-confident-some-hid-engine-approximations)
 - [A concrete oracle and review refute primitive declarations and asserting defaults](findings_log.md#2026-11-24--a-concrete-oracle-and-review-refute-primitive-declarations-and-asserting-defaults)

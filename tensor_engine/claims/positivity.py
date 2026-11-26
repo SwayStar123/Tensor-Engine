@@ -869,10 +869,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('bias', 'forward', 'add_forward', 1, 'sigma'): 'exact',
     ('bias', 'forward', 'add_bound', 1, 'grown'): "upper_only: a pretrained bias's accumulated update: " + _GROWN,
     ('bias', 'delta', 'add_bound', 0, 'dx0'): TIES_CONDITIONAL,
-    ('bias', 'delta', 'add_bound', 1, 'mu'):
-        ("upper_only: the parameter's own update can tie with the input's change and cancel; the update "
-         'itself: '
-         + _OWN),
+    # the own update is the sum's other term: a tie is the sum's (stated), the update itself rests on the training
+    # statement linear's own update dW x does, which no row cuts
+    ('bias', 'delta', 'add_bound', 1, 'mu'): TIES_CONDITIONAL,
     ('bias', 'backward', 'add_backward', 0, 'in0: g'): 'exact',
     ('bias', 'param_activation', 'broadcast_backward_sum', 0, '1'):
         'upper_only: the coherent sum over copies rests on training alignment (gradient_scale training)',
@@ -985,10 +984,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('gain', 'forward', 'gain_delta', 1, 'grown+x0'):
         "upper_only: a pretrained gain's accumulated update acting on the input: " + _GROWN,
     ('gain', 'delta', 'gain_delta', 0, 'dx0+sigma'): TIES_CONDITIONAL,
-    ('gain', 'delta', 'gain_delta', 1, 'mu+x0'):
-        ("upper_only: the parameter's own update can tie with the input's change and cancel; the update "
-         'itself: '
-         + _OWN),
+    ('gain', 'delta', 'gain_delta', 1, 'mu+x0'): TIES_CONDITIONAL,     # as the bias's own update
     ('gain', 'delta', 'gain_delta', 2, 'dx0+grown'): TIES_CONDITIONAL,
     ('gain', 'delta', 'gain_delta', 2, 'emit prop_grown: dx0+grown'): TIES_CONDITIONAL,
     ('gain', 'backward', 'gain_backward', 0, 'in0: g+sigma'): 'lower: gain_backward',

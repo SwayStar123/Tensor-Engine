@@ -1691,8 +1691,9 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 assert len(ctx.minimums) == count, "the exact-scale terms introduced a minimum of their own"
         if with_desiderata and "non_lazy" in a.desiderata and not _in_stream(op) and attained:
             why = f"{out.name}'s own change is not below its init scale"
-            own = lower(typed(at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] or at_exact[Channel.PROP], False,
-                              weak_updates), why)
+            # an op no update reaches directly is non-lazy through its whole inherited change, as `lazy` reads it
+            own = lower(typed(at_exact[Channel.SHARED] + at_exact[Channel.LOCAL]
+                              or at_exact[Channel.PROP] + at_exact[Channel.PROP_GROWN], False, weak_updates), why)
             init = [exact[out]] if exact[out] is not None else forward_terms
             for f in init if own else ():
                 desiderata.append(Desideratum("non_lazy", tuple(Affine(ONE) + f - o for o in own.terms), why,

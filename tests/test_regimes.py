@@ -480,7 +480,6 @@ def _weak(graph):
 NORM_GAIN_GRADIENT = ("norm", "param_activation", "gain_param_gradient", 0, "1")
 NORM_GAIN_NOISE = ("norm", "param_activation", "gain_param_gradient", 1, "1")
 STREAM_SUM_COHERENT = ("hyper_residual", "backward", "weighted_sum_coherent", 0, "in3: factor+g+x2")
-BIAS_UPDATE = ("bias", "delta", "add_bound", 1, "mu")
 
 
 def _exempt(monkeypatch, *keys):
@@ -516,9 +515,8 @@ def test_a_grown_bias_behind_an_unattained_gradient_does_not_attain_its_read(mon
 def test_attained_changes_stop_where_the_gradient_is_unattained(monkeypatch):
     """mHC's logits W_res x + S_res sit where the gradient is unattained (the Sinkhorn annihilates it): the attained
     parts upstream rest there on updates that gradient drives (W_res's grown part, the part of x's change built through
-    W_res^T), so they do not pass into S_res (`solve._carries_attained`) and the Sinkhorn read stays unknown; carried
-    (and the bias's own update term read attained, `BIAS_UPDATE`), the read would be marked reached (measured on an
-    ungated build, S_res's change falls like width^-0.31:
+    W_res^T), so they do not pass into S_res (`solve._carries_attained`) and the Sinkhorn read stays unknown; carried,
+    the read would be marked reached (measured on an ungated build, S_res's change falls like width^-0.31:
     `tests/test_conformance.py::test_primitive_case[hyper_residual-width-adam]`)."""
     from tensor_engine import solve
     from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -527,7 +525,6 @@ def test_attained_changes_stop_where_the_gradient_is_unattained(monkeypatch):
         d = derive_for(conformance_graph(), ADAM)
         (read,) = [read for read in d.reads if (read.op, read.tensor) == ("B", "S_res")]
         return read, d.regimes()[read]
-    _exempt(monkeypatch, BIAS_UPDATE)
     read, regime = sinkhorn()
     assert not read.attained and regime == "unknown"
     monkeypatch.setattr(solve, "_carries_attained", lambda op, unattained: True)
