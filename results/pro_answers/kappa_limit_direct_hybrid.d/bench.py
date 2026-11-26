@@ -4,7 +4,6 @@ B = 256 the pair closure's class count on uniform ids over the 50304-id vocabula
 
     python bench.py gdn|kda heads
 """
-import math
 import sys
 import time
 from pathlib import Path
