@@ -1,0 +1,723 @@
+6a2a9f0acf7d1e086cd974231f2749dde0d0b390
+Thu Nov 26 13:18:08 UTC 2026
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [3427 items]
+
+........................................................................ [  2%]
+........................................................................ [  4%]
+........................................................................ [  6%]
+........................................................................ [  8%]
+........................................................................ [ 10%]
+........................................................................ [ 12%]
+........................................................................ [ 14%]
+........................................................................ [ 16%]
+........................................................................ [ 18%]
+..................................x..................................... [ 21%]
+...................F.................................................... [ 23%]
+........................................................................ [ 25%]
+........................................................................ [ 27%]
+........................................................................ [ 29%]
+...........................................................x............ [ 31%]
+........................................................................ [ 33%]
+........................................................................ [ 35%]
+........................................................................ [ 37%]
+........................................................................ [ 39%]
+........................................................................ [ 42%]
+........................................................................ [ 44%]
+........................................................................ [ 46%]
+...............................F........................................ [ 48%]
+........................................................................ [ 50%]
+........................................................................ [ 52%]
+........................................................................ [ 54%]
+........................................................................ [ 56%]
+........................................................................ [ 58%]
+........................................................................ [ 60%]
+........................................................................ [ 63%]
+......................................F..............................F.. [ 65%]
+.......................................F...F............................ [ 67%]
+........................................................................ [ 69%]
+........................................................................ [ 71%]
+........................................................................ [ 73%]
+........................................................................ [ 75%]
+.....................................................FF.FF.FF........... [ 77%]
+........................................................................ [ 79%]
+........................................................................ [ 81%]
+........................................................................ [ 84%]
+........................................................................ [ 86%]
+........................................................................ [ 88%]
+........................................................................ [ 90%]
+........................................................................ [ 92%]
+........................................................................ [ 94%]
+..................................................x..xF................x [ 96%]
+x.............F......................................................... [ 98%]
+.....................FF....F....FF.........                              [100%]
+=================================== FAILURES ===================================
+__________________ test_mlp_width_exp_of_a_sub_gaussian_input __________________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_mlp_width_exp_of_a_sub_gaussian_input():
+        """exp of a lookup of a one-hot input (each entry one Gaussian init weight, of variance v = 1) holds in expectation
+        only (`assumptions.subgaussian_input`, stated at the exp, no data premise: the input is one-hot); at v = 1 the
+        widths are past its crossover e^(2v), and it is measured as derived."""
+        graph = mlp(depth=1, act="exp")
+        assert _exp_premises(graph) == {subgaussian_input("h0", "exp", range_claims("exp"))}
+        assert not [s for s in derive(graph).stated if s.name.startswith("bounded data")]
+        checks = conformance(graph, ADAM, "width", **{**MLP_KWARGS, "seeds": powered_seeds(27)})    # 27 needed
+        assert measured(checks) == expected_quantities(graph, first_step=True)
+>       assert off(checks, MLP_SIZES) == []
+E       AssertionError: assert ['damped  W_i...ds ~35 seeds'] == []
+E         
+E         Left contains 2 more items, first extra item: 'damped  W_in             engine -1.00 measured -1.02 se 0.044: underpowered, k se 0.15 > allowance 0.15: needs ~35 seeds'
+E         Use -v to get more diff
+
+tests/test_conformance.py:736: AssertionError
+___________________ test_concat_unequal_parts_conform[fixed] ___________________
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f1feee8e0b0>
+c_axes = {}, c_base = 8
+
+    @pytest.mark.parametrize("c_axes,c_base", [({"width": 1}, 32), ({"width": 1}, 8), ({}, 8)],
+                             ids=["equal", "quarter", "fixed"])
+    def test_concat_unequal_parts_conform(monkeypatch, c_axes, c_base):
+        """Parts n and n (null), n and n/4, n and a fixed k (a conditioning embedding): forward, per-part gradients,
+        parameter gradients and one-step changes all at the engine's exponents."""
+        checks = _concat_checks(monkeypatch, c_axes, c_base)
+        assert {("grad", "hh"), ("grad", "W_c"), ("delta", "y")} <= set(checks)
+>       assert off(list(checks.values()), CONCAT_SIZES) == []
+E       AssertionError: assert ['damped  W_c...ds ~13 seeds'] == []
+E         
+E         Left contains one more item: 'damped  W_c              engine -1.00 measured -1.00 se 0.025: underpowered, k se 0.10 > allowance 0.10: needs ~13 seeds'
+E         Use -v to get more diff
+
+tests/test_rule_findings.py:1156: AssertionError
+_ test_a_frozen_stream_start_is_its_one_block_rows_exact_zero_at_every_step[1] _
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+steps = 1
+
+    @pytest.mark.parametrize("steps", [1, 2])
+    def test_a_frozen_stream_start_is_its_one_block_rows_exact_zero_at_every_step(steps):
+        """`test_conformance`'s frozen stream input, on a module: the stream row pools every block's input, so at one block
+        it is the literal start alone, which no stepped parameter computes: exactly zero at every step, its delta row left
+        unchecked with why and out of the fit, every expected row measured."""
+>       derivation, rules, (data, executed, unchecked, _) = _stream_start_run(FrozenEmbeddingPreNormStack, (1, 2, 4), steps)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       ValueError: too many values to unpack (expected 4)
+
+tests/test_module_conformance.py:1835: ValueError
+_ test_a_frozen_stream_start_is_its_one_block_rows_exact_zero_at_every_step[2] _
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+steps = 2
+
+    @pytest.mark.parametrize("steps", [1, 2])
+    def test_a_frozen_stream_start_is_its_one_block_rows_exact_zero_at_every_step(steps):
+        """`test_conformance`'s frozen stream input, on a module: the stream row pools every block's input, so at one block
+        it is the literal start alone, which no stepped parameter computes: exactly zero at every step, its delta row left
+        unchecked with why and out of the fit, every expected row measured."""
+>       derivation, rules, (data, executed, unchecked, _) = _stream_start_run(FrozenEmbeddingPreNormStack, (1, 2, 4), steps)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       ValueError: too many values to unpack (expected 4)
+
+tests/test_module_conformance.py:1835: ValueError
+_ test_a_stream_start_still_at_the_first_step_is_its_one_block_rows_exact_zero_at_one_step _
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_a_stream_start_still_at_the_first_step_is_its_one_block_rows_exact_zero_at_one_step():
+>       data, _, unchecked, _ = _stream_start_run(ZeroHeadPreNormStack, (1, 2, 4), 1)[2]
+        ^^^^^^^^^^^^^^^^^^^^^
+E       ValueError: too many values to unpack (expected 4)
+
+tests/test_module_conformance.py:1859: ValueError
+_ test_a_stream_start_still_at_the_first_step_only_is_measured_moved_after_two _
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_a_stream_start_still_at_the_first_step_only_is_measured_moved_after_two():
+>       data, _, unchecked, _ = _stream_start_run(ZeroHeadPreNormStack, (1, 2, 4), 2)[2]
+        ^^^^^^^^^^^^^^^^^^^^^
+E       ValueError: too many values to unpack (expected 4)
+
+tests/test_module_conformance.py:1865: ValueError
+_______ test_a_refuted_first_step_leaves_the_own_row_undetermined[4-sgd] _______
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+optimizer = Chain(transform=Identity(memory_class='slow'), vectors=Identity(memory_class='slow'), name='sgd', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+batch = 4
+
+    @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+    @pytest.mark.parametrize("batch", [4, 256])
+    def test_a_refuted_first_step_leaves_the_own_row_undetermined(optimizer, batch):
+        """Executed along width (16 to 64) on rows spanning the fan. At 4 rows per step the own rows are two-sided, stating
+        the alignment; at 256 the overlaps lead (nu ~ 16 / ratio) and sqrt(1 + nu) moves the action beyond the allowance
+        along width: undetermined, naming it. The update rows are read either way."""
+>       checks = {(c.quantity, c.name): c for c in conformance(_wide_input(), optimizer, "width", (1, 2, 4),
+                                                               {"d": 16, "out": 16}, batch=batch, seq=1, seeds=8,
+                                                               gradient_scale="init")}
+
+tests/test_first_step_alignment.py:162: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tensor_engine/validate.py:1618: in conformance
+    d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:1178: in measure
+    and objective_law(graph, graph.loss_inputs[0]) == "cross_entropy")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7fa739cbdd60>
+t = Tensor(W_out: out)
+
+    def law(graph, t) -> str | Callable:
+        """Loss input ``t``'s declared law; undeclared raises (never cross-entropy by default)."""
+        found = graph.objectives[t].law
+        if found is None:
+>           raise ValueError(f"{t.name}: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) "
+                             "or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: W_out: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:42: ValueError
+______ test_a_refuted_first_step_leaves_the_own_row_undetermined[4-adam] _______
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+optimizer = Chain(transform=Elementwise(power=1, damped=True, memory_class='slow', moment='entry'), vectors=Elementwise(power=1, d..., memory_class='slow', moment='entry'), name='adam', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+batch = 4
+
+    @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+    @pytest.mark.parametrize("batch", [4, 256])
+    def test_a_refuted_first_step_leaves_the_own_row_undetermined(optimizer, batch):
+        """Executed along width (16 to 64) on rows spanning the fan. At 4 rows per step the own rows are two-sided, stating
+        the alignment; at 256 the overlaps lead (nu ~ 16 / ratio) and sqrt(1 + nu) moves the action beyond the allowance
+        along width: undetermined, naming it. The update rows are read either way."""
+>       checks = {(c.quantity, c.name): c for c in conformance(_wide_input(), optimizer, "width", (1, 2, 4),
+                                                               {"d": 16, "out": 16}, batch=batch, seq=1, seeds=8,
+                                                               gradient_scale="init")}
+
+tests/test_first_step_alignment.py:162: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tensor_engine/validate.py:1618: in conformance
+    d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:1178: in measure
+    and objective_law(graph, graph.loss_inputs[0]) == "cross_entropy")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7fa751de2120>
+t = Tensor(W_out: out)
+
+    def law(graph, t) -> str | Callable:
+        """Loss input ``t``'s declared law; undeclared raises (never cross-entropy by default)."""
+        found = graph.objectives[t].law
+        if found is None:
+>           raise ValueError(f"{t.name}: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) "
+                             "or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: W_out: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:42: ValueError
+______ test_a_refuted_first_step_leaves_the_own_row_undetermined[256-sgd] ______
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+optimizer = Chain(transform=Identity(memory_class='slow'), vectors=Identity(memory_class='slow'), name='sgd', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+batch = 256
+
+    @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+    @pytest.mark.parametrize("batch", [4, 256])
+    def test_a_refuted_first_step_leaves_the_own_row_undetermined(optimizer, batch):
+        """Executed along width (16 to 64) on rows spanning the fan. At 4 rows per step the own rows are two-sided, stating
+        the alignment; at 256 the overlaps lead (nu ~ 16 / ratio) and sqrt(1 + nu) moves the action beyond the allowance
+        along width: undetermined, naming it. The update rows are read either way."""
+>       checks = {(c.quantity, c.name): c for c in conformance(_wide_input(), optimizer, "width", (1, 2, 4),
+                                                               {"d": 16, "out": 16}, batch=batch, seq=1, seeds=8,
+                                                               gradient_scale="init")}
+
+tests/test_first_step_alignment.py:162: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tensor_engine/validate.py:1618: in conformance
+    d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:1178: in measure
+    and objective_law(graph, graph.loss_inputs[0]) == "cross_entropy")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7fa76de296d0>
+t = Tensor(W_out: out)
+
+    def law(graph, t) -> str | Callable:
+        """Loss input ``t``'s declared law; undeclared raises (never cross-entropy by default)."""
+        found = graph.objectives[t].law
+        if found is None:
+>           raise ValueError(f"{t.name}: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) "
+                             "or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: W_out: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:42: ValueError
+_____ test_a_refuted_first_step_leaves_the_own_row_undetermined[256-adam] ______
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+optimizer = Chain(transform=Elementwise(power=1, damped=True, memory_class='slow', moment='entry'), vectors=Elementwise(power=1, d..., memory_class='slow', moment='entry'), name='adam', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+batch = 256
+
+    @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+    @pytest.mark.parametrize("batch", [4, 256])
+    def test_a_refuted_first_step_leaves_the_own_row_undetermined(optimizer, batch):
+        """Executed along width (16 to 64) on rows spanning the fan. At 4 rows per step the own rows are two-sided, stating
+        the alignment; at 256 the overlaps lead (nu ~ 16 / ratio) and sqrt(1 + nu) moves the action beyond the allowance
+        along width: undetermined, naming it. The update rows are read either way."""
+>       checks = {(c.quantity, c.name): c for c in conformance(_wide_input(), optimizer, "width", (1, 2, 4),
+                                                               {"d": 16, "out": 16}, batch=batch, seq=1, seeds=8,
+                                                               gradient_scale="init")}
+
+tests/test_first_step_alignment.py:162: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tensor_engine/validate.py:1618: in conformance
+    d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:1178: in measure
+    and objective_law(graph, graph.loss_inputs[0]) == "cross_entropy")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7fa739cbfc50>
+t = Tensor(W_out: out)
+
+    def law(graph, t) -> str | Callable:
+        """Loss input ``t``'s declared law; undeclared raises (never cross-entropy by default)."""
+        found = graph.objectives[t].law
+        if found is None:
+>           raise ValueError(f"{t.name}: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) "
+                             "or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: W_out: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:42: ValueError
+___________________ test_large_overlaps_that_stay_flat_hold ____________________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_large_overlaps_that_stay_flat_hold():
+        """On a graph built for it (`_narrow_input`), 256 rows per step on a 16-dim input: W's rows lead their overlaps
+        (nu > 10) at every width, but nu does not move along width, so the premise is confirmed and W's own row stays
+        two-sided, stating it. The MLP's hidden matrix at 512 rows, whose input passes a ReLU, drifts (about -0.18) within
+        reach of the allowance: undecided at 4 seeds."""
+        base, kwargs = {"in": 16, "d": 16, "out": 16}, dict(batch=256, seq=1, seeds=8)
+>       _, _, _, executed = validate.measure(_narrow_input(), ADAM, "width", (1, 2, 4), base, {}, **kwargs)
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_first_step_alignment.py:190: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tensor_engine/validate.py:1178: in measure
+    and objective_law(graph, graph.loss_inputs[0]) == "cross_entropy")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7fa76de28500>
+t = Tensor(W_out: out)
+
+    def law(graph, t) -> str | Callable:
+        """Loss input ``t``'s declared law; undeclared raises (never cross-entropy by default)."""
+        found = graph.objectives[t].law
+        if found is None:
+>           raise ValueError(f"{t.name}: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) "
+                             "or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: W_out: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:42: ValueError
+____________ test_an_unread_premise_leaves_the_own_row_undetermined ____________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_an_unread_premise_leaves_the_own_row_undetermined():
+        """One seed gives the overlaps' slope no margin, so the own rows resting on it are undetermined, naming it; a class
+        whose rows are not read (`Executed.alignment` holds why) is too, with the reason."""
+>       for c in conformance(_wide_input(), ADAM, "width", (1, 2, 4), {"d": 16, "out": 16}, batch=4, seq=1, seeds=1,
+                             gradient_scale="init"):
+
+tests/test_first_step_alignment.py:203: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tensor_engine/validate.py:1618: in conformance
+    d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:1178: in measure
+    and objective_law(graph, graph.loss_inputs[0]) == "cross_entropy")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7fa76de2a6c0>
+t = Tensor(W_out: out)
+
+    def law(graph, t) -> str | Callable:
+        """Loss input ``t``'s declared law; undeclared raises (never cross-entropy by default)."""
+        found = graph.objectives[t].law
+        if found is None:
+>           raise ValueError(f"{t.name}: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) "
+                             "or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: W_out: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:42: ValueError
+___________________ test_primitive_case[dropout-width-adam] ____________________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'dropout', axis = 'width', opt = 'adam'
+
+    @pytest.mark.parametrize("kind,axis,opt", _case_ids(), ids=lambda v: str(v))
+    def test_primitive_case(kind, axis, opt):
+        """The run conforms: no check fails or is underpowered. The only rows without an exponent are the first
+        displacements and own changes whose first step crosses a crossover inside the ratios (`first_step_crossed`), the
+        first-step rows resting on a count no one step shows (`first_step_unverified`), the own rows whose first steps
+        refute or do not decide `FIRST_STEP_ALIGNMENT` (`validate.aligned_rows`; the undecided pinned in `UNDECIDED`), and
+        the damped rows the engine reports undetermined (an eps sized on a gradient it only bounds above, naming the
+        unattained claims, or across an eps crossover, its premise)."""
+        checks, d = _case_run(kind, axis, opt)
+        case = _cases()[kind]
+        crossed = first_step_crossed(d, _optimizer(opt), axis, dict(case.kwargs).get("ratios", validate.DEFAULT_RATIOS))
+        labels = {c.name: _alignment_label(c) for c in checks if c.quantity == "own" and FIRST_STEP_ALIGNMENT in c.stated}
+        unaligned = {("own", name) for name, label in labels.items() if label in ("refuted", "undecided")}
+        assert {name for name, label in labels.items() if label == "undecided"} == UNDECIDED.get((kind, axis, opt), set())
+        unverified = first_step_unverified(d, _optimizer(opt), case.graph())
+        damped = [c for c in checks if c.quantity == "damped" and c.undetermined is not None]
+        assert all("rests on the unattained `" in c.undetermined or " under [" in c.undetermined for c in damped)
+        assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == \
+            crossed | unverified | unaligned | {(c.quantity, c.name) for c in damped}
+>       gate_rows([c for c in checks if c.undetermined is None], case.allowance, CASE_MISSES.get((kind, axis, opt)))
+
+tests/test_conformance.py:1937: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+checks = [Check(quantity='forward', name='W_in', engine=0.0, measured=-0.003923000635654821, se=0.018493440156982188, seeds=10,...), undetermined=None, ceiling=None, incomplete=None, unmeasured=None, uncalibrated=None, share=1.0, pooled=False), ...]
+allowance = 0.25, miss = None
+
+    def gate_rows(checks, allowance: float, miss: LrMiss | None = None) -> None:
+        """`gate` at one level over every check, a hard failure on any row but ``miss``'s; ``miss``'s rows each detected
+        (failing, not only underpowered) are a strict expected failure (`expected_miss`); any of them conforming fails
+        (XPASS), any only underpowered fails."""
+        level = validate.ERROR_RATE / max(validate.n_tests(checks), 1)
+        failed, underpowered = {}, {}
+        for c in checks:
+            failing, weak = gate([c], allowance, level)
+            failed.setdefault((c.quantity, c.name), []).extend(failing)
+            underpowered.setdefault((c.quantity, c.name), []).extend(weak)
+        rows = frozenset() if miss is None else miss.rows
+>       assert {key: found + underpowered[key] for key, found in failed.items()
+                if key not in rows and (found or underpowered[key])} == {}
+E       AssertionError: assert {('own', 'W_o...s ~11 seeds']} == {}
+E         
+E         Left contains 1 more item:
+E         {('own', 'W_out'): ['own     W_out            engine +0.00 measured -0.04 se '
+E                             '0.056: underpowered, k se 0.25 > allowance 0.25: needs '
+E                             '~11 seeds']}
+E         Use -v to get more diff
+
+tests/test_conformance.py:792: AssertionError
+________________ test_primitive_case[stop_gradient-width-adam] _________________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'stop_gradient', axis = 'width', opt = 'adam'
+
+    @pytest.mark.parametrize("kind,axis,opt", _case_ids(), ids=lambda v: str(v))
+    def test_primitive_case(kind, axis, opt):
+        """The run conforms: no check fails or is underpowered. The only rows without an exponent are the first
+        displacements and own changes whose first step crosses a crossover inside the ratios (`first_step_crossed`), the
+        first-step rows resting on a count no one step shows (`first_step_unverified`), the own rows whose first steps
+        refute or do not decide `FIRST_STEP_ALIGNMENT` (`validate.aligned_rows`; the undecided pinned in `UNDECIDED`), and
+        the damped rows the engine reports undetermined (an eps sized on a gradient it only bounds above, naming the
+        unattained claims, or across an eps crossover, its premise)."""
+        checks, d = _case_run(kind, axis, opt)
+        case = _cases()[kind]
+        crossed = first_step_crossed(d, _optimizer(opt), axis, dict(case.kwargs).get("ratios", validate.DEFAULT_RATIOS))
+        labels = {c.name: _alignment_label(c) for c in checks if c.quantity == "own" and FIRST_STEP_ALIGNMENT in c.stated}
+        unaligned = {("own", name) for name, label in labels.items() if label in ("refuted", "undecided")}
+        assert {name for name, label in labels.items() if label == "undecided"} == UNDECIDED.get((kind, axis, opt), set())
+        unverified = first_step_unverified(d, _optimizer(opt), case.graph())
+        damped = [c for c in checks if c.quantity == "damped" and c.undetermined is not None]
+        assert all("rests on the unattained `" in c.undetermined or " under [" in c.undetermined for c in damped)
+        assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == \
+            crossed | unverified | unaligned | {(c.quantity, c.name) for c in damped}
+>       gate_rows([c for c in checks if c.undetermined is None], case.allowance, CASE_MISSES.get((kind, axis, opt)))
+
+tests/test_conformance.py:1937: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+checks = [Check(quantity='forward', name='W_in', engine=0.0, measured=0.011392126217556801, se=0.014288521898924975, seeds=15, ...), undetermined=None, ceiling=None, incomplete=None, unmeasured=None, uncalibrated=None, share=1.0, pooled=False), ...]
+allowance = 0.25, miss = None
+
+    def gate_rows(checks, allowance: float, miss: LrMiss | None = None) -> None:
+        """`gate` at one level over every check, a hard failure on any row but ``miss``'s; ``miss``'s rows each detected
+        (failing, not only underpowered) are a strict expected failure (`expected_miss`); any of them conforming fails
+        (XPASS), any only underpowered fails."""
+        level = validate.ERROR_RATE / max(validate.n_tests(checks), 1)
+        failed, underpowered = {}, {}
+        for c in checks:
+            failing, weak = gate([c], allowance, level)
+            failed.setdefault((c.quantity, c.name), []).extend(failing)
+            underpowered.setdefault((c.quantity, c.name), []).extend(weak)
+        rows = frozenset() if miss is None else miss.rows
+>       assert {key: found + underpowered[key] for key, found in failed.items()
+                if key not in rows and (found or underpowered[key])} == {}
+E       AssertionError: assert {('damped', '...s ~16 seeds']} == {}
+E         
+E         Left contains 2 more items:
+E         {('damped', 'W_probe'): ['damped  W_probe          engine -1.00 measured -1.15 '
+E                                  'se 0.063: underpowered, k se 0.26 > allowance 0.25: '
+E                                  'needs ~16 seeds'],
+E          ('damped', 'W_probe_out'): ['damped  W_probe_out      engine +0.00 measured '
+E                                      '-0.13 se 0.062: underpowered, k se 0.25 > '
+E                                      'allowance 0.25: needs ~16 seeds']}
+E         Use -v to get more diff
+
+tests/test_conformance.py:792: AssertionError
+___ test_a_frozen_stream_input_is_read_literally_at_the_stream_start[untied] ___
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+tied = False
+
+    @pytest.mark.parametrize("tied", [False, True], ids=["untied", "tied"])
+    def test_a_frozen_stream_input_is_read_literally_at_the_stream_start(tied):
+        """Onset's stream start is a typical layer, which the blocks change; the recorded one is its input, which nothing
+        does: no change is expected of it, and the run measures everything else."""
+        g = deep_transformer(tied=tied)
+        g.freeze("embed")
+        from tensor_engine.onset import onset
+        assert onset(g).change["stream"] == 1
+        assert ("delta", "stream") not in expected_quantities(g)
+        checks = conformance(g, ADAM, "width", ratios=(1, 2), base=TRANSFORMER, base_depth={"stream": 2}, batch=1, seq=2,
+                             seeds=1)
+>       assert measured(checks) == expected_quantities(g)
+E       AssertionError: assert {('delta', 'W..., 'W_v'), ...} == {('delta', 'W..., 'W_v'), ...}
+E         
+E         Extra items in the left set:
+E         ('update', 'W_o')
+E         ('update', 'ln_mlp')
+E         ('own', 'W_q')
+E         ('update', 'unembed')
+E         ('own', 'ln_f')...
+E         
+E         ...Full output truncated (20 lines hidden), use '-vv' to show
+
+tests/test_conformance.py:2520: AssertionError
+____ test_a_frozen_stream_input_is_read_literally_at_the_stream_start[tied] ____
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+tied = True
+
+    @pytest.mark.parametrize("tied", [False, True], ids=["untied", "tied"])
+    def test_a_frozen_stream_input_is_read_literally_at_the_stream_start(tied):
+        """Onset's stream start is a typical layer, which the blocks change; the recorded one is its input, which nothing
+        does: no change is expected of it, and the run measures everything else."""
+        g = deep_transformer(tied=tied)
+        g.freeze("embed")
+        from tensor_engine.onset import onset
+        assert onset(g).change["stream"] == 1
+        assert ("delta", "stream") not in expected_quantities(g)
+        checks = conformance(g, ADAM, "width", ratios=(1, 2), base=TRANSFORMER, base_depth={"stream": 2}, batch=1, seq=2,
+                             seeds=1)
+>       assert measured(checks) == expected_quantities(g)
+E       AssertionError: assert {('delta', 'W..., 'W_v'), ...} == {('delta', 'W..., 'W_v'), ...}
+E         
+E         Extra items in the left set:
+E         ('update', 'W_o')
+E         ('update', 'ln_mlp')
+E         ('own', 'W_q')
+E         ('own', 'ln_f')
+E         ('own', 'W_up')...
+E         
+E         ...Full output truncated (18 lines hidden), use '-vv' to show
+
+tests/test_conformance.py:2520: AssertionError
+___ test_a_forward_led_by_a_zero_init_weights_grown_part_is_compared_at_init ___
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_a_forward_led_by_a_zero_init_weights_grown_part_is_compared_at_init():
+        """The derived forward of y is W_down's grown branch, n^0; measured at init y = h, so the referee compares
+        `onset.init_reading`'s n^-1/2 and the readout's n^-1 below it, at either gradient scale; at the init scale (the
+        archfuzz referee's) the readout's gradient reads y at init (n^-1/2). The measurement attains each."""
+        for scale in ("training", "init"):
+>           checks = _grown_branch_checks(scale)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_conformance.py:2577: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/cached.py:35: in call
+    return deepcopy(cached(*args, **kwargs))
+                    ^^^^^^^^^^^^^^^^^^^^^^^
+tests/cached.py:25: in call
+    return by_key(tuple(bound.arguments.items()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/cached.py:18: in <lambda>
+    by_key = functools.cache(lambda key: fn(**dict(key)))
+                                         ^^^^^^^^^^^^^^^
+tests/test_conformance.py:2567: in _grown_branch_checks
+    return {(c.quantity, c.name): c for c in conformance(g, ADAM, "width", ratios=(2, 8, 32),
+tensor_engine/validate.py:1618: in conformance
+    d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:1178: in measure
+    and objective_law(graph, graph.loss_inputs[0]) == "cross_entropy")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7f3d5cf51a90>
+t = Tensor(W_out: out)
+
+    def law(graph, t) -> str | Callable:
+        """Loss input ``t``'s declared law; undeclared raises (never cross-entropy by default)."""
+        found = graph.objectives[t].law
+        if found is None:
+>           raise ValueError(f"{t.name}: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) "
+                             "or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: W_out: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:42: ValueError
+_ test_a_readout_of_a_zero_init_weights_grown_part_changes_as_derived_at_its_first_step _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.mark.xfail(strict=True, raises=DiagnosedMiss,
+                       reason="owner: lead of PR 489 (todo O22): the readout's first-step change reads its input at init, "
+                              "n^-1/2 below the grown branch's n^0 (measured -0.24); no first-step change reading is derived")
+    def test_a_readout_of_a_zero_init_weights_grown_part_changes_as_derived_at_its_first_step():
+>       _o22(_grown_branch_checks("training")["delta", "W_out"])
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_conformance.py:2607: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/cached.py:35: in call
+    return deepcopy(cached(*args, **kwargs))
+                    ^^^^^^^^^^^^^^^^^^^^^^^
+tests/cached.py:25: in call
+    return by_key(tuple(bound.arguments.items()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/cached.py:18: in <lambda>
+    by_key = functools.cache(lambda key: fn(**dict(key)))
+                                         ^^^^^^^^^^^^^^^
+tests/test_conformance.py:2567: in _grown_branch_checks
+    return {(c.quantity, c.name): c for c in conformance(g, ADAM, "width", ratios=(2, 8, 32),
+tensor_engine/validate.py:1618: in conformance
+    d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:1178: in measure
+    and objective_law(graph, graph.loss_inputs[0]) == "cross_entropy")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7f3d5cf52e40>
+t = Tensor(W_out: out)
+
+    def law(graph, t) -> str | Callable:
+        """Loss input ``t``'s declared law; undeclared raises (never cross-entropy by default)."""
+        found = graph.objectives[t].law
+        if found is None:
+>           raise ValueError(f"{t.name}: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) "
+                             "or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: W_out: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:42: ValueError
+_ test_a_readout_of_a_zero_init_weights_grown_part_has_its_training_scale_gradient_at_the_first_pass _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.mark.xfail(strict=True, raises=DiagnosedMiss,
+                       reason="owner: lead of PR 489 (todo O22): at the training gradient scale the first-pass readout "
+                              "gradient reads y at its trained size (n^0); measured at init it is n^-1/2")
+    def test_a_readout_of_a_zero_init_weights_grown_part_has_its_training_scale_gradient_at_the_first_pass():
+>       _o22(_grown_branch_checks("training")["param", "W_out"])
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_conformance.py:2614: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/cached.py:35: in call
+    return deepcopy(cached(*args, **kwargs))
+                    ^^^^^^^^^^^^^^^^^^^^^^^
+tests/cached.py:25: in call
+    return by_key(tuple(bound.arguments.items()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/cached.py:18: in <lambda>
+    by_key = functools.cache(lambda key: fn(**dict(key)))
+                                         ^^^^^^^^^^^^^^^
+tests/test_conformance.py:2567: in _grown_branch_checks
+    return {(c.quantity, c.name): c for c in conformance(g, ADAM, "width", ratios=(2, 8, 32),
+tensor_engine/validate.py:1618: in conformance
+    d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:1178: in measure
+    and objective_law(graph, graph.loss_inputs[0]) == "cross_entropy")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7f3d5f821d60>
+t = Tensor(W_out: out)
+
+    def law(graph, t) -> str | Callable:
+        """Loss input ``t``'s declared law; undeclared raises (never cross-entropy by default)."""
+        found = graph.objectives[t].law
+        if found is None:
+>           raise ValueError(f"{t.name}: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) "
+                             "or trace(objective=), e.g. CROSS_ENTROPY or MSE")
+E           ValueError: W_out: its objective's law is undeclared: declare it, Graph.loss(t, Objective(law=...)) or trace(objective=), e.g. CROSS_ENTROPY or MSE
+
+tensor_engine/objectives.py:42: ValueError
+=============================== warnings summary ===============================
+tests/test_first_step_mhc_shared.py::test_gates_whose_inputs_share_a_component_across_uses_derive_within_budget[sgd]
+tests/test_first_step_mhc_shared.py::test_gates_whose_inputs_share_a_component_across_uses_derive_within_budget[adam]
+  /home/user/Tensor-Engine/tensor_engine/step_constants.py:109: RuntimeWarning: overflow encountered in square
+    inverse_square = 1.0 / np.where(series, s, 1.0) ** 2
+
+tests/test_typed_refusals.py::test_fast_executor_and_limit_stages_refuse_with_a_reason[mlp-adam]
+tests/test_normalized_stream_transport.py::test_transport_measurement_measures_the_init_and_the_interpolated_adam_path
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_normalized_stream_transport.py::test_rotation_coupled_is_an_involution_that_rotates_the_later_init_path
+  /home/user/Tensor-Engine/tests/test_normalized_stream_transport.py:361: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    return float(loss), [state.detach() for state in states], [u.reshape(-1) for u in cotangents]
+
+tests/test_position_means.py::test_a_mean_over_positions_through_a_random_bias_keeps_its_shared_shift[B_tanh-attend]
+  /home/user/Tensor-Engine/tests/test_position_means.py:82: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    row.append(float(model(tokens, inputs=inputs)[0][0].pow(2).mean().sqrt()))
+
+tests/test_rule_findings.py::test_direct_readers_decide_the_concat_slices[zero-sgd]
+  /home/user/Tensor-Engine/tests/slope_null.py:29: RuntimeWarning: divide by zero encountered in log
+    return float(np.polyfit(np.log(xs), np.log(ys), 1)[0])
+
+tests/test_lint_gauge.py::test_rules_hold_on_the_executed_ops[0]
+  /home/user/Tensor-Engine/tensor_engine/torch_ops.py:112: UserWarning: Using padding='same' with even kernel lengths and odd dilation may require a zero-padded copy of the input be created (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/Convolution.cpp:1104.)
+    return convolve(x, weight, stride=stride, padding=padding, dilation=dilation, groups=groups) * factor
+
+tests/test_release_preprocess.py::test_worker_counts_produce_identical_output
+tests/test_release_preprocess.py::test_worker_counts_produce_identical_output
+tests/test_release_preprocess.py::test_worker_counts_produce_identical_output
+tests/test_release_preprocess.py::test_worker_counts_produce_identical_output
+tests/test_release_preprocess.py::test_streaming_writer_has_bounded_writes
+  /usr/local/lib/python3.13/multiprocessing/popen_fork.py:73: DeprecationWarning: This process (pid=2366) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 2
+=========================== short test summary info ============================
+FAILED tests/test_conformance.py::test_mlp_width_exp_of_a_sub_gaussian_input
+FAILED tests/test_rule_findings.py::test_concat_unequal_parts_conform[fixed]
+FAILED tests/test_module_conformance.py::test_a_frozen_stream_start_is_its_one_block_rows_exact_zero_at_every_step[1]
+FAILED tests/test_module_conformance.py::test_a_frozen_stream_start_is_its_one_block_rows_exact_zero_at_every_step[2]
+FAILED tests/test_module_conformance.py::test_a_stream_start_still_at_the_first_step_is_its_one_block_rows_exact_zero_at_one_step
+FAILED tests/test_module_conformance.py::test_a_stream_start_still_at_the_first_step_only_is_measured_moved_after_two
+FAILED tests/test_first_step_alignment.py::test_a_refuted_first_step_leaves_the_own_row_undetermined[4-sgd]
+FAILED tests/test_first_step_alignment.py::test_a_refuted_first_step_leaves_the_own_row_undetermined[4-adam]
+FAILED tests/test_first_step_alignment.py::test_a_refuted_first_step_leaves_the_own_row_undetermined[256-sgd]
+FAILED tests/test_first_step_alignment.py::test_a_refuted_first_step_leaves_the_own_row_undetermined[256-adam]
+FAILED tests/test_first_step_alignment.py::test_large_overlaps_that_stay_flat_hold
+FAILED tests/test_first_step_alignment.py::test_an_unread_premise_leaves_the_own_row_undetermined
+FAILED tests/test_conformance.py::test_primitive_case[dropout-width-adam] - A...
+FAILED tests/test_conformance.py::test_primitive_case[stop_gradient-width-adam]
+FAILED tests/test_conformance.py::test_a_frozen_stream_input_is_read_literally_at_the_stream_start[untied]
+FAILED tests/test_conformance.py::test_a_frozen_stream_input_is_read_literally_at_the_stream_start[tied]
+FAILED tests/test_conformance.py::test_a_forward_led_by_a_zero_init_weights_grown_part_is_compared_at_init
+FAILED tests/test_conformance.py::test_a_readout_of_a_zero_init_weights_grown_part_changes_as_derived_at_its_first_step
+FAILED tests/test_conformance.py::test_a_readout_of_a_zero_init_weights_grown_part_has_its_training_scale_gradient_at_the_first_pass
+===== 19 failed, 3402 passed, 6 xfailed, 13 warnings in 2176.05s (0:36:16) =====
+EXIT=1
+Thu Nov 26 13:54:27 UTC 2026
