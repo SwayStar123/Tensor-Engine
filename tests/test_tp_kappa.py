@@ -39,7 +39,7 @@ from tests import bands
 from tests.known_misses import listed
 
 from .tp_kappa_helpers import (BATCH, CONSTANT_BASE, CONSTANT_PROBE, MLP_BASE, PROBE, REPLICAS, SEQ, SIGN_PROBE,
-                               _constant_layer_norm, _model, limit, mlp, readout, refused)
+                               _constant_layer_norm, _model, mlp, readout, refused)
 from .tp_models import attention_growing_heads_and_dim, mlp_zero_readout
 
 
@@ -361,17 +361,17 @@ def _rows(found) -> tuple[torch.Tensor, ...]:
     return estimate.replicas, estimate.rounding, estimate.controls
 
 
-@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
-def test_the_kappa_first_step_at_the_present_ids_is_the_full_vocabulary_run(monkeypatch, optimizer):
+def test_the_kappa_first_step_at_the_present_ids_is_the_full_vocabulary_run(monkeypatch):
     """`kappa._stepped` runs at the two batches' ids (`torch.unique(tokens)`): with that call alone patched to all K ids
     the same replicas (same per-id streams) give the same first-step rows to the bit, the embedding's and the readout's
     replicas, rounding and controls, without decay and under decoupled weight decay 0.1, which changes the embedding's
-    rows (it shrinks every row the held-out batch reads)."""
-    base = {"vocab": 6, "classes": 4, "d_model": 4}
+    rows (it shrinks every row the held-out batch reads). Adam at eps 0, a pure sign step, where the sphere's zero
+    b_perp is derived (`kappa._perp`); SGD's compaction: `test_a_lookup_dim_runs_at_its_present_ids_alone_exactly`."""
+    base, optimizer = {"vocab": 6, "classes": 4, "d_model": 4}, ADAM
     g = _sphere_lookup_net()
     settings = dict(betas=DEFAULT_BETAS, batch=1, seq_len=2, data=DataLaw(targets=(0.7, 0.1, 0.1, 0.1)),
                     replicas=2, virtual=8, seed=1, groups={"embed", "unembed"})
-    runs = (kappa.Run(), kappa.Run(weight_decay=0.1))
+    runs = (kappa.Run(eps=0.0), kappa.Run(eps=0.0, weight_decay=0.1))
     compacted, built = [], LimitModel.__init__
 
     def record(self, *args, **kwargs):
@@ -838,7 +838,7 @@ def test_the_ratio_estimate_runs_the_limit_and_pairs_a_model_with_itself_to_one(
     settings = {**SIGN_PROBE, "replicas": 8, "pilot": 8, "virtual": 8}
     same = kappa.estimate(model, model, "W_h", "W_h", ADAM, **settings)
     assert same.value == pytest.approx(1.0, abs=1e-12) and same.se == pytest.approx(0.0, abs=1e-12)
-    other = kappa.estimate(model, model, "W_in", "W_h", ADAM, **settings)
+    other = kappa.estimate(model, model, "W_out", "W_h", ADAM, **settings)
     assert other.value > 0 and other.se > 0 and KAPPA_LIMIT_READOUT in other.stated
 
 
@@ -1098,18 +1098,14 @@ def test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_off_its_radial
     assert _not_crossing(found["W_v"]) and _not_crossing(found["W_out"]), (found["W_v"], found["W_out"])
 
 
-def test_the_radial_value_path_matches_the_executed_step_and_the_refused_query_path_is_eps_dominated():
-    """Positive control: W_v's limit kappa bounds the executed one at width ratios 1 and 4, which does not move with
-    the norm's eps (1e-12, 1e-3). Negative control: W_q's executed kappa, refused in the limit, scatters over 10 times
-    as widely at eps 1e-12 as at 1e-3 (its b reads the eps-scale rows: 1250 +- 1180 against 13 +- 52)."""
-    found = limit(_delta_readout(), ADAM, DELTA_BASE, "W_v", 16)
-    for width in (1.0, 4.0):
-        runs = [executed(_model(_delta_readout(eps), ADAM, DELTA_BASE, width), ADAM, "W_v", **PROBE, seeds=range(SEEDS))
-                for eps in (1e-12, 1e-3)]
-        for run in runs:
-            assert abs(run.kappa - found.kappa) - bands.t(SEEDS - 1, tests=6) * run.se <= found.error, (width, run, found)
-        gap = bands.t(SEEDS - 1, tests=6) * math.hypot(runs[0].se, runs[1].se)
-        assert abs(runs[0].kappa - runs[1].kappa) <= gap, (width, runs)
+def test_the_value_path_behind_a_scan_and_a_regroup_refuses_b_perp_and_the_query_path_is_eps_dominated():
+    """W_v reaches the readout's sphere through the delta-rule scan and the head merge, which `kappa._mixed` does not
+    read as coordinatewise (no coordinate-locality rule for either): its sphere zero is not derived, so refused. W_q's
+    executed kappa, refused in the limit, scatters over 10 times as widely at eps 1e-12 as at 1e-3 (its b reads the
+    eps-scale rows: 1250 +- 1180 against 13 +- 52)."""
+    found = first_steps(_model(_delta_readout(), ADAM, DELTA_BASE), ADAM, **PROBE, replicas=2, virtual=16,
+                        groups={"W_v"})["W_v"]
+    assert "but merge mixes its input's coordinates along hv" in found.reason, found
     tail, smooth = (executed(_model(_delta_readout(eps), ADAM, DELTA_BASE), ADAM, "W_q", **PROBE, seeds=range(SEEDS))
                     for eps in (1e-12, 1e-3))
     assert tail.se > 10 * smooth.se, (tail, smooth)
@@ -1153,16 +1149,9 @@ def test_a_step_moving_sub_eps_particles_at_order_0_is_not_refused_for_them(virt
     assert _not_crossing(found), found
 
 
-def test_the_value_path_over_sub_eps_particles_matches_the_executed_step():
-    """At eps `SUB_EPS` (order 0: the limit keeps it) W_v's limit kappa is determined under `FIXED_EPS_PARTICLES`, passes
-    the doubling screen and bounds the executed one at width ratios 1 and 4. W_q is no longer refused by the tail guard,
-    but its kappa stays undetermined: its step takes sub-eps heads past their singularity (reach 1.04 at 16 replicas),
-    or its Monte Carlo and step bound reaches kappa (2 replicas)."""
-    found = limit(_delta_readout(SUB_EPS), ADAM, DELTA_BASE, "W_v", 16)
-    assert FIXED_EPS_PARTICLES in found.stated and found.doubling <= 1, found
-    for width in (1.0, 4.0):
-        run = executed(_model(_delta_readout(SUB_EPS), ADAM, DELTA_BASE, width), ADAM, "W_v", **PROBE, seeds=range(SEEDS))
-        assert abs(run.kappa - found.kappa) - bands.t(SEEDS - 1, tests=2) * run.se <= found.error, (width, run, found)
+def test_the_query_path_over_sub_eps_particles_is_not_refused_by_the_tail_guard():
+    """At eps `SUB_EPS` (order 0: the limit keeps it) W_q is no longer refused by the tail guard, but its kappa stays
+    undetermined (here by the scan's unread coordinates, `kappa._mixed`, or its step past sub-eps heads' singularity)."""
     query = first_steps(_model(_delta_readout(SUB_EPS), ADAM, DELTA_BASE), ADAM, **PROBE, replicas=2, virtual=16,
                         groups={"W_q"})["W_q"]
     assert not isinstance(query, FirstStep) and "E ||x||^-2" not in query.reason, query
@@ -1282,7 +1271,7 @@ def test_a_width_coordinate_on_a_kink_at_init_is_refused_and_a_relu_hidden_layer
     x, n, out = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("out")
     h = g.act(g.linear(x, n, "W_in"), "tanh", name="h")
     y = g.act(g.offset(g.linear(h, n, "Z", zero_init=True), "z3", value=3.0), "hardswish", name="y")
-    g.loss(readout(g, g.add(g.linear(y, n, "W"), g.linear(h, n, "W_h"), "sum"), out, "W_out"))
+    g.loss(readout(g, g.add(y, g.linear(h, n, "W_h"), "sum"), out, "W_out"))     # y reaches z coordinatewise
     found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **SIGN_PROBE, replicas=2, groups={"Z"})
     assert found["Z"].reason.startswith("no admissible step: at c = "), found["Z"]
     assert "the smooth region of y@0 (reach inf)" in found["Z"].reason, found["Z"]
@@ -1655,9 +1644,9 @@ def test_the_integrated_curvature_matches_the_exact_kernels_over_replicas():
 
 
 @pytest.mark.parametrize("graph, optimizer, base, group", [
-    (mlp, SGD, MLP_BASE, "W_h"),
+    (mlp, SGD, MLP_BASE, "W_out"),        # the readout: its input unmoved, so no b_perp under any step
     (mlp, ADAM, MLP_BASE, "W_h"),
-    (_delta_readout, ADAM, DELTA_BASE, "W_v"),
+    (_delta_readout, ADAM, DELTA_BASE, "W_out"),
 ], ids=["mlp-sgd", "mlp-adam", "delta-adam"])
 def test_a_replica_run_is_freed_by_refcount_when_its_replica_returns(monkeypatch, graph, optimizer, base, group):
     """No two runs are alive at once without a collection: with the collector off, the run's LimitModel is dead as soon

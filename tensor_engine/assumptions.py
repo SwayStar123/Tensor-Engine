@@ -718,23 +718,24 @@ KAPPA_PARTICLE_BIAS = Stated(
 
 KAPPA_LIMIT_READOUT = Stated(
     "kappa limit readout",
-    "`tp.kappa` reads the readout in its width limit (P115 §1.1): an untied Gaussian readout from the growing width to "
-    "fixed logits whose init logits vanish, so the held-out residual is r0 = 1/K - e_y and the cross-entropy Hessian "
-    "H0 = I/K - 1 1^T/K^2 exactly, b is the Gauss-Newton term fdot^T H0 fdot, and the logits' own curvature r0^T fddot "
-    "along the undecayed line theta0 + c u vanishes in the limit (given, not derived; decoupled decay's share "
-    "r0^T (fddot - fddot_0) is measured, -2 lambda a behind a scale-invariant map; it holds fddot_y, the held-out "
-    "target's own logit, so for targets dependent on the inputs, a `DataLaw` stream's, its vanishing is the same "
-    "given); the tangent lies in the span of the step targets' residuals. At the model's own width n and vocabulary K "
-    "the readout's "
-    "self-terms, which the two particle halves' product drops, add b_perp = (K - 1) v / (2K) d^2/dc^2 ||z||^2 (z the "
-    "readout's input, v its entry variance: E[zdot_j^2 W_j^T H0 W_j] = v (K - 1) / K E zdot_j^2 where zdot_j^2 does not "
-    "read W; refereed kappaexact §2, findings 2026-11-19 and 2026-11-25). The limit is accurate at K >> n only because "
-    "these cancel where z leaves a fixed-radius producer of uniform fixed gain (an eps-free norm; machine eps counts as "
-    "free: b_perp = 0) and a gain under a pure sign step ((K - 1) v n eta^2 / K) reads it, both through the same mean "
-    "W_j^T H0 W_j, so both hold only under a pure sign step: a retained Adam eps (held at its gradient's scale with a "
-    "positive coefficient, or dominating it), a step linear in the gradient and any other z moving in the step refuse; "
-    "an unmoved z has no self-term under any step. Dropped at finite n: the coherent part's own "
-    "diagonal (b_coh / n) and the readout step's finite-n excess, both closing with width.")
+    "`tp.kappa` reads the readout in its width limit (P115 §1.1): an untied Gaussian readout from the growing width "
+    "to fixed logits whose init logits vanish, so the held-out residual is r0 = 1/K - e_y and the cross-entropy "
+    "Hessian H0 = I/K - 1 1^T/K^2 exactly, b is the Gauss-Newton term fdot^T H0 fdot, and the logits' own curvature "
+    "r0^T fddot along the undecayed line theta0 + c u vanishes in the limit (given, not derived; decoupled decay's "
+    "share r0^T (fddot - fddot_0) is measured: -2 lambda a behind a scale-invariant map; it holds fddot_y, the "
+    "held-out target's own logit, so for targets dependent on the inputs, a `DataLaw` stream's, its vanishing is the "
+    "same given); the tangent lies in the span of the step targets' residuals. At the model's own width n and "
+    "vocabulary K the readout's self-terms, which the two particle halves' product drops, add b_perp = (K - 1) v / "
+    "(2K) d^2/dc^2 ||z||^2 (z the readout's input, v its entry variance: E[zdot_j^2 W_j^T H0 W_j] = v (K - 1) / K E "
+    "zdot_j^2 where zdot_j^2 does not read W; refereed kappaexact §2, findings 2026-11-19 and 2026-11-25). The limit "
+    "is accurate at K >> n only because these cancel where z leaves a fixed-radius producer of uniform fixed gain (an "
+    "eps-free norm; machine eps counts as free: b_perp = 0; the step reaching each z_j through its own parameter "
+    "slice alone, past maps local in it and norms whose dependence on one readout column is read as vanishing like "
+    "1/n) and a gain under a pure sign step ((K - 1) v n eta^2 / K) reads it, both through the same mean W_j^T H0 "
+    "W_j, so both hold only under a pure sign step: a retained Adam eps (held at its gradient's scale with a positive "
+    "coefficient, or dominating it), a step linear in the gradient and any other z moving in the step refuse; an "
+    "unmoved z has no self-term under any step. Dropped at finite n: the coherent part's own diagonal (b_coh / n) and "
+    "the readout step's finite-n excess, both closing with width.")
 
 KAPPA_GAUSSIAN_ENTRIES = Stated(
     "kappa gaussian entries",

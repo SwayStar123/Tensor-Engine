@@ -62,7 +62,8 @@ def _zero_branch(factor: float | None) -> Graph:
 
 
 def assert_jacobian_rescale(optimizer):
-    """On shared draws, the paired ratio is s**-(1+d) for Z and 1 elsewhere.
+    """On shared draws, the paired ratio is s**-(1+d) for Z and 1 elsewhere, but for W_in, which reaches the readout's
+    sphere through W and Z (dense) and so is refused (`kappa._mixed`).
 
     Here s scales Z's Jacobian and d is the update's gradient degree.
     """
@@ -71,7 +72,9 @@ def assert_jacobian_rescale(optimizer):
     d = optimizer.noise_powers(target.params["Z"], param_geometry(target)["Z"])[0]
     part = architecture_part(_model(_zero_branch(None), optimizer, base), _model(target, optimizer, base), optimizer,
                              **SIGN_PROBE, replicas=REPLICAS)
-    for name, scale in (("Z", s), ("W", 1.0), ("W_in", 1.0), ("R", 1.0)):
+    (refused,) = part.groups["W_in"].matches
+    assert "mixes its input's coordinates" in str(refused.ratio), refused
+    for name, scale in (("Z", s), ("W", 1.0), ("R", 1.0)):
         (match,) = part.groups[name].matches
         expected = scale ** -(1 + d)
         assert math.isclose(match.ratio, expected, rel_tol=1e-9), name

@@ -315,37 +315,40 @@ def _radial(model, group: str, op: Op) -> str:
 
 
 def _mixed(model, group: str, op: Op) -> str | None:
-    """How ``group``'s step reaches a coordinate z_j of the readout ``op``'s input through other coordinates (None where
-    it does not): from z's fixed-radius producer back to ``group``'s use, one input carries ``group`` at each op, every
-    op between is local along the readout's growing fan-in dims (`Primitive.local_along` True) or an RMS normaliser
-    (`Primitive.renormalises_output`: it mixes coordinates only through its mean square, whose dependence on one
-    readout column vanishes like 1/n, as at z's own sphere), and ``group``'s use, once and linear in it, keeps those
-    dims on its parameter's output side (z_j reads its slice j alone)."""
+    """How ``group``'s step reaches a readout input coordinate z_j through other coordinates (None where it does not):
+    from z's producer back to ``group``'s one linear use, every op on a path is local along the readout's growing
+    fan-in dims (`Primitive.local_along` True on each input carrying ``group``) or divides by a norm of its input
+    (`Primitive.floored` not None: the norm's dependence on one readout column read as vanishing like 1/n, as at z's
+    own sphere: stated, `KAPPA_LIMIT_READOUT`), and that use keeps those dims on its parameter's output side: z_j
+    reads ``group``'s slice j alone."""
     graph = model.graph
     dims = [d for d in (op.param.out_dims if op.attrs.get("transpose") else op.param.in_dims) if Layout.grows(d)]
-    node, top = op.inputs[0].producer, True
-    while True:
-        reached = [i for i, x in enumerate(node.inputs) if group in upstream_params([x])]
-        if len(reached) != 1:
-            return f"{node.output.name} reads {group} through {len(reached)} inputs"
-        (i,) = reached
-        if not (top or of(node).renormalises_output(node)
-                or all(of(node).local_along(node, d, i) is True for d in dims)):
-            return f"{node.output.name} mixes its input's coordinates along {', '.join(d.name for d in dims)}"
-        node, top = node.inputs[i].producer, False
-        if node is None:
-            return f"{group} reaches it through no recorded producer"
+    names = ", ".join(d.name for d in dims)
+    todo, seen, use = [(op.inputs[0].producer, True)], set(), None
+    while todo:
+        node, top = todo.pop()
+        if id(node) in seen:
+            continue
+        seen.add(id(node))
         if node.param is not None and node.param.name == group:
-            break
-    linear = PARAM in of(node).linear_inputs(node) or bool(of(node).parameter_multiplied_inputs(node))
-    stream = model.in_block.get(node)
-    once = sum(o.param is node.param for o in graph.ops) == 1 and (
+            use = node
+            continue
+        normaliser = of(node).floored(node) is not None      # it divides by a norm of its input
+        for i, x in enumerate(node.inputs):
+            if group not in upstream_params([x]):
+                continue
+            if not (top or normaliser or all(d in x.dims and of(node).local_along(node, d, i) is True for d in dims)):
+                return f"{node.output.name} mixes its input's coordinates along {names}"
+            todo.append((x.producer, False))
+    linear = PARAM in of(use).linear_inputs(use) or bool(of(use).parameter_multiplied_inputs(use))
+    stream = model.in_block.get(use)
+    once = sum(o.param is use.param for o in graph.ops) == 1 and (
         stream is None or model.shape.blocks(graph, stream) == 1)
-    if not once or not linear or group in upstream_params(list(node.inputs)):
-        return f"{group} enters {node.output.name} other than once and linearly in its own value"
-    kept = node.param.in_dims if node.attrs.get("transpose") else node.param.out_dims
-    if not all(d in kept and d in node.output.dims for d in dims):
-        return f"{node.output.name} sums {group}'s slices along {', '.join(d.name for d in dims)}"
+    if not once or not linear or group in upstream_params(list(use.inputs)):
+        return f"{group} enters {use.output.name} other than once and linearly in its own value"
+    kept = use.param.in_dims if use.attrs.get("transpose") else use.param.out_dims
+    if not all(d in kept and d in use.output.dims for d in dims):
+        return f"{use.output.name} sums {group}'s slices along {names}"
     return None
 
 
@@ -863,11 +866,11 @@ def _within(line: _Line, step: float) -> float:
     raise LimitRefusal(f"its stencil's rho does not shrink with the step: {reach:.3g} after its rescalings")
 
 
-def _admissible(line: _Line, c: float) -> tuple[torch.Tensor, float]:
-    """The forward at c and its largest rho, refused where its change leaves a rule's smooth region
-    (`LimitModel.smooth_reach` at 1: its nearest singularity in c, `cross_arch_conversion.md` §2 R3):
+def _admissible(line: _Line, c: float, decayed: bool = True) -> tuple[torch.Tensor, float]:
+    """The forward at c (``decayed``: `_Line.forward`'s) and its largest rho, refused where its change leaves a rule's
+    smooth region (`LimitModel.smooth_reach` at 1: its nearest singularity in c, `cross_arch_conversion.md` §2 R3):
     outside it no step is admissible."""
-    logits = line.forward(c)
+    logits = line.forward(c, decayed)
     left = [f"{name} (reach {r:.3g})" for name, r in line.limit.smooth_reach.items() if not r < 1]
     if left:
         raise LimitRefusal(f"no admissible step: at c = {c:.3g} its change leaves the smooth region of {', '.join(left)}, "
@@ -920,8 +923,8 @@ def _replica(line: _Line, step: float, radial: bool) -> _Replica:
         bent, e_bent = plus + minus, e_plus + e_minus      # f(c) + f(-c), f(0) = 0: the second difference's
         if decaying:
             for s in (c, -c):
-                bent = bent - line.forward(s, decayed=False)
-                e_bent = e_bent + line.resolution()
+                undecayed, r_s = _admissible(line, s, decayed=False)
+                bent, e_bent, reach = bent - undecayed, e_bent + line.resolution(), max(reach, r_s)
         stencils.append((c, plus - minus, e_plus + e_minus, z_plus - z_minus, ez_plus + ez_minus, bent, e_bent))
         reach = max(reach, r_plus, r_minus)
     noise = max(noise, line.running(step))

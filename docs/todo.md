@@ -33,6 +33,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     gap 1) unless a derived width certificate bounds a mean (`tp.width`, `first_steps(certificates=)`: no caller; lead
     16385d90's limit-direct derivation from the graph, PR #453, feeds it; no hand-entered intervals);
     `_perp` adds the readout's finite-K term b_⊥ (0 behind the final norm; the final gain's, dominant at the proxy).
+    The sphere's zero b_⊥ refuses a group reaching z through a dense mix, a scan or a regroup (`kappa._mixed`). Open: a
+    coordinate-locality rule apart from `local_along`'s position locality, for the delta rule and head merges.
     `_slices` returns views since #260, so the export's copies are gone; it stays blocked at Ĉ^L through O(1)-score
     attention and the delta rule. Open: the step constants' W_in gain ~5% below the limit's (same entry,
     `tests/known_misses.py` "kappa first-order gain").
