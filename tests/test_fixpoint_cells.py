@@ -175,10 +175,10 @@ def test_stopping_at_the_cell_that_decides_changes_nothing(edges, monkeypatch):
         if read_early == 0:
             stops.add("edge")
             assert cells.jump(values) is not None and None not in values
-        elif None in values[:read_early]:
-            stops.add("+oo")
-        elif early[0][0] == "_Parametric":     # a jump among the cells (some draws: none on an edge)
-            stops.add("jump")
+        elif read_early < len(cells.signs):
+            stops.add("+oo" if None in values[:read_early] else "jump")
+        if edges and read_early and early[0][0] == "_Parametric" and None not in values:
+            stops.add("interior")       # a jump among the cells, none on an edge
         parameter = "y" in cells.axes
         if parameter and (None in values or cells.jump(values)):     # master reads the equation at y = 0
             least = []
@@ -196,4 +196,4 @@ def test_stopping_at_the_cell_that_decides_changes_nothing(edges, monkeypatch):
             full.setattr(_Cells, "jumps_at", lambda self, values: False)
             full.setattr(_Cells, "jumps_on_edges", lambda self, value: False)
             assert early == _outcome(lambda: fixpoint._by_cells("x", scale, frozenset({"x", "y"}), []))
-    assert stops == ({"+oo", "edge", "jump"} if edges else {"+oo", "jump"})
+    assert stops == ({"+oo", "edge", "interior"} if edges else {"+oo", "jump"})

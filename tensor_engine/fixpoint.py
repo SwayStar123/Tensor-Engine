@@ -552,8 +552,9 @@ class _Cells:
     def jumps_at(self, values: list) -> bool:
         """Whether the values (finite) of the cells found differ on a face held by the last found or one of its."""
         last = len(values) - 1
-        return (any(self._differ(values[i], values[last], self.signs[last]) for i in self._holding(self.signs[last]))
-                or any(self._differ(values[last], values[j], self.signs[j]) for j in self._holding(self.signs[last], True)))
+        face = self.signs[last]
+        return (any(self._differ(values[i], values[last], face) for i in self._holding(face))
+                or any(self._differ(values[last], values[j], self.signs[j]) for j in self._holding(face, True)))
 
     def jump(self, values: list) -> tuple[int, int] | None:
         """The first (a cell, a face of it) on which the cells' ``values`` (finite) differ, or None: continuity."""
