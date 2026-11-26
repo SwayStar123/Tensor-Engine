@@ -94,16 +94,14 @@ class Module:
         self.package = module_name(rel) if Path(rel).stem == "__init__" else module_name(rel).rpartition(".")[0]
         self.bound = {}     # a top-level name bound by an import -> the dotted name it stands for
         for stmt in self.tree.body:
-            for node in ast.walk(stmt):
+            for node in evaluated(stmt, class_bodies=False):
                 if isinstance(node, ast.Import):
                     self.bound |= {alias.asname or alias.name.partition(".")[0]:
                                    alias.name if alias.asname else alias.name.partition(".")[0] for alias in node.names}
                 elif isinstance(node, ast.ImportFrom):
                     self.bound |= {alias.asname or alias.name: f"{self.absolute(node)}.{alias.name}"
                                    for alias in node.names if alias.name != "*"}
-        self.local = {node.id for stmt in self.tree.body for node in ast.walk(stmt)
-                      if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)} | {
-            stmt.name for stmt in self.tree.body if isinstance(stmt, (*DEFS, ast.ClassDef))}
+        self.local = set().union(*map(binds, self.tree.body)) - set(self.bound)
 
     def absolute(self, node: ast.ImportFrom) -> str:
         if not node.level:
@@ -143,8 +141,7 @@ class Module:
             if isinstance(sub, (ast.Yield, ast.YieldFrom, ast.Await, ast.NamedExpr)):
                 return False
             if isinstance(sub, ast.Call):
-                method = isinstance(sub.func, ast.Attribute) and (
-                    isinstance(sub.func.value, ast.Constant) or sub.func.attr in ("setter", "getter", "deleter"))
+                method = isinstance(sub.func, ast.Attribute) and isinstance(sub.func.value, ast.Constant)
                 if not (method or self.pure_callee(sub.func)):
                     return False
                 if self.target(sub.func) in KEYED and not all(
@@ -154,9 +151,11 @@ class Module:
         return True
 
     def decorates(self, node: ast.expr) -> bool:
-        """Whether applying the decorator ``node`` only computes a value: a `PURE` callee, or a call of one."""
+        """Whether applying the decorator ``node`` only computes a value: a `PURE` callee, a call of one, or a
+        class body's own property's `setter` / `getter` / `deleter`."""
         return self.pure(node) and (self.pure_callee(node.func if isinstance(node, ast.Call) else node) or isinstance(
-            node, ast.Attribute) and node.attr in ("setter", "getter", "deleter"))
+            node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id not in self.bound
+            and node.attr in ("setter", "getter", "deleter"))
 
     def binding_only(self, stmt: ast.stmt, hooked: frozenset[str]) -> bool:
         if isinstance(stmt, (ast.Import, ast.ImportFrom, ast.Pass)):
@@ -307,18 +306,34 @@ class Index:
 
     def plain(self, module: Module, cls: ast.ClassDef, seen=frozenset()) -> bool:
         """A class whose attributes code outside the repository neither enumerates nor calls by name: no keywords, at
-        most `dataclasses.dataclass` decorators, every base a plain repository class (each class of that name)."""
+        most `dataclasses.dataclass` decorators, every base a plain repository class."""
         if cls.keywords or any(module.target(d.func if isinstance(d, ast.Call) else d) != "dataclasses.dataclass"
                                for d in cls.decorator_list):
             return False
-        return all((name := base_name(base)) not in seen and self.classes().get(name) and all(
-            self.plain(m, c, seen | {cls.name}) for m, c in self.classes()[name]) for base in cls.bases)
+        return all((found := self.base(module, base)) is not None and id(found[1]) not in seen
+                   and self.plain(*found, seen | {id(cls)}) for base in cls.bases)
+
+    def base(self, module: Module, node: ast.expr) -> tuple[Module, ast.ClassDef] | None:
+        """The repository's module-level class a base expression stands for (through imports), or None."""
+        if isinstance(node, ast.Name) and node.id not in module.bound:
+            found = [stmt for stmt in module.tree.body if isinstance(stmt, ast.ClassDef) and stmt.name == node.id]
+            return (module, found[-1]) if found else None
+        dotted = module.target(node)
+        for _ in range(8):     # through re-exports
+            owner, _, name = (dotted or "").rpartition(".")
+            if (rel := self.modules.get(owner)) is None or (found := self.module(rel)) is None:
+                return None
+            classes = [stmt for stmt in found.tree.body if isinstance(stmt, ast.ClassDef) and stmt.name == name]
+            if classes:
+                return found, classes[-1]
+            dotted = found.bound.get(name)
+        return None
 
     def imports(self, rel: str) -> set[str]:
         """The repository files a module's top-level code imports, packages' `__init__`s included."""
         if rel not in self._imports:
             module, found = self.module(rel), set()
-            for name in loaded(module) if module else ():
+            for name in self.loaded(rel):
                 parts = name.split(".")
                 found |= {self.modules[p] for i in range(1, len(parts) + 1) if (p := ".".join(parts[:i])) in self.modules}
             self._imports[rel] = found - {rel}
@@ -362,6 +377,32 @@ class Index:
             self._reads[rel, qualname] = names, attrs
         return self._reads[rel, qualname]
 
+    def loaded(self, rel: str) -> list[str]:
+        """The dotted modules a module's top-level code imports, in first-import order; a name a lazy package (a
+        module-level `__getattr__`) does not bind loads its `_EXPORTS` submodule (any of its submodules, without one)."""
+        module, found = self.module(rel), {}
+        for stmt in module.tree.body if module else ():
+            for node in evaluated(stmt, class_bodies=True):
+                if isinstance(node, (ast.Import, ast.ImportFrom)):
+                    found |= dict.fromkeys(name for alias in node.names for name in module.imported(node, alias))
+                if isinstance(node, ast.ImportFrom):
+                    found |= dict.fromkeys(sub for alias in node.names for sub in self.lazy(module.absolute(node),
+                                                                                           alias.name))
+                elif isinstance(node, ast.Attribute) and (owner := module.target(node.value)):
+                    found |= dict.fromkeys(self.lazy(owner, node.attr))
+        return list(found)
+
+    def lazy(self, package: str, name: str) -> list[str]:
+        """The submodules reading ``name`` from the dotted ``package`` may load through its `__getattr__`."""
+        module = self.module(self.modules.get(package, ""))
+        if module is None or "__getattr__" not in module.local or name in module.local | set(module.bound):
+            return []
+        exports = next((ast.literal_eval(stmt.value) for stmt in module.tree.body if isinstance(stmt, ast.Assign)
+                        and any(getattr(t, "id", None) == "_EXPORTS" for t in stmt.targets)), None)
+        found = [sub for sub, names in (exports or {}).items() if name in names]
+        return [f"{package}.{sub}" for sub in found] if exports is not None else [
+            dotted for dotted in self.modules if dotted.startswith(package + ".")]
+
     def loud(self, name: str) -> set[str]:
         """What importing the dotted ``name`` may load that has effects: its repository modules (closure) that are not
         binding-only throughout, or its top package outside the repository and the standard library."""
@@ -372,6 +413,16 @@ class Index:
         return {rel for rel in self.closure(inside) if not self.binding_only(rel)}
 
 
+def effects_of(module: Module, stmt: ast.stmt, dump: str, hooked: frozenset[str]) -> list[str]:
+    """The parts with effects of a unit that is not binding-only: a class whose header (decorators, bases, keywords)
+    is binding-only has those of its body's units; any other unit is one."""
+    if not isinstance(stmt, ast.ClassDef) or not module.binding_only(
+            ast.ClassDef(stmt.name, stmt.bases, stmt.keywords, [ast.Pass()], stmt.decorator_list, []), hooked):
+        return [dump]
+    return [found for sub, sub_dump, _, only in units(module, stmt.body, hooked) if not only
+            for found in effects_of(module, sub, sub_dump, hooked)]
+
+
 def side(module: Module, body: list[ast.stmt], hooked: frozenset[str]):
     """One version of a namespace: name -> its binding units' skeletons, the units with effects, the units' order,
     name -> its (last) binding statement, and the docstrings below the units."""
@@ -379,7 +430,7 @@ def side(module: Module, body: list[ast.stmt], hooked: frozenset[str]):
     for stmt, dump, names, only in units(module, body, hooked):
         order.append(dump)
         if not only:
-            effects.append(dump)
+            effects += effects_of(module, stmt, dump, hooked)
         for name in names:
             bindings[name].append(dump)
             defs[name] = stmt
@@ -404,9 +455,10 @@ def compare(old: Module, new: Module, old_index: Index, new_index: Index, delta:
         if old_bindings.get(name) == new_bindings.get(name):
             continue
         a, b = old_defs.get(name), new_defs.get(name)
-        if owner is None and isinstance(a, ast.ClassDef) and isinstance(b, ast.ClassDef) and same_header(a, b) and \
-                old_index.plain(old, a) and new_index.plain(new, b):
+        if owner is None and isinstance(a, ast.ClassDef) and isinstance(b, ast.ClassDef) and same_header(a, b):
             compare(old, new, old_index, new_index, delta, (a.body, b.body), f"{prefix}{name}.", name)
+            if not (old_index.plain(old, a) and new_index.plain(new, b)):
+                delta.names.add(f"{new.rel}:{name}")
             continue
         delta.defs |= {prefix + name + qualname for stmt in (a, b) for qualname in functions(stmt)}
         if owner is not None and (name == "__doc__" or not dunder(name) and not isinstance(a, ast.AnnAssign)
@@ -430,16 +482,6 @@ def same_header(a: ast.ClassDef, b: ast.ClassDef) -> bool:
         ast.dump(n) for n in [*b.decorator_list, *b.bases, *b.keywords]]
 
 
-def loaded(module: Module) -> list[str]:
-    """The dotted modules a module's top-level code imports, in first-import order."""
-    found = {}
-    for stmt in module.tree.body:
-        for node in evaluated(stmt, class_bodies=True):
-            if isinstance(node, (ast.Import, ast.ImportFrom)):
-                found |= dict.fromkeys(name for alias in node.names for name in module.imported(node, alias))
-    return list(found)
-
-
 def changes(old_index: Index, new_index: Index, rel: str, delta: Delta):
     """Add the change of ``rel``'s top-level code between two trees to ``delta``: its units' (`compare`), and when
     what it imports, or in what order, changed, what of that has effects (`Index.loud`): a test whose process had not
@@ -449,70 +491,95 @@ def changes(old_index: Index, new_index: Index, rel: str, delta: Delta):
         delta.effects.add(rel)
         return
     compare(old, new, old_index, new_index, delta)
-    before, after = loaded(old), loaded(new)
+    before, after = old_index.loaded(rel), new_index.loaded(rel)
     common = set(before) & set(after)
     moved = set(before) ^ set(after) | (common if [m for m in before if m in common] != [
         m for m in after if m in common] else set())
     if loud := {found for name in moved for index in (old_index, new_index) for found in index.loud(name)}:
         delta.loads[rel] = loud
+    for name in moved:     # an import binds a submodule on its package
+        package, _, sub = name.rpartition(".")
+        if package in new_index.modules and name in new_index.modules | old_index.modules:
+            delta.names.add(f"{new_index.modules[package]}:{sub}")
+    if future(old) != future(new):
+        delta.effects.add(rel)
+
+
+def future(module: Module) -> set[str]:
+    """The `__future__` features a module turns on: they change how all its code compiles."""
+    return {alias.name for stmt in module.tree.body if isinstance(stmt, ast.ImportFrom) and stmt.module == "__future__"
+            for alias in stmt.names}
 
 
 def flow(index: Index, files: list[str], delta: Delta):
     """Grow ``delta`` through the top-level code of ``files`` (in ``index``'s tree) to a fixed point."""
     hooked = index.hooked()
-    steps = []      # (module, what a unit reads, its own names' prefix, names it binds, binding-only)
+    steps = []      # (module, what a unit reads, module names it binds, attribute names it binds, binding-only)
     for rel in files:
         module = index.module(rel)
         for stmt in module.tree.body if module else ():
-            if isinstance(stmt, ast.ClassDef) and index.plain(module, stmt):
-                header = ast.ClassDef(stmt.name, stmt.bases, stmt.keywords, [], stmt.decorator_list, [])
-                steps.append((module, module.loads(header), None, {stmt.name}, True))
-                for sub in stmt.body:
-                    steps.append((module, module.loads(sub), "attr", binds(sub), module.binding_only(sub, hooked)))
+            if isinstance(stmt, ast.ClassDef):
+                header = ast.ClassDef(stmt.name, stmt.bases, stmt.keywords, [ast.Pass()], stmt.decorator_list, [])
+                steps.append((module, module.loads(header), {stmt.name}, set(), module.binding_only(header, hooked)))
+                local = set().union(*map(binds, stmt.body))
+                owner = set() if index.plain(module, stmt) else {stmt.name}    # what a non-plain class's change is
+                for sub in stmt.body:     # a name of the class's own is its attribute
+                    names, attrs = module.loads(sub)
+                    attrs |= {name.partition(":")[2] for name in names} & local
+                    steps.append((module, (names, attrs), owner, binds(sub), module.binding_only(sub, hooked)))
             else:
                 stars = {f"{rel_}:*" for node in ast.walk(stmt) if isinstance(node, ast.ImportFrom)
                          and any(a.name == "*" for a in node.names)
                          and (rel_ := index.modules.get(module.absolute(node)))}
                 names, attrs = module.loads(stmt)
-                steps.append((module, (names | stars, attrs), None, binds(stmt), module.binding_only(stmt, hooked)))
+                steps.append((module, (names | stars, attrs), binds(stmt), set(), module.binding_only(stmt, hooked)))
     grown = True
     while grown:
         grown = False
         whole = {name.partition(":")[0] for name in delta.names}
-        for module, (names, attrs), kind, bound, only in steps:
+        for module, (names, attrs), bound, attributes, only in steps:
             stars = {name.partition(":")[0] for name in names if name.endswith(":*")}
-            starred = {f"{module.rel}:{n.partition(':')[2]}" for n in delta.names if n.partition(":")[0] in stars}
             if not (names & delta.names or attrs & delta.attrs or stars & whole):
                 continue
-            new = {f"{module.rel}:{name}" for name in bound} | starred if kind is None else set()
-            added_attrs = bound - delta.attrs if kind == "attr" else set()
+            starred = {f"{module.rel}:{n.partition(':')[2]}" for n in delta.names if n.partition(":")[0] in stars}
+            new = {f"{module.rel}:{name}" for name in bound} | starred
             if not only and module.rel not in delta.effects:
                 delta.effects.add(module.rel)
                 grown = True
-            if new - delta.names or added_attrs:
+            if new - delta.names or attributes - delta.attrs:
                 delta.names |= new
-                delta.attrs |= added_attrs
+                delta.attrs |= attributes
                 grown = True
 
 
 def scopes(tree: ast.Module) -> dict[str, list[ast.AST]]:
-    """Each code object's qualified name (CPython's) -> its nodes (lambdas and generator expressions by their
-    enclosing scope's name); a module-level class body or generator expression maps to None (it runs at import)."""
+    """Each code object's qualified name (CPython's) -> its nodes (all lambdas or generator expressions of one scope
+    share theirs); a module-level class body maps to None (it runs at import: the flow's)."""
     found = collections.defaultdict(list)
 
     def visit(node, prefix, top):
-        for child in ast.iter_child_nodes(node):
-            if isinstance(child, DEFS):
-                found[prefix + child.name].append(child)
-                visit(child, f"{prefix}{child.name}.<locals>.", False)
-            elif isinstance(child, ast.ClassDef):
-                found[prefix + child.name].append(None if top else child)
-                visit(child, f"{prefix}{child.name}.", top)
-            elif isinstance(child, (ast.Lambda, ast.GeneratorExp)):
-                name = "<lambda>" if isinstance(child, ast.Lambda) else "<genexpr>"
-                found[prefix + name].append(None if top and name == "<genexpr>" else child)
-                visit(child, prefix, top)
-            else:
+        if isinstance(node, (*DEFS, ast.ClassDef, ast.Lambda)):
+            for outer in evaluated(node, class_bodies=False):     # decorators, defaults, bases: the enclosing scope's
+                if outer is not node:
+                    visit(outer, prefix, top)
+        if isinstance(node, DEFS):
+            found[prefix + node.name].append(node)
+            for stmt in node.body:
+                visit(stmt, f"{prefix}{node.name}.<locals>.", False)
+        elif isinstance(node, ast.ClassDef):
+            found[prefix + node.name].append(None if top else node)
+            for stmt in node.body:
+                visit(stmt, f"{prefix}{node.name}.", top)
+        elif isinstance(node, ast.Lambda):
+            found[prefix + "<lambda>"].append(node)
+            visit(node.body, f"{prefix}<lambda>.<locals>.", False)
+        elif isinstance(node, ast.GeneratorExp):
+            found[prefix + "<genexpr>"].append(node)
+            visit(node.generators[0].iter, prefix, top)
+            for child in [node.elt, *node.generators]:
+                visit(child, f"{prefix}<genexpr>.<locals>.", False)
+        else:
+            for child in ast.iter_child_nodes(node):
                 visit(child, prefix, top)
     visit(tree, "", True)
     return found

@@ -15,11 +15,20 @@ what they are or stat'd as directories (`probed`) or listed (name digests), and 
 `lean` one depends on `formal/`, a `tests.disk_cache` build on its entry's key sources (the cache's contract), a
 package's at its own import is the environment's, this environment's python is recorded likewise into the file's record
 (also a multiprocessing spawn, a grandchild), unless it never writes its record (it ignored its environment, ran
-without `site`, outlived its parent or was killed), any other on everything. The map also holds each file's exit status
+without `site`, outlived its parent or was killed), any other on everything. It also records what its code reads by name
+(`dep_map_names.reads`, from the functions it ran; at run time the attributes read from repository modules, and through
+`getattr` / `hasattr` / `setattr` / `delattr` / `vars` / `dir` from repository classes and instances) and, per process,
+the order modules first loaded in (`loads`). The map also holds each file's exit status
 (none for a file not recorded within `--budget` seconds: killed with its process group, it depends on everything);
 `map_select` reads it; a MAP named *.gz is compressed. A map whose commit is not an ancestor of HEAD within `MAX_BEHIND`
 first-parent commits selects everything: a test failing at a map's commit is always selected, so a miss lasts until the
 next recording. `tools/dep_map_store.py` keeps maps in the R2 bucket and fetches the newest (`newest`).
+
+A changed function body selects the files that ran it; a change outside function bodies selects by `dep_map_names`:
+the files that read a changed name, ran a changed definition, ran a module whose top-level code with effects changed,
+or loaded a module whose import changes moved a module with effects they had not loaded before it; a changed module
+that fails to import in a fresh process (entered as a record entered its import cycle, `Change.check_imports`) has
+effects.
 
 Assumed: test files are order-independent at run time (a file's outcome in a full run equals its outcome alone after
 the flagged imports; e.g. a session fixture's value one file fills and another reads is not seen); a collection's side
@@ -28,7 +37,10 @@ files; outside the repository, only what `environment` digests (interpreter, pla
 thread share, PYTHONHASHSEED, TE_*) matters, GPU / CUDA availability included; repository files read without an `open`
 audit event (C readers such as mmap or safetensors) and the stats of `os.scandir` entries are unchanged; an outcome does
 not depend on line numbers of code it does not read as text, nor on a path's times, owner or permissions but the
-executable bit; the checkout is reached by its own path; a python child's finalizers after its `atexit` handlers read
+executable bit; the checkout is reached by its own path; code outside the repository reads a module's globals only
+through the module object, and a plain class's attributes only through the recorded builtins, by their protocol
+(dunders) or as `__doc__`; module-level operators, attribute reads, hashing and formatting act only on their operands;
+the order of a cycle's modules does not change what a binding-only unit binds; a python child's finalizers after its `atexit` handlers read
 nothing; a file killed at the budget wrote no path another file read.
 """
 import argparse

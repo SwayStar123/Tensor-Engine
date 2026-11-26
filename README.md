@@ -655,7 +655,8 @@ modules together, and conftest reaches the corpus builder). `tools/test_select.p
 preflight before committing an incoming squash (the working tree's changes): of the test files the incoming change
 reaches, those it or the train since BASE touched (a doc or golden edit reaches every test, so then every touched one).
 
-The dependency map (`tools/dep_map.py`, whose docstring has what it records, the selection rule and its assumptions):
+The dependency map (`tools/dep_map.py`, whose docstring has what it records, the selection rule and its assumptions;
+`tools/dep_map_names.py` the rule below module level):
 
 ```bash
 PYTHONHASHSEED=0 TE_REQUIRE_LEAN=1 python tools/dep_map.py record --out MAP.json.gz -j N --workers 4   # lake on PATH
