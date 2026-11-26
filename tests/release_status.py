@@ -3,7 +3,7 @@ model's export (`tools/release_tree.py`) and fails its coefficients (`verificati
 (`tests/known_misses.py` only shrinks): a "miss" is a strict xfail naming its owner (`OWNERS`,
 `test_release_row_passes`); every other status (underpowered, unresolved, undetermined, invalid) is a reading the
 checks cannot settle at their seeds or premises. The status (generated: ``python -m tests.release_status MODEL``, which
-runs that model's checks, minutes to hours) must equal the checks' readings (the ratchets)."""
+runs that model's checks, minutes to hours, or part by part, `run`) must equal the checks' readings (the ratchets)."""
 import json
 import sys
 from pathlib import Path
@@ -157,26 +157,52 @@ def blockers(model: str | None = None) -> list[str]:
 CACHE = Path(__file__).resolve().parents[1] / "results" / "release_status"      # gitignored: the checks as run
 
 
-def write(model: str, cached: bool = False) -> None:
-    """Runs ``model``'s checks (`test_release_checks`; ``cached``: CACHE's copy of an earlier run at this code, so a
-    change to how rows are read re-reads them in seconds) and records their non-passing rows in PATH."""
+FIRST_STEP = "first-step"      # the part that is not a conformance axis
+
+
+def parts(model: str) -> list[str]:
+    """``model``'s parts: each conformance axis its trace scales, then the first steps."""
+    from tests import test_release_checks as checks
+    return [*checks._ratios(checks._release(model).traced), FIRST_STEP]
+
+
+def _part_path(model: str, part: str) -> Path:
+    return CACHE / f"{model.replace(' ', '_')}__{part}.pkl"
+
+
+def run(model: str, part: str) -> None:
+    """Runs one part of ``model``'s checks (`test_release_checks`: a conformance axis, or FIRST_STEP) and keeps it in
+    CACHE, so parts run on separate machines and a change to how rows are read re-reads them (`write`)."""
+    import pickle
+    from tests import test_release_checks as checks
+    built = checks._first_steps(model) if part == FIRST_STEP else checks._conformance(model, axes=(part,))
+    CACHE.mkdir(parents=True, exist_ok=True)
+    _part_path(model, part).write_bytes(pickle.dumps(built))
+
+
+def write(model: str) -> None:
+    """Records the non-passing rows of ``model``'s checks in PATH from every part in CACHE (`run`; a part missing
+    raises), each LAW row's null re-drawn from its rotations at the code as it now reads them."""
     import pickle
     from dataclasses import replace
     from tests import test_release_checks as checks
     from tests.sign_law import LawCheck
-    path = CACHE / f"{model.replace(' ', '_')}.pkl"
-    if cached:      # the nulls re-drawn from each row's rotations (`_missed`) at the code as it now reads them
-        built = {group: {key: replace(c, null=None) if isinstance(c, LawCheck) else c for key, c in rows.items()}
-                 for group, rows in pickle.loads(path.read_bytes()).items()}
-    else:
-        built = {"release conformance": checks._conformance(model), "release first step": checks._first_steps(model)}
-        CACHE.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(pickle.dumps(built))
+    read = {part: pickle.loads(_part_path(model, part).read_bytes()) for part in parts(model)}
+    conformance = {key: c for part, found in read.items() if part != FIRST_STEP for key, c in found.items()}
+    first = {key: replace(c, null=None) if isinstance(c, LawCheck) else c for key, c in read[FIRST_STEP].items()}
     data = json.loads(PATH.read_text(encoding="utf-8"))
     data[model] = {group: {json.dumps(list(key)): list(found) for key, found in sorted(checks._missed(rows).items())}
-                   for group, rows in built.items()}
+                   for group, rows in (("release conformance", conformance), ("release first step", first))}
     PATH.write_text(json.dumps(dict(sorted(data.items())), indent=1) + "\n", encoding="utf-8")
 
 
-if __name__ == "__main__":
-    write(sys.argv[1], cached="--cached" in sys.argv[2:])
+if __name__ == "__main__":      # MODEL: every part, then the status; MODEL PART: that part; MODEL --cached: the status
+    model, rest = sys.argv[1], sys.argv[2:]
+    if rest == ["--cached"]:
+        write(model)
+    elif rest:
+        run(model, rest[0])
+    else:
+        for part in parts(model):
+            run(model, part)
+        write(model)

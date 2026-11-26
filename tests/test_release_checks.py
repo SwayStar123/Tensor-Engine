@@ -91,13 +91,13 @@ def _release(model, perturbed=()):
 
 
 @cached.cache
-def _conformance(model, first_seed=0, perturbed=(), seeds=SEEDS) -> dict:
+def _conformance(model, first_seed=0, perturbed=(), seeds=SEEDS, axes=None) -> dict:
     """{(axis, quantity, name): Check} of `module_conformance` on the model as released (``perturbed``: `_release`'s
-    renderer fault), gradients read at init as measured."""
+    renderer fault; ``axes``: those measured, default all), gradients read at init as measured."""
     r = _release(model, perturbed)
     result = module_conformance(r.build, r.example, r.traced, r.derivation, r.rules, ADAM,
                                 ratios=_ratios(r.traced), seeds=seeds, first_seed=first_seed,
-                                gradient_scale=GradientScale.INIT)
+                                gradient_scale=GradientScale.INIT, axes=axes)
     return {(axis, c.quantity, c.name): c for axis, checks in result.items() for c in checks}
 
 
