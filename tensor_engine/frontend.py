@@ -7332,6 +7332,17 @@ class _Builder:
                     if user.name not in dependent:
                         dependent.add(user.name)
                         pending.append(user)
+            leaves, pending = {}, [graph[node]]          # the values the map reads besides the token ids
+            while pending:
+                m = pending.pop()
+                if m.name in dependent:
+                    pending.extend(a for a in m.all_input_nodes if a.name != source)
+                elif m.name not in leaves:
+                    fixed, value = record[m.name], self.values.get(m.name)
+                    if not isinstance(value, Value) or value.kind != "const" or isinstance(fixed, torch.Tensor) \
+                            and fixed.numel() and not bool((fixed == fixed.reshape(-1)[0]).all()):
+                        return None                         # not a map of one position's id and fixed scalars
+                    leaves[m.name] = fixed.reshape(-1)[0] if isinstance(fixed, torch.Tensor) else fixed
             shape = record[source].shape
             per_chunk = max(1, 2 ** 22 // max(1, math.prod(shape[1:])))
             values = set()
@@ -7340,22 +7351,15 @@ class _Builder:
                 replayed = {source: ids.reshape(-1, *[1] * (len(shape) - 1)).expand(len(ids), *shape[1:]).clone()}
 
                 def run(m):
-                    if m.name in replayed:
-                        return replayed[m.name]
-                    if m.name not in dependent:
-                        fixed = record[m.name]
-                        value = self.values.get(m.name)
-                        if not isinstance(value, Value) or value.kind != "const" or isinstance(fixed, torch.Tensor) \
-                                and fixed.numel() and not bool((fixed == fixed.reshape(-1)[0]).all()):
-                            raise LookupError(m.name)
-                        return fixed.reshape(-1)[0].clone() if isinstance(fixed, torch.Tensor) else fixed
-                    args, kwargs = fx.map_arg((m.args, m.kwargs), run)
-                    replayed[m.name] = _apply(m, args, kwargs, self.modules[k])
+                    if m.name not in replayed:
+                        if m.name in leaves:
+                            leaf = leaves[m.name]
+                            return leaf.clone() if isinstance(leaf, torch.Tensor) else leaf
+                        args, kwargs = fx.map_arg((m.args, m.kwargs), run)
+                        replayed[m.name] = _apply(m, args, kwargs, self.modules[k])
                     return replayed[m.name]
                 try:
                     values.update(run(graph[node]).unique().tolist())
-                except LookupError:
-                    return None                         # not a map of one position's id alone
                 except Exception as exc:
                     raise FrontendError(f"{self.current_node}: the map from token ids {source} to the looked-up ids "
                                         f"{node} does not run on the token range: {exc}") from exc
