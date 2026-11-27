@@ -421,8 +421,8 @@ def load_base(store, sha, invocation, tier):
 
 
 def table_refusal(found, missing, problems, unfinished):
-    """Why `--write-times` must not write, if anything: the run must be complete, each shard with tables (a file with a
-    failure keeps its old rows: `conftest.FileTimes`)."""
+    """Why `--write-times` must not write, if anything: the run must be complete (`incomplete`), each shard with tables
+    (a file with a failure keeps its old rows: `conftest.FileTimes`)."""
     if missing:
         return f"shards {', '.join(f'{index}/{len(found) + len(missing)}' for index in missing)} are missing"
     if problems:

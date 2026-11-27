@@ -15,7 +15,7 @@ from xdist.scheduler import LoadFileScheduling
 
 import tests.conftest
 from tests.conftest import (CLASSES, FILE_TIMES, HEAVY_SCOPE, PEAK_RSS, ROOT, SHARD_PLAN, SHARES, SPLIT_SECONDS,
-                            FileTimes, assign_shards, class_seconds, file_weights, merged_shards, merged_times,
+                            TIME_CLASSES, FileTimes, assign_shards, class_seconds, file_weights, merged_shards, merged_times,
                             pytest_xdist_make_scheduler, reader_units, run_classes, seconds_per_test, select_shard,
                             shard_units, shard_weights, split_units, suite_files, time_class)
 from tests.prebuild import READERS, readers
@@ -258,6 +258,9 @@ def test_a_class_selected_run_rebuilds_its_classes_and_keeps_the_others_toward_t
     assert merged_times(table, seconds, {"x.py::f"}, selected=frozenset({"fast"})) == {
         "x.py": {"fast": {"f": 100.0}, "lean": {"l": 25.0}, "slow": 240.0}}     # 365 s with the kept classes
     assert merged_times(table, seconds, {"x.py::f"}) == {"x.py": {"fast": 100.0}}   # a complete run: the rest left
+    release = {"x.py": {"fast": 1.0, "release": 9.0}}       # a train's run keeps the release tier's rows
+    assert merged_times(release, {"x.py": {"fast": {"f": 2.0}}}, {"x.py::f"}, selected=TIME_CLASSES - {"release"}) == {
+        "x.py": {"fast": 2.0, "release": 9.0}}
     assert merged_times({"y.py": {"fast": 9.0, "slow": 10.0}}, {"y.py": {"fast": {"f": 4.0}}}, {"y.py::f"},
                         selected=frozenset({"fast"})) == {"y.py": {"fast": 4.0, "slow": 10.0}}
 
@@ -821,6 +824,13 @@ def test_a_failure_without_expectations_keeps_its_files_old_rows(times_run):
     _, table, out = times_run("--write-file-times")
     assert table == {"tests/other.py": {"fast": 7.0}}
     assert "kept the old rows of ['test_fixture.py']" in out
+
+
+def test_write_file_times_refuses_a_class_selection_with_release(times_run):
+    code, table, out = times_run("--write-file-times", "-m", "not slow and not lean", "--release")
+    assert code == pytest.ExitCode.USAGE_ERROR
+    assert "-m 'not slow and not lean' selects its classes, not --release's" in out
+    assert table == {"tests/other.py": {"fast": 7.0}}
 
 
 def test_write_file_times_refuses_reduced_replicas(times_run):

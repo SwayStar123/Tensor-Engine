@@ -309,6 +309,7 @@ def test_each_tiers_argv_is_accepted_by_the_repos_conftest_with_the_documented_f
     done = subprocess.run(argv, cwd=shard_run.ROOT, env=shard_run.environment(tier), capture_output=True, text=True)
     assert done.returncode == 0, done.stdout + done.stderr
     assert (shard_run.FAST[1] in argv) == (tier == "fast") and "--write-file-times" in argv
+    assert shard_run.FAST[1] in tests.conftest.CLASS_SELECTIONS      # the fast tier measures, and is weighed by, whole classes
     assert argv[argv.index("-n") + 1] == "4"
 
 
@@ -668,8 +669,7 @@ def test_write_times_refuses_an_unfinished_shard_but_merges_a_run_with_failures(
     assert merged == [[1]]      # its file keeps its old rows in the shard's own tables (`conftest.FileTimes`)
 
 
-def test_write_times_refuses_an_incomplete_or_unclean_run_or_a_shard_without_tables(tmp_path, monkeypatch, capsys,
-                                                                                    skips):
+def test_write_times_refuses_an_incomplete_run_or_a_shard_without_tables(tmp_path, monkeypatch, capsys, skips):
     sha, store = head(), DirStore(tmp_path / "store")
     one, two = fake_result(sha, 1, 2, ["t.py::a"]), fake_result(sha, 2, 2, ["t.py::b"])
     one["tables_written"], two["tables_written"] = True, False

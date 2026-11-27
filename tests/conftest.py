@@ -486,8 +486,8 @@ CLASS_SELECTIONS = {"not slow and not lean": frozenset({"fast"})}
 
 
 class FileTimes:
-    """Update durations and peak RSS (GiB) after a complete run (a `--shard` run: its files), or a run of whole time
-    classes (``classes``, `CLASS_SELECTIONS`). A file with a failure beyond the expected call failures, or a collected
+    """Update durations and peak RSS (GiB) of the run's time ``classes`` (`run_classes`; None: all) after a complete
+    run of them (a `--shard` run: its files). A file with a failure beyond the expected call failures, or a collected
     test without a report (a crashed worker), keeps its old rows: a failure can stop a test early. A worker's peak
     conservatively includes memory retained from its earlier files; a file split across machines (`split_units`), or
     measured in part of its classes, never lowers its recorded peak."""
@@ -709,9 +709,12 @@ def pytest_configure(config):
     if config.getoption("expect_failure") and not config.getoption("write_file_times"):
         raise pytest.UsageError("--expect-failure needs --write-file-times")
     if config.getoption("write_file_times"):
-        classes = CLASS_SELECTIONS.get(config.option.markexpr)
+        selection = config.option.markexpr in CLASS_SELECTIONS
+        if selection and config.getoption("release"):     # a selection's classes leave the release tier out
+            raise pytest.UsageError(f"--write-file-times: -m {config.option.markexpr!r} selects its classes, not "
+                                    "--release's")
         partial = [flag for flag, dest in PARTIAL_RUN_OPTIONS if getattr(config.option, dest, None)
-                   and not (dest == "markexpr" and classes)]
+                   and not (dest == "markexpr" and selection)]
         partial += [arg for arg in config.args if "::" in arg]      # a node id runs part of its file
         if config.getoption("replicas") != "full":      # the full-replica tests would record near-zero times
             partial.append("--replicas " + config.getoption("replicas"))
@@ -719,7 +722,7 @@ def pytest_configure(config):
             raise pytest.UsageError(f"--write-file-times needs a complete run, not {', '.join(partial)}")
         if not hasattr(config, "workerinput"):      # under xdist only the controller sees every report and writes
             config.pluginmanager.register(FileTimes(config.getoption("expect_failure"),
-                                                    config.getoption("shard") is not None, classes))
+                                                    config.getoption("shard") is not None, run_classes(config)))
     ref, map_path = config.getoption("changed_since"), config.getoption("select_from_map")
     if ref is not None and map_path is not None:
         raise pytest.UsageError("--changed-since and --select-from-map are two selections: give one")
