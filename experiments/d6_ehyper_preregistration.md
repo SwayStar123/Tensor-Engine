@@ -39,3 +39,7 @@ RMS. A seed's depths share the data, the head, the embedding and their first blo
   reference is L = 128 (n/L = 16, nearer n ≫ L than the main run's 4), analysed with `--reference 128`.
 - At 48 seeds Δ_L is within about 2 SE of 0 at almost every L in every configuration: the noise-floor clause applies,
   and no rate is read.
+- The L = 128 reference at n = 2048 ran out of memory too (8.6 GB beside the main sweep): the width check is read
+  against L = 64, its deepest depth. At n = 2048 (8 seeds) Δ_L = R′_L − R′_64 is 0.028 ± 0.025, 0.022 ± 0.015,
+  0.014 ± 0.015, 0.006 ± 0.007 at L = 4…32; at n = 1024 (48 seeds) it is −0.002 ± 0.013 … 0.002 ± 0.004. Neither
+  resolves a rate; the floor stays ≥ 0.38 (n = 1024) and ≥ 0.48 (n = 2048).
