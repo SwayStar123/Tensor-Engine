@@ -20,6 +20,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from tensor_engine import ADAM, ADAM_MINI, LION, MUON, SGD, Assumptions, derive_for, parameterize, trace
+from tensor_engine.assumptions import NORM_EPS_NEGLIGIBLE
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
 from tensor_engine.model_zoo import models
@@ -194,10 +195,16 @@ def test_a_scale_read_twice_wins_an_equal_depth_tie(optimizer, tied, normed):
     """W and U sit at one depth and trade in their score; W is read again by another branch. Swapping the loss's
     commutative sum changes nothing: W, whose scale a norm or a second read needs, is maximised first (U takes the
     trade), so the second branch's norm reads W Theta(1) (no degenerate issue). The read-count tie-break selects within
-    an exact rescaling orbit: maximising U first gives a rescaled point, so no selection is stated."""
+    a rescaling orbit: maximising U first gives a rescaled point, exactly without a norm (no selection is stated),
+    through the floored norm only under `norm eps negligible` (`Rescalings.exact` refuses it: a stated selection
+    naming the premise)."""
     expected = rules(equal_depth(False, normed, tied), optimizer)
     assert rules(equal_depth(True, normed, tied), optimizer) == expected
-    assert not expected[2] and not named(equal_depth(False, normed, tied), optimizer, ORDER_SELECTION)
+    selections = [s.statement for s in derive_for(equal_depth(False, normed, tied), optimizer).stated
+                  if s.name == ORDER_SELECTION]
+    assert not expected[2] and len(selections) == normed
+    assert all(s.startswith("U, W: ") and f"one exact only under {NORM_EPS_NEGLIGIBLE.name} does" in s
+               for s in selections)
     init = {name: rule[1] for name, rule in expected[0].items()}
     assert init["W"].get("width") > init["U"].get("width")
 
@@ -406,7 +413,8 @@ def two_streams():
 
 
 def test_moves_stream_tells_the_stream_directions_apart():
-    """`Rescalings.moves_stream` is true exactly on the directions `gauges` labels `STREAM`. (On this graph the walk's
+    """`Rescalings.moves_stream` is true exactly on the directions `gauges` labels `STREAM`, each spanned (exact only
+    under the floored norms' statement). (On this graph the walk's
     alternative for U and W is no exact rescaling, the block weights staying put, so the order is a stated selection,
     not an exchange that moves the streams.)"""
     from tensor_engine.rescaling import STREAM, gauges
@@ -416,7 +424,7 @@ def test_moves_stream_tells_the_stream_directions_apart():
     assert {scope for _, scope in directions} >= {STREAM, None}
     for vector, scope in directions:
         moved = {p: Mono.of(width=x) for p, x in vector.items()}
-        assert rescaled.exact(moved) and rescaled.moves_stream(moved) == (scope == STREAM), (vector, scope)
+        assert rescaled.spanned(moved) and rescaled.moves_stream(moved) == (scope == STREAM), (vector, scope)
     assert named(graph, ADAM, ORDER_SELECTION) == ["U, W"]
 
 

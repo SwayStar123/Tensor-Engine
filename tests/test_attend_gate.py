@@ -18,13 +18,14 @@ import torch
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
-from tensor_engine.errors import FirstStepRefused
+from tensor_engine.errors import DerivationError, FirstStepRefused
 from tensor_engine.step_constants import fixed_draw, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of
 from tests.cached import cache
 from tests.step_constants_cases import hashed_seeds
+from tests.test_feature_softmax import JOINT
 
 SEED_BLOCK = 17                     # `hashed_seeds` block of this file
 HALF = Mono.of(width=Fraction(-1, 2))
@@ -42,7 +43,7 @@ BLOCKS = {"heads": ("heads", None, False, False, False, False, False),
           "moe_dropout": ("head_dim", None, False, False, False, True, True),
           "keys": ("head_dim", HALF, True, True, False, False, False)}  # order-1 scores, keys growing: refused earlier
 # values read a norm of a vanishing fixed-size draw (d -> m -> d at n^-1/2) through: case -> (map, norm kind)
-BRANCHES = {"sigmoid_layer": ("sigmoid", "layer"), "softmax_layer": ("softmax", "layer"),
+BRANCHES = {"sigmoid_layer": ("sigmoid", "layer"),
             "zero_sum": ("zero_sum", "rms"), "drawn_sum": ("drawn_sum", "rms")}
 # a gated statistic refuses as `Stat.gated`, or where `latent` reads it, as a factor that may cancel
 GATED = r"Stat\.gated|noncancelling"
@@ -52,7 +53,7 @@ GRAPH_CASE = {"moe_gate": "moe"}
 # whether the executed statistic concentrates (pinned from `test_the_executed_statistic_concentrates_as_pinned`)
 CONCENTRATES = {"heads": True, "head_dim": True, "control": False, "bottleneck_heads": False,
                 "bottleneck_head_dim": False, "moe": True, "moe_gate": True, "sigmoid_layer": False,
-                "softmax_layer": False, "zero_sum": False, "drawn_sum": True, "v_bias": False, "q_bias": False}
+                "zero_sum": False, "drawn_sum": True, "v_bias": False, "q_bias": False}
 # widths the executed CV is compared at, where not `WIDTHS`: a q bias's CV 0.63, 0.24, 0.13 at 1, 8, 64 fits
 # sqrt(c^2 + a^2 / w) with c ~ 0.10, which predicts 0.82 from 64 to 512 before it was run (0.84; the null's 0.35)
 WIDTHS_OF = {"q_bias": (64.0, 512.0)}
@@ -203,6 +204,13 @@ def test_a_norm_after_gated_weights_refuses_and_after_ungated_ones_does_not(case
             run()
     else:
         run()
+
+
+def test_a_softmax_of_the_vanishing_draw_is_refused_before_the_gate():
+    """Its logits read the draw d -> m -> d: their source two maps up grows with the softmax (`joint_growth`)."""
+    with pytest.raises(DerivationError) as error:
+        branch("softmax", "layer", False)
+    assert str(error.value) == "feature_softmax s: " + JOINT.format("d_model", "width", "d_model")
 
 
 def test_a_growing_key_count_at_order_one_scores_is_refused_before_the_gate():

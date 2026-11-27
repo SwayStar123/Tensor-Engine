@@ -21,8 +21,8 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import ONE_, Attr, G, Cat, Change, If, Input, Let, Ref, Str, Sum, SumGains
 from ..rulelang import semantics
-from .base import (MOVES_COORDINATES, POSITION_WISE, Dependence, Primitive, Sums, backward_sum,
-                   gradient_formed, own_sum, same_axes)
+from ..index_maps import position_wise
+from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, backward_sum, gradient_formed, own_sum, same_axes
 from .dependence import Gather
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
 from .residual import GROWN_RESPONSE_READ, grown_response, summed_forward, summed_share
@@ -42,10 +42,17 @@ UNCORRELATED = Stated(
 
 class DepthPush(Gather, Primitive):
     kind = "depth_push"
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
+    gradient_order = first_order
     affine = True
     first_step_excluded = (
         "writes an entry of the depth stack, an axis the first-step `Stat` does not carry (see depth_stack)")
     stream_role = "update"
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         return same_axes(op, [0, 1])
@@ -54,8 +61,8 @@ class DepthPush(Gather, Primitive):
 
     sums = Sums.DECLARED
 
-    def position_map(self, op):
-        return POSITION_WISE  # appends one position's block sum
+    def index_map(self, op):
+        return position_wise(op)  # appends one position's block sum
 
     def sum_rule(self, op, d):
         """Its forward concatenates; backward, an entry's gradient sums the reads of every later block over the stack's

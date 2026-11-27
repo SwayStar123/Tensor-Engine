@@ -185,14 +185,15 @@ theorem backward_lerp_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind 
 /-- `backward` of a unit-L2 norm: claims.L2_NORM_BACKWARD, mean(dx²) ≤ mean(u²)/(S + eps) with S = n ms(x)
     (u = gain dy): `hid` qgx · n · qx ≤ K qg qw; the input's mean square and the size enter with negative
     coefficients, so they need LOWER bounds (`hx`, and the exact count n). -/
-theorem backward_norm_l2_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "norm") (hl : op.normKind = "l2")
+theorem backward_norm_l2_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "norm")
+    (hfb : op.floorBound = false) (hl : op.normKind = "l2")
     (o : Exp) (ho : op.over = some o) (x : Exp) (xr : List Exp) (g σ : Exp) (μ gr : Option Exp) (f : Option Exp)
     (a : Assumptions) (s : Effects) (out : List (Option Exp)) (s' : Effects)
     (h : (backward op (x :: xr) g (some ⟨some σ, μ, gr⟩) f a).run s = .ok (out, s'))
     (qgx qg qw qx n : ℝ → ℝ) (hg : Upper A r qg g) (hw : Upper A r qw σ) (hx : Lower A r qx x)
     (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r o) (h0 : Nonneg qg ∧ Nonneg qw ∧ Nonneg qgx) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qgx N * (n N * qx N) ≤ K * (qg N * qw N)) : ∃ m, out = [some m] ∧ Upper A r qgx m := by
-  simp [backward, hk, hl, ho, nth, need, Claim.exponent, Claim.termValue, L2_NORM_BACKWARD] at h
+  simp [backward, hk, hfb, hl, ho, nth, need, Claim.exponent, Claim.termValue, L2_NORM_BACKWARD] at h
   norm_num at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   refine ⟨_, rfl, ?_⟩

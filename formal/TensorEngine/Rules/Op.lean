@@ -86,6 +86,7 @@ structure OpInfo where
   subgaussianInput : Bool := false
   -- act: reads its input under assumptions.nonpositive_input (`act.nonpositive_read`)
   nonpositiveInput : Bool := false
+  floorBound : Bool := false         -- primitives.base.floor_bound: the floored divisor is at or below its eps
   sameInputs : Bool := false         -- op.inputs[0] is op.inputs[1]
   inputSizes : List Exp := []        -- [t.size for t in op.inputs]
   inFeatures : List (Option Exp) := []   -- [t.dims[-1].size for t in op.inputs] (none: an input without dims)

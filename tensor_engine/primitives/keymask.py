@@ -41,8 +41,9 @@ from ..graph import DENSE, Dim, Graph, Tensor
 from ..objectives import CROSS_ENTROPY, Objective
 from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
-from .base import (MASKED, Dependence, KeyRestriction, PairCounts, PositionMap, Primitive, Sums, contracted_pairs,
-                   own_first, visible_counts, same_axes)
+from ..index_maps import IndexMap, Map
+from .base import (first_order, MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs,
+                   key_position_count, own_first, visible_counts, same_axes)
 from ..errors import DerivationError
 
 Mode = Literal["window", "blocks", "topk"]
@@ -104,14 +105,23 @@ def _within(count: Mono, bound: Mono, name: str) -> Mono:
 
 class Keymask(Primitive):
     kind = "keymask"
+    sums_operands = False
+    unit_constant = False
+    gradient_order = first_order
     carries_copies = True                   # one mask per position pair for every slice of the dims
     first_step_excluded = None              # not `affine`: a top-k mask moves with its selector
+
+    def keeps_entries(self, op):
+        return False        # a masked score is replaced by -inf, not kept (a fixed mask table)
 
     def multiplicative_inputs(self, op):
         return ((0, 1),) if len(op.inputs) > 1 else ()        # the selector's top-k gates the scores
 
-    def position_map(self, op):
-        return PositionMap(keeps=True)        # masks keys of each query
+    def index_map(self, op):
+        # masks keys of each query by a position table, a row it may empty read unsure (`shows_every_row`); a selector
+        # sends no gradient (`backward_zero`)
+        scores = Map(unsure=not shows_every_row(op))
+        return IndexMap((scores,) + (Map(detached=True),) * (len(op.inputs) - 1), None)
 
     def axis_links(self, op):
         links = same_axes(op, [0])                       # the other inputs' dims prefix the scores'
@@ -244,7 +254,7 @@ class Keymask(Primitive):
 
     def pair_restriction(self, op):
         return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"], op.attrs.get("given", (False, False))),
-                              MASKED)
+                              MASKED, empty=not shows_every_row(op))
 
     def visible_key_extent(self, op):
         count, block = op.attrs["count"], op.attrs["block"]
@@ -422,6 +432,28 @@ def conformance_graph() -> Graph:
 
 
 # ----- the torch computation (layout: (batch, *dims, queries, keys)) ---------------------------------------------------
+
+def shows_every_row(op) -> bool:
+    """Whether every query row of a keymask shows a key: a window's (`visible`: query t sees keys t - count < k <= t)
+    over scores whose queries and keys are a contraction's own positions (`Graph.contract` with no key count), reached
+    through ops keeping both (an identity index map), so key t exists; anything else (a window over other keys, queries
+    joined or shifted on the way, a blocks or top-k mask) may show a row none."""
+    return op.attrs["mode"] == "window" and _own_pairs(op.inputs[0])
+
+
+def _own_pairs(t) -> bool:
+    """Whether the (query, key) pairs of ``t`` are its contractions' own: through pair-passing ops whose index maps keep
+    both positions (anything not derived: possibly not)."""
+    from . import of
+    op = t.producer
+    if op is None:
+        return False
+    if of(op).contracts_pairs:
+        return key_position_count(op) is None
+    maps, passed = of(op).index_map(op).inputs, of(op).pair_inputs(op)
+    return bool(passed) and all(maps[i].kind == "identity" and maps[i].keys == "identity" and _own_pairs(op.inputs[i])
+                                for i in passed)
+
 
 def visible(mode: str, Tq: int, Tk: int, count: int | None = None, block: int | None = None, selector=None,
             device=None):

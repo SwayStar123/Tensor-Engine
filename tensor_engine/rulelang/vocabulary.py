@@ -8,7 +8,7 @@ from typing import Callable
 from .. import rules
 from ..assumptions import Coherence, GradientScale
 from ..claims import LINEAR_LOOKUP_ROWS
-from ..exponents import Mono, is_mono, leading, mono_max, mono_min
+from ..exponents import ONE, Mono, is_mono, leading, mono_max, mono_min
 from ..graph import as_dims, total_size
 from ..param_geometry import LOOKUP_ENCODINGS, is_lookup_input, lookup_ids, sequence_uses
 from ..errors import DerivationError
@@ -91,13 +91,28 @@ def _dominant_input_size(env):
     return leading([t.size for t in env.op.inputs], f"{env.op.kind} {env.op.output.name}")
 
 
+def earliest(op, t, a) -> bool:
+    """Whether the op is read at the earliest layer of the block of the stream ``t`` is a view of
+    (`Assumptions.earliest`: the op and the stream's start)."""
+    from ..graph import Graph
+    return a is not None and op.output.name in a.earliest and Graph.stream_of(t).name in a.earliest
+
+
+def attr(env, name: str):
+    """The op's attribute as the evaluation reads it: a stream op's ``depth`` (its stream's blocks so far) is O(1) at
+    its block's earliest layer."""
+    return ONE if name == "depth" and earliest(env.op, env.op.output, env.a) else env.op.attrs.get(name)
+
+
 def _stack_depth(env):
-    """The depth of the residual stream or depth stack input 0 is a view of (absent if it is neither)."""
+    """The depth so far of the residual stream or depth stack input 0 is a view of (absent if it is neither): O(1) at
+    the op's block's earliest layer."""
     from ..primitives.depth_stack import stack_depth
     try:
-        return stack_depth(env.op.inputs[0])
+        depth = stack_depth(env.op.inputs[0])
     except ValueError:
         return None
+    return ONE if earliest(env.op, env.op.inputs[0], env.a) else depth
 
 
 def current_item(env) -> int:
@@ -145,6 +160,11 @@ def _feature_size(env, index):
     """The size of input ``index``'s last dim (absent for an input without dims)."""
     dims = env.op.inputs[index].dims
     return dims[-1].size if dims else None
+
+
+def _floor_bound(env) -> bool:
+    from ..primitives.base import floor_bound
+    return floor_bound(env.op)
 
 
 # name -> resolver(env, index) giving the monomial or None (absent) of input ``index``
@@ -211,6 +231,8 @@ FLAGS: dict[str, Callable] = {
     "owns_param": lambda env: env.op.param is not None,
     # norm: a fixed zero gain, so its output is the constant 0
     "zero_gain": lambda env: env.op.attrs.get("constant_gain", 1.0) == 0,
+    # the op's divisor is at or below its fixed epsilon at the base build (`primitives.base.floor_bound`)
+    "floor_bound": _floor_bound,
     # inputs 0 and 1 are the same tensor (a self-contraction)
     "same_inputs": lambda env: len(env.op.inputs) >= 2 and env.op.inputs[0] is env.op.inputs[1],
     # true only while the solver builds its LP (the factor is a variable); never in the Mono-only Lean model

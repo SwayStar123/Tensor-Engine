@@ -94,5 +94,19 @@ def _whole() -> Plant:
                  silent=lambda found: not _any_refuted(found))
 
 
+def _unchecked(comparable: bool):
+    """`soundness.unchecked_extent` of the first corpus output whose derived extent it can (or cannot) compare with
+    execution: None, or why not (an underived extent's)."""
+    for name in _entries():
+        for site in _built(name):
+            found = soundness.unchecked_extent(site, site.op.output, site.run())
+            if (found is None) == comparable:
+                return found
+    raise AssertionError(f"no corpus output {'with' if comparable else 'without'} a comparable extent")
+
+
 PLANTS = {f"tensor_engine.soundness:{check.__name__}": _probe(fact, check) for fact, check in soundness.CHECKS.items()}
+PLANTS["tensor_engine.soundness:unchecked_extent"] = Plant(lambda: _unchecked(False), lambda: _unchecked(True),
+                                                           fired=lambda why: why is not None,
+                                                           silent=lambda why: why is None)
 PLANTS["tensor_engine.soundness:check"] = _whole()

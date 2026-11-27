@@ -24,10 +24,11 @@ from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr,
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
                         Under, UpdateGains, Var, claim, present_, str_eq)
-from .base import (MAPS, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap, Primitive,
-                   Sums, Tail, UnsupportedFirstStepError, derived_factor, gradient_formed, normalised_over,
-                   param_along, passes, per_entry_support, rescaled, sign_symmetric_draw, stored_std, unknown_value,
-                   weight_gradient, weight_std, use_positions, declared_positions)
+from ..index_maps import IndexMap, Map, position_wise
+from .base import (first_order, EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
+                   InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
+                   gradient_formed, normalised_over, param_along, passes, per_entry_support, rescaled,
+                   sign_symmetric_draw, stored_std, unknown_value, use_positions, weight_gradient, weight_std)
 from .route import support_stated
 from ..errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
 
@@ -201,9 +202,10 @@ class MatrixUse(Primitive):
         x = orders.of(op.inputs[0], count)
         return None if x is None else min(n, x)
 
-    def position_map(self, op):
-        # a convolution reads a window of positions; contracted dims are features (positions are not in `Tensor.dims`)
-        return POSITION_WISE if "kernel" not in op.attrs else PositionMap()
+    def index_map(self, op):
+        # a convolution reads windows covering its input; contracted dims are features (positions are not in
+        # `Tensor.dims`)
+        return position_wise(op) if "kernel" not in op.attrs else IndexMap((Map(("window", True), "all"),), None)
 
     def output_layout(self, op):
         x = op.inputs[0]
@@ -524,9 +526,16 @@ class MatrixUse(Primitive):
         return model.tape.scale(_product(op, model, xs[0], layer, name, f), f, name)
 
 
-class Linear(MatrixUse):
+class Linear(BaseValue, InitRows, MatrixUse):
     kind = "linear"
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
+    gradient_order = first_order
     first_step_profile = MAPS  # `Stat.profile`: its random map flattens it; the gradient law reads it per row
+
+    def keeps_entries(self, op):
+        return False
 
     def gradient_support(self, op):
         # only the ordinary, ungrouped matrix application: no kernel, routing or parameter view
@@ -666,6 +675,32 @@ class Linear(MatrixUse):
                 return Outside(f"linear {op.output.name!r} is {why}, not a fresh Gaussian matrix")
         side = summed_side(op)
         return MatMul(op.param.name, weight_std(op, ctx) * ctx.factor(op), ctx.numel(side), side, op.param.out_dims)
+
+    def init_rows(self, op, over, rows):
+        """A random draw W its input x is independent of, each entry of the row reading its own slice of W along every
+        dim of ``over``: given x the row's entries are independent, of one variance proportional to |x|^2 over the
+        summed side and of bounded kurtosis (`init_law.ENTRY_KURTOSIS`; an orthogonal draw's are a sphere's), so their
+        mean square is at least half that variance with probability -> 1 as ``over`` grows (Chebyshev) and with a
+        positive one at any size (Paley-Zygmund). |x|^2 is 1 for a lookup of a table with no padding row, else x's
+        own row floor."""
+        facts, y = rows.facts, op.output
+        if not measurable.independent_of_weight(facts, op) or any(
+                op.param.name not in facts.sliced_along(y, k, spread=True)
+                for k in range(len(y.dims) - len(over), len(y.dims))):
+            return None
+        if _selects(op):
+            read = None if op.attrs.get("embedding", {}).get("padding_idx") is not None else measurable.EVERY
+        else:
+            read = rows.of(op.inputs[0], summed_side(op))
+        concentrates = measurable.EVERY if provenance.count_grows(total_size(over)) else measurable.SOME
+        return measurable.weakest(read, concentrates)
+
+    def base_value(self, op, bases, graph):
+        """Its input's, a selected column's 1 (`base_gain`): one use of a fresh zero-mean draw at its base gain, summed
+        without a kernel's padded edges; centred and uncorrelated over its output dims (independent zero-mean rows)."""
+        fresh = sign_symmetric_draw(op) and not op.param.tied and op.attrs.get("kernel") is None
+        found = Base(1.0, EXACT) if _selects(op) else bases[0]
+        return found._replace(centred=frozenset(op.param.out_dims)) if fresh and found is not None else None
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

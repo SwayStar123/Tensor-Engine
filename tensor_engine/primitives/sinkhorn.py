@@ -18,7 +18,8 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Regime, Require, Var, claim, present
-from .base import POSITION_WISE, Dependence, MixingBound, Primitive, same_axes
+from ..index_maps import position_wise
+from .base import Dependence, MixingBound, Primitive, same_axes
 
 ROWS = Var("rows_size")
 
@@ -72,10 +73,14 @@ QUADRATURE_COST = 1 << 31       # SAMPLES n^8: the shift-averaged Jacobian momen
 
 class Sinkhorn(Primitive):
     kind = "sinkhorn"
+    sums_operands = False
+    unit_constant = False
     layout_preserving = True
     assumes = (BOUNDED_LOGITS,)
     normalises = (ROWS, (0,))           # alternating row and column normalisations of exp(logits), rows = cols
-    built_gradient_order = None             # the bound does not determine the order at symmetric inputs
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         links = same_axes(op, [0])                       # rows and cols: the last two axes
@@ -90,8 +95,8 @@ class Sinkhorn(Primitive):
     # by a per-sweep factor no rule derives (not `BOUNDED_PARTIAL_SUMS`)
     sums = "its backward normalisation sums (no gain from structure)"
 
-    def position_map(self, op):
-        return POSITION_WISE  # projects one position's (rows, cols) logits
+    def index_map(self, op):
+        return position_wise(op)  # projects one position's (rows, cols) logits
 
     def capture_law(self, op, laws, scales):
         return Law.MEAN

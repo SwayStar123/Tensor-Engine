@@ -106,12 +106,13 @@ theorem forward_act_range_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.k
 
 /-- `forward` of a unit-L2 norm without a gain: claims.L2_NORM_OUTPUT with g = 1, Σ_i out_i² ≤ 1, so the mean square
     over the D = n entries is ≤ 1/n (`hid`: qy · n ≤ K). -/
-theorem forward_norm_l2_nogain_sound (op : OpInfo) (hk : op.kind = "norm") (hl : op.normKind = "l2") (o : Exp)
+theorem forward_norm_l2_nogain_sound (op : OpInfo) (hk : op.kind = "norm") (hfb : op.floorBound = false)
+    (hl : op.normKind = "l2") (o : Exp)
     (ho : op.over = some o) (x : Exp) (rest : List Exp) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (forwardPrim op (x :: rest) none ctx).run s = .ok (ts, s')) (qy n : ℝ → ℝ)
     (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r o) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N * n N ≤ K) :
     ∃ m, maxList ts = some m ∧ Upper A r qy m := by
-  simp [forwardPrim, hk, hl, ho, normOutput, l2Shift, need, nth, Claim.exponent, Claim.termValue, RMS_NORM_OUTPUT,
+  simp [forwardPrim, hk, hfb, hl, ho, normOutput, l2Shift, need, nth, Claim.exponent, Claim.termValue, RMS_NORM_OUTPUT,
     L2_NORM_OUTPUT] at h
   norm_num at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)

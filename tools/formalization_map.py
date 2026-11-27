@@ -559,9 +559,9 @@ ASSUMPTION_DISPOSITIONS = {
                             "the trained reads do, at init too (backward alignment, not proved)",
     "random reader before a zero gate": "not derived, stated where it applies — a read past a random parameter "
                                         "keeps the CLT sqrt L at init; eps sized there may read up to L^-1/2 low",
-    "depth stack early reads": "not derived, stated where it applies — a read whose scale the loss sees passes its 1/l "
-                               "on: every gradient is read at the earliest entries' (exact at a linear consumer), the "
-                               "early blocks' forward is not derived",
+    "earliest-layer reading": "conditional modelling assumption — a stream block's layers between its earliest and "
+                              "representative read between those two readings (each monotone in the blocks so far, "
+                              "a coherent sum over the layers within a log)",
     "random depth query": "not derived, stated where it applies — a random depth query's read is taken at the state over "
                           "n by the operator-norm bound, which needs near-orthogonal entries, n of the order of the "
                           "width at most",
@@ -696,8 +696,13 @@ ASSUMPTION_DISPOSITIONS = {
                                     "block is proved given the K_l Lambda_l average clause (the linked special case), "
                                     "which is open; its retraction, attention bounds, the branch-RMS lower bound and "
                                     "depth-uniform envelopes are open"),
-    "norm eps dominance": "checked at init on the sampled rows of the base build (`validate.norm_eps_dominance`) — the input mean square need not dominate the executor epsilon",
-    "norm eps dominance beyond the sample": "conditional modelling assumption — rows the init check does not sample, and training, need not keep the input mean square above the executor epsilon (a change may cancel the init part)",
+    "floored divisor base branch": "checked at init on the sampled rows of the base build (`validate.floor_branch`) — the side of its epsilon a floored divisor's moment is read on rests on base constants read at 1",
+    "upstream floored rows above eps": "checked on the executed rows of the floored norms it names (`validate.upstream_floor_rows`) — it places a downstream crossover location only, never an exponent",
+    "floored divisor attenuation attained at init": "conditional modelling assumption — the eps-aware rule's output scale is an upper bound under every row law; attained only where a share of rows keeps its moment of its mean's order",
+    "floored divisor attenuation attained in training": "conditional modelling assumption — the same row-law premise on every training step's rows",
+    "floored divisor gradient at its mean moment at init": "conditional modelling assumption — the backward through a floored divisor is read at the mean moment; the rows' joint law of cotangent and moment is not derived",
+    "floored divisor gradient at its mean moment in training": "conditional modelling assumption — the same joint row-law premise on every training step's rows",
+    "norm eps negligible": "conditional modelling assumption — a floored normaliser passes the radial share eps / (m + eps) of an input rescaling, never 0; reading it as a scale symmetry needs m far above the executor epsilon on every row",
     "init stream/branch orthogonality": "width-limit reading, not proved at finite width — the stream/branch cross moment of a normalised residual is O(n^-1/2) per layer; width is taken before depth",
     "orthogonal input-covariance capture": "conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance",
     "own-frame gap": "conditional modelling assumption — the conditioning of the update's own inputs depends on the batch and the weights",
@@ -834,7 +839,7 @@ ASSUMPTION_DISPOSITIONS = {
     "tested-use noncancellation": "conditional modelling assumption — tested inputs can cancel a sign-like update's predicted action",
     "stream-gradient independence": "conditional modelling assumption — the stream gradient can correlate with the write it is summed against; carried by the parameters upstream of the branch (`provenance.backward_regimes`)",
     "tap independence": "conditional modelling assumption — convolution taps can be correlated by the input process",
-    "depth read direction": "conditional modelling assumption — exact at init for uncorrelated entries and a gradient isotropic in the read's complement; an upper reading in training (attained only with a non-cancelling part orthogonal to the read), over-stated at the early blocks",
+    "depth read direction": "conditional modelling assumption — exact at init for uncorrelated entries and a gradient isotropic in the read's complement; an upper reading in training (attained only with a non-cancelling part orthogonal to the read), read at the representative and the earliest layer",
     "near-orthogonal depth keys": "conditional modelling assumption — the keys' two terms (claims.PROPAGATION_SPLIT) are exact for independent isotropic keys; the mean term is a bound where one source dominates, and the crossover's constant is read at 1",
     "underived depth sum": "not derived — a read of a renormalised history stream is read at its state",
     "uncorrelated depth sources": "conditional modelling assumption — depth readouts may share trained directions",

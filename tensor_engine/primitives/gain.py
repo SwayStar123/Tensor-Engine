@@ -6,10 +6,11 @@ from ..assumptions import MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCOR
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
-from .base import (CARRIES, KEPT, NONNEGATIVE, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains,
+from ..index_maps import position_wise
+from .base import (first_order, CARRIES, KEPT, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence, OwnGains,
                    Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value, mapped_parameter,
-                   multiplied_ceiling, param_along, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
-                   sign_symmetric_draw, weight_gradient, use_positions)
+                   param_along, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
+                   sign_symmetric_draw, unit_start, use_positions, weight_gradient, NONNEGATIVE, multiplied_ceiling)
 
 
 def aligned(op, w):
@@ -31,8 +32,11 @@ def _map_sign(op) -> int | None:
     return None if parameter_map is None else parameter_map.sign
 
 
-class Gain(Primitive):
+class Gain(BaseValue, Primitive):
     kind = "gain"
+    sums_operands = False
+    unit_constant = False
+    gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
     sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS, MULTIPLIER_SCALE_BOUNDS)
@@ -42,14 +46,17 @@ class Gain(Primitive):
     affine = True
     constant_param = True                   # starts at ones
 
+    def keeps_entries(self, op):
+        return False
+
     def axis_links(self, op):
         axes = parameter_axes(op.inputs[0].dims, op.param.out_dims, op.output.name)     # as executed (`aligned`)
         return same_axes(op, [0]) + [[("param", "out_dims", j), ("in", 0, k)] for j, k in enumerate(axes)]
 
     builders = ("gain",)
 
-    def position_map(self, op):
-        return POSITION_WISE
+    def index_map(self, op):
+        return position_wise(op)
 
     @staticmethod
     def gain(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...], param_name: str | None = None) -> Tensor:
@@ -89,6 +96,9 @@ class Gain(Primitive):
 
     def parameter_multiplied_inputs(self, op):
         return (0,)
+
+    def base_value(self, op, bases, graph):
+        return bases[0] if unit_start(op) else None
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(

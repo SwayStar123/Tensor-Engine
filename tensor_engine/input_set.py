@@ -1,7 +1,7 @@
 """How many distinct values a tensor takes per step at one position: a cap on the rank of the weight gradients reading it.
 
 A weight gradient G = sum_u delta_u x_u^T has rank at most the number of distinct x_u. A tensor computed position-wise
-(`Primitive.position_map`) is at each position a function of factors taking few values there: lookup inputs
+(`index_maps.position_map`) is at each position a function of factors taking few values there: lookup inputs
 (`param_geometry.is_lookup_input`: one id per position out of a fixed set), the rows of fixed tables read by position,
 and tensors gathered across positions (at most the sum of their inputs' values). It takes at most the product of their
 counts per step, whatever the batch and sequence length; a constant output (zero whatever its inputs,
@@ -21,6 +21,7 @@ from collections import Counter
 from .exponents import ONE, Mono
 from .graph import Dim, Graph, Op, Tensor
 from .param_geometry import is_lookup_input
+from .index_maps import position_map
 from .primitives import of
 
 Bound = tuple[Mono, int | None]         # a count's growth over the scaling axes and its value at the base build
@@ -55,7 +56,7 @@ def _reads(op: Op, factors: dict[str, Factors], counts: dict[str, Bound]) -> Fac
     primitive = of(op)
     if primitive.forward_zero(op, [False] * len(op.inputs), None if op.param is None else False):
         return frozenset()
-    positions = primitive.position_map(op)
+    positions = position_map(op)
     if positions.gathers:
         parts = [factors[name] for name in dict.fromkeys(t.name for t in op.inputs)]   # a repeated part adds none
         if None in parts:
@@ -131,7 +132,7 @@ def further_uses(op: Op) -> list[Dim] | None:
         raise ValueError(f"{op.output.name}: not a matrix use")
     if len(op.inputs) != 1:
         raise ValueError(f"{op.output.name}: a matrix use with {len(op.inputs)} inputs, not a single-input one")
-    if primitive.position_map(op).rows is None:
+    if position_map(op).rows is None:
         return None
     read = Counter(d for d, role in zip(op.param.shape, primitive.param_roles(op)) if role in ("in", "diag"))
     return list((Counter(op.inputs[0].dims) - read).elements())

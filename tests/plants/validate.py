@@ -133,7 +133,7 @@ def _own(undetermined: bool) -> tuple:
     d, _, data, _ = _cheap()
     held = SimpleNamespace(get=lambda key: Bound(UNDETERMINED, "planted"))
     with mock.patch.object(validate, "bounds", lambda *args: held) if undetermined else nullcontext():
-        return own_bounded(d, "W_in", "width", tuple(data), None)
+        return own_bounded(d, "W_in", "width", tuple(data), None, executed=validate.Executed((), None, True))
 
 
 @contextmanager
@@ -357,7 +357,10 @@ PLANTS = {
               silent=lambda checks: not _unexpected_zero(checks)),
         Plant(lambda: _fitted(LONE, _cheap, frozenset({H0})), lambda: _fitted(measured=_cheap),
               raises=UnsupportedMeasurementError),
-        Plant(lambda: _fitted(measured=_cheap, optimizer=None), lambda: _fitted(measured=_cheap), raises=ValueError)),
+        Plant(lambda: _fitted(measured=_cheap, optimizer=None), lambda: _fitted(measured=_cheap), raises=ValueError),
+        # measured at an earliest copy the compared reading does not select
+        Plant(lambda: _fitted(measured=_cheap, earliest=frozenset({"W_in"})), lambda: _fitted(measured=_cheap),
+              raises=ValueError)),
     "tensor_engine.validate:own_bounded": Plant(lambda: _own(True), lambda: _own(False), raises=DerivationError),
     "tensor_engine.validate:_ModuleRecorder.check_reference": Plant(lambda: _sdpa_run(True), lambda: _sdpa_run(False),
                                                                     raises=AssertionError),

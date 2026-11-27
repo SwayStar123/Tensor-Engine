@@ -36,13 +36,13 @@ def _edge(arm, derivation, key, side, widths=(128, 256, 512)):
 def test_coord_reads_a_quantity_resting_on_a_violated_requirement_as_undetermined(_derivation):
     """SP's residual branches outgrow the stream along width (its forward rule keeps only the stream's own term), and
     its SiLU reads an input growing with width: the stream's scales, and the logits' change, rest on those violations
-    (`Derivation.unsound`) and read undetermined with them; the logits' init scale (behind the final norm) is
-    compared."""
+    (`Derivation.unsound`) and read undetermined with them; so does the logits' init scale, behind the final norm,
+    whose eps makes it scale-free only under a statement (`solve._scale_free`)."""
     derivation = _derivation("sp")
     unsound = derivation.unsound_along({"width": Fraction(1)})
     rows = _criteria("sp", derivation)
     assert {key for key, row in rows.items() if row["undetermined"]} == set(unsound) & set(rows) == {
-        ("forward", "blocks.stream"), ("delta", "blocks.stream"), ("delta", "out.weight")}
+        ("forward", "blocks.stream"), ("delta", "blocks.stream"), ("forward", "out.weight"), ("delta", "out.weight")}
     for key, violations in unsound.items():
         if key in rows:
             assert rows[key]["predicted"] is None and rows[key]["passed"] is False and rows[key]["reported"] is True
@@ -54,7 +54,6 @@ def test_coord_reads_a_quantity_resting_on_a_violated_requirement_as_undetermine
             assert violations[0].issue in rows[key]["undetermined"]
             assert rows[key]["undetermined"].count(violations[0].issue) == 1
     assert any(v.issue.startswith("violated: branches of") for v in unsound["forward", "blocks.stream"])
-    assert rows["forward", "out.weight"]["undetermined"] is None
 
 
 def test_coord_reports_only_the_baselines_rows_resting_on_violated_requirements(_derivation):

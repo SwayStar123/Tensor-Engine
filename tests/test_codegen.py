@@ -18,7 +18,7 @@ from tensor_engine.assumptions import MAXIMALITY_UNCHECKED, Checked, Verdict
 from tensor_engine.calculus import LION, MUON, SGD, Sphere
 from tensor_engine.exponents import Var
 from tensor_engine.geometry import HYPERP
-from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises
+from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches
 from tensor_engine.codegen import generate
 from tensor_engine.errors import FrontendError, OpenBranchConstants, UnsupportedMeasurementError
 from tensor_engine.init_law import plan_stated, stated
@@ -43,10 +43,11 @@ def _states_after(init, model, seed):
 
 
 def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=None, base_weight_decay=None,
-           init_law="gaussian", *, premises, numeric_scales):
+           init_law="gaussian", *, premises, numeric_scales, derivation=None):
     model = build()
     depths = depths or {}
     code = generate(traced, model, rules, {"width": width, **depths}, base_lr, base_eps, factors=factors,
+                    branches=derivation and factor_branches(derivation), derivation=derivation,
                     base_weight_decay=base_weight_decay, premises=premises,
                     numeric_scales=numeric_scales, init_law=init_law, base_betas=(0.9, 0.99), reference=traced.bases)
     law = stated(init_law, traced.graph) + plan_stated(code.init)
@@ -88,7 +89,7 @@ def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=
     # multipliers: the values Traced.set_multipliers would set
     if traced.multiplier_names:
         _MULTIPLIERS.clear()
-        traced.set_multipliers(factors, {"width": width, **depths})
+        traced.set_multipliers(factors, {"width": width, **depths}, factor_branches(derivation))
         engine_values = dict(_MULTIPLIERS)
         _MULTIPLIERS.clear()
         generated["set_multipliers"]()
@@ -161,8 +162,9 @@ def _tied_gpt_setup():
 @pytest.mark.parametrize("init_law", ["gaussian", "uniform", "orthogonal"])
 def test_small_gpt_with_tied_head_multiplier(init_law):
     traced, d, rules = _tied_gpt_setup()
-    code = _check(traced, lambda: GPT(256, tied=True), rules, 256, base_lr=1e-2, base_eps=1e-8, factors=d.factors,
-                  init_law=init_law, premises=coefficient_premises(d), numeric_scales=d.numeric_scales)
+    code = _check(traced, lambda: GPT(256, tied=True), rules, 256, base_lr=1e-2, base_eps=1e-8,
+                  factors=d.factors, derivation=d, init_law=init_law, premises=coefficient_premises(d),
+                  numeric_scales=d.numeric_scales)
     assert code.factors == {"lm_head": d.factors["lm_head"].value(traced.ratios({"width": 256}))} == {"lm_head": 32 / 256}
     model, idx = GPT(256, tied=True), torch.randint(0, 64, (2, 16))
     plain = model(idx)
@@ -244,8 +246,9 @@ def test_marker_multiplier_uses_public_frontend_setter():
     traced = trace(lambda w: MarkerGPT(w, tied=True), TOKENS, (32, 64), {"idx": "BT"})
     d = derive(traced.graph)
     rules = parameterize(d, ADAM)
-    code = _check(traced, lambda: MarkerGPT(128, tied=True), rules, 128, 1e-2, 1e-8, factors=d.factors,
-                  premises=coefficient_premises(d), numeric_scales=d.numeric_scales)
+    code = _check(traced, lambda: MarkerGPT(128, tied=True), rules, 128, 1e-2, 1e-8,
+                  factors=d.factors, derivation=d, premises=coefficient_premises(d),
+                  numeric_scales=d.numeric_scales)
     assert code.multipliers["logits"] == d.factors["logits"].value(traced.ratios({"width": 128}))
 
 
@@ -740,8 +743,8 @@ def test_every_premise_reaches_every_coefficient_s_consumers(monkeypatch, origin
     data = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes=traced.bases)))
     loaded = load_rules(data)
     assert loaded.rules == rules and loaded.premises == premises and loaded.factors == d.factors
-    code = generate(traced, _Kinds(64), rules, {"width": 64}, 1e-3, 1e-8, factors=d.factors, premises=premises,
-                    numeric_scales=d.numeric_scales, base_betas=(0.9, 0.99), reference=traced.bases)
+    code = generate(traced, _Kinds(64), rules, {"width": 64}, 1e-3, 1e-8, factors=d.factors, branches=factor_branches(d), derivation=d,
+                    premises=premises, numeric_scales=d.numeric_scales, base_betas=(0.9, 0.99), reference=traced.bases)
     kept = code.load()["QUALIFIED_BY"]
     for name in premises:           # every owner, those the note qualifies and the others
         noted = name in owners
@@ -759,7 +762,7 @@ def test_every_premise_reaches_every_coefficient_s_consumers(monkeypatch, origin
     told = traced.init_(_Kinds(64), rules, {"width": 64})
     assert {s for s in told if "injected" in s.statement} == {injected[owner][0] for owner in owners if owner in rules}
     with pytest.raises(ValueError, match=r"have no premises"):
-        generate(traced, _Kinds(64), rules, {"width": 64}, 1e-3, 1e-8, factors=d.factors,
+        generate(traced, _Kinds(64), rules, {"width": 64}, 1e-3, 1e-8, factors=d.factors, branches=factor_branches(d), derivation=d,
                  premises={name: kept for name, kept in premises.items() if name not in owners},
                  numeric_scales=d.numeric_scales, base_betas=(0.9, 0.99), reference=traced.bases)
 
@@ -798,8 +801,8 @@ def test_a_pinned_built_share_qualifies_the_rules_upstream_of_its_use(monkeypatc
     assert {name: data["parameters"][name]["entries"]["lr"]["status"] for name in rules} == {
         name: "qualified" if name in owners else "exponent" for name in rules}
     assert load_rules(data).premises == premises
-    code = generate(traced, _TwoHeads(64), rules, {"width": 64}, 1e-3, 1e-8, factors=d.factors, premises=premises,
-                    numeric_scales=d.numeric_scales, base_betas=(0.9, 0.99), reference=traced.bases)
+    code = generate(traced, _TwoHeads(64), rules, {"width": 64}, 1e-3, 1e-8, factors=d.factors, branches=factor_branches(d), derivation=d,
+                    premises=premises, numeric_scales=d.numeric_scales, base_betas=(0.9, 0.99), reference=traced.bases)
     assert {name for name, kept in code.load()["QUALIFIED_BY"].items() if any(pin.reason in k for k in kept)} == owners
     assert any(pin.reason in s.statement for s in code.stated)
 
@@ -827,7 +830,7 @@ def test_an_envelope_factor_round_trips_through_export_load_and_codegen():
     loaded = load_rules(json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes=traced.bases))))
     assert loaded.factors == d.factors and loaded.rules == rules and loaded.premises == coefficient_premises(d)
     common = dict(factors=loaded.factors, premises=loaded.premises, numeric_scales=d.numeric_scales,
-                  base_betas=(0.9, 0.99), reference=traced.bases)
+                  base_betas=(0.9, 0.99), reference=traced.bases, branches=factor_branches(d), derivation=d)
     code = generate(traced, _Grams(64, 64), loaded.rules, {"a": 64, "b": 64}, 1e-3, 1e-8, **common)
     assert code.multipliers == code.load()["MULTIPLIERS"] == {"mix": 64 / 16}
     with pytest.raises(OpenBranchConstants, match=r"mix = min\(a, b\)"):
@@ -840,9 +843,10 @@ def test_a_multiplier_marker_in_a_dead_branch_needs_no_factor():
     d = derive_for(traced.graph, ADAM)
     assert set(d.factors) == {"live_marker"} and "dead_marker" in traced.multiplier_names
     rules, model, scale = parameterize(d, ADAM), _DeadMarker(64), {"width": 64}
-    code = generate(traced, model, rules, scale, 1e-3, 1e-8, factors=d.factors, premises=coefficient_premises(d),
+    code = generate(traced, model, rules, scale, 1e-3, 1e-8, factors=d.factors, branches=factor_branches(d), derivation=d,
+                    premises=coefficient_premises(d),
                     numeric_scales=d.numeric_scales,
                     base_betas=(0.9, 0.99), reference=traced.bases)
     assert set(code.multipliers) == {"live_marker"}
-    traced.set_multipliers(d.factors, scale)
-    traced.apply_multipliers(model, rules, scale, d.factors)
+    traced.set_multipliers(d.factors, scale, factor_branches(d))
+    traced.apply_multipliers(model, rules, scale, d.factors, branches=factor_branches(d), derivation=d)

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 
 import numpy as np
 
@@ -11,8 +12,8 @@ from ..errors import DerivationError
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
-from .base import (MAPS, Dependence, PositionMap, Primitive, Sums, UnsupportedFirstStepError, own_first, rescaled,
-                   same_axes)
+from ..index_maps import IndexMap, Map
+from .base import first_order, MAPS, Dependence, Primitive, Sums, UnsupportedFirstStepError, own_first, rescaled, same_axes
 
 
 ROPE_BASE = 10000.0       # RoPE's conventional frequency base
@@ -27,12 +28,22 @@ def rotary(x, inverse: bool = False, position_scale: float = 1, base: float = RO
 
 class Rope(Primitive):
     kind = "rope"
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
+    gradient_order = first_order
     first_step_profile = MAPS  # `Stat.profile`: carried where each rotated pair has one scale
 
     builders = ("rope",)
 
-    def position_map(self, op):
-        return PositionMap(keeps=True)        # a rotation by each position's angle
+    def keeps_entries(self, op):
+        return False
+
+    def index_map(self, op):
+        # a rotation by each position's angle: each feature and its pair partner, the identity at the first position
+        over, rotates = op.attrs["over"], op.attrs.get("position_scale", 1) != 0
+        return IndexMap((Map(passes=True, features=(("rotate", over, over, Fraction(0), Fraction(1)),) if rotates
+                             else ()),), None)
 
     def vanishing_order(self, op, orders, n):
         return orders.of(op.inputs[0], n)     # rotates pairs: |y_S| over whole pairs is |x_S|, a split pair is stated

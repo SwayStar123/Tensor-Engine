@@ -10,16 +10,23 @@ from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, least
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import (CARRIES, KEPT, NONNEGATIVE, NONPOSITIVE, POSITION_WISE, ZERO, Dependence, OwnGains, Primitive, Sums,
-                   heavier, rescaled, scaled_tail, subgaussian, weaker, same_axes)
+from ..index_maps import position_wise
+from .base import (first_order, CARRIES, KEPT, NONNEGATIVE, ZERO, Dependence, OwnGains, Primitive, Sums, heavier,
+                   rescaled, scaled_tail, subgaussian, weaker, same_axes, NONPOSITIVE)
 
 
 class Mul(Primitive):
     kind = "mul"
+    sums_operands = False
+    unit_constant = False
+    gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise, per input of the output's dims
     elementwise = True
     layout_preserving = True
     equivariant = True
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         return same_axes(op, [0, 1])
@@ -29,8 +36,8 @@ class Mul(Primitive):
 
     sums = Sums.NONE  # elementwise
 
-    def position_map(self, op):
-        return POSITION_WISE
+    def index_map(self, op):
+        return position_wise(op)
 
     def multiplicative_inputs(self, op):
         return ((0, 1), (1, 0))
