@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-27 — E-hyper: d6's depth error under standard init is inconclusive at this design; the floor (H) holds
+
+`experiments/d6_ehyper.py` (prereg and amendments `d6_ehyper_preregistration.md`): an untied pre-norm tanh MLP stack at
+α = 1 with two nonzero N(0, 1/n) matrices per block, Adam ε = 1/(nL), one training example, T = 1 and 4, plain and
+smoothed Adam, a = 0.5. Seeds 0–47.
+- **Inconclusive at this design.** Δ_L = mean(R′_L − R′_256) is within about 2 SE of 0 at almost every L ∈ {4, …, 64}
+  in every configuration (T = 1 smoothed: −0.007 ± 0.014 at L = 4, −0.005 ± 0.003 at 64). The slope of log|Δ_L|,
+  −0.30 to −0.38 (SE ≈ 0.44), sits at the noise floor: L^-1 and L^-1/2 are both consistent. The 16-seed gap (−0.035)
+  was seed variance: each seed is its own one-example task.
+- **Depth error ≤ about 0.03 per unit a** for L ≥ 4. The width check (n = 2048, 8 seeds, read against L = 64 after
+  both deeper references ran out of memory) is the same: 0.028 ± 0.025 at L = 4 to 0.006 ± 0.007 at 32.
+- **(H) holds here:** the held-out final-norm input RMS has its minimum ≥ 0.38 at every L from 4 to 256 (≥ 0.48 at
+  n = 2048).
+- Not run (CTO decision): a fixed-task redesign with many network draws per task; P155 stays paused.
+
 ## 2026-11-25 — Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses
 
 The random-architecture fuzzer's (#464, master 36fae2e) buckets with residual streams, post-norm or stacks, adjudicated
