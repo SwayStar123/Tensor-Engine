@@ -428,6 +428,9 @@ PARTS = {
     "tensor_engine.parts:_spanned": Plant(
         lambda: _spanned(Chain(Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR))),
         lambda: _spanned(Chain(Orthogonal(branch="linear")))),
+    "tensor_engine.solve:structure_mismatch": Plant(
+        lambda: solve.structure_mismatch(_adam_transformer(), MUON),
+        lambda: solve.structure_mismatch(_adam_transformer(), Chain(Elementwise(), "adam_rebuilt"))),
     "tensor_engine.parts:row_steps_mismatch": Plant(
         lambda: parts.row_steps_mismatch(_sliced(_attention_without_output), MUON),
         lambda: parts.row_steps_mismatch(_sliced(_attention_without_output), ADAM)),
