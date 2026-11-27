@@ -216,3 +216,9 @@ digest, seeds 0–7, `separation` per width), run after the premise was committe
 - **n = 256, 1000 steps: depth helps (−0.024 [−0.037, −0.013]) and d6 is rejected** (residual [−3.28, −2.91]).
 So "depth helps" is not sufficient: the premise is contradicted on old rows at n = 256. Test 8 still runs on the new
 cells as registered; the onset note records this.
+
+**Amendment (rows split across VMs; before any 3000-step row of tests 5–6 is read).** Runs were split across extra
+VMs after the 2-hour background cap killed long runs (same cells, seeds, commit and corpus; files `long_*-h*`). Some
+workers also ran their full slice, so some (L, k, seed) exist twice. Rule, blind to values: keep the row from the
+slice the seed was first assigned to (`long_128-k*-a/b`, `long_64-k*`), drop the helper's copy, and report the
+duplicates' |Δ val| as a cross-VM reproducibility check.
