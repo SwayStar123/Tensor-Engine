@@ -3540,6 +3540,9 @@ class CheckReading:
     def __deepcopy__(self, memo) -> CheckReading:
         return self      # read-only once built
 
+    def __reduce__(self):
+        return CheckReading, (*(dict(getattr(self, f)) for f in ("margins", "unmeasured", "partial", "failures")),)
+
     @property
     def observations(self) -> int:
         """The margins read, over ops and seeds."""

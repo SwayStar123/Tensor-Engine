@@ -801,3 +801,15 @@ def test_a_declared_p_eff_places_both_builds_or_leaves_the_branch_open():
     assert chosen is None and "straddle" in why
     chosen, why = branch(16.0, "granularity")
     assert chosen is None and "not one sign-coherence meeting" in why
+
+
+def test_a_module_conformance_result_pickles():
+    """A width run's result, its `CheckReading`s (read-only mappings) and open-coefficient rows included, round-trips
+    through pickle, as the replica's shared measurement (`tests.coverage_replica`) stores it."""
+    import pickle
+    example, traced, d, rules = _narrow()
+    result = module_conformance(_Narrow, example, traced, d, rules, ADAM, seeds=2, allow_unobservable=True,
+                                axes=("width",))
+    loaded = pickle.loads(pickle.dumps(result))
+    assert repr(loaded) == repr(result)       # its checks hold NaN (no exponent), unequal to itself
+    assert loaded.alignment == result.alignment and loaded.branches == result.branches
