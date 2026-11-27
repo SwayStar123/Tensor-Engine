@@ -607,7 +607,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `on_sequence` a forward pass). Then B: vanishing order as a `Jet` through forward and the executed pullback,
   replacing `Act.vanishing_order`'s float grid; z = tanh(u), u = n^-1/2 v, loss (u - z).sum(-1) + n^-1 z.sum(-1)
   summed, not max-kept. Every rejection a stated premise. Stage 1 done (2026-11-26); open: the constant
-  defaults left in `tools/code_check_allow.py`, sinkhorn's undeclared eps (findings 2026-11-26). Stage 3: results carry provenance. Open defaults:
+  defaults left in `tools/code_check_allow.py`, sinkhorn's undeclared eps (findings 2026-11-26), the lint's
+  constant computed from a default argument (a strict xfail). Stage 3: results carry provenance. Open defaults:
   `research/primitive_defaults.md`.
 - **Decay readings (2026-11-24, `decay_reading`).** An undeclared run keeps the horizon reading with `decay horizon`
   stated (owner decision). Open: the fixed-point arm's loss optimum on a coherent task and c = 40 at enough steps; a

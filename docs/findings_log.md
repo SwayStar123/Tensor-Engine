@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-27 — Read-set overclaims after the index-map default: one-slot pools, feature scans, RoPE, causal keys
+
+Each was a read claimed through master's old every-position default; each now has an autograd plant.
+- **A pool with blocks of one slot** has weights identically 1: its logits and bias get no gradient. Its map now reads
+  no logit, and `step_damping` reads the logits' and bias' paths as undetermined (`Primitive.gradient_order`, per input).
+- **A scan along a feature dim** reads each fraction's prefix; **RoPE** each fraction and, where a read position may
+  be past the first (it is the identity at position 0), its partner half a dim away. Both read their whole dim before,
+  so a concat proved a read of an unread half.
+- **Causal (sink) softmax** reads the keys at or before each query (`keys="prefix"`), not every key. The oracle now
+  checks key reads on (query, key) inputs both ways.
+- **A window over queries joined past its keys** (a 2 x 2 contraction concatenated to 4 x 2) shows rows 2 and 3 no key.
+  `keymask.shows_every_row` now requires the scores' pairs to reach their contractions through identity maps only.
+- **Keymask replaces masked scores** (-inf), so it keeps no entries (#505 declared it keeping them).
+- Frontend: an import inside a traced `forward` breaks the reshape handler (`IndexError`); open.
+
 ## 2026-11-27 — Primitive defaults, review of #505: hidden tables, a default derivative order, attribute defaults
 
 - **`keeps_entries` False hid fixed tables.** The frontend's table walk read the default as "keeps no entries" and so

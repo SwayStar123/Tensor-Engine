@@ -96,7 +96,8 @@ def join(a: Reads, b: Reads) -> Reads:
 KEEPS = frozenset({"identity", "prefix", "across", "permute"})
 FUNCTIONAL = frozenset({"identity", "permute", "gather", "regroup", "pick", "slice", "part"})     # one input position
 # the other lead axes (keys, a second position axis): the same, "part" joined, "reduce" read whole and dropped, "all"
-# every key a query's row has, "prefix" those at or before the query (causal)
+# every key a query's row has, "prefix" those at or before the query (causal; read sets track the queries' axis only,
+# so the two differ in the oracle's check, `soundness._key_reads`, not in a read)
 KEY_KEEPS = frozenset({"identity", "all", "prefix", "permute"})
 KEY_FUNCTIONAL = frozenset({"identity", "permute", "gather", "part"})
 

@@ -431,10 +431,6 @@ class Primitive:
     builders: tuple[str, ...]               # its static methods installed as `Graph` methods (`install`)
     # the order of its output's dependence on an input change at the generic operating point (`step_damping`)
     built_gradient_order: int | None = None     # Top: undetermined, `step_damping` reports the step undetermined
-
-    def gradient_order(self, op: Op, i: int | None) -> int | None:
-        """`built_gradient_order` along input ``i`` (None: the op's own parameter), as `step_damping` reads it."""
-        return self.built_gradient_order
     rule_set: Any                           # its theory rules written in the rule language (`rulelang.RuleSet`), if any
     # output has exactly the physical axes shared by every activation input
     layout_preserving: bool = False     # Top: `output_layout` establishes none
@@ -445,6 +441,10 @@ class Primitive:
     sums: Sums | str | None               # stated by every primitive; a str names undeclared sums (they raise)
     # a normalisation of exp-logits: (its count's expression, the inputs its logits read; None: every input)
     normalises: tuple[Any, tuple[int, ...] | None] | None = None    # Probed: `soundness.check_normalises`
+
+    def gradient_order(self, op: Op, i: int | None) -> int | None:
+        """`built_gradient_order` along input ``i`` (None: the op's own parameter), as `step_damping` reads it."""
+        return self.built_gradient_order
 
     def output_layout(self, op):
         """Verified physical output axes, or None when this primitive has not established them."""

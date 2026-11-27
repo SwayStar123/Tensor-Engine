@@ -294,6 +294,8 @@ def _zero_times_inf_attend(self, op, step):
     return torch.where(((p != 0) & (v != 0)).any(2), float("nan"), 0.0).to(torch.float64)
 
 
+_SCAN_MAP = type(PRIMITIVES["scan"]).index_map     # the declared one, for a plant changing feature scans alone
+
 # (fact, kind, Primitive attribute, planted value: a constant or a function of the op): each a wrong declaration
 PLANTED = [
     ("elementwise", "softmax", "elementwise", True),
@@ -371,6 +373,9 @@ PLANTED = [
     ("index_map", "keymask", "index_map", _plant(lambda op: IndexMap((Map(),) * len(op.inputs), None))),  # empty rows
     ("index_map", "pool", "index_map", _plant(lambda op: IndexMap((Map(("pick", 0)),) * 2, None))),   # its blocks
     ("index_map", "sink_softmax", "index_map", _plant(lambda op: IndexMap((Map(keys="all"),), None))),  # causal keys
+    ("index_map", "rope", "index_map", _plant(lambda op: IndexMap((Map(passes=True),), None))),   # no pair partner
+    ("index_map", "scan", "index_map", _plant(lambda op: IndexMap((Map(passes=True),), 1) if op.attrs["over"] is not None
+                                              else _SCAN_MAP(PRIMITIVES["scan"], op))),     # a feature scan's prefix
     ("index_map", "softmax", "index_map", _plant(lambda op: IndexMap((Map(keys="all", lag=int(
         op.attrs.get("mask") == "causal")),), None))),                                    # a causal row's later keys
     ("index_map", "position_reduce", "index_map", _plant(lambda op: IndexMap((Map(("pick", 0), "reduce"),), None))),

@@ -194,7 +194,7 @@ def _within(index: int, extent: int, read) -> bool:
 
 def check_index_map(site: Site):
     """`Primitive.index_map` (`index_maps.pulled`): with the loss reading one output position (its first, its last;
-    the first's first half of its last feature dim) or every one, the executed backward (autograd of `run`, at finite inputs: an
+    either half of its last feature dim at the first and at the last) or every one, the executed backward (autograd of `run`, at finite inputs: an
     upstream mask's -inf is a value no rule sees) reaches each input only at positions the pulled read ``may`` hold, at
     every one it ``must`` (every one but its ``missing``, where it reads every one), and only within the feature parts
     it reads."""
@@ -206,9 +206,9 @@ def check_index_map(site: Site):
     g = torch.Generator().manual_seed(23)
     w = None if site.w is None else site.w + noise_like(site.w, g)     # a zero-initialised matrix reaches nothing
     dims = op.output.dims
-    halves = [(dims[-1], ((Fraction(0), Fraction(1, 2)),))] if dims and dims.count(dims[-1]) == 1 and \
-        out.shape[-1] >= 2 and lead(op.output, out) is not None else []
-    for k, half in [(0, None), (-1, None), (None, None), *((0, h) for h in halves)]:    # None: every position
+    halves = [(dims[-1], ((lo, lo + Fraction(1, 2)),)) for lo in (Fraction(0), Fraction(1, 2))] if dims and \
+        dims.count(dims[-1]) == 1 and out.shape[-1] >= 2 and lead(op.output, out) is not None else []
+    for k, half in [(0, None), (-1, None), (None, None), *((k, h) for k in (0, -1) for h in halves)]:  # None: every
         read = exactly(None if k is None else frozenset({k}))
         expected = pulled(site.model.graph, op, read if half is None else Reads(read.must, read.may, True, (half,)))
         with torch.enable_grad():
@@ -218,8 +218,11 @@ def check_index_map(site: Site):
             cotangent = torch.zeros_like(y)
             at, where = (slice(None), "every") if k is None else (k, k)
             cotangent[:, at] = torch.randn(cotangent[:, at].shape, dtype=y.dtype, generator=g)
-            if half is not None:        # its last feature dim's second half not read
-                cotangent[..., y.shape[-1] // 2:] = 0
+            if half is not None:        # its last feature dim read in that half only (an odd middle in neither)
+                if half[1][0][0] == 0:
+                    cotangent[..., y.shape[-1] // 2:] = 0
+                else:
+                    cotangent[..., :(y.shape[-1] + 1) // 2] = 0
             floating = [i for i, x in enumerate(xs) if x.requires_grad]
             grads = (torch.autograd.grad(y, [xs[i] for i in floating], cotangent, allow_unused=True)
                      if y.requires_grad else [None] * len(floating))       # a detached output reaches none
@@ -282,7 +285,7 @@ def _key_reads(site: Site, w, g) -> list[str]:
                 grad, = torch.autograd.grad(y, xs[i], cotangent, allow_unused=True)
             reached = set() if grad is None else set(_hit(grad[:, q].unsqueeze(1), 2))
             keys = set(range(x.shape[2] if m.keys == "all" else min(q + 1, x.shape[2])))
-            if reached != keys:
+            if len(keys) > 1 and reached != keys:       # a softmax over one key is constant: it reaches none
                 found.append(refute(site, "index_map", f"query {q} of input {i} reaches keys {sorted(reached)[:6]}, "
                                                        f"declared {m.keys} ({sorted(keys)[:6]})"))
     return found

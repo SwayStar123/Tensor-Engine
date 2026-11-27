@@ -366,7 +366,10 @@ class ScanJoined(nn.Module):
         self.left, self.right = nn.Linear(FEATURES, width), nn.Linear(FEATURES, width)
 
     def forward(self, x):
-        joint = torch.cat((self.left(x), self.right(x)), dim=-1)
+        return self.read(torch.cat((self.left(x), self.right(x)), dim=-1))
+
+    @staticmethod
+    def read(joint):
         return joint.cumsum(-1)[..., :joint.shape[-1] // 2].sum(-1)
 
 
@@ -380,23 +383,21 @@ class RopeJoined(nn.Module):
         self.position, self.width = position, width
 
     def forward(self, x):
-        joint = rotary(torch.cat((self.left(x), self.right(x)), dim=-1))
-        return joint[:, self.position:self.position + 1, :self.width].sum(-1)
+        return self.read(torch.cat((self.left(x), self.right(x)), dim=-1))
+
+    def read(self, joint):
+        return rotary(joint)[:, self.position:self.position + 1, :self.width].sum(-1)
 
 
 def _joined_reads(module, *args):
     """Per concat part, whether the derivation reads it at no feature part, and whether autograd reaches it."""
     from tensor_engine.index_maps import reads
     traced = trace(lambda width: module(width, *args), lambda m: (torch.randn(2, 4, FEATURES),), (4, 4), {"x": "BTF"})
+    built = module(4, *args)
     (concat,) = [op for op in traced.graph.ops if op.kind == "concat"]
     edges = reads(traced.graph)[1]
     parts = [torch.randn(2, 4, 4, dtype=torch.float64, requires_grad=True) for _ in range(2)]
-    joint = torch.cat(parts, dim=-1)
-    if module is RopeJoined:
-        out = rotary(joint)[:, args[0]:args[0] + 1, :4].sum()
-    else:
-        out = joint.cumsum(-1)[..., :4].sum()
-    grads = torch.autograd.grad(out, parts)
+    grads = torch.autograd.grad(built.read(torch.cat(parts, dim=-1)).sum(), parts)
     return [(edges[(id(concat), i)].unread, bool(g.any())) for i, g in enumerate(grads)]
 
 
