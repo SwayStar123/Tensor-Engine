@@ -930,8 +930,9 @@ class Primitive:
 
     def entry_ceiling(self, op: Op, floors: list[str | None], ceilings: list[str | None]) -> str | None:
         """NONPOSITIVE when every output entry is at most 0 at every size and step given its inputs' floors and
-        ceilings (`entry_floor`, `entry_ceiling`), else None (none derived, the default)."""
-        return None
+        ceilings (`entry_floor`, `entry_ceiling`), else None. Default: the input's where the output holds its entries
+        (`exact_quantities`: a copy or a regroup)."""
+        return ceilings[0] if "forward" in self.exact_quantities(op) else None
 
     def exact_quantities(self, op: Op) -> tuple[str, ...]:
         """Which of forward / grad / delta of the output equal those of the node holding the input, entry for entry

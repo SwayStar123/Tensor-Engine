@@ -49,7 +49,7 @@ from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE
 from tensor_engine.claims.streammix import ATTAINS_ENTRIES as STREAMMIX_ATTAINS
 from tensor_engine.graph import Tensor, total_size
 from tensor_engine.solve import Infeasible, resolve_assumptions
-from tensor_engine.primitives.base import entry_tail
+from tensor_engine.primitives.base import entry_ceiling, entry_tail
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
 from tensor_engine.model_zoo import models as M
@@ -57,6 +57,7 @@ from tensor_engine.primitives.route import moe_block
 from tests.cached import cache
 from tests.test_transpose_bounds import TAIL
 from tests.models_pretrained import pretrained, pretrained_deep, pretrained_mlp, pretrained_ngpt
+from tests.test_soundness import _nonpositive as nonpositive_graph
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
 from tensor_engine.primitives.linear import summed_side
 
@@ -360,6 +361,7 @@ GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.ml
 GRAPHS.append(lambda: moe_block("sigmoid", normalize=False))     # unnormalised route weights
 GRAPHS += [pretrained_mlp, pretrained_deep, pretrained_ngpt]                # frozen trained weights
 GRAPHS.append(lambda: pretrained(score_bias_graph(), {"embed"}))          # a pretrained score bias
+GRAPHS.append(nonpositive_graph)                                          # exp read on a nonpositive input
 GRAPHS += [case.graph for case in primitives.conformance_cases().values()]
 
 
@@ -713,14 +715,15 @@ def test_forward_attainment_classifies_pretrained_grown_terms(graph, optimizer, 
 
 def op_signature(op) -> tuple:
     """Everything the rules can see of an op but its names: kind, wiring (which inputs are the same tensor), parameter
-    flags, sizes, attributes and the inputs' entry laws (`act.subgaussian_read`). Ops with equal signatures return the
+    flags, sizes, attributes and the inputs' entry laws and ceilings (`act.input_regime`). Ops with equal signatures return the
     same keys (checked on the whole GRAPHS set: `rule_keys` of every op and of one op per signature give equal dicts),
     so the fixture runs one of each."""
     p = op.param
     return (op.kind, len(op.inputs), tuple(min(i for i, y in enumerate(op.inputs) if y is x) for x in op.inputs),
             None if p is None else (p.zero_init, p.trainable, repr(p.pretrained), p.is_matrix, bool(p.group_dims)),
             str(op.output.size), tuple(str(x.size) for x in op.inputs), repr(sorted(op.attrs.items())),
-            tuple(None if (tail := entry_tail(x)) is None else tail.law for x in op.inputs))
+            tuple(None if (tail := entry_tail(x)) is None else tail.law for x in op.inputs),
+            tuple(map(entry_ceiling, op.inputs)))
 
 
 def distinct_ops(ops, defaults) -> list:

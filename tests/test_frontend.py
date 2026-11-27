@@ -5358,6 +5358,7 @@ class Decayed(nn.Module):
 
 NONPOSITIVE_EXPS = {
     "negated softplus": lambda m, h: torch.exp(-F.softplus(h)),
+    "regrouped": lambda m, h: torch.exp((-F.softplus(h)).reshape(h.shape[0], 2, -1).flatten(1)),
     "GDN decay": lambda m, h: torch.exp(-torch.exp(m.a_log) * F.softplus(h)),
     "negative multiple": lambda m, h: torch.exp(F.softplus(h) * -2.0),
     "negated product": lambda m, h: torch.exp(-(F.softplus(h) * torch.sigmoid(h))),
