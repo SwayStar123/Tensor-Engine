@@ -185,8 +185,9 @@ def init_terms(op: Op, xs: list, inits: list, p: ParamScales | None, ctx, flow: 
             terms += _rule_run(op, xs, curved, frozen, ctx, flow, base)
         ctx.assumptions, ctx.channel, ctx.deviation_axis = base, Channel.DEVIATION, flow.axis
         ctx.checking = False        # op's forward requirements are its own forward's, at the whole operands
+        # (a zero-init parameter carries nothing at init: its grown part meets the init part in `trained_terms`)
         for i, d in enumerate(inits):
-            if d is not None and i in linear:
+            if d is not None and i in linear and (p is None or p.sigma is not None):
                 terms += rule_forward(op, [d if j == i else x for j, x in enumerate(xs)], p, ctx,
                                       str(Channel.DEVIATION))
     return terms
