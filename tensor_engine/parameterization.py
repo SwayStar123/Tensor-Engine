@@ -123,6 +123,8 @@ class Rule:
     # in c, or no run) and both readings with where each holds (`decay_reading.readings`)
     decay_reading: DecayReading | None = field(default=None, kw_only=True)
     decay_readings: tuple[Reading, ...] = field(default=(), kw_only=True)
+    # an lr envelope's: the claims of its uses' step-one crossovers, where its branches meet (empty: no envelope)
+    lr_crossovers: tuple[str, ...] = field(default=(), kw_only=True)
 
 
 # the coefficients `parameterize` computes from sigma / mu / alpha (the 1 - beta clocks are not)
@@ -361,8 +363,18 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                            qualified_by=premises[name],
                            role=roles[name], plain_step=plain and not coupled_l2, status=Status.STEPPED,
                            unit=gauge.unit, update=descriptors[name], step_share=share,
-                           decay_reading=reading, decay_readings=alternatives)
+                           decay_reading=reading, decay_readings=alternatives,
+                           lr_crossovers=_lr_crossovers(d, name, lr))
     return {name: rules[name] for name in d.source.params if name in rules}
+
+
+def _lr_crossovers(d: Derivation, name: str, lr) -> tuple[str, ...]:
+    """The claims of ``name``'s uses' step-one crossovers where ``lr`` is an envelope (its branch depends on the build's
+    sizes), else none."""
+    if not isinstance(lr, Envelope):
+        return ()
+    uses = {op.output.name for op in d.graph.ops if op.param is not None and op.param.name == name}
+    return tuple(sorted({c.claim for cs in d.crossovers.values() for c in cs if c.tensor in uses and c.applies(1)}))
 
 
 def one_pole(filt: Filter, betas) -> bool:
@@ -397,4 +409,7 @@ def format_table(rules: dict[str, Rule]) -> str:
         lines.append(f"* {MAXIMALITY_UNCHECKED} (Rule.qualified_by)")
     if any(UNIT_LOSS_GRADIENT in r.assumes for r in rules.values()):
         lines.append(f"+ {UNIT_LOSS_GRADIENT.name}: {UNIT_LOSS_GRADIENT.statement} (Rule.assumes)")
+    lines += [f"{r.param}: its lr's branch depends on the build's sizes ({', '.join(r.lr_crossovers) or 'no recorded'} "
+              "crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds"
+              for r in rules.values() if isinstance(r.lr, Envelope)]
     return "\n".join(lines)

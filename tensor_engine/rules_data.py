@@ -26,7 +26,7 @@ from .primitives import of
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 27
+SCHEMA_VERSION = 28
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -538,6 +538,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "step_share": _share_data(rule.step_share),
             "decay_reading": None if rule.decay_reading is None else rule.decay_reading.value,
             "decay_readings": [_reading(item) for item in rule.decay_readings],
+            "lr_crossovers": list(rule.lr_crossovers),
             "verification": _links(rule.verification),
             "refused": list(rule.refused),
             "entries": entries,
@@ -588,6 +589,12 @@ def _load_conformance(notes, where: str) -> tuple:
         return tuple((note["axis"], Conformance(note["outcome"]), note["why"]) for note in notes)
     except ValueError:
         raise ValueError(f"{where}.conformance: unknown outcome in {notes}") from None
+
+
+def _load_claims(data, where: str) -> tuple[str, ...]:
+    if not isinstance(data, list) or not all(isinstance(item, str) for item in data):
+        raise ValueError(f"{where}: expected a list of claim names")
+    return tuple(data)
 
 
 def _load_refused(value, name: str) -> tuple[str, ...]:
@@ -783,7 +790,8 @@ def load_rules(data: Mapping) -> LoadedRules:
                             decay_reading=(None if parameter["decay_reading"] is None
                                            else DecayReading(parameter["decay_reading"])),
                             decay_readings=tuple(_load_reading(item, f"{name}.decay_readings[{i}]")
-                                                 for i, item in enumerate(parameter["decay_readings"])))
+                                                 for i, item in enumerate(parameter["decay_readings"])),
+                            lr_crossovers=_load_claims(parameter["lr_crossovers"], f"{name}.lr_crossovers"))
     numeric_scales = {}
     for i, entry in enumerate(data["numeric_scales"]):
         field = f"numeric_scales[{i}]"
