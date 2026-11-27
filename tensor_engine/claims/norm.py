@@ -1,14 +1,15 @@
 """Norms: RMSNorm / unit-L2 output scale, non-uniform gains, backward (RMS, centred, L2), and the nGPT normalised
 residual.
 
-The exponent readings are conditional on eps-dominance (the stated assumption `norm eps dominance`): the
-identities hold for every eps >= 0, the `*_scaling` Props are pure power identities and do not state the condition.
+The identities hold for every eps >= 0 and the `*_scaling` Props are pure power identities of the eps-free reading,
+an upper bound at every eps. Where the normalising moment m is at most eps at the base build the rules read the
+other bound, m / (m + eps) <= m / eps (`primitives.norm.through_floor`, `primitives.base.floor_bound`); that the branch
+read is attained is stated per op (`assumptions.floor_attained`).
 
 Lean: statements generated into `formal/TensorEngine/Generated/Norm.lean`; proofs in
 `formal/TensorEngine/Proofs/Norm.lean`."""
 from __future__ import annotations
 
-from ..assumptions import NORM_EPS_DOMINANCE
 from .core import Bounds, F, Claim, claim_exports
 
 AREA = "Norm"
@@ -25,8 +26,8 @@ RMS_NORM_OUTPUT = Claim(
                "mean_i out_i^2 = g^2 ms / (ms + eps), and hence <= g^2. Deterministic. So the output's scale is "
                "the gain's, independent of x's, up to the factor ms / (ms + eps) = 1 - O(eps / ms); every output, "
                "and so every change of the output, is bounded by |g| in RMS (the saturation of a norm's change). "
-               "Exponent: gain, conditional on ms >> eps (inputs far above the 1e-6 RMS level; the stated "
-               "assumption `norm eps dominance`): at ms ~ eps the output is smaller by ms / (ms + eps)."),
+               "Exponent: gain, an upper bound at every eps; where ms is at most eps at the base build the rule "
+               "reads gain + x (ms / (ms + eps) <= ms / eps, x the input RMS's exponent)."),
     terms=((("gain", F(1)),),),
     lean_identity="""
 ∀ (n : ℕ) (eps g : ℝ) (x : Fin n → ℝ), 0 ≤ eps →
@@ -38,7 +39,6 @@ RMS_NORM_OUTPUT = Claim(
 ∀ (N γ : ℝ), 0 < N →
   (N ^ γ) ^ 2 = (N ^ ({c0_gain} * γ)) ^ 2
 """,
-    regime=NORM_EPS_DOMINANCE,
 )
 
 RMS_NORM_OUTPUT_NONUNIFORM = Claim(
@@ -55,7 +55,7 @@ RMS_NORM_OUTPUT_NONUNIFORM = Claim(
                "upper bound by the largest entry otherwise, and a mean over the entries weighted by x_i^2 "
                "(not the plain RMS of g) when the gain is non-uniform and x is not flat: a gain with a few "
                "large entries on small-|x_i| coordinates has output RMS far below its own RMS. The uniform "
-               "case is `rms_norm_output`. The exponent reading is conditional on ms >> eps, as there."),
+               "case is `rms_norm_output`. The exponent is an upper bound at every eps, as there."),
     terms=((("gain", F(1)),),),
     lean_identity="""
 ∀ (n : ℕ) (eps lo hi : ℝ) (g x : Fin n → ℝ), 0 ≤ eps → 0 < Ops.meanSquare n x →
@@ -74,7 +74,6 @@ RMS_NORM_OUTPUT_NONUNIFORM = Claim(
 ∀ (N γ : ℝ), 0 < N →
   (N ^ γ) ^ 2 = (N ^ ({c0_gain} * γ)) ^ 2
 """,
-    regime=NORM_EPS_DOMINANCE,
 )
 
 RMS_NORM_BACKWARD = Claim(
@@ -90,8 +89,8 @@ RMS_NORM_BACKWARD = Claim(
                "mean(dx^2) = mean(u^2) / (ms + eps) - T^2 (2 - ms/(ms+eps)) / (n^2 (ms+eps)^2). Hence "
                "mean(dx^2) <= mean(u^2) / (ms + eps), with equality iff T = 0 (the gradient orthogonal to "
                "the input). The rule reads this bound as the gradient's scale: exponent g + gain - x (g the "
-               "output gradient's, gain the gain's entry scale, x the input RMS), "
-               "conditional on ms >> eps (the stated assumption `norm eps dominance`). With "
+               "output gradient's, gain the gain's entry scale, x the input RMS), g + gain where ms is at most eps "
+               "at the base build (1 / (ms + eps) <= 1 / eps). With "
                "the radial share cos^2(u, x) = T^2 / (n^2 ms mean(u^2)) and r = ms/(ms+eps), exactly "
                "mean(dx^2) = (1 - cos^2 r (2 - r)) mean(u^2)/(ms+eps) (r (2 - r) = 1 - (eps/(ms+eps))^2 <= 1), "
                "and if cos^2 <= c then mean(dx^2) >= (1 - c) mean(u^2)/(ms+eps) (both proved). The reading "
@@ -130,7 +129,6 @@ RMS_NORM_BACKWARD = Claim(
   (N ^ β) ^ 2 * (N ^ γ) ^ 2 / (N ^ ξ) ^ 2
     = (N ^ ({c0_g} * β + {c0_gain} * γ + {c0_x} * ξ)) ^ 2
 """,
-    regime=NORM_EPS_DOMINANCE,
 )
 
 RMS_NORM_BACKWARD_ADJOINT = Claim(
@@ -164,8 +162,8 @@ LAYER_NORM_BACKWARD = Claim(
                "mean(dx^2) = ms(centre u)/R^2 - T^2 (2 - r)/(n^2 R^4) <= mean(u^2)/R^2; a u constant over the "
                "entries gives dx = 0 exactly; and if u's share in span{1, z}, (sum u)^2/n + T^2/|z|^2 <= c |u|^2, "
                "then mean(dx^2) >= (1 - c) mean(u^2)/R^2. The rule reads mean(u^2)/R^2: exponent g + gain - x, x "
-               "the centred RMS (the input's under `LayerNorm uncorrelated coordinates`), conditional on ms(z) >> "
-               "eps (`norm eps dominance`) and exact in exponent while that share stays below c < 1 (`bounded "
+               "the centred RMS (the input's under `LayerNorm uncorrelated coordinates`), g + gain where ms(z) is "
+               "at most eps at the base build, and exact in exponent while that share stays below c < 1 (`bounded "
                "centred share`). Deterministic."),
     terms=((("g", F(1)), ("gain", F(1)), ("x", F(-1))),),
     lean_identity="""
@@ -187,7 +185,6 @@ LAYER_NORM_BACKWARD = Claim(
   (N ^ β) ^ 2 * (N ^ γ) ^ 2 / (N ^ ξ) ^ 2
     = (N ^ ({c0_g} * β + {c0_gain} * γ + {c0_x} * ξ)) ^ 2
 """,
-    regime=NORM_EPS_DOMINANCE,
 )
 
 LAYER_NORM_BACKWARD_ADJOINT = Claim(
@@ -216,7 +213,8 @@ L2_NORM_OUTPUT = Claim(
                "g^2 (S/(S+eps)) / n. Deterministic. So the output is a vector of L2 norm |g| (up to the "
                "factor S/(S+eps) = 1 - O(eps/S)), whose D = n entries have RMS "
                "|g| D^-1/2: exponent gain - size/2 (size = the exponent of D = the total size of the "
-               "normalised dims), conditional on S >> eps (the stated assumption `norm eps dominance`)."),
+               "normalised dims), an upper bound at every eps; where S is at most eps at the base build the rule "
+               "reads gain + x (S / (S + eps) <= S / eps)."),
     terms=((("gain", F(1)), ("size", F(-1, 2))),),
     lean_identity="""
 ∀ (n : ℕ) (eps g : ℝ) (x : Fin n → ℝ), 0 ≤ eps →
@@ -230,7 +228,6 @@ L2_NORM_OUTPUT = Claim(
 ∀ (N γ f : ℝ), 0 < N →
   (N ^ γ) ^ 2 / N ^ f = (N ^ ({c0_gain} * γ + {c0_size} * f)) ^ 2
 """,
-    regime=NORM_EPS_DOMINANCE,
 )
 
 L2_NORM_BACKWARD = Claim(
@@ -246,7 +243,7 @@ L2_NORM_BACKWARD = Claim(
                "mean(dx^2) <= mean(u^2) / (S + eps), with equality iff T = 0. With S = D ms (D = n the "
                "size of the normalised dims, ms the input's mean square) the rule reads the bound as the "
                "gradient's scale: exponent g + gain - size/2 - x (the l2 shift of -size/2 plus the RMSNorm "
-               "rule's g + gain - x), conditional on S >> eps (the stated assumption `norm eps dominance`). "
+               "rule's g + gain - x), g + gain where S is at most eps at the base build. "
                "With cos^2(u, x) = T^2 / (n mean(u^2) S) and "
                "r = S/(S+eps), exactly mean(dx^2) = (1 - cos^2 r (2 - r)) mean(u^2)/(S+eps), and if cos^2 <= c "
                "then mean(dx^2) >= (1 - c) mean(u^2)/(S+eps) (both proved). Same reading as "
@@ -274,7 +271,6 @@ L2_NORM_BACKWARD = Claim(
   (N ^ β) ^ 2 * (N ^ γ) ^ 2 / (N ^ f * (N ^ ξ) ^ 2)
     = (N ^ ({c0_g} * β + {c0_gain} * γ + {c0_size} * f + {c0_x} * ξ)) ^ 2
 """,
-    regime=NORM_EPS_DOMINANCE,
 )
 
 L2_NORM_BACKWARD_ADJOINT = Claim(
@@ -303,8 +299,9 @@ NORMALIZED_RESIDUAL_FORWARD = Claim(
                "the root): h_i = (1 - c_i) x_i + c_i branch_i with c_i = factor step_i (an interpolation), and "
                "for every x, branch, step: ms(out) = ms(h) / (ms(h) + eps) <= 1. Deterministic. So the output "
                "has unit RMS up to the factor ms(h) / (ms(h) + eps) = 1 - O(eps / ms(h)) (exactly 1 for "
-               "eps = 0, h != 0); the rule's [ONE] is this, conditional on ms(h) >> eps (a stream far above the "
-               "1e-6 RMS level; the stated assumption `norm eps dominance`). The unit RMS holds whatever the scales "
+               "eps = 0, h != 0); the rule's [ONE] is this, an upper bound at every eps (the row h itself where "
+               "ms(h) is at most eps at the base build: ms(h) / (ms(h) + eps) <= ms(h) / eps). The unit RMS holds "
+               "whatever the scales "
                "of the stream and the branch "
                "(it is the norm's output scale, `rms_norm_output` with gain 1)."),
     terms=((),),
@@ -320,7 +317,6 @@ NORMALIZED_RESIDUAL_FORWARD = Claim(
     lean_scaling="""
 ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
 """,
-    regime=NORM_EPS_DOMINANCE,
 )
 
 NORMALIZED_RESIDUAL_BACKWARD = Claim(
@@ -361,7 +357,6 @@ NORMALIZED_RESIDUAL_BACKWARD = Claim(
 ∀ (N γ κ : ℝ), 0 < N →
   (N ^ γ) ^ 2 * (N ^ κ) ^ 2 = (N ^ ({c0_g} * γ + {c0_factor} * κ)) ^ 2
 """,
-    regime=NORM_EPS_DOMINANCE,
 )
 
 CLAIMS = (RMS_NORM_OUTPUT, RMS_NORM_OUTPUT_NONUNIFORM, RMS_NORM_BACKWARD, RMS_NORM_BACKWARD_ADJOINT,

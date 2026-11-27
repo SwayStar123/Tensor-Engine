@@ -63,18 +63,20 @@ from enum import Enum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 
-from .. import lineage, provenance, rules
+from .. import lineage, measurable, provenance, rules
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS,
-                           TRAINED_GAIN_READING, Assumptions, Coherence, Decided, GradientScale, Stated, beside)
+                           TRAINED_GAIN_READING, Assumptions, Coherence, Decided, Decision, GradientScale, Stated,
+                           beside, floor_attained, floor_branch)
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, Dim
+from ..index_maps import POSITION_WISE, IndexMap, Map, position_map, unknown
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
 
@@ -120,31 +122,14 @@ class PairCounts(NamedTuple):
 
 
 @dataclass(frozen=True)
-class PositionMap:
-    """How an op's output positions come from its inputs' (`Primitive.position_map`); each field's default is the
-    top (nothing known). ``rows``: with the output at one position (one use) a deterministic function of the inputs at
-    that same position, the parameter and that position's row of a fixed table, the table's distinct rows (1: no
-    table); None: it reads another position, an uncounted table or fresh randomness. ``gathers``: the output at each
-    position is a fixed map of one input's value at some position. ``keeps``: it has its inputs' positions, also where
-    it reads other positions; ``of``: it has input ``of``'s positions (a query's, others reading keys). Neither: its
-    positions are not derived (`Primitive.position_count` may still derive their count's scale)."""
-    rows: int | None = None
-    gathers: bool = False
-    keeps: bool = False
-    of: int | None = None
-
-
-POSITION_WISE = PositionMap(rows=1, keeps=True)
-
-
-@dataclass(frozen=True)
 class KeyRestriction:
     """The (query, key) pairs a pairwise tensor shows, out of its positions: how their counts grow (``pairs``; None:
     not derived, ``why`` says) and how the others are held (``hidden``: `MASKED` logits a softmax drops, or `ZERO`
-    weights an attend skips)."""
+    weights an attend skips); ``empty``: a row may show no key (a blocks or top-k mask's)."""
     pairs: PairCounts | None
     hidden: str
     why: str = ""
+    empty: bool = False
 
     @property
     def keys(self) -> Mono | None:
@@ -439,33 +424,33 @@ def per_entry_support(op: Op, declared: frozenset[str] = frozenset()) -> str | N
     return "full" if set(op.attrs) <= known and not op.param.group_dims else None
 
 
-class _Undetermined:
-    """A read set not determined (`Primitive.read_positions`)."""
-
-    def __init__(self, name: str):
-        self.name = name
-
-    def __repr__(self):
-        return self.name
-
-
-SOME_POSITIONS = _Undetermined("SOME_POSITIONS")         # some positions, which not determined
-UNKNOWN_POSITIONS = _Undetermined("UNKNOWN_POSITIONS")   # any subset, possibly none
+def first_order(self, op: Op, i: int | None) -> int:
+    """`Primitive.gradient_order` of an op whose output depends on every input and its parameter to first order."""
+    return 1
 
 
 class Primitive:
-    kind: str = ""                          # the `Op.kind` it handles
-    claims: tuple[str, ...] = ()            # names of the claims its module holds or its rules name (`CLAIMS_USED`)
-    assumes: tuple[Stated, ...] = ()        # what its rules assume that is not a modelling choice
-    builders: tuple[str, ...] = ()          # its static methods installed as `Graph` methods (`install`)
-    built_gradient_order: int | None = 1  # generic operating point; None declares a structurally vanishing derivative
-    rule_set = None                         # its theory rules written in the rule language (`rulelang.RuleSet`), if any
-    layout_preserving: bool = False       # output has exactly the physical axes shared by every activation input
-    tp_layout_transform: bool = False     # TP rule validates and converts a physical layout to its tape layout
-    elementwise: bool = False             # each output entry reads only the inputs' entries at the same place
-    sums: Sums | str | None = None        # stated by every primitive; a str names undeclared sums (they raise)
+    kind: str                               # the `Op.kind` it handles (every primitive declares these four)
+    # names of the claims its module holds or its rules name (`CLAIMS_USED`)
+    claims: tuple[str, ...] = ()    # Top: a kind naming none is credited with none (`verification`: never proved)
+    assumes: tuple[Stated, ...]             # what its rules assume that is not a modelling choice
+    builders: tuple[str, ...]               # its static methods installed as `Graph` methods (`install`)
+    rule_set: Any                           # its theory rules written in the rule language (`rulelang.RuleSet`), if any
+    # output has exactly the physical axes shared by every activation input
+    layout_preserving: bool = False     # Top: `output_layout` establishes none
+    # TP rule validates and converts a physical layout to its tape layout
+    tp_layout_transform: bool = False   # Top: `tp.program` refuses a noncanonical layout the op does not convert
+    # each output entry reads only the inputs' entries at the same place
+    elementwise: bool = False   # Top: no entrywise read is derived (`local_along`, `parts`, `pair_inputs`)
+    sums: Sums | str | None               # stated by every primitive; a str names undeclared sums (they raise)
     # a normalisation of exp-logits: (its count's expression, the inputs its logits read; None: every input)
-    normalises: tuple[Any, tuple[int, ...] | None] | None = None
+    normalises: tuple[Any, tuple[int, ...] | None] | None = None    # Probed: `soundness.check_normalises`
+
+    def gradient_order(self, op: Op, i: int | None) -> int | None:
+        """The order of the output's dependence on a change of input ``i`` (None: the op's own parameter) at the generic
+        operating point, as `step_damping` reads it (`first_order` the uniform case).
+        Top: undetermined, `step_damping` reports the step undetermined."""
+        return None
 
     def output_layout(self, op):
         """Verified physical output axes, or None when this primitive has not established them."""
@@ -477,35 +462,19 @@ class Primitive:
 
     def layout_map(self, op: Op, layout: tuple) -> tuple | None:
         """The output's physical layout from its first input's, ``layout`` (the default: the same where every input
-        has it and the op keeps their positions or gathers them, `PositionMap`); None where the op does not determine
-        it.
+        has it and the op keeps their positions or gathers them, `index_maps.position_map`); None where the op does not
+        determine it.
         `lipschitz.layout_of` applies it down a chain of unrecorded layouts."""
         from ..lipschitz import layout_of
-        positions = self.position_map(op)
+        positions = position_map(op)
         kept = positions.gathers or positions.keeps
         return layout if kept and all(layout_of(x) == layout for x in op.inputs[1:]) else None
 
-    def position_map(self, op: Op) -> PositionMap:
-        """How the output's positions come from the inputs' (`input_set` reads its rows and gathers, the executed
-        count of a tensor with no recorded layout its count: `validate._lead_entries`). Default: none known (top)."""
-        return PositionMap()
-
-    def read_positions(self, op: Op, read: frozenset[int] | _Undetermined | None) -> list:
-        """Per input, the positions whose values reach the output's positions ``read`` (`solve.position_reads`): a
-        frozenset (indices on the position axis, a negative one from the end), None (every one), `SOME_POSITIONS` or
-        `UNKNOWN_POSITIONS`. Default: the same ones where the op is position-wise (`PositionMap.rows`), else every one
-        where some are read (possibly none where those are)."""
-        if self.position_map(op).rows is not None:
-            return [read] * len(op.inputs)
-        return [UNKNOWN_POSITIONS if read is UNKNOWN_POSITIONS else None] * len(op.inputs)
-
-    def position_count(self, op: Op, counts: list):
-        """The output's position count per example from the inputs' (`counts.position_counts`). Default: theirs
-        (`counts.broadcast`) where the op keeps them (`PositionMap.keeps`), input ``of``'s (`PositionMap.of`), else
-        not derived (None)."""
-        from ..counts import broadcast
-        positions = self.position_map(op)
-        return broadcast(counts) if positions.keeps else None if positions.of is None else counts[positions.of]
+    def index_map(self, op: Op) -> IndexMap:
+        """How each output entry reads each input's positions and features (`index_maps.IndexMap`), whence each tensor's
+        positions (`index_maps.extents`), what the loss reads of it (`index_maps.reads`) and the op's position structure
+        (`index_maps.position_map`). Default: nothing known (the top)."""
+        return unknown(op)
 
     def local_along(self, op: Op, dim: Dim, index: int) -> bool | str | None:
         """Whether input ``index``'s entry at a coordinate of ``dim`` reaches only output entries at the same coordinate
@@ -518,13 +487,15 @@ class Primitive:
 
     def declared_regime_reads(self, op) -> tuple[RegimeRead, ...]:
         """Diagnostic reads (`ratio_of`) of this variant, reported and never applied. The operand reads a forward
-        applies are `Regime` effects of its rule set."""
+        applies are `Regime` effects of its rule set.
+        Top: no diagnostic read."""
         return ()
 
     def issues(self, op: Op, assumptions: Assumptions) -> tuple[str, ...]:
         """Diagnostics of this op that depend on its graph and the resolved ``assumptions`` alone, reported once per
         derivation (`solve`): a warning that reads no scale or context (anything that does is a rule's, in its rule
-        set). Entries may be typed `ParamIssue`s (`NotDerived`, `NotMaximal`)."""
+        set). Entries may be typed `ParamIssue`s (`NotDerived`, `NotMaximal`).
+        Top: no diagnostic."""
         return ()
 
     def regime_reads(self, op) -> tuple[RegimeRead, ...]:
@@ -562,46 +533,46 @@ class Primitive:
         return ()
 
     def certificates(self, op: Op) -> dict:
-        """The readings of `stated` a fact of `measurable` discharges at this use: reading -> query(facts, op)."""
+        """The readings of `stated` a fact of `measurable` discharges at this use: reading -> query(facts, op).
+        Top: none: nothing is discharged."""
         return {}
 
     def state_projection(self, op: Op, i: int) -> tuple[tuple[int, ...], Stated] | None:
         """Where its output is the direction of the state of the history stream at input ``i`` (a re-weighting of its
         entries) and the loss ignores that output's scale, its own parameter's gradient is orthogonal to the state: the
         inputs whose sources that projection removes, read at the stream's writes' depth sum (`solve.state_reads`),
-        and what this rests on. None: its output is not the state's direction."""
+        and what this rests on. None: its output is not the state's direction.
+        Top: no projection removes no source from `solve.state_reads`."""
         return None
 
     def base_counts(self, op: Op, graph) -> tuple:
         """The counts its rules pass to claims (`crossover.BaseCount`), with their values at the trace's base build
         where it knows them: what locates a crossover the derivation's exponents drop (`crossover.crossovers`). A claim
-        count none of them is has an unknown base value."""
+        count none of them is has an unknown base value.
+        Top: no base count leaves a crossover's base value unknown (unlocated)."""
         return ()
 
-    def layer_spread(self, op: Op, block: tuple[Op, ...], graph) -> tuple[Mono, Stated] | None:
-        """In a repeated ``block`` (its ops): how far below its representative layer's gradient (the one the rules
-        read) the op's parameter's gradient sits at its smallest layer, where the layers differ in what they read (an
-        exponent <= 0), and the premise that bound rests on; None: every layer reads it. eps, shared by the layers, is
-        sized there (`solve.labelled_eps_readings`)."""
-        return None
-
-    def eps_moment(self, op: Op, ins: list[Mono]) -> tuple[Mono, float | None] | None:
-        """(the scale of the quantity this op adds a fixed epsilon to, from its inputs' scales; that epsilon over the
-        quantity's base value with every base constant at 1, None: unknown), None: no epsilon."""
+    def eps_moment(self, op: Op, ins: list[Mono],
+                   bases: list[Base | None]) -> tuple[Mono, float | None, str | None] | None:
+        """(the scale of the quantity this op adds a fixed epsilon to, from its inputs' scales ``ins``; that epsilon
+        over a base value of the quantity from ``bases`` (`declared_base`); how that value bounds the quantity's:
+        `EXACT`, `AT_MOST`, `AT_LEAST`, or `UNIT` where it is not derived), None: no epsilon."""
         return None
 
     def eps_statistic(self, op: Op, xs: list, w, ctx) -> tuple | None:
         """`eps_moment` executed (`validate.norm_eps_dominance`): (per entry of each statistic, the quantity the op adds
         its fixed epsilon to, in float64 from its executed inputs ``xs`` as recorded and used parameter ``w``; that
-        epsilon at ``ctx``; the rounding floor at or below which a statistic is a zero one, per entry or 0.0), None
-        where `eps_moment` is. On a user's module ``w`` and ``ctx`` are None (the traced epsilon); a statistic that
-        needs ``w`` then raises `errors.UnsupportedMeasurementError`."""
+        epsilon as traced (`default_eps`); the rounding floor at or below which a statistic is a zero one, per entry or
+        0.0), None where `eps_moment` is. On a user's module ``w`` and ``ctx`` are None; a statistic that needs ``w``
+        then raises `errors.UnsupportedMeasurementError`.
+        Top: `validate` raises where `eps_moment` declares an epsilon and this answers None."""
         return None
 
     def tangential_fraction(self, op: Op, use) -> tuple | None:
         """At one `validate.Use` of an op stating `assumptions.BOUNDED_RADIAL_SHARE`: (per input entry, its statistic's
         |u orthogonal to the input| / |u|, u the gain times the output gradient, in float64: 1 for a zero input, NaN
-        for a zero u; the entries per statistic); None for an op stating none."""
+        for a zero u; the entries per statistic); None for an op stating none.
+        Top: `validate` raises where a stating op answers None."""
         return None
 
     def floored(self, op: Op) -> bool | None:
@@ -612,17 +583,19 @@ class Primitive:
         """Whether its output at init is c x / sqrt(m + eps) for a fixed c != 0, m the mean square of the x it divides
         by (so mean square c^2 m / (m + eps)): at least c^2 / 2 only where m >= eps (`rms_norm_output_lower`). Every
         primitive with this property answers (the RMS norm, a residual that renormalises its sum);
-        `attainment.InitStructure` also requires m not identically zero; m >= eps beyond that is the stated
-        `norm eps dominance`."""
+        `attainment.InitStructure` also requires m not identically zero; that m >= eps holds on the eps-free
+        branch is `assumptions.floor_attained`."""
         return False
 
     def overlap_carry(self, op: Op, i: int) -> Carry | None:
         """How the output carries input i's values and positions exactly, for P36's overlap read (`overlap.Role`);
-        None (the default): undeclared, so no overlap is read through the op."""
+        None (the default): undeclared, so no overlap is read through the op.
+        Top: no overlap is read through the op."""
         return None
 
     def averaging(self, op: Op, i: int) -> Averaging | None:
-        """How input i enters the output when the op weights and sums it over positions (None: it does not)."""
+        """How input i enters the output when the op weights and sums it over positions (None: it does not).
+        Top: the coefficient certificate's backward is then unavailable."""
         return None
 
     def numeric_scales(self, op: Op, graph) -> dict[str, tuple[Mono, str]]:
@@ -658,7 +631,8 @@ class Primitive:
         return ()
 
     def contraction_certificate(self, op: Op):
-        """A certificate bounding this op's output in a named execution dtype."""
+        """A certificate bounding this op's output in a named execution dtype.
+        Top: the decay is reported uncertified."""
         return None
 
     def capture_write_scale(self, op: Op, scales: dict[str, Mono]) -> Mono:
@@ -681,24 +655,29 @@ class Primitive:
         """Premises used by this op's capture-law result, apart from those carried by its inputs."""
         return ()
 
-    def unit_l2_over(self, op: Op) -> tuple | None:
-        """The extents over which the output has unit L2 norm on every input (up to an epsilon), or None."""
+    def unit_l2_over(self, op: Op) -> tuple[tuple, tuple[Stated, ...]] | None:
+        """The extents over which the output has unit L2 norm on every input and what that rests on (none: exactly),
+        or None.
+        Probed: `soundness.check_unit_l2_over` refutes the default's claim wherever it is false."""
         return None
 
     def value_preserving_inputs(self, op: Op) -> tuple[int, ...]:
-        """Inputs whose values this op returns unchanged, for following structural facts upstream."""
+        """Inputs whose values this op returns unchanged, for following structural facts upstream.
+        Top: no input's values are read through the op."""
         return ()
 
     def channel_law(self, op: Op, inner):
         """The output's `channel_law.ChannelLaw` from input 0's (``inner()``); None (the default): not derived. A rule
         passing ``inner()`` claims the output is that input's entries at every instance of the op (a stream start is
-        its input only at its first layer)."""
+        its input only at its first layer).
+        Top: no law derived."""
         return None
 
     def held_coordinates(self, op: Op, held: tuple) -> tuple | None:
         """The output's feature coordinates (`coordinates`) given those of its value-preserving input, ``held``, at
         the same positions; None: no exact map (the default). Its backward is the map's transpose unless `backward_zero`
-        cuts the input's gradient."""
+        cuts the input's gradient.
+        Top: no exact coordinate map; its readers derive none."""
         return None
 
     def logits(self, op: Op) -> Tensor | None:
@@ -711,7 +690,8 @@ class Primitive:
         """Whether, per position, each output entry along ``dim`` is one strictly monotone function of input 0's entry
         there (the same for every entry), so the order along ``dim`` is input 0's (a decreasing map reverses it: the
         top-k cutoff becomes the bottom-k one, at the same margin scale): what a top-k reads
-        (`rules.ranking_tensor`)."""
+        (`rules.ranking_tensor`).
+        Top: the ranking walk stops at the op and ranks its output itself."""
         return False
 
     # ----- theory (`rules`): exponents are `Mono`, or `Affine` while the solver builds its linear program ----------
@@ -753,23 +733,30 @@ class Primitive:
     # "start": begins a residual stream; its output stands for the stream at a typical layer (`Graph.stream`).
     # "update": adds a block's branch into the stream that is its input 0, once per block (`Graph.residual`).
     # The solver gives every stream op's output the stream's single accumulated change.
-    stream_role: str | None = None
-    first_step_excluded: str | None = None   # why the primitive has no `first_step` rule
+    stream_role: str | None = None      # Top: not a stream op; the solver reads its own rules, no shared change
+    # for a stream start: its stream keeps every block's write as an entry that every later block reads (a depth
+    # stack), not one tensor each block adds into: a read of it at block l sees l entries (`solve.earliest_layer`).
+    # Every stream start declares it
+    keeps_writes: bool
+    # why the primitive has no `first_step` rule
+    first_step_excluded: str | None = None      # Top: none, so a missing `first_step` rule raises
     # how its first-step backward treats a gradient's per-coordinate scale (`step_constants.Stat.profile`): CARRIES
     # (elementwise in the features or mixing positions only: each input of the output's dims gets it), MAPS (its rule
     # sets each input's); None: a profiled gradient is refused
-    first_step_profile: str | None = None
-    joins_operands: bool = False            # concatenates its operands: no structure of its own in a role path
-    sums_operands: bool = False             # adds its operands (possibly weighted): x + f(x) through it is a skip
-    output_factor: bool = False             # its "factor" attr multiplies its whole output (a constant can fuse in)
-    unit_constant: bool = False             # unit scaling divides its output by its predicted init RMS
+    first_step_profile: str | None = None   # Top: `step_constants` refuses a profiled gradient
+    # concatenates its operands: no structure of its own in a role path
+    joins_operands: bool = False    # Top: `solve._carry` withholds a source met twice; `role_path` keeps a label
+    sums_operands: bool                     # adds its operands (possibly weighted): x + f(x) through it is a skip
+    # its "factor" attr multiplies its whole output (a constant can fuse in)
+    output_factor: bool = False     # Top: the frontend adds a scale op; `rescaling` refuses an unmodelled multiplier
+    unit_constant: bool                     # unit scaling divides its output by its predicted init RMS
     # its output is affine in its inputs at a fixed parameter: its input Jacobian reads the parameter only (`copies`)
-    affine: bool = False
+    affine: bool = False    # Top: read non-affine, a bound (`seeded`, `copies`, `entrywise_cones`)
     # its parameter, unless zero-initialised, starts with equal entries (a gain's ones), not a random draw (`copies`)
-    constant_param: bool = False
+    constant_param: bool = False    # Probed: `soundness.check_constant_param`
     # its output is a bilinear score of two activations (degree one in each, no parameter of its own), e.g. attention's
     # q . k: what a score clip bounds (`score_clip.ScoreClip`, QK-Clip)
-    bilinear_score: bool = False
+    bilinear_score: bool = False    # Top: no score clip is applied or reported for the op
 
     def rescaling(self, op: Op) -> Rescaling:
         """How the output rescales with positive factors on the op's slots (`Rescaling`), read by the gauge analysis
@@ -780,22 +767,26 @@ class Primitive:
     def linear_inputs(self, op: Op) -> tuple:
         """Where the output is linear (additive and homogeneous), the rest fixed: `Rescaling` slots (input indices,
         `PARAM`); no second derivative there. Read by `seeded` (a pair's factors and path curvature). Default:
-        nowhere."""
+        nowhere.
+        Top: every slot is read as curved."""
         return ()
 
     def coordinate_scale_input(self, op: Op, dims: set) -> int | None:
-        """Input whose independent ``dims`` scales remain independent at the output; default: none."""
+        """Input whose independent ``dims`` scales remain independent at the output; default: none.
+        Top: no input's scales are retained (`score_clip` keeps no rows)."""
         return None
 
     def reads_rows(self, op: Op) -> bool:
         """Whether the op reads its lone input, built from token ids, by row lookup: the TP limit then holds that input
-        as its ids and the op gathers rows (`tp.program.LookupInput`); default: no."""
+        as its ids and the op gathers rows (`tp.program.LookupInput`); default: no.
+        Top: the input is held dense, not as ids; only the gather shortcut is lost."""
         return False
 
     def noise_channel(self, op: Op):
         """The noise channel (`rules.NOISE_CHANNELS`) the op injects a fresh-per-step perturbation into (e.g. a dropout
         mask), or None. Its delta rule gives the injected noise when called in that channel; `solve` sweeps the noise
-        channels only for graphs with such a source, so other graphs are untouched."""
+        channels only for graphs with such a source, so other graphs are untouched.
+        Probed: `soundness.check_noise_channel` refutes the default's claim wherever it is false."""
         return None
 
     def param_roles(self, op: Op) -> tuple[str, ...]:
@@ -822,11 +813,13 @@ class Primitive:
 
     def gradient_support(self, op: Op) -> str | None:
         """Structural support of this parameter-gradient application: full, columns, or undeclared.
-        Full permits the stated dense entry law; it does not prove that probability law."""
+        Full permits the stated dense entry law; it does not prove that probability law.
+        Top: an undeclared support is refused."""
         return None
 
     def gradient_outer_product(self, op: Op) -> bool:
-        """Whether one executed use contributes one outer product to its matrix gradient; undeclared by default."""
+        """Whether one executed use contributes one outer product to its matrix gradient; undeclared by default.
+        Top: its readers refuse (`bounds`)."""
         return False
 
     def deferred_inputs(self, op: Op) -> tuple[int, ...]:
@@ -842,34 +835,40 @@ class Primitive:
 
     def fixed_radius(self, op: Op) -> bool:
         """Whether each position's output has a squared norm independent of the input while the op's parameter, a
-        per-slot gain, is uniform (`tp.kappa._radial`). Default: no."""
+        per-slot gain, is uniform (`tp.kappa._radial`). Default: no.
+        Top: the radial route is not taken (`tp.kappa`)."""
         return False
 
     def parameter_multiplied_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs multiplied elementwise by this op's own trainable parameter (a gate of the groups feeding them,
-        `roles`); separate from `parameter_scaled_inputs`, which is the solver's imposed-scale meaning."""
+        `roles`); separate from `parameter_scaled_inputs`, which is the solver's imposed-scale meaning.
+        Probed: `soundness.check_parameter_multiplied_inputs` refutes the default's claim wherever it is false."""
         return ()
 
     def vanishing_order(self, op: Op, orders, n: float) -> float | None:
         """A lower bound on k with P(|y_S| <= rho) ~ rho^k near 0 for the output y over any statistic S of ``n`` of its
         feature entries (`norm._tail_guard`; math.inf: a growing one), given ``orders`` (`norm.Orders`: an input's
-        order, entry counts); None: not derived (the normaliser's backward is refused)."""
+        order, entry counts); None: not derived (the normaliser's backward is refused).
+        Top: the normaliser's backward is refused."""
         return None
 
     def radial_inputs(self, op: Op, orders, threshold: float) -> tuple[int, ...]:
         """Input slots along which a change moves the output by O(|output|) on every position where the output's
         vanishing order (`vanishing_order`) may be at most ``threshold``: a normaliser reading the output stays analytic
-        and eps-free along them there (`norm._tail_guard`). Default none."""
+        and eps-free along them there (`norm._tail_guard`). Default none.
+        Top: no direction is admitted as radial."""
         return ()
 
     def exchangeable_inputs(self, op: Op) -> tuple[int, ...]:
         """Operand slots any permutation of which leaves the op, as its rules read it, unchanged
-        (`Graph.automorphism`)."""
+        (`Graph.automorphism`).
+        Top: no automorphism is claimed."""
         return ()
 
     def multiplicative_inputs(self, op: Op) -> tuple[tuple[int, int | str], ...]:
         """Operand-index pairs ``(value, trainable_factor)``: operand ``value`` is multiplied by operand ``factor``, or
-        by a factor the op's own parameter sets (``factor`` `PARAM`: a pool's logit bias, a pure factor)."""
+        by a factor the op's own parameter sets (``factor`` `PARAM`: a pool's logit bias, a pure factor).
+        Probed: `soundness.check_multiplicative_inputs` refutes the default's claim wherever it is false."""
         return ()
 
     def role_path(self, op: Op, input_index: int) -> str | None:
@@ -909,10 +908,11 @@ class Primitive:
         (`tp.spaces`). Every primitive declares its own."""
         raise NotImplementedError(f"{self.kind}: axis links not declared")
 
-    def keeps_entries(self, op: Op) -> bool:
+    def keeps_entries(self, op: Op) -> bool | None:
         """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to
-        a fixed table added upstream)."""
-        return False
+        a fixed table added upstream); None: not declared.
+        Top: undeclared, no entry tail is derived, `parts` stops and the frontend's table walk refuses."""
+        return None
 
     def entry_tail(self, op: Op, tails: list[Tail | None]) -> Tail | None:
         """The tail of every output entry at init at every size given its inputs' (`Tail`; None: none derived). Its
@@ -924,12 +924,14 @@ class Primitive:
 
     def entry_floor(self, op: Op, floors: list[str | None]) -> str | None:
         """The floor of every output entry at every size and step given its inputs' (`entry_floor`): POSITIVE (at
-        least a positive constant the graph fixes, almost surely), NONNEGATIVE, or None (none derived, the default)."""
+        least a positive constant the graph fixes, almost surely), NONNEGATIVE, or None (none derived, the default).
+        Top: no floor derived."""
         return None
 
     def exact_quantities(self, op: Op) -> tuple[str, ...]:
         """Which of forward / grad / delta of the output equal those of the node holding the input, entry for entry
-        (a layout step the frontend measures through that node); default: none."""
+        (a layout step the frontend measures through that node); default: none.
+        Top: the frontend measures nothing through the input node."""
         return ()
 
     def copy_axes(self, op: Op, repeated: bool = False) -> tuple[int, ...]:
@@ -938,31 +940,26 @@ class Primitive:
         blocks write (`primitives.hyper_residual`); with ``repeated``, also the input dims it repeats into larger ones
         (groups of equal slices, e.g. kv heads -> query heads). The op's backward sums the gradients of those copies:
         a common part adds coherently, an independent one as a CLT sum (claims.BROADCAST_BACKWARD_SUM;
-        `provenance.copy_common` derives whether the common part exists)."""
+        `provenance.copy_common` derives whether the common part exists).
+        Probed: `soundness.check_copy_axes` refutes the default's claim wherever it is false."""
         return ()
 
-    def earliest_gradient(self, op: Op, g, reads: list) -> object:
-        """For a stream-starting op whose stream keeps what every block writes as a separate entry that every later
-        block reads (a depth stack; an op of the block reading it reads every earlier entry, so the gradient it sends
-        sums over the later blocks, `solve._repeated_reads`): the gradient of its earliest entries (the start's and the
-        first blocks' writes), given the stream's typical gradient ``g`` and, per read of the block whose scale the loss
-        sees (`solve.profiled_reads`), the gradient it sends per copy; `solve._backward` reports every gradient at it.
-        None: a stream each block adds into (a residual stream, read once per layer)."""
-        return None
-
     def added_table(self, op: Op) -> str | None:
-        """The fixed table (a buffer's name) the op adds to its input, if any (`frontend`)."""
+        """The fixed table (a buffer's name) the op adds to its input, if any (`frontend`).
+        Probed: `soundness.check_added_table` refutes the default's claim wherever it is false."""
         return None
 
     def jet(self, op: Op, xs: list):
         """For a `scalar_function` op, its output's `jets.Jet` from its inputs' (exact series in one tensor at 0, the
-        executed pullback included); None where no exact expansion is stated."""
+        executed pullback included); None where no exact expansion is stated.
+        Top: no exact expansion; its readers refuse."""
         return None
 
     def scalar_function(self, op: Op) -> tuple[float, ...] | None:
         """If the output is one fixed scalar function of the inputs' entries at the same place, the same at every place
         (no parameter, table or randomness), which `run` evaluates on tensors of any shape (`scalar_maps`): the values
-        of its one input where it is not smooth, else (); None otherwise."""
+        of its one input where it is not smooth, else (); None otherwise.
+        Top: not read as a scalar map."""
         return None
 
     def variant(self, op: Op) -> str | None:
@@ -1011,10 +1008,12 @@ class Primitive:
 
     def param_is_multiplier(self, op: Op) -> bool:
         """Whether the op's parameter acts as a multiplier rather than an init scale (`derive`'s
-        ``init_independent_of`` then leaves it free)."""
+        ``init_independent_of`` then leaves it free).
+        Top: an init scale is pinned where the user asks, which can only over-constrain the solve."""
         return False
 
-    contracts_pairs: bool = False          # a pairwise contraction: its backward sums over the pairs read
+    # a pairwise contraction: its backward sums over the pairs read
+    contracts_pairs: bool = False   # Probed: `soundness.check_contracts_pairs`
 
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose (query, key) pairs a read of the output reads entry by entry (`read_pairs`): every input of
@@ -1031,7 +1030,8 @@ class Primitive:
         return key_position_count(op) if self.contracts_pairs else None
 
     def convex_read(self, op: Op, t: Tensor, weights: bool) -> ConvexRead | None:
-        """Carry re-selection through scores, a normalizer with a finite slot, or a weighted sum."""
+        """Carry re-selection through scores, a normalizer with a finite slot, or a weighted sum.
+        Top: its readers (`keymask`) refuse."""
         return None
 
     def hidden_after(self, op: Op, hidden: str) -> str | None:
@@ -1039,7 +1039,8 @@ class Primitive:
         others stay off it, so the `KeyRestriction` passes through; a multiplier of exactly 0 also zeroes visible
         weights, the count then an upper bound), `RELEASED` (the output no longer holds them: they moved to visible
         values, or the keys were summed over) or None (not known: the restriction is underived where read). The rules
-        assume finite activations and parameters."""
+        assume finite activations and parameters.
+        Top: the key restriction after the op is underived."""
         return None
 
     def visible_keys(self, op: Op) -> KeyRestriction | None:
@@ -1060,7 +1061,8 @@ class Primitive:
     def own_gains(self, op: Op) -> OwnGains | None:
         """How an own (source-row) component passes the op at init (`OwnGains`). None: no rule; where `provenance` says
         the output carries the component, the exponent reading (`solve._own_scales`) and the numeric coefficient
-        (`own_rows`) are underived there."""
+        (`own_rows`) are underived there.
+        Top: underived where read."""
         return None
 
     # ----- structural zeros (`onset`) ----------------------------------------------------------------------------
@@ -1081,30 +1083,34 @@ class Primitive:
     # ----- index-level liveness (`liveness`, helpers in `dependence`) ------------------------------------------------
     def constants(self, op: Op, step):
         """The output's structural constants (a float64 tensor of its executed shape: an entry's constant value, NaN
-        where it varies) given the inputs' (`dependence.Step`); None: every entry varies (conservative)."""
+        where it varies) given the inputs' (`dependence.Step`); None: every entry varies (conservative).
+        Top: no entry certified."""
         return None
 
     # ----- symmetries: identical copies and the loss's invariances (`onset.invariant_params`) ------------------------
     # whether the op treats every slice of each axis it does not mix alike (no axis is rolled, shifted or split), so slices
     # that are identical stay identical: `copy_flow`'s default
-    equivariant: bool = False
+    equivariant: bool = False       # Top: `copy_flow` keeps no copies; no invariance is read off them
     # an op not `equivariant` (its rules read an axis it does not treat alike, e.g. key positions) whose output's linked
     # axes (`axis_links`) take identical slices to identical slices: `copy_flow`'s default holds for it too
-    carries_copies: bool = False
+    carries_copies: bool = False    # Top: `copy_flow` keeps no copies; no invariance is read off them
 
     def fixed_sums(self, op: Op) -> frozenset[int]:
-        """The output's axes (positions in its dims) whose sum is exactly input-independent in the executed output."""
+        """The output's axes (positions in its dims) whose sum is exactly input-independent in the executed output.
+        Top: every sum read as input-dependent."""
         return frozenset()
 
     def mixing_bound(self, op: Op, source: str, composition_depth: Mono | None = None) -> MixingBound | None:
         """When ``source`` is the summed axis of a stream mixing: how the executed matrix acts (`MixingBound`); None:
-        not a stream mixing."""
+        not a stream mixing.
+        Top: its readers (mix, hyper-residual) refuse."""
         return None
 
     def noncancelling(self, op: Op) -> bool:
         """Whether an axis-sum of the output has the entries' two-sided scale: entries one-signed and nonvanishing (a
         positive activation, a Sinkhorn matrix), whose decay toward 0 is at most exponential in a Gaussian input (the
-        premise `latent` reads as keeping a conditioned statistic's inverse moments finite; not proved)."""
+        premise `latent` reads as keeping a conditioned statistic's inverse moments finite; not proved).
+        Top: the premise is not taken; `latent` refuses."""
         return False
 
     def coherence_sign(self, op: Op, own: bool) -> str | None:
@@ -1143,7 +1149,8 @@ class Primitive:
         (or none at all, for the values the op is at) gets `ALL`, i.e. an identically zero gradient. Default: an ignored
         output's operands are ignored (`passes`), nothing else. Contract (`liveness` relies on it): a kind listed for an
         operand at out={o} means every change of that kind to it changes the output by an o-change (at out=∅: not at
-        all), and the rule at ``out`` is the union of the rules at each single kind of it. `ALL` with `LOCAL`: this
+        all; exactly, or for a rescaling kind under the slot's `Rescaling.stated`, which the readers carry), and the
+        rule at ``out`` is the union of the rules at each single kind of it. `ALL` with `LOCAL`: this
         holds of small changes only (locally constant), which `liveness` and the gradient readers take and finite ones
         (`rescaling`) do not. A rule adds `LOCAL` only where its own invariance is local; `operand_invariances` adds
         what ``out`` carries."""
@@ -1157,7 +1164,7 @@ class Primitive:
             return kinds
         r = self.rescaling(op)
         free = {s for s, a in r.degrees.items() if a and s not in r.stated and not any(t.get(s) for t in r.ties)}
-        wise = self.position_map(op) == POSITION_WISE
+        wise = position_map(op) == POSITION_WISE
         derived = [k | {SCALE} if i in free and wise else k for i, k in enumerate(kinds[:len(op.inputs)])]
         if op.param is not None:
             derived.append(ALL if PARAM in free and not op.param.shape else kinds[-1])
@@ -1209,16 +1216,18 @@ class Primitive:
     def divisor_nonzero(self, op: Op, z: list[bool], step=None) -> "bool | torch.Tensor":
         """Whether every divisor the op executes is provably nonzero in the executed arithmetic, from zero flags ``z``
         or per entry from a `dependence.Step` (known values, executed dtype). Every zero, constant and change rule of
-        a dividing op reads it (`tests/test_soundness.py` finds the dividing ops)."""
-        return True
+        a dividing op reads it (`tests/test_soundness.py` finds the dividing ops).
+        Top: not proven, so no zero, constant or change rule reading it claims anything."""
+        return False
 
     def eps_dominated(self, op: Op, z: list[bool]) -> bool:
         """Whether a zero input may leave the output set by a normaliser's eps (`onset.Onset.eps_dominated`). Default:
         wherever an input is zero and the op adds an epsilon (`eps_moment`); one adding none has none to be set by."""
-        return any(z) and self.eps_moment(op, [ONE] * len(op.inputs)) is not None
+        return any(z) and self.eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is not None
 
     # ----- sign-flip parity at every width (`measurable`) ---------------------------------------------------------
-    flip_sum: bool = False      # the output is a sum of one term per slot, each odd in its own slot (copies count)
+    # the output is a sum of one term per slot, each odd in its own slot (copies count)
+    flip_sum: bool = False      # Top: flip parity falls back to `odd_slots` (`check_odd_slots`)
 
     def odd_slots(self, op: Op) -> tuple:
         """The slots (input indices, `PARAM`) in each of which alone the output is odd at every width, the rest fixed:
@@ -1260,7 +1269,8 @@ class Primitive:
 
     def change_coherence(self, op: Op, trained: dict[str, bool], assumptions, zero: frozenset):
         """How a contraction over a growing dim acts on changes in training (`provenance.change_coherence`), or None
-        for an op that sums over no growing dim."""
+        for an op that sums over no growing dim.
+        Top: the op is left off a report; nothing is derived from it."""
         return None
 
     # ----- execution (`torch_model.GraphModel`) ------------------------------------------------------------------
@@ -1298,12 +1308,14 @@ class Primitive:
         """The output's tape node from the inputs' (which series operation the op is)."""
         raise LimitRefusal(f"limit of op kind {self.kind!r}")
 
-    limit_masked: bool = False              # its `limit` implements extended-real scores via `tp.tape.Node.mask`
+    # its `limit` implements extended-real scores via `tp.tape.Node.mask`
+    limit_masked: bool = False      # Top: `tp.program` refuses a key-masked input
 
     def limit_fluctuation(self, op: Op, model, layer: int, exponent, coef) -> tuple | None:
         """(exponent, coefficient) of an init fluctuation carried from input 0 to a zero-limit output (an op linear in
         that input with a deterministic coefficient carries it); None: no rule, and the limit refuses that output (a
-        zero limit read off a fluctuating input is not an exact zero)."""
+        zero limit read off a fluctuating input is not an exact zero).
+        Top: the limit refuses an undeclared fluctuation."""
         return None
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
@@ -1320,7 +1332,8 @@ class Primitive:
 
     def first_step_reads_along(self, op: Op, xs: list) -> frozenset:
         """The (input, dim name) pairs along which its `first_step` on inputs ``xs`` reads the input's entries'
-        correlation (`step_constants.Stat.along`): a provenance record of correlated entries there does not refuse."""
+        correlation (`step_constants.Stat.along`): a provenance record of correlated entries there does not refuse.
+        Top: a correlated-entries record refuses."""
         return frozenset()
 
     # ----- Lipschitz certificates (`lipschitz.certify`) -----------------------------------------------------------
@@ -1343,12 +1356,14 @@ class Primitive:
         raise NotImplementedError(f"{self.kind} normalises nothing")
 
     def spread_heads(self, op: Op) -> dict:
-        """Operand index -> the dims indexing the heads it is read per (its `lipschitz.spread` premise); {}: none."""
+        """Operand index -> the dims indexing the heads it is read per (its `lipschitz.spread` premise); {}: none.
+        Top: only the op's own Lipschitz rule reads it."""
         return {}
 
     def lipschitz_layouts(self, op: Op) -> bool:
         """Whether `lipschitz` holds whatever executed axes its tensors' features sit on (an entrywise op), or checks
-        them itself (`lipschitz.feature_axes`); otherwise `lipschitz.certify` gives a non-trailing layout no bound."""
+        them itself (`lipschitz.feature_axes`); otherwise `lipschitz.certify` gives a non-trailing layout no bound.
+        Top: no bound off trailing layouts."""
         return False
 
     # ----- the NETSOR view (`netsor`, `min_width`) ----------------------------------------------------------------
@@ -1539,6 +1554,251 @@ def product_sum(what: str, length: Mono, term: Scale, op: Op, d: Derivation,
     return Accumulation(what, length, d.trained(op.output.name) - term, assumes + trained)
 
 
+# how an `eps_moment`'s base value bounds the quantity's: it is the value, the quantity is at most it, at least it;
+# `UNIT`: not derived, read at 1 (a crossover's magnitude, `crossover.UNIT_CROSSOVER_CONSTANT`: it proves no side)
+EXACT, AT_MOST, AT_LEAST, UNIT = "exact", "at most", "at least", "unit"
+
+
+# ----- optional rules: a primitive with the rule inherits its class; on any other op the fact is not derived -----------
+class BaseValue:
+    """A rule for the output's base value (`declared_base`)."""
+
+    def base_value(self, op: Op, bases: list[Base | None], graph) -> Base | None:
+        """Its output's RMS at the base build per unit of the base constants the rules leave open, before its fused
+        multiplier's base value, and how it bounds the executed one, from its inputs' (``bases``, `declared_base`, in
+        ``graph`` where given); None: its rule does not give it."""
+        raise NotImplementedError(f"{type(self).__name__} inherits base_value without its rule")
+
+
+class KeepsStreamMoment:
+    """A stream update's rule for keeping the stream's mean square (`Stream.base_value`)."""
+
+    def keeps_stream_moment(self, op: Op) -> bool:
+        """For a stream update: whether at init its output's mean square is at least its stream input's, so the stream
+        keeps its start's as a lower bound (`Stream.base_value`)."""
+        raise NotImplementedError(f"{type(self).__name__} inherits keeps_stream_moment without its rule")
+
+
+class FloorRows:
+    """The rows a floored divisor's moment is carried over (`floor_certificate`)."""
+
+    def floor_rows(self, op: Op) -> tuple | None:
+        """The trailing dims over which its output's rows carry the floored divisor's moment (None: not derived)."""
+        raise NotImplementedError(f"{type(self).__name__} inherits floor_rows without its rule")
+
+
+class InitRows:
+    """A rule for its output rows' floor at init (`measurable.Rows`)."""
+
+    def init_rows(self, op: Op, over: tuple, rows) -> str | None:
+        """The floor of its output's rows over the trailing dims ``over`` at init (`measurable.Rows`: EVERY, SOME, or
+        None: none derived), from its inputs' (``rows.of``)."""
+        raise NotImplementedError(f"{type(self).__name__} inherits init_rows without its rule")
+
+
+class RowMultiple:
+    """A rule for keeping each output row a multiple of its input 0's (`measurable.Rows.fresh`)."""
+
+    def row_multiple(self, op: Op, over: tuple) -> bool:
+        """Whether each row of its output over the trailing dims ``over`` is that row of its input 0 times one nonzero
+        number (which may read the row)."""
+        raise NotImplementedError(f"{type(self).__name__} inherits row_multiple without its rule")
+
+
+class Base(NamedTuple):
+    """A tensor's RMS at the base build per unit of the open base constants (`declared_base`), and how it bounds the
+    executed one: `EXACT`, `AT_MOST` or `AT_LEAST`. ``lower``: an upper bound's lower one under
+    `assumptions.FLOOR_ROWS_ABOVE_EPS` (the floored norms it passed through keep every row above eps), which only
+    places crossover locations (`solve._eps_crossovers`). ``centred``: the dims over which its entries are zero-mean
+    and pairwise uncorrelated at init (a fresh draw's output dims), so a centred statistic over them keeps all but one
+    entry's share of the moment."""
+    value: float
+    side: str
+    lower: float | None = None
+    centred: frozenset = frozenset()
+
+    def scaled(self, factor: float) -> "Base":
+        return self._replace(value=factor * self.value, lower=None if self.lower is None else factor * self.lower)
+
+    def premised(self) -> "Base | None":
+        """Its lower bound under `assumptions.FLOOR_ROWS_ABOVE_EPS` (itself where it is no upper bound only)."""
+        if self.side != AT_MOST:
+            return self
+        return None if self.lower is None else Base(self.lower, AT_LEAST, centred=self.centred)
+
+
+def bounding(*sides: str) -> str:
+    """How a quantity monotone in values bounded on ``sides`` is bounded: `EXACT` if every one is; one direction if
+    every other is exact; else `UNIT` (no side)."""
+    found = set(sides) - {EXACT}
+    return EXACT if not found else found.pop() if len(found) == 1 and UNIT not in found else UNIT
+
+
+def above_floor(found: tuple) -> bool:
+    """Whether an `eps_moment` proves its quantity above its epsilon at the base build."""
+    return found[1] < 1 and found[2] in (EXACT, AT_LEAST)
+
+
+def declared_base(t: Tensor, graph=None) -> Base | None:
+    """``t``'s RMS at the base build per unit of the base constants the rules leave open (the data's scale, the init
+    constants): a graph input's declared encoding's (`_input_base`), else its producer's `BaseValue` rule times
+    its fused multiplier's base value (``base_factor``); None: not derived. Without ``graph`` a stream gives none: it
+    gives only a lower side (`Stream.base_value`), which `floor_bound` never reads."""
+    from . import of
+    found: dict[Tensor, Base | None] = {}
+    pending = [t]
+    while pending:
+        out = pending[-1]
+        op = out.producer
+        if op is None:
+            found[pending.pop()] = _input_base(out)
+        elif missing := [x for x in op.inputs if x not in found]:
+            pending += missing
+        else:
+            rule = of(op)          # an op without a base-value rule (`BaseValue`): not derived
+            value = rule.base_value(op, [found[x] for x in op.inputs], graph) if isinstance(rule, BaseValue) \
+                else None
+            found[pending.pop()] = None if value is None else value.scaled(abs(op.attrs.get("base_factor", 1.0)))
+    return found[t]
+
+
+def _input_base(t: Tensor) -> Base | None:
+    """A graph input's RMS: a lookup encoding holds one entry 1 among its size (None: a size not declared); dense
+    data's scale is the open base constant 1."""
+    if not is_lookup_input(t):
+        return Base(1.0, EXACT)
+    sizes = [dim.base_size for dim in t.dims]
+    return None if None in sizes else Base(math.prod(sizes) ** -0.5, EXACT)
+
+
+def floor_bound(op: Op) -> bool:
+    """Whether ``op``'s `Primitive.eps_moment` is proved at or below its epsilon at the base build: its rules then
+    read the divisor at the epsilon (floor-bound branch), else at the quantity (eps-free). Read without the graph
+    (a rule's op): only upper or exact sides decide it, which a stream never adds (`declared_base`)."""
+    from . import of
+    found = of(op).eps_moment(op, [ONE] * len(op.inputs), [declared_base(t) for t in op.inputs])
+    return found is not None and found[1] >= 1 and found[2] in (EXACT, AT_MOST)
+
+
+def floored_sources(op: Op) -> list[Op]:
+    """The floored normalisers whose output base value (an upper bound, `Base.lower` its premised lower one) reaches
+    ``op``'s inputs' (`declared_base`): the ones `assumptions.FLOOR_ROWS_ABOVE_EPS` is about, each the first on its
+    path."""
+    from . import of
+    found, pending, seen = [], list(op.inputs), set()
+    while pending:
+        t = pending.pop()
+        if t.producer is None or id(t) in seen:
+            continue
+        seen.add(id(t))
+        if of(t.producer).eps_moment(t.producer, [ONE] * len(t.producer.inputs), [None] * len(t.producer.inputs)):
+            found.append(t.producer)
+        else:
+            pending += t.producer.inputs
+    return list(dict.fromkeys(found))
+
+
+def floor_certificate(op: Op, d: Derivation, side: str) -> str | None:
+    """Why ``side`` (`assumptions.FLOOR_SIDES`) of ``op``'s floored divisor is attained at init (None: stated): the
+    output side from its rows' floor (`FloorRows`, `measurable.Rows`); the gradient side reads a joint law
+    no row floor gives."""
+    from . import of
+    rule = of(op)
+    over = rule.floor_rows(op) if isinstance(rule, FloorRows) else None
+    level = measurable.rows(d).of(op.output, over) if side == "output" and over else None
+    if level is None:
+        return None
+    found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs],
+                              [declared_base(t, d.graph) for t in op.inputs])
+    onset = provenance.count_grows(found[0]) and not above_floor(found)
+    return (f"{level} of its output rows keeps m at least a constant times E m at init (`measurable.Rows`)"
+            + (", E m above eps past the recorded onset (`solve._eps_crossovers`)" if onset else ""))
+
+
+def floor_premises(op: Op, d: Derivation, side: str) -> tuple[Stated | Decided, ...]:
+    """What reading ``side`` of ``op``'s floored divisor as attained rests on (`assumptions.floor_attained`): its init
+    part derived where a certificate gives it (`floor_certificate`), stated otherwise; training's stated."""
+    init = floor_attained(side, op.output.name)
+    why = floor_certificate(op, d, side)
+    return (init if why is None else Decided(init.name, Decision.DERIVED, f"{op.output.name}: {why}"), init.remainder)
+
+
+def reads_scale(op: Op, d: Derivation, readers: Mapping[Tensor, list[Op]]) -> bool:
+    """Whether a consumer reads the scale of ``op``'s output: the loss or the returned outputs, or an op through a slot
+    it is not exactly invariant to (`Primitive.invariance`'s `SCALE` on a slot its `Rescaling.stated` leaves bare)."""
+    from . import of
+    out = op.output
+    if out in d.graph.loss_inputs or out in d.graph.return_inputs:
+        return True
+    for reader in readers[out]:
+        kinds = of(reader).invariance(reader, frozenset(), [frozenset()] * len(reader.inputs))
+        stated = of(reader).rescaling(reader).stated
+        slots = enumerate(zip(reader.inputs, kinds))
+        if any(t is out and (SCALE not in kind or stated.get(i)) for i, (t, kind) in slots):
+            return True
+    return False
+
+
+def floor_ratio(eps: float, base: Base | None) -> float | None:
+    """``eps`` over a moment of base value ``base`` squared (None: unknown; inf for a zero base)."""
+    return None if base is None else eps / base.value ** 2 if base.value else math.inf
+
+
+def branch_stated(op: Op, d: Derivation) -> Stated | None:
+    """`assumptions.floor_branch` of ``op`` where its moment moves along some axis; None where the branches agree."""
+    from . import of
+    bases = {t.name: declared_base(t, d.graph) for t in op.inputs}
+    found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], list(bases.values()))
+    if found is None or not found[0].axes:
+        return None
+    read = ", ".join(f"{name}: {'not derived' if base is None else f'{base.side} {base.value:g}'}"
+                     for name, base in bases.items())
+    eps = default_eps(op) if found[2] != UNIT else None
+    default = "" if eps is None else f" against its default epsilon at the traced dtype ({eps:g})"
+    return floor_branch(op.output.name, floor_bound(op), f"its inputs' declared base values ({read}){default}")
+
+
+def default_eps(op: Op, dtype=None) -> float | None:
+    """``op``'s epsilon where it is a dtype's machine epsilon (attr ``default_eps``): ``dtype``'s, the traced one's
+    without; None: a fixed epsilon, the same in every run."""
+    if not op.attrs.get("default_eps"):
+        return None
+    if dtype is None:
+        return op.attrs["eps"]
+    import torch
+    return torch.finfo(dtype).eps
+
+
+def other_eps(op: Op, d: Derivation, dtype) -> str | None:
+    """Why a run in ``dtype`` (None: the traced one) is off the branch ``op`` states (`branch_stated`): it executes
+    another default epsilon than the one the base moment was read against. None: the same, or none was read."""
+    from . import of
+    read = default_eps(op)
+    if dtype is None or read is None or (run := default_eps(op, dtype)) == read:
+        return None
+    found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs],
+                              [declared_base(t, d.graph) for t in op.inputs])
+    if found[2] == UNIT:
+        return None
+    return (f"its branch is read against its default epsilon at the traced dtype ({read:g}); this run executes "
+            f"{dtype}'s ({run:g})")
+
+
+def floor_read(op: Op, d: Derivation, readers: Mapping[Tensor, list[Op]],
+               output: bool | None = None) -> tuple[Stated | Decided, ...]:
+    """What reading ``op``'s floored divisor rests on, per side read (`floor_premises`), with its branch
+    (`branch_stated`): the output's scale (``output``; default `reads_scale`); the factor 1 / D where the backward
+    forms an input's gradient for a trainable parameter upstream, or the output read passes on an input's change."""
+    from ..solve import upstream_params     # cycle: solve imports the primitives
+    read = reads_scale(op, d, readers) if output is None else output
+    formed = any(gradient_formed(op, d, i) for i in range(len(op.inputs)))
+    passed = (formed and bool(upstream_params(list(op.inputs)) & d.params.keys())
+              or read and any(d.delta.get(t.name) is not None for t in op.inputs))
+    out = (floor_premises(op, d, "output") if read else ()) + (floor_premises(op, d, "gradient") if passed else ())
+    branch = branch_stated(op, d) if out else None
+    return out if branch is None else (branch, *out)
+
+
 def gradient_formed(op: Op, d: Derivation, index: int) -> bool:
     """Whether the backward pass forms input ``index``'s gradient (a graph input's is not)."""
     x = op.inputs[index]
@@ -1696,6 +1956,55 @@ def draw(op: Op, shape, std: float, ctx):
     return torch.randn(shape) * std
 
 
+def _write_source(b: Tensor) -> tuple[Op | None, bool]:
+    """The parameter use ``b`` is odd in through parameter-free ops odd in their one input (None: not one), and
+    whether those ops keep its entries' dims."""
+    from . import of
+    kept = True
+    while b.producer is not None and b.producer.param is None:
+        op = b.producer
+        if len(op.inputs) != 1 or 0 not in of(op).odd_slots(op):
+            return None, kept
+        kept = kept and op.output.dims == op.inputs[0].dims
+        b = op.inputs[0]
+    return b.producer, kept
+
+
+def zero_write(b: Tensor) -> bool:
+    """Whether ``b`` is exactly zero at init: linear in a zero-initialised parameter (`_write_source`)."""
+    from . import of
+    op, _ = _write_source(b)
+    return op is not None and op.param.zero_init and PARAM in of(op).linear_inputs(op)
+
+
+def _upstream_params(t: Tensor) -> set[str]:
+    found, seen, pending = set(), set(), [t]
+    while pending:
+        x = pending.pop()
+        if id(x) in seen or x.producer is None:
+            continue
+        seen.add(id(x))
+        if x.producer.param is not None:
+            found.add(x.producer.param.name)
+        pending += x.producer.inputs
+    return found
+
+
+def centred_write(b: Tensor, x: Tensor) -> frozenset | None:
+    """Where ``b`` is zero at init (`zero_write`) or odd in a fresh zero-mean draw used nowhere else
+    (`sign_symmetric_draw`, untied) that ``x`` is not computed from, so E[x . b] = 0: the dims over which its entries
+    are centred and uncorrelated (every dim of a zero write; the draw's output dims through dim-keeping ops); else
+    None."""
+    from . import of
+    if zero_write(b):
+        return frozenset(b.dims)
+    op, kept = _write_source(b)
+    if (op is None or not (sign_symmetric_draw(op) and not op.param.tied and PARAM in of(op).odd_slots(op))
+            or op.param.name in _upstream_params(x)):
+        return None
+    return frozenset(op.param.out_dims) if kept else frozenset()
+
+
 def sign_symmetric_draw(op: Op) -> bool:
     """Whether op's parameter is a zero-mean random draw at init, so flipping its sign is a symmetry of its law: not
     zero, constant or pretrained, and either a traced base read zero-mean ("normal": `init_law.base_law`, redrawn by
@@ -1733,6 +2042,14 @@ def constant_start(op: Op, shape, scale, ctx):
     RMS."""
     import torch
     return draw(op, shape, scale, ctx) if op.param.init_law == "normal" else torch.ones(shape) * scale
+
+
+def unit_start(op: Op) -> bool:
+    """Whether a constant-param op's parameter starts at RMS 1 per unit of its base constant (`constant_start`), as it
+    multiplies: not zero, pretrained, a kept module's ("rescaled") or read through a parameter map."""
+    p = op.param
+    return (not p.zero_init and p.pretrained is None and p.init_law != "rescaled"
+            and "parameter_map" not in op.attrs)
 
 
 def base_std(op: Op, ctx) -> float:
@@ -1778,6 +2095,19 @@ def loaded_table_tail(self, op: Op, tails) -> Tail | None:
 
 
 _VISIBLE: contextvars.ContextVar = contextvars.ContextVar("visible_keys", default=None)
+
+
+def shown_values(weights) -> Map:
+    """How a sum over keys weighted by ``weights`` reads its values (`index_map`): at every key position where each row
+    shows every key, else at those a row shows (some, none certain where a row may show none)."""
+    shown = visible_keys(weights)
+    return Map("all") if shown is None else Map(("window", False), unsure=shown.empty or shown.pairs is None)
+
+
+def emptied_rows(op: Op) -> bool:
+    """Whether a row of ``op``'s scores input may show no key (`KeyRestriction.empty`): its weights' rows then may too."""
+    shown = visible_keys(op.inputs[0])
+    return shown is not None and shown.empty
 
 
 def visible_keys(t) -> KeyRestriction | None:
@@ -2011,7 +2341,7 @@ def union_restrictions(parts: list[KeyRestriction], hidden: str) -> KeyRestricti
     if not is_mono(union.keys) or not is_mono(union.queries):
         return KeyRestriction(None, hidden, f"the joined parts' pair counts {[r.pairs for r in parts]} grow "
                                             "differently by direction")
-    return KeyRestriction(union, hidden)
+    return KeyRestriction(union, hidden, empty=all(r.empty for r in parts))
 
 
 def _reached(t, gradient: bool = True):

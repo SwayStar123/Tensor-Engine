@@ -11,8 +11,8 @@ from ..errors import DerivationError, FirstStepRefused, LimitRefusal, Unsupporte
 from ..exponents import ONE, is_mono
 from ..graph import SUMMED, Dim, count_value
 from ..lipschitz import OpBound, const, no_rule
-from .base import (POSITION, RELEASED, ZERO, Dependence, PositionMap, Primitive, Sums, own_first, passes, rescaled,
-                   same_axes)
+from ..index_maps import IndexMap, Map
+from .base import first_order, POSITION, RELEASED, ZERO, Dependence, Primitive, Sums, own_first, passes, rescaled, same_axes
 from ..rulelang import Attr, Need, linear_reduction
 from ..rulelang import semantics
 from .feature_reduce import per_count, reduction_sum
@@ -42,6 +42,9 @@ def _reduction_size(reduced):
 
 class PositionReduce(Primitive):
     kind = "position_reduce"
+    sums_operands = False
+    unit_constant = False
+    gradient_order = first_order
     first_step_excluded = "position reduction requires first-step gradient statistics"
     carries_copies = True                   # reduces over positions, alike for every slice of its dims
     affine = True
@@ -50,17 +53,23 @@ class PositionReduce(Primitive):
     output_factor = True
     assumes = (INDEPENDENT_POSITIONS,)
 
+    def keeps_entries(self, op):
+        return False
+
     def axis_links(self, op):
         return same_axes(op, [0])
 
     sums = Sums.DECLARED
 
-    def position_map(self, op):
-        return PositionMap()
-
-    def position_count(self, op, counts):
-        # a fixed size keeps the count's scale; a growing size gives None (pairwise keys or positions: not derived)
-        return None if op.attrs["size"].powers else counts[0]
+    def index_map(self, op):
+        # the reduced axes read whole; the output keeps one position of each (keepdim), a table's rows, or none
+        layout, attrs = op.inputs[0].physical_layout, op.attrs
+        if 1 not in {axis % len(layout) for axis in attrs["reduce_axes"]}:
+            return IndexMap((Map(keys="reduce"),), None)
+        if attrs["operation"] == "table":     # row i reads the positions its nonzero entries weight
+            return IndexMap((Map(("table", tuple(frozenset(j for j, entry in enumerate(row) if entry)
+                                                 for row in attrs["table"])), "reduce"),), None)
+        return IndexMap((Map(("reduce", 1 if attrs["keepdim"] else None), "reduce"),), None)
 
     def local_along(self, op, dim, index):
         return False      # every position gets the reduced output's gradient
@@ -192,8 +201,10 @@ class PositionReduce(Primitive):
 
     def constants(self, op, step):
         from .dependence import reduced_constants, zero_unless
-        if op.attrs["operation"] == "table":     # an exact zero where no nonzero entry of its row reaches it
-            return zero_unless(_tabled(op, step.constants[0] != 0) > 0, step.out_shape)
+        if op.attrs["operation"] == "table":     # an exact zero where no nonzero entry of its row reaches it, and no
+            x = step.constants[0]                # infinite input does (a zero weight times it is NaN)
+            axis = op.attrs["reduce_axes"][0] % x.dim()
+            return zero_unless((_tabled(op, x != 0) > 0) | x.isinf().any(axis, keepdim=True), step.out_shape)
         return reduced_constants(step, op.attrs["reduce_axes"], op.attrs["keepdim"])
 
     def run(self, op, xs, w, ctx):

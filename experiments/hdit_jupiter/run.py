@@ -47,7 +47,7 @@ def open_slot(configs: list[RunConfig]) -> Slot:
     out, p = Path(first.out), first.run_protocol
     tree = pin.check(out)
     ht.write_once(out / "protocol.json", json.dumps(asdict(p), indent=1))
-    derived = ht.derive_engine(p) if any(c.arm == "engine" for c in configs) else ht.Derived({}, {}, "")
+    derived = ht.derive_engine(p) if any(c.arm == "engine" for c in configs) else ht.Derived({}, {}, {}, "")
     if derived.report:
         ht.write_once(out / "engine.txt", derived.report)
         ht.write_once(out / "refused.json", ht.refused_text(derived.refused))
@@ -72,7 +72,7 @@ def execute(configs: list[RunConfig], stopped=lambda: False) -> int:
         if cuda:
             torch.cuda.reset_peak_memory_stats()
         start = time.time()
-        _, record = ht.execute_job((p, config.data, derived.rules, derived.factors, str(out), config.point, tree))
+        _, record = ht.execute_job((p, config.data, derived.rules, derived.factors, derived.branches, str(out), config.point, tree))
         peak = torch.cuda.max_memory_allocated() / 2 ** 30 if cuda else None
         log(out, EXECUTIONS, {"name": config.name, "seconds": time.time() - start, "peak_gib": peak})
         print(f"{config.name}: val={record['val']} test={record['test']} ({record['seconds']:.0f} s, "

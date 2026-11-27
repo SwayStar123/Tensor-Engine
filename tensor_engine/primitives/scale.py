@@ -11,8 +11,10 @@ from ..graph import Graph, Tensor
 from ..lipschitz import const, factor, scaled
 from ..netsor import Combine, Outside
 from ..rulelang import DX, G, K, X, claim, present
-from .base import (CARRIES, KEPT, KEYS, MASKED, POSITION, Dependence, OwnGains, PositionMap, Primitive, Sums,
-                   every_entry, loaded_table_stated, loaded_table_tail, passes, rescaled, same_axes)
+from ..index_maps import position_map, position_wise
+from .base import (first_order, CARRIES, KEPT, KEYS, MASKED, POSITION, BaseValue, Dependence, InitRows, OwnGains,
+                   Primitive, RowMultiple, Sums, every_entry, loaded_table_stated, loaded_table_tail, passes, rescaled,
+                   same_axes)
 from .offset import _constant, table_rows
 
 
@@ -35,8 +37,12 @@ def _known_scale(op) -> bool:
                                             for key in ("base_factor", "table_value"))
 
 
-class Scale(Primitive):
+class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     kind = "scale"
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
+    gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: a constant factor
     elementwise = True
     layout_preserving = True
@@ -51,9 +57,8 @@ class Scale(Primitive):
 
     sums = Sums.NONE  # a multiplier
 
-    def position_map(self, op):
-        rows = 1 if set(op.attrs) <= {"factor", "free_axes", "base_factor"} else table_rows(op)
-        return PositionMap(rows=rows, keeps=True)
+    def index_map(self, op):
+        return position_wise(op, 1 if set(op.attrs) <= {"factor", "free_axes", "base_factor"} else table_rows(op))
 
     @staticmethod
     def scale(graph: Graph, x: Tensor, factor: Mono | None = None, name: str | None = None,
@@ -89,6 +94,16 @@ class Scale(Primitive):
     def keeps_entries(self, op):
         return True
 
+    def row_multiple(self, op, over):
+        # one nonzero multiplier for every entry (no table)
+        return set(op.attrs) <= {"factor", "free_axes", "base_factor"} and _known_scale(op)
+
+    def init_rows(self, op, over, rows):
+        return rows.of(op.inputs[0], over) if self.row_multiple(op, over) else None
+
+    def base_value(self, op, bases, graph):
+        return bases[0] if self.row_multiple(op, ()) else None      # its input's, times its `base_factor`
+
     def hidden_after(self, op, hidden):
         # a finite recorded multiplier keeps 0 (a derived factor is positive); -inf only a positive one (a negative or
         # zero one makes +inf or NaN); a buffer's entries are not recorded
@@ -122,7 +137,7 @@ class Scale(Primitive):
 
     def invariance(self, op, out, copies):
         # a shift s becomes s * c: the same at every position where c is, constant along the keys where c is one scalar
-        kinds = {POSITION} if self.position_map(op).rows == 1 else set()
+        kinds = {POSITION} if position_map(op).rows == 1 else set()
         kinds |= {KEYS} if self.scalar_function(op) == () else set()
         return [passes(out, kinds)] + [passes(out)] * (op.param is not None)
 

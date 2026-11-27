@@ -78,7 +78,7 @@ def _departure(d: Derivation, rules: dict, laws, other: Derivation, optimizer, e
     shift = _moved_scales(d, other)
     if shift is None or not set(shift) <= set(exchange.params):
         return "its scales do not move as one rescaling of the exchanged parameters"
-    if not laws.exact(shift) or laws.moves_stream(shift) or laws.rests_on(shift):
+    if not laws.exact(shift) or laws.moves_stream(shift):
         return f"its move {shift} is no exact, stream-preserving, unconditional loss rescaling"
     if (error := refusal(other, optimizer)) is not None:
         return f"it renders no rules: {error}"

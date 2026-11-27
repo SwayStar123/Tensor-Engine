@@ -228,7 +228,7 @@ def test_a_prediction_off_an_unsettled_evaluation_is_refused():
 
 def _swept(writes, monkeypatch) -> tuple[bool, Mono]:
     """`solve._sweep_changes` on one stream swept x -> max(x, writes(x)) from no change: (settled, its value)."""
-    def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking):
+    def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking, held):
         x = streams.get("s", {}).get("prop")
         new = mono_max([v for v in (x, writes(x)) if v is not None])
         # a test seam: stands in for the engine's propagation, whose free-axis pass attests its map (`solve._pass`)
@@ -299,7 +299,7 @@ def test_an_unsettled_derivation_samples_no_coupled_rule_and_says_so(monkeypatch
 def _swept_channels(writes, monkeypatch, ceiling: dict | None = None) -> tuple[SweepContext, dict]:
     """`solve._sweep_changes` on one stream "s" with channels x, y (Mono() while absent), each sweep mapping
     (x, y) to ``writes(x, y)``, given ``ceiling`` (channels): (its context, the stream's channels)."""
-    def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking):
+    def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking, held):
         old = streams.get("s", {})
         x, y = writes(old.get("x", Mono()), old.get("y", Mono()))
         # a test seam: stands in for the engine's propagation, whose free-axis pass attests its map (`solve._pass`)
@@ -435,7 +435,7 @@ def _bumped(x, y, z):
 def test_a_ceiling_is_not_read_on_a_sweep_that_is_not_monotone(monkeypatch):
     """`_bumped` with the solver refused, inside `fixpoint.bounded`: the ceiling x = 3 is a pre-fixed point of the sweep
     but the iterates pass it (x > 4 after 60): it is not read, the run is unsettled, nothing recorded."""
-    def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking):
+    def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking, held):
         old = streams.get("s", {})
         x, y, z = _bumped(old.get("x", Mono()), old.get("y", Mono()), old.get("z", Mono()))
         return SweepContext(unsettled=[], issues=[], certified_map=True), None, None, {"s": {"x": x, "y": y, "z": z}}
@@ -457,7 +457,7 @@ def test_a_ceiling_with_a_change_the_iterate_lacks_is_not_read(monkeypatch):
     """x' = max(x, 1 + x/2) while y has no change; from a change y, x' also reads 5 - 2y, decreasing in y. The ceiling
     (3, 1) is a pre-fixed point (5 - 2 = 3) above the iterate (x < 2, y None), but the map check frees x only, so y's
     effect is unchecked: the ceiling is not read, the run is unsettled."""
-    def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking):
+    def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking, held):
         x, y = streams.get("s", {}).get("x", Mono()), streams.get("s", {}).get("y")
         grown = [x, n(width=1) + x / 2] + ([] if y is None else [n(width=5) - y * 2])
         return SweepContext(unsettled=[], issues=[], certified_map=True), None, None, {"s": {"x": mono_max(grown),
@@ -532,7 +532,7 @@ def _type_branch(x):
 def test_a_sweep_not_the_engine_s_propagation_is_refused_not_solved(monkeypatch):
     """A Python sweep body (here one reading a scale's form, `type(t) is Mono`, which no `isinstance` guard sees) does
     not carry the engine's pass attestation: refused, never solved at 100 (the concrete iterates approach 2)."""
-    def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking):
+    def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking, held):
         x = streams.get("s", {}).get("prop")
         new = mono_max([v for v in (x, _type_branch(x)) if v is not None])
         return SweepContext(unsettled=[], issues=[], certified_map=False), None, None, {"s": {"prop": new}}

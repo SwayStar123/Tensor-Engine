@@ -25,6 +25,183 @@ predates train v48: its lr, min(L^-1 g^(1/2) n^(-1/2), L^-1 g n^-1), is identica
     naming the `finite_width.declare` that would decide it.
   - The release rules (#473's 581 rows) are byte-identical at a3499d07 and v48.
 
+## 2026-11-26 — The earliest layer is evaluated, not shifted: the queries' eps on joint rays and under partial depth coherence
+
+The solver now reads each stream block at its earliest layer too (`solve.earliest_layer`: O(1) blocks so far, the
+later blocks' sums unchanged) with the same rules, replacing `layer_spread`'s uniform L^-1 shift of the AttnRes
+queries. On each axis alone the queries' eps is unchanged (Adam, aligned: L^-2, n^-1/2). It moves:
+- On joint rays, max(L^-5/2 n^-1/2, L^-2 n^-1) → L^-2 n^-1/2. The shift kept the representative's keys' mean term
+  (n sources against the width), which O(1) sources lack. Measured at init along L = n (4 .. 32 blocks, 16 sets),
+  block 1's queries slope −2.42, −2.35, −2.40 against the earliest reading's −2.5. The shift's −3 is rejected
+  (`test_block_one_queries_follow_their_earliest_layer_on_the_joint_ray`).
+- Under depth coherence 1/2, along depth L^-7/4 → L^-3/2. One block's write changes L^-3/4 against the L writes' 1, so
+  the earliest query is L^-3/4 below the representative, not L^-1, the sources' count. The training reading rests on
+  that asserted coherence and has no executed check; the init reading's joint ray passes the same test.
+An un-normed read (`_plain_stack`) drives block 1's maps to Θ(L): the derived parameterization undoes the
+representative read's 1/L. This was formerly stated as `EARLY_READS`; it is now reported as an issue.
+The step-1 earliest reading now sizes the AttnRes case's query eps, so the damped rows are two-sided. Their limiting
+unit is block 2's copy. At the case's 2 .. 8 blocks it slopes −0.73, −1.39, −1.53, −0.96 against −2. At 8 .. 32 blocks
+it slopes −2.15, −2.12, −1.88, −1.83. The engine's claim is the asymptotic exponent, so those rows are checked at 8 .. 32
+blocks of the case's models (`test_attnres_query_eps_holds_from_eight_blocks`). At the case's 2 .. 8 they are outside the
+claim's stated depth range (`solve.EARLIEST_DEPTH`, 8 blocks): undetermined there, so the bend is not gated. `query_moments` models it (+0.82, +0.36,
++0.53, +0.78; +0.03 .. +0.07 at 8 .. 32), but for its first nonzero copy's RMS, not the gate's limiting unit.
+## 2026-11-27 — Read-set overclaims after the index-map default: one-slot pools, feature scans, RoPE, causal keys
+
+Each was a read claimed through master's old every-position default; each now has an autograd plant.
+- **A pool with blocks of one slot** has weights identically 1: its logits and bias get no gradient. Its map now reads
+  no logit, and `step_damping` reads the logits' and bias' paths as undetermined. `Primitive.gradient_order(op, i)` is
+  now the one order hook (`built_gradient_order` deleted; `first_order` the uniform case, undetermined by default).
+  The oracle also refuted the pool's "logits modulate the values" and "logits not flat" there; both now follow
+  `one_slot` too.
+- **A scan along a feature dim** reads each fraction's prefix; **RoPE** each fraction and, where a read position may
+  be past the first (it is the identity at position 0), its partner half a dim away; that first position is then no
+  certain read (read sets hold no position per feature), and at `position_scale` 0 no partner is read. Both read their
+  whole dim before, so a concat proved a read of an unread half.
+- **Causal (sink) softmax** reads the keys at or before each query (`keys="prefix"`), not every key. The oracle now
+  checks key reads on (query, key) inputs both ways.
+- **A window over queries joined past its keys** (a 2 x 2 contraction concatenated to 4 x 2) shows rows 2 and 3 no key.
+  `keymask.shows_every_row` now requires the scores' pairs to reach their contractions through identity maps only.
+- **Keymask replaces masked scores** (-inf), so it keeps no entries (#505 declared it keeping them).
+- Frontend: an import inside a traced `forward` breaks the reshape handler (`IndexError`); open.
+
+## 2026-11-27 — Primitive defaults, review of #505: hidden tables, a default derivative order, attribute defaults
+
+- **`keeps_entries` False hid fixed tables.** The frontend's table walk read the default as "keeps no entries" and so
+  never saw a table added upstream of an entry-preserving op. A stop-gradient (its input, detached) was the shipped
+  case. The default is now unknown, so the walk refuses there. Every primitive declares it (the 39 that inherited it:
+  stop-gradient, stream and keymask keep their entries, the other 36 do not).
+- **`built_gradient_order = 1` was a claim.** `step_damping` reads it as the order of an op's output dependence on an
+  input change and reports the step exact. That is false for zero (its output reads no change). The default is now
+  None (undetermined); 42 primitives declare 1, zero and sinkhorn declare None.
+- **Constant class attributes now need a reason too** (`Top:` / `Probed:` in their comment), as do properties,
+  lambdas and constant default arguments. `assumes`, `sums_operands` and `unit_constant` became required, since none
+  is top. `feature_softmax.joint_growth` now walks every upstream op, so `elementwise` and `layout_preserving` False
+  claim nothing.
+- **Open: `unit_constant` False is untrue for add, the softmax family and sinkhorn.** The unit model divides none of
+  their outputs, so add's output starts at sqrt(2), not 1. Each now declares False explicitly, which leaves the
+  unit model's promise false for them.
+
+## 2026-11-26 — Primitive constant defaults classified; sinkhorn's undeclared epsilon refuted by execution
+
+Stage 1 of the primitive-soundness work. Each constant default on `Primitive` was classified against its consumers.
+- **Top (claims nothing):** each now says why in a `Top:` docstring line, which `tools.code_check`
+  accepts in place of an allowlist entry. **Probed:** `copy_axes`, `noise_channel`, `multiplicative_inputs`,
+  `parameter_multiplied_inputs` and `added_table` claim something. `soundness` refutes each where false, and a control
+  plants each base default on a kind where it is wrong. **Converted:** `divisor_nonzero` now defaults to not proven
+  (top), and `earliest_gradient` is required on stream starts. **Left as listed defects:** premise reporting (`*_stated`, `decided`), stream-update claims, `pair_restriction`,
+  `eps_moment`, `input_composition_depth`, `layer_spread`, and plumbing.
+- **Sinkhorn adds an undeclared epsilon** (refuted). `torch_ops.sinkhorn` adds `eps` to its Θ(1/n) softmax entries and
+  to every row and column sum, but `eps_moment` is None. No `norm eps dominance` crossover is recorded, so with n
+  growing the regime where eps sets the entries goes unreported. Repro: `soundness.check(site, ("eps_moment",))` on
+  any corpus sinkhorn site (`tests/test_soundness.py::REFUTED`). Open: its statistic is entries against eps, not a
+  norm's moment. A declaration needs that `Stated`.
+- **`floored` is None for the normalised residual and `depth_read`,** though both divide by sqrt(ms + eps). Open:
+  `roles.map_refusal` reads "floored" as "a normaliser's gain", so declaring it would refuse a zero-initialised
+  depth_read query or residual step upstream of a stream map. That reader needs its own fact first.
+- **`input_composition_depth` None for `mix` (reasoned, not executed).** A Sinkhorn feeding `mix` inside a
+  depth-repeated block would keep a fixed eps while stating `POSITIVE_EPS_TRANSFER`. No shipped graph does this:
+  mHC's `multi_stream` is unrolled.
+- **`check_local_along` was blind to positions** and skipped every input lacking a dim. It now refutes an entry that
+  reaches every position of an axis (a key feeding every query), and it probes five sites it used to skip. No shipped
+  declaration is refuted.
+
+
+## 2026-11-25 — One index-map hook; attention's values read at the keys a row shows
+
+Stage 2 A2 of P0.14: extents, counts and `on_sequence` are a forward pass over `index_map`, so #442's `but_last` and
+`slice` reads are placed through attention (eps two-sided at the measured slopes). The read probe's every-position
+check refuted attention's values read at every key: under a key restriction a row reads only the keys it shows.
+Corrections, no golden moved: a pool's input is read at some positions (its last block may drop); a reduction without
+keepdim has no position axis (`FREE`). A traced batch concat's layout ("add" of batches) was read as a position
+count, so its extents raised an engine-bug mismatch: `counts.layout_lead` now takes it as the example axis.
+Pre-train review (read-set holes, each with an autograd regression): a feature-unread concat edge sent its direct
+gradient when its output was read at some positions only (now only the unread positions' gradient); a row a blocks
+or top-k mask can empty proved a value read (`KeyRestriction.empty`, values `unsure`); traced input axes were frozen
+at their sampled length (now the runtime expression; a concatenated parameter token's length is recorded fixed); a
+position table claimed every position for each row (now its row's nonzero entries, an empty row none). Also
+fixed: attend's and a position table's `constants` certified an exact zero where a zero weight multiplies an infinite
+input (0 * inf is NaN; the probe masks an input with -inf): both now count an infinite factor as reaching the term.
+Final review: an edge read at no position (an empty table row alone) still sent its direct gradient (the sweep
+suppressed only feature-unread edges); a window keymask over keys other than its queries' can show a query no key
+(`keymask.shows_every_row`).
+
+## 2026-11-25 — Read sets as a dataflow domain: a dropped feature part sends none; `zero` reads no input
+
+Stage 2 A1 of P0.14: `index_maps` pulls the loss's reads back through each op's `index_map` (`dataflow.backward`),
+positions and feature parts alike, with an unknown read (`TOP`) distinct from every position (`ALL`). A feature concat
+read through a slice of p's half (`cat([p, q], -1)[..., :w]`) sent q its O(1) part: q's edge is now read at no feature
+and sends none, so q's eps follows its live n^-1 gradient (measured, two-sided). The oracle's `index_map` probe found
+`zero` declared to read its input wherever its output is read; it reads none. Its corpus pass refuted four more, all
+"every position read" defaults: a causal softmax's first query row is a constant one-hot, so its scores' first position
+is never read (a class token read through causal attention sends W_q, W_k nothing); a delta rule's decay at the first
+position scales a zero state; a top-k selector sends no gradient; a positions concat without a recorded axis is
+placed by parts. A read now carries the positions missing from "every" (`Reads.missing`), so the scores' read count
+keeps its seq scale. Derivation goldens unchanged.
+
+The pre-train review found the feature-part rule a no-op wherever a slice was read across its whole output dim (a
+`take` or `place` applied only to a part-restricted read): `cat([p, q], -1)[:, 0, :w]` credited q's dropped half with
+an O(1) gradient (eps 0 against the measured -1.09). The plain `[..., :w]` case passed only because the frontend
+fuses it away. A position pick now keeps its feature select, the sweep sends a feature-unread edge only its unread
+positions' gradient, and a parameter so reached at no part is reported, not given a rule. The probe's every-position
+lower bound refuted the "all" default for causal mixers: a partly read output now proves some input position only.
+The final review removed that default: an op that declares no map proves no read (`TOP`); twelve that relied on it
+now declare one (a pool, its whole blocks: a five-token pool in blocks of two drops its fifth). A feature concat's
+joined axis is recorded once by its builder (a repeated output dim made `dims.index` name the wrong one).
+## 2026-11-24 — The floored divisor's limit row moved its own branch; coefficients past the crossover are undetermined
+
+Refines 2026-11-23 (Codex review of PR #427; CTO decisions). Past its crossover the base-branch rule keeps a forward
+exponent 0 and a VJP divisor +1 where the limit gives -1 and 0 (control B, base moment 1e-2, crossover 100x).
+- Reading the limit D^2 ~ max(m, eps) in the LP made the solve choose the branch it then moved: it rescaled upstream
+  weights to undo the attenuation (`readout_into_stack`: the stream gradients diverged; 157 fast-tier failures). The
+  LP reads the base branch again; every coefficient resting on a crossover names it, undetermined past it, with the
+  limit exponent 1/2 min(a, 0) as a diagnostic (`Rule.past_crossover`). Self-consistent selection is todo O25.
+- A downstream divisor's crossover is unknown along an axis an upstream one crosses on (break-it: read at 1e3, the
+  true one ~1e6).
+- A floored norm's base value is Jensen's upper bound: one looked-up coordinate into a wide row executes E Z^2 / (1 +
+  Z^2) ~ 0.34 in mean square against the 0.5 read at E m.
+- `Rescalings.exact` rests on nothing: a trade through a floored norm is a stated order selection naming
+  `norm eps negligible`.
+- Break-it (2026-11-24): an onset the base may lie below now leaves fields undetermined below it; a location is
+  placed only from a base value bounding the moment on its conservative side (else unknown); ReLU passes its base
+  value (E relu(y)^2 = E y^2 / 2). A floored norm's upper-bound base places a downstream location only under the
+  checked `upstream floored rows above eps`; an unknown location's rows are compared only where the measured runs
+  stay on the branch.
+- Break-it on 70cd14639: a downstream location is placed only inside the upstream branches' validity intervals (else
+  unknown); the premise is read against the eps the run executes (its dtype's default); applying a field at a target
+  outside its established branch refuses (`require_branch`: init, multipliers, groups); measured evidence is read on
+  both ends of the update in both executors and survives a gradient reread and `compare`.
+- O26 (2026-11-25): a stream whose writes are centred given it (zero at init, or odd in a fresh untied draw) keeps
+  at least its start's mean square, and a LayerNorm over centred uncorrelated entries reads (1 - 1/n) of it: the
+  stack-audit and HDiT norms' ends are derived (depth ~9e4x, width ~8e6x). DeepSeek-V4.1's mHC stream has no such
+  rule (a doubly stochastic mix contracts it): its norms' ends stay underived and its width targets refuse.
+
+## 2026-11-23 — `norm eps dominance` was false on release GDN and unnecessary there; a floored divisor reads its base branch
+
+P402 (referee `results/pro_answers/verify/P402.md`): at init 3.6-6.3% of the position-0 heads of release GDN's output
+norm (eps 1e-6, groups of 8) sit below eps at every width while its slopes stay the derived 0
+(`tests/test_norm_eps_dominance.py`, control C). The premise is deleted.
+
+- Rule: a floored divisor reads the branch its declared base moment selects (eps-free; floor-bound: D = sqrt(eps), the
+  map linear); the other branch is a crossover; both are upper bounds at every eps.
+- The spec's `1/2 min(a, 0)` LP row was replaced by that branch read: at release eps the min's branch holds only past
+  ~1e12x. The branch statement (`floor_branch`, checked by `validate.floor_branch`) is the guard; where the base value
+  is not derived the eps-free branch is read, its end at the unit constants' magnitude (`unit crossover constant`).
+- Base values (`primitives.base.declared_base`) come only from rules that give them: a lookup's row (1), one-hot ids
+  (size^-1/2), dense data (the open constant 1), fixed multipliers, fresh weights, unit gains, unfloored norms, floored
+  norms over a growing entry count (over a fixed count the row moment fluctuates: not derived). An upper bound at or
+  below eps proves floor-bound (a centred statistic).
+- A default eps is read at the traced dtype's; a run in another dtype is unmeasured by the branch check, and
+  conformance reports the rows resting on it as not derived.
+- Stated per op: the branch where the moment's order is nonzero; attainment (output and gradient side, init and
+  training). The output side at init is derived where every row keeps m >= c E m (`measurable.Rows`).
+- A floored norm is never an exact scale symmetry (rho = eps / (m + eps)); consumers that still read one as a symmetry
+  rest on the unchecked stated `norm eps negligible` (init and training in one statement). A floor-bound norm pins its
+  input (no `SCALE`).
+- The crossover sits on every row resting on the divisor: gradient and parameter rows, and the change rows of a step
+  sized by its gradient (`solve.gradient_coefficients`: SGD's lr, Adam's eps; Lion's none). A normalised residual has
+  no floor-bound branch (one such block multiplies the stream by eps^-1/2).
+- No release field became premise-free: the fixed-group Q/K and delta-rule output norms, the gradient side and
+  training stay stated.
 ## 2026-11-25 — Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses
 
 The random-architecture fuzzer's (#464, master 36fae2e) buckets with residual streams, post-norm or stacks, adjudicated
