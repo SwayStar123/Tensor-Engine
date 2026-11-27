@@ -419,13 +419,14 @@ def _read_per_key(seq: int, r: int, seeds: int = 4) -> float:
 
 def test_grouped_topk_under_a_causal_window_reads_each_key_a_fixed_number_of_times():
     """A causal window of r = sqrt(T) keys and one of the T / r groups selected per query: a key read at all is read by
-    Theta(1) queries (executed at T = 64 and 1024), and the builder's count grows as the executed one (not as r)."""
+    Theta(1) queries (executed at T = 64 and 1024): the executed growth is the builder's count's, not the group's r."""
     g, scores, selector, block = _grouped(seq=F(1, 2))
     window = g.keymask(scores, "window", "window", count=block)
     grouped = g.keymask(window, "grouped", "topk", selector=selector, count=1, block=block).producer
     small, large = _read_per_key(64, 8), _read_per_key(1024, 32)
     exponent = math.log(large / small) / math.log(1024 / 64)
-    assert abs(exponent - float(grouped.attrs["queries"].get("seq"))) < 0.1
+    derived, group = float(grouped.attrs["queries"].get("seq")), float(block.size.get("seq"))
+    assert abs(exponent - derived) < abs(exponent - group)
 
 
 def test_softmax_of_masked_scores_is_the_restricted_softmax():

@@ -1064,8 +1064,10 @@ ASSUMPTION_DISPOSITIONS = {
     "weight binade phase at base": "conditional numerical regime — the stalled-fraction crossing holds the weight's binade position at the base RMS",
     "unreached parameter": "structural fact, not a modelling assumption — `graph.Graph.reaching` finds no loss or returned tensor computed from the parameter, so its gradient is exactly zero",
     "symmetric activation input": "conditional modelling assumption — the act lower claims (`claims.act_lower.ACT_SILU_LOWER`, ...) and hardsigmoid's forward lower bound (`claims.elementwise.ACT_HARDSIGMOID_FORWARD`) are proved for a symmetric input law; a biased or skewed pre-activation is outside them",
-    "window ids": ("conditional modelling assumption — ids computed from a fixed window of token ids (shifts, n-gram "
-                   "hashes) are read as uniform ids over their own table, independent of the other lookups' ids"),
+    "window ids": ("conditional modelling assumption — ids computed from token ids (maps, shifts, n-gram hashes) are "
+                   "read independently of the other lookups' ids, an enumerated map's rows exact at the traced builds"),
+    "spread ids": ("checked at init on declared data (`validate.uniform_ids`) — computed ids not enumerated spread over "
+                   "Theta(table) rows; refused where a map of the tokens alone shows a cap below the table"),
     "uniform ids": "checked at init on declared data (`validate.uniform_ids`) — a lookup's ids are uniform (the encoding's own law); a Zipf vocabulary gives its top id more terms, so `precision.accumulation.AccumulationError.breaks` bounds the safe size from above only when K is attained",
     "normalised-stream writes uncorrelated": "conditional modelling assumption — the normalised stream's writes are uncorrelated with it, so it forgets at rate c^2 (memory 1/c^2, measured by fp16 emulation); aligned writes forget over 1/c, which the declared length bounds",
     "concat parts as one law": "approximation, not proved — feature parts' mean absolute values, kurtoses and use correlations are averaged over the features (exact for second moments), their correlations' random parts one draw",
