@@ -383,6 +383,7 @@ def width_test(rows: list[dict], draws: int = 2000, by: str = "width") -> dict:
         se = float(np.std(shift[n][1:]))
         out[f"per {by}"][n] = {"k*(4)": point[n][L0][0], "k*(32)": point[n][32][0],
                                "vertices": [point[n][L0][1], point[n][32][1]], "shift": shift[n][0], "shift se": se,
+                               "shift ci95": [float(np.quantile(shift[n][1:], q)) for q in (0.025, 0.975)],
                                "d6 shift": d6, "deviation in SE": (shift[n][0] - d6) / se if se else None}
     out[f"slope of shift on log2 {by}"] = {"point": slopes[0], "ci95": [float(np.quantile(slopes[1:], 0.025)),
                                                                         float(np.quantile(slopes[1:], 0.975))]}
