@@ -3390,8 +3390,8 @@ def test_slots_attribute_witness_encoding(monkeypatch):
     _assert_attribute_encoding({key: witness})
     real = _op_fields
 
-    def discard(op):
-        fields = real(op)
+    def discard(op, a):
+        fields = real(op, a)
         fields["slots"] = "q|k|v|beta|decay"
         return fields
 
@@ -3802,14 +3802,14 @@ def test_every_modelled_rule_attribute_has_a_protocol_encoding(monkeypatch):
     module = importlib.import_module(__name__)
     # Emptying _op_fields for every op suppresses every witness field, so one key detects it.
     key = next(iter(witnesses))
-    monkeypatch.setattr(module, "_op_fields", lambda op: {})
+    monkeypatch.setattr(module, "_op_fields", lambda op, a: {})
     with pytest.raises((AssertionError, KeyError)):
         _assert_attribute_encoding({key: witnesses[key]})
     monkeypatch.setattr(module, "_op_fields", real)
     for key, witness in witnesses.items():
         *_, field, _ = witness
-        def discard(op):
-            result = real(op)
+        def discard(op, a):
+            result = real(op, a)
             if op.kind == key[0]:
                 result.pop(field, None)
             return result
@@ -3847,8 +3847,8 @@ def test_rule_attribute_values_cannot_be_discarded(monkeypatch, field, encoded, 
     serialize()
     real = _op_fields
 
-    def discard(value):
-        fields = real(value)
+    def discard(value, a):
+        fields = real(value, a)
         fields[field] = discarded.split("=", 1)[1]
         return fields
 
