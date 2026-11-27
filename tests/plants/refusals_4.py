@@ -40,7 +40,7 @@ from tensor_engine.primitives import of
 from tensor_engine.primitives.base import MASKED, ZERO
 from tensor_engine.primitives.depth_stack import depth_stack
 from tensor_engine.primitives.hyper_residual import HyperResidual
-from tensor_engine.primitives.keymask import Keymask, Visibility, _within, keymask, visible
+from tensor_engine.primitives.keymask import Keymask, Visibility, _within, keymask, members, visible
 from tensor_engine.primitives.linear import Linear, _row_gradient, spatial
 from tensor_engine.primitives.position_reduce import PositionReduce, fixed_reduction_dims, reduction_shape
 from tensor_engine.primitives.softmax import (ScoreClasses, classified, first_step_visibility, pairs_of, readable,
@@ -448,6 +448,9 @@ ATTENTION = {
                            DerivationError))),
     "tensor_engine.primitives.keymask:Keymask.trace": Plant(lambda: _traced_keymask(True),
                                                             lambda: _traced_keymask(False), raises=FrontendError),
+    "tensor_engine.primitives.keymask:members": Plant(lambda: members(torch.ones(1, 4, dtype=torch.bool), 3, 11),
+                                                      lambda: members(torch.ones(1, 3, dtype=torch.bool), 3, 11),
+                                                      raises=ValueError),
     "tensor_engine.primitives.keymask:Visibility.mask": Plant(lambda: Visibility("planted").mask(4),
                                                               lambda: Visibility("window", count=2).mask(4),
                                                               raises=ValueError),

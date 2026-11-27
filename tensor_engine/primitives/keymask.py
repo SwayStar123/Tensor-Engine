@@ -302,10 +302,12 @@ class Keymask(Primitive):
         count = op.attrs["count"]
         block = op.attrs["block"]
         within = ctx.notes.get(op.inputs[1]) if len(op.inputs) > 1 else None
+        extent = ctx.notes.get(op.inputs[0])
         ctx.notes[op.output] = Visibility(op.attrs["mode"],
                                           count=ctx.size(count) if isinstance(count, Dim) else (count or 0),
                                           block=ctx.size(block) if block is not None else 1,
-                                          within=within if isinstance(within, Visibility) else None)
+                                          within=within if isinstance(within, Visibility) else None,
+                                          extent=extent if isinstance(extent, Visibility) else None)
         return xs[0]
 
     def first_step(self, op, xs, y, sc):
@@ -353,7 +355,8 @@ class Keymask(Primitive):
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase
         base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
-        # gradients at init (the measurement's): the indexer's readout-like operands are n^-1/2 there, not grown
+        # gradients at init (the measurement's): the indexer's readout-like operands are n^-1/2 there, not grown.
+        # 64 seeds: the limiting row, W_z's damped slope, has k se 0.27 at 48 (allowance 0.25), ~0.23 at 64 (~ n^-1/2)
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, optimizers=("adam",),
                                kwargs=(("base", base), ("seq", 8), ("batch", 2), ("seeds", 64),
                                        ("gradient_scale", "init")))
@@ -439,12 +442,15 @@ def visible(mode: str, Tq: int, Tk: int, count: int | None = None, block: int | 
 
 
 def members(chosen, block: int | None, keys: int):
-    """A selection over groups of ``block`` consecutive keys (last dim) expanded to its ``keys`` member keys; keys past
-    the last complete group are unselected. ``block`` None: ``chosen`` itself."""
+    """A selection over the keys // ``block`` complete groups of consecutive keys (last dim) expanded to its ``keys``
+    member keys; keys past the last complete group are unselected. ``block`` None: ``chosen`` itself."""
     import torch
     if block is None:
         return chosen
-    expanded = chosen.repeat_interleave(block, dim=-1)[..., :keys]
+    if chosen.shape[-1] != keys // block:
+        raise ValueError(f"a grouped top-k over {keys} keys in groups of {block} has {keys // block} complete groups, "
+                         f"not the selector's {chosen.shape[-1]}")
+    expanded = chosen.repeat_interleave(block, dim=-1)
     return torch.cat([expanded, expanded.new_zeros(*expanded.shape[:-1], keys - expanded.shape[-1])], dim=-1)
 
 
@@ -474,27 +480,30 @@ class Visibility:
     """Which keys each query sees, as a function of the number of positions T (hashable, for the constants' cache):
     ``mode`` "causal" / "none" (a plain softmax), "window" / "blocks" / "topk" (a keymask; a top-k selection drawn at
     random among the ``within`` restriction, the selector being independent of the scores at init, of groups of
-    ``block`` keys), "joint" (the
-    ``parts`` concatenated along keys); ``sink``: the logit of a sink slot in the denominator (None: none)."""
+    ``block`` keys among the scores' ``extent``, None: T), "joint" (the ``parts`` concatenated along keys); ``sink``:
+    the logit of a sink slot in the denominator (None: none)."""
     mode: str
     count: int = 0
     block: int = 1
     within: "Visibility | None" = None
     parts: tuple = ()
     sink: float | None = None
+    extent: "Visibility | None" = None
 
     @classmethod
     def join(cls, notes) -> "Visibility":
         return cls("joint", parts=tuple(notes))
 
     def with_sink(self, sink: float) -> "Visibility":
-        return Visibility(self.mode, self.count, self.block, self.within, self.parts, sink)
+        return Visibility(self.mode, self.count, self.block, self.within, self.parts, sink, self.extent)
 
     def keys(self, T: int) -> int:
         if self.mode == "blocks":
             return T // self.block
+        if self.mode == "topk" and self.block > 1:      # the scores' own keys, a tail past the last group masked
+            return self.extent.keys(T) if self.extent is not None else T
         if self.mode == "topk":
-            return self.within.keys(T) * self.block if self.within is not None else T
+            return self.within.keys(T) if self.within is not None else T
         if self.mode == "joint":
             return sum(p.keys(T) for p in self.parts)
         return T
