@@ -1835,8 +1835,8 @@ def _reading_label(reading: EpsReading) -> str:
 
 def damped_bounds(d: Derivation, optimizer, rules, names, executed: Executed, axis, ratios) -> dict[str, tuple]:
     """Each damped row's (bound, ceiling, incomplete, earliest) from the solver's readings at the executed row slices
-    (`solve.executed_eps_readings`); ``earliest``: the rendered eps is an earliest layer's reading's sizing
-    (`solve.EARLIEST_LAYER`). Two-sided where the rendered eps is not that sizing (it rests on readings the step
+    (`solve.executed_eps_readings`); ``earliest``: the rendered eps is sized on earliest layers' readings alone
+    (`solve.EARLIEST_LAYER`), no other reading of its size. Two-sided where the rendered eps is not that sizing (it rests on readings the step
     does not make), or where it is the reading of an onset step the run executes (``executed.steps`` from a fresh
     model, whatever gradient scale the rows compare with), both brackets alike there. Else LOWER, eps sized on a reading
     not executed (a gradient scale's state, a later step, one bracket only):
@@ -1856,7 +1856,8 @@ def damped_bounds(d: Derivation, optimizer, rules, names, executed: Executed, ax
         if abs(at(size) - slope) > 1e-9:
             found[name] = (None, None, None, False)
             continue
-        earliest = any(reading.earliest and abs(at(reading.gradient) - slope) <= 1e-9 for reading in readings)
+        sized = [reading for reading in readings if abs(at(reading.gradient) - slope) <= 1e-9]
+        earliest = bool(sized) and all(reading.earliest for reading in sized)      # rests on that reading alone
         observed: dict[int, dict[str, list]] = {}       # per executed step, per bracket
         for reading in readings:
             # a step with an open init mean along the axis is no reading the run makes
