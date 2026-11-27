@@ -966,6 +966,9 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
   - Experiments: PROTOCOL deliverable (a)'s drift slope; `p06_jupiter` verdict labels need registered criteria;
     `coord.py` on validate's privates; ten lr-optimum fitters; six unreferenced scripts and `tools/coverage_lines.py`.
   - Structural top-20 items #1, #4–#6, #9, #11–#13, #15–#19: task 128 or the owner's.
+- **Earliest-layer sweeps have no Lean model (train v51).** The rulecheck corpus checks each rule call of
+  `solve.earliest_layer`'s passes (keyed with their O(1) depths), but its `sweep` query compares only the
+  representative fixed point: the earliest passes hold every other op (`held`), which the Lean sweep does not model.
 - **P0.8.1–8.4 Engine–formalization gap.** Coverage, one source (44 of 44 kinds generated; Python-only parts left),
   statement review per round, map follow-ups.
 - **P40 / P41 open parts (task 114b).** Measure-theoretic: fixed-P entry-share convergence, Gaussian ReLU F(0), the

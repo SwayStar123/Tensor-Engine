@@ -667,8 +667,10 @@ def _dims(d) -> tuple:
     return d if isinstance(d, tuple) else (d,)
 
 
-def _op_fields(op) -> dict:
-    p, at = op.param, op.attrs
+def _op_fields(op, a: Assumptions) -> dict:
+    """The op's fields as an evaluation under ``a`` reads them (a stream op's depths are O(1) at its block's earliest
+    layer, `vocabulary.attr`)."""
+    p, at, env = op.param, op.attrs, SimpleNamespace(op=op, a=a)
     f = {"kind": op.kind, "fn": at.get("fn", "-"), "pname": _name(p.name) if p else "_",
          "pin": _m(p.fan_in) if p else "1", "pout": _m(p.fan_out) if p else "1",
          "transpose": "1" if at.get("transpose") else "0", "norm_kind": at.get("norm_kind") or "-",
@@ -691,11 +693,11 @@ def _op_fields(op) -> dict:
          "selects": "1" if op.inputs and is_lookup_input(op.inputs[0]) else "0"}
     for key in ("positions", "action_positions", "backward_action_positions", "keys", "queries", "depth",
                 "size"):
-        f[key] = _o(at[key]) if key in at else "_"
+        f[key] = _o(vocabulary.attr(env, key)) if key in at else "_"
     f["top"] = _o(at.get("top"))
     f["rows"] = _m(getattr(at["rows"], "size", at["rows"])) if at.get("rows") is not None else "_"
     f["block"] = _m(at["block"].size) if at.get("block") is not None else "_"
-    f["stack_depth"] = _o(vocabulary.VARS["stack_depth"](SimpleNamespace(op=op, a=None)))
+    f["stack_depth"] = _o(vocabulary.VARS["stack_depth"](env))
     lookup = p is not None and is_lookup_input(op.inputs[0])
     f["read_share"] = _o(vocabulary.VARS["read_share"](SimpleNamespace(op=op)) if lookup else None)
     from tensor_engine.overlap import mean_collision
@@ -827,7 +829,7 @@ def _rule_window():
 def _call_fields(fn: str, op, xs, dxs, g, p, factor, exact, a, channel, deviation_axis="", deviations=None) -> dict:
     """The fields of `_call`'s query."""
     # the op's own activation alignment (`rules.activation_alignment`): the per-op override resolved as the rules read it
-    fields = {**_op_fields(op), **_assumption_fields(a), "aa": rules.activation_alignment(op, a), "xs": _l(xs)}
+    fields = {**_op_fields(op, a), **_assumption_fields(a), "aa": rules.activation_alignment(op, a), "xs": _l(xs)}
     if fn in ("forward", "delta"):
         fields.update(_param_fields(p), channel=channel,
                       factor=_o(factor if "factor" in op.attrs else None), exact=_o(exact),
@@ -1028,14 +1030,15 @@ def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True,
     def propagate(*propagate_args):
         out = real_propagate(*propagate_args)
         _, scales, ctx, streams, *_ = propagate_args
-        propagation_calls.append((scales, ctx, dict(streams), out))
+        if not ctx.assumptions.earliest:        # as `_propagate_calls`
+            propagation_calls.append((scales, ctx, dict(streams), out))
         return out
 
     def delta_terms_query(graph, op, xs, change, live, frozen, a, factors):
         # replay on a fresh evaluation context (the same multipliers and assumptions)
         replay = solve._EvalContext(graph, a, factors)
         expected = real_terms(op, xs, change, live, frozen, replay)
-        fields = {**_op_fields(op), **_param_fields(live), **_assumption_fields(a),
+        fields = {**_op_fields(op, a), **_param_fields(live), **_assumption_fields(a),
                   "factor": _o(replay.factor(op)) if "factor" in op.attrs else "_", "exact": _o(xs[0] if xs else None),
                   "deviations": _devs(op, _copies(op, replay)[1]), "xs": _l(xs)}
         for c, key in DELTA_TERMS_CHANNELS:
@@ -1109,13 +1112,14 @@ def _propagate_calls(args) -> list:
     """Every call of `solve._propagate` in the evaluation ``args``, run as the plain Kleene iteration the Lean model
     runs (the exact solve refused, `solve.SOLVE_AFTER` at the cap; tests/test_stream_fixed_point.py checks the solve
     against its limit): (scales, ctx, streams in, its output), but those of a proof's swept step
-    (`solve._constant_growth`): a proved early stop then shows as fewer iterations than the Lean model's capped run."""
+    (`solve._constant_growth`): a proved early stop then shows as fewer iterations than the Lean model's capped run;
+    and those at a block's earliest layer (`solve.earliest_layer`: other ops held, not the sweep the Lean model runs)."""
     captured = []
     real, solve_after, least = solve._propagate, solve.SOLVE_AFTER, solve._least_fixed_point
 
     def spy(g, scales, ctx, streams, *rest):
         out = real(g, scales, ctx, streams, *rest)
-        if not sweeping():
+        if not sweeping() and not ctx.assumptions.earliest:
             captured.append((scales, ctx, dict(streams), out))
         return out
 
@@ -1148,7 +1152,8 @@ def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tupl
     encoded = []
     for op in graph.ops:
         name = op.param.name if op.param else None
-        fields = {**_op_fields(op), **_param_fields(scales.get(name)), **_assumption_fields(ctx.assumptions),
+        a = ctx.assumptions
+        fields = {**_op_fields(op, a), **_param_fields(scales.get(name)), **_assumption_fields(a),
                   "factor": _o(ctx.factor(op)) if "factor" in op.attrs else "_",
                   "exact": _o(fwd[op.inputs[0]]) if op.inputs else "_",
                   # its operands (`rules.operands`): the inputs, then any further tensor its change rule reads
@@ -1297,8 +1302,8 @@ def test_copy_axis_name_is_encoded():
     is what `DeviatingAlong` compares the context's deviation axis with."""
     op = next(op for op in hyper_residual_graph().ops if op.kind == "hyper_residual")
     other = next(op for op in GRAPHS["mlp2_relu"]().ops if op.kind == "linear")
-    assert _op_fields(op)["copy_axis"] == op.attrs["copy_axis"].name != "-"
-    assert _op_fields(other)["copy_axis"] == "-"
+    assert _op_fields(op, Assumptions())["copy_axis"] == op.attrs["copy_axis"].name != "-"
+    assert _op_fields(other, Assumptions())["copy_axis"] == "-"
 
 
 def _final_evaluation(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple = ()):
@@ -1726,7 +1731,7 @@ def _regime_evaluator_query(xs, saturates: bool):
     graph = Graph()
     dim = graph.dim("hidden", width=1)
     op = graph.act(graph.input("x", dim), "relu").producer
-    fields = {**_op_fields(op), **_assumption_fields(Assumptions()), "xs": _l(xs),
+    fields = {**_op_fields(op, Assumptions()), **_assumption_fields(Assumptions()), "xs": _l(xs),
               "saturates": "1" if saturates else "0"}
     ctx = _Context(Assumptions())
     rule_set = RuleSet("regime_probe", Regime(0, "input", saturates, Input(1)), NOTHING, ())
@@ -1809,7 +1814,7 @@ def test_lean_takes_the_flag_arms_python_takes_on_the_range_graph():
     module = importlib.import_module(__name__)
     real = _op_fields
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(module, "_op_fields", lambda op: {**real(op), "subgaussian_input": "0"})
+        patch.setattr(module, "_op_fields", lambda op, a: {**real(op, a), "subgaussian_input": "0"})
         assert _flag_mismatches(_flag_queries(("act_ranges",)))
 
 
@@ -1826,7 +1831,7 @@ def test_lean_takes_the_floor_bound_arms_python_takes():
     module = importlib.import_module(__name__)
     real = _op_fields
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(module, "_op_fields", lambda op: {**real(op), "floor_bound": "0"})
+        patch.setattr(module, "_op_fields", lambda op, a: {**real(op, a), "floor_bound": "0"})
         assert _flag_mismatches(_flag_queries(graphs))
 
 
@@ -3223,7 +3228,7 @@ def _encoding_witness(key, args, owner, values, fields):
     """A witness that ``key``'s attribute changes the answer of the call ``args`` (``owner``'s attribute set to each of
     a pair of values), or None where this context has none."""
     _, attr = key
-    op = args[2]
+    op, a = args[2], args[9]
     graph = Graph()
     saved = owner.attrs.copy()
     try:
@@ -3267,7 +3272,7 @@ def _encoding_witness(key, args, owner, values, fields):
         for value in pair:
             if field in ("fixed_sums", "read_share"):         # fields the encoder computes from the attribute
                 owner.attrs[attr] = value
-                encoded.append(_op_fields(op)[field])
+                encoded.append(_op_fields(op, a)[field])
             elif attr in {"over", "kernel", "block", "rows", "support_over", "targets", "copy_axis"}:
                 if isinstance(value, tuple):
                     size = total_size(value)
