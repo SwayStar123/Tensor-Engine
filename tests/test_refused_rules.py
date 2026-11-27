@@ -8,7 +8,7 @@ from functools import cache
 import pytest
 import torch
 
-from tensor_engine import ADAM, EngineOptimizer, Graph, derive_for, export_rules, load_rules, parameterize
+from tensor_engine import ADAM, EngineOptimizer, Graph, Mono, derive_for, export_rules, load_rules, parameterize
 from tensor_engine.assumptions import NotDerived
 from tensor_engine.claims.coefficient_certificates import certify_derivation
 from tensor_engine.codegen import generate
@@ -46,15 +46,22 @@ def _traced():
 
 
 @cache
-def _routed():
+def _routed(stack: bool = False):
     """Scores (a softmax of input logits) and values as graph inputs, routed at eps = 0.5 over growing members into
-    a trainable readout W_out: the derivation itself refuses W_out (its selected mass vanishes)."""
+    a trainable readout W_out: the derivation itself refuses W_out (its selected mass vanishes). ``stack``: beside it,
+    a pre-norm residual stack along depth read into the same logits (`depth_factors` needs a depth stream)."""
     g = Graph()
-    members = g.dim("members", base_size=4, experts=1)
+    members, hidden, classes = g.dim("members", base_size=4, experts=1), g.dim("hidden", width=1), g.dim("classes")
     scores = g.feature_softmax(g.input("logits", members, encoding="dense"), members, "scores")
-    values = g.input("values", (members, g.dim("hidden", width=1)), encoding="dense")
-    g.loss(g.linear(g.route(scores, values, members, g.dim("top", base_size=2), "routed", eps=0.5),
-                    g.dim("classes"), "W_out"), CROSS_ENTROPY)
+    values = g.input("values", (members, hidden), encoding="dense")
+    out = g.linear(g.route(scores, values, members, g.dim("top", base_size=2), "routed", eps=0.5), classes, "W_out")
+    if stack:
+        h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "W_e"), "stream",
+                     depth=Mono.of(depth=1))
+        h = g.residual(h, g.linear(g.act(g.linear(g.norm(h, "ln"), hidden, "W_a"), "relu", name="act"), hidden,
+                                   "W_b"), "res")
+        out = g.add(out, g.linear(g.norm(h, "ln_f"), classes, "W_side"), "out")
+    g.loss(out, CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     (refused,) = [str(i) for i in d.issues if isinstance(i, NotDerived) and "W_out" in i.params]
     return g, d, refused
@@ -105,7 +112,7 @@ def test_graph_model():
 
 
 def test_depth_factors():
-    _, d, refused = _routed()
+    _, d, refused = _routed(stack=True)
     law = depth_factors(d, ADAM, 2, 8)
     assert not any(name == "W_out" for name, _ in law.factors)
     assert ("W_out", "lr") in law.undetermined and refused in law.issues
