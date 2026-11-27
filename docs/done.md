@@ -1,7 +1,7 @@
 # Done
 - **Upper bounds the solver reads as attained are stated (upper-bounds lead, 2026-11-27).** Every upper_only ATTAINS
-  reading a gradient or desideratum rests on is charged (`attainment.unproved`: one-sided coefficients, upper gradient
-  bounds, `<family> reads upper bounds as attained`); exponents unchanged. leaky_relu backward / change lower theorems.
+  reading a gradient or desideratum rests on is stated (`attainment.unproved`: `gradients read at upper bounds`,
+  `<family> reads upper bounds as attained`); exponents unchanged. leaky_relu backward / change lower theorems.
 - **Conformance sees a wrong lr (lr-conformance lead, 2026-11-25).** Per stepped class, an `update` row: the first
   step's stored displacement against the derivation's first-step update (`validate.first_update`,
   `Optimizer.step_entry`; the emitted lr never enters), on both executors; the `own` row (one class stepped alone) on

@@ -854,6 +854,15 @@ ASSUMPTION_DISPOSITIONS = {
     "one-sided gradient coefficients": ("conditional modelling assumption — the coefficients read from a gradient "
                                         "no attained backward path reaches (an unattained claim or a zero-init "
                                         "weight, `solve.unattained_gradients`) are one-sided"),
+    "gradients read at upper bounds": ("conditional modelling assumption — the coefficients read from a gradient "
+                                       "whose order rests on upper_only readings (`positivity.ATTAINS`) read them as "
+                                       "attained (`solve.unproved_gradients`)"),
+    "non_lazy reads upper bounds as attained": ("conditional modelling assumption — the non-lazy desideratum reads "
+                                                "scales built through upper_only readings as attained "
+                                                "(`solve._state_upper_bounds`)"),
+    "nondegenerate reads upper bounds as attained": ("conditional modelling assumption — the nondegenerate "
+                                                     "desideratum reads scales built through upper_only readings as "
+                                                     "attained (`solve._state_upper_bounds`)"),
     "previous-solve fixed point": ("solver approximation, not proved — the final solve's `solve.Frozen` rows read "
                                    "saturation divisors and trained scales at the previous solve's value; the fixed "
                                    "point is self-consistent, not shown maximal; dropped where `frozen_reads.greatest` "

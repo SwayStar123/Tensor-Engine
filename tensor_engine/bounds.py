@@ -6,8 +6,7 @@ places, and a first step's unbuilt alignment, all read from the derivation's str
   * an unattained claim (`Claim.unattained`): a change resting on it above its attained part
     (`Derivation.attained_delta`) and a gradient no attained backward path reaches at its order
     (`Derivation.unattained_grads`) are upper bounds, the gradient only along the axes on which its reading is the
-    claim's bound (`_independence_reading`); so is a gradient every backward path of which reads an upper_only entry
-    of the attainment table (`solve.unproved_gradients`), which the solve reads as attained;
+    claim's bound (`_independence_reading`);
   * a coherent depth sum: along an axis its block count grows on, a residual stream's change whose grown channel (the
     blocks' updates and grown maps, summed aligned over the L blocks, `rules.depth_coherence`) exceeds its independent
     channel is the triangle inequality's upper bound; that it is attained is `GROWN_MAP_ATTAINMENT`;
@@ -39,7 +38,7 @@ from .provenance import change_coherence
 from .readings import reading, step_one_orders
 from .rules import Channel, gradient_common, update_gains
 from .sde import Undetermined
-from .solve import _history_reads, unattained_below, unproved_gradients
+from .solve import _history_reads, unattained_below
 
 UPPER, LOWER = "upper", "lower"     # the measured slope may fall below / rise above the exponent
 UNDETERMINED = "undetermined"       # its sides cannot be read: the check is undetermined, ``why`` its reason
@@ -163,13 +162,8 @@ def _gradients(d, axis: str) -> dict[tuple[str, str], Bound]:
            "unattained claim (`Claim.unattained`), a sum over copies read coherent as a bound "
            "(`provenance.coherent_copy_sums`) or passes a weight that is exactly zero at init, or the attained part's "
            "envelope is incomparable with it (read unattained)")
-    params, tensors_unproved = unproved_gradients(d)
-    upper = ("each backward path rests on a reading the attainment table classifies upper_only (`positivity.ATTAINS`, "
-             "`solve.unproved_gradients`), which the solve reads as attained")
     return ({("grad", name): Bound(UPPER, why) for name in tensors if not _independence_reading(d, name, axis)}
-            | {("param", name): Bound(UPPER, why) for name in weak}
-            | {("grad", name): Bound(UPPER, upper) for name in tensors_unproved}
-            | {("param", name): Bound(UPPER, f"{upper}: {', '.join(refs)}") for name, refs in params.items()})
+            | {("param", name): Bound(UPPER, why) for name in weak})
 
 
 def _independence_reading(d, name: str, axis: str) -> bool:

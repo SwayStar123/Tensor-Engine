@@ -1159,11 +1159,13 @@ def _relisted(statement, names, pattern):
 
 
 def _rule_renamed(rule, tensors, params):
-    """``rule`` with the tensors its broadcast-mean and attained-change statements name, the parameters its held-init
-    and one-sided statements name (the other statements name neither) and its gating parameters renamed."""
+    """``rule`` with the tensors its broadcast-mean, attained-change and upper-bound reading statements name, the
+    parameters its held-init, one-sided and upper-bound gradient statements name (the other statements name neither)
+    and its gating parameters renamed."""
     gates = tuple(sorted(params[gate] for gate in rule.role.gates))
     return dataclasses.replace(rule, role=dataclasses.replace(rule.role, gates=gates), assumes=tuple(
-        _renamed(s, tensors) if s.name.startswith("broadcast gradient mean at")
+        _renamed(s, tensors) if s.name.startswith("broadcast gradient mean at") or s.name.endswith("as attained")
+        else _renamed(s, params) if s.name == "gradients read at upper bounds"
         else _held_renamed(s, params) if s.name == "inits held on joint rays"
         else dataclasses.replace(s, statement=_relisted(s.statement, params, r"(?<=one-sided \()[^)]*"))
         if s.name == "one-sided gradient coefficients"

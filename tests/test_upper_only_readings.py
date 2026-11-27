@@ -1,6 +1,7 @@
 """The solve reads an upper_only ATTAINS entry (`claims.positivity`) at full value, and states it where it does
-(`attainment.unproved`): a gradient every path of which reads one makes its coefficients one-sided and its bound an
-upper one (`solve.unproved_gradients`), and a desideratum resting on one names it (`assumptions.upper_bounds_read`)."""
+(`attainment.unproved`): the coefficients read from a gradient whose order rests on one (`solve.unproved_gradients`,
+`assumptions.upper_gradients_read`), and the desideratum readings resting on one (`assumptions.upper_bounds_read`).
+Validators keep testing such a reading two-sided: that is what tests the assumption (`bounds` marks cuts only)."""
 from __future__ import annotations
 
 from dataclasses import replace
@@ -9,7 +10,7 @@ from unittest import mock
 import pytest
 
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
-from tensor_engine.bounds import UPPER, bounds
+from tensor_engine.bounds import bounds
 from tensor_engine.claims import ACT_BACKWARD, ACT_LIPSCHITZ, SINKHORN_STEP_DERIVATIVE, attainment, positivity
 from tensor_engine.model_zoo import models as M
 from tensor_engine.graph import DENSE
@@ -51,12 +52,11 @@ def test_an_upper_only_backward_makes_the_gradients_behind_it_one_sided(act):
     unproved, tensors = unproved_gradients(d)
     assert {name for name, refs in unproved.items() if "act_backward#0" in refs} == {"W_in", "W_h1"}
     assert "h0" in tensors
-    (stated,) = [s for s in d.stated if s.name == "one-sided gradient coefficients"]
-    assert "W_h1: eps (upper_only: act_backward#0)" in stated.statement
+    (stated,) = [s for s in d.stated if s.name == "gradients read at upper bounds"]
+    assert "W_h1: eps (act_backward#0)" in stated.statement
     rules = parameterize(d, ADAM)
     assert stated in rules["W_h1"].assumes and stated not in rules["W_out"].assumes
-    found = bounds(d, d, "width", None)
-    assert found["param", "W_h1"].side == UPPER and ("param", "W_out") not in found
+    assert ("param", "W_h1") not in bounds(d, d, "width", None)       # assumed attained: validated two-sided
 
 
 @pytest.mark.parametrize("act", ["gelu", "relu", "leaky_relu"])
@@ -69,7 +69,6 @@ def test_a_planted_upper_only_backward_is_charged(planted):
     d = derived("gelu")
     unproved, _ = unproved_gradients(d)
     assert unproved["W_h1"] == ("act_backward#0",)
-    assert bounds(d, d, "width", None)["param", "W_h1"].side == UPPER
 
 
 def test_the_exponents_do_not_move_with_the_charge(planted):
@@ -86,7 +85,7 @@ def test_the_non_lazy_desideratum_names_the_upper_only_changes_it_reads(act, cha
     d = derived(act)
     (stated,) = [s for s in d.stated if s.name == "non_lazy reads upper bounds as attained"]
     assert ("act_lipschitz#0 at h0, h1" in stated.statement) == charged
-    assert "propagation_split#1 at W_h1, W_in, W_out" in stated.statement
+    assert "propagation_split#1 at W_in, W_h1, W_out" in stated.statement
 
 
 def test_an_update_action_is_charged_too():

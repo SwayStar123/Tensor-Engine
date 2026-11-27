@@ -598,8 +598,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 ## Next: engine theory and correctness
 
 - **Upper-only readings, the rest.** The solve states, not cuts, them (`attainment.unproved`: any key per op and
-  claim, over-stating). Open: per-term matching (`Symbolic`); `bounds` for changes and forward scales; `conditional`
-  premises unchecked; lower theorems for the other activations and for change propagation (ties, linear, norms).
+  claim, over-stating; validators keep them two-sided). Open: per-term matching (`Symbolic`); `conditional` premises
+  unchecked; lower theorems for the other activations and for change propagation (ties, linear, norms).
 - `codegen.init_` redraws an embedding's padding_idx row (torch keeps it at zero; liveness's `stops` cut freezes it).
 - **Stack-wide weight tying (ALBERT-style).** One tensor read by every block of a stack is refused at trace time
   (`_check_parameter_sharing`: the tie set grows with depth). It is a legitimate depth-tied parameter: derive its

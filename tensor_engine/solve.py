@@ -94,7 +94,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           Verdict, attained_change_uncancelled, attained_divisors, beside, entry_name, held,
                           joint_rule, name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence,
-                          upper_bounds_read, with_held)
+                          upper_bounds_read, upper_gradients_read, with_held)
 from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError,
                      ScaleTooComplex)
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, axes_carried, carries_axis, exact_key,
@@ -1226,7 +1226,7 @@ def unproved_gradients(d: Derivation) -> tuple[dict[str, tuple[str, ...]], froze
     why = unattained_paths(d.graph, d.assumptions, zero, unproved=True)[-1]
     params = {name: tuple(dict.fromkeys(reason.partition(":")[0] for reason in _cut_reasons(d.graph, why, name)
                                         if "#" in reason.partition(":")[0]))
-              for name in sorted(d.unproved_grads[0] - d.unattained_grads[0])}
+              for name in d.graph.params if name in d.unproved_grads[0] - d.unattained_grads[0]}
     return params, d.unproved_grads[1] - d.unattained_grads[1]
 
 
@@ -1351,7 +1351,9 @@ def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales:
     upper bound. Incomparable envelopes read unattained (the conservative side). ``limit``: the limit both are compared
     in, the one the rows are read in (`onset.init_reading`'s zero-init limit; None vanishes). ``unproved``: upper_only
     readings cut too (`unattained_paths`)."""
-    weak, unattained, edges, cut, *_ = unattained_paths(graph, ctx.assumptions, zero, unproved)    # refined here
+    weak, unattained = (unattained_paths(graph, ctx.assumptions, zero, True)[:2] if unproved
+                        else unattained_gradients(graph, ctx.assumptions, zero))     # the structural sets, refined here
+    _, _, edges, cut, *_ = unattained_paths(graph, ctx.assumptions, zero, unproved)
     if not edges and not cut:           # every path attained: nothing to refine
         return weak, unattained
     scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
@@ -1518,6 +1520,7 @@ def _state_upper_bounds(graph: Graph, d: Derivation) -> None:
                 for reason in d.unproved.get(op.output.name, {}).get(direction, ()):
                     found.setdefault(reason.partition(":")[0], set()).add(op.output.name)
         return found
+    order = {name: i for i, name in enumerate(graph.tensors)}     # graph order: no reading depends on names
     reads = [r for r in d.reads if r.enforced and not r.parameter]
     members = {"non_lazy": cone({}, [t.name for t in d._learning() if d.delta[t.name] is not None],
                                 ("forward", "delta")),
@@ -1526,7 +1529,8 @@ def _state_upper_bounds(graph: Graph, d: Derivation) -> None:
     for family in d.assumptions.desiderata:
         if not members[family]:
             continue
-        item = upper_bounds_read(family, members[family])
+        readings = {ref: sorted(names, key=order.get) for ref, names in members[family].items()}
+        item = upper_bounds_read(family, readings)
         d.stated += (item,)
         charged = {t for names in members[family].values() for t in names}
         for name in sorted(set(d.bound.get(family, ())) | set(nearest_params(graph, *charged))):
@@ -4062,17 +4066,18 @@ def gradient_coefficients(d: Derivation, optimizer, geometry, name: str) -> tupl
 
 def _state_one_sided_gradients(d: Derivation, optimizer, geometry) -> None:
     """State, per trainable parameter whose gradient is only an upper bound, the coefficients read from it: the lr of a
-    step that scales with the gradient, the weight decay derived from that lr, and epsilon."""
+    step that scales with the gradient, the weight decay derived from that lr, and epsilon; likewise, apart, those read
+    from a gradient resting on upper_only readings the solve reads as attained (`unproved_gradients`)."""
     weak, _ = d.unattained_grads          # by order (`_attained_by_order`)
-    unproved = unproved_gradients(d)[0]   # read attained by the solve: stated here
-    readers = {name: found for name in sorted(set(weak) | set(unproved))
-               if (found := gradient_coefficients(d, optimizer, geometry, name))}
-    if not readers:
-        return
-    stated = one_sided_gradient_coefficients(readers, {name: unproved[name] for name in readers if name in unproved})
-    d.stated += (stated,)
-    for name in readers:
-        d.param_stated[name] = d.param_stated.get(name, ()) + (stated,)
+    one_sided = {name: found for name in sorted(weak) if (found := gradient_coefficients(d, optimizer, geometry, name))}
+    unproved = {name: (found, refs) for name, refs in unproved_gradients(d)[0].items()
+                if (found := gradient_coefficients(d, optimizer, geometry, name))}
+    for statement, readers in ((one_sided_gradient_coefficients, one_sided), (upper_gradients_read, unproved)):
+        if readers:
+            stated = statement(readers)
+            d.stated += (stated,)
+            for name in readers:
+                d.param_stated[name] = d.param_stated.get(name, ()) + (stated,)
 
 
 def _rises(graph: Graph, d: Derivation, optimizer, geometry) -> tuple[Rise, ...]:

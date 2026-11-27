@@ -21,7 +21,7 @@ from tensor_engine.parameterization import Rule
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.provenance import scoped, zero_set
-from tensor_engine.solve import derive_for, unproved_gradients, upstream_params
+from tensor_engine.solve import derive_for, upstream_params
 from tensor_engine.torch_ops import sinkhorn
 from tensor_engine.update_norms import Balanced
 from tensor_engine.validate import module_conformance
@@ -155,8 +155,7 @@ def test_mixing_only_gradients_are_upper_bounds_and_only_gradient_readers_rest_o
     on those parameters only."""
     d = derive_for(conformance_graph(random_biases=True, eps=eps), optimizer)
     behind = behind_sinkhorns(d.graph)
-    unproved = set(unproved_gradients(d)[0])      # upper_only ATTAINS readings, read attained by the solve
-    assert behind and behind.isdisjoint(unproved) and upper_gradients(d) == behind | unproved
+    assert behind and upper_gradients(d) == behind
     assert all(d.delta[t.name] == d.forward[t.name] for t in mixing_logits(d.graph))
     shift = Mono.of(depth=-1)
     rules = parameterize(d, optimizer)
@@ -222,8 +221,7 @@ def test_fused_mhc_projection_has_no_upper_bound_gradient_under_every_frontier_o
     behind = behind_sinkhorns(d.graph)
     (fused,) = mhc_projections(d.graph)
     assert fused in upstream_params(mixing_logits(d.graph)) - behind
-    unproved = set(unproved_gradients(d)[0])      # upper_only ATTAINS readings, read attained by the solve
-    assert behind and behind.isdisjoint(unproved) and upper_gradients(d) == behind | unproved
+    assert behind and upper_gradients(d) == behind
     assert all(d.delta[t.name] == d.forward[t.name] for t in mixing_logits(d.graph))
     assert_mhc_row_steps(d, name, [fused], d.unresolved)
 
@@ -320,6 +318,5 @@ def test_one_sided_coefficients_are_exactly_the_rule_fields_that_read_an_upper_b
     readers = {name: tuple(f for f in ("lr", "weight_decay", "eps") if f in changed[name]) for name in weak}
     assert all(changed[name] == set(readers[name]) for name in weak)
     (stated,) = [s for s in d.stated if s.name == "one-sided gradient coefficients"]
-    unproved = unproved_gradients(d)[0]
-    assert stated == one_sided_gradient_coefficients(readers, {n: unproved[n] for n in readers if n in unproved})
+    assert stated == one_sided_gradient_coefficients(readers)
     assert {name for name, rule in rules.items() if stated in rule.assumes} == weak

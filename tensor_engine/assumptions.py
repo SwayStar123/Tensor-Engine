@@ -405,32 +405,41 @@ def attained_change_uncancelled(uses) -> Stated:
 
 def upper_bounds_read(family: str, readings: dict) -> Stated:
     """The upper_only readings (`positivity.ATTAINS`) the ``family`` desideratum's members rest on (`solve.build`);
-    ``readings`` maps a reading ("claim#term") to the tensors whose op makes it."""
-    listed = "; ".join(f"{ref} at {', '.join(sorted(names))}" for ref, names in sorted(readings.items()))
-    return Stated(f"{family} reads upper bounds as attained",
-                  f"The {family} desideratum reads scales built through readings the attainment table classifies "
-                  f"upper_only, with no lower theorem ({listed}; the reasons: `positivity.ATTAINS`), as attained: "
-                  "where one is below its bound, the scale the desideratum holds at Theta(1) can be smaller.")
+    ``readings`` maps a reading ("claim#term") to the tensors whose op makes it, in graph order."""
+    listed = "; ".join(f"{ref} at {', '.join(names)}" for ref, names in sorted(readings.items()))
+    statement = (f"The {family} desideratum reads scales built through readings the attainment table classifies "
+                 f"upper_only, with no lower theorem ({listed}; the reasons: `positivity.ATTAINS`), as attained: "
+                 "where one is below its bound, the scale the desideratum holds at Theta(1) can be smaller.")
+    if family == "non_lazy":
+        return Stated("non_lazy reads upper bounds as attained", statement)
+    return Stated("nondegenerate reads upper bounds as attained", statement)
+
+
+def upper_gradients_read(readers) -> Stated:
+    """Coefficients read from a gradient whose order rests on upper_only readings (`solve.unproved_gradients`);
+    ``readers`` maps a parameter, in graph order, to (those coefficients, the readings: "claim#term")."""
+    listed = "; ".join(f"{name}: {', '.join(coefficients)} ({', '.join(refs)})"
+                       for name, (coefficients, refs) in readers.items())
+    return Stated("gradients read at upper bounds",
+                  "Every backward path of these parameters' gradients' order reads a term the attainment table "
+                  f"classifies upper_only, with no lower theorem ({listed}; the reasons: `positivity.ATTAINS`). The "
+                  "solve reads them as attained: where one is below its bound, a gradient-scaled step and the decay "
+                  "derived from it are off by the shortfall and epsilon is larger than the gradient it tracks.")
 
 
 ONE_SIDED = "one-sided gradient coefficients"
 
 
-def one_sided_gradient_coefficients(readers, unproved=None) -> Stated:
+def one_sided_gradient_coefficients(readers) -> Stated:
     """Coefficients read from a gradient that is only an upper bound (`Derivation.unattained_grads`, by order:
-    `solve._attained_by_order`, or `solve.unproved_gradients`); ``readers`` maps a parameter to those coefficients,
-    ``unproved`` a parameter of the latter to its upper_only readings. The solve's desiderata read the structural
-    attainment (`solve.unattained_gradients`), the reported bounds this one."""
-    listed = "; ".join(f"{name}: {', '.join(coefficients)}"
-                       + (f" (upper_only: {', '.join(unproved[name])})" if (unproved or {}).get(name) else "")
-                       for name, coefficients in sorted(readers.items()))
+    `solve._attained_by_order`); ``readers`` maps a parameter to those coefficients. The solve's desiderata read the
+    structural attainment (`solve.unattained_gradients`), the reported bounds this one."""
+    listed = "; ".join(f"{name}: {', '.join(coefficients)}" for name, coefficients in sorted(readers.items()))
     return Stated(ONE_SIDED,
                   "No attained backward path reaches the order of these parameters' gradients (each path of that order "
-                  "rests on an unattained claim, `Claim.unattained`, a reading the attainment table classifies "
-                  "upper_only, `positivity.ATTAINS`, which the solve reads as attained, a sum over copies read "
-                  "coherent as a bound, or a weight exactly zero at init; an attained path of lower order does not "
-                  "attain it, and envelopes incomparable with it read unattained: `Derivation.unattained_grads`), so "
-                  "their gradients are "
+                  "rests on an unattained claim, `Claim.unattained`, a sum over copies read coherent as a bound, or a "
+                  "weight exactly zero at init; an attained path of lower order does not attain it, and envelopes "
+                  "incomparable with it read unattained: `Derivation.unattained_grads`), so their gradients are "
                   f"upper bounds and the coefficients read from them are one-sided ({listed}): where the gradient is "
                   "below its bound, a gradient-scaled step and the decay derived from its lr or from the gradient "
                   "(coupled L2) are off by the shortfall and epsilon is larger than the gradient it tracks. The solve "
