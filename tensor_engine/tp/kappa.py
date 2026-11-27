@@ -830,20 +830,21 @@ def _resolved(x: torch.Tensor, e: torch.Tensor, c: float, what: str) -> None:
                            f"{_rms(e):.3g} against {_rms(x):.3g} (`KAPPA_ROUNDING_ESTIMATE`)")
 
 
-_refused = False     # whether the last run refused (`_run`)
+_built = True       # whether the last run's `_stepped` returned (else its LimitModel sits in reference cycles)
 
 
 def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, batches,
          step: float | None) -> _Replica:
     """One replica (the step ``step``, or the pilot's; None for a replica whose held-out rows read nothing the step
-    moved, `_unread`, without a step given): its run is released on return (a refused one's before the next is built),
-    so no two are alive at once: a returning run frees itself (its context dropped), a refused one is held in reference
-    cycles (its context's bound methods) and collected here (only then: a full collection's cost grows with the heap)."""
-    global _refused
-    if _refused:
+    moved, `_unread`, without a step given). No two runs are alive at once: a built run is freed by refcount (its
+    context dropped below), one refused inside `_stepped` is collected before the next is built (only then: a full
+    collection's cost grows with the heap)."""
+    global _built
+    if not _built:
         gc.collect()
-    _refused = True
+    _built = False
     line = _stepped(model, group, rules, optimizer, betas, virtual, seed, data, *batches)
+    _built = True
     try:
         if line.unread:     # exact zeros, no step read: a later replica pilots
             return _Replica([0.0] * 4, [0.0] * 4, tuple(dict.fromkeys(s for _, s in line.limit.stated)), step, 0.0,
@@ -857,7 +858,6 @@ def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: i
     replica.row = [x + perp * replica.radial[i // 2] if i % 2 else x for i, x in enumerate(replica.row)]
     replica.rounding = [x + abs(perp) * replica.radial_rounding[i // 2] if i % 2 else x
                         for i, x in enumerate(replica.rounding)]
-    _refused = False
     return replica
 
 

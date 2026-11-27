@@ -2210,6 +2210,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Architecture fuzzer (2026-11-25).** `experiments/archfuzz`: a typed-grammar synthesizer, a three-look referee
   calibrated on sampled zoo architectures, coverage by stage, shrinking, 16 rewrites established as one function before
   their rules are compared; the recorder gives pass-through nodes their own gradient (findings 2026-11-25).
-- **κ runs collect only after a refusal (2026-11-27).** `tp.kappa._run` ran a full `gc.collect()` before every replica
-  (1536 per Jacobian-rescale test, ~2.5 s each in a worker that collected the suite): the tests' 850–3800 s, varying
-  with the worker's heap. A returning run is freed by refcount (tested), so only a refused one is collected now.
+- **κ runs collect only after a refusal (2026-11-27).** `tp.kappa._run` ran a full `gc.collect()` before every
+  replica, whose cost grows with the worker's heap: it set the Jacobian-rescale tests' 850–3800 s. Built runs are
+  freed by refcount; only a run refused inside `_stepped` is collected now.
