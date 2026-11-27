@@ -8,13 +8,22 @@ import torch
 from torch._C._functorch import is_functorch_wrapped_tensor
 from torch.utils._pytree import tree_map
 
+from ..errors import LimitRefusal
+
+HELD = "a map of a row-held init's entries beyond its gathers and permutations reads rows it does not hold"
+
 
 class Slices:
     """The slices of one tensor along its fixed dims ``dims`` (`program.LimitModel._slices`): ``value`` and each entry's
-    slice (``index``, row-major over ``dims``, broadcasting to ``value``). Its parts are `SliceView`s sharing it."""
+    slice (``index``, row-major over ``dims``, broadcasting to ``value``). Its parts are `SliceView`s sharing it.
+    ``held``: (peaks, live) of every slice where ``value`` holds only some (a row-held parameter's,
+    `LimitModel.rows`): what would read the others' entries (`HELD`) refuses."""
 
-    def __init__(self, value: torch.Tensor, index: torch.Tensor, count: int, dims: tuple):
+    def __init__(self, value: torch.Tensor, index: torch.Tensor, count: int, dims: tuple, held: tuple | None = None):
         self.value, self.index, self.count, self.dims = value, index, count, dims
+        self.held = held is not None
+        if held is not None:
+            self.peaks, self.live = held
         self.derived: dict = {}     # its pointwise maps and permutations: one weight each, bounded by the program's maps
         self.gathered: tuple | None = None      # (indices, its gather): the last gather only (a batch's, `_gathered`)
 
@@ -50,6 +59,8 @@ class Slices:
 
     def index_on(self, axes: tuple, shape: tuple) -> torch.Tensor | None:
         """Each entry's slice in a tensor of ``axes`` holding each of the slices' dims once at full size; else None."""
+        if self.held:
+            raise LimitRefusal(HELD)
         if any(axes.count(d) != 1 for d in self.dims):
             return None
         index = _coordinates(tuple(axes.index(d) for d in self.dims), tuple(shape))
@@ -115,6 +126,8 @@ class SliceView(torch.Tensor):
             out = _pointwise(func, args, kwargs or {})
             if out is not None:
                 return out
+        if any(isinstance(x, SliceView) and x.slices.held for x in (*args, *(kwargs or {}).values())):
+            raise LimitRefusal(HELD)
         return func(*tree_map(dense, args), **tree_map(dense, kwargs or {}))
 
 
@@ -129,7 +142,7 @@ def _permuted(func, view: SliceView, dims: tuple) -> SliceView:
     if key not in slices.derived:
         index = slices.index if slices.index.ndim == 0 else func(slices.index, *dims)
         permuted = Slices(func(slices.value, *dims), index, slices.count, slices.dims)
-        permuted.__dict__.update({k: v for k, v in slices.__dict__.items() if k in ("peaks", "live", "totals")})
+        permuted.__dict__.update({k: v for k, v in slices.__dict__.items() if k in ("peaks", "live", "totals", "held")})
         slices.derived[key] = (permuted, [slices])
     return SliceView(slices.derived[key][0], view.ids)
 
@@ -170,6 +183,8 @@ def _pointwise(func, args, kwargs) -> SliceView | None:
     def call(of):
         values = [of(x) if isinstance(x, SliceView) else x for x in leaves]
         return func(*values[:len(args)], **dict(zip(kwargs, values[len(args):])))
+    if first.held:
+        raise LimitRefusal(HELD)
     if key not in first.derived:
         at_zero = call(lambda x: torch.zeros((), dtype=x.dtype))
         first.derived[key] = None if not isinstance(at_zero, torch.Tensor) or bool(at_zero.any()) else (

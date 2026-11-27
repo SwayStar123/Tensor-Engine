@@ -4,7 +4,7 @@ import json
 import subprocess
 
 from experiments import verdicts
-from experiments.release import advance, analyze, collect, sweep
+from experiments.release import advance, analyze, collect, gates, sweep
 from experiments.release.arms import TUNED_ROLES
 from tests.release_fixtures import planted_optimum, planted_result, write_run
 
@@ -18,7 +18,8 @@ def _finish(root, config):
         result.update(finished=False, diverged=17, val_loss=None, test_loss=None)
     events = []
     if config["stage"] == "parity":
-        events.append({"kind": "eval", "step": 100, "split": "test", "loss": result["test_loss"], "tokens": PARITY_TOKENS})
+        events.append({"kind": "eval", "step": 100, "split": "test", "loss": result["test_loss"], "tokens": PARITY_TOKENS,
+                       "data": "test split"})
     write_run(root, config, events, **result)
 
 
@@ -52,7 +53,7 @@ def _w_looks(root, variant, blocks):
     """Gate 2.1's later looks the ladder ran in ``variant``: each look an arm's walk reached runs its new seeds on that
     arm's blocks (``blocks``: lrs per seed over the widths)."""
     rows = [row for row in sweep._results(root / "runs") if sweep.in_variant(variant, row)]
-    reached = [(arm, analyze.drift_walk(rows, arch, arm).look) for arch in ("llama", "deepseek") for arm in blocks]
+    reached = [("engine", analyze.regret_walk(rows, arch).look) for arch in ("llama", "deepseek")]    # SP: look 0 only
     added = {f"w-{look}": (verdicts.DRIFT_LOOKS[look] - verdicts.DRIFT_LOOKS[look - 1])
              * sum(blocks[arm] for arm, last in reached if last >= look)
              for look in range(1, len(verdicts.DRIFT_LOOKS))}
@@ -66,7 +67,7 @@ def _gates(summary):
 def test_small_then_medium_ladder_in_one_root_gates_each_variant(tmp_path, monkeypatch):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))    # no calibration: the estimated micro-batches
     monkeypatch.setattr(analyze, "plot_landscapes", lambda _rows, _output: None)    # gating does not read the plots
-    (tmp_path / "gpt2_reference.json").write_text(json.dumps({"test_loss": 5.0, "tokens": PARITY_TOKENS}))
+    (tmp_path / "gpt2_reference.json").write_text(json.dumps({"test_loss": 5.0, "tokens": PARITY_TOKENS, "data": "test split"}))
     planned, stops = {}, []
     small = _climb(tmp_path, "small", planned, stops)
     medium = _climb(tmp_path, "medium", planned, stops)
@@ -80,10 +81,11 @@ def test_small_then_medium_ladder_in_one_root_gates_each_variant(tmp_path, monke
     assert all(count > 2 for count in counts.values())
     ds = counts["deepseek"]
     target = {
-        "target": sum(sweep.TARGET_SP_POINTS + 2 * count + len(sweep.TARGET_TRANSFER_ARMS) for count in counts.values()),
-        "target-seeds": sum(counts.values()),    # seeds 2..n + 1 at tuned SP's best point
+        "target": sum(2 * sweep.TARGET_GRID_POINTS + 2 * count + len(sweep.TARGET_TRANSFER_ARMS) for count in counts.values()),
+        "target-seeds": sum(counts.values()),    # the confirmation seeds at tuned SP's best point; the retuned Engine's is P's lr
     }
-    assert sum(target.values()) == sum(sweep.target_runs(count) for count in counts.values())    # the GPU-hours formula counts them
+    # the GPU-hours formula counts them, and the retuned Engine's seeds as if its best moved
+    assert sum(target.values()) + sum(counts.values()) == sum(sweep.target_runs(count, "small") for count in counts.values())
     # curves: W 2 archs x 3 arms x 4 widths, L 2 x 3 x 4 depths, D 2 x 2 arms x 3 durations, P 2 x 3; each gets
     # seeds 2 and 3 at three points, except W's Engine and SP: gate 2.1's compared seeds on seed 1's finite block, per
     # architecture 6 lrs at each Engine width (-9.5..-7; -6.5 diverges) and 6 / 5 / 4 / 5 for SP (the divergence 1.5
@@ -121,9 +123,17 @@ def test_small_then_medium_ladder_in_one_root_gates_each_variant(tmp_path, monke
 
     summaries = {stage: (collect.collect(stage, tmp_path) / "summary.md").read_text() for stage in ("2", "3")}
     for stage, summary in summaries.items():
-        gates = _gates(summary)
-        assert sorted(gates) == ["2.1", "2.2", "2.3", "2.4", "2.5"]
-        assert "MISSING" not in gates.values(), (stage, gates)
+        statuses = _gates(summary)
+        assert sorted(statuses) == ["2.1", "2.2", "2.3", "2.4", "2.5"]
+        assert statuses.pop("2.1") == "MISSING" and "MISSING" not in statuses.values(), (stage, statuses)    # step pending
+        variant = {"2": "small", "3": "medium"}[stage]
+        regret = [item.status for item in gates.verdicts_of(variant, [row for row in rows if sweep.in_variant(variant, row)],
+                                                              tmp_path)["2.1"].components if item.name.endswith("regret")]
+        assert regret and "MISSING" not in regret
         assert "## Failed runs" not in summary
-    assert f"tok{tokens['small']}" in summaries["2"] and f"tok{tokens['medium']}" not in summaries["2"]    # diverged runs
-    assert f"tok{tokens['medium']}" in summaries["3"] and f"tok{tokens['small']}" not in summaries["3"]
+    diverged = {variant: {row["name"] for row in rows if row.get("diverged") is not None
+                          and sweep.in_variant(variant, row) and not sweep.in_variant(other, row)}
+                for variant, other in (("small", "medium"), ("medium", "small"))}
+    for stage, own, other in (("2", "small", "medium"), ("3", "medium", "small")):    # each lists its own diverged runs
+        assert diverged[own] and all(f"`{name}`" in summaries[stage] for name in diverged[own])
+        assert not any(name in summaries[stage] for name in diverged[other])

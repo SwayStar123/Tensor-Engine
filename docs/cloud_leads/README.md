@@ -237,7 +237,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   added test file in full (slow tests included, `--replicas reduced`), at the final head; paste the real summary lines,
   with the header's `frontier replicas:` line, into the PR. The full suite (`python -m pytest -n auto --dist loadfile`,
   default `--replicas full`) runs once per integration train, at its final head; a task whose file says to run it, or
-  that changes a frontier replica, does too.
+  that changes a frontier replica, does too. `--select-from-map MAP` (README) is advisory: a train may run it to
+  compare, never in place of the full suite.
   Install the pinned corpus packages first (`pip install -r tests/requirements-corpus.txt`): other versions fail
   `tests/test_community_model_corpus.py` by design.
 - **Git.**
