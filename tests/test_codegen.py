@@ -634,6 +634,22 @@ def test_a_map_with_a_zero_derivative_at_a_traced_entry_is_refused():
     assert "regular map in training" in [s.name for s in build([1.0, 2.0, 8.0]).graph.stated]
 
 
+class SmallExpGain(MappedGain):
+    def forward(self, x):
+        return self.head(torch.relu(self.fc(x)) * (1e-4 * torch.exp(self.g)))
+
+
+def test_a_small_scale_map_is_regular_relative_to_its_value():
+    """f = 1e-4 exp(w): f' = f, bounded away from zero relative to |f| (an absolute floor would refuse it)."""
+    def make(width):
+        model = SmallExpGain(width)
+        with torch.no_grad():
+            model.g.copy_(torch.tensor([1.0, 2.0, 8.0]).repeat(width)[:width])
+        return model
+    traced = trace(make, lambda m: (torch.ones(2, 8),), (16, 32), {"x": "BF"})
+    assert traced.graph.fixed_inits == {"g"}
+
+
 class _DeadMarker(nn.Module):
     def __init__(self, width):
         super().__init__()

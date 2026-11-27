@@ -314,12 +314,13 @@ CONSTANT_PARAMETER_MAP = Stated(
     "f' are finite and nonzero there; consequently its forward, chain-rule and step exponents are unchanged")
 BOUNDED_PARAMETER_MAP = Stated(
     "regular map of a bounded parameter",
-    "a value-changing elementwise map f of one parameter whose initial entries are not all equal (e.g. A_log = "
-    "log U(1, 16)) is represented by that parameter as for a constant one (`Graph.fixed_inits`: init scale O(1), steps "
+    "a value-changing elementwise map f of one parameter whose initial entries are not all equal (e.g. A_log = log "
+    "U(1, 16)) is represented by that parameter as for a constant one (`Graph.fixed_inits`: init scale O(1), steps "
     "O(1), gauge multiplier one): its initial entries are taken to follow one O(1) law at every size (the init plan "
-    "keeps or redraws them at the base build's scale), and f and f' (exact, by autograd) are finite and nonzero at each "
-    "traced entry, f' bounded away from zero (checked; in training: `REGULAR_MAP_IN_TRAINING`); so f(w) and f'(w) are O(1) per entry and its forward, chain-rule and step exponents are unchanged. "
-    "Per-entry constants read the map at one representative entry (an approximation)")
+    "keeps or redraws them at the base build's scale), and f and f' (exact, by autograd) are finite and nonzero at "
+    "each traced entry, f' bounded away from zero (checked; in training: `REGULAR_MAP_IN_TRAINING`); so f(w) and f'(w)"
+    " are O(1) per entry and its forward, chain-rule and step exponents are unchanged. Per-entry constants read the "
+    "map at one representative entry (an approximation)")
 REGULAR_MAP_IN_TRAINING = Stated(
     "regular map in training",
     "a value map of a parameter with spread initial entries keeps f and f' finite and bounded away from zero, uniformly "
@@ -3563,11 +3564,11 @@ def _parameter_operation(node, record, source_node, source, output, modules, par
                             f"on parameter {parameter!r} is a non-uniform elementwise map (dense perturbation)")
     # f and the exact f' (autograd) at every traced entry: a forward difference reads a zero of f' as nonzero
     entries = probe.clone().requires_grad_(True)
-    at_init = evaluate(entries)
+    at_init = evaluate(entries.clone())                                 # a non-leaf: in-place maps replay too
     entry_slopes = (torch.autograd.grad(at_init.sum(), entries)[0] if at_init.requires_grad
                     else torch.zeros_like(entries))                     # no autograd path: no derivative
     at_init = at_init.detach()
-    floor = math.sqrt(finfo.eps) * at_init.abs().clamp_min(1)           # f' bounded away from 0 relative to f
+    floor = math.sqrt(finfo.eps) * at_init.abs()                        # f' bounded away from 0 relative to f
     if not (torch.isfinite(at_init).all() and torch.all(at_init != 0)
             and torch.isfinite(entry_slopes).all() and torch.all(entry_slopes.abs() > floor)):
         raise FrontendError(f"{node.name}: value-changing map {target_name} "
@@ -7206,6 +7207,8 @@ class _Builder:
                 raise FrontendError(f"{n.name}: integer arithmetic of token ids with a fixed table varying along "
                                     "the batch or positions; only a fixed integer combines with every id")
         injective, bound = self.id_map(n, ids[0]) if len(ids) == 1 else (False, None)
+        if len(ids) == 2 and ids[0] is ids[1] and op_key(n) in {"xor", "bitwise_xor", *SUBTRACTIONS}:
+            bound = 1                                           # x - x, x ^ x: zero
         if injective and values[0].window is None:
             return values[0]        # an injective relabelling of each position's own id: an exact alias, token ids
         # a function of the operands takes at most as many values as one operand when it is the only one
@@ -7215,9 +7218,10 @@ class _Builder:
 
     def id_map(self, n, ids_node) -> tuple[bool, int | None]:
         """(injective, a bound on the distinct values) of integer arithmetic of one ids operand ``ids_node`` with fixed
-        integers, from the op and its constants: a shift by a constant, xor or negation is injective; a multiple is
-        unless by 0 (one value); a remainder by m takes at most |m| values, a mask c at most 2^popcount(c); any other
-        op (floor division, shifts, or) is read as neither."""
+        integers, from the op and its constants: a shift by a constant, xor or negation is injective (distinct ids stay
+        distinct, so the lookup keeps the token law's use counts); a multiple is unless by 0 (one value); a floor
+        remainder by m takes at most |m| values (fmod 2|m| - 1), a mask c at most 2^popcount(c); any other op (floor
+        division, shifts, or) is read as neither."""
         constants = []
         for arg in (*n.args, *n.kwargs.values()):
             if isinstance(arg, fx.Node) and arg is not ids_node:
@@ -7226,6 +7230,9 @@ class _Builder:
             elif isinstance(arg, numbers.Integral) and not isinstance(arg, bool):
                 constants.append(int(arg))
         key = op_key(n)
+        if n.kwargs.get("alpha", 1) == 0:                       # add / sub(a, b, alpha=0) is a; rsub(a, b, alpha=0) b
+            kept = n.args[1] if key == "rsub" else n.args[0]
+            return (True, None) if kept is ids_node else (False, 1)
         if key in {"neg", "xor", "bitwise_xor", "add", "iadd", *SUBTRACTIONS}:
             return True, None
         if len(constants) != 1 or constants[0] is None:
@@ -7234,7 +7241,7 @@ class _Builder:
         if key in ("mul", "imul"):
             return (True, None) if c else (False, 1)
         if key in ("mod", "remainder", "fmod") and n.args[0] is ids_node and c:
-            return False, abs(c)
+            return False, abs(c) if key != "fmod" else 2 * abs(c) - 1      # fmod keeps the dividend's sign
         if key in ("and_", "bitwise_and") and c >= 0:
             return False, 2 ** bin(c).count("1")
         return False, None

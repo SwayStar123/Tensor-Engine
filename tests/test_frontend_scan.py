@@ -247,17 +247,19 @@ def test_every_lookup_form_reads_window_ids(lookup):
 
 
 @pytest.mark.parametrize(("ids", "computed"), [
-    (lambda t: 10 - t, False), (lambda t: -(t - 10), False),           # injective: exact aliases of the tokens
+    (lambda t: 10 - t, False), (lambda t: -(t - 10), False),           # injective: distinct ids stay distinct
+    (lambda t: torch.sub(t, 5, alpha=0), False), (lambda t: torch.fmod(t, 4), True),
     (lambda t: (t * 3 + 1) % 11, True), (lambda t: t & 6, True),           # many-to-one: a stated law
     (lambda t: F.pad(t, (1, 0))[:, :-1].clamp(0, 8), True),                # a clamp keeps the shift's window
-], ids=["reversed", "negated", "remainder", "mask", "clamped_shift"])
+], ids=["reversed", "negated", "alpha_zero", "fmod", "remainder", "mask", "clamped_shift"])
 def test_only_an_injective_relabelling_of_each_positions_own_id_is_the_token_law(ids, computed):
     traced = trace(lambda width: _Ids(width, ids), TOKENS, (8, 16), {"tokens": "BT"})
     assert (WINDOW_IDS in traced.graph.stated) == computed
 
 
-@pytest.mark.parametrize("ids", [lambda t: t * 0, lambda t: (t & 4) * 0 + 3, lambda t: t % 1],
-                         ids=["times_zero", "constant", "remainder_one"])
+@pytest.mark.parametrize("ids", [lambda t: t * 0, lambda t: (t & 4) * 0 + 3, lambda t: t % 1, lambda t: t - t,
+                                 lambda t: torch.rsub(t, 3, alpha=0)],
+                         ids=["times_zero", "constant", "remainder_one", "difference_with_itself", "rsub_alpha_zero"])
 def test_ids_of_one_value_are_a_fixed_index_not_a_token_lookup(ids):
     """Every lookup reads one row: the derived support is 1, not the uniform token law."""
     with pytest.raises(FrontendError, match="ids computed from token ids take one value: a lookup at a fixed index"):
