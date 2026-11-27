@@ -480,16 +480,22 @@ PARTIAL_RUN_OPTIONS = (("-m", "markexpr"), ("-k", "keyword"), ("-x/--maxfail", "
                        ("--lf", "lf"), ("--ff", "failedfirst"), ("--nf", "newfirst"), ("--sw", "stepwise"),
                        ("--sw-skip", "stepwise_skip"), ("--deselect", "deselect"),
                        ("--changed-since", "changed_since"), ("--select-from-map", "select_from_map"))
+TIME_CLASSES = frozenset({"release", "lean", "slow", "fast"})     # `time_class`
+# a marker expression selecting exactly whole time classes: a run under it measures, and is weighed by, those classes
+CLASS_SELECTIONS = {"not slow and not lean": frozenset({"fast"})}
 
 
 class FileTimes:
-    """Update durations and peak RSS (GiB) after a complete run with exactly the expected call failures (a `--shard`
-    run: those in its files, so every machine takes the same list). A worker's peak conservatively includes memory
-    retained from its earlier files; a file split across machines (`split_units`) never lowers its recorded peak."""
+    """Update durations and peak RSS (GiB) after a complete run (a `--shard` run: its files), or a run of whole time
+    classes (``classes``, `CLASS_SELECTIONS`). A file with a failure beyond the expected call failures, or a collected
+    test without a report (a crashed worker), keeps its old rows: a failure can stop a test early. A worker's peak
+    conservatively includes memory retained from its earlier files; a file split across machines (`split_units`), or
+    measured in part of its classes, never lowers its recorded peak."""
 
-    def __init__(self, expected, sharded=False):
+    def __init__(self, expected, sharded=False, classes=None):
         self.expected = set(expected)
         self.sharded = sharded
+        self.classes = classes
         self.failed = set()     # (node id, phase)
         self.collected = set()
         self.reported = set()
@@ -532,8 +538,6 @@ class FileTimes:
         machines."""
         if exitstatus in (pytest.ExitCode.INTERRUPTED, pytest.ExitCode.USAGE_ERROR, pytest.ExitCode.INTERNAL_ERROR):
             return f"exit status {exitstatus!s}"
-        unexpected = sorted(nodeid if when == "call" else f"{nodeid} ({when})" for nodeid, when in self.failed
-                            if not (when == "call" and nodeid in self.expected))
         suite, here = set(suite_files()), {file_of(nodeid) for nodeid in self.collected}
         # another machine's expected ids: in a suite file this run collected nothing of (a file it skipped wholesale
         # looks the same), or a test of a split file that this run did not collect
@@ -545,17 +549,19 @@ class FileTimes:
                                                            and nodeid.split("::", 1)[1] in split.get(file, ())))
         others = {nodeid for nodeid in self.expected if self.sharded and elsewhere(nodeid)}
         passed = sorted(self.expected - others - {nodeid for nodeid, when in self.failed if when == "call"})
-        unreported, uncollected = sorted(self.collected - self.reported), sorted(self.reported - self.collected)
+        uncollected = sorted(self.reported - self.collected)
         parts = []
-        if unexpected:
-            parts.append(f"unexpected failures {unexpected}")
         if passed:
             parts.append(f"expected failures that did not fail {passed}")
-        if unreported:
-            parts.append(f"no report for collected tests {unreported}")
         if uncollected:
             parts.append(f"reports for tests that were not collected {uncollected}")
         return "; ".join(parts)
+
+    def unsettled(self) -> set[str]:
+        """The files whose measurement may stop short: a failure beyond the expected call failures, or a collected
+        test without a report."""
+        failed = {nodeid for nodeid, when in self.failed if not (when == "call" and nodeid in self.expected)}
+        return {file_of(nodeid) for nodeid in failed | (self.collected - self.reported)}
 
     def pytest_sessionfinish(self, session, exitstatus):
         writer = session.config.get_terminal_writer()
@@ -571,15 +577,21 @@ class FileTimes:
         table = json.loads(FILE_TIMES.read_text())
         # the files this shard's assignment split, with all their tests: other machines ran some of them
         split = plan["split"] if self.sharded else {}
-        times = merged_times(table, self.seconds, self.ran, split)
-        ran_files = {file_of(nodeid) for nodeid in self.ran}
+        unsettled = self.unsettled()
+        settled = {file: classes for file, classes in self.seconds.items() if file not in unsettled}
+        times = merged_times(table, settled, self.ran, split, self.classes)
+        ran_files = {file_of(nodeid) for nodeid in self.ran} - unsettled
+        # a file measured in part (split, or with classes outside the run's) never lowers its peak
+        partial = {file for file in ran_files if file in split
+                   or (self.classes is not None and not set(table.get(file, {})) <= self.classes)}
         peaks = json.loads(FILE_MEMORY.read_text())
-        peaks.update({file: max(round(peak, 1), peaks.get(file, 0.0) if file in split else 0.0)
+        peaks.update({file: max(round(peak, 1), peaks.get(file, 0.0) if file in partial else 0.0)
                       for file, peak in self.peaks.items() if file in ran_files})
         peaks = {file: peaks[file] for file in suite_files() if file in peaks}
         FILE_TIMES.write_text(json.dumps(times, indent=1) + "\n")
         FILE_MEMORY.write_text(json.dumps(peaks, indent=1, sort_keys=True) + "\n")
-        writer.line(WRITTEN + (f", expected failures: {sorted(self.expected)}" if self.expected else ""), yellow=True)
+        writer.line(WRITTEN + (f", expected failures: {sorted(self.expected)}" if self.expected else "")
+                    + (f", kept the old rows of {sorted(unsettled)}" if unsettled else ""), yellow=True)
 
     def pytest_terminal_summary(self, terminalreporter):
         if self.rss_reset_failed:
@@ -604,11 +616,12 @@ def class_seconds(value):
     return math.fsum(value.values()) if isinstance(value, dict) else value
 
 
-def merged_times(table, seconds, ran, split=None):
+def merged_times(table, seconds, ran, split=None, selected=None):
     """``table`` with each file of ``seconds`` (file -> class -> test -> s; ``ran``: node ids whose call ran) rebuilt
-    per class: measured if a test of it ran, else the old value if collected, else dropped. A file above
-    `SPLIT_SECONDS`, or in ``split`` (file -> all its tests, split across `--shard` machines), is recorded per test,
-    keeping other machines' rows for its tests."""
+    per class: measured if a test of it ran, else the old value if collected, else dropped; a class outside the run's
+    ``selected`` classes (`CLASS_SELECTIONS`; None: all) keeps its old value. A file above `SPLIT_SECONDS`, or in
+    ``split`` (file -> all its tests, split across `--shard` machines), is recorded per test, keeping other machines'
+    rows for its tests."""
     split = split or {}
     merged = {file: dict(classes) for file, classes in table.items()}
     for file, classes in seconds.items():
@@ -627,8 +640,11 @@ def merged_times(table, seconds, ran, split=None):
             else:
                 continue
             rows[kind] = dict(sorted({**kept, **{name: measured(value) for name, value in ran_here.items()}}.items()))
-        per_test = file in split or math.fsum(numbers.values()) > SPLIT_SECONDS
-        merged[file] = {kind: rows[kind] if per_test and rows[kind] else number for kind, number in numbers.items()}
+        others = {kind: value for kind, value in old.items() if selected is not None and kind not in selected}
+        total = math.fsum([*numbers.values(), *map(class_seconds, others.values())])
+        per_test = file in split or total > SPLIT_SECONDS
+        merged[file] = dict(sorted({**others, **{kind: rows[kind] if per_test and rows[kind] else number
+                                                 for kind, number in numbers.items()}}.items()))
     return dict(sorted(merged.items()))
 
 
@@ -693,7 +709,9 @@ def pytest_configure(config):
     if config.getoption("expect_failure") and not config.getoption("write_file_times"):
         raise pytest.UsageError("--expect-failure needs --write-file-times")
     if config.getoption("write_file_times"):
-        partial = [flag for flag, dest in PARTIAL_RUN_OPTIONS if getattr(config.option, dest, None)]
+        classes = CLASS_SELECTIONS.get(config.option.markexpr)
+        partial = [flag for flag, dest in PARTIAL_RUN_OPTIONS if getattr(config.option, dest, None)
+                   and not (dest == "markexpr" and classes)]
         partial += [arg for arg in config.args if "::" in arg]      # a node id runs part of its file
         if config.getoption("replicas") != "full":      # the full-replica tests would record near-zero times
             partial.append("--replicas " + config.getoption("replicas"))
@@ -701,7 +719,7 @@ def pytest_configure(config):
             raise pytest.UsageError(f"--write-file-times needs a complete run, not {', '.join(partial)}")
         if not hasattr(config, "workerinput"):      # under xdist only the controller sees every report and writes
             config.pluginmanager.register(FileTimes(config.getoption("expect_failure"),
-                                                    config.getoption("shard") is not None))
+                                                    config.getoption("shard") is not None, classes))
     ref, map_path = config.getoption("changed_since"), config.getoption("select_from_map")
     if ref is not None and map_path is not None:
         raise pytest.UsageError("--changed-since and --select-from-map are two selections: give one")
@@ -836,12 +854,22 @@ def file_weights(times, files, classes=None):
     return {file: known.get(file, default) for file in files}
 
 
-def shard_weights(times, files, release):
-    """`file_weights` for `--shard`: without ``release``, its tier's seconds left out and a file of only those
-    weighing nothing (its tests are deselected)."""
-    if release:
-        return file_weights(times, files)
-    rest = {file: {kind: seconds for kind, seconds in row.items() if kind != "release"} for file, row in times.items()}
+def run_classes(config):
+    """The time classes a run executes: a class selection's (`CLASS_SELECTIONS`), else all; release only under
+    ``--release``."""
+    classes = CLASS_SELECTIONS.get(config.option.markexpr, TIME_CLASSES)
+    return classes if config.getoption("release") else classes - {"release"}
+
+
+def class_rows(times, classes):
+    """``times`` with only the rows of ``classes``."""
+    return {file: {kind: value for kind, value in row.items() if kind in classes} for file, row in times.items()}
+
+
+def shard_weights(times, files, classes):
+    """`file_weights` for `--shard` over the run's ``classes`` (`run_classes`): a file with rows of none of them
+    weighs nothing (its tests are deselected)."""
+    rest = class_rows(times, classes)
     weights = file_weights(rest, files)
     return {file: 0.0 if times.get(file) and not rest[file] else weight for file, weight in weights.items()}
 
@@ -933,15 +961,14 @@ def shard_units(weights, unit_of):
     return {unit: math.fsum(unit_weights) for unit, unit_weights in members.items()}
 
 
-def shard_plan(items, times, count, release):
+def shard_plan(items, times, count, classes):
     """(node id -> its `--shard` unit, unit -> 0-based shard, file -> tests of each split file) for the collection
-    ``items``: every test file on disk weighed by ``times`` (`shard_weights`: without ``release``, no release rows), the
-    long ones split (`split_units`), the units reading a shared build joined (`reader_units`) unless every machine
-    builds its own identical copy (`prebuild.PER_MACHINE`)."""
-    weights = shard_weights(times, suite_files(), release)
-    rows = times if release else {file: {kind: value for kind, value in row.items() if kind != "release"}
-                                  for file, row in times.items()}
-    split, split_seconds = split_units(rows, weights, [item.nodeid for item in items], shares_of(items))
+    ``items``: every test file on disk weighed by the rows of the run's ``classes`` (`shard_weights`), the long ones
+    split (`split_units`), the units reading a shared build joined (`reader_units`) unless every machine builds its own
+    identical copy (`prebuild.PER_MACHINE`)."""
+    weights = shard_weights(times, suite_files(), classes)
+    split, split_seconds = split_units(class_rows(times, classes), weights, [item.nodeid for item in items],
+                                       shares_of(items))
     joined = reader_units({build: ids for build, ids in prebuild.readers(items).items()
                            if build not in prebuild.PER_MACHINE}, split)
     unit_of = {}
@@ -984,8 +1011,7 @@ def select_shard(config, items):
     outside = sorted({file_of(item.nodeid) for item in items} - set(suite_files()))
     if outside:
         raise pytest.UsageError(f"--shard only splits tests/test_*.py files, got {outside}")
-    unit_of, shard_of, split = shard_plan(items, json.loads(FILE_TIMES.read_text()), count,
-                                          config.getoption("release"))
+    unit_of, shard_of, split = shard_plan(items, json.loads(FILE_TIMES.read_text()), count, run_classes(config))
     config.stash[SHARD_PLAN] = {"split": split}
     kept, dropped = [], []
     for item in items:

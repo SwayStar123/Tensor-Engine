@@ -15,9 +15,11 @@ import pytest
 
 import tests.prebuild
 from tests import disk_cache
-from tests.conftest import FILE_TIMES, ROOT, SPLIT_SECONDS, shard_plan, shard_weights, suite_files
+from tests.conftest import (FILE_TIMES, ROOT, SPLIT_SECONDS, TIME_CLASSES, shard_plan, shard_weights,
+                            suite_files)
 from tests.prebuild import readers
 
+TRAIN = TIME_CLASSES - {"release"}     # a train's run: every class but the release tier
 BUILDER = """import os, subprocess, sys, time
 from pathlib import Path
 from tests import disk_cache
@@ -168,11 +170,11 @@ def test_a_shard_without_the_shared_build_unit_starts_no_build(tmp_path, monkeyp
                         str(tmp_path / "collect"), *map(str, ROOT.glob("tests/test_rulecheck_differential*.py"))],
                        plugins=[found]) == pytest.ExitCode.OK
     times, count = json.loads(FILE_TIMES.read_text()), 3
-    unit_of, shard_of, _ = shard_plan(found.items, times, count, release=False)
+    unit_of, shard_of, _ = shard_plan(found.items, times, count, TRAIN)
     reading = readers(found.items)["rulecheck_corpus"]
     (unit,) = {unit_of[nodeid] for nodeid in reading}
     collected = {item.nodeid.split("::")[0] for item in found.items}    # the same collection, so the same plan
-    weights = shard_weights(times, suite_files(), release=False)
+    weights = shard_weights(times, suite_files(), TRAIN)
     other = next(file for file in sorted(weights) if file not in collected and 0 < weights[file] <= SPLIT_SECONDS
                  and shard_of[file] != shard_of[unit])
     files = [*(str(ROOT / file) for file in sorted(collected)), str(ROOT / other), "--rootdir", str(ROOT)]
@@ -196,7 +198,7 @@ def test_a_release_shard_splits_a_per_machine_builds_readers_and_a_train_shard_d
         collected[release] = found.items
     replica = readers(collected[True])["replica_conformance"]
     assert len(replica) > 8 and not {item.nodeid for item in collected[False]} & set(replica)
-    unit_of, shard_of, _ = shard_plan(collected[True], json.loads(FILE_TIMES.read_text()), 8, release=True)
+    unit_of, shard_of, _ = shard_plan(collected[True], json.loads(FILE_TIMES.read_text()), 8, TIME_CLASSES)
     assert len({shard_of[unit_of[nodeid]] for nodeid in replica}) > 1
     assert len({unit_of[nodeid] for nodeid in readers(collected[True])["rulecheck_corpus"]}) == 1
 

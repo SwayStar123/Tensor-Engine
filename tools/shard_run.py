@@ -18,9 +18,10 @@ checkout root as path prefixes; one without a crash line matches nothing. The in
 `addopts`; `PYTEST_ADDOPTS` / `PYTEST_PLUGINS` are refused, since they would select tests for the inventory and the
 shards alike.
 The full tier excuses EXPECTED only for its call-phase golden mismatch (GOLDEN_MISMATCH). Runs use the documented
-`-n 4` and refuse a machine of fewer cores. The fast tier runs without `--write-file-times` (conftest refuses it with
-`-m`), so it records no table rows. The full tier's collecting checkout must collect the same set as the shards (Lean
-installed: `TE_REQUIRE_LEAN=1` makes a missing `lake` abort the collection).
+`-n 4` and refuse a machine of fewer cores. Both tiers record table rows (`--write-file-times`; the fast tier measures
+its whole time class, `conftest.CLASS_SELECTIONS`), so every train refreshes the weights of what it ran. The full
+tier's collecting checkout must collect the same set as the shards (Lean installed: `TE_REQUIRE_LEAN=1` makes a
+missing `lake` abort the collection).
 """
 import argparse
 import json
@@ -270,8 +271,9 @@ def format_report(result, key):
 
 
 def run_argv(tier, shard, tmp):
-    """A shard's pytest argv: the full tier records the tables (conftest refuses that with `-m`), the fast tier not."""
-    tier_args = [*markers(tier)] if tier == "fast" else ["--write-file-times", "--expect-failure", EXPECTED]
+    """A shard's pytest argv, recording its rows of the tables."""
+    tier_args = [*markers(tier), "--write-file-times"] if tier == "fast" else ["--write-file-times", "--expect-failure",
+                                                                               EXPECTED]
     return [sys.executable, "-m", "pytest", "--shard", shard, "-n", str(WORKERS), "--dist", "loadfile",
             f"--basetemp={tmp / 'base'}", f"--junitxml={tmp / 'junit.xml'}", *tier_args]
 
@@ -418,16 +420,15 @@ def load_base(store, sha, invocation, tier):
     return failure_map(results), {nodeid for result in results for nodeid in result["ran"]}
 
 
-def table_refusal(found, missing, problems, unfinished, failures):
-    """Why `--write-times` must not write, if anything: the run must be complete and clean, each shard with tables."""
+def table_refusal(found, missing, problems, unfinished):
+    """Why `--write-times` must not write, if anything: the run must be complete, each shard with tables (a file with a
+    failure keeps its old rows: `conftest.FileTimes`)."""
     if missing:
         return f"shards {', '.join(f'{index}/{len(found) + len(missing)}' for index in missing)} are missing"
     if problems:
         return "the partition has problems"
     if unfinished:
         return f"shards {', '.join(f'{index}/{len(found)}' for index in sorted(unfinished))} are incomplete"
-    if failures:
-        return f"{len(failures)} unexpected failures"
     unwritten = [f"{index}/{result['count']}" for index, result in sorted(found.items()) if not result["tables_written"]]
     return f"shards {', '.join(unwritten)} wrote no tables" if unwritten else ""
 
@@ -472,7 +473,7 @@ def collect(args):
         label = f" [{classify(nodeid, cases, base_failures, base_ids)}]" if args.base else ""
         print("".join(f"  FAILED {nodeid}{label} ({case['phase']}) - {case['message'][:200]}\n" for case in cases), end="")
     if args.write_times:
-        if refusal := table_refusal(found, missing, problems, unfinished, failures):
+        if refusal := table_refusal(found, missing, problems, unfinished):
             print(f"--write-times refused: {refusal}")
             return 1
         merge_tables(found.values())

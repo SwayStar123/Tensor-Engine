@@ -308,16 +308,17 @@ def test_each_tiers_argv_is_accepted_by_the_repos_conftest_with_the_documented_f
     argv = [*shard_run.run_argv(tier, "1/1", tmp_path), "--collect-only", "-q", "tests/test_shard_run.py"]
     done = subprocess.run(argv, cwd=shard_run.ROOT, env=shard_run.environment(tier), capture_output=True, text=True)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert (shard_run.FAST[1] in argv) == (tier == "fast") and ("--write-file-times" in argv) == (tier == "full")
+    assert (shard_run.FAST[1] in argv) == (tier == "fast") and "--write-file-times" in argv
     assert argv[argv.index("-n") + 1] == "4"
 
 
-def test_the_conftest_refuses_the_table_options_with_a_marker_expression(tmp_path):
-    argv = [*shard_run.run_argv("full", "1/1", tmp_path), *shard_run.FAST, "--collect-only", "-q",
+@pytest.mark.parametrize("expression", ["slow", "not slow", "not lean"])
+def test_the_conftest_refuses_the_table_options_with_a_marker_expression_other_than_whole_classes(tmp_path, expression):
+    argv = [*shard_run.run_argv("full", "1/1", tmp_path), "-m", expression, "--collect-only", "-q",
             "tests/test_shard_run.py"]
     done = subprocess.run(argv, cwd=shard_run.ROOT, env=shard_run.environment("full"), capture_output=True, text=True)
     assert done.returncode == pytest.ExitCode.USAGE_ERROR
-    assert "needs a complete run" in done.stderr
+    assert "needs a complete run, not -m" in done.stderr
 
 
 def test_collected_ids_keep_the_test_node_ids_only(project):
@@ -649,19 +650,22 @@ def test_an_exit_code_beyond_1_is_incomplete_even_when_only_the_expected_failure
         shard_run.main(rerun_args(tmp_path, sha, tier="full"))
 
 
-def test_write_times_refuses_an_unfinished_shard_or_unexpected_failures(tmp_path, monkeypatch, capsys, skips):
+def test_write_times_refuses_an_unfinished_shard_but_merges_a_run_with_failures(tmp_path, monkeypatch, capsys, skips):
     sha, store = head(), DirStore(tmp_path / "store")
     monkeypatch.setattr(shard_run, "collected_ids", lambda tier: ["t.py::a"])
-    monkeypatch.setattr(shard_run, "merge_tables", lambda results: pytest.fail("merged"))
+    merged = []
+    monkeypatch.setattr(shard_run, "merge_tables", lambda results: merged.append([one["index"] for one in results]))
     result = fake_result(sha, 1, 1, ["t.py::a"], ran=[])
     result["tables_written"] = True
     store_results(store, sha, 1, [result])
     assert shard_run.main(collect_args(tmp_path, sha, 1, "--write-times")) == 1
     assert "refused: shards 1/1 are incomplete" in capsys.readouterr().out
+    assert merged == []
     result.update(ran=["t.py::a"], failures=[failure("t.py::a", "x")], exit_code=1)
     store_results(store, sha, 1, [result])
-    assert shard_run.main(collect_args(tmp_path, sha, 1, "--write-times")) == 1
-    assert "refused: 1 unexpected failures" in capsys.readouterr().out
+    assert shard_run.main(collect_args(tmp_path, sha, 1, "--write-times")) == 1     # the failure still fails the run
+    assert "refused" not in capsys.readouterr().out
+    assert merged == [[1]]      # its file keeps its old rows in the shard's own tables (`conftest.FileTimes`)
 
 
 def test_write_times_refuses_an_incomplete_or_unclean_run_or_a_shard_without_tables(tmp_path, monkeypatch, capsys,
