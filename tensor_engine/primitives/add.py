@@ -14,6 +14,9 @@ from .base import (CARRIES, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITION_WISE, 
 
 class Add(Primitive):
     kind = "add"
+    assumes = ()
+    unit_constant = False
+    built_gradient_order = 1
     first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient
     flip_sum = True
     elementwise = True
@@ -21,6 +24,9 @@ class Add(Primitive):
     equivariant = True
     affine = True
     sums_operands = True
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         return same_axes(op, [0, 1])

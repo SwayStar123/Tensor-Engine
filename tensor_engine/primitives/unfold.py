@@ -23,6 +23,10 @@ def _require_layouts(op, *layouts, refusal=DerivationError):
 class Unfold(Gather, Primitive):
     limit_masked = False
     kind = "unfold"
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     tp_layout_transform = True
     first_step_excluded = "unfold requires first-step gradient statistics"
     builders = ("unfold",)

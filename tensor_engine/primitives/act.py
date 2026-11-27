@@ -159,10 +159,16 @@ def _registered() -> rulelang.RuleSet:
 
 class Act(Primitive):
     kind = "act"
+    assumes = ()
+    sums_operands = False
+    built_gradient_order = 1
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
     elementwise = True
     equivariant = True
     unit_constant = True
+
+    def keeps_entries(self, op):
+        return False
 
     def vanishing_order(self, op, orders, n):
         """Entrywise: the input's order where the function's only zero on [-8, 8] is a simple one at 0 (f(0) = 0,

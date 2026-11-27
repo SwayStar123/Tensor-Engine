@@ -49,8 +49,14 @@ WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE), 0, 1)
 
 class SinkSoftmax(Primitive):
     kind = "sink_softmax"
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     carries_copies = True                   # normalises over key positions, alike for every slice
     layout_preserving = True
+
+    def keeps_entries(self, op):
+        return False
 
     def position_map(self, op):
         return PositionMap(keeps=True)        # over the keys of each query

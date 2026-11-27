@@ -22,10 +22,17 @@ def inserts_constant(transform) -> bool:
 
 class SpatialTransform(Gather, Primitive):
     kind = "spatial_transform"
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     first_step_excluded = "spatial transform requires first-step gradient statistics"
     tp_layout_transform = True
     affine = True
     builders = ("spatial_transform",)
+
+    def keeps_entries(self, op):
+        return False
 
     def output_layout(self, op):
         shape = list(op.attrs["input_shape"] or op.inputs[0].physical_layout or ())

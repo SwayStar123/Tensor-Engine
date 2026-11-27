@@ -42,6 +42,9 @@ def _reduction_size(reduced):
 
 class PositionReduce(Primitive):
     kind = "position_reduce"
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     first_step_excluded = "position reduction requires first-step gradient statistics"
     carries_copies = True                   # reduces over positions, alike for every slice of its dims
     affine = True
@@ -49,6 +52,9 @@ class PositionReduce(Primitive):
     builders = ("position_reduce",)
     output_factor = True
     assumes = (INDEPENDENT_POSITIONS,)
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         return same_axes(op, [0])

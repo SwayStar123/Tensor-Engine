@@ -433,11 +433,17 @@ def _state(op, step):
 
 class DeltaRule(Primitive):
     kind = "delta_rule"
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     first_step_excluded = (
         "a causal matrix-state recurrence: its read is a contraction through products of data-dependent "
         "transition matrices (claims.DELTA_RULE_UNROLL), for which the engine has exponents but no Gaussian "
         "second moments of the gradient")
     assumes = (UNCORRELATED_SCORES, EFFECTIVE_MEMORY, FIRST_ORDER_CHANGE, INTEGRABLE_READ)
+
+    def keeps_entries(self, op):
+        return False
 
     def position_map(self, op):
         return PositionMap(keeps=True)        # a causal scan, one output per position

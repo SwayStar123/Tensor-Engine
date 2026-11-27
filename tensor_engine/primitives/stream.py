@@ -11,12 +11,19 @@ from .base import CARRIES, POSITION_WISE, Dependence, Primitive, Sums, own_first
 
 class Stream(Primitive):
     kind = "stream"
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     first_step_profile = CARRIES  # `Stat.profile`: the identity
     layout_preserving = True
     equivariant = True
     affine = True
     elementwise = True
     stream_role = "start"
+
+    def keeps_entries(self, op):
+        return True         # its input, the stream's start
 
     def axis_links(self, op):
         return same_axes(op, [0])

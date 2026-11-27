@@ -23,10 +23,16 @@ from .base import KEPT, POSITION_WISE, Dependence, Primitive, Sums, own_first, s
 
 class StopGradient(Primitive):
     kind = "stop_gradient"
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
     carries_copies = True                   # the identity forward
     elementwise = True
     layout_preserving = True
     affine = True
+
+    def keeps_entries(self, op):
+        return True         # its input, detached
 
     def axis_links(self, op):
         return same_axes(op, [0])

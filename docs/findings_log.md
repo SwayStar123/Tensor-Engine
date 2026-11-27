@@ -3,6 +3,23 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-27 — Primitive defaults, review of #505: hidden tables, a default derivative order, attribute defaults
+
+- **`keeps_entries` False hid fixed tables.** The frontend's table walk read the default as "keeps no entries" and so
+  never saw a table added upstream of an entry-preserving op. A stop-gradient (its input, detached) was the shipped
+  case. The default is now unknown, so the walk refuses there. Every primitive declares it: stop-gradient, stream and
+  keymask keep their entries; the other 36 do not.
+- **`built_gradient_order = 1` was a claim.** `step_damping` reads it as "first order along every path" and reports
+  the step exact. That is false for stop-gradient and zero (identically zero Jacobians). The default is now None
+  (undetermined); 41 primitives declare 1, and those two declare nothing.
+- **Constant class attributes now need a reason too** (`Top:` / `Probed:` in their comment), as do properties,
+  lambdas and constant default arguments. `assumes`, `sums_operands` and `unit_constant` became required, since none
+  is top. `feature_softmax.joint_growth` now walks every upstream op, so `elementwise` and `layout_preserving` False
+  claim nothing.
+- **Open: `unit_constant` False is untrue for add, the softmax family and sinkhorn.** The unit model divides none of
+  their outputs, so add's output starts at sqrt(2), not 1. Each now declares False explicitly, which leaves the
+  unit model's promise false for them.
+
 ## 2026-11-26 — Primitive constant defaults classified; sinkhorn's undeclared epsilon refuted by execution
 
 Stage 1 of the primitive-soundness work. Each constant default on `Primitive` was classified against its consumers.

@@ -147,6 +147,10 @@ def _position_extent(t: Tensor):
 
 class Reshape(Gather, Primitive):
     kind = "reshape"
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     first_step_profile = MAPS  # `Stat.profile`: a selection pads it; a regroup keeps its order
     carries_copies = True                   # a kept axis moves its slices whole
     affine = True

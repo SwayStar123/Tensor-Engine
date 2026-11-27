@@ -399,6 +399,9 @@ def _flips(op, assumptions) -> bool:
 
 class Route(Primitive):
     kind = "route"
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     carries_copies = True                   # one selection per position for every slice of the values' axes
     first_step_excluded = (
         "top-k routing sends each expert a data-dependent fraction of the positions, so an expert's "
@@ -406,6 +409,9 @@ class Route(Primitive):
         "`StepContext.uses`, and the selected weights depend on the router's scores")
     output_factor = True
     assumes = (UNCORRELATED_MEMBERS, BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS)
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         # scores (over,), values (over, *d), output (*d)

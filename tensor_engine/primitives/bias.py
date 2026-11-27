@@ -182,7 +182,14 @@ class AddedParameter(Primitive):
 
 class Bias(AddedParameter):
     kind = "bias"
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
+
+    def keeps_entries(self, op):
+        return False
 
     def gradient_support(self, op):
         # an unsliced bias receives the backward signal at every stored coordinate

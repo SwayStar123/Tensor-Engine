@@ -1229,22 +1229,58 @@ def frontend_direct_reads(project: Project, src: Source):
 
 
 # ----- rule 5: no constant-default hooks -----------------------------------------------------------------------------
-# a docstring line saying why the constant is top, or naming the probe refuting it (tests/test_soundness.py checks it)
-JUSTIFIED = re.compile(r"^(Top: |Probed: `soundness\.check_(\w+)`)", re.M)
+# a docstring line (an attribute's comment) saying why the constant is top, or naming the probe refuting it
+# (tests/test_soundness.py checks the probe)
+JUSTIFIED = re.compile(r"^(Top: \S|Probed: `soundness\.check_(\w+)`)", re.M)
+
+
+def _defaulted(fn) -> dict:
+    """``fn``'s parameters with a default, by name: their default expressions."""
+    args = fn.args
+    positional = [*args.posonlyargs, *args.args]
+    return {a.arg: d for a, d in [*zip(positional[len(positional) - len(args.defaults):], args.defaults),
+                                  *zip(args.kwonlyargs, args.kw_defaults)] if d is not None}
+
+
+def _constant_body(project: Project, src: Source, fn) -> ast.AST | None:
+    """The statement making ``fn`` (a def or lambda) return a constant: a constant, nothing, or a parameter's constant
+    default; None where it computes something."""
+    if isinstance(fn, ast.Lambda):
+        body, value = fn.body, fn.body
+    else:
+        stmts = [s for s in fn.body if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))]
+        if len(stmts) != 1 or not isinstance(stmts[0], (ast.Pass, ast.Return)):
+            return None
+        body, value = stmts[0], getattr(stmts[0], "value", None)
+    if value is None:
+        return body
+    if isinstance(value, ast.Name) and value.id in (defaults := _defaulted(fn)):
+        value = defaults[value.id]
+    return body if project.constant(src, value) else None
+
 
 def constant_hooks(project: Project, src: Source):
     if src.path != "tensor_engine/primitives/base.py":
         return
     cls = next(n for n in src.tree.body if isinstance(n, ast.ClassDef) and n.name == "Primitive")
-    for fn in cls.body:
-        if not isinstance(fn, ast.FunctionDef) or fn.name.startswith("_") or len(all_args(fn.args)) < 2:
-            continue                # private, or class metadata taking only self
-        body = [s for s in fn.body if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))]
-        if JUSTIFIED.search(ast.get_docstring(fn) or ""):
+    for node in cls.body:
+        if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
+            reason = " ".join(src.comments.get(k, "").lstrip("# ") for k in range(node.lineno, node.end_lineno + 1))
+            value = node.value
+            constant = project.constant(src, value) if not isinstance(value, ast.Lambda) else \
+                _constant_body(project, src, value) is not None
+            if constant and not JUSTIFIED.search(reason):
+                yield src.at("constant-hook", node, normalised(node), normalised(node))
+            continue
+        if not isinstance(node, ast.FunctionDef) or node.name.startswith("_"):
+            continue
+        property_ = any(isinstance(d, ast.Name) and d.id == "property" for d in node.decorator_list)
+        if len(all_args(node.args)) < 2 and not property_:
+            continue                # class metadata taking only self
+        if JUSTIFIED.search(ast.get_docstring(node) or ""):
             continue                # the constant claims nothing (a reason stated), or a probe refutes it
-        if len(body) == 1 and (isinstance(body[0], ast.Pass) or isinstance(body[0], ast.Return) and (
-                body[0].value is None or project.constant(src, body[0].value))):
-            yield src.at("constant-hook", fn, normalised(body[0]), normalised(body[0]))
+        if (body := _constant_body(project, src, node)) is not None:
+            yield src.at("constant-hook", node, normalised(body), normalised(body))
 
 
 # ----- rule 6: test honesty ------------------------------------------------------------------------------------------

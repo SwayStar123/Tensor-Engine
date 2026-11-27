@@ -27,6 +27,9 @@ def aligned(op, w):
 
 class Gain(Primitive):
     kind = "gain"
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
     sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS, MULTIPLIER_SCALE_BOUNDS)
@@ -35,6 +38,9 @@ class Gain(Primitive):
     equivariant = True
     affine = True
     constant_param = True                   # starts at ones
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         axes = parameter_axes(op.inputs[0].dims, op.param.out_dims, op.output.name)     # as executed (`aligned`)

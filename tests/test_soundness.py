@@ -32,6 +32,16 @@ def _eps_free():
     return g
 
 
+def _tabled_offset():
+    """An offset adding a recorded fixed table (one entry per feature, distinct) to a projection."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    shifted = g.offset(g.linear(g.input("x", d, encoding="dense"), d, "W"), "shifted", table="feature_table")
+    shifted.producer.attrs["table_value"] = [0.25 * k for k in range(8)]
+    g.loss(g.linear(shifted, g.dim("out"), "head"))
+    return g
+
+
 def _sinkhorn_eps():
     """A Sinkhorn projection with a positive eps: its column sums are s / (s + eps), not exactly one."""
     g = Graph()
@@ -62,6 +72,7 @@ def _corpus():
     yield "eps-free norms", _eps_free, {"d": 16, "out": 8}, {}, 8
     yield "sinkhorn eps 0", _gated_mix, {"vocab": 16, "d": 16, "n": 4}, {}, 8
     yield "sinkhorn eps 1e-6", _sinkhorn_eps, {"d": 16, "n": 4, "out": 8}, {}, 8
+    yield "tabled offset", _tabled_offset, {"d": 8, "out": 8}, {}, 8
     yield "one-row members", _one_row_members, {"d": 16, "group": 2, "one": 1, "out": 8}, {}, 8
 
 
@@ -94,13 +105,14 @@ def _skipped(found) -> bool:
     return isinstance(found, soundness.Skipped)
 
 
-# declared facts the oracle refutes, by (kind, fact): each a finding (docs/findings.md), so none passes silently
-REFUTED = {("sinkhorn", "eps_moment"): "it adds eps to its Theta(1/n) entries and sums, declaring no epsilon"}
+# declared facts the oracle refutes, by (corpus graph, kind, fact): each a finding (docs/findings.md), none silent
+REFUTED = {("sinkhorn eps 1e-6", "sinkhorn", "eps_moment"): "eps added to its Theta(1/n) entries and sums, undeclared"}
 
 
 def test_no_declared_fact_is_refuted_on_execution_beyond_the_listed_findings():
-    refuted = {(site.op.kind, fact): facts for site, found in results() for fact, facts in found.items()
-               if not _skipped(facts) and facts}
+    graph = {id(site): name for name, group in sites().items() for site in group}
+    refuted = {(graph[id(site)], site.op.kind, fact): facts for site, found in results()
+               for fact, facts in found.items() if not _skipped(facts) and facts}
     assert set(refuted) == set(REFUTED), "\n".join(r for facts in refuted.values() for r in facts)
 
 
@@ -178,8 +190,9 @@ PLANTED = [
     ("unit_l2_over", "norm", "unit_l2_over", Primitive.unit_l2_over),                        # the default's claim
     ("noise_channel", "dropout", "noise_channel", Primitive.noise_channel),                  # the default's claim
     ("eps_moment", "norm", "eps_moment", Primitive.eps_moment),                              # the default's claim
-    ("added_table", "bias", "keeps_entries", _plant(True)),          # an added parameter, the default's "no table"
+    ("added_table", "offset", "added_table", Primitive.added_table),                          # a real fixed table
     ("constant_param", "linear", "constant_param", True),
+    ("constant_param", "gain", "constant_param", False),                                      # the default's claim
     # a vanishing divisor (a zero pattern's: zero input, zero scores) taken as nonzero, read by every zero, constant
     # and change rule of a dividing op
     *((fact, kind, "divisor_nonzero", _plant(True)) for kind in ("norm", "route")
@@ -224,6 +237,14 @@ def test_a_kind_whose_attainment_rows_differ_by_variant_declares_its_variant():
     assert prefixed and all(type(PRIMITIVES[kind]).variant is not Primitive.variant for kind in prefixed)
 
 
+def test_the_added_table_control_is_a_real_table_its_own_declaration_passes(monkeypatch):
+    """The tabled offset's own declaration names its table and is not refuted; the base default (no table) is."""
+    (site,) = [site for site in sites()["tabled offset"] if site.op.kind == "offset"]
+    assert not soundness.check(site, ("added_table",)).get("added_table")
+    monkeypatch.setattr(type(PRIMITIVES["offset"]), "added_table", Primitive.added_table)
+    assert soundness.check(site, ("added_table",))["added_table"]
+
+
 def test_controls_cover_every_probe():
     assert {fact for fact, *_ in PLANTED} == set(soundness.CHECKS)
 
@@ -231,11 +252,19 @@ def test_controls_cover_every_probe():
 def test_every_probed_default_has_a_control_where_the_default_is_wrong():
     """A `Primitive` hook whose constant default is admitted as `Probed:` (`tools.code_check`, rule constant-hook) names
     a probe, and a control has a kind rely on that default where it is false (the probe must refute it)."""
+    import ast
     import inspect
+    from pathlib import Path
 
     from tools import code_check
     probed = {name: m[2] for name, fn in vars(Primitive).items() if callable(fn)
               and (m := code_check.JUSTIFIED.search(inspect.getdoc(fn) or "")) and m[2]}
+    path = Path(inspect.getsourcefile(Primitive))
+    source = code_check.Source(path.name, path.read_text(encoding="utf-8"))
+    cls = next(n for n in source.tree.body if isinstance(n, ast.ClassDef) and n.name == "Primitive")
+    probed |= {(t.id if isinstance(t := getattr(n, "target", None) or n.targets[0], ast.Name) else None): m[2]
+               for n in cls.body if isinstance(n, (ast.Assign, ast.AnnAssign))
+               and (m := code_check.JUSTIFIED.search(source.comments.get(n.lineno, "").lstrip("# "))) and m[2]}
     assert probed
     for hook, fact in probed.items():
         base = getattr(Primitive, hook)
@@ -394,3 +423,17 @@ def test_linearity_is_refuted_by_a_small_local_bend_only(monkeypatch, size, refu
     monkeypatch.setattr(cls, "run", bent)
     site = next(site for site in _all_sites() if site.op.kind == "linear" and site.xs[0].is_floating_point())
     assert bool(soundness.check(site, ("linear_inputs",))["linear_inputs"]) is refuted
+
+
+def test_an_entry_preserving_op_that_declares_nothing_hides_no_fixed_table(monkeypatch):
+    """A fixed table under a stop-gradient (its input, detached: it keeps every entry): the frontend's walk reaches the
+    table; with the stop-gradient's declaration taken away (the base `keeps_entries`, unknown), the walk refuses
+    instead of reporting no table."""
+    from tensor_engine.frontend import _Builder
+    from tensor_engine.primitives.base import Primitive
+    graph = _tabled_offset()
+    shifted = next(op.output for op in graph.ops if op.kind == "offset")
+    detached = graph.stop_gradient(shifted, "detached")
+    assert _Builder.added_table(detached) == "feature_table"
+    monkeypatch.setattr(type(PRIMITIVES["stop_gradient"]), "keeps_entries", Primitive.keeps_entries)
+    assert "undeclared" in _Builder.added_table(detached)

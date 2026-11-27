@@ -49,11 +49,16 @@ ACROSS_COVARIANCE_ROUNDOFF = 8 * np.finfo(float).eps  # covariances are normaliz
 
 class Attend(Primitive):
     kind = "attend"
+    sums_operands = False
+    built_gradient_order = 1
     first_step_profile = MAPS  # `Stat.profile`: the values keep it, the probs sum it
     carries_copies = True                   # the key weights are shared by every slice of the value axes
     sums = Sums.DECLARED
     assumes = (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS)    # keys averaged at init; the change (claims.MUL_DELTA)
     unit_constant = True
+
+    def keeps_entries(self, op):
+        return False
 
     def position_map(self, op):
         return PositionMap(of=0)        # at the queries (a pairwise input's are its queries')

@@ -23,6 +23,8 @@ TO_END = Term(claim("LERP_BACKWARD", g=G, sigma=SIGMA), 0, 1)
 
 class Lerp(Primitive):
     kind = "lerp"
+    unit_constant = False
+    built_gradient_order = 1
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
     sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS,)     # its change w (b - a): claims.LERP_DELTA
@@ -30,6 +32,9 @@ class Lerp(Primitive):
     layout_preserving = True
     affine = True
     sums_operands = True
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         # the executor broadcasts the weight against a's trailing axes

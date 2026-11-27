@@ -209,9 +209,15 @@ def mix(weights, values):
 
 class Mix(Primitive):
     kind = "mix"
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     equivariant = True                      # permuting copies jointly in the weights and values permutes the output
     assumes = (ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS)
     output_factor = True
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         # weights (*over, *targets), values (*over, *rest), output (*targets, *rest)

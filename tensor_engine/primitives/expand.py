@@ -24,9 +24,16 @@ from .dependence import Gather
 
 class Expand(Gather, Primitive):
     kind = "expand"
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     sums = Sums.DECLARED
     equivariant = True
     affine = True
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         x, out = op.inputs[0].dims, op.output.dims      # an axis copying its input's own dim (a repeat is not)

@@ -232,9 +232,9 @@ def check_position_map(site: Site):
 
 
 def check_local_along(site: Site):
-    """`Primitive.local_along` True: an input entry at coordinate c of a dim moves only output entries at c, and (an
-    entry at the first position) a fixed window of positions: never every one of a position axis it does not broadcast
-    over, of more than two."""
+    """`Primitive.local_along` True: an input entry at coordinate c of a dim moves only output entries at c (`DRAWS`
+    random entries), and one at the first position reaches a fixed window of positions: never every one of a position
+    axis it does not broadcast over, of more than two."""
     prim, op, out, found = of(site.op), site.op, site.run(), []
     g, checked, p = torch.Generator().manual_seed(3), False, positions(site.op.output, out)
     for i in site.free:
@@ -247,20 +247,20 @@ def check_local_along(site: Site):
             checked = True
             x = site.xs[i]
             a_in, a_out = feature_axis(op.inputs[i], x, ins.index(dim)), feature_axis(op.output, out, outs.index(dim))
-            for _ in range(DRAWS):
-                k = int(torch.randint(x.numel(), (1,), generator=g))
-                kept = [a for a in range(min(p or 0, positions(op.inputs[i], x) or 0)) if x.shape[a] > 1]
-                index = tuple(0 if a in kept else int(n) for a, n in enumerate(np.unravel_index(k, tuple(x.shape))))
+            kept = [a for a in range(min(p or 0, positions(op.inputs[i], x) or 0)) if x.shape[a] > 1]
+            draws = [np.unravel_index(int(torch.randint(x.numel(), (1,), generator=g)), tuple(x.shape))
+                     for _ in range(DRAWS + 1)]
+            first = tuple(0 if a in kept else int(n) for a, n in enumerate(draws.pop()))
+            for index in [tuple(map(int, d)) for d in draws] + [first]:
                 bumped = x.clone()
                 bumped[index] += 1.0 + abs(bumped[index].item())
-                xs, w = site.with_slot(i, bumped)
-                hit = moved(site.run(xs, w), out).nonzero()
+                hit = moved(site.run(*site.with_slot(i, bumped)), out).nonzero()
                 coords = hit[:, a_out]
-                if (coords != int(index[a_in])).any():
+                if (coords != index[a_in]).any():
                     found.append(refute(site, "local_along", f"input {i} at {dim.name}={index[a_in]} moves output "
                                                              f"{dim.name}={sorted(set(coords.tolist()))[:4]}"))
                 every = [a for a in kept if out.shape[a] > 2 and len(set(hit[:, a].tolist())) == out.shape[a]]
-                if every:
+                if index == first and every:
                     found.append(refute(site, "local_along", f"input {i} at position {index[:p]} moves every "
                                                              f"position of output axis {every[0]}"))
     return found if checked else None

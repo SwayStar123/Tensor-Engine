@@ -37,6 +37,10 @@ def _known_scale(op) -> bool:
 
 class Scale(Primitive):
     kind = "scale"
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     first_step_profile = CARRIES  # `Stat.profile`: a constant factor
     elementwise = True
     layout_preserving = True

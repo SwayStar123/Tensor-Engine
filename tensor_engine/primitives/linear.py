@@ -526,7 +526,14 @@ class MatrixUse(Primitive):
 
 class Linear(MatrixUse):
     kind = "linear"
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     first_step_profile = MAPS  # `Stat.profile`: its random map flattens it; the gradient law reads it per row
+
+    def keeps_entries(self, op):
+        return False
 
     def gradient_support(self, op):
         # only the ordinary, ungrouped matrix application: no kernel, routing or parameter view

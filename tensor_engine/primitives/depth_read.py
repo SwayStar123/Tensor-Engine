@@ -177,11 +177,17 @@ def _partial(op) -> bool:
 
 class DepthRead(Primitive):
     kind = "depth_read"
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     first_step_excluded = (
         "a softmax mixture over the depth stack's entries, an axis the first-step `Stat` does not carry (see "
         "depth_stack), with a zero-initialised pseudo-query")
     assumes = (QUERY_UPDATE, NORM_EPS_DOMINANCE)       # the keys are RMS-normalised sources
     normalises = (SOURCES, None)        # logits w . RMSNorm(v_s): the query, its parameter, and every source
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         links = same_axes(op, list(range(len(op.inputs))))     # the stack (and the partial sum): the stack's dims

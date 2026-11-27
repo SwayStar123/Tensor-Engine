@@ -118,6 +118,10 @@ def _windows(op, shape, out_shape):
 class SpatialPool(Primitive):
     limit_masked = False
     kind = "spatial_pool"
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     first_step_excluded = "spatial pooling requires first-step gradient statistics"
     tp_layout_transform = True
     carries_copies = True                   # channel by channel: identical channels pool alike

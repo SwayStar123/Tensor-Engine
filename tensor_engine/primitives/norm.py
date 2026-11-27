@@ -135,12 +135,18 @@ KINDS = get_args(Kind)
 
 class Norm(Primitive):
     kind = "norm"
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     first_step_profile = MAPS  # `Stat.profile`: its projection adds a floor to every coordinate
     sums = Sums.DECLARED
     layout_preserving = True
     equivariant = True
     constant_param = True                   # starts at ones
     assumes = (NORM_EPS_DOMINANCE, BOUNDED_RADIAL_SHARE)
+
+    def keeps_entries(self, op):
+        return False
 
     def vanishing_order(self, op, orders, n):
         """Over its whole statistic at eps 0 the output's norm is its root count: infinite; with eps (|y| ~ |x| /

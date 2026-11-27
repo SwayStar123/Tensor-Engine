@@ -99,9 +99,15 @@ def coefficient_gradient(operand, factor):
 
 class HyperResidual(Primitive):
     kind = "hyper_residual"
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     equivariant = True                      # permuting the streams permutes M's rows and columns and c with them
     stream_role = "update"
     assumes = (FIXED_MIXING, PRODUCT_CHANGE_MOMENTS)
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         # stream (n, *d), mixing (n, n), write (n,), branch (*d)

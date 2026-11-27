@@ -18,8 +18,29 @@ PRIMITIVE = """
 from ..rules import rule
 
 class Primitive:
+    order: int = 1
+    named = None
+    stated: bool = False    # Top: claims nothing
+    unstated: bool = False  # Top: 
+    lam = lambda self, op: ()
+    kind: str               # declared by every primitive
+
     def shape(self, op):
         return op.shape
+
+    @property
+    def prop(self):
+        return ()
+
+    def defaulted(self, op, proven=True):
+        return proven
+
+    def passed(self, op, given):
+        return given
+
+    def emptied(self, op):
+        '''Top: '''
+        return ()
 
     # ----- theory (`rules`) ---
     def forward(self, op, xs):
@@ -604,9 +625,17 @@ def test_numeric_in_derivation_names_the_path_from_the_rule_method():
 
 def test_constant_hooks_are_public_op_methods_of_primitive_with_a_constant_body():
     sources = {p: code_check.Source(p, textwrap.dedent(t)) for p, t in SUPPORT.items()}
-    hooks = [v.scope for v in code_check.check(sources) if v.rule == "constant-hook"]
-    assert hooks == ["Primitive.hook", "Primitive.positional", "Primitive.mentions"]  # not `top`, `probed`, `forward`,
-    # `traced` (self only), `run`
+    hooks = [(v.scope, v.anchor) for v in code_check.check(sources) if v.rule == "constant-hook"]
+    assert hooks == [("Primitive", "order: int = 1"), ("Primitive", "named = None"),       # an attribute, annotated or not
+                     ("Primitive", "unstated: bool = False"),                               # an empty reason
+                     ("Primitive", "lam = lambda self, op: ()"),                            # a lambda
+                     ("Primitive.prop", "return ()"),                                       # a property
+                     ("Primitive.defaulted", "return proven"),                              # a constant default argument
+                     ("Primitive.emptied", "return ()"),                                    # an empty reason
+                     ("Primitive.hook", "return ()"), ("Primitive.positional", "return ()"),
+                     ("Primitive.mentions", "return False")]
+    # not `stated` (a reason), `kind` (required), `shape`, `passed` (no default), `top`, `probed`, `forward`, `traced`
+    # (self only), `run`
 
 
 @pytest.mark.parametrize("variant", ["package", "standalone", "async", "tests"])

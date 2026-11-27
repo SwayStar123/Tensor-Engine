@@ -454,18 +454,23 @@ UNKNOWN_POSITIONS = _Undetermined("UNKNOWN_POSITIONS")   # any subset, possibly 
 
 
 class Primitive:
-    kind: str = ""                          # the `Op.kind` it handles
-    claims: tuple[str, ...] = ()            # names of the claims its module holds or its rules name (`CLAIMS_USED`)
-    assumes: tuple[Stated, ...] = ()        # what its rules assume that is not a modelling choice
-    builders: tuple[str, ...] = ()          # its static methods installed as `Graph` methods (`install`)
-    built_gradient_order: int | None = 1  # generic operating point; None declares a structurally vanishing derivative
-    rule_set = None                         # its theory rules written in the rule language (`rulelang.RuleSet`), if any
-    layout_preserving: bool = False       # output has exactly the physical axes shared by every activation input
-    tp_layout_transform: bool = False     # TP rule validates and converts a physical layout to its tape layout
-    elementwise: bool = False             # each output entry reads only the inputs' entries at the same place
-    sums: Sums | str | None = None        # stated by every primitive; a str names undeclared sums (they raise)
+    kind: str                               # the `Op.kind` it handles (every primitive declares these four)
+    # names of the claims its module holds or its rules name (`CLAIMS_USED`)
+    claims: tuple[str, ...] = ()    # Top: a kind naming none is credited with none (`verification`: never proved)
+    assumes: tuple[Stated, ...]             # what its rules assume that is not a modelling choice
+    builders: tuple[str, ...]               # its static methods installed as `Graph` methods (`install`)
+    # the order of its output's dependence on an input change at the generic operating point (`step_damping`)
+    built_gradient_order: int | None = None     # Top: undetermined, `step_damping` reports the step undetermined
+    rule_set: Any                           # its theory rules written in the rule language (`rulelang.RuleSet`), if any
+    # output has exactly the physical axes shared by every activation input
+    layout_preserving: bool = False     # Top: `output_layout` establishes none
+    # TP rule validates and converts a physical layout to its tape layout
+    tp_layout_transform: bool = False   # Top: `tp.program` refuses a noncanonical layout the op does not convert
+    # each output entry reads only the inputs' entries at the same place
+    elementwise: bool = False   # Top: no entrywise read is derived (`local_along`, `parts`, `pair_inputs`)
+    sums: Sums | str | None               # stated by every primitive; a str names undeclared sums (they raise)
     # a normalisation of exp-logits: (its count's expression, the inputs its logits read; None: every input)
-    normalises: tuple[Any, tuple[int, ...] | None] | None = None
+    normalises: tuple[Any, tuple[int, ...] | None] | None = None    # Probed: `soundness.check_normalises`
 
     def output_layout(self, op):
         """Verified physical output axes, or None when this primitive has not established them."""
@@ -768,23 +773,26 @@ class Primitive:
     # "start": begins a residual stream; its output stands for the stream at a typical layer (`Graph.stream`).
     # "update": adds a block's branch into the stream that is its input 0, once per block (`Graph.residual`).
     # The solver gives every stream op's output the stream's single accumulated change.
-    stream_role: str | None = None
-    first_step_excluded: str | None = None   # why the primitive has no `first_step` rule
+    stream_role: str | None = None      # Top: not a stream op; the solver reads its own rules, no shared change
+    # why the primitive has no `first_step` rule
+    first_step_excluded: str | None = None      # Top: none, so a missing `first_step` rule raises
     # how its first-step backward treats a gradient's per-coordinate scale (`step_constants.Stat.profile`): CARRIES
     # (elementwise in the features or mixing positions only: each input of the output's dims gets it), MAPS (its rule
     # sets each input's); None: a profiled gradient is refused
-    first_step_profile: str | None = None
-    joins_operands: bool = False            # concatenates its operands: no structure of its own in a role path
-    sums_operands: bool = False             # adds its operands (possibly weighted): x + f(x) through it is a skip
-    output_factor: bool = False             # its "factor" attr multiplies its whole output (a constant can fuse in)
-    unit_constant: bool = False             # unit scaling divides its output by its predicted init RMS
+    first_step_profile: str | None = None   # Top: `step_constants` refuses a profiled gradient
+    # concatenates its operands: no structure of its own in a role path
+    joins_operands: bool = False    # Top: `solve._carry` withholds a source met twice; `role_path` keeps a label
+    sums_operands: bool                     # adds its operands (possibly weighted): x + f(x) through it is a skip
+    # its "factor" attr multiplies its whole output (a constant can fuse in)
+    output_factor: bool = False     # Top: the frontend adds a scale op; `rescaling` refuses an unmodelled multiplier
+    unit_constant: bool                     # unit scaling divides its output by its predicted init RMS
     # its output is affine in its inputs at a fixed parameter: its input Jacobian reads the parameter only (`copies`)
-    affine: bool = False
+    affine: bool = False    # Top: read non-affine, a bound (`seeded`, `scalar_maps`, `copy_backward`)
     # its parameter, unless zero-initialised, starts with equal entries (a gain's ones), not a random draw (`copies`)
-    constant_param: bool = False
+    constant_param: bool = False    # Probed: `soundness.check_constant_param`
     # its output is a bilinear score of two activations (degree one in each, no parameter of its own), e.g. attention's
     # q . k: what a score clip bounds (`score_clip.ScoreClip`, QK-Clip)
-    bilinear_score: bool = False
+    bilinear_score: bool = False    # Top: no score clip is applied or reported for the op
 
     def rescaling(self, op: Op) -> Rescaling:
         """How the output rescales with positive factors on the op's slots (`Rescaling`), read by the gauge analysis
@@ -936,11 +944,11 @@ class Primitive:
         (`tp.spaces`). Every primitive declares its own."""
         raise NotImplementedError(f"{self.kind}: axis links not declared")
 
-    def keeps_entries(self, op: Op) -> bool:
+    def keeps_entries(self, op: Op) -> bool | None:
         """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to
-        a fixed table added upstream).
-        Top: the frontend's walks stop and no entry tail is derived."""
-        return False
+        a fixed table added upstream); None: not declared.
+        Top: undeclared, no entry tail is derived, `parts` stops and the frontend's table walk refuses."""
+        return None
 
     def entry_tail(self, op: Op, tails: list[Tail | None]) -> Tail | None:
         """The tail of every output entry at init at every size given its inputs' (`Tail`; None: none derived). Its
@@ -1049,7 +1057,8 @@ class Primitive:
         Top: an init scale is pinned where the user asks, which can only over-constrain the solve."""
         return False
 
-    contracts_pairs: bool = False          # a pairwise contraction: its backward sums over the pairs read
+    # a pairwise contraction: its backward sums over the pairs read
+    contracts_pairs: bool = False   # Probed: `soundness.check_contracts_pairs`
 
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose (query, key) pairs a read of the output reads entry by entry (`read_pairs`): every input of
@@ -1126,10 +1135,10 @@ class Primitive:
     # ----- symmetries: identical copies and the loss's invariances (`onset.invariant_params`) ------------------------
     # whether the op treats every slice of each axis it does not mix alike (no axis is rolled, shifted or split), so slices
     # that are identical stay identical: `copy_flow`'s default
-    equivariant: bool = False
+    equivariant: bool = False       # Top: `copy_flow` keeps no copies; no invariance is read off them
     # an op not `equivariant` (its rules read an axis it does not treat alike, e.g. key positions) whose output's linked
     # axes (`axis_links`) take identical slices to identical slices: `copy_flow`'s default holds for it too
-    carries_copies: bool = False
+    carries_copies: bool = False    # Top: `copy_flow` keeps no copies; no invariance is read off them
 
     def fixed_sums(self, op: Op) -> frozenset[int]:
         """The output's axes (positions in its dims) whose sum is exactly input-independent in the executed output.
@@ -1261,7 +1270,8 @@ class Primitive:
         return any(z) and self.eps_moment(op, [ONE] * len(op.inputs)) is not None
 
     # ----- sign-flip parity at every width (`measurable`) ---------------------------------------------------------
-    flip_sum: bool = False      # the output is a sum of one term per slot, each odd in its own slot (copies count)
+    # the output is a sum of one term per slot, each odd in its own slot (copies count)
+    flip_sum: bool = False      # Top: flip parity falls back to the probed `odd_slots`
 
     def odd_slots(self, op: Op) -> tuple:
         """The slots (input indices, `PARAM`) in each of which alone the output is odd at every width, the rest fixed:
@@ -1342,7 +1352,8 @@ class Primitive:
         """The output's tape node from the inputs' (which series operation the op is)."""
         raise LimitRefusal(f"limit of op kind {self.kind!r}")
 
-    limit_masked: bool = False              # its `limit` implements extended-real scores via `tp.tape.Node.mask`
+    # its `limit` implements extended-real scores via `tp.tape.Node.mask`
+    limit_masked: bool = False      # Top: `tp.program` refuses a key-masked input
 
     def limit_fluctuation(self, op: Op, model, layer: int, exponent, coef) -> tuple | None:
         """(exponent, coefficient) of an init fluctuation carried from input 0 to a zero-limit output (an op linear in

@@ -44,12 +44,19 @@ TRANSPORT = Stated(
 
 class StreamMap(Primitive):
     kind = "stream_map"
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     first_step_profile = CARRIES  # `Stat.profile`: the identity on the map's value
     layout_preserving = True
     equivariant = True
     affine = True
     elementwise = True
     stream_role = "update"
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         return same_axes(op, [0, 1])

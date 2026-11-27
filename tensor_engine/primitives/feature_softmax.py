@@ -45,6 +45,9 @@ OVER = Var("over_size")
 
 class FeatureSoftmax(Primitive):
     kind = "feature_softmax"
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     layout_preserving = True
     equivariant = True                  # equal logits along any dim give equal weights along it
     first_step_excluded = (
@@ -52,6 +55,9 @@ class FeatureSoftmax(Primitive):
         "covariance across positions are not derived")
     assumes = (SPREAD_MEMBERS,)
     normalises = (OVER, (0,))
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         links = same_axes(op, [0])
@@ -293,21 +299,11 @@ def _in_groups(op, mask):
 
 
 def joint_growth(x: Tensor, over: Dim) -> tuple[str, Dim] | None:
-    """(an axis, a dim) along which ``over`` grows together with a dim the logits ``x`` are computed from: their other
-    dims and the dims of the inputs of the op that computes them, looking through ops that keep the dims (a bias, a
-    softcap, a norm). N growing with the width it is read from is not validated, N growing alone is."""
-    from . import of
-    sources, pending, seen = list(x.dims[:-1]), [x], set()
-    while pending:
-        tensor = pending.pop()
-        if tensor.producer is None or id(tensor) in seen:
-            continue
-        seen.add(id(tensor))
-        keeps_dims = of(tensor.producer).elementwise or of(tensor.producer).layout_preserving
-        if keeps_dims:
-            pending.extend(tensor.producer.inputs)
-        else:
-            sources.extend(d for source in tensor.producer.inputs for d in source.dims)
+    """(an axis, a dim) along which ``over`` grows together with a dim the logits ``x`` are computed from: any dim of
+    ``x`` or of a tensor upstream of it but ``over`` itself. N growing with the width it is read from is not
+    validated, N growing alone is."""
+    sources = [d for t in (x, *(i for op in Graph.upstream_ops((x,)) for i in op.inputs)) for d in t.dims
+               if d is not over]
     for axis, power in over.size.powers:
         for d in sources:
             if power > 0 and d.size.get(axis) > 0:
