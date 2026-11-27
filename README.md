@@ -662,9 +662,10 @@ python -m pytest                                                                
 python -m pytest -m "not lean"                                                      # without the Lean toolchain
 python -m pytest -n 4 --dist loadfile --shard 2/3                                   # machine 2 of 3
 python -m pytest -n 4 --dist loadfile --changed-since master                        # dev loop: test / tool edits
-# refresh tests/file_times.json and tests/file_memory.json from a complete Linux run
+# refresh tests/file_times.json and tests/file_memory.json from a complete Linux run (or the fast tier's class)
 python -m pytest -n 4 --dist loadfile --write-file-times \
-    --expect-failure tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden
+    --expect-failure tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden \
+    "Failed: execution.txt dump differs from its golden"
 ```
 
 The seed-design freshness test (`test_seed_designs_block_is_current`) is slow-tier: trains run it, and the train lead runs
@@ -686,17 +687,21 @@ pass on rerun (`rerun`, which keeps pytest's exit code; an unrun or uncalled tar
 listed id that did not fail; a failed id must pass, not xfail).
 
 A shard expects only the failures in its own files. Each machine uploads its summary line, elapsed time, failures,
-collected and ran ids and table rows (full tier only: the fast tier's `-m` forbids `--write-file-times`). `collect`
+collected and ran ids and table rows (both tiers: the fast tier's `-m` selects one whole time class), and every train
+commits `collect --write-times`' tables, so the shard weights follow the suite. `collect`
 fails a shard where a collected id has no or more than one JUnit outcome, never ran its test function (an
 `xfail(run=False)`: no `called` property) or skips an id not in `tests/expected_skips.txt`. It checks that the shards
 together are the inventory (`--collect-only -q` without the ini `addopts`; `PYTEST_ADDOPTS` / `PYTEST_PLUGINS` are
 refused), each test once. It classifies each failure against a complete
-base run, and `--write-times` (refused unless the run is complete, clean and every shard wrote tables) merges the rows.
+base run, and `--write-times` (refused unless the run is complete and every shard wrote tables; a file with an
+unexcused failure on any shard keeps its old rows, so a file that keeps failing keeps stale ones) merges the rows.
 
 A file above 300 s (`SPLIT_SECONDS`) is split into units for `--shard` and `--dist loadfile` (`split_units`): its
 heaviest pieces (a `shares` group, a test function, each test of a function above 300 s) peel off until the rest is
-below 300 s. A machine still takes at least its longest unit and all readers of a shared build; memory-heavy files stay
-whole on one worker. The machines must collect the same node ids and `shares` keys (`collect`'s partition check).
+below 300 s. A shard weighs each file by the classes its run executes (`run_classes`: the fast tier's `-m` its fast
+class, release only under `--release`); `--write-file-times` rebuilds those classes' rows and keeps the others. A
+machine still takes at least its longest unit and all readers of a shared build; memory-heavy files stay whole on one
+worker. The machines must collect the same node ids and `shares` keys (`collect`'s partition check).
 
 `--write-file-times` records such a file per test; machines' rows merge by the machine that collected the test, and a
 split file's peak is the largest.
