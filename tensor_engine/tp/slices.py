@@ -25,8 +25,7 @@ class Slices:
         self.held = held is not None
         if held is not None:
             self.peaks, self.live = held
-        self.derived: dict = {}     # its pointwise maps and permutations: (the map's Slices or None, weak refs to the
-                                    # other operands its key names by id()), bounded by the program's maps
+        self.derived: dict = {}     # pointwise maps, permutations: (Slices or None, weakrefs to its key's other id()s)
         self.gathered: tuple | None = None      # (indices, its gather): the last gather only (a batch's, `_gathered`)
 
     def per_slice(self, x: torch.Tensor, reduce: str) -> torch.Tensor:
@@ -189,11 +188,12 @@ def _pointwise(func, args, kwargs) -> SliceView | None:
         raise LimitRefusal(HELD)
     found = first.derived.get(key)
     if found is None or any(ref() is None for ref in found[1]):     # a dead operand's id() may name another now
+        first.derived = {k: v for k, v in first.derived.items() if all(ref() is not None for ref in v[1])}
         at_zero = call(lambda x: torch.zeros((), dtype=x.dtype))
         found = first.derived[key] = (
             None if not isinstance(at_zero, torch.Tensor) or bool(at_zero.any()) else
             Slices(call(lambda x: x.slices.value), first.index, first.count, first.dims),
-            [weakref.ref(x.slices) for x in views if x.slices is not first])    # weak: no cycle through the operands
+            [weakref.ref(x.slices) for x in views if x.slices is not first])    # weak: no cycle
     return None if found[0] is None else SliceView(found[0], views[0].ids)
 
 

@@ -1279,7 +1279,7 @@ class Tape:
                 cov.add_parts(e + d, [(value, par_mul(q, p), td) for value, q, td in t.parts()], origin)
             cov.floored(product_floor(Series.of(c, e, p), batch))
 
-        x_value, name, out_value, out_axes = x.value, x.name, out.value, out.axes    # not the nodes: x holds radial
+        x_value, name, out_value, out_axes = x.value, x.name, out.value, out.axes    # x.rad holds radial: no nodes
 
         def radial() -> Series:
             if share is None:

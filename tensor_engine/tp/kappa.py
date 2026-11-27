@@ -836,9 +836,9 @@ _leaked = False      # whether the last run raised (`_run`)
 def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, batches,
          step: float | None) -> _Replica:
     """One replica (the step ``step``, or the pilot's; None for a replica whose held-out rows read nothing the step
-    moved, `_unread`, without a step given). No two runs are alive at once: a returning run is freed by refcount (its
-    context dropped below); after a raise anywhere in a run, which may leave it in reference cycles, the next run
-    collects first (only then: a full collection costs time in the heap's size)."""
+    moved, `_unread`, without a step given). No two runs are alive at once: a returning run is freed by refcount (the
+    `finally` drops its context); after a raise (KeyboardInterrupt too), which may leave it in reference cycles, the
+    next run collects first (only then: a full collection costs time in the heap's size)."""
     global _leaked
     if _leaked:
         gc.collect()
