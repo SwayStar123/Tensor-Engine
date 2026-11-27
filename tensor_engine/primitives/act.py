@@ -21,8 +21,9 @@ from ..netsor import Nonlin, Outside
 from ..overlap import Carry, Role
 from ..rulelang import Case, Input, Str, Var, claim, present
 from ..uniform_value import ZERO_VALUE
-from .base import (ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITION_WISE, POSITIVE, ZERO, Dependence, Primitive, Sums,
-                   Tail, bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled, subgaussian,
+from ..index_maps import position_wise
+from .base import (ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITIVE, ZERO, Dependence, Primitive, Sums, Tail,
+                   bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled, subgaussian,
                    same_axes)
 
 FN = Str("fn")
@@ -182,8 +183,8 @@ class Act(Primitive):
     def axis_links(self, op):
         return same_axes(op, [0])
 
-    def position_map(self, op):
-        return POSITION_WISE  # elementwise
+    def index_map(self, op):
+        return position_wise(op)
 
     @property
     def rule_set(self):

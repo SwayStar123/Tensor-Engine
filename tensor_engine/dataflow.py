@@ -14,12 +14,19 @@ def forward(graph: Graph, name: str, source: Callable[[Tensor], object],
     (``name`` keys the memo: one name, one domain's transfer)."""
     from .rule_memo import once
 
-    def compute():
-        value = {t: source(t) for t in graph.tensors.values() if t.producer is None}
-        for op in graph.ops:
-            value[op.output] = transfer(op, [value[x] for x in op.inputs])
-        return value
-    return once(("dataflow forward", name, graph), graph, compute)
+    return once(("dataflow forward", name, graph), graph, lambda: extend(graph, {}, source, transfer, graph.ops))
+
+
+def extend(graph: Graph, value: dict, source: Callable[[Tensor], object], transfer: Callable[[Op, list], object],
+           ops) -> dict:
+    """``value`` (per tensor, `forward`'s) extended over the graph inputs not in it and the outputs of ``ops`` (an
+    input not yet produced: None)."""
+    for t in graph.tensors.values():
+        if t.producer is None and t not in value:
+            value[t] = source(t)
+    for op in ops:
+        value[op.output] = transfer(op, [value.get(x) for x in op.inputs])
+    return value
 
 
 def backward(graph: Graph, name: str, seeds: dict[Tensor, object], pull: Callable[[Op, object], list],

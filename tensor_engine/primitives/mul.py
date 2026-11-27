@@ -10,8 +10,9 @@ from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, least
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import (CARRIES, KEPT, NONNEGATIVE, POSITION_WISE, ZERO, Dependence, OwnGains, Primitive, Sums, heavier,
-                   rescaled, scaled_tail, subgaussian, weaker, same_axes)
+from ..index_maps import position_wise
+from .base import (CARRIES, KEPT, NONNEGATIVE, ZERO, Dependence, OwnGains, Primitive, Sums, heavier, rescaled,
+                   scaled_tail, subgaussian, weaker, same_axes)
 
 
 class Mul(Primitive):
@@ -29,8 +30,8 @@ class Mul(Primitive):
 
     sums = Sums.NONE  # elementwise
 
-    def position_map(self, op):
-        return POSITION_WISE
+    def index_map(self, op):
+        return position_wise(op)
 
     def multiplicative_inputs(self, op):
         return ((0, 1), (1, 0))

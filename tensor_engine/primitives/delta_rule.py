@@ -44,8 +44,9 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
                         Item, Let, Need, Or, Ref, Regime, Require, Str, Sub, Sum, Term, Under,
                         activation_gain, aligned_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
-from .base import (Accumulation, Dependence, PositionMap, Primitive, Sums, backward_coherence, backward_cuts,
-                   backward_sum, gradient_formed, rescaled)
+from ..index_maps import IndexMap, Map
+from .base import (Accumulation, Dependence, Primitive, Sums, backward_coherence, backward_cuts, backward_sum,
+                   gradient_formed, rescaled)
 from ..errors import DerivationError, FirstStepRefused
 
 UNCORRELATED_SCORES = Stated(
@@ -439,8 +440,11 @@ class DeltaRule(Primitive):
         "second moments of the gradient")
     assumes = (UNCORRELATED_SCORES, EFFECTIVE_MEMORY, FIRST_ORDER_CHANGE, INTEGRABLE_READ)
 
-    def position_map(self, op):
-        return PositionMap(keeps=True)        # a causal scan, one output per position
+    def index_map(self, op):
+        # o_t reads q_t, and k, v, beta up to t through the state; a decay scales the state, zero before the first
+        # position, so its first is never read
+        return IndexMap(tuple(Map() if slot == "q" else Map("prefix", lag=int(slot == "decay"))
+                              for slot in op.attrs["slots"]), None)
 
     def vanishing_order(self, op, orders, n):
         return 1    # o_0 = beta_0 (q_0 . k_0) v_0 from the zero state: zero on the hyperplane q_0 . k_0 = 0
@@ -728,12 +732,6 @@ class DeltaRule(Primitive):
         return zero_unless(held & nonzero["q"].any(-1, keepdim=True), step.out_shape)
 
     # ----- execution -----------------------------------------------------------------------------------------------
-    def index_map(self, op):
-        # o_t reads q_t, and k, v, beta up to t through the state; a decay scales the state, zero before the first
-        # position, so its first is never read
-        from ..index_maps import Map
-        return [Map() if slot == "q" else Map("prefix", lag=int(slot == "decay")) for slot in op.attrs["slots"]]
-
     def run(self, op, xs, w, ctx):
         from ..torch_ops import delta_rule
         s = dict(zip(op.attrs["slots"], xs))

@@ -65,6 +65,7 @@ from .onset import (changed_alone, gradient_tracked, init_reading, invariant_lay
                     zero_init_params)
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input, member_share, param_geometry
 from .parameterization import Gauge, MultiplierFree, Rule, parameterize
+from .index_maps import position_map
 from .primitives import of
 from .primitives.base import weights_logits
 from .primitives.softmax import plain_rows
@@ -3958,7 +3959,7 @@ def law_free(graph, op) -> str | None:
     if len(leaves) > 1:
         return f"reads inputs {', '.join(sorted(leaves))} together, whose joint law is not declared"
     ids = [name for name, enc in leaves.items() if enc.from_ids]
-    if ids and (mixing := [o.output.name for o in upstream if of(o).position_map(o).rows is None]):
+    if ids and (mixing := [o.output.name for o in upstream if position_map(o).rows is None]):
         return f"{', '.join(mixing)} mixes positions of ids {ids[0]}, whose joint law is not declared"
     return None
 

@@ -6373,7 +6373,7 @@ class _Builder:
             extent = axis.runtime_position or self.sizes(n.args[1], 1 if mod.batch_first else 0)[0]
             extent = ("add", extent, 1)
             output = self.g.concat([source, token], (heads, head_dim), f"{n.name}_{label}_append",
-                                   along="positions", source_extent=extent)
+                                   along="positions")
             return output, replace(axis, runtime_position=extent, source_extent=extent)
 
         if mod.bias_k is not None:
@@ -7285,10 +7285,12 @@ class _Builder:
             source = p_node
         dimensions = tuple(k for k, axis in enumerate(like.axes) if axis.role in ("batch", "pos"))
         self.traced.generated_inputs[ids.name] = (source.name, dimensions)
-        # the table's position count, as every other input records its own (a hand-built graph's default is a guess)
-        self.g.position_extents[(ids.name, 1)] = self.extent(tuple(
-            math.prod(s[k] for k in dimensions if like.axes[k].role == "pos") for s in self.shapes(source)))
-        ids.layout = ("batch", self.extent_entry(ids.name, 1), *ids.dims)
+        # the table's position count, as every other input records its own (a hand-built graph's default is a guess);
+        # one read off the parameter itself (a concatenated token) is fixed: no run changes it
+        extents = tuple(math.prod(s[k] for k in dimensions if like.axes[k].role == "pos") for s in self.shapes(source))
+        self.g.position_extents[(ids.name, 1)] = self.extent(extents)
+        fixed = source is p_node and len(set(extents)) == 1
+        ids.layout = ("batch", extents[0] if fixed else self.extent_entry(ids.name, 1), *ids.dims)
         feats = self.feat_dims(like.axes)
         feature_axes = tuple(i for i, axis in enumerate(like.axes) if axis.role == "feat")
         counts = self.use_counts(n.name, feature_axis=feature_axes)
@@ -8842,7 +8844,7 @@ class _Builder:
                              source_extent=lineage)
             execution_axis = dim if x.physical_axes is not None or dim <= 1 else None
             tensor = self.g.concat([v.tensor for v in parts], x.tensor.dims, n.name, along="positions",
-                                   physical_axis=execution_axis, source_extent=lineage)
+                                   physical_axis=execution_axis)
             physical_axes = list(x.physical_axes) if x.physical_axes is not None else None
             return Value(tensor, axes, physical_axes=physical_axes)
         pieces = self.concat_pieces(n, dim)

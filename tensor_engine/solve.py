@@ -4133,7 +4133,7 @@ def mean_shares(graph: Graph) -> dict[str, Mono | None]:
 def _mean_shares(graph: Graph) -> dict[str, Mono | None]:
     counts = position_counts(graph)
     # counts an op keeping its inputs' positions broadcasts over another: a use there is per broadcast position
-    broadcast = {c for op in graph.ops if primitives.of(op).position_map(op).keeps
+    broadcast = {c for op in graph.ops if index_maps.position_map(op).keeps
                  and len(ins := {counts[x.name] for x in op.inputs}) > 1 for c in ins if c != counts[op.output.name]}
     upstream = {t: {o.output for o in Graph.upstream_ops((t,))} for t in graph.loss_inputs}
     shares = {}
@@ -7201,9 +7201,9 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     ctx.issues.extend(missing)
     read, held, free = loss_read(graph), untrained(graph), gradient_free(graph)
     for name, param in graph.params.items():
-        if name not in param_grads and name not in free:    # reached only through feature parts read at none
+        if name not in param_grads and name not in free:    # reached only through parts read at none
             ctx.issues.append(f"parameter {name} does not reach the loss" if name not in read else
-                              f"parameter {name} reaches the loss only at feature parts it reads none of")
+                              f"parameter {name} reaches the loss only at positions or feature parts it reads none of")
             continue
         if name in held:
             ctx.issues.append(f"parameter {name} gets an identically zero gradient: held at its init (no step)")
@@ -8992,10 +8992,10 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             if (id(op), i) in drop:
                 continue
             cx_of, ux = cxs[i], None
-            # an edge the loss reads at no feature part (a concat part a slice drops) sends only what reaches the
-            # output's unread positions (none where it is read at every one); a cut branch edge reads a stream tensor,
-            # never a feature part, so its own reads do not enter this one
-            if read is not None and read.unread and read.may != frozenset() and (id(op), i) not in branch:
+            # an edge the loss reads at no position or feature part (an empty table row, a concat part a slice
+            # drops) sends only what reaches the output's unread positions (none where it is read at every one); a
+            # cut branch edge's reads are the branch's, summed below
+            if read is not None and read.unread and (id(op), i) not in branch:
                 gx = uxs[i]
                 cx_of = {a: None if cx is None or gx is None else mono_min([cx, gx]) for a, cx in cx_of.items()}
             if _partial(positions.get(t)):      # read at some positions only

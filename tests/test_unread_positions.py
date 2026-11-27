@@ -86,10 +86,6 @@ def slope(points: list[tuple[int, float]]) -> float:
     return sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sum((x - mx) ** 2 for x in xs)
 
 
-# reads not placed exactly (`index_maps.SOME`): their eps the smaller of the direct and branch readings, a bound
-BOUNDED = {"slice": ("cls",), "but_last": ("emb.weight", "emb.bias")}
-
-
 @pytest.mark.parametrize("read", ["cls", "last", "middle", "slice", "but_last", "detached", "mean"])
 def test_a_position_read_only_through_the_branches_sizes_its_eps_on_their_depth_sum(read):
     traced = trace(lambda width, depth: Model(width, depth, read), lambda m: (torch.randn(4, TOKENS, FEATURES),), None,
@@ -101,10 +97,7 @@ def test_a_position_read_only_through_the_branches_sizes_its_eps_on_their_depth_
     runs = [(depth, gradients(depth, read, gamma, seed)) for depth in DEPTHS for seed in range(SEEDS)]
     for name, exponent in eps.items():
         measured = slope([(depth, run[name]) for depth, run in runs])
-        if name in BOUNDED.get(read, ()):     # an eps at or below the gradient damps no step
-            assert float(exponent) < measured + TOLERANCE, (name, exponent, measured)
-        else:
-            assert abs(measured - float(exponent)) < TOLERANCE, (name, exponent, measured)
+        assert abs(measured - float(exponent)) < TOLERANCE, (name, exponent, measured)
 
 
 def test_a_slice_that_may_clamp_places_only_reads_it_cannot_shift():
@@ -120,9 +113,9 @@ def test_a_slice_that_may_clamp_places_only_reads_it_cannot_shift():
 @pytest.mark.parametrize("read, selector, reads, placed", [
     ("strided", slice(-7, None, 2), ALL, [SOME]),     # 1 + TOKENS = 5 < 7: the stride shifts
     ("huge", slice(None, 10 ** 12), exactly(frozenset({0})), [exactly(frozenset({0}))]),     # by index, never listed
-    ("huge", slice(None, 10 ** 12), ALL, [SOME]),     # more positions than certainly exist
-    # the stream's extent is not carried through attention (its branch): :1 is not placed through the residual
-    ("slice", slice(None, 1), ALL, [SOME])])
+    ("huge", slice(None, 10 ** 12), ALL, [SOME]),     # more positions than are listed
+    # the stream's extent (1 + TOKENS, at least 2) carried through the residual and its attention branch
+    ("slice", slice(None, 1), ALL, [exactly(frozenset({0}))])])
 def test_a_slice_places_what_the_extent_cannot_move(read, selector, reads, placed):
     graph = trace(lambda width, depth: Model(width, depth, read), lambda m: (torch.randn(4, TOKENS, FEATURES),),
                   None, {"x": "BTF"}, axes={"width": (32, 64), "depth": (1, 2)}).graph
@@ -167,14 +160,43 @@ def test_a_read_not_placed_never_sizes_eps_above_a_heads_live_gradient(own):
 
 def test_an_identity_read_is_sound_through_a_broadcast():
     """A position-wise op's input of exactly one position is read whole wherever its output is (it broadcasts); one of
-    the output's extent is read where the output is; one whose extent is not decided reads only what both agree on."""
+    the output's extent is read where the output is; one whose extent is not decided reads only what both agree on
+    (its one position is anchor 0 and -1 alike)."""
     from tensor_engine.index_maps import TOP, Map, Reads, _positions
     out, wide = exactly(frozenset({2})), ("input", "x", 1)
     assert _positions(Map(), SOME, ("mul", 1, 1), wide, None, False) == ALL
     assert _positions(Map(), TOP, ("mul", 1, 1), wide, None, False) == TOP
     assert _positions(Map(), out, wide, wide, None, False) == out
     assert _positions(Map(), exactly(frozenset({0, 2})), None, wide, None, False) == Reads(
-        frozenset({0}), frozenset({-1, 0, 2}), True)
+        frozenset({0}), frozenset({0, 2}), True)
+    assert _positions(Map(), exactly(frozenset({-1})), None, wide, None, False) == exactly(frozenset({-1}))
+
+
+class BroadcastMean(nn.Module):
+    """A residual broadcasting a one-position stream (a keepdim mean) against its branch, read at its first three."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.emb = nn.Linear(FEATURES, width)
+        self.proj = nn.Linear(width, width)
+        self.head = nn.Linear(width, CLASSES)
+
+    def forward(self, x):
+        h = self.emb(x)
+        return self.head((h.mean(1, keepdim=True) + self.proj(h))[:, :3].mean(1))
+
+
+def test_a_one_position_input_a_residual_broadcasts_is_read_whole():
+    """The keepdim mean has exactly one position (its extent derived through the reduction): read at :3 of the add, it
+    is read whole, the branch at its first three."""
+    from tensor_engine.index_maps import reads
+    graph = trace(BroadcastMean, lambda m: (torch.randn(4, 5, FEATURES),), None, {"x": "BTF"},
+                  axes={"width": (32, 64)}).graph
+    (add,) = [op for op in graph.ops if op.kind in ("add", "residual")]
+    (mean,) = [i for i, x in enumerate(add.inputs) if x.producer.kind == "position_reduce"]
+    edges = reads(graph)[1]
+    assert edges[(id(add), mean)] == ALL
+    assert edges[(id(add), 1 - mean)] == exactly(frozenset({0, 1, 2}))
 
 
 class FeatureHalves(nn.Module):
@@ -238,6 +260,83 @@ def test_a_lag_drops_the_first_positions_and_another_reader_restores_them():
     assert _lagged(exactly(frozenset({0, 3})), 1, None) == exactly(frozenset({3}))
     assert join(every_but_first, exactly(frozenset({0}))) == ALL
     assert join(every_but_first, _lagged(ALL, 2, None)).missing == {0}
+
+
+def test_a_blocks_mask_keeps_the_scores_positions_and_places_no_read():
+    """A blocks keymask hides every key from its first block's queries: it keeps the scores' positions (its softmax's
+    and attention's are the queries', on the sequence) while no read through it is certain."""
+    from tensor_engine import Graph
+    from tensor_engine.index_maps import TOP, extents, pulled
+    g = Graph()
+    d, heads, hd, block = g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim"), g.dim("block")
+    h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "W_in")
+    q, kv = g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_kv")
+    scores = g.contract(q, kv, over=hd, name="scores")
+    masked = g.keymask(scores, "masked", "blocks", block=block)
+    probs = g.softmax(masked, "probs", mask="none")
+    out = g.attend(probs, kv, "attn")
+    g.loss(g.linear(out, g.dim("out"), "head"))
+    spans = extents(g)
+    for t in (masked, probs, out):
+        assert spans[t] == spans[scores] and spans[t].sequence
+    assert pulled(g, masked.producer, ALL) == [TOP]
+
+
+class PickJoined(nn.Module):
+    """Position 2 of two inputs' projections joined along the positions."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.proj = nn.Linear(FEATURES, width)
+
+    def forward(self, left, right):
+        return torch.cat((self.proj(left), self.proj(right)), dim=1)[:, 2].sum(-1)
+
+
+@pytest.mark.parametrize("lengths", [(2, 3), (5, 2)])
+def test_a_joined_index_is_placed_at_no_part_its_runtime_extents_can_move(lengths):
+    """Traced at (2, 3), position 2 is the right part's first; run at (5, 2) it is the left part's third. Executed
+    (autograd), each part that the read reaches at either length is not read at none, and no part is read certainly at
+    a position autograd does not reach (`Concat.run` is this `torch.cat`)."""
+    traced = trace(PickJoined, lambda m: (torch.randn(2, 2, FEATURES), torch.randn(2, 3, FEATURES)), None,
+                   {"left": "BTF", "right": "BTF"}, axes={"width": (32, 64)})
+    from tensor_engine.index_maps import reads
+    (concat,) = [op for op in traced.graph.ops if op.kind == "concat"]
+    edges = reads(traced.graph)[1]
+    parts = [torch.randn(2, n, 32, dtype=torch.float64, requires_grad=True) for n in lengths]
+    out = torch.cat(parts, dim=1)[:, 2].sum()
+    for i, (part, grad) in enumerate(zip(parts, torch.autograd.grad(out, parts))):
+        hit = set((grad != 0).any(-1).any(0).nonzero().flatten().tolist())
+        read = edges[(id(concat), i)]
+        assert not (hit and read.unread), (i, hit, read)
+        assert read.must is not None and all(k in hit or k - part.shape[1] in hit for k in read.must), (i, hit, read)
+
+
+def _empty_row_read():
+    """A fixed table over 8 positions (`test_soundness.POSITION_TABLE`) whose third, empty row alone is read."""
+    from tensor_engine import Graph
+    from tests.test_soundness import POSITION_TABLE
+    g = Graph()
+    d = g.dim("d", width=1)
+    rows = g.position_reduce(g.linear(g.input("x", d, encoding="dense"), d, "W"), "rows", operation="table",
+                             table=POSITION_TABLE)
+    g.loss(g.linear(g.slice(rows, (d,), "empty", position_index=(1, 2)), g.dim("out"), "head"))
+    return g
+
+
+def test_an_empty_table_row_read_alone_sends_no_gradient():
+    """Executed (autograd through `PositionReduce`'s table), W gets exactly zero gradient; the derivation's sweep sends
+    it none either: W reaches the loss only at positions it reads none of."""
+    from tensor_engine.primitives.position_reduce import _tabled
+    graph = _empty_row_read()
+    d = derive_for(graph, ADAM)
+    assert "W" not in d.params and "parameter W reaches the loss only at positions or feature parts it reads none of" \
+        in d.issues, (d.params.get("W"), d.issues)
+    (table,) = [op for op in graph.ops if op.kind == "position_reduce"]
+    w = torch.randn(8, 8, dtype=torch.float64, requires_grad=True)
+    out = _tabled(table, torch.randn(2, 8, 8, dtype=torch.float64) @ w)[:, 2]
+    (grad,) = torch.autograd.grad((out @ torch.randn(8, 8, dtype=torch.float64)).sum(), [w])
+    assert not grad.any()
 
 
 def test_a_feature_concat_records_its_joined_axis_once_even_where_its_dim_repeats():

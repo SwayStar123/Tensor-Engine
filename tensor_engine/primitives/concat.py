@@ -10,16 +10,15 @@ import numpy as np
 from .. import lineage, provenance, rulelang
 from ..assumptions import INPUT_PROPORTIONAL_UPDATE, GradientScale, Stated, CONTRACTED_CONCAT_AXIS
 from ..capture import join_scaled, leading_indices
-from ..counts import largest_count
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import leading
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
-from .base import (HELD, MAPS, MASKED, MOVES_COORDINATES, POSITION_WISE, SHIFTS,
-                   ZERO, ConvexRead, Dependence, KeyRestriction, PositionMap, Primitive, Sums, UnsupportedFirstStepError,
-                   attr_axes, contracted_pairs, equal, own_sum, passes, rescaled, same_axes, union_restrictions,
-                   visible_keys)
+from ..index_maps import IndexMap, Map
+from .base import (HELD, MAPS, MASKED, MOVES_COORDINATES, SHIFTS, ZERO, ConvexRead, Dependence, KeyRestriction,
+                   Primitive, Sums, UnsupportedFirstStepError, attr_axes, contracted_pairs, equal, own_sum,
+                   pairwise_contractions, passes, rescaled, same_axes, union_restrictions, visible_keys)
 from .dependence import Gather
 from .keymask import Visibility
 from .softmax import noted_visibility
@@ -120,27 +119,18 @@ class Concat(Gather, Primitive):
     sums = Sums.NONE  # joins operands
 
     def index_map(self, op):
-        # on the position axis (1), part i's positions follow the previous parts' (`index_maps` places each read one);
-        # on the features, part i's joined dim lands at its fraction of the output's (`_placed`), the others shared
-        from ..index_maps import Map
-        if op.attrs["along"] == "positions":     # `run`'s joined axis: the recorded one, else a pairwise tensor's keys
-            # (2: the queries, axis 1, shared)
-            layout = op.inputs[0].physical_layout
-            pairwise = layout is not None and len(layout) == 3 + len(op.output.dims)
-            keys = (op.attrs["physical_axis"] if "physical_axis" in op.attrs else 2 if pairwise else 1) == 2
-            return [Map() if keys else Map(("part", i)) for i in range(len(op.inputs))]
-        placed = _placed(self, op) if op.attrs["along"] == "features" else None
+        # joined on the position axis (1), part i's positions follow the previous parts' (`index_maps` places each read
+        # one); on another lead axis (a pairwise tensor's keys, the batch), the parts' positions are the output's; on
+        # the features, part i's joined dim lands at its fraction of the output's (`_placed`), the others shared
+        n = len(op.inputs)
+        if op.attrs["along"] == "positions":
+            if _joined_axis(op, _rank(op.inputs[0])) == 1:
+                return IndexMap(tuple(Map(("part", i)) for i in range(n)), None)
+            return IndexMap((Map(keys="part"),) * n, None)
+        placed = _placed(self, op)
         if placed is None:
-            return super().index_map(op)
-        return [Map(features=(relation,), passes=True) for relation in placed]
-
-    def position_map(self, op):
-        # a positions concat places each part's positions after the previous part's
-        return POSITION_WISE if op.attrs["along"] == "features" else PositionMap(gathers=True)
-
-    def position_count(self, op, counts):
-        # joined on a position axis: the parts' sum (the largest); on the batch or a pairwise key axis: their count
-        return super().position_count(op, counts) if op.attrs["along"] == "features" else largest_count(counts)
+            return IndexMap((Map(),) * n)
+        return IndexMap(tuple(Map(features=(relation,), passes=True) for relation in placed))
 
     def output_layout(self, op):
         # the parts' layouts agree off the joined axis (the executor's, `run`), whose extent is their sum
@@ -149,12 +139,8 @@ class Concat(Gather, Primitive):
         layouts = [x.physical_layout for x in op.inputs]
         if any(layout is None for layout in layouts):
             return None
-        lead = len(layouts[0]) - len(op.output.dims)
-        axis = op.attrs.get("physical_axis", {2: 1, 3: 2}.get(lead))
-        if axis is not None and -len(layouts[0]) <= axis < 0:     # torch.cat's negative axis
-            axis += len(layouts[0])
-        if (axis is None or not 0 <= axis < len(layouts[0]) or any(
-                len(layout) != len(layouts[0]) or layout[lead:] != op.output.dims for layout in layouts)):
+        lead, axis = len(layouts[0]) - len(op.output.dims), _joined_axis(op, len(layouts[0]))
+        if axis >= lead or any(len(layout) != len(layouts[0]) or layout[lead:] != op.output.dims for layout in layouts):
             return None
         rest = [layout[:axis] + layout[axis + 1:] for layout in layouts]
         if any(r != rest[0] for r in rest):
@@ -163,7 +149,7 @@ class Concat(Gather, Primitive):
 
     @staticmethod
     def concat(graph: Graph, xs: list[Tensor], dims: tuple[Dim, ...], name: str, along: Along = "features",
-               physical_axis: int | None = None, source_extent=None) -> Tensor:
+               physical_axis: int | None = None) -> Tensor:
         """Concatenate features or a recorded physical axis; its mean square is the parts' size-weighted one."""
         if along not in ALONG:
             raise ValueError(f"unknown concat axis {along!r}")
@@ -173,8 +159,6 @@ class Concat(Gather, Primitive):
             attrs = {"along": along}
             if physical_axis is not None:
                 attrs["physical_axis"] = physical_axis
-            if source_extent is not None:
-                attrs["source_extent"] = source_extent
             return graph._op(Concat.kind, tuple(xs), dims, name, **attrs)
         axes = [axis for axis in range(len(dims))
                 if all(len(x.dims) == len(dims)
@@ -332,10 +316,7 @@ class Concat(Gather, Primitive):
     def run(self, op, xs, w, ctx):
         import torch
         if op.attrs.get("along") == "positions":
-            if "physical_axis" in op.attrs:
-                return torch.cat(xs, dim=op.attrs["physical_axis"])
-            # an activation is (batch, positions, *dims), a pairwise tensor (batch, queries, keys, *dims): its keys
-            return torch.cat(xs, dim=2 if _pairwise(op, xs[0]) else 1)
+            return torch.cat(xs, dim=_joined_axis(op, xs[0].dim()))
         lead = xs[0].dim() - len(op.inputs[0].dims)
         rows = torch.broadcast_shapes(*(x.shape[:lead] for x in xs))      # a part copied along positions
         xs = [x.expand(*rows, *x.shape[lead:]) for x in xs]
@@ -444,6 +425,17 @@ class Concat(Gather, Primitive):
         return out
 
 
-def _pairwise(op, x) -> bool:
-    """Whether an executed tensor is pairwise (batch, queries, keys, *dims) rather than (batch, positions, *dims)."""
-    return x.dim() == 3 + len(op.output.dims)
+def _joined_axis(op, rank: int) -> int:
+    """The lead axis a positions concat joins, its parts of ``rank`` axes: recorded (a negative one counted from the
+    rank), else a pairwise part's keys (2: (batch, queries, keys, *dims)) or the positions (1)."""
+    axis = op.attrs.get("physical_axis")
+    if axis is None:
+        return 2 if rank == 3 + len(op.output.dims) else 1
+    return axis % rank
+
+
+def _rank(t) -> int:
+    """``t``'s executed rank: its recorded layout's, else `GraphModel`'s (batch, positions, *dims), a pairwise
+    tensor's keys after its queries."""
+    layout = t.physical_layout
+    return len(layout) if layout is not None else (3 if pairwise_contractions(t) else 2) + len(t.dims)

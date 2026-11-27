@@ -1,16 +1,22 @@
-"""The index-map domain (`dataflow`): which positions and feature parts of each tensor the loss reads (`Reads`), pulled
-back through each op's `Primitive.index_map`, and each tensor's position extent (forward) the pullback decides with.
+"""The index-map domain (`dataflow`): each op's index structure (`Primitive.index_map`: per input how an output entry
+reads its positions and features); from it each tensor's positions forward (`extents`: the position axis's exact
+extent, the per-example count, whether they are a sequence input's own), what the loss reads of each tensor backward
+(`reads`), and the position structure consumers read (`position_map`).
 
 A read set has a distinct top: ``TOP`` (possibly none) is not ``ALL`` (every position), so an unknown read never counts
-as a proven one (`solve.unproven_edges`). Positions are anchored indices (k >= 0 from the start, k < 0 from the end);
-a feature dim's read parts are intervals of its fraction [0, 1)."""
+as a proven one (`solve.unproven_edges`). Positions are anchored indices (k >= 0 from the start, k < 0 from the end),
+one past the extent reading nothing; a feature dim's read parts are intervals of its fraction [0, 1)."""
 from __future__ import annotations
 
 import math
+import weakref
 from dataclasses import dataclass, replace
+from typing import NamedTuple
 
 from . import dataflow
 from .graph import Graph, Op, Tensor, exact_count, least_count, selected_positions
+
+MAX_LISTED = 64     # positions a read set lists at most (beyond: which not determined)
 
 
 @dataclass(frozen=True)
@@ -80,54 +86,326 @@ def join(a: Reads, b: Reads) -> Reads:
     return Reads(None, _union(a.may, b.may), a.some or b.some, features, missing)
 
 
-# ----- the relations an op's `index_map` states, per input ------------------------------------------------------------
+# ----- the relations an op's `index_map` states -----------------------------------------------------------------------
+# Output position p reads (on a pairwise tensor, its query's): "identity" p; "prefix" p and those before it;
+# "across", "all" every one; "permute", "gather", "regroup" one (a bijection; untracked; an axis order); ("pick", k);
+# ("slice", s); ("part", i) a positions concat's part; ("reduce", n) every one, n kept; ("table", supports) the
+# positions its row's support holds (a fixed table's nonzero entries per output position); ("window", covers) some, every
+# input position in some window where covers; ("block", dim) a pool's blocks; "top" not known. KEEPS keep its positions.
+KEEPS = frozenset({"identity", "prefix", "across", "permute"})
+FUNCTIONAL = frozenset({"identity", "permute", "gather", "regroup", "pick", "slice", "part"})     # one input position
+# the other lead axes (keys, a second position axis): the same, "part" joined, "reduce" read whole and dropped
+KEY_KEEPS = frozenset({"identity", "all", "permute"})
+KEY_FUNCTIONAL = frozenset({"identity", "permute", "gather", "part"})
+
+
 @dataclass(frozen=True)
 class Map:
-    """How an output entry's position reads input positions (``positions``: "identity", broadcast-aware; "all"; "some",
-    some position, which not known; "top"; "none"; "prefix", each position up to its own (a causal scan); ("pick", k);
-    ("slice", slice); ("part", i), a positions concat's part i), none before ``lag`` (a constant first row, a state's factor before the state exists),
-    and its features the input's:
-    ``features`` (kind, output dim, input dim, lo, hi): "place" puts the input dim at [lo, hi) of the output's (a
-    feature concat), "take" reads the output dim from [lo, hi) of the input's (a feature select); ``passes``: each
-    entry reads its own coordinate of a dim both share (an elementwise op), else a shared dim is read whole. A dim
-    named on two axes of either tensor (an (n, n) mixing's) is no one axis: it is read whole."""
+    """How an output entry reads one input: its positions (``positions``, a relation above) and other lead axes
+    (``keys``), and its features: ``features`` (kind, output dim, input dim, lo, hi): "place" puts the input dim at [lo,
+    hi) of the output's (a feature concat), "take" reads the output dim from [lo, hi) of the input's (a feature select);
+    ``passes``: each entry reads its own coordinate of a dim both share (an elementwise op), else a shared dim is read
+    whole. A dim named on two axes of either tensor (an (n, n) mixing's) is no one axis: it is read whole.
+    ``detached``: its value flows, no gradient reads it (a stop-gradient, a constant zero). ``lag``: none of its
+    positions before it is read (a constant first row, a state's factor before the state exists). ``unsure``: no read
+    through it is certain (a row may show no key)."""
     positions: object = "identity"
+    keys: str = "identity"
     features: tuple = ()
     passes: bool = False
+    detached: bool = False
     lag: int = 0
+    unsure: bool = False
     through: bool = False       # read through other ops of the graph (a marker's: its `run` takes only their result)
 
+    @property
+    def kind(self) -> str:
+        return self.positions if isinstance(self.positions, str) else self.positions[0]
 
+    @property
+    def keeps(self) -> bool:
+        """The output has this input's positions."""
+        return self.kind in KEEPS and self.keys in KEY_KEEPS
+
+
+@dataclass(frozen=True)
+class IndexMap:
+    """`Primitive.index_map`: per input its `Map`; ``rows``: with every input read at its own position, the distinct
+    rows of a fixed table it also reads by position (1: none; None: uncounted, or fresh randomness)."""
+    inputs: tuple[Map, ...]
+    rows: int | None = 1
+
+
+def unknown(op: Op) -> IndexMap:
+    """Nothing known (the top)."""
+    return IndexMap((Map("top", "top"),) * len(op.inputs), None)
+
+
+def position_wise(op: Op, rows: int | None = 1) -> IndexMap:
+    """Every input read at the output's position, each entry its own coordinate where the op is elementwise."""
+    from .primitives import of
+    return IndexMap((Map(passes=of(op).elementwise),) * len(op.inputs), rows)
+
+
+@dataclass(frozen=True)
+class PositionMap:
+    """How an op's output positions come from its inputs' (`position_map`, its `IndexMap` read). ``rows``: with the
+    output at one position (one use) a deterministic function of the inputs at that same position, the parameter and
+    that position's row of a fixed table, the table's distinct rows (1: no table); None: it reads another position, an
+    uncounted table or fresh randomness. ``gathers``: the output at each position is a fixed map of one input's value
+    at some position. ``keeps``: it has its inputs' positions, also where it reads other positions; ``of``: it has
+    input ``of``'s positions (a query's, others reading keys)."""
+    rows: int | None = None
+    gathers: bool = False
+    keeps: bool = False
+    of: int | None = None
+
+
+POSITION_WISE = PositionMap(rows=1, keeps=True)
+
+
+def position_map(op: Op) -> PositionMap:
+    from .primitives import of
+    m = of(op).index_map(op)
+    own = all(x.kind == "identity" and x.keys == "identity" for x in m.inputs)
+    kept = [i for i, x in enumerate(m.inputs) if x.keeps]
+    keeps = bool(kept) and len(kept) == len(m.inputs)
+    return PositionMap(rows=m.rows if own else None,
+                       gathers=not own and all(x.kind in FUNCTIONAL and x.keys in KEY_FUNCTIONAL for x in m.inputs),
+                       keeps=keeps, of=kept[0] if len(kept) == 1 and not keeps else None)
+
+
+# ----- each tensor's positions (forward) ------------------------------------------------------------------------------
+class _Free:
+    """No position axis (a position-free tensor broadcast over every position)."""
+
+    def __repr__(self):
+        return "FREE"
+
+
+FREE = _Free()
+
+
+class Extent(NamedTuple):
+    """A tensor's positions: its position axis's exact extent (a count expression, `graph.count_value`'s; `FREE`: no
+    position axis; None: not derived), its per-example position count (`counts.Positions`; None: not derived), and
+    whether they are exactly a sequence input's (`counts.on_sequence`)."""
+    axis: object
+    count: object
+    sequence: bool
+
+
+NOT_DERIVED = Extent(None, None, False)
+_BUILDING: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+
+def extents(graph: Graph, building: bool = False) -> dict[Tensor, Extent]:
+    """Per tensor, its `Extent`: a graph input's from its layout; an op's output from its inputs' through its
+    `IndexMap` (`_related`), its axis and count else from its recorded layout (a count both give must agree: else an
+    engine bug, or (``building``: a graph being built, its extents so far) a layout not yet final, not derived)."""
+    from .counts import CountAnalysis
+    analysis = CountAnalysis(graph)
+
+    def source(t):
+        return _source(graph, t, analysis)
+
+    def transfer(op, ins):
+        return _transfer(op, ins, analysis, building)
+    if not building:
+        return dataflow.forward(graph, "position extents", source, transfer)
+    value, done = _BUILDING.get(graph, ({}, 0))
+    dataflow.extend(graph, value, source, transfer, graph.ops[done:])
+    _BUILDING[graph] = (value, len(graph.ops))
+    return value
+
+
+def _source(graph: Graph, t: Tensor, analysis) -> Extent:
+    from .counts import POSITION_FREE, Positions, layout_positions, layout_lead
+    from .exponents import ONE
+    count = layout_positions(t, analysis) or Positions(layout_lead(t) or t.name, ONE)
+    layout = t.physical_layout
+    sequence = layout is None or tuple(layout[:2]) == ("batch", graph.seq) and len(layout) == 2 + len(t.dims)
+    return Extent(FREE if count == POSITION_FREE else _input_axis(t), count, sequence)
+
+
+def _input_axis(t: Tensor):
+    """A graph input's position axis extent: its layout's after the batch's (a traced one its runtime extent, which a run
+    may change); None where it has none there."""
+    layout = t.physical_layout
+    if layout is None or len(layout) < 2 or layout[0] != "batch" or any(layout[1] is d for d in t.dims):
+        return None
+    return layout[1]
+
+
+def _transfer(op: Op, ins: list, analysis, building: bool) -> Extent:
+    from .counts import POSITION_FREE, layout_positions, absolute
+    from .primitives import of
+    from .primitives.base import pairwise_contractions
+    axis, count, sequence = _related(of(op).index_map(op), [NOT_DERIVED if e is None else e for e in ins])
+    recorded = None if pairwise_contractions(op.output) else layout_positions(op.output, analysis)
+    rule, layout = absolute(count), absolute(recorded)
+    if rule is not None and layout is not None and rule.source is None and rule != layout:
+        if not building:
+            raise ValueError(f"{op.output.name}: its {op.kind} rule's position count {rule.scale} is not its recorded "
+                             f"layout's {layout.scale} (an engine bug)")
+        return Extent(axis, None, sequence)        # its layout not final: not read
+    if count is None:
+        count = recorded
+    return Extent(FREE if count == POSITION_FREE else _recorded_axis(op.output) if axis is None else axis, count,
+                  sequence)
+
+
+def _recorded_axis(t: Tensor):
+    """The position axis extent ``t``'s recorded layout states as a count expression (`graph.count_value`'s; a bare
+    number or scale there may be a size the trace saw, not an extent at every shape); None where it states none."""
+    layout = t.physical_layout
+    entry = layout[1] if layout is not None and len(layout) >= 2 and layout[0] == "batch" else None
+    return entry if isinstance(entry, tuple) else None
+
+
+def _related(m: IndexMap, ins: list[Extent]) -> tuple:
+    """(axis, count, sequence) the relations give: a positions concat's parts' sum, a pool's blocks, a slice's kept
+    positions, a reduction's kept ones, else the inputs' it keeps (broadcast where it keeps every input's; one's)."""
+    from .counts import POSITION_FREE, broadcast, largest_count
+    axes, counts = [e.axis for e in ins], [e.count for e in ins]
+    kinds = [x.kind for x in m.inputs]
+    if "part" in kinds or any(x.keys == "part" for x in m.inputs):
+        joined = all(k == "part" for k in kinds) and all(a not in (None, FREE) for a in axes)
+        return ("add", *axes) if joined else _broadcast(axes), largest_count(counts), False
+    if "block" in kinds:
+        blocks = [i for i, k in enumerate(kinds) if k == "block"]
+        (dim,) = {m.inputs[i].positions[1] for i in blocks}
+        kept, axis = broadcast([counts[i] for i in blocks]), _broadcast([axes[i] for i in blocks])
+        return (None if axis in (None, FREE) else ("floordiv", axis, dim),
+                None if kept is None else kept._replace(scale=kept.scale - dim.size), False)
+    if kinds == ["reduce"]:
+        return m.inputs[0].positions[1], None, False
+    if kinds == ["table"]:
+        return len(m.inputs[0].positions[1]), None, False
+    if kinds == ["slice"]:
+        index = m.inputs[0].positions[1]
+        bounds = (index.start, index.stop, index.step)
+        literal = all(b is None or isinstance(b, int) and not isinstance(b, bool) for b in bounds)
+        return ("slice", axes[0], *bounds) if literal and axes[0] not in (None, FREE) else None, None, False
+    kept = [i for i, x in enumerate(m.inputs) if x.keeps]
+    if kept and len(kept) == len(ins):
+        positioned = [e for e in ins if e.count != POSITION_FREE]
+        return _broadcast(axes), broadcast(counts), bool(positioned) and all(e.sequence for e in positioned)
+    if len(kept) == 1:
+        return ins[kept[0]]
+    return NOT_DERIVED
+
+
+def _broadcast(axes: list):
+    """The extent of positions kept from inputs of extents ``axes``: the one they share, one of exactly one position
+    broadcast against the others'; one of at least two positions, which the others match or broadcast against; None
+    where not derived."""
+    placed = [a for a in axes if a is not FREE]
+    if not placed:
+        return FREE
+    if wide := [a for a in placed if a is not None and _least(a) >= 2]:
+        return wide[0]
+    found = {a for a in placed if not _one(a)} or set(placed)
+    return found.pop() if len(found) == 1 and None not in found else None
+
+
+def _one(extent) -> bool:
+    return extent is not FREE and extent is not None and exact_count(extent) == 1
+
+
+def _least(extent) -> int:
+    """A lower bound on ``extent``: a graph input's axis and the sequence have at least one position
+    (`counts.raw_scale`: the executors clamp a traced axis to one at least)."""
+    from .exponents import is_mono
+    if isinstance(extent, tuple) and extent[0] == "input" or is_mono(extent):
+        return max(1, least_count(extent))
+    if isinstance(extent, tuple) and extent[0] in ("add", "mul"):
+        bounds = [_least(arg) for arg in extent[1:]]
+        return sum(bounds) if extent[0] == "add" else math.prod(bounds)
+    return 0 if extent is FREE else least_count(extent)
+
+
+# ----- what the loss reads (backward) ---------------------------------------------------------------------------------
 def _positions(m: Map, out: Reads, extent, out_extent, parts, same: bool) -> Reads:
     """The input positions ``m`` reads for the output's ``out``, from the input's and the output's extents (None: not
     derived, `FREE`: no position axis; ``same``: its extent proven the output's, it the op's only positioned input or
     one of at least two positions, which cannot be the broadcast one) and a positions concat's part extents."""
-    kind = m.positions if isinstance(m.positions, str) else m.positions[0]
-    if out.unread or kind == "none":
+    kind = m.kind
+    if out.unread or m.detached:
         return NONE
     if kind == "top":
         return TOP
     if kind == "all":           # every position where the output's every one is read, else some (which: not known)
         return TOP if not out.some else replace(ALL, missing=out.missing) if out.must is None else SOME
-    if kind == "some":
-        return SOME if out.some else TOP
-    if extent is FREE or kind == "identity" and _one(extent) and not _one(out_extent):
+    if kind in ("across", "reduce"):
+        return replace(ALL, missing=out.missing) if out.some else TOP
+    if extent is FREE or kind in ("identity", "prefix") and _one(extent) and not _one(out_extent):
         return ALL if out.some else TOP         # its entries read wherever the output is: all, if any is
-    if kind == "identity":
+    if kind in ("identity", "prefix"):
         if same or extent is not None and extent == out_extent:
-            return out
-        corner = frozenset({0, -1})             # read whether it broadcasts (one position) or matches
-        return Reads(None if out.must is None else out.must & corner, _union(out.may, corner), out.some,
-                     missing=out.missing)
-    if kind == "prefix":        # each read position reads itself and, from the start, the ones before it
-        before = out.may is None or any(k < 0 for k in out.may)
-        return Reads(out.must, None if before else frozenset(range(max(out.may, default=-1) + 1)), out.some)
+            found = out
+        else:
+            # read whether it broadcasts (its one position: anchors 0 and -1 alike) or matches
+            one = frozenset() if out.may is None or out.may & {0, -1} else frozenset({0})
+            found = Reads(None if out.must is None else out.must & {0, -1}, _union(out.may, one), out.some,
+                          missing=out.missing)
+        return found if kind == "identity" else Reads(found.must, _before(found.may), found.some)
+    if out.must is None and not out.missing and (kind in ("permute", "regroup") or kind == "window"
+                                                 and m.positions[1]):
+        return ALL
+    if kind in ("permute", "regroup", "gather", "window", "block"):
+        return SOME if out.some else TOP
+    if kind == "table":
+        return _tabled(m.positions[1], out)
     if kind == "pick":
         k = frozenset({m.positions[1]})
         return exactly(k) if out.some else Reads(frozenset(), k, False)
     if kind == "slice":
         return _sliced(m.positions[1], out, extent)
     return _part(m.positions[1], out, parts)
+
+
+def _tabled(supports: tuple, out: Reads) -> Reads:
+    """The input positions a fixed table's output rows ``out`` read: the union of their rows' supports (an empty row
+    reads none)."""
+    n = len(supports)
+
+    def columns(rows):
+        return frozenset().union(*(supports[k % n] for k in rows if -n <= k < n))
+    must = columns(set(range(n)) - out.missing) if out.must is None else columns(out.must)
+    may = columns(range(n)) if out.may is None else columns(out.may)
+    return Reads(must, may, out.some and bool(must)) if may else NONE
+
+
+def _before(may):
+    """The positions a causal read of ``may`` reaches: each at or before one of them."""
+    if may is None or any(k < 0 for k in may) or may and max(may) >= MAX_LISTED:
+        return None
+    return frozenset(range(max(may) + 1)) if may else may
+
+
+def _sliced(index: slice, out: Reads, extent) -> Reads:
+    """The positions a slice of the position axis reads for the output's ``out``: placed where the extent cannot shift
+    them (a clamp at an exact extent, a stride from the end over an extent below it), else some or unknown."""
+    if index in (slice(None), slice(0, None)):
+        return out
+    picked = selected_positions(index)
+    if not out.exact or picked is None:
+        return SOME if out.some else TOP
+    if out.must is None:        # every kept position: clamped to an exact extent, else each picked one that exists
+        exact = None if extent is None else exact_count(extent)
+        if exact is not None:   # the first `exact` from the start, or the last from the end (picked[-0:] keeps all)
+            kept = picked[:exact] if picked.start >= 0 else picked[-exact:] if exact else range(0)
+            return exactly(frozenset(p for p in kept if -exact <= p < exact))
+        least = 0 if extent is None else _least(extent)
+        some = any(-least <= p < least for p in (picked[0], picked[-1])) if picked else False
+        if len(picked) > MAX_LISTED:
+            return SOME if some else TOP
+        return Reads(frozenset(picked), frozenset(picked), some)
+    if any(k < 0 for k in out.must) or (picked and picked[0] < 0):    # a clamp to the extent shifts these
+        return SOME if out.some else TOP
+    found = frozenset(picked[k] for k in out.must if k < len(picked))
+    return Reads(found, found, out.some and bool(found))
 
 
 def _lagged(read: Reads, lag: int, extent) -> Reads:
@@ -144,63 +422,36 @@ def _lagged(read: Reads, lag: int, extent) -> Reads:
     return NONE if may == frozenset() else Reads(must, may, bool(must))
 
 
-def _one(extent) -> bool:
-    return extent is not FREE and extent is not None and exact_count(extent) == 1
-
-
-def _least(extent) -> int:
-    """A lower bound on ``extent``: a graph input's axis has at least one position (`counts.raw_scale`: the executors
-    clamp a traced axis to one at least)."""
-    if isinstance(extent, tuple) and extent[0] == "input":
-        return max(1, least_count(extent))
-    if isinstance(extent, tuple) and extent[0] in ("add", "mul"):
-        bounds = [_least(arg) for arg in extent[1:]]
-        return sum(bounds) if extent[0] == "add" else math.prod(bounds)
-    return least_count(extent)
-
-
-def _sliced(index: slice, out: Reads, extent) -> Reads:
-    """The positions a slice of the position axis reads for the output's ``out``: placed where the extent cannot shift
-    them (a clamp at an exact extent, a stride from the end over an extent below it), else some or unknown."""
-    if index in (slice(None), slice(0, None)):
-        return out
-    picked = selected_positions(index)
-    if not out.exact:
-        return SOME if out.some else TOP
-    if picked is None:
-        return SOME
-    if out.must is None:        # every kept position: clamped to an exact extent, else listed only within the least
-        exact = None if extent is None else exact_count(extent)
-        if exact is not None:   # the first `exact` from the start, or the last from the end (picked[-0:] keeps all)
-            kept = picked[:exact] if picked.start >= 0 else picked[-exact:] if exact else range(0)
-            return exactly(frozenset(p for p in kept if -exact <= p < exact))
-        least = 0 if extent is None else least_count(extent)
-        return exactly(frozenset(picked)) if not picked or -least <= picked[0] and picked[-1] < least else SOME
-    if any(k < 0 for k in out.must) or (picked and picked[0] < 0):    # a clamp to the extent shifts these
-        return SOME
-    return exactly(frozenset(picked[k] for k in out.must if k < len(picked)))
+def _place(k: int, parts) -> tuple | None:
+    """(the part, its index there, whether it certainly exists) a positions concat's anchored index ``k`` falls in:
+    from its side, within a part's least extent or past its exact one, and in the last part from that side otherwise
+    (past it, it reads nothing); None where an extent not exact leaves the part undecided."""
+    side = list(range(len(parts))) if k >= 0 else list(reversed(range(len(parts))))
+    local = k if k >= 0 else -k - 1         # its index counted from its side
+    for j in side:
+        if local < _least(parts[j]) or j == side[-1]:
+            return j, local if k >= 0 else -local - 1, local < _least(parts[j])
+        if (exact := exact_count(parts[j])) is None:
+            return None
+        local -= exact
+    return None
 
 
 def _part(i: int, out: Reads, parts) -> Reads:
-    """Part ``i``'s positions of a positions concat read for the output's ``out``, each read position placed in its part
-    from its side (within a part's least extent, else past its exact one); one not placed: unknown."""
+    """Part ``i``'s positions of a positions concat read for the output's ``out``; one not placed: unknown."""
     if out.must is None:
         return replace(ALL, missing=out.missing)
-    if not out.exact or parts is None:
+    if not out.exact:
         return TOP
-    found = set()
+    found, some = set(), False
     for k in out.must:
-        side = range(len(parts)) if k >= 0 else reversed(range(len(parts)))
-        local = k if k >= 0 else -k - 1         # its index counted from its side
-        for j in side:
-            if local < least_count(parts[j]):
-                if j == i:
-                    found.add(local if k >= 0 else -local - 1)
-                break
-            if (exact := exact_count(parts[j])) is None:
-                return TOP
-            local -= exact
-    return exactly(frozenset(found))
+        placed = _place(k, parts)
+        if placed is None:
+            return TOP
+        if placed[0] == i:
+            found.add(placed[1])
+            some |= placed[2]
+    return Reads(frozenset(found), frozenset(found), some) if found else NONE
 
 
 def _features(m: Map, out: Reads, x: Tensor, y: Tensor) -> tuple:
@@ -224,63 +475,23 @@ def _features(m: Map, out: Reads, x: Tensor, y: Tensor) -> tuple:
     return tuple(found + shared)
 
 
-# ----- the domain over a graph ----------------------------------------------------------------------------------------
-class _Free:
-    """No position axis (a position-free tensor broadcast over every position)."""
-
-    def __repr__(self):
-        return "FREE"
-
-
-FREE = _Free()
-
-
-def extents(graph: Graph) -> dict[Tensor, object]:
-    """Per tensor, its position count as a count expression (`FREE`; None: not derived): a graph input's own, a
-    positions concat's recorded sum, a position-wise op's from its inputs' (one of exactly one position broadcast
-    against the others)."""
-    from .counts import POSITION_FREE, memo_position_counts
-    from .primitives import of
-    counts = memo_position_counts(graph)
-
-    def source(t):
-        return FREE if counts.get(t.name) == POSITION_FREE else ("input", t.name, 1)
-
-    def transfer(op, ins):
-        if counts.get(op.output.name) == POSITION_FREE:
-            return FREE
-        if op.attrs.get("physical_axis") == 1 and op.attrs.get("source_extent") is not None:
-            return op.attrs["source_extent"]
-        if of(op).position_map(op).rows is not None:
-            placed = {e for e in ins if e is not FREE}
-            wide = {e for e in placed if not _one(e)}
-            found = wide if wide else placed
-            if len(found) == 1 and None not in found:
-                return found.pop()
-        return None
-    return dataflow.forward(graph, "position extents", source, transfer)
-
-
-def _parts(op: Op):
-    extent = op.attrs.get("source_extent")
-    ok = op.attrs.get("physical_axis") == 1 and isinstance(extent, tuple) and extent[0] == "add" and len(extent) == len(op.inputs) + 1
-    return extent[1:] if ok else None
-
-
 def pulled(graph: Graph, op: Op, out: Reads) -> list[Reads]:
     """Per input of ``op``, what its `Primitive.index_map` reads of it for the output's ``out``."""
-    return _pulled(op, out, extents(graph))
+    return _pulled(op, out, {t: e.axis for t, e in extents(graph).items()})
 
 
 def _pulled(op: Op, out: Reads, spans: dict) -> list[Reads]:
     from .primitives import of
     found = []
     positioned = [x for x in op.inputs if spans[x] is not FREE]
-    for x, m in zip(op.inputs, of(op).index_map(op)):
+    parts = [spans[x] for x in op.inputs]
+    for x, m in zip(op.inputs, of(op).index_map(op).inputs):
         # its extent is the output's where it is the only positioned input, or it has at least two positions (not
         # the one-position side of a broadcast)
         same = len(positioned) == 1 or spans[x] not in (None, FREE) and _least(spans[x]) >= 2
-        reads = _lagged(_positions(m, out, spans[x], spans[op.output], _parts(op), same), m.lag, spans[x])
+        reads = _lagged(_positions(m, out, spans[x], spans[op.output], parts, same), m.lag, spans[x])
+        if m.unsure and not reads.unread:
+            reads = Reads(frozenset(), reads.may, False)
         found.append(reads if reads.unread else replace(reads, features=_features(m, out, x, op.output)))
     return found
 
@@ -288,5 +499,5 @@ def _pulled(op: Op, out: Reads, spans: dict) -> list[Reads]:
 def reads(graph: Graph, cut=frozenset()) -> tuple[dict[Tensor, Reads], dict]:
     """(per tensor, what the loss reads of it; per edge (id(op), input index), what it reads), through no ``cut``
     edge."""
-    seeds, spans = {t: ALL for t in graph.loss_inputs}, extents(graph)
+    seeds, spans = {t: ALL for t in graph.loss_inputs}, {t: e.axis for t, e in extents(graph).items()}
     return dataflow.backward(graph, "index reads", seeds, lambda op, out: _pulled(op, out, spans), join, NONE, cut)

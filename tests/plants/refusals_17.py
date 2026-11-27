@@ -13,8 +13,8 @@ from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.claims.core import Enclosure
 from tensor_engine.claims.updates import SIGN_UPDATE_COHERENCE
 from tensor_engine.compounding import _regularized_gamma
-from tensor_engine.counts import position_counts
 from tensor_engine.errors import CertificateValidationError, DerivationError
+from tensor_engine.index_maps import extents
 from tensor_engine.graph import DENSE, Dim, _Unfixed, batch_factor, exact_count
 from tensor_engine.lp import Inexact, recession
 from tensor_engine.max_norm import Log
@@ -38,13 +38,15 @@ def _leaf():
 
 
 def _counted(layout):
-    """An input of 4 positions and a relu of it whose recorded layout is ``layout``'s."""
+    """An input of 4 positions and a relu of it whose recorded layout is ``layout``'s: its extent (a rule's count and
+    a recorded one must agree)."""
     g = Graph()
     d = g.dim("d", width=1)
     x = g.input("x", d, encoding=DENSE)
     x.layout = ("batch", 4, d)
-    g.act(x, "relu", name="h").layout = ("batch", layout, d)
-    return position_counts(g)
+    h = g.act(x, "relu", name="h")
+    h.layout = ("batch", layout, d)
+    return extents(g)[h]
 
 
 @functools.cache
@@ -102,7 +104,7 @@ PLANTS = {
         _feasible, ([({0: F(-1)}, F(-1))], 1), [(ABOVE_ONE, 1)], CertificateValidationError),
     "tensor_engine.compounding:_regularized_gamma": guards(
         _regularized_gamma, (HALF, F(1), Arithmetic(20)), [(F(1), F(1), Arithmetic(20))]),
-    "tensor_engine.counts:_Counted.extend": guards(_counted, (4,), [(Mono.of(width=1),)]),
+    "tensor_engine.index_maps:_transfer": guards(_counted, (4,), [(Mono.of(width=1),)]),
     "tensor_engine.graph:batch_factor": guards(batch_factor, (Mono.of(batch=1), None, "W"),
                                                [(Mono.of(batch=2), None, "W")], DerivationError),
     "tensor_engine.graph:exact_count.<locals>.leaf": Plant(lambda: _leaf()(GROWING), lambda: _leaf()(FIXED),

@@ -25,7 +25,8 @@ from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..rulelang import DX, G, X
-from .base import MOVES_COORDINATES, POSITION_WISE, Dependence, Primitive, Sums, own_first, same_axes
+from ..index_maps import position_wise
+from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, same_axes
 from .dependence import Gather
 
 
@@ -55,8 +56,8 @@ class DepthStack(Gather, Primitive):
 
     sums = Sums.NONE  # starts a depth stack; its reads are summed by depth_read
 
-    def position_map(self, op):
-        return POSITION_WISE  # its entries are one position's block sums
+    def index_map(self, op):
+        return position_wise(op)  # its entries are one position's block sums
 
     @staticmethod
     def depth_stack(graph: Graph, x: Tensor, name: str, depth: Mono = ONE) -> Tensor:

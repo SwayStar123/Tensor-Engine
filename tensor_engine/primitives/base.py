@@ -75,6 +75,7 @@ from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, Dim
+from ..index_maps import POSITION_WISE, IndexMap, Map, position_map, unknown
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
 
@@ -120,31 +121,14 @@ class PairCounts(NamedTuple):
 
 
 @dataclass(frozen=True)
-class PositionMap:
-    """How an op's output positions come from its inputs' (`Primitive.position_map`); each field's default is the
-    top (nothing known). ``rows``: with the output at one position (one use) a deterministic function of the inputs at
-    that same position, the parameter and that position's row of a fixed table, the table's distinct rows (1: no
-    table); None: it reads another position, an uncounted table or fresh randomness. ``gathers``: the output at each
-    position is a fixed map of one input's value at some position. ``keeps``: it has its inputs' positions, also where
-    it reads other positions; ``of``: it has input ``of``'s positions (a query's, others reading keys). Neither: its
-    positions are not derived (`Primitive.position_count` may still derive their count's scale)."""
-    rows: int | None = None
-    gathers: bool = False
-    keeps: bool = False
-    of: int | None = None
-
-
-POSITION_WISE = PositionMap(rows=1, keeps=True)
-
-
-@dataclass(frozen=True)
 class KeyRestriction:
     """The (query, key) pairs a pairwise tensor shows, out of its positions: how their counts grow (``pairs``; None:
     not derived, ``why`` says) and how the others are held (``hidden``: `MASKED` logits a softmax drops, or `ZERO`
-    weights an attend skips)."""
+    weights an attend skips); ``empty``: a row may show no key (a blocks or top-k mask's)."""
     pairs: PairCounts | None
     hidden: str
     why: str = ""
+    empty: bool = False
 
     @property
     def keys(self) -> Mono | None:
@@ -463,35 +447,19 @@ class Primitive:
 
     def layout_map(self, op: Op, layout: tuple) -> tuple | None:
         """The output's physical layout from its first input's, ``layout`` (the default: the same where every input
-        has it and the op keeps their positions or gathers them, `PositionMap`); None where the op does not determine
-        it.
+        has it and the op keeps their positions or gathers them, `index_maps.position_map`); None where the op does not
+        determine it.
         `lipschitz.layout_of` applies it down a chain of unrecorded layouts."""
         from ..lipschitz import layout_of
-        positions = self.position_map(op)
+        positions = position_map(op)
         kept = positions.gathers or positions.keeps
         return layout if kept and all(layout_of(x) == layout for x in op.inputs[1:]) else None
 
-    def position_map(self, op: Op) -> PositionMap:
-        """How the output's positions come from the inputs' (`input_set` reads its rows and gathers, the executed
-        count of a tensor with no recorded layout its count: `validate._lead_entries`). Default: none known (top)."""
-        return PositionMap()
-
-    def index_map(self, op: Op) -> list:
-        """Per input, how an output entry reads its positions and features (`index_maps.Map`; `index_maps.reads` pulls the
-        loss's reads back through it). Default: a position-wise op's (`PositionMap.rows`) the same positions (each its
-        own feature coordinate where `elementwise`), any other op's nothing known (`index_maps.TOP`: it proves no read)."""
-        from ..index_maps import Map
-        if self.position_map(op).rows is None:
-            return [Map("top")] * len(op.inputs)
-        return [Map(passes=self.elementwise)] * len(op.inputs)
-
-    def position_count(self, op: Op, counts: list):
-        """The output's position count per example from the inputs' (`counts.position_counts`). Default: theirs
-        (`counts.broadcast`) where the op keeps them (`PositionMap.keeps`), input ``of``'s (`PositionMap.of`), else
-        not derived (None)."""
-        from ..counts import broadcast
-        positions = self.position_map(op)
-        return broadcast(counts) if positions.keeps else None if positions.of is None else counts[positions.of]
+    def index_map(self, op: Op) -> IndexMap:
+        """How each output entry reads each input's positions and features (`index_maps.IndexMap`), whence each tensor's
+        positions (`index_maps.extents`), what the loss reads of it (`index_maps.reads`) and the op's position structure
+        (`index_maps.position_map`). Default: nothing known (the top)."""
+        return unknown(op)
 
     def local_along(self, op: Op, dim: Dim, index: int) -> bool | str | None:
         """Whether input ``index``'s entry at a coordinate of ``dim`` reaches only output entries at the same coordinate
@@ -1130,7 +1098,7 @@ class Primitive:
             return kinds
         r = self.rescaling(op)
         free = {s for s, a in r.degrees.items() if a and s not in r.stated and not any(t.get(s) for t in r.ties)}
-        wise = self.position_map(op) == POSITION_WISE
+        wise = position_map(op) == POSITION_WISE
         derived = [k | {SCALE} if i in free and wise else k for i, k in enumerate(kinds[:len(op.inputs)])]
         if op.param is not None:
             derived.append(ALL if PARAM in free and not op.param.shape else kinds[-1])
@@ -1753,6 +1721,19 @@ def loaded_table_tail(self, op: Op, tails) -> Tail | None:
 _VISIBLE: contextvars.ContextVar = contextvars.ContextVar("visible_keys", default=None)
 
 
+def shown_values(weights) -> Map:
+    """How a sum over keys weighted by ``weights`` reads its values (`index_map`): at every key position where each row
+    shows every key, else at those a row shows (some, none certain where a row may show none)."""
+    shown = visible_keys(weights)
+    return Map("all") if shown is None else Map(("window", False), unsure=shown.empty or shown.pairs is None)
+
+
+def emptied_rows(op: Op) -> bool:
+    """Whether a row of ``op``'s scores input may show no key (`KeyRestriction.empty`): its weights' rows then may too."""
+    shown = visible_keys(op.inputs[0])
+    return shown is not None and shown.empty
+
+
 def visible_keys(t) -> KeyRestriction | None:
     """A pairwise tensor's key restriction from its producer (`Primitive.visible_keys`), or None. The outermost call
     evaluates every upstream producer once, inputs first, so the restrictions' walk is linear and not recursive."""
@@ -1984,7 +1965,7 @@ def union_restrictions(parts: list[KeyRestriction], hidden: str) -> KeyRestricti
     if not is_mono(union.keys) or not is_mono(union.queries):
         return KeyRestriction(None, hidden, f"the joined parts' pair counts {[r.pairs for r in parts]} grow "
                                             "differently by direction")
-    return KeyRestriction(union, hidden)
+    return KeyRestriction(union, hidden, empty=all(r.empty for r in parts))
 
 
 def _reached(t, gradient: bool = True):

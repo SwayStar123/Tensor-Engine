@@ -2,7 +2,6 @@
 attained count, for `solve._use_sum_stated`; and each tensor's position count (`position_counts`)."""
 from __future__ import annotations
 
-import weakref
 from typing import NamedTuple
 
 from .exponents import ONE, Mono, is_mono
@@ -184,13 +183,18 @@ def layout_lead(t) -> tuple | None:
     if layout is None:
         return None
     lead = list(layout)
-    if "batch" in lead:
-        lead.remove("batch")
+    if (example := next((k for k, entry in enumerate(lead) if _example_axis(entry)), None)) is not None:
+        del lead[example]
     for dim in t.dims:
         if dim not in lead:
             return None
         lead.remove(dim)
     return ("mul", *lead)
+
+
+def _example_axis(entry) -> bool:
+    """Whether a layout entry is the example axis: "batch", or examples joined along it (a batch concat's sum)."""
+    return entry == "batch" or isinstance(entry, tuple) and entry[0] == "add" and all(map(_example_axis, entry[1:]))
 
 
 class Positions(NamedTuple):
@@ -225,81 +229,32 @@ def largest_count(counts) -> Positions | None:
     return top[0] if top else None
 
 
-class _Counted:
-    """A graph's position counts (`position_counts`) and its tensors `on_sequence`, extended over the ops appended
-    since (a graph only grows by appending)."""
-
-    def __init__(self):
-        self.counts: dict[str, Positions | None] = {}
-        self.sequence: set[str] = set()
-        self.ops = 0
-
-    def extend(self, graph: Graph, building: bool = False) -> "_Counted":
-        """Count the new tensors; a rule disagreeing with a recorded layout is an engine bug, or (``building``) a
-        layout not yet final there, as an input not yet counted is one not yet produced: not derived."""
-        from .primitives import of
-        from .primitives.base import pairwise_contractions
-        analysis, counts = CountAnalysis(graph), self.counts
-        for t in graph.tensors.values():
-            if t.producer is None and t.name not in counts:
-                counts[t.name] = _layout_positions(t, analysis) or Positions(layout_lead(t) or t.name, ONE)
-                layout = t.physical_layout
-                if layout is None or tuple(layout[:2]) == ("batch", graph.seq) and len(layout) == 2 + len(t.dims):
-                    self.sequence.add(t.name)
-        for op in graph.ops[self.ops:]:
-            derived = of(op).position_count(op, [counts[x.name] if not building else counts.get(x.name)
-                                                 for x in op.inputs])
-            recorded = None if pairwise_contractions(op.output) else _layout_positions(op.output, analysis)
-            rule, layout = absolute(derived), absolute(recorded)
-            disagree = rule is not None and layout is not None and rule.source is None and rule != layout
-            if disagree and not building:
-                raise ValueError(f"{op.output.name}: its {op.kind} rule's position count {rule.scale} is not its "
-                                 f"recorded layout's {layout.scale} (an engine bug)")
-            counts[op.output.name] = None if disagree else derived or recorded
-            positions = of(op).position_map(op)
-            positioned = [x.name for x in op.inputs if counts.get(x.name) != POSITION_FREE]
-            if (positions.of is not None and op.inputs[positions.of].name in self.sequence
-                    or positions.of is None and positions.keeps and positioned and set(positioned) <= self.sequence):
-                self.sequence.add(op.output.name)
-        self.ops = len(graph.ops)
-        return self
-
-
-_BUILDING: "weakref.WeakKeyDictionary[Graph, _Counted]" = weakref.WeakKeyDictionary()
-
-
 def position_counts(graph: Graph) -> dict[str, Positions | None]:
-    """Each tensor's position count per example: a graph input's from its layout, an op's output from its inputs'
-    (`Primitive.position_count`; checked against its recorded layout's, where both are absolute), else from that layout
-    (not a pairwise tensor's: its count is its queries'); None where not derived."""
-    return _Counted().extend(graph).counts
-
-
-def _memo(graph: Graph) -> _Counted:
-    from .rule_memo import once
-    return once(("position counts", graph), graph, lambda: _Counted().extend(graph))
-
-
-def memo_position_counts(graph: Graph) -> dict[str, Positions | None]:
-    """`position_counts`, once per derivation (`rule_memo.once`)."""
-    return _memo(graph).counts
+    """Each tensor's position count per example (`index_maps.extents`: a graph input's from its layout, an op's output
+    from its inputs' through its index map, checked against its recorded layout's where both are absolute, else from
+    that layout, not a pairwise tensor's: its count is its queries'); None where not derived."""
+    from .index_maps import extents
+    return {t.name: e.count for t, e in extents(graph).items()}
 
 
 def on_sequence(graph: Graph, t) -> bool:
-    """Whether ``t`` has exactly the positions of a graph input on the sequence (no layout, or a (batch, `Graph.seq`)
-    lead), through ops keeping every positioned input's positions or one input's (`PositionMap.keeps`, `.of`)."""
-    return t.name in _memo(graph).sequence
+    """Whether ``t`` (read by name) has exactly the positions of a graph input on the sequence (no layout, or a (batch,
+    `Graph.seq`) lead), through ops keeping every positioned input's positions or one input's (`index_maps.extents`)."""
+    from .index_maps import extents
+    return extents(graph)[graph.tensors[t.name]].sequence
 
 
 def positions_at(graph: Graph, t, building: bool = False) -> tuple[Mono, bool]:
     """P_eff over ``t``'s positions, and whether it is derived: the graph's (`Graph.positions`) on the sequence's own
     positions (`on_sequence`); the count where it is fixed (P_eff at most it) or the graph declares its growing
     sequence's positions independent. Else not derived (`assumptions.USE_EFFECTIVE_POSITIONS`): the smaller of the
-    graph's and the count where comparable, else the graph's. ``building``: on a graph being built, its counts so far."""
-    counted = _BUILDING.setdefault(graph, _Counted()).extend(graph, building=True) if building else _memo(graph)
-    if t.name in counted.sequence:
+    graph's and the count where comparable, else the graph's. ``building``: on a graph being built, its counts so far.
+    ``t`` is read by name: a derivation's graph is a copy of the one its ops may come from."""
+    from .index_maps import extents
+    found = extents(graph, building)[graph.tensors[t.name]]
+    if found.sequence:
         return graph.positions, True
-    count = absolute(counted.counts.get(t.name))
+    count = absolute(found.count)
     if count is None or count.source is not None:
         return graph.positions, False
     if count.scale == ONE or graph.positions == graph.seq != ONE:      # a fixed count, or independent positions
@@ -307,7 +262,7 @@ def positions_at(graph: Graph, t, building: bool = False) -> tuple[Mono, bool]:
     return (count.scale if _dominates(graph.positions, count.scale) else graph.positions), False
 
 
-def _layout_positions(t, analysis: CountAnalysis) -> Positions | None:
+def layout_positions(t, analysis: CountAnalysis) -> Positions | None:
     """The attained position count of ``t``'s recorded layout (`layout_lead`, `positive_count_scale`), its largest
     term; None where it has none or none is certified (an input's own then: a symbol, so inputs of one unresolved count
     compare equal)."""

@@ -12,8 +12,9 @@ from ..graph import Dim, Graph, Tensor, count_value
 from ..lipschitz import OpBound, const, no_rule
 from ..uniform_value import ZERO_VALUE
 from ..rulelang import DX, G, ONE_, X, claim, present
-from .base import (CARRIES, KEPT, MASKED, POSITIVE, RELEASED, SHIFTS, Dependence, PositionMap, Primitive, Sums,
-                   every_entry, loaded_table_stated, loaded_table_tail, own_first, passes, same_axes)
+from ..index_maps import position_wise
+from .base import (CARRIES, KEPT, MASKED, POSITIVE, RELEASED, SHIFTS, Dependence, Primitive, Sums, every_entry,
+                   loaded_table_stated, loaded_table_tail, own_first, passes, same_axes)
 
 
 class Offset(Primitive):
@@ -32,12 +33,7 @@ class Offset(Primitive):
     sums = Sums.NONE  # adds a fixed table elementwise
 
     def index_map(self, op):
-        # each position reads its own input entries (a table's row count may be uncounted, its read is not)
-        from ..index_maps import Map
-        return [Map(passes=self.elementwise)]
-
-    def position_map(self, op):
-        return PositionMap(rows=1 if "value" in op.attrs else table_rows(op), keeps=True)
+        return position_wise(op, 1 if "value" in op.attrs else table_rows(op))
 
     @staticmethod
     def offset(graph: Graph, x: Tensor, name: str, value: float | None = None, table: str | None = None,

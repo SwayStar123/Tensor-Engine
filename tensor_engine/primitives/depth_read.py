@@ -50,8 +50,9 @@ from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X
                         UpdateGains, Under, Var, aligned_gain, claim, param_part, present, present_)
 from ..rulelang import semantics
 from . import linear
-from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed,
-                   product_sum, weight_gradient, same_axes, use_positions, declared_positions)
+from ..index_maps import position_wise
+from .base import (Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed, product_sum,
+                   weight_gradient, same_axes, use_positions, declared_positions)
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
 
 RANDOM_QUERY = Stated(
@@ -195,8 +196,8 @@ class DepthRead(Primitive):
 
     sums = Sums.DECLARED
 
-    def position_map(self, op):
-        return POSITION_WISE  # mixes one position's entries
+    def index_map(self, op):
+        return position_wise(op)  # mixes one position's entries
 
     def sum_rule(self, op, d):
         """Per source the key's mean square over the features (aligned) and its logit w . u over them (a trainable

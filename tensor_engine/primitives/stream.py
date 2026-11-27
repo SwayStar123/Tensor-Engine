@@ -6,7 +6,8 @@ from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..netsor import Identity
-from .base import CARRIES, POSITION_WISE, Dependence, Primitive, Sums, own_first, rescaled, same_axes
+from ..index_maps import position_wise
+from .base import CARRIES, Dependence, Primitive, Sums, own_first, rescaled, same_axes
 
 
 class Stream(Primitive):
@@ -25,8 +26,8 @@ class Stream(Primitive):
 
     sums = Sums.NONE  # starts a stream; its blocks' writes are summed by the stream's update ops
 
-    def position_map(self, op):
-        return POSITION_WISE
+    def index_map(self, op):
+        return position_wise(op)
 
     @staticmethod
     def stream(graph: Graph, x: Tensor, name: str, depth: Mono) -> Tensor:

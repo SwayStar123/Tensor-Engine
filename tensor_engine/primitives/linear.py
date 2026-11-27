@@ -24,10 +24,11 @@ from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr,
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
                         Under, UpdateGains, Var, claim, present_, str_eq)
-from .base import (MAPS, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap, Primitive,
-                   Sums, Tail, UnsupportedFirstStepError, derived_factor, gradient_formed, normalised_over,
-                   param_along, passes, per_entry_support, rescaled, sign_symmetric_draw, stored_std, unknown_value,
-                   weight_gradient, weight_std, use_positions, declared_positions)
+from ..index_maps import IndexMap, Map, position_wise
+from .base import (MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Dependence, Primitive, Sums, Tail,
+                   UnsupportedFirstStepError, derived_factor, gradient_formed, normalised_over, param_along,
+                   passes, per_entry_support, rescaled, sign_symmetric_draw, stored_std, unknown_value, weight_gradient,
+                   weight_std, use_positions, declared_positions)
 from .route import support_stated
 from ..errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
 
@@ -201,9 +202,10 @@ class MatrixUse(Primitive):
         x = orders.of(op.inputs[0], count)
         return None if x is None else min(n, x)
 
-    def position_map(self, op):
-        # a convolution reads a window of positions; contracted dims are features (positions are not in `Tensor.dims`)
-        return POSITION_WISE if "kernel" not in op.attrs else PositionMap()
+    def index_map(self, op):
+        # a convolution reads windows covering its input; contracted dims are features (positions are not in
+        # `Tensor.dims`)
+        return position_wise(op) if "kernel" not in op.attrs else IndexMap((Map(("window", True), "all"),), None)
 
     def output_layout(self, op):
         x = op.inputs[0]

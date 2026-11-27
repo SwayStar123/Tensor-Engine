@@ -6,6 +6,7 @@ from .. import provenance, rulelang
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..lipschitz import OpBound, const, feature_axes, least, no_rule, scaled
 from ..physical_layout import PhysicalLayout, factors, fixed_extent
+from ..index_maps import IndexMap, Map
 from .base import Dependence, Primitive, Sums, passes, rescaled, same_axes
 from .position_reduce import fixed_reduction_dims, reduction_shape
 
@@ -124,8 +125,8 @@ class SpatialPool(Primitive):
     builders = ("spatial_pool",)
 
     def index_map(self, op):
-        from ..index_maps import Map
-        return [Map()]          # each (batch, channel) slot pools its own spatial axes
+        # each (batch, channel) slot pools its own spatial axes
+        return IndexMap((Map(keys="top"),), None)
 
     def axis_links(self, op):
         return same_axes(op, [0])

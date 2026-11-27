@@ -672,12 +672,12 @@ SIGNAL_SEEDS = 1800
 SIGNAL_SEED_POOL = hashed_seeds(SIGNAL_SEEDS, SIGNAL_SEED_BLOCK)
 
 
-def _with_zero_slot(g, projected, label, suffix, count):
+def _with_zero_slot(g, projected, label, suffix):
     """``projected`` with one zero position appended: a slice of its first position, zeroed, concatenated along the
     positions (the frontend's trace of nn.MultiheadAttention's add_zero_attn)."""
     token = g.slice(projected, projected.dims, f"{label}_slot_source{suffix}", position_index=(1, slice(0, 1)))
     return g.concat([projected, g.zero(token, f"{label}_slot{suffix}")], projected.dims, f"{label}_appended{suffix}",
-                    along="positions", source_extent=count)
+                    along="positions")
 
 
 def _attention_graph(mask="causal", lookup=False, layers=1, keys=None, window=None, zero_slot=False, key_bias=False,
@@ -709,7 +709,7 @@ def _attention_graph(mask="causal", lookup=False, layers=1, keys=None, window=No
         if key_bias:
             k = g.bias(k, "b_k" + suffix, zero_init=False)
         if zero_slot:
-            k, v = (_with_zero_slot(g, t, label, suffix, count) for t, label in ((k, "k"), (v, "v")))
+            k, v = (_with_zero_slot(g, t, label, suffix) for t, label in ((k, "k"), (v, "v")))
         scores = g.contract(q, k, over=head, name="scores" + suffix, key_count=count)
         if window is not None:
             scores, mask = g.keymask(scores, "window" + suffix, "window", count=window), "none"
@@ -1024,7 +1024,7 @@ def test_position_wise_ops_pass_the_score_classes_on(monkeypatch):
         width, head, classes = g.dim("width"), g.dim("head"), g.dim("classes")
         x = g.input("x", width, encoding="dense")
         count = ("add", None, 1)
-        k, v = (_with_zero_slot(g, g.linear(x, head, f"W_{label}"), label, "", count) for label in "kv")
+        k, v = (_with_zero_slot(g, g.linear(x, head, f"W_{label}"), label, "") for label in "kv")
         scores = g.contract(g.linear(x, head, "W_q"), k, over=head, name="scores", key_count=count)
         if scale:
             scores = g.scale(scores, Mono(), "scaled")
@@ -1087,7 +1087,7 @@ def test_scores_read_by_two_softmaxes_merge_without_row_moments():
         count = ("add", None, 1) if slot else None
         k, v = (g.linear(x, head, f"W_{label}") for label in "kv")
         if slot:
-            k, v = (_with_zero_slot(g, t, label, "", count) for t, label in ((k, "k"), (v, "v")))
+            k, v = (_with_zero_slot(g, t, label, "") for t, label in ((k, "k"), (v, "v")))
         scores = g.contract(g.linear(x, head, "W_q"), k, over=head, name="scores", key_count=count)
         read = [g.linear(g.attend(g.softmax(scores, f"p{i}", mask="none", key_count=count), v, f"a{i}",
                                   key_count=count), classes, f"W_out{i}") for i in range(2)]

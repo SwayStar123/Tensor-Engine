@@ -15,10 +15,11 @@ from .. import rulelang
 from ..assumptions import Stated
 from ..exponents import Mono, mono_max
 from ..graph import DENSE, Graph, Tensor
+from ..index_maps import IndexMap, Map
 from ..lipschitz import OpBound, const
 from ..objectives import CROSS_ENTROPY
 from ..rulelang import NOTHING, Attr, Cat, Change, Do, G, If, Input, Require, Str, StrIn, Sum, SumGains
-from .base import CARRIES, POSITION_WISE, Dependence, DepthShare, OwnGains, Primitive, Sums, rescaled, same_axes
+from .base import CARRIES, Dependence, DepthShare, OwnGains, Primitive, Sums, rescaled, same_axes
 from .residual import SUMMED_BOUND, stream_blocks
 
 STREAM, VALUE, DEPTH = Input(0), Input(1), Attr("depth")
@@ -58,13 +59,9 @@ class StreamMap(Primitive):
 
     sums = Sums.NONE  # the map's own writes are summed by its change rule; at init it adds nothing
 
-    def position_map(self, op):
-        return POSITION_WISE
-
     def index_map(self, op):
         # the stream read at each position through its value's ops (the residual reading's transport, `TRANSPORT`)
-        from ..index_maps import Map
-        return [Map(passes=True, through=True), Map(passes=True)]
+        return IndexMap((Map(passes=True, through=True), Map(passes=True)), None)
 
     @staticmethod
     def stream_map(graph: Graph, stream: Tensor, value: Tensor, name: str) -> Tensor:

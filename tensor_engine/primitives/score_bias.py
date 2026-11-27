@@ -13,8 +13,8 @@ from ..objectives import CROSS_ENTROPY
 from ..errors import DerivationError, LimitRefusal
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
-from .base import (ALL, KEYS, POSITION, SHIFTS, PositionMap, mix, passes, weight_std, param_axes, same_axes,
-                   suffix_axes)
+from ..index_maps import IndexMap, Map
+from .base import ALL, KEYS, POSITION, SHIFTS, mix, passes, weight_std, param_axes, same_axes, suffix_axes
 from .bias import AddedParameter
 
 
@@ -35,11 +35,7 @@ class ScoreBias(AddedParameter):
         return same_axes(op, [0]) + suffix_axes(len(op.inputs[0].dims), dims)
 
     def index_map(self, op):
-        from ..index_maps import Map
-        return [Map()] * len(op.inputs)     # a (query, key) table row by relative position, at each query
-
-    def position_map(self, op):
-        return PositionMap(keeps=True)          # a (query, key) table row by relative position
+        return IndexMap((Map(),), None)          # a (query, key) table row by relative position
 
     @staticmethod
     def score_bias(graph: Graph, x: Tensor, name: str, rows: Dim, index: tuple[tuple[int, ...], ...],

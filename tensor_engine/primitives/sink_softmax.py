@@ -37,9 +37,10 @@ from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Re
                         present)
 from ..rulelang import semantics
 from . import softmax
-from .base import (MASKED, NONNEGATIVE, ZERO, ConvexRead, Dependence, KeyRestriction, PairCounts, PositionMap,
-                   Primitive, Sums, UnsupportedFirstStepError, gradient_formed, per_entry_support, same_axes,
-                   visible_counts, visible_keys, weight_gradient, use_positions)
+from ..index_maps import IndexMap, Map
+from .base import (MASKED, NONNEGATIVE, ZERO, ConvexRead, Dependence, KeyRestriction, PairCounts, Primitive, Sums,
+                   UnsupportedFirstStepError, emptied_rows, gradient_formed, per_entry_support, same_axes, visible_counts,
+                   visible_keys, weight_gradient, use_positions)
 from .softmax import MASKS, Mask, RowLaw, readable, row_visibility, softmax_pairs, softmax_sums
 from .attend import mean_cosine
 
@@ -53,11 +54,7 @@ class SinkSoftmax(Primitive):
     layout_preserving = True
 
     def index_map(self, op):
-        from ..index_maps import Map
-        return [Map()]          # over the keys of each query (a sink keeps every row live)
-
-    def position_map(self, op):
-        return PositionMap(keeps=True)        # over the keys of each query
+        return IndexMap((Map(keys="all"),), None)        # over the keys of each query
 
     def axis_links(self, op):
         rank = len(op.inputs[0].dims)                   # one sink per entry of x's feature dims
@@ -134,7 +131,7 @@ class SinkSoftmax(Primitive):
         return sums
 
     def visible_keys(self, op):
-        return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"]), ZERO)
+        return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"]), ZERO, empty=emptied_rows(op))
 
     def convex_read(self, op, t, weights):
         if weights:

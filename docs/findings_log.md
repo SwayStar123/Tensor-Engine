@@ -25,6 +25,25 @@ claim's stated depth range (`solve.EARLIEST_DEPTH`, 8 blocks): undetermined ther
 +0.53, +0.78; +0.03 .. +0.07 at 8 .. 32), but for its first nonzero copy's RMS, not the gate's limiting unit.
 
 
+## 2026-11-25 — One index-map hook; attention's values read at the keys a row shows
+
+Stage 2 A2 of P0.14: extents, counts and `on_sequence` are a forward pass over `index_map`, so #442's `but_last` and
+`slice` reads are placed through attention (eps two-sided at the measured slopes). The read probe's every-position
+check refuted attention's values read at every key: under a key restriction a row reads only the keys it shows.
+Corrections, no golden moved: a pool's input is read at some positions (its last block may drop); a reduction without
+keepdim has no position axis (`FREE`). A traced batch concat's layout ("add" of batches) was read as a position
+count, so its extents raised an engine-bug mismatch: `counts.layout_lead` now takes it as the example axis.
+Pre-train review (read-set holes, each with an autograd regression): a feature-unread concat edge sent its direct
+gradient when its output was read at some positions only (now only the unread positions' gradient); a row a blocks
+or top-k mask can empty proved a value read (`KeyRestriction.empty`, values `unsure`); traced input axes were frozen
+at their sampled length (now the runtime expression; a concatenated parameter token's length is recorded fixed); a
+position table claimed every position for each row (now its row's nonzero entries, an empty row none). Also
+fixed: attend's and a position table's `constants` certified an exact zero where a zero weight multiplies an infinite
+input (0 * inf is NaN; the probe masks an input with -inf): both now count an infinite factor as reaching the term.
+Final review: an edge read at no position (an empty table row alone) still sent its direct gradient (the sweep
+suppressed only feature-unread edges); a window keymask over keys other than its queries' can show a query no key
+(`keymask.shows_every_row`).
+
 ## 2026-11-25 — Read sets as a dataflow domain: a dropped feature part sends none; `zero` reads no input
 
 Stage 2 A1 of P0.14: `index_maps` pulls the loss's reads back through each op's `index_map` (`dataflow.backward`),

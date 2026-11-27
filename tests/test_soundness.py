@@ -11,9 +11,9 @@ import torch
 
 from tensor_engine import Graph, parameterize, soundness
 from tensor_engine.calculus import ADAM
-from tensor_engine.index_maps import Map
+from tensor_engine.index_maps import IndexMap, Map
 from tensor_engine.primitives import PRIMITIVES, conformance_cases, of
-from tensor_engine.primitives.base import POSITION_WISE, POSITIVE, PositionMap, rescaled
+from tensor_engine.primitives.base import POSITIVE, rescaled
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 from tensor_engine.validate import _inputs, at_measurement, derive_for
 from tests.derivation_grid import BASE_BUILDS, GRAPHS
@@ -76,6 +76,52 @@ def _broadcast_mean():
     return g
 
 
+def _position_slice():
+    """A slice of the positions from the third on, read by a head."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", d, encoding="dense"), d, "W")
+    g.loss(g.linear(g.slice(h, (d,), "tail", position_index=(1, slice(2, None))), g.dim("out"), "head"))
+    return g
+
+
+def _empty_rows():
+    """A blocks keymask before a sink softmax: the first block's queries show no key, their weights all zero."""
+    g = Graph()
+    d, heads, hd, block = g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim"), g.dim("block")
+    h = g.linear(g.input("x", d, encoding="dense"), d, "W")
+    q, kv = g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_kv")
+    masked = g.keymask(g.contract(q, kv, over=hd, name="scores"), "masked", "blocks", block=block)
+    out = g.attend(g.sink_softmax(masked, "probs"), kv, "attn")
+    g.loss(g.linear(out, g.dim("out"), "head"))
+    return g
+
+
+POSITION_TABLE = ((1,) + (0,) * 7, (0, 1, 1) + (0,) * 5, (0,) * 8)       # a sparse row, a denser one, an empty one
+
+
+def _position_table():
+    """A fixed table over the 8 positions: row 0 reads position 0, row 1 positions 1 and 2, row 2 none."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", d, encoding="dense"), d, "W")
+    g.loss(g.linear(g.position_reduce(h, "rows", operation="table", table=POSITION_TABLE), g.dim("out"), "head"))
+    return g
+
+
+def _window_rows():
+    """A window keymask (2 keys) of 8 queries over 2 keys (the first two positions): queries 3 on see no key."""
+    g = Graph()
+    d, heads, hd = g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("x", d, encoding="dense"), d, "W")
+    keys = ("slice", None, 0, 2, None)
+    kv = g.linear(g.slice(h, (d,), "first", position_index=(1, slice(0, 2))), (heads, hd), "W_kv")
+    scores = g.contract(g.linear(h, (heads, hd), "W_q"), kv, over=hd, name="scores", key_count=keys)
+    probs = g.sink_softmax(g.keymask(scores, "masked", "window", count=2), "probs")
+    g.loss(g.linear(g.attend(probs, kv, "attn", key_count=keys), g.dim("out"), "head"))
+    return g
+
+
 def _corpus():
     """(name, graph builder, base sizes, base depths, positions) of every graph the oracle executes."""
     for name, make in GRAPHS.items():
@@ -89,24 +135,30 @@ def _corpus():
     yield "sinkhorn eps 1e-6", _sinkhorn_eps, {"d": 16, "n": 4, "out": 8}, {}, 8
     yield "feature halves", _feature_halves, {"d": 8, "e": 8, "joint": 16, "half": 8, "out": 8}, {}, 8
     yield "broadcast mean", _broadcast_mean, {"d": 8, "out": 8}, {}, 8
+    yield "position slice", _position_slice, {"d": 8, "out": 8}, {}, 8
+    yield "position table", _position_table, {"d": 8, "out": 8}, {}, 8
+    yield "window rows", _window_rows, {"d": 8, "heads": 2, "head_dim": 4, "out": 8}, {}, 8
+    yield "empty rows", _empty_rows, {"d": 8, "heads": 2, "head_dim": 4, "block": 2, "out": 8}, {}, 8
     yield "one-row members", _one_row_members, {"d": 16, "group": 2, "one": 1, "out": 8}, {}, 8
     pool = dict(conformance_cases()["pool"].kwargs)
     yield "pool odd tail", conformance_cases()["pool"].graph, pool["base"], {}, 5     # blocks of 2: the 5th dropped
 
 
+def _executed(make, base, depth, seq) -> list:
+    """The executed sites of the graph ``make`` builds (float64, training mode, batch 2)."""
+    d = derive_for(at_measurement(make(), base, depth, batch=2, seq=seq), ADAM)
+    torch.manual_seed(0)
+    model = GraphModel(d.graph, d, parameterize(d, ADAM), Shape(base, AxisRatios(), depth)).double()
+    model.tape = []
+    drawn = _inputs(d.graph, model.shape, 2, seq)
+    model(None, inputs={k: v.double() if v.is_floating_point() else v for k, v in drawn.items()})
+    return soundness.sites(model, model.tape)
+
+
 @functools.cache
 def sites() -> dict[str, list]:
-    """Graph name -> its executed sites (float64, training mode, batch 2)."""
-    found = {}
-    for name, make, base, depth, seq in _corpus():
-        d = derive_for(at_measurement(make(), base, depth, batch=2, seq=seq), ADAM)
-        torch.manual_seed(0)
-        model = GraphModel(d.graph, d, parameterize(d, ADAM), Shape(base, AxisRatios(), depth)).double()
-        model.tape = []
-        drawn = _inputs(d.graph, model.shape, 2, seq)
-        model(None, inputs={k: v.double() if v.is_floating_point() else v for k, v in drawn.items()})
-        found[name] = soundness.sites(model, model.tape)
-    return found
+    """Graph name -> its executed sites."""
+    return {name: _executed(make, base, depth, seq) for name, make, base, depth, seq in _corpus()}
 
 
 def _all_sites():
@@ -142,12 +194,31 @@ SKIPPED = {
     ("bias", "local_along"): "n names several axes",
     ("keymask", "local_along"): "heads names several axes",
     ("feature_reduce", "local_along"): "one names several axes",
-    ("spatial_transform", "position_map"): "a feature axis precedes a position axis",
-    ("reshape", "position_map"): "a feature axis precedes a position axis",
+    ("spatial_transform", "extents"): "a feature axis precedes a position axis",
+    ("reshape", "extents"): "a feature axis precedes a position axis",
     ("linear", "constant_param"): "not the use the parameter is initialised at, or a mapped parameter",
     ("grouped", "applies_matrix"): "one output row per member: reach cannot tell a matrix from a per-entry map",
     ("stream_map", "index_map"): "an input read through other ops of the graph (`Map.through`), not this op's run",
 }
+
+
+# tensors whose extent `check_extents` cannot compare, by (kind, output or input, why): reported, so none is silent
+UNCHECKED_EXTENTS = {
+    *((kind, "output", "not derived") for kind in ("reshape", "spatial_pool", "spatial_transform", "unfold")),
+    ("linear", "output", "not derived"),            # a convolution's (channel-first) positions
+    *((kind, "input", "not derived") for kind in ("linear", "position_reduce", "reshape", "spatial_pool",
+                                                    "spatial_transform", "unfold")),
+}
+
+
+def test_the_extents_not_compared_with_execution_are_the_listed_ones():
+    unchecked = set()
+    for site, _ in results():
+        out = site.run()
+        for t, x in [(site.op.output, out)] + [(site.op.inputs[i], site.xs[i]) for i in site.free]:
+            if (why := soundness.unchecked_extent(site, t, x)) is not None:
+                unchecked.add((site.op.kind, "output" if t is site.op.output else "input", why))
+    assert unchecked == UNCHECKED_EXTENTS
 
 
 def test_the_skipped_probes_are_the_listed_ones():
@@ -163,14 +234,40 @@ def _plant(value):
     return lambda self, op, *args, **kwargs: value(op) if callable(value) else value
 
 
+def _table_plant(support):
+    """A position table read by ``support`` (a row -> the positions it claims), other reductions their own map."""
+    own = type(PRIMITIVES["position_reduce"]).index_map
+    return lambda self, op: IndexMap((Map(("table", tuple(map(support, op.attrs["table"]))), "reduce"),), None) if (
+        op.attrs["operation"] == "table") else own(self, op)
+
+
+def _zero_times_inf_table(self, op, step):
+    """A table's constants that miss an infinite input reaching an empty row (0 * inf)."""
+    from tensor_engine.primitives.dependence import zero_unless
+    from tensor_engine.primitives.position_reduce import _tabled
+    if op.attrs["operation"] != "table":
+        return None
+    return zero_unless(_tabled(op, step.constants[0] != 0) > 0, step.out_shape)
+
+
+def _zero_times_inf_attend(self, op, step):
+    """Attend's constants that miss infinite values a zero weight row multiplies (0 * inf)."""
+    from tensor_engine.primitives.attend import _factors
+    p, v = _factors(step)
+    return torch.where(((p != 0) & (v != 0)).any(2), float("nan"), 0.0).to(torch.float64)
+
+
 # (fact, kind, Primitive attribute, planted value: a constant or a function of the op): each a wrong declaration
 PLANTED = [
     ("elementwise", "softmax", "elementwise", True),
-    ("position_map", "attend", "position_map", _plant(POSITION_WISE)),
-    ("position_map", "pool", "position_map", _plant(PositionMap(keeps=True))),                 # a changed count
-    ("position_map", "contract", "position_map", _plant(PositionMap(gathers=True))),
-    ("position_map", "position_reduce", "position_map", _plant(PositionMap(keeps=True))),      # a dropped axis
-    ("position_map", "concat", "position_map", _plant(PositionMap(of=1))),                     # unequal lengths
+    ("extents", "attend", "index_map", _plant(lambda op: IndexMap((Map(), Map())))),            # position-wise
+    ("extents", "pool", "index_map", _plant(lambda op: IndexMap((Map(), Map()), None))),         # a changed count
+    ("extents", "contract", "index_map", _plant(lambda op: IndexMap((Map("gather"), Map("gather")), None))),
+    ("extents", "pool", "index_map", _plant(lambda op: IndexMap((Map(("block", op.output.dims[-1])),) * 2, None))),
+    ("extents", "reshape", "index_map", _plant(lambda op: IndexMap((Map(("slice", slice(3, None))),), None))),
+    ("extents", "position_reduce", "index_map", _plant(lambda op: IndexMap((Map(),), None))),    # a dropped axis
+    ("extents", "concat", "index_map", _plant(lambda op: IndexMap((Map("all"),) + (Map(),) * (len(op.inputs) - 1),
+                                                                  None))),                     # unequal lengths
     ("local_along", "norm", "local_along", _plant(True)),
     ("copy_axes", "linear", "copy_axes", _plant((0,))),
     ("copy_flow", "softmax", "copy_flow", _plant(lambda op: frozenset(range(len(op.output.dims))))),
@@ -207,18 +304,32 @@ PLANTED = [
     ("unit_l2_over", "norm", "unit_l2_over", _plant(None)),                                  # the default's claim
     ("noise_channel", "dropout", "noise_channel", _plant(None)),
     ("constant_param", "linear", "constant_param", True),
-    ("index_map", "stop_gradient", "index_map", _plant(lambda op: [Map()])),           # its gradient reads none
-    ("index_map", "attend", "index_map", _plant(lambda op: [Map("all")] * len(op.inputs))),   # a key no row shows
-    ("index_map", "softmax", "index_map", _plant(lambda op: [Map()] * len(op.inputs))),  # its causal first row read
-    ("index_map", "delta_rule", "index_map", _plant(lambda op: [Map("prefix")] * len(op.inputs))),  # a first decay
-    ("index_map", "keymask", "index_map", _plant(lambda op: [Map("all")] * len(op.inputs))),   # a top-k selector
-    ("index_map", "zero", "index_map", _plant(lambda op: [Map()])),                    # its output reads none
-    ("index_map", "concat", "index_map", _plant(lambda op: [Map(features=(("place", op.output.dims[0], x.dims[0],
-                                                                         Fraction(1, 2) - Fraction(i, 2),
-                                                                         1 - Fraction(i, 2)),), passes=True)
-                                                            for i, x in enumerate(op.inputs)])),     # parts swapped
-    ("index_map", "reshape", "index_map", _plant(lambda op: [Map(features=(("take", op.output.dims[0], op.inputs[0].dims[0],
-                                                                          Fraction(1, 2), Fraction(1)),))])),
+    ("index_map", "stop_gradient", "index_map", _plant(lambda op: IndexMap((Map(),)))),       # its gradient reads none
+    ("index_map", "softmax", "index_map", _plant(lambda op: IndexMap((Map(),) * len(op.inputs)))),  # a key mixes
+    ("index_map", "zero", "index_map", _plant(lambda op: IndexMap((Map(),)))),                # its output reads none
+    ("index_map", "concat", "index_map", _plant(lambda op: IndexMap(tuple(
+        Map(features=(("place", op.output.dims[0], x.dims[0], Fraction(1, 2) - Fraction(i, 2), 1 - Fraction(i, 2)),),
+            passes=True) for i, x in enumerate(op.inputs))))),                                 # parts swapped
+    ("index_map", "reshape", "index_map", _plant(lambda op: IndexMap((Map(features=(
+        ("take", op.output.dims[0], op.inputs[0].dims[0], Fraction(1, 2), Fraction(1)),)),)))),
+    ("index_map", "shortconv", "index_map", _plant(lambda op: IndexMap((Map(),), None))),     # a causal window
+    ("index_map", "delta_rule", "index_map", _plant(lambda op: IndexMap((Map("prefix"),) * len(op.inputs), None))),
+    ("index_map", "keymask", "index_map", _plant(lambda op: IndexMap((Map(),) + (Map(detached=True),) * (
+        len(op.inputs) - 1), None))),       # a blocks or top-k row read certain: it may show no key
+    ("index_map", "keymask", "index_map", _plant(lambda op: IndexMap((Map(unsure=op.attrs["mode"] != "window"),) + (
+        Map(detached=True),) * (len(op.inputs) - 1), None))),     # a window row past the keys read certain
+    ("index_map", "attend", "index_map", _plant(lambda op: IndexMap((Map(keys="all"), Map(("window", False))),
+                                                                  None))),      # an empty row's values read certain
+    ("index_map", "position_reduce", "index_map", _table_plant(
+        lambda row: frozenset(range(len(row))) if any(row) else frozenset())),   # a sparse row read whole
+    ("index_map", "position_reduce", "index_map", _table_plant(
+        lambda row: frozenset(j for j, e in enumerate(row) if e) or frozenset(range(len(row))))),   # an empty row
+    ("constants", "position_reduce", "constants", _zero_times_inf_table),
+    ("constants", "attend", "constants", _zero_times_inf_attend),
+    ("index_map", "attend", "index_map", _plant(lambda op: IndexMap((Map(keys="all"), Map("all")), None))),  # a causal
+    ("index_map", "keymask", "index_map", _plant(lambda op: IndexMap((Map(),) * len(op.inputs), None))),  # empty rows
+    ("index_map", "pool", "index_map", _plant(lambda op: IndexMap((Map(("pick", 0)),) * 2, None))),   # its blocks
+    ("index_map", "position_reduce", "index_map", _plant(lambda op: IndexMap((Map(("pick", 0), "reduce"),), None))),
     # a vanishing divisor (a zero pattern's: zero input, zero scores) taken as nonzero, read by every zero, constant
     # and change rule of a dividing op
     *((fact, kind, "divisor_nonzero", _plant(True)) for kind in ("norm", "route")
@@ -231,8 +342,8 @@ PLANTED = [
 @pytest.mark.parametrize("fact, kind, attribute, value", PLANTED,
                          ids=[f"{p[0]}-{p[1]}-{i}" for i, p in enumerate(PLANTED)])
 def test_a_planted_wrong_declaration_is_refuted(monkeypatch, fact, kind, attribute, value):
+    of_kind = [site for site in _all_sites() if site.op.kind == kind]     # executed (derived) before the plant
     monkeypatch.setattr(type(PRIMITIVES[kind]), attribute, value)
-    of_kind = [site for site in _all_sites() if site.op.kind == kind]
     assert of_kind
     assert any(isinstance(found := soundness.check(site, (fact,)).get(fact), list) and found for site in of_kind), (
         f"{fact} on {kind} not refuted")
@@ -263,12 +374,33 @@ def test_a_kind_whose_attainment_rows_differ_by_variant_declares_its_variant():
     assert prefixed and all(type(PRIMITIVES[kind]).variant is not Primitive.variant for kind in prefixed)
 
 
+def test_a_value_read_claimed_at_a_key_no_row_shows_is_refuted(monkeypatch):
+    """The every-position lower bound alone: attend's values claimed read at every key, refuted where the executed
+    backward misses a key every row hides (the keymask conformance graph's last), not by any single-position check."""
+    planted = _plant(lambda op: IndexMap((Map(keys="all"), Map("all")), None))
+    monkeypatch.setattr(type(PRIMITIVES["attend"]), "index_map", planted)
+    found = [r for site in sites()["conformance keymask"] if site.op.kind == "attend"
+             for r in soundness.check_index_map(site) or ()]
+    assert found and all("output position every misses input 1" in r for r in found), found
+
+
+def test_a_window_row_past_the_keys_proves_no_value_read(monkeypatch):
+    """Executed: queries past a window's keys show none, their values reached by none; a key restriction calling every
+    window row nonempty lets attend's values be read certain there, which the probe refutes."""
+    from tensor_engine.primitives.base import KeyRestriction, PairCounts
+    (attend,) = [site for site in sites()["window rows"] if site.op.kind == "attend"]
+    assert soundness.check(attend, ("index_map",))["index_map"] == []
+    monkeypatch.setattr(type(PRIMITIVES["keymask"]), "pair_restriction", lambda self, op: KeyRestriction(
+        PairCounts(op.attrs["keys"], op.attrs["queries"]), "-inf", empty=op.attrs["mode"] != "window"))
+    assert soundness.check(attend, ("index_map",))["index_map"]
+
+
 def test_a_pool_read_claimed_at_its_dropped_tail_is_refuted(monkeypatch):
     """Five positions in blocks of two: the executed pool drops the fifth. A claim that every position is read (the
     old `Map("all")` default) is refuted there by the every-position bound; the declared map is not."""
     pools = [site for site in sites()["pool odd tail"] if site.op.kind == "pool"]
     assert pools and not any(soundness.check_index_map(site) for site in pools)
-    monkeypatch.setattr(type(PRIMITIVES["pool"]), "index_map", _plant(lambda op: [Map("all")] * len(op.inputs)))
+    monkeypatch.setattr(type(PRIMITIVES["pool"]), "index_map", _plant(lambda op: IndexMap((Map("all"),) * len(op.inputs), None)))
     found = [r for site in pools for r in soundness.check_index_map(site) or ()]
     assert found and all("output position every misses input" in r and "[4]" in r for r in found), found
 
