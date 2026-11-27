@@ -628,9 +628,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 - **Bound types, remaining (2026-11-25, `bound_types.py`).** Every rule term is typed exact / lower / upper from its
   claim's `bounds` and ATTAINS row; lower-needing consumers take lower bounds only from `bound_types.lower`. Open:
-  - **Pool logit maps' eps.** A gradient through `block_softmax_derivative` (upper_only) leaves W_z's damped row
-    undetermined: `test_damped`'s coherent-reading check is a strict xfail until that reading has a lower bound or a
-    conditional premise (the noise-fires control stays).
+  - **Damped rows over upper-only gradients.** A gradient through an upper_only claim leaves its damped row
+    undetermined: W_z's (`block_softmax_derivative`, `test_damped`'s coherent-reading check) and the AttnRes queries'
+    (`propagation_split`, `test_attnres_query_eps_holds_from_eight_blocks`) are strict xfails until those readings
+    have a lower bound or a conditional premise (the noise-fires control stays).
   - **Film's emb / conv choice.** The bound types drop the rows that fixed it: its reported witness is provisional
     (`test_frontend_cases_undet` film, strict xfail) until a solver step makes it exact.
   - **A row's own change terms.** A non-lazy row's SHARED / LOCAL terms still witness while reading an input whose

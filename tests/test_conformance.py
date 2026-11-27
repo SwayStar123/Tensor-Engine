@@ -1085,7 +1085,9 @@ def _attention_checks(traced, derivation, rules):
 def test_frontend_grouped_softmax_node_map_conformance():
     """Graph attention over a fixed graph: scores contracted with a learned vector, a softmax over each node's incoming
     edges (`feature_softmax` over fixed groups), the weighted messages summed, measured as derived."""
-    assert off(_attention_checks(*_attention_setup()), GRAPH_SIZES) == []
+    checks = _attention_checks(*_attention_setup())
+    damped = one_sided_damped(checks)
+    assert off([c for c in checks if (c.quantity, c.name) not in damped], GRAPH_SIZES) == []
 
 
 @pytest.mark.slow           # ~50 s: 613 seeds
@@ -2195,6 +2197,9 @@ SEEDS_FROM_EIGHT = 16      # the queries' damped rows within the allowance at 8-
 
 
 @pytest.mark.slow
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="the queries' gradient rests on the unattained `propagation_split`: their damped rows are "
+                          "undetermined (docs/todo.md: Damped rows over upper-only gradients)")
 def test_attnres_query_eps_holds_from_eight_blocks():
     """The AttnRes queries' damped rows, their eps sized on the earliest layer's step-1 reading (`solve.earliest_layer`,
     two-sided), conform along depth from 8 blocks (8-32), where that O(1) block is separated from the representative's

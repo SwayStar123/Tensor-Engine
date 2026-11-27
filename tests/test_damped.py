@@ -331,7 +331,8 @@ def squashed_logits():
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
                    reason="W_z's gradient rests on the pooling weights' upper-only `block_softmax_derivative`: its "
-                          "damped row is undetermined until that reading has a lower bound or a conditional premise")
+                          "damped row is undetermined until that reading has a lower bound or a conditional premise "
+                          "(docs/todo.md: Damped rows over upper-only gradients)")
 def test_a_logit_maps_eps_is_not_the_noise_where_its_mean_is_nonzero(squashed_logits):
     """Behind a sigmoid the classifier sends the pooled output a gradient g with a mean, and the logits' map reads its
     input's covariance with the values (they share h): its gradient's mean over the blocks is nonzero. Its eps keeps
