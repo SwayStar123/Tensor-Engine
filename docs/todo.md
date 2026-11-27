@@ -267,6 +267,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     solution), then the eps-dominated Lean theorems for the norm's forward, change, backward and gain gradient.
     Consequence: a traced AttnRes (`test_frontend_traces_block_attnres_along_width_and_depth`) gets no groups off
     its base depth, its norms' crossovers along depth underived (unit base reading).
+    Also (train v51): crossovers are located at the representative layer's forward, while an earliest-layer
+    row (`solve.earliest_layer`, O24) is read at its own; derive the floored divisors' branch there too.
   - **O26 A floored norm's lower-side base value (CTO, 2026-11-24/25).** Done: base values through copies, regroups,
     streams and sums with a centred write (`centred_write`: zero, or odd in a fresh untied draw; `keeps_stream_moment`),
     and a LayerNorm's centred moment over centred uncorrelated entries (E var = (1 - 1/n) E m); the stack-audit and
