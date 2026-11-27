@@ -163,18 +163,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     the finite-depth law'): the loss-scan width contrast; the gate channel's incoherence and a coherence-aware grown
     check in `residual` / `hyper_residual` (mHC-gated lead); an executed check isolating the push's summed per-step
     change; AbsInt `depth_read_state`; why the derived gauge degenerates the
-    AttnRes norms after the reads (the stream gauge could move the branch's L^-1 onto the start); the early blocks'
-    forward under a read whose scale the loss sees (`EARLY_READS`); behind a norm `logit_read` (the forward dual of
+    AttnRes norms after the reads (the stream gauge could move the branch's L^-1 onto the start); a read whose scale
+    the loss sees drives block 1 past O(1) (`solve.earliest_layer` reports it as an issue: the earliest layer's
+    requirements are no constraints of the solve); behind a norm `logit_read` (the forward dual of
     the query's gradient) still reads the state, a bound where the gradient reads the writes' sum; a query's exactly
-    zero first-step gradient under zero-initialised last maps is not in `DepthRead.backward_zero`; the early blocks'
-    queries are read at the representative's writes, up to (L / l)^1/2 over (findings 2026-11-23); the keys' mean
-    term of a read at the state is a bound (state × n^1/2, over where the start dominates: exact needs the writes'
+    zero first-step gradient under zero-initialised last maps is not in `DepthRead.backward_zero`; the earliest-layer
+    query reading under depth coherence 1/2 (L^-3/4 below the representative, trained) has no executed check; the
+    keys' mean term of a read at the state is a bound (state × n^1/2, over where the start dominates: exact needs the writes'
     sum as the rule's own variable) and its crossover's constant behind a norm (2) is read at 1; the fuzz gate
     leaves every documented deviation out whole: judge one with a derived offset around engine + offset at the run's
     ratios (the cases' deviations built for given ratios), which needs the AttnRes attention reads' consumer gradients
     derived first (an attention branch's backward gain and its positions' dependent gradients: `query_moments` reads
     the forward gain, up to 3x low at block 0; `read_out` at width 32, 64 -> 128 blocks, sits 0.14 above, the keys'
-    moment exact there); executed and open (findings 2026-11-23): a query of a read the loss sees is measured at the earliest block (flat) but derived at the representative's n; under Muon
+    moment exact there); executed and open (findings 2026-11-23): under Muon
     block 0's read changes drift above L^-1 with depth (-0.55 by 64 blocks); random queries' forward reads
     measure L^-1/2 for L^-1 across the graph; depth-tied writes' queries are bounded, not exact (the rule cannot
     see the stream's tying).
@@ -225,7 +226,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O16 Precision (open part).** "unit crossover constant" (145 lists) rests on what no Lean statement fixes:
     propagation_split's share base in its leading term (140 lists, sole source of 130; `transpose_reuse_mixed` bounds
     it by 1, sound only in a dropped term), route_weights_split's constants (proved for one descent step; sole source
-    of 5), residual_forward's base scales, the norm eps moment's base value.
+    of 5), residual_forward's base scales, the floored divisors' base moments (`floor_branch`).
   - **O17 Exact, not sampled (owner, 2026-11-17).** "No closed form" often meant "none derived". Exact means a closed
     form or a quadrature with a certified bound; fixed-seed Monte Carlo on the coefficient path goes.
     (a) Softmax row moments, `mean_sum_p2`, `member_overlap`, `cross_entropy_gradient_ms` (20 000 fixed-seed draws, rare
@@ -260,8 +261,28 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O23 Crossovers between a change rule's alternatives (archfuzz, owner: PR 489's lead).** The ReLU MLP fixture's
     up / down first-step changes measure -0.4 against 0: own-update and propagated terms cross at fixed counts near
     10-60x the base width; no constant is derived. Strict xfails on the two rows (`test_archfuzz_fixtures.py`).
-  - **O24 Earliest-layer stream evaluation in the solver.** Solve the stream state at a block's earliest layer by the
-    representative's rules; replaces `layer_spread`, `earliest_gradient` and `EARLY_READS`.
+  - **O25 Floored divisors past their crossover (CTO, 2026-11-24).** The rule reads the branch its base moment
+    selects; past its crossover coefficients are undetermined (`Rule.past_crossover`, the limit a diagnostic). The
+    limit row in the LP moved the moment its branch was chosen from (`readout_into_stack` diverged). Next:
+    self-consistent piecewise selection (solve per branch with its condition as a constraint, keep the consistent
+    solution), then the eps-dominated Lean theorems for the norm's forward, change, backward and gain gradient.
+    Consequence: a traced AttnRes (`test_frontend_traces_block_attnres_along_width_and_depth`) gets no groups off
+    its base depth, its norms' crossovers along depth underived (unit base reading).
+    Also (train v51): crossovers are located at the representative layer's forward, while an earliest-layer
+    row (`solve.earliest_layer`, O24) is read at its own; derive the floored divisors' branch there too.
+  - **O26 A floored norm's lower-side base value (CTO, 2026-11-24/25).** Done: base values through copies, regroups,
+    streams and sums with a centred write (`centred_write`: zero, or odd in a fresh untied draw; `keeps_stream_moment`),
+    and a LayerNorm's centred moment over centred uncorrelated entries (E var = (1 - 1/n) E m); the stack-audit and
+    HDiT norms' locations are derived. Open: (a) the mHC stream (`hyper_residual` has no `keeps_stream_moment`; with
+    lead 84705abf's mix moments, PR #427 comment): DeepSeek-V4.1's kv / c / global-kv norms stay underived and its
+    width targets refuse; (b) a norm's lower side from an input bounded below (Cauchy-Schwarz: E m / (m + eps) >=
+    1 / (kappa + eps / E m), kappa >= E m^2 / (E m)^2 propagated per producer: a fresh Gaussian layer multiplies it by
+    1 + 2 / n), which retires `upstream floored rows above eps`.
+  - **O27 Structure-visible violations of two stated premises (break-it #427, 2026-11-25).** A LayerNorm after a
+    constant offset breaks `bounded centred share` (var ~ N^-2 against ms ~ 1: grad W_in -1.05 vs -2 at eps 0; at
+    eps 1e-6 an unrecorded crossover, forward -0.78 vs 0); a normalised residual with b = -x (+ small u) breaks
+    `UNCORRELATED_WRITES` (h = 0; forward -0.46 vs 0). Both are stated, neither checked: derive the centred share
+    through an offset and the writes' correlation from lineage, or check them.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
@@ -611,15 +632,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   (`_check_parameter_sharing`: the tie set grows with depth). It is a legitimate depth-tied parameter: derive its
   update as the sum of L block uses (its depth exponents from the tie), and let the sharing check elide block indices
   in the tie set itself.
-- **P0.14 Primitive facts as abstract interpretations.** Stage 2: one dataflow driver, each analysis a domain; migrate
-  index maps and vanishing order first (a `Jet` through forward and the executed pullback, replacing
-  `Act.vanishing_order`'s float grid of zeros and slopes): a top distinct from "all read", sound transfer through
-  broadcasts, every rejection a stated premise; regression cases from #442's third review: `[patches, cls]` read by
-  `h[:, -16:-1].mean(1)`; a residual broadcasting a one-position stream, read `:3`; z = tanh(u), u = n^-1/2 v, loss
-  (u - z).sum(-1) + n^-1 z.sum(-1); on the feature axis, `cat([p, q], -1)[..., :w] + w^-1 q.sum(1)` (q's eps read
-  O(1), its live gradient n^-1): concats sliced alike on feature and position axes, an unknown read never in an eps
-  lower bound (#442's `unproven_edges`). Base it on #442 (07b8dfe) once on master. Stage 3: results carry provenance. Open defaults: `research/primitive_defaults.md`
-  (lerp's gate is its parameter's, declared); Grouped and ScoreBias subclass Linear and Bias.
+- **P0.14 Primitive facts as abstract interpretations.** Stage 2: one dataflow driver (`dataflow`), each analysis a
+  domain. Done: A1, read sets (`index_maps.reads`); A2, `index_map` the one position hook (extents, counts,
+  `on_sequence` a forward pass). Then B: vanishing order as a `Jet` through forward and the executed pullback,
+  replacing `Act.vanishing_order`'s float grid; z = tanh(u), u = n^-1/2 v, loss (u - z).sum(-1) + n^-1 z.sum(-1)
+  summed, not max-kept. Every rejection a stated premise. Stage 1 done (2026-11-26); open: the constant
+  defaults left in `tools/code_check_allow.py`, sinkhorn's undeclared eps (findings 2026-11-26), the lint's
+  constant computed from a default argument (a strict xfail). Stage 3: results carry provenance. Open defaults:
+  `research/primitive_defaults.md`.
 - **Decay readings (2026-11-24, `decay_reading`).** An undeclared run keeps the horizon reading with `decay horizon`
   stated (owner decision). Open: the fixed-point arm's loss optimum on a coherent task and c = 40 at enough steps; a
   decay run beside batch / duration schedules (refused: the schedules hold lr wd steps, not (1 - lr wd)^steps); step
@@ -730,10 +750,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     spread attention, head scores, grown-map norm, EMA step bound, decay equilibrium.
   - `declared P_eff` (119): not derivable at fixed P (P_eff unbounded when the tested coefficient is small); needs
     a data statement or a check.
-  - Norm eps (Gemma3's sandwich norms refute it at init, #168): the forward attained reading without `norm eps
-    dominance` at a moment of exponent 0 needs a width-uniform E ms² / (E ms)² of the input's rows (a statement or
-    derivation) and the input's attainment read through the norm; the moment form and the backward's Jensen step are
-    proved (findings 2026-11-09). Then the rule model's `NormLower`.
+  - Floored divisors (`norm eps dominance` deleted, findings 2026-11-23, 2026-11-24; the limit row is O21): the
+    output side at init is derived where every row keeps m >= c E m (`measurable.Rows`). Open: that certificate
+    for the fixed-group Q/K and delta-rule output norms (GDN's expectation-level one, P402), the gradient side and
+    training (stated, `floor_attained`), per-field dependencies (P402 item 4: `verification.statuses` is an
+    all-fields union). Default eps: `ShippedModel` runs float64, so `floor_branch` leaves a traced default-eps
+    branch unmeasured there.
   P42/P43/P49 (114c, 114f): open are the positions axis of `head-averaged scores`, the optimal k_t, the sharp
   T >= 2 score-convergence thresholds (P49 at beta = 2/3: gamma < 3/(4 zeta_T) vs failure from 3/(4T)), spread
   at the engine's derived keys rate past t = 2, and any `spread attention` discharge (data and loss facts).
@@ -945,6 +967,9 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
   - Experiments: PROTOCOL deliverable (a)'s drift slope; `p06_jupiter` verdict labels need registered criteria;
     `coord.py` on validate's privates; ten lr-optimum fitters; six unreferenced scripts and `tools/coverage_lines.py`.
   - Structural top-20 items #1, #4–#6, #9, #11–#13, #15–#19: task 128 or the owner's.
+- **Earliest-layer sweeps have no Lean model (train v51).** The rulecheck corpus checks each rule call of
+  `solve.earliest_layer`'s passes (keyed with their O(1) depths), but its `sweep` query compares only the
+  representative fixed point: the earliest passes hold every other op (`held`), which the Lean sweep does not model.
 - **P0.8.1–8.4 Engine–formalization gap.** Coverage, one source (44 of 44 kinds generated; Python-only parts left),
   statement review per round, map follow-ups.
 - **P40 / P41 open parts (task 114b).** Measure-theoretic: fixed-P entry-share convergence, Gaussian ReLU F(0), the

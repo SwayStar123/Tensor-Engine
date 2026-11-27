@@ -47,7 +47,7 @@ from torch.nn.utils import parametrize
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
-from tensor_engine import ADAM, validate
+from tensor_engine import ADAM, factor_branches, validate
 from experiments.hdit_diffusion import (BASES, TRACE_CHECK, build_hdit, eval_batch, example, hdit_engine,
                                         load_cifar, loss_fn, train_batch)
 from experiments.hf_transfer import code_version, tree_hash, write_atomic
@@ -163,7 +163,8 @@ def build_arm(engine, arm, scale, seed, lr=LR):
         traced.init_(model, rules, scale)
         groups = traced.param_groups(model, rules, scale, lr, base_eps=EPS, base_betas=BETAS, optimizer=ADAM,
                                      reference=traced.bases)
-        free_factors = len(traced.apply_multipliers(model, rules, scale, factors=derivation.factors))
+        free_factors = len(traced.apply_multipliers(model, rules, scale, factors=derivation.factors,
+                                                     branches=factor_branches(derivation), derivation=derivation))
         optimizer = torch.optim.Adam(groups, betas=BETAS)
     elif arm == "standard":
         optimizer = torch.optim.Adam(model.parameters(), lr=lr, betas=BETAS, eps=EPS)

@@ -16,7 +16,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, lint, linting, parameterize, trace
-from tensor_engine.assumptions import NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE
+from tensor_engine.assumptions import NORM_EPS_NEGLIGIBLE
 from tensor_engine.exponents import ONE
 from tensor_engine.calculus import Sphere
 from tensor_engine.frontend import ParameterMap
@@ -30,7 +30,7 @@ from tests.test_liveness import GRAPHS, generic_model
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 NEGLIGIBLE_EPS = 1e-30          # far below every normalised moment of the liveness graphs
-EPS = f" (resting on: {NORM_EPS_DOMINANCE.name}, {NORM_EPS_DOMINANCE_BEYOND_SAMPLE.name})"
+EPS = f" (resting on: {NORM_EPS_NEGLIGIBLE.name})"
 MOVES = linting.SCOPES[STREAM]       # the stream direction's note
 
 
@@ -77,7 +77,7 @@ def prenorm(read: str = "norm", normalized: bool = False, act: str = "gelu", nam
 
 
 def test_weight_read_through_a_norm():
-    """A weight read only through a norm: its scale is a gauge (resting on eps dominance), the readout's is not."""
+    """A weight read only through a norm: its scale is a gauge (resting on a negligible eps), the readout's is not."""
     (gauge,) = gauges(readout())
     assert gauge.params == ("W_in",)
     assert gauge.reason == "the loss is invariant to rescaling W_in by c" + EPS
@@ -313,7 +313,7 @@ def test_a_dead_parameter_is_projected_out():
 def test_rules_hold_on_the_executed_ops(seed):
     """Every primitive with a rule of its own: at a generic point of every executed op of the liveness graphs (every
     kind), random positive factors satisfying the ties give f(c . x) = prod c^a f(x) to float64 precision. A rule
-    stated to rest on eps dominance (every norm's input) is checked in that regime, at a negligible eps (at the
+    stated to rest on a negligible eps (every norm's input) is checked in that regime, at a negligible eps (at the
     recorded 1e-12 the identity is off by eps / moment, up to ~1e-9 here)."""
     ruled = {kind for kind, p in PRIMITIVES.items() if type(p).rescaling is not Primitive.rescaling}
     gen = torch.Generator().manual_seed(seed)
@@ -331,9 +331,9 @@ def test_rules_hold_on_the_executed_ops(seed):
                 if not basis:
                     continue
                 if op.kind == "norm":
-                    assert rule.stated == ({0: (NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE)}
+                    assert rule.stated == ({0: (NORM_EPS_NEGLIGIBLE,)}
                                            if of(op).floored(op) else {}), name
-                if any(NORM_EPS_DOMINANCE in stated for stated in rule.stated.values()):
+                if any(NORM_EPS_NEGLIGIBLE in stated for stated in rule.stated.values()):
                     op = replace(op, attrs={**op.attrs, "eps": NEGLIGIBLE_EPS, "default_eps": False})
                 weights = torch.randn(len(basis), generator=gen, dtype=torch.float64).tolist()
                 logs = [sum(float(v[i]) * r for v, r in zip(basis, weights)) for i in range(len(present))]

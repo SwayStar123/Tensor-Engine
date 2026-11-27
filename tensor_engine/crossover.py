@@ -30,6 +30,7 @@ UNIT_CROSSOVER_CONSTANT = Stated(
     "argument at 1. It locates where a derived exponent is measurable, not the exponent.")
 
 Key = tuple[str, str]      # (quantity, tensor): a derivation row
+FLOORED_DIVISOR = "floored divisor"     # `Crossover.claim` of a divisor's branch change (`solve._eps_crossovers`)
 # the optimizer steps a crossover bounds: every one, the first only, or the later ones only (the rank reading's, whose
 # R a momentum history lifts past step one, `calculus.LAG_LIFT`)
 REGIMES = ("any", "step one", "past step one")
@@ -175,6 +176,11 @@ class Crossover:
             low = self.crossover if tolerance is None else self.min_ratio(tolerance)
             return low is None or lowest < low
         return self.kind == "alternatives" and (self.crossover is None or lowest < self.crossover)
+
+    @property
+    def premised(self) -> bool:
+        """Whether its location rests on `assumptions.floor_rows_above_eps` (upstream floored rows above eps)."""
+        return any(s.check == "upstream_floor_rows" for s in self.under)
 
     @property
     def stated(self) -> tuple[Stated, ...]:

@@ -813,8 +813,8 @@ def test_a_falling_read_leaves_the_eps_of_norms_downstream_uncertified():
     d = derive_for(g, ADAM)
     (issue,) = d.issues
     assert d.eps_crossovers() == set() and issue.endswith(
-        "; the eps dominance of o_norm downstream (`norm eps dominance`), its crossovers read at that bound, "
-        "is not certified where the read falls below it")
+        "; the floored divisors of o_norm downstream read their eps crossovers (`floored divisor`) at that bound: "
+        "where the read falls below it their eps-free branch ends earlier")
 
 
 def test_a_decided_read_derives_the_eps_crossover_of_norms_downstream():

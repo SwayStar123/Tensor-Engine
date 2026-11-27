@@ -119,7 +119,7 @@ def _gradient_reads(graph: Graph) -> tuple[dict[str, dict[str, int]], dict[str, 
             continue
         read: dict[str, int] = {}
         bad = None
-        local = of(op).built_gradient_order
+        local = of(op).gradient_order(op, None)
         if local is None:
             bad = op
         else:
@@ -130,7 +130,9 @@ def _gradient_reads(graph: Graph) -> tuple[dict[str, dict[str, int]], dict[str, 
             t = todo.pop()
             order = orders[t]
             for candidate in consumers[t]:
-                local = of(candidate).built_gradient_order
+                edges = [of(candidate).gradient_order(candidate, i) for i, x in enumerate(candidate.inputs)
+                         if x.name == t]
+                local = None if None in edges else min(edges)
                 if local is None:
                     bad = bad or candidate
                     composed = order

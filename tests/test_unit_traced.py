@@ -16,7 +16,7 @@ from tensor_engine.errors import DerivationError, FirstStepRefused
 from tensor_engine.frontend import (_concrete_stack_members, _load_check_buffers, _load_check_parameters, _record,
                                     _run_check_graph, _symbolic_trace, trace)
 from tensor_engine.model_zoo.torch_models import GPT, MLP, Llama
-from tensor_engine.parameterization import UnitInit
+from tensor_engine.parameterization import UnitInit, factor_branches
 from tensor_engine.primitives.base import stored_std
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.torch_model import GraphModel, Shape
@@ -72,7 +72,7 @@ def _module(traced, d, rules, case):
     model = build(scale)
     torch.manual_seed(0)
     stated = traced.init_(model, rules, scale)
-    traced.apply_multipliers(model, rules, scale, d.factors, derivation=d, seq_len=seq_len)
+    traced.apply_multipliers(model, rules, scale, d.factors, branches=factor_branches(d), derivation=d, seq_len=seq_len)
     model.double()
     groups = traced.param_groups(model, rules, scale, LR, EPS, optimizer=ADAM, base_betas=BETAS, base_weight_decay=DECAY,
                                  reference=traced.bases)
@@ -151,7 +151,7 @@ def test_unit_execution_refuses_what_graph_model_cannot_predict():
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM, UnitInit())
     with pytest.raises(FirstStepRefused, match="fixed table statistics"):
-        traced.apply_multipliers(Llama(64), rules, {"width": 64}, d.factors, derivation=d, seq_len=32)
+        traced.apply_multipliers(Llama(64), rules, {"width": 64}, d.factors, branches=factor_branches(d), derivation=d, seq_len=32)
 
 
 def test_unit_execution_needs_the_derivation_and_sequence_length():
@@ -192,4 +192,4 @@ def test_an_op_constant_that_does_not_move_exactly_is_refused(build, message):
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM, UnitInit())
     with pytest.raises(DerivationError, match=message):
-        traced.apply_multipliers(build(64), rules, {"width": 64}, d.factors, derivation=d, seq_len=1)
+        traced.apply_multipliers(build(64), rules, {"width": 64}, d.factors, branches=factor_branches(d), derivation=d, seq_len=1)

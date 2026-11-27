@@ -133,7 +133,9 @@ RULES = {r.name: r for r in (
     Rule("role-from-name", "CONTRIBUTING.md: roles are derived from graph structure, never from names"),
     Rule("frontend-direct-read", f"builder code reads module state and fx node arguments only through {ACCESSOR}, "
                                  "so the target replay sees every value it consumes (#443)"),
-    Rule("constant-hook", "a Primitive hook with a constant default is a per-family special case (CONTRIBUTING.md)"),
+    Rule("constant-hook", "a Primitive hook with a constant default is a per-family special case (CONTRIBUTING.md), unless "
+                          "its docstring says why the constant is the lattice top for every op (`Top:`) or names the "
+                          "soundness probe refuting it wherever false (`Probed:`, tests/test_soundness.py)"),
     Rule("handwritten-exponent", "tests compare against the derivation, never hand-written exponents (CONTRIBUTING.md)"),
     Rule("count-only-test", "a test asserting only counts does not test what it claims (CONTRIBUTING.md)"),
     Rule("unconditional-skip", "an unconditional skip is a silent opt-out (CONTRIBUTING.md)"),
@@ -1227,17 +1229,77 @@ def frontend_direct_reads(project: Project, src: Source):
 
 
 # ----- rule 5: no constant-default hooks -----------------------------------------------------------------------------
+# a docstring line (an attribute's comment) saying why the constant is top, or naming the probe refuting it
+# (tests/test_soundness.py checks the probe)
+JUSTIFIED = re.compile(r"^(Top: \S|Probed: `soundness\.check_(\w+)`)", re.M)
+
+
+def _defaulted(fn) -> dict:
+    """``fn``'s parameters with a default, by name: their default expressions."""
+    args = fn.args
+    positional = [*args.posonlyargs, *args.args]
+    return {a.arg: d for a, d in [*zip(positional[len(positional) - len(args.defaults):], args.defaults),
+                                  *zip(args.kwonlyargs, args.kw_defaults)] if d is not None}
+
+
+def _constant_body(project: Project, src: Source, fn) -> ast.AST | None:
+    """The statement making ``fn`` (a def or lambda) return a constant: a constant, nothing, or a parameter's constant
+    default; None where it computes something."""
+    if isinstance(fn, ast.Lambda):
+        body, value = fn.body, fn.body
+    else:
+        stmts = [s for s in fn.body if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))]
+        if len(stmts) != 1 or not isinstance(stmts[0], (ast.Pass, ast.Return)):
+            return None
+        body, value = stmts[0], getattr(stmts[0], "value", None)
+    if value is None:
+        return body
+    if isinstance(value, ast.Name) and value.id in (defaults := _defaulted(fn)):
+        value = defaults[value.id]
+    return body if project.constant(src, value) else None
+
+
+def _properties(src: Source) -> set[str]:
+    """The names ``property`` and ``functools.cached_property`` go by in ``src``: their own, an import's alias, a
+    module-level rebinding."""
+    names = {"property", "cached_property"}
+    for node in src.tree.body:
+        if isinstance(node, ast.ImportFrom) and node.module == "functools":
+            names |= {a.asname for a in node.names if a.name == "cached_property" and a.asname}
+        elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Name) and node.value.id in names:
+            names |= {t.id for t in node.targets if isinstance(t, ast.Name)}
+    return names
+
+
 def constant_hooks(project: Project, src: Source):
+    """A constant default of `Primitive`: a hook's constant body (a parameter's constant default returned bare
+    included), a property's, a lambda's, a class attribute's. Not caught (strict-xfail plants in
+    tests/test_code_check.py): a constant computed from a default argument (``order + 1``), which the fold does not
+    trace, and a property bound another way (``from builtins import property as p``, ``c = functools.cached_property``)."""
     if src.path != "tensor_engine/primitives/base.py":
         return
     cls = next(n for n in src.tree.body if isinstance(n, ast.ClassDef) and n.name == "Primitive")
-    for fn in cls.body:
-        if not isinstance(fn, ast.FunctionDef) or fn.name.startswith("_") or len(all_args(fn.args)) < 2:
-            continue                # private, or class metadata taking only self
-        body = [s for s in fn.body if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))]
-        if len(body) == 1 and (isinstance(body[0], ast.Pass) or isinstance(body[0], ast.Return) and (
-                body[0].value is None or project.constant(src, body[0].value))):
-            yield src.at("constant-hook", fn, normalised(body[0]), normalised(body[0]))
+    properties = _properties(src)
+    for node in cls.body:
+        if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
+            reason = " ".join(src.comments.get(k, "").lstrip("# ") for k in range(node.lineno, node.end_lineno + 1))
+            value = node.value
+            if isinstance(value, ast.Call) and dotted(value.func).rpartition(".")[2] in properties and value.args:
+                value = value.args[0]           # property(getter)
+            constant = project.constant(src, value) if not isinstance(value, ast.Lambda) else \
+                _constant_body(project, src, value) is not None
+            if constant and not JUSTIFIED.search(reason):
+                yield src.at("constant-hook", node, normalised(node), normalised(node))
+            continue
+        if not isinstance(node, ast.FunctionDef) or node.name.startswith("_"):
+            continue
+        property_ = any(dotted(d).rpartition(".")[2] in properties for d in node.decorator_list)
+        if len(all_args(node.args)) < 2 and not property_:
+            continue                # class metadata taking only self
+        if JUSTIFIED.search(ast.get_docstring(node) or ""):
+            continue                # the constant claims nothing (a reason stated), or a probe refutes it
+        if (body := _constant_body(project, src, node)) is not None:
+            yield src.at("constant-hook", node, normalised(body), normalised(body))
 
 
 # ----- rule 6: test honesty ------------------------------------------------------------------------------------------

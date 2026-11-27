@@ -21,7 +21,7 @@ from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import ADAFACTOR, ADAM, ADAM_MINI, ADEMAMIX, LION, SGD, AdEMAMix, Graph, derive_for, lint, torch_ops
 from tensor_engine.compounding import vanishes
 from tensor_engine.assumptions import (EXACT_CANCELLATION, EXACT_COPIES, GRADIENT_CUT_PARAMETER, LOSS_INVARIANT_PARAMETER,
-                                       NORM_EPS_DOMINANCE, ZERO_PRODUCTS, Decision)
+                                       NORM_EPS_NEGLIGIBLE, ZERO_PRODUCTS, Decision)
 from tensor_engine.calculus import Chain, Elementwise, Grafted, Identity, ManifoldStep, Orthogonal, Sphere, transform_named
 from tensor_engine.model_zoo.models import gpt, mlp
 from tensor_engine.param_geometry import param_geometry
@@ -506,7 +506,7 @@ def test_invariant_layers_hold_at_every_step_and_only_where_lockstep_blocks_are_
     another's output is listed only where ignored at every layer; gpt's key biases, by the softmax's shift, at all."""
     assert all(invariant_layers(gpt(2))["b_k0"].layers)
     plain = invariant_layers(_mhc_streams())
-    assert plain["W_pre"].layers == (True, False) and NORM_EPS_DOMINANCE in plain["W_pre"].reliance
+    assert plain["W_pre"].layers == (True, False) and NORM_EPS_NEGLIGIBLE in plain["W_pre"].reliance
     gained = _mhc_streams(gained=True)
     assert "W_pre" in block_null(gained) and "W_pre" not in invariant_layers(gained)
     tied = _mhc_streams()

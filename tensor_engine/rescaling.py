@@ -9,9 +9,9 @@ form over the parameters' log-factors (one per parameter, shared by all its uses
 rules' ties; a stream's start is tied to its block's output, which the next block reads. Pinned (log-factor 0): graph
 and loss inputs, and the parameters that cannot carry a gauge: frozen, used detached (that use gets no gradient) or
 through a value-changing map, column-limited (`Param.ball`) or kept on a fixed-radius manifold. Parameters the loss
-ignores at every sign-keeping value (`onset.invariant_params` finite: exactly, not under a norm's eps premise; and
-``ignored``) are projected out: any such value keeps a direction exact (a locally constant one, e.g. a top-1 router, is
-not: a finite move can re-select).
+ignores at every sign-keeping value (`onset.invariant_params` finite and exact: not under a norm's eps premise or
+floored norm; and ``ignored``) are projected out: any such value keeps a direction exact (a locally constant one, e.g.
+a top-1 router, is not: a finite move can re-select).
 The solutions, exact over the rationals, split into the components of their matroid; each is reported with a basis of
 elementary directions (minimal supports), shortest first.
 
@@ -162,7 +162,11 @@ class Rescalings:
                           assumed)
 
     def exact(self, moved: Mapping[str, Mono]) -> bool:
-        """Whether the move leaves the loss exactly invariant along every axis."""
+        """Whether the move leaves the loss exactly invariant along every axis: `spanned`, resting on nothing."""
+        return self.spanned(moved) and not self.rests_on(moved)
+
+    def spanned(self, moved: Mapping[str, Mono]) -> bool:
+        """Whether the move lies in the rescalings' span along every axis: invariance under what `rests_on` gives."""
         return all(_spanned(self.reduced, [Fraction(0) if p in self.projected_out else moved.get(p, ONE).get(axis)
                                            for p in self.names]) for axis in _axes(moved))
 
@@ -415,10 +419,10 @@ def _sweep(graph: Graph, optimizer, sites=()) -> tuple[list, list[Form], dict[st
 
 def _projected(graph: Graph, names: list, constraints: list[Form], ignored: Iterable[str]) -> tuple[list, set[str]]:
     """The reduced basis of the constraints' kernel with the parameters the loss ignores at every sign-keeping value
-    (`onset.invariant_params` finite, and ``ignored``) projected out (any such value keeps a direction exact), and
-    those parameters. A constraint on them alone is dropped: an ignored parameter's pin (it is untrained) would pin
-    what it is tied to."""
-    projected_out = set(ignored) | invariant_params(graph, finite=True)
+    (`onset.invariant_params` finite and exact, and ``ignored``) projected out (any such value keeps a direction
+    exact), and those parameters. A constraint on them alone is dropped: an ignored parameter's pin (it is untrained)
+    would pin what it is tied to."""
+    projected_out = set(ignored) | invariant_params(graph, finite=True, exact=True)
     basis = kernel([[form.get(p, Fraction(0)) for p in names] for form in constraints
                     if form and not set(form) <= projected_out], len(names))
     reduced, pivots = rref([[0 if p in projected_out else x for p, x in zip(names, v)] for v in basis], len(names))

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
+from dataclasses import replace
 from fractions import Fraction
 from numbers import Integral
 
@@ -13,14 +14,14 @@ from ..assumptions import REPEATED_SELECTION
 from ..capture import Law
 from ..errors import DerivationError, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE
-from ..graph import Dim, Graph, Tensor, count_value, exact_count, least_count, selected_positions, total_size
+from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
 from ..overlap import Carry, Role
 from ..physical_layout import PhysicalLayout, expanded, factors
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from .base import (KEPT, MAPS, MOVES_COORDINATES, NORMALISED, POSITION, POSITION_WISE, SOME_POSITIONS,
-                   UNKNOWN_POSITIONS, Dependence, PositionMap, Primitive, Sums, Tail, UnsupportedFirstStepError, own_first,
-                   passes, rescaled)
+from ..index_maps import IndexMap, Map
+from .base import (first_order, KEPT, MAPS, MOVES_COORDINATES, NORMALISED, POSITION, BaseValue, Dependence, InitRows,
+                   Primitive, Sums, Tail, UnsupportedFirstStepError, own_first, passes, rescaled)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -132,24 +133,21 @@ def _positions_from_positions(op) -> bool:
     return layout is None or len(attrs["order"]) == len(layout)
 
 
-def _position_extent(t: Tensor):
-    """``t``'s position count (axis 1) as a count expression: a graph input's, a positions concat's recorded sum,
-    through position-wise ops of one input; None where not recorded (an op of several may broadcast one against
-    another, a residual's stream against its branch)."""
-    from . import of
-    while t.producer is not None and of(t.producer).position_map(t.producer).rows is not None and len(
-            t.producer.inputs) == 1:
-        t = t.producer.inputs[0]
-    if t.producer is None:
-        return ("input", t.name, 1)
-    return t.producer.attrs.get("source_extent") if t.producer.attrs.get("physical_axis") == 1 else None
-
-
-class Reshape(Gather, Primitive):
+class Reshape(BaseValue, InitRows, Gather, Primitive):
     kind = "reshape"
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
+    gradient_order = first_order
     first_step_profile = MAPS  # `Stat.profile`: a selection pads it; a regroup keeps its order
     carries_copies = True                   # a kept axis moves its slices whole
     affine = True
+
+    def base_value(self, op, bases, graph):
+        """Its input's where it keeps every entry once (a regroup, permutation or view); a selection: not derived."""
+        if bases[0] is None or {"select", "slice", "position_index", "physical_index"} & set(op.attrs):
+            return None
+        return bases[0]._replace(centred=frozenset())
 
     def vanishing_order(self, op, orders, n):
         """A plain feature reshape: S is n of the input's entries; a permutation, select or physical view: not
@@ -209,45 +207,34 @@ class Reshape(Gather, Primitive):
 
     sums = Sums.NONE  # regroups entries
 
-    def read_positions(self, op, read):
-        # a selection on the position axis (1): an integer removes the axis (its output is read wherever it is read), a
-        # slice keeps the positions it picks; a read one not placed exactly reads some, which not determined
-        selected = op.attrs.get("position_index")      # (axis, index), or a slice of every axis
+    def index_map(self, op):
+        # a selection on the position axis (1): an integer removes the axis, a slice keeps the positions it picks; on
+        # another lead axis, an unbind or an axis order over a known layout (its slot axes stay the input's slot axes):
+        # each output slot holds entries of one input slot; any other regroup keeps every entry somewhere; a feature
+        # select reads each selected dim's kept fraction
+        attrs, x = op.attrs, op.inputs[0]
+        selected = attrs.get("position_index")      # (axis, index), or a slice of every axis
         axis, index = selected if isinstance(selected, tuple) and len(selected) == 2 else (None, None)
-        if axis != 1:
-            return super().read_positions(op, read)
-        if isinstance(index, slice) and index in (slice(None), slice(0, None)):     # the whole axis, unmoved
-            return [read]
-        if read is UNKNOWN_POSITIONS or read == frozenset():
-            return [read]
-        picked = selected_positions(index)
-        if picked is None or read is SOME_POSITIONS:
-            return [SOME_POSITIONS]
-        if not isinstance(index, slice):
-            return [frozenset(picked)]
-        if read is None:        # every kept position: clamped to an exact extent, else listed only within the least
-            extent = _position_extent(op.inputs[0])
-            exact = None if extent is None else exact_count(extent)
-            if exact is not None:
-                # the first `exact` from the start, or the last from the end (picked[-0:] would keep them all)
-                kept = picked[:exact] if picked.start >= 0 else picked[-exact:] if exact else range(0)
-                return [frozenset(p for p in kept if -exact <= p < exact)]
-            least = 0 if extent is None else least_count(extent)
-            if not picked or -least <= picked[0] and picked[-1] < least:
-                return [frozenset(picked)]
-            return [SOME_POSITIONS]
-        if any(k < 0 for k in read) or (picked and picked[0] < 0):    # a slice clamped to the extent shifts these
-            return [SOME_POSITIONS]
-        return [frozenset(picked[k] for k in read if k < len(picked))]
-
-    def position_map(self, op):
-        if _keeps_positions(op):
-            return POSITION_WISE
-        # a position selection, a feature unbind, or an axis order over a known layout (its slot axes stay the input's
-        # slot axes): each output slot holds entries of one input slot
-        attrs, layout = op.attrs, op.inputs[0].physical_layout
-        ordered = "order" in attrs and layout is not None and len(attrs["order"]) == len(layout)
-        return PositionMap(gathers=bool({"position_index", "physical_index"} & set(attrs)) or ordered)
+        ordered = "order" in attrs and x.physical_layout is not None and len(attrs["order"]) == len(x.physical_layout)
+        if axis == 1:       # an integer picks one, a slice keeps the positions it picks, a list gathers
+            relation = Map(("pick", index) if isinstance(index, Integral) else ("slice", index)
+                           if isinstance(index, slice) else "gather")
+        elif _keeps_positions(op):
+            relation = Map()
+        elif isinstance(axis, int) and axis >= 2:
+            relation = Map(keys="gather")
+        elif selected is not None:
+            relation = Map("gather", "gather")
+        elif "physical_index" in attrs or ordered:      # a feature unbind, an axis order
+            relation = Map("regroup", "gather")
+        else:       # a regroup keeping every entry
+            relation = Map(("window", True), "top")
+        select = attrs.get("select") if attrs.get("slice") else None
+        if select and len(x.dims) == len(op.output.dims) and all(
+                x.dims[j] is op.output.dims[j] for j in range(len(x.dims)) if j not in select):
+            relation = replace(relation, features=tuple(
+                ("take", op.output.dims[j], x.dims[j], Fraction(lo), Fraction(hi)) for j, (lo, hi) in select.items()))
+        return IndexMap((relation,), 1 if relation.kind == "identity" and relation.keys == "identity" else None)
 
     def output_layout(self, op):
         x = op.inputs[0]
@@ -310,6 +297,10 @@ class Reshape(Gather, Primitive):
 
     def own_stated(self, op, assumptions=None):
         return super().own_stated(op, assumptions) + ((REPEATED_SELECTION,) if repeats_positions(op) else ())
+
+    def init_rows(self, op, over, rows):
+        x = op.inputs[0]            # a plain regroup of every feature: a row holds the same entries
+        return rows.of(x, x.dims) if not op.attrs and over == op.output.dims else None
 
     def local_along(self, op, dim, index):
         x = op.inputs[0]

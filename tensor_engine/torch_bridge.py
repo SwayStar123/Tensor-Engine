@@ -15,7 +15,7 @@ from . import certified
 from .calculus import derived_for_another, update_descriptor
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
-from .parameterization import Rule, rule_for
+from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
 from .assumptions import MOVING_BETA_STEP_BOUND
 from .sde import H, Undetermined, clock_bound_record, horizon_bound_record
 from .decay_reading import DECAY_BOX, DecayRun, holds_at, run_record
@@ -29,7 +29,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                  graph: Graph | None = None, engine_name: Callable[[str], str] | None = None,
                  transposed: Collection[str] = (), base_weight_decay: float | None = None,
                  base_steps: float | None = None, member_shapes: Mapping[str, tuple[int, int]] | None = None,
-                 moving: Callable[[Scale, Mapping[str, float], str], Scale] = joint) -> list[dict]:
+                 moving: Callable[[Scale, Mapping[str, float], str], Scale] = joint,
+                 confirmed: frozenset[str] = frozenset(),
+                 branch_ratios: Mapping[str, float] | None = None) -> list[dict]:
     """One optimizer param group per trainable parameter (frozen ones, requires_grad=False or a frozen engine
     parameter, `Param.trainable`, get none), with its engine-scaled lr (and eps, for Adam-like optimizers:
     ``base_eps`` is required where the rule scales eps). ``optimizer``: the engine descriptor the rules were derived
@@ -52,7 +54,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     ``base_betas`` (required: every trainable group has beta clock rules) are rendered by scaling each complement,
     ``1 - beta``, by its rule. ``ratios``: each axis's size over the one the base values hold at; each coefficient the
     groups read is rendered from ``moving``'s scale (`exponents.joint`: one branch, refused where an envelope's
-    branches move apart).
+    branches move apart). ``confirmed``: as `parameterization.require_branch` reads it at ``branch_ratios``, the
+    build's sizes over the derivation's base build where each branch is selected (default ``ratios``).
     """
     if graph is None:
         raise ValueError("the optimizer descriptor needs the engine graph (parameter dims, stream sides); "
@@ -81,7 +84,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                 raise DerivationError(f"{name}: {coefficient} is undetermined: {value.reason}")
             return moving(value, ratios, f"{name}.{coefficient}")
 
-        # an undetermined lr, eps or decay is refused before any base value is asked for
+        # a build off the branch the step fields rest on is refused first; then an undetermined lr, eps or decay,
+        # before any base value is asked for
+        require_branch(rule, ratios if branch_ratios is None else branch_ratios, STEP_FIELDS, confirmed)
         lr = read("lr")
         eps = None if rule.eps is None else read("eps")
         if isinstance(rule.weight_decay, Undetermined):     # refused even unread; a determined one renders when read

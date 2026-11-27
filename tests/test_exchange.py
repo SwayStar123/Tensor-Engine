@@ -17,7 +17,7 @@ import torch
 
 from tensor_engine import Assumptions, Mono, derive_for, parameterize
 from tensor_engine import exchange, solve, torch_bridge
-from tensor_engine.assumptions import EXCHANGE_EXECUTION_ARITHMETIC, NORM_EPS_DOMINANCE, Decision
+from tensor_engine.assumptions import EXCHANGE_EXECUTION_ARITHMETIC, NORM_EPS_NEGLIGIBLE, Decision
 from tensor_engine.calculus import (ADAM, LION, MUON, SGD, Chain, Elementwise, Grafted, Identity, Kronecker,
                                     MemoryClass, Orthogonal, executed_transforms)
 from tensor_engine.dual import Dual
@@ -491,10 +491,10 @@ def test_a_clip_two_levels_under_renormalising_wrappers_is_refused():
 
 
 def test_a_rescaling_through_a_norm_rests_on_its_eps():
-    """`Rescalings.rests_on`: moving the embedding rescales the norms' inputs (exact only while their moment dominates
-    eps); the W_q / W_k exchange rescales no norm input."""
+    """`Rescalings.rests_on`: moving the embedding rescales the norms' inputs (exact only at eps 0, else read
+    while eps is negligible); the W_q / W_k exchange rescales no norm input."""
     rescalings = Rescalings.of(qk())
-    assert NORM_EPS_DOMINANCE in rescalings.rests_on({"embed": Mono.of(width=1)})
+    assert NORM_EPS_NEGLIGIBLE in rescalings.rests_on({"embed": Mono.of(width=1)})
     assert rescalings.rests_on({"W_q": Mono.of(width=1), "W_k": Mono.of(width=-1)}) == ()
 
 

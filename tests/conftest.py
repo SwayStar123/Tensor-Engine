@@ -149,7 +149,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_soundness.py::test_a_planted_wrong_declaration_is_refuted",
     "test_soundness.py::test_every_primitive_and_every_probe_is_exercised",
     "test_soundness.py::test_linearity_is_refuted_by_a_small_local_bend_only",
-    "test_soundness.py::test_no_declared_fact_is_refuted_on_execution",
+    "test_soundness.py::test_no_declared_fact_is_refuted_on_execution_beyond_the_listed_findings",
     "test_soundness.py::test_the_skipped_probes_are_the_listed_ones",
     # a mutant re-derives uncached
     "test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[delta_rule-forward-up]",

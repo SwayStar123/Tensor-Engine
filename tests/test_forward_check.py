@@ -14,7 +14,7 @@ from tensor_engine.errors import FrontendError
 from tensor_engine.forward_check import Law
 from tensor_engine.frontend import _forward_state, _state_of
 from tensor_engine.read_log import REGISTRIES
-from tensor_engine.parameterization import UnitInit
+from tensor_engine.parameterization import UnitInit, factor_branches
 
 SETUP = ("init_", "apply_multipliers", "param_groups")
 
@@ -313,7 +313,7 @@ def test_a_forward_changed_after_passing_setup_steps_is_refused_by_the_next():
     rules = parameterize(derivation, ADAM, UnitInit())      # multipliers on the weights
     model, scale = Denoiser(256, capped=False), {"width": 256}
     traced.init_(model, rules, scale)
-    traced.apply_multipliers(model, rules, scale, factors=derivation.factors, derivation=derivation, seq_len=64)
+    traced.apply_multipliers(model, rules, scale, factors=derivation.factors, branches=factor_branches(derivation), derivation=derivation, seq_len=64)
     x = torch.randn(2, 3, 8, 8)
     model.output_gain = 0.5
     before, scaled = model(x), [path for path, module in model.named_modules() if parametrize.is_parametrized(module)]

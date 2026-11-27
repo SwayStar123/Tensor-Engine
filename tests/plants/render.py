@@ -18,7 +18,7 @@ from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.frontend import multiplier, trace
 from tensor_engine.model_zoo.models import mlp, slow_stream
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, refusal, unit_rules
+from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches, refusal, unit_rules
 from tensor_engine.rules_data import LINKS, _load_verification, base_gains
 from tensor_engine.sde import TrainingScale, horizon_bound_record
 from tensor_engine.torch_bridge import param_groups
@@ -117,7 +117,8 @@ def _generated(optimizer=ADAM, training=None, **change):
     traced, d, rules = _marked()
     if optimizer is not ADAM or training is not None:
         rules = parameterize(derive_for(traced.graph, optimizer), optimizer, training=training)
-    call = {"factors": d.factors, "premises": coefficient_premises(d), "numeric_scales": d.numeric_scales} | change
+    call = {"factors": d.factors, "premises": coefficient_premises(d), "numeric_scales": d.numeric_scales,
+            "branches": factor_branches(d), "derivation": d} | change
     return generate(traced, MarkerGPT(32, n_layer=1, tied=True), rules, {"width": 32}, 1e-3, 1e-8,
                     optimizer=optimizer, base_betas=(0.9, 0.99), reference=traced.bases, **call)
 
@@ -146,7 +147,8 @@ def _alias_generated(factor_premises: tuple = ()):
     premises = coefficient_premises(d)
     premises["blocks.1.fc.weight"] += factor_premises
     return generate(traced, _AliasMarked(8, 2), rules, {"width": 8, "depth": 2}, 1e-3, 1e-8, factors=d.factors,
-                    premises=premises, numeric_scales=d.numeric_scales, optimizer=ADAM, base_betas=(0.9, 0.99), reference=traced.bases)
+                    premises=premises, numeric_scales=d.numeric_scales, optimizer=ADAM, base_betas=(0.9, 0.99),
+                    reference=traced.bases, branches=factor_branches(d), derivation=d)
 
 
 GENERATE_FAULTS = (
@@ -159,6 +161,7 @@ GENERATE_FAULTS = (
     (lambda: _generated(premises=coefficient_premises(_marked()[1]) | {"wte.weight": (DECAY_EQUILIBRIUM,)}),
      ValueError),
     (lambda: _generated(numeric_scales={("logits", "scale"): (Mono(), "planted")}), ValueError),
+    (lambda: _generated(branches=None), ValueError),
 )
 
 

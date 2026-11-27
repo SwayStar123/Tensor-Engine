@@ -42,7 +42,7 @@ from .errors import UnsupportedMeasurementError
 from .exponents import Envelope, Mono, moved
 from .frontend import original_parameter_name
 from .init_law import InitLaw, plan_stated, stated
-from .parameterization import Rule, rule_for, unit_stated, unreached_stated
+from .parameterization import Rule, require_factor_branch, rule_for, unit_stated, unreached_stated
 
 _HEADER = '''"""{title}.
 
@@ -214,15 +214,19 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
              *, optimizer, reference: Mapping[str, float], base_betas: tuple[float, float],
              numeric_scales: Mapping[tuple[str, str], tuple[Mono, str]], base_steps: float | None = None,
              init_law: InitLaw | str = InitLaw.GAUSSIAN,
-             premises: Mapping[str, tuple[Stated, ...]], derivation=None, seq_len: int | None = None) -> Generated:
+             premises: Mapping[str, tuple[Stated, ...]], branches=None, derivation=None,
+             seq_len: int | None = None, confirmed: frozenset[str] = frozenset(),
+             reference_confirmed: frozenset[str] = frozenset()) -> Generated:
     """Render a traced model's initialization, multipliers, numeric constants, and optimizer groups at one shape.
 
     ``numeric_scales`` must be the corresponding derivation's complete mapping; unsupported transforms are rejected.
     ``optimizer``, ``reference``, ``base_betas``: as `Traced.param_groups`'s (only its plain per-group values are
-    rendered); ``init_law``: as `Traced.init_`'s. ``premises``: the
-    derivation's `parameterization.coefficient_premises` (or `rules_data.LoadedRules.premises`), read for every coefficient rendered.
-    ``derivation``, ``seq_len``: for a unit gauge's rules, what its op constants are computed from
-    (`Traced.parameter_multipliers`).
+    rendered); ``init_law``: as `Traced.init_`'s. ``premises``: the derivation's
+    `parameterization.coefficient_premises` (or `rules_data.LoadedRules.premises`), read for every coefficient
+    rendered. ``branches``: ``factors``' derivation's `parameterization.factor_branches`, checked at ``scale``
+    (`require_factor_branch`). ``derivation``, with ``seq_len``: for a unit gauge's rules, what its op constants are
+    computed from (`Traced.parameter_multipliers`). ``confirmed``, ``reference_confirmed``: as `Traced.param_groups`
+    reads them at ``scale`` and ``reference``.
     """
     unsupported = [name for name, rule in rules.items() if rule.lr is not None and not rule.plain_step]
     if unsupported:
@@ -231,7 +235,7 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
                                           "EngineOptimizer")
     factors = dict(factors or {})
     ratios = traced.ratios(scale, set())
-    init = traced.init_plan(model, rules, scale, init_law)
+    init = traced.init_plan(model, rules, scale, init_law, confirmed)
 
     reached = traced.reached
     markers = [name for name in traced.multiplier_names if name in reached.tensors]
@@ -241,21 +245,21 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     missing = [name for name in traced.free_modules if name in reached.tensors and name not in factors]
     if missing:
         raise ValueError(f"the model has free modules {missing}: pass the derivation's factors")
-    multipliers = {name: moved(factors[name], ratios, name) for name in markers}
     modules = dict(model.named_modules())
-    free = {}
-    for name, factor in factors.items():
-        if name in markers:
-            continue
-        if name not in modules:
-            raise ValueError(f"derived factor {name!r} names no module of the model: "
-                             "codegen applies factors to modules")
-        free[name] = moved(factor, ratios, name)
+    if unknown := [name for name in factors if name not in markers and name not in modules]:
+        raise ValueError(f"derived factors {unknown} name no module of the model: codegen applies factors to modules")
+    if factors:
+        if branches is None:
+            raise ValueError("derived factors are checked against their crossovers: pass branches=factor_branches(d)")
+        require_factor_branch(branches, list(factors), ratios, confirmed)
+    multipliers = {name: moved(factors[name], ratios, name) for name in markers}
+    free = {name: moved(factor, ratios, name) for name, factor in factors.items() if name not in markers}
 
     groups = [{k: v for k, v in group.items() if k in _RENDERED_GROUP_KEYS}
               for group in traced.param_groups(model, rules, scale, base_lr, base_eps, optimizer=optimizer,
                                                base_weight_decay=base_weight_decay, reference=reference,
-                                               base_betas=base_betas, base_steps=base_steps)]
+                                               base_betas=base_betas, base_steps=base_steps,
+                                               confirmed=confirmed, reference_confirmed=reference_confirmed)]
 
     note = f"scale {dict(scale)}"
     owners, trainable = {}, {}      # coefficient owner by torch parameter, marker or free module name
@@ -275,7 +279,8 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
                          "`coefficient_premises` of the derivation they render")
     qualified_by = {name: tuple(f"{item.name}: {item.statement}" for item in premises[owner])
                     for name, owner in owners.items() if premises[owner]}
-    parameter_multipliers = traced.parameter_multipliers(model, rules, ratios, derivation, seq_len, init_law)
+    parameter_multipliers = traced.parameter_multipliers(model, rules, ratios, derivation, seq_len, init_law,
+                                                         confirmed)
     from .primitives import of
     expected_scales = {(op.output.name, attribute): value for op in reached.ops
                        for attribute, value in of(op).numeric_scales(op, reached).items()}

@@ -23,6 +23,7 @@ from tensor_engine import (
     TrainingScale,
     Undetermined,
     derive_for,
+    factor_branches,
     parameterize,
     trace,
 )
@@ -90,7 +91,7 @@ def initialize(cfg, model):
     if cfg.nested_init:
         nest_(cfg, model, info)
     with reference_executors(model):
-        traced.apply_multipliers(model, rules, scale, factors=derivation.factors, derivation=derivation,
+        traced.apply_multipliers(model, rules, scale, factors=derivation.factors, branches=factor_branches(derivation), derivation=derivation,
                                  seq_len=cfg.seq)
     return info
 
