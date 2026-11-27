@@ -31,7 +31,7 @@ from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTe
 from ..rulelang import semantics
 from . import linear
 from ..index_maps import IndexMap, Map
-from .base import (PARAM, Dependence, OwnGains, Primitive, Sums, backward_sum, gradient_formed, product_sum, rescaled,
+from .base import (first_order, PARAM, Dependence, OwnGains, Primitive, Sums, backward_sum, gradient_formed, product_sum, rescaled,
                    weight_gradient, weight_std, same_axes, use_positions)
 
 TAP_INDEPENDENCE = Stated(
@@ -86,7 +86,7 @@ class ShortConv(Primitive):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    built_gradient_order = 1
+    gradient_order = first_order
     affine = True
 
     def keeps_entries(self, op):

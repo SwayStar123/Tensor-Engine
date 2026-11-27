@@ -10,7 +10,7 @@ from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, scaled
 from ..physical_layout import PhysicalLayout, factors, fixed_extent
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
 from ..index_maps import IndexMap, Map, position_wise, unknown
-from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled, same_axes
+from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled, same_axes
 from .dependence import Gather
 from .offset import runtime_leaf
 
@@ -36,7 +36,7 @@ class SpatialTransform(Gather, Primitive):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    built_gradient_order = 1
+    gradient_order = first_order
     first_step_excluded = "spatial transform requires first-step gradient statistics"
     tp_layout_transform = True
     affine = True

@@ -7,7 +7,7 @@ from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..lipschitz import OpBound, const, feature_axes, least, no_rule, scaled
 from ..physical_layout import PhysicalLayout, factors, fixed_extent
 from ..index_maps import IndexMap, Map
-from .base import Dependence, Primitive, Sums, passes, rescaled, same_axes
+from .base import first_order, Dependence, Primitive, Sums, passes, rescaled, same_axes
 from .position_reduce import fixed_reduction_dims, reduction_shape
 
 
@@ -122,7 +122,7 @@ class SpatialPool(Primitive):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    built_gradient_order = 1
+    gradient_order = first_order
     first_step_excluded = "spatial pooling requires first-step gradient statistics"
     tp_layout_transform = True
     carries_copies = True                   # channel by channel: identical channels pool alike

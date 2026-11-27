@@ -701,9 +701,10 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [The earliest layer is evaluated, not shifted: the queries' eps on joint rays and under partial depth coherence](findings_log.md#2026-11-26--the-earliest-layer-is-evaluated-not-shifted-the-queries-eps-on-joint-rays-and-under-partial-depth-coherence)
+- [Read-set overclaims after the index-map default: one-slot pools, feature scans, RoPE, causal keys](findings_log.md#2026-11-27--read-set-overclaims-after-the-index-map-default-one-slot-pools-feature-scans-rope-causal-keys)
 - [Primitive defaults, review of #505: hidden tables, a default derivative order, attribute defaults](findings_log.md#2026-11-27--primitive-defaults-review-of-505-hidden-tables-a-default-derivative-order-attribute-defaults)
 - [Primitive constant defaults classified; sinkhorn's undeclared epsilon refuted by execution](findings_log.md#2026-11-26--primitive-constant-defaults-classified-sinkhorns-undeclared-epsilon-refuted-by-execution)
+- [The earliest layer is evaluated, not shifted: the queries' eps on joint rays and under partial depth coherence](findings_log.md#2026-11-26--the-earliest-layer-is-evaluated-not-shifted-the-queries-eps-on-joint-rays-and-under-partial-depth-coherence)
 - [One index-map hook; attention's values read at the keys a row shows](findings_log.md#2026-11-25--one-index-map-hook-attentions-values-read-at-the-keys-a-row-shows)
 - [Read sets as a dataflow domain: a dropped feature part sends none; `zero` reads no input](findings_log.md#2026-11-25--read-sets-as-a-dataflow-domain-a-dropped-feature-part-sends-none-zero-reads-no-input)
 - [Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses](findings_log.md#2026-11-25--archfuzzs-depth-and-stream-buckets-post-norm-gains-and-a-gainless-pre-norms-embedding-init-were-engine-misses)

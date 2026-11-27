@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
 import collections
+from dataclasses import replace
 import functools
 import math
 
@@ -88,7 +89,6 @@ class Pool(Primitive):
     kind = "pool"
     sums_operands = False
     unit_constant = False
-    built_gradient_order = 1
 
     def keeps_entries(self, op):
         return False
@@ -113,8 +113,13 @@ class Pool(Primitive):
     sums = Sums.DECLARED
 
     def index_map(self, op):
-        # T / r blocks of the values' and logits' T positions
-        return IndexMap((Map(("block", op.attrs["block"]), "all"),) * 2, None)
+        # T / r blocks of the values' and logits' T positions; one slot a block: the weights are 1, no logit read
+        values = Map(("block", op.attrs["block"]), "all")
+        return IndexMap((values, replace(values, detached=one_slot(op))), None)
+
+    def gradient_order(self, op, i):
+        # one slot a block: neither the logits nor the bias move the output (a softmax over one entry is 1)
+        return None if one_slot(op) and i != 0 else 1
 
     def output_layout(self, op):
         # (batch, T, *dims) -> (batch, T // r, *out dims): the position axis floor-divided by the block size
@@ -216,8 +221,14 @@ class Pool(Primitive):
         return (0,)  # softmax(logits)-weighted sums of the values
 
     def multiplicative_inputs(self, op):
-        # the logits' softmax weights multiply the values, and so does the bias added to the logits (a gate, as W_z)
+        # the logits' softmax weights multiply the values, and so does the bias added to the logits (a gate, as W_z);
+        # one slot a block: the weights are 1, nothing modulates the values
+        if one_slot(op):
+            return ()
         return ((0, 1),) + (((0, PARAM),) if op.param is not None else ())
+
+    def flat_at(self, op, values):
+        return [False, one_slot(op)]       # one slot a block: the output reads no logit
 
     def carried(self, op):
         return () if op.attrs["overlap"] else op.inputs[:1]    # per channel (overlap: two halves into one)
@@ -471,6 +482,12 @@ class Pool(Primitive):
             feature_axes = tuple(i for i, axis in enumerate(logits.axes) if axis.role == "feat")
             out.producer.attrs["uses"] = builder.parameter_uses(node.args[1].name, feature_axis=feature_axes)
         return Value(out, axes)
+
+
+def one_slot(op) -> bool:
+    """Whether every block of pool ``op`` has one slot (a fixed block of size 1, no overlap): each weight is 1."""
+    block = op.attrs["block"]
+    return not op.attrs["overlap"] and block.extent == 1
 
 
 def conformance_graph() -> Graph:

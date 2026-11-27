@@ -26,7 +26,7 @@ from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..rulelang import DX, G, X
 from ..index_maps import position_wise
-from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, same_axes
+from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, same_axes
 from .dependence import Gather
 
 
@@ -45,7 +45,7 @@ class DepthStack(Gather, Primitive):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    built_gradient_order = 1
+    gradient_order = first_order
     affine = True
     first_step_excluded = (
         "the stack's entries (one per block) are an axis the first-step `Stat` does not carry: reads mix them "

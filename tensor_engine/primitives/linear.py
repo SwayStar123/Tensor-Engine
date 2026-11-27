@@ -25,7 +25,7 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, An
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
                         Under, UpdateGains, Var, claim, present_, str_eq)
 from ..index_maps import IndexMap, Map, position_wise
-from .base import (MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Dependence, Primitive, Sums, Tail,
+from .base import (first_order, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Dependence, Primitive, Sums, Tail,
                    UnsupportedFirstStepError, derived_factor, gradient_formed, normalised_over, param_along,
                    passes, per_entry_support, rescaled, sign_symmetric_draw, stored_std, unknown_value, weight_gradient,
                    weight_std, use_positions, declared_positions)
@@ -531,7 +531,7 @@ class Linear(MatrixUse):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    built_gradient_order = 1
+    gradient_order = first_order
     first_step_profile = MAPS  # `Stat.profile`: its random map flattens it; the gradient law reads it per row
 
     def keeps_entries(self, op):

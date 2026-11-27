@@ -15,7 +15,10 @@ from tools.code_check_allow import BENIGN, DEFECTS
 ALLOWLIST = "tools/code_check_allow.py"
 BASE = "tensor_engine/primitives/base.py"
 PRIMITIVE = """
+from functools import cached_property as cached_alias
 from ..rules import rule
+
+prop_alias = property
 
 class Primitive:
     order: int = 1
@@ -24,6 +27,7 @@ class Primitive:
     probedattr: bool = False    # Probed: `soundness.check_probedattr`
     unstated: bool = False  # Top: 
     lam = lambda self, op: ()
+    getter = property(lambda self: ())
     kind: str               # declared by every primitive
 
     def shape(self, op):
@@ -36,6 +40,17 @@ class Primitive:
     @functools.cached_property
     def cached(self):
         return ()
+
+    @cached_alias
+    def aliased(self):
+        return ()
+
+    @prop_alias
+    def rebound(self):
+        return ()
+
+    def computed(self, op, order=1):
+        return order + 1
 
     @property
     def topprop(self):
@@ -639,13 +654,34 @@ def test_constant_hooks_are_public_op_methods_of_primitive_with_a_constant_body(
     assert hooks == [("Primitive", "order: int = 1"), ("Primitive", "named = None"),       # an attribute, annotated or not
                      ("Primitive", "unstated: bool = False"),                               # an empty reason
                      ("Primitive", "lam = lambda self, op: ()"),                            # a lambda
+                     ("Primitive", "getter = property(lambda self: ())"),                   # a property of a lambda
                      ("Primitive.prop", "return ()"), ("Primitive.cached", "return ()"),    # properties
+                     ("Primitive.aliased", "return ()"), ("Primitive.rebound", "return ()"),  # aliased ones
                      ("Primitive.defaulted", "return proven"),                              # a constant default argument
                      ("Primitive.emptied", "return ()"),                                    # an empty reason
                      ("Primitive.hook", "return ()"), ("Primitive.positional", "return ()"),
                      ("Primitive.mentions", "return False")]
     # not `stated`, `probedattr`, `topprop` (a reason), `kind` (required), `shape`, `passed` (no default), `top`, `probed`, `forward`, `traced`
     # (self only), `run`
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="todo: P0.14 (`constant_hooks` follows property aliases of two forms only)")
+def test_a_property_bound_through_builtins_or_an_attribute_alias_is_a_constant_hook():
+    source = (PRIMITIVE.replace("from functools import cached_property as cached_alias\n",
+                                "import functools\nfrom builtins import property as builtin_alias\n")
+              .replace("prop_alias = property\n", "prop_alias = functools.cached_property\n")
+              .replace("    @cached_alias\n", "    @builtin_alias\n"))
+    sources = {p: code_check.Source(p, textwrap.dedent(t)) for p, t in {**SUPPORT, BASE: source}.items()}
+    hooks = [v.scope for v in code_check.check(sources) if v.rule == "constant-hook"]
+    assert "Primitive.aliased" in hooks and "Primitive.rebound" in hooks
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="todo: P0.14 (`constant_hooks` folds a default argument only returned bare)")
+def test_a_constant_computed_from_a_default_argument_is_a_constant_hook():
+    sources = {p: code_check.Source(p, textwrap.dedent(t)) for p, t in SUPPORT.items()}
+    assert "Primitive.computed" in [v.scope for v in code_check.check(sources) if v.rule == "constant-hook"]
 
 
 @pytest.mark.parametrize("variant", ["package", "standalone", "async", "tests"])

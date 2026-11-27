@@ -1259,14 +1259,33 @@ def _constant_body(project: Project, src: Source, fn) -> ast.AST | None:
     return body if project.constant(src, value) else None
 
 
+def _properties(src: Source) -> set[str]:
+    """The names ``property`` and ``functools.cached_property`` go by in ``src``: their own, an import's alias, a
+    module-level rebinding."""
+    names = {"property", "cached_property"}
+    for node in src.tree.body:
+        if isinstance(node, ast.ImportFrom) and node.module == "functools":
+            names |= {a.asname for a in node.names if a.name == "cached_property" and a.asname}
+        elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Name) and node.value.id in names:
+            names |= {t.id for t in node.targets if isinstance(t, ast.Name)}
+    return names
+
+
 def constant_hooks(project: Project, src: Source):
+    """A constant default of `Primitive`: a hook's constant body (a parameter's constant default returned bare
+    included), a property's, a lambda's, a class attribute's. Not caught (strict-xfail plants in
+    tests/test_code_check.py): a constant computed from a default argument (``order + 1``), which the fold does not
+    trace, and a property bound another way (``from builtins import property as p``, ``c = functools.cached_property``)."""
     if src.path != "tensor_engine/primitives/base.py":
         return
     cls = next(n for n in src.tree.body if isinstance(n, ast.ClassDef) and n.name == "Primitive")
+    properties = _properties(src)
     for node in cls.body:
         if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
             reason = " ".join(src.comments.get(k, "").lstrip("# ") for k in range(node.lineno, node.end_lineno + 1))
             value = node.value
+            if isinstance(value, ast.Call) and dotted(value.func).rpartition(".")[2] in properties and value.args:
+                value = value.args[0]           # property(getter)
             constant = project.constant(src, value) if not isinstance(value, ast.Lambda) else \
                 _constant_body(project, src, value) is not None
             if constant and not JUSTIFIED.search(reason):
@@ -1274,7 +1293,7 @@ def constant_hooks(project: Project, src: Source):
             continue
         if not isinstance(node, ast.FunctionDef) or node.name.startswith("_"):
             continue
-        property_ = any(dotted(d).rpartition(".")[2] in ("property", "cached_property") for d in node.decorator_list)
+        property_ = any(dotted(d).rpartition(".")[2] in properties for d in node.decorator_list)
         if len(all_args(node.args)) < 2 and not property_:
             continue                # class metadata taking only self
         if JUSTIFIED.search(ast.get_docstring(node) or ""):

@@ -8,7 +8,7 @@ from ..graph import Dim
 from ..lipschitz import OpBound, const, feature_axes, no_rule
 from ..physical_layout import PhysicalLayout, expanded
 from ..index_maps import IndexMap, Map
-from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled
+from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled
 from .dependence import Gather
 from .reshape import _linked
 from .spatial_pool import _pair
@@ -27,7 +27,7 @@ class Unfold(Gather, Primitive):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    built_gradient_order = 1
+    gradient_order = first_order
     tp_layout_transform = True
     first_step_excluded = "unfold requires first-step gradient statistics"
     builders = ("unfold",)

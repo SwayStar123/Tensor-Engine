@@ -22,7 +22,7 @@ from ..overlap import Carry, Role
 from ..rulelang import Case, Input, Str, Var, claim, present
 from ..uniform_value import ZERO_VALUE
 from ..index_maps import position_wise
-from .base import (ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITIVE, ZERO, Dependence, Primitive, Sums, Tail,
+from .base import (first_order, ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITIVE, ZERO, Dependence, Primitive, Sums, Tail,
                    bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled, subgaussian,
                    same_axes)
 
@@ -162,7 +162,7 @@ class Act(Primitive):
     kind = "act"
     assumes = ()
     sums_operands = False
-    built_gradient_order = 1
+    gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
     elementwise = True
     equivariant = True

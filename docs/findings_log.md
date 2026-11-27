@@ -23,6 +23,25 @@ it slopes −2.15, −2.12, −1.88, −1.83. The engine's claim is the asymptot
 blocks of the case's models (`test_attnres_query_eps_holds_from_eight_blocks`). At the case's 2 .. 8 they are outside the
 claim's stated depth range (`solve.EARLIEST_DEPTH`, 8 blocks): undetermined there, so the bend is not gated. `query_moments` models it (+0.82, +0.36,
 +0.53, +0.78; +0.03 .. +0.07 at 8 .. 32), but for its first nonzero copy's RMS, not the gate's limiting unit.
+## 2026-11-27 — Read-set overclaims after the index-map default: one-slot pools, feature scans, RoPE, causal keys
+
+Each was a read claimed through master's old every-position default; each now has an autograd plant.
+- **A pool with blocks of one slot** has weights identically 1: its logits and bias get no gradient. Its map now reads
+  no logit, and `step_damping` reads the logits' and bias' paths as undetermined. `Primitive.gradient_order(op, i)` is
+  now the one order hook (`built_gradient_order` deleted; `first_order` the uniform case, undetermined by default).
+  The oracle also refuted the pool's "logits modulate the values" and "logits not flat" there; both now follow
+  `one_slot` too.
+- **A scan along a feature dim** reads each fraction's prefix; **RoPE** each fraction and, where a read position may
+  be past the first (it is the identity at position 0), its partner half a dim away; that first position is then no
+  certain read (read sets hold no position per feature), and at `position_scale` 0 no partner is read. Both read their
+  whole dim before, so a concat proved a read of an unread half.
+- **Causal (sink) softmax** reads the keys at or before each query (`keys="prefix"`), not every key. The oracle now
+  checks key reads on (query, key) inputs both ways.
+- **A window over queries joined past its keys** (a 2 x 2 contraction concatenated to 4 x 2) shows rows 2 and 3 no key.
+  `keymask.shows_every_row` now requires the scores' pairs to reach their contractions through identity maps only.
+- **Keymask replaces masked scores** (-inf), so it keeps no entries (#505 declared it keeping them).
+- Frontend: an import inside a traced `forward` breaks the reshape handler (`IndexError`); open.
+
 ## 2026-11-27 — Primitive defaults, review of #505: hidden tables, a default derivative order, attribute defaults
 
 - **`keeps_entries` False hid fixed tables.** The frontend's table walk read the default as "keeps no entries" and so

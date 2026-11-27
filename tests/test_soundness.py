@@ -44,6 +44,29 @@ def _tabled_offset():
     return g
 
 
+def _one_slot_pool(learned: bool = False):
+    """A softmax pooling over blocks of one slot: each weight is 1, so its logits reach nothing (``learned``: logits of
+    their own map, and a bias, which then get no rule; else the shared hidden layer's)."""
+    g = Graph()
+    d, block = g.dim("d", width=1), g.dim("block", base_size=1)
+    h = g.linear(g.input("x", d, encoding="dense"), d, "W_in")
+    logits = g.linear(h, d, "W_z") if learned else h
+    g.loss(g.linear(g.pool(g.linear(h, d, "W_v"), logits, block, "pooled", bias=learned), g.dim("out"), "head"))
+    return g
+
+
+def _joined_window():
+    """A 2 x 2 self-contraction joined to 4 x 2 along its queries, a window of 2 keys over it: queries 2 and 3 see no
+    key (a window shows query t its key t only where the keys are the queries' own)."""
+    g = Graph()
+    d, heads, hd = g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("x", d, encoding="dense"), d, "W")
+    scores = g.contract(g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_k"), over=hd, name="scores")
+    joined = g.concat([scores, scores], scores.dims, "joined", along="positions", physical_axis=1)
+    g.loss(g.linear(g.sink_softmax(g.keymask(joined, "masked", "window", count=2), "probs"), g.dim("out"), "head"))
+    return g
+
+
 def _sinkhorn_eps():
     """A Sinkhorn projection with a positive eps: its column sums are s / (s + eps), not exactly one."""
     g = Graph()
@@ -150,6 +173,8 @@ def _corpus():
     yield "window rows", _window_rows, {"d": 8, "heads": 2, "head_dim": 4, "out": 8}, {}, 8
     yield "empty rows", _empty_rows, {"d": 8, "heads": 2, "head_dim": 4, "block": 2, "out": 8}, {}, 8
     yield "tabled offset", _tabled_offset, {"d": 8, "out": 8}, {}, 8
+    yield "one-slot pool", _one_slot_pool, {"d": 8, "block": 1, "out": 8}, {}, 8
+    yield "joined window", _joined_window, {"d": 8, "heads": 2, "head_dim": 4, "out": 8}, {}, 2
     yield "one-row members", _one_row_members, {"d": 16, "group": 2, "one": 1, "out": 8}, {}, 8
     pool = dict(conformance_cases()["pool"].kwargs)
     yield "pool odd tail", conformance_cases()["pool"].graph, pool["base"], {}, 5     # blocks of 2: the 5th dropped
@@ -269,6 +294,8 @@ def _zero_times_inf_attend(self, op, step):
     return torch.where(((p != 0) & (v != 0)).any(2), float("nan"), 0.0).to(torch.float64)
 
 
+_SCAN_MAP = type(PRIMITIVES["scan"]).index_map     # the declared one, for a plant changing feature scans alone
+
 # (fact, kind, Primitive attribute, planted value: a constant or a function of the op): each a wrong declaration
 PLANTED = [
     ("elementwise", "softmax", "elementwise", True),
@@ -345,6 +372,12 @@ PLANTED = [
     ("index_map", "attend", "index_map", _plant(lambda op: IndexMap((Map(keys="all"), Map("all")), None))),  # a causal
     ("index_map", "keymask", "index_map", _plant(lambda op: IndexMap((Map(),) * len(op.inputs), None))),  # empty rows
     ("index_map", "pool", "index_map", _plant(lambda op: IndexMap((Map(("pick", 0)),) * 2, None))),   # its blocks
+    ("index_map", "sink_softmax", "index_map", _plant(lambda op: IndexMap((Map(keys="all"),), None))),  # causal keys
+    ("index_map", "rope", "index_map", _plant(lambda op: IndexMap((Map(passes=True),), None))),   # no pair partner
+    ("index_map", "scan", "index_map", _plant(lambda op: IndexMap((Map(passes=True),), 1) if op.attrs["over"] is not None
+                                              else _SCAN_MAP(PRIMITIVES["scan"], op))),     # a feature scan's prefix
+    ("index_map", "softmax", "index_map", _plant(lambda op: IndexMap((Map(keys="all", lag=int(
+        op.attrs.get("mask") == "causal")),), None))),                                    # a causal row's later keys
     ("index_map", "position_reduce", "index_map", _plant(lambda op: IndexMap((Map(("pick", 0), "reduce"),), None))),
     # a vanishing divisor (a zero pattern's: zero input, zero scores) taken as nonzero, read by every zero, constant
     # and change rule of a dividing op
@@ -620,3 +653,47 @@ def test_an_entry_preserving_op_that_declares_nothing_hides_no_fixed_table(monke
     assert _Builder.added_table(detached) == "feature_table"
     monkeypatch.setattr(type(PRIMITIVES["stop_gradient"]), "keeps_entries", Primitive.keeps_entries)
     assert "undeclared" in _Builder.added_table(detached)
+
+
+def test_a_one_slot_pool_reads_no_logits_and_its_order_is_undetermined(monkeypatch):
+    """Blocks of one slot: the executed softmax is 1, so autograd gives the logits zero; the map reads none of them
+    and a claim that it reads them is refuted. `step_damping` reads the logits' and bias' paths as undetermined."""
+    from tensor_engine.index_maps import IndexMap
+    from tensor_engine.step_damping import _gradient_reads
+    (pool,) = [site for site in sites()["one-slot pool"] if site.op.kind == "pool"]
+    assert soundness.check_index_map(pool) == []
+    graph = _one_slot_pool(learned=True)
+    unsupported = _gradient_reads(graph)[1]
+    assert unsupported["W_z"] == unsupported["pooled_bias"] == "pool" and unsupported["W_v"] is None
+    values = Map(("block", pool.op.attrs["block"]), "all")
+    monkeypatch.setattr(type(PRIMITIVES["pool"]), "index_map", _plant(lambda op: IndexMap((values, values), None)))
+    assert soundness.check_index_map(pool)
+    from tensor_engine.primitives.base import first_order
+    monkeypatch.setattr(type(PRIMITIVES["pool"]), "gradient_order", first_order)       # the uniform case
+    assert _gradient_reads(graph)[1]["pooled_bias"] is None
+
+
+def test_a_window_over_queries_joined_past_its_keys_may_show_a_row_none(monkeypatch):
+    """Executed, queries 2 and 3 of the joined scores see no key and reach none; a window read as showing every row
+    whatever reaches it (the scores' contractions alone, through the concat) is refuted there."""
+    from tensor_engine.primitives import keymask
+    (masked,) = [site for site in sites()["joined window"] if site.op.kind == "keymask"]
+    assert not keymask.shows_every_row(masked.op) and soundness.check_index_map(masked) == []
+    monkeypatch.setattr(keymask, "shows_every_row", lambda op: op.attrs["mode"] == "window")
+    assert soundness.check_index_map(masked)
+
+
+def test_a_causal_sink_softmax_executed_unmasked_is_refuted_at_its_first_row(monkeypatch):
+    """The first query of a causal sink softmax reads its one key (the sink keeps its score's derivative nonzero); run
+    without the causal mask it reaches every key, which the key check refutes there (the last row reads every key
+    either way)."""
+    from tensor_engine.primitives.sink_softmax import sink_softmax
+    causal = [site for group in sites().values() for site in group
+              if site.op.kind == "sink_softmax" and site.op.attrs["mask"] == "causal"]
+    assert causal and not any(soundness.check_index_map(site) for site in causal)
+
+    def unmasked(self, op, xs, w, ctx):
+        return sink_softmax(xs[0].movedim((1, 2), (-2, -1)), w, causal=False).movedim((-2, -1), (1, 2))
+    monkeypatch.setattr(type(PRIMITIVES["sink_softmax"]), "run", unmasked)
+    found = [r for site in causal for r in soundness.check_index_map(site) or ()]
+    assert found and all("query 0" in r for r in found), found

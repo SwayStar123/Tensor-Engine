@@ -19,12 +19,12 @@ from ..lipschitz import scaled
 from ..overlap import Carry, Role
 from ..rulelang import DX, X
 from ..index_maps import IndexMap, Map
-from .base import KEPT, Dependence, Primitive, Sums, own_first, same_axes
+from .base import first_order, KEPT, Dependence, Primitive, Sums, own_first, same_axes
 
 
 class StopGradient(Primitive):
     kind = "stop_gradient"
-    built_gradient_order = 1         # forward, its input itself (`step_damping` reads the forward dependence)
+    gradient_order = first_order     # forward, its input itself (`step_damping` reads the forward dependence)
     assumes = ()
     sums_operands = False
     unit_constant = False

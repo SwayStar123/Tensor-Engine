@@ -20,7 +20,7 @@ from ..netsor import Combine, Outside
 from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, Expr, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
 from ..index_maps import position_wise
-from .base import (BUFFERS_DIFFER, CARRIES, IDENTICAL_PART, POSITION, Accumulation, Dependence, DepthShare, OwnGains,
+from .base import (first_order, BUFFERS_DIFFER, CARRIES, IDENTICAL_PART, POSITION, Accumulation, Dependence, DepthShare, OwnGains,
                    Primitive, Sums, backward_sum, buffers_differ, constant_start, derived_factor, equal,
                    identical_share, mix, param_axes, passes, per_entry_support, rescaled, same_axes,
                    stream_depth_sums, suffix_axes, undeclared, weight_gradient, use_positions)
@@ -129,7 +129,7 @@ class Residual(Primitive):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    built_gradient_order = 1
+    gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient, the branch's scaled
     sums = Sums.DECLARED
     layout_preserving = True

@@ -22,7 +22,7 @@ from ..lipschitz import OpBound, const
 from ..rulelang import ONE_, Attr, G, Cat, Change, If, Input, Let, Ref, Str, Sum, SumGains
 from ..rulelang import semantics
 from ..index_maps import position_wise
-from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, backward_sum, gradient_formed, own_sum, same_axes
+from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, backward_sum, gradient_formed, own_sum, same_axes
 from .dependence import Gather
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
 from .residual import GROWN_RESPONSE_READ, grown_response, summed_forward, summed_share
@@ -45,7 +45,7 @@ class DepthPush(Gather, Primitive):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    built_gradient_order = 1
+    gradient_order = first_order
     affine = True
     first_step_excluded = (
         "writes an entry of the depth stack, an axis the first-step `Stat` does not carry (see depth_stack)")

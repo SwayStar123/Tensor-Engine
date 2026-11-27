@@ -7,7 +7,7 @@ from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..netsor import Identity
 from ..index_maps import position_wise
-from .base import CARRIES, Dependence, Primitive, Sums, own_first, rescaled, same_axes
+from .base import first_order, CARRIES, Dependence, Primitive, Sums, own_first, rescaled, same_axes
 
 
 class Stream(Primitive):
@@ -15,7 +15,7 @@ class Stream(Primitive):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    built_gradient_order = 1
+    gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: the identity
     layout_preserving = True
     equivariant = True

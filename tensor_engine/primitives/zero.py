@@ -14,7 +14,6 @@ from .base import Dependence, OwnGains, Primitive, Sums, rescaled, same_axes
 
 class Zero(Primitive):
     kind = "zero"
-    built_gradient_order = None      # its output reads no input change: undetermined
     assumes = ()
     sums_operands = False
     unit_constant = False

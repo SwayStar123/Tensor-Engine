@@ -78,7 +78,6 @@ class Sinkhorn(Primitive):
     layout_preserving = True
     assumes = (BOUNDED_LOGITS,)
     normalises = (ROWS, (0,))           # alternating row and column normalisations of exp(logits), rows = cols
-    built_gradient_order = None             # the bound does not determine the order at symmetric inputs
 
     def keeps_entries(self, op):
         return False

@@ -14,7 +14,7 @@ from ..errors import DerivationError, LimitRefusal
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..index_maps import IndexMap, Map
-from .base import ALL, KEYS, POSITION, SHIFTS, mix, passes, weight_std, param_axes, same_axes, suffix_axes
+from .base import first_order, ALL, KEYS, POSITION, SHIFTS, mix, passes, weight_std, param_axes, same_axes, suffix_axes
 from .bias import AddedParameter
 
 
@@ -29,7 +29,7 @@ class ScoreBias(AddedParameter):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    built_gradient_order = 1
+    gradient_order = first_order
     builders = ("score_bias",)
     first_step_excluded = ("its rows are read by unequal numbers of (query, key) pairs, and a random table makes the "
                            "scores of a query's row dependent, against the i.i.d. score rows the softmax's law assumes")
