@@ -15,7 +15,7 @@ from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.fx_ops import call_key
 from tensor_engine.liveness import Unexecuted, executed
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.rules_data import _load_refused
+from tensor_engine.rules_data import _load_claims, _load_refused
 from tensor_engine.primitives.route import executed_bias
 from tests.frontend_cases_maps import AXES, FEATURES, tokens_example
 from tests.frontend_cases_params import HeadSkip
@@ -190,6 +190,8 @@ PLANTS = {
         lambda layout: executed(_layout_graph(), layouts={"x": layout}), ((0, 1),), [((0, 1, 2, 3),)], Unexecuted),
     "tensor_engine.parameterization:parameterize": guards(_named, (None,), [(NO_RULE,)], DerivationError),
     "tensor_engine.primitives.route:executed_bias": guards(_bias, (False,), [(True,)]),
+    "tensor_engine.rules_data:_load_claims": guards(_load_claims, (["sign_update_coherence"], "W"), [
+        ("sign_update_coherence", "W"), ([1], "W")]),
     "tensor_engine.rules_data:_load_refused": guards(_load_refused, (["why"], "W"), [
         ("why", "W"), ([""], "W"), ([1], "W")]),
     "tensor_engine.solve:SolveLog.of": guards(_logged, (True,), [(False,)]),
