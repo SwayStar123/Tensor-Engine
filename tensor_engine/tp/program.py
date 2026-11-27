@@ -61,11 +61,12 @@ from ..exponents import is_envelope
 from ..objectives import law as objective_law
 from ..objectives import batch_scale, seed as objective_seed
 from ..graph import Dim, Graph, Op, Tensor
+from ..init_law import InitLaw
 from ..param_geometry import param_geometry
 from ..parameterization import rule_for
 from ..physical_layout import expanded
 from ..primitives import of
-from ..primitives.base import sign_symmetric_draw, weight_std
+from ..primitives.base import Primitive, sign_symmetric_draw, weight_std
 from ..provenance import source
 from ..sde import Undetermined
 from ..torch_model import AxisRatios, Shape
@@ -82,6 +83,7 @@ from .updates import Hyper, take_unreached
 
 SATURATED = ("a Gaussian basis spans all of a side's particles: its Z-dot regressions fit any input in-sample, so "
              "their coefficients are Monte Carlo noise (`GaussianMatrix.fill`); the limit needs more particles")
+DRAW_BLOCK = 1 << 24      # entries per block of a row-held parameter's draw (`LimitModel._held_draw`)
 
 
 class RankSaturation(NamedTuple):
@@ -421,7 +423,9 @@ class LimitModel:
     wider one to decide its later steps. ``self.graph`` is ``graph`` with one dim per index space
     (`spaces.split`): its ops, not the caller's, key the model's maps (tensor and parameter names are the caller's).
     ``buffers`` maps graph buffer names to fixed arrays or declared `BufferFamily` laws;
-    fixed arrays may only vary along fixed axes. Families share the features' ordered virtual coordinates."""
+    fixed arrays may only vary along fixed axes. Families share the features' ordered virtual coordinates.
+    ``rows``: the token ids every pass reads, in every token input (None: any); a parameter only row lookups read is
+    then held on those rows of its lookup axis (`_held_axis`), the rest never read."""
 
     VIRTUAL, SAMPLE = 64, 1024      # the defaults of ``virtual`` and ``sample``
 
@@ -429,7 +433,8 @@ class LimitModel:
                  ratios: dict | None = None, *, base_lr: float = 1e-2, base_eps: float | None = BASE_EPS,
                  betas=(0.9, 0.99), momentum: float | None = None, virtual: int = VIRTUAL, sample: int = SAMPLE,
                  seed: int = 0, dtype=torch.float64, fluctuations: bool = True, training: bool = True,
-                 test_updates: bool = False, buffers: dict | None = None, window: Fraction = WINDOW):
+                 test_updates: bool = False, buffers: dict | None = None, window: Fraction = WINDOW,
+                 rows: torch.Tensor | None = None):
         if any(p.ball is not None for p in graph.params.values()):
             raise LimitRefusal("a parameter with a norm ball: the limit does not execute the forward-time "
                                "renormalisation")
@@ -479,6 +484,8 @@ class LimitModel:
                                runtime_size=self._runtime_size, ratios=self.shape.ratios, buffer=self.buffer)
         self._runtime_shapes: dict[str, tuple[int, ...]] = {}
         self._symmetry: dict[Op, tuple] = {}
+        self.rows = None if rows is None else rows.unique()
+        self.row_held: dict[str, tuple[int, int]] = {}      # a row-held parameter -> (its lookup axis, that axis's size)
         self.params: dict[str, object] = {}
         self.state: dict[str, dict] = {}
         for op in graph.ops:
@@ -564,16 +571,22 @@ class LimitModel:
         if parameter_map is not None and parameter_map.storage_shape:   # stored as the executor stores it (`param`)
             axes = tuple(parameter_map.storage_shape)
             shape = tuple(self.layout.vsize(d) for d in axes)
+        axis = self._held_axis(op, axes, shape)
+        full = shape
+        if axis is not None:
+            self.row_held[p.name] = (axis, shape[axis])
+            shape = tuple(len(self.rows) if k == axis else n for k, n in enumerate(shape))
         if init is None:
             return Node.leaf(Series(), axes, shape, key)
         seed = int(torch.randint(0, 2 ** 62, (1,), generator=self.stream(f"param {key}")))
-        value = self._draw(op, shape, init.coef, seed)
-        if not bool(torch.any(value != 0)):
+        value, held = (self._draw(op, full, init.coef, seed), None) if axis is None else self._held_draw(
+            op, full, init.coef, seed, axis)
+        if not bool(held[1].any() if held else torch.any(value != 0)):
             return Node.leaf(Series(), axes, shape, key)
         if not sign_symmetric_draw(op):     # by its declared law, not by what the draw consumed
             return Node.leaf(Series.of(value, init.exp), axes, shape, key)
         self.layout.add_source(key, axes)
-        slices = self._slices(value, axes)
+        slices = self._slices(value, axes, held)
         if slices is None:
             return Node.leaf(Series.of(value, init.exp, source(key)), axes, shape, key)
         parts = []
@@ -582,25 +595,76 @@ class LimitModel:
             parts.append((view, par_mul(source(key), source(f"{key}[{i}]")), Families()))
         return Node.leaf(Series({Fraction(init.exp): Term.of(parts, bound=len(parts))}), axes, shape, key)
 
-    def _slices(self, value: torch.Tensor, axes: tuple) -> Slices | None:
+    def _slices(self, value: torch.Tensor, axes: tuple, held: tuple | None = None) -> Slices | None:
         """The slices of a random init along its fixed axes, each a parity source (`Layout.along`), if it has a growing
         axis: moments between slices are exactly zero until a merge past `MAX_PARTS` mixes their keys. Assumes the init
-        law invariant under flipping one slice (iid symmetric entries, or rows / columns of an orthogonal matrix)."""
+        law invariant under flipping one slice (iid symmetric entries, or rows / columns of an orthogonal matrix).
+        ``held``: a row-held init's (its rows' slices are `rows`; every slice's peaks and live, `_held_draw`)."""
         shape = value.shape
         fixed = [k for k, a in enumerate(axes) if not self.layout.grows(a)]
-        count = math.prod(shape[k] for k in fixed)
+        count = len(held[0]) if held else math.prod(shape[k] for k in fixed)
         if len(fixed) == len(axes) or count == 1:
             return None
         index = torch.zeros((), dtype=torch.long)
-        for k in fixed:
-            index = index * shape[k] + torch.arange(shape[k]).reshape([shape[k] if j == k else 1 for j in range(len(shape))])
-        return Slices(value, index, count, tuple(axes[k] for k in fixed))
+        for k in fixed:     # a held init's one fixed axis is its rows' (`_held_axis`)
+            ids = self.rows if held else torch.arange(shape[k])
+            index = index * shape[k] + ids.reshape([shape[k] if j == k else 1 for j in range(len(shape))])
+        return Slices(value, index, count, tuple(axes[k] for k in fixed), held)
+
+    def _held_axis(self, op: Op, axes: tuple, shape: tuple) -> int | None:
+        """The axis on which a parameter only row lookups of token inputs read (`_gathered`) is held on `rows` alone.
+        None without ``rows`` and where exactness is not shown: a draw other than `Primitive.init`'s torch CPU Gaussian
+        (`_held_draw`), another fixed axis, a storage map other than a permutation, an update coupling entries (Muon's;
+        an entrywise one steps an unread row's zero gradient by zero)."""
+        p, transform = op.param, self.hyper[op.param.name].transform
+        if self.rows is None or self.ctx.init_law is not InitLaw.GAUSSIAN or (
+                type(of(op)).init is not Primitive.init) or (transform is not None and not transform.entrywise):
+            return None
+        readers = [o for o in self.graph.ops if o.param is p]
+        if not all(of(o).reads_rows(o) and self._gathered(o.inputs[0]) for o in readers):
+            return None
+        dims = {o.inputs[0].dims[0] for o in readers}
+        fixed = [a for a in axes if not self.layout.grows(a)]
+        if len(dims) != 1 or fixed != list(dims):
+            return None
+        axis = axes.index(fixed[0])
+        parameter_map = op.attrs.get("parameter_map")
+        if parameter_map is not None:
+            held = tuple(len(self.rows) if k == axis else n for k, n in enumerate(shape))
+            probe = torch.arange(math.prod(held), dtype=self.dtype).reshape(held)
+            order = parameter_map.axes or range(len(shape))
+            if parameter_map.value_changing or None in order or not torch.equal(parameter_map.apply(probe),
+                                                                                probe.permute(*order)):
+                return None
+        return axis
 
     def _draw(self, op: Op, shape: tuple, scale: float, seed: int) -> torch.Tensor:
         """The parameter's init as the executor draws it (`Primitive.init`), at the virtual shape, from ``seed``."""
         with torch.random.fork_rng(devices=[]):
             torch.default_generator.manual_seed(seed)       # the CPU stream only, as the fork restores
             return of(op).init(op, list(shape), scale, self.ctx).to(self.dtype)
+
+    def _held_draw(self, op: Op, shape: tuple, scale: float, seed: int, axis: int) -> tuple:
+        """`_draw`'s `rows` along ``axis`` (`_held_axis`) and (each row's peak |entry|, whether it has a nonzero one),
+        drawn by blocks of its first axis of a multiple of 16 entries (`DRAW_BLOCK`, the last at least 16), each the
+        one-shot draw's block: torch's CPU Gaussian fills its stream in order, 16 entries at a time."""
+        with torch.random.fork_rng(devices=[]):
+            torch.default_generator.manual_seed(seed)
+            per = math.prod(shape[1:])
+            starts = list(range(0, shape[0], 16 * max(1, DRAW_BLOCK // (16 * per))))
+            if len(starts) > 1 and (shape[0] - starts[-1]) * per < 16:
+                starts.pop()
+            others = [k for k in range(len(shape)) if k != axis]
+            kept, peaks = [], torch.zeros(shape[axis], dtype=self.dtype)
+            live = torch.zeros(shape[axis], dtype=torch.bool)
+            for start, end in zip(starts, starts[1:] + [shape[0]]):
+                x = of(op).init(op, [end - start, *shape[1:]], scale, self.ctx).to(self.dtype)
+                at = slice(start, end) if axis == 0 else slice(None)
+                peaks[at] = torch.maximum(peaks[at], x.abs().amax(others) if others else x.abs())
+                live[at] |= (x != 0).any(others) if others else x != 0
+                kept.append(x[self.rows[(self.rows >= start) & (self.rows < end)] - start] if axis == 0
+                            else x.index_select(axis, self.rows))
+            return torch.cat(kept), (peaks, live)
 
     def factor(self, op: Op) -> Scalar:
         """The op's fused multiplier: fixed, or derived times its base value (`Primitive.base_factor`)."""
@@ -839,9 +903,19 @@ class LimitModel:
             of(op).reads_rows(op) for op in self.graph.ops if t in op.inputs)
 
     def lookup(self, op: Op, w: Node, x: "LookupInput", transpose: bool, axes: tuple, name: str) -> Node:
-        """W x of a one-hot input held as its ids: a fixed linear map of W, its rows gathered (`torch_ops.lookup`)."""
-        n_out = len(op.param.out_dims)
-        return self.tape.linear_map(w, lambda ww: ops.lookup(x.ids, ww, n_out, transpose=transpose), axes, name)
+        """W x of a one-hot input held as its ids: a fixed linear map of W, its rows gathered (`torch_ops.lookup`; a
+        row-held W's at each id's place in `rows`)."""
+        n_out, ids = len(op.param.out_dims), self.held_ids(op.param.name, x.ids)
+        return self.tape.linear_map(w, lambda ww: ops.lookup(ids, ww, n_out, transpose=transpose), axes, name)
+
+    def held_ids(self, name: str, ids: torch.Tensor) -> torch.Tensor:
+        """Token ``ids`` as rows of parameter ``name``'s table: their places in `rows` where it is row-held."""
+        if name not in self.row_held:
+            return ids
+        held = torch.searchsorted(self.rows, ids).clamp(max=len(self.rows) - 1)
+        if not torch.equal(self.rows[held], ids):
+            raise ValueError(f"{name}: a token id outside the run's rows")
+        return held
 
     @staticmethod
     def is_lookup(x: Node) -> bool:
@@ -1353,6 +1427,9 @@ class LimitModel:
         moves = Series(moved.terms, merged(moved.floor, delta.floor))
         for e, term in delta.terms.items():
             moves.add_parts(e, term.parts(), term.origin)
+        if name in self.row_held and moves.floor is not None and moves.floor.support is not None:
+            raise LimitRefusal(f"{key}: a row-held parameter's update has an unknown part on some coordinates: which of "
+                               "its orders are decided would read the rows it does not hold")
         self.moves[key] = moves
         node.value = with_init(self.param_init[key], self.moves[key])
         if delta.undetermined:
@@ -1363,7 +1440,18 @@ class LimitModel:
             node.set_noise(lambda: Unknown(f"{key} (updated)"))
         if delta.is_zero:
             return None
-        return delta.lead, delta.terms[delta.lead].coef.pow(2).mean().sqrt().item()
+        coef = delta.terms[delta.lead].coef
+        square = coef.pow(2)
+        if name in self.row_held:       # the dense table's squares in its memory order: its mean to the bit
+            axis, size = self.row_held[name]
+            if square.ndim != len(node.shape) or square.shape[axis] != len(self.rows):
+                raise LimitRefusal(f"{key}: a row-held parameter's update is not held on its rows")
+            # its lookup gradient's layout (`_held_axis`: only gathers read it): the held axis outermost
+            order = [axis] + sorted((k for k in range(square.ndim) if k != axis), key=lambda k: -square.stride(k))
+            full = [size if k == axis else n for k, n in enumerate(square.shape)]
+            dense = square.new_zeros([full[k] for k in order]).permute(*(order.index(k) for k in range(square.ndim)))
+            square = dense.index_copy_(axis, self.rows, square)
+        return delta.lead, square.mean().sqrt().item()
 
     @_kept
     def noise(self, tokens: torch.Tensor, inputs: dict | None = None, step: int = 0) -> dict:

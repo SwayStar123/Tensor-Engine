@@ -94,7 +94,7 @@ def evaluate(source, data, variant, device, micro_seqs=16):
             chunk = windows[start : start + micro_seqs]
             values = torch.from_numpy(np.stack([shards.window(i, seq) for i in chunk])).to(device)
             total += loss(state, values[:, :-1], values[:, 1:]) * len(chunk)
-    return {"test_loss": total / len(windows), "tokens": len(windows) * seq}
+    return {"test_loss": total / len(windows), "tokens": len(windows) * seq, "data": shards.identity}
 
 
 def main(argv=None):
