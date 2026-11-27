@@ -176,8 +176,10 @@ def test_a_shard_without_the_shared_build_unit_starts_no_build(tmp_path, monkeyp
                         str(tmp_path / "collect"), *files], plugins=[found]) == pytest.ExitCode.OK
     unit_of, shard_of, _ = shard_plan(found.items, times, count, TRAIN)
     (unit,) = {unit_of[nodeid] for nodeid in readers(found.items)["rulecheck_corpus"]}
-    other = next(file for file in (Path(path).relative_to(ROOT).as_posix() for path in light)
-                 if shard_of[file] != shard_of[unit])
+    others = [file for file in (Path(path).relative_to(ROOT).as_posix() for path in light)
+              if shard_of[file] != shard_of[unit]]
+    assert others, "every light file landed on the readers' shard"
+    other = others[0]
     files += ["--rootdir", str(ROOT)]
     assert _started(tmp_path, monkeypatch, *files, "--shard", f"{shard_of[other] + 1}/{count}") is False
     assert _started(tmp_path, monkeypatch, *files, "--shard", f"{shard_of[unit] + 1}/{count}") is True

@@ -120,8 +120,7 @@
   "fast": 13.7
  },
  "tests/test_batch_duration.py": {
-  "fast": 17.1,
-  "slow": 0.1
+  "fast": 16.9
  },
  "tests/test_batch_norm_statistics.py": {
   "fast": 46.2
@@ -2013,8 +2012,7 @@
   "slow": 29.7
  },
  "tests/test_conftest_hooks.py": {
-  "fast": 9.3,
-  "release": 6.3
+  "fast": 1.8
  },
  "tests/test_constants.py": {
   "fast": 30.4,
@@ -2460,7 +2458,7 @@
   "fast": 1.0
  },
  "tests/test_duration_gamma.py": {
-  "fast": 26.5
+  "fast": 26.8
  },
  "tests/test_duration_gamma_probes.py": {
   "fast": 5.4
@@ -5506,8 +5504,7 @@
   "fast": 17.6
  },
  "tests/test_lint_precision.py": {
-  "fast": 41.6,
-  "slow": 0.3
+  "fast": 45.3
  },
  "tests/test_lipschitz.py": {
   "fast": {
@@ -7696,7 +7693,7 @@
   "fast": 0.8
  },
  "tests/test_prebuild.py": {
-  "fast": 35.0
+  "fast": 35.2
  },
  "tests/test_precision_accumulation.py": {
   "fast": {
@@ -9278,13 +9275,11 @@
   "fast": 0.1
  },
  "tests/test_shard.py": {
-  "fast": 156.0,
-  "release": 0.1,
-  "slow": 8.5
+  "fast": 241.6,
+  "slow": 22.3
  },
  "tests/test_shard_run.py": {
-  "fast": 12.7,
-  "slow": 1.5
+  "fast": 16.4
  },
  "tests/test_share_bound_properties.py": {
   "fast": 4.3

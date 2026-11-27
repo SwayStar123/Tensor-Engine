@@ -748,6 +748,16 @@ def test_a_parametrize_id_named_like_a_class_neither_deselects_nor_classes_its_t
     assert sorted(table["t/test_ids.py"]) == (["fast"] if selection else ["fast", "slow"])
 
 
+def test_a_crashed_workers_report_has_no_class_and_only_a_failure_may_lack_one():
+    plugin = FileTimes([])
+    plugin.pytest_xdist_node_collection_finished(None, ["a.py::test_1"])
+    crash = SimpleNamespace(**{**vars(report("a.py::test_1", outcome="failed")), "failed": True, "user_properties": []})
+    plugin.pytest_runtest_logreport(crash)
+    assert plugin.seconds == {} and plugin.unsettled() == {"a.py"}
+    with pytest.raises(AssertionError, match="a report without its time_class"):
+        plugin.pytest_runtest_logreport(SimpleNamespace(**{**vars(report("a.py::test_1")), "user_properties": []}))
+
+
 def test_a_lost_test_marks_its_file_unsettled_without_refusing():
     plugin = FileTimes([])
     plugin.pytest_xdist_node_collection_finished(None, ["a.py::test_1", "a.py::test_2", "c.py::test_4"])
