@@ -27,7 +27,7 @@ def probe(config: RunConfig, slot) -> dict:
     p, point = slot.protocol, config.point
     torch.set_float32_matmul_precision(p.matmul)
     data = ht.load_data(config.data, p.val_images, p.test_images, p.device)
-    setup = ht.Setup(ht.trace_engine(p), slot.derived.factors, slot.derived.rules) if point.arm == "engine" else None
+    setup = ht.Setup(ht.trace_engine(p), slot.derived.factors, slot.derived.branches, slot.derived.rules) if point.arm == "engine" else None
     net, optimizer = ht.make_arm(p, point.arm, point.cond, point.k * ht.LOG2_STEP, point.seed, setup)
     cuda = p.device.startswith("cuda")
     if cuda:

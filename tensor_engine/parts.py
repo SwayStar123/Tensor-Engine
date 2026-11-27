@@ -250,16 +250,20 @@ def _by_slice(slices: Slices, at: solve.Derivation) -> dict[str, Mono | None]:
 
 
 def slice_gradients(d, gradient_scale: GradientScale | None = None, slices: Slices | None = None):
-    """Each sliced parameter's slices' gradients (`_gradients_by_slice`), and ``regimes(params)``: the backward regimes
-    the slices of ``params`` rest on (`_split_regimes`)."""
+    """Each sliced parameter's slices' gradient readings on the split graph (at ``gradient_scale`` if given): each
+    slice's representative layer's then each differing earliest one's (`solve.ParamResult.layer_grads`), none where no
+    gradient reaches it; and ``regimes(params)``: the backward regimes the slices of ``params`` rest on
+    (`_split_regimes`)."""
     slices = slices or slices_of(d.graph)
     if slices.graph is None:
         return {}, None
     evaluated = _split_evaluation(d, slices, gradient_scale)
-    found: dict[str, list[Mono | None]] = {}
-    for name, grad in _by_slice(slices, evaluated).items():
-        if (param := slices.parts[name].param) in d.params:
-            found.setdefault(param, []).append(grad)
+    found: dict[str, list[tuple]] = {}
+    for name, part in slices.parts.items():
+        if part.param in d.params:
+            r = evaluated.params.get(name)
+            layers = () if r is None or r.grad is None else r.layer_grads or (r.grad,)
+            found.setdefault(part.param, []).append(layers)
     return found, partial(_split_regimes, slices, evaluated)
 
 
@@ -290,6 +294,10 @@ def slice_steps(d, optimizer, slices: Slices | None = None) -> dict[str, list]:
                 solve.EpsReading(step[name], step=k, bracket=bracket, slice=part.reader)
                 for bracket, steps in (("aligned", run.grad), ("lower", run.lower.grad))
                 for k, step in enumerate(steps, 1) if step.get(name) is not None)
+            found[part.param].extend(       # each step's layers' readings (`onset.Orders.layer_grad`)
+                solve.EpsReading(g, step=k, bracket=bracket, slice=part.reader, earliest=j > 0)
+                for bracket, steps in (("aligned", run.layer_grad), ("lower", run.lower.layer_grad))
+                for k, step in enumerate(steps, 1) for j, g in enumerate(step.get(name, ())))
     return found
 
 

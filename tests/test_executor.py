@@ -218,8 +218,7 @@ def _biased(appended: bool, zero_init: bool = False) -> Graph:
     if appended:
         g.position_extents[("x", 1)] = (_SEQ, None)
         token = g.zero(g.slice(h, (width,), "token", position_index=(1, slice(0, 1))), "token_zero")
-        out = g.concat([h, g.bias(token, "b0", zero_init=zero_init)], (width,), "keys", along="positions",
-                       source_extent=("add", ("input", "x", 1), 1))
+        out = g.concat([h, g.bias(token, "b0", zero_init=zero_init)], (width,), "keys", along="positions")
     else:
         out = g.add(h, g.bias(g.zero(h, "zero"), "b0", zero_init=zero_init), "sum")
     g.loss(g.linear(out, g.dim("out"), "W_out"), CROSS_ENTROPY)

@@ -15,9 +15,10 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, 
                         Deviation, Do, Fail, Flag, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains,
                         Under, Var, activation_gain, claim, common_part, present, present_, str_eq)
 from ..rulelang import semantics
-from .base import (ALL, BUFFERS_DIFFER, IDENTICAL_PART, POSITION_WISE, Accumulation, Dependence, DepthShare,
-                   OwnGains, Primitive, Sums, backward_sum, buffers_differ, gradient_formed, identical_share, mix, passes,
-                   rescaled, stream_depth_sums, same_axes)
+from ..index_maps import position_wise
+from .base import (first_order, ALL, BUFFERS_DIFFER, IDENTICAL_PART, Accumulation, Dependence, DepthShare, OwnGains, Primitive,
+                   Sums, backward_sum, buffers_differ, gradient_formed, identical_share, mix, passes, rescaled,
+                   stream_depth_sums, same_axes)
 
 FIXED_MIXING = Stated(
     "mixing independent of the writes",
@@ -99,9 +100,15 @@ def coefficient_gradient(operand, factor):
 
 class HyperResidual(Primitive):
     kind = "hyper_residual"
+    sums_operands = False
+    unit_constant = False
+    gradient_order = first_order
     equivariant = True                      # permuting the streams permutes M's rows and columns and c with them
     stream_role = "update"
     assumes = (FIXED_MIXING, PRODUCT_CHANGE_MOMENTS)
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         # stream (n, *d), mixing (n, n), write (n,), branch (*d)
@@ -138,8 +145,8 @@ class HyperResidual(Primitive):
 
     sums = Sums.DECLARED
 
-    def position_map(self, op):
-        return POSITION_WISE  # mixes the streams of one position
+    def index_map(self, op):
+        return position_wise(op)  # mixes the streams of one position
 
     def multiplicative_inputs(self, op):
         return ((0, 1), (3, 2))

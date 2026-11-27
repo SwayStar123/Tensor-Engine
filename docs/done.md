@@ -2080,6 +2080,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **V4.1 replica causality (2026-11-20).** The decoder indexer's top-k could select future positions (blind test P156); masked at every ratio, every frontier replica and release executor checked causal.
 - **Rank reading in the limit (2026-11-20, P157 bug class 1):** `rank="auto"` reads min(R, b_in, b_out) as its limit's
   term, the finite-size side reported as an "above" crossover; Llama wk / wv Shampoo eps L^-2 (was n^-1 L^-2).
+- **Floored divisors in place of `norm eps dominance` (2026-11-23, P402).** A norm with an eps is no exact scale symmetry; its rule reads the branch its base moment selects (checked), each coefficient past the branch's crossover reported undetermined with the limit exponent as a diagnostic, attainment per side and phase stated per op, and the init output side derived on fresh rows (`measurable.Rows`); controls A, A', B, A'', C execute it.
 - **Release gate 2.1 on transfer regret (2026-11-24).** The Engine passes on the held-out regret of carrying the proxy width's lr (paired, intersection-union over the target grid, sequential looks); the drift slope is a diagnostic. Gate 2.3 adds the retuned Engine at the target.
 - **Release gates bound to their registered evidence (2026-11-25).** `gates.authorize` covers the calibration, the registered T / XT / X / parity runs and runs before env.sh writes anything; T and XT confirm on seeds disjoint from P's; curves, parity and target arms are read by registered identity.
 - **Release evidence by recipe identity (2026-11-25).** Every generated config carries a recipe id; every release reader and `authorize` take runs only by membership in the recipe sets the current evidence registers, so stale, off-grid, partial and β-control runs enter no decision; P's and W's looks are one phase each.
@@ -2215,3 +2216,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Architecture fuzzer (2026-11-25).** `experiments/archfuzz`: a typed-grammar synthesizer, a three-look referee
   calibrated on sampled zoo architectures, coverage by stage, shrinking, 16 rewrites established as one function before
   their rules are compared; the recorder gives pass-through nodes their own gradient (findings 2026-11-25).
+- **O24 Earliest-layer stream evaluation (2026-11-26).** The solver reads each stream block at its earliest layer with
+  the same rules (`solve.earliest_layer`, `Assumptions.earliest`). A parameter's gradient is the larger reading, and its
+  eps reads both. This replaces `layer_spread`, `earliest_gradient` and `EARLY_READS` (findings 2026-11-26).
+- **Soundness stage 1 (2026-11-26).** Every constant `Primitive` default states why it is top (`Top:`) or names the
+  probe refuting it (`Probed:`); new probes `eps_moment`, `added_table`, `local_along` positions (findings 2026-11-26).

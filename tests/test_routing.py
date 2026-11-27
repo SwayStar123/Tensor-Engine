@@ -46,7 +46,7 @@ from tensor_engine.calculus import RANK_READING, Assignment, Chain, Elementwise,
 from tensor_engine.capture import ROW_SPACE_SHARE
 from tensor_engine.claims import SELECTED_RMS, SPENT_LEVEL
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
-from tensor_engine.parameterization import Status, UnitInit, parameterize
+from tensor_engine.parameterization import Status, UnitInit, factor_branches, parameterize
 from tensor_engine.verification import Level
 from tensor_engine.sde import TrainingScale, Undetermined, parameter_exposures, parameter_schedules
 from tensor_engine.assumptions import attained_change_uncancelled
@@ -79,8 +79,8 @@ from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine import solve
 from tensor_engine.solve import evaluate, evaluate_resolved
-from tensor_engine.validate import (SMALL_SIZES, Check, _unrefused, compare, expected_quantities, gate, held_reading,
-                                     measure, measured, powered_seeds)
+from tensor_engine.validate import (SMALL_SIZES, Check, Executed, _unrefused, compare, expected_quantities, gate,
+                                     held_reading, measure, measured, powered_seeds)
 from tests import bands
 from tests import references as ref
 from tests import slope_null
@@ -1857,7 +1857,7 @@ def _never_selected_rows(model_class, opt):
         traced.init_(model, rendered, scale)
         groups = traced.param_groups(model, rendered, scale, base_lr=1e-2, base_eps=1e-8, base_betas=route_flips.BETAS,
                                      optimizer=opt, reference=traced.bases)
-        traced.apply_multipliers(model, rendered, scale, factors=d.factors)
+        traced.apply_multipliers(model, rendered, scale, factors=d.factors, branches=factor_branches(d), derivation=d)
         optimizer = EngineOptimizer(groups)
         x, y = torch.randn(1, 1, route_flips.INPUTS), torch.randint(0, route_flips.CLASSES, (1, 1))
         w0, selected = route_flips.router_weight(model).detach().clone(), set()
@@ -2612,13 +2612,24 @@ def _measured(graph, optimizer, axis: str, ratios, base: dict, *, seeds: int, ba
     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, {}, batch=batch, seq=seq, seeds=seeds,
                                        assumptions=assumptions)
     checks = compare(d.graph, d, axis, ratios, data, rules, executed=executed)
-    return d, data, {(c.quantity, c.name): c for c in checks}
+    return d, _Measured(data, executed), {(c.quantity, c.name): c for c in checks}
+
+
+class _Measured(dict):
+    """`measure`'s per-ratio data with the floored divisors' evidence of its runs (`Executed`), which a reread of the
+    same measurement under another derivation (`_row`) carries."""
+    def __init__(self, data, executed):
+        super().__init__(data)
+        self.executed = executed
 
 
 def _row(graph, derivation, axis: str, ratios, data, key):
     """``key``'s check against another derivation of the same graph, on the same measurement (every one here runs
     batch x positions > 1 uses: not a first one-use step; one layer, so no pooled copies vary: the paired reading)."""
-    (check,) = compare(graph, derivation, axis, ratios, {r: {key: data[r][key]} for r in ratios})
+    (check,) = compare(graph, derivation, axis, ratios, {r: {key: data[r][key]} for r in ratios},
+                       executed=Executed(tuple(np.log(np.array(ratios, dtype=float))), None, True,
+                                         on_branch=data.executed.on_branch, above_eps=data.executed.above_eps,
+                                         off_branch=data.executed.off_branch))
     return check
 
 
@@ -2915,7 +2926,7 @@ def _routed_terms(monkeypatch, router_lr: float, ratios, seeds: int, step: int):
     ``step`` at the training reading (`moe_block` without a shared expert), with W_router's lr scaled by
     ``router_lr``. Each reconstructed routed output is checked against the executed one."""
     from tensor_engine import validate
-    grouped = validate.param_groups
+    grouped = validate._measuring_param_groups
 
     def scaled(*args, **kwargs):
         return [{**g, "lr": g["lr"] * router_lr} if g["name"].startswith("W_router") else g
@@ -2946,7 +2957,7 @@ def _routed_terms(monkeypatch, router_lr: float, ratios, seeds: int, step: int):
         before = None
 
     with monkeypatch.context() as patch:
-        patch.setattr(validate, "param_groups", scaled)
+        patch.setattr(validate, "_measuring_param_groups", scaled)
         _watch_routes(patch, observe)
         d, _, _, _ = measure(moe_block("sqrt_softplus", shared_act=None), ADAM, "granularity", ratios, MOE_BASE, {},
                              seeds=seeds, step=step, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"],

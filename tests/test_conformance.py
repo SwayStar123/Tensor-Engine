@@ -32,7 +32,7 @@ from tensor_engine.bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
 from tensor_engine import primitives
 from tensor_engine.primitives import PRIMITIVES, forward_homogeneity_certificates, of
 from tensor_engine.primitives.act import range_claims
-from tensor_engine.primitives.depth_read import HEAD_CHANGE
+from tensor_engine.primitives.depth_read import ATTNRES_KWARGS, ATTNRES_SIZES, HEAD_CHANGE, attnres_graph
 from tensor_engine.validate import (Check, Deviation, conformance, expect, expected_quantities, gate, measured, off,
                                     powered_seeds, stale)
 from tensor_engine.frontend import trace
@@ -1934,6 +1934,11 @@ QUERY_UPDATE = lr_miss("pooled own reads: QUERY_UPDATE's representative block l=
                        ("own", "read_mlp0"))
 SIGN_OVER_POOL = ("pooled_bias own row: its sign step over B·T/r block instances dilutes coherence (B=1 +0.05, B=8 "
                   "-0.28, B=64 -0.45 vs 0)")
+ATTNRES_QUERIES = ("read_attn0", "read_mlp0", "read_attn1", "read_mlp1")
+# the damped rows `test_primitive_case`'s runs leave undetermined below their eps reading's depth range
+# (`solve.EARLIEST_DEPTH`; checked from 8 blocks by `test_attnres_query_eps_holds_from_eight_blocks`), by run
+SHALLOW = {run: {("damped", query) for query in ATTNRES_QUERIES}
+           for run in (("depth_push", "depth", "adam"), ("depth_stack", "depth", "muon"))}
 # the diagnosed first-step misses of `test_primitive_case`, by run
 CASE_MISSES = {
     ("depth_push", "depth", "adam"): QUERY_UPDATE,
@@ -2052,7 +2057,8 @@ def test_primitive_case(kind, axis, opt):
     first-step rows resting on a count no one step shows (`first_step_unverified`), the own rows whose first steps
     refute or do not decide `FIRST_STEP_ALIGNMENT` (`validate.aligned_rows`; the undecided pinned in `UNDECIDED`), and
     the damped rows the engine reports undetermined (an eps sized on a gradient it only bounds above, naming the
-    unattained claims, or across an eps crossover, its premise)."""
+    unattained claims, across an eps crossover, its premise, or on an earliest layer's reading measured below its depth
+    range: exactly those of `SHALLOW`)."""
     checks, d = _case_run(kind, axis, opt)
     case = _cases()[kind]
     crossed = first_step_crossed(d, _optimizer(opt), axis, dict(case.kwargs).get("ratios", validate.DEFAULT_RATIOS))
@@ -2061,7 +2067,11 @@ def test_primitive_case(kind, axis, opt):
     assert {name for name, label in labels.items() if label == "undecided"} == UNDECIDED.get((kind, axis, opt), set())
     unverified = first_step_unverified(d, _optimizer(opt), case.graph())
     damped = [c for c in checks if c.quantity == "damped" and c.undetermined is not None]
-    assert all("rests on the unattained `" in c.undetermined or " under [" in c.undetermined for c in damped)
+    shallow = {(c.quantity, c.name) for c in damped
+               if c.undetermined.startswith("outside the asymptotic claim's depth range")}
+    assert shallow == SHALLOW.get((kind, axis, opt), set())
+    assert all("rests on the unattained `" in c.undetermined or " under [" in c.undetermined
+               or (c.quantity, c.name) in shallow for c in damped)
     assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == \
         crossed | unverified | unaligned | {(c.quantity, c.name) for c in damped}
     gate_rows([c for c in checks if c.undetermined is None], case.allowance, CASE_MISSES.get((kind, axis, opt)))
@@ -2171,6 +2181,27 @@ def test_primitive_case_misses_are_listed():
     assert {key: cap for key, cap in misses.items() if known[key] != cap} == {}, "caps differ from the list's"
 
 
+SEEDS_FROM_EIGHT = 16      # the queries' damped rows within the allowance at 8-32 blocks
+
+
+@pytest.mark.slow
+def test_attnres_query_eps_holds_from_eight_blocks():
+    """The AttnRes queries' damped rows, their eps sized on the earliest layer's step-1 reading (`solve.earliest_layer`,
+    two-sided), conform along depth from 8 blocks (8-32), where that O(1) block is separated from the representative's
+    L (`solve.EARLIEST_DEPTH`); at the case's 2-8 blocks they are undetermined (`test_primitive_case`). An eps
+    exponent shifted by L^(+-1/2) fails some row there: the rows detect a change of the eps's depth exponent itself."""
+    # the case's models (base 2 blocks) at 8-32 blocks
+    kwargs = {**dict(ATTNRES_KWARGS), "ratios": (4, 8, 16), "seeds": SEEDS_FROM_EIGHT}
+    checks = conformance(attnres_graph(), ADAM, "depth", **kwargs)
+    rows = [c for c in checks if c.quantity == "damped" and c.name in ATTNRES_QUERIES]
+    assert sorted(c.name for c in rows) == sorted(ATTNRES_QUERIES)
+    assert all(c.undetermined is None and c.bound is None and c.engine == -2 for c in rows), rows
+    level = validate.ERROR_RATE / validate.n_tests(rows)        # the rows this test checks
+    assert gate(rows, ATTNRES_SIZES, level) == ([], [])
+    for shift in (0.5, -0.5):       # detected by some row, as a mutation is: failing, not only underpowered
+        assert gate([replace(c, engine=c.engine + shift) for c in rows], ATTNRES_SIZES, level)[0], shift
+
+
 def test_state_direction_bends_are_the_same_under_each_case_optimizer():
     """A case's `depth_read.STATE_SHARE` offsets render Adam's init for all its runs: each query's bend is the same
     under each optimizer the case runs."""
@@ -2215,7 +2246,9 @@ def test_an_in_block_reads_lower_bound_holds_only_on_a_measurement_pooling_its_c
     high = float(d.forward["read_attn0"].get("depth")) + 0.5
     noise = np.random.default_rng(0).standard_normal((len(ratios), 8))
     data = {r: {key: tuple(r ** high * (1 + 0.01 * noise[i]))} for i, r in enumerate(ratios)}
-    executed = validate.Executed(tuple(np.log(ratios)), None, True, varying=frozenset({key} if pooled else ()))
+    floored = validate._floored(d.graph)        # the synthetic rows stand for runs on every divisor's branch
+    executed = validate.Executed(tuple(np.log(ratios)), None, True, varying=frozenset({key} if pooled else ()),
+                                 on_branch=floored, above_eps=floored)
     [check] = validate.compare(d.graph, d, "depth", ratios, data, executed=executed)
     assert (check.side == LOWER) is pooled
     assert (check.failure(0.1, 0.05) is None) is pooled
@@ -2392,12 +2425,12 @@ EVIDENCE = ("certificates", "row_steps", "pruning", "rises")
 
 def _differences(base_d, d) -> list[tuple[str, object]]:
     """(field, key) of every difference between two derivations, over all their fields but the graphs (derived and
-    `source`), `derived_with`, the orders memo, the `EVIDENCE` fields and closures: key is the entry of a dict field
-    that differs, None for another field."""
+    `source`), `derived_with`, the orders and row-floor memos, the `EVIDENCE` fields and closures: key is the entry of
+    a dict field that differs, None for another field."""
     out = []
     for f in dataclasses.fields(d):
         before, after = getattr(base_d, f.name), getattr(d, f.name)
-        if f.name in ("graph", "source", "derived_with", "orders_memo", *EVIDENCE) or callable(after):
+        if f.name in ("graph", "source", "derived_with", "orders_memo", "row_floors", *EVIDENCE) or callable(after):
             continue
         if isinstance(after, dict) and isinstance(before, dict):
             out += [(f.name, k) for k in before.keys() | after.keys() if not _same(before.get(k), after.get(k))]

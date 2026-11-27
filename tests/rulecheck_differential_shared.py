@@ -135,6 +135,18 @@ def zero_gain_norm_graph() -> Graph:
     return g
 
 
+def floor_bound_graph() -> Graph:
+    """Each norm kind fed below its eps at the base build (a fixed multiplier of base value 1e-8): its rules read the
+    floor-bound branch (`primitives.base.floor_bound`)."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1, base_size=32), g.dim("out")
+    s = h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono(), "small", base_factor=1e-8)
+    for kind, gain in (("rms", True), ("l2", False), ("layer", True)):
+        s = g.add(s, g.norm(h, f"{kind}_norm", kind=kind, gain=gain), f"with_{kind}")
+    g.loss(g.linear(s, d_out, "W_out"))
+    return g
+
+
 def random_bias_pool_graph() -> Graph:
     """Pool whose positional bias has a random initial part, complementing the zero-init conformance graph."""
     g = Graph()
@@ -496,6 +508,7 @@ GRAPHS = {
     "frontier_scan": scan_graph,
     "frontier_layer_norm": layer_norm_graph,
     "frontier_zero_gain_norm": zero_gain_norm_graph,
+    "frontier_floor_bound": floor_bound_graph,
     # post-norm: the map's own gains' and biases' writes beside the matrices' changes passing through it
     "frontier_stream_map": lambda: stream_map_graph(weights=True),
     **SHARED_GRAPHS,
@@ -655,8 +668,10 @@ def _dims(d) -> tuple:
     return d if isinstance(d, tuple) else (d,)
 
 
-def _op_fields(op) -> dict:
-    p, at = op.param, op.attrs
+def _op_fields(op, a: Assumptions) -> dict:
+    """The op's fields as an evaluation under ``a`` reads them (a stream op's depths are O(1) at its block's earliest
+    layer, `vocabulary.attr`)."""
+    p, at, env = op.param, op.attrs, SimpleNamespace(op=op, a=a)
     f = {"kind": op.kind, "fn": at.get("fn", "-"), "pname": _name(p.name) if p else "_",
          "pin": _m(p.fan_in) if p else "1", "pout": _m(p.fan_out) if p else "1",
          "transpose": "1" if at.get("transpose") else "0", "norm_kind": at.get("norm_kind") or "-",
@@ -670,6 +685,7 @@ def _op_fields(op) -> dict:
          "zero_gain": "1" if at.get("constant_gain", 1.0) == 0 else "0",
          "private_input": "1" if at.get("private_input") else "0",
          "subgaussian_input": "1" if op.kind == "act" and subgaussian_read(op) else "0",
+         "floor_bound": "1" if vocabulary.FLAGS["floor_bound"](SimpleNamespace(op=op)) else "0",
          "same": "1" if len(op.inputs) >= 2 and op.inputs[0] is op.inputs[1] else "0",
          "insizes": _l([t.size for t in op.inputs]),
          "infeat": _l([t.dims[-1].size if t.dims else None for t in op.inputs]), "outsize": _m(op.output.size),
@@ -678,11 +694,11 @@ def _op_fields(op) -> dict:
          "selects": "1" if op.inputs and is_lookup_input(op.inputs[0]) else "0"}
     for key in ("positions", "action_positions", "backward_action_positions", "keys", "queries", "depth",
                 "size"):
-        f[key] = _o(at[key]) if key in at else "_"
+        f[key] = _o(vocabulary.attr(env, key)) if key in at else "_"
     f["top"] = _o(at.get("top"))
     f["rows"] = _m(getattr(at["rows"], "size", at["rows"])) if at.get("rows") is not None else "_"
     f["block"] = _m(at["block"].size) if at.get("block") is not None else "_"
-    f["stack_depth"] = _o(vocabulary.VARS["stack_depth"](SimpleNamespace(op=op)))
+    f["stack_depth"] = _o(vocabulary.VARS["stack_depth"](env))
     lookup = p is not None and is_lookup_input(op.inputs[0])
     f["read_share"] = _o(vocabulary.VARS["read_share"](SimpleNamespace(op=op)) if lookup else None)
     from tensor_engine.overlap import mean_collision
@@ -814,7 +830,7 @@ def _rule_window():
 def _call_fields(fn: str, op, xs, dxs, g, p, factor, exact, a, channel, deviation_axis="", deviations=None) -> dict:
     """The fields of `_call`'s query."""
     # the op's own activation alignment (`rules.activation_alignment`): the per-op override resolved as the rules read it
-    fields = {**_op_fields(op), **_assumption_fields(a), "aa": rules.activation_alignment(op, a), "xs": _l(xs)}
+    fields = {**_op_fields(op, a), **_assumption_fields(a), "aa": rules.activation_alignment(op, a), "xs": _l(xs)}
     if fn in ("forward", "delta"):
         fields.update(_param_fields(p), channel=channel,
                       factor=_o(factor if "factor" in op.attrs else None), exact=_o(exact),
@@ -1016,14 +1032,15 @@ def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True,
     def propagate(*propagate_args):
         out = real_propagate(*propagate_args)
         _, scales, ctx, streams, *_ = propagate_args
-        propagation_calls.append((scales, ctx, dict(streams), out))
+        if not ctx.assumptions.earliest:        # as `_propagate_calls`
+            propagation_calls.append((scales, ctx, dict(streams), out))
         return out
 
     def delta_terms_query(graph, op, xs, change, live, frozen, a, factors):
         # replay on a fresh evaluation context (the same multipliers and assumptions)
         replay = solve._EvalContext(graph, a, factors)
         expected = real_terms(op, xs, change, live, frozen, replay)
-        fields = {**_op_fields(op), **_param_fields(live), **_assumption_fields(a),
+        fields = {**_op_fields(op, a), **_param_fields(live), **_assumption_fields(a),
                   "factor": _o(replay.factor(op)) if "factor" in op.attrs else "_", "exact": _o(xs[0] if xs else None),
                   "deviations": _devs(op, _copies(op, replay)[1]), "xs": _l(xs)}
         for c, key in DELTA_TERMS_CHANNELS:
@@ -1098,13 +1115,14 @@ def _propagate_calls(args) -> list:
     """Every call of `solve._propagate` in the evaluation ``args``, run as the plain Kleene iteration the Lean model
     runs (the exact solve refused, `solve.SOLVE_AFTER` at the cap; tests/test_stream_fixed_point.py checks the solve
     against its limit): (scales, ctx, streams in, its output), but those of a proof's swept step
-    (`solve._constant_growth`): a proved early stop then shows as fewer iterations than the Lean model's capped run."""
+    (`solve._constant_growth`): a proved early stop then shows as fewer iterations than the Lean model's capped run;
+    and those at a block's earliest layer (`solve.earliest_layer`: other ops held, not the sweep the Lean model runs)."""
     captured = []
     real, solve_after, least = solve._propagate, solve.SOLVE_AFTER, solve._least_fixed_point
 
     def spy(g, scales, ctx, streams, *rest):
         out = real(g, scales, ctx, streams, *rest)
-        if not sweeping():
+        if not sweeping() and not ctx.assumptions.earliest:
             captured.append((scales, ctx, dict(streams), out))
         return out
 
@@ -1137,7 +1155,8 @@ def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tupl
     encoded = []
     for op in graph.ops:
         name = op.param.name if op.param else None
-        fields = {**_op_fields(op), **_param_fields(scales.get(name)), **_assumption_fields(ctx.assumptions),
+        a = ctx.assumptions
+        fields = {**_op_fields(op, a), **_param_fields(scales.get(name)), **_assumption_fields(a),
                   "factor": _o(ctx.factor(op)) if "factor" in op.attrs else "_",
                   "exact": _o(fwd[op.inputs[0]]) if op.inputs else "_",
                   # its operands (`rules.operands`): the inputs, then any further tensor its change rule reads
@@ -1286,8 +1305,8 @@ def test_copy_axis_name_is_encoded():
     is what `DeviatingAlong` compares the context's deviation axis with."""
     op = next(op for op in hyper_residual_graph().ops if op.kind == "hyper_residual")
     other = next(op for op in GRAPHS["mlp2_relu"]().ops if op.kind == "linear")
-    assert _op_fields(op)["copy_axis"] == op.attrs["copy_axis"].name != "-"
-    assert _op_fields(other)["copy_axis"] == "-"
+    assert _op_fields(op, Assumptions())["copy_axis"] == op.attrs["copy_axis"].name != "-"
+    assert _op_fields(other, Assumptions())["copy_axis"] == "-"
 
 
 def _final_evaluation(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple = ()):
@@ -1715,7 +1734,7 @@ def _regime_evaluator_query(xs, saturates: bool):
     graph = Graph()
     dim = graph.dim("hidden", width=1)
     op = graph.act(graph.input("x", dim), "relu").producer
-    fields = {**_op_fields(op), **_assumption_fields(Assumptions()), "xs": _l(xs),
+    fields = {**_op_fields(op, Assumptions()), **_assumption_fields(Assumptions()), "xs": _l(xs),
               "saturates": "1" if saturates else "0"}
     ctx = _Context(Assumptions())
     rule_set = RuleSet("regime_probe", Regime(0, "input", saturates, Input(1)), NOTHING, ())
@@ -1798,8 +1817,25 @@ def test_lean_takes_the_flag_arms_python_takes_on_the_range_graph():
     module = importlib.import_module(__name__)
     real = _op_fields
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(module, "_op_fields", lambda op: {**real(op), "subgaussian_input": "0"})
+        patch.setattr(module, "_op_fields", lambda op, a: {**real(op, a), "subgaussian_input": "0"})
         assert _flag_mismatches(_flag_queries(("act_ranges",)))
+
+
+@requires_lean
+def test_lean_takes_the_floor_bound_arms_python_takes():
+    """Lean reads `floor_bound` as Python does, true and false (`floor_bound_graph`, `layer_norm_graph`); the field
+    sent as 0 fails."""
+    graphs = ("frontier_floor_bound", "frontier_layer_norm")
+    queries = _flag_queries(graphs)
+    seen = {(rule, read["floor_bound"]) for rule, read in queries.values() if "floor_bound" in read}
+    assert seen == {(rule, value) for rule in ("forward", "delta", "backward") for value in (False, True)}, seen
+    mismatches = _flag_mismatches(queries)
+    assert not mismatches, "\n".join(mismatches[:10])
+    module = importlib.import_module(__name__)
+    real = _op_fields
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(module, "_op_fields", lambda op, a: {**real(op, a), "floor_bound": "0"})
+        assert _flag_mismatches(_flag_queries(graphs))
 
 
 @requires_lean
@@ -2788,17 +2824,18 @@ def _attribute_accesses(active_reads):
     interpreter's own path."""
     graph_module = importlib.import_module("tensor_engine.graph")
     overlap_module = importlib.import_module("tensor_engine.overlap")
-    flag = vocabulary.FLAGS["subgaussian_input"]
     collision = overlap_module.mean_collision
 
-    def unrecorded(env):
-        # its arms answer alike, so its upstream reads have no answer witness: its value is the witness instead
-        # (`test_lean_takes_the_flag_arms_python_takes_on_the_range_graph`)
-        saved, active_reads[0] = active_reads[0], None
-        try:
-            return flag(env)
-        finally:
-            active_reads[0] = saved
+    def unrecorded(flag):
+        # a derived flag the protocol carries in one field: its upstream reads have no answer witness, its value is the
+        # witness instead (`test_lean_takes_the_flag_arms_python_takes_on_the_range_graph`, `test_lean_takes_the_floor_bound_arms_python_takes`)
+        def read(env):
+            saved, active_reads[0] = active_reads[0], None
+            try:
+                return flag(env)
+            finally:
+                active_reads[0] = saved
+        return read
 
     def collision_snapshot(op):
         # The protocol carries this structural certificate in one field. Its source mutations are checked by
@@ -2812,7 +2849,8 @@ def _attribute_accesses(active_reads):
         for cls in vars(graph_module).values():
             if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
                 patch.setattr(cls, "attrs", _RecordedAttrs(active_reads), raising=False)
-        patch.setitem(vocabulary.FLAGS, "subgaussian_input", unrecorded)
+        for name in ("subgaussian_input", "floor_bound"):
+            patch.setitem(vocabulary.FLAGS, name, unrecorded(vocabulary.FLAGS[name]))
         patch.setattr(overlap_module, "mean_collision", collision_snapshot)
         yield
 
@@ -3193,7 +3231,7 @@ def _encoding_witness(key, args, owner, values, fields):
     """A witness that ``key``'s attribute changes the answer of the call ``args`` (``owner``'s attribute set to each of
     a pair of values), or None where this context has none."""
     _, attr = key
-    op = args[2]
+    op, a = args[2], args[9]
     graph = Graph()
     saved = owner.attrs.copy()
     try:
@@ -3237,7 +3275,7 @@ def _encoding_witness(key, args, owner, values, fields):
         for value in pair:
             if field in ("fixed_sums", "read_share"):         # fields the encoder computes from the attribute
                 owner.attrs[attr] = value
-                encoded.append(_op_fields(op)[field])
+                encoded.append(_op_fields(op, a)[field])
             elif attr in {"over", "kernel", "block", "rows", "support_over", "targets", "copy_axis"}:
                 if isinstance(value, tuple):
                     size = total_size(value)
@@ -3355,8 +3393,8 @@ def test_slots_attribute_witness_encoding(monkeypatch):
     _assert_attribute_encoding({key: witness})
     real = _op_fields
 
-    def discard(op):
-        fields = real(op)
+    def discard(op, a):
+        fields = real(op, a)
         fields["slots"] = "q|k|v|beta|decay"
         return fields
 
@@ -3767,14 +3805,14 @@ def test_every_modelled_rule_attribute_has_a_protocol_encoding(monkeypatch):
     module = importlib.import_module(__name__)
     # Emptying _op_fields for every op suppresses every witness field, so one key detects it.
     key = next(iter(witnesses))
-    monkeypatch.setattr(module, "_op_fields", lambda op: {})
+    monkeypatch.setattr(module, "_op_fields", lambda op, a: {})
     with pytest.raises((AssertionError, KeyError)):
         _assert_attribute_encoding({key: witnesses[key]})
     monkeypatch.setattr(module, "_op_fields", real)
     for key, witness in witnesses.items():
         *_, field, _ = witness
-        def discard(op):
-            result = real(op)
+        def discard(op, a):
+            result = real(op, a)
             if op.kind == key[0]:
                 result.pop(field, None)
             return result
@@ -3812,8 +3850,8 @@ def test_rule_attribute_values_cannot_be_discarded(monkeypatch, field, encoded, 
     serialize()
     real = _op_fields
 
-    def discard(value):
-        fields = real(value)
+    def discard(value, a):
+        fields = real(value, a)
         fields[field] = discarded.split("=", 1)[1]
         return fields
 

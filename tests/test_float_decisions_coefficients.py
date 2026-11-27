@@ -1,5 +1,5 @@
 """Differential tests of the floats that decide coefficients and crossovers (`certified`, `Mono.value`, the torch
-groups' betas, `crossover`, `solve._eps_crossing`, `precision.quantity`, `tp.compare`) against mpmath at 300 digits or
+groups' betas, `crossover`, `solve._meets`, `precision.quantity`, `tp.compare`) against mpmath at 300 digits or
 exact rationals, over draws built to sit on and next to exact ties and float midpoints."""
 import math
 import random
@@ -13,7 +13,7 @@ from tensor_engine import certified
 from tensor_engine.crossover import BaseCount, Crossover, _pair
 from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.precision.quantity import Quantity
-from tensor_engine.solve import _eps_crossing
+from tensor_engine.solve import _meets
 
 DIGITS = 300
 
@@ -205,8 +205,8 @@ def test_an_eps_crossing_is_rounded_down():
     value past the float range rounds down to the largest float)."""
     for eps in (1e-6, 1e-12, 1e-3, 1e-5, 1e-8, 3e-7):
         for e in (Fraction(-1, 2), Fraction(-3, 2), Fraction(-1), Fraction(-2, 3)):
-            assert _eps_crossing(eps, e) == rounded([(Fraction(eps), 1 / e)], False), (eps, e)
-    assert _eps_crossing(1e-200, Fraction(-1, 2)) == sys.float_info.max
+            assert _meets(eps, e, False) == rounded([(Fraction(eps), 1 / e)], False), (eps, e)
+    assert _meets(1e-200, Fraction(-1, 2), False) == sys.float_info.max
 
 
 def test_a_precision_crossing_is_rounded_down():

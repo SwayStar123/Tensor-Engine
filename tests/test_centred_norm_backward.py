@@ -14,7 +14,7 @@ import torch
 from tensor_engine import ADAM, Graph, derive_for, parameterize, rules, torch_ops
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE,
-                                      FIXED_NORM_GROUP_ENTRIES, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE)
+                                      FIXED_NORM_GROUP_ENTRIES)
 from tensor_engine.bounds import UPPER, bounds as one_sided
 from tensor_engine.claims import L2_NORM_BACKWARD, LAYER_NORM_BACKWARD, RMS_NORM_BACKWARD
 from tensor_engine.claims.attainment import InitStructure, Key, Reading, Symbolic, attains_table, gated, sym
@@ -110,9 +110,8 @@ def test_rms_norm_keeps_a_constant_cotangent(width):
 def test_uncentred_norm_states_the_radial_share_in_the_original_order(kind):
     graph = graph_of(kind, "mean")
     op = next(op for op in graph.ops if op.kind == "norm")
-    assert Norm.assumes == (NORM_EPS_DOMINANCE, BOUNDED_RADIAL_SHARE)
-    assert Norm().stated(op) == (NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, BOUNDED_RADIAL_SHARE,
-                                 BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE)
+    assert Norm.assumes == (BOUNDED_RADIAL_SHARE,)
+    assert Norm().stated(op) == (BOUNDED_RADIAL_SHARE, BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE)
     stated = derivation_of(graph)[0].stated
     assert BOUNDED_RADIAL_SHARE in stated and BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE in stated
     assert BOUNDED_CENTRED_SHARE not in stated

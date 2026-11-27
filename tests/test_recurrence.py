@@ -1820,9 +1820,9 @@ def test_a_unit_key_read_as_its_own_query_without_a_write_strength_is_reported(c
         assert derive_for(g, ADAM).issues == list(issues)
     found = [i for i in issues if "as its query with no write strength" in i]
     assert found == ([] if case not in REPORTED else [
-        f"o: delta_rule reads its unit key {key.name} as its query with no write strength: theta = ||k||^2 = 1 (up to "
-        "the norm's eps), so o_t = v_t and the read does not depend on the keys (claims.DELTA_RULE_SELF_READ): their "
-        "gradient is zero, and what only they read is degenerate"])
+        f"o: delta_rule reads its unit key {key.name} as its query with no write strength: theta = ||k||^2 = 1 under "
+        "`norm eps negligible`, so o_t = v_t and the read does not depend on the keys (claims.DELTA_RULE_SELF_READ): "
+        "their gradient is negligible, and what only they read is degenerate"])
 
 
 @pytest.mark.parametrize("cut", ["none", "query", "key"])
@@ -1855,9 +1855,9 @@ def test_a_self_read_key_whose_last_axis_is_not_the_normalised_one_is_not_report
     g.loss(g.linear(g.reshape(o, (g.dim("hv", width=2),), "merge"), g.dim("out"), "W_out"))
     found = [i for i in of(o.producer).issues(o.producer, resolve_assumptions(g, Assumptions())) if "as its query with no write strength" in i]
     assert found == ([] if swapped else [
-        "o: delta_rule reads its unit key key as its query with no write strength: theta = ||k||^2 = 1 (up to the "
-        "norm's eps), so o_t = v_t and the read does not depend on the keys (claims.DELTA_RULE_SELF_READ): their "
-        "gradient is zero, and what only they read is degenerate"])
+        "o: delta_rule reads its unit key key as its query with no write strength: theta = ||k||^2 = 1 under `norm eps "
+        "negligible`, so o_t = v_t and the read does not depend on the keys (claims.DELTA_RULE_SELF_READ): their "
+        "gradient is negligible, and what only they read is degenerate"])
 
 
 def _across_graph(path: str) -> Graph:
