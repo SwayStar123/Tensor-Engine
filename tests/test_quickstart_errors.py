@@ -107,7 +107,7 @@ def test_a_builder_whose_first_parameter_is_not_the_width_says_how_build_is_call
         def forward(self, x):
             return self.fc(x)
 
-    with pytest.raises(FrontendError, match=r"(?s)the width=16 build cannot be run on the example.*calls build\(width\)"):
+    with pytest.raises(FrontendError, match=r"(?s)the width=16 build, not the base build, was refused.*calls build\(width\)"):
         trace(Swapped, example, (8, 16), {"x": "BF"}, objective=MSE)
 
 

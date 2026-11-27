@@ -1031,8 +1031,7 @@ class Traced:
         rules were derived for, carried by each group with how it is updated, for `torch_optim.EngineOptimizer`.
         ``scale`` must be the one the model is built at;
         ``base_steps`` as `torch_bridge.param_groups` takes it. The base values are those at ``reference``, the build
-        they were tuned at: each group gets base x F(scale) / F(reference) (`exponents.moved`). Without ``optimizer``
-        the groups suit the matching torch optimizer only where every `Rule.plain_step` holds (not Muon's)."""
+        they were tuned at: each group gets base x F(scale) / F(reference) (`exponents.moved`)."""
         built, at = self._check_built_at(model, scale, frozenset())
         absent = sorted(set(scale) - set(reference))
         if absent:
@@ -1469,9 +1468,10 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         except FrontendError as error:
             if not records:
                 raise
-            raise FrontendError(f"{label} cannot be run on the example: {error}\n`trace` calls build(width) positionally "
-                                "(build(**axes) with keywords when `axes=` is given): if the builder's first parameter "
-                                "is not the scaled width, or the example does not fit every build, fix that") from error
+            raise FrontendError(f"{label}, not the base build, was refused: {error}\nOne possible cause: `trace` calls "
+                                "build(width) positionally (build(**axes) with keywords when `axes=` is given), so a "
+                                "builder whose first parameter is not the scaled width, or an example that fits only the "
+                                "base build, fails here") from error
     # where a deeper build's blocks carry the stream: in its trace as `Traced.check_forward` reads a target's, and in
     # the canonical graph the builder reads and the module measurements execute
     traced_carried, carried, traced_links = {}, {}, {}
