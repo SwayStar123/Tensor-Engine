@@ -1636,9 +1636,10 @@ def test_a_replica_run_is_freed_by_refcount_when_its_replica_returns(monkeypatch
 
 @pytest.mark.parametrize("collects", [True, False], ids=["clean", "planted-no-collection"])
 def test_only_a_run_refused_inside_its_build_is_collected_before_the_next_run_is_built(monkeypatch, collects):
-    """A run refused after its LimitModel is built is held in reference cycles (its context's bound methods): the next
-    `kappa._run` collects it, once, before building its own, so no two runs are alive at once; built runs are not
-    collected. The plant skips `kappa`'s collection and the earlier run survives."""
+    """A run refused in `kappa._stepped` after its LimitModel is built (planted at `take_unreached`) is held in reference
+    cycles (its context's bound methods): the next `kappa._run` collects it, once, before building its own (W_in's
+    refused run, then W_h's), so no two runs are alive at once; built runs are not collected. The plant skips that
+    collection and the earlier run survives."""
     built, alive, collected = [], [], []
 
     def build(*args, **kwargs):

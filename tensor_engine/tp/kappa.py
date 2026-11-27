@@ -830,21 +830,21 @@ def _resolved(x: torch.Tensor, e: torch.Tensor, c: float, what: str) -> None:
                            f"{_rms(e):.3g} against {_rms(x):.3g} (`KAPPA_ROUNDING_ESTIMATE`)")
 
 
-_built = True       # whether the last run's `_stepped` returned (else its LimitModel sits in reference cycles)
+_leaked = False      # whether the last run's `_stepped` raised (`_run`)
 
 
 def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, batches,
          step: float | None) -> _Replica:
     """One replica (the step ``step``, or the pilot's; None for a replica whose held-out rows read nothing the step
     moved, `_unread`, without a step given). No two runs are alive at once: a built run is freed by refcount (its
-    context dropped below), one refused inside `_stepped` is collected before the next is built (only then: a full
-    collection's cost grows with the heap)."""
-    global _built
-    if not _built:
+    context dropped below); after a raise in `_stepped`, which may leave its LimitModel in reference cycles, the next
+    run collects first (only then: a full collection costs time in the heap's size)."""
+    global _leaked
+    if _leaked:
         gc.collect()
-    _built = False
+    _leaked = True
     line = _stepped(model, group, rules, optimizer, betas, virtual, seed, data, *batches)
-    _built = True
+    _leaked = False
     try:
         if line.unread:     # exact zeros, no step read: a later replica pilots
             return _Replica([0.0] * 4, [0.0] * 4, tuple(dict.fromkeys(s for _, s in line.limit.stated)), step, 0.0,
