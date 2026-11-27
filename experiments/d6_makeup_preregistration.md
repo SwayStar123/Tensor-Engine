@@ -162,3 +162,9 @@ Runs only if test 1's verdict is not "width explains it" (on row set (a); also i
   - "overshoots d6": Δk(3000) more than 2 SE above d6's shift;
   - "unresolved": a 3000-step vertex still at an edge;
   - otherwise the rule's verdict.
+
+## Test 4b executed
+
+64/64 runs, digest `b92220c0111bc31b`. **"confirmed"**: Δk(3000) = +1.22 [0.20, 2.01] against d6's +1.27 (−0.1 SE),
+both vertices interior (k*(4) = 0.92, k*(32) = 2.14), slope on log2 T +1.59 [0.76, 2.29]. The interval also holds the
+ρ = 0 end (+1.5) and excludes the ρ = 1 end (0).

@@ -266,6 +266,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     trajectory for depth reads (weighted Gram), hyper-connections (transported) and normalized streams (chord), from
     the graph. Both await P150's definitions. Open: g and ρ_T underived; the O(1/L0) transfer error; untied i.i.d.-init
     Adam outside the proven class. `DepthRead` declares no rescaling, so AttnRes states the gauge #351 measured exact.
+    Executed (GPT, 2026-11-27): rejected at 1000 steps at every width, matched at 3000; next, a third horizon and L ≥ 64 at
+    3000 steps to separate d6 from the ρ = 0 end, and what sets the horizon where it starts to hold.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion

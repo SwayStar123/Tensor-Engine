@@ -3,6 +3,30 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-27 — d6 on a pre-norm Adam GPT: rejected at 1000 steps at every width, matched at 3000 steps
+
+`experiments/d6_makeup.py` (prereg and amendments `d6_makeup_preregistration.md`): the zoo GPT traced on the shipped
+path (n = 64 base, head dim 16, byte LM, batch 16, Adam, base lr 2^-7 at L0 = 4), the branch factor 2^k over the
+coherent end, Δk = k*(32) − k*(4), whole-seed bootstrap. d6 predicts Δk ≈ +0.9 (1000 steps) / +1.27 (3000) at the
+measured ρ_T*; the ends predict 0 (ρ = 1) and +1.5 (ρ = 0).
+- **Stage A (24 seeds, L = 4…32, 1000 steps): G1 rejected**, m*-slope −0.62 [−0.91, −0.51]. Not instability (0 of
+  480 diverged), not identification (L = 32's curvature 0.046 nats/oct², minimum about 4 SE deep).
+- **Stage B (8 seeds, hypergradient at d6's k̂):** R′ = −0.017, +0.031, +0.031, +0.032 at L = 16, 32, 64, 128; the 95 %
+  interval excludes 0 only at L = 64 ([+0.005, +0.057]); every L ≥ 32 point says the optimum lies below k̂.
+- **Test 1 (width, 8 seeds): does not explain it.** Δk = −1.30 [−1.94, −0.33], −2.02 [−2.59, −1.38], −2.29
+  [−2.39, −2.13] at n = 64, 128, 256; slope on log2 n −0.50 [−0.94, −0.18] (−0.73 on the stage-A n = 64 rows). Wider
+  moves it away from d6, past both ends (c* ∝ L^-1.76 at n = 256).
+- **Test 4 (horizon, 8 seeds, n = 64): the horizon explains it.** Δk(3000) = +1.22 [0.20, 2.01] against d6's +1.27
+  (−0.1 SE), slope on log2 T +1.59 [0.76, 2.29]; both vertices interior after test 4b extended L = 4's grid down
+  (test 4 alone had the L = 4 vertex at the grid's edge). At 1000 steps L = 32 is no better than L = 4 (2.102 against
+  2.100 at the optima); at 3000 it is (1.672 against 1.704).
+- Reading: d6 failed in an undertrained regime where depth does not yet help, and held once it did. At 3000 steps the
+  interval excludes the ρ = 1 end but not the ρ = 0 end, so it confirms the shift's sign and size, not d6 over ρ = 0.
+  k*(4) itself fell 1.6 octaves from 1000 to 3000 steps (lr not retuned): the base factor is horizon-dependent.
+- The corpus (every `.py` under the library directory, `dist-packages` included) depends on the installed packages;
+  rows now carry its digest, and tests 1, 4 and 4b ran at one digest. Stage A's paired contrasts are unaffected.
+- No coefficient changes. Rows: `cl-d6-stageA-*`, `cl-d6-stageB-*`, `cl-d6-width-*`, `cl-d6-h3000-*`.
+
 ## 2026-11-27 — E-hyper: d6's depth error under standard init is inconclusive at this design; the floor (H) holds
 
 `experiments/d6_ehyper.py` (prereg and amendments `d6_ehyper_preregistration.md`): an untied pre-norm tanh MLP stack at
