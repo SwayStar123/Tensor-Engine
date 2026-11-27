@@ -30,6 +30,7 @@ import torch
 
 from experiments.attn_step2 import closed_form
 from tensor_engine import SGD, Graph, Mono, derive_for, parameterize
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import KEY_COUNT_SCORE_RATE, SPREAD_ATTENTION_BEYOND_SAMPLE
 from tensor_engine.model_zoo import models as M
 from tests import bands
@@ -299,7 +300,7 @@ def test_non_attention_softmax_states_the_rate():
     h = g.linear(g.input("tokens", vocab), d, "embed")
     weights = g.softmax(g.linear(h, heads, "W_score"), "probs")            # trained per-key logits, no q . k
     pooled = g.attend(weights, g.linear(h, (heads, head_dim), "W_v"), "pool")
-    g.loss(g.linear(g.reshape(pooled, (d,), "merge"), vocab, "unembed"))
+    g.loss(g.linear(g.reshape(pooled, (d,), "merge"), vocab, "unembed"), CROSS_ENTROPY)
     assert KEY_COUNT_SCORE_RATE in derive_for(g, SGD).stated
 
 
@@ -409,7 +410,7 @@ def _keys_softmax(logits: str):
     pooled = g.attend(g.softmax(scores, "probs"), g.linear(h, (heads, head_dim), "W_v"), "pool")
     if logits == "shared":
         pooled = g.gain(pooled, "trained_gain", (heads,), param_name="G")
-    g.loss(g.linear(g.reshape(pooled, (d,), "merge"), vocab, "unembed"))
+    g.loss(g.linear(g.reshape(pooled, (d,), "merge"), vocab, "unembed"), CROSS_ENTROPY)
     if logits == "frozen":
         g.freeze("W_score")
     return g
@@ -427,7 +428,7 @@ def test_pool_states_the_rate():
     block = g.dim("block", compression=1)
     x = g.linear(g.input("tokens", vocab), d, "embed")
     pooled = g.pool(g.linear(x, d, "W_v"), g.linear(x, d, "W_z"), block, "pooled", bias=False)
-    g.loss(g.linear(pooled, vocab, "W_out"))
+    g.loss(g.linear(pooled, vocab, "W_out"), CROSS_ENTROPY)
     assert KEY_COUNT_SCORE_RATE in derive_for(g, SGD).stated
 
 
@@ -443,7 +444,7 @@ def test_sink_softmax_states_the_rate_through_its_sink():
     """Data-only scores: the trained sink logit is the one trained logit, over the growing keys."""
     g = Graph(seq=Mono.of(seq=1))
     heads = g.dim("heads", width=1)
-    g.loss(g.sink_softmax(g.input("scores", heads, encoding="dense"), "probs"))
+    g.loss(g.sink_softmax(g.input("scores", heads, encoding="dense"), "probs"), CROSS_ENTROPY)
     assert KEY_COUNT_SCORE_RATE in derive_for(g, SGD).stated
 
 
@@ -456,7 +457,7 @@ def _sinkhorn_graph(count: dict[str, int]):
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", **count)
     x = g.linear(g.input("tokens", vocab), d, "embed")
-    g.loss(g.sinkhorn(g.linear(x, (n, n), "W_res"), n, n, "B"))
+    g.loss(g.sinkhorn(g.linear(x, (n, n), "W_res"), n, n, "B"), CROSS_ENTROPY)
     return g
 
 

@@ -8,11 +8,13 @@ import torch.nn.functional as F
 import pytest
 from torch import nn
 
-from tensor_engine import ADAM, Graph, derive, parameterize, trace
+from tensor_engine import ADAM, Graph, derive, derive_for, parameterize, trace
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import canonical_graph, stack_stream
 from tensor_engine.primitives.grouped import grouped_linear
-from tensor_engine.validate import _ModuleRecorder, _node_positions
+from tensor_engine.validate import _HeldObjective, _ModuleRecorder, _node_positions
+from tests.test_frontend_cases import rendered
 
 TOKENS = lambda m: (torch.randn(3, 8, m.a.in_features),)  # noqa: E731
 
@@ -74,13 +76,13 @@ def _body(how):
     return lambda width: _Body(width, how)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="GA2-F-1 (merges UD10): module_conformance backpropagates the output sum: rank-one head gradient")
-def test_module_conformance_loss_is_not_rank_one_across_rows():
-    """Cross-entropy at init with independent labels gives a head gradient of rank min(rows, classes - 1) = 4; the
-    module recorder's loss (`_ModuleRecorder.loss`, sum of the returned values) gives rank 1."""
+@pytest.mark.parametrize("objective", [CROSS_ENTROPY, None], ids=["declared", "undeclared"])
+def test_module_conformance_loss_is_not_rank_one_across_rows(objective):
+    """GA2-F-1: cross-entropy at init with independent labels gives a head gradient of rank min(rows, classes - 1) = 4;
+    the module recorder's loss (`_ModuleRecorder.loss`) reads the declared cross-entropy, or with none declared a
+    class-centred cotangent per entry (`validate._cotangent`), not the returned values' sum (rank 1)."""
     build = _body("none")
-    traced = trace(build, TOKENS, (16, 32), {"x": "BTF"})
+    traced = trace(build, TOKENS, (16, 32), {"x": "BTF"}, objective=objective)
     model = build(16)
     inputs = (torch.randn(4, 8, 16),)
     graph = canonical_graph(model, inputs)[0]
@@ -88,8 +90,8 @@ def test_module_conformance_loss_is_not_rank_one_across_rows():
     roles_at = {positions[node]: roles for node, roles in traced.loss_roles.items()}
     recorder = _ModuleRecorder(graph, traced)
     recorder.run(*inputs)
-    recorder.loss(roles_at).backward()
-    assert torch.linalg.matrix_rank(model.out.weight.grad) > 1
+    recorder.loss(roles_at, _HeldObjective(traced.graph, traced.graph.return_inputs[0], 1.0, 0), {}).backward()
+    assert torch.linalg.matrix_rank(model.out.weight.grad) == 4
 
 
 def _fails(reason):
@@ -315,7 +317,7 @@ def test_a_stack_beside_other_children_of_its_container(build, stack, siblings, 
         assert [s.name for s in rule.assumes] == [s.name for s in listed.assumes], name
     scale = {"width": 32, "depth": 4}
     groups = [[(group["lr"], group["eps"], group["params"][0].shape) for group in t.param_groups(
-        model, rules, scale, base_lr=1e-2, base_eps=1e-8, base_betas=(0.9, 0.99))]
+        model, rules, scale, base_lr=1e-2, base_eps=1e-8, base_betas=(0.9, 0.99), reference=t.bases)]
         for t, model, rules in ((traced, build(32, 4), derived[0]), (reference, _Listed(32, 4), derived[1]))]
     assert groups[0] == groups[1]
 
@@ -364,7 +366,7 @@ def test_parameters_and_buffers_on_a_stack_container_are_outside_its_blocks(buil
     model = build(32, 4)
     rules = parameterize(derive(traced.graph), ADAM)
     groups = traced.param_groups(model, rules, {"width": 32, "depth": 4}, base_lr=1e-2, base_eps=1e-8,
-                                 base_betas=(0.9, 0.99))
+                                 base_betas=(0.9, 0.99), reference=traced.bases)
     assert {id(p) for group in groups for p in group["params"]} == {id(p) for p in model.parameters()}
 
 
@@ -499,16 +501,21 @@ class _ReducedCopiedBack(nn.Module):
 
     def forward(self, x):
         h = self.a(x)
-        m = h.mean(2, keepdim=True) if self.how == "keepdim" else h.mean(2).unsqueeze(2)
-        return self.out(h * m.expand(-1, -1, h.shape[2], -1))
+        m = h.mean(2).unsqueeze(2) if "unsqueeze" in self.how else h.mean(2, keepdim=True)
+        return self.out(h * (m if "implicit" in self.how else m.expand(-1, -1, h.shape[2], -1)))
 
 
-@pytest.mark.parametrize("how", ["keepdim", "unsqueeze"])
+def _reduced_copied_back(how):
+    traced = trace(lambda width: _ReducedCopiedBack(width, how), lambda m: (torch.randn(2, 3, 4, m.a.in_features),),
+                   (16, 32), {"x": "BTTF"})
+    return rendered(derive_for(traced.graph, ADAM))
+
+
+@pytest.mark.parametrize("how", ["keepdim", "unsqueeze", "unsqueeze_implicit"])
 def test_copies_to_a_runtime_position_extent_are_positions(how):
-    """The runtime-extent count is read before the axis order: copies before the features are still positions."""
-    with pytest.raises(FrontendError, match="ambiguous .*runtime position extent"):
-        trace(lambda width: _ReducedCopiedBack(width, how), lambda m: (torch.randn(2, 3, 4, m.a.in_features),),
-              (16, 32), {"x": "BTTF"})
+    """Copies to a runtime position extent that only an elementwise op with a full operand reads are that op's
+    broadcast over positions, whether the reduced axis was kept or unsqueezed back."""
+    assert _reduced_copied_back(how) == _reduced_copied_back("keepdim_implicit")
 
 
 class _ChannelsFirstConditioned(nn.Module):
@@ -524,17 +531,27 @@ class _ChannelsFirstConditioned(nn.Module):
     def forward(self, x):
         h = self.a(x)
         c = self.c(h.mean((2, 3)))[:, :, None, None]
-        c = c.expand(-1, -1, 8, 8) if self.how == "literal" else c.expand(-1, -1, h.shape[2], h.shape[3])
+        if self.how != "implicit":
+            c = c.expand(-1, -1, 8, 8) if self.how == "literal" else c.expand(-1, -1, h.shape[2], h.shape[3])
         return self.out((h * c).mean((2, 3)))
 
 
-@pytest.mark.parametrize("how, match", [("literal", "has no position axis"),
-                                        ("runtime", "runtime position extent")])
-def test_copies_after_the_channels_of_a_position_free_value_are_ambiguous(how, match):
-    """Copies of a position-free value after its channels could be positions: refused, not read as features."""
-    with pytest.raises(FrontendError, match=f"ambiguous .*{match}"):
-        trace(lambda width: _ChannelsFirstConditioned(width, how), lambda m: (torch.randn(2, 3, 8, 8),), (16, 32),
-              {"x": "BCHW"})
+def _channels_first_conditioned(how):
+    return trace(lambda width: _ChannelsFirstConditioned(width, how), lambda m: (torch.randn(2, 3, 8, 8),), (16, 32),
+                 {"x": "BCHW"})
+
+
+def test_literal_copies_after_the_channels_of_a_position_free_value_are_ambiguous():
+    """A literal count of copies of a position-free value after its channels could be positions: refused, not read as
+    features."""
+    with pytest.raises(FrontendError, match="ambiguous .*has no position axis"):
+        _channels_first_conditioned("literal")
+
+
+def test_runtime_copies_after_the_channels_of_a_position_free_value_are_its_broadcast():
+    """Copied to the image's runtime extents and read only by a product with the image: the implicit broadcast."""
+    rules = [rendered(derive_for(_channels_first_conditioned(how).graph, ADAM)) for how in ("runtime", "implicit")]
+    assert rules[0] == rules[1]
 
 
 def test_expand_sizes_by_keyword_are_a_frontend_error():
@@ -658,7 +675,7 @@ class _TwiceConv(nn.Module):
 
 def test_a_convolution_module_applied_twice_is_one_parameter():
     """GA2-F-7: a conv weight read by two ops is one engine parameter, as a tied linear weight is."""
-    traced = trace(_TwiceConv, lambda _: (torch.randn(2, 5, 7),), (16, 32), {"x": "BCT"})
+    traced = trace(_TwiceConv, lambda _: (torch.randn(2, 5, 7),), (16, 32), {"x": "BCT"}, objective=CROSS_ENTROPY)
     reads = [(op.kind, op.param.name) for op in traced.graph.ops if op.param is not None]
     assert reads.count(("linear", "conv.weight")) == 2
     assert [name for kind, name in reads if kind == "grouped"] == ["grouped.weight"] * 2
@@ -937,8 +954,8 @@ class _TiedNorms(nn.Module):
 
 
 @pytest.mark.parametrize("tied, base, other", [
-    (lambda width: width == 16, "one tensor with n1.weight, n2.weight", "its own tensor"),
-    (lambda width: width == 32, "its own tensor", "one tensor with n1.weight, n2.weight")],
+    (lambda width: width == 16, "one storage with n1.weight, n2.weight", "its own storage"),
+    (lambda width: width == 32, "its own storage", "one storage with n1.weight, n2.weight")],
     ids=["tied_at_base", "tied_at_other"])
 def test_parameter_sharing_that_changes_across_builds_is_refused(tied, base, other):
     with pytest.raises(FrontendError, match=f"parameter 'n1.weight' is {base} in the base build but {other} in the "
@@ -991,13 +1008,13 @@ def test_parameter_sharing_kept_in_every_build_traces_as_one_parameter():
 
 
 def test_parameter_sharing_that_changes_in_a_depth_build_is_refused():
-    with pytest.raises(FrontendError, match="parameter 'n1.weight' is its own tensor in the base build but one tensor "
+    with pytest.raises(FrontendError, match="parameter 'n1.weight' is its own storage in the base build but one storage "
                                             "with n1.weight, n2.weight in the depth=2 build"):
         _tied_stack(lambda width: False, lambda depth: depth > 1)
 
 
 def test_parameter_sharing_in_a_stack_block_that_changes_with_width_is_refused():
-    with pytest.raises(FrontendError, match=r"parameter 'blocks\.\*\.f\.weight' is one tensor with blocks\.\*\.f\.weight, "
-                                            r"blocks\.\*\.g\.weight in the base build but its own tensor in the "
+    with pytest.raises(FrontendError, match=r"parameter 'blocks\.\*\.f\.weight' is one storage with blocks\.\*\.f\.weight, "
+                                            r"blocks\.\*\.g\.weight in the base build but its own storage in the "
                                             r"width=32 build"):
         _tied_stack(lambda width: width == 16, lambda depth: False)

@@ -52,6 +52,7 @@ from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS,
                      ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
                      WEIGHT_DECAY_EQUILIBRIUM)
+from .damped import consumed, reused
 from .errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import ONE, Mono, Scale, frac, is_mono, mono_min, ray_label, witness
 from .grades import Expression, Formed, Grade, Homogeneity, Norm, State
@@ -127,6 +128,10 @@ class Optimizer:
     def rank_reading(self, param, geometry: ParamGeometry) -> RankReading | None:
         """The rank reading this parameter's transform rests on (`Transform.rank_reading`; None: none)."""
         return None
+
+    def first_step_reads_counts(self, param, geometry: ParamGeometry) -> bool:
+        """Whether its first step's entry (`step_entry` with ``first``) reads the declared counts (`step_one_rank`)."""
+        return False
 
     def noise_powers(self, param, geometry: ParamGeometry) -> tuple:
         """(e, p) for the batch/duration rules (`sde.schedule`): the update ~ g^e, and the damping is added
@@ -264,8 +269,17 @@ class Optimizer:
             assumptions = tuple(s for s in assumptions if s != RANK_ONE_GRADIENT)
         return tuple(dict.fromkeys(assumptions))
 
-    def lr(self, r: ParamResult, alpha: Mono) -> Mono:
+    def step_entry(self, r: ParamResult, alpha: Mono, gradient: Scale, *, first: bool = False) -> Mono:
+        """The stored step's entry scale per unit lr at the effective gradient entry ``gradient`` (an `sde.Undetermined`
+        where it has none); ``first``: the executed first step's (its rank read with no lag lift, `step_one_rank`)."""
         raise NotImplementedError
+
+    def lr(self, r: ParamResult, alpha: Mono) -> Mono:
+        """lr = stored update - `step_entry` at the gradient the step is sized by (`step_gradient`), so that no step is
+        larger than the update the rules ask for."""
+        from .sde import Undetermined
+        step = self.step_entry(r, alpha, self.step_gradient(r))
+        return step if isinstance(step, Undetermined) else (r.mu - alpha) - step
 
     def eps(self, r: ParamResult, alpha: Mono) -> Mono | None:
         return None
@@ -274,6 +288,10 @@ class Optimizer:
         """Whether the step has an eps (damping its size or, normalised, only its direction), read off its transform:
         `eps` reads the fans, which a lookup-only step may refuse ray by ray (`ParamGeometry.read_fan_in`)."""
         return False
+
+    def eps_crossovers(self, param, geometry: ParamGeometry) -> tuple[Crossover, ...]:
+        """Where the reading its eps is sized on holds only past a size (`Transform.eps_crossovers`): none."""
+        return ()
 
     def weight_decay(self, r: ParamResult, lr: Mono, radius: str = "update") -> Mono | None:
         """PyTorch-coupled decay whose equilibrium weight norm is the weight's scale (claim
@@ -602,6 +620,12 @@ class Transform:
         raise NotImplementedError(f"transform {self}: no grade record")
 
     @property
+    def shifted_quantities(self) -> tuple[Expression, ...]:
+        """What its step adds eps to without that eps damping it (an eigendecomposition eps shifts but does not
+        rotate): each use recorded (`damped.consumed`), none gated."""
+        return ()
+
+    @property
     def damping(self) -> tuple[Expression, ...] | None:
         """The quantities of `damped_quantities`."""
         return None if self.damped_quantities is None else tuple(q for q, _ in self.damped_quantities)
@@ -657,6 +681,14 @@ class Transform:
 
     def eps(self, g: Mono, fi: Mono, fo: Mono) -> Mono | None:
         return None
+
+    def eps_crossovers(self, tensor: str, geometry: ParamGeometry) -> tuple[Crossover, ...]:
+        """Where the reading its eps is sized on (`eps`) holds only past a size, at parameter ``tensor``: none."""
+        return ()
+
+    def entry_crossovers(self, tensor: str, geometry: ParamGeometry) -> tuple[Crossover, ...]:
+        """Where its step's entry exponent (`entry`) holds only past a size: none."""
+        return ()
 
     def below_damping_degree(self) -> int | None:
         """Gradient homogeneity where this transform's damping dominates; None when undamped."""
@@ -884,6 +916,7 @@ class Wrapper(Transform):
     second_moment_sized = _inner("second_moment_sized")
     output = _inner("output")
     damped_quantities = _inner("damped_quantities")
+    shifted_quantities = _inner("shifted_quantities")
     centred_response = _inner("centred_response")
     structure = _inner("structure")
     cap = _inner("cap")
@@ -899,6 +932,7 @@ class Wrapper(Transform):
 
     entry = _inner_hook("entry")
     eps = _inner_hook("eps")
+    eps_crossovers = _inner_hook("eps_crossovers")
     below_damping_degree = _inner_hook("below_damping_degree")
     stored_rows = _inner_hook("stored_rows")
     second_moment_statistics = _inner_hook("second_moment_statistics")
@@ -1190,15 +1224,18 @@ class SecondMoment(Choice):
         else:
             state["v"] = torch.zeros_like(self.mean(g))
 
-    def update(self, g, state: dict, b2: float, eps: float | None):
-        """Update the statistics with g (``eps``: added to g^2 first, else None); return the uncorrected V, broadcastable
-        to g."""
+    def update(self, g, state: dict, b2: float, eps: Callable | None):
+        """Update the statistics with g (``eps``: given the operand it is added to, or a thunk for it, the eps added to
+        g^2 first, else None); return the uncorrected V, broadcastable to g."""
         import torch
 
         if self is SecondMoment.ENTRY:
             state["v"].mul_(b2).addcmul_(g, g, value=1 - b2)
-            return state["v"] if eps is None else state["v"].add_(eps * (1 - b2))
-        square = g * g if eps is None else g * g + eps
+            # v + (1 - b2) eps is eps added to this step's g^2 before the average: eps is compared with g^2
+            return state["v"] if eps is None else state["v"].add_(eps(lambda: g * g) * (1 - b2))
+        square = g * g
+        if eps is not None:
+            square = square + eps(square)
         if self is SecondMoment.FACTORED:
             state["r"].mul_(b2).add_(square.sum(1), alpha=1 - b2)
             state["c"].mul_(b2).add_(square.sum(0), alpha=1 - b2)
@@ -1477,11 +1514,14 @@ class Elementwise(Transform):
         if "m" not in state:
             self._new_state(g, state)
         state["m"].mul_(b1).add_(g, alpha=1 - b1)
-        v = self.moment.update(g, state, b2, eps if self.power == 2 else None)
+        on_square = (lambda operand: consumed(eps, self._estimate, operand, rows=True)) if self.power == 2 else None
+        v = self.moment.update(g, state, b2, on_square)
         m_correction = _bias_correction(state, "m", b1)
         v_correction = _bias_correction(state, "v", b2)
         root = (v / v_correction).sqrt()
-        return state["m"] / m_correction, root + eps if self.power == 1 else root
+        if self.power == 2:
+            return state["m"] / m_correction, root
+        return state["m"] / m_correction, root + consumed(eps, self.divisor, root, rows=True)
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
         import torch
@@ -1711,6 +1751,11 @@ class RankReading:
     terms: tuple[BaseCount, ...]
     derived: tuple[tuple[str, Fraction], ...]
     drifting: bool = False
+
+    def __str__(self) -> str:
+        # the base count and the growth apart: a fixed count of 4 (`ExactRank(ONE)`) is not the rank-one regime "one"
+        regime = f"'{self.rank}'" if isinstance(self.rank, str) else str(self.rank)
+        return f"r = {self.base} at the base, growth {_growth(self.size)} (regime {regime})"
 
     @functools.cached_property
     def bounds(self) -> tuple[tuple[RankCrossing, float | None, str], ...]:
@@ -1963,6 +2008,11 @@ def full_rank_reading(geometry: ParamGeometry) -> RankReading | None:
                        terms, tuple((axis, r.get(axis)) for axis in axes), geometry.input_drifts)
 
 
+def _growth(size: Scale) -> str:
+    """A count's growth exponents, "none" for a fixed count (Scale ONE)."""
+    return "none" if size == ONE else str(size)
+
+
 def _cap_size(cap: Mono | ExactRank) -> Scale:
     return cap.r if isinstance(cap, ExactRank) else cap
 
@@ -1998,9 +2048,21 @@ def check_rank_one(transform: Transform, geometry: ParamGeometry, first_step: bo
     ends = () if reading is None else {term for _, term in reading.limits}
     if base > 1 or not (reading is None or (reading.size.le(ONE) and all(term.base == 1 for term in ends))):
         where = "" if reading is None else " and, in the limit, " + ", ".join(
-            f"its {term.what} (base {term.base}, exponents {term.size})" for term in sorted(ends, key=str))
-        raise ValueError(f"rank 'one' ({RANK_ONE_GRADIENT.name}): the declared counts read a gradient of rank {base} "
-                         f"at the base{where}; give rank='auto' (read off the graph) or the rank")
+            f"its {term.what} (base {term.base}, growth {_growth(term.size)})" for term in sorted(ends, key=str))
+        try:
+            with_settings(transform, rank="auto").resolved(geometry)
+            advice = "give rank='auto' (read off the graph) or the rank"
+        except (ValueError, DerivationError) as error:
+            advice = (f"rank='auto' is refused too ({error}), so no rank of this transform fits these counts: drop "
+                      "the setting that needs rank one, or train where each step's gradient is one outer product")
+        raise DerivationError(f"rank 'one' ({RANK_ONE_GRADIENT.name}): the declared counts read a gradient of rank "
+                              f"{base} at the base{where}; {advice}")
+
+
+def step_one_rank(geometry: ParamGeometry) -> RankReading | None:
+    """The rank a first step executes: read off the declared counts (`counts_declared`) with no lag lift (`read_rank`);
+    None where they are not declared."""
+    return read_rank(geometry, None) if counts_declared(geometry) else None
 
 
 def full_rank_premise(assumes: tuple, geometry: ParamGeometry) -> RankReading | None:
@@ -2350,7 +2412,11 @@ class Orthogonal(Transform):
         return Elementwise(memory_class=self.memory_class)
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
-        return self.orthogonaliser(self.filtered(g, state, betas), eps=eps)
+        return self.orthogonalise(self.filtered(g, state, betas), eps)
+
+    def orthogonalise(self, m, eps):
+        """The orthogonaliser's step on the filtered ``m``, its eps consumed on ``_norm`` (`damped.consumed`)."""
+        return self.orthogonaliser(m, eps=eps, quantity=self._norm)
 
     @property
     def monotonicity(self):
@@ -2606,9 +2672,12 @@ class Kronecker(Transform):
         return dataclasses.replace(self, e_left=self.e_right, e_right=self.e_left, block=_swapped(self.block))
 
     @staticmethod
-    def inverse_root(stat, power: float, eps: float):
+    def inverse_root(stat, power: float, eps: float, quantity=None):
+        """(stat + eps I)^-power, eps also the eigenvalues' floor: one use of eps on ``quantity``
+        (`damped.consumed`)."""
         import torch
 
+        eps = consumed(eps, quantity, stat, spectrum=True)
         eye = torch.eye(stat.shape[0], device=stat.device, dtype=stat.dtype)
         vals, vecs = torch.linalg.eigh(stat + eps * eye)
         return (vecs * vals.clamp_min(eps).pow(-power)) @ vecs.T
@@ -2628,9 +2697,15 @@ class Kronecker(Transform):
         stat_correction = _bias_correction(state, "stat", b2)
         m_correction = _bias_correction(state, "m", b1)
         working = working_dtype(self.formed, g.dtype)
+        left, right = self._grams
         if (t - 1) % self.every == 0:
-            state["PL"] = self.inverse_root((state["L"] / stat_correction).to(working), float(self.e_left), eps)  # boundary: float — executed inverse roots
-            state["PR"] = self.inverse_root((state["R"] / stat_correction).to(working), float(self.e_right), eps)  # boundary: float — executed inverse roots
+            state["PL"] = self.inverse_root((state["L"] / stat_correction).to(working), float(self.e_left), eps,  # boundary: float — executed inverse roots
+                                            left)
+            state["PR"] = self.inverse_root((state["R"] / stat_correction).to(working), float(self.e_right), eps,  # boundary: float — executed inverse roots
+                                            right)
+        else:
+            reused(left)
+            reused(right)
         return (state["PL"] @ (state["m"] / m_correction).to(working) @ state["PR"]).to(g.dtype)
 
     def first_step(self, law, betas):
@@ -2723,12 +2798,16 @@ class Rotated(Transform):
         if not all(0 <= s <= 1 for s in self._spreads):
             raise ValueError(f"Rotated spread {self.spread}: each side's spread is in [0, 1]")
         object.__setattr__(self, "rank", _checked_rank("Rotated", self.rank, self.block))
-        if self.rank != "auto" and self._flat and (self.decay is not None or self.spread != 0):
-            raise DerivationError(f"Rotated rank {self.rank!r}: two-sided SOAP reads a spread or decay only at rank "
-                                  "'one'")
-        if not (self.left and self.right) and self.rank not in ("one", "auto"):
-            raise DerivationError(f"Rotated rank {self.rank!r}: one-sided SOAP has only the rank-one model (rank "
-                                  "'one', or 'auto' read off the graph)")
+        if self.rank != "auto" and (why := self._unmodelled(self.rank)):
+            raise DerivationError(f"Rotated rank {repr(self.rank) if isinstance(self.rank, str) else self.rank}: {why}")
+
+    def _unmodelled(self, rank) -> str | None:
+        """Why it has no model at the resolved ``rank``; None: it has one."""
+        if not (self.left and self.right) and rank != "one":
+            return "one-sided SOAP has only the rank-one model (rank 'one')"
+        if self.left and self.right and _rank_cap(rank) != ONE and (self.decay is not None or self.spread != 0):
+            return "two-sided SOAP reads a spread or decay only in the rank-one regime 'one'"
+        return None
 
     @property
     def spectral(self):
@@ -2737,6 +2816,11 @@ class Rotated(Transform):
     @functools.cached_property
     def _root(self) -> Expression:
         return State("v", Grade(second=2)) ** Fraction(1, 2)
+
+    @functools.cached_property
+    def shifted_quantities(self):
+        # L + eps I and R + eps I before eigh: eps shifts every eigenvalue alike, so it moves no eigenvector
+        return State("L", Grade(second=2)), State("R", Grade(second=2))
 
     @property
     def damped_quantities(self):
@@ -2767,10 +2851,10 @@ class Rotated(Transform):
         return (*regime, DEGENERATE_EIGENBASIS)
 
     def resolved(self, geometry: ParamGeometry) -> Transform:
-        rank = self._read_rank(geometry)
-        if not (self.left and self.right) and rank != "one":
-            raise DerivationError(f"Rotated rank 'auto' read {rank!r}: one-sided SOAP has only the rank-one model")
-        return dataclasses.replace(self, rank=rank)
+        reading = self.rank_reading(geometry)
+        if reading is not None and (why := self._unmodelled(reading.rank)):
+            raise DerivationError(f"Rotated rank 'auto' read {reading}: {why}")
+        return dataclasses.replace(self, rank=self.rank if reading is None else reading.rank)
 
     @property
     def cap(self) -> Mono | None:
@@ -2849,6 +2933,18 @@ class Rotated(Transform):
         (out,) = ROTATED_DAMPING.exponent(grad=g, **self._sides(fi, fo))     # claims.ROTATED_DAMPING
         return out
 
+    def eps_crossovers(self, tensor, geometry):
+        """Its eps reads the gradient diagonal in its statistics' eigenbases; past step one v also sums gradients that
+        basis was not formed from, whose mass spreads over the rotated coordinates by an amount the theory does not fix
+        (up to Adam's dense reading): undetermined there (regime "past step one")."""
+        fi, fo = geometry.read_fan_in, geometry.fan_out
+        own, dense = self.eps(ONE, fi, fo), self.vectors().eps(ONE, fi, fo)
+        steps = BaseCount("accumulated_steps", "steps the rotated second moment sums", ONE, None)
+        return tuple(Crossover(tensor, "damped", axis, ROTATED_DAMPING.name, "alternatives", own.get(axis),
+                               dense.get(axis), (steps,), None, 1, None, (), True, (EIGENBASIS_DIAGONAL_GRADIENT,),
+                               regime="past step one")
+                     for axis in sorted(own.axes | dense.axes) if own.get(axis) != dense.get(axis))
+
     def below_damping_degree(self):
         return 1
 
@@ -2876,18 +2972,20 @@ class Rotated(Transform):
         state["m"].mul_(b1).add_(g, alpha=1 - b1)
         _bias_correction(state, "stat", b2)
         m_correction = _bias_correction(state, "m", b1)
-        if (t - 1) % self.every == 0:
-            working = working_dtype(self.eigenbasis_formed, g.dtype)
-            left_eye = torch.eye(g.shape[0], device=g.device, dtype=working)
-            right_eye = torch.eye(g.shape[1], device=g.device, dtype=working)
-            state["QL"] = torch.linalg.eigh(state["L"].to(working) + eps * left_eye)[1].to(g.dtype)
-            state["QR"] = torch.linalg.eigh(state["R"].to(working) + eps * right_eye)[1].to(g.dtype)
+        for side, key, gram in zip(("QL", "QR"), ("L", "R"), self.shifted_quantities):
+            if (t - 1) % self.every:
+                reused(gram)
+                continue
+            stat = state[key].to(working_dtype(self.eigenbasis_formed, g.dtype))
+            eye = torch.eye(stat.shape[0], device=g.device, dtype=stat.dtype)
+            state[side] = torch.linalg.eigh(stat + consumed(eps, gram, stat, spectrum=True) * eye)[1].to(g.dtype)
         ql, qr = state["QL"], state["QR"]
         rotated = ql.T @ g @ qr
         state["v"].mul_(b2).addcmul_(rotated, rotated, value=1 - b2)
         v_correction = _bias_correction(state, "v", b2)
         m_rotated = ql.T @ (state["m"] / m_correction) @ qr
-        return ql @ (m_rotated / ((state["v"] / v_correction).sqrt() + eps)) @ qr.T
+        root = (state["v"] / v_correction).sqrt()
+        return ql @ (m_rotated / (root + consumed(eps, self._root, root))) @ qr.T     # rotated: not the stored rows
 
     def first_step(self, law, betas):
         """SOAP's first step, two-sided: the rotated gradient Q_L^T G Q_R of the first statistics is diagonal (the singular
@@ -2970,6 +3068,10 @@ class Grafted(Transform):
     def damped_quantities(self):
         parts = tuple(q for part in (self.norm, self.direction) for q in part.damped_quantities or ())
         return parts or None
+
+    @property
+    def shifted_quantities(self):
+        return self.norm.shifted_quantities + self.direction.shifted_quantities
 
     @property
     def clip_premise(self):
@@ -3146,6 +3248,20 @@ def with_settings(transform: Transform, moving: bool = False, **settings) -> Tra
     return out if rank is None else out.at_rank(rank)
 
 
+def step_degree(transform: Transform, manifold: Constraint | None) -> Fraction:
+    """e: the executed step ~ g^e (`Optimizer.noise_powers`), from its update descriptor (`update_descriptor`)."""
+    e = transform.entry(Mono.of(gradient=1), ONE, ONE).get("gradient")
+    return e if manifold is None else manifold.noise_powers(e, None)[0]
+
+
+def reads_rank(transform: Transform) -> bool:
+    """Whether its entry reads the rank setting it or a transform it wraps carries: its entry at rank one differs from
+    its entry at full rank (`with_settings`, moving), on symbolic gradient and fans."""
+    probe = (Mono.of(gradient=1), Mono.of(fan_in=1), Mono.of(fan_out=1))
+    one, full = (with_settings(transform, moving=True, rank=rank) for rank in ("one", "full"))
+    return one is not transform and one.entry(*probe) != full.entry(*probe)
+
+
 def transform_named(name: str, **settings) -> Transform:
     """The executed transform called ``name`` (`Transform.name`), with ``settings`` (`with_settings`)."""
     transform = next((t for t in executed_transforms() if t.name == name), None)
@@ -3275,6 +3391,9 @@ class Chain(Optimizer):
     def transform_for(self, param, geometry: ParamGeometry) -> Transform:
         return self._for(param, geometry)
 
+    def first_step_reads_counts(self, param, geometry: ParamGeometry) -> bool:
+        return param.is_matrix and reads_rank(self._for(param, geometry))
+
     def structure_for(self, param, geometry: ParamGeometry) -> str:
         return self._for(param, geometry).structure
 
@@ -3283,9 +3402,9 @@ class Chain(Optimizer):
         return transform.cap if transform.structure == Structure.FLAT else None
 
     def noise_powers(self, param, geometry: ParamGeometry) -> tuple:
-        transform, probe = self._for(param, geometry), Mono.of(gradient=1)
-        damping = transform.eps(probe, ONE, ONE)
-        return transform.entry(probe, ONE, ONE).get("gradient"), (None if damping is None else damping.get("gradient"))
+        transform = self._for(param, geometry)
+        damping = transform.eps(Mono.of(gradient=1), ONE, ONE)
+        return step_degree(transform, None), (None if damping is None else damping.get("gradient"))
 
     def below_damping_degree(self, param, geometry: ParamGeometry) -> int | None:
         return self._for(param, geometry).below_damping_degree()
@@ -3314,26 +3433,31 @@ class Chain(Optimizer):
         columns only (`ParamGeometry.read_fan_in`). ``grad``: the gradient scale (default: the training scale)."""
         return alpha + (r.grad if grad is None else grad), r.geometry.read_fan_in, r.param.fan_out
 
-    def lr(self, r, alpha):
-        """lr = stored update - entry(gradient), the gradient the step is sized by (`step_gradient`), so that no step is
-        larger than the update the rules ask for. A weight-relative step's entry is per unit of the stored weight's
-        scale, which is subtracted too (`_weight_scale`; undetermined without one)."""
+    def step_entry(self, r, alpha, gradient, *, first=False):
+        """A weight-relative step's is per unit of the stored weight's scale (`_weight_scale`); a first step's rank
+        setting is the one its declared counts read (`step_one_rank`), undetermined where none are declared."""
+        from .sde import Undetermined
         transform = self._for(r.param, r.geometry)
-        step = transform.entry(*self._stored(r, alpha, self.step_gradient(r)))
+        if first and self.first_step_reads_counts(r.param, r.geometry):
+            if (one := step_one_rank(r.geometry)) is None:
+                return Undetermined("its first step's rank is not read: the graph does not declare its counts")
+            transform = with_settings(transform, moving=True, rank=one.rank)
+        step = transform.entry(*self._stored(r, alpha, gradient))
         if (binds := clip_binds(transform, step)) is not None:
             raise DerivationError(f"{r.param.name}: {binds}")
-        lr = (r.mu - alpha) - step
         if not transform.weight_relative:
-            return lr
-        from .sde import Undetermined
+            return step
         scale = _weight_scale(r, alpha)
-        return scale if isinstance(scale, Undetermined) else lr - scale
+        return scale if isinstance(scale, Undetermined) else step + scale
 
     def eps(self, r, alpha):
         return self._for(r.param, r.geometry).eps(*self._stored(r, alpha, r.eps_gradient))
 
     def has_eps(self, param, geometry):
         return self._for(param, geometry).eps(ONE, param.fan_in, param.fan_out) is not None
+
+    def eps_crossovers(self, param, geometry):
+        return self._for(param, geometry).eps_crossovers(param.name, geometry)
 
     def weight_decay(self, r, lr, radius: str = "update"):
         """A weight-relative step shrinks with its weight, so no radius holds at the step's own scale: it takes the
@@ -3409,8 +3533,9 @@ class Constraint:
         """Whether the parameter can be kept on it: a matrix with a nonzero init."""
         return param.is_matrix and not param.zero_init
 
-    def lr(self, r, inner_lr: Callable[[], Mono]) -> Mono:
-        return inner_lr()
+    def step_entry(self, r, alpha: Mono, inner: Callable[[], Mono]) -> Mono:
+        """The constrained step's entry per unit lr (``inner``: the inner optimizer's, `Optimizer.step_entry`)."""
+        return inner()
 
     def stated_for(self, structure: str, cap) -> tuple:
         """Its assumptions for an inner step of ``structure`` and rank cap ``cap`` (`Optimizer.rank_for`)."""
@@ -3473,11 +3598,12 @@ class Manifold(Constraint):
         # a tangent step runs the exact LMO of the transform's unit ball on filtered(), not the transform
         return self.step != ManifoldStep.TANGENT or transform.rules_read_lmo
 
-    def lr(self, r, inner_lr: Callable[[], Mono]) -> Mono:
-        """The lr on the sphere (``inner_lr``: the transform's own, for raw and tangent steps)."""
+    def step_entry(self, r, alpha, inner):
+        """A normalised step's is the stored radius (lr = mu - sigma, a relative step); raw and tangent steps keep the
+        transform's (``inner``)."""
         if r.sigma is None:
             raise DerivationError(f"{r.param.name}: a zero-initialised matrix has no sphere to stay on")
-        return r.mu - r.sigma if self.step == "normalized" else inner_lr()
+        return r.sigma - alpha if self.step == "normalized" else inner()
 
     def stated_for(self, structure, cap):
         """A normalised step's lr is its update's entry scale, so a flat update's operator carries its actual rank:
@@ -3579,7 +3705,8 @@ class Assignment(Optimizer):
                     if transform.unit_ball() is None:
                         raise DerivationError(f"{param.name}: {no_unit_ball(transform)}")
                 return optimizer, manifold
-        raise ValueError(f"assignment {self.name!r} has no rule for {param.name} ({geometry})")
+        raise DerivationError(f"assignment {self.name!r} has no rule for {param.name} ({geometry}): add a rule "
+                              "that applies to it")
 
     def with_settings(self, moving: bool = False, **settings) -> Assignment:
         out = copy.copy(self)
@@ -3599,7 +3726,8 @@ class Assignment(Optimizer):
                 out.rules = list(self.rules)
                 out.rules[i] = (applies, optimizer.with_settings_for(param, geometry, moving, **settings), manifold)
                 return out
-        raise ValueError(f"assignment {self.name!r} has no rule for {param.name} ({geometry})")
+        raise DerivationError(f"assignment {self.name!r} has no rule for {param.name} ({geometry}): add a rule "
+                              "that applies to it")
 
     def transform_for(self, param, geometry):
         return self._update(param, geometry)[0].transform_for(param, geometry)
@@ -3621,6 +3749,9 @@ class Assignment(Optimizer):
     def rank_for(self, param, geometry):
         return self._update(param, geometry)[0].rank_for(param, geometry)
 
+    def first_step_reads_counts(self, param, geometry):
+        return self._update(param, geometry)[0].first_step_reads_counts(param, geometry)
+
     def rank_reading(self, param, geometry):
         """The optimizer's; else, where the manifold's rules rest on `FULL_RANK_GRADIENT`, that premise checked
         (`full_rank_reading`)."""
@@ -3638,13 +3769,19 @@ class Assignment(Optimizer):
             return ()
         return manifold.stated_for(optimizer.structure_for(param, geometry), optimizer.rank_for(param, geometry))
 
-    def lr(self, r, alpha):
+    def step_entry(self, r, alpha, gradient, *, first=False):
         optimizer, manifold = self._update(r.param, r.geometry)
         if manifold is None:
-            return optimizer.lr(r, alpha)
-        if manifold.caps_spectral_norm:
+            return optimizer.step_entry(r, alpha, gradient, first=first)
+        return manifold.step_entry(r, alpha, lambda: optimizer.step_entry(r, alpha, gradient, first=first))
+
+    def lr(self, r, alpha):
+        # its `step_gradient` is the inner optimizer's wherever the inner step reads it: an unconstrained or raw step
+        # keeps the inner noise powers, a normalised step reads none, a tangent step runs a degree-0 LMO (Lion, Muon)
+        optimizer, manifold = self._update(r.param, r.geometry)
+        if manifold is not None and manifold.caps_spectral_norm:
             _check_spectral_cap(r, optimizer.rank_for(r.param, r.geometry))
-        return manifold.lr(r, lambda: optimizer.lr(r, alpha))
+        return super().lr(r, alpha)
 
     def eps(self, r, alpha):
         optimizer, manifold = self._update(r.param, r.geometry)
@@ -3656,6 +3793,9 @@ class Assignment(Optimizer):
         optimizer, manifold = self._update(param, geometry)
         inner = optimizer.has_eps(param, geometry)
         return inner if manifold is None else manifold.eps(lambda: ONE if inner else None) is not None
+
+    def eps_crossovers(self, param, geometry):
+        return self._update(param, geometry)[0].eps_crossovers(param, geometry)
 
     def records_for(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)

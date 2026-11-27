@@ -5,6 +5,8 @@ from tensor_engine import ADAM, SGD, architecture_part
 
 from .tp_kappa_helpers import MLP_BASE, PROBE, REPLICAS, _model, assert_jacobian_rescale, mlp
 
+pytestmark = pytest.mark.torch_threads(1)     # tiny float64 matmuls: more threads only add pool overhead
+
 
 @pytest.mark.parametrize("optimizer", [SGD], ids=["sgd"])
 def test_a_jacobian_only_rescale_scales_kappa_by_its_power(optimizer):

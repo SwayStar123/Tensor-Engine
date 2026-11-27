@@ -43,10 +43,11 @@ from ..capture import join_scaled, leading_indices
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
+from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, extent, normaliser
 from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr,
                         If, Item, Let, MaxOf, Need, Or, PropagationGain, Ref, Require, Str, Sub, Sum, SumGains, Term,
-                        UpdateGains, Under, Var, claim, param_part, present, present_)
+                        UpdateGains, Under, Var, aligned_gain, claim, param_part, present, present_)
 from ..rulelang import semantics
 from . import linear
 from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed,
@@ -164,9 +165,9 @@ def source_read(features: Expr, entries: Expr | None = None) -> Expr:
 KEYS = Sub(PropagationGain(SOURCES, FEATURES, ONE_), Term(SumGains(SOURCES, "independent"), 0, 1))
 # coherent in training (or at a coherent init); independent at init over the sources' keys (the sources' own sum is
 # the solver's reading of the stack: its pushes state `depth_push.UNCORRELATED` where untied)
-GRADIENT = If(Or(INIT_COHERENT, TRAINING), source_read(Term(SumGains(FEATURES, "aligned"), 0, 1)),
+GRADIENT = If(Or(INIT_COHERENT, TRAINING), source_read(aligned_gain(FEATURES, "aligned")),
               Under((ORTHOGONAL_KEYS,), source_read(
-                  Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), Term(SumGains(FEATURES, "independent"), 0, 1), FEATURES),
+                  Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), aligned_gain(FEATURES, "independent"), FEATURES),
                   KEYS), SOURCES))
 
 
@@ -251,6 +252,20 @@ class DepthRead(Primitive):
         """`EARLY_READS` where the loss sees this read's scale (`solve.profiled_reads`)."""
         from ..solve import profiled_reads       # cycle: solve imports the primitives
         return (EARLY_READS,) if op.output.name in profiled_reads(d.graph) else ()
+
+    def layer_spread(self, op, block, graph):
+        """`QUERY_UPDATE`: the rules read the query at the representative block, whose read is the state over its n
+        sources; block 1's reads one, so under a normaliser its query's gradient is up to n below. Only for a read of
+        the block's own growing history (the block pushes onto the stack it reads; a completed stack, an encoder's,
+        reads the full history at every layer) whose every consumer renormalises it."""
+        from . import of
+        stack = op.inputs[0]
+        grows = any(o.kind == "depth_push" and o.inputs[0] is stack for o in block)
+        consumers = [c for c in graph.ops if op.output in c.inputs]
+        normalised = bool(consumers) and all(of(c).renormalises_output(c) for c in consumers)
+        if op.param is None or not op.param.trainable or not grows or not normalised:
+            return None
+        return -semantics.quantity(SOURCES, op), QUERY_UPDATE
 
     def eps_moment(self, op, ins):
         return functools.reduce(Mono.min, ins) * 2, KEY_EPS      # each source's keys divide by sqrt(ms + eps)
@@ -460,7 +475,8 @@ def attnres_graph(layers: int = 2, depth: Mono | None = None, branch_scale: Mono
         u = g.act(g.linear(m, d_ff, f"W_up{i}"), "gelu", name=f"act{i}")
         partial = g.add(partial, branch(g.linear(u, d, f"W_down{i}"), f"scale_mlp{i}"), f"sum_mlp{i}")
     stack = g.depth_push(stack, partial, "push")
-    g.loss(g.linear(g.norm(g.depth_read(stack, "read_out", zero_init=zero_init), "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(g.depth_read(stack, "read_out", zero_init=zero_init), "ln_f"), vocab, "unembed"),
+           CROSS_ENTROPY)
     return g
 
 
@@ -512,10 +528,11 @@ def final_gain_bend(graph, optimizer, gain: str, base: dict, base_depth: dict, b
     and n the gain's size at each width."""
     import numpy as np
     from ..parameterization import parameterize
+    from ..validate import _unrefused
     from ..solve import derive_for
     from ..torch_model import AxisRatios, GraphModel, Shape
     d = derive_for(graph, optimizer, init_independent_of=init_independent_of)
-    rules = parameterize(d, optimizer)
+    rules = _unrefused(parameterize(d, optimizer))
     (logits,) = graph.loss_inputs
     (op,) = (op for op in graph.ops if op.param is not None and op.param.name == gain)
     bend = []
@@ -526,16 +543,18 @@ def final_gain_bend(graph, optimizer, gain: str, base: dict, base_depth: dict, b
     return float(np.polyfit(np.log(ratios), bend, 1)[0])
 
 
-def final_gain_mean(graph, optimizer, kwargs: dict, gain: str = "ln_f"):
+def final_gain_mean(graph, optimizer, kwargs: dict, gain: str = "ln_f") -> tuple:
     """`FINAL_GAIN_MEAN` on ``gain``'s gradient along width, offset by its derived bend (`final_gain_bend`) at a
-    conformance case's settings (``kwargs``, `validate.conformance`'s), the init rendered for ``optimizer``. A case
-    passes one optimizer for all its runs: the bend is the same under each of its optimizers
+    conformance case's settings (``kwargs``, `validate.conformance`'s), the init rendered for ``optimizer``: on its
+    gradient row and on its damped statistic (a vector's: Adam's sqrt(v), the gradient's degree). A case passes one
+    optimizer for all its runs: the bend is the same under each of its optimizers
     (`test_final_gain_bend_is_the_same_under_each_case_optimizer`)."""
     from ..validate import DEFAULT_RATIOS, Deviation
     bend = final_gain_bend(graph, optimizer, gain, kwargs["base"], kwargs.get("base_depth", {}),
                            kwargs["batch"], kwargs["seq"], kwargs.get("ratios", DEFAULT_RATIOS),
                            kwargs.get("init_independent_of", ("depth",)))
-    return Deviation("param", gain, "upper", FINAL_GAIN_MEAN, axis="width", offset=bend, derived=True)
+    return tuple(Deviation(quantity, gain, "upper", FINAL_GAIN_MEAN, axis="width", offset=bend, derived=True)
+                 for quantity in ("param", "damped"))
 
 
 STATE_SHARE = ("at these depths a query's sources are not yet a dominant start beside its writes' sum "
@@ -654,13 +673,14 @@ def state_direction_bends(graph, optimizer, kwargs: dict) -> dict[str, float]:
     from dataclasses import replace
     from ..assumptions import GradientScale
     from ..parameterization import parameterize
+    from ..validate import _unrefused
     from ..solve import derive_for, evaluate_resolved
     from ..torch_model import AxisRatios, GraphModel, Shape
     from ..validate import DEFAULT_RATIOS
     d = derive_for(graph, optimizer, init_independent_of=kwargs.get("init_independent_of", ("depth",)))
     init = evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT),
                              d.evaluated_factors)
-    rules_, ratios = parameterize(d, optimizer), kwargs.get("ratios", DEFAULT_RATIOS)
+    rules_, ratios = _unrefused(parameterize(d, optimizer)), kwargs.get("ratios", DEFAULT_RATIOS)
     models = [GraphModel(graph, d, rules_, Shape(kwargs["base"], AxisRatios({"depth": float(ratio)}),
                                                  kwargs.get("base_depth", {}))) for ratio in ratios]
     bends = {}
@@ -697,5 +717,5 @@ def _deviations(axes: tuple[str, ...], kwargs: dict) -> tuple:
                        for query, bend in state_direction_bends(g, ADAM, kwargs).items() if bend)
     if "width" not in axes:
         return depth if "depth" in axes else ()
-    width = (final_gain_mean(g, ADAM, kwargs), Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width"))
+    width = (*final_gain_mean(g, ADAM, kwargs), Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width"))
     return (depth if "depth" in axes else ()) + width

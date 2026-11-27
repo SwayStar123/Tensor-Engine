@@ -19,7 +19,8 @@ import torch.nn.functional as F
 from scipy import stats
 from torch import nn
 
-from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive, derive_for, parameterize
+from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive, derive_for, parameterize, validate
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.activations import (ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR, Float32Contraction,
                                        bounded_decay)
@@ -44,6 +45,7 @@ from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, Check, Deviation, e
 from tests.known_misses import listed
 from tests.patching import register_activation
 from tests.slope_null import expected_miss
+from tests.rank_counts import first_step_crossed
 
 from .slope_checks import ratio_check, slope_check
 
@@ -224,7 +226,7 @@ def _kda_graph(head_dim_grows=True, memory=None, l2=True, erase=True, free_key_s
             else:
                 gate = g.act(gate, transform, f"decay_{transform}")
     o = g.delta_rule(q, k, v, gate, beta, "o", memory=memory, erase=erase)
-    g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"))
+    g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -510,10 +512,21 @@ HEADS_KWARGS = dict(ratios=(1, 4, 16), base={"in": 16, "d": 64, "heads": 4, "dk"
 @pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
 def test_heads_regime_conforms(opt):
     """Kimi K3's regime (heads grow with width, head dim fixed): every forward / gradient / parameter-gradient /
-    per-step-change slope within the allowance of the engine (measured with no exceptions)."""
+    per-step-change slope within the allowance of the engine; under Muon a fan-out of 4 meets the first step's 16 rows
+    inside the ratios (the first step's rank crossover, `validate.first_step_crossings`), which leaves that class's
+    displacement and own change undetermined."""
     checks = conformance(_kda_graph(head_dim_grows=False), opt, "width", **HEADS_KWARGS)
-    assert measured(checks) == expected_quantities(_kda_graph(head_dim_grows=False))
-    assert off(checks, HEADS_SIZES) == []
+    assert measured(checks) == expected_quantities(_kda_graph(head_dim_grows=False), first_step=True)
+    graph = validate.at_measurement(_kda_graph(head_dim_grows=False), HEADS_KWARGS["base"], {},
+                                    batch=HEADS_KWARGS["batch"], seq=HEADS_KWARGS["seq"])
+    d = derive_for(graph, opt, init_independent_of=("depth",))
+    crossed = first_step_crossed(d, opt, "width", HEADS_KWARGS["ratios"])
+    assert bool(crossed) is (opt is MUON)
+    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed
+    assert all("rank reading" in c.undetermined for c in checks if c.undetermined is not None)
+    assert all("its first step's crossover: " in c.undetermined for c in checks
+               if c.quantity == "update" and c.undetermined is not None)
+    assert off([c for c in checks if c.undetermined is None], HEADS_SIZES) == []
 
 
 def test_the_heads_gate_fires_on_a_mutated_init():
@@ -554,7 +567,7 @@ def _sequence_graph(memory, erase, decay=True, own_inputs=False, seq=Mono.of(seq
                   slots=("q", "k", "v", "beta"))
     else:
         o = g.delta_rule(q, k, v, a, beta, "o", memory=memory, erase=erase)
-    g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"))
+    g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -951,7 +964,8 @@ def _use_graph(dims, lead=None, seq=Mono.of(seq=1)):
 
 
 def _use_mlp(g, x, over=None):
-    g.loss(g.linear(g.act(g.linear(x, g.dim("h"), "W_in", over=over), "relu", "a"), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.act(g.linear(x, g.dim("h"), "W_in", over=over), "relu", "a"), g.dim("out"), "W_out"),
+           CROSS_ENTROPY)
     return g
 
 
@@ -970,7 +984,7 @@ def _use_pool():
     g, x = _use_graph((("d", {"width": 1}),))
     h = g.linear(x, x.dims, "W_in")
     blocked = g.pool(h, g.linear(h, h.dims, "W_logits", zero_init=True), g.dim("block", seq=Fraction(1, 2)), "blocked")
-    g.loss(g.linear(blocked, g.dim("out"), "W_out"))
+    g.loss(g.linear(blocked, g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -1015,12 +1029,12 @@ class _SlicedRead(nn.Module):
 def _traced_conv(length):
     axes = {"width": (8, 16), "batch": (2, 4)} | ({"length": length} if length else {})
     return trace(_ConvRead, lambda m: (torch.randn(m.batch, m.c1.in_channels, m.length),), None, {"x": "BCT"},
-                 axes=axes).graph
+                 axes=axes, objective=CROSS_ENTROPY).graph
 
 
 def _traced_slice(select):
     return trace(lambda width, batch: _SlicedRead(width, batch, select), lambda m: (torch.randn(m.batch, 6, m.a.in_features),),
-                 None, {"x": "BTF"}, axes={"width": (8, 16), "batch": (2, 4)}).graph
+                 None, {"x": "BTF"}, axes={"width": (8, 16), "batch": (2, 4)}, objective=CROSS_ENTROPY).graph
 
 
 class _PooledRead(nn.Module):
@@ -1195,7 +1209,7 @@ def test_use_sum_noncancellation_preserves_batch_dependent_position_arithmetic(c
     x = g.input("x", d, encoding="dense")
     x.layout = ("batch", count, d)
     y = g.linear(x, g.dim("out"), "W")
-    g.loss(y)
+    g.loss(y, CROSS_ENTROPY)
     assert layout_lead(x) == ("mul", count)
     assert Mono.of(batch=1) in count_scale(g, layout_lead(x))
     for batch in ((16, 64, 256) if count == "batch" else (15, 63, 255)):
@@ -1273,7 +1287,7 @@ def test_use_sum_noncancellation_clamps_each_extent_before_multiplying(leaf_kind
     count = ("mul", *leaves)
     x.layout = ("batch", count, d) if leaf_kind == "dimension" else ("batch", *leaves, d)
     y = g.linear(x, g.dim("out", base_size=1), "W")
-    g.loss(y)
+    g.loss(y, CROSS_ENTROPY)
     for leaf, dim in zip(leaves, (shrinking, growing)):
         expected = {ONE, dim.size}
         assert set(raw_scale(g, leaf)) == expected
@@ -1344,7 +1358,7 @@ def test_nested_slice_count_analysis_visits_nodes_linearly(monkeypatch, start, r
     x = g.input("x", d, encoding="dense")
     x.layout = ("batch", count, d)
     y = g.linear(x, g.dim("out"), "W")
-    g.loss(y)
+    g.loss(y, CROSS_ENTROPY)
     for T in (64, 128):
         def leaf(expr):
             assert expr is length
@@ -1529,7 +1543,7 @@ def _bias_after(reduce, seq, positions):
         h = g.pool(g.linear(x, d, "W"), g.linear(x, d, "W_z"), g.dim("block", compression=1), "pooled", bias=False)
     else:
         h = g.position_reduce(x, "mean", keepdim=True)
-    g.loss(g.linear(g.bias(h, "b"), g.dim("out"), "head"))
+    g.loss(g.linear(g.bias(h, "b"), g.dim("out"), "head"), CROSS_ENTROPY)
     return g, next(op for op in g.ops if op.kind == "bias")
 
 
@@ -1582,7 +1596,7 @@ def test_a_stated_use_keeps_its_prefix_dims():
     h = g.pool(g.linear(x, d, "W"), g.linear(x, d, "W_z"), g.dim("block", width=Fraction(1, 2)), "pooled",
                bias=False)
     head = g.linear(g.linear(h, (heads, d), "W_heads"), g.dim("out"), "head", over=(d,))
-    g.loss(g.linear(head, g.dim("o"), "readout"))
+    g.loss(g.linear(head, g.dim("o"), "readout"), CROSS_ENTROPY)
     op = head.producer
     assert op.attrs.get("positions_stated") and use_positions(op, g) == Mono.of(width=Fraction(3, 2))
     assert USE_EFFECTIVE_POSITIONS in derive_for(g, ADAM).param_stated["head"]
@@ -1705,7 +1719,7 @@ def _self_query_graph(same: bool) -> Graph:
     k = g.norm(g.linear(h, (heads, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2")
     q = k if same else g.norm(g.linear(h, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
     o = g.delta_rule(q, k, v, None, beta, "o")
-    g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"))
+    g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -1747,7 +1761,8 @@ def test_keys_and_values_meeting_only_through_a_growing_input_is_an_issue(same):
     k = grown.norm(grown.linear(x, (heads, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2")
     q = k if same else grown.norm(grown.linear(x, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
     o = grown.delta_rule(q, k, grown.linear(x, (heads, dv), "W_v"), None, None, "o", erase=False)
-    grown.loss(grown.linear(grown.reshape(o, (grown.dim("hv", width=1),), "merge"), grown.dim("out"), "W_out"))
+    grown.loss(grown.linear(grown.reshape(o, (grown.dim("hv", width=1),), "merge"), grown.dim("out"), "W_out"),
+        CROSS_ENTROPY)
     fixed, growing = derive_for(graph, ADAM), derive_for(grown, ADAM)
     assert coherent_average_names(fixed.assumptions) == coherent_average_names(growing.assumptions) == ("o",)
     assert fixed.issues == []
@@ -1860,7 +1875,7 @@ def _across_graph(path: str) -> Graph:
     else:
         v = g.linear(g.act(g.linear(h, d, "W_up"), "gelu", "mlp"), (heads, dv), "W_v")
     o = g.delta_rule(q, k, v, None, None, "o", erase=False)
-    g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -1893,7 +1908,7 @@ def _ids_graph(own_values: bool) -> Graph:
     q, k = (g.norm(g.linear(h, (heads, dk), f"W_{c}"), c, gain=False, over=(dk,), kind="l2") for c in "qk")
     o = g.delta_rule(q, k, g.linear(embedded("x_v") if own_values else h, (heads, dv), "W_v"), None, None, "o",
                      erase=False)
-    g.loss(g.linear(g.reshape(o, (g.dim("hv"),), "merge"), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.reshape(o, (g.dim("hv"),), "merge"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 

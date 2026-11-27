@@ -24,10 +24,11 @@ from ..overlap import Carry, Role
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
-from .base import (ANY, FEATURES, MAPS, PARAM, POSITION, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains,
-                   PositionMap, GatedStatistic, Primitive, per_entry_support, Sums, UnsupportedFirstStepError,
-                   backward_sum, constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain,
-                   rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes, use_positions)
+from .base import (ANY, FEATURES, MAPS, NORMALISED, PARAM, POSITION, POSITION_WISE, SCALE, Accumulation, Dependence,
+                   OwnGains, PositionMap, GatedStatistic, Primitive, per_entry_support, Sums, Tail,
+                   UnsupportedFirstStepError, backward_sum, constant_start, couples_slots, gradient_formed,
+                   mapped_parameter, passes, refuse_unknown_gain, rescaled, unknown_value, weight_gradient, param_axes,
+                   same_axes, suffix_axes, use_positions)
 
 NORM_PROFILE_FLOOR = Stated(
     "normalisation's profile floor",
@@ -74,9 +75,6 @@ def _per_statistic(op, t, reduce):
                      lambda grouped, axes: reduce(grouped, axes).expand(grouped.shape))
 
 
-def couples_slots(op) -> bool:
-    """Whether the statistic sums over batch or position entries (BatchNorm, GroupNorm), so slots read each other."""
-    return any(isinstance(extent, Count) for extent in op.attrs["over"].extents)
 
 
 def _fixed_entries(op, graph=None, undeclared: int | None = None) -> int | None:
@@ -396,6 +394,16 @@ class Norm(Primitive):
         if op.param is None:                # a fixed map of its input
             return d[0]
         return (dp and not z1[0]) or (not pz0 and d[0])
+
+    def entry_tail(self, op, tails):
+        # a per-position statistic over feature dims with a constant gain g bounds each group's mean square by g^2
+        # whatever the input (ms / (ms + eps) <= 1; a LayerNorm's centred one too; an l2 norm's square sum by 1),
+        # almost surely at init: `NORMALISED` over them. A statistic over positions or batch bounds only their mean
+        over = op.attrs["over"].extents
+        constant = op.param is None or not op.param.zero_init and unknown_value(op) is None
+        if couples_slots(op) or not constant or not all(isinstance(extent, Dim) for extent in over):
+            return None
+        return Tail(NORMALISED, over=frozenset(over))
 
     def eps_dominated(self, op, z):
         return z[0] and self.floored(op)            # 0 / sqrt(eps); without a floor 0 / 0, set by no eps

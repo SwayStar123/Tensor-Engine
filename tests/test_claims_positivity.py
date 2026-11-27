@@ -26,6 +26,7 @@ from unittest import mock
 import pytest
 import torch
 
+from tensor_engine.objectives import CROSS_ENTROPY
 from tests import bands
 from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, primitives, roles, rules,
                            torch_ops)
@@ -390,6 +391,16 @@ def _grouped_lookup() -> Graph:
 
 
 GRAPHS.append(_grouped_lookup)
+def _three_part_concat() -> Graph:
+    """A concat of three parts of different sizes: its inputs' roles are those of two (`RuleSet.exchangeable`)."""
+    g = Graph()
+    x = g.input("x", g.dim("in"))
+    parts = [g.linear(x, g.dim(f"part{k}", width=min(k, 1)), f"W{k}") for k in range(3)]
+    g.loss(g.linear(g.concat(parts, (g.dim("joined", width=1),), "cat"), g.dim("out"), "W_out"))
+    return g
+
+
+GRAPHS.append(_three_part_concat)
 
 
 def _coherent_sums() -> Graph:
@@ -401,7 +412,7 @@ def _coherent_sums() -> Graph:
     h = g.act(g.linear(x, n, "W"), "relu", name="h")
     g.loss(g.feature_reduce(g.gain(h, "a", ()), (n,), (), "s", "sum", (2,), False))
     q, k = (g.expand(g.linear(x, n, f"W_{m}"), (n, n), m, new=(1,)) for m in "qk")
-    g.loss(g.contract(q, k, over=(n,), name="scores"))
+    g.loss(g.contract(q, k, over=(n,), name="scores"), CROSS_ENTROPY)
     return g
 
 
@@ -517,7 +528,7 @@ def _with_divisor(make, builder: str, overrides: dict) -> Graph:
                                 if isinstance(v, _Derived) else v for name, v in overrides.items()})
         out = original(*bound.args, **bound.kwargs)
         g = next(iter(bound.arguments.values()))
-        g.loss(g.linear(g.norm(out, "divisor"), g.dim("divisor_out"), "W_divisor"))
+        g.loss(g.linear(g.norm(out, "divisor"), g.dim("divisor_out"), "W_divisor"), CROSS_ENTROPY)
         return out
 
     with _patched(builder, call):
@@ -525,7 +536,7 @@ def _with_divisor(make, builder: str, overrides: dict) -> Graph:
     read = {id(t) for op in graph.ops for t in op.inputs} | {id(t) for t in graph.loss_inputs}
     for t in replaced[0]:
         if id(t) not in read:
-            graph.loss(t)
+            graph.loss(t, CROSS_ENTROPY)
     return graph
 
 
@@ -795,9 +806,10 @@ def test_attains_has_no_stale_entries(returned, copy_returned):
 
 
 def test_concat_slice_terms_are_attributed_to_their_own_input(returned):
-    """Input i's gradient is g or g + x_i - x_j: the recorded maxes of two inputs never lend each other their terms
-    (`Mono.max` results are cached, shared objects: attribution must not go by their identity)."""
-    own = {"in0: g", "in0: g+x0-x1", "in1: g", "in1: g-x0+x1"}      # roles list the symbols in name order
+    """Input i's gradient is g or g + x_i - x_j, its role numbering i as 0 (concat's inputs are exchangeable): the
+    recorded maxes of two inputs never lend each other their terms (`Mono.max` results are cached, shared objects:
+    attribution must not go by their identity)."""
+    own = {"in0: g", "in0: g+x0-x1"}      # roles list the symbols in name order
     bad = sorted(k for k in returned if k[:2] == ("concat", "backward") and k[4] not in own)
     assert not bad, bad
 

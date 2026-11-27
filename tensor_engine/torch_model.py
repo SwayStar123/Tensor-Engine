@@ -446,13 +446,10 @@ class GraphModel(torch.nn.Module):
     def use_multiplier(self, op: Op) -> float:
         """The forward multiplier of one use of a parameter: its rule's, times the use's base gain under unit
         scaling (`Primitive.base_gain`)."""
-        rule = self.rules.get(op.param.name)
-        if rule is None:
-            if op.param.trainable:
-                raise DerivationError(f"missing rule for trainable parameter {op.param.name!r}")
+        if op.param.name not in self.rules and not op.param.trainable:
             multiplier = 1.0
         else:
-            multiplier = rule.multiplier.value(self.shape.ratios)
+            multiplier = rule_for(self.rules, op.param.name, op.param.trainable).multiplier.value(self.shape.ratios)
         return multiplier * self.base_multiplier.get(op, 1.0)
 
     def multiplier(self, name: str) -> float:
@@ -606,10 +603,12 @@ def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = Non
                  base_steps: float | None = None) -> list[dict]:
     """`torch_bridge.param_groups` for a `GraphModel`: one group per parameter copy (named
     ``{engine name}__{layer}``) with its scaled lr, betas (and eps, and weight decay if ``base_weight_decay``); with an
-    engine ``optimizer`` descriptor, also how it is updated, for `torch_optim.EngineOptimizer`."""
+    engine ``optimizer`` descriptor, also how it is updated, for `torch_optim.EngineOptimizer`. Every coefficient is
+    normalised at the model's base build, as the rest of the engine model (`Scale.value`)."""
     return bridge_param_groups(model.params, model.rules, model.shape.ratios, base_lr, base_eps, optimizer=optimizer,
                                graph=model.graph, engine_name=lambda key: key.rsplit("__", 1)[0],
-                               base_weight_decay=base_weight_decay, base_betas=base_betas, base_steps=base_steps)
+                               base_weight_decay=base_weight_decay, base_betas=base_betas, base_steps=base_steps,
+                               moving=lambda value, ratios, what: value)
 
 
 def loss_fn(logits: list[torch.Tensor], targets: torch.Tensor) -> torch.Tensor:

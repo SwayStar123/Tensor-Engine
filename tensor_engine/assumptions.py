@@ -170,7 +170,8 @@ class Rung(Choice):
 # `validate` function name -> the assumptions it checks (its ``checks``), held here so a rung reads without torch
 CHECKS = {"norm_eps_dominance": ("norm eps dominance",), "dense_gradient_support": ("dense gradient support",),
           "bounded_radial_share": ("bounded radial share",), "uniform_ids": ("uniform ids",),
-          "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",)}
+          "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",),
+          "first_step_alignment": ("first-step alignment",)}
 
 _SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one
 
@@ -398,9 +399,12 @@ def attained_change_uncancelled(uses) -> Stated:
     (`solve.unattained_below`); ``uses``: a description of each."""
     return Stated("attained change not cancelled",
                   f"{'; '.join(sorted(uses))}: each reads the attained part of a change as a lower bound of the whole, "
-                  "whose unattained part (a claim, update or input part) is not shown strictly below it on every axis "
-                  "(`Derivation.unattained_delta`), assuming that part does not cancel it; where it does, the change "
-                  "can fall below its attained part.")
+                  "whose unattained part (a claim, update or input part, or the blocks' writes beside a stream "
+                  "start's change) is not shown strictly below it on every axis (`Derivation.unattained_delta`), "
+                  "assuming that part does not cancel it; where it does, the change can fall below its attained part.")
+
+
+ONE_SIDED = "one-sided gradient coefficients"
 
 
 def consumer_sum_noncancellation(sums) -> Stated:
@@ -427,7 +431,7 @@ def one_sided_gradient_coefficients(readers) -> Stated:
     `solve._attained_by_order`); ``readers`` maps a parameter to those coefficients. The solve's desiderata read the
     structural attainment (`solve.unattained_gradients`), the reported bounds this one."""
     listed = "; ".join(f"{name}: {', '.join(coefficients)}" for name, coefficients in sorted(readers.items()))
-    return Stated("one-sided gradient coefficients",
+    return Stated(ONE_SIDED,
                   f"For these parameters' gradients {UNREACHED_GRADIENT}, so they "
                   f"are upper bounds and the coefficients read from them are one-sided ({listed}): where the gradient "
                   "is below its bound, a gradient-scaled step and the decay derived from its lr or from the gradient "
@@ -567,15 +571,22 @@ def traced_power_law(axis: str, values: tuple) -> Stated:
                   f"{axis} = {', '.join(map(str, values))} (integers and scalars exact over the pair; at the "
                   "third build integers within one rounding, scalars exact or an exact power of such a traced "
                   "integer extent, else refused even if rounded; loaded tables within their sampling noise): a clamp "
-                  "outside these builds is not seen.")
+                  "outside these builds is not seen by the derivation. Setup on a target refuses one in its parameter "
+                  "shapes, FX operations or a value the trace reads in every build, at the target's example input "
+                  "(`Traced.check_forward`); not one in a branch taken only for other input shapes.")
 
 
-def structural_depth(axis: str) -> Stated:
-    """What the frontend reads along a depth axis (`frontend.repeated_blocks`, ``stacks``)."""
+def structural_depth(axis: str, witness: float | None = None) -> Stated:
+    """What the frontend reads along a depth axis (`frontend.repeated_blocks`, ``stacks``); ``witness``: the deeper
+    build the graph's repeated block was executed against (None: none, a declared stack or an unchecked trace)."""
+    checked = (f"The block repeated executes the {axis}={witness:g} build; deeper ones are assumed to repeat it alike."
+               if witness is not None else "No deeper build was executed against the block repeated.")
     return Stated(f"structural depth {axis}",
                   f"{axis} is read from the stack structure (one block per stack, repeated with identical operations), "
-                  "not as a power law over builds: a dependence on it that does not change the traced block (e.g. "
-                  f"min({axis}, 8) inside it) is not seen.")
+                  "not as a power law over builds: a dependence on it is not seen by the derivation. Setup on a "
+                  "target refuses one that changes a block's FX operations, or a value the trace reads in every "
+                  "build, from the traced block's (`Traced.check_forward`). "
+                  f"{checked}")
 
 
 def declared_positions(positions: Mono) -> Stated:
@@ -926,9 +937,9 @@ ONSET_EPS_SCHEDULE = Stated(
     "(`sde`); the first gradients it sits at may be dominated by their mean, whose batch law differs: not derived")
 
 UNIT_LOSS_GRADIENT = Stated(
-    "unit loss gradient per coordinate",
-    "the loss's input gradient is Theta(1) per coordinate (`Graph.loss`); cross-entropy over a scaled class dim is "
-    "RMS classes^-1/2 (l1 at most 2)")
+    "unit loss gradient per entry",
+    "the loss's derivative per entry of its growing input, before the reduction `Graph.loss` declares, is Theta(1); "
+    "cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2)")
 
 AUXILIARY_SELECTOR_OBJECTIVE = Stated(
     "auxiliary selector objective",
@@ -1293,8 +1304,10 @@ def subgaussian_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         "sub-Gaussian at init, not bounded (`primitives.base.entry_tail`, derived in Python, not formalised in Lean): "
         "its psi2 norm is O(1) at every size, so E e^(lambda x) <= e^(lambda^2 v / 2) at each fixed |lambda| >= 2 with "
         "one v = O(1) at every size N >= 1, as the Lean links require. The induction over the producers: a random "
-        "linear map or gain of a bounded input (a linear map's input independent of its weights, so not a tied one, "
-        "and Gaussian given it with variance at most M^2 times the output's squared scale), sums of such "
+        "linear map or gain of a bounded input, or a linear map of a normalised one (a per-position RMS / layer / l2 "
+        "norm with a constant gain, over dims the map sums: its mean square is at most the gain's square), its input "
+        "independent of its weights, so not a tied one, and Gaussian given it with variance at most M^2 times the "
+        "output's squared scale; sums of such "
         "terms with bounded or sub-Gaussian ones, products with a bounded factor, sums over a "
         "growing count of entries independent along it (Hoeffding) and activations |phi(x)| <= a + b |x|. A join (sum, "
         "product) keeps independence along a dim only for operands with disjoint random sources (random parameters, "
@@ -1994,6 +2007,26 @@ BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE = Stated(
     "orthogonalities the limit is not shown to supply) bounds the share by 1 - prod_w (1 + fan_out_w / fan_in_w)^-1; "
     "a consumer's backward built from its own forward output (a loss on W y) can make it Theta(1), not ~1/n "
     "(measured: tests/test_transpose_bounds.py, width 512)")
+FIRST_STEP_ROW_SPACE = Stated(
+    "first step row space",
+    "a first step running another rank than its rules read acts on the measured inputs with the update's gain at that "
+    "rank (`rules.update_gains`): exact where those inputs lie in the first update's row space, its rank set by the "
+    "rows per step (r = B T uses <= the fans), as the first step's own inputs do; not derived where a fan sets it.")
+FIRST_STEP_ALIGNMENT = Stated(
+    "first-step alignment",
+    "an aligned or sign-coherent first update of a matrix whose fan-in grows (`Structure.ALIGNED`, `Structure.SIGN`) is "
+    "a sum over the r rows x_p of the step (B T per use), and acts on its own inputs with the gain its rules read "
+    "(`rules.update_gains`, a sum over fan-in: LLN) to within sqrt(1 + nu), nu = sum_{p != q} (<x_p, x_q> - m)^2 / "
+    "sum_q |x_q|^4 the other rows' overlaps over the own terms (m their mean: a mean the rows share acts coherently; "
+    "nu ~ r / fan_in for independent rows). Premise: that factor's exponent along the axis stays within the conformance "
+    "allowance; it fails where B T reaches a growing fan (the overlaps lead and fall, a CLT sum). The rows' weights "
+    "(output gradients) are read as incoherent; one base build reads nu, not its exponent (`nu >= 1`: partial).",
+    check="first_step_alignment")
+SMALL_POLAR_RETRACTION = Stated(
+    "small polar retraction",
+    "a first step retracted onto a Stiefel manifold (s x polar) moves the weight no farther than the step itself to "
+    "within the conformance allowance: the polar map's excess over the step is second order in the step over s, and is "
+    "not derived (a sphere's radial one is, `validate._update_checks`).")
 BOUNDED_RADIAL_SHARE = Stated(
     "bounded radial share",
     "at init, on the statistics sampled at the base build, the output gradient times the gain is not radial: its part "
@@ -2085,6 +2118,7 @@ class DataLaw:
     tokens: tuple[float, ...] | None = None
     targets: tuple[float, ...] | None = None
     targets_filled: bool = False
+    gaussian_target_rms: float | None = None    # a squared error's real targets: Gaussian (`mse_targets`)
     declares: ClassVar = {"data law": ("tokens", "targets")}    # `supplied`: both laws given decide it
 
     def __post_init__(self):
@@ -2111,6 +2145,14 @@ class DataLaw:
         return cls(None if tokens is None else law(tokens),
                    law(targets if targets is not None else tokens) if (targets is not None or tokens is not None) else None,
                    targets_filled=targets is None and tokens is not None)
+
+    def mse_targets(self) -> Stated:
+        """What a squared error's first step reads of its targets; undeclared raises."""
+        if self.gaussian_target_rms is None:
+            raise ValueError("a squared error reads its targets' law: declare DataLaw(gaussian_target_rms=...)")
+        return Stated("squared-error targets", "real targets Gaussian (kurtosis 3, mean absolute value sqrt(2 / pi) "
+                      f"times the RMS), zero-mean, RMS {self.gaussian_target_rms:g}, independent of the inputs and "
+                      "across entries; other target laws (e.g. +-1) are not declarable")
 
     def statements(self) -> tuple[Stated, ...]:
         """What the constants assume about the data, for the report."""
@@ -2184,6 +2226,8 @@ class Assumptions:
     activation_alignment: how the *change* of one activation contracts with another (e.g. dq . k in
         attention), a `Coherence`: ALIGNED (training correlates them, LLN, which is why muP uses 1/d
         attention) or INDEPENDENT (CLT).
+    activation_alignments: per op output, its own `activation_alignment` (`rules.activation_alignment`; e.g. the
+        contractions a first step has not aligned yet, `bounds._unbuilt_alignment`).
     gradient_scale: which gradient scales to report (`GradientScale`). INIT: sums of independent terms
         cancel (CLT), as at init. TRAINING: training correlates the terms of sums such as sum_j g_j v_j or a
         shared parameter's gradient across heads, so they add coherently (LLN), and the update dW
@@ -2210,8 +2254,8 @@ class Assumptions:
         SAME weights at every layer (`Graph.tie_depth`: one matrix used at all L layers, a looped / universal
         transformer; their layers' Jacobians coincide and their inputs are near-identical), and those whose write is
         built from nothing that differs across blocks at init (`roles.identical_writes`). Their L branch outputs and
-        propagated changes add coherently (L), not as a random sum (sqrt L); a tied weight's gradient contributions do
-        only where every update of its block is listed (`solve._tied_gradient_gains`). None (default):
+        propagated changes add coherently (L), not as a random sum (sqrt L); so do a tied weight's gradient contributions
+        where every update of its block is listed, elsewhere as `provenance.depth_copy_sums` derives them. None (default):
         derived from the graph's structure by `derive` (`roles.depth_tied_residuals`); a tuple overrides it.
     copy_common: output names of the sums over copies in a backward pass (`Primitive.copy_axes`: ``expand``'s gradient
         summed over the repeated copies) whose copies' gradients have a COMMON part at training scale, built by the
@@ -2282,6 +2326,8 @@ class Assumptions:
         default=(), metadata={"names": "param", "fallback": "update_alignment"})
     propagation: Propagation | None = field(default=None, metadata={"nested": Propagation})
     activation_alignment: Coherence = field(default=Coherence.ALIGNED, metadata=UNNAMED)
+    activation_alignments: tuple[tuple[str, Coherence], ...] = field(
+        default=(), metadata={"names": "tensor", "fallback": "activation_alignment"})
     gradient_scale: GradientScale = field(default=GradientScale.TRAINING, metadata=UNNAMED)
     value_independence: Beta = field(default=Beta("1"), metadata=UNNAMED)
     depth_coherence: Coherence | Beta = field(default=Coherence.ALIGNED, metadata=UNNAMED)
@@ -2311,6 +2357,8 @@ class Assumptions:
         if self.propagation is not None and not isinstance(self.propagation, Propagation):
             raise ValueError(f"propagation must be a Propagation or None, not {self.propagation!r}")
         put("activation_alignment", _parse(self.activation_alignment, Coherence, False, "activation_alignment"))
+        put("activation_alignments", tuple((name, _parse(how, Coherence, False, f"activation_alignment of {name}"))
+                                           for name, how in self.activation_alignments))
         put("gradient_scale", _parse(self.gradient_scale, GradientScale, False, "gradient_scale"))
         put("capture_joint_law", _parse(self.capture_joint_law, JointLaw, False, "capture_joint_law"))
         try:

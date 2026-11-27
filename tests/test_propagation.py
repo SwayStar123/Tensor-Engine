@@ -14,6 +14,7 @@ from fractions import Fraction
 import pytest
 
 from experiments.tp_engine_check import base_lr
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, fixpoint, limit_reference,
                            parameterize, rules, solve)
 from tensor_engine.assumptions import BUILT_SHARE_BOUNDED, Checked, Verdict, nested_share
@@ -367,7 +368,7 @@ def fixed_bottleneck() -> Graph:
     h0 = g.act(g.linear(g.input("x", d_in), n, "V"), "relu", name="h0")
     h = g.act(g.linear(g.linear(h0, code, "A"), n, "B"), "relu", name="h")
     g.freeze("B")
-    g.loss(g.linear(h, d_out, "W"))
+    g.loss(g.linear(h, d_out, "W"), CROSS_ENTROPY)
     return g
 
 
@@ -457,7 +458,7 @@ def _uses() -> Graph:
     """x -> u -> v -> w -> loss: the uses the fake steps name."""
     g = Graph()
     n = g.dim("hidden", width=1)
-    g.loss(g.linear(g.linear(g.linear(g.input("x", n), n, "u"), n, "v"), n, "w"))
+    g.loss(g.linear(g.linear(g.linear(g.input("x", n), n, "u"), n, "v"), n, "w"), CROSS_ENTROPY)
     return g
 
 
@@ -1066,16 +1067,15 @@ def _above_per_axis(d) -> set[str]:
             if s is not None and not s.le(Mono.from_dict({a: s.get(a) for a in s.axes}))}
 
 
-def test_a_share_above_its_per_axis_product_that_no_failed_requirement_rests_on_is_kept_and_noted():
-    """`moe_block` (k fixed) under Adam: W_gate's and W_up's shares are above their per-axis products, and their held
-    inits' rules meet every requirement at the shares themselves (the evaluation reads the envelope on every ray): kept,
-    each with a `Checked.KEPT` note owned by `share_owners`."""
+def test_a_share_above_its_per_axis_product_under_a_floated_init_is_not_an_under_read():
+    """`moe_block` (k fixed) under Adam: W_gate's and W_up's shares are above their per-axis products, but a dim
+    crosses the axes (experts up, their width down along granularity), so their inits are solved on the joint rays, not
+    held at per-axis products: every requirement holds and nothing is noted kept or pinned."""
     from tensor_engine.primitives.route import moe_block
     d = derive_for(moe_block(fixed_top=True), ADAM)
-    assert d.violations == ()
-    assert set(d.under_read) == _above_per_axis(d) == {"W_gate", "W_up"}
-    assert all(n.kind is Checked.KEPT and n.owners == provenance.share_owners(d.graph, use)
-               and n in d.joint_optimality_unchecked for use, n in d.under_read.items())
+    assert d.violations == () and _above_per_axis(d) == {"W_gate", "W_up"}
+    assert not {"W_gate", "W_up"} & set(d.held_inits) and d.under_read == {}
+    assert not [n for n in d.joint_optimality_unchecked if n.reason.startswith("built share of ")]
 
 
 def test_a_built_sweep_past_its_search_budget_is_read_at_the_bound(monkeypatch):

@@ -6,6 +6,7 @@ executed model: P(||x|| <= rho) ~ rho^k, `test_vanishing_order.order`) behind a 
 limit) the gradient through the normaliser is refused; at a positive eps (kept by the limit at order 0) it is read
 under `FIXED_EPS_PARTICLES`. The control (a plain projection, Gaussian over 8 entries) stays stated only."""
 
+from tensor_engine.objectives import CROSS_ENTROPY
 import pytest
 import torch
 
@@ -57,7 +58,7 @@ def _stages(variant: str):
 def build(variant: str, kind: str = "rms", clamp: bool = False, eps: float = 0.0) -> tuple[Graph, str]:
     g, x = _stages(variant)
     o = g.norm(x, "on", gain=False, over=(x.dims[-1],), kind=kind, clamp=clamp, eps=eps)
-    g.loss(g.linear(g.reshape(o, (g.dim("hv_out", width=1),), "merge"), g.dim("out"), "W_out"))
+    g.loss(g.linear(g.reshape(o, (g.dim("hv_out", width=1),), "merge"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g, x.name
 
 

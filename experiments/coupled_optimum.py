@@ -8,6 +8,7 @@ data across widths, init not nested), coupled (registered plus `RunConfig.nested
 from __future__ import annotations
 
 import argparse
+from dataclasses import asdict
 from functools import cache
 from itertools import product
 import json
@@ -96,11 +97,22 @@ def config(design, width, lr, seed, k, j, data):
     c.update(
         width=width, name=f"{design}-d{width}-lr{lr:g}-s{seed}", vocab=VOCAB, seq=SEQ, head_dim=HEAD_DIM,
         trace_axes={"width": [min(WIDTHS), 2 * min(WIDTHS)], "depth": [1, 2]}, batch_seqs=BATCH, micro_seqs=BATCH,
-        reference={"batch_seqs": BATCH, "tokens": tokens}, mup_base_width=min(WIDTHS), eval_every=0,
+        mup_base_width=min(WIDTHS), eval_every=0,
         eval_tokens=SPLITS["val"], final_eval_tokens=SPLITS["val"], data_dir=str(data), compile=False,
-        act_ckpt=False, parallel="ddp", ckpt_minutes=0, nodes=1, nested_init=design == "coupled",
+        act_ckpt=False, parallel="ddp", ckpt_minutes=0, nodes=1, ranks_per_node=1, nested_init=design == "coupled",
+        experiment="coupled",
     )
+    c["reference"] = {**sweep.trace_base(c), "batch_seqs": BATCH, "tokens": tokens}    # GRID's lrs state no build
     return c
+
+
+def authorize(config, root):
+    """Why ``config`` may not train, or None: it must be a run `measure` listed, exactly (`ROOT/configs`)."""
+    listed = ROOT / "configs" / f"{config['name']}.json"
+    if not listed.exists() or (json.loads(json.dumps(asdict(RunConfig(**json.loads(listed.read_text())))))
+                               != json.loads(json.dumps(config))):
+        return f"{config['name']} is no run the coupled study listed"
+    return None
 
 
 def run_one(job):
@@ -289,9 +301,16 @@ def _release_decision(law, looks, arm, loss):
     def row(k, lr, seed):
         value = loss(k, lr, seed)
         return {"stage": "W", "arch": "llama", "arm": arm, "width": law.widths[k], "log2_lr": lr, "seed": seed,
-                "val_loss": float(value) if math.isfinite(value) else None, "name": f"d{law.widths[k]} lr{lr:g} s{seed}"}
+                "val_loss": float(value) if math.isfinite(value) else None, "name": f"d{law.widths[k]} lr{lr:g} s{seed}",
+                "finished": math.isfinite(value), "diverged": None if math.isfinite(value) else 1}
 
-    with mock.patch.dict(sweep.PROTOCOL, widths=list(law.widths)), mock.patch.object(verdicts, "DRIFT_LOOKS", looks):
+    def on_curve(rows, stage, arch, arm, points, width):    # the law's widths have no release config (base_config's
+        # head_dim 64 does not divide them): every simulated run is on its curve by construction (`sweep.curve_runs`)
+        return [row for row in rows if (row["stage"], row["arch"], row["arm"], row["width"]) == (stage, arch, arm, width)
+                and (row["log2_lr"], row["seed"]) in points]
+
+    with (mock.patch.dict(sweep.PROTOCOL, widths=list(law.widths)), mock.patch.object(verdicts, "DRIFT_LOOKS", looks),
+          mock.patch.object(sweep, "curve_runs", on_curve)):
         runs, blocks = [], []
         for k in range(len(law.widths)):
             first = [row(k, lr, 1) for lr in registered]

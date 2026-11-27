@@ -876,26 +876,15 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('bias', 'param_activation', 'broadcast_backward_sum', 0, '1'):
         'upper_only: the coherent sum over copies rests on training alignment (gradient_scale training)',
     ('bias', 'param_activation', 'broadcast_backward_sum', 1, '1'): 'exact',
-    # ----- concat -----
+    # ----- concat ----- (its inputs are exchangeable: roles number them as input 0 and another, `Symbolic.run`)
     ('concat', 'forward', 'concat_forward', 0, 'x0'): 'lower: concat_forward',
-    ('concat', 'forward', 'concat_forward', 0, 'x1'): 'lower: concat_forward',
     ('concat', 'delta', 'concat_forward', 0, 'dx0'): 'lower: concat_forward',
-    ('concat', 'delta', 'concat_forward', 0, 'dx1'): 'lower: concat_forward',
-    ('concat', 'backward', 'concat_forward', 0, 'in0: g+x0-x1'):
-        'upper_only: training term (a downstream grown weight adds a part proportional to the activation)',
-    ('concat', 'backward', 'concat_forward', 0, 'in1: g-x0+x1'):
-        'upper_only: training term (a downstream grown weight adds a part proportional to the activation)',
     **{('concat', 'backward', 'concat_forward', 0, role):
        'upper_only: training term (a downstream grown weight adds a part proportional to the activation)'
-       for role in ('in0: g', 'in1: g')},
-    ('concat', 'backward', 'reshape_forward', 0, 'in0: g'):
-        'upper_only: equal slice moments or exchangeable gradient coordinates are not structurally established',
-    ('concat', 'backward', 'reshape_forward', 0, 'in0: g+x0-x1'):
-        'upper_only: equal slice moments or exchangeable gradient coordinates are not structurally established',
-    ('concat', 'backward', 'reshape_forward', 0, 'in1: g'):
-        'upper_only: equal slice moments or exchangeable gradient coordinates are not structurally established',
-    ('concat', 'backward', 'reshape_forward', 0, 'in1: g-x0+x1'):
-        'upper_only: equal slice moments or exchangeable gradient coordinates are not structurally established',
+       for role in ('in0: g', 'in0: g+x0-x1')},
+    **{('concat', 'backward', 'reshape_forward', 0, role):
+       'upper_only: equal slice moments or exchangeable gradient coordinates are not structurally established'
+       for role in ('in0: g', 'in0: g+x0-x1')},
     # ----- contract -----
     # The two-sided reading is conditional on per-input bounds for sa^2 and sb^2; the rule-model link still only
     # instantiates the unconditional claim and therefore does not cover the self score.
@@ -1348,6 +1337,14 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('stream', 'forward', 'passthrough', 0, 'x0'): 'exact',
     ('stream', 'delta', 'passthrough', 0, 'dx0'): 'exact',
     ('stream', 'backward', 'passthrough', 0, 'in0: g'): 'exact',
+    # ----- stream_map -----
+    ('stream_map', 'forward', 'passthrough', 0, 'x1'): 'exact',
+    ('stream_map', 'delta', 'passthrough', 0, 'dx0'):
+        "upper_only: the stream's own change beside the map's: ties with it can cancel",
+    ('stream_map', 'delta', 'passthrough', 0, 'dx1'): 'exact',
+    ('stream_map', 'delta', 'equicorrelated_sum', 0, 'dx1+gain'):
+        "upper_only: coherent depth sum of the maps' own changes (the stated depth-coherence policy)",
+    ('stream_map', 'backward', 'passthrough', 0, 'in1: g'): 'exact',
     # ----- zero -----
     ('zero', 'forward', 'passthrough', 0, 'x0'):
         ("upper_only: the output is exactly zero, so the source's exponent is a finite upper bound that is never "

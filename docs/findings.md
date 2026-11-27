@@ -100,9 +100,10 @@ log](findings_log.md#2026-11-04--the-theory-fuzzer-finds-two-coefficient-bugs-an
 One exponent per fused parameter is maximal for every slice only where an exchange reconciles them (fused qkv with
 an output projection); otherwise a slice below its maximum is reported, and Muon / Shampoo over unequal slices are
 bracketed, not derived. A fused parameter's one Adam eps is its smallest slice reading, so a slice the exchange moves
-above it (fused qkv's v, above q / k) is damped less, relative to its gradient, than as its own tensor. The delta
-rule's v is a q↔v gauge point; its erasure is derived Θ(1); its memory is min(sequence, decay horizon, erasure
-horizon ~ dk); an erasing scan whose memory grows is refused (its change rules
+above it (fused qkv's v, above q / k) is damped less, relative to its gradient, than as its own tensor. Fused qkv's
+rules are the separate ones moved along the v / out gauge: exactly under SGD and Lion, under Adam but for that eps,
+under Muon / Shampoo only given `parts.ROW_BLOCK_SPECTRA`. The delta rule's v is a q↔v gauge point; its erasure is
+derived Θ(1); its memory is min(sequence, decay horizon, erasure horizon ~ dk); an erasing scan whose memory grows is refused (its change rules
 fail conformance). One-step changes along a sequence tied to width fall ~0.4 below the engine even at fixed memory, not
 by Adam's ε (open); at fixed sequence it does not reach the GDN / KDA width demo beyond KDA's decay chain, whose
 fixed-rank gate agrees with the limit once ε sits at its run's smallest gradient (`solve.size_eps`). Fixed-rank keys'
@@ -320,6 +321,7 @@ The engine reads a feature reduction's coherence for all summed dims at once: a 
 Normalised top-1 routing (k fixed at 1) gives the router an exactly zero gradient for any expert count: it is now held at its init like a frozen parameter (as is any parameter no gradient reaches, e.g. gpt's key biases); a reference k = 1 is an issue, refused where k is fixed on some axis; the zoo's `topk_moe` had this dead router and now uses unnormalised gates ([log](findings_log.md#2026-11-06--normalised-top-1-routing-gives-the-router-no-gradient-the-zoos-top-k-moe-had-a-dead-router)).
 Onset reads step k at theta_(k-1)'s forward (a zero-init parameter zero at step 1 as its limit), not the grown one ([log](findings_log.md#2026-11-06--onset-read-every-step-at-the-grown-forward-a-zero-init-parameter-is-zero-at-step-1)).
 Onset over-predicts layer 0's step-1 attention-score change (r^0 vs TP n^-1/2) but not layer 1's; no derived condition isolates it, so the aligned upper reading stays ([log](findings_log.md#2026-11-06--onsets-step-1-attention-score-change-a-layer-0-deficit-no-derived-condition-isolates)).
+Validation reads a first-step change downstream of an activation sum whose gradient is below its steady order as an upper bound floored at the independent reading, and each own change at its step-1 update ([log](findings_log.md#2026-11-25--the-fuzzers-attention-score-misses-were-the-first-step-compared-with-trained-readings)).
 Replica runs report `Trace.fill`, but no bound yet connects it to verdict error
 ([log](findings_log.md#2026-10-22--norm-epsilon-is-exact-frontier-fill-remains-diagnostic)).
 Axis-dependent op multipliers marked as imposed constrain the maximum over the marked input's forward alternatives.
@@ -699,7 +701,18 @@ before they are relied on.
 
 - [GPT's residual-branch biases start at their own step, L^-1, in both written forms](findings_log.md#2026-11-26--gpts-residual-branch-biases-start-at-their-own-step-l-1-in-both-written-forms)
 - [The solver read upper-bound claims as attained](findings_log.md#2026-11-25--the-solver-read-upper-bound-claims-as-attained)
+- [Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses](findings_log.md#2026-11-25--archfuzzs-depth-and-stream-buckets-post-norm-gains-and-a-gainless-pre-norms-embedding-init-were-engine-misses)
+- [Conformance sees a planted ±½ lr on every optimizer family; the release Llama proxy's own rows miss at step 1](findings_log.md#2026-11-25--conformance-sees-a-planted--lr-on-every-optimizer-family-the-release-llama-proxys-own-rows-miss-at-step-1)
+- [Fuzzer buckets: two coefficient bugs from one stale non-lazy row; the forward misses were the grown reading](findings_log.md#2026-11-25--fuzzer-buckets-two-coefficient-bugs-from-one-stale-non-lazy-row-the-forward-misses-were-the-grown-reading)
 - [Derived Monte Carlo bands: many hand tolerances were over-confident, some hid engine approximations](findings_log.md#2026-11-25--derived-monte-carlo-bands-many-hand-tolerances-were-over-confident-some-hid-engine-approximations)
+- [eps is checked against the statistic it is added to](findings_log.md#2026-11-24--eps-is-checked-against-the-statistic-it-is-added-to)
+- [Packed `nn.MultiheadAttention` takes timm's fused-qkv eps (correction)](findings_log.md#2026-11-24--packed-nnmultiheadattention-takes-timms-fused-qkv-eps-correction)
+- [Inits float on joint rays where a dim crosses the axes; the heads coordinates agree](findings_log.md#2026-11-24--inits-float-on-joint-rays-where-a-dim-crosses-the-axes-the-heads-coordinates-agree)
+- [Attention's rules depend on the coordinates of the heads axis](findings_log.md#2026-11-24--attentions-rules-depend-on-the-coordinates-of-the-heads-axis) (resolved above)
+- [#464's ReLU fixture: conformance read zero-init biases at their grown size at init](findings_log.md#2026-11-25--464s-relu-fixture-conformance-read-zero-init-biases-at-their-grown-size-at-init)
+- [#464's fixed-hidden GLU / fixed-rank bottleneck misses are crossovers and step-one readings](findings_log.md#2026-11-25--464s-fixed-hidden-glu--fixed-rank-bottleneck-misses-are-crossovers-and-step-one-readings)
+- [The fuzzer's attention-score misses were the first step compared with trained readings](findings_log.md#2026-11-25--the-fuzzers-attention-score-misses-were-the-first-step-compared-with-trained-readings)
+- [archfuzz's "unexpected zero RMS" crashes were the module loss's constant cotangent, not structural zeros](findings_log.md#2026-11-25--archfuzzs-unexpected-zero-rms-crashes-were-the-module-losss-constant-cotangent-not-structural-zeros)
 - [A concrete oracle and review refute primitive declarations and asserting defaults](findings_log.md#2026-11-24--a-concrete-oracle-and-review-refute-primitive-declarations-and-asserting-defaults)
 - [Random-architecture fuzzing on master: 14 minimal repros; counts are coverage, not a defect rate](findings_log.md#2026-11-25--random-architecture-fuzzing-on-master-14-minimal-repros-counts-are-coverage-not-a-defect-rate)
 - [Float edge cases decided coefficients, crossovers and LP verdicts on master](findings_log.md#2026-11-24--float-edge-cases-decided-coefficients-crossovers-and-lp-verdicts-on-master)
@@ -711,6 +724,8 @@ before they are relied on.
 - [#426's zoo Llama rope-path and BERT attention-gradient misses were the training reading](findings_log.md#2026-11-24--426s-zoo-llama-rope-path-and-bert-attention-gradient-misses-were-the-training-reading)
 - [On train v44 the understate band re-selects 0.09, not #432's 0.08](findings_log.md#2026-11-24--on-train-v44-the-understate-band-re-selects-009-not-432s-008)
 - [A shared target mean sets the collision P_eff at real batch sizes](findings_log.md#2026-11-24--a-shared-target-mean-sets-the-collision-p_eff-at-real-batch-sizes)
+- [A stream map's transport is stated, not proved](findings_log.md#2026-11-24--a-stream-maps-transport-is-stated-not-proved)
+- [A stream map's transport is a telescoping product, for one normaliser per sublayer](findings_log.md#2026-11-24--a-stream-maps-transport-is-a-telescoping-product-for-one-normaliser-per-sublayer)
 - [A clamp's branch on untracked particle noise is stated, not refused; GDN arm (d) at B = 1 now reaches R3](findings_log.md#2026-11-24--a-clamps-branch-on-untracked-particle-noise-is-stated-not-refused-gdn-arm-d-at-b--1-now-reaches-r3)
 - [Paper-error audit corrections: several recorded "paper errors" were ours](findings_log.md#2026-11-24--paper-error-audit-corrections-several-recorded-paper-errors-were-ours)
 - [Metamorphic gap (d) is closed on master: a conv bias before BatchNorm stays unstepped through a double transpose](findings_log.md#2026-11-24--metamorphic-gap-d-is-closed-on-master-a-conv-bias-before-batchnorm-stays-unstepped-through-a-double-transpose)
@@ -722,6 +737,7 @@ before they are relied on.
 - [HF Llama / ViT engine vs tuned SP restated as paired differences; the "within tolerance" verdict used the removed range rule](findings_log.md#2026-11-24--hf-llama--vit-engine-vs-tuned-sp-restated-as-paired-differences-the-within-tolerance-verdict-used-the-removed-range-rule)
 - [Arm (d)'s GDN κ: ShortConv and kept pass values were the cost; at V/2 GDN refuses at every batch](findings_log.md#2026-11-24--arm-ds-gdn-κ-shortconv-and-kept-pass-values-were-the-cost-at-v2-gdn-refuses-at-every-batch)
 - [The sign crossover reads the token-collision P_eff, not the hard use count](findings_log.md#2026-11-23--the-sign-crossover-reads-the-token-collision-p_eff-not-the-hard-use-count)
+- [A post-norm block's stream ended at its first norm](findings_log.md#2026-11-23--a-post-norm-blocks-stream-ended-at-its-first-norm)
 - [A bias before BatchNorm behind a position merge is loss-invariant](findings_log.md#2026-11-23--a-bias-before-batchnorm-behind-a-position-merge-is-loss-invariant)
 - [Coverage failures diagnosed: a gradient compared at the wrong reading; the replica's width misses open](findings_log.md#2026-11-23--coverage-failures-diagnosed-a-gradient-compared-at-the-wrong-reading-the-replicas-width-misses-open)
 - [Post-norm stacks along depth: the norm after a block's last add is read once; its gain needs lr L^-1](findings_log.md#2026-11-23--post-norm-stacks-along-depth-the-norm-after-a-blocks-last-add-is-read-once-its-gain-needs-lr-l-1)

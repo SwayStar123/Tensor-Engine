@@ -148,6 +148,10 @@ def test_an_exact_copy_cancels_and_an_algebraic_cancellation_stays_open():
                                     [((3, 4), None), ((3, 4, 2), None)], None, torch.ones(3, 2, dtype=torch.bool))
     one = routed(1)[0][0]
     assert one.cancelled.all() and not one.zero.any() and routed(2)[0][0].nonzero.any()
+    # over eps plus the sum, one member's weight s / (s + eps) is no constant: a witnessed gradient eps / (s + eps)^2
+    (kept, _), _ = structural.gradients(lambda xs, w: torch_ops.route(xs[0], xs[1], k=1, eps=0.5),
+                                        [((3, 4), None), ((3, 4, 2), None)], None, torch.ones(3, 2, dtype=torch.bool))
+    assert kept.nonzero.any() and not kept.cancelled.any()
     # a softmax ignores a shift of its row: zero by algebra, not structure, and its rounding residue is no witness
     (_, shift), _ = structural.gradients(lambda xs, w: torch.softmax(xs[0] + xs[1], -1), [((5,), None), ((1,), None)],
                                          None, torch.ones(5, dtype=torch.bool))
@@ -451,3 +455,35 @@ def test_a_fixed_zero_read_as_bits_varies():
     # x * 0 is -0.0 where x < 0: its bits follow x's sign, so a read of them is no constant
     _zeros_hold(lambda xs, w: (xs[0] * 0).view(torch.int64).double() * xs[0], [((3,), None)],
                 torch.ones(3, dtype=torch.bool), points=24)
+
+
+def reads(run, entries):
+    return bool(structural.reads(run, [((3,), None)], (5,), [None, torch.tensor(entries)]).any())
+
+
+def test_a_forward_read_is_read_off_the_forward():
+    """Entries the forward slices off are unread; a selection over the parameter reads every candidate."""
+    assert reads(lambda xs, w: xs[0] * w[:3], [False, False, False, False, True]) is False
+    assert reads(lambda xs, w: xs[0] * w[:3], [False, True, False, False, False]) is True
+    assert reads(lambda xs, w: xs[0] * w.topk(3).values, [False, False, False, False, True]) is True
+    assert reads(lambda xs, w: xs[0] * w.max(), [True, False, False, False, False]) is True
+
+
+class _StopsTail(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, w):
+        return w * 2
+
+    @staticmethod
+    def backward(ctx, g):
+        return g * torch.tensor([1.0, 1.0, 1.0, 1.0, 0.0], dtype=g.dtype)
+
+
+def test_a_custom_backward_that_stops_an_entry_is_still_a_read():
+    """`gradients` proves the entry's zero through the custom backward; the forward alone (no `_Guard`, which would make
+    a custom Function's output vary everywhere) still shows it read, and shows an entry the forward drops unread."""
+    run = lambda xs, w: xs[0] * _StopsTail.apply(w)[:3] + _StopsTail.apply(w)[2:]
+    assert reads(run, [False, False, False, False, True]) is True
+    _, w = structural.gradients(run, [((3,), None)], ((5,), None), torch.ones(3, dtype=torch.bool))
+    assert w.zero.tolist() == [False, False, False, False, True]      # the backward's zero is proved
+    assert reads(lambda xs, w: xs[0] * _StopsTail.apply(w)[:3], [False, False, False, False, True]) is False

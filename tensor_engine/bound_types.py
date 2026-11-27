@@ -230,12 +230,17 @@ def quantity_types(d, quantities: Iterable[str]) -> dict[tuple[str, str], tuple[
     return found
 
 
+def change_type(d, name: str) -> QuantityType:
+    """``name``'s change typed by its attained part (`Derivation.attained_delta`), its unattained rest upper-only."""
+    return QuantityType(d.delta.get(name), d.attained_delta.get(name), "its change rests on an unattained claim or "
+                        "update above its attained part (`Derivation.attained_delta`)",
+                        rest=d.unattained_delta.get(name))
+
+
 def _changes(d):
     for name, delta in d.delta.items():
         if delta is not None and (d.attained_delta.get(name) != delta or d.unattained_delta.get(name) is not None):
-            yield ("delta", name), QuantityType(delta, d.attained_delta.get(name),
-                                                "its change rests on an unattained claim or update above its attained "
-                                                "part (`Derivation.attained_delta`)", rest=d.unattained_delta.get(name))
+            yield ("delta", name), change_type(d, name)
 
 
 def _depth_sums(d):

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from contextlib import nullcontext
+import importlib
+from dataclasses import asdict
 from datetime import timedelta
 import hashlib
 import json
@@ -377,26 +379,51 @@ def _final_config(cfg):
     return {"config": cfg.__dict__, **cfg.__dict__}
 
 
+AUTHORIZE = {"release": "experiments.release.gates", "demos": "experiments.demos.plan",
+             "coupled": "experiments.coupled_optimum"}    # each experiment's registry (its `authorize`)
+
+
+def authorize(config, root):
+    """Why ``config`` may not train under ``root``, or None: its experiment's registry decides (`AUTHORIZE`)."""
+    if config["experiment"] not in AUTHORIZE:
+        return f"no registry for experiment {config['experiment']!r}"
+    return importlib.import_module(AUTHORIZE[config["experiment"]]).authorize(config, root)
+
+
+def topology(cfg, world):
+    """Why the running job is not the topology ``cfg`` names (its nodes and ranks per node), or None."""
+    nodes = int(os.environ.get("SLURM_JOB_NUM_NODES", cfg.nodes))
+    local = int(os.environ.get("LOCAL_WORLD_SIZE", "1"))
+    if (nodes, local, world) != (cfg.nodes, cfg.ranks_per_node, cfg.nodes * cfg.ranks_per_node):
+        return (f"{cfg.name} names {cfg.nodes} nodes of {cfg.ranks_per_node} ranks; the job has {nodes} nodes, "
+                f"{local} ranks per node and {world} in all")
+    return None
+
+
 def main(path):
     cfg = RunConfig.load(path)
+    root = _root()
+    if refusal := authorize(asdict(cfg), root):    # the config this run executes, before any side effect
+        raise SystemExit(f"no training: {refusal}")
+    run = root / "runs" / cfg.name
+    if (run / "final.json").exists():    # killed while pruning: prune before topology or collectives
+        if int(os.environ.get("RANK", "0")) == 0:
+            _prune(run, json.loads((run / "final.json").read_text()))
+        return 0
     if cfg.deterministic:
         os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
         torch.use_deterministic_algorithms(True)
     local = int(os.environ.get("LOCAL_RANK", "0"))
     device = torch.device(f"cuda:{local}" if torch.cuda.is_available() else "cpu")
     rank, world, local = _distributed(device)
+    if refusal := topology(cfg, world):    # the recipe's topology (its eval windows' world) is the job's
+        raise SystemExit(f"no training: {refusal}")
     if device.type == "cuda":
         torch.cuda.set_device(device)
     if cfg.batch_seqs % (world * cfg.micro_seqs):
         raise ValueError(
             f"batch_seqs {cfg.batch_seqs} must divide exactly by world*micro_seqs {world * cfg.micro_seqs}"
         )
-    root = _root()
-    run = root / "runs" / cfg.name
-    if (run / "final.json").exists():
-        if rank == 0:
-            _prune(run, json.loads((run / "final.json").read_text()))    # a kill between final.json and the pruning
-        return 0
     run.mkdir(parents=True, exist_ok=True)
     stop = run / "STOP"
     signal_stop = False
@@ -437,6 +464,10 @@ def main(path):
     if not cfg.dense_moe_benchmark:
         arms.assert_fast_matches_reference(model)
     model.to(device)
+    # the groups before the wrappers below add hooks (setup checks the traced forward), kept by parameter name
+    names = {id(parameter): name for name, parameter in model.named_parameters()}
+    groups = [{**group, "params": [names[id(parameter)] for parameter in group["params"]]}
+              for group in arms.make_groups(cfg, model, info)]
     stacks = model.blocks if cfg.arch == "llama" else list(model.enc) + list(model.dec)
     if cfg.act_ckpt:
         from torch.distributed._composable import checkpoint   # composable: keeps parameter names
@@ -467,7 +498,8 @@ def main(path):
         if isinstance(model, torch.nn.parallel.DistributedDataParallel)
         else model
     )
-    groups = arms.make_groups(cfg, group_model, info)
+    wrapped = dict(group_model.named_parameters())
+    groups = [{**group, "params": [wrapped[name] for name in group["params"]]} for group in groups]
     optimizer = torch.optim.AdamW(groups, fused=device.type == "cuda")
     initial_lrs = [group["lr"] for group in optimizer.param_groups]
     params = {name: p for name, p in group_model.named_parameters() if p.requires_grad}
@@ -688,7 +720,8 @@ def main(path):
                 return 3
         if rank == 0:
             for split, (loss, tokens) in evaluations.items():
-                _log(log_path, {"kind": "eval", "step": steps, "split": split, "loss": loss, "tokens": tokens})
+                _log(log_path, {"kind": "eval", "step": steps, "split": split, "loss": loss, "tokens": tokens,
+                                "data": {"val": val, "test": test}[split].identity})
         val_loss, test_loss = evaluations["val"][0], evaluations["test"][0]
         ema_val_loss = ema_test_loss = None
         if ema:

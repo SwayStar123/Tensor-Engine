@@ -44,6 +44,7 @@ import pytest
 import torch
 
 from tensor_engine import Graph, SGD, derive_for, parameterize
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.claims import NETSOR_MASTER_VARDIM_REAL_PL
 from tensor_engine.claims.vardim_recursion import Instruction, Program
 from tensor_engine.gaussian_quadrature import normal_nodes
@@ -151,7 +152,7 @@ def _graph(gate):
     if GATES[gate][1]:
         z1 = g.add(z1, g.expand(one, (t,), "bias", new=()), "1+z1")
     z2 = g.linear(g.mul(g.act(z0, ACTS[gate], name="a0"), z1, "gate"), f, "Wt", shared="W")
-    g.loss(g.linear(g.mul(g.act(z2, ACTS[gate], name="a2"), z2, "glu"), t, "W2", shared="W"))
+    g.loss(g.linear(g.mul(g.act(z2, ACTS[gate], name="a2"), z2, "glu"), t, "W2", shared="W"), CROSS_ENTROPY)
     return g
 
 

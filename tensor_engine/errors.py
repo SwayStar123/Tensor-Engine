@@ -57,6 +57,11 @@ def reraise_prefixed(error: Exception, prefix: str) -> NoReturn:
     raise error
 
 
+class OpenBranchConstants(DerivationError):
+    """A min/max envelope whose branches move by different factors between two builds: its factor rests on their
+    relative O(1) constants, which the theory leaves open (`exponents.moved`)."""
+
+
 class FirstStepRefused(DerivationError):
     """A graph, op, parameter use or transform the first-step constants (`step_constants`) do not compose."""
 

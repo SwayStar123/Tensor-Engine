@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import shlex
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 from experiments import verdicts
-from . import analyze, sweep
+from . import gates, sweep
 from .arms import TUNED_ROLES
 
 
@@ -26,8 +25,8 @@ BASE = (
     Due("grid", ("W", "L", "D", "P"), "grid"),
     Due("extend", ("W", "L", "D", "P"), "extend"),
     Due("seeds", ("W", "L", "D", "P"), "seeds"),
-    *(Due(f"w-{look}", ("W",), "w-seeds") for look in range(1, len(verdicts.DRIFT_LOOKS))),    # gate 2.1's later looks
-    *(Due(f"kappa-{look}", ("P",), "kappa-seeds") for look in range(1, len(verdicts.LOOKS) + 1)),    # P's sequential looks
+    *(Due(f"kappa-{look}", ("P",), f"kappa-seeds-{look}") for look in range(1, len(verdicts.LOOKS) + 1)),    # P's looks
+    *(Due(f"w-{look}", ("W",), f"w-seeds-{look}") for look in range(1, len(verdicts.DRIFT_LOOKS))),    # 2.1's later looks
     Due("target", ("T",), "target"),
     Due("target-seeds", ("T",), "target-seeds"),
     Due("parity", ("T",), "parity"),
@@ -40,9 +39,6 @@ TAIL = (
 )
 
 
-STAGE_SCRIPT = {"small": "stage2.sh", "medium": "stage3.sh"}
-
-
 def load_rows(root: Path) -> list[dict]:
     rows = []
     for path in (root / "runs").glob("*/final.json"):
@@ -52,7 +48,7 @@ def load_rows(root: Path) -> list[dict]:
             continue
         row["_path"] = str(path)
         rows.append(row)
-    return rows
+    return sweep.current(rows, root)
 
 
 def submitted(root: Path, variant: str, kind: str) -> dict[str, list[str]]:
@@ -79,31 +75,7 @@ def expected(due: Due, variant: str, root: Path) -> list[dict]:
         role = due.key.removeprefix("xroles-")
         if rows[0].get("scan_role") != role:
             return []
-    if due.key.startswith("w-"):    # each look its own key: an arm due at a later look waits for that key
-        look = int(due.key.removeprefix("w-"))
-        added = verdicts.drift_seeds(look)[verdicts.DRIFT_LOOKS[look - 1]:]
-        return [config for config in rows if config["seed"] in added]
-    if due.key.startswith("kappa-"):    # the phase returns the due look's seeds: each look is its own key
-        look = int(due.key.removeprefix("kappa-"))
-        return [config for config in rows if config["seed"] in sweep.kappa_seeds(look)]
     return rows
-
-
-def unaccepted_counts(root: Path, variant: str):
-    """The stop reason while ``root/ACCEPT_SEEDS`` does not hold exactly the derived seed counts, else None: the target
-    phase's runs and budget follow them, and they can be large."""
-    designs = sweep.seed_designs(variant, root / "runs")
-    wanted = "".join(f"{arch} {design['seeds']}\n" for arch, design in designs.items())
-    path = root / "ACCEPT_SEEDS"
-    if path.exists() and path.read_text().split() == wanted.split():
-        return None
-    accept = f"printf '{wanted}' > {shlex.quote(str(path))}".replace("\n", "\\n")
-    designs = "; ".join(analyze.design_line(arch, design, sweep.run_gpu_hours(variant, "T", arch))
-                        for arch, design in designs.items())
-    return (
-        f"target: the derived paired seed counts set its runs and the budget and need your approval ({designs}): accept them "
-        f"with: {accept}, then rerun {STAGE_SCRIPT[variant]} --retry"
-    )
 
 
 def phases(variant: str, rows: list[dict]):
@@ -170,7 +142,7 @@ def decide(root: Path, variant: str, active_jobs=(), retry=False) -> tuple[str, 
                     f"{due.key}: missing run {missing[0]} after submitted arrays ended (fix the cause, then advance.sh --retry)",
                     [],
                 )
-        if due.key == "target" and (unaccepted := unaccepted_counts(root, variant)):
+        if due.key == "target" and (unaccepted := gates.seed_acceptance(root, variant)):
             return "failed", due, unaccepted, []
         return "submit", due, f"{due.key}: {len(missing)} runs due", []
     return "complete", None, "all phases complete", []

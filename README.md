@@ -81,7 +81,7 @@ Trace a model at two widths, derive its coefficients and the assumptions they re
 ```python
 import torch
 from torch import nn
-from tensor_engine import ADAM, EngineOptimizer, derive_for, format_table, parameterize, trace
+from tensor_engine import ADAM, MSE, EngineOptimizer, derive_for, format_table, parameterize, trace
 
 class MLP(nn.Module):
     def __init__(self, width):
@@ -94,7 +94,7 @@ class MLP(nn.Module):
         return self.head(torch.tanh(self.fc2(torch.tanh(self.fc1(x)))))
 
 example = lambda model: (torch.randn(2, 8),)
-traced = trace(MLP, example, widths=(4, 8), layouts={"x": "BF"})
+traced = trace(MLP, example, widths=(4, 8), layouts={"x": "BF"}, objective=MSE)   # the loss below
 derivation = derive_for(traced.graph, ADAM)
 rules = parameterize(derivation, ADAM)
 print(format_table(rules))                      # init std, multiplier, lr, eps, wd, betas per parameter
@@ -105,7 +105,7 @@ model, scale = MLP(64), {"width": 64}           # the target, built at its scale
 traced.init_(model, rules, scale)
 traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
 optimizer = EngineOptimizer(traced.param_groups(model, rules, scale, base_lr=3e-3, base_eps=1e-8,
-                                                base_betas=(0.9, 0.99), optimizer=ADAM))
+                                                base_betas=(0.9, 0.99), optimizer=ADAM, reference={"width": 8}))
 x, y = torch.randn(32, 8), torch.randn(32, 2)
 for _ in range(3):
     optimizer.zero_grad()
@@ -114,7 +114,39 @@ for _ in range(3):
 ```
 
 The base constants (`base_lr`, `base_eps`, ...) are the O(1) numbers the theory leaves open: tune them on a small
-model and reuse them at scale (section 3).
+model and reuse them at scale (section 3). Each value has one anchor:
+- optimizer values (lr, eps, weight decay, betas) are the base constants at `reference`, the build they were tuned at:
+  `param_groups` returns base × F(scale) / F(reference) (for a beta, its complement: 1 - beta = (1 - base beta) ×
+  F(scale) / F(reference));
+- init stds start from each parameter's init recorded at the traced build, numeric op constants from the op's
+  traced attribute (e.g. an attention scale), gauge multipliers and derived factors from 1; each moves by
+  F(scale) / F(traced build).
+
+An envelope (a min or max of power laws) moves by one factor only where every branch does; elsewhere its factor
+rests on the branches' relative constants, which the theory leaves open, and setup refuses it.
+
+The first returned tensor is the loss boundary (`Graph.loss`). A module returning its loss has its law and reductions
+traced (a mean or sum over every axis, the batch's included). An outside loss declares its `Objective`: its law
+(`"cross_entropy"`, `"mse"`, or a supplied cotangent law) and its reduction over features, positions and batch, e.g.
+`trace(..., objective=MSE)` or `CROSS_ENTROPY` (torch's defaults). A field a coefficient reads and nobody declared is
+refused: under SGD a mean over n features needs an lr n / n0 times a sum's.
+
+**Setup check.** `init_`, `apply_multipliers` and `param_groups` refuse, before changing anything, a target whose
+forward is not the traced graph at its scale (`Traced.check_forward`), naming the reading and both values. The builder
+reads module settings and FX arguments only through logged views (`read_log`) and tensor values through each build's
+recorded run, so the check replays what the coefficients rest on; `Traced.reads` logs each reading with its law.
+
+- Checked: module parameters' shapes, layouts, sharing (across blocks too) and trainability, buffers, attributes
+  (private ones too) as the rules read them, and the primitive member a setting selects; FX-visible operations, their
+  wiring (a later block reads the outputs a deeper probe's do) and arguments; every registered block run once; the
+  globals the module's code names directly; the state of a callback's receiver, an unregistered module included.
+- Refused: module and tensor hooks, tensors on the meta device, a reading with no power law over the probes, a
+  rounded extent the target holds differently at two places the probes read it (unrelated places can coincide at
+  tiny probe widths, a false refusal: trace wider probes).
+- Premise, not checked: Python side effects the forward reaches transitively, state behind closures or a fingerprint
+  cannot encode (a slotted callback receiver's), writes to storage a class shares, branches on parameter values or on
+  input shapes other than the example's (the slotted receiver and class storage are strict-xfail plants in
+  `tests/test_forward_check.py`).
 
 ### 1. Export the coefficients
 
@@ -146,13 +178,13 @@ For a hand-built IR, the same path starts with a `Graph`:
 
 <!-- package-check: no-torch hand-built-ir -->
 ```python
-from tensor_engine import ADAM, Graph, derive_for, format_table, parameterize
+from tensor_engine import ADAM, CROSS_ENTROPY, Graph, derive_for, format_table, parameterize
 
 graph = Graph()
 d_in, width, d_out = graph.dim("in"), graph.dim("hidden", width=1), graph.dim("out")
 hidden = graph.act(graph.linear(graph.input("x", d_in), width, "W_in"), "relu")
 hidden = graph.act(graph.linear(hidden, width, "W_h"), "relu")
-graph.loss(graph.linear(hidden, d_out, "W_out"))
+graph.loss(graph.linear(hidden, d_out, "W_out"), CROSS_ENTROPY)
 print(format_table(parameterize(derive_for(graph, ADAM), ADAM)))
 ```
 
@@ -181,7 +213,7 @@ model = MLP(16)
 scale = {"width": 16}
 traced.init_(model, rules, scale)
 groups = traced.param_groups(model, rules, scale, base_lr=3e-3, base_eps=1e-8, base_betas=(0.9, 0.99),
-                             base_weight_decay=0.01)
+                             base_weight_decay=0.01, reference={"width": 8})
 traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
 optimizer = torch.optim.AdamW(groups)
 verified = validate.verify(MLP, example, {"x": "BF"}, ADAM, {"width": (8, 16)})
@@ -204,7 +236,9 @@ trained regime is unchecked), never passed.
 
 `ratios` are ratios of the trace's base size. A stack is measured from 2 blocks (from base depth 1,
 `ratios={"depth": (2, 4, 8)}`; other axes then run at its smallest size); fused SDPA internals are measured on a
-reference path checked equal to the op, and top-k selections are held over the step.
+reference path checked equal to the op, and top-k selections are held over the step. Each eps parameter also gets a
+`damped` row: the slope of what its executed step adds eps to (recorded by the operation that adds it; the limiting
+unit's: layer, member or row slice) against its eps exponent, two-sided where eps is sized on a reading the run makes.
 `validate.SMALL_SIZES` is a stated finite-size allowance for these small sizes, not derived.
 
 `scale` gives the absolute target value of every scaling axis used by the rules; ratios are computed against recorded
@@ -231,9 +265,10 @@ once. PyTorch parametrization changes state-dict keys (for example, `fc.weight` 
 checkpoint parameter cannot receive a non-unit gauge multiplier. Unsupported operations and parameter applications
 fail explicitly with the operation or parameter name; there are no silent skips.
 
-`tensor_engine.codegen.generate(traced, model, rules, ..., base_betas=..., numeric_scales=derivation.numeric_scales,
-premises=coefficient_premises(derivation))` emits the same initialization, multipliers, numeric op constants, and parameter
-groups as standalone Python importing only torch, with each coefficient's premises (`QUALIFIED_BY`).
+`tensor_engine.codegen.generate(traced, model, rules, ..., reference=..., base_betas=...,
+numeric_scales=derivation.numeric_scales, premises=coefficient_premises(derivation))` emits the same initialization,
+multipliers, numeric op constants, and parameter groups as standalone Python importing only torch, with each
+coefficient's premises (`QUALIFIED_BY`).
 `validate.conformance` performs the corresponding checks on a
 hand-built `Graph` and `GraphModel`.
 
@@ -261,12 +296,14 @@ assert reference.applicable and not reference.real
 train_x, train_y = torch.randn(8, 8), torch.randn(8, 2)
 base_weight_decay = 0.01
 
+proxy = {"width": 8}
+
 def fit(width, base_lr):
     torch.manual_seed(0)  # every candidate starts from the same initialization
     candidate = MLP(width)
     traced.init_(candidate, rules, {"width": width})
     groups = traced.param_groups(candidate, rules, {"width": width}, base_lr=base_lr, base_eps=1e-8,
-                                 base_betas=(0.9, 0.99), base_weight_decay=base_weight_decay)
+                                 base_betas=(0.9, 0.99), base_weight_decay=base_weight_decay, reference=proxy)
     traced.apply_multipliers(candidate, rules, {"width": width}, factors=derivation.factors)
     candidate_optimizer = torch.optim.AdamW(groups)
     for _ in range(3):
@@ -280,7 +317,7 @@ def fit(width, base_lr):
 
 # Tune only O(1) constants on the proxy.
 base_lrs = (1e-3, 3e-3)
-selected_base_lr = min(base_lrs, key=lambda lr: fit(8, lr)[0])
+selected_base_lr = min(base_lrs, key=lambda lr: fit(proxy["width"], lr)[0])
 # Reuse that constant; the engine changes every width-dependent coefficient.
 target_loss, target = fit(16, selected_base_lr)
 assert target_loss >= 0
@@ -317,8 +354,9 @@ equivalent, first steps included.
 
 ### Architecture lint
 
-`lint(model, optimizer)` (a `Graph` or a `Traced`) ranks what the engine derives into findings, each with the
-affected parameters, the structural reason, the scaling and the design change that removes it:
+`lint(model, optimizer)` (a `Graph` or a `Traced`; `scale=` the target's axis values, for the findings that depend on
+it) ranks what the engine derives into findings, each with the affected parameters, the structural reason, the scaling
+and the design change that removes it:
 
 ```python
 from tensor_engine import lint
@@ -329,14 +367,25 @@ for finding in lint(traced, ADAM):
 
 Most severe first: parameters, or slices of them along any dim (rows, heads, experts), whose every entry has an
 exactly zero gradient by structure (`tensor_engine.liveness`: a backward pass of per-primitive index-dependence rules,
-checked against autograd) or whose changes the loss is invariant to (the same pass carries, per tensor entry, the
-primitives' invariances: a key bias, or the key slice of a fused one), and a traced module's parameters its forward
-never reads; stated desiderata that stability makes infeasible; reads that vanish along a ray (degenerate inputs, diagnostic regime reads such as head collapse);
+checked against autograd; a forward read the backward stops, e.g. `padding_idx`, is named as such), and a traced
+module's parameters its forward never reads, or the derivation does not step; stated desiderata that stability makes
+infeasible; reads that vanish along a ray (degenerate inputs, diagnostic regime reads such as head collapse);
 per stream update, blocks whose summed writes vanish from the trained stream; tensors that do not learn; parameters
-whose data exposure vanishes along a ray (routed experts as N grows with k fixed); gauge directions,
+whose data exposure vanishes along a ray (routed experts as N grows with k fixed: `starved` unless a `training=` schedule
+resolves their lr, eps and weight decay, then the informational `exposure`, ranked last); sign-like reads before
+their finite-width coherence crossover at the target (`scale=`, `finite_width`); coefficients read from a gradient that is only an upper bound (`one_sided`:
+no attained backward path, e.g. behind a zero-init readout); gauge directions,
 rescalings of parameters the loss is exactly invariant to (a weight read through a norm, W_q against W_k, a pre-norm
 stream's writers), which nothing restores without weight decay or a fixed-radius manifold (`tensor_engine.rescaling`,
-from per-primitive rescaling rules checked on the executed ops); undetermined coefficients.
+from per-primitive rescaling rules checked on the executed ops); undetermined coefficients; then `redundant`
+(harmless to the loss in exact arithmetic; its rounding residue may be stepped): entries whose every change the loss is
+invariant to (the same pass carries, per tensor entry, the primitives' invariances: a key bias, or the key slice of a
+fused one). A trace also warns (`size_scalar`) of a forward number that changes with a scaling axis (a norm eps, an
+activation slope) while the graph holds its base value (`Traced.unscaled`).
+
+`lint(..., limit=trace)` reports the saturated Gaussian bases of an already-run Tensor Programs limit
+(`rank_saturation`, `Trace.rank_saturated`: its rows reading them are refused) with the `virtual` that clears them (none given for a run that stopped early) and the rows it refused; the
+limit is never run by lint.
 
 `lint(..., precision=Precision(weights=BF16, tensors=FP16, accumulator=BF16))` (formats from `tensor_engine.formats`)
 adds the precision analyses' base-free findings: steps that stall against the weight, stored tensors drifting out of a
@@ -350,17 +399,30 @@ user's code stores weights in. Crossing sizes need base values, in the analyses'
 - **HF Llama:** nothing dead, fading, lazy or conflicting; two gauge components (the final norm's gain against
   `lm_head`; the block's with the embedding, six rescalings), each exact at c = 2 on the unrolled model and broken when
   a stream-moving one hits a single layer.
-- **HF ViT, timm ViT:** `k_proj.bias` (timm: the key third of `qkv.bias`) is dead in every layer (softmax over keys is
-  shift-invariant), plus gauges; at a fixed head count, head collapse on q and k.
-- **MoE** (Mixtral, Qwen3-MoE, OLMoE with `batched_mm` experts): nothing dead but OLMoE's `padding_idx` row (modelled
-  unread: todo); gauges as for Llama, the router moving with its norm's gain and `gate_up_proj`, Qwen3-MoE's / OLMoE's
-  q and k each cancelled by their norm. The router's top-k margin is `vanishing` against its trained scale (n^-1/2 at
-  init, Θ(1) per step: the first steps re-rank; `docs/findings.md`, routing). With the experts growing at k = 2 the
-  experts are `starved`; the router too under normalised weights, not under the default raw softmax weights (checked on
-  the real models; its routed write, ~k/N of an expert's, is `fading`; `docs/findings_log.md`, 2026-11-02). The router's
-  init stays at its per-axis product, below its joint stable bound (`not_maximal`), because the joint-ray derivation's
-  stream sweep does not settle. DeepSeek-V3, GLM-4-MoE and **SD3 MMDiT** are rejected by the frontend, each with
-  its exact reason.
+- **timm ViT, JAX init** (zero head): every gradient upstream of the head is `one_sided` at init, cut at the head.
+- **HF ViT, timm ViT:** `k_proj.bias` (timm: the key third of `qkv.bias`) is redundant in every layer
+  (softmax over keys is shift-invariant), plus gauges; at a fixed head count, head collapse on q and k.
+- **HF GPT-2:** the key third of the fused `c_attn.bias` is redundant; the tied head's final norm is a placement gauge.
+- **MoE** (Mixtral, Qwen3-MoE, OLMoE with `batched_mm` experts): nothing dead but OLMoE's `padding_idx` row (read by pad
+  tokens, its gradient stopped by `nn.Embedding`'s definition: deliberate); gauges as for Llama, the router moving with
+  its norm's gain and `gate_up_proj`, Qwen3-MoE's / OLMoE's q and k each cancelled by their norm. The router's top-k
+  margin is `vanishing` against its trained scale (n^-1/2 at init, Θ(1) per step: the first steps re-rank;
+  `docs/findings.md`, routing). With the experts growing at k = 2 the experts'
+  exposure falls as k/N (`starved`: the demo's `training=` leaves the duration exponent, so lr and weight decay, open); the router's too under
+  normalised weights, not under the default raw softmax weights (checked on the real models; its routed write, ~k/N of
+  an expert's, is `fading`; `docs/findings_log.md`, 2026-11-02). The router's init stays at its per-axis product, below
+  its joint stable bound (`not_maximal`), because the joint-ray derivation's stream sweep does not settle.
+  DeepSeek-V3 (MLA, a shared expert) and GLM-4-MoE route by sigmoid scores: same gauges and margin; with experts growing the router is `starved` under normalised and raw weights alike (a sigmoid is
+  entrywise: unselected logits get no gradient, checked on the real model), and the raw routed write does not fade.
+  What traces: a selection bias that is a buffer (loaded per target; dead parameters then go unchecked, its value per
+  layer not held), a group mask only where it provably allows every member (fewer groups than there are: refused),
+  MLA's rotary as table products, not `rope` (a stated limit).
+- **SD3 MMDiT** (diffusers): the last block's text queries (`add_q_proj`) are dead, its joint attention keeping only
+  the image tokens (zero gradient on the real model); gauges for the text stream (read through norms only: exact with
+  eps-free LayerNorms, else up to their eps), q against k and v against `to_out` across both streams (each exact at
+  c = 2 on the real model with the LayerNorms' eps at 0).
+- **At a target** (`hf_llama_target`, `scale={"width": 1024}`; `timm_convnext_target`, a ConvNeXt): every linear
+  whose fan-in grows with width is `finite_width`: the base may lie before its sign read's coherence crossover.
 
 ### Geometry
 
@@ -379,7 +441,7 @@ from tensor_engine import PRESETS, EngineOptimizer, derive_for
 geometry = PRESETS["hyperp"]
 rules = parameterize(derive_for(traced.graph, geometry.optimizer), geometry.optimizer, geometry.gauge)
 groups = traced.param_groups(model, rules, scale, base_lr=1.0, base_eps=1e-8, base_betas=(0.9, 0.99),
-                             optimizer=geometry.optimizer)
+                             optimizer=geometry.optimizer, reference={"width": 8})
 opt = EngineOptimizer(groups)
 ```
 
@@ -505,6 +567,7 @@ primitive or transform with its own proved claim area:
 | Linear attention: KDA, DeltaNet, GLA (Recurrence) | `delta_rule`, `shortconv` |
 | Compressed / sparse attention, sinks (Compression) | `pool`, `keymask`, `sink_softmax`, `stop_gradient` |
 | Block attention residuals, cross-layer reuse (DepthMix) | `depth_stack`, `depth_push`, `depth_read` |
+| Post-norm blocks: `x = N(x + f(x))` | `stream_map` (the stream continued at a per-block normaliser of it) |
 | Muon variants (UpdateNorms) | `UnitRMS` (update-RMS matching), `Balanced`, `ScoreClip` (QK-Clip) |
 
 Experts are a scaling axis. Each expert's data exposure k/N enters through the route's sparse gradient, so its
@@ -535,7 +598,7 @@ questions, such as the duration exponent γ, are in [`docs/findings.md`](docs/fi
 **Formal verification** ([`formal/`](formal), Lean 4 + Mathlib):
 - **Single source:** every claim the rules compute from lives once in `tensor_engine/claims/` and is
   generated into Lean. A test fails if a rule stops computing from its claim, or if any proof uses `sorry`.
-- **The rule model:** 43 of the 43 primitives write their rules once in a small rule language
+- **The rule model:** 44 of the 44 primitives write their rules once in a small rule language
   (`tensor_engine/rulelang`), run in Python and generated into the Lean model, checked differentially against the
   Python on every rule call of the behaviour-dump derivations. The solver's symbolic affine minimum and its LP
   constraints are Python-only; Lean's `Saturate` is the ordered choice (equal to Python's piecewise minimum on ordered
@@ -563,7 +626,7 @@ percentage is a fraction of engine behavior proved.
 | `tensor_engine/` (analysis) | `roles` (residual streams and per-row sphere sides, read from graph structure), `provenance` (Tensor Programs bookkeeping: where each vector came from), `onset` (which tensors and updates are zero at which step), `capture` (Muon's input-capture obligations), `nondegeneracy` (when each rate switches on, and the LP rows that witness it), `uniqueness` (whether the derivation follows from the constraints or from the priority order), `param_geometry` (each parameter's operator geometry), `assumptions`, `constants`, `validate` (conformance checks), `lipschitz` (Lipschitz certificates of a model's maps), `lipschitz_growth` (how a certificate's constants grow along each axis). |
 | `tensor_engine/tp/` | The Tensor Programs infinite-width limit of engine graphs: a validation of the engine, never an input to it. |
 | `tensor_engine/` (optimizer execution) | `torch_optim` (`EngineOptimizer`, running each calculus transform's `execute`), `newton_schulz` (Muon's orthogonalisation), `unit_ball` (a norm's ball: value, LMO, projection, dual norm), `max_norm` (DUAL's step in a max of uses' norms), `tangent` (steepest descent on a manifold's tangent space), `update_norms` and `score_clip` (frontier optimizers' update normalisation and QK-Clip), `gradient_spectrum` (SOAP's spread), `step_correlation` (lag correlations of executed steps: the weight-decay equilibrium's correlation factor). |
-| `tests/` | Unit, conformance and differential tests. Every primitive and transform gets a numerical conformance test that measures its scales in torch at several sizes. `tests/golden/` pins the engine's behaviour (see `tools/behaviour_dump.py`). |
+| `tests/` | Unit, conformance and differential tests. Every primitive and transform gets a numerical conformance test that measures its scales in torch at several sizes. `tests/golden/` pins the engine's behaviour (see `tools/behaviour_dump.py`). A check, as `tests/test_plants.py` finds it in the source of `tensor_engine/` and `experiments/` (a def or lambda named check / checked / verify…, a def returning a verdict type or judging `Check`s, a bool in the validation layer, a raising renderer; a plain bool elsewhere counts as a predicate and is not found), registers in `tests/plants/` a planted fault and a clean case, both judged through the check's own call, or a named exclusion with its reason. |
 | `tools/` | Scripts: the behaviour dump, the release package check (`package_check.py`), the Lean certificate generators (`solver_certificates.py`, `coefficient_certificates.py`), and the formalization map (`formalization_map.py`: which Lean verifies which engine computation). |
 | `experiments/` | Validation experiments sized for one consumer GPU: coordinate checks, LR-transfer sweeps. Each module's docstring says what it tests. |
 | `formal/` | Lean proofs (generated claims, proofs, executable ops, the rule model). |
@@ -597,7 +660,7 @@ python -m pytest -n 4 --dist loadfile --basetemp=<dir> -m "not slow and not lean
 python -m pytest -n 4 --dist loadfile --basetemp=<dir>                              # full suite: the merge gate
 python -m pytest                                                                    # serial
 python -m pytest -m "not lean"                                                      # without the Lean toolchain
-python -m pytest -n 4 --dist loadfile --shard 2/3                                   # machine 2 of 3 (whole files)
+python -m pytest -n 4 --dist loadfile --shard 2/3                                   # machine 2 of 3
 python -m pytest -n 4 --dist loadfile --changed-since master                        # dev loop: test / tool edits
 # refresh tests/file_times.json and tests/file_memory.json from a complete Linux run
 python -m pytest -n 4 --dist loadfile --write-file-times \
@@ -608,27 +671,42 @@ The seed-design freshness test (`test_seed_designs_block_is_current`) is slow-ti
 `python -m experiments.demos.seed_design rekey` once per train (about 35 min per generation, the generating side cached in
 `results/`). Task PRs never touch `experiments/demos/seed_designs.json`.
 
-An integration train runs the full suite once, on its frozen merged head, as twelve machines (I = 1, ..., 12), each
-after `python tools/lean_cache.py build` (warm cache):
+An integration train runs the full suite once, on its frozen merged head, as K cloud machines (`tools/shard_run.py`):
 
 ```bash
-PYTHONHASHSEED=0 TE_REQUIRE_LEAN=1 python -m pytest --shard I/12 -n 4 --dist loadfile --basetemp=<dir> \
-    --write-file-times --expect-failure tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden
-PYTHONHASHSEED=0 python -m pytest --collect-only -q --shard I/12 > shard_I.txt
+python tools/shard_run.py prompts --shards 12 --tier full --ref <branch>   # an invocation id, one prompt per session
+python tools/shard_run.py run I/12 --tier full --invocation ID              # what each prompt runs: tests, upload
+python tools/shard_run.py collect --sha SHA --tier full --shards 12 --invocation ID --base MASTER_SHA MASTER_ID [--write-times]
+python tools/shard_run.py rerun --sha SHA --tier full --shards 12 --invocation ID [--at origin/master]   # bar (b) / bar (a)
 ```
 
-A shard expects only the failures in its own files. Each machine reports its raw summary line, its elapsed time and
-its `file_times.json` / `file_memory.json` rows; the train commits the merged rows and checks that the twelve
-`shard_I.txt` lists together are `--collect-only -q`'s, each test once. Twelve shards spread the measured load
-(`file_times.json`) at about 23 min per machine over four workers; a machine still takes at least its longest file or
-shared-build unit.
+Bars: (a) every failure passes on rerun or fails identically on master (`rerun --at`: same phase, crash
+`file:line: Type` and normalised message); (b) every failed id and the affected tests (every test in a failed id's file)
+pass on rerun (`rerun`, which keeps pytest's exit code; an unrun or uncalled target fails, a skip passes only for a
+listed id that did not fail; a failed id must pass, not xfail).
+
+A shard expects only the failures in its own files. Each machine uploads its summary line, elapsed time, failures,
+collected and ran ids and table rows (full tier only: the fast tier's `-m` forbids `--write-file-times`). `collect`
+fails a shard where a collected id has no or more than one JUnit outcome, never ran its test function (an
+`xfail(run=False)`: no `called` property) or skips an id not in `tests/expected_skips.txt`. It checks that the shards
+together are the inventory (`--collect-only -q` without the ini `addopts`; `PYTEST_ADDOPTS` / `PYTEST_PLUGINS` are
+refused), each test once. It classifies each failure against a complete
+base run, and `--write-times` (refused unless the run is complete, clean and every shard wrote tables) merges the rows.
+
+A file above 300 s (`SPLIT_SECONDS`) is split into units for `--shard` and `--dist loadfile` (`split_units`): its
+heaviest pieces (a `shares` group, a test function, each test of a function above 300 s) peel off until the rest is
+below 300 s. A machine still takes at least its longest unit and all readers of a shared build; memory-heavy files stay
+whole on one worker. The machines must collect the same node ids and `shares` keys (`collect`'s partition check).
+
+`--write-file-times` records such a file per test; machines' rows merge by the machine that collected the test, and a
+split file's peak is the largest.
 
 The suite is CPU-bound; the rulecheck attribute corpus is built once per run in a process pool (half the cores while
 other files run, all of them otherwise) and shared by the workers through `tests/disk_cache.py`. A test that reads such
 a shared build requests its fixture (`rulecheck_corpus`; `tests/prebuild.py`): the run builds it in the background from
-the start, hands its light readers' files out last, and `--shard` keeps all its readers in one shard. `--dist loadfile`
-keeps each file on one worker and schedules light files by duration for the selected test classes (fast, slow and lean).
-`--write-file-times` records these durations in `tests/file_times.json` and Linux per-file peak RSS (GiB) in
+the start, hands its light readers' files out last, and `--shard` keeps all its readers in one shard (a `per_machine`
+build, which every machine reproduces bit-identically, lets them split). `--dist loadfile` keeps each file (or unit)
+on one worker and schedules light ones by duration for the selected test classes (fast, slow and lean). `--write-file-times` records these durations in `tests/file_times.json` and Linux per-file peak RSS (GiB) in
 `tests/file_memory.json`. Files above one worker's share of `--memory-budget GiB` run first on one worker, largest
 first, and other workers start as their shares fit alongside the largest remaining file. The budget counts only test
 workers, with the Linux default reserving 1.5 GiB of MemTotal for the prebuild pool and controller; elsewhere
@@ -648,6 +726,20 @@ tests, tools and experiments; an engine edit selects nearly every file (imports 
 modules together, and conftest reaches the corpus builder). `tools/test_select.py --train BASE` is a merge train's
 preflight before committing an incoming squash (the working tree's changes): of the test files the incoming change
 reaches, those it or the train since BASE touched (a doc or golden edit reaches every test, so then every touched one).
+
+The dependency map (`tools/dep_map.py`, whose docstring has what it records, the selection rule and its assumptions):
+
+```bash
+PYTHONHASHSEED=0 TE_REQUIRE_LEAN=1 python tools/dep_map.py record --out MAP.json.gz -j N --workers 4   # lake on PATH
+python tools/dep_map_store.py upload MAP.json.gz        # nightly, on master: the bucket's dep-maps/<commit>.json.gz
+python tools/dep_map_store.py fetch --out MAP.json.gz   # the newest stored map at most 20 first-parent commits back
+python tools/dep_map.py select MAP.json.gz --workers 4   # the files --select-from-map MAP.json.gz runs, with reasons
+```
+
+`--workers` is the train's `-n`; on K machines, `record --part I/K` each, then `merge PART... --out MAP`.
+`--select-from-map MAP` is advisory (a dev loop, or a train comparing it with its full run), never a train's gate:
+it is not yet shown sound and useful.
+`tools/dep_map_mutation.py` checks the rule against injected faults.
 
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean tests run
 when `lake` is on PATH and are skipped otherwise, and the summary prints `lean skips: N`. `TE_REQUIRE_LEAN=1` aborts
@@ -709,7 +801,11 @@ secrets and local paths out of the tree at every commit.
 1. Set the version in `tensor_engine/_version.py`.
 2. `python tools/release_tree.py <empty dir>`: fix every blocker it lists, commit, rerun until it writes the tree.
 3. In the exported tree (`git init`, one commit), on Linux: the full suite
-   (`pip install -r tests/requirements-corpus.txt`, then `python -m pytest -n auto --dist loadfile`),
+   (`pip install -r tests/requirements-corpus.txt`, then `python -m pytest -n auto --dist loadfile`), and the release
+   tier trains leave out over ~8 VMs, VM I of 8 running `python -m pytest --release -m release -n 3 --dist loadfile
+   --shard I/8 --junitxml=<file>` (`tools/shard_run.py` runs train tiers only), each building its own pinned ~70 min
+   replica measurement (~2-3 h in all); `python tools/replica_digests.py --machines 8 <every VM's JUnit>` must find
+   the same one on all of them,
    `python tools/package_check.py` (builds the sdist and wheel twice, checks they reproduce, installs each into fresh
    venvs with and without `[torch]` and runs this README's library workflow; it uses the active pip configuration and
    never uploads), Lean with `python tools/lean_cache.py build --no-cache` plus `lake build TwoStepCert` in

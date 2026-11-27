@@ -42,11 +42,14 @@ class LexSolve:
 # ----- capture -------------------------------------------------------------------------------------
 
 def capture(run) -> list[LexSolve]:
-    """Every certified `_solve_axis` call of the final `_solve` of ``run()`` (a call of `derive` / `derive_for`): not
-    the uncertified probes of its order (`solve._order_choices`), nor the re-derives that certify an exchange
-    (`exchange.certify`: `solve.SolveLog`)."""
-    with solve.solve_log() as log:
-        run()
+    """Every certified `_solve_axis` call of the `_solve` whose derivation ``run()`` (a call of `derive` /
+    `derive_for`) returns: not the uncertified probes of its order (`solve._order_choices`), the re-derives that
+    certify an exchange (`exchange.certify`), nor a solve made after it returned (`solve.SolveLog`)."""
+    with solve.solve_log() as logged:
+        returned = run()
+    log = logged.of(returned)
+    if log is None:
+        raise ValueError("the derivation returned is of no logged solve")
     calls = [LexSolve(c.rows, c.variables, c.order, c.axis, c.pinned, c.solution, c.desiderata,
                       requested=c.desiderata, enforced=bool(c.desiderata)) for c in log.calls]
     # Each solve once, the last of its repeats. A solve with desiderata is `derive`'s attempt to do better than the order
@@ -173,6 +176,10 @@ def _desiderata_rows(call: LexSolve, index: dict[Var, int], levels: list[Fractio
     return plain, whys, disjunctions, reasons
 
 
+class NoAlternatives(ValueError):
+    """No choice of the desiderata's alternatives is feasible at the point (`_carriers`)."""
+
+
 def _carriers(rows: list[Row], n: int, fixed: dict[int, Fraction], disjunctions: list[list[Row]]) -> list[Row]:
     """One alternative of each disjunction such that the rows with the fixed variables fixed and these alternatives
     are feasible (depth-first): where x*'s bound variables can sit. Each feasibility is decided exactly (an exact point
@@ -215,7 +222,7 @@ def _carriers(rows: list[Row], n: int, fixed: dict[int, Fraction], disjunctions:
         return False
 
     if not go(0):
-        raise ValueError("no choice of alternatives of the desiderata is feasible at the engine's point")
+        raise NoAlternatives("no choice of alternatives of the desiderata is feasible at the engine's point")
     return chosen
 
 
@@ -284,10 +291,12 @@ def certify(call: LexSolve, label: str) -> Certificate:
     levels = [Fraction(0)] * len(call.desiderata)
     try:        # the usual case: x* satisfies every desideratum
         plain, plain_whys, disjunctions, reasons = _desiderata_rows(call, index, levels)
-        if not Polyhedron(_exact_rows(call, index) + plain, n).maximize({}, fixed).optimal:
-            raise ValueError("x* violates a desideratum that is a row")
-        _carriers(_exact_rows(call, index) + plain, n, fixed, disjunctions)
-    except ValueError:
+        held = Polyhedron(_exact_rows(call, index) + plain, n).maximize({}, fixed).optimal
+        if held:
+            _carriers(_exact_rows(call, index) + plain, n, fixed, disjunctions)
+    except NoAlternatives:      # no alternative of some desideratum holds at x*
+        held = False
+    if not held:
         levels = _levels(call)
         plain, plain_whys, disjunctions, reasons = _desiderata_rows(call, index, levels)
     rows = _exact_rows(call, index) + plain

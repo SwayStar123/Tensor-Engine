@@ -25,9 +25,9 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, An
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
                         Under, UpdateGains, Var, claim, present_, str_eq)
 from .base import (MAPS, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap, Primitive,
-                   Sums, Tail, UnsupportedFirstStepError, bounded, derived_factor, gradient_formed, param_along, passes,
-                   per_entry_support, rescaled, sign_symmetric_draw, stored_std, unknown_value, weight_gradient,
-                   weight_std, use_positions, declared_positions)
+                   Sums, Tail, UnsupportedFirstStepError, derived_factor, gradient_formed, normalised_over,
+                   param_along, passes, per_entry_support, rescaled, sign_symmetric_draw, stored_std, unknown_value,
+                   weight_gradient, weight_std, use_positions, declared_positions)
 from .route import support_stated
 from ..errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
 
@@ -251,7 +251,8 @@ class MatrixUse(Primitive):
         return laws[0]  # W x carries its input's frame or mean (iid W at init)
 
     def entry_tail(self, op, tails):
-        # given a bounded x independent of W (|x_i| <= M s_x; x's entries may depend on each other), (W x)_i is
+        # given a bounded x independent of W (|x_i| <= M s_x, or a normalised one: |x|^2 <= M^2 fan_in s_x^2 over the
+        # summed dims; x's entries may depend on each other), (W x)_i is
         # Gaussian of variance sigma^2 |x|^2 <= M^2 times its scale's square, at every size and fan-in (i.i.d.
         # zero-mean init entries; uniform ones: Hoeffding; an orthogonal init's rows are dependent:
         # `assumptions.subgaussian_input`), independent along the output dims indexing W (its output and group dims;
@@ -264,7 +265,8 @@ class MatrixUse(Primitive):
         if op.param.pretrained is not None or op.param.tied or not (op.param.zero_init or sign_symmetric_draw(op)):
             return None
         p = op.param          # untied, so used as declared: a transposed use is a shared one
-        return Tail(SUBGAUSSIAN, param_along(op, p.group_dims + p.out_dims)) if bounded(tails[0]) else None
+        summed = normalised_over(tails[0], p.in_dims)         # |x|^2 <= M^2 fan_in s_x^2 is all the bound reads
+        return Tail(SUBGAUSSIAN, param_along(op, p.group_dims + p.out_dims)) if summed else None
 
     # ----- structure -----------------------------------------------------------------------------------------------
     def param_roles(self, op):
@@ -477,6 +479,21 @@ class MatrixUse(Primitive):
         k, read = factor(ctx, op), "l1" if _selects(op) else "rms"
         x = xs[0].size_in(read)
         return OpBound((read,), (k * weight,), k * weight * x, weight=k * x)
+
+    # ----- execution ---------------------------------------------------------------------------------------------
+    def first_step_rows(self, op, x, size):
+        """A convolution's (its recorded `spatial` attributes, `torch_ops.convolution_patches`); a position-wise use's
+        rows are its input's, read without this."""
+        attrs = op.attrs.get("spatial") if op.attrs.get("kernel") is not None else None
+        if attrs is None:
+            return f"{op.output.name}: no convolution's spatial attributes recorded"
+        from ..torch_ops import convolution_patches
+        channels = math.prod(map(size, op.inputs[0].dims))
+        if x.dim() != 2 + len(attrs["kernel_size"]) or x.shape[1] != channels:
+            return (f"{op.output.name}: its recorded input {tuple(x.shape)} is not laid out (batch, {channels} channels, "
+                    f"*{len(attrs['kernel_size'])} spatial axes)")
+        return convolution_patches(x, **{key: size(value) if isinstance(value, Dim) else value
+                                         for key, value in attrs.items()})
 
     # ----- init prediction ------------------------------------------------------------------------------------------
     def predict(self, op, xs, ctx):

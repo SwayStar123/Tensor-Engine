@@ -22,6 +22,7 @@ from dataclasses import replace
 
 import numpy as np
 
+from ..objectives import CROSS_ENTROPY
 from .. import lineage, provenance, rulelang, rules
 from ..along import Along, cancelled, fluctuation, of_second
 from ..errors import DerivationError, FirstStepRefused
@@ -435,7 +436,7 @@ class Mix(Primitive):
         derived = Coherence.ALIGNED if (trained[w.name] or trained[x.name]) else Coherence.INDEPENDENT
         reason = "dw ~ sum_r g_r x_r, dx ~ w g" if derived == Coherence.ALIGNED else "operands not trained"
         return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
-                                          assumptions.activation_alignment, reason)
+                                          rules.activation_alignment(op, assumptions), reason)
 
     def constants(self, op, step):
         from .dependence import zero_unless
@@ -570,11 +571,13 @@ class Mix(Primitive):
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
-        from ..validate import SMALL_SIZES, ConformanceCase
+        from ..validate import SMALL_SIZES, ConformanceCase, powered_seeds
+        # 9 seeds needed (the mixing weights' gradient), the first-step rows splitting the level further
         return ConformanceCase(graph=_conformance_graph, allowance=SMALL_SIZES, axes=("width",),
                                optimizers=("adam", "muon"),
                                kwargs=(("base", {"vocab": 64, "d": 32, "n": 4, "m": 32}), ("ratios", (1, 2, 4, 8)),
-                                       ("batch", 2), ("seq", 4), ("seeds", 8), ("gradient_scale", "init")))
+                                       ("batch", 2), ("seq", 4), ("seeds", powered_seeds(9)),
+                                       ("gradient_scale", "init")))
 
 
 def _conformance_graph() -> Graph:
@@ -585,5 +588,5 @@ def _conformance_graph() -> Graph:
     w = g.act(g.linear(x, n, "W_w"), "sigmoid", name="weights")
     v = g.linear(x, (n, m), "W_v")
     y = g.mix(w, v, n, "mix")
-    g.loss(g.linear(g.norm(y, "ln_y", gain=False), vocab, "head"))
+    g.loss(g.linear(g.norm(y, "ln_y", gain=False), vocab, "head"), CROSS_ENTROPY)
     return g

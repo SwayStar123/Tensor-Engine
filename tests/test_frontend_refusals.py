@@ -8,8 +8,10 @@ import torch.nn.functional as F
 from torch import nn
 from torch.nn.utils import parametrize
 
+from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.errors import FrontendError
-from tensor_engine.frontend import _canonical_rms_norms, _record, _symbolic_trace, trace
+from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.frontend import _canonical_norms, _record, _symbolic_trace, trace
 
 TOKENS = lambda m: (torch.randn(2, 5, m.width),)  # noqa: E731
 
@@ -29,7 +31,7 @@ class _Block(nn.Module):
 
 
 def _trace(body, **options):
-    return trace(lambda width: _Block(width, body), TOKENS, (8, 16), {"x": "BTF"}, **options)
+    return trace(lambda width: _Block(width, body), TOKENS, (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY, **options)
 
 
 def _scores(m, q, k):
@@ -53,7 +55,7 @@ def test_a_hand_written_rms_norm_divided_with_a_rounding_mode_is_not_canonicalis
 
     inputs = (torch.randn(2, 5, 8),)
     gm = _symbolic_trace(Floored(), inputs)
-    assert not _canonical_rms_norms(gm, _record(gm, inputs))
+    assert not _canonical_norms(gm, _record(gm, inputs))
     assert F.rms_norm not in {node.target for node in gm.graph.nodes}
 
 
@@ -139,7 +141,8 @@ def test_a_fixed_projection_of_a_frozen_value_is_refused_for_its_derived_scale()
 
 
 def test_a_fixed_projection_of_an_input_traces_as_a_new_input():
-    traced = trace(lambda width: _FrozenFourier(width, project=False), TOKENS, (8, 16), {"x": "BTF"}, check=False)
+    traced = trace(lambda width: _FrozenFourier(width, project=False), TOKENS, (8, 16), {"x": "BTF"}, check=False,
+                   objective=CROSS_ENTROPY)
     assert [t.name for t in traced.graph.tensors.values() if t.producer is None] == ["x", "matmul"]
     assert (traced.graph.tensors["matmul"].encoding, traced.graph.tensors["matmul"].origin) == ("dense", "fixed_map")
 
@@ -210,7 +213,8 @@ def test_an_input_layout_letter_must_name_a_role(layout):
 
 @pytest.mark.parametrize("layout", ["BTF", "BSF", "BDF", "BHF", "BWC"])
 def test_every_documented_position_letter_traces_a_position_axis(layout):
-    traced = trace(lambda width: _Block(width, lambda m, q, k: q), TOKENS, (8, 16), {"x": layout})
+    traced = trace(lambda width: _Block(width, lambda m, q, k: q), TOKENS, (8, 16), {"x": layout},
+                   objective=CROSS_ENTROPY)
     assert traced.graph.tensors["x"].dims[0].base_size == 8
     assert list(traced.graph.position_extents) == [("x", 1)]
 
@@ -330,11 +334,11 @@ def test_an_added_block_pairing_with_two_base_children_is_refused():
         trace(_PairedTwice, TOKENS, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)}, check=False)
 
 
-def test_a_chunk_of_a_parameter_is_refused():
-    """``W.chunk(2)[0]`` is a parameter view the frontend does not select (it raised ZeroDivisionError)."""
-    with pytest.raises(FrontendError, match=r"^getitem: chunk of parameter 'q.weight' is not supported: a parameter "
-                                            r"view is selected by indexing$"):
-        _trace(lambda m, q, k: F.linear(q, m.q.weight.chunk(2)[0]))
+def test_a_chunk_of_a_parameter_is_its_indexing_view():
+    """``W.chunk(2)[0]`` (it raised ZeroDivisionError, then was refused) derives as ``W[:W.shape[0] // 2]``."""
+    chunked = derive_for(_trace(lambda m, q, k: F.linear(q, m.q.weight.chunk(2)[0])).graph, ADAM)
+    indexed = derive_for(_trace(lambda m, q, k: F.linear(q, m.q.weight[:m.q.weight.shape[0] // 2])).graph, ADAM)
+    assert parameterize(chunked, ADAM) == parameterize(indexed, ADAM)
 
 
 def test_a_free_entry_naming_no_module_is_refused():

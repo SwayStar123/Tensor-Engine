@@ -23,9 +23,9 @@ None open.
 - **Q-5** hand MoE and copy-deficit caps (`route.py:631`, `hyper_residual.py:409`; tasks 86, 37). M.
 - **Q-10** Sinkhorn eps outside BOUNDED_LOGITS builds (`sinkhorn.py:101`; task 87). S.
 - **P-5** softmax average restated as four claim families (`base.py:411`). M-L.
-- **F-1** module conformance backprops the output sum (`validate.py:824`; UD10). xfail frontend. Resolved in theory
-  (findings 2026-11-08 'Conformance's cross-entropy...'): the linear loss −Σ t·y on both paths; landing needs the
-  33 cross-entropy calibrations redone (`cl-audit-frontend-f1`). M.
+- **F-1** module conformance backprops the output sum (UD10). Fixed: a declared objective is read as its actual
+  loss (#441, `validate._HeldObjective`); with none declared the module reads its outputs against a class-centred
+  Gaussian cotangent (`validate._cotangent`, a stated probe: `validate._loss_read`).
 - **F-4** norms matched by one text template (no isolable xfail). M.
 - **F-12** elementwise maps by registry name (leaky_relu now a registry family, task 80). Open: classifying unknown
   maps by probe, which would leave them with no proved claim (L-1). M.
@@ -47,7 +47,7 @@ None open.
 - **S-6** gauge encoded twice (`torch_model.py:102`). S.
 - **A2-4** contradicting `activation_alignment` override unreported. S.
 - **F-10** growing table accepted added, refused multiplied. xfail frontend. S.
-- **F-13** layout capability is one frontend table (`LAYOUT_OPS`), not declared per op: the lowering is an if-chain
+- **F-13** layout capability is the frontend's layout tables (`LAYOUT_NAMES`, `LAYOUT_TARGETS`, `LAYOUT_KEYS`), not declared per op: the lowering is an if-chain
   on fx targets with no per-op object to carry it (encoding constants and the `ROPE_BASE` fallbacks done, task 100). M.
 - **F-6b** two stacks in one container refused: a concrete model's names map to stacks by container only (task 100). M.
 - **F-14** `SMALL_SIZES` / `POWER_MARGIN` without a null (task 84). S.

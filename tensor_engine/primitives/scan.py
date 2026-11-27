@@ -1,13 +1,14 @@
 """Causal prefix scans along one physical axis of fixed extent: a prefix sum (cumsum) and a prefix product (cumprod)."""
 from __future__ import annotations
 
+from ..objectives import CROSS_ENTROPY
 from .. import provenance, rulelang
 from ..assumptions import Stated
 from ..exponents import ONE, is_mono
 from ..graph import Dim
 from ..rulelang import BOUNDED_CHANGE, DX, NOTHING, G, If, Do, Regime, Require, Str, StrIn, X
-from .base import (POSITION_WISE, Dependence, PositionMap, Primitive, Sums, coupled_examples, feature_axis, own_first,
-                   passes, rescaled, same_axes)
+from .base import (NORMALISED, POSITION_WISE, Dependence, PositionMap, Primitive, Sums, bounded, coupled_examples,
+                   feature_axis, own_first, passes, rescaled, restricted, same_axes)
 from ..errors import DerivationError, FirstStepRefused
 
 PRODUCT = StrIn(Str("fn"), ("prod",))
@@ -82,6 +83,15 @@ class Scan(Primitive):
             why = GROWING_PRODUCT if fn == "prod" else GROWING_FEATURES if over is not None else GROWING_POSITIONS
             raise DerivationError(f"{name}: cum{fn} along {along}: {why}")
         return graph._op(Scan.kind, (x,), x.dims, name, fn=fn, axis=axis, over=over)
+
+    def entry_tail(self, op, tails):
+        # over a fixed extent K a prefix sum is at most K times its largest term (||sum||_psi2 <= sum of the terms'),
+        # a prefix product of factors bounded by M at most max(1, M)^K (of sub-Gaussian ones it is not sub-Gaussian);
+        # each slice along another dim is scanned alone, a scanned feature dim mixes its coordinates
+        tail = tails[0]
+        if tail is None or tail.law == NORMALISED or op.attrs["fn"] == "prod" and not bounded(tail):
+            return None
+        return restricted(tail, frozenset(op.output.dims) - {op.attrs["over"]})
 
     def own_stated(self, op, assumptions=None):
         return ((PREFIX_PRODUCT_ROWS,) if op.attrs["fn"] == "prod" else ()) + coupled_examples(op)
@@ -182,6 +192,6 @@ def conformance_graph():
     decays = g.scan(g.act(h, "sigmoid", "gate"), "cumprod_positions", "prod", 1)
     grid = g.linear(h, (width, state), "W_grid")
     over_state = g.scan(grid, "cumsum_state", "sum", 3)
-    g.loss(g.linear(g.add(over_positions, decays, "both"), out, "W_out"))
-    g.loss(g.linear(over_state, out, "W_state"))
+    g.loss(g.linear(g.add(over_positions, decays, "both"), out, "W_out"), CROSS_ENTROPY)
+    g.loss(g.linear(over_state, out, "W_state"), CROSS_ENTROPY)
     return g

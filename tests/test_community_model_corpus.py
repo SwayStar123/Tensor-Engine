@@ -22,6 +22,7 @@ from tensor_engine.parts import sliced
 from tensor_engine.primitives import of
 from tensor_engine.rescaling import placements
 from tests.cached import cache
+from tests.test_lint import dead_whole
 
 pytestmark = pytest.mark.corpus
 
@@ -323,7 +324,7 @@ def _moves(names: tuple[str, ...], numerator: int, denominator: int) -> dict[str
 
 # gauges (`rescaling.gauges`): Llama's final norm against the head, and its block's six rescalings with the embedding;
 # a placement (`rescaling.placements`): the growing head's fixed 1/sqrt(head dim), carried by q_proj and k_proj
-ROPE_LINT = ("unchecked", "vanishing", "gauge", "gauge", "gauge")    # the rope tables are buffers a trace does not keep
+ROPE_LINT = ("vanishing", "gauge", "gauge", "gauge")     # nothing dead: liveness runs on the trace's frequency buffer
 # theory: the fixed n^-1/2 against the derived n^-1 (a growing head dim) is a rescaling of q and k, n^(-1/4) each
 # (their exchange split equally)
 ROPE_PLACED = (_moves(tuple(f"model.model.layers.0.self_attn.{p}_proj.weight" for p in "kq"), -1, 4),)
@@ -352,6 +353,13 @@ WHISPER_PLACED = ({**_moves(("model.model.decoder.layer_norm.bias", "model.model
                        "k_proj.weight", "q_proj.bias", "q_proj.weight")), -1, 4)},
                   _moves(tuple(f"model.model.encoder.layers.0.self_attn.{p}" for p in (
                       "k_proj.weight", "q_proj.bias", "q_proj.weight")), -1, 4))
+# the one (last) block's text queries, which its image-only readout never reaches; gauges: the text stream (read
+# through norms only), the joint attention's q against k and v against to_out; a placement: the growing head's fixed
+# 1/sqrt(head dim)
+SD3_LINT = ("dead", "dead", *("gauge",) * 4)
+# theory: as `ROPE_PLACED`, carried by the live q and k of both streams (weights and biases), n^(-1/4) each
+SD3_PLACED = (_moves(tuple(f"model.transformer_blocks.0.attn.{p}.{s}" for p in ("add_k_proj", "to_k", "to_q")
+                           for s in ("bias", "weight")), -1, 4),)
 # per layer, the output-like router (experts fixed in width) reads its selection margin, its logits' init, below their
 # trained scale (a diagnostic); gauges in two unstacked layers: the final norm against the head, the stream's writers,
 # per layer the router and gate_up_proj against post_attention_layernorm; Qwen3-MoE's q / k norms also cancel each
@@ -406,10 +414,8 @@ CASES = (
                {"features": "BCT", "decoder_tokens": "BT"}, LAYER_DROP),
     CorpusCase("hf_vit", "transformers", _hf_vit, IMAGE_INPUT, {"image": "BCHW"}, None),
     CorpusCase("diffusers_sd3_mmdit", "diffusers", _sd3_mmdit, MMDIT_INPUT,
-               {"latent": "BCHW", "context": "BTF", "pooled": "BF", "timestep": "B"},
-               "view: reshape changes the features of a tensor whose positions come from a conv or flatten (a "
-               "recorded physical layout ['batch', 'pos', 'feat']); splitting its features needs a redistribution "
-               "rule"),
+               {"latent": "BCHW", "context": "BTF", "pooled": "BF", "timestep": "B"}, None, lint=SD3_LINT,
+               placed=SD3_PLACED),
     CorpusCase("timm_vit", "timm", _timm_vit, IMAGE_INPUT, {"image": "BCHW"}, None),
     CorpusCase("torchvision_resnet", "torchvision", _torchvision_resnet, IMAGE_INPUT, {"x": "BCHW"}, None),
     CorpusCase("diffusers_unet", "diffusers", _diffusers_unet, DIFFUSION_INPUT, {"sample": "BCHW", "timestep": ""},
@@ -469,7 +475,9 @@ def test_community_model_corpus(case, record_property):
         assert [finding.kind for finding in findings] == list(case.lint)
         assert [finding.params for finding in findings
                 if finding.reason.startswith("fixed multipliers")] == [tuple(sorted(p)) for p in case.placed]
-        moved = sorted((p.moved for p in placements(derivation, ADAM).placements), key=lambda m: sorted(m))
+        whole = dead_whole(traced, derivation) if "dead" in case.lint else ()      # as lint: not moved, not named
+        moved = sorted((p.moved for p in placements(derivation, ADAM, ignored=whole).placements),
+                       key=lambda m: sorted(m))
         assert moved == list(case.placed)    # lint orders its findings by parameters
 
 
@@ -499,7 +507,7 @@ def test_gpt2_key_bias_slice_is_proved_dead_on_the_module():
     bias = "model.transformer.h.0.attn.c_attn.bias"
     live = module.live()
     third = live.params[f"{bias}__0"].numel() // 3
-    assert live.proved(f"{bias}__0").nonzero().flatten().tolist() == list(range(third, 2 * third))
+    assert (~live.params[f"{bias}__0"]).nonzero().flatten().tolist() == list(range(third, 2 * third))
     found = validate.dense_gradient_support(module, seeds=3)
     assert bias in found.refuted and found.failures[bias].endswith("assumes: exact cancellation")
 
@@ -523,13 +531,14 @@ def test_tied_head_resolves_through_every_setup_entry(name):
     assert aliases[head_name] is embedding
     assert traced.engine_name(head_name) == traced.engine_name(embedding_name) == embedding_name
     traced.init_(model, rules, scale)
-    groups = traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99))
+    groups = traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99), reference=traced.bases)
     assert [group["name"] for group in groups] == list(parameters)
     for group in groups:
         (parameter,) = group["params"]
         assert parameter is parameters[group["name"]]
     generated = codegen.generate(traced, model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99),
-                                 premises=coefficient_premises(derivation), numeric_scales=derivation.numeric_scales)
+                                 premises=coefficient_premises(derivation), numeric_scales=derivation.numeric_scales,
+                                 reference=traced.bases)
     assert [group["name"] for group in generated.groups] == list(parameters)
     traced.apply_multipliers(model, rules, scale)
 

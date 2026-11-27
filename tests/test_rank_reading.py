@@ -3,6 +3,7 @@ the limit, the regime of the term of smallest exponent, and the crossover above 
 smaller at the declared base counts, carried by the derivation at the use's change row with its premise stated.
 Expected values come from the declared counts through a two-term oracle (`_expected`), independent of the engine's
 walk."""
+from tensor_engine.objectives import CROSS_ENTROPY
 import json
 import math
 from dataclasses import replace
@@ -874,7 +875,7 @@ def _two_layer(base_uses: int | None):
     d_in, d, out = g.dim("in", base_size=8), g.dim("d", width=1, base_size=32), g.dim("out", base_size=8)
     h = g.act(g.linear(g.input("x", d_in, encoding="dense"), d, "W_in", base_uses=base_uses), "relu", name="h0")
     h = g.act(g.linear(h, d, "W", base_uses=base_uses), "relu", name="h1")
-    g.loss(g.linear(h, out, "head", base_uses=base_uses))
+    g.loss(g.linear(h, out, "head", base_uses=base_uses), CROSS_ENTROPY)
     return g
 
 
@@ -947,19 +948,19 @@ def test_a_declared_rank_one_is_refused_where_the_counts_read_more_terms(transfo
     fixed use per step reads rank one and derives; undeclared uses leave it stated."""
     optimizer = Chain(transform)
     refused = r"parameter {}: rank 'one' .* rank {} at the base and, in the limit, its {}"
-    with pytest.raises(ValueError, match=refused.format("W_in", 8, "read fan-in")):
+    with pytest.raises(DerivationError, match=refused.format("W_in", 8, "read fan-in")):
         derive_for(_graph(FEW, ONE), optimizer)
-    with pytest.raises(ValueError, match=refused.format("W_in", 1, r"read fan-in \(base 8")):
+    with pytest.raises(DerivationError, match=refused.format("W_in", 1, r"read fan-in \(base 8")):
         derive_for(_graph(1, Mono.of(batch=1)), optimizer)
     growing = _graph(1, Mono.of(width=Fraction(1, 2)))
     growing.freeze("W_in")
-    with pytest.raises(ValueError, match=refused.format("W", 1, r"uses per step.*exponents n")):
+    with pytest.raises(DerivationError, match=refused.format("W", 1, r"uses per step.*growth n")):
         derive_for(growing, optimizer)
     geometry = param_geometry(growing)["W"]
     assert optimizer.first_step_probe().transform_for(growing.params["W"], geometry).cap == ONE
     frozen = _graph(FEW, ONE)
     frozen.freeze("W_in")
-    with pytest.raises(ValueError, match=refused.format("W", FEW, "uses per step")):
+    with pytest.raises(DerivationError, match=refused.format("W", FEW, "uses per step")):
         derive_for(frozen, optimizer)
     from tensor_engine.calculus import RANK_ONE_GRADIENT
     for graph in (_graph(1, ONE), _graph(None, ONE)):

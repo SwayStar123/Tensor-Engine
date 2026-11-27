@@ -15,7 +15,7 @@ from enum import Enum
 
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
                           EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
-                          UNIT_BASE_RATIOS, UNREACHED_PARAMETER, Decided, Decision, Stated)
+                          UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, Decided, Decision, NotDerived, Stated)
 from .capture import Capture
 from .claims.core import claims_computed
 from .errors import DerivationError
@@ -115,6 +115,8 @@ class Rule:
     update: tuple | None = field(default=None, kw_only=True, compare=False)  # rendered optimizer (`calculus.update_descriptor`)
     # by coefficient with a value, how it is verified (`verification.statuses`); None: not rendered by `parameterize`
     verification: Mapping[str, Verification] | None = field(default=None, kw_only=True, compare=False)
+    # the derivation's refusals naming it (`NotDerived`): its coefficients are not derived, so `rule_for` refuses it
+    refused: tuple[str, ...] = field(default=(), kw_only=True)
     # one copy's step over what it stores (`decay_reading.step_shares`); None: not stepped
     step_share: Mono | Envelope | Undetermined | None = field(default=None, kw_only=True)
     # where the step share is below 1 and a run is declared: the reading its weight decay takes (None: undetermined
@@ -162,10 +164,13 @@ def qualified_stated(rules: Mapping[str, Rule]) -> tuple[Stated, ...]:
 
 
 def rule_for(rules: Mapping[str, Rule], name: str, trainable: bool) -> Rule:
-    """The rule of parameter ``name``; a parameter the derivation gave none (see `Derivation.issues`) is refused."""
+    """The rule of parameter ``name`` to apply; a parameter the derivation gave none, or whose coefficients it refused
+    (`Rule.refused`), is refused."""
     if name not in rules:
         raise DerivationError(f"missing rule for {'trainable' if trainable else 'frozen'} parameter {name!r}: "
                               "the derivation gave it none (`Derivation.issues`)")
+    if rules[name].refused:
+        raise DerivationError(f"{name}: its coefficients are not derived: {rules[name].refused[0]}")
     return rules[name]
 
 
@@ -225,12 +230,17 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     (`parts.row_steps_mismatch`, `solve.eps_mismatch`), or whose fixed points did not settle (`Derivation.unsettled`:
     its scales rest on no fixed point), is refused; one derived without an optimizer has its eps sized for this one
     (`solve.eps_sized_for`, as ``derive(optimizer=...)`` sizes them). Each rule carries how its coefficients are
-    verified (`Rule.verification`).
+    verified (`Rule.verification`) and the refusals naming it (`Rule.refused`).
     """
     with claims_computed() as read:
         rules = _rendered(d, optimizer, gauge, training, decay_radius, run)
     for name, found in statuses(d, rules, read).items():
         rules[name].verification = found
+    for issue in d.issues:
+        for name in issue.params if isinstance(issue, NotDerived) else ():
+            if name not in rules:
+                raise DerivationError(f"a refusal names {name!r}, which has no rule: {issue}")
+            rules[name].refused += (str(issue),)
     return rules
 
 
@@ -368,12 +378,16 @@ def _shape(param) -> str:
 
 def format_table(rules: dict[str, Rule]) -> str:
     """Display symbolic coefficients from :func:`parameterize` as a plain-text table; a ``*`` marks a rule whose
-    `PRODUCT_COEFFICIENTS` are qualified (`Rule.qualified_by`)."""
+    `PRODUCT_COEFFICIENTS` are qualified (`Rule.qualified_by`), a ``+`` one resting on `UNIT_LOSS_GRADIENT`, a ``!``
+    one the derivation refuses (`Rule.refused`: its coefficients are not derived), each with its footer."""
     header = ("param", "shape", "multiplier", "init std", "lr", "eps", "wd", "1-beta1", "1-beta2")
     def cell(m) -> str:
         return "-" if m is None else str(m)
 
-    rows = [header] + [(r.param + "*" * bool(r.qualified_by), r.shape, str(r.multiplier),
+    def name(r) -> str:
+        return r.param + "*" * bool(r.qualified_by) + "+" * (UNIT_LOSS_GRADIENT in r.assumes) + "!" * bool(r.refused)
+
+    rows = [header] + [(name(r), r.shape, str(r.multiplier),
                         "0" if r.init_std is None else str(r.init_std), cell(r.lr), cell(r.eps),
                         cell(r.weight_decay), cell(r.one_minus_beta1), cell(r.one_minus_beta2))
                        for r in rules.values()]
@@ -382,4 +396,7 @@ def format_table(rules: dict[str, Rule]) -> str:
     lines.insert(1, "  ".join("-" * w for w in widths))
     if any(r.qualified_by for r in rules.values()):
         lines.append(f"* {MAXIMALITY_UNCHECKED} (Rule.qualified_by)")
+    if any(UNIT_LOSS_GRADIENT in r.assumes for r in rules.values()):
+        lines.append(f"+ {UNIT_LOSS_GRADIENT.name}: {UNIT_LOSS_GRADIENT.statement} (Rule.assumes)")
+    lines += [f"! {r.param}: not derived, not to be applied: {reason}" for r in rules.values() for reason in r.refused]
     return "\n".join(lines)

@@ -4,7 +4,7 @@ its own parameter (`check`), and one step over the slices moving each by its tra
 from __future__ import annotations
 
 import copy
-from collections import Counter
+import math
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from functools import partial
@@ -29,7 +29,7 @@ class Part:
 @dataclass(frozen=True)
 class Sliced:
     param: str
-    root: int                   # index in the graph's ops of its use
+    uses: tuple[int, ...]       # indices in the graph's ops of its uses, most upstream first
     reason: str | None = None   # why it cannot be split (None: it can)
 
 
@@ -270,10 +270,11 @@ def _split_regimes(slices: Slices, evaluated: solve.Derivation, params) -> ReadR
                                evaluated.assumptions.gradient_scale, [n for n in owner if owner[n] in params], owner)
 
 
-def slice_steps(d, optimizer, slices: Slices | None = None) -> dict[str, list[Mono]]:
+def slice_steps(d, optimizer, slices: Slices | None = None) -> dict[str, list]:
     """Each sliced parameter's slices' gradients at every step of the undamped onset recurrence on the split graph
-    (`onset.orders`, aligned and not), a step before a slice's onset left out. Refused (`solve.DerivationError`) where
-    the split graph's evaluation or either recurrence is, or one is cut before its fixed point."""
+    (`onset.orders`, both brackets), as `solve.EpsReading`s, a step before a slice's onset left out. Refused
+    (`solve.DerivationError`) where the split graph's evaluation or either recurrence is, or one is cut before its fixed
+    point."""
     slices = slices or slices_of(d.graph)
     if slices.graph is None:
         return {}
@@ -282,11 +283,13 @@ def slice_steps(d, optimizer, slices: Slices | None = None) -> dict[str, list[Mo
     run = orders(at, optimizer, damping=False)
     if not run.bracketed:
         raise solve.DerivationError("the split graph's onset recurrence: a bracket refused or cut early")
-    found: dict[str, list[Mono]] = {}
+    found: dict[str, list] = {}
     for name, part in slices.parts.items():
         if part.param in d.params:
             found.setdefault(part.param, []).extend(
-                step[name] for step in (*run.grad, *run.lower.grad) if step.get(name) is not None)
+                solve.EpsReading(step[name], step=k, bracket=bracket, slice=part.reader)
+                for bracket, steps in (("aligned", run.grad), ("lower", run.lower.grad))
+                for k, step in enumerate(steps, 1) if step.get(name) is not None)
     return found
 
 
@@ -307,7 +310,7 @@ def _slice_gradients(d, optimizer, slices: Slices, coupled: set[str], steps: Row
         steps.param_stated = regimes.merged(steps.param_stated)
     at = _by_slice(slices, readings[0][0])
     at_init = _by_slice(slices, readings[1][0]) if len(readings) > 1 else None
-    roots = {s.param: d.graph.ops[s.root].output for s in slices.found if s.param in coupled}
+    roots = {s.param: d.graph.ops[s.uses[0]].output for s in slices.found if s.param in coupled}
     blocks: dict[str, dict[str, tuple[Mono, Mono]]] = {}
     for name, part in slices.parts.items():
         if part.param not in roots:         # not coupled, or a use split with its root's (a bias)
@@ -437,9 +440,9 @@ def below_maximum(d, found: list[Sliced], shifts: dict[str, dict[str, Scale]] | 
 
 def sliced(graph: Graph) -> list[Sliced]:
     """The parameters whose uses' outputs reach two or more feature slices carrying their rows, each with why it
-    cannot be split by them (`split`), if it cannot. Structural; lineage only for those that pass the rest."""
+    cannot be split by them (`split`), if it cannot: its uses (one, or several as nn.MultiheadAttention's packed
+    in_proj) read only through the slices, which read each of its rows exactly once."""
     readers, kept = _readers(graph), _kept(graph)
-    uses = Counter(op.param.name for op in graph.ops if op.param is not None)
     roots: dict[str, list[int]] = {}         # each parameter's uses, by index in the ops, most upstream first
     index = {id(op): i for i, op in enumerate(graph.ops)}
     for op in graph.canonical_ops():
@@ -449,38 +452,44 @@ def sliced(graph: Graph) -> list[Sliced]:
     for name, at in roots.items():
         if len({t for i in at for t in _reached(readers, kept, graph.ops[i].output)}) >= 2:
             candidates[name] = at
-    # a use on another's path to the slices (the bias after a projection) is split with it, not on its own
-    on_path = {id(op) for at in candidates.values() for path in (_paths(readers, kept, graph.ops[at[0]].output) or ())
-               for op in path[:-1]}
+    ways = {name: [path for i in at for path in (_paths(readers, kept, graph.ops[i].output) or ())]
+            for name, at in candidates.items()}
+    trees = {name: {id(op) for path in paths for op in path[:-1]} for name, paths in ways.items()}
+    # a parameter all of whose uses lie on another's paths to the slices (the bias after a projection) is split with it
+    on_path = set().union(*trees.values())
     found, pending = [], []
     for name, at in candidates.items():
-        root = graph.ops[at[0]]
-        if id(root) in on_path:
+        uses = [graph.ops[i] for i in at]
+        if all(id(op) in on_path for op in uses):
             continue
-        if uses[name] > 1:
-            found.append(Sliced(name, at[0], f"shared by {uses[name]} uses"))
-        elif root.param.out_dims != root.output.dims:
-            found.append(Sliced(name, at[0], "its output's features are not its rows"))
-        elif _paths(readers, kept, root.output) is None:
-            found.append(Sliced(name, at[0], "a reader on the way to its slices mixes rows or reads another input"))
+        if any(op.param.out_dims != op.output.dims for op in uses):
+            found.append(Sliced(name, tuple(at), "its output's features are not its rows"))
+        elif any(_paths(readers, kept, op.output) is None for op in uses):
+            found.append(Sliced(name, tuple(at), "a reader on the way to its slices mixes rows or reads another input"))
+        elif any(op.param is not None and not all(id(graph.ops[i]) in trees[name] for i in roots[op.param.name])
+                 for path in ways[name] for op in path[:-1]):
+            # copied per slice, a parameter read also off these paths (elsewhere, another split's) would be untied
+            found.append(Sliced(name, tuple(at), "a parameter on the way to its slices is also used off them"))
         else:
-            pending.append(Sliced(name, at[0]))
+            pending.append(Sliced(name, tuple(at)))
     if pending:
         read = init_provenance(graph).lineage
         for s in pending:
-            paths = _paths(readers, kept, graph.ops[s.root].output)
-            disjoint = _disjoint([read[path[-1].output.name].get(s.param) for path in paths])
-            found.append(s if disjoint else replace(s, reason="its slices' rows are not known to be disjoint"))
+            # the parameters on its paths are indexed one to one by its rows (`_paths`): read as its rows are
+            reads = [read[path[-1].output.name].get(s.param) for path in ways[s.param]]
+            found.append(replace(s, reason=None if _disjoint(reads) and _covered(reads) else
+                                 "its slices do not read each of its rows exactly once"))
     return found
 
 
 def split(graph: Graph, splittable: list[Sliced]) -> tuple[Graph, dict[str, Part], Copies]:
     """A copy of ``graph`` where each slice of each ``splittable`` parameter has its own parameter ``param@slice``,
-    copied with the ops between (``tensor@slice``); also each split name's copies."""
+    copied with the ops between (``tensor@slice``) from the use reaching it; also each split name's copies."""
     g = copy.deepcopy(graph)
     parts: dict[str, Part] = {}
     copies = Copies()
-    for root in [g.ops[s.root] for s in splittable]:        # resolved before any op list changes
+    removed: set[str] = set()       # parameters of the trees split so far (a parameter's other uses share them)
+    for root in [g.ops[i] for s in splittable for i in s.uses]:      # resolved before any op list changes
         paths = _paths(_readers(g), _kept(g), root.output)
         tree = list(dict.fromkeys([root, *(op for path in paths for op in path[:-1])]))
         made: dict[tuple[int, int], Op] = {}                 # (id of a tree op, path index) -> its copy
@@ -498,7 +507,8 @@ def split(graph: Graph, splittable: list[Sliced]) -> tuple[Graph, dict[str, Part
                 previous = made[id(op), i].output
             path[-1].inputs = (previous,)                    # the slice reads its own copy
         for op in tree:
-            if op.param is not None:
+            if op.param is not None and op.param.name not in removed:
+                removed.add(op.param.name)
                 del g.params[op.param.name]
             del g.tensors[op.output.name]
         g.ops = [new for op in g.ops for new in ([made[k] for k in made if k[0] == id(op)] if op in tree else [op])]
@@ -566,6 +576,16 @@ def _disjoint(lineages: list) -> bool:
         return False
     return not any(lineage.read_overlap(p, q) for i, a in enumerate(lineages) for b in lineages[i + 1:]
                    for p in a for q in b)
+
+
+def _covered(lineages: list) -> bool:
+    """Whether disjoint slices read every entry of the source: their read fractions (block times image) sum to one,
+    each read in a frame of its own entries (`lineage.Frame`: none gathered)."""
+    pieces = [p for pieces in lineages for p in pieces]
+    if any(p.frame.gathered for p in pieces):
+        return False
+    return sum((p.frame.block[1] - p.frame.block[0]) * math.prod(hi - lo for lo, hi in lineage.read_entries(p))
+               for p in pieces) == 1
 
 
 def _copy(g: Graph, op: Op, source: Tensor | None, reader: str) -> Op:

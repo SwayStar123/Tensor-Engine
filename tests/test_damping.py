@@ -11,6 +11,7 @@ import pytest
 import torch
 
 import tensor_engine
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Graph,
                            Grafted, Kronecker, Rotated, Sphere, derive_for, exponents, fixpoint, provenance, solve,
                            step_damping)
@@ -197,6 +198,7 @@ def test_stream_memo_accounts_for_solver_context():
         "claims.core._REQUIRING": "The solver reads no claims, so no requirement's (`claims.core.requiring`).",
         "claims.core._SHIFT": "`rule_memo._live` bypasses active claim shifts.",
         "claims.core._USED": "The solver reads no claims. `Logs` forwards recorded claim uses.",
+        "damped._SINK": "The solver executes no optimizer step: nothing records a damped quantity.",
         "exchange.exchange_orders": "Alias of `solve.exchange_orders`, used for exchange re-derivations.",
         "exponents._BUDGET": "`scale_context_key` keys the monomial budget.",
         "exponents._EXACT": "`scale_context_key` keys exact arithmetic mode.",
@@ -394,7 +396,7 @@ def test_unused_unsupported_branch_does_not_taint_gradient_order():
     graph = Graph()
     input_dim, hidden = graph.dim("input"), graph.dim("hidden", width=1)
     value = graph.linear(graph.input("x", input_dim), hidden, "W")
-    graph.loss(value)
+    graph.loss(value, CROSS_ENTROPY)
     side = graph.dim("unused_side")
     logits = graph.linear(value, (side, side), "unused_W")
     graph.sinkhorn(logits, side, side, "unused_sinkhorn")

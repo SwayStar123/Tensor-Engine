@@ -18,6 +18,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from tensor_engine.parameterization import coefficient_premises
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, SGD, Assumptions, BroadcastMean, Graph, Mono, claims, parameterize, roles, rules
 from tensor_engine.calculus import MUON
 from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT, attainment, positivity
@@ -634,7 +635,7 @@ def test_positive_epsilon_hyper_residual_leak_budget_holds_at_the_derived_scale(
     g, stream, mixing, write, branch = _positive_eps_stream()
     assert mixing.producer.attrs["eps"] == 1e-6
     result = g.hyper_residual(stream, mixing, write, branch, "res")
-    g.loss(result)
+    g.loss(result, CROSS_ENTROPY)
     d = derive(g)
     assert d.numeric_scales[("mixing", "eps")][0] == Mono.of(depth=-1)
     op = result.producer
@@ -647,7 +648,7 @@ def test_a_fixed_epsilon_scale_over_growing_depth_leaks_the_stream(monkeypatch):
     # derived scale is replaced by a fixed one
     monkeypatch.setattr(Sinkhorn, "_eps_scale", staticmethod(lambda composition_depth: ONE))
     g, stream, mixing, write, branch = _positive_eps_stream()
-    g.loss(g.hyper_residual(stream, mixing, write, branch, "res"))
+    g.loss(g.hyper_residual(stream, mixing, write, branch, "res"), CROSS_ENTROPY)
     with pytest.raises(DerivationError) as leak:
         derive(g)
     assert str(leak.value) == ("hyper_residual res: the mixing mixing's column sums fall short of one at scale 1, which "
@@ -659,7 +660,7 @@ def test_numeric_constant_rejects_conflicting_consumer_depths():
     first = g.hyper_residual(stream, mixing, write, branch, "first")
     other = g.stream(g.input("other", stream.dims, encoding="dense"), "other_stream", depth=Mono.of(other_depth=1))
     second = g.hyper_residual(other, mixing, write, branch, "second")
-    g.loss(g.add(first, second, "out"))
+    g.loss(g.add(first, second, "out"), CROSS_ENTROPY)
     with pytest.raises(DerivationError, match="sinkhorn mixing: conflicting composed-depth requirements"):
         derive(g)
 
@@ -695,7 +696,7 @@ def test_noncancelling_write_gets_a_two_sided_forward_depth_reading():
     mixing = g.sinkhorn(g.input("logits", (n, n), encoding="dense"), n, n, "mixing", eps=0)
     write = g.act(g.input("write_logits", (n,), encoding="dense"), "sigmoid", name="write")
     result = g.hyper_residual(stream, mixing, write, g.input("branch", (d,), encoding="dense"), "res")
-    g.loss(result)
+    g.loss(result, CROSS_ENTROPY)
     assert derive(g).forward["res"] == Mono()
 
 
@@ -878,7 +879,7 @@ def test_codegen_keeps_derived_sinkhorn_constants_end_to_end():
     model = MHC(64, depth=4)
     generated = generate(traced, model, parameterize(derivation, ADAM), {"width": 64, "depth": 4}, 1e-3, 1e-8,
                          premises=coefficient_premises(derivation), numeric_scales=derivation.numeric_scales,
-                         base_betas=(0.9, 0.99)).load()
+                         base_betas=(0.9, 0.99), reference=traced.bases).load()
     constants = generated["NUMERIC_CONSTANTS"]
     assert constants
     for key, value in constants.items():
@@ -892,7 +893,8 @@ def test_codegen_rejects_incomplete_sinkhorn_constants():
     derivation = mhc_derivation(ADAM)
     with pytest.raises(ValueError, match="complete derived numeric constants"):
         generate(traced, MHC(64, depth=4), parameterize(derivation, ADAM), {"width": 64, "depth": 4}, 1e-3, 1e-8,
-                 premises=coefficient_premises(derivation), numeric_scales={}, base_betas=(0.9, 0.99))
+                 premises=coefficient_premises(derivation), numeric_scales={}, base_betas=(0.9, 0.99),
+                 reference=traced.bases)
 
 
 @pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
@@ -1055,7 +1057,7 @@ def _indexer_graph():
     w = g.linear(x, (heads,), "W_w")
     index = g.mix(w, scores, heads, "index", scale=None, keys=g.seq)
     o = g.attend(g.softmax(index, "probs"), g.linear(x, (d,), "W_v"), "attn")
-    g.loss(g.linear(o, vocab, "head"))
+    g.loss(g.linear(o, vocab, "head"), CROSS_ENTROPY)
     return g
 
 

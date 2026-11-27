@@ -21,6 +21,7 @@ import multiprocessing
 import sys
 import traceback
 from collections import Counter
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from fractions import Fraction
@@ -32,6 +33,7 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
 from tensor_engine import primitives
+from tensor_engine.checks import Fired
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph, along_scale
@@ -58,7 +60,7 @@ class Mutant:
 
 
 @contextmanager
-def planted(mutant: Mutant):
+def planted(mutant: Mutant) -> Iterator[None]:
     """Every term (forward, delta) or input gradient (backward) of ``mutant.kind``'s rule times axis^offset, on the
     registered primitive instance; restored on exit. On a `Graph.along` copy the shift is mapped as the copy's scales
     are, so the mutated rule commutes with it as a real rule does (`solve._reach` re-runs the sweep on a ray)."""
@@ -71,13 +73,13 @@ def planted(mutant: Mutant):
     shift = Mono.of(**{mutant.axis: mutant.offset})
     copies, mapped = [], {}         # the copies are kept alive, so their ops' ids stay unique
 
-    def along(graph, rates, axis="t"):
+    def along(graph, rates, axis="t") -> Graph:
         g = original_along(graph, rates, axis)
         copies.append(g)
         mapped.update({id(op): along_scale(shift, rates, axis) for op in g.ops})
         return g
 
-    def shifted(op, *args, **kwargs):
+    def shifted(op, *args, **kwargs) -> list:
         s = mapped.get(id(op), shift)
         return [None if term is None else term + s for term in original(op, *args, **kwargs)]
     object.__setattr__(primitive, mutant.rule, shifted)
@@ -136,17 +138,11 @@ class Recovery:
     stats: tuple = ()                       # the measured trusted `gate.SlopeStat`s (sequential at the judging gate)
 
 
-def _refusal(error: Exception) -> bool:
+def _refusal(error: Exception) -> Fired:
     """Whether ``error`` is the engine refusing a mutated rule: a `DerivationError`, or the plain RuntimeError of a
     primitive's rule check (`primitives.check_forward_homogeneity`)."""
     origin = traceback.extract_tb(error.__traceback__)[-1].filename
     return isinstance(error, DerivationError) or (type(error) is RuntimeError and origin == primitives.__file__)
-
-
-def _rejected(mutant: Mutant, run: gate_module.Run, error: Exception) -> Recovery:
-    if not _refusal(error):
-        raise error
-    return Recovery(mutant, run.name, "rejected", reason=f"{type(error).__name__}: {error}"[:300])
 
 
 def _key(v: gate_module.Verdict) -> tuple[str, str, int]:
@@ -166,14 +162,13 @@ def recover(mutant: Mutant, run: gate_module.Run, gate: gate_module.Gate, unmuta
     with planted(mutant):
         try:
             after = _predictions(derive_for(graph, optimizer, **options), optimizer)
+            if after == before:
+                return Recovery(mutant, run.name, "absorbed", reason="no prediction or rendered rule changed")
+            stats = tuple(run.trusted_slopes(gate))     # its comparison re-derives the gradient scale
         except RuntimeError as error:
-            return _rejected(mutant, run, error)
-        if after == before:
-            return Recovery(mutant, run.name, "absorbed", reason="no prediction or rendered rule changed")
-        try:
-            stats = tuple(run.trusted_slopes(gate))
-        except RuntimeError as error:   # e.g. the gradient-scale re-derivation the comparison reads
-            return _rejected(mutant, run, error)
+            if not _refusal(error):
+                raise
+            return Recovery(mutant, run.name, "rejected", reason=f"{type(error).__name__}: {error}"[:300])
     bad = [v for v in gate.judge(stats) if v.verdict in gate_module.FIRES]
     where, mutated = footprint(graph, before, after), at_op(graph, mutant)
     evidence = [v for v in bad if v.name in where and _key(v) not in unmutated]
@@ -204,7 +199,7 @@ CONFIGS = (
 PLANT_OPTIMIZERS = ("sgd", "adam", "muon")
 
 
-def planted_set(offsets=(HALF, QUARTER)):
+def planted_set(offsets=(HALF, QUARTER)) -> Iterator[tuple[str, str, Mutant]]:
     """Every (config, optimizer, mutant) of `CONFIGS`: each kind's three rules at +-each of ``offsets`` along the
     config's axis, under SGD, Adam and Muon."""
     for name, _, axis, kinds, _, _ in CONFIGS:

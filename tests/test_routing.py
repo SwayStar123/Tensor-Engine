@@ -18,7 +18,9 @@ import copy
 import dataclasses
 import io
 import itertools
+import json
 import math
+import re
 from dataclasses import replace
 from fractions import Fraction
 
@@ -30,6 +32,7 @@ import torch.nn.functional as F
 from scipy import stats
 from scipy.stats import binom, poisson
 
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, EngineOptimizer, Exposure, Graph, Mono, Propagation,
                            copies, derive_for, export_rules, primitives, provenance, rules, trace)
 from tensor_engine.activations import ACTIVATIONS, bounded_decay, sqrt_softplus
@@ -44,6 +47,7 @@ from tensor_engine.capture import ROW_SPACE_SHARE
 from tensor_engine.claims import SELECTED_RMS, SPENT_LEVEL
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
 from tensor_engine.parameterization import Status, UnitInit, parameterize
+from tensor_engine.verification import Level
 from tensor_engine.sde import TrainingScale, Undetermined, parameter_exposures, parameter_schedules
 from tensor_engine.assumptions import attained_change_uncancelled
 from tensor_engine.graph import Count, Reduction
@@ -51,6 +55,9 @@ from tensor_engine.claims import attainment, positivity
 from tensor_engine.claims.route_flips import ROUTE_FLIP
 from tensor_engine.param_geometry import both_fans_grow, fixed_fan_in, is_matrix, is_vector, param_geometry
 from tensor_engine.errors import DerivationError
+from tensor_engine.rules_data import load_rules
+from tensor_engine.torch_bridge import param_groups
+from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.onset import cancelled, loss_ignored, orders, untrained
 from tensor_engine.primitives import of
 from tensor_engine.primitives.grouped import grouped_linear
@@ -58,7 +65,7 @@ from tensor_engine.desiderata import _vanishing_ray
 from tensor_engine.exponents import ONE, Envelope, ray_label
 from tensor_engine.linting import lint
 from tensor_engine.model_zoo.models import topk_moe
-from tensor_engine import onset
+from tensor_engine import onset, validate
 from tensor_engine.onset import DegenerateInit
 from tensor_engine.primitives.linear import POSITIONS
 from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, row_keeping_use,
@@ -72,14 +79,15 @@ from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine import solve
 from tensor_engine.solve import evaluate, evaluate_resolved
-from tensor_engine.validate import (SMALL_SIZES, Check, compare, expected_quantities, gate, held_reading, measure,
-                                     powered_seeds)
+from tensor_engine.validate import (SMALL_SIZES, Check, _unrefused, compare, expected_quantities, gate, held_reading,
+                                     measure, measured, powered_seeds)
 from tests import bands
 from tests import references as ref
 from tests import slope_null
 from tests.patching import patch_claim
 from tests.rulecheck_differential_shared import _Context, route_graph
 from tests.cached import cache, copied
+from tests.rank_counts import first_step_crossed
 
 F_ = Fraction
 
@@ -289,6 +297,113 @@ def test_a_reference_k_of_one_leaves_the_router_untrained_where_k_does_not_grow(
                    for issue in derive_for(topk_moe(True, growing_topk=True, normalize=True, top=2), ADAM).issues)
 
 
+def test_a_normaliser_eps_keeps_the_router_trained_at_one_member_and_refuses_a_vanishing_mass():
+    """w = s / (S + eps), eps = 0.5. One selected member's weight is not 1, so the router is trained where the eps-free
+    one is not. Sigmoid scores keep S = Theta(k): the eps-free exponents. A softmax's selected mass k / N vanishes along
+    the experts: every parameter upstream of the route or of an op its output reaches is refused, the readout too."""
+    one = _rebased(moe_block(eps=0.5), {"experts": 1, "topk": 1})
+    assert not untrained(one.along({"experts": F_(1)}))
+    assert not any("k = 1 at the reference" in issue for issue in derive_for(one, ADAM).issues)
+
+    def exponents(d):
+        return {name: (r.init_std, r.lr, r.eps) for name, r in parameterize(d, ADAM).items()}
+
+    def refused(d):
+        return [issue for issue in d.issues if isinstance(issue, NotDerived) and "normaliser's eps" in issue]
+    plain, kept = (derive_for(moe_block(eps=eps), ADAM) for eps in (0.0, 0.5))
+    assert exponents(plain) == exponents(kept) and not refused(kept)
+    softmax = derive_for(moe_block("softmax", eps=0.5), ADAM)
+    (vanishing,) = refused(softmax)
+    assert vanishing == ("coefficients not derived: route routed: the selected scores' sum under its normaliser's "
+                         "eps = 0.5 vanishes on some ray: the weights leave s / S for s / eps, which no rule reads")
+    assert vanishing.params == ("W_down", "W_gate", "W_router", "W_shared_down", "W_shared_up", "W_up", "embed", "ln",
+                                "ln_f", "unembed")
+    readout = parameterize(softmax, ADAM)["unembed"].verification
+    assert readout and all(v.level not in (Level.DERIVED, Level.PROVED) and str(vanishing) in v.issues
+                           for v in readout.values())
+    assert not refused(derive_for(moe_block("softmax"), ADAM))
+
+
+def test_a_refusal_naming_no_rule_fails_the_rendering():
+    """A refusal must reach a rule: one naming a parameter without one fails `parameterize` rather than vanishing."""
+    d = derive_for(moe_block(eps=0.5), ADAM)
+    d.issues.append(NotDerived("coefficients not derived: a test refusal", ("absent",)))
+    with pytest.raises(DerivationError, match="a refusal names 'absent', which has no rule"):
+        parameterize(d, ADAM)
+
+
+def test_a_vanishing_selected_mass_refuses_a_readout_of_input_scores_and_values():
+    """Scores (a softmax of input logits) and values are graph inputs, eps = 0.5: no parameter is upstream of the
+    route, but its selected mass k / N vanishes along the experts, so its output scale is not derived and the trainable
+    readout's returned rules carry the refusal (stated, not derived)."""
+    g = Graph()
+    members = g.dim("members", base_size=4, experts=1)
+    scores = g.feature_softmax(g.input("logits", members, encoding="dense"), members, "scores")
+    values = g.input("values", (members, g.dim("hidden", width=1)), encoding="dense")
+    routed = g.route(scores, values, members, g.dim("top", base_size=2), "routed", eps=0.5)
+    g.loss(g.linear(routed, g.dim("classes"), "W_out"))
+    d = derive_for(g, ADAM)
+    (refused,) = [issue for issue in d.issues if isinstance(issue, NotDerived) and "normaliser's eps" in issue]
+    assert refused.params == ("W_out",)
+    rules = parameterize(d, ADAM)
+    found = rules["W_out"].verification
+    assert found and all(v.level not in (Level.DERIVED, Level.PROVED) and str(refused) in v.issues
+                         for v in found.values())
+    loaded = load_rules(json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 4})))).rules
+    assert rules["W_out"].refused == loaded["W_out"].refused == (str(refused),)
+    not_derived = re.escape(f"W_out: its coefficients are not derived: {refused}")
+    with pytest.raises(DerivationError, match=not_derived):          # the optimizer's groups
+        param_groups({"W_out": torch.zeros(2, 4, requires_grad=True)}, loaded, {}, 1e-3, 1e-8, base_betas=(0.9, 0.95))
+    shape = Shape({"members": 4, "hidden": 4, "classes": 2, "top": 2}, {"width": 1, "experts": 1}, {})
+    with pytest.raises(DerivationError, match=not_derived):          # GraphModel's init and multipliers
+        GraphModel(g, d, rules, shape)
+    assert _unrefused(rules) == {name: replace(rule, refused=()) for name, rule in rules.items()}
+    GraphModel(g, d, _unrefused(rules), shape)                 # validation alone executes it
+
+
+def test_a_selection_bias_without_a_buffer_derives_and_refuses_to_execute():
+    from tensor_engine.primitives.route import executed_bias
+    g = Graph()
+    members = g.dim("members", base_size=4)
+    scores = g.input("scores", members, encoding="dense")
+    values = g.input("values", (members, g.dim("n", width=1)), encoding="dense")
+    top = g.dim("top", base_size=2)
+    plain = g.route(scores, values, members, top, "plain").producer
+    flagged = g.route(scores, values, members, top, "flagged", selection_bias=True).producer
+    assert executed_bias(plain, None) is None
+    with pytest.raises(ValueError) as error:
+        executed_bias(flagged, None)
+    assert str(error.value) == "route flagged: its selection bias names no buffer to execute (`Graph.route`'s " \
+                               "``buffer``)"
+
+
+@pytest.mark.parametrize("bias, refusal", [
+    (torch.zeros(4), None),
+    (torch.tensor([1.0, 0.0, 0.0, 0.0]), "route routed: a nonzero selection bias needs a limit rule for the biased "
+                                         "ranking")])
+def test_the_limit_ranks_by_the_scores_under_a_zero_bias_buffer_only(bias, refusal):
+    from tensor_engine.errors import LimitRefusal
+    from tensor_engine.tp.program import LimitModel
+    g = Graph()
+    x = g.input("x", g.dim("in"), encoding="dense")
+    members, n = g.dim("members", base_size=4), g.dim("n", width=1)
+    scores = g.act(g.linear(x, members, "router"), "sigmoid", "scores")
+    routed = g.route(scores, g.linear(x, (members, n), "V"), members, g.dim("top", base_size=2), "routed",
+                     selection_bias=True, buffer="bias")
+    g.loss(g.linear(routed, g.dim("classes"), "readout"))
+    d = derive_for(g, SGD)
+    model = LimitModel(g, d, parameterize(d, SGD), SGD, {"in": 6, "classes": 3, "n": 2, "members": 4, "top": 2},
+                       buffers={"bias": bias}, virtual=4, sample=16)
+    run = lambda: model.forward(torch.zeros(2, 3, dtype=torch.long),  # noqa: E731
+                                inputs={"x": torch.randn(2, 3, 6, dtype=torch.float64)})
+    if refusal is None:
+        assert run()[("routed", 0)].value.coef(0).shape == (2, 3, 8)
+    else:
+        with pytest.raises(LimitRefusal) as error:
+            run()
+        assert str(error.value) == refusal
+
+
 def test_broadcast_backward_sums_the_members_at_init():
     """dx = sum_g W_g^T dy_g: at init the stacked (G out x in) matrix's CLT, independent of the active count."""
     g = Graph()
@@ -312,7 +427,8 @@ def test_a_support_declared_without_a_route_states_its_spread():
     y = g.grouped(g.input("x", g.dim("in", width=1), encoding="dense"), members, g.dim("out", width=1), "W_group",
                   zero_init=True)
     y.producer.attrs.update(support_over=members, support=active.size)
-    g.loss(g.linear(g.reshape(y, (g.dim("flat", width=1, groups=1),), "flat"), g.dim("classes"), "W_out"))
+    g.loss(g.linear(g.reshape(y, (g.dim("flat", width=1, groups=1),), "flat"), g.dim("classes"), "W_out"),
+        CROSS_ENTROPY)
     for optimizer in (SGD, ADAM, MUON):
         d = derive_for(g, optimizer)
         assert y.producer.attrs["support_spreads"] == (SPREAD_ROUTING,)
@@ -353,7 +469,7 @@ def test_per_head_muon_lr_uses_the_member_shape():
         x = g.norm(h, "ln")
         q = g.grouped(x, heads, head_dim, "W_q") if grouped else g.linear(x, (heads, head_dim), "W_q")
         h = g.add(h, g.linear(g.reshape(g.act(q, "silu", "a"), (merged,), "m"), d, "W_o"), "res")
-        g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+        g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
         return g
     _, per_head = _derive(block(True), MUON)
     _, full = _derive(block(False), MUON)
@@ -386,7 +502,7 @@ def test_mono_top_requires_and_uses_an_exact_reference_size():
         scores = g.input("scores", experts, encoding="dense")
         values = g.grouped(x, experts, width, "W")
         routed = g.route(scores, values, experts, Mono(), "routed", top_base_size=top_base_size)
-        g.loss(routed)
+        g.loss(routed, CROSS_ENTROPY)
         return g
 
     with pytest.raises(ValueError, match="route routed: top_base_size must be a positive integer"):
@@ -414,7 +530,7 @@ def test_dim_top_requires_and_uses_exact_reference_sizes():
         width = g.dim("width")
         values = g.grouped(g.input("x", width), experts, width, "W")
         routed = g.route(g.input("scores", experts, encoding="dense"), values, experts, top, "routed")
-        g.loss(routed)
+        g.loss(routed, CROSS_ENTROPY)
         return g
 
     rules = parameterize(derive_for(graph(), ADAM), ADAM)
@@ -434,7 +550,7 @@ def _minimal_routed_positions():
     value_x = g.input("value_x", d, encoding="dense")
     scores = g.act(g.linear(router_x, experts, "router"), "sigmoid", "scores")
     values = g.grouped(value_x, experts, d, "expert")
-    g.loss(g.route(scores, values, experts, top, "routed"))
+    g.loss(g.route(scores, values, experts, top, "routed"), CROSS_ENTROPY)
     return g
 
 
@@ -544,7 +660,7 @@ def _spread_route(growing: bool, positive: bool, bias: bool, members: int, top: 
     scores = g.act(g.act(logits, "tanh", "capped"), "sigmoid", "scores") if positive else logits
     routed = g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=top), "routed",
                      selection_bias=bias)
-    g.loss(g.linear(g.add(x, routed, "res"), vocab, "head"))
+    g.loss(g.linear(g.add(x, routed, "res"), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -556,7 +672,8 @@ def _top_one_with_aux_scores() -> Graph:
     x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
     scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
     routed = g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=1), "routed")
-    g.loss(g.add(g.linear(g.add(x, routed, "res"), vocab, "head"), g.linear(scores, vocab, "aux"), "logits"))
+    g.loss(g.add(g.linear(g.add(x, routed, "res"), vocab, "head"), g.linear(scores, vocab, "aux"), "logits"),
+        CROSS_ENTROPY)
     return g
 
 
@@ -631,7 +748,7 @@ def _router_with(extra):
     logits, dense = extra(g, g.linear(x, experts, "router"), experts)
     scores = g.act(logits, "sigmoid", "scores")
     routed = g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=2, top=1), "routed")
-    g.loss(routed if dense is None else g.add(routed, dense(scores, d), "out"))
+    g.loss(routed if dense is None else g.add(routed, dense(scores, d), "out"), CROSS_ENTROPY)
     return g
 
 
@@ -659,7 +776,7 @@ def _top_router(top, normalize=True, readout=False):
     x = g.input("x", d, encoding="dense")
     scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
     routed = g.route(scores, g.grouped(x, experts, d, "expert"), experts, top(g), "routed", normalize=normalize)
-    g.loss(g.add(routed, g.linear(scores, d, "readout"), "out") if readout else routed)
+    g.loss(g.add(routed, g.linear(scores, d, "readout"), "out") if readout else routed, CROSS_ENTROPY)
     return g
 
 
@@ -711,7 +828,8 @@ def _tied_router(cut: bool, top: int = 1) -> Graph:
     scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
     routed = g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=top), "routed")
     dense = g.linear(x, experts, "router_dense", shared="router")
-    g.loss(g.add(routed, g.linear(g.stop_gradient(dense, "dense_cut") if cut else dense, d, "readout"), "out"))
+    g.loss(g.add(routed, g.linear(g.stop_gradient(dense, "dense_cut") if cut else dense, d, "readout"), "out"),
+           CROSS_ENTROPY)
     return g
 
 
@@ -761,7 +879,7 @@ def _gated_copies() -> Graph:
     h = g.norm(g.mix(g.act(g.linear(xh, (n,), "W_pre"), "sigmoid", name="A"), X, n, "read"), "ln")
     scores = g.act(g.linear(xh, n, "router", shared="W_pre"), "sigmoid", "scores")
     routed = g.route(scores, g.grouped(h, n, width, "expert"), n, g.dim("top", base_size=2), "routed")
-    g.loss(g.linear(g.add(routed, h, "out"), vocab, "head"))
+    g.loss(g.linear(g.add(routed, h, "out"), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -805,7 +923,7 @@ def test_a_locally_invariant_router_keeps_its_gauge(bias):
     if bias:
         logits = g.bias(logits, "router_bias", zero_init=False)
     g.loss(g.route(g.act(logits, "sigmoid", "scores"), g.grouped(h, experts, d, "expert"), experts,
-                   g.dim("top", base_size=1), "routed"))
+                   g.dim("top", base_size=1), "routed"), CROSS_ENTROPY)
     (gauge,) = gauges(g, adam)
     assert gauge.basis == ({"W1": 1, "expert": -1, "router": -1},)
 
@@ -817,7 +935,8 @@ def _top1_scores(router: bool):
     h = g.input("x", d, encoding="dense")
     logits = g.linear(h, experts, "router") if router else g.input("l", experts, encoding="dense")
     scores = g.act(g.bias(logits, "router_bias", zero_init=False), "sigmoid", "scores")
-    g.loss(g.route(scores, g.grouped(h, experts, d, "expert"), experts, g.dim("top", base_size=1), "routed"))
+    g.loss(g.route(scores, g.grouped(h, experts, d, "expert"), experts, g.dim("top", base_size=1), "routed"),
+           CROSS_ENTROPY)
     return g
 
 
@@ -842,7 +961,7 @@ def test_an_exactly_invariant_key_bias_stays_finite():
     h = g.input("x", d, encoding="dense")
     k = g.bias(g.linear(h, hd, "W_k"), "b_k")
     probs = g.softmax(g.contract(g.linear(h, hd, "W_q"), k, over=hd, name="scores"), "probs")
-    g.loss(g.attend(probs, g.linear(h, d, "W_v"), "att"))
+    g.loss(g.attend(probs, g.linear(h, d, "W_v"), "att"), CROSS_ENTROPY)
     assert invariant_params(g) == invariant_params(g, finite=True) == {"b_k"}
 
 
@@ -857,7 +976,7 @@ def test_member_vectors_and_detached_reads_keep_routed_support():
     values = g.grouped(x, experts, d, "expert")
     values = g.bias(values, "expert_bias", values.dims)
     routed = g.route(scores, values, experts, g.dim("top", base_size=2, top=1), "routed")
-    g.loss(g.add(routed, g.linear(g.stop_gradient(scores, "detached"), d, "readout"), "out"))
+    g.loss(g.add(routed, g.linear(g.stop_gradient(scores, "detached"), d, "readout"), "out"), CROSS_ENTROPY)
     graph = g.along({"positions": 1, "experts": 1, "top": 0})
     derive_for(graph, ADAM)
     for name in ("router", "expert", "expert_bias"):
@@ -872,7 +991,7 @@ def _reshaped_values(order):
     x = g.input("x", d, encoding="dense")
     scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
     values = g.reshape(g.linear(x, (d, experts), "proj"), (experts, d), "values", order=order)
-    g.loss(g.route(scores, values, experts, g.dim("top", base_size=2, top=1), "routed"))
+    g.loss(g.route(scores, values, experts, g.dim("top", base_size=2, top=1), "routed"), CROSS_ENTROPY)
     return g
 
 
@@ -925,7 +1044,7 @@ def test_a_member_keeping_flatten_keeps_the_selection():
     x = g.input("x", d, encoding="dense")
     scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
     values = g.reshape(g.grouped(x, experts, (h, hd), "expert"), (experts, d), "values")
-    g.loss(g.route(scores, values, experts, g.dim("top", base_size=2, top=1), "routed"))
+    g.loss(g.route(scores, values, experts, g.dim("top", base_size=2, top=1), "routed"), CROSS_ENTROPY)
     assert _op_of(g, "expert").attrs["support_over"] is experts
 
 
@@ -1137,7 +1256,7 @@ def test_derived_route_scale(normalize, alignment, scale):
     s = g.act(g.linear(x, experts, "W_router"), "sigmoid", "scores")
     y = g.grouped(g.act(g.grouped(x, experts, ff, "W_up"), "relu", "hid"), experts, d, "W_down")
     h = g.add(h, g.route(s, y, experts, topk, "routed", normalize=normalize, scale=None), "res")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     deriv, _ = _derive(g, activation_alignment=alignment)
     assert deriv.factors["routed"] == scale
     assert deriv.delta["routed"] == Mono()
@@ -1187,7 +1306,7 @@ def test_held_reading_takes_the_held_changes_and_keeps_the_gradients():
     width, depth = Mono.of(width=1), Mono.of(depth=1)
     scores = g.add(g.scale(x, -width, "small_width"), g.scale(x, -depth, "small_depth"), "scores")
     g.loss(g.route(g.bias(scores, "b"), g.input("values", (experts, g.dim("fixed"))), experts, Mono(), "routed",
-                   top_base_size=2))
+                   top_base_size=2), CROSS_ENTROPY)
     d = evaluate(g, {"b": rules.ParamScales(None, -width - depth)})
     held = held_reading(d)
     alone = evaluate_resolved(d.graph, d.scales, held.assumptions, d.evaluated_factors)
@@ -1246,7 +1365,7 @@ def test_a_zero_router_with_a_selection_bias_is_refused_on_the_bias_condition():
     scores = g.act(g.linear(source, members, "W_scores"), "sigmoid", "scores")
     values = g.linear(source, (members, hidden), "W_values")
     routed = g.route(scores, values, members, g.dim("top", base_size=1), "routed", selection_bias=True)
-    g.loss(g.linear(routed, g.dim("classes"), "W_out"))
+    g.loss(g.linear(routed, g.dim("classes"), "W_out"), CROSS_ENTROPY)
     with pytest.raises(DegenerateInit) as refused:
         derive_for(g, ADAM, init={"W_scores": "zero", "W_values": "zero"})
     message = str(refused.value)
@@ -1269,7 +1388,7 @@ def test_a_route_ranking_copied_across_the_members_is_refused(reshaped):
             logits = g.reshape(logits, (members,), "same")
         values = g.linear(source, (members, g.dim("hidden", width=1)), "W_values")
         routed = g.route(g.act(logits, "sigmoid", "scores"), values, members, g.dim("top", base_size=1), "routed")
-        g.loss(g.linear(routed, g.dim("classes"), "W_out"))
+        g.loss(g.linear(routed, g.dim("classes"), "W_out"), CROSS_ENTROPY)
         return g
 
     with pytest.raises(DegenerateInit, match=r"^the ranking of 'routed' is identical copies along 'members' at init "
@@ -1291,7 +1410,7 @@ def test_a_ranking_copied_in_the_first_block_is_refused(copied_write):
                      g.dim("top", base_size=1), "routed")
     y = (g.expand(g.linear(routed, (), "W_back"), (members,), "write", new=(0,)) if copied_write
          else g.linear(routed, members, "W_back"))
-    g.loss(g.linear(g.residual(h, y, "res"), g.dim("classes"), "W_out"))
+    g.loss(g.linear(g.residual(h, y, "res"), g.dim("classes"), "W_out"), CROSS_ENTROPY)
     with pytest.raises(DegenerateInit, match=r"^the ranking of 'routed' is identical copies along 'members'"):
         derive_for(g, ADAM)
 
@@ -1316,7 +1435,7 @@ def _consensus_stream(logits: str, eps: float) -> Graph:
     routed = g.route(scores, g.linear(x, hidden, "W_values", over=(hidden,)), members, g.dim("top", base_size=2),
                      "routed")
     out = g.hyper_residual(h, mixing, write, g.linear(routed, hidden, "W_branch"), "res")
-    g.loss(g.linear(g.norm(out, "xf", gain=False), g.dim("classes"), "W_out"))
+    g.loss(g.linear(g.norm(out, "xf", gain=False), g.dim("classes"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -1354,7 +1473,8 @@ def test_a_ranking_zero_only_in_the_first_block_is_refused(zero_embed):
     h = g.stream(g.linear(tokens, members, "embed", zero_init=zero_embed), "stream", depth=Mono.of(depth=1))
     routed = g.route(g.act(h, "sigmoid", "scores"), g.linear(tokens, (members, hidden), "W_values"), members,
                      g.dim("top", base_size=1), "routed")
-    g.loss(g.linear(g.residual(h, g.linear(routed, members, "W_back"), "res"), g.dim("classes"), "W_out"))
+    g.loss(g.linear(g.residual(h, g.linear(routed, members, "W_back"), "res"), g.dim("classes"), "W_out"),
+        CROSS_ENTROPY)
     assert not onset._zeros(g, {p: p == "embed" and zero_embed for p in g.params})["stream"]
     if zero_embed:
         with pytest.raises(DegenerateInit, match=r"make the ranking of \['routed'\] identically zero at "
@@ -1372,7 +1492,8 @@ def test_a_ranking_member_specific_at_every_query_derives():
     h = g.stream(g.linear(g.input("tokens", g.dim("vocab")), members, "embed"), "stream", depth=Mono.of(depth=1))
     routed = g.route(g.act(h, "sigmoid", "scores"), g.linear(h, (members, hidden), "W_values"), members,
                      g.dim("top", base_size=1), "routed")
-    g.loss(g.linear(g.residual(h, g.linear(routed, members, "W_back"), "res"), g.dim("classes"), "W_out"))
+    g.loss(g.linear(g.residual(h, g.linear(routed, members, "W_back"), "res"), g.dim("classes"), "W_out"),
+        CROSS_ENTROPY)
     assert 0 not in copies.exact_axes(g)["scores"]
     assert "boundary avoidance" in {s.name for s in derive_for(g, ADAM).stated}
 
@@ -1394,7 +1515,7 @@ def _stacked_moe(squashed: bool = False) -> Graph:
         values = g.grouped(hidden, experts, d, f"down{i}")
         routed = g.route(scores, values, experts, top, f"routed{i}", normalize=False)
         h = g.add(h, g.act(routed, "tanh", f"squash{i}") if squashed else routed, f"res{i}")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -1479,6 +1600,23 @@ def test_a_vanishing_init_margin_is_a_diagnostic_on_its_ray():
     assert [i for i in d.diagnostic_issues() if "selection margin" in i] and not d.degenerate_issues()
 
 
+def test_a_selection_bias_reads_the_margin_where_the_scores_are_ranked():
+    """A margin is a difference of ranked entries: through a strictly increasing activation (a sigmoid's constant 1/2
+    cancels) it is read at the activation's input, the router's logits, with a selection bias (its own differences are
+    `SELECTION_BIAS`'s) exactly as without one: vanishing on the same ray."""
+    def reads(bias: bool) -> list:
+        g = Graph()
+        vocab, d, members = g.dim("vocab"), g.dim("d", width=1), g.dim("members", base_size=4)
+        x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
+        scores = g.act(g.linear(x, members, "router"), "sigmoid", "scores")
+        routed = g.route(scores, g.grouped(x, members, d, "expert"), members, g.dim("top", base_size=2), "routed",
+                         selection_bias=bias)
+        g.loss(g.linear(g.add(x, routed, "res"), vocab, "head"))
+        return [(read.tensor, ray) for read, ray in _margin_reads(derive_for(g, ADAM)).items()]
+    ((tensor, ray),) = reads(True)
+    assert reads(False) == [(tensor, ray)] and tensor == "router" and ray is not None
+
+
 @pytest.mark.parametrize("graph", [lambda: topk_moe(True), lambda: route_graph(every=True, members_base=2)],
                          ids=["O(1) logits", "k=N"])
 def test_a_margin_kept_at_its_trained_scale_or_no_selection_is_not_reported(graph):
@@ -1542,7 +1680,7 @@ class _BiasedRouterMoE(route_flips.MoE):
 def _traced_derivation(model, optimizer=ADAM):
     """``model`` (a `route_flips.MoE` class) traced at widths 32, 64, and its derivation."""
     traced = trace(model, route_flips.example, (32, 64), {"x": "BTF"},
-                   scale_bases={"batch": route_flips.BATCH, "tokens": route_flips.BASE_TOKENS})
+                   scale_bases={"batch": route_flips.BATCH, "tokens": route_flips.BASE_TOKENS}, objective=CROSS_ENTROPY)
     return traced, derive_for(traced.graph, optimizer)
 
 
@@ -1595,7 +1733,7 @@ def test_a_decreasing_ranking_map_preserves_the_flip_exponent(outer, mu):
     scores = g.act(g.act(z, "bounded_decay", "decay"), outer, "scores")
     values = g.input("values", (members, g.dim("features", base_size=4)), encoding="dense")
     routed = g.route(scores, values, members, top, "routed")
-    g.loss(routed)
+    g.loss(routed, CROSS_ENTROPY)
     d = evaluate(g, {"U": rules.ParamScales(Mono.of(width=-1), Mono.of(width=mu), Mono.of(width=mu))})
     margin, step = Mono.of(width=Fraction(-1, 2)), Mono.of(width=mu + 1)
     assert d.forward[z.name] == margin and d.delta[z.name] == step
@@ -1648,9 +1786,9 @@ def _mixed_ranking_reads():
         members = g.dim(f"{name}_members", base_size=8)
         values = g.input(f"{name}_values", (members, one), encoding="dense")
         z = g.linear(h, members, name)
-        g.loss(g.route(g.act(z, "sigmoid", f"{name}_scores"), values, members, top, f"{name}_route"))
-    g.loss(g.tensors["read"])
-    g.loss(g.linear(x, one, "independent"))
+        g.loss(g.route(g.act(z, "sigmoid", f"{name}_scores"), values, members, top, f"{name}_route"), CROSS_ENTROPY)
+    g.loss(g.tensors["read"], CROSS_ENTROPY)
+    g.loss(g.linear(x, one, "independent"), CROSS_ENTROPY)
     return g
 
 
@@ -1718,7 +1856,7 @@ def _never_selected_rows(model_class, opt):
         model = model_class(64)
         traced.init_(model, rendered, scale)
         groups = traced.param_groups(model, rendered, scale, base_lr=1e-2, base_eps=1e-8, base_betas=route_flips.BETAS,
-                                     optimizer=opt)
+                                     optimizer=opt, reference=traced.bases)
         traced.apply_multipliers(model, rendered, scale, factors=d.factors)
         optimizer = EngineOptimizer(groups)
         x, y = torch.randn(1, 1, route_flips.INPUTS), torch.randint(0, route_flips.CLASSES, (1, 1))
@@ -1757,10 +1895,10 @@ def test_a_late_auxiliary_loss_on_the_logits_drops_two_scale_selection():
     g.params["V"].trainable = False
     routed = g.route(g.act(z, "sigmoid", "scores"), values, members, g.dim("top", base_size=2),
                      "routed", scale=ONE)
-    g.loss(routed)
+    g.loss(routed, CROSS_ENTROPY)
     init = {"U": Mono.of(width=-1)}
     assert TWO_SCALE_SELECTION in derive_for(g, ADAM, init=init).stated
-    g.loss(z)
+    g.loss(z, CROSS_ENTROPY)
     assert row_keeping_use(routed.producer, g) is None
     d = derive_for(g, ADAM, init=init)
     assert d.forward[z.name] == Mono.of(width=Fraction(-1, 2)) and d.trained(z.name) == ONE
@@ -1780,7 +1918,7 @@ def test_a_depth_tied_router_keeps_boundary_avoidance_alone(tied):
     a = g.norm(h, "ln")
     z = g.linear(a, members, "U")
     routed = g.route(g.act(z, "sigmoid", "scores"), g.grouped(a, members, n, "V"), members, top, "routed")
-    g.loss(g.linear(g.residual(h, routed, "res"), g.dim("out", base_size=8), "head"))
+    g.loss(g.linear(g.residual(h, routed, "res"), g.dim("out", base_size=8), "head"), CROSS_ENTROPY)
     if tied:
         g.tie_depth("U")
     d = derive_for(g, ADAM, init={"U": Mono.of(width=-1)})
@@ -1824,8 +1962,8 @@ def _detached_router_graph():
     z = g.linear(g.stop_gradient(h, "detached"), experts, "U")
     routed = g.route(g.act(z, "sigmoid", "scores"), g.grouped(x, experts, one, "V"), experts,
                      g.dim("top", base_size=2, top=1), "routed")
-    g.loss(h)
-    g.loss(routed)
+    g.loss(h, CROSS_ENTROPY)
+    g.loss(routed, CROSS_ENTROPY)
     g = g.along({"width": 1, "positions": 0, "experts": 0, "top": 0})
     g.params["V"].trainable = False
     return g
@@ -2305,8 +2443,10 @@ def test_an_nn_module_moe_traces_along_width_and_experts(router):
     route_op = next(op for op in t.graph.ops if op.kind == "route")
     assert route_op.attrs["base_scale"] == 1.5 and route_op.inputs[0].dims[0].size == Mono.of(experts=1)
     assert any(op.kind == "act" and op.attrs["fn"] == router for op in t.graph.ops)
-    # it selects on scores + its balancing buffer: the flip term reads the margin at the scores, stated
-    assert route_op.attrs["selection_bias"] and rules.operands(route_op)[2] is route_op.inputs[0]
+    # it selects on scores + its balancing buffer: the flip term reads the margin where the scores' order is formed (the
+    # logits under a monotone activation), the bias's differences stated
+    assert route_op.attrs["selection_bias"] and rules.operands(route_op)[2] is rules.ranking_tensor(route_op.inputs[0])
+    assert rules.operands(route_op)[2] is not route_op.inputs[0]
     for opt in (ADAM, MUON, HYPERP):
         d = derive_for(t.graph, opt)
         assert not d.issues, (opt.name, d.issues)
@@ -2379,7 +2519,7 @@ def test_a_softmax_router_renormalised_at_top_one_is_held_at_its_init(normalize)
     rules_ = parameterize(derive_for(t.graph, ADAM), ADAM)
     assert rules_["router.weight"].init_std is not None and (rules_["router.weight"].lr is None) is normalize
     groups = t.param_groups(MoE(32, 4, 1, router="softmax", normalize=normalize), rules_, {"width": 32, "experts": 4},
-                            1e-2, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99))
+                            1e-2, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99), reference=t.bases)
     assert ("router.weight" in {g["name"] for g in groups}) is not normalize
 
 
@@ -2389,7 +2529,7 @@ def test_traced_param_groups_step_each_member():
     model = MoE(32, 4)
     d = derive_for(t.graph, MUON)
     groups = t.param_groups(model, parameterize(d, MUON), {"width": 32, "experts": 4}, 1e-2, 1e-8, optimizer=MUON,
-                            base_betas=(0.9, 0.99))
+                            base_betas=(0.9, 0.99), reference=t.bases)
     by_name = {g["name"]: g for g in groups}
     assert by_name["w_gate"]["group_ndim"] == 1 and by_name["w_gate"]["out_ndim"] == 1
     assert by_name["router.weight"]["group_ndim"] == 0
@@ -2471,16 +2611,14 @@ def _measured(graph, optimizer, axis: str, ratios, base: dict, *, seeds: int, ba
     [seeds]}})."""
     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, {}, batch=batch, seq=seq, seeds=seeds,
                                        assumptions=assumptions)
-    checks = compare(d.graph, d, axis, ratios, data, rules, step=1, first_step=executed.first_step,
-                     varying=executed.varying)
+    checks = compare(d.graph, d, axis, ratios, data, rules, executed=executed)
     return d, data, {(c.quantity, c.name): c for c in checks}
 
 
 def _row(graph, derivation, axis: str, ratios, data, key):
     """``key``'s check against another derivation of the same graph, on the same measurement (every one here runs
     batch x positions > 1 uses: not a first one-use step; one layer, so no pooled copies vary: the paired reading)."""
-    (check,) = compare(graph, derivation, axis, ratios, {r: {key: data[r][key]} for r in ratios}, step=1,
-                       first_step=None, varying=frozenset())
+    (check,) = compare(graph, derivation, axis, ratios, {r: {key: data[r][key]} for r in ratios})
     return check
 
 
@@ -2581,7 +2719,8 @@ def test_granularity_conformance():
     graph = moe_block("sqrt_softplus", shared_act="softplus")
     ratios = (1, 2, 4, 8, 16, 32)
     d, data, checks = _measured(graph, ADAM, "granularity", seeds=12, **{**GRANULARITY, "ratios": ratios})
-    assert set(checks) == expected_quantities(graph)
+    assert any("W_router" in i.params for i in d.issues if isinstance(i, NotDerived))   # measured though refused
+    assert measured(list(checks.values())) == expected_quantities(graph, first_step=True)
     rows = [c for key, c in checks.items() if c.quantity in ("forward", "delta") and key not in TWO_GAP]
     assert [str(c) for c in rows if not _holds(c, d, "granularity", ratios, data)] == []
     assert gate([c for c in checks.values() if c.quantity in ("grad", "param")], SMALL_SIZES) == ([], [])
@@ -2651,7 +2790,19 @@ def _product_counts(graph, base: dict, base_lr: float, seeds: int, ratios, monke
     position and member), which makes the terms uncorrelated with mean zero and keeps their sizes."""
     calls = []
     with monkeypatch.context() as patch:
-        _watch_routes(patch, lambda call: calls.append(_route_snapshot(call)))
+        # the measured passes only: the class probes' (`validate._class_changes`) run while ``probing`` is set, and a
+        # seed's float64 rerun of a unit at roundoff (`validate.resolved_roundoff`) is not
+        probing, real = [False], validate._class_changes
+
+        def probed(*args):
+            probing[0] = True
+            try:
+                return real(*args)
+            finally:
+                probing[0] = False
+        patch.setattr(validate, "_class_changes", probed)
+        _watch_routes(patch, lambda call: None if probing[0] or call[0].dtype == torch.float64
+                      else calls.append(_route_snapshot(call)))
         d, _, _, _ = measure(graph, ADAM, "granularity", ratios, base, {}, seeds=seeds, base_lr=base_lr,
                              assumptions=INIT, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"])
     assert len(calls) == 2 * len(ratios) * seeds       # per seed: the passes before and after the step
@@ -2893,7 +3044,7 @@ def _down_projection_block(inputs: str) -> Graph:
         else:
             u = g.input("u", ff, encoding="dense")
     h = g.add(h, g.route(scores, g.grouped(u, experts, d, "W_down"), experts, topk, "routed"), "res")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -3090,7 +3241,7 @@ def _identity_values_moe() -> Graph:
     routed = g.route(scores, values, experts, topk, "routed")
     shared = g.linear(g.act(g.linear(x, shared_ff, "W_shared_up"), "softplus", "shared_h"), d, "W_shared_down")
     h = g.add(h, g.add(routed, shared, "moe"), "res")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 
@@ -3109,7 +3260,7 @@ def _upstream_only_moe() -> Graph:
     up = g.grouped(x, experts, ff, "W_up")
     values = g.grouped(g.mul(gate, up, "glu"), experts, d, "W_down")
     routed = g.route(scores, values, experts, topk, "routed")
-    g.loss(g.linear(g.norm(g.add(h, routed, "res"), "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(g.add(h, routed, "res"), "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     g.freeze(*(name for name in g.params if name != "W_pre"))
     return g
 
@@ -3291,7 +3442,7 @@ RANK_ONE_STEPS = {"muon": Chain(Orthogonal(rank="one"), "muon_rank_one"),
 @pytest.mark.parametrize("step", sorted(RANK_ONE_STEPS))
 def test_a_rank_one_polar_router_step_is_refused_at_16_positions_per_step(step):
     """The rank check refuses rank-one Muon and two-sided SOAP when the router reads rank 16."""
-    with pytest.raises(ValueError, match="parameter W_router: rank 'one' .* rank 16 at the base"):
+    with pytest.raises(DerivationError, match="parameter W_router: rank 'one' .* rank 16 at the base"):
         _fixed_k_growing_experts(RANK_ONE_STEPS[step])
 
 
@@ -3341,7 +3492,13 @@ def test_granularity_conformance_muon():
     graph = moe_block("sqrt_softplus", shared_act="softplus")
     seeds = MUON_GRANULARITY_SEEDS
     d, _, checks = _measured(graph, MUON, "granularity", seeds=seeds, **GRANULARITY)
-    assert set(checks) == expected_quantities(graph)
+    assert any("W_router" in i.params for i in d.issues if isinstance(i, NotDerived))   # measured though refused
+    assert measured(list(checks.values())) == expected_quantities(graph, first_step=True)
+    # the displacements and own changes whose first step's crossovers (`step_one_rank`: the routed share of the uses
+    # meets the read fan-in) the ratios cross
+    unread = first_step_crossed(d, MUON, "granularity", GRANULARITY["ratios"])
+    assert {key for key, c in checks.items() if c.undetermined is not None} == unread
+    checks = {key: c for key, c in checks.items() if key not in unread}
     rising = [checks.pop(("delta", name)) for name in ("W_router", "scores")]
     assert gate(_crossover_bounded(checks.values(), d, "granularity"), SMALL_SIZES) == ([], [])
     ray = graph.along({"granularity": Fraction(1)}, axis="granularity")     # capture is read on one ray
@@ -3405,7 +3562,7 @@ def test_a_parameter_used_with_different_exposures_is_rejected():
     g = Graph()
     width = g.dim("width")
     h = g.linear(g.input("x", width), width, "W")
-    g.loss(g.linear(h, width, "V", shared="W"))
+    g.loss(g.linear(h, width, "V", shared="W"), CROSS_ENTROPY)
     op = g.ops[-2]
     op.attrs.update(support_over=g.dim("experts", experts=1), support=Mono(), exposure_scale=Mono.of(experts=-1),
                     exposure_constant=Fraction(1, 2), support_spreads=(SPREAD_ROUTING,))
@@ -3454,7 +3611,8 @@ def _fixed_route(router: tuple[str, ...], biased: bool, members: int = 4, top: i
     for i, fn in enumerate(router):
         scores = g.act(scores, fn, f"scores{i}")
     values = g.grouped(g.act(g.grouped(x, experts, ff, "W_up"), "relu", "hidden"), experts, d, "W_down")
-    g.loss(g.linear(g.route(scores, values, experts, topk, "routed", selection_bias=biased), vocab, "head"))
+    g.loss(g.linear(g.route(scores, values, experts, topk, "routed", selection_bias=biased), vocab, "head"),
+        CROSS_ENTROPY)
     return g
 
 
@@ -3590,8 +3748,8 @@ def _counterexample(case: str) -> Graph:
     scores = {"a": lambda: g.act(z, "sigmoid", "scores"), "b": lambda: g.feature_softmax(z, members, "scores"),
               "c": lambda: g.bias(z, "b", zero_init=False), "d": lambda: z}[case]()
     if case in "cd":
-        g.loss(z)
-    g.loss(g.route(scores, values, members, top, "routed", normalize=False))
+        g.loss(z, CROSS_ENTROPY)
+    g.loss(g.route(scores, values, members, top, "routed", normalize=False), CROSS_ENTROPY)
     return g
 
 

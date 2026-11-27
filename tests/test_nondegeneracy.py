@@ -5,6 +5,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine.errors import DerivationError
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive, derive_for, parameterize, primitives, rules, solve
 from tensor_engine import nondegeneracy as nd
 from tensor_engine.exponents import mono_max
@@ -141,7 +142,7 @@ def test_unknown_zero_parameter():
 
 def test_concat_gradient_slices_are_upper_only_without_exchangeability():
     table = nd.attains_table()
-    for part in ("in0: g", "in1: g"):
+    for part in ("in0: g", "in0: g+x0-x1"):     # an exchangeable rule set numbers every input as input 0
         status, reason = table[("concat", "backward", "reshape_forward", 0, part)]
         assert status == "upper_only"
         assert "exchangeable gradient coordinates are not structurally established" in reason
@@ -596,7 +597,7 @@ def test_loss_read_is_not_invariant_despite_a_normalising_consumer():
     from tensor_engine.parameterization import parameterize
 
     graph = read_graph(distinct=False)
-    graph.loss(graph.tensors["read"])
+    graph.loss(graph.tensors["read"], CROSS_ENTROPY)
     assert block_null(graph) == frozenset()
     torch.manual_seed(0)
     d = derive_for(graph, ADAM)

@@ -92,19 +92,47 @@ def lookup(ids: torch.Tensor, w: torch.Tensor, n_out: int, factor: float = 1.0, 
     return (y.unflatten(-1, kept) if len(kept) > 1 else y) * factor
 
 
+def _pre_padded(x: torch.Tensor, padding, padding_mode: str, pre_padding) -> tuple[torch.Tensor, object]:
+    """``x`` pre-padded by a non-zeros ``padding_mode`` (its padding then 0), else ``x`` and ``padding`` as given."""
+    if padding_mode == "zeros":
+        return x, padding
+    if pre_padding is None:
+        raise ValueError(f"convolution padding mode {padding_mode!r} requires explicit pre-padding")
+    return F.pad(x, pre_padding, mode=padding_mode), 0
+
+
 def convolution(x: torch.Tensor, w: torch.Tensor, factor: float, kernel_size: tuple[int, ...],
                 stride: int | tuple[int, ...] = 1, padding: int | tuple[int, ...] | str = 0,
                 dilation: int | tuple[int, ...] = 1, groups: int = 1,
                 padding_mode: str = "zeros", pre_padding: tuple[int, ...] | None = None) -> torch.Tensor:
     """Execute an N-D convolution (N = len(kernel_size)) whose engine weight has a flattened kernel dimension."""
     weight = w.reshape(-1, w.shape[-2], *kernel_size)
-    if padding_mode != "zeros":
-        if pre_padding is None:
-            raise ValueError(f"convolution padding mode {padding_mode!r} requires explicit pre-padding")
-        x = F.pad(x, pre_padding, mode=padding_mode)
-        padding = 0
+    x, padding = _pre_padded(x, padding, padding_mode, pre_padding)
     convolve = getattr(F, f"conv{len(kernel_size)}d")
     return convolve(x, weight, stride=stride, padding=padding, dilation=dilation, groups=groups) * factor
+
+
+def convolution_patches(x: torch.Tensor, kernel_size: tuple[int, ...], stride: int | tuple[int, ...] = 1,
+                        padding: int | tuple[int, ...] | str = 0, dilation: int | tuple[int, ...] = 1, groups: int = 1,
+                        padding_mode: str = "zeros",
+                        pre_padding: tuple[int, ...] | None = None) -> torch.Tensor | str:
+    """`convolution`'s input ``x`` (batch, channels, *space) as the rows its weight gradient sums, float64 (rows,
+    groups, channels per group x taps): per output position and group, its padded, strided, dilated patch; or why
+    not (a string padding other than "valid", channels not split by ``groups``)."""
+    rank = len(kernel_size)
+    x, padding = _pre_padded(x.detach().double(), padding, padding_mode, pre_padding)
+    if isinstance(padding, str) and padding != "valid":
+        return f"padding {padding!r} is not read"
+    if x.shape[1] % groups:
+        return f"{x.shape[1]} channels do not split into {groups} groups"
+    stride, dilation = ((v,) * rank if isinstance(v, int) else tuple(v) for v in (stride, dilation))
+    if padding not in ("valid", 0):
+        pads = (padding,) * rank if isinstance(padding, int) else tuple(padding)
+        x = F.pad(x, [p for pad in reversed(pads) for p in (pad, pad)])
+    for axis, (k, s, d) in enumerate(zip(kernel_size, stride, dilation)):      # windows of k taps d apart
+        x = x.unfold(2 + axis, d * (k - 1) + 1, s)[..., ::d]
+    # (batch, channels, *positions, *taps) -> (rows, groups, channels per group x taps)
+    return x.movedim(1, 1 + rank).reshape(-1, groups, x.shape[1] // groups * math.prod(kernel_size))
 
 
 class _Embedding(torch.autograd.Function):
@@ -184,10 +212,10 @@ def select(draw):
 
 
 def route(scores: torch.Tensor, values: torch.Tensor, k: int, normalize: bool = True, scale: float = 1.0,
-          bias: torch.Tensor | None = None, index: torch.Tensor | None = None) -> torch.Tensor:
+          bias: torch.Tensor | None = None, index: torch.Tensor | None = None, eps: float = 0.0) -> torch.Tensor:
     """Top-k routing: scores (..., N), values (..., N, *d). Per position the k members with the largest
     ``scores + bias`` (the bias, if any, changes the selection only and gets no gradient); their weights are the
-    scores (divided by their sum if ``normalize``) times ``scale``; out (..., *d) = sum of weight x value over them."""
+    scores (over ``eps`` plus their sum if ``normalize``) times ``scale``; out (..., *d) = sum of weight x value."""
     lead = scores.dim() - 1
     flat = values.reshape(*values.shape[:lead + 1], -1)                      # (..., N, D)
     if index is None:
@@ -197,7 +225,8 @@ def route(scores: torch.Tensor, values: torch.Tensor, k: int, normalize: bool = 
         raise ValueError(f"route: selection has shape {tuple(index.shape)}, expected {scores.shape[:-1] + (k,)}")
     weights = scores.gather(-1, index)
     if normalize:
-        weights = weights / weights.sum(-1, keepdim=True)
+        total = weights.sum(-1, keepdim=True)
+        weights = weights / (total + eps if eps else total)
     chosen = flat.gather(lead, index.unsqueeze(-1).expand(*index.shape, flat.shape[-1]))   # (..., k, D)
     out = (weights.unsqueeze(-1) * chosen).sum(lead) * scale
     return out.reshape(*out.shape[:-1], *values.shape[lead + 1:])
@@ -472,7 +501,7 @@ def _one_hot_ids(x: torch.Tensor) -> torch.Tensor:
 
 
 def _position_ids(tokens: torch.Tensor, size: int) -> torch.Tensor:
-    ids = torch.arange(tokens.shape[1], device=tokens.device).expand_as(tokens)
+    ids = torch.arange(tokens.shape[-1], device=tokens.device).expand_as(tokens)
     return F.one_hot(ids, size).to(torch.get_default_dtype())
 
 

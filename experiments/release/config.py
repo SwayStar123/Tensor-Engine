@@ -61,6 +61,10 @@ class RunConfig:
     nested_init: bool = False    # draw every random init tensor as a nested slice keyed by the seed
     mixers: tuple[str, ...] = ("attention",)    # Llama's layer pattern of token mixers (`llama.layer_mixers`)
     ema_halflife: int = 0    # weight EMA half-life in optimizer steps, evaluated at the end of training; 0 = none
+    recipe: str = ""    # `sweep.recipe_id` of the other fields, stamped by the generator
+    data_identity: str = ""    # `data.manifest_identity` of the shards it trains and evaluates on, stamped by the generator
+    experiment: str = "release"    # whose registry authorizes it (`train.AUTHORIZE`)
+    ranks_per_node: int = 4    # with nodes the topology: the eval windows' world, verified at launch (`train.topology`)
 
     def __post_init__(self):
         choices = {

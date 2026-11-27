@@ -13,26 +13,28 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 from .assumptions import GradientScale
+from .calculus import step_degree
 from .bounds import LOWER, UPPER
 from .exponents import Mono
 from .parameterization import COEFFICIENTS
 from .sde import Undetermined
 from .verification import Outcome
 from .validate import (DEPARTURE, POWER, SLOPE_ROUNDING, SMALL_SIZES, Finding, ModuleConformance, _structural_zeros,
-                       UNSOLVED, engine_slope, own_change, param_uses, reading)
+                       UNSOLVED, engine_slope, own_change, param_uses)
+from .readings import reading
 
 # coefficient -> the quantities that read it: on a use's output (`ON_USES`) or on the parameter (the rest)
-READS = {"init_std": ("forward", "init"), "multiplier": ("forward", "init", "own", "param"),
-         "lr": ("delta", "own", "step", "signal"), "eps": ("eps", "signal"), "weight_decay": ("decay", "signal"),
-         "one_minus_beta1": (), "one_minus_beta2": ()}
+# (the first displacement, "update", is made effective by the multiplier: the lr and multiplier cells share it)
+READS = {"init_std": ("forward", "init"), "multiplier": ("forward", "init", "own", "param", "update"),
+         "lr": ("delta", "own", "step", "signal", "update"), "eps": ("eps", "damped", "signal"),
+         "weight_decay": ("decay", "signal"), "one_minus_beta1": (), "one_minus_beta2": ()}
 ON_USES = frozenset({"forward", "delta"})
 # the parameter scales a coefficient moves (`rules.ParamScales`; a step's grown part moves with it)
 MOVES = {"init_std": ("sigma",), "lr": ("mu", "grown"), "multiplier": ("sigma", "mu", "grown")}
 # checks of a coefficient's execution or of the law it follows, never of its value: consistency at best
 CONSISTENCY = {
     "init": "its executed init scale is the derived one (its effect on its uses is not isolated)",
-    "eps": "the emitted eps follows the optimizer's eps law at the measured gradient (the statistic eps is added to "
-           "is not measured)",
+    "eps": "the emitted eps follows the optimizer's eps law at the measured gradient",
     "decay": "the first step's decay is within the whole step's change (the equilibrium radius the rule sizes it at "
              "is not measured)",
     "step": "its own step is within the whole step's change"}
@@ -48,6 +50,8 @@ TRAINED_UNCHECKED = ("trained regime unchecked: its checks observe the first ste
 TRAINING_READING = ("its first-step gradient is compared with the training reading, which a first step cannot "
                     "confirm")
 GRADIENT_CHECKS = frozenset({"param", "eps"})   # the checks comparing the measured gradient with a reading
+# the checks whose derived exponent is a coefficient's plus a reading: moved one for one by it
+DIRECT = {"param": "multiplier", "damped": "eps"}
 
 
 @dataclass(frozen=True)
@@ -63,6 +67,8 @@ def _outcome(check, level: float) -> Outcome:
         return Outcome.UNDETERMINED
     if check.failure(SMALL_SIZES, level) is not None:
         return Outcome.FAILED
+    if check.unmeasured is not None:        # units the run could not read: unresolved, as `gate` leaves it
+        return Outcome.UNDETERMINED
     if not isinstance(check, Finding) and check.power(DEPARTURE, level) < POWER:
         return Outcome.UNDERPOWERED
     return Outcome.BOUNDED if check.side is not None else Outcome.PASSED
@@ -71,19 +77,20 @@ def _outcome(check, level: float) -> Outcome:
 def identified(check, moved: Mapping[int, float | None]) -> set[str]:
     """The sides of a coefficient ``check`` identifies: ``moved`` (+1 / -1: the coefficient's exponent moved up / down
     by `ALTERNATIVE`) is how far its derived exponent moves there, None where it has none; a side counts where that
-    move is at least the allowance plus `DEPARTURE` (what the powered gate fails at `POWER`) on a side the gate closes
-    (an UPPER bound is open below)."""
+    move is at least the allowance (with a bound's slack) plus `DEPARTURE` (what the powered gate fails at `POWER`) on
+    a side the gate closes (an UPPER bound is open below)."""
+    slack = check.bound.slack if check.bound is not None else 0.0
     return {SIDES[0] if direction > 0 else SIDES[1] for direction, move in moved.items()
-            if move is not None and abs(move) >= SMALL_SIZES + DEPARTURE - SLOPE_ROUNDING
+            if move is not None and abs(move) >= SMALL_SIZES + slack + DEPARTURE - SLOPE_ROUNDING
             and check.side != (LOWER if move > 0 else UPPER)}
 
 
 class _Shifts:
     """Each check's derived exponent with one coefficient of one parameter moved by +-`ALTERNATIVE`, read as the checks
-    read theirs (`validate.reading`, `validate.own_change`), against the unmoved one: how far it moves."""
+    read theirs (`readings.reading`, `validate.own_change`), against the unmoved one: how far it moves."""
 
-    def __init__(self, derivation, axis: str, ratios):
-        self.d, self.axis, self.ratios = derivation, axis, ratios
+    def __init__(self, derivation, rules: Mapping, axis: str, ratios):
+        self.d, self.rules, self.axis, self.ratios = derivation, rules, axis, ratios
         self.memo = {}
         self.unread = {}        # (parameter, coefficient) -> why a reading with it moved does not evaluate
 
@@ -112,10 +119,18 @@ class _Shifts:
         return None if m is None else engine_slope(m, self.axis, self.ratios)
 
     def moved(self, param: str, coefficient: str, quantity: str, name: str) -> dict[int, float | None]:
-        if quantity == "param":         # its derived exponent adds the rule's multiplier: one for one
-            return {1: ALTERNATIVE, -1: -ALTERNATIVE} if coefficient == "multiplier" else {1: None, -1: None}
+        if quantity in DIRECT:
+            return {1: ALTERNATIVE, -1: -ALTERNATIVE} if coefficient == DIRECT[quantity] else {1: None, -1: None}
         if coefficient not in MOVES:
             return {1: None, -1: None}
+        if quantity == "update":        # mu plus terms the moved coefficient does not move (`validate.first_update`)
+            # a multiplier also scales the stored gradient the step reads, by the step's degree e in it, which the
+            # gradient check (read at the emitted multiplier) does not take out
+            reads = step_degree(*self.rules[param].update[:2]) if coefficient == "multiplier" else 0
+            mu = self.d.scales[param].mu
+            return {direction: engine_slope(self._scales(param, coefficient, direction)[param].mu, self.axis,
+                                            self.ratios) - engine_slope(mu, self.axis, self.ratios)
+                    + float(reads) * direction * ALTERNATIVE for direction in (1, -1)}
         base = self._exponent(param, None, 0, quantity, name)
         return {direction: None if base is None or (found := self._exponent(param, coefficient, direction, quantity,
                                                                               name)) is None else found - base
@@ -190,17 +205,18 @@ def _at_regime(cell: Cell, stepped: bool, training: bool) -> Cell:
 def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes, refused: str = "") \
         -> dict[str, dict[str, dict[str, Cell]]]:
     """By parameter, coefficient with a value (`COEFFICIENTS`) and axis, its `Cell`. ``result``: None when conformance
-    refused the module (``refused``: why); an axis missing from it is refused with that reason too."""
+    refused the module (``refused``: why); an axis missing from it is refused with that reason too. A refused rule's
+    (`Rule.refused`) measured cell is `Outcome.NOT_DERIVED` unless it failed."""
     graph = derivation.graph
     zero = _structural_zeros(graph)
     structural = {}
     for op in graph.ops:
-        if op.param is not None and op.param.zero_init:
-            structural["forward", op.output.name] = "zero init: its use's forward is its grown size, not compared"
         for q in ON_USES:
             if zero(q, op.output.name):
                 structural[q, op.output.name] = f"its {q} is identically zero at the first step (`onset`)"
-    shifts = {axis: _Shifts(derivation, axis, result.ratios[axis]) for axis in axes
+        if op.param is not None and zero("damped", op.param.name):
+            structural["damped", op.param.name] = "its first step is identically zero (`onset`): eps damps nothing"
+    shifts = {axis: _Shifts(derivation, rules, axis, result.ratios[axis]) for axis in axes
               if result is not None and axis in result}
     out = {}
     for name, rule in rules.items():
@@ -226,7 +242,9 @@ def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes,
                                  shifts[axis])
                     training = (result.gradient_scale is GradientScale.TRAINING
                                 and GRADIENT_CHECKS & {q for q, _ in keys})
-                    cells[axis] = _at_regime(cell, coefficient in STEP_COEFFICIENTS, training)
+                    cell = _at_regime(cell, coefficient in STEP_COEFFICIENTS, training)
+                    cells[axis] = cell if not rule.refused or cell.status is Outcome.FAILED else Cell(
+                        Outcome.NOT_DERIVED, f"measured, not derived: {rule.refused[0]}", cell.checks, cell.regime)
     return out
 
 

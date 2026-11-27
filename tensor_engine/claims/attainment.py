@@ -372,6 +372,15 @@ def _input_of(op: Op, var: Var) -> int | None:
 # inputs (`positivity.ATTAINS`).
 
 SYM = "zz_"
+_INPUT_SYMBOL = re.compile(r"(d?x)(\d+)")      # an input's scale or change, by its position (`input_names`)
+
+
+def _renumbered(name: str, order: dict) -> str:
+    """``name`` with its input renumbered by ``order`` (a new input: the next number)."""
+    match = _INPUT_SYMBOL.fullmatch(name)
+    return name if match is None else match[1] + order.setdefault(match[2], str(len(order)))
+
+
 PASSTHROUGH = (("passthrough", 0),)     # the factor of a term built from the rule's inputs alone
 
 
@@ -554,12 +563,21 @@ class Symbolic:
             self.running = False
         signs = {f"dx{name}": sign for name in operands}
         prefix = role_prefix(op)
+        exchangeable = primitives.of(op).rule_set.exchangeable
         found = []
         for slot, t in out:
+            if t is None:               # an input the op passes no gradient
+                continue
+            # exchangeable inputs are numbered in order of appearance, the gradient's first: input i's term is input 0's
+            # (canonical as each rule is an `Each` body: a term reads one input, beside the gradient's slot)
+            order = ({slot[len("in"):-len(": ")]: "0"} if slot.startswith("in") else {}) if exchangeable else None
             for factors, instances, term in self._attribute(t):
                 role = prefix + slot + self._role(term, signs)
                 # a passthrough term is its own reading: one instance per slot and role, shared with no other term
-                found.append(Attributed(slot, role, term, t, factors, instances or frozenset({f"passthrough {role}"})))
+                instances = instances or frozenset({f"passthrough {role}"})
+                if order is not None:
+                    role = prefix + ("in0: " if order else slot) + self._role(term, signs, dict(order))
+                found.append(Attributed(slot, role, term, t, factors, instances))
         return found
 
     @staticmethod
@@ -574,7 +592,8 @@ class Symbolic:
         grads, centered = rules.copy_backward(op, xs, g, params, sym("factor"), a, {}, state)
         return [[t for t in (grad, *parts.values()) if t is not None] for grad, parts in zip(grads, centered)]
 
-    def _role(self, t: Mono, signs: dict) -> str:
+    def _role(self, t: Mono, signs: dict, order: dict | None = None) -> str:
+        """``order``: an exchangeable op's input numbering (`RuleSet.exchangeable`), filled in order of appearance."""
         parts = []
         for axis, p in t.powers:
             if not axis.startswith(SYM):
@@ -586,9 +605,11 @@ class Symbolic:
             else:
                 name = axis[len(SYM):]
                 p = Fraction(p) / signs.get(name, 1)
-            signed = f"+{p}" if p >= 0 else str(p)
-            parts.append(f"+{name}" if p == 1 else f"-{name}" if p == -1 else f"{signed}*{name}")
-        return "".join(parts).lstrip("+") or "1"
+            parts.append((name, p))
+        if order is not None:
+            parts = sorted((_renumbered(name, order), p) for name, p in parts)
+        return "".join(f"+{name}" if p == 1 else f"-{name}" if p == -1 else f"{'+' if p >= 0 else ''}{p}*{name}"
+                       for name, p in parts).lstrip("+") or "1"
 
     def _attribute(self, t, used: frozenset = frozenset()) -> list[tuple[tuple, frozenset, Mono]]:
         rec = self.log

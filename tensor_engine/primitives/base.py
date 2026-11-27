@@ -38,8 +38,9 @@ from __future__ import annotations
 import contextvars
 
 
-def mapped_parameter(map_, value: float | None) -> tuple[float, float]:
-    """A retained parameter map's value and derivative at the effective engine initialization."""
+def mapped_parameter(map_, value: float | None, exact: bool = False) -> tuple[float, float]:
+    """A retained parameter map's value and derivative at the effective engine initialization; ``exact``: every entry
+    equal to the first, not only close."""
     import torch
     with torch.inference_mode(False), torch.enable_grad():
         source = torch.full(map_.source_shape, 0.0 if value is None else float(value),
@@ -49,9 +50,10 @@ def mapped_parameter(map_, value: float | None) -> tuple[float, float]:
         derivative, = torch.autograd.grad(representative, source)
         derivative = derivative.sum()
         _, slopes = torch.autograd.functional.jvp(map_.apply, source, torch.ones_like(source))
+        same = torch.equal if exact else torch.allclose
         if not (torch.isfinite(mapped).all() and torch.isfinite(slopes).all()
-                and torch.allclose(mapped, representative.expand_as(mapped))
-                and torch.allclose(slopes, derivative.expand_as(slopes))):
+                and same(mapped, representative.expand_as(mapped))
+                and same(slopes, derivative.expand_as(slopes))):
             raise DerivationError("parameter map must have uniform finite values and derivatives at initialization")
         return float(representative.detach()), float(derivative.detach())
 
@@ -88,6 +90,7 @@ MASKED, ZERO = "-inf", "zero"      # how a key restriction holds its hidden keys
 HELD = {MASKED: "masked logits at -inf", ZERO: "zero weights at 0"}
 KEPT, RELEASED = "kept", "released"     # what an op does to a key restriction (`Primitive.hidden_after`)
 BOUNDED, SUBGAUSSIAN = "bounded", "subgaussian"     # entry laws at init (`Tail`), lighter first
+NORMALISED = "normalised"       # a mean-square bound only (`Tail`): lighter than none, incomparable with SUBGAUSSIAN
 POSITIVE, NONNEGATIVE = "positive", "nonnegative"    # entry floors, stronger first (`entry_floor`)
 
 
@@ -98,9 +101,14 @@ class Tail(NamedTuple):
     feature dims whose coordinates index slices of the tensor (over every position) independent given the inputs of
     the ops producing them, each entry's bound holding given them; a parameter shared across a dim's coordinates
     (broadcast over it) leaves that dim out, as does a join of operands sharing a random source (`heavier`). Lighter:
-    a lighter law and a superset ``along``."""
+    a lighter law and a superset ``along``. NORMALISED (a normalisation's output, `Norm.entry_tail`) bounds no entry,
+    only the mean square of each slice made of whole groups of the dims ``over`` (at most a fixed multiple of the
+    entries' squared scale, almost surely): what a random linear map summing over those dims reads
+    (`Linear.entry_tail`). One-input ops keeping entries in place or mapping each by |phi(x)| <= a + b |x| keep it;
+    every join drops it (`heavier`)."""
     law: str
     along: frozenset = frozenset()
+    over: frozenset = frozenset()
 
 
 class PairCounts(NamedTuple):
@@ -269,6 +277,12 @@ KEYS = "keys"              # adding a value constant along the key axis of a (qu
 FEATURES = "features"      # adding one value per position, the same at every feature: a LayerNorm's centring
 ALL = frozenset({ANY, SCALE, POSITION, KEYS, FEATURES})
 SHIFTS = frozenset({POSITION, KEYS})
+
+
+def signed(kinds: list[frozenset]) -> list[frozenset]:
+    """Operand invariances less `SCALE`, a positive rescaling only (a sign flip is a finite change it misses): those to
+    every change."""
+    return [k if ANY in k else k - {SCALE} for k in kinds]
 
 
 def passes(out: frozenset, kinds=()) -> frozenset:
@@ -564,6 +578,13 @@ class Primitive:
         count none of them is has an unknown base value."""
         return ()
 
+    def layer_spread(self, op: Op, block: tuple[Op, ...], graph) -> tuple[Mono, Stated] | None:
+        """In a repeated ``block`` (its ops): how far below its representative layer's gradient (the one the rules
+        read) the op's parameter's gradient sits at its smallest layer, where the layers differ in what they read (an
+        exponent <= 0), and the premise that bound rests on; None: every layer reads it. eps, shared by the layers, is
+        sized there (`solve.labelled_eps_readings`)."""
+        return None
+
     def eps_moment(self, op: Op, ins: list[Mono]) -> tuple[Mono, float | None] | None:
         """(the scale of the quantity this op adds a fixed epsilon to, from its inputs' scales; that epsilon over the
         quantity's base value with every base constant at 1, None: unknown), None: no epsilon."""
@@ -620,10 +641,16 @@ class Primitive:
         """Assumptions used by parameters in the repeated block containing this op."""
         return ()
 
-    def upstream_stated(self, op: Op, d, optimizer) -> tuple[Stated | Decided, ...]:
+    def upstream_stated(self, op: Op, d, optimizer) -> tuple[Stated | Decided | NotDerived, ...]:
         """Premises this op's rules rest on in the derivation ``d`` under ``optimizer``, carried by the trainable
-        parameters upstream of it (`param_stated`), and obligations it decided there (`Derivation.decided`)."""
+        parameters upstream of it (`param_stated`), obligations it decided there (`Derivation.decided`) and the
+        coefficients its solved scales refuse (`Derivation.issues`)."""
         return ()
+
+    def premise_reach(self, op: Op, graph) -> tuple[Tensor, ...]:
+        """The tensors whose upstream trainable parameters carry `upstream_stated`'s premises: the op's inputs, unless
+        a change also reaches it another way (a repeated block's feedback)."""
+        return op.inputs
 
     def post_solve_premises(self, op: Op, d: Derivation,
                             readers: Mapping[Tensor, list[Op]]) -> tuple[Stated | Decided, ...]:
@@ -1143,6 +1170,14 @@ class Primitive:
         return [kinds | (out & {LOCAL}) if ANY in kinds and ANY not in exact else kinds
                 for kinds, exact in zip(self.derived_invariance(op, out, copies), own)]
 
+    def unpremised(self, op: Op, out: frozenset, kinds: list[frozenset]) -> list[frozenset]:
+        """Operand invariances ``kinds`` (at ``out``) less the own `SCALE` of a slot whose `rescaling` rests on a premise
+        (`Rescaling.stated`: a norm's with eps holds only while its moment dominates eps), kept where the output's
+        `SCALE` is invariant too (a rescaled input then rescales the output positively): those exact at its eps."""
+        stated = self.rescaling(op).stated
+        return [k - ({SCALE} - passes(out, {SCALE})) if s in stated and ANY not in k else k
+                for s, k in zip(slots(op), kinds)]
+
     def copy_backward(self, op: Op, xs: list, g, p, factor, a, numeric_scales, sym) -> tuple[list, list]:
         """The gradients of the inputs (`backward`) and their centered parts along the inputs' copy axes, given the
         copies' state ``sym`` (`copies.OpSymmetry`; a centered part None: copy-constant). An op whose backward
@@ -1229,10 +1264,6 @@ class Primitive:
         return None
 
     # ----- execution (`torch_model.GraphModel`) ------------------------------------------------------------------
-    @property
-    def executed(self) -> bool:
-        return type(self).run is not Primitive.run
-
     def run(self, op: Op, xs: list, w, ctx):
         """The output from the input values and the parameter as used (multiplier x stored; None without one)."""
         raise NotImplementedError(self.kind)
@@ -1256,6 +1287,11 @@ class Primitive:
     def base_factor(self, op: Op, value: float, ctx) -> float:
         """A derived factor's value from its value relative to the base shape."""
         return value
+
+    def first_step_rows(self, op: Op, x, size) -> object:
+        """The rows a windowed use's first update is built from (`validate.FIRST_STEP_ALIGNMENT`): its executed input
+        ``x`` (``size``: dim -> its executed size) as (rows, members, slots) in float64, or why there are none."""
+        return f"{op.kind} reads no first-step rows of its window (`Primitive.first_step_rows`)"
 
     # ----- the infinite-width limit (`tp.program.LimitModel`) ----------------------------------------------------
     def limit(self, op: Op, model, xs: list, layer: int, name: str):
@@ -1398,6 +1434,14 @@ def coupled_examples(op: Op) -> tuple[Stated, ...]:
     from ..graph import Reduction           # graph imports the primitives
     coupled = any(isinstance(v, Reduction) and v.couples_examples for v in op.attrs.values())
     return (BATCH_COUPLED_STATISTICS,) if coupled else ()
+
+
+def couples_slots(op: Op) -> bool:
+    """Whether an attribute of ``op`` reduces over batch or position entries (BatchNorm's, GroupNorm's statistic), so
+    slots read each other."""
+    from ..graph import Count, Reduction    # graph imports the primitives
+    return any(isinstance(v, Reduction) and any(isinstance(extent, Count) for extent in v.extents)
+               for v in op.attrs.values())
 
 
 def gets_gradient(op: Op, param_zero: bool | None) -> bool:
@@ -1774,6 +1818,8 @@ def heavier(op: Op, *tails: Tail | None) -> Tail | None:
     of the other operand's own entries, tanh(h) h, would keep it)."""
     if None in tails:
         return None
+    if any(t.law == NORMALISED for t in tails):
+        return tails[0] if len(tails) == 1 else None
     law = SUBGAUSSIAN if any(t.law == SUBGAUSSIAN for t in tails) else BOUNDED
     if not independent_operands(op, len(tails) > len(op.inputs)):
         return Tail(law)
@@ -1823,7 +1869,7 @@ def _draws(op: Op) -> frozenset:
 
 def restricted(tail: Tail | None, dims) -> Tail | None:
     """``tail`` independent only along those of its dims in ``dims``."""
-    return None if tail is None else Tail(tail.law, tail.along & frozenset(dims))
+    return None if tail is None else tail._replace(along=tail.along & frozenset(dims))
 
 
 def param_along(op: Op, dims) -> frozenset:
@@ -1835,6 +1881,12 @@ def param_along(op: Op, dims) -> frozenset:
 def bounded(tail: Tail | None) -> bool:
     """Whether entries of tail ``tail`` are bounded (`Tail`)."""
     return tail is not None and tail.law == BOUNDED
+
+
+def normalised_over(tail: Tail | None, dims) -> bool:
+    """Whether each slice of entries of tail ``tail`` over ``dims`` has a mean square at most a fixed multiple of their
+    squared scale almost surely: bounded entries, or a `NORMALISED` tail whose groups ``dims`` cover."""
+    return bounded(tail) or tail is not None and tail.law == NORMALISED and tail.over <= frozenset(dims)
 
 
 def subgaussian(tail: Tail | None) -> bool:
@@ -1858,8 +1910,11 @@ def scaled_tail(op: Op, tail: Tail | None) -> Tail | None:
 
 def derived_scale_tail(tail: Tail | None) -> Tail | None:
     """The tail of entries of tail ``tail`` times a derived, possibly growing scale: no longer a bounded range, but
-    sub-Gaussian at its scale (a bounded entry is, ||x||_psi2 <= M / sqrt(ln 2)), independent along the same dims."""
-    return None if tail is None else Tail(SUBGAUSSIAN, tail.along)
+    sub-Gaussian at its scale (a bounded entry is, ||x||_psi2 <= M / sqrt(ln 2)), independent along the same dims; a
+    mean-square bound is homogeneous, so a `NORMALISED` tail is kept."""
+    if tail is None or tail.law == NORMALISED:
+        return tail
+    return Tail(SUBGAUSSIAN, tail.along)
 
 
 def entry_tail(t, unassumed=None) -> Tail | None:

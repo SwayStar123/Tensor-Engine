@@ -7,6 +7,7 @@ first-step rules, `NEW_PRIMITIVES` in `tests/step_constants_cases.py`) plus the 
 mutant the comparison catches. Op-level statistics: the rule's moments against the executed op by Monte Carlo, at a
 stated sampling tolerance.
 """
+from tensor_engine.objectives import CROSS_ENTROPY
 import copy
 import functools
 import math
@@ -23,7 +24,7 @@ from tensor_engine.primitives import feature_softmax, sink_softmax, softmax
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.softmax import row_law, softmax_draws
 from tensor_engine.step_constants import Stat, StepContext
-from tensor_engine.validate import backward_pass, measure_first_step
+from tensor_engine.validate import _backward_pass, measure_first_step
 from tests import bands
 from tests.cached import cache
 from tests.known_misses import listed
@@ -48,7 +49,7 @@ def gated_mlp() -> Graph:
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
     h = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
     gate = g.feature_softmax(g.linear(h, n, "W_gate"), n, "gate")
-    g.loss(g.linear(g.mul(gate, g.linear(h, n, "W_val"), "gated"), vocab, "out"))
+    g.loss(g.linear(g.mul(gate, g.linear(h, n, "W_val"), "gated"), vocab, "out"), CROSS_ENTROPY)
     return g
 
 
@@ -67,7 +68,7 @@ def sink_attention(keys: str = "dense", values: str = "dense", zero_init: bool =
     scores = g.contract(q, k, over=hd, name="scores", scale=Mono.of(width=-1))
     probs = (g.sink_softmax(scores, "probs", sink="sink", mask="causal", zero_init=zero_init) if sink
              else g.softmax(scores, "probs"))
-    g.loss(g.linear(g.attend(probs, v, "attended"), g.dim("classes"), "W_out"))
+    g.loss(g.linear(g.attend(probs, v, "attended"), g.dim("classes"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -206,7 +207,7 @@ def _score_energy(sink, count=300):
     graph, base, derivation = _measurement_setup("sink" if sink else "plain", ADAM)
     rows, entries = [], []
     for seed in hashed_seeds(count, SEED_BLOCK + 1):
-        _, _, _, rec, _ = backward_pass(graph, ADAM, base, {"width": 1.0}, batch=4, seq=8, seed=seed,
+        _, _, _, rec, _ = _backward_pass(graph, ADAM, base, {"width": 1.0}, batch=4, seq=8, seed=seed,
                                          base_depth=None, data=None, derivation=derivation,
                                          init_independent_of=("depth",))
         rows.append(float((rec["scores"][0].grad ** 2).sum(2).mean()))

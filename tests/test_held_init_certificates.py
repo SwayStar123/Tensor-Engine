@@ -3,6 +3,7 @@ over the whole cone in the joint-ray rows (`solve._float_held`): where the certi
 returned rule and no constant of those rows was derived at the held inits (previous-solve reads only where
 `frozen_reads.greatest` certifies them), they are maximal on every joint ray and not stated; where it moves past
 them, a `NotMaximal` gives the certified family's gap and the statement stays."""
+from tensor_engine.objectives import CROSS_ENTROPY
 from dataclasses import replace
 from fractions import Fraction
 
@@ -102,7 +103,7 @@ def two_branch() -> Graph:
     y = g.input("y", g.dim("b", b=1, base_size=64), encoding="dense")
     d = g.dim("d", base_size=16)
     z = g.add(g.linear(x, d, "A"), g.linear(y, d, "B"), "z")
-    g.loss(g.linear(z, g.dim("out", base_size=16), "W"))
+    g.loss(g.linear(z, g.dim("out", base_size=16), "W"), CROSS_ENTROPY)
     g.freeze("A", "B")
     return g
 

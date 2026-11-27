@@ -14,7 +14,7 @@ ACTIVATION_METHODS = traced_methods()
 VALUE_FREE = {"new_ones", "new_zeros", "new_full", "ones_like", "zeros_like", "full_like"}
 SUBTRACTIONS = {"sub", "subtract", "rsub"}
 ARITHMETIC = {"add", "mul", "truediv", "div", *SUBTRACTIONS}
-IDENTITY_METHODS = {"contiguous", "float", "to", "type_as", "clone"}
+IDENTITY_METHODS = {"contiguous", "float", "to", "type", "type_as", "clone"}
 SHAPE_READS = {"size", "dim", "numel", "sym_size", "sym_size.int"}       # metadata reads: no values flow through
 METADATA_ATTRIBUTES = {"shape", "dtype", "device", "ndim", "layout"}
 # augmented assignment (``v += 1``), as Dynamo export and the frontend's tracer record it (`fx_rewrites.AugmentedProxy`)
@@ -25,11 +25,15 @@ IN_PLACE_OPERATORS = {"iadd", "isub", "imul", "itruediv", "ifloordiv", "imod", "
 def op_key(node) -> str | None:
     """An op's name whatever its spelling (``torch.mul``, ``operator.mul``, ``Tensor.mul``); a function of the user's
     (a wrapped ``sort``) keeps its module, so it is never read as torch's."""
-    if node.op == "call_method":
-        return node.target
-    if node.op != "call_function":
+    return call_key(node.op, node.target)
+
+
+def call_key(op: str, target) -> str | None:
+    """`op_key` of a call ``op`` (an fx node's kind) of ``target``."""
+    if op == "call_method":
+        return target
+    if op != "call_function":
         return None
-    target = node.target
     name, module = getattr(target, "__name__", str(target)), getattr(target, "__module__", None)
     if module is None or module in ("builtins", "_operator", "operator", "math") or module.split(".")[0] == "torch":
         return name
@@ -47,9 +51,155 @@ def size_read(node) -> bool:
     return key in SHAPE_READS or key == "getattr" and node.args[1] in METADATA_ATTRIBUTES
 
 
+ALLOCATIONS = {"zeros", "ones", "empty", "full", "new_zeros", "new_ones", "new_empty", "new_full"}
+RESHAPES = {"reshape", "view"}
+SHAPE_KEEPING = IDENTITY_METHODS | {"zeros_like", "ones_like", "empty_like", "full_like", "bool"}
+REDUCTIONS = {"sum", "mean", "amax", "amin", "max", "min"}
+
+
+def _specialised_inputs(node) -> bool:
+    """Whether Dynamo kept an input extent past 1 as an integer (a static dim): an integer in the graph may then be
+    that extent's arithmetic, not a literal of the module."""
+    return any(type(extent) is int and extent > 1 for holder in node.graph.nodes if holder.op == "placeholder"
+               for extent in getattr(holder.meta.get("example_value"), "shape", ()))
+
+
+def fixed_extent(node, axis: int, record) -> bool:
+    """Whether ``node``'s extent along ``axis`` is the same whatever the inputs' shapes: a stored tensor's, a literal
+    size of its own allocation or reshape, a literal top-k count, or the extent of the operand a shape-keeping op, a
+    reduction or a top-k over another axis takes it from. False where this does not prove it."""
+    while isinstance(node, fx.Node):
+        if node.op == "get_attr":
+            return True
+        key, source = op_key(node), node_argument(node, "input", 0)
+        if key in ALLOCATIONS | RESHAPES:
+            first = 0 if node.op == "call_function" and key in ALLOCATIONS else 1
+            sizes = node_argument(node, "shape" if key in RESHAPES else "size", first)
+            sizes = sizes if isinstance(sizes, (tuple, list)) else node.args[first:]
+            size = sizes[axis % len(sizes)]
+            return type(size) is int and size >= 0 and not _specialised_inputs(node)
+        if not isinstance(source, fx.Node):
+            return False
+        value = record[source.name]
+        if not isinstance(value, torch.Tensor):         # an item of a top-k's or reduction's (values, indices)
+            if key not in ("getitem", "getattr") or node.args[1] not in (0, 1, "values", "indices"):
+                return False
+        elif key in REDUCTIONS | {"topk"}:
+            dim = node_argument(node, "dim", 2 if key == "topk" else 1, -1 if key == "topk" else None)
+            kept = key == "topk" or node_argument(node, "keepdim", 2, False)
+            if type(dim) is not int or type(kept) is not bool:
+                return False
+            dim %= value.dim()
+            axis %= value.dim() - (not kept)
+            if kept and axis == dim:
+                return key != "topk" or type(node_argument(node, "k", 1)) is int
+            axis += not kept and axis >= dim
+        elif key not in SHAPE_KEEPING:
+            return False
+        node = source
+    return False
+
+
+def _traced_extent(node, axis: int):
+    """The extent of ``axis`` of Dynamo's symbolic shape of ``node``: its symbol (as text), or an integer past 1 while
+    no input extent is fixed (`_specialised_inputs`; Dynamo specialises a size of 0 or 1 to the traced input, and
+    sizes it keeps symbolic come from the inputs); else None."""
+    shape = getattr(node.meta.get("example_value"), "shape", None)
+    extent = None if shape is None else shape[axis]
+    if isinstance(extent, torch.SymInt):
+        return str(extent.node.expr)
+    return extent if type(extent) is int and extent > 1 and not _specialised_inputs(node) else None
+
+
+def _scalar_extent(value, record):
+    """The `extent_term` of a size argument: a literal, a Dynamo symbol, or a read of a tensor's extent."""
+    if type(value) is int:
+        return value if value >= 0 else None
+    if not isinstance(value, fx.Node):
+        return None
+    if isinstance(value.meta.get("example_value"), torch.SymInt):
+        return str(value.meta["example_value"].node.expr)
+    key = op_key(value)
+    if key in SHAPE_READS and len(value.args) == 2:
+        tensor, axis = value.args
+    elif key == "getitem" and isinstance(value.args[0], fx.Node) and op_key(value.args[0]) == "getattr" \
+            and value.args[0].args[1] == "shape":
+        tensor, axis = value.args[0].args[0], value.args[1]
+    else:
+        return None
+    return extent_term(tensor, axis, record) if isinstance(tensor, fx.Node) and type(axis) is int else None
+
+
+def extent_term(node, axis: int, record):
+    """``node``'s extent along ``axis`` as a term that is the same at every input shape wherever two extents have equal
+    terms: the integer `fixed_extent` proves, the Dynamo symbol it carries, or the input extent it is read from through
+    shape-keeping ops, linear maps (their output features: the weight's rows), broadcasting arithmetic and reductions;
+    None where none of these proves one (nor for a Dynamo node's extent of 0 or 1, which may be the traced input's)."""
+    value = record[node.name]
+    if not isinstance(value, torch.Tensor) or value.dim() == 0:
+        return None
+    axis %= value.dim()
+    if "example_value" in node.meta and value.shape[axis] <= 1:      # Dynamo specialises sizes 0 and 1
+        return None
+    if fixed_extent(node, axis, record):
+        return value.shape[axis]
+    traced = _traced_extent(node, axis)
+    if traced is not None:
+        return traced
+    if node.op == "placeholder":
+        return ("input", node.name, axis)
+    key, source = op_key(node), node_argument(node, "input", 0)
+    if key in ALLOCATIONS | RESHAPES:
+        first = 0 if node.op == "call_function" and key in ALLOCATIONS else 1
+        sizes = node_argument(node, "shape" if key in RESHAPES else "size", first)
+        sizes = sizes if isinstance(sizes, (tuple, list)) else node.args[first:]
+        if type(sizes[axis]) is int and _specialised_inputs(node):
+            return None
+        return _scalar_extent(sizes[axis], record)
+    module = node.graph.owning_module.get_submodule(node.target) if node.op == "call_module" else None
+    if type(module) is torch.nn.Linear:
+        linear, rows = True, module.out_features
+    elif key == "linear" and isinstance(weight := node_argument(node, "weight", 1), fx.Node) \
+            and record[weight.name].dim() == 2:
+        linear, rows = True, extent_term(weight, 0, record)
+    else:
+        linear, rows = False, None                  # no linear map of a matrix weight
+    if linear and axis == value.dim() - 1:          # the weight's rows replace the last axis
+        return rows
+    if (key in SHAPE_KEEPING or linear) and isinstance(source, fx.Node):
+        return extent_term(source, axis, record)
+    if key in ARITHMETIC:
+        terms = set()
+        for operand in node.args[:2]:
+            held = record[operand.name] if isinstance(operand, fx.Node) else None
+            if isinstance(held, torch.Tensor) and held.dim() >= value.dim() - axis:       # reaches this axis
+                terms.add(extent_term(operand, axis - value.dim() + held.dim(), record))
+        terms.discard(1)
+        return None if None in terms or len(terms) > 1 else terms.pop() if terms else 1
+    if key in REDUCTIONS and isinstance(source, fx.Node):
+        dim, kept = node_argument(node, "dim", 1), node_argument(node, "keepdim", 2, False)
+        if type(dim) is int and type(kept) is bool:
+            dim %= record[source.name].dim()
+            return extent_term(source, axis if kept else axis + (axis >= dim), record)
+    return None
+
+
+def returns_input(module) -> bool:
+    """Whether ``module`` returns its input unchanged: nn.Identity, or a dropout that drops nothing."""
+    idle = isinstance(module, torch.nn.Dropout) and (module.p == 0 or not module.training)
+    return type(module) is torch.nn.Identity or idle
+
+
 def identity_root(node):
-    """The node an identity-method chain (dtype casts, contiguous) reads."""
-    while isinstance(node, fx.Node) and node.op == "call_method" and node.target in IDENTITY_METHODS:
+    """The node whose value ``node`` passes on unchanged: through identity methods (dtype casts, contiguous) and
+    modules returning their input (`returns_input`)."""
+    while isinstance(node, fx.Node) and node.args:
+        if node.op == "call_module" and node.graph.owning_module is not None:
+            passes = returns_input(node.graph.owning_module.get_submodule(node.target))
+        else:
+            passes = node.op == "call_method" and node.target in IDENTITY_METHODS
+        if not passes:
+            break
         node = node.args[0]
     return node
 

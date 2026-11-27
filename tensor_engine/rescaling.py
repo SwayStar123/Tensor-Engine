@@ -9,8 +9,9 @@ form over the parameters' log-factors (one per parameter, shared by all its uses
 rules' ties; a stream's start is tied to its block's output, which the next block reads. Pinned (log-factor 0): graph
 and loss inputs, and the parameters that cannot carry a gauge: frozen, used detached (that use gets no gradient) or
 through a value-changing map, column-limited (`Param.ball`) or kept on a fixed-radius manifold. Parameters the loss
-ignores at every value (`onset.invariant_params` finite, and ``ignored``) are projected out: any value of theirs keeps a
-direction exact (a locally constant one, e.g. a top-1 router, is not: a finite move can re-select).
+ignores at every sign-keeping value (`onset.invariant_params` finite: exactly, not under a norm's eps premise; and
+``ignored``) are projected out: any such value keeps a direction exact (a locally constant one, e.g. a top-1 router, is
+not: a finite move can re-select).
 The solutions, exact over the rationals, split into the components of their matroid; each is reported with a basis of
 elementary directions (minimal supports), shortest first.
 
@@ -291,6 +292,9 @@ def _difference(derivation, free, optimizer, fixed: dict[str, Mono], derived: di
                                "does not model (`Primitive.output_factor`)", False)
     difference = {(FACTOR, name): factor - derived[name] for name, factor in multipliers.items()}
     rules, free_rules = parameterize(derivation, optimizer), parameterize(free, optimizer)
+    refused = [(n, r.refused[0]) for found in (rules, free_rules) for n, r in found.items() if r.refused]
+    if refused:
+        return NoPlacement(f"{refused[0][0]}: its coefficients are not derived: {refused[0][1]}", False)
     for name, r in derivation.params.items():
         other = free.params[name]
         if (r.sigma is None) != (other.sigma is None) or (r.mu is None) != (other.mu is None):
@@ -410,8 +414,8 @@ def _sweep(graph: Graph, optimizer, sites=()) -> tuple[list, list[Form], dict[st
 
 
 def _projected(graph: Graph, names: list, constraints: list[Form], ignored: Iterable[str]) -> tuple[list, set[str]]:
-    """The reduced basis of the constraints' kernel with the parameters the loss ignores at every value
-    (`onset.invariant_params` finite, and ``ignored``) projected out (any value of theirs keeps a direction exact), and
+    """The reduced basis of the constraints' kernel with the parameters the loss ignores at every sign-keeping value
+    (`onset.invariant_params` finite, and ``ignored``) projected out (any such value keeps a direction exact), and
     those parameters. A constraint on them alone is dropped: an ignored parameter's pin (it is untrained) would pin
     what it is tied to."""
     projected_out = set(ignored) | invariant_params(graph, finite=True)

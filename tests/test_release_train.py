@@ -24,7 +24,7 @@ from torch.utils._python_dispatch import TorchDispatchMode
 
 from experiments.models.deepseek import DeepSeekV41, Dims
 from experiments.models.llama import MIXERS, Llama
-from experiments.release import arms, train
+from experiments.release import arms, gates, train
 from experiments.release.arms import (
     target_scale,
     _width_scaled_shapes,
@@ -69,6 +69,21 @@ def _write_data(root, *, seq=128, windows=40):
     (data / "manifest.json").write_text(json.dumps({"dtype": "uint16", "splits": splits}))
 
 
+TINY = set()    # the names of the configs `_tiny_config` built
+REAL_AUTHORIZE = train.authorize
+
+
+@pytest.fixture
+def tiny_registry(monkeypatch):
+    """For a module that opts in with `pytestmark`: the trainer admits the tiny configs no release phase registers
+    (`TINY`) and authorizes every other config for real."""
+    monkeypatch.setattr(train, "authorize",
+                        lambda config, root: None if config["name"] in TINY else REAL_AUTHORIZE(config, root))
+
+
+pytestmark = pytest.mark.usefixtures(tiny_registry.__name__)    # the trainer checks train tiny configs no phase registers
+
+
 def _tiny_config(root, name, arch="llama", arm="engine", **changes):
     values = dict(
         name=name, stage="smoke", arch=arch, arm=arm, width=64, depth=1,
@@ -80,15 +95,18 @@ def _tiny_config(root, name, arch="llama", arm="engine", **changes):
         weight_decay=0.1, clip=None if arm == "engine" else 1.0,
         sp_init_std=0.02, mup_base_width=64,
         trace_axes={"width": [64, 128], "depth": [1, 2], **({"experts": [4, 8]} if arch == "deepseek" else {})},
-        reference={"batch_seqs": 4, "tokens": 256}, eval_every=1,
+        reference={"width": 64, "depth": 1, **({"experts": 4} if arch == "deepseek" else {}), "batch_seqs": 4,
+                   "tokens": 256},
+        eval_every=1,
         eval_tokens=128, final_eval_tokens=128, data_dir="data",
         compile=False, act_ckpt=False, parallel="ddp", ckpt_minutes=0,
-        deterministic=True, engine_hold_betas=False, nodes=1,
+        deterministic=True, engine_hold_betas=False, nodes=1, ranks_per_node=1,
     )
     values.update(changes)
     cfg = RunConfig(**values)
     path = root / f"{name}.json"
     cfg.dump(path)
+    TINY.add(name)
     return cfg, path
 
 
@@ -104,8 +122,11 @@ def _distributed_train(rank, world, port, root, config):
         MASTER_PORT=str(port),
         RANK=str(rank),
         LOCAL_RANK=str(rank),
+        LOCAL_WORLD_SIZE=str(world),
         WORLD_SIZE=str(world),
     )
+    name = RunConfig.load(config).name    # a spawned process: the trainer checks' registry admits this config
+    train.authorize = lambda found, _root: None if found["name"] == name else f"{found['name']} is not {name}"
     train_main(config)
     torch.distributed.destroy_process_group()
 
@@ -442,6 +463,7 @@ def test_training_oom_is_only_handled_for_bench(
     tmp_path, monkeypatch, stage, handled
 ):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    monkeypatch.setattr(gates, "authorize", lambda config, root: None)    # a tiny stand-in W run: not gated here
     _write_data(tmp_path)
     cfg, path = _tiny_config(
         tmp_path,
@@ -508,7 +530,7 @@ def test_engine_group_coefficients_controls_and_roles(tmp_path, monkeypatch):
     _write_data(tmp_path)
     cfg, path = _tiny_config(
         tmp_path, "engine-groups", width=128, batch_seqs=8,
-        tokens=2048, reference={"batch_seqs": 4, "tokens": 256},
+        tokens=2048, reference={"width": 64, "depth": 1, "batch_seqs": 4, "tokens": 256},
         engine_hold_betas=True, role_lr={"hidden": 3.0},
     )
     assert train_main(path) == 0
@@ -540,6 +562,43 @@ def test_group_lr_scales_its_engine_group_only_and_refuses_unknown_groups(tmp_pa
         replace(cfg, arm="sp", role_lr={}, group_lr={group: 1.0})
 
 
+def test_engine_groups_are_the_base_values_at_the_tuning_build_and_move_from_there(tmp_path):
+    """The reference (here a proxy at width 128, depth 2) is where the base constants are tuned, not the trace base
+    (64, 1): there every group's lr, eps, weight decay and betas are the base values; at a target, each moves by its
+    rule's proxy-to-target factor (a beta by its complement's)."""
+    proxy = {"width": 128, "depth": 2, "batch_seqs": 4, "tokens": 256}
+    cfg, _ = _tiny_config(tmp_path, "tuned-at", **proxy, reference=proxy)
+    base = {"lr": 2**cfg.log2_lr, "eps": cfg.eps, "weight_decay": cfg.weight_decay}
+    _, at_proxy, info = build(cfg)
+    assert at_proxy
+    for group in at_proxy:
+        assert [group[c] for c in base] == pytest.approx(list(base.values()), rel=1e-12), group["name"]
+        assert group["betas"] == pytest.approx(cfg.betas, rel=1e-12), group["name"]
+    target = replace(cfg, width=256, depth=4, batch_seqs=8, tokens=2048)
+    _, at_target, _ = build(target)
+    traced, rules = info["traced"], info["rules"]
+    to_target, to_proxy = traced.ratios(target_scale(target)), traced.ratios(arms.tuned_scale(cfg))
+
+    def factor(scale):
+        return scale.value(to_target) / scale.value(to_proxy)
+
+    moved = set()
+    for group in at_target:
+        rule = rules[traced.engine_name(group["name"])]
+        for coefficient, value in base.items():
+            assert group[coefficient] == pytest.approx(value * factor(getattr(rule, coefficient)), rel=1e-12), (
+                group["name"], coefficient)
+        complements = (rule.one_minus_beta1, rule.one_minus_beta2)
+        assert group["betas"] == pytest.approx([1 - (1 - b) * factor(c) for b, c in zip(cfg.betas, complements)],
+                                               rel=1e-12), group["name"]
+        moved |= {(c, "trace") for c in base if getattr(rule, c).value(to_proxy) != pytest.approx(1, rel=1e-6)}
+        moved |= {(c, "target") for c, value in zip(("one_minus_beta1", "one_minus_beta2"), complements)
+                  if factor(value) != pytest.approx(1, rel=1e-6)}
+    # every value moves: lr, eps and decay from the trace base (which would give other values), the betas to the target
+    assert moved == {("lr", "trace"), ("eps", "trace"), ("weight_decay", "trace"), ("one_minus_beta1", "target"),
+                     ("one_minus_beta2", "target")}
+
+
 def test_large_lr_divergence_is_recorded(tmp_path, monkeypatch):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     _write_data(tmp_path, windows=128)
@@ -562,7 +621,7 @@ def distributed_full(tmp_path_factory):
     def run(parallel, arch):
         root = tmp_path_factory.mktemp(f"world2-{parallel}-{arch}")
         _write_data(root, windows=64)
-        cfg, path = _tiny_config(root, "world2-full", arch, arm="sp", parallel=parallel,
+        cfg, path = _tiny_config(root, "world2-full", arch, arm="sp", parallel=parallel, ranks_per_node=2,
                                  tokens=4 * 8 * 128, eval_tokens=2 * 128, final_eval_tokens=2 * 128)
         _train_two_processes(root, path)
         return root, cfg
@@ -575,9 +634,10 @@ def distributed_full(tmp_path_factory):
 def test_two_process_cpu_matches_single_process(distributed_full, monkeypatch, parallel):
     root, full = distributed_full(parallel, "llama")
     monkeypatch.setenv("RELEASE_ROOT", str(root))
-    single_config = replace(full, name=f"single-{parallel}", parallel="ddp")
+    single_config = replace(full, name=f"single-{parallel}", parallel="ddp", ranks_per_node=1)
     single_path = root / f"{single_config.name}.json"
     single_config.dump(single_path)
+    TINY.add(single_config.name)
     assert train_main(single_path) == 0
     assert _records(root, full.name, "start")[0]["parallel_runtime"] == parallel
     single = _records(root, single_config.name, "train")
@@ -1284,12 +1344,16 @@ def test_throughput_is_reported_only_after_the_warmup_steps(tmp_path, monkeypatc
 @pytest.mark.parametrize("arch", ["llama", "deepseek"])
 def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
     """Lint finds only rescaling gauges, each restored by the arm's positive weight decay on every parameter it names,
-    and starved groups, whose exposure the rules carry (`training=`); nothing dead, lazy, vanishing or undetermined."""
+    exposure groups, whose exposure the rules carry (`training=`), and the derivation's one-sided gradients (a premise,
+    not a defect); nothing dead, lazy, vanishing or undetermined."""
     cfg, _ = _tiny_config(tmp_path, f"lint-{arch}", arch)
     traced, derivation, rules = arms.engine(cfg)
     findings = lint(traced, ADAM, training=arms.engine_training(derivation), derivation=derivation)
     # smoke dims (the release dims trace needs > 10 GB): lint reads the graph's structure, not its sizes
-    assert {finding.kind for finding in findings} <= {"gauge", "starved", "not_maximal"}, "\n".join(map(str, findings))
+    assert {finding.kind for finding in findings} <= {"gauge", "exposure", "not_maximal", "one_sided"}, \
+        "\n".join(map(str, findings))
+    assert {p for finding in findings if finding.kind == "one_sided" for p in finding.params} == set(
+        derivation.unattained_grads[0])
     assert {finding.reason for finding in findings if finding.kind == "not_maximal"} == {
         str(issue) for issue in derivation.issues if isinstance(issue, NotMaximal)}
     _, groups, _ = arms.build(cfg)
@@ -1299,7 +1363,7 @@ def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
     for finding in findings:
         if finding.kind == "gauge":
             assert all(min(decays[name]) > 0 for name in finding.params), finding
-        else:
+        elif finding.kind != "one_sided":       # one-sided: checked against the derivation above
             assert all(rules[name].exposure.scale != Mono() for name in finding.params), finding
     assert_only_crossed_inits_held(traced.graph, derivation.issues)
 

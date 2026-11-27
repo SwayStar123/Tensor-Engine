@@ -13,8 +13,8 @@ reported. CIFAR-10: val = the last 5000 training images, test = the test set.
 
 Arms (`make_arm`). Every arm takes ``lr`` and runs 5% linear warmup then cosine to 0:
   sp       PyTorch default init, AdamW, one lr (standard parameterization);
-  mup      engine rules for Adam (preset "mup"): init, per-group lr / eps (base values at the trace's
-           base width and depth 1); AdamW;
+  mup      engine rules for Adam (preset "mup"): init, per-group lr / eps (base values at the arm's ``reference``
+           build); AdamW;
   hyperp   engine rules for HyperP (MuonH hidden, AdamH head, free input layers),
            `torch_optim.EngineOptimizer`; ``lr`` is the base relative step.
 """
@@ -39,6 +39,7 @@ import torch.nn.functional as F
 
 from tensor_engine import derive_for, parameterize
 from tensor_engine.frontend import trace
+from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.geometry import PRESETS
 from tensor_engine.torch_optim import EngineOptimizer
 from experiments.models import ResNet, ViT
@@ -150,7 +151,7 @@ def python_source() -> Text:
     == 0 test, == 1 val, else train."""
     lib = Path(os.__file__).parent
     parts = {"train": [], "val": [], "test": []}
-    for path in sorted(lib.rglob("*.py")):
+    for path in sorted(lib.rglob("*.py")):  # test-select: the standard library's sources, read as data
         rel = path.relative_to(lib).as_posix()
         if rel.startswith("site-packages"):
             continue
@@ -179,6 +180,7 @@ class Task:
     layouts: dict
     stacks: dict
     data: str
+    objective: Objective                              # ``loss``'s law and reductions at the output (`Graph.loss`)
     loss: Callable = F.cross_entropy
     classification: bool = True
     batch_size: int = 128
@@ -194,28 +196,32 @@ GPT_HEAD = 32
 
 TASKS = {
     "vit": Task("vit", lambda w, d: ViT(w, n_layer=d, head_dim=32), (64, 128), IMAGE, {"x": "BCHW"},
-                {"blocks": "depth"}, "cifar",
+                {"blocks": "depth"}, "cifar", CROSS_ENTROPY,
                 centre={"sp": -10.0, "mup": -8.0, "hyperp": -5.0}),
     "resnet": Task("resnet", lambda w, d: ResNet(w, n_layer=d), (16, 32), IMAGE, {"x": "BCHW"},
-                   {"blocks": "depth"}, "cifar",
+                   {"blocks": "depth"}, "cifar", CROSS_ENTROPY,
                    centre={"sp": -9.0, "mup": -7.0, "hyperp": -5.0}),
     "lora": Task("lora", lambda w, d: lora_gpt(w, LORA_RANK, n_layer=d, block_size=GPT_SEQ, head_dim=GPT_HEAD),
                  (64, 128), lambda m: (torch.randint(0, 256, (2, GPT_SEQ)),), {"idx": "BT"}, {"h": "depth"}, "code",
-                 loss=lm_loss, classification=False, batch_size=32, pretrained=True,
+                 CROSS_ENTROPY, loss=lm_loss, classification=False, batch_size=32, pretrained=True,
                  centre={"sp": -9.0, "mup": -7.0, "hyperp": -6.0}),
     "gpt": Task("gpt", lambda w, d: GPT(w, n_layer=d, vocab=256, block_size=GPT_SEQ, head_dim=GPT_HEAD), (64, 128),
                 lambda m: (torch.randint(0, 256, (2, GPT_SEQ)),), {"idx": "BT"}, {"h": "depth"}, "stories",
+                CROSS_ENTROPY,
                 loss=lm_loss, classification=False, batch_size=32,
                 centre={"sp": -9.0, "mup": -7.0, "hyperp": -6.0}),
 }
+
+
+TRACE_DEPTH = 1     # one block per stack: the depth every task is traced at
 
 
 @functools.cache
 def trace_task(task_name: str, pretrained=None):
     task = TASKS[task_name]
     torch.manual_seed(0)
-    return trace(lambda w: task.build(w, 1), task.example, task.trace_widths, task.layouts, stacks=task.stacks,
-                 pretrained=pretrained, check=task.check)
+    return trace(lambda w: task.build(w, TRACE_DEPTH), task.example, task.trace_widths, task.layouts, stacks=task.stacks,
+                 pretrained=pretrained, check=task.check, objective=task.objective)
 
 
 @functools.cache
@@ -230,6 +236,16 @@ def engine(task_name: str, preset: str):
     if d.unresolved:
         raise RuntimeError(f"{task_name} / {preset}: derivation issues {d.unresolved}")
     return traced, parameterize(d, geometry.optimizer, geometry.gauge), geometry
+
+
+def scale_of(task: Task, width: int, depth: int) -> dict:
+    """The engine scale of ``task``'s model at ``width`` and ``depth`` (every stack ``depth`` blocks)."""
+    return {"width": width, **{axis: depth for axis in set(task.stacks.values())}}
+
+
+def trace_base(task: Task) -> tuple[int, int]:
+    """The traced (width, depth): the reference of an lr whose tuning build nothing states."""
+    return task.trace_widths[0], TRACE_DEPTH
 
 
 def base_path(width: int, depth: int) -> Path:
@@ -294,17 +310,18 @@ def scaled_schedule(opt, factor_fn):
     return schedule
 
 
-def make_arm(task: Task, method: str, width: int, depth: int, seed: int, lr: float,
+def make_arm(task: Task, method: str, width: int, depth: int, seed: int, lr: float, reference: tuple[int, int],
              wd: float = 0.0, allow_random_base: bool = False, model_hook=None, groups_hook=None) -> Arm:
+    """``lr`` (and the engine arms' eps) are base values at ``reference``, the (width, depth) they are tuned at."""
     if method not in TUNED:
         raise ValueError(f"unknown method {method!r}: arms are {TUNED}")
     torch.manual_seed(seed)
     model = task.build(width, depth)
-    depths = {a: depth for a in set(task.stacks.values())}
+    scale, tuned = scale_of(task, width, depth), scale_of(task, *reference)
     preset = {"mup": "mup", "sp": None}.get(method, "hyperp")
     if preset is not None:
         traced, rules, geometry = engine(task.name, preset)
-        traced.init_(model, rules, {"width": width, **depths})
+        traced.init_(model, rules, scale)
     if task.pretrained:
         load_pretrained(model, width, depth, allow_random_base)   # after init_: the base is the pretrained one
     if model_hook is not None:
@@ -316,15 +333,14 @@ def make_arm(task: Task, method: str, width: int, depth: int, seed: int, lr: flo
         opt = torch.optim.AdamW(params, lr=lr, betas=(0.9, 0.99), eps=ADAM_EPS, weight_decay=wd)
         return Arm(model, opt, scaled_schedule(opt, cosine))
     if method == "mup":
-        scale = {"width": width, **depths}
         groups = trainable(traced.param_groups(model, rules, scale, lr, ADAM_EPS, base_weight_decay=wd,
-                                               base_betas=(0.9, 0.99)))
+                                               base_betas=(0.9, 0.99), reference=tuned))
         opt = torch.optim.AdamW(groups, betas=(0.9, 0.99))
         return Arm(model, opt, scaled_schedule(opt, cosine))
 
     # engine sphere arms (HyperP geometry)
-    groups = trainable(traced.param_groups(model, rules, {"width": width, **depths}, lr, SPHERE_EPS,
-                                           optimizer=geometry.optimizer, base_betas=(0.9, 0.99)))
+    groups = trainable(traced.param_groups(model, rules, scale, lr, SPHERE_EPS, optimizer=geometry.optimizer,
+                                           base_betas=(0.9, 0.99), reference=tuned))
     if groups_hook is not None:
         groups_hook(groups, model)
     opt = (SpectralSphereOptimizer if method == "hyperp_spectral" else EngineOptimizer)(groups)
@@ -352,19 +368,19 @@ def evaluate(task: Task, model, data, split: str) -> dict:
 
 
 def run(task_name: str, method: str, width: int, depth: int, seed: int, steps: int, lr: float,
-        wd: float = 0.0, batch_size: int | None = None, allow_random_base: bool = False, data=None,
-        keep: list | None = None, step_callback=None) -> dict:
+        reference: tuple[int, int], wd: float = 0.0, batch_size: int | None = None, allow_random_base: bool = False,
+        data=None, keep: list | None = None, step_callback=None) -> dict:
     """Train one arm and evaluate it on val and test. Returns a JSON-able record (``keep``: a list the
     trained model is appended to). ``step_callback`` receives start, before-step, and after-step events."""
     task = TASKS[task_name]
     data = data or dataset(task.data)
     t_start = time.time()
-    arm = make_arm(task, method, width, depth, seed, lr, wd, allow_random_base)
+    arm = make_arm(task, method, width, depth, seed, lr, reference, wd, allow_random_base)
     model, opt = arm.model, arm.opt
     gen = torch.Generator().manual_seed(1000 + seed)
     bs = batch_size or task.batch_size
-    record = dict(task=task_name, method=method, width=width, depth=depth, seed=seed, steps=steps, lr=lr, wd=wd,
-                  batch_size=bs, device=DEVICE)
+    record = dict(task=task_name, method=method, width=width, depth=depth, seed=seed, steps=steps, lr=lr,
+                  reference=list(reference), wd=wd, batch_size=bs, device=DEVICE)
     model.train()
     if step_callback is not None:
         step_callback("start", 0, arm, None)
@@ -399,14 +415,14 @@ def run(task_name: str, method: str, width: int, depth: int, seed: int, steps: i
 
 def key(r: dict) -> tuple:
     return (r["task"], r["method"], r["width"], r["depth"], r["seed"], r["steps"],
-            r.get("lr"), r.get("wd", 0.0))
+            r.get("lr"), tuple(r["reference"]), r.get("wd", 0.0))
 
 
 def load(paths) -> list[dict]:
     """Records of one JSON-lines file, or of several (comma-separated, glob patterns allowed)."""
     out = []
     for pattern in str(paths).split(","):
-        for path in sorted(glob.glob(pattern)) or [pattern]:
+        for path in sorted(glob.glob(pattern)) or [pattern]:  # test-select: the caller's data files, read as JSON
             path = Path(path)
             if path.exists():
                 out += [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
