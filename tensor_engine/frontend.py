@@ -267,6 +267,8 @@ class Value:
     # for kind "ids" computed from token ids (`_Builder.window_ids`): the (token ids' FX node, d) pairs whose token at
     # position i - d each entry at position i reads; None: the token ids themselves
     window: frozenset[tuple[str, int]] | None = None
+    # for computed ids: a bound on their distinct values the arithmetic makes visible (`_Builder.id_map`; 1: one id)
+    support: int | None = None
     # kind "objective" (a mean or sum over every axis, the batch's included): the reductions it folds into the loss
     # boundary, this value's tensor (`_Builder.objective_reduction`)
     objective: Objective | None = None
@@ -5770,7 +5772,8 @@ class _Builder:
                        for node in nodes if node not in ids) \
                 or self.shapes(n1) != self.shapes(ids[0]):
             return None
-        return Value(None, list(self.values[ids[0].name].axes), "ids")
+        source = self.values[ids[0].name]           # a computed source keeps its window and support (`window_ids`)
+        return replace(source, axes=list(source.axes))
 
     # ----- modules ------------------------------------------------------------------------------
     def call_module(self, n) -> Value:
@@ -7201,10 +7204,39 @@ class _Builder:
             if any(size != 1 for shape in self.shapes(node) for size in shape):
                 raise FrontendError(f"{n.name}: integer arithmetic of token ids with a fixed table varying along "
                                     "the batch or positions; only a fixed integer combines with every id")
-        if len(ids) == 1 and values[0].window is None:
-            return values[0]        # a relabelling of each position's own id: still token ids
+        injective, bound = self.id_map(n, ids[0]) if len(ids) == 1 else (False, None)
+        if injective and values[0].window is None:
+            return values[0]        # an injective relabelling of each position's own id: an exact alias, token ids
+        # a function of the operands takes at most as many values as one operand when it is the only one
+        bounds = [b for b in (bound, values[0].support if len(ids) == 1 else None) if b is not None]
         window = frozenset().union(*(self.window_of(node, value) for node, value in zip(ids, values)))
-        return replace(values[0], window=window)
+        return replace(values[0], window=window, support=min(bounds, default=None))
+
+    def id_map(self, n, ids_node) -> tuple[bool, int | None]:
+        """(injective, a bound on the distinct values) of integer arithmetic of one ids operand ``ids_node`` with fixed
+        integers, from the op and its constants: a shift by a constant, xor or negation is injective; a multiple is
+        unless by 0 (one value); a remainder by m takes at most |m| values, a mask c at most 2^popcount(c); any other
+        op (floor division, shifts, or) is read as neither."""
+        constants = []
+        for arg in (*n.args, *n.kwargs.values()):
+            if isinstance(arg, fx.Node) and arg is not ids_node:
+                built = {int(record[arg.name]) for record in self.records}     # a fixed table of one entry
+                constants.append(built.pop() if len(built) == 1 else None)
+            elif isinstance(arg, numbers.Integral) and not isinstance(arg, bool):
+                constants.append(int(arg))
+        key = op_key(n)
+        if key in {"neg", "xor", "bitwise_xor", "add", "iadd", *SUBTRACTIONS}:
+            return True, None
+        if len(constants) != 1 or constants[0] is None:
+            return False, None
+        c = constants[0]
+        if key in ("mul", "imul"):
+            return (True, None) if c else (False, 1)
+        if key in ("mod", "remainder", "fmod") and n.args[0] is ids_node and c:
+            return False, abs(c)
+        if key in ("and_", "bitwise_and") and c >= 0:
+            return False, 2 ** bin(c).count("1")
+        return False, None
 
     def shift_ids(self, n, ids: Value, pad: tuple, value) -> Value:
         """F.pad of token ids by fixed amounts along their position axis: entry i reads what entry i - before did."""
@@ -7238,9 +7270,12 @@ class _Builder:
 
     def window_lookup(self, n, ids: Value, node) -> None:
         """A lookup of window ids (`Value.window`) reads one id per token position (each source's extents) and states
-        `WINDOW_IDS`."""
+        `WINDOW_IDS`; ids of one value (`Value.support`) are a fixed index, refused as a fixed-index table read."""
         if ids.window is None:
             return
+        if ids.support == 1:
+            raise FrontendError(f"{n.name}: ids computed from token ids take one value: a lookup at a fixed index, "
+                                "a fixed-index table read rather than a token lookup")
         if any([tuple(r[source].shape) for r in self.records] != self.shapes(node) for source, _ in ids.window):
             raise FrontendError(f"{n.name}: a lookup of ids computed from a window of tokens reads one id per token "
                                 "position; these ids' extents differ from the tokens'")

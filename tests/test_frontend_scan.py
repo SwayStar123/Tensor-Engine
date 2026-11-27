@@ -246,9 +246,22 @@ def test_every_lookup_form_reads_window_ids(lookup):
     assert rules == _rules(lambda width: _Ids(width, lambda t: t), TOKENS, {"tokens": "BT"})[1]
 
 
-def test_a_relabelling_of_each_positions_own_id_reads_no_window():
-    traced = trace(lambda width: _Ids(width, lambda t: (t * 3 + 1) % 11), TOKENS, (8, 16), {"tokens": "BT"})
-    assert WINDOW_IDS not in traced.graph.stated
+@pytest.mark.parametrize(("ids", "computed"), [
+    (lambda t: 10 - t, False), (lambda t: -(t - 10), False),           # injective: exact aliases of the tokens
+    (lambda t: (t * 3 + 1) % 11, True), (lambda t: t & 6, True),           # many-to-one: a stated law
+    (lambda t: F.pad(t, (1, 0))[:, :-1].clamp(0, 8), True),                # a clamp keeps the shift's window
+], ids=["reversed", "negated", "remainder", "mask", "clamped_shift"])
+def test_only_an_injective_relabelling_of_each_positions_own_id_is_the_token_law(ids, computed):
+    traced = trace(lambda width: _Ids(width, ids), TOKENS, (8, 16), {"tokens": "BT"})
+    assert (WINDOW_IDS in traced.graph.stated) == computed
+
+
+@pytest.mark.parametrize("ids", [lambda t: t * 0, lambda t: (t & 4) * 0 + 3, lambda t: t % 1],
+                         ids=["times_zero", "constant", "remainder_one"])
+def test_ids_of_one_value_are_a_fixed_index_not_a_token_lookup(ids):
+    """Every lookup reads one row: the derived support is 1, not the uniform token law."""
+    with pytest.raises(FrontendError, match="ids computed from token ids take one value: a lookup at a fixed index"):
+        trace(lambda width: _Ids(width, ids), TOKENS, (8, 16), {"tokens": "BT"})
 
 
 @pytest.mark.parametrize(("ids", "match"), [

@@ -2043,8 +2043,10 @@ UNIFORM_IDS = Stated(
 WINDOW_IDS = Stated(
     "window ids",
     "a lookup at ids computed from the token ids at a fixed window of other positions (a shift: pad and slice; an "
-    "n-gram hash: integer arithmetic over shifted ids) reads them as `UNIFORM_IDS` over its own table, independent "
-    "of the other lookups' ids: the arithmetic spreads the window's id tuples uniformly over the rows, and a "
+    "n-gram hash: integer arithmetic over shifted ids), or a many-to-one map of each position's own id, reads them as "
+    "`UNIFORM_IDS` over the table rows they reach (all, or the support bound the arithmetic makes visible), "
+    "independent of the other lookups' ids: the arithmetic spreads the window's id tuples uniformly over those rows, "
+    "and a "
     "shifted id, equal to the unshifted one a fixed number of positions back, adds terms to its row's gradient as an "
     "independent use would. The pad id, read at the first positions of every sequence, is one row read B times per "
     "step, as a beginning-of-sequence token")
