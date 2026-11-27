@@ -222,3 +222,25 @@ VMs after the 2-hour background cap killed long runs (same cells, seeds, commit 
 workers also ran their full slice, so some (L, k, seed) exist twice. Rule, blind to values: keep the row from the
 slice the seed was first assigned to (`long_128-k*-a/b`, `long_64-k*`), drop the helper's copy, and report the
 duplicates' |Δ val| as a cross-VM reproducibility check.
+
+## Tests 5–8 executed
+
+All rows `complete` at digest `b92220c0111bc31b` (L = 4: 448 new + 64 from test 4/4b at 3000, 256 at 9000; L = 32:
+112 at 9000; L = 64: 96; L = 128: 192). The 12 duplicated (L, k, seed) rows agree bitwise across VMs (max |Δ val| 0).
+`separation` (2000 draws), vertices all interior:
+
+| test | cell | k*(4) / k*(L) | ρ_T* (4 / L) | shift [95 %] | d6 | ρ = 0 end | shift − d6 [95 %] | F*(L) − F*(4) [95 %] |
+|---|---|---|---|---|---|---|---|---|
+| 5 | L = 128, 3000 | 0.82 / 2.02 | 0.176 / 0.018 | +1.20 [0.88, 3.04] | +1.96 | +2.5 | −0.76 [−1.06, 0.92] | +0.007 [−0.003, 0.015] |
+| 6 | L = 64, 3000 | 0.82 / 2.32 | 0.176 / 0.023 | +1.50 [1.20, 2.04] | +1.66 | +2.0 | −0.16 [−0.45, 0.35] | −0.025 [−0.034, −0.017] |
+| 7 | L = 32, 9000 | 0.14 / 1.15 | 0.192 / 0.063 | +1.01 [0.61, 1.43] | +1.05 | +1.5 | −0.04 [−0.43, 0.37] | −0.108 [−0.113, −0.104] |
+
+- **5: "d6 not separated from ρ = 0".** The power assumption failed: SE 0.54, not 0.21. L = 128's curve has a shoulder
+  (1.7118 / 1.7187 / 1.7186 at k = 2 / 3 / 4), so resampled minima jump between k = 2 and 4 (2.5–97.5 % 1.77–3.79).
+  Depth does not help yet at L = 128 (1.712 against L = 64's 1.681).
+- **6: "d6 not separated from ρ = 0"** (as powered for): d6 within 0.16, the ρ = 0 end inside the interval.
+- **7: "d6 holds at 9000".** Not a registered separation claim, but its interval also excludes the ρ = 0 end (+1.5):
+  ρ_T*(32) rose to 0.063 (forecast 0.009–0.035), widening the gap to 0.45. Reported: k*(4) = 2.52 / 0.82 / 0.14 and
+  Δk(32) = −1.30 / +1.22 / +1.01 at 1000 / 3000 / 9000 steps.
+- **8: neither refuted nor supported.** Depth helps at cells 6 and 7 and d6 holds there; at cell 5 depth does not
+  resolve, so it is not tested. The premise was already contradicted on old rows (n = 256, 1000 steps).

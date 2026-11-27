@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-27 — d6 at long horizons: holds wherever the deep model is past undertraining; not separated from ρ = 0
+
+`experiments/d6_makeup.py`, tests 5–8 (prereg `d6_makeup_preregistration.md`, theory `docs/research/d6_long_horizon.md`,
+both before any row). n = 64, base lr 2^-7 un-retuned, corpus `b92220c0111bc31b` rebuilt from `d6_corpus/lock.txt`;
+unpaired `separation` (k*(L) − k*(4) against d6 at the measured ρ_T*); L = 4 at 64 / 32 seeds.
+- **L = 64, 3000 (16 seeds):** +1.50 [1.20, 2.04] against d6 +1.66 and the ρ = 0 end +2.0. Not separated.
+- **L = 128, 3000 (32 seeds):** +1.20 [0.88, 3.04] against +1.96 / +2.5. Not separated. The interval is 2.5× the
+  powered one: the curve has a shoulder at k = 2–4. L = 128 trains no better than L = 4 (+0.007 [−0.003, 0.015]).
+- **L = 32, 9000 (16 seeds): d6 holds**, +1.01 [0.61, 1.43] against +1.05. The ρ = 0 end (+1.5) falls outside, but that
+  test registered no separation claim. ρ_T*(32) rose to 0.063, against a forecast fall.
+- **Onset:** not derivable; d6's only horizon channel, ρ_T, moved its prediction +0.35 while the measured shift moved
+  +2.5 (1000 → 3000). The stated premise "depth helps" is contradicted on old rows (n = 256, 1000 steps: depth helps,
+  d6 misses) and untested at L = 128. Every cell that held is past the horizon where the deep model stops being
+  undertrained; no quantity of the theory locates that horizon.
+- The 12 duplicate rows across VMs agree bitwise. Rows: `cl-d6-long-*`. No coefficient changes.
+
 ## 2026-11-27 — d6 on a pre-norm Adam GPT: rejected at 1000 steps at every width, matched at 3000 steps
 
 `experiments/d6_makeup.py` (prereg and amendments `d6_makeup_preregistration.md`): the zoo GPT traced on the shipped

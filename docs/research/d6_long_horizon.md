@@ -50,3 +50,11 @@ d6 factor (design note on #503), not compute it.
 (F*(32) − F*(4) = −0.024 [−0.037, −0.013]) and d6 is rejected. "Depth helps" is therefore not sufficient; the premise
 above is contradicted as written. What remains: at n = 64 d6 failed at 1000 steps and held at 3000, at every width it
 failed at 1000. The onset tracks the horizon, not whether depth helps; the theory still has no quantity for it.
+
+## Outcome (tests 5–8)
+
+d6 held at every new cell where depth helps: L = 64 at 3000 steps (residual −0.16), L = 32 at 9000 (−0.04). L = 128
+at 3000 trains no better than L = 4, its optimum sits 0.76 below d6 (inside a wide interval), the same direction as
+every 1000-step failure. No cell separated d6 from the ρ = 0 end by its registered rule; the 9000-step cell's interval
+excludes that end, unregistered. The onset stays underived: d6 holds on every cell measured past the horizon at which
+the depth is no longer undertrained, and "depth helps" alone is not that horizon (n = 256, 1000 steps).
