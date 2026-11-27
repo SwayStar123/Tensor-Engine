@@ -49,6 +49,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - d-init as registered does not run on Llama → DeepSeek; deep models lose per-layer matching; PROTOCOL arm (d) /
     d-init edit confirmed for now (re-registers once exact κ lands).
   - The demo arm (d) needs a per-group lr field in the runner.
+  - The arm (d) export at V = 64 exceeds 14 GiB in the GDN target's κ init forward: each recorded short conv holds
+    ~1.3–1.7 GiB (~1 GiB already at V = 16; suspected: `Tape._sliced`'s split caches, held to the backward).
   - Read at the mean, stated: a stream sum's row law (the final norm gain's κ 0.41 of measured)
     (`NORM_STATISTIC_AT_MEAN`); `grouped_block` rms over-read.
   - Closed form only: sigmoid -> LayerNorm (eps 3 or .3) -> readout predicts the readout 2.7x (Adam) / 7x (SGD)
@@ -288,6 +290,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
+- **Release gate 2.1's step-conformance executor.** Record each read's change across updates 1/8/16/32 themselves
+  (not cumulative from init) of the W configuration on both release models with real batches, its sweep phase,
+  collect's reading, and #418's finite-size prediction validated there at ±⅛ with both controls (PROTOCOL "Gate 2.1,
+  step conformance"). Until then gate 2.1's pending input (`gates.GATES`) holds it at MISSING and `advance.sh` launches nothing.
 - **Checker follow-ups (findings 2026-11-24).** hyper_residual's depth `grad` rows (−1.71 to −1.73) still pool block
   0, a tensor null no derivation gives. A varying-copy row's mean-square reading runs above its level: 1.05-1.4x at
   0.001 on the few-entry law, 1.65x (1.9x at 1.25e-4) under a shared seed scale of log-sd 1 at 48 seeds; measure that
@@ -574,6 +580,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %;
   `tests/file_times.json`'s slow / lean classes are estimates until a complete `--write-file-times` run; after it, a
   test that every suite file has a positive weight for the classes the scheduler runs (89 files had none, 2026-11-21).
+  The slow / lean classes of the 51 files above `SPLIT_SECONDS` get per-test rows from the next full
+  `--write-file-times` train run; until then their split units are even-share guesses.
   The replica width-coverage test stays slow: alpha_pre's own reading holds a continuous stream equation (96 keys,
   5 axes) whose envelope needs every cell (> 250k); its exact cell split is no longer the cost elsewhere.
   → `research/engine_speed.md`

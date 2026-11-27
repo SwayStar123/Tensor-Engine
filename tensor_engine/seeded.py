@@ -218,6 +218,7 @@ def blocks(d: Derivation, optimizer, left: str, right: str,
     for name in (left, right):
         scheduled[name] = ONE
         if rules is not None:
+            _unrefused(rules[name], name)
             unscheduled = optimizer.lr(d.params[name], rules[name].multiplier)
             scheduled[name] = _mono(rules[name].lr, f"{name}'s lr") - _mono(unscheduled, f"{name}'s unscheduled lr")
         rates[name] = d.scales[name].mu - grads[name] + scheduled[name]
@@ -433,6 +434,13 @@ class EscapeScaling:
         return escape_steps(lam, self.seed.value(ratios, seed), threshold)
 
 
+def _unrefused(rule: Rule, name: str) -> Rule:
+    """``rule``, refused (lambda undetermined) where the derivation refuses it (`Rule.refused`)."""
+    if rule.refused:
+        raise DerivationError(f"{name}: lambda is undetermined: its coefficients are not derived: {rule.refused[0]}")
+    return rule
+
+
 def escape_scaling(d: Derivation, optimizer, left: str, right: str, rules: Mapping[str, Rule] | None = None, *,
                    decayed: bool = True) -> EscapeScaling:
     """The pair's `EscapeScaling` from its `blocks`, `reduction_seed`, and both factors' 1 - beta1 and per-step
@@ -442,7 +450,7 @@ def escape_scaling(d: Derivation, optimizer, left: str, right: str, rules: Mappi
     rules = parameterize(d, optimizer) if rules is None else rules
     momentum, decay = set(), set()
     for name in (left, right):
-        rule = rules[name]
+        rule = _unrefused(rules[name], name)
         if rule.gradient_coupled_l2:
             raise DerivationError(f"{name}: lambda is undetermined: gradient-coupled L2 runs the decay through the "
                              "momentum, not derived here")
