@@ -27,9 +27,16 @@ def rotary(x, inverse: bool = False, position_scale: float = 1, base: float = RO
 
 class Rope(Primitive):
     kind = "rope"
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     first_step_profile = MAPS  # `Stat.profile`: carried where each rotated pair has one scale
 
     builders = ("rope",)
+
+    def keeps_entries(self, op):
+        return False
 
     def index_map(self, op):
         return IndexMap((Map(),), None)        # a rotation by each position's angle

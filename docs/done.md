@@ -2213,3 +2213,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **O24 Earliest-layer stream evaluation (2026-11-26).** The solver reads each stream block at its earliest layer with
   the same rules (`solve.earliest_layer`, `Assumptions.earliest`). A parameter's gradient is the larger reading, and its
   eps reads both. This replaces `layer_spread`, `earliest_gradient` and `EARLY_READS` (findings 2026-11-26).
+- **Soundness stage 1 (2026-11-26).** Every constant `Primitive` default states why it is top (`Top:`) or names the
+  probe refuting it (`Probed:`); new probes `eps_moment`, `added_table`, `local_along` positions (findings 2026-11-26).

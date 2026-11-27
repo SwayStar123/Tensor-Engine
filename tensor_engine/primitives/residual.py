@@ -126,12 +126,19 @@ class _DerivedScales(dict):
 
 class Residual(Primitive):
     kind = "residual"
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient, the branch's scaled
     sums = Sums.DECLARED
     layout_preserving = True
     equivariant = True
     constant_param = True                   # starts at ones
     stream_role = "update"
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         links = same_axes(op, [0, 1])

@@ -69,11 +69,17 @@ QUERY_CORRELATION_UNCONFIRMED = Stated(
 
 class Softmax(Primitive):
     kind = "softmax"
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     carries_copies = True                   # normalises over key positions, alike for every slice of its dims
     sums = Sums.DECLARED
     layout_preserving = True
     assumes = (SPREAD_ATTENTION,)
     normalises = (VISIBLE, (0,))
+
+    def keeps_entries(self, op):
+        return False
 
     def index_map(self, op):
         # over the keys of each query; a causal first query sees one key, its row the constant one-hot

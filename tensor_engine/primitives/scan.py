@@ -41,7 +41,13 @@ GROWING_PRODUCT = ("a product of a growing number of O(1) factors is no power la
 
 class Scan(Primitive):
     kind = "scan"
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     first_step_excluded = "scan requires first-step gradient statistics along its axis"
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         return same_axes(op, [0])           # a prefix sum or product along one axis keeps every axis's coordinates

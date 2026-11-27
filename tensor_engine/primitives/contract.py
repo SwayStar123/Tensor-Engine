@@ -76,12 +76,18 @@ def _score_gradient(name: str, other: Expr, count: Expr) -> Expr:
 
 class Contract(Primitive):
     kind = "contract"
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     carries_copies = True                   # every free axis's slices take the same inner products over ``over``
     sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS,)
     contracts_pairs = True
     output_factor = True
     bilinear_score = True
+
+    def keeps_entries(self, op):
+        return False
 
     def index_map(self, op):
         # at the queries, every key's position read

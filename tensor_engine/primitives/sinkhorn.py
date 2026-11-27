@@ -73,10 +73,15 @@ QUADRATURE_COST = 1 << 31       # SAMPLES n^8: the shift-averaged Jacobian momen
 
 class Sinkhorn(Primitive):
     kind = "sinkhorn"
+    sums_operands = False
+    unit_constant = False
     layout_preserving = True
     assumes = (BOUNDED_LOGITS,)
     normalises = (ROWS, (0,))           # alternating row and column normalisations of exp(logits), rows = cols
     built_gradient_order = None             # the bound does not determine the order at symmetric inputs
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         links = same_axes(op, [0])                       # rows and cols: the last two axes

@@ -53,6 +53,9 @@ OPERATIONS = get_args(Operation)
 
 class FeatureReduce(Primitive):
     kind = "feature_reduce"
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     claims = ("EQUICORRELATED_SUM",)
     affine = True
     equivariant = True                      # a fixed sum over its reduced dims, alike for every slice of the rest
@@ -61,6 +64,9 @@ class FeatureReduce(Primitive):
     assumes = (ALIGNED_CHANGES,)
     # `init_parity` reads a sum coherent (an upper bound) along dims its entries may share a source or a mean along
     rule_set = linear_reduction("feature_reduce", SIZE, coherent=True)
+
+    def keeps_entries(self, op):
+        return False
 
     def own_stated(self, op, assumptions=None):
         coherent = assumptions is None or rules.init_coherent(op, assumptions)

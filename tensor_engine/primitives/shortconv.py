@@ -83,7 +83,14 @@ BACKWARD = with_taps(Cat(If(present_(SIGMA), Under((TAP_INDEPENDENCE,), window(S
 
 class ShortConv(Primitive):
     kind = "shortconv"
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     affine = True
+
+    def keeps_entries(self, op):
+        return False
 
     def index_map(self, op):
         return IndexMap((Map("prefix"),), None)        # a causal window per position

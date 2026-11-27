@@ -24,10 +24,17 @@ from .base import KEPT, Dependence, Primitive, Sums, own_first, same_axes
 
 class StopGradient(Primitive):
     kind = "stop_gradient"
+    built_gradient_order = 1         # forward, its input itself (`step_damping` reads the forward dependence)
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
     carries_copies = True                   # the identity forward
     elementwise = True
     layout_preserving = True
     affine = True
+
+    def keeps_entries(self, op):
+        return True         # its input, detached
 
     def axis_links(self, op):
         return same_axes(op, [0])

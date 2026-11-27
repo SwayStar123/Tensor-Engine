@@ -12,12 +12,20 @@ from .base import CARRIES, Dependence, Primitive, Sums, own_first, rescaled, sam
 
 class Stream(Primitive):
     kind = "stream"
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     first_step_profile = CARRIES  # `Stat.profile`: the identity
     layout_preserving = True
     equivariant = True
     affine = True
     elementwise = True
     stream_role = "start"
+    keeps_writes = False        # a residual stream: each block adds into it
+
+    def keeps_entries(self, op):
+        return True         # its input, the stream's start
 
     def axis_links(self, op):
         return same_axes(op, [0])

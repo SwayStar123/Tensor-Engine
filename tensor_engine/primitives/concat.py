@@ -86,10 +86,16 @@ def contracts_joined_axis(op: Op, readers: list[Op]) -> bool:
 
 class Concat(Gather, Primitive):
     kind = "concat"
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     first_step_profile = MAPS  # `Stat.profile`: each part its coordinates
     carries_copies = True                   # the parts' slices along each kept axis are joined alike
     affine = True
     joins_operands = True
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         if op.attrs["along"] == "positions":

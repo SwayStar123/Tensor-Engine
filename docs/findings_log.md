@@ -23,6 +23,46 @@ it slopes −2.15, −2.12, −1.88, −1.83. The engine's claim is the asymptot
 blocks of the case's models (`test_attnres_query_eps_holds_from_eight_blocks`). At the case's 2 .. 8 they are outside the
 claim's stated depth range (`solve.EARLIEST_DEPTH`, 8 blocks): undetermined there, so the bend is not gated. `query_moments` models it (+0.82, +0.36,
 +0.53, +0.78; +0.03 .. +0.07 at 8 .. 32), but for its first nonzero copy's RMS, not the gate's limiting unit.
+## 2026-11-27 — Primitive defaults, review of #505: hidden tables, a default derivative order, attribute defaults
+
+- **`keeps_entries` False hid fixed tables.** The frontend's table walk read the default as "keeps no entries" and so
+  never saw a table added upstream of an entry-preserving op. A stop-gradient (its input, detached) was the shipped
+  case. The default is now unknown, so the walk refuses there. Every primitive declares it (the 39 that inherited it:
+  stop-gradient, stream and keymask keep their entries, the other 36 do not).
+- **`built_gradient_order = 1` was a claim.** `step_damping` reads it as the order of an op's output dependence on an
+  input change and reports the step exact. That is false for zero (its output reads no change). The default is now
+  None (undetermined); 42 primitives declare 1, zero and sinkhorn declare None.
+- **Constant class attributes now need a reason too** (`Top:` / `Probed:` in their comment), as do properties,
+  lambdas and constant default arguments. `assumes`, `sums_operands` and `unit_constant` became required, since none
+  is top. `feature_softmax.joint_growth` now walks every upstream op, so `elementwise` and `layout_preserving` False
+  claim nothing.
+- **Open: `unit_constant` False is untrue for add, the softmax family and sinkhorn.** The unit model divides none of
+  their outputs, so add's output starts at sqrt(2), not 1. Each now declares False explicitly, which leaves the
+  unit model's promise false for them.
+
+## 2026-11-26 — Primitive constant defaults classified; sinkhorn's undeclared epsilon refuted by execution
+
+Stage 1 of the primitive-soundness work. Each constant default on `Primitive` was classified against its consumers.
+- **Top (claims nothing):** each now says why in a `Top:` docstring line, which `tools.code_check`
+  accepts in place of an allowlist entry. **Probed:** `copy_axes`, `noise_channel`, `multiplicative_inputs`,
+  `parameter_multiplied_inputs` and `added_table` claim something. `soundness` refutes each where false, and a control
+  plants each base default on a kind where it is wrong. **Converted:** `divisor_nonzero` now defaults to not proven
+  (top), and `earliest_gradient` is required on stream starts. **Left as listed defects:** premise reporting (`*_stated`, `decided`), stream-update claims, `pair_restriction`,
+  `eps_moment`, `input_composition_depth`, `layer_spread`, and plumbing.
+- **Sinkhorn adds an undeclared epsilon** (refuted). `torch_ops.sinkhorn` adds `eps` to its Θ(1/n) softmax entries and
+  to every row and column sum, but `eps_moment` is None. No `norm eps dominance` crossover is recorded, so with n
+  growing the regime where eps sets the entries goes unreported. Repro: `soundness.check(site, ("eps_moment",))` on
+  any corpus sinkhorn site (`tests/test_soundness.py::REFUTED`). Open: its statistic is entries against eps, not a
+  norm's moment. A declaration needs that `Stated`.
+- **`floored` is None for the normalised residual and `depth_read`,** though both divide by sqrt(ms + eps). Open:
+  `roles.map_refusal` reads "floored" as "a normaliser's gain", so declaring it would refuse a zero-initialised
+  depth_read query or residual step upstream of a stream map. That reader needs its own fact first.
+- **`input_composition_depth` None for `mix` (reasoned, not executed).** A Sinkhorn feeding `mix` inside a
+  depth-repeated block would keep a fixed eps while stating `POSITIVE_EPS_TRANSFER`. No shipped graph does this:
+  mHC's `multi_stream` is unrolled.
+- **`check_local_along` was blind to positions** and skipped every input lacking a dim. It now refutes an entry that
+  reaches every position of an axis (a key feeding every query), and it probes five sites it used to skip. No shipped
+  declaration is refuted.
 
 
 ## 2026-11-25 — One index-map hook; attention's values read at the keys a row shows

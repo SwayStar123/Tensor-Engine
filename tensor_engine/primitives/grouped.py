@@ -47,9 +47,16 @@ BROADCAST_BACKWARD = Do(ACTIVE, Cat(
 
 class Grouped(MatrixUse):
     kind = "grouped"
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     first_step_excluded = "a stack of member matrices: its first-step law is not derived"
 
     builders = ("grouped", "grouped_conv")
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         # output (group, *out); weight (group | out | in). A conv's input is its merged channels (group x inp): the

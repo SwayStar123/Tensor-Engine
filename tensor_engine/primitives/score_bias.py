@@ -26,9 +26,16 @@ SEQ = 5                                     # the conformance graph's (query, ke
 
 class ScoreBias(AddedParameter):
     kind = "score_bias"
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     builders = ("score_bias",)
     first_step_excluded = ("its rows are read by unequal numbers of (query, key) pairs, and a random table makes the "
                            "scores of a query's row dependent, against the i.i.d. score rows the softmax's law assumes")
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         dims = param_axes(op, "out_dims")[1:]           # stored (rows, *dims), dims a suffix of x's

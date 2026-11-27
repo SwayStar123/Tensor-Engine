@@ -42,12 +42,19 @@ def stack_depth(t: Tensor) -> Mono:
 
 class DepthStack(Gather, Primitive):
     kind = "depth_stack"
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     affine = True
     first_step_excluded = (
         "the stack's entries (one per block) are an axis the first-step `Stat` does not carry: reads mix them "
         "with weights and parameters see batch x seq x entries uses")
     stream_role = "start"
     keeps_writes = True
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         return same_axes(op, [0])

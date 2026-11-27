@@ -13,7 +13,7 @@ from tensor_engine import Graph, parameterize, soundness
 from tensor_engine.calculus import ADAM
 from tensor_engine.index_maps import IndexMap, Map
 from tensor_engine.primitives import PRIMITIVES, conformance_cases, of
-from tensor_engine.primitives.base import POSITIVE, rescaled
+from tensor_engine.primitives.base import POSITIVE, Primitive, rescaled
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 from tensor_engine.validate import _inputs, at_measurement, derive_for
 from tests.derivation_grid import BASE_BUILDS, GRAPHS
@@ -31,6 +31,16 @@ def _eps_free():
     a, b = (g.linear(g.input(n, d, encoding="dense"), d, f"W_{n}") for n in "xy")
     radial = g.norm(g.offset(g.lerp(a, b, "mixed", "w_mix", (d,)), "shifted", value=1.0), "radial", eps=0.0)
     g.loss(g.linear(g.norm(radial, "unit", gain=False, kind="l2"), g.dim("out"), "head"))
+    return g
+
+
+def _tabled_offset():
+    """An offset adding a recorded fixed table (one entry per feature, distinct) to a projection."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    shifted = g.offset(g.linear(g.input("x", d, encoding="dense"), d, "W"), "shifted", table="feature_table")
+    shifted.producer.attrs["table_value"] = [0.25 * k for k in range(8)]
+    g.loss(g.linear(shifted, g.dim("out"), "head"))
     return g
 
 
@@ -139,6 +149,7 @@ def _corpus():
     yield "position table", _position_table, {"d": 8, "out": 8}, {}, 8
     yield "window rows", _window_rows, {"d": 8, "heads": 2, "head_dim": 4, "out": 8}, {}, 8
     yield "empty rows", _empty_rows, {"d": 8, "heads": 2, "head_dim": 4, "block": 2, "out": 8}, {}, 8
+    yield "tabled offset", _tabled_offset, {"d": 8, "out": 8}, {}, 8
     yield "one-row members", _one_row_members, {"d": 16, "group": 2, "one": 1, "out": 8}, {}, 8
     pool = dict(conformance_cases()["pool"].kwargs)
     yield "pool odd tail", conformance_cases()["pool"].graph, pool["base"], {}, 5     # blocks of 2: the 5th dropped
@@ -175,9 +186,15 @@ def _skipped(found) -> bool:
     return isinstance(found, soundness.Skipped)
 
 
-def test_no_declared_fact_is_refuted_on_execution():
-    refuted = [r for _, found in results() for facts in found.values() if not _skipped(facts) for r in facts]
-    assert not refuted, "\n".join(refuted)
+# declared facts the oracle refutes, by (corpus graph, kind, fact): each a finding (docs/findings.md), none silent
+REFUTED = {("sinkhorn eps 1e-6", "sinkhorn", "eps_moment"): "eps added to its Theta(1/n) entries and sums, undeclared"}
+
+
+def test_no_declared_fact_is_refuted_on_execution_beyond_the_listed_findings():
+    graph = {id(site): name for name, group in sites().items() for site in group}
+    refuted = {(graph[id(site)], site.op.kind, fact): facts for site, found in results()
+               for fact, facts in found.items() if not _skipped(facts) and facts}
+    assert set(refuted) == set(REFUTED), "\n".join(r for facts in refuted.values() for r in facts)
 
 
 def test_every_primitive_and_every_probe_is_exercised():
@@ -188,12 +205,7 @@ def test_every_primitive_and_every_probe_is_exercised():
 
 # declared facts the oracle cannot probe at some corpus site, by (kind, fact): reported, so none is skipped silently
 SKIPPED = {
-    ("linear", "local_along"): "hidden names several axes",
-    ("grouped", "local_along"): "experts names several axes",
-    ("route", "local_along"): "d_model names several axes",
     ("bias", "local_along"): "n names several axes",
-    ("keymask", "local_along"): "heads names several axes",
-    ("feature_reduce", "local_along"): "one names several axes",
     ("spatial_transform", "extents"): "a feature axis precedes a position axis",
     ("reshape", "extents"): "a feature axis precedes a position axis",
     ("linear", "constant_param"): "not the use the parameter is initialised at, or a mapped parameter",
@@ -269,6 +281,7 @@ PLANTED = [
     ("extents", "concat", "index_map", _plant(lambda op: IndexMap((Map("all"),) + (Map(),) * (len(op.inputs) - 1),
                                                                   None))),                     # unequal lengths
     ("local_along", "norm", "local_along", _plant(True)),
+    ("local_along", "attend", "local_along", _plant(True)),                                   # a key feeds every query
     ("copy_axes", "linear", "copy_axes", _plant((0,))),
     ("copy_flow", "softmax", "copy_flow", _plant(lambda op: frozenset(range(len(op.output.dims))))),
     ("linear_inputs", "act", "linear_inputs", _plant((0,))),
@@ -279,9 +292,9 @@ PLANTED = [
     ("affine", "norm", "affine", True),
     ("rescaling", "act", "rescaling", _plant(lambda op: rescaled(op, {0: 2}))),
     ("multiplicative_inputs", "add", "multiplicative_inputs", _plant(((0, 1),))),
-    ("multiplicative_inputs", "pool", "multiplicative_inputs", _plant(())),                    # the default's claim
+    ("multiplicative_inputs", "pool", "multiplicative_inputs", Primitive.multiplicative_inputs),     # the default
     ("parameter_multiplied_inputs", "bias", "parameter_multiplied_inputs", _plant((0,))),
-    ("parameter_multiplied_inputs", "gain", "parameter_multiplied_inputs", _plant(())),        # the default's claim
+    ("parameter_multiplied_inputs", "gain", "parameter_multiplied_inputs", Primitive.parameter_multiplied_inputs),
     ("exchangeable_inputs", "attend", "exchangeable_inputs", _plant((0, 1))),
     ("scalar_function", "norm", "scalar_function", _plant(())),
     ("noncancelling", "linear", "noncancelling", _plant(True)),
@@ -300,10 +313,13 @@ PLANTED = [
     ("normalises", "softmax", "normalises", None),                                           # the default's claim
     ("normalises", "sink_softmax", "normalises", None),                                      # a hidden sink's mass
     ("contracts_pairs", "contract", "contracts_pairs", False),
-    ("copy_axes", "expand", "copy_axes", _plant(())),                                        # the default's claim
-    ("unit_l2_over", "norm", "unit_l2_over", _plant(None)),                                  # the default's claim
-    ("noise_channel", "dropout", "noise_channel", _plant(None)),
+    ("copy_axes", "expand", "copy_axes", Primitive.copy_axes),                               # the default's claim
+    ("unit_l2_over", "norm", "unit_l2_over", Primitive.unit_l2_over),                        # the default's claim
+    ("noise_channel", "dropout", "noise_channel", Primitive.noise_channel),                  # the default's claim
+    ("eps_moment", "norm", "eps_moment", Primitive.eps_moment),                              # the default's claim
+    ("added_table", "offset", "added_table", Primitive.added_table),                          # a real fixed table
     ("constant_param", "linear", "constant_param", True),
+    ("constant_param", "gain", "constant_param", False),                                      # the default's claim
     ("index_map", "stop_gradient", "index_map", _plant(lambda op: IndexMap((Map(),)))),       # its gradient reads none
     ("index_map", "softmax", "index_map", _plant(lambda op: IndexMap((Map(),) * len(op.inputs)))),  # a key mixes
     ("index_map", "zero", "index_map", _plant(lambda op: IndexMap((Map(),)))),                # its output reads none
@@ -403,10 +419,41 @@ def test_a_pool_read_claimed_at_its_dropped_tail_is_refuted(monkeypatch):
     monkeypatch.setattr(type(PRIMITIVES["pool"]), "index_map", _plant(lambda op: IndexMap((Map("all"),) * len(op.inputs), None)))
     found = [r for site in pools for r in soundness.check_index_map(site) or ()]
     assert found and all("output position every misses input" in r and "[4]" in r for r in found), found
+def test_the_added_table_control_is_a_real_table_its_own_declaration_passes(monkeypatch):
+    """The tabled offset's own declaration names its table and is not refuted; the base default (no table) is."""
+    (site,) = [site for site in sites()["tabled offset"] if site.op.kind == "offset"]
+    assert not soundness.check(site, ("added_table",)).get("added_table")
+    monkeypatch.setattr(type(PRIMITIVES["offset"]), "added_table", Primitive.added_table)
+    found = soundness.check(site, ("added_table",))["added_table"]
+    assert isinstance(found, list) and found
 
 
 def test_controls_cover_every_probe():
     assert {fact for fact, *_ in PLANTED} == set(soundness.CHECKS)
+
+
+def test_every_probed_default_has_a_control_where_the_default_is_wrong():
+    """A `Primitive` hook whose constant default is admitted as `Probed:` (`tools.code_check`, rule constant-hook) names
+    a probe, and a control has a kind rely on that default where it is false (the probe must refute it)."""
+    import ast
+    import inspect
+    from pathlib import Path
+
+    from tools import code_check
+    probed = {name: m[2] for name, fn in vars(Primitive).items() if callable(fn)
+              and (m := code_check.JUSTIFIED.search(inspect.getdoc(fn) or "")) and m[2]}
+    path = Path(inspect.getsourcefile(Primitive))
+    source = code_check.Source(path.name, path.read_text(encoding="utf-8"))
+    cls = next(n for n in source.tree.body if isinstance(n, ast.ClassDef) and n.name == "Primitive")
+    probed |= {(n.target if isinstance(n, ast.AnnAssign) else n.targets[0]).id: m[2] for n in cls.body
+               if isinstance(n, (ast.Assign, ast.AnnAssign)) and (m := code_check.JUSTIFIED.search(" ".join(
+                   source.comments.get(k, "").lstrip("# ") for k in range(n.lineno, n.end_lineno + 1)))) and m[2]}
+    assert probed
+    for hook, fact in probed.items():
+        base = getattr(Primitive, hook)
+        assert fact in soundness.CHECKS, hook
+        assert any(f == fact and (value is base if attribute == hook else getattr(type(PRIMITIVES[kind]), hook) is base)
+                   for f, kind, attribute, value in PLANTED), f"no control plants {hook}'s default where it is wrong"
 
 
 def test_a_violation_only_after_the_first_layer_is_refuted(monkeypatch):
@@ -559,3 +606,17 @@ def test_linearity_is_refuted_by_a_small_local_bend_only(monkeypatch, size, refu
     monkeypatch.setattr(cls, "run", bent)
     site = next(site for site in _all_sites() if site.op.kind == "linear" and site.xs[0].is_floating_point())
     assert bool(soundness.check(site, ("linear_inputs",))["linear_inputs"]) is refuted
+
+
+def test_an_entry_preserving_op_that_declares_nothing_hides_no_fixed_table(monkeypatch):
+    """A fixed table under a stop-gradient (its input, detached: it keeps every entry): the frontend's walk reaches the
+    table; with the stop-gradient's declaration taken away (the base `keeps_entries`, unknown), the walk refuses
+    instead of reporting no table."""
+    from tensor_engine.frontend import _Builder
+    from tensor_engine.primitives.base import Primitive
+    graph = _tabled_offset()
+    shifted = next(op.output for op in graph.ops if op.kind == "offset")
+    detached = graph.stop_gradient(shifted, "detached")
+    assert _Builder.added_table(detached) == "feature_table"
+    monkeypatch.setattr(type(PRIMITIVES["stop_gradient"]), "keeps_entries", Primitive.keeps_entries)
+    assert "undeclared" in _Builder.added_table(detached)

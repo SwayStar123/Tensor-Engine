@@ -17,10 +17,16 @@ from .base import (CARRIES, KEPT, NONNEGATIVE, ZERO, Dependence, OwnGains, Primi
 
 class Mul(Primitive):
     kind = "mul"
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     first_step_profile = CARRIES  # `Stat.profile`: elementwise, per input of the output's dims
     elementwise = True
     layout_preserving = True
     equivariant = True
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         return same_axes(op, [0, 1])

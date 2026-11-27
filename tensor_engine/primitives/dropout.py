@@ -60,9 +60,15 @@ MASK_INDEPENDENT_GRADIENT = Stated(
 
 class Dropout(Primitive):
     kind = "dropout"
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     first_step_profile = CARRIES  # `Stat.profile`: a per-coordinate mask
     elementwise = True
     layout_preserving = True
+
+    def keeps_entries(self, op):
+        return False
 
     def index_map(self, op):
         return IndexMap((Map(passes=True),), None)      # a fresh mask per entry

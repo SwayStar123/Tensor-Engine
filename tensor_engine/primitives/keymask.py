@@ -102,8 +102,14 @@ def _within(count: Mono, bound: Mono, name: str) -> Mono:
 
 class Keymask(Primitive):
     kind = "keymask"
+    sums_operands = False
+    unit_constant = False
+    built_gradient_order = 1
     carries_copies = True                   # one mask per position pair for every slice of the dims
     first_step_excluded = None              # not `affine`: a top-k mask moves with its selector
+
+    def keeps_entries(self, op):
+        return True         # each score kept or a fixed -inf
 
     def multiplicative_inputs(self, op):
         return ((0, 1),) if len(op.inputs) > 1 else ()        # the selector's top-k gates the scores

@@ -14,12 +14,19 @@ from .base import Dependence, OwnGains, Primitive, Sums, rescaled, same_axes
 
 class Zero(Primitive):
     kind = "zero"
+    built_gradient_order = None      # its output reads no input change: undetermined
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
     layout_preserving = True
     affine = True
     builders = ("zero",)
     # exponents have no additive zero: the forward keeps the source's finite upper bound while the exact-zero hooks below
     # remove every value, change and backward path; no change, no gradient
     rule_set = rulelang.RuleSet("zero", forward=X, delta=NOTHING, backward=())
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         return same_axes(op, [0])
