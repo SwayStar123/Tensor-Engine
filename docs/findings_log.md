@@ -3,18 +3,6 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-26 — Qwen3.8-Flash-Next: the dense replica derives cleanly; the source's AdamW group is not structural; QSA refuses
-
-`docs/papers/qwen38_flash_next.md`, `experiments/models/qwen.py`, `tests/test_qwen_flash_next.py`.
-- The dense replica (the pre-training architecture) derives under Adam and `BLOCK_UNIT_RMS` along width, depth and
-  experts: rules for every parameter, the only issues each router's held crossed init, nothing unresolved; the depth
-  law has a factor for every coefficient.
-- The source keeps GR's low-rank projections, the output gates and the router on AdamW (report p16) for shape and
-  ablation reasons; the engine's structural split puts them on RMS-matched Muon (the router while experts grow with
-  width). Not an engine change. Open: whether AdamW on them changes their transfer (compare both at two widths).
-- The source states no width or depth exponent (one init std 0.02, a global lr from a fitted law): nothing to contradict.
-- QSA, GDN's decay, token-id arithmetic and feature splits after GR's branch mean refuse (docs/todo.md P0.10.3).
-
 ## 2026-11-26 — The earliest layer is evaluated, not shifted: the queries' eps on joint rays and under partial depth coherence
 
 The solver now reads each stream block at its earliest layer too (`solve.earliest_layer`: O(1) blocks so far, the

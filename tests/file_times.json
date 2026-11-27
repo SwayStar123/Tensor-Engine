@@ -7962,10 +7962,6 @@
   "fast": 61.9,
   "slow": 2.9
  },
- "tests/test_qwen_flash_next.py": {
-  "fast": 9.9,
-  "slow": 198.9
- },
  "tests/test_rank_reading.py": {
   "fast": 53.7,
   "slow": 5.4
