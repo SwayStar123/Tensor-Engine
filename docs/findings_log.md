@@ -9,6 +9,8 @@ Each was a read claimed through master's old every-position default; each now ha
 - **A pool with blocks of one slot** has weights identically 1: its logits and bias get no gradient. Its map now reads
   no logit, and `step_damping` reads the logits' and bias' paths as undetermined. `Primitive.gradient_order(op, i)` is
   now the one order hook (`built_gradient_order` deleted; `first_order` the uniform case, undetermined by default).
+  The oracle also refuted the pool's "logits modulate the values" and "logits not flat" there; both now follow
+  `one_slot` too.
 - **A scan along a feature dim** reads each fraction's prefix; **RoPE** each fraction and, where a read position may
   be past the first (it is the identity at position 0), its partner half a dim away; that first position is then no
   certain read (read sets hold no position per feature), and at `position_scale` 0 no partner is read. Both read their
