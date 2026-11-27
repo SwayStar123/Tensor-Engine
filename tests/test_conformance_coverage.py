@@ -823,7 +823,8 @@ def test_a_module_conformance_result_pickles():
 
 def test_a_straddled_crossover_is_measured_past_its_meeting():
     """At a declared P_eff whose meeting the down-projection's builds straddle (`finite_width.branch`), conformance
-    measures the axis again at ``ratios`` carried past the meeting (`finite_width.past`, `validate._past_ratios`):
+    with ``past`` measures the axis again at ``ratios`` carried past the meeting (`finite_width.past`,
+    `validate._past_ratios`):
     there its lr executes the asymptotic branch, its update row is judged, and its cell is read from that run, saying
     so; undeclared, no meeting is read and no second run is made."""
     from tensor_engine.validate import DEFAULT_RATIOS, _past_ratios
@@ -834,9 +835,10 @@ def test_a_straddled_crossover_is_measured_past_its_meeting():
     at = finite_width.past(declared_d, "down.weight", lr, {"width": 1, "granularity": 1}, "width", "down.weight.lr")
     assert DEFAULT_RATIOS[0] < at <= DEFAULT_RATIOS[-1]          # the default builds straddle the meeting
     result = module_conformance(_Narrow, example, traced, declared_d, rules, ADAM, seeds=2, allow_unobservable=True,
-                                axes=("width",))
+                                axes=("width",), past=True)
     beyond = result.past["width"]
-    assert beyond.ratios["width"] == _past_ratios(DEFAULT_RATIOS, at) and beyond.ratios["width"][0] >= at
+    assert beyond.ratios["width"] == _past_ratios(DEFAULT_RATIOS, traced.bases["width"], at)
+    assert beyond.ratios["width"][0] >= at > beyond.ratios["width"][0] / 2
     assert ("update", "down.weight") in result.opened["width"]
     assert "the builds compared sit after" in beyond.branches["width"][("down.weight", "lr")]
     checks = {(c.quantity, c.name): c for c in beyond["width"] if isinstance(c, Check)}
@@ -844,4 +846,5 @@ def test_a_straddled_crossover_is_measured_past_its_meeting():
     cell = coverage(declared_d, rules, result, ("width",))["down.weight"]["lr"]["width"]
     assert f"measured at width ratios {beyond.ratios['width']}" in cell.reason
     assert not module_conformance(_Narrow, example, traced, d, rules, ADAM, seeds=2, allow_unobservable=True,
-                                  axes=("width",)).past
+                                  axes=("width",), past=True).past
+    assert _past_ratios((1, 3, 4), 64, at) is None and _past_ratios((4, 2, 1), 64, at) is None   # not geometric up

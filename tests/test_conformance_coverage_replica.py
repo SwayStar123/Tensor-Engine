@@ -38,7 +38,7 @@ def test_a_parameter_fails_along_width_only_its_listed_cells(index, replica_conf
             if by_axis["width"].status is Outcome.FAILED} == {cell for cell in LISTED if cell[0] == name}
     if name in W_DOWN:     # measured past its meeting, on the asymptotic branch its derived P_eff decides
         reason = cells[name]["lr"]["width"].reason
-        assert "past every open coefficient's meeting" in reason and "sit after" in reason, reason
+        assert "past its open lrs' meetings" in reason and "sit after" in reason, reason
 
 
 def test_a_declared_p_eff_decides_the_routed_down_projections_lr_branch():
@@ -67,11 +67,11 @@ def test_the_derived_p_eff_puts_the_width_sweep_across_the_routed_down_projectio
     their sign-coherence meeting inside the measured width sweep (`validate.DEFAULT_RATIOS`), so conformance measures
     past it, from the first ratio at or past the meeting (`finite_width.past`, `validate._past_ratios`)."""
     from tensor_engine.validate import DEFAULT_RATIOS, _past_ratios
-    _, _, rules = derived()
+    traced, _, rules = derived()
     held = {"depth": 2, "experts": 1, "granularity": 1}
     for name in W_DOWN:
         at = finite_width.past(declared(), name, rules[name].lr, {"width": 1, **held}, "width", f"{name}.lr")
         assert DEFAULT_RATIOS[0] < at <= DEFAULT_RATIOS[-1]
-        beyond = _past_ratios(DEFAULT_RATIOS, at)
+        beyond = _past_ratios(DEFAULT_RATIOS, traced.bases["width"], at)
         assert finite_width.branch(declared(), name, rules[name].lr, {"width": beyond[-1], **held}, "width",
                                    f"{name}.lr", (beyond[0], beyond[-1]))[0] is not None

@@ -156,7 +156,7 @@ class ModuleConformance(dict):
         self.loss: str | None = None    # the loss the gradients and updates read (`_loss_read`)
         # per axis, (class, coefficient) -> the branch of its open envelope executed (`finite_width.branch`)
         self.branches: dict[str, dict[tuple[str, str], str]] = {}
-        # per axis, the rows an open coefficient reaches, and the run past every open class's meeting (`past`)
+        # per axis, the rows only open lrs with a past ratio reach, and the run past their meetings (`past`)
         self.opened: dict[str, frozenset[tuple[str, str]]] = {}
         self.past: dict[str, ModuleConformance] = {}
 
@@ -1060,15 +1060,15 @@ def _open_at_base(opened: dict[tuple[str, str], str], decided: Callable, pasts: 
                   axis: str) -> Callable:
     """`torch_bridge.param_groups`' ``moving``: ``decided`` (`finite_width.moving`), except that a coefficient it
     leaves open executes at its base value, recorded in ``opened`` by (class, coefficient) so the rows it reaches are
-    unread, with the ``axis`` ratio its class's builds would all be past its meeting from in ``pasts``
-    (`finite_width.past`)."""
+    unread, and an open lr's ``axis`` ratio its builds all pass its meeting from in ``pasts`` (`finite_width.past`)."""
     def moving(value, ratios, what: str) -> Mono:
         try:
             return decided(value, ratios, what)
         except OpenBranchConstants as error:
             name, coefficient = what.rsplit(".", 1)
             opened.setdefault((name, coefficient), f"{name}'s {coefficient} is open: {error}")
-            pasts.setdefault(name, finite_width.past(d, name, value, ratios, axis, what))
+            if name not in pasts and (at := finite_width.past(d, name, value, ratios, axis, what)) is not None:
+                pasts[name] = at
             return ONE
     return moving
 
@@ -1781,7 +1781,7 @@ class Executed:
     probed_first: Optimizer | None = None
     # (class, coefficient) -> the branch of its open envelope a declared P_eff decided (`finite_width.branch`)
     branches: Mapping[tuple[str, str], str] = field(default_factory=lambda: MappingProxyType({}))
-    # the rows an open coefficient's executed base value reaches, and each open class's past ratio (`_open_at_base`)
+    # the rows only open lrs with a past ratio reach, and each such class's ratio (`_open_at_base`)
     opened: frozenset[tuple[str, str]] = frozenset()
     pasts: Mapping[str, float | None] = field(default_factory=lambda: MappingProxyType({}))
 
@@ -3035,6 +3035,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     reached = {**_rows_reached(d, {n: why for (n, c), why in opened.items() if c != "weight_decay"}, False),
                **{("decay", n): why for (n, c), why in opened.items() if c == "weight_decay"}}
     unverified = {**reached, **unverified}
+    # the rows only classes with a past ratio reach: the run past their meetings reads them decided
+    others = _rows_reached(d, {n: "" for (n, c) in opened if n not in pasts}, False)
     unread = {key: why for key, why in unverified.items() if any(key in by_key for by_key in out.values())}
     unchecked.update({key: why for key, why in unverified.items() if key not in unread})
     # a class probe unread at some seed is unread at all (`_class_changes`)
@@ -3064,7 +3066,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                           on_branch=_floored(d.graph) - off - unread_divisors,
                           above_eps=_floored(d.graph) - below - unread_divisors, off_branch=frozenset(off),
                           class_off=MappingProxyType({k: frozenset(v) for k, v in class_off.items()}),
-                          branches=MappingProxyType(branched), opened=frozenset(reached),
+                          branches=MappingProxyType(branched), opened=frozenset(reached.keys() - others.keys()),
                           pasts=MappingProxyType(pasts)),
             unchecked, signal, unverified)
 
@@ -3402,10 +3404,17 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
     return out
 
 
-def _past_ratios(ratios: Sequence[float], at: float) -> tuple[float, ...]:
-    """``ratios`` scaled by the least power of their first step that brings the first to ``at`` or past it."""
+def _past_ratios(ratios: Sequence[float], base: float, at: float) -> tuple[float, ...] | None:
+    """Geometric increasing ``ratios`` scaled by the least power of their step that brings the first to ``at`` or past
+    it; None where they are not geometric and increasing or a scaled build's size (``base`` times it) is fractional."""
     step = ratios[1] / ratios[0]
-    return tuple(r * step ** max(0, math.ceil(math.log(at / ratios[0], step) - 1e-12)) for r in ratios)
+    if step <= 1 or any(not math.isclose(b / a, step, rel_tol=1e-12) for a, b in zip(ratios, ratios[1:])):
+        return None
+    scale = 1.0
+    while ratios[0] * scale < at:
+        scale *= step
+    past = tuple(r * scale for r in ratios)
+    return past if all(math.isclose(base * r, round(base * r), rel_tol=1e-12) for r in past) else None
 
 
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
@@ -3416,7 +3425,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                        allow_unobservable: bool = False,
                        init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None,
                        axes: Sequence[str] | None = None, data_law: DataLaw | None = None,
-                       level: float | None = None, past: bool = True) -> ModuleConformance:
+                       level: float | None = None, past: bool = False) -> ModuleConformance:
     """Measure forward, gradient, and update slopes across traced axes.
 
     ``ratios``: ratios of the trace's base size for every axis, or a mapping of the axes that differ (the rest use
@@ -3439,11 +3448,10 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     activations, sums training correlates) is one a first step cannot confirm. ``axes``: the traced axes measured
     (default: all). The gradients and updates read the declared objective (`_HeldObjective`; ``data_law``: a squared
     error's targets). ``level``: the gate's, which the own rows' `FIRST_STEP_ALIGNMENT` verdicts read (`aligned_rows`;
-    default: this call's tests' share, `ModuleConformance.level`). ``past``: where an open coefficient's builds
-    straddle its meeting (`finite_width.branch`, `finite_width.past`), measure the axis again at ``ratios`` carried to
-    the first one past every such meeting (`_past_ratios`), those builds on the asymptotic branch:
-    `ModuleConformance.past`, which `coverage` reads the cells resting on open rows from (still unread there where no
-    meeting is read).
+    default: this call's tests' share, `ModuleConformance.level`). ``past``: where an open lr's builds straddle its
+    declared meeting (`finite_width.past`), also measure the axis at ``ratios`` carried past it (`_past_ratios`; not a
+    stack's), at this run's level: `ModuleConformance.past`, read by `coverage` for cells on its rows. Its builds decide
+    the branch over their span, so its checks are sound for slopes, not absolute lr sizes.
     """
     if steps < 1:
         raise ValueError("module conformance requires at least one optimizer step")
@@ -3478,7 +3486,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                              f"size {base_size}, the smallest at least {2 / base_size:g})")
         executed_sizes[axis] = rounded
     stack_sizes = {axis: min(executed_sizes[axis]) for axis in set(traced.stacks.values()) & set(axes)}
-    result, executions = ModuleConformance(), {}
+    result, executions, beyond = ModuleConformance(), {}, {}
     result.unstepped = dict(derivation.unstepped)
     result.gradient_scale = GradientScale(gradient_scale)
     result.loss = _loss_read(derivation.graph, derivation.graph.return_inputs[0])
@@ -3495,15 +3503,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         result.ratios[axis] = executed_ratios
         result.branches[axis] = dict(executed.branches)
         result.opened[axis] = executed.opened
-        meetings = [at for at in executed.pasts.values() if at is not None]
-        if past and meetings and axis not in traced.stacks.values():
-            given = dict(ratios) if isinstance(ratios, Mapping) else dict.fromkeys(axes, ratios)
-            result.past[axis] = module_conformance(
-                build, example, traced, derivation, rules, optimizer,
-                {**given, axis: _past_ratios(executed_ratios, max(meetings))}, base_lr=base_lr,
-                base_eps=base_eps, base_betas=base_betas, seeds=seeds, first_seed=first_seed, steps=steps,
-                device=device, gradient_scale=gradient_scale, allow_unobservable=allow_unobservable,
-                init_law=init_law, seq_len=seq_len, axes=(axis,), data_law=data_law, level=level, past=False)
+        if past and executed.pasts and axis not in traced.stacks.values():
+            beyond[axis] = _past_ratios(executed_ratios, base_size, max(executed.pasts.values()))
         executions[axis] = executed
         # a class whose gradient is rounding residue has no slope to fit in what its gradient drives: where the outputs
         # do not depend on it its finding fails; where only the measured loss (their sum) cancels it, it is unmeasured
@@ -3549,6 +3550,14 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     result.level = ERROR_RATE / max(sum(map(n_tests, result.values())), 1) if level is None else level
     for axis, executed in executions.items():
         result[axis], result.alignment[axis] = aligned_rows(result[axis], executed, result.level, SMALL_SIZES)
+    given = dict(ratios) if isinstance(ratios, Mapping) else dict.fromkeys(axes, ratios)
+    for axis, past_ratios in beyond.items():
+        if past_ratios is not None:
+            result.past[axis] = module_conformance(
+                build, example, traced, derivation, rules, optimizer, {**given, axis: past_ratios}, base_lr=base_lr,
+                base_eps=base_eps, base_betas=base_betas, seeds=seeds, first_seed=first_seed, steps=steps,
+                device=device, gradient_scale=gradient_scale, allow_unobservable=allow_unobservable,
+                init_law=init_law, seq_len=seq_len, axes=(axis,), data_law=data_law, level=result.level)
     return result
 
 

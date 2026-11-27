@@ -50,15 +50,18 @@ def declared():
     example's positions at the member's exposure (`effective_positions.routed`)."""
     _, derivation, rules = derived()
     positions = math.prod(_example(None)[0].shape)
-    reads = {op.output.name: routed(positions, float(share.constant)) for op in derivation.graph.ops
-             if op.param is not None and SIGN_UPDATE_COHERENCE.name in rules[op.param.name].lr_crossovers
-             for share in derivation.params[op.param.name].geometry.routed}
+    ops = [op for op in derivation.graph.ops
+           if op.param is not None and SIGN_UPDATE_COHERENCE.name in rules[op.param.name].lr_crossovers]
+    shares = {op.output.name: {share.constant for share in derivation.params[op.param.name].geometry.routed}
+              for op in ops}
+    assert all(len(found) == 1 for found in shares.values()), shares     # one exposure per read
+    reads = {name: routed(positions, float(next(iter(found)))) for name, found in shares.items()}
     return finite_width.declare(derivation, ADAM, reads, damping=0.0)
 
 
 def build_conformance(capability: str) -> bytes:
-    """The replica's width conformance at 8 seeds on its `declared` derivation (and the run past its routed
-    down-projections' meeting, `ModuleConformance.past`), pickled, measured on `NUMERICS` and the CPU ``capability`` its entry
+    """The replica's width conformance at 8 seeds on its `declared` derivation, with the run past its routed
+    down-projections' meeting (`ModuleConformance.past`), pickled, measured on `NUMERICS` and the CPU ``capability`` its entry
     is keyed on."""
     from experiments.models.frontier import REPLICAS
     torch.set_num_interop_threads(1)
@@ -68,7 +71,7 @@ def build_conformance(capability: str) -> bytes:
         raise RuntimeError(f"the build runs on {found}, not on its keyed configuration")
     traced, _, rules = derived()
     return pickle.dumps(module_conformance(REPLICAS["deepseek_v41"].build, _example, traced, declared(), rules, ADAM,
-                                           ratios=DEPTH, seeds=8, allow_unobservable=True, axes=("width",)))
+                                           ratios=DEPTH, seeds=8, allow_unobservable=True, axes=("width",), past=True))
 
 
 def _payload():

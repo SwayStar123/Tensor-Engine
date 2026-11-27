@@ -240,7 +240,7 @@ def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes,
                     read, shift, note = result, shifts[axis], None
                     if axis in past and set(keys) & result.opened[axis]:
                         (read, shift), note = past[axis], (f"measured at {axis} ratios {past[axis][0].ratios[axis]}, "
-                                                           "past every open coefficient's meeting")
+                                                           "past its open lrs' meetings")
                     hidden = {(u.quantity, u.name): u.reason for u in read.unobservable if u.axis == axis}
                     why = {**structural, **hidden, **read.unchecked.get(axis, {})}
                     cell = _cell(name, coefficient, keys, {(c.quantity, c.name): c for c in read[axis]}, read.level,
