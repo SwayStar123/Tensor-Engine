@@ -147,3 +147,18 @@ Runs only if test 1's verdict is not "width explains it" (on row set (a); also i
 - **Prediction if the horizon is the cause:** Δk rises with T toward d6's shift.
 - **Decision:** "steps explains it" (slope's 95 % interval above 0, Δk(3000) within 2 SE of d6's shift); "explains part
   of it" (slope above 0 only); "does not explain it" otherwise.
+
+## Test 4 executed; test 4b pre-registered (before any 4b run)
+
+- Test 4 ran 96/96 (L = 32 on seven VMs, `cl-d6-h3000-k*`; L = 4 locally), all at digest `b92220c0111bc31b`. Rule
+  output: "steps explains it": Δk(1000) = −1.30 [−1.94, −0.33], Δk(3000) = +1.14 [0.20, 1.68] against d6's +1.27
+  (−0.3 SE), slope on log2 T +1.54 [0.79, 1.81]. **The L = 4 vertex at 3000 steps is at the grid's edge** (the curve
+  rises from k = 1; 6 of 8 seeds have their minimum at k = 1), so Δk(3000) is a lower bound and "within 2 SE of d6" is
+  not established. Test 4's verdict stands as computed, with that flag; its grid is not grown.
+- **Test 4b** (a new test, its own rule): L = 4, n = 64, 3000 steps, k = −2, −1, 0, seeds 0–7, pinned environment,
+  pooled with test 4's L = 4 rows (k = −2…5) and the same L = 32 and 1000-step rows. Same statistic (`width --by
+  steps`).
+  - "confirmed": the rule gives "steps explains it" with both 3000-step vertices interior;
+  - "overshoots d6": Δk(3000) more than 2 SE above d6's shift;
+  - "unresolved": a 3000-step vertex still at an edge;
+  - otherwise the rule's verdict.
