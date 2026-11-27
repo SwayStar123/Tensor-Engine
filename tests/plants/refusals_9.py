@@ -41,6 +41,7 @@ from tensor_engine.primitives.contract import Contract
 from tensor_engine.primitives.feature_softmax import FeatureSoftmax
 from tensor_engine.primitives.linear import Linear
 from tensor_engine.primitives.pool import Pool, pool
+from tensor_engine.primitives.route import moe_block
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.relative import Relative
 from tensor_engine.rescaling import absorbed
@@ -628,6 +629,12 @@ def _feature_softmax(over: str = "b", layout: str = "ab", joint: bool = False):
     return g.feature_softmax(x, dims[over], "p")
 
 
+def _stacked_routers(fixed_top: bool = True):
+    """Two softmax-routed MoE blocks: the second router reads the first block's route, whose k is fixed (clean) or grows
+    with the members (``fixed_top`` False: a sum growing with the second softmax)."""
+    return moe_block("softmax", layers=2, fixed_top=fixed_top)
+
+
 def _group_graph(layout: bool = True, axis: int = 1):
     g = Graph()
     x = g.input("x", g.dim("feature"), encoding="dense")
@@ -658,7 +665,8 @@ FEATURE_SOFTMAX = {
     "tensor_engine.primitives.feature_softmax:FeatureSoftmax.feature_softmax": _against(
         _feature_softmax, (lambda: _feature_softmax("a"), ValueError), (lambda: _feature_softmax(layout="ba"),
                                                                         DerivationError),
-        (lambda: _feature_softmax(joint=True), DerivationError)),
+        (lambda: _feature_softmax(joint=True), DerivationError)) + (
+        Plant(lambda: _stacked_routers(fixed_top=False), _stacked_routers, raises=DerivationError),),
     "tensor_engine.primitives.feature_softmax:FeatureSoftmax.group_softmax": guards(_group_graph, (), [(False,),
                                                                                                        (True, 2)]),
     "tensor_engine.primitives.feature_softmax:FeatureSoftmax.predict": Plant(

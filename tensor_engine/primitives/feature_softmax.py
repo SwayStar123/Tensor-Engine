@@ -6,8 +6,8 @@ over each node's incoming edges), a fixed N.
 Theory: a softmax over n slots (claims.BLOCK_SOFTMAX_WEIGHTS, claims.BLOCK_SOFTMAX_DERIVATIVE, the claims of `pool`'s
 weights), read with n = N: each weight is ~1/N under spread logits (`SPREAD_MEMBERS`), and the weights' change from a
 logit change and the logits' gradient are dp = p (ds - <p, ds>): v - N. N may grow along any scaling axis on which
-the dims its logits are computed from stay fixed (validated along the experts); growing with them is refused (not
-validated: `joint_growth`). Unlike `softmax` (attention weights over the implicit key
+every sum computing its logits adds a fixed number of terms (validated along the experts, stacked routers included);
+a sum whose terms grow with it is refused (`joint_growth`). Unlike `softmax` (attention weights over the implicit key
 positions), the normalised entries are a tensor dim, so the op mixes that dim's coordinates and keeps the positions.
 
 First step (`first_step`, feature dim only): the weights' and the backward map's moments over Gaussian logits of the
@@ -24,8 +24,8 @@ import numpy as np
 from .. import provenance, rulelang
 from ..assumptions import Stated
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
-from ..exponents import is_mono
-from ..graph import Dim, Graph, Tensor
+from ..exponents import Mono, is_mono
+from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..rulelang import semantics
@@ -97,9 +97,10 @@ class FeatureSoftmax(Primitive):
             raise DerivationError(f"feature_softmax {name}: {x.name} is executed with {layout[-1]} last, not {over}")
         joint = joint_growth(x, over)
         if joint:
-            raise DerivationError(f"feature_softmax {name}: a softmax over {over}, which grows along {joint[0]} with "
-                             f"{joint[1]} its logits are computed from, is not validated (its weights' change and "
-                             "Tensor Programs limit depart from the rules)")
+            axis, op, terms = joint
+            raise DerivationError(f"feature_softmax {name}: a softmax over {over}, which grows along {axis} with the "
+                                  f"{terms} terms {op.kind} {op.output.name} adds in computing its logits, is not "
+                                  "validated (its weights' change departs from the rules)")
         return graph._op(FeatureSoftmax.kind, (x,), x.dims, name, over=over)
 
     @staticmethod
@@ -302,18 +303,16 @@ def _in_groups(op, mask):
     return counts.movedim(-1, axis)
 
 
-def joint_growth(x: Tensor, over: Dim) -> tuple[str, Dim] | None:
-    """(an axis, a dim) along which ``over`` grows together with a dim the logits ``x`` are computed from: their other
-    dims and the input dims of every op upstream that does not keep its dims (a bias, a softcap, a norm keep them). N
-    growing with the width it is read from is not validated, N growing alone is."""
+def joint_growth(x: Tensor, over: Dim) -> tuple[str, Op, Mono] | None:
+    """(an axis, an op, its term count) where ``over`` grows along the axis together with the terms a sum adds that an
+    op computing the logits ``x`` runs (`Primitive.summed_terms`; docs/research/feature_softmax_joint_growth.md). A dim
+    the logits or an op merely carry is none: a route's members, of which it adds the top k."""
     from . import of
-    sources = [*x.dims[:-1], *(d for op in Graph.upstream_ops((x,))
-                               if not (of(op).elementwise or of(op).layout_preserving)
-                               for t in op.inputs for d in t.dims)]
-    for axis, power in over.size.powers:
-        for d in sources:
-            if power > 0 and d.size.get(axis) > 0:
-                return axis, d
+    for op in Graph.upstream_ops((x,)):
+        for terms in of(op).summed_terms(op):
+            axis = next((a for a, power in over.size.powers if power > 0 and terms.get(a) > 0), None)
+            if axis is not None:
+                return axis, op, terms
     return None
 
 

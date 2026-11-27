@@ -9,17 +9,19 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize, rules
+from tensor_engine import ADAM, MUON, Graph, Mono, derive_for, parameterize, rules
 from tensor_engine.claims import BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.primitives import of
+from tensor_engine.primitives.feature_softmax import WEIGHTS_CHANGE, FeatureSoftmax
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.validate import Deviation, _checks, fired, measure, off, seed_mean
+from tensor_engine.validate import Deviation, _checks, conformance, expect, fired, gate, measure, off, seed_mean
 from tensor_engine.assumptions import GradientScale
-from tensor_engine.bounds import LOWER
+from tensor_engine.bounds import LOWER, UPPER
 from tests import bands
+from tests.cached import cache
 
 from .slope_checks import slope_check
 
@@ -186,13 +188,14 @@ def test_a_softmax_over_a_feature_axis_not_executed_last_is_rejected():
         trace(Heads, lambda m: (torch.randn(2, 3, m.proj.in_features),), (16, 32), {"x": "BTF"})
 
 
-JOINT = ("a softmax over {}, which grows along {} with {} its logits are computed from, is not validated (its weights' "
-         "change and Tensor Programs limit depart from the rules)")
+JOINT = ("a softmax over {}, which grows along {} with the {} terms {} adds in computing its logits, is not validated (its "
+         "weights' change departs from the rules)")
+WIDE = JOINT.format("n16", "width", "n", "linear router.weight")        # a router over the width it reads
 
 
 def test_the_builder_refuses_a_dim_not_executed_last_or_growing_with_the_logits_source():
-    """N growing alone (the experts) is validated; N growing along an axis on which the logits' source dims grow too
-    is refused, whatever the axis is called."""
+    """N growing alone (the experts) is validated; N growing along an axis on which a contraction computing the logits
+    adds growing terms is refused, whatever the axis is called."""
     g = Graph()
     a, b = g.dim("a"), g.dim("b")
     with pytest.raises(ValueError) as error:
@@ -209,7 +212,8 @@ def test_the_builder_refuses_a_dim_not_executed_last_or_growing_with_the_logits_
         with pytest.raises(DerivationError) as error:
             g.feature_softmax(logits, members, f"p_{members.name}")
         axis = next(axis for axis, _ in members.size.powers if source.size.get(axis))
-        assert str(error.value) == f"feature_softmax p_{members.name}: " + JOINT.format(members, axis, source)
+        assert str(error.value) == (f"feature_softmax p_{members.name}: "
+                                    + JOINT.format(members, axis, source.size, f"linear W_{members.name}"))
 
 
 def test_a_softmax_over_a_dim_growing_with_the_width_is_refused_by_the_frontend():
@@ -223,7 +227,7 @@ def test_a_softmax_over_a_dim_growing_with_the_width_is_refused_by_the_frontend(
 
     with pytest.raises(FrontendError) as error:
         trace(Wide, lambda m: (torch.randn(2, 3, m.router.in_features),), (16, 32), {"x": "BTF"})
-    assert str(error.value) == "softmax (over axis 2): feature_softmax softmax: " + JOINT.format("n16", "width", "n16")
+    assert str(error.value) == "softmax (over axis 2): feature_softmax softmax: " + WIDE
 
 
 class _Router(nn.Module):
@@ -251,7 +255,7 @@ def test_a_biased_softmax_over_a_dim_growing_with_the_width_is_still_refused():
     with pytest.raises(FrontendError) as error:
         trace(lambda width: _Router(width, width), lambda m: (torch.randn(2, 3, m.router.in_features),), (16, 32),
               {"x": "BTF"})
-    assert str(error.value) == "softmax (over axis 2): feature_softmax softmax: " + JOINT.format("n16", "width", "n16")
+    assert str(error.value) == "softmax (over axis 2): feature_softmax softmax: " + WIDE
 
 
 class _Logits(nn.Module):
@@ -283,11 +287,69 @@ def test_a_softmax_over_the_batch_axis_is_refused():
 
 
 def test_a_logit_source_growing_with_n_two_maps_up_is_refused():
-    """The logits read a fixed-size hidden layer itself read from a dim growing with N: the source two maps up (each
-    keeping no dims) grows jointly, and is found (`joint_growth` walks every op upstream, not only the first map)."""
+    """The logits read a fixed-size hidden layer itself read from a dim growing with N: the contraction two maps up adds
+    growing terms, and is found (`joint_growth` walks every op upstream, not only the first map)."""
     g = Graph()
     outer, fixed, members = g.dim("outer", width_outer=1), g.dim("fixed"), g.dim("members", width_outer=1)
     hidden = g.linear(g.input("x", outer, encoding="dense"), fixed, "W_hidden")
     with pytest.raises(DerivationError) as error:
         g.feature_softmax(g.linear(hidden, members, "W_logits"), members, "p")
-    assert str(error.value) == "feature_softmax p: " + JOINT.format(members, "width_outer", outer)
+    assert str(error.value) == "feature_softmax p: " + JOINT.format(members, "width_outer", outer.size,
+                                                                    "linear W_hidden")
+
+
+# ----- stacked routers: a dim present upstream is no joint growth (docs/research/feature_softmax_joint_growth.md) ------
+STACKED_SEEDS = 24
+STACKED_ROWS = {(q, name) for name in ("scores", "scores1") for q in ("forward", "grad", "delta")}
+# the second router's change is derived as an upper bound, and the case's order-statistic deviation opens it above
+STACKED_OPEN = ("delta", "scores1")
+
+
+@cache
+def _stacked_rows(optimizer):
+    """The two softmax routers' forward, backward and weights' change rows of two MoE blocks (k fixed) along the experts,
+    at the conformance case's settings, with its weights' change deviation on each (`WEIGHTS_CHANGE`)."""
+    case = FeatureSoftmax().conformance_case()
+    graph = moe_block("softmax", shared_act="softplus", normalize=False, layers=2, fixed_top=True)
+    checks = conformance(graph, optimizer, "experts", allowance=case.allowance,
+                         **{**dict(case.kwargs), "seeds": STACKED_SEEDS})
+    deviations = [Deviation("delta", name, LOWER, WEIGHTS_CHANGE, axis="experts") for name in ("scores", "scores1")]
+    return [c for c in expect(checks, deviations, "experts") if (c.quantity, c.name) in STACKED_ROWS]
+
+
+def _closed_below(check) -> bool:
+    return all(side.side != UPPER for side in (check.bound, check.expected) if side is not None)
+
+
+def _closed_above(check) -> bool:
+    return all(side.side != LOWER for side in (check.bound, check.expected) if side is not None)
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
+def test_a_second_softmax_router_conforms_along_the_experts_as_the_first(optimizer):
+    """The second router reads the first block's route (k of the members), experts and normaliser over the growing
+    members, none a sum whose terms grow with them, so it derives (`joint_growth`), and its rows pass the gate as the
+    first's do. Its weights' change is open both ways (`STACKED_OPEN`): no side of it is checked."""
+    rows = _stacked_rows(optimizer)
+    assert {(c.quantity, c.name) for c in rows} == STACKED_ROWS
+    assert [(c.quantity, c.name) for c in rows if not (_closed_below(c) or _closed_above(c))] == [STACKED_OPEN]
+    assert gate(rows, FeatureSoftmax().conformance_case().allowance) == ([], [])
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
+def test_the_second_routers_gate_fires_on_an_exponent_half_off_its_measured_slope(optimizer):
+    """Planted fault: each row's exponent put 1/2 beyond its measured slope on a closed side fails the gate."""
+    allowance = FeatureSoftmax().conformance_case().allowance
+    for check in _stacked_rows(optimizer):
+        for closed, shift in ((_closed_below, 0.5), (_closed_above, -0.5)):
+            if closed(check):
+                assert gate([replace(check, engine=check.measured + shift)], allowance)[0], (check, shift)
+
+
+def test_a_second_router_reading_a_route_whose_k_grows_with_the_members_is_refused():
+    """k growing with the members (granularity): the first block's route adds k terms, a sum growing with the second
+    router's softmax, which is refused (measured under its derived bound with the check bypassed: the research note)."""
+    with pytest.raises(DerivationError) as error:
+        moe_block("softmax", shared_act="softplus", normalize=False, layers=2)
+    assert str(error.value) == "feature_softmax scores1: " + JOINT.format("experts", "granularity", "granularity",
+                                                                          "route routed")

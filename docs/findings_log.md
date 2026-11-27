@@ -3,6 +3,20 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-27 — A feature softmax's joint growth is a growing sum computing its logits, not a present dim
+
+#505 widened `feature_softmax.joint_growth` to every input dim of every op upstream. That refused every stack of
+softmax-routed MoE blocks at its second router: the first block's route, experts and combine carry the experts. The
+criterion is now a sum computing the logits whose term count grows on an axis N grows on (`Primitive.summed_terms`; a
+route adds its k, a normaliser is none). Derivation and measurements: docs/research/feature_softmax_joint_growth.md.
+- With the check bypassed, a growing sum departs. Two maps up, the weights' change is -1.57 Adam / -1.55 Muon against
+  -1 (-0.93 / -0.88 with that sum fixed). The direct map over the width it reads is -0.82 / -0.57 (-0.88 / -0.74
+  fixed).
+- A present dim does not. A second router along the experts conforms where the first does (forward -0.89 / -0.89,
+  backward -0.48 / -0.50), now gated (`test_feature_softmax`).
+- k growing with N stays refused, as the criterion's conservative side: the second router's change measured -0.97 +-
+  0.03 under its derived upper bound -1. Whether a growing selection sum departs is open.
+
 ## 2026-11-26 — The earliest layer is evaluated, not shifted: the queries' eps on joint rays and under partial depth coherence
 
 The solver now reads each stream block at its earliest layer too (`solve.earliest_layer`: O(1) blocks so far, the
