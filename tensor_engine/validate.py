@@ -4768,14 +4768,19 @@ def _set_rng_states(states: tuple) -> None:
 
 def _model_and_inputs(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int,
                       base_depth: dict | None, data, derivation: Derivation | None, init_independent_of,
-                      init_law: InitLaw | str = InitLaw.GAUSSIAN, rules: Mapping | None = None) -> tuple:
+                      init_law: InitLaw | str = InitLaw.GAUSSIAN, rules: Mapping | None = None,
+                      buffers: Callable | None = None) -> tuple:
     """The shipped model (`GraphModel`, float64) at one shape, seeded, and a random batch from ``data``'s laws;
-    ``rules``: the rendered rules (default the derivation's `parameterize`)."""
+    ``rules``: the rendered rules (default the derivation's `parameterize`); ``buffers``: loads the model's fixed
+    graph buffers (model -> None), under its own random state so the draws are unchanged."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
     shape = Shape(base, _ratios_of(ratios), base_depth or {})
     torch.default_generator.manual_seed(int(seed))     # see `measure_signals_batched`
     model = GraphModel(graph, d, _unrefused(parameterize(d, optimizer)) if rules is None else rules, shape,
                        init_law=init_law).double()
+    if buffers is not None:
+        with torch.random.fork_rng():
+            buffers(model)
     return model, draw_inputs(model, batch, seq, data)
 
 
@@ -4804,12 +4809,14 @@ def _read_output(graph, outputs):
 
 def _backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int,
                    base_depth: dict | None, data, derivation: Derivation | None, init_independent_of,
-                   init_law: InitLaw | str = InitLaw.GAUSSIAN, rules: Mapping | None = None) -> tuple:
+                   init_law: InitLaw | str = InitLaw.GAUSSIAN, rules: Mapping | None = None,
+                   buffers: Callable | None = None) -> tuple:
     """`_model_and_inputs` and one `_record_pass`: (model, inputs, logits, recording, loss input); at a seed, the init
     and batch `measure_first_step` draws there."""
     model, inputs = _model_and_inputs(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
                                       base_depth=base_depth, data=data, derivation=derivation,
-                                      init_independent_of=init_independent_of, init_law=init_law, rules=rules)
+                                      init_independent_of=init_independent_of, init_law=init_law, rules=rules,
+                                      buffers=buffers)
     return (model, inputs, *_record_pass(graph, model, inputs, batch=batch, seq=seq, data=data))
 
 
@@ -4933,7 +4940,8 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
                        eta: float = 1e-6, base_eps: float = DEFAULT_EPS,
                        base_betas: tuple[float, float] = DEFAULT_BETAS, data=None, derivation: Derivation | None = None,
                        init_independent_of=("depth",), init_law: InitLaw | str = InitLaw.GAUSSIAN,
-                       rules: Mapping | None = None, updates: Collection[str] = ()) -> StepMeasure:
+                       rules: Mapping | None = None, updates: Collection[str] = (),
+                       buffers: Callable | None = None) -> StepMeasure:
     """Measure the first optimizer step of a graph at one shape with the shipped path (`GraphModel`,
     `EngineOptimizer`), in float64 on the mean loss (as `measure`'s step). ``data``: the data's laws
     (`assumptions.DataLaw`: the tokens' unigram law and the targets' law, default uniform); ``groups``: group name ->
@@ -4942,10 +4950,11 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
     coefficients). ``base_eps``: the optimizer's damping (times each rule's eps exponent); ``base_betas``: its betas
     (an uncorrected moment's first step reads them). ``init_law``: as `measure`'s. ``rules``: the rendered rules
     executed (default the derivation's `parameterize`); ``updates``: engine parameter names whose update in their
-    group's step is returned."""
+    group's step is returned; ``buffers``: as `_model_and_inputs`'."""
     model, inputs = _model_and_inputs(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
                                       base_depth=base_depth, data=data, derivation=derivation,
-                                      init_independent_of=init_independent_of, init_law=init_law, rules=rules)
+                                      init_independent_of=init_independent_of, init_law=init_law, rules=rules,
+                                      buffers=buffers)
     masks = _rng_states()
     logits, rec, t_out = _record_pass(graph, model, inputs, batch=batch, seq=seq, data=data)
     dl = rec[t_out.name][0].grad.detach()

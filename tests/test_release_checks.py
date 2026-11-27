@@ -36,6 +36,7 @@ from tensor_engine import ADAM, Mono
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.bounds import LOWER, bounds
 from tensor_engine.errors import MissingScale
+from tensor_engine.frontend import _load_check_buffers
 from tensor_engine.torch_model import AxisRatios, param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS
 from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, STACK_RATIOS, Check, Finding, _backward_pass,
@@ -101,6 +102,16 @@ def _conformance(model, first_seed=0, perturbed=(), seeds=SEEDS, axes=None) -> d
     return {(axis, c.quantity, c.name): c for axis, checks in result.items() for c in checks}
 
 
+def _buffers(r, ratio):
+    """Loads a `GraphModel`'s fixed graph buffers from the module built at width ``ratio`` (the frontend's map, stacked
+    buffers per layer); None where the graph holds none."""
+    if not any("buffer" in op.attrs and "buffer_family" not in op.attrs for op in r.traced.graph.ops):
+        return None
+    sizes = {axis: base * (ratio if axis == "width" else 1) for axis, base in r.traced.bases.items()
+             if axis in r.traced.build_axes}
+    return lambda model: _load_check_buffers(r.traced, r.build(**sizes), model)
+
+
 def _layer_outputs(graph, name):
     """The tensors the parameter ``name`` writes: its ops' outputs, or its value's readers' where its op only holds
     it."""
@@ -158,7 +169,7 @@ def _mean_squares(r, uses: dict, ratio, seed, measured, draws: int) -> dict:
     batch, seq = r.example(None)[0].shape
     model, _, _, rec, _ = _backward_pass(graph, ADAM, r.traced.base_sizes, {"width": ratio}, batch=batch, seq=seq,
                                          seed=seed, base_depth=graph.base_depths, data=None, derivation=r.derivation,
-                                         init_independent_of=("depth",), rules=r.rules)
+                                         init_independent_of=("depth",), rules=r.rules, buffers=_buffers(r, ratio))
     norms = {_key(k): float(p.grad.pow(2).sum()) for k, p in model.params.items() if p.grad is not None}
     assert norms == measured.grad_f2, f"the kernels' pass is not the measured step's at width ratio {ratio}, seed {seed}"
     groups = {g["name"]: g for g in param_groups(model, 1.0, DEFAULT_EPS, optimizer=ADAM, base_betas=DEFAULT_BETAS)}
@@ -224,7 +235,7 @@ def _first_steps(model, first_seed=0, perturbed=(), seeds=STEP_SEEDS, only=()) -
         for seed in drawn:
             m = measure_first_step(graph, ADAM, r.traced.base_sizes, {"width": ratio}, batch=batch, seq=seq, seed=seed,
                                    base_depth=graph.base_depths, derivation=d, rules=r.rules,
-                                   groups={g: [g] for g in groups}, updates=uses)
+                                   groups={g: [g] for g in groups}, updates=uses, buffers=_buffers(r, ratio))
             squares[ratio].append(_mean_squares(r, uses, ratio, seed, m, _cell_draws(seeds)))
             runs[ratio].append(replace(m, updates={}))
     x = np.log(np.array(WIDTH_RATIOS, dtype=float))
