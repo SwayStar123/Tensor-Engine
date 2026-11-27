@@ -197,7 +197,7 @@ def test_rms_matching_uses_each_stacked_members_shape():
     gradient = torch.randn(members, rows, cols, generator=gen)
     weight = torch.nn.Parameter(torch.zeros_like(gradient))
     weight.grad = gradient.clone()
-    optimizer = EngineOptimizer([{"optimizer": ADAM, "betas": (0.9, 0.99),
+    optimizer = EngineOptimizer([{"optimizer": Chain(UnitRMS(gamma=gamma)), "betas": (0.9, 0.99),
         "params": [weight], "lr": 1.0, "eps": DEFAULT_EPS, "transform": UnitRMS(gamma=gamma),
         "group_ndim": 1, "out_ndim": 1,
     }])
@@ -275,7 +275,7 @@ def test_a_normalised_step_is_exactly_degree_zero_down_to_tiny_gradients(transfo
 def test_engine_optimizer_momentum_reaches_the_wrapped_transform():
     from tensor_engine.torch_optim import EngineOptimizer
     w = torch.nn.Parameter(torch.randn(4, 3))
-    opt = EngineOptimizer([{"optimizer": ADAM, "betas": (0.9, 0.99), "params": [w], "lr": 0.1, "eps": DEFAULT_EPS,
+    opt = EngineOptimizer([{"optimizer": Chain(UnitRMS()), "betas": (0.9, 0.99), "params": [w], "lr": 0.1, "eps": DEFAULT_EPS,
                            "transform": UnitRMS()}], momentum=0.5)
     assert opt.param_groups[0]["transform"] == UnitRMS(Orthogonal(momentum=0.5))
 
@@ -637,7 +637,7 @@ def _op(m):
 def _adamuon_steps(grads):
     """The executed AdaMuon's steps at lr 1, the engine's eps and betas, in the gradients' dtype."""
     p = torch.nn.Parameter(torch.zeros(grads[0].shape, dtype=grads[0].dtype))
-    optimizer = EngineOptimizer([{"optimizer": ADAM, "params": [p], "transform": ADAMUON.transform, "lr": 1.0, "betas": DEFAULT_BETAS,
+    optimizer = EngineOptimizer([{"optimizer": ADAMUON, "params": [p], "transform": ADAMUON.transform, "lr": 1.0, "betas": DEFAULT_BETAS,
                                   "eps": DEFAULT_EPS, "step": "raw"}])
     steps = []
     for g in grads:

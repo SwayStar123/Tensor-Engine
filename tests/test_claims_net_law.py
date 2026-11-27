@@ -21,6 +21,7 @@ from tensor_engine.claims import (ADAM_MLP_T_STEPS_NETWORK_LAW, ADAM_NET_AVG_ALL
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.newton_schulz import orthogonalise
 from tensor_engine import ADAM
+from tests.tp_helpers import MUON_HIDDEN_SGD_EDGES
 
 D = torch.float64
 X0 = torch.tensor([1.0, 0.0], dtype=D)
@@ -122,9 +123,9 @@ def test_muon_run_from_iid_weights_is_the_shipped_optimizer():
     M = torch.zeros_like(W)
     shipped = [p.clone().requires_grad_(True) for p in theta]
     opt = EngineOptimizer([
-        dict(optimizer=ADAM, params=[shipped[1]], lr=lam * math.sqrt(n), direction="muon", eps=eps0 / math.sqrt(n), momentum=mu,
+        dict(optimizer=MUON_HIDDEN_SGD_EDGES, params=[shipped[1]], lr=lam * math.sqrt(n), direction="muon", eps=eps0 / math.sqrt(n), momentum=mu,
              betas=(0.9, 0.99)),
-        dict(optimizer=ADAM, params=[shipped[0], shipped[2]], lr=eta * n, direction="sgd", betas=(0.0, 0.0))])
+        dict(optimizer=MUON_HIDDEN_SGD_EDGES, params=[shipped[0], shipped[2]], lr=eta * n, direction="sgd", betas=(0.0, 0.0))])
     for _ in range(T):
         gU, gW, gv = _grads(U, W, v)
         M = mu * M + gW

@@ -7,7 +7,7 @@ import torch
 
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import derive_for, parameterize
-from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker, Orthogonal, executed_transforms
+from tensor_engine.calculus import SGD, Chain, Elementwise, Grafted, Identity, Kronecker, Orthogonal, executed_transforms
 from tensor_engine.geometry import HYPERP
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
@@ -68,8 +68,8 @@ def test_weight_decay_shrinks_a_free_parameter_by_one_minus_lr_wd():
     a zero gradient leaves only the decay."""
     w = torch.nn.Parameter(torch.ones(4, 3))
     plain = torch.nn.Parameter(torch.ones(4, 3))
-    opt = EngineOptimizer([{"optimizer": ADAM, "betas": (0.9, 0.99), "params": [w], "lr": 0.1, "weight_decay": 1.0, "direction": "sgd"},
-                           {"optimizer": ADAM, "betas": (0.9, 0.99), "params": [plain], "lr": 0.1, "direction": "sgd"}])
+    opt = EngineOptimizer([{"optimizer": SGD, "betas": (0.9, 0.99), "params": [w], "lr": 0.1, "weight_decay": 1.0, "direction": "sgd"},
+                           {"optimizer": SGD, "betas": (0.9, 0.99), "params": [plain], "lr": 0.1, "direction": "sgd"}])
     for p in (w, plain):
         p.grad = torch.zeros_like(p)
     opt.step()
@@ -88,7 +88,7 @@ def test_weight_decay_shrinks_a_free_parameter_by_one_minus_lr_wd():
 def test_decay_is_applied_before_the_direction(gradient):
     """theta <- theta (1 - lr wd) - lr u: the decay scales the parameter the direction's step starts from."""
     free = torch.nn.Parameter(torch.ones(4))
-    opt = EngineOptimizer([{"optimizer": ADAM, "params": [free], "lr": 0.5, "direction": "sgd", "betas": (0.0, 0.0),
+    opt = EngineOptimizer([{"optimizer": SGD, "params": [free], "lr": 0.5, "direction": "sgd", "betas": (0.0, 0.0),
                             "weight_decay": 0.3}])
     for _ in range(3):
         before = free.detach().clone()
@@ -186,7 +186,7 @@ def test_a_sphere_group_takes_normalised_steps_by_default():
 def _group(transform, **extra):
     weight = torch.nn.Parameter(torch.randn(3, 4, generator=torch.Generator().manual_seed(0)))
     weight.grad = torch.randn(3, 4, generator=torch.Generator().manual_seed(1))
-    return {"optimizer": ADAM, "name": "probe", "betas": (0.9, 0.99), "params": [weight], "lr": 0.1, "transform": transform, **extra}
+    return {"optimizer": Chain(transform), "name": "probe", "betas": (0.9, 0.99), "params": [weight], "lr": 0.1, "transform": transform, **extra}
 
 
 @pytest.mark.parametrize("transform", executed_transforms(), ids=lambda t: t.name)
