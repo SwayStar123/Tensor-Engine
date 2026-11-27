@@ -484,8 +484,10 @@ def test_the_release_arm_executes_the_checked_groups(model):
     module = arms.construct(cfg)
     info = arms.initialize(cfg, module)
     executed = arms.make_groups(cfg, module, info)
-    checked = info["traced"].param_groups(module, _release(model).rules, arms.target_scale(cfg), 2 ** cfg.log2_lr,
-                                          cfg.eps, base_weight_decay=cfg.weight_decay, base_betas=tuple(cfg.betas))
+    with arms.reference_executors(module):     # as `make_groups` reads the module's forward
+        checked = info["traced"].param_groups(module, _release(model).rules, arms.target_scale(cfg),
+                                              2 ** cfg.log2_lr, cfg.eps, base_weight_decay=cfg.weight_decay,
+                                              base_betas=tuple(cfg.betas), reference=arms.tuned_scale(cfg))
     hyperparameters = ("lr", "eps", "betas", "weight_decay")
     fields = lambda groups: {g["name"]: {k: g[k] for k in hyperparameters} for g in groups}  # noqa: E731
     assert fields(executed) == fields(checked)
