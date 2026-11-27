@@ -99,7 +99,8 @@ INEXACT = pytest.mark.xfail(strict=True, raises=AssertionError, reason="the witn
 
 # film: the upper-typed rows it lost leave sigma[blocks.0.emb.weight] a choice whose witness is provisional
 FILM_INEXACT = pytest.mark.xfail(strict=True, raises=AssertionError, reason="the emb / conv choice's witness is a point "
-                                 "of S, not exact, since the bound types dropped the rows that fixed it (docs/todo.md)")
+                                 "of S, not exact, since the bound types dropped the rows that fixed it (docs/todo.md: "
+                                 "Film's emb / conv choice)")
 
 
 @pytest.mark.parametrize("name", [pytest.param("film", marks=FILM_INEXACT),

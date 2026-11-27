@@ -636,7 +636,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **A row's own change terms.** A non-lazy row's SHARED / LOCAL terms still witness while reading an input whose
     change has an unattained part (the PROP terms are filtered): W_v's upper-only change gives attn_plain its seq gauge
     under value independence 1/2, and a kernel-1 conv1d and a linear differ. Filtering them like PROP is sound but moved
-    12 tests (certified-solve pivots, `NoAlternatives` at the engine's point) and stalled deepseek's derivation.
+    12 tests (certified-solve pivots, `NoAlternatives` at the engine's point) and stalled deepseek's derivation (b2f200f).
   - **Passthrough rows.** Terms built from the inputs alone (source `passthrough`: residual / depth_push ties,
     unfold, scan `prod`, spatial_transform, lerp backward, zero, hyper_residual forward) are untyped: `typed_run` tags
     claim readings only. A stream's accumulation is typed (`solve._accumulation_checked`); the rest is open (#507).

@@ -1781,6 +1781,7 @@ def test_build_shares_each_norm_minimum_between_the_lp_and_exact_input_passes():
 
 
 def test_plain_attention_under_independent_activations_is_non_lazy():
+    # through W_v's own change term, an upper bound: the open gap of docs/todo.md "A row's own change terms"
     assumptions = Assumptions(activation_alignment="independent", value_independence="1/2")
     d = derive_for(attention_block(), ADAM, assumptions)
     assert d.lazy() == {} and d.unmet() == {}
