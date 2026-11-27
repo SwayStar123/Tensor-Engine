@@ -11,6 +11,9 @@ also after step one (keys step1_).
 
     python -m experiments.d6_makeup run OUT.jsonl --depths 4,32 --ks=-1,0 --seeds 0:16 --steps 300 --log2-lr=-6
     python -m experiments.d6_makeup analyze OUT.jsonl --pair 4:1.5:2,32:0:0.5
+
+The corpus is the library directory's `.py` files, installed packages included; `run` refuses any corpus but `PINNED`,
+which `corpus-build ROOT` rebuilds from `d6_corpus/lock.txt` (run with --corpus ROOT).
 """
 from __future__ import annotations
 
@@ -20,6 +23,8 @@ import hashlib
 import json
 import math
 import os
+import shutil
+import subprocess
 import sys
 import time
 import zlib
@@ -42,14 +47,34 @@ L0, EPS, BETAS, WARMUP = 4, 1e-8, (0.9, 0.99), 0.05
 FLOOR_QUANTILES = ("0.001", "0.01", "0.1")    # of the held-out tokens' ln_f input RMS, over its median
 VAL_BATCHES = 16                    # validation: VAL_BATCHES x BATCH fixed windows of the held-out files
 BRANCH = ("c_proj", "c_out")        # the branch-output modules of each block
+PINNED = "b92220c0111bc31b"          # the corpus every row since test 1 ran on
+LOCK = Path(__file__).with_name("d6_corpus")
+FINDER = "__editable___tensor_engine_0_1_0_finder.py"   # the image's editable install, part of the pinned corpus
+
+
+def library() -> Path:
+    """The corpus root: $D6_CORPUS (a `build_corpus` tree) or this Python's library directory."""
+    return Path(os.environ.get("D6_CORPUS") or Path(os.__file__).parent)
+
+
+def build_corpus(root: Path) -> None:
+    """This Python's standard library plus the locked packages (pip --target) and the image's editable finder."""
+    lib = Path(os.__file__).parent
+    shutil.copytree(lib, root, symlinks=True, ignore=lambda d, names: [
+        n for n in names if n == "__pycache__" or (Path(d) == lib and n in ("dist-packages", "site-packages"))])
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--no-deps", "--no-compile", "--target",
+                    str(root / "dist-packages"), "-r", str(LOCK / "lock.txt"),
+                    "--extra-index-url", "https://download.pytorch.org/whl/cpu"], check=True)
+    shutil.rmtree(root / "dist-packages" / "bin")    # scripts: the image installs them outside the library
+    shutil.copy(LOCK / "editable_finder.txt", root / "dist-packages" / FINDER)
 
 
 class CodeBytes:
-    """Byte windows of the Python library directory, split by file: train (crc32 % 20 >= 2) or val (the others). It
-    holds the installed third-party packages (dist-packages), so the data depend on the environment: `corpus`."""
+    """Byte windows of `library`, split by file: train (crc32 % 20 >= 2) or val (the others). It holds the installed
+    third-party packages (dist-packages), so the data depend on the environment: `corpus`."""
 
     def __init__(self, split: str):
-        lib = Path(os.__file__).parent
+        lib = library()
         parts = [p.read_bytes() + b"\n\n" for p in sorted(lib.rglob("*.py"))
                  if not p.relative_to(lib).as_posix().startswith("site-packages")
                  and (zlib.crc32(p.relative_to(lib).as_posix().encode()) % 20 >= 2) == (split == "train")]
@@ -394,9 +419,62 @@ def width_test(rows: list[dict], draws: int = 2000, by: str = "width") -> dict:
     return out
 
 
+def vertex_loss(ks: np.ndarray, losses: np.ndarray, k: float) -> float:
+    """The quadratic of `vertex` (through the three grid points around the minimum) at ``k``: the optimum's loss."""
+    i = int(np.clip(np.argmin(losses), 1, len(ks) - 2))
+    return float(np.polyval(np.polyfit(ks[i - 1:i + 2], losses[i - 1:i + 2], 2), k))
+
+
+def separation(rows: list[dict], draws: int = 2000) -> dict:
+    """Per horizon and depth L > L0: the shift k*(L) - k*(L0) against the rho = 0 end, its residual from d6 at each
+    draw's rho_T*, and F*(L) - F*(L0) (the optimum's loss: does depth help?). Each depth's seeds are resampled on their
+    own (unpaired), so depths may have different seeds."""
+    assert {r["corpus"] for r in rows} == {PINNED}, {r["corpus"] for r in rows}
+    rng = np.random.default_rng(0)
+    out = {}
+    for steps in sorted({r["steps"] for r in rows}):
+        depths = sorted({r["depth"] for r in rows if r["steps"] == steps})
+        draws_at = {}
+        for d in depths:
+            seeds, c = cells([r for r in rows if (r["steps"], r["depth"]) == (steps, d)])
+            ks = np.array(sorted(k for _, k in c))
+
+            def at(idx):
+                curve = np.array([c[d, x]["val"][idx].mean() for x in ks])
+                k, how = vertex(ks, curve)
+                return k, how, float(np.interp(k, ks, [np.nanmean(c[d, x]["rho"][idx]) for x in ks])), \
+                    vertex_loss(ks, curve, k)
+            draws_at[d] = len(seeds), [at(np.arange(len(seeds)))] + [
+                at(rng.integers(0, len(seeds), len(seeds))) for _ in range(draws)]
+        base = draws_at[L0][1]
+        for d in depths[1:]:
+            n, own = draws_at[d]
+            shift = np.array([a[0] - b[0] for a, b in zip(own, base)])
+            resid = shift - [predicted_shift(d, a[2], b[2])["d6"] for a, b in zip(own, base)]
+            helps = np.array([a[3] - b[3] for a, b in zip(own, base)])
+            rho0 = predicted_shift(d, 0.0, 0.0)["rho=0 end"]
+            ci = {name: [float(np.quantile(x[1:], q)) for q in (0.025, 0.975)]
+                  for name, x in (("shift", shift), ("resid", resid), ("helps", helps))}
+            d6_ok = ci["resid"][0] <= 0 <= ci["resid"][1]
+            excludes = not ci["shift"][0] <= rho0 <= ci["shift"][1]
+            edge = "edge" in (own[0][1], base[0][1])
+            out[f"T={steps} L={d}"] = {
+                "seeds (L0, L)": [draws_at[L0][0], n], "vertices": [base[0][1], own[0][1]],
+                "k*(L0), k*(L)": [base[0][0], own[0][0]], "rho_T* (L0, L)": [base[0][2], own[0][2]],
+                "shift": float(shift[0]), "shift se": float(np.std(shift[1:])), "shift ci95": ci["shift"],
+                "d6 shift": float(shift[0] - resid[0]), "rho=0 end": rho0,
+                "shift - d6": float(resid[0]), "shift - d6 se": float(np.std(resid[1:])), "shift - d6 ci95": ci["resid"],
+                "F*(L) - F*(L0)": float(helps[0]), "F* ci95": ci["helps"],
+                "depth helps": "yes" if ci["helps"][1] < 0 else "no" if ci["helps"][0] > 0 else "unresolved",
+                "verdict": "unresolved (edge vertex)" if edge else
+                           ("d6 separated from rho=0" if excludes else "d6 not separated from rho=0") if d6_ok else
+                           ("d6 rejected, rho=0 end excluded too" if excludes else "d6 rejected, rho=0 end not")}
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=("run", "analyze", "hypergradient", "width", "corpus"))
+    ap.add_argument("cmd", choices=("run", "analyze", "hypergradient", "width", "separation", "corpus", "corpus-build"))
     ap.add_argument("out")
     ap.add_argument("--depths")
     ap.add_argument("--ks")
@@ -407,7 +485,15 @@ def main():
     ap.add_argument("--width", type=int, default=WIDTH)
     ap.add_argument("--by", choices=("width", "steps"), default="width", help="the width command's grouping")
     ap.add_argument("--pair", help="L_a:u:u+h,L_b:v-h:v")
+    ap.add_argument("--corpus", help="a corpus-build root (default: this Python's library directory)")
     a = ap.parse_args()
+    if a.corpus:
+        os.environ["D6_CORPUS"] = a.corpus
+    if a.cmd == "corpus-build":
+        build_corpus(Path(a.out))
+        os.environ["D6_CORPUS"] = a.out
+        print(corpus())
+        return
     if a.cmd == "corpus":
         print(corpus())
         return
@@ -415,6 +501,10 @@ def main():
         rows = [r for path in a.out.split(",") for r in map(json.loads, Path(path).read_text().splitlines())
                 if r["depth"] in (L0, 32) and r["seed"] < 8]
         print(json.dumps(width_test(rows, by=a.by), indent=1))
+        return
+    if a.cmd == "separation":
+        rows = [r for path in a.out.split(",") for r in map(json.loads, Path(path).read_text().splitlines())]
+        print(json.dumps(separation(rows), indent=1))
         return
     if a.cmd == "hypergradient":
         print(json.dumps(hypergradient([json.loads(line) for line in Path(a.out).read_text().splitlines()]),
@@ -425,6 +515,8 @@ def main():
         rows = [r for r in map(json.loads, Path(a.out).read_text().splitlines()) if r.get("width", WIDTH) == a.width]
         print(json.dumps(analyze(rows, pair), indent=1, default=str))
         return
+    if corpus() != PINNED:
+        sys.exit(f"corpus {corpus()} is not the pinned {PINNED}: run corpus-build ROOT and pass --corpus ROOT")
     seeds = [int(s) for r in a.seeds.split(",") for s in (range(*map(int, r.split(":"))) if ":" in r else [r])]
     jobs = [(int(d), float(k), s) for d in a.depths.split(",") for k in a.ks.split(",") for s in seeds]
     out = Path(a.out)

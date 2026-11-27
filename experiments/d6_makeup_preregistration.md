@@ -168,3 +168,42 @@ Runs only if test 1's verdict is not "width explains it" (on row set (a); also i
 64/64 runs, digest `b92220c0111bc31b`. **"confirmed"**: Δk(3000) = +1.22 [0.20, 2.01] against d6's +1.27 (−0.1 SE),
 both vertices interior (k*(4) = 0.92, k*(32) = 2.14), slope on log2 T +1.59 [0.76, 2.29]. The interval also holds the
 ρ = 0 end (+1.5) and excludes the ρ = 1 end (0).
+
+## Long horizons (tests 5–8), pre-registered before any of their rows (2026-11-27)
+
+Theory and forecasts: `docs/research/d6_long_horizon.md`. n = 64, base lr 2^-7 at L0 = 4 for every horizon (not
+retuned, as test 4: the factor k absorbs the horizon's lr shift; grids widened for it).
+- **Corpus: the pinned package set.** `corpus-build ROOT` rebuilds digest `b92220c0111bc31b` from
+  `d6_corpus/lock.txt` (verified on a fresh tree: the image's pillow 13.0.0.post1 is not on PyPI, 13.0.0's `.py`
+  files are identical; the three `bin/*.py` scripts pip --target adds are dropped) and this Python's 3.13.18 standard
+  library; `run` refuses any other digest. Kept over the standard library alone because it keeps the 488 pinned rows
+  comparable (tests 1, 4, 4b) and is reproducible from the lockfile; the one machine dependence left is the standard
+  library build, which the gate catches.
+- **Statistic: `separation`** (new): per horizon and L, k*(L) − k*(4) (vertex as in `analyze`), each depth's seeds
+  resampled on their own (unpaired: on test 4's rows pairing gave no gain, SE 0.49 paired against 0.47 unpaired, seed
+  correlation of k*(4), k*(32) −0.13), 2000 draws; the residual from d6 at each draw's ρ_T*; F*(L) − F*(4) (the
+  vertex's loss on the 3-point quadratic).
+
+| test | cells (k grid) | seeds | rows |
+|---|---|---|---|
+| base, 3000 | L = 4 (−2…5) | 0–63 (0–7 from test 4/4b) | 448 new |
+| 5: separation | L = 128, 3000 (0…5) | 0–31 | 192 |
+| 6: separation, underpowered | L = 64, 3000 (0…5) | 0–15 | 96 |
+| 7: third horizon | L = 4, 9000 (−4…3); L = 32, 9000 (−2…4) | 0–31; 0–15 | 256; 112 |
+
+**Power** (measured SEs, 8 seeds, 3000 steps: vertex 0.31 at L = 4, 0.35 at L = 32, scaled by √(8/n)): at L = 128
+SE(shift) ≈ √(0.11² + 0.175²) = 0.21, so the 95 % interval excludes the ρ = 0 end with probability 0.57 / 0.83 / 0.99
+at gaps 0.46 / 0.6 / 0.91 if d6 is true (gap forecast 0.46–0.91). At L = 64 (SE 0.27, gap 0.26–0.53) the power is
+0.13–0.5; that test is reported, not counted on. At 9000 steps SE ≈ 0.29.
+
+**Decision rules** (each test on its own; an "edge" vertex at either depth makes it "unresolved", grids not grown):
+- **5, 6:** "d6 separated from ρ = 0" if the residual's 95 % interval holds 0 and the shift's excludes ½ log2(L/4);
+  "not separated" if both hold their value; "d6 rejected, ρ = 0 end not" / "… excluded too" otherwise.
+- **7:** "d6 holds at 9000" if the residual's interval at L = 32 holds 0; "rejected" otherwise. Reported with it,
+  no rule: k*(4) and Δk at 1000 / 3000 / 9000 (seeds 0–7 at 1000).
+- **8: onset premise** (`d6_long_horizon.md`), on cells 5–7: in each, "depth helps" if F*(L) − F*(4) has its 95 %
+  interval below 0. Refuted if any cell has depth helping and d6 rejected; supported if every cell has depth helping
+  and d6 not rejected; a cell where depth does not help is "not tested" there.
+
+Commands (`--corpus ROOT` on every run): `run OUT --depths L --ks=GRID --seeds A:B --steps T --log2-lr=-7`; analysis
+`separation` over test 4b's L = 4 / 3000 rows plus all new rows (5, 6), and over the 9000-step rows (7).
