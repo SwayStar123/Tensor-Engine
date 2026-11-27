@@ -431,8 +431,7 @@ def _run_copy_deviations(derive, **options):
     (flow,) = copies.flows(graph)
     updates = {name: scales[name].mu for name in flow.per_copy}
     ctx, fwd, change, _ = solve._sweep(graph, scales, along.assumptions, along.evaluated_factors)
-    trained = {t: solve._trained_scale(fwd[t], change[t]) for t in fwd}
-    copies.deviations(graph, flow, trained, scales, updates, ctx, **options)
+    copies.deviations(graph, flow, fwd, change, scales, updates, ctx, **options)
     return ctx
 
 
