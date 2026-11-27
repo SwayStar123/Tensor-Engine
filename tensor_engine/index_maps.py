@@ -95,8 +95,9 @@ def join(a: Reads, b: Reads) -> Reads:
 # input position in some window where covers; ("block", dim) a pool's blocks; "top" not known. KEEPS keep its positions.
 KEEPS = frozenset({"identity", "prefix", "across", "permute"})
 FUNCTIONAL = frozenset({"identity", "permute", "gather", "regroup", "pick", "slice", "part"})     # one input position
-# the other lead axes (keys, a second position axis): the same, "part" joined, "reduce" read whole and dropped
-KEY_KEEPS = frozenset({"identity", "all", "permute"})
+# the other lead axes (keys, a second position axis): the same, "part" joined, "reduce" read whole and dropped, "all"
+# every key a query's row has, "prefix" those at or before the query (causal)
+KEY_KEEPS = frozenset({"identity", "all", "prefix", "permute"})
 KEY_FUNCTIONAL = frozenset({"identity", "permute", "gather", "part"})
 
 

@@ -258,8 +258,33 @@ def check_index_map(site: Site):
                 if read.some and inside and (grad is None or not (grad.index_select(axis, torch.tensor(inside)) != 0)
                                              .any()):
                     found.append(refute(site, "index_map", f"input {i} not reached in its parts {parts} of {dim.name}"))
+    found += _key_reads(site, w, g)
     if through and not found:
         return Skipped("an input read through other ops of the graph (`Map.through`), not this op's run")
+    return found
+
+
+def _key_reads(site: Site, w, g) -> list[str]:
+    """`Map.keys` "all" / "prefix" of a (queries, keys) input (executed axes 1 and 2): a cotangent on its first query
+    row past the map's lag and on its last reaches exactly that row's keys: every one, or those at or before it."""
+    op, found = site.op, []
+    for i, m in enumerate(of(op).index_map(op).inputs):
+        x = site.xs[i]
+        if m.keys not in ("all", "prefix") or i not in site.free or lead(op.inputs[i], x) != 3:
+            continue
+        for q in sorted({min(m.lag, x.shape[1] - 1), x.shape[1] - 1}):      # its first live row and its last
+            with torch.enable_grad():
+                xs = tuple(torch.where(t.isfinite(), t, noise_like(t, g)).requires_grad_() if j == i else t
+                           for j, t in enumerate(site.xs))
+                y = site.run(xs, w)
+                cotangent = torch.zeros_like(y)
+                cotangent[:, q] = torch.randn(cotangent[:, q].shape, dtype=y.dtype, generator=g)
+                grad, = torch.autograd.grad(y, xs[i], cotangent, allow_unused=True)
+            reached = set() if grad is None else set(_hit(grad[:, q].unsqueeze(1), 2))
+            keys = set(range(x.shape[2] if m.keys == "all" else min(q + 1, x.shape[2])))
+            if reached != keys:
+                found.append(refute(site, "index_map", f"query {q} of input {i} reaches keys {sorted(reached)[:6]}, "
+                                                       f"declared {m.keys} ({sorted(keys)[:6]})"))
     return found
 
 

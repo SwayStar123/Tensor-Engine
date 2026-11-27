@@ -55,6 +55,18 @@ def _one_slot_pool(learned: bool = False):
     return g
 
 
+def _joined_window():
+    """A 2 x 2 self-contraction joined to 4 x 2 along its queries, a window of 2 keys over it: queries 2 and 3 see no
+    key (a window shows query t its key t only where the keys are the queries' own)."""
+    g = Graph()
+    d, heads, hd = g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("x", d, encoding="dense"), d, "W")
+    scores = g.contract(g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_k"), over=hd, name="scores")
+    joined = g.concat([scores, scores], scores.dims, "joined", along="positions", physical_axis=1)
+    g.loss(g.linear(g.sink_softmax(g.keymask(joined, "masked", "window", count=2), "probs"), g.dim("out"), "head"))
+    return g
+
+
 def _sinkhorn_eps():
     """A Sinkhorn projection with a positive eps: its column sums are s / (s + eps), not exactly one."""
     g = Graph()
@@ -162,6 +174,7 @@ def _corpus():
     yield "empty rows", _empty_rows, {"d": 8, "heads": 2, "head_dim": 4, "block": 2, "out": 8}, {}, 8
     yield "tabled offset", _tabled_offset, {"d": 8, "out": 8}, {}, 8
     yield "one-slot pool", _one_slot_pool, {"d": 8, "block": 1, "out": 8}, {}, 8
+    yield "joined window", _joined_window, {"d": 8, "heads": 2, "head_dim": 4, "out": 8}, {}, 2
     yield "one-row members", _one_row_members, {"d": 16, "group": 2, "one": 1, "out": 8}, {}, 8
     pool = dict(conformance_cases()["pool"].kwargs)
     yield "pool odd tail", conformance_cases()["pool"].graph, pool["base"], {}, 5     # blocks of 2: the 5th dropped
@@ -357,6 +370,9 @@ PLANTED = [
     ("index_map", "attend", "index_map", _plant(lambda op: IndexMap((Map(keys="all"), Map("all")), None))),  # a causal
     ("index_map", "keymask", "index_map", _plant(lambda op: IndexMap((Map(),) * len(op.inputs), None))),  # empty rows
     ("index_map", "pool", "index_map", _plant(lambda op: IndexMap((Map(("pick", 0)),) * 2, None))),   # its blocks
+    ("index_map", "sink_softmax", "index_map", _plant(lambda op: IndexMap((Map(keys="all"),), None))),  # causal keys
+    ("index_map", "softmax", "index_map", _plant(lambda op: IndexMap((Map(keys="all", lag=int(
+        op.attrs.get("mask") == "causal")),), None))),                                    # a causal row's later keys
     ("index_map", "position_reduce", "index_map", _plant(lambda op: IndexMap((Map(("pick", 0), "reduce"),), None))),
     # a vanishing divisor (a zero pattern's: zero input, zero scores) taken as nonzero, read by every zero, constant
     # and change rule of a dividing op
@@ -649,3 +665,13 @@ def test_a_one_slot_pool_reads_no_logits_and_its_order_is_undetermined(monkeypat
     assert soundness.check_index_map(pool)
     monkeypatch.setattr(type(PRIMITIVES["pool"]), "gradient_order", Primitive.gradient_order)
     assert _gradient_reads(graph)[1]["pooled_bias"] is None
+
+
+def test_a_window_over_queries_joined_past_its_keys_may_show_a_row_none(monkeypatch):
+    """Executed, queries 2 and 3 of the joined scores see no key and reach none; a window read as showing every row
+    whatever reaches it (the scores' contractions alone, through the concat) is refuted there."""
+    from tensor_engine.primitives import keymask
+    (masked,) = [site for site in sites()["joined window"] if site.op.kind == "keymask"]
+    assert not keymask.shows_every_row(masked.op) and soundness.check_index_map(masked) == []
+    monkeypatch.setattr(keymask, "shows_every_row", lambda op: op.attrs["mode"] == "window")
+    assert soundness.check_index_map(masked)

@@ -60,7 +60,8 @@ class SinkSoftmax(Primitive):
         return False
 
     def index_map(self, op):
-        return IndexMap((Map(keys="all"),), None)        # over the keys of each query
+        # over the keys of each query, those at or before it under a causal mask
+        return IndexMap((Map(keys="prefix" if op.attrs["mask"] == "causal" else "all"),), None)
 
     def axis_links(self, op):
         rank = len(op.inputs[0].dims)                   # one sink per entry of x's feature dims

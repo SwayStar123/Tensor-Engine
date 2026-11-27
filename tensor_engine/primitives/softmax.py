@@ -83,7 +83,8 @@ class Softmax(Primitive):
 
     def index_map(self, op):
         # over the keys of each query; a causal first query sees one key, its row the constant one-hot
-        return IndexMap((Map(keys="all", lag=int(_mask(op) == "causal")),), None)
+        causal = _mask(op) == "causal"
+        return IndexMap((Map(keys="prefix" if causal else "all", lag=int(causal)),), None)
 
     def axis_links(self, op):
         return same_axes(op, [0])

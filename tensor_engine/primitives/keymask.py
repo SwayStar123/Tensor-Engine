@@ -40,7 +40,7 @@ from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
 from ..index_maps import IndexMap, Map
 from .base import (MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs,
-                   key_position_count, own_first, pairwise_contractions, visible_counts, same_axes)
+                   key_position_count, own_first, visible_counts, same_axes)
 from ..errors import DerivationError
 
 Mode = Literal["window", "blocks", "topk"]
@@ -416,12 +416,24 @@ def conformance_graph() -> Graph:
 
 def shows_every_row(op) -> bool:
     """Whether every query row of a keymask shows a key: a window's (`visible`: query t sees keys t - count < k <= t)
-    where the keys are the queries' positions (every contraction's, `Graph.contract` with no key count), so key t
-    exists; a window over other keys (more queries than keys reach past them), a blocks mask (its first block's
-    queries) or a top-k one (a selector row with no finite entry) may show none."""
-    contractions = pairwise_contractions(op.inputs[0])
-    return op.attrs["mode"] == "window" and bool(contractions) and all(
-        key_position_count(c) is None for c in contractions)
+    over scores whose queries and keys are a contraction's own positions (`Graph.contract` with no key count), reached
+    through ops keeping both (an identity index map), so key t exists; anything else (a window over other keys, queries
+    joined or shifted on the way, a blocks or top-k mask) may show a row none."""
+    return op.attrs["mode"] == "window" and _own_pairs(op.inputs[0])
+
+
+def _own_pairs(t) -> bool:
+    """Whether the (query, key) pairs of ``t`` are its contractions' own: through pair-passing ops whose index maps keep
+    both positions (anything not derived: possibly not)."""
+    from . import of
+    op = t.producer
+    if op is None:
+        return False
+    if of(op).contracts_pairs:
+        return key_position_count(op) is None
+    maps, passed = of(op).index_map(op).inputs, of(op).pair_inputs(op)
+    return bool(passed) and all(maps[i].kind == "identity" and maps[i].keys == "identity" and _own_pairs(op.inputs[i])
+                                for i in passed)
 
 
 def visible(mode: str, Tq: int, Tk: int, count: int | None = None, block: int | None = None, selector=None,
