@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import weakref
 
 import torch
 from torch._C._functorch import is_functorch_wrapped_tensor
@@ -24,7 +25,8 @@ class Slices:
         self.held = held is not None
         if held is not None:
             self.peaks, self.live = held
-        self.derived: dict = {}     # its pointwise maps and permutations: one weight each, bounded by the program's maps
+        self.derived: dict = {}     # its pointwise maps and permutations: (the map's Slices or None, weak refs to the
+                                    # other operands its key names by id()), bounded by the program's maps
         self.gathered: tuple | None = None      # (indices, its gather): the last gather only (a batch's, `_gathered`)
 
     def per_slice(self, x: torch.Tensor, reduce: str) -> torch.Tensor:
@@ -143,7 +145,7 @@ def _permuted(func, view: SliceView, dims: tuple) -> SliceView:
         index = slices.index if slices.index.ndim == 0 else func(slices.index, *dims)
         permuted = Slices(func(slices.value, *dims), index, slices.count, slices.dims)
         permuted.__dict__.update({k: v for k, v in slices.__dict__.items() if k in ("peaks", "live", "totals", "held")})
-        slices.derived[key] = (permuted, [slices])
+        slices.derived[key] = (permuted, [])
     return SliceView(slices.derived[key][0], view.ids)
 
 
@@ -185,13 +187,14 @@ def _pointwise(func, args, kwargs) -> SliceView | None:
         return func(*values[:len(args)], **dict(zip(kwargs, values[len(args):])))
     if first.held:
         raise LimitRefusal(HELD)
-    if key not in first.derived:
+    found = first.derived.get(key)
+    if found is None or any(ref() is None for ref in found[1]):     # a dead operand's id() may name another now
         at_zero = call(lambda x: torch.zeros((), dtype=x.dtype))
-        first.derived[key] = None if not isinstance(at_zero, torch.Tensor) or bool(at_zero.any()) else (
+        found = first.derived[key] = (
+            None if not isinstance(at_zero, torch.Tensor) or bool(at_zero.any()) else
             Slices(call(lambda x: x.slices.value), first.index, first.count, first.dims),
-            [x.slices for x in views])     # held: the key reads their id()s
-    found = first.derived[key]
-    return None if found is None else SliceView(found[0], views[0].ids)
+            [weakref.ref(x.slices) for x in views if x.slices is not first])    # weak: no cycle through the operands
+    return None if found[0] is None else SliceView(found[0], views[0].ids)
 
 
 def _leaf_key(x) -> tuple:
