@@ -1,0 +1,269 @@
+"""Copy-deviation audits (`tensor_engine.copies`): a derived deviation against its exact value or the executed one, the
+LP's deviation variables against the evaluation's deviations, and a fixed-sum mixing's surviving product. Their planted
+faults are the engine with one reading reverted (`tests/plants/copies.py`)."""
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from fractions import Fraction
+from functools import cache
+from typing import Callable
+
+import torch
+import torch.nn.functional as F
+from torch import nn
+
+from tensor_engine import ADAM, MSE, Assumptions, EngineOptimizer, Graph, copies, derive_for, parameterize, solve, trace
+from tensor_engine.checks import Fired
+from tensor_engine.exponents import ONE, Mono
+from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.primitives.grouped import grouped_linear
+from tensor_engine.rules import Channel, ParamScales
+from tensor_engine.errors import DerivationError
+from tests.slope_null import SETS, Mean, log_slope
+
+COPIES, FEATURES = 4, 8
+WIDTHS = (256, 512, 1024)        # one step's change: the smaller widths' finite-size drift stays inside the band
+INIT, TRAINED = "init", "trained"
+
+
+def _copied(e: torch.Tensor) -> torch.Tensor:
+    """``e`` (B, T, d) as COPIES exact copies (B, T, COPIES, d)."""
+    b, t, d = e.shape
+    return e.unsqueeze(2).expand(b, t, COPIES, d)
+
+
+class PerCopyKeyGate(nn.Module):
+    """A gated residual over exact copies R of a stream whose gate (k . RMSNorm(R)) / sqrt(d) reads a key k from a
+    per-copy random linear."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.stream = nn.Linear(FEATURES, width, bias=False)
+        self.embed = nn.Linear(FEATURES, width, bias=False)
+        self.keys = nn.Parameter(torch.randn(COPIES, width, width) / width ** 0.5)
+        self.value = nn.Linear(width, width, bias=False)
+        self.head = nn.Linear(width, 2, bias=False)
+
+    def forward(self, x):
+        stream, e, g = self.gate(x)
+        return self.head((stream + torch.sigmoid(g) * self.value(e).unsqueeze(2)).mean(2))
+
+    def gate(self, x):
+        """The copies, the embedding and the gate."""
+        h, e = self.stream(x), self.embed(x)
+        batch, seq, width = h.shape
+        stream = h.unsqueeze(2).expand(batch, seq, COPIES, width)
+        k = F.rms_norm(grouped_linear(e, self.keys), (width,))
+        return stream, e, (k * F.rms_norm(stream, (width,))).sum(-1, keepdim=True) / width ** 0.5
+
+
+class FrozenReadouts(nn.Module):
+    """Frozen per-copy random readouts y_b = w_b . h of a shared trainable h: training builds h's change through the w_b,
+    coherent with each."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.h = nn.Linear(FEATURES, width, bias=False)
+        self.w = nn.Parameter(torch.randn(COPIES, 1, width) / width, requires_grad=False)
+
+    def forward(self, x):
+        return grouped_linear(_copied(self.h(x)), self.w, batched=True).flatten(-2)
+
+
+class _NormalisedRows(nn.Module):
+    """Independent normalised rows: a frozen per-copy random linear of frozen copies, RMS-normalised; read through a
+    shared trainable gain whose update is coherent with each row."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.e = nn.Linear(FEATURES, width, bias=False).requires_grad_(False)
+        self.k = nn.Parameter(torch.randn(COPIES, width, width) / width ** 0.5, requires_grad=False)
+        self.g = nn.Parameter(torch.ones(width))
+
+    def rows(self, x):
+        return grouped_linear(_copied(self.e(x)), self.k, batched=True)
+
+
+class NormGain(_NormalisedRows):
+    """The gain inside the norm (its update acts through an op not linear in the rows)."""
+
+    def forward(self, x):
+        return F.rms_norm(self.rows(x), (self.g.shape[0],), self.g).mean(-1)
+
+
+class OuterGain(_NormalisedRows):
+    """The gain after the norm (its update meets the rows' init part through an op linear in both)."""
+
+    def forward(self, x):
+        return (F.rms_norm(self.rows(x), (self.g.shape[0],)) * self.g).mean(-1)
+
+
+def fixed_sum_mix() -> Graph:
+    """Exact copies X mixed by a zero-eps Sinkhorn of per-copy random logits: M X = x in every copy at init."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=COPIES)
+    x = g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,))
+    weights = g.sinkhorn(g.linear(g.norm(x, "xh", gain=False), (n, n), "W_res"), n, n, "M", eps=0)
+    mixed = g.mix(weights, x, n, "mixed")
+    _read_out(g, mixed, n, vocab)
+    return g
+
+
+def zero_init_map() -> Graph:
+    """Init-deviating copies (a per-copy random bias) through a shared zero-init linear map: exactly zero at init."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=COPIES)
+    x = g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,))
+    _read_out(g, g.linear(g.bias(x, "b", zero_init=False), d, "W_zero", over=(d,), zero_init=True), n, vocab)
+    return g
+
+
+def gained_mix() -> Graph:
+    """An all-ones copy-indexed gain on exact copies (exact at init, deviating once its per-copy updates differ) read by
+    a zero-eps Sinkhorn mixing exact at init."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=COPIES)
+    x = g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,))
+    weights = g.sinkhorn(g.linear(g.norm(x, "xh", gain=False), (n, n), "W_res", zero_init=True), n, n, "M", eps=0)
+    _read_out(g, g.mix(weights, g.gain(x, "gain", dims=(n,)), n, "mixed"), n, vocab)
+    return g
+
+
+def _read_out(g: Graph, t, n, vocab) -> None:
+    pre = g.act(g.linear(g.norm(t, "xf", gain=False), (n,), "W_pre"), "sigmoid", name="pre")
+    g.loss(g.linear(g.norm(g.mix(pre, t, n, "collapse"), "ln_f"), vocab, "head"), CROSS_ENTROPY)
+
+
+@dataclass(frozen=True)
+class Case:
+    """A tensor's deviation along its graph's one copy axis: ``build`` a module class (traced) or a graph builder,
+    ``probe`` the tensor (its name in the graph), ``scale`` the gradient scale read (`INIT`, `TRAINED`), ``expected``
+    its width exponent: exact (None: exact copies) or, ``executed``, the executed one (at init, or of one step's
+    change at the trained scale; `executed_slopes`)."""
+    build: Callable
+    probe: str
+    scale: str
+    expected: Fraction | None = None
+    executed: bool = False
+
+    def graph(self) -> Graph:
+        if isinstance(self.build, type):
+            return _traced(self.build).graph
+        return self.build()
+
+
+@cache
+def _traced(build: type):
+    return trace(build, lambda m: (torch.randn(2, 3, FEATURES),), widths=(16, 32), layouts={"x": "BTF"},
+                 objective=MSE)
+
+
+def derived(case: Case):
+    """The derived deviation of ``case``'s probe along its copy axis (None: exact copies), at its gradient scale."""
+    graph = case.graph()
+    (flow,) = copies.flows(graph)
+    d = derive_for(graph, ADAM)
+    if case.scale == INIT:
+        d = solve.evaluate(graph, d.scales, replace(d.assumptions, gradient_scale=INIT), d.evaluated_factors)
+    return d.deviation[(case.probe, flow.axis)]
+
+
+def _spread(y: torch.Tensor) -> float:
+    """RMS over entries of y (..., copies)'s deviation from its copies' mean."""
+    return (y - y.mean(-1, keepdim=True)).square().mean().sqrt().item()
+
+
+def _probed(model: nn.Module, x: torch.Tensor) -> torch.Tensor:
+    """The probe's per-copy values (..., copies): the gate's for `PerCopyKeyGate`, else the model's output."""
+    return model.gate(x)[2].squeeze(-1) if isinstance(model, PerCopyKeyGate) else model(x)
+
+
+@cache
+def executed_slopes(build: type, scale: str) -> Mean:
+    """The executed width slope over `SETS` seed sets at `WIDTHS`: at init the probe's copies' spread, at the trained
+    scale the spread of one Adam step's change under the derived rules (an MSE step towards a random target)."""
+    t = _traced(build)
+    d = derive_for(t.graph, ADAM)
+    rules = parameterize(d, ADAM)
+    slopes = []
+    for k in range(SETS):
+        spreads = []
+        for width in WIDTHS:
+            torch.manual_seed(1000 * k + width)
+            model, size = build(width), {"width": width}
+            t.init_(model, rules, size)
+            t.apply_multipliers(model, rules, size, factors=d.factors)
+            x, read = torch.randn(16, 8, FEATURES), torch.randn(16, 8, FEATURES)
+            with torch.no_grad():
+                before = _probed(model, read)
+            if scale == TRAINED:
+                groups = t.param_groups(model, rules, size, base_lr=0.05, base_eps=1e-8, base_betas=(0.9, 0.99),
+                                        optimizer=ADAM, reference={"width": 16})
+                optimizer = EngineOptimizer(groups)
+                target = torch.randn_like(model(x))
+                optimizer.zero_grad()
+                (model(x) - target).square().mean().backward()
+                optimizer.step()
+                with torch.no_grad():
+                    before = _probed(model, read) - before
+            spreads.append(_spread(before))
+        slopes.append(log_slope(WIDTHS, spreads))
+    return Mean.of(slopes)
+
+
+def deviation_misses(case: Case) -> Fired:
+    """Whether ``case``'s derived deviation misses its expectation: another exponent than the exact one, or outside the
+    executed slope's band (`Mean.within`); a refused derivation misses."""
+    try:
+        found = derived(case)
+    except DerivationError:
+        return True
+    if case.executed:
+        return found is None or not executed_slopes(case.build, case.scale).within(float(found.get("width")))
+    if case.expected is None or found is None:
+        return found is not case.expected
+    return found != Mono.of(width=case.expected)
+
+
+def lp_misses_deviation(graph: Graph) -> Fired:
+    """Whether the LP has no deviation variable (its own or its stream's) for a tensor some op derived on a copy flow
+    that the evaluation finds deviating (`solve._deviation_var`): the LP then reads it as exact copies."""
+    built = solve.build(graph, solve.resolve_assumptions(graph, Assumptions()), {}, set(), {})
+    owners = {var.owner for row, _ in built.rows for var, _ in row.coeffs if var.kind in ("V", "Vt")}
+    d = derive_for(graph, ADAM)
+    for flow in copies.flows(graph):
+        for (name, axis), value in d.deviation.items():
+            if axis == flow.axis and value is not None and name in flow.derived:
+                op = graph.tensors[name].producer
+                stream = Graph.stream_of(op.output).name if solve._in_stream(op) else name
+                if not {f"{name}@{axis}", f"{stream}@{axis}"} & owners:
+                    return True
+    return False
+
+
+SURVIVING = Mono.of(width=-3)       # a * e: a fixed-sum mixing's change a = width^-2 on values' init deviation e = width^-1
+
+
+def surviving_product_missed() -> Fired:
+    """Whether the trained part of a fixed-sum mixing's deviation misses its change met by the values' init deviation:
+    two copies, M exact at init (a zero-init Sinkhorn) changed by a = width^-2, values exact copies plus a per-copy
+    random bias of entry scale e = width^-1. dM = a [[1, -1], [-1, 1]] on dX = (e, -e) gives (2ae, -2ae) exactly
+    (claims.FIXED_SUM_ANNIHILATION), a term of exponent a e."""
+    g = Graph()
+    d, n = g.dim("d", width=1), g.dim("n", base_size=2)
+    x = g.expand(g.input("x", (d,), encoding="dense"), (n, d), "copies", new=(0,))
+    weights = g.sinkhorn(g.linear(x, (n, n), "W_res", zero_init=True), n, n, "M", eps=0)
+    mixed = g.mix(weights, g.bias(x, "b", zero_init=False), n, "mixed")
+    g.loss(g.linear(mixed, g.dim("classes"), "head"), CROSS_ENTROPY)
+    (flow,) = copies.flows(g)
+    change = {t: dict(solve.NO_CHANGE) for t in g.tensors.values()}
+    change[weights][Channel.SHARED] = Mono.of(width=-2)
+    scales = {"b": ParamScales(Mono.of(width=-1), None, None), "W_res": ParamScales(None, None, None)}
+    ctx = solve._EvalContext(g, solve.resolve_assumptions(g, Assumptions()), {})
+    ctx.emitted = {c: [] for c in Channel}
+    parts = copies.deviation_pass(g, flow, {t: ONE for t in g.tensors.values()}, change, scales, {}, ctx, {})
+    operands = mixed.producer.inputs
+    channels = {c: [change[t][c] for t in operands] for c in change[weights]}
+    terms = copies.trained_terms(mixed.producer, [ONE] * len(operands), [parts[t][0] for t in operands],
+                                 [None] * len(operands), channels, None, None, ctx, flow)
+    return SURVIVING not in terms

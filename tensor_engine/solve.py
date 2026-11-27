@@ -2052,14 +2052,13 @@ class _Recorded(dict):
 
 
 def _deviation_var(graph: Graph, op: Op, fwd: dict, change: dict, trained: dict, live, ctx: _LPContext, flow):
-    """The LP's bound on op's output's trained deviation along the flow's axis (`copies`): None for exact copies, the
-    trained scale for a fully deviating tensor, else a variable above its init and trained parts (`copies.init_terms`,
-    `copies.trained_terms`; kept in ``ctx.deviation_parts``), a stream's one variable of each above every stream
-    op's terms."""
+    """The LP's bound on op's output's trained deviation along the flow's axis (`copies`): the trained scale for a fully
+    deviating tensor, else a variable above its init part (none where exact at init, `copies.init_terms`) and its
+    trained part (`copies.trained_terms`), kept in ``ctx.deviation_parts``; a stream's one variable of each above every
+    stream op's terms; None for copies exact at init that nothing makes deviate. Uncapped: each bound's own O(1) row,
+    no min with the trained scale (a case split per tensor; `copies.COPY_DEVIATION`, docs/todo.md)."""
     out, axis = op.output, flow.axis
     moved = [v for v in change[out].values() if v is not None]
-    if out.name in flow.exact:
-        return None
     if out.name not in flow.derived:
         ctx.deviation_parts[(out, axis)] = (fwd[out], _bound_var(ctx, moved, Var("Vt", f"{out.name}@{axis}"),
                                                                  f"{out.name}'s trained deviation is O(1)"))
@@ -2070,10 +2069,13 @@ def _deviation_var(graph: Graph, op: Op, fwd: dict, change: dict, trained: dict,
     xs = [trained[t] for t in operands]
     ctx.used_known = False
     channels = {c: [change[t][c] for t in operands] for c in CHANNELS}
-    init_terms = copies.init_terms(op, xs, inits, live, ctx, flow)
+    init_terms = [] if out.name in flow.exact else copies.init_terms(op, xs, inits, live, ctx, flow)
     trained_terms = copies.trained_terms(op, xs, inits, trains, channels, live, None if live is None else live.mu,
                                          ctx, flow)
     ctx.frozen = ctx.used_known         # rows built from the previous solve's scales (`exact`)
+    if not init_terms and not trained_terms:
+        ctx.frozen = False
+        return None
     try:
         if not _in_stream(op):
             found = tuple(_bound_var(ctx, terms, Var(kind, f"{out.name}@{axis}"), f"{out.name}'s {what} is O(1)")
@@ -7435,6 +7437,11 @@ def _read_earliest(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     return layers, tensor_layers, tuple(evaluated.unsettled)
 
 
+def at_init(scales: dict[str, ParamScales]) -> dict[str, ParamScales]:
+    """The parameters as they are at init: no update read, a grown part only where pretrained (frozen, `rules.forward`)."""
+    return {name: ParamScales(s.sigma, None, None if s.mu is not None else s.grown) for name, s in scales.items()}
+
+
 def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str, ParamScales],
                    assumptions: Assumptions):
     """The copies' state the backward pass reads (`copies.Symmetry`), or None without copies: per copy axis the
@@ -7450,7 +7457,7 @@ def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str,
     for flow in flows:
         updates = {} if init else {name: scales[name].mu for name in flow.per_copy}
         if init:
-            found = copies.deviations(graph, flow, fwd, {t: NO_CHANGE for t in fwd}, scales, updates, ctx)
+            found = copies.deviations(graph, flow, fwd, {t: NO_CHANGE for t in fwd}, at_init(scales), updates, ctx)
             deviations.update({(t, flow.axis): copies.total(v) for t, v in found.items()})
         else:
             deviations.update({key: v for key, v in ctx.deviations.items() if key[1] == flow.axis})

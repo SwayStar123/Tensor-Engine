@@ -8,10 +8,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 import torch
-import torch.nn.functional as F
-from torch import nn
 
-from tensor_engine import MSE, Graph, copies, derive_for, solve, trace
+from tensor_engine import Graph, copies, derive_for, solve
 from tensor_engine.along import Along
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.calculus import ADAM
@@ -20,7 +18,6 @@ from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.add import Add
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.expand import expand_copies
-from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.lerp import Lerp
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import Sinkhorn
@@ -29,6 +26,7 @@ from tensor_engine.step_constants import Stat, StepContext
 from tensor_engine.torch_ops import sinkhorn
 
 from tensor_engine.model_zoo.models import gated_residual, multi_stream
+from tests import copy_deviation_audit as audit
 from tests.slope_null import SETS, Mean, log_slope
 
 INIT = "init"
@@ -779,57 +777,51 @@ def test_a_shared_weight_on_a_copy_flow_keeps_its_output_exact():
     assert flow.exact == {"copies", "W_shared"} and "W_shared" not in flow.per_copy and flow.per_copy["b"]
 
 
-_KEY_COPIES, _KEY_FEATURES = 4, 8
-
-
-class _PerCopyKeyGate(nn.Module):
-    """A gated residual over exact copies R of a stream whose gate (k . RMSNorm(R)) / sqrt(d) reads a key k from a
-    per-copy random linear."""
-
-    def __init__(self, width):
-        super().__init__()
-        self.stream = nn.Linear(_KEY_FEATURES, width, bias=False)
-        self.embed = nn.Linear(_KEY_FEATURES, width, bias=False)
-        self.keys = nn.Parameter(torch.randn(_KEY_COPIES, width, width) / width ** 0.5)
-        self.value = nn.Linear(width, width, bias=False)
-        self.head = nn.Linear(width, 2, bias=False)
-
-    def forward(self, x):
-        stream, e, g = self.gate(x)
-        return self.head((stream + torch.sigmoid(g) * self.value(e).unsqueeze(2)).mean(2))
-
-    def gate(self, x):
-        """The copies, the embedding and the gate."""
-        h, e = self.stream(x), self.embed(x)
-        batch, seq, width = h.shape
-        stream = h.unsqueeze(2).expand(batch, seq, _KEY_COPIES, width)
-        k = F.rms_norm(grouped_linear(e, self.keys), (width,))
-        return stream, e, (k * F.rms_norm(stream, (width,))).sum(-1, keepdim=True) / width ** 0.5
-
 
 def test_a_per_copy_random_key_gate_deviates_at_its_init_clt_scale():
-    """Each copy's gate sums independent Theta(1) draws of its own key against the shared normalised stream: a CLT sum
-    at init (the change rule's aligned reading made it sqrt(d): the derivation was infeasible). The init deviation's
-    width slope is the executed one's, which the measurement tells apart from sqrt(d)."""
-    traced = trace(_PerCopyKeyGate, lambda m: (torch.randn(2, 3, _KEY_FEATURES),), widths=(16, 32),
-                   layouts={"x": "BTF"}, objective=MSE)
-    graph = traced.graph
-    (flow,) = copies.flows(graph)
-    gate = next(op.inputs[0] for op in graph.ops if op.kind == "act")
-    trained, init = _derive(graph)
-    assert trained.deviation[(gate.name, flow.axis)] is not None
-    deviation = init.deviation[(gate.name, flow.axis)]
-    assert deviation is not None
-    exponent = float(_width(deviation) or 0)
-    slopes = []
-    for k in range(SETS):
-        spread = []
-        for width in WIDTHS:
-            torch.manual_seed(1000 * k + width)
-            with torch.no_grad():
-                g = _PerCopyKeyGate(width).gate(torch.randn(4, 8, _KEY_FEATURES))[2]
-            spread.append((g - g.mean(2, keepdim=True)).square().mean().sqrt().item())
-        slopes.append(log_slope(WIDTHS, spread))
-    measured = Mean.of(slopes)
-    assert measured.conforms(exponent)
-    assert measured.rejects(exponent + 0.5, at=exponent)
+    """Each copy's gate (k . RMSNorm(R)) / sqrt(d) sums independent draws of its own normalised key against the shared
+    normalised stream: variance 1 per copy, 3/4 centred over the 4 copies, exponent 0 exactly (the change rule's aligned
+    reading made it sqrt(d), an infeasible deviation). The executed init slope conforms to 0 and is told apart from
+    the old reading's 1/2."""
+    gate = audit.Case(audit.PerCopyKeyGate, "sum_1", audit.INIT, Fraction(0))
+    assert audit.derived(gate) == ONE
+    measured = audit.executed_slopes(audit.PerCopyKeyGate, audit.INIT)
+    assert measured.conforms(0.0)
+    assert measured.rejects(0.5, at=0.0)
+
+
+@pytest.mark.parametrize("build,probe", [(audit.FrozenReadouts, "w"), (audit.NormGain, "mean"),
+                                         (audit.OuterGain, "mean")])
+def test_init_draws_met_by_a_coherent_change_deviate_at_the_change_s_scale(build, probe):
+    """Per-copy random draws met by a change training builds coherent with them (h's change through frozen readouts
+    w_b; a shared gain's update over independent normalised rows, inside the norm or after it) deviate by the change's
+    own scale, Theta(1), not the init reading's width^-1/2: one Adam step's executed change conforms to the derived
+    exponent and is told apart from -1/2."""
+    case = audit.Case(build, probe, audit.TRAINED, executed=True)
+    exponent = float(audit.derived(case).get("width"))
+    assert not audit.deviation_misses(case)
+    assert audit.executed_slopes(build, audit.TRAINED).rejects(-0.5, at=exponent)
+
+
+def test_a_fixed_sum_mixing_of_exact_copies_is_exact_at_init():
+    """A zero-eps Sinkhorn M of per-copy random logits mixing exact copies X_i = x: M X = x in every copy at init, the
+    mixing's own reading (no forward substitution of M's deviation)."""
+    assert audit.derived(audit.Case(audit.fixed_sum_mix, "mixed", audit.INIT)) is None
+
+
+def test_a_fixed_sum_mixing_s_change_on_the_values_init_deviation_survives():
+    """dM = a [[1, -1], [-1, 1]] on dX = (e, -e) gives (2ae, -2ae): the trained part keeps the term a e."""
+    assert not audit.surviving_product_missed()
+
+
+def test_an_init_deviation_through_a_shared_zero_init_map_is_exactly_zero_at_init():
+    """The init-only pass reads no update: a shared zero-init linear map's output is exactly zero at init."""
+    assert audit.derived(audit.Case(audit.zero_init_map, "W_zero", audit.INIT)) is None
+
+
+def test_copies_exact_at_init_keep_their_trained_deviation_in_the_lp():
+    """An all-ones copy-indexed gain on exact copies is exact at init but deviates once its per-copy updates differ: the
+    LP carries that deviation to the fixed-sum mixing reading it, as the evaluation does."""
+    graph = audit.gained_mix()
+    assert audit.derived(audit.Case(audit.gained_mix, "gain", audit.TRAINED)) is not None
+    assert not audit.lp_misses_deviation(graph)

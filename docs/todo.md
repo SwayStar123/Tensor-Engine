@@ -282,6 +282,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     eps 1e-6 an unrecorded crossover, forward -0.78 vs 0); a normalised residual with b = -x (+ small u) breaks
     `UNCORRELATED_WRITES` (h = 0; forward -0.46 vs 0). Both are stated, neither checked: derive the centred share
     through an offset and the writes' correlation from lineage, or check them.
+  - **O28 Cap copy deviations at the trained scale (#509, 2026-11-27).** |x_b - x_bar| <= 2 max_b |x_b|, but no
+    deviation is capped: an over-stated deviation row (the change rule's aligned sums on an init part, a shared update's
+    whole action on a non-linear op) can exceed its tensor's scale and make a derivation falsely infeasible. Route: the
+    LP's exact minimum (`_LPContext.minimum`, one stability case split per deviation tensor, most proved away by
+    `saturate`'s rows), then the evaluation's `mono_min`, together.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
