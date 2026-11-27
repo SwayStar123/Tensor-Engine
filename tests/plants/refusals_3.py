@@ -943,9 +943,12 @@ def _evaluate(patches=()):
         return solve.evaluate(d.graph, d.scales, factors=d.evaluated_factors)
 
 
-def _state(by: int):
+def _state(by: int, unread: bool = False):
+    """`solve.state` of the deep transformer shifted ``by``; with ``unread``, an earliest layer giving no reading."""
     d = _derived("deep_transformer")
-    return solve.state(d, _shifted(d, by), d.assumptions)
+    with mock.patch.object(solve, "_read_earliest", lambda *args: ({}, {}, ("planted",))) if unread else \
+            contextlib.nullcontext():
+        return solve.state(d, _shifted(d, by), d.assumptions)
 
 
 def _swept(field: str):
@@ -989,7 +992,7 @@ EVALUATE = {
     "tensor_engine.solve:_evaluation": guards(_evaluation, (True,), [(False,)], DerivationError),
     "tensor_engine.solve:_evaluate": guards(_evaluate, (), [([("_grown_starts", _alternating("stream"))],)],
                                             DerivationError),
-    "tensor_engine.solve:state": guards(_state, (0,), [(3,)], solve.InvalidState),
+    "tensor_engine.solve:state": guards(_state, (0,), [(3,), (0, True)], solve.InvalidState),
     "tensor_engine.solve:path_change": guards(_path_change, (), [
         ([("_sweep", _swept("unsettled"))],), ([("_sweep", _swept("issues"))],)], DerivationError),
     "tensor_engine.solve:_evaluate_returned": guards(_evaluate_returned, (False, (), False), [

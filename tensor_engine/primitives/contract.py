@@ -17,9 +17,10 @@ from ..lipschitz import OpBound, extent, factor, key_count, least, spread
 from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr, Flag, If, Input, Str, Sub, Sum,
                         SumGains, Var, activation_gain, claim, present, semantics, trained_common)
-from .base import (KEYS, POSITION, Accumulation, Dependence, PositionMap, Primitive, Sums, UnsupportedFirstStepError,
-                   attr_axes, count_attrs, derived_factor, first_step_keys, grown_attr_axes, passes, rescaled,
-                   same_axes, unknown_value)
+from ..index_maps import IndexMap, Map
+from .base import (first_order, KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
+                   count_attrs, derived_factor, first_step_keys, grown_attr_axes, passes, rescaled, same_axes,
+                   unknown_value)
 from . import softmax
 from .gaussian_input import covariance_moments, gaussian_widths, nearest_map_inputs, shared_map_input
 from .softmax import ScoreClasses
@@ -75,6 +76,9 @@ def _score_gradient(name: str, other: Expr, count: Expr) -> Expr:
 
 class Contract(Primitive):
     kind = "contract"
+    sums_operands = False
+    unit_constant = False
+    gradient_order = first_order
     carries_copies = True                   # every free axis's slices take the same inner products over ``over``
     sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS,)
@@ -82,8 +86,12 @@ class Contract(Primitive):
     output_factor = True
     bilinear_score = True
 
-    def position_map(self, op):
-        return PositionMap(of=0)        # at the queries (a pairwise input's are its queries')
+    def keeps_entries(self, op):
+        return False
+
+    def index_map(self, op):
+        # at the queries, every key's position read
+        return IndexMap((Map(), Map("all")), None)
 
     def axis_links(self, op):
         free = len(op.output.dims)                       # a, b: (*free, *over); the output: free

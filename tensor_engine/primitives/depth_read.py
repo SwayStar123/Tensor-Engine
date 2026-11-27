@@ -37,8 +37,7 @@ import math
 from fractions import Fraction
 
 from .. import certified, provenance, rulelang, rules
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, NORM_EPS_DOMINANCE, TRAINED_GAIN_READING, Coherence,
-                           Stated)
+from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, Stated
 from ..capture import join_scaled, leading_indices
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono, mono_max
@@ -50,9 +49,10 @@ from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X
                         UpdateGains, Under, Var, aligned_gain, claim, param_part, present, present_)
 from ..rulelang import semantics
 from . import linear
-from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed,
-                   product_sum, weight_gradient, same_axes, use_positions, declared_positions)
-from .depth_stack import EARLY_READS, DepthStack, _count_key, stack_depth, stack_start
+from ..index_maps import position_wise
+from .base import (first_order, UNIT, Accumulation, Dependence, Primitive, Sums, backward_sum, floor_read,
+                   gradient_formed, product_sum, weight_gradient, same_axes, use_positions, declared_positions)
+from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
 
 RANDOM_QUERY = Stated(
     "random depth query",
@@ -73,8 +73,8 @@ QUERY_UPDATE = Stated(
     "logit changes have O(1) l2 norm, and by Cauchy-Schwarz the init entries' re-weighting is within their "
     "CLT sum (bounded within the start by `depth_push`), its changes summed by channel (`rules.depth_coherence`). The "
     "query's gradient is this read's adjoint and carries its gains (the weight, g, the sources' sum, no count over "
-    "the sources). A read at block l is the state over l, read at the representative block's l = L; without a norm "
-    "after it the early queries' gradients are up to L / l larger (`EARLY_READS`)")
+    "the sources). A read at block l is the state over l, read at the representative block's l = L and at the earliest "
+    "layer's O(1) (`solve.earliest_layer`)")
 
 
 STATE_DIRECTION = Stated(
@@ -89,8 +89,7 @@ STATE_DIRECTION = Stated(
     "above in the depth (`STATE_SHARE`). In training an upper reading (the writes' changes summed by channel), "
     "attained only once they have grown to the start's scale and keep a part orthogonal to the read that does not "
     "cancel over the sources (values all along h: the gradient vanishes). A read at block l sees the l writes so "
-    "far: read at the representative block's L, the early queries' gradients are over-stated by up to (L / l)^1/2 at "
-    "init (their mean square over the blocks is the representative's up to a constant), L / l in coherent training")
+    "far: read at the representative block's L and at the earliest layer's one block (`solve.earliest_layer`)")
 
 ORTHOGONAL_KEYS = Stated(
     "near-orthogonal depth keys",
@@ -177,11 +176,17 @@ def _partial(op) -> bool:
 
 class DepthRead(Primitive):
     kind = "depth_read"
+    sums_operands = False
+    unit_constant = False
+    gradient_order = first_order
     first_step_excluded = (
         "a softmax mixture over the depth stack's entries, an axis the first-step `Stat` does not carry (see "
         "depth_stack), with a zero-initialised pseudo-query")
-    assumes = (QUERY_UPDATE, NORM_EPS_DOMINANCE)       # the keys are RMS-normalised sources
+    assumes = (QUERY_UPDATE,)
     normalises = (SOURCES, None)        # logits w . RMSNorm(v_s): the query, its parameter, and every source
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         links = same_axes(op, list(range(len(op.inputs))))     # the stack (and the partial sum): the stack's dims
@@ -196,8 +201,8 @@ class DepthRead(Primitive):
 
     sums = Sums.DECLARED
 
-    def position_map(self, op):
-        return POSITION_WISE  # mixes one position's entries
+    def index_map(self, op):
+        return position_wise(op)  # mixes one position's entries
 
     def sum_rule(self, op, d):
         """Per source the key's mean square over the features (aligned) and its logit w . u over them (a trainable
@@ -248,27 +253,14 @@ class DepthRead(Primitive):
         random = () if op.param.zero_init else (RANDOM_QUERY,)
         return super().own_stated(op, assumptions) + random + update
 
-    def upstream_stated(self, op, d, optimizer):
-        """`EARLY_READS` where the loss sees this read's scale (`solve.profiled_reads`)."""
-        from ..solve import profiled_reads       # cycle: solve imports the primitives
-        return (EARLY_READS,) if op.output.name in profiled_reads(d.graph) else ()
+    def post_solve_premises(self, op, d, readers):
+        """The keys' divisor: their attenuation where the query's logits read them, their backward to the sources."""
+        return floor_read(op, d, readers, output=op.param.trainable or not op.param.zero_init)
 
-    def layer_spread(self, op, block, graph):
-        """`QUERY_UPDATE`: the rules read the query at the representative block, whose read is the state over its n
-        sources; block 1's reads one, so under a normaliser its query's gradient is up to n below. Only for a read of
-        the block's own growing history (the block pushes onto the stack it reads; a completed stack, an encoder's,
-        reads the full history at every layer) whose every consumer renormalises it."""
-        from . import of
-        stack = op.inputs[0]
-        grows = any(o.kind == "depth_push" and o.inputs[0] is stack for o in block)
-        consumers = [c for c in graph.ops if op.output in c.inputs]
-        normalised = bool(consumers) and all(of(c).renormalises_output(c) for c in consumers)
-        if op.param is None or not op.param.trainable or not grows or not normalised:
-            return None
-        return -semantics.quantity(SOURCES, op), QUERY_UPDATE
-
-    def eps_moment(self, op, ins):
-        return functools.reduce(Mono.min, ins) * 2, KEY_EPS      # each source's keys divide by sqrt(ms + eps)
+    def eps_moment(self, op, ins, bases):
+        """Each source's keys divide by sqrt(ms + eps). The sources' base values are not derived (the stack holds its
+        stream at every depth): the rule reads the keys at unit, the eps-free branch."""
+        return functools.reduce(Mono.min, ins) * 2, KEY_EPS, UNIT
 
     def eps_statistic(self, op, xs, w, ctx):
         values = source_values(xs[0].double(), xs[1].double() if _partial(op) else None)
@@ -496,7 +488,9 @@ def attnres_case(axes: tuple[str, ...] = ("width", "depth"), optimizers: tuple[s
     Muon, gradients compared at init, the tolerance of the transformer width check (0.3). The three primitives share
     the graph, so each measures part of it: depth_read width (Adam and Muon), depth_push depth (Adam), depth_stack
     depth (Muon). Expected deviations, measured and explained (`_deviations`): along depth, the pushed stack's
-    recorded entries; along width, two the plain pre-norm transformer shows at the same settings."""
+    recorded entries; along width, two the plain pre-norm transformer shows at the same settings. Its 2-8 blocks are
+    below the depth range of the queries' eps reading (`solve.EARLIEST_DEPTH`): their damped rows are undetermined
+    there, checked at 8-32 by `test_attnres_query_eps_holds_from_eight_blocks`."""
     from ..validate import ConformanceCase, Miss
     return ConformanceCase(graph=attnres_graph, allowance=ATTNRES_SIZES, axes=axes, optimizers=optimizers,
                            kwargs=ATTNRES_KWARGS,

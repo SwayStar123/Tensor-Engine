@@ -27,7 +27,7 @@ from ..graph import Dim, Graph, Tensor, as_dims
 from ..objectives import CROSS_ENTROPY
 from ..rulelang import NOTHING, G, K, Absent, Cat, Do, Flag, If, Need, Sum, Var, claim
 from . import linear
-from .base import declared_positions
+from .base import first_order, declared_positions
 from .linear import MatrixUse, spatial
 
 MEMBERS = Need(Var("group"), "the parameter's group")
@@ -47,9 +47,16 @@ BROADCAST_BACKWARD = Do(ACTIVE, Cat(
 
 class Grouped(MatrixUse):
     kind = "grouped"
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
+    gradient_order = first_order
     first_step_excluded = "a stack of member matrices: its first-step law is not derived"
 
     builders = ("grouped", "grouped_conv")
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         # output (group, *out); weight (group | out | in). A conv's input is its merged channels (group x inp): the

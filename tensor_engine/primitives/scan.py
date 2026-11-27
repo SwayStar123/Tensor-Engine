@@ -1,14 +1,17 @@
 """Causal prefix scans along one physical axis of fixed extent: a prefix sum (cumsum) and a prefix product (cumprod)."""
 from __future__ import annotations
 
+from fractions import Fraction
+
 from ..objectives import CROSS_ENTROPY
 from .. import provenance, rulelang
 from ..assumptions import Stated
 from ..exponents import ONE, is_mono
 from ..graph import Dim
 from ..rulelang import BOUNDED_CHANGE, DX, NOTHING, G, If, Do, Regime, Require, Str, StrIn, X
-from .base import (NORMALISED, POSITION_WISE, Dependence, PositionMap, Primitive, Sums, bounded, coupled_examples,
-                   feature_axis, own_first, passes, rescaled, restricted, same_axes)
+from ..index_maps import IndexMap, Map
+from .base import (first_order, NORMALISED, Dependence, Primitive, Sums, bounded, coupled_examples, feature_axis, own_first, passes,
+                   rescaled, restricted, same_axes)
 from ..errors import DerivationError, FirstStepRefused
 
 PRODUCT = StrIn(Str("fn"), ("prod",))
@@ -40,7 +43,13 @@ GROWING_PRODUCT = ("a product of a growing number of O(1) factors is no power la
 
 class Scan(Primitive):
     kind = "scan"
+    sums_operands = False
+    unit_constant = False
+    gradient_order = first_order
     first_step_excluded = "scan requires first-step gradient statistics along its axis"
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         return same_axes(op, [0])           # a prefix sum or product along one axis keeps every axis's coordinates
@@ -99,8 +108,11 @@ class Scan(Primitive):
     def variant(self, op):
         return op.attrs["fn"]
 
-    def position_map(self, op):
-        return PositionMap(keeps=True) if op.attrs["over"] is None else POSITION_WISE
+    def index_map(self, op):
+        # over a position axis: the positions before each, on the position axis or another
+        if (over := op.attrs["over"]) is not None:       # each coordinate the ones before it along ``over``
+            return IndexMap((Map(passes=True, features=(("prefix", over, over, Fraction(0), Fraction(1)),)),), 1)
+        return IndexMap((Map("prefix") if op.attrs["axis"] == 1 else Map(keys="all"),), None)
 
     def local_along(self, op, dim, index):
         return op.attrs["over"] is not None and dim != op.attrs["over"]

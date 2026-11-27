@@ -712,7 +712,7 @@ def test_concat_without_a_dominant_part_is_refused_by_the_builder_and_read_only_
     parts = (g.linear(x, wide, "Wa"), g.linear(x, deep, "Wb"))
     with pytest.raises(DerivationError, match="no part dominates the size"):
         g.concat(list(parts), (cat,), "cat")
-    op = g._op("concat", parts, (cat,), "cat", along="features", axis=cat).producer
+    op = g._op("concat", parts, (cat,), "cat", along="features", axis=cat, joined=0).producer
     with pytest.raises(DerivationError, match="no part dominates the size"):
         rules.forward(op, [Mono(), Mono()], None, _Ctx())
     with pytest.raises(DerivationError, match="no part dominates the size"):

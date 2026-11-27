@@ -66,7 +66,7 @@ def landscape_train(test_shift=0.0, diverge=(), sp_flat_below=False, engine_widt
     `seed_shift[arm]` moves seed s's optimum by (s-2) * shift."""
     seed_shift = seed_shift or {}
 
-    def train(p, point, root, rules, factors):
+    def train(p, point, root, rules, factors, branches):
         wo, wm, lo, lm = octaves(point.cond)
         width, depth = max(wo, wm, key=abs), max(lo, lm, key=abs)
         if sp_flat_below and width < 0:
@@ -91,15 +91,15 @@ def anchor_noise(train, amount=0.01):
     """`train` with the Engine's proxy val loss at log2 lr -9 (the landscape's optimum) moved by +amount on even seeds
     and -amount on odd ones from 2: each seed's κ draw is κ ∓ 8·amount, so a look's bound is positive and precise only
     from the third look (4, 8, 16 seeds) on, and the seed means of the even looks are unchanged."""
-    def noisy(p, point, root, rules, factors):
-        record = train(p, point, root, rules, factors)
+    def noisy(p, point, root, rules, factors, branches):
+        record = train(p, point, root, rules, factors, branches)
         if (point.arm, point.cond, point.k * hf.LOG2_STEP) == ("engine", p.proxy, -9.0) and point.seed >= 2:
             record["val"] += amount * (-1) ** point.seed
         return record
     return noisy
 
 
-SYNTHETIC = ht.Derived({}, {}, "synthetic engine report\n")
+SYNTHETIC = ht.Derived({}, {}, {}, "synthetic engine report\n")
 
 
 def synthetic_cifar(root):

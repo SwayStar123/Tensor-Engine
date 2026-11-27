@@ -15,9 +15,10 @@ from ..lipschitz import OpBound, extent
 from ..rulelang import Var, linear_reduction
 from ..rulelang import semantics
 from ..tp.claim_bridge import sum_power
-from .base import (NONNEGATIVE, NORMALISED, POSITION_WISE, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive,
-                   Sums, Tail, attr_axes, bounded, derived_factor, independent_along, passes, rescaled, restricted,
-                   scaled_tail, feature_axis, grown_attr_axes)
+from ..index_maps import position_wise
+from .base import (first_order, NONNEGATIVE, NORMALISED, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive, Sums, Tail,
+                   attr_axes, bounded, derived_factor, independent_along, passes, rescaled, restricted, scaled_tail,
+                   feature_axis, grown_attr_axes)
 
 
 ALIGNED_CHANGES = Stated(
@@ -52,6 +53,9 @@ OPERATIONS = get_args(Operation)
 
 class FeatureReduce(Primitive):
     kind = "feature_reduce"
+    sums_operands = False
+    unit_constant = False
+    gradient_order = first_order
     claims = ("EQUICORRELATED_SUM",)
     affine = True
     equivariant = True                      # a fixed sum over its reduced dims, alike for every slice of the rest
@@ -60,6 +64,9 @@ class FeatureReduce(Primitive):
     assumes = (ALIGNED_CHANGES,)
     # `init_parity` reads a sum coherent (an upper bound) along dims its entries may share a source or a mean along
     rule_set = linear_reduction("feature_reduce", SIZE, coherent=True)
+
+    def keeps_entries(self, op):
+        return False
 
     def own_stated(self, op, assumptions=None):
         coherent = assumptions is None or rules.init_coherent(op, assumptions)
@@ -80,8 +87,8 @@ class FeatureReduce(Primitive):
 
     sums = Sums.DECLARED
 
-    def position_map(self, op):
-        return POSITION_WISE  # sums feature entries of one position
+    def index_map(self, op):
+        return position_wise(op)  # sums feature entries of one position
 
     def local_along(self, op, dim, index):
         return dim not in op.attrs["over"]

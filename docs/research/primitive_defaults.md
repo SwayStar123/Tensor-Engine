@@ -5,7 +5,7 @@ it as unknown. Stage 1 of todo P0.14; the `soundness` oracle probes every row ma
 
 | hook | default | consumers that may read absence | consumers that must carry unknown | status |
 |---|---|---|---|---|
-| position_map | top (nothing kept) | `input_set`, `provenance`, `solve.mean_shares` (claim only on keeps / rows) | `counts.on_sequence`, `validate._lead_entries`, `layout_map` | top; probed |
+| index_map | top | `input_set`, `provenance`, `mean_shares` (via `position_map`) | `extents`, `reads`, `unproven_edges` | every primitive declares; probed |
 | eps_dominated | an eps-adding op with a zero input | `onset` invariances (True drops them) | — | derived from `eps_moment`; norm, residual own |
 | gradient_positions | `effective_positions`, else the graph's P_eff | — | `solve._use_counts`, `weight_gradient`, `bounds._lift` | `USE_EFFECTIVE_POSITIONS` stated where not derived |
 | limit_fluctuation | None | — | `tp.program._carry_fluctuation` | refused on the tensor and its readers |
@@ -26,3 +26,10 @@ it as unknown. Stage 1 of todo P0.14; the `soundness` oracle probes every row ma
 | capture_stated | () | — | `capture` premises (attend, mix, depth_read state none) | open: needs a gate-or-premise decision |
 | unit_l2_over | None | — | `delta_rule` self-read issue | default probed (an undeclared unit norm) |
 | numeric_scales | {} | every op reading only fixed attributes | — | keep: cross-size, not probeable |
+| eps_moment | None | — | `solve` eps crossovers and uncertified lists | probed (output moves with the op's `eps` attribute): sinkhorn refuted, open |
+| added_table | None | — | `frontend.added_table` (keeps-entries walk) | default probed (zero inputs give unequal entries) |
+| keeps_writes | declared (no default) | — | `solve._history_reads`, `solve._block_reads` (stream starts) | required on every stream start |
+| floored | None | `roles` (not a normaliser: refused) | `roles.map_refusal` | open: false for normalised residual, depth_read |
+| divisor_nonzero | False (not proven) | every zero, constant and change rule | — | top; dividing ops own or are listed `NONVANISHING` |
+| keeps_entries | None (unknown) | `entry_tail`, `parts` (derive none) | `frontend.added_table` (refuses) | every primitive declares |
+| gradient_order (per input) | None (undetermined) | — | `step_damping` (exact only where declared) | 41 bind `first_order`; pool's one-slot logits and bias None; zero, sinkhorn None |

@@ -10,7 +10,7 @@ from __future__ import annotations
 import torch
 
 from . import BASE_EPS
-from ..torch_model import AxisRatios, GraphModel, Shape, param_groups
+from ..torch_model import AxisRatios, GraphModel, Shape, _measuring_param_groups
 from ..validate import mean_loss
 from ..torch_optim import DEFAULT_EPS, EngineOptimizer
 
@@ -27,7 +27,7 @@ def finite_trace(graph, derivation, rules, optimizer, base: dict, ratios: dict, 
     torch.manual_seed(seed)
     model = GraphModel(graph, derivation, rules, Shape(base, AxisRatios(ratios), base_depth or {}))
     base_eps = DEFAULT_EPS if base_eps is None else base_eps
-    groups = param_groups(model, base_lr, base_eps, optimizer=optimizer, base_betas=betas)
+    groups = _measuring_param_groups(model, base_lr, base_eps, optimizer=optimizer, base_betas=betas)
     opt = EngineOptimizer(groups, momentum=momentum)
     values, grads, params = [], [], []
     for t in range(steps + 1):

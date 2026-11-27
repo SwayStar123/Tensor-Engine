@@ -44,8 +44,9 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
                         Item, Let, Need, Or, Ref, Regime, Require, Str, Sub, Sum, Term, Under,
                         activation_gain, aligned_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
-from .base import (Accumulation, Dependence, PositionMap, Primitive, Sums, backward_coherence, backward_cuts,
-                   backward_sum, gradient_formed, rescaled)
+from ..index_maps import IndexMap, Map
+from .base import (first_order, Accumulation, Dependence, Primitive, Sums, backward_coherence, backward_cuts, backward_sum,
+                   gradient_formed, rescaled)
 from ..errors import DerivationError, FirstStepRefused
 
 UNCORRELATED_SCORES = Stated(
@@ -433,14 +434,23 @@ def _state(op, step):
 
 class DeltaRule(Primitive):
     kind = "delta_rule"
+    sums_operands = False
+    unit_constant = False
+    gradient_order = first_order
     first_step_excluded = (
         "a causal matrix-state recurrence: its read is a contraction through products of data-dependent "
         "transition matrices (claims.DELTA_RULE_UNROLL), for which the engine has exponents but no Gaussian "
         "second moments of the gradient")
     assumes = (UNCORRELATED_SCORES, EFFECTIVE_MEMORY, FIRST_ORDER_CHANGE, INTEGRABLE_READ)
 
-    def position_map(self, op):
-        return PositionMap(keeps=True)        # a causal scan, one output per position
+    def keeps_entries(self, op):
+        return False
+
+    def index_map(self, op):
+        # o_t reads q_t, and k, v, beta up to t through the state; a decay scales the state, zero before the first
+        # position, so its first is never read
+        return IndexMap(tuple(Map() if slot == "q" else Map("prefix", lag=int(slot == "decay"))
+                              for slot in op.attrs["slots"]), None)
 
     def vanishing_order(self, op, orders, n):
         return 1    # o_0 = beta_0 (q_0 . k_0) v_0 from the zero state: zero on the hyperplane q_0 . k_0 = 0
@@ -595,13 +605,15 @@ class DeltaRule(Primitive):
                 and q_held[0] is k_held[0] and q_held[1] == k_held[1] and q_held[2] and k_held[2]):
             return ()
         root, held, _ = k_held
-        unit = None if root.producer is None else of(root.producer).unit_l2_over(root.producer)
-        axes = range(len(root.dims) - len(unit or ()), len(root.dims))
+        unit, stated = (None if root.producer is None else of(root.producer).unit_l2_over(root.producer)) or ((), ())
+        axes = range(len(root.dims) - len(unit), len(root.dims))
         if not unit or not coordinates.covers(held[-1], tuple(coordinates.Root(root.name, a) for a in axes)):
             return ()
+        rests = "".join(f" under `{s.name}`" for s in stated)
         return (f"{op.output.name}: delta_rule reads its unit key {k.name} as its query with no write strength: "
-                "theta = ||k||^2 = 1 (up to the norm's eps), so o_t = v_t and the read does not depend on the keys "
-                "(claims.DELTA_RULE_SELF_READ): their gradient is zero, and what only they read is degenerate",)
+                f"theta = ||k||^2 = 1{rests}, so o_t = v_t and the read does not depend on the keys "
+                f"(claims.DELTA_RULE_SELF_READ): their gradient is {'negligible' if stated else 'zero'}, and what only "
+                "they read is degenerate",)
 
     def _decay_issues(self, op):
         memory = op.attrs["memory"]

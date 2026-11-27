@@ -17,16 +17,24 @@ from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
-from .base import (ANY, FEATURES, KEPT, MOVES_COORDINATES, POSITION_WISE, Accumulation, Dependence, Primitive, Sums,
-                   UnsupportedFirstStepError, backward_coherence, own_first, passes, rescaled)
+from ..index_maps import position_wise
+from .base import (first_order, ANY, FEATURES, KEPT, MOVES_COORDINATES, Accumulation, BaseValue, Dependence, Primitive,
+                   Sums, UnsupportedFirstStepError, backward_coherence, own_first, passes, rescaled)
 from .dependence import Gather
 
 
-class Expand(Gather, Primitive):
+class Expand(BaseValue, Gather, Primitive):
     kind = "expand"
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
+    gradient_order = first_order
     sums = Sums.DECLARED
     equivariant = True
     affine = True
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         x, out = op.inputs[0].dims, op.output.dims      # an axis copying its input's own dim (a repeat is not)
@@ -35,8 +43,12 @@ class Expand(Gather, Primitive):
 
     builders = ("expand",)
 
-    def position_map(self, op):
-        return POSITION_WISE  # copies features within a position
+    def base_value(self, op, bases, graph):
+        """Its input's: every entry is copied equally often (the copies correlated)."""
+        return None if bases[0] is None else bases[0]._replace(centred=frozenset())
+
+    def index_map(self, op):
+        return position_wise(op)  # copies features within a position
 
     def sum_rule(self, op, d):
         """The gradient's sum over the copies, as the backward rule reads it."""
