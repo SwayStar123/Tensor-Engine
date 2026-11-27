@@ -18,6 +18,8 @@ from tensor_engine.frontend import trace
 from tensor_engine.graph import Dim
 from tensor_engine.index_maps import POSITION_WISE, position_map
 from tensor_engine.torch_model import Shape
+from tensor_engine.tp.kappa import _sizes
+from tensor_engine.tp.reference import limit_data
 from tensor_engine.validate import _inputs
 
 TOKENS = lambda m: (torch.randint(0, 11, (2, 5)),)  # noqa: E731
@@ -383,8 +385,9 @@ def test_reached_rows_are_the_executed_map_on_the_token_range(build, ids, tokens
     executed = tuple(torch.unique(ids(torch.arange(tokens).reshape(-1, 1).expand(-1, 5))).tolist())
     assert {rows for _, rows in computed.rows.builds} == {executed}
     shape = Shape(traced.base_sizes, traced.ratios({"width": 8}), {})
-    drawn = _inputs(traced.graph, shape, 64, 5)[computed.name].argmax(-1).unique().tolist()
-    assert set(drawn) <= set(executed)
+    assert _inputs(traced.graph, shape, 64, 5)[computed.name].argmax(-1).unique().tolist() == list(executed)
+    base = {d.name: d.base_size for d in traced.graph.dims.values()}
+    assert int(limit_data(traced.graph, base)[0].max()) < len(executed) == _sizes(traced.graph, base)[0]
 
 
 @pytest.mark.parametrize(("ids", "match"), [

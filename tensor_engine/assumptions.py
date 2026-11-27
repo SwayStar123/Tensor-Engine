@@ -2100,7 +2100,9 @@ WINDOW_IDS = Stated(
     "over shifted ids) reads them as `UNIFORM_IDS` over the rows they reach, independent of the other lookups' ids. "
     "A map of one position's id is executed in each build on every token id (below the tables reading the tokens "
     "directly, else its own), so its rows are exact (`graph.ReachedRows`); uniformity over them is assumed (a clamp "
-    "gives its end rows more ids). Ids of several positions (a hash) are read as reaching every row, an upper bound. "
+    "gives its end rows more ids; a declared token law is not carried through the map). Ids of several positions (a "
+    "hash), or a map reading values other than the id and fixed scalars, are read as reaching every row, an upper "
+    "bound. "
     "A shifted id adds terms to its row's gradient as an independent use would; the pad id is one row read B times "
     "per step")
 

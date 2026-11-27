@@ -208,6 +208,7 @@ class Keymask(Primitive):
             raise ValueError(f"keymask {name}: a selector is given exactly for mode 'topk'")
         if selector is not None and selector.dims != scores.dims[:len(selector.dims)]:
             raise ValueError(f"keymask {name}: selector dims {selector.dims} must prefix the scores' {scores.dims}")
+        among = None if selector is None else visible_counts(selector, MASKED) or contracted_pairs(selector)
         if mode == "blocks":
             if not isinstance(block, Dim):
                 raise ValueError(f"keymask {name}: mode 'blocks' needs the block dim (its size r)")
@@ -218,7 +219,6 @@ class Keymask(Primitive):
             if block is not None and mode != "topk":
                 raise ValueError(f"keymask {name}: a block dim groups the keys of modes 'blocks' and 'topk' only")
             default = count.size if isinstance(count, Dim) else ONE
-            among = None if selector is None else visible_counts(selector, MASKED) or contracted_pairs(selector)
             if among is not None:
                 default = _within(default, among.keys, name)    # no more than the selector's visible entries
             if block is not None:

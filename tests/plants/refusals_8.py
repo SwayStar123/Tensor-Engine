@@ -49,7 +49,7 @@ from tensor_engine.sde import Undetermined
 from tensor_engine.step_constants import Stat, StepContext
 from tensor_engine.torch_bridge import _stored_update_config
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.torch_ops import delta_rule
+from tensor_engine.torch_ops import delta_rule, input_ids
 from tensor_engine.torch_routing import AuxFreeBias
 from tensor_engine.tp.program import LimitModel, LogitsGrow, Trace, to_scalar, transform_of
 from tensor_engine.tp.series import Saturated, Series
@@ -139,7 +139,11 @@ GRAPH = {
         _reduced, ((Count(Mono()),), ((1,), 3)), [((Count(Mono(), ("input", "y", 1)),), ((1,), 3))]),
     "tensor_engine.graph:_unreserved": guards(_unreserved, ("dim", ("width",)), [("dim", (":width",))]),
     "tensor_engine.graph:count_value": guards(count_value, (("add", 1, 2), None), [(("bogus", 1), None)]),
-    "tensor_engine.graph:ReachedRows.at": guards(ReachedRows(Mono(), ((8, (0, 1)), (16, (0, 2)))).at, (16,), [(32,)]),
+    "tensor_engine.graph:ReachedRows.at": guards(ReachedRows(Mono(), ((8, (0, 1)), (16, (0, 2)))).at, (16,),
+                                                 [(32,)]),
+    "tensor_engine.torch_ops:input_ids": guards(
+        input_ids, (SimpleNamespace(name="ids", rows=ReachedRows(Mono(), ((8, (0, 2)),))), torch.tensor([1]), 8),
+        [(SimpleNamespace(name="ids", rows=ReachedRows(Mono(), ((8, (0, 2)),))), torch.tensor([2]), 8)]),
     "tensor_engine.graph:parameter_axes": guards(
         parameter_axes, (((d := Dim("d", Mono(), 4)),), (d,), "W"), [((d,), (Dim("e", Mono(), 4),), "W")]),
 }

@@ -502,7 +502,13 @@ def drawn_ids(t, size: int) -> int:
 def input_ids(t, tokens: torch.Tensor, size: int) -> torch.Tensor:
     """The ids lookup input ``t`` (a table of ``size`` rows) reads from a draw ``tokens`` below `drawn_ids`: the
     tokens, or the ``tokens``-th of its reached rows (`graph.ReachedRows`)."""
-    return tokens if t.rows is None else torch.tensor(t.rows.at(size), device=tokens.device)[tokens]
+    if t.rows is None:
+        return tokens
+    rows = torch.tensor(t.rows.at(size), device=tokens.device)
+    if tokens.numel() and int(tokens.max()) >= len(rows):
+        raise ValueError(f"input {t.name!r} reaches {len(rows)} rows: a draw for it holds ids below that, not "
+                         f"{int(tokens.max())}")
+    return rows[tokens]
 
 
 def _one_hot_ids(x: torch.Tensor) -> torch.Tensor:

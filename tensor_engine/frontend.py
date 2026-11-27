@@ -7297,8 +7297,9 @@ class _Builder:
         """The rows each lookup of computed ids reaches (`graph.ReachedRows`). A map of one position's id with fixed
         scalars is executed in each build on every token id (`enumerated`): its distinct values are the rows, their
         count's law read across the builds as a size's. One row at every build is a fixed index, refused; rows outside
-        the table are refused. Ids of several positions (an n-gram hash) are read as reaching every row. `WINDOW_IDS`
-        is stated for all but a bijection of each position's own id onto the table."""
+        the table are refused. Ids of several positions (an n-gram hash), or a map reading other values than the id and
+        fixed scalars, are read as reaching every row. `WINDOW_IDS` is stated for all but a bijection of each
+        position's own id onto the table."""
         for name, node, window, encoded, rows in self.computed_lookups:
             self.current_node = name
             (source, offset), *rest = sorted(window)
@@ -7335,7 +7336,7 @@ class _Builder:
             per_chunk = max(1, 2 ** 22 // max(1, math.prod(shape[1:])))
             values = set()
             for start in range(0, size, per_chunk):
-                ids = torch.arange(start, min(size, start + per_chunk))
+                ids = torch.arange(start, min(size, start + per_chunk), dtype=record[source].dtype)
                 replayed = {source: ids.reshape(-1, *[1] * (len(shape) - 1)).expand(len(ids), *shape[1:]).clone()}
 
                 def run(m):

@@ -4556,10 +4556,10 @@ def uniform_ids(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed:
     """`assumptions.UNIFORM_IDS` checked at init: per op stating it, per id input it reads, the distinct batches
     executed over the seeds (once per forward: a graph input; a batch repeated at another seed is one draw, not two),
     pooled over batches and positions, against as many ids uniform over its rows reached (`collision_p_value`); margin
-    p / level, `ERROR_RATE` split over the inputs tested. Where even one id throughout would not reach p below the level, the
-    sample cannot reject: unmeasured. The ids are the law itself: read only where they are declared data. Power grows
-    with the ids pooled: ids uniform over 64 of 4096 (a 64x skew) confirmed 3 of 20 times on 12 ids (batch 1, 4
-    positions, 3 seeds)."""
+    p / level, `ERROR_RATE` split over the inputs tested. Where even one id throughout would not reach p below the
+    level, the sample cannot reject: unmeasured. The ids are the law itself: read only where they are declared data.
+    Power grows with the ids pooled: ids uniform over 64 of 4096 (a 64x skew) confirmed 3 of 20 times on 12 ids
+    (batch 1, 4 positions, 3 seeds)."""
     from .torch_ops import ENCODINGS, drawn_ids
     if seeds < 1:
         raise ValueError(f"uniform_ids reads the ids of at least 1 seed, not {seeds}")

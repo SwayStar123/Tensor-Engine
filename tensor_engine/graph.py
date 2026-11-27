@@ -290,12 +290,14 @@ class ReachedRows:
     builds: tuple[tuple[int, tuple[int, ...]], ...]
 
     def at(self, size: int) -> tuple[int, ...]:
-        """The rows reached in a table of ``size`` rows: a traced build's, or the one set every build reaches."""
+        """The rows reached in a table of ``size`` rows: a traced build's, or the one set every build reaches (the map
+        is not kept, so other sizes are refused)."""
         found = {rows for table, rows in self.builds if table == size} or {rows for _, rows in self.builds}
-        if len(found) != 1:
+        rows = found.pop()
+        if found or rows[-1] >= size:
             raise ValueError(f"the rows computed ids reach in a table of {size} rows: traced at "
                              f"{sorted(table for table, _ in self.builds)} rows only, where they differ")
-        return found.pop()
+        return rows
 
 
 @dataclass(eq=False)
@@ -306,7 +308,7 @@ class Tensor:
     encoding: str | None = None     # a graph input's data encoding (`Graph.input`); None for computed tensors
     layout: tuple | None = None     # verified physical axes; None until established by the producer
     origin: str | None = None       # a graph input's origin (`INPUT_ORIGINS`); None for computed tensors
-    rows: "ReachedRows | None" = None   # a lookup input's reached rows (computed ids); None: every row
+    rows: ReachedRows | None = None     # a lookup input's reached rows (computed ids); None: every row
     source: object = field(default_factory=_TensorSource, init=False, repr=False)
 
     @property
