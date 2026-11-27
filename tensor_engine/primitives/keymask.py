@@ -209,6 +209,7 @@ class Keymask(Primitive):
         if selector is not None and selector.dims != scores.dims[:len(selector.dims)]:
             raise ValueError(f"keymask {name}: selector dims {selector.dims} must prefix the scores' {scores.dims}")
         among = None if selector is None else visible_counts(selector, MASKED) or contracted_pairs(selector)
+        selected = None             # top-k: the selected selector entries per query
         if mode == "blocks":
             if not isinstance(block, Dim):
                 raise ValueError(f"keymask {name}: mode 'blocks' needs the block dim (its size r)")

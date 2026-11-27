@@ -381,8 +381,8 @@ class _Sourced(nn.Module):
     (_Ids, lambda t: t & 6, 11),
     (_Ids, lambda t: F.pad(2 * t + 1, (1, 0))[:, :-1] & 1, 11)], ids=["sourced", "mask", "padded"])
 def test_reached_rows_are_the_executed_map_on_the_token_range(build, ids, tokens):
-    """A lookup of computed ids reads the map executed on every token id: its law (a position past the shifts) is the
-    executed ids' frequencies, the executors draw them (the pad id included), and the shared token draws cover the
+    """A lookup of computed ids reads the map executed on every token id: its law is the executed ids' frequencies
+    over the traced positions (the pad id included), the executors draw them, and the shared token draws cover the
     tokens' own range."""
     traced = trace(lambda width: build(width, ids), lambda m: (torch.randint(0, tokens, (2, 5)),), (8, 16),
                    {"tokens": "BT"})
@@ -390,7 +390,7 @@ def test_reached_rows_are_the_executed_map_on_the_token_range(build, ids, tokens
     shape = Shape(traced.base_sizes, traced.ratios({"width": 8}), {})
     executed = ids(torch.arange(tokens).reshape(-1, 1).expand(-1, 5))
     rows = computed.dims[0].base_size
-    law = torch.bincount(executed[:, -1], minlength=rows).double() / tokens
+    law = torch.bincount(executed.flatten(), minlength=rows).double() / executed.numel()
     assert torch.allclose(id_law(computed, lambda d: shape.size(traced.graph, d.name)), law)
     drawn = _inputs(traced.graph, shape, 256, 5)[computed.name].argmax(-1)
     assert drawn.unique().tolist() == executed.unique().tolist()
@@ -492,6 +492,13 @@ def test_a_hash_capped_below_its_table_is_refused():
         _mapped(lambda self, t: (t + F.pad(t, (1, 0))[:, :-1]) % 2)
 
 
+def test_a_pad_row_is_counted_and_read_at_its_share_of_the_positions():
+    """A pad id 11 past the 11 token rows, at the first of 5 positions: 12 rows reached, row 11 a fifth of the law."""
+    computed = _computed(_mapped(lambda self, t: F.pad(t, (1, 0), value=11)[:, :-1], table=12))
+    assert computed.ids.rows == 12
+    assert float(id_law(computed, lambda d: d.base_size)[11]) == pytest.approx(1 / 5)
+
+
 def test_the_map_keeps_its_buffers_dtype():
     """int32 tokens times an int64 (1, 1) buffer promote to int64: the law is the executed map's."""
     ids = lambda self, t: (t * self.big) % 11  # noqa: E731
@@ -523,8 +530,9 @@ def test_a_count_one_rounding_off_its_power_law_is_refused():
         _growing_rules(lambda self, t: t % (self.rows // 2 + 1), None, ADAM)
 
 
-@pytest.mark.xfail(strict=True, reason="limit: a count read exactly at the traced builds only; 2^floor(log2 N) equals N "
-                                       "at the dyadic probes (`_Builder.exact_count`)")
+@pytest.mark.xfail(strict=True, raises=pytest.fail.Exception,
+                   reason="limit: a count is read exactly at the traced builds only; 2^floor(log2 N) equals N at "
+                          "dyadic probes (`_Builder.exact_count`)")
 def test_a_count_differing_from_its_law_between_the_traced_builds_is_refused():
     with pytest.raises(FrontendError):
         _growing_rules(lambda self, t: t & ((1 << (self.rows.bit_length() - 1)) - 1), None, ADAM)

@@ -7335,7 +7335,8 @@ class _Builder:
         """The token ids ``source`` holds, through id-preserving ops (`_keeps_entries`): below the rows of the least
         table reading them directly in every build (its rows, its dim); None where no table reads them."""
         tables = self.token_tables.get(_token_root(self.by_name[0][source]).name, [])
-        least = [(rows, dim) for rows, dim in tables if all(r <= min(o) for r, *o in zip(rows, *(t for t, _ in tables)))]
+        sizes = [rows for rows, _ in tables]
+        least = [(rows, dim) for rows, dim in tables if all(r <= min(o) for r, *o in zip(rows, *sizes))]
         return least[0] if least else None
 
     def reach_rows(self) -> None:
@@ -7355,7 +7356,7 @@ class _Builder:
                 length, cap = max(d for _, d in window) + 1, None       # a cap: of a map of the tokens alone
                 if maps is not None:
                     cap = ([len(r) for r in self.reached(maps, source, domains[0][0], length)]
-                           if domains[0][0][0] ** length * length <= 2 ** 24 else
+                           if max(domains[0][0]) ** length * length <= 2 ** 24 else
                            [domain ** len(window) for domain in domains[0][0]])
                 if cap is not None and any(c < r for c, r in zip(cap, rows)):
                     raise FrontendError(f"{name}: ids of {len(window)} positions reach at most {cap} rows, below the "
@@ -7370,7 +7371,10 @@ class _Builder:
                 raise FrontendError(f"{name}: ids computed from the token ids below {list(domains[0][0])} reach rows "
                                     f"outside the table's {list(rows)}")
             same = all(m.code == maps[0].code and _same_buffers(m, maps[0]) for m in maps)
-            keyed = ((None, maps[0]),) if same else tuple(((d, r), m) for d, r, m in zip(domains[0][0], rows, maps))
+            keys = list(zip(domains[0][0], rows))            # a key two builds' differing maps share is none's
+            keyed = ((None, maps[0]),) if same else tuple(
+                (key, m) for key, m in zip(keys, maps)
+                if all(m.code == o.code and _same_buffers(m, o) for k, o in zip(keys, maps) if k == key))
             encoded.ids = IdMap(domains[0][1], self.exact_count([len(f) for f in reached]), len(reached[0]),
                                 tuple(self.records[0][source].shape[1:]), keyed)
             bijection = not offset and domains[0][0] == rows and all(len(f) == r for f, r in zip(reached, rows))

@@ -507,13 +507,14 @@ def input_ids(t, tokens: torch.Tensor, size_of: Callable) -> torch.Tensor:
         return tokens
     below = token_range(t, size_of)
     if tokens.numel() and (int(tokens.min()) < 0 or int(tokens.max()) >= below):
-        raise ValueError(f"input {t.name!r} reads token ids below {below}, not {int(tokens.min())}..{int(tokens.max())}")
+        raise ValueError(f"input {t.name!r} reads token ids below {below}, not "
+                         f"{int(tokens.min())}..{int(tokens.max())}")
     return tokens if t.ids is None else t.ids.at(below, size_of(t.dims[0]))(tokens)
 
 
 def id_law(t, size_of: Callable, probs=None) -> torch.Tensor:
-    """The probability of each of lookup input ``t``'s rows: its tokens uniform (or by ``probs``) through its map (a
-    position past the map's shifts)."""
+    """The probability of each of lookup input ``t``'s rows at a position: its tokens uniform (or by ``probs``)
+    through its map, averaged over the positions of its traced shape (a pad id at its share of them)."""
     below, rows = token_range(t, size_of), size_of(t.dims[0])
     weights = torch.full((below,), 1.0 / below, dtype=torch.float64) if probs is None else \
         torch.as_tensor(probs, dtype=torch.float64)
@@ -521,10 +522,13 @@ def id_law(t, size_of: Callable, probs=None) -> torch.Tensor:
         raise ValueError(f"input {t.name!r}: a token law of {len(weights)} entries for {below} token ids")
     if t.ids is None:
         return weights
-    shape = t.ids.shape
-    tokens = torch.arange(below).reshape(-1, *[1] * len(shape)).expand(below, *shape).contiguous()
-    last = input_ids(t, tokens, size_of).reshape(below, -1)[:, -1]
-    return torch.zeros(rows, dtype=torch.float64).index_add_(0, last, weights)
+    shape, law = t.ids.shape, torch.zeros(rows, dtype=torch.float64)
+    chunk = max(1, 2 ** 22 // max(1, math.prod(shape)))
+    for start in range(0, below, chunk):
+        tokens = torch.arange(start, min(below, start + chunk)).reshape(-1, *[1] * len(shape)).expand(-1, *shape)
+        ids = input_ids(t, tokens.contiguous(), size_of).reshape(len(tokens), -1)
+        law.index_add_(0, ids.flatten(), weights[start:start + len(tokens)].repeat_interleave(ids.shape[1]))
+    return law / math.prod(shape)
 
 
 def _one_hot_ids(x: torch.Tensor) -> torch.Tensor:

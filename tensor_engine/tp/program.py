@@ -689,10 +689,10 @@ class LimitModel:
             return (t.name, layer) if block == stream else (t.name, self.blocks_of(stream) - 1)
         return (t.name, 0)
 
-    @_kept
     def _base_size(self, d) -> int:
         return self.layout.base[d.name]
 
+    @_kept
     def forward(self, tokens: torch.Tensor, step: int = 0, inputs: dict | None = None, keep: set | None = None) -> dict:
         """One forward pass on the tape; returns {(tensor, layer): Node}. Graph inputs are built by their
         encoding (`torch_ops.ENCODINGS`) from ``tokens`` (batch, positions), or given in ``inputs`` (name ->
