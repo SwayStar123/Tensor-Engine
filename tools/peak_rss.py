@@ -13,6 +13,9 @@ import threading
 import time
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))  # this checkout, for tests.conftest
+
 
 def _children():
     """pid -> child pids, from /proc."""
@@ -89,11 +92,15 @@ def main():
         args.files = sorted(p.as_posix() for p in Path("tests").glob("test_*.py"))
     if args.shard:
         index, count = map(int, args.shard.split("/"))
+        from tests.conftest import class_seconds
         times = json.loads(Path("tests/file_times.json").read_text())
+
+        def seconds(file):
+            return sum(map(class_seconds, times.get(file, {"": 10.0}).values()))
         load, mine = [0.0] * count, []
-        for file in sorted(args.files, key=lambda f: -sum(times.get(f, {"": 10.0}).values())):
+        for file in sorted(args.files, key=lambda f: -seconds(f)):
             k = load.index(min(load))
-            load[k] += sum(times.get(file, {"": 10.0}).values())
+            load[k] += seconds(file)
             if k == index - 1:
                 mine.append(file)
         args.files = mine
