@@ -7321,7 +7321,7 @@ class _Builder:
     def enumerated(self, node: str, source: str, tables: list | None, rows: tuple[int, ...]):
         """(the token range per build, the sorted distinct values of ``node`` per build) with ``source`` holding each
         token id below the least table looking the tokens up directly (``tables``, else ``rows``); None where
-        ``node`` reads a value other than ``source`` and fixed scalars (all entries equal)."""
+        ``node`` reads a value other than ``source``, its shape and fixed scalars (all entries equal), or a fresh draw."""
         domain = tuple(min(sizes) for sizes in zip(*tables)) if tables else rows
         found = []
         for k, size in enumerate(domain):
@@ -7329,13 +7329,15 @@ class _Builder:
             dependent, pending = {source}, [graph[source]]
             while pending:
                 for user in pending.pop().users:
-                    if user.name not in dependent:
+                    if user.name not in dependent and not size_read(user):      # a shape read: a leaf
                         dependent.add(user.name)
                         pending.append(user)
             leaves, pending = {}, [graph[node]]          # the values the map reads besides the token ids
             while pending:
                 m = pending.pop()
                 if m.name in dependent:
+                    if op_key(m) in RANDOM_DRAWS:
+                        return None                         # a fresh draw: not a map of the id
                     pending.extend(a for a in m.all_input_nodes if a.name != source)
                 elif m.name not in leaves:
                     fixed, value = record[m.name], self.values.get(m.name)
