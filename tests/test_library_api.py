@@ -13,7 +13,7 @@ README = (ROOT / "README.md").read_text(encoding="utf-8")
 def test_public_api_is_deliberate():
     import tensor_engine
 
-    required = {"Rule", "ParamResult", "FrontendError", "EngineOptimizer"}
+    required = {"Rule", "FrontendError", "EngineOptimizer"}
     assert required <= set(tensor_engine.__all__)
     for name in tensor_engine.__all__:
         assert getattr(tensor_engine, name) is not None

@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from tensor_engine import (Assumptions, Beta, BroadcastMean, Coherence, GradientScale, JointLaw, Mono, Propagation,
-                           Structure, TrainingScale)
+from tensor_engine import Assumptions, BroadcastMean, Coherence, GradientScale, Mono, Propagation, Structure, TrainingScale
+from tensor_engine.assumptions import Beta
 from tensor_engine import rules
 from tensor_engine.assumptions import (GAUSSIAN_SCORE_MOMENT_REGIME, HEAD_AVERAGED_SCORES, SPREAD_ATTENTION_BEYOND_SAMPLE,
                                        DataLaw, Rung, Stated)

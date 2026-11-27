@@ -159,7 +159,7 @@ def test_adam_bias_correction_tracks_varying_beta_products():
 
 
 def test_manifold_enums_are_serialized_as_plain_strings_for_weights_only_load():
-    from tensor_engine import ManifoldPer, ManifoldStep
+    from tensor_engine.calculus import ManifoldPer, ManifoldStep
 
     parameter = torch.nn.Parameter(torch.ones(3, 4))
     optimizer = EngineOptimizer([{"optimizer": ADAM, "betas": (0.9, 0.99), "params": [parameter], "lr": 0.1, "direction": "adam", "eps": DEFAULT_EPS,

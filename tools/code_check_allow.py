@@ -729,8 +729,6 @@ DEFECTS: tuple[Site, ...] = (
          UNUSED),
     Site('ruff-F401', 'tensor_engine/tp/series.py', '<module>', '`..provenance.odd_product` imported but unused', 1,
          UNUSED),
-    Site('ruff-F401', 'tests/test_assumptions.py', '<module>', '`tensor_engine.JointLaw` imported but unused', 1,
-         UNUSED_TEST_IMPORT),
     Site('ruff-F401', 'tests/test_behaviour_dump.py', '<module>',
          '`tests.prebuild.default_derivation_case` imported but unused', 1, UNUSED_TEST_IMPORT),
     Site('ruff-F401', 'tests/test_channel_law_breakit.py', '<module>', '`math` imported but unused', 1,
