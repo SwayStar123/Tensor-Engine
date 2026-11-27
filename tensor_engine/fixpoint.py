@@ -41,6 +41,7 @@ from fractions import Fraction
 
 from . import exponents, rule_memo
 from ._parametric_affine import _strict_witness, mutable_lp_state_active
+from .checks import Fired
 from .claims import FIXPOINT_BEKIC, FIXPOINT_LEAST_CANDIDATE
 from .errors import DerivationError, ScaleTooComplex
 from .exponents import ONE, Mono, NotUniform, Scale, _groups, exact_key, message, mono_max, mono_min, ray_label
@@ -528,7 +529,7 @@ class _Cells:
         """Whether a cell's ``value`` differs from its face ``face``'s value ``at_face`` on that face."""
         return value != at_face and bool(self.sign(face, value - at_face))
 
-    def jumps_on_edges(self, value) -> bool:
+    def jumps_on_edges(self, value) -> Fired:
         """Whether ``value`` (a sign -> its value, never None there) jumps between a cell and a face of it on an edge
         of the simplex: the edge's points and the open pieces between them are cells, each piece holding its ends."""
         n = len(self.axes)

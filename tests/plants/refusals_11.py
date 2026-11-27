@@ -168,12 +168,34 @@ HELPERS = {
 
 
 # ---- the stream and cell solves, the Lipschitz recurrence ------------------------------------------------------------
-def _cell_ray(*extra):
-    """The first cell's ray of the arrangement of a - b, ``extra`` rows added to the cell (a corrupted cell)."""
-    cells = fixpoint._Cells(["a", "b"], [Mono.of(a=1, b=-1)])
-    cells.more()
-    cells._rows_of[cells.signs[0]] = [*cells._rows_of[cells.signs[0]], *extra]
-    return cells.ray(0)
+def _arrangement() -> fixpoint._Cells:
+    """The cells of the arrangement of a - b and a - 2b."""
+    cells = fixpoint._Cells(["a", "b"], [Mono.of(a=1, b=-1), Mono.of(a=1, b=-2)])
+    while cells.more():
+        pass
+    return cells
+
+
+def _cell_ray(empty: bool, outside: bool):
+    """The first cell's ray; ``empty``: of signs no point has (a < b and a > 2b), ``outside``: the exact points
+    both roundings return lie off the cell."""
+    cells = _arrangement()
+    if empty:
+        cells.signs[0] = (-1, 1)
+    with contextlib.ExitStack() as stack:
+        for name in ("rational_point", "vertex"):
+            if outside:
+                stack.enter_context(mock.patch.object(fixpoint, name, lambda *_: [Fraction(2)] * 3))
+        return cells.ray(0)
+
+
+def _edge_jump(jump: bool, infinite: bool = False):
+    """`jumps_on_edges` of a value constant off a = b (the first key zero); ``jump``: it differs there, ``infinite``: it is +oo off it."""
+    def value(sign):
+        if sign[0] == 0:
+            return Mono.of(a=1, b=-2) if jump else Mono()
+        return None if infinite else Mono()
+    return _arrangement().jumps_on_edges(value)
 
 
 def _stream_solve(term):
@@ -191,9 +213,11 @@ def _stack(exit: L.Measured):
 
 
 SOLVES = {
-    "tensor_engine.fixpoint:_Cells.ray": guards(_cell_ray, (), [
-        (((Fraction(1), Fraction(1)), Fraction(-1), False),), (((Fraction(-1), Fraction(1)), Fraction(0), True),)],
-        RuntimeError),
+    "tensor_engine.fixpoint:_Cells.ray": guards(_cell_ray, (False, False), [(True, False), (False, True)],
+                                                RuntimeError),
+    "tensor_engine.fixpoint:_Cells.jumps_on_edges": (
+        Plant(lambda: _edge_jump(True), lambda: _edge_jump(False)),
+        Plant(lambda: _edge_jump(False, True), lambda: _edge_jump(False), raises=RuntimeError)),
     "tensor_engine.fixpoint:_stream_solve": guards(_stream_solve, (Mono.of(width=1),),
                                                    [(Mono.of(x=1, width=1),)], fixpoint.Diverges),
     "tensor_engine.lipschitz_growth:_affine": guards(_affine, (STREAM * L.const(2.0) + L.const(1.0),),
