@@ -2040,11 +2040,15 @@ def _is_readout(graph: Graph, param: str, rows) -> bool:
 
 def targets(derivation, rules, optimizer, reports, onset) -> list[Target]:
     """One `Target` per maximised parameter variable (sigma, mu) and derived multiplier (alpha) of the
-    nondegeneracy report, with its coefficient entries or the reason it is not certified."""
+    nondegeneracy report, with its coefficient entries or the reason it is not certified. A rule the derivation
+    refuses (`Rule.refused`) certifies nothing: the readings every coefficient reads read each rule."""
     graph = derivation.graph
+    refused = [f"{name}: {r.refused[0]}" for name, r in rules.items() if r.refused]
     cfg = Config(graph, derivation, rules)
-    fwd = forward_readings(cfg)
-    bwd = backward_readings(cfg, fwd)
+    fwd = bwd = None
+    if not refused:
+        fwd = forward_readings(cfg)
+        bwd = backward_readings(cfg, fwd)
     out = []
     for rep in reports:
         by_target: dict[str, list] = {}
@@ -2058,6 +2062,10 @@ def targets(derivation, rules, optimizer, reports, onset) -> list[Target]:
                 if label not in seen:
                     seen.append(label)
             t = Target(name, None, seen)
+            if refused:
+                t.reason = f"not derived: {refused[0]}"
+                out.append(t)
+                continue
             bad = [w for w in rows if w.row.cls not in ALLOWED.get(kind, set())]
             readout = kind == "sigma" and _is_readout(graph, rep.name, rows)
             if readout:

@@ -111,20 +111,40 @@ def entry(name: str, builder: str, parse=lambda body: body):
     return read
 
 
-def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryview | bytes:
-    """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
-    ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
-    in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
+def payload(name: str, builder: str, args: tuple = (), sources=None, env=None) -> memoryview | bytes:
+    """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args``, ``env``
+    and the ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It
+    runs in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory.
+    ``env``: variables set in that interpreter over the caller's, None unsetting one (a numerical configuration),
+    which then builds even
+    without a root (every call rebuilds without one). In a
     test run, only a test that requests the build declaring ``name`` reads it."""
     check_declared(name)
     module, function = builder.split(":")
-    if ROOT is None:
+    if ROOT is None and env is None:
         return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
     sources = None if sources is None else list(sources)
     keyed = source_key() if sources is None else build_key(sources, None)
     sources = default_sources() if sources is None else sources
-    key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
-    folder = ROOT / "disk_cache"
+    env = dict(sorted((env or {}).items()))
+    if owned := {"DISK_CACHE_ROOT", "DISK_CACHE_SOURCES"} & env.keys():
+        raise ValueError(f"env sets the cache's own variables {sorted(owned)}")
+    key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args), json.dumps(env)]).encode()).hexdigest()
+    if ROOT is None:
+        with tempfile.TemporaryDirectory() as root:
+            return bytes(_entry(Path(root), name, key, builder, args, sources, env))
+    return _entry(ROOT, name, key, builder, args, sources, env)
+
+
+def _with(base: dict, env: dict) -> dict:
+    """``base`` with ``env``'s variables set, and those it maps to None unset."""
+    return {**{name: value for name, value in base.items() if name not in env},
+            **{name: value for name, value in env.items() if value is not None}}
+
+
+def _entry(root: Path, name: str, key: str, builder: str, args: tuple, sources: list, env: dict) -> memoryview | bytes:
+    """The entry of ``name`` and ``key`` under ``root``, built by the one caller holding its lock."""
+    folder = root / "disk_cache"
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = folder / f"{name}-{key}.bin"
     body = _read(path)
@@ -141,7 +161,8 @@ def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryvi
                 done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
                                        builder, json.dumps(args), temp], cwd=REPO,
                                       stderr=subprocess.PIPE, text=True,
-                                      env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
+                                      env=_with(child_env(DISK_CACHE_ROOT=str(root), DISK_CACHE_SOURCES=str(listing)),
+                                                env))
                 if done.returncode:
                     raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
                 # on Windows this fails while another process maps a damaged entry being rebuilt (a rare, loud failure)

@@ -314,7 +314,8 @@ def exponents(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree
     """Per trainable parameter, from `parameterize`. One step's stored gradient is the effective gradient times the
     gauge's multiplier, times the minibatch mean's root second moment when ``training`` is given (without it no
     exponent carries batch or tokens but ``accumulate``). Each rests on its rule's premises and, where the gradient
-    order it reads rests on the training-built alignment, on that too (`onset.gradient_rests`)."""
+    order it reads rests on the training-built alignment, on that too (`onset.gradient_rests`). A refused rule's
+    (`Rule.refused`) exponents are undetermined, naming the refusal."""
     rules = parameterize(d, optimizer, gauge, training)
     schedules = {} if training is None else parameter_schedules(d, optimizer, training)
     rests = gradient_rests(d, optimizer)
@@ -323,6 +324,10 @@ def exponents(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree
         if rule.lr is None:
             continue
         r = d.params[name]
+        if rule.refused:            # no exponent read off a refused rule's coefficients
+            refused = Undetermined(f"{name}: its coefficients are not derived: {rule.refused[0]}")
+            out[name] = GroupExponents(refused, -B, refused, refused, refused, None, tuple(rule.assumes))
+            continue
         gradient = _sum(r.grad, _exponent(rule.multiplier, f"{name}: multiplier"))
         aligned = (rests.stated,) if name in rests.params else ()
         assumes = [GAUSSIAN_WEIGHTS, STRUCTURED_STEP, *rule.assumes, *aligned]
