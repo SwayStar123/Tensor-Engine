@@ -17,7 +17,7 @@ places, and a first step's unbuilt alignment, all read from the derivation's str
   * an early read: along an axis a depth stack grows on, a read of it at block l is its state over l, so the forward of
     a read in the stack's repeated block and of what carries its scale there (up to a normaliser) is the
     representative block's (l = L) and the copies pooled over the blocks are at least it: a lower bound
-    (`depth_stack.EARLY_READS`). A read run once after the stack is two-sided;
+    (`solve.EARLIEST_LAYER`). A read run once after the stack is two-sided;
   * a first step's unbuilt activation alignment: a contraction reads its change aligned through its own output's
     gradient (dq ~ sum_k dS k); where that gradient is below its steady order at step 1, the first step has not built
     the alignment, so a change that re-reading only those contractions independently puts lower (their term leads it)
@@ -240,7 +240,7 @@ def _early_reads(graph, axis: str) -> dict[tuple[str, str], Bound]:
         rule = primitives.of(op).rescaling(op)
         if id(op) in pooled and any(t.name in carried and _joint_degree(rule, i) > 0 for i, t in enumerate(op.inputs)):
             carried.add(op.output.name)
-    why = ("a read of a depth stack at block l is its state over l (`depth_stack.EARLY_READS`): the row is the "
+    why = ("a read of a depth stack at block l is its state over l (`solve.EARLIEST_LAYER`): the row is the "
            "representative block's, the copies pooled over the blocks at least it")
     return {("forward", name): Bound(LOWER, why) for name in carried}
 

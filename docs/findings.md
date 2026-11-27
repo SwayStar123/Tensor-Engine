@@ -438,8 +438,10 @@ before they are relied on.
     stream with factor 1; a zero-query read is that over n): Block AttnRes takes its pre-norm twin's coefficients, and
     its depth case passes with only the executor's entries-for-state deviation; its push's summed change is unseen
     there (the embedding's change hides it). A norm after each read cancels the read's 1/l, so every entry, the earliest
-    included, gets the representative's gradient (L^0 at init, measured flat); #287's earliest-entry reading applies
-    only to reads whose scale the loss sees (stated, `EARLY_READS`). Random queries are stated (`RANDOM_QUERY`).
+    included, gets the representative's gradient (L^0 at init, measured flat). Each block is also evaluated at its
+    earliest layer (`solve.earliest_layer`): there only the queries read differently (one block's writes over O(1)
+    sources), and their eps is sized there; without a norm block 1's maps leave O(1) (reported). Random queries are
+    stated (`RANDOM_QUERY`).
     A query's gradient is its read's adjoint (weight × g × the sources' sum, no count over the sources): the state
     where the loss sees the read's scale, the writes' depth sum behind a norm, which projects out the start
     (`STATE_DIRECTION`); at init the keys act on their own transpose's product, CLT below a width's worth of
@@ -699,6 +701,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The earliest layer is evaluated, not shifted: the queries' eps on joint rays and under partial depth coherence](findings_log.md#2026-11-26--the-earliest-layer-is-evaluated-not-shifted-the-queries-eps-on-joint-rays-and-under-partial-depth-coherence)
 - [Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses](findings_log.md#2026-11-25--archfuzzs-depth-and-stream-buckets-post-norm-gains-and-a-gainless-pre-norms-embedding-init-were-engine-misses)
 - [Conformance sees a planted ±½ lr on every optimizer family; the release Llama proxy's own rows miss at step 1](findings_log.md#2026-11-25--conformance-sees-a-planted--lr-on-every-optimizer-family-the-release-llama-proxys-own-rows-miss-at-step-1)
 - [Fuzzer buckets: two coefficient bugs from one stale non-lazy row; the forward misses were the grown reading](findings_log.md#2026-11-25--fuzzer-buckets-two-coefficient-bugs-from-one-stale-non-lazy-row-the-forward-misses-were-the-grown-reading)

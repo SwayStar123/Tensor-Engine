@@ -40,7 +40,6 @@ GRID_TOL = 'todo: calibrated tolerance bands; a band set by a scan grid spacing,
 GUARD462 = ('#462: a divisor guard written before the checker landed (an attrs default, a dtype probe in a rule, a '
             'constant default): classify')
 HOOK = '#455: a constant-default hook predating the rule'
-LAYER_SPREAD = 'todo: O24 (earliest-layer stream evaluation in the solver) replaces this per-family hook'
 INF = 'an infinity sentinel: compared exactly'
 ITER_TOL = 'todo: calibrated tolerance bands; an iteration convergence band, not a statistic'
 KNOWN_MISS = 'a listed known miss (tests/known_misses.py) xfailed by hand; XPASS fails'
@@ -470,7 +469,6 @@ DEFECTS: tuple[Site, ...] = (
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.declared_regime_reads', 'return ()', 1, HOOK),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.deferred_inputs', 'return ()', 1, HOOK),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.derived_extents', 'return {}', 1, HOOK),
-    Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.earliest_gradient', 'return None', 1, HOOK),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.entry_floor', 'return None', 1, HOOK),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.eps_moment', 'return None', 1, HOOK),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.eps_statistic', 'return None', 1, HOOK),
@@ -1037,5 +1035,4 @@ DEFECTS: tuple[Site, ...] = (
          GUARD462),
     Site('numeric-in-derivation', 'tensor_engine/primitives/route.py', 'Route.divisor_nonzero', 'import torch', 1,
          GUARD462),
-    Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.layer_spread', 'return None', 1, LAYER_SPREAD),
 )

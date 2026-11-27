@@ -3,6 +3,27 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-26 — The earliest layer is evaluated, not shifted: the queries' eps on joint rays and under partial depth coherence
+
+The solver now reads each stream block at its earliest layer too (`solve.earliest_layer`: O(1) blocks so far, the
+later blocks' sums unchanged) with the same rules, replacing `layer_spread`'s uniform L^-1 shift of the AttnRes
+queries. On each axis alone the queries' eps is unchanged (Adam, aligned: L^-2, n^-1/2). It moves:
+- On joint rays, max(L^-5/2 n^-1/2, L^-2 n^-1) → L^-2 n^-1/2. The shift kept the representative's keys' mean term
+  (n sources against the width), which O(1) sources lack. Measured at init along L = n (4 .. 32 blocks, 16 sets),
+  block 1's queries slope −2.42, −2.35, −2.40 against the earliest reading's −2.5. The shift's −3 is rejected
+  (`test_block_one_queries_follow_their_earliest_layer_on_the_joint_ray`).
+- Under depth coherence 1/2, along depth L^-7/4 → L^-3/2. One block's write changes L^-3/4 against the L writes' 1, so
+  the earliest query is L^-3/4 below the representative, not L^-1, the sources' count. The training reading rests on
+  that asserted coherence and has no executed check; the init reading's joint ray passes the same test.
+An un-normed read (`_plain_stack`) drives block 1's maps to Θ(L): the derived parameterization undoes the
+representative read's 1/L. This was formerly stated as `EARLY_READS`; it is now reported as an issue.
+The step-1 earliest reading now sizes the AttnRes case's query eps, so the damped rows are two-sided. Their limiting
+unit is block 2's copy. At the case's 2 .. 8 blocks it slopes −0.73, −1.39, −1.53, −0.96 against −2. At 8 .. 32 blocks
+it slopes −2.15, −2.12, −1.88, −1.83. The engine's claim is the asymptotic exponent, so those rows are checked at 8 .. 32
+blocks of the case's models (`test_attnres_query_eps_holds_from_eight_blocks`). At the case's 2 .. 8 they are outside the
+claim's stated depth range (`solve.EARLIEST_DEPTH`, 8 blocks): undetermined there, so the bend is not gated. `query_moments` models it (+0.82, +0.36,
++0.53, +0.78; +0.03 .. +0.07 at 8 .. 32), but for its first nonzero copy's RMS, not the gate's limiting unit.
+
 ## 2026-11-25 — Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses
 
 The random-architecture fuzzer's (#464, master 36fae2e) buckets with residual streams, post-norm or stacks, adjudicated

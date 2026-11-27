@@ -162,18 +162,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     the finite-depth law'): the loss-scan width contrast; the gate channel's incoherence and a coherence-aware grown
     check in `residual` / `hyper_residual` (mHC-gated lead); an executed check isolating the push's summed per-step
     change; AbsInt `depth_read_state`; why the derived gauge degenerates the
-    AttnRes norms after the reads (the stream gauge could move the branch's L^-1 onto the start); the early blocks'
-    forward under a read whose scale the loss sees (`EARLY_READS`); behind a norm `logit_read` (the forward dual of
+    AttnRes norms after the reads (the stream gauge could move the branch's L^-1 onto the start); a read whose scale
+    the loss sees drives block 1 past O(1) (`solve.earliest_layer` reports it as an issue: the earliest layer's
+    requirements are no constraints of the solve); behind a norm `logit_read` (the forward dual of
     the query's gradient) still reads the state, a bound where the gradient reads the writes' sum; a query's exactly
-    zero first-step gradient under zero-initialised last maps is not in `DepthRead.backward_zero`; the early blocks'
-    queries are read at the representative's writes, up to (L / l)^1/2 over (findings 2026-11-23); the keys' mean
-    term of a read at the state is a bound (state × n^1/2, over where the start dominates: exact needs the writes'
+    zero first-step gradient under zero-initialised last maps is not in `DepthRead.backward_zero`; the earliest-layer
+    query reading under depth coherence 1/2 (L^-3/4 below the representative, trained) has no executed check; the
+    keys' mean term of a read at the state is a bound (state × n^1/2, over where the start dominates: exact needs the writes'
     sum as the rule's own variable) and its crossover's constant behind a norm (2) is read at 1; the fuzz gate
     leaves every documented deviation out whole: judge one with a derived offset around engine + offset at the run's
     ratios (the cases' deviations built for given ratios), which needs the AttnRes attention reads' consumer gradients
     derived first (an attention branch's backward gain and its positions' dependent gradients: `query_moments` reads
     the forward gain, up to 3x low at block 0; `read_out` at width 32, 64 -> 128 blocks, sits 0.14 above, the keys'
-    moment exact there); executed and open (findings 2026-11-23): a query of a read the loss sees is measured at the earliest block (flat) but derived at the representative's n; under Muon
+    moment exact there); executed and open (findings 2026-11-23): under Muon
     block 0's read changes drift above L^-1 with depth (-0.55 by 64 blocks); random queries' forward reads
     measure L^-1/2 for L^-1 across the graph; depth-tied writes' queries are bounded, not exact (the rule cannot
     see the stream's tying).
@@ -259,8 +260,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O23 Crossovers between a change rule's alternatives (archfuzz, owner: PR 489's lead).** The ReLU MLP fixture's
     up / down first-step changes measure -0.4 against 0: own-update and propagated terms cross at fixed counts near
     10-60x the base width; no constant is derived. Strict xfails on the two rows (`test_archfuzz_fixtures.py`).
-  - **O24 Earliest-layer stream evaluation in the solver.** Solve the stream state at a block's earliest layer by the
-    representative's rules; replaces `layer_spread`, `earliest_gradient` and `EARLY_READS`.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion

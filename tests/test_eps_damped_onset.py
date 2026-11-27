@@ -154,6 +154,33 @@ def test_damping_reads_the_damped_recurrence_where_an_eps_is_above_a_reading():
     assert onset.orders(d, ADAM) is not free and onset.orders(d, ADAM).update != free.update
 
 
+def test_an_eps_above_the_earliest_layers_reading_damps_that_copy_alone(monkeypatch):
+    """`_damps_nothing` reads each layer's reading (`Orders.layer_grad`): an AttnRes query's eps planted at L^(-3/2)
+    n^(-1/2), at or below every representative step reading but above the earliest layer's L^-2 n^(-1/2), damps the
+    earliest copy's Adam step by L^(-1/2) (`_step_order`); that copy grows by its damped step, the representative's by
+    its own (`solve.state`'s ``earliest``)."""
+    from fractions import Fraction
+    from tensor_engine.primitives.depth_read import attnres_graph
+    d = derive_for(attnres_graph(), ADAM)
+    free = onset.orders(d, ADAM, damping=False)
+    assert onset._damps_nothing(d, ADAM, free)
+    eps = Mono.of(depth=Fraction(-3, 2), width=Fraction(-1, 2))
+    assert [g for step in free.grad for g in (step["read_attn0"],) if not eps.le(g)] == []
+    assert any(not eps.le(g) for step in free.layer_grad for g in step["read_attn0"])
+    d.params["read_attn0"].eps_gradient = eps
+    assert not onset._damps_nothing(d, ADAM, free)
+    calls, real = [], onset.state
+
+    def spy(derivation, scales, a, forward=None, layers=True, forward_at=None, earliest=None):
+        if layers:
+            calls.append((scales["read_attn0"].grown, (earliest or scales)["read_attn0"].grown))
+        return real(derivation, scales, a, forward, layers, forward_at, earliest)
+    monkeypatch.setattr(onset, "state", spy)
+    damped = onset.orders(d, ADAM)
+    mu = d.scales["read_attn0"].mu
+    assert damped is not free and calls[1] == (mu, mu + Mono.of(depth=Fraction(-1, 2))), calls
+
+
 def test_an_eps_below_the_trained_gradient_is_stated_exactly_where_sized_below_it():
     """Here the init-scale reading is the run's smallest (the softmax score's gradient below the trained one at W_q,
     W_k): an eps sized there falls relative to the trained gradient in training (its share n^(e_min - e_trained)),

@@ -12,35 +12,21 @@ zero query is exactly that sum over n, claims.DEPTHMIX_UNIFORM_WEIGHTS):
   branches);
 * change per step: x's change plus the entries' changes summed over the blocks with each channel's depth coherence
   (`depth_push`);
-* gradient: that of an entry. Every entry is read by every later read of the stack (`earliest_gradient`): the gradient a
+* gradient: that of an entry. Every entry is read by every later read of the stack (`keeps_writes`): the gradient a
   read of the representative block sends to the stack sums over its copies in the later blocks
-  (`solve._repeated_reads`). A read at block l is the state over l; a normaliser after it cancels the 1/l, so the
-  gradient it sends an entry is the same at every l and the representative's sum over the L copies bounds every
-  entry's (fewer later reads; the read's own gradient still goes as l, its query's as the writes so far:
-  `depth_read.STATE_DIRECTION`). Where none does (`solve.profiled_reads`), the early reads weigh the early entries
-  most: every gradient is read at theirs (`earliest_gradient`, `EARLY_READS`).
+  (`solve._repeated_reads`). A read at block l is the state over l: the earliest blocks' reads, at weight O(1), send
+  the earliest entries their one copy each, read at the earliest layer (`solve.earliest_layer`); the stream's gradient
+  is the larger of the two.
 """
 from __future__ import annotations
 
 from .. import rulelang
-from ..assumptions import Stated
-from ..exponents import ONE, Mono, mono_max
+from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..rulelang import DX, G, X
 from .base import MOVES_COORDINATES, POSITION_WISE, Dependence, Primitive, Sums, own_first, same_axes
 from .dependence import Gather
-
-
-EARLY_READS = Stated(
-    "depth stack early reads",
-    "a read of a depth stack at block l is its state over l (a zero query; a random one within a constant), so where "
-    "the loss sees the read's scale (no normaliser after it, `solve.profiled_reads`) the early blocks read up to L / l "
-    "above the representative read and send each entry their gradient over l: at a consumer linear in the read an "
-    "entry's gradient sums sum_{l>s} G / l: at init the earliest entries' is L^1/2 above the typical entry's, in "
-    "training (coherent) within a log of it; every gradient is read at theirs, the representative per-copy gradient "
-    "G / L times the stack's depth (a bound at any coherence up to that log). The early blocks' forward is not "
-    "derived: the reads, the maps after them and the gradients through them may be under-stated")
 
 
 def stack_start(t: Tensor):
@@ -60,6 +46,7 @@ class DepthStack(Gather, Primitive):
         "the stack's entries (one per block) are an axis the first-step `Stat` does not carry: reads mix them "
         "with weights and parameters see batch x seq x entries uses")
     stream_role = "start"
+    keeps_writes = True
 
     def axis_links(self, op):
         return same_axes(op, [0])
@@ -93,10 +80,6 @@ class DepthStack(Gather, Primitive):
 
     def stream_depth(self, op):
         return op.attrs["depth"]
-
-    def earliest_gradient(self, op, g, reads):
-        """`EARLY_READS`: the per-copy gradient times the stack's depth, at least ``g``."""
-        return mono_max([g] + [gx + op.attrs["depth"] for gx in reads])
 
     def carried(self, op):
         return op.inputs
