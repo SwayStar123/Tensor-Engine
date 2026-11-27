@@ -325,11 +325,11 @@ TORCH_OPTIM = {
                                                       UnsupportedMeasurementError),
     "tensor_engine.torch_optim:EngineOptimizer.__init__": Plant(lambda: EngineOptimizer([{"params": []}]), _optimizer,
                                                                 raises=ValueError),
-    "tensor_engine.torch_optim:EngineOptimizer.add_param_group": guards(
-        lambda kw: EngineOptimizer([_group(), _group(**kw)]), ({},), [
-        ({"kind": "adam"},), ({"memory_class": "slow"},), ({"transform": SHAMPOO_BLOCKS.transform},), ({"eps": None},),
-        ({"optimizer": None},), ({"optimizer": SGD},)],
-        (ValueError, ValueError, UnsupportedMeasurementError, ValueError, ValueError, ValueError)),
+    "tensor_engine.torch_optim:EngineOptimizer.add_param_group": (
+        *guards(lambda kw: EngineOptimizer([_group(), _group(**kw)]), ({},), [
+            ({"kind": "adam"},), ({"memory_class": "slow"},), ({"eps": None},), ({"optimizer": None},),
+            ({"optimizer": SGD},)]),
+        Plant(lambda: _optimizer(transform=SHAMPOO_BLOCKS.transform), _optimizer, raises=UnsupportedMeasurementError)),
     "tensor_engine.torch_optim:EngineOptimizer._validate_tangent": guards(
         EngineOptimizer._validate_tangent, ({"step": "raw"},), [({"step": "raw", "tangent_gap": 1e-3},),
                                                                ({"step": "tangent", "sphere": False},),
