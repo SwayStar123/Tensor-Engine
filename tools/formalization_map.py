@@ -2144,6 +2144,7 @@ def release_rules() -> dict[str, dict]:
     from experiments.models.frontier import REPLICAS
     from experiments.release import arms
     from tensor_engine import ADAM, MultiplierFree, derive_for, parameterize, trace
+    from tensor_engine.objectives import CROSS_ENTROPY
     from tensor_engine.verification import failed
     from tests.known_misses import RELEASE_MODELS, model_misses
     out = {}
@@ -2153,7 +2154,7 @@ def release_rules() -> dict[str, dict]:
     rep = REPLICAS["deepseek_v41"]
     torch.manual_seed(0)
     traced = trace(lambda **kw: rep.build(**kw), lambda m: (torch.randint(0, 256, (2, rep.seq)),), None, {"idx": "BT"},
-                   axes=rep.trace_axes)
+                   axes=rep.trace_axes, objective=CROSS_ENTROPY)     # its logits' loss, as `arms.derived` declares
     d = derive_for(traced.graph, ADAM)
     out["deepseek_v41"] = parameterize(d, ADAM, MultiplierFree(), training=arms.engine_training(d))   # as the demos
     if set(out) != set(RELEASE_MODELS):
