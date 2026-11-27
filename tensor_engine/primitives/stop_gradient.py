@@ -23,6 +23,7 @@ from .base import KEPT, POSITION_WISE, Dependence, Primitive, Sums, own_first, s
 
 class StopGradient(Primitive):
     kind = "stop_gradient"
+    built_gradient_order = 1         # forward, its input itself (`step_damping` reads the forward dependence)
     assumes = ()
     sums_operands = False
     unit_constant = False

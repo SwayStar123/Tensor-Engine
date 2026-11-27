@@ -299,11 +299,13 @@ def _in_groups(op, mask):
 
 
 def joint_growth(x: Tensor, over: Dim) -> tuple[str, Dim] | None:
-    """(an axis, a dim) along which ``over`` grows together with a dim the logits ``x`` are computed from: any dim of
-    ``x`` or of a tensor upstream of it but ``over`` itself. N growing with the width it is read from is not
-    validated, N growing alone is."""
-    sources = [d for t in (x, *(i for op in Graph.upstream_ops((x,)) for i in op.inputs)) for d in t.dims
-               if d is not over]
+    """(an axis, a dim) along which ``over`` grows together with a dim the logits ``x`` are computed from: their other
+    dims and the input dims of every op upstream that does not keep its dims (a bias, a softcap, a norm keep them). N
+    growing with the width it is read from is not validated, N growing alone is."""
+    from . import of
+    sources = [*x.dims[:-1], *(d for op in Graph.upstream_ops((x,))
+                               if not (of(op).elementwise or of(op).layout_preserving)
+                               for t in op.inputs for d in t.dims)]
     for axis, power in over.size.powers:
         for d in sources:
             if power > 0 and d.size.get(axis) > 0:

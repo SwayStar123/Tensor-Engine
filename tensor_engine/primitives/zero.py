@@ -13,6 +13,7 @@ from .base import POSITION_WISE, Dependence, OwnGains, Primitive, Sums, rescaled
 
 class Zero(Primitive):
     kind = "zero"
+    built_gradient_order = None      # its output reads no input change: undetermined
     assumes = ()
     sums_operands = False
     unit_constant = False

@@ -32,4 +32,4 @@ it as unknown. Stage 1 of todo P0.14; the `soundness` oracle probes every row ma
 | floored | None | `roles` (not a normaliser: refused) | `roles.map_refusal` | open: false for normalised residual, depth_read |
 | divisor_nonzero | False (not proven) | every zero, constant and change rule | — | top; dividing ops own or are listed `NONVANISHING` |
 | keeps_entries | None (unknown) | `entry_tail`, `parts` (derive none) | `frontend.added_table` (refuses) | every primitive declares |
-| built_gradient_order | None (undetermined) | — | `step_damping` (exact only where declared) | 41 declare 1; stop_gradient, zero none |
+| built_gradient_order | None (undetermined) | — | `step_damping` (exact only where declared) | 42 declare 1; zero, sinkhorn None |

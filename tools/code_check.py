@@ -1274,7 +1274,7 @@ def constant_hooks(project: Project, src: Source):
             continue
         if not isinstance(node, ast.FunctionDef) or node.name.startswith("_"):
             continue
-        property_ = any(isinstance(d, ast.Name) and d.id == "property" for d in node.decorator_list)
+        property_ = any(dotted(d).rpartition(".")[2] in ("property", "cached_property") for d in node.decorator_list)
         if len(all_args(node.args)) < 2 and not property_:
             continue                # class metadata taking only self
         if JUSTIFIED.search(ast.get_docstring(node) or ""):

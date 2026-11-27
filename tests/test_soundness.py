@@ -242,7 +242,8 @@ def test_the_added_table_control_is_a_real_table_its_own_declaration_passes(monk
     (site,) = [site for site in sites()["tabled offset"] if site.op.kind == "offset"]
     assert not soundness.check(site, ("added_table",)).get("added_table")
     monkeypatch.setattr(type(PRIMITIVES["offset"]), "added_table", Primitive.added_table)
-    assert soundness.check(site, ("added_table",))["added_table"]
+    found = soundness.check(site, ("added_table",))["added_table"]
+    assert isinstance(found, list) and found
 
 
 def test_controls_cover_every_probe():
@@ -262,9 +263,9 @@ def test_every_probed_default_has_a_control_where_the_default_is_wrong():
     path = Path(inspect.getsourcefile(Primitive))
     source = code_check.Source(path.name, path.read_text(encoding="utf-8"))
     cls = next(n for n in source.tree.body if isinstance(n, ast.ClassDef) and n.name == "Primitive")
-    probed |= {(t.id if isinstance(t := getattr(n, "target", None) or n.targets[0], ast.Name) else None): m[2]
-               for n in cls.body if isinstance(n, (ast.Assign, ast.AnnAssign))
-               and (m := code_check.JUSTIFIED.search(source.comments.get(n.lineno, "").lstrip("# "))) and m[2]}
+    probed |= {(n.target if isinstance(n, ast.AnnAssign) else n.targets[0]).id: m[2] for n in cls.body
+               if isinstance(n, (ast.Assign, ast.AnnAssign)) and (m := code_check.JUSTIFIED.search(" ".join(
+                   source.comments.get(k, "").lstrip("# ") for k in range(n.lineno, n.end_lineno + 1)))) and m[2]}
     assert probed
     for hook, fact in probed.items():
         base = getattr(Primitive, hook)

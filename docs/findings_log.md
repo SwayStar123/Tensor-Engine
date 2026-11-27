@@ -7,11 +7,11 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 - **`keeps_entries` False hid fixed tables.** The frontend's table walk read the default as "keeps no entries" and so
   never saw a table added upstream of an entry-preserving op. A stop-gradient (its input, detached) was the shipped
-  case. The default is now unknown, so the walk refuses there. Every primitive declares it: stop-gradient, stream and
-  keymask keep their entries; the other 36 do not.
-- **`built_gradient_order = 1` was a claim.** `step_damping` reads it as "first order along every path" and reports
-  the step exact. That is false for stop-gradient and zero (identically zero Jacobians). The default is now None
-  (undetermined); 41 primitives declare 1, and those two declare nothing.
+  case. The default is now unknown, so the walk refuses there. Every primitive declares it (the 39 that inherited it:
+  stop-gradient, stream and keymask keep their entries, the other 36 do not).
+- **`built_gradient_order = 1` was a claim.** `step_damping` reads it as the order of an op's output dependence on an
+  input change and reports the step exact. That is false for zero (its output reads no change). The default is now
+  None (undetermined); 42 primitives declare 1, zero and sinkhorn declare None.
 - **Constant class attributes now need a reason too** (`Top:` / `Probed:` in their comment), as do properties,
   lambdas and constant default arguments. `assumes`, `sums_operands` and `unit_constant` became required, since none
   is top. `feature_softmax.joint_growth` now walks every upstream op, so `elementwise` and `layout_preserving` False
