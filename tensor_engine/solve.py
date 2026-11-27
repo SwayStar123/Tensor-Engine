@@ -69,10 +69,10 @@ import highspy
 import numpy as np
 
 from . import (absorption, backward_scale, certified, coordinates, copies, crossover, entrywise_cones, fixpoint,
-               measurable, parts,
+               index_maps, measurable, parts,
                primitives, rule_memo, rules)
 from .crossover import Crossover, Rise
-from .primitives.base import (SOME_POSITIONS, UNKNOWN_POSITIONS, DepthScales, loss_key_count, pairwise_contractions,
+from .primitives.base import (DepthScales, loss_key_count, pairwise_contractions,
                               positions_stated, unknown_value, use_positions)
 from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
@@ -1269,12 +1269,11 @@ def _cut_edges(graph: Graph, a: Assumptions, zero: set[str]) -> frozenset[tuple[
 
 
 def unproven_edges(graph: Graph) -> frozenset[tuple[int, int]]:
-    """The edges (id(op), input index) that may read no position of their input (`UNKNOWN_POSITIONS`, no stream's
-    branch read): the gradient they send may not reach it."""
-    positions, branch = position_reads(graph), {key for _, keys in _branch_reads(graph) for key in keys}
-    return frozenset((id(op), i) for op in graph.ops if positions[op.output] != frozenset()
-                     for i, read in enumerate(primitives.of(op).read_positions(op, positions[op.output]))
-                     if read is UNKNOWN_POSITIONS and (id(op), i) not in branch)
+    """The edges (id(op), input index) whose read is unknown (`index_maps.Reads.unknown`: possibly none, no stream's
+    branch read): the gradient they send may not reach their input."""
+    _, edges = position_reads(graph)
+    branch = {key for _, keys in _branch_reads(graph) for key in keys}
+    return frozenset(key for key, read in edges.items() if read.unknown and key not in branch)
 
 
 def _proven_grads(graph: Graph, acts: dict, scales: dict, ctx, symmetry, full: dict,
@@ -4124,7 +4123,7 @@ def mean_shares(graph: Graph) -> dict[str, Mono | None]:
 def _mean_shares(graph: Graph) -> dict[str, Mono | None]:
     counts = position_counts(graph)
     # counts an op keeping its inputs' positions broadcasts over another: a use there is per broadcast position
-    broadcast = {c for op in graph.ops if primitives.of(op).position_map(op).keeps
+    broadcast = {c for op in graph.ops if index_maps.position_map(op).keeps
                  and len(ins := {counts[x.name] for x in op.inputs}) > 1 for c in ins if c != counts[op.output.name]}
     upstream = {t: {o.output for o in Graph.upstream_ops((t,))} for t in graph.loss_inputs}
     shares = {}
@@ -7182,8 +7181,9 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         ctx.weak_params, ctx.unattained = weak
     read, held, free = loss_read(graph), untrained(graph), gradient_free(graph)
     for name, param in graph.params.items():
-        if name not in param_grads and name not in read:
-            ctx.issues.append(f"parameter {name} does not reach the loss")
+        if name not in param_grads and name not in free:    # reached only through parts read at none
+            ctx.issues.append(f"parameter {name} does not reach the loss" if name not in read else
+                              f"parameter {name} reaches the loss only at positions or feature parts it reads none of")
             continue
         if name in held:
             ctx.issues.append(f"parameter {name} gets an identically zero gradient: held at its init (no step)")
@@ -8785,7 +8785,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
     vanishing source of the ``cones`` (`entrywise_cones`) reads each exit's gradient times its own scale to the exit's
     order, not its paths' max."""
     contributions: dict[Tensor, list[Mono]] = {t: [] for t in graph.tensors.values()}
-    positions, branch = unread or ({}, {})
+    (positions, edge_reads), branch = unread or (({}, {}), {})
     elsewhere: dict[Tensor, list[Mono]] = {t: [] for t in positions}    # the gradient at the unread positions
     reads: dict[Op, list] = {}                   # history stream start -> its reads' gradients per copy
     parts: dict[tuple, list[Mono]] = {}           # (tensor, axis) -> centered contributions
@@ -8839,25 +8839,31 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             out = {a: centered[(op.output, a)] for a in axes(op.output)}
             gxs, cxs = rules.copy_backward(op, xs, g, p, factor, ctx.assumptions, ctx.numeric_scales,
                                            symmetry.at(op, fwd[op.output], out))
-        u = mono_max(elsewhere[op.output]) if positions.get(op.output) is not None and elsewhere[op.output] else None
+        u = mono_max(elsewhere[op.output]) if _partial(positions.get(op.output)) and elsewhere[op.output] else None
         uxs = rules.backward(op, xs, u, p, factor, ctx.assumptions) if u is not None else [None] * len(op.inputs)
-        reads_of = primitives.of(op).read_positions(op, positions[op.output]) if unread else ()
         for i, (t, gx) in enumerate(zip(op.inputs, gxs)):
+            read = edge_reads.get((id(op), i))
             if (id(op), i) in drop:
                 continue
             cx_of, ux = cxs[i], None
-            if positions.get(t) is not None:      # read at some positions only
+            # an edge the loss reads at no position or feature part (an empty table row, a concat part a slice
+            # drops) sends only what reaches the output's unread positions (none where it is read at every one); a
+            # cut branch edge's reads are the branch's, summed below
+            if read is not None and read.unread and (id(op), i) not in branch:
+                gx = uxs[i]
+                cx_of = {a: None if cx is None or gx is None else mono_min([cx, gx]) for a, cx in cx_of.items()}
+            if _partial(positions.get(t)):      # read at some positions only
                 summed = (id(op), i) in branch
                 # a branch's read of it reaches its unread positions (where undetermined, it may)
-                ux = gx if summed and (reads_of[i] is None or reads_of[i] in UNDETERMINED) else uxs[i]
+                ux = gx if summed and (read.must is None or not read.exact) else uxs[i]
                 if ux is not None:
                     elsewhere[t].extend([ux + gain for gain in branch[(id(op), i)]] if summed else [ux])
                 # read at no position: only the unread gradient reaches it (none reaching it: liveness's, kept a
                 # bound); at undetermined ones (joined over its readers, so at every edge) the smaller of the two, a
                 # direct none kept (an eps sized there damps neither)
                 if (id(op), i) not in withheld and not summed and ux is not None and (
-                        gx is not None if positions[t] in UNDETERMINED else not positions[t]):
-                    gx = ux if not positions[t] else mono_min([gx, ux])     # centered parts at most it
+                        gx is not None if not positions[t].exact else positions[t].may == frozenset()):
+                    gx = ux if positions[t].may == frozenset() else mono_min([gx, ux])     # centered parts at most it
                     cx_of = {a: None if cx is None else mono_min([cx, gx]) for a, cx in cxs[i].items()}
             if (id(op), i) in withheld:     # its direct reading withheld: the unread positions' alone, if any
                 gx = ux
@@ -8886,8 +8892,9 @@ def summed_cones(graph: Graph, a: Assumptions) -> tuple[tuple, tuple[Tensor, ...
     found, undetermined = entrywise_cones.cones(graph)
     if not found:
         return (), undetermined
-    repeated, positions = _repeated_reads(graph, a), position_reads(graph)
-    kept = [c for c in found.values() if not any(read in repeated for read in c.reads) and positions[c.source] is None]
+    repeated, positions = _repeated_reads(graph, a), position_reads(graph)[0]
+    kept = [c for c in found.values() if not any(read in repeated for read in c.reads)
+            and not _partial(positions[c.source])]
     return tuple(kept), (*undetermined, *(c.source for c in found.values() if c not in kept))
 
 
@@ -9048,37 +9055,16 @@ def _branch_reads(graph: Graph) -> list[tuple[Block, list[tuple[int, int]]]]:
             for block in blocks(graph).values()]
 
 
-UNDETERMINED = (SOME_POSITIONS, UNKNOWN_POSITIONS)
+def position_reads(graph: Graph) -> tuple[dict, dict]:
+    """(per tensor, what the loss reads of it through no stream's branch read, `_branch_reads`; per edge, what it
+    reads: `index_maps.reads`). At a tensor's unread positions its gradient is what the branches send, summed over the
+    blocks (`_backward_sweep`)."""
+    return index_maps.reads(graph, frozenset(key for _, keys in _branch_reads(graph) for key in keys))
 
 
-def _joined_reads(a: frozenset[int] | object | None, b: frozenset[int] | object | None):
-    """Two read sets of one tensor joined: every position if either reads it; undetermined if either is, some read if
-    either reads some."""
-    if a is None or b is None:
-        return None
-    if a not in UNDETERMINED and b not in UNDETERMINED:
-        return a | b
-    read = any(x is SOME_POSITIONS or (x not in UNDETERMINED and x) for x in (a, b))     # some read, proven
-    return SOME_POSITIONS if read else UNKNOWN_POSITIONS
-
-
-def position_reads(graph: Graph) -> dict:
-    """Per tensor, the positions the loss reads it at through no stream's branch read (`_branch_reads`;
-    `Primitive.read_positions`; None: every one, empty: none, `UNKNOWN_POSITIONS`: not determined). At the others its
-    gradient is what the branches send, summed over the blocks (`_backward_sweep`)."""
-    from .provenance import cached     # cycle: provenance imports solve
-
-    def compute():
-        branch = {key for _, keys in _branch_reads(graph) for key in keys}
-        reads = {t: None if t in graph.loss_inputs else frozenset() for t in graph.tensors.values()}
-        for op in reversed(graph.ops):
-            if reads[op.output] == frozenset():     # the loss reads no position of it
-                continue
-            for i, (t, read) in enumerate(zip(op.inputs, primitives.of(op).read_positions(op, reads[op.output]))):
-                if (id(op), i) not in branch:
-                    reads[t] = _joined_reads(reads[t], read)
-        return reads
-    return cached(("position reads",), graph, compute)
+def _partial(read) -> bool:
+    """Whether a tensor is read at some positions only (not every one; None: no read tracked)."""
+    return read is not None and read.must is not None
 
 
 def _block_reads(graph: Graph) -> list[tuple[Block, dict[tuple[int, int], bool]]]:

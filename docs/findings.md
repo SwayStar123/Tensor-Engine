@@ -701,6 +701,8 @@ before they are relied on.
 
 - [Primitive defaults, review of #505: hidden tables, a default derivative order, attribute defaults](findings_log.md#2026-11-27--primitive-defaults-review-of-505-hidden-tables-a-default-derivative-order-attribute-defaults)
 - [Primitive constant defaults classified; sinkhorn's undeclared epsilon refuted by execution](findings_log.md#2026-11-26--primitive-constant-defaults-classified-sinkhorns-undeclared-epsilon-refuted-by-execution)
+- [One index-map hook; attention's values read at the keys a row shows](findings_log.md#2026-11-25--one-index-map-hook-attentions-values-read-at-the-keys-a-row-shows)
+- [Read sets as a dataflow domain: a dropped feature part sends none; `zero` reads no input](findings_log.md#2026-11-25--read-sets-as-a-dataflow-domain-a-dropped-feature-part-sends-none-zero-reads-no-input)
 - [Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses](findings_log.md#2026-11-25--archfuzzs-depth-and-stream-buckets-post-norm-gains-and-a-gainless-pre-norms-embedding-init-were-engine-misses)
 - [Conformance sees a planted ±½ lr on every optimizer family; the release Llama proxy's own rows miss at step 1](findings_log.md#2026-11-25--conformance-sees-a-planted--lr-on-every-optimizer-family-the-release-llama-proxys-own-rows-miss-at-step-1)
 - [Fuzzer buckets: two coefficient bugs from one stale non-lazy row; the forward misses were the grown reading](findings_log.md#2026-11-25--fuzzer-buckets-two-coefficient-bugs-from-one-stale-non-lazy-row-the-forward-misses-were-the-grown-reading)

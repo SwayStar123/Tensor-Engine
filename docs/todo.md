@@ -602,16 +602,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   (`_check_parameter_sharing`: the tie set grows with depth). It is a legitimate depth-tied parameter: derive its
   update as the sum of L block uses (its depth exponents from the tie), and let the sharing check elide block indices
   in the tie set itself.
-- **P0.14 Primitive facts as abstract interpretations.** Stage 2: one dataflow driver, each analysis a domain; migrate
-  index maps and vanishing order first (a `Jet` through forward and the executed pullback, replacing
-  `Act.vanishing_order`'s float grid of zeros and slopes): a top distinct from "all read", sound transfer through
-  broadcasts, every rejection a stated premise; regression cases from #442's third review: `[patches, cls]` read by
-  `h[:, -16:-1].mean(1)`; a residual broadcasting a one-position stream, read `:3`; z = tanh(u), u = n^-1/2 v, loss
-  (u - z).sum(-1) + n^-1 z.sum(-1); on the feature axis, `cat([p, q], -1)[..., :w] + w^-1 q.sum(1)` (q's eps read
-  O(1), its live gradient n^-1): concats sliced alike on feature and position axes, an unknown read never in an eps
-  lower bound (#442's `unproven_edges`). Base it on #442 (07b8dfe) once on master. Stage 1 done (2026-11-26); open:
-  the constant defaults left in `tools/code_check_allow.py`, sinkhorn's undeclared eps (findings 2026-11-26). Stage 3: results carry provenance. Open defaults: `research/primitive_defaults.md`
-  (lerp's gate is its parameter's, declared); Grouped and ScoreBias subclass Linear and Bias.
+- **P0.14 Primitive facts as abstract interpretations.** Stage 2: one dataflow driver (`dataflow`), each analysis a
+  domain. Done: A1, read sets (`index_maps.reads`); A2, `index_map` the one position hook (extents, counts,
+  `on_sequence` a forward pass). Then B: vanishing order as a `Jet` through forward and the executed pullback,
+  replacing `Act.vanishing_order`'s float grid; z = tanh(u), u = n^-1/2 v, loss (u - z).sum(-1) + n^-1 z.sum(-1)
+  summed, not max-kept. Every rejection a stated premise. Stage 1 done (2026-11-26); open: the constant
+  defaults left in `tools/code_check_allow.py`, sinkhorn's undeclared eps (findings 2026-11-26). Stage 3: results carry provenance. Open defaults:
+  `research/primitive_defaults.md`.
 - **Decay readings (2026-11-24, `decay_reading`).** An undeclared run keeps the horizon reading with `decay horizon`
   stated (owner decision). Open: the fixed-point arm's loss optimum on a coherent task and c = 40 at enough steps; a
   decay run beside batch / duration schedules (refused: the schedules hold lr wd steps, not (1 - lr wd)^steps); step

@@ -21,7 +21,7 @@ the weights' change are the softmax derivative (claims.BLOCK_SOFTMAX_DERIVATIVE)
 values' gradient is the weight times g (g - size, exact per entry: every value entry feeds one output entry); the
 weights' change acts on the values coherently over the block in training (activation alignment, as attention's). The
 bias B is a vector parameter (no fan-in): a logit, O(1) at init and O(1) per step at most; its gradient per position
-is the logits'. The number of the pooled tensor's positions is T / r (`position_count`, whence a parameter before the
+is the logits'. The number of the pooled tensor's positions is T / r (`index_map`, whence a parameter before the
 pool reads the mean loss's r, `solve.mean_shares`); the per-op ``positions`` of a linear reading it (the P_eff its
 weight gradient sums over) is the graph's over the ratio, which the builder of that linear must pass.
 """
@@ -38,13 +38,13 @@ from .. import provenance, rulelang, rules
 from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, TRAINED_GAIN_READING, Coherence, JointLaw,
                            Stated)
 from ..capture import Law, averaged
-from ..counts import broadcast
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, least
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
-from .base import (PARAM, Accumulation, Dependence, PositionMap, Primitive, Sums, UnsupportedFirstStepError,
-                   backward_coherence, rescaled, stored_std, weight_gradient, weight_std, use_positions, unmasked)
+from ..index_maps import IndexMap, Map
+from .base import (PARAM, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, backward_coherence,
+                   rescaled, stored_std, weight_gradient, weight_std, use_positions, unmasked)
 from .gaussian_input import covariance_moments, gaussian_widths, shared_map_input
 
 SPREAD_POOLING = Stated(
@@ -112,13 +112,9 @@ class Pool(Primitive):
 
     sums = Sums.DECLARED
 
-    def position_map(self, op):
-        return PositionMap()
-
-    def position_count(self, op, counts):
+    def index_map(self, op):
         # T / r blocks of the values' and logits' T positions
-        kept = broadcast(counts)
-        return None if kept is None else kept._replace(scale=kept.scale - semantics.quantity(SIZE, op))
+        return IndexMap((Map(("block", op.attrs["block"]), "all"),) * 2, None)
 
     def output_layout(self, op):
         # (batch, T, *dims) -> (batch, T // r, *out dims): the position axis floor-divided by the block size

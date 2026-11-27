@@ -30,7 +30,8 @@ from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import factor, scaled
 from ..rulelang import DX, G, K, NOTHING, X, And, Cat, Do, Flag, If, Or, Require, Str, StrIn, claim, present, str_eq
-from .base import CARRIES, KEPT, ZERO, Dependence, PositionMap, Primitive, Sums, own_first, rescaled, same_axes, weights_logits
+from ..index_maps import IndexMap, Map
+from .base import CARRIES, KEPT, ZERO, Dependence, Primitive, Sums, own_first, rescaled, same_axes, weights_logits
 
 NOISE_CHANNEL = {"coordinate": rules.Channel.NOISE, "example": rules.Channel.EXAMPLE_NOISE}   # mask granularity -> channel
 Per = Literal["coordinate", "example"]
@@ -69,8 +70,8 @@ class Dropout(Primitive):
     def keeps_entries(self, op):
         return False
 
-    def position_map(self, op):
-        return PositionMap(keeps=True)        # a fresh mask per entry
+    def index_map(self, op):
+        return IndexMap((Map(passes=True),), None)      # a fresh mask per entry
 
     def axis_links(self, op):
         return same_axes(op, [0])

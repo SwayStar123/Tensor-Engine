@@ -578,7 +578,7 @@ def _layers(block, out: InitProvenance, local: set[str]) -> tuple[dict, dict, di
 def _position_mixed(graph: Graph, streams: dict) -> dict[str, frozenset]:
     """The graph inputs each tensor reads across positions: through an op not position-wise (`PositionMap.rows` None:
     it reads another position, or declares no map), a stream's start carrying its layers' (a fixed point)."""
-    from .primitives import of
+    from .index_maps import position_map
     carried: dict[str, tuple[frozenset, frozenset]] = {}
     while True:
         reads = {t.name: frozenset((t.name,)) for t in graph.tensors.values() if t.producer is None}
@@ -586,7 +586,7 @@ def _position_mixed(graph: Graph, streams: dict) -> dict[str, frozenset]:
         for op in graph.ops:
             read, mix = carried.get(op.output.name, (frozenset(), frozenset()))
             reads[op.output.name] = read.union(*(reads[t.name] for t in op.inputs))
-            mixed[op.output.name] = (reads[op.output.name] if of(op).position_map(op).rows is None
+            mixed[op.output.name] = (reads[op.output.name] if position_map(op).rows is None
                                      else mix.union(*(mixed[t.name] for t in op.inputs)))
         settled = {name: (reads[block.output.name], mixed[block.output.name]) for name, block in streams.items()}
         if settled == carried:

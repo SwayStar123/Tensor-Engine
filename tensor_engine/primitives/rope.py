@@ -11,8 +11,8 @@ from ..errors import DerivationError
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
-from .base import (MAPS, Dependence, PositionMap, Primitive, Sums, UnsupportedFirstStepError, own_first, rescaled,
-                   same_axes)
+from ..index_maps import IndexMap, Map
+from .base import MAPS, Dependence, Primitive, Sums, UnsupportedFirstStepError, own_first, rescaled, same_axes
 
 
 ROPE_BASE = 10000.0       # RoPE's conventional frequency base
@@ -38,8 +38,8 @@ class Rope(Primitive):
     def keeps_entries(self, op):
         return False
 
-    def position_map(self, op):
-        return PositionMap(keeps=True)        # a rotation by each position's angle
+    def index_map(self, op):
+        return IndexMap((Map(),), None)        # a rotation by each position's angle
 
     def vanishing_order(self, op, orders, n):
         return orders.of(op.inputs[0], n)     # rotates pairs: |y_S| over whole pairs is |x_S|, a split pair is stated

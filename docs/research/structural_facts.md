@@ -12,7 +12,7 @@ method defs, 1876 lines; generality audit P-8). Implementations across the 43 pr
 | gradient zero support | `demand` (36), `backward_zero` (39), `gradient_support` (7) | `liveness`, `onset`, `param_geometry`, `seeded`, `route` |
 | forward constants | `constants` (34), `forward_zero` (39), `changes` (39), `eps_dominated` (1) | `liveness`, `onset`, `solve` |
 | parity | `init_parity` (41), `odd_slots` (6), `flip_parity` (3), `flip_sum` (3) | `provenance`, `measurable` |
-| layouts, copies | `position_map` (33), `axis_links` (43), `local_along` (17), `layout_map` (3), `equivariant` (16), `carries_copies` (11), `copy_flow` (5), `keeps_entries` (5) | `solve`, `copies`, `onset` |
+| layouts, copies | `index_map` (43), `axis_links` (43), `local_along` (17), `layout_map` (3), `equivariant` (16), `carries_copies` (11), `copy_flow` (5), `keeps_entries` (5) | `solve`, `copies`, `onset` |
 | homogeneity | `rescaling` (29), `linear_inputs` (10), `multiplicative_inputs` (5), `affine` (20) | `rescaling`, `copies` |
 
 A missing declaration reads as open. On the derivation golden (todo O13) *dense gradient support* and *non-lazy

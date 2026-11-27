@@ -44,6 +44,48 @@ Stage 1 of the primitive-soundness work. Each constant default on `Primitive` wa
   reaches every position of an axis (a key feeding every query), and it probes five sites it used to skip. No shipped
   declaration is refuted.
 
+
+## 2026-11-25 — One index-map hook; attention's values read at the keys a row shows
+
+Stage 2 A2 of P0.14: extents, counts and `on_sequence` are a forward pass over `index_map`, so #442's `but_last` and
+`slice` reads are placed through attention (eps two-sided at the measured slopes). The read probe's every-position
+check refuted attention's values read at every key: under a key restriction a row reads only the keys it shows.
+Corrections, no golden moved: a pool's input is read at some positions (its last block may drop); a reduction without
+keepdim has no position axis (`FREE`). A traced batch concat's layout ("add" of batches) was read as a position
+count, so its extents raised an engine-bug mismatch: `counts.layout_lead` now takes it as the example axis.
+Pre-train review (read-set holes, each with an autograd regression): a feature-unread concat edge sent its direct
+gradient when its output was read at some positions only (now only the unread positions' gradient); a row a blocks
+or top-k mask can empty proved a value read (`KeyRestriction.empty`, values `unsure`); traced input axes were frozen
+at their sampled length (now the runtime expression; a concatenated parameter token's length is recorded fixed); a
+position table claimed every position for each row (now its row's nonzero entries, an empty row none). Also
+fixed: attend's and a position table's `constants` certified an exact zero where a zero weight multiplies an infinite
+input (0 * inf is NaN; the probe masks an input with -inf): both now count an infinite factor as reaching the term.
+Final review: an edge read at no position (an empty table row alone) still sent its direct gradient (the sweep
+suppressed only feature-unread edges); a window keymask over keys other than its queries' can show a query no key
+(`keymask.shows_every_row`).
+
+## 2026-11-25 — Read sets as a dataflow domain: a dropped feature part sends none; `zero` reads no input
+
+Stage 2 A1 of P0.14: `index_maps` pulls the loss's reads back through each op's `index_map` (`dataflow.backward`),
+positions and feature parts alike, with an unknown read (`TOP`) distinct from every position (`ALL`). A feature concat
+read through a slice of p's half (`cat([p, q], -1)[..., :w]`) sent q its O(1) part: q's edge is now read at no feature
+and sends none, so q's eps follows its live n^-1 gradient (measured, two-sided). The oracle's `index_map` probe found
+`zero` declared to read its input wherever its output is read; it reads none. Its corpus pass refuted four more, all
+"every position read" defaults: a causal softmax's first query row is a constant one-hot, so its scores' first position
+is never read (a class token read through causal attention sends W_q, W_k nothing); a delta rule's decay at the first
+position scales a zero state; a top-k selector sends no gradient; a positions concat without a recorded axis is
+placed by parts. A read now carries the positions missing from "every" (`Reads.missing`), so the scores' read count
+keeps its seq scale. Derivation goldens unchanged.
+
+The pre-train review found the feature-part rule a no-op wherever a slice was read across its whole output dim (a
+`take` or `place` applied only to a part-restricted read): `cat([p, q], -1)[:, 0, :w]` credited q's dropped half with
+an O(1) gradient (eps 0 against the measured -1.09). The plain `[..., :w]` case passed only because the frontend
+fuses it away. A position pick now keeps its feature select, the sweep sends a feature-unread edge only its unread
+positions' gradient, and a parameter so reached at no part is reported, not given a rule. The probe's every-position
+lower bound refuted the "all" default for causal mixers: a partly read output now proves some input position only.
+The final review removed that default: an op that declares no map proves no read (`TOP`); twelve that relied on it
+now declare one (a pool, its whole blocks: a five-token pool in blocks of two drops its fifth). A feature concat's
+joined axis is recorded once by its builder (a repeated output dim made `dims.index` name the wrong one).
 ## 2026-11-25 — Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses
 
 The random-architecture fuzzer's (#464, master 36fae2e) buckets with residual streams, post-norm or stacks, adjudicated

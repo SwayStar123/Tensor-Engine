@@ -38,12 +38,13 @@ class Skipped(NamedTuple):
 @dataclass
 class Site:
     """One executed op: ``model`` (a `GraphModel`), the op at ``layer``, its recorded inputs ``xs`` and used parameter
-    ``w`` (float64, detached)."""
+    ``w`` (float64, detached), and the sequence length its model ran at (None: no input on the sequence)."""
     model: object
     op: object
     layer: int
     xs: tuple
     w: object
+    seq: int | None = None
 
     def run(self, xs=None, w=..., seed: int = 0):
         """The op's output on ``xs`` and ``w`` (default: the recorded ones), its randomness drawn from ``seed``."""
@@ -72,8 +73,10 @@ class Site:
 
 def sites(model, tape) -> list[Site]:
     """A `Site` per execution recorded on a `GraphModel` ``tape``: every op at every layer it runs at."""
+    seq = next((x.shape[1] for op, _, xs, _ in tape for t, x in zip(op.inputs, xs) if t.producer is None
+                and tuple((t.physical_layout or ())[:2]) == ("batch", model.graph.seq)), None)
     return [Site(model, op, layer, tuple(x.detach() for x in xs),
-                 None if op.param is None else model.used_parameter(op, layer).detach())
+                 None if op.param is None else model.used_parameter(op, layer).detach(), seq)
             for op, layer, xs, _ in tape]
 
 
@@ -178,24 +181,150 @@ def _moved_positions(a, b, p: int) -> set[tuple]:
     return {tuple(ix[:p]) for ix in m.nonzero().tolist()}
 
 
-def check_position_map(site: Site):
-    """`Primitive.position_map`: ``rows`` (the output at a position reads the inputs at that position only), ``keeps``
-    / ``of`` (the output has every input's / input ``of``'s positions: each of their lead axes, none dropped),
-    ``gathers`` (each output position is a fixed map of one input's value at one position)."""
-    pm, out = of(site.op).position_map(site.op), site.run()
-    p, out_positions = prefix(site, out), positions(site.op.output, out)
-    if not (pm.rows is not None or pm.keeps or pm.gathers or pm.of is not None):
+def _hit(grad, position_axis: int):
+    """The positions (on ``position_axis``) where a gradient is nonzero."""
+    other = tuple(a for a in range(grad.dim()) if a != position_axis)
+    return set((grad != 0).any(dim=other).nonzero().flatten().tolist()) if other else set()
+
+
+def _within(index: int, extent: int, read) -> bool:
+    """Whether executed position ``index`` of ``extent`` is one of the anchored positions ``read`` (None: every one)."""
+    return read is None or index in read or index - extent in read
+
+
+def check_index_map(site: Site):
+    """`Primitive.index_map` (`index_maps.pulled`): with the loss reading one output position (its first, its last;
+    the first's first half of its last feature dim) or every one, the executed backward (autograd of `run`, at finite inputs: an
+    upstream mask's -inf is a value no rule sees) reaches each input only at positions the pulled read ``may`` hold, at
+    every one it ``must`` (every one but its ``missing``, where it reads every one), and only within the feature parts
+    it reads."""
+    from .index_maps import Reads, exactly, pulled
+    op, out = site.op, site.run()
+    if positions(op.output, out) != 2:
         return None
+    found, through = [], False
+    g = torch.Generator().manual_seed(23)
+    w = None if site.w is None else site.w + noise_like(site.w, g)     # a zero-initialised matrix reaches nothing
+    dims = op.output.dims
+    halves = [(dims[-1], ((Fraction(0), Fraction(1, 2)),))] if dims and dims.count(dims[-1]) == 1 and \
+        out.shape[-1] >= 2 and lead(op.output, out) is not None else []
+    for k, half in [(0, None), (-1, None), (None, None), *((0, h) for h in halves)]:    # None: every position
+        read = exactly(None if k is None else frozenset({k}))
+        expected = pulled(site.model.graph, op, read if half is None else Reads(read.must, read.may, True, (half,)))
+        with torch.enable_grad():
+            xs = tuple(torch.where(x.isfinite(), x, noise_like(x, g)).requires_grad_() if x.is_floating_point() else
+                       x.clone() for x in site.xs)
+            y = site.run(xs, w)
+            cotangent = torch.zeros_like(y)
+            at, where = (slice(None), "every") if k is None else (k, k)
+            cotangent[:, at] = torch.randn(cotangent[:, at].shape, dtype=y.dtype, generator=g)
+            if half is not None:        # its last feature dim's second half not read
+                cotangent[..., y.shape[-1] // 2:] = 0
+            floating = [i for i, x in enumerate(xs) if x.requires_grad]
+            grads = (torch.autograd.grad(y, [xs[i] for i in floating], cotangent, allow_unused=True)
+                     if y.requires_grad else [None] * len(floating))       # a detached output reaches none
+        for i, grad in zip(floating, grads):
+            read, x = expected[i], site.xs[i]
+            if positions(op.inputs[i], x) != 2:
+                continue
+            if of(op).index_map(op).inputs[i].through:     # its read is the graph's, not this op's run
+                through = True
+                continue
+            hit = set() if grad is None else _hit(grad, 1)
+            extent = x.shape[1]
+            if read.unread:
+                if hit:
+                    found.append(refute(site, "index_map", f"input {i}, read at none, reached at {sorted(hit)}"))
+                continue
+            if any(not _within(j, extent, read.may) for j in hit):
+                found.append(refute(site, "index_map", f"output position {where} reaches input {i} at {sorted(hit)}, "
+                                                       f"outside {read.may}"))
+            if read.must is not None and any(not any(_within(j, extent, {m}) for j in hit) for m in read.must):
+                found.append(refute(site, "index_map", f"output position {where} misses input {i}'s {read.must}"))
+            if read.must is None and (missed := [j for j in range(extent) if j not in hit and
+                                                 not _within(j, extent, read.missing)]):
+                found.append(refute(site, "index_map", f"output position {where} misses input {i} at {missed}, read at "
+                                                       f"every position but {set(read.missing)}"))
+            if read.some and not hit:
+                found.append(refute(site, "index_map", f"output position {where} reaches no position of input {i}"))
+            features = lead(op.inputs[i], x)
+            for dim, parts in read.features if features is not None else ():
+                axis = features + op.inputs[i].dims.index(dim)
+                size = x.shape[axis]
+                inside = [j for j in range(size) if any(lo * size <= j and (j + 1) <= hi * size for lo, hi in parts)]
+                outside = sorted(set(range(size)) - set(inside))
+                if grad is not None and outside and (grad.index_select(axis, torch.tensor(outside)) != 0).any():
+                    found.append(refute(site, "index_map", f"input {i} reached outside parts {parts} of {dim.name}"))
+                if read.some and inside and (grad is None or not (grad.index_select(axis, torch.tensor(inside)) != 0)
+                                             .any()):
+                    found.append(refute(site, "index_map", f"input {i} not reached in its parts {parts} of {dim.name}"))
+    if through and not found:
+        return Skipped("an input read through other ops of the graph (`Map.through`), not this op's run")
+    return found
+
+
+def _evaluable(expr, graph, ctx) -> bool:
+    """Whether a count expression has a value at ``ctx``: its leaves numbers, dims, the sequence or recorded axes."""
+    from .exponents import is_mono
+    if isinstance(expr, (int, Dim)):
+        return True
+    if is_mono(expr):
+        return expr == graph.seq and ctx.seq_len is not None
+    if isinstance(expr, tuple) and expr[0] == "input":
+        return expr[1:] in ctx.position_extents
+    return isinstance(expr, tuple) and all(arg is None or _evaluable(arg, graph, ctx) for arg in expr[1:])
+
+
+def unchecked_extent(site: Site, t, x) -> str | None:
+    """Why `check_extents` cannot compare tensor ``t``'s (executed ``x``) derived extent at ``site``; None: it can."""
+    from .index_maps import FREE, extents
+    axis = extents(site.model.graph)[t].axis
+    if axis is None:
+        return "not derived"
+    if positions(t, x) is None or t.physical_layout is not None and t.physical_layout[0] != "batch":
+        return "a feature axis or no batch axis leads"
+    if axis is not FREE and not _evaluable(axis, site.model.graph, replace(site.model.ctx, seq_len=site.seq)):
+        return "no executed value at this shape"
+    return None
+
+
+def check_extents(site: Site):
+    """The extents `index_maps.extents` derives from `Primitive.index_map`: each tensor's position axis (`count_value`
+    at the site's executed sizes) is its executed axis 1, `FREE` none (tensors `unchecked_extent` names aside); and
+    the position structure it states (`index_maps.position_map`): ``rows`` (the output at a position reads the inputs
+    at that position only), ``keeps`` / ``of`` (the output has every input's / input ``of``'s positions: each of their
+    lead axes, none dropped), ``gathers`` (each output position is a fixed map of one input's value at one position)."""
+    from .exponents import is_mono
+    from .graph import count_value
+    from .index_maps import FREE, extents, position_map
+    op, out, graph = site.op, site.run(), site.model.graph
+    found = []
+    spans, ctx = extents(graph), replace(site.model.ctx, seq_len=site.seq)
+
+    def leaf(expr):
+        return ctx.position_count(None if is_mono(expr) else expr)     # a Mono: the sequence
+    for t, x in [(op.output, out)] + [(op.inputs[i], site.xs[i]) for i in site.free]:
+        if unchecked_extent(site, t, x) is not None:
+            continue
+        axis = spans[t].axis
+        expected = 0 if axis is FREE else count_value(axis, leaf)
+        executed = x.shape[1] if positions(t, x) >= 2 else 0
+        if expected != executed:
+            found.append(refute(site, "extents", f"{t.name}'s position axis is {executed}, derived {axis!r} = "
+                                                 f"{expected}"))
+    pm = position_map(op)
+    p, out_positions = prefix(site, out), positions(op.output, out)
+    if found or not (pm.rows is not None or pm.keeps or pm.gathers or pm.of is not None):
+        return found
     if p is None or out_positions is None:
         return Skipped("a feature axis precedes a position axis")
-    found = []
     for i in site.free:
-        x, kept = site.xs[i], positions(site.op.inputs[i], site.xs[i])
+        x, kept = site.xs[i], positions(op.inputs[i], site.xs[i])
         claimed = pm.keeps or pm.rows is not None or pm.of == i
         if claimed and (kept > out_positions or any(n not in (1, m) for n, m in zip(x.shape[:kept], out.shape))):
-            fact = "position_map." + ("rows" if pm.rows is not None else "keeps" if pm.keeps else "of")
-            found.append(refute(site, fact, f"input {i} positions {tuple(x.shape[:kept])}, output's "
-                                            f"{tuple(out.shape[:out_positions])}"))
+            fact = "rows" if pm.rows is not None else "keeps" if pm.keeps else "of"
+            found.append(refute(site, "extents", f"{fact}: input {i} positions {tuple(x.shape[:kept])}, output's "
+                                                 f"{tuple(out.shape[:out_positions])}"))
     if found:
         return found
     if pm.rows is not None:
@@ -211,8 +340,8 @@ def check_position_map(site: Site):
                 stray = {q for q in _moved_positions(site.run(xs, w), out, p)
                          if any(a != b and n != 1 for a, b, n in zip(q, position, site.xs[i].shape))}
                 if stray:
-                    found.append(refute(site, "position_map.rows", f"input {i} at {position} moves the output at "
-                                                                   f"{sorted(stray)[:3]}"))
+                    found.append(refute(site, "extents", f"rows: input {i} at {position} moves the output at "
+                                                         f"{sorted(stray)[:3]}"))
     if pm.gathers:
         sources: dict[tuple, set] = {}
         for i in site.free:
@@ -226,8 +355,8 @@ def check_position_map(site: Site):
         many = {q: s for q, s in sources.items() if len(s) > 1}
         if many:
             q, s = next(iter(many.items()))
-            found.append(refute(site, "position_map.gathers", f"output position {q} reads {len(s)} input positions "
-                                                              f"(e.g. {sorted(s)[:3]})"))
+            found.append(refute(site, "extents", f"gathers: output position {q} reads {len(s)} input positions "
+                                                 f"(e.g. {sorted(s)[:3]})"))
     return found
 
 
@@ -933,7 +1062,7 @@ def check_contracts_pairs(site: Site):
 
 
 CHECKS = {f.__name__.removeprefix("check_"): f for f in (
-    check_elementwise, check_position_map, check_local_along, check_copy_axes, check_copy_flow,
+    check_elementwise, check_index_map, check_extents, check_local_along, check_copy_axes, check_copy_flow,
     check_linear_inputs, check_applies_matrix, check_bilinear_score, check_odd_slots, check_affine, check_rescaling,
     check_multiplicative_inputs, check_parameter_multiplied_inputs,
     check_exchangeable_inputs, check_scalar_function, check_noncancelling, check_entry_floor, check_fixed_radius,

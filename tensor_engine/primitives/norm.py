@@ -24,11 +24,11 @@ from ..overlap import Carry, Role
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
-from .base import (ANY, FEATURES, MAPS, NORMALISED, PARAM, POSITION, POSITION_WISE, SCALE, Accumulation, Dependence,
-                   OwnGains, PositionMap, GatedStatistic, Primitive, per_entry_support, Sums, Tail,
-                   UnsupportedFirstStepError, backward_sum, constant_start, couples_slots, gradient_formed,
-                   mapped_parameter, passes, refuse_unknown_gain, rescaled, unknown_value, weight_gradient, param_axes,
-                   same_axes, suffix_axes, use_positions)
+from ..index_maps import IndexMap, Map, position_wise
+from .base import (ANY, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE, Accumulation, Dependence, OwnGains,
+                   GatedStatistic, Primitive, per_entry_support, Sums, Tail, UnsupportedFirstStepError, backward_sum,
+                   constant_start, couples_slots, gradient_formed, mapped_parameter, passes, refuse_unknown_gain,
+                   rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes, use_positions)
 
 NORM_PROFILE_FLOOR = Stated(
     "normalisation's profile floor",
@@ -186,9 +186,12 @@ class Norm(Primitive):
 
     builders = ("norm",)
 
-    def position_map(self, op):
-        # BatchNorm / GroupNorm statistics sum over positions
-        return PositionMap(keeps=True) if couples_slots(op) else POSITION_WISE
+    def index_map(self, op):
+        # BatchNorm / GroupNorm statistics sum over the batch (other examples' entries) or positions
+        counts = [e.expr for e in op.attrs["over"].extents if isinstance(e, Count)]
+        if not counts:
+            return position_wise(op)
+        return IndexMap((Map("across", "all") if set(counts) - {"batch"} else Map(),), None)
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Centre ``J(x)g`` to first order: ``J(x) dg + dJ(x)[dx] g`` (and ``dgain * J(x)g``)."""
