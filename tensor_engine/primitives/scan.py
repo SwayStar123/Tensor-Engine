@@ -1,13 +1,15 @@
 """Causal prefix scans along one physical axis of fixed extent: a prefix sum (cumsum) and a prefix product (cumprod)."""
 from __future__ import annotations
 
+from fractions import Fraction
+
 from ..objectives import CROSS_ENTROPY
 from .. import provenance, rulelang
 from ..assumptions import Stated
 from ..exponents import ONE, is_mono
 from ..graph import Dim
 from ..rulelang import BOUNDED_CHANGE, DX, NOTHING, G, If, Do, Regime, Require, Str, StrIn, X
-from ..index_maps import IndexMap, Map, position_wise
+from ..index_maps import IndexMap, Map
 from .base import (NORMALISED, Dependence, Primitive, Sums, bounded, coupled_examples, feature_axis, own_first, passes,
                    rescaled, restricted, same_axes)
 from ..errors import DerivationError, FirstStepRefused
@@ -108,8 +110,8 @@ class Scan(Primitive):
 
     def index_map(self, op):
         # over a position axis: the positions before each, on the position axis or another
-        if op.attrs["over"] is not None:
-            return position_wise(op)
+        if (over := op.attrs["over"]) is not None:       # each coordinate the ones before it along ``over``
+            return IndexMap((Map(passes=True, features=(("prefix", over, over, Fraction(0), Fraction(1)),)),), 1)
         return IndexMap((Map("prefix") if op.attrs["axis"] == 1 else Map(keys="all"),), None)
 
     def local_along(self, op, dim, index):

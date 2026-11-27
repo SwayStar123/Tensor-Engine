@@ -44,6 +44,17 @@ def _tabled_offset():
     return g
 
 
+def _one_slot_pool(learned: bool = False):
+    """A softmax pooling over blocks of one slot: each weight is 1, so its logits reach nothing (``learned``: logits of
+    their own map, and a bias, which then get no rule; else the shared hidden layer's)."""
+    g = Graph()
+    d, block = g.dim("d", width=1), g.dim("block", base_size=1)
+    h = g.linear(g.input("x", d, encoding="dense"), d, "W_in")
+    logits = g.linear(h, d, "W_z") if learned else h
+    g.loss(g.linear(g.pool(g.linear(h, d, "W_v"), logits, block, "pooled", bias=learned), g.dim("out"), "head"))
+    return g
+
+
 def _sinkhorn_eps():
     """A Sinkhorn projection with a positive eps: its column sums are s / (s + eps), not exactly one."""
     g = Graph()
@@ -150,6 +161,7 @@ def _corpus():
     yield "window rows", _window_rows, {"d": 8, "heads": 2, "head_dim": 4, "out": 8}, {}, 8
     yield "empty rows", _empty_rows, {"d": 8, "heads": 2, "head_dim": 4, "block": 2, "out": 8}, {}, 8
     yield "tabled offset", _tabled_offset, {"d": 8, "out": 8}, {}, 8
+    yield "one-slot pool", _one_slot_pool, {"d": 8, "block": 1, "out": 8}, {}, 8
     yield "one-row members", _one_row_members, {"d": 16, "group": 2, "one": 1, "out": 8}, {}, 8
     pool = dict(conformance_cases()["pool"].kwargs)
     yield "pool odd tail", conformance_cases()["pool"].graph, pool["base"], {}, 5     # blocks of 2: the 5th dropped
@@ -620,3 +632,20 @@ def test_an_entry_preserving_op_that_declares_nothing_hides_no_fixed_table(monke
     assert _Builder.added_table(detached) == "feature_table"
     monkeypatch.setattr(type(PRIMITIVES["stop_gradient"]), "keeps_entries", Primitive.keeps_entries)
     assert "undeclared" in _Builder.added_table(detached)
+
+
+def test_a_one_slot_pool_reads_no_logits_and_its_order_is_undetermined(monkeypatch):
+    """Blocks of one slot: the executed softmax is 1, so autograd gives the logits zero; the map reads none of them
+    and a claim that it reads them is refuted. `step_damping` reads the logits' and bias' paths as undetermined."""
+    from tensor_engine.index_maps import IndexMap
+    from tensor_engine.step_damping import _gradient_reads
+    (pool,) = [site for site in sites()["one-slot pool"] if site.op.kind == "pool"]
+    assert soundness.check_index_map(pool) == []
+    graph = _one_slot_pool(learned=True)
+    unsupported = _gradient_reads(graph)[1]
+    assert unsupported["W_z"] == unsupported["pooled_bias"] == "pool" and unsupported["W_v"] is None
+    values = Map(("block", pool.op.attrs["block"]), "all")
+    monkeypatch.setattr(type(PRIMITIVES["pool"]), "index_map", _plant(lambda op: IndexMap((values, values), None)))
+    assert soundness.check_index_map(pool)
+    monkeypatch.setattr(type(PRIMITIVES["pool"]), "gradient_order", Primitive.gradient_order)
+    assert _gradient_reads(graph)[1]["pooled_bias"] is None

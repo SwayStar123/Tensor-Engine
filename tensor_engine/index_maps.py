@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 import weakref
 from dataclasses import dataclass, replace
+from fractions import Fraction
 from typing import NamedTuple
 
 from . import dataflow
@@ -103,7 +104,9 @@ KEY_FUNCTIONAL = frozenset({"identity", "permute", "gather", "part"})
 class Map:
     """How an output entry reads one input: its positions (``positions``, a relation above) and other lead axes
     (``keys``), and its features: ``features`` (kind, output dim, input dim, lo, hi): "place" puts the input dim at [lo,
-    hi) of the output's (a feature concat), "take" reads the output dim from [lo, hi) of the input's (a feature select);
+    hi) of the output's (a feature concat), "take" reads the output dim from [lo, hi) of the input's (a feature select),
+    "prefix" reads each output fraction's input prefix (a scan along the dim), "rotate" each fraction and, where a read
+    position may be past the first (a rotation is the identity there), its partner half a dim away (RoPE's pairs);
     ``passes``: each entry reads its own coordinate of a dim both share (an elementwise op), else a shared dim is read
     whole. A dim named on two axes of either tensor (an (n, n) mixing's) is no one axis: it is read whole.
     ``detached``: its value flows, no gradient reads it (a stop-gradient, a constant zero). ``lag``: none of its
@@ -468,11 +471,24 @@ def _features(m: Map, out: Reads, x: Tensor, y: Tensor) -> tuple:
         if kind == "place":     # its fraction x lands at lo + x (hi - lo) of the output's
             found.append((in_dim, _merged(((max(a, lo) - lo) / (hi - lo), (min(b, hi) - lo) / (hi - lo))
                                           for a, b in parts if min(b, hi) > max(a, lo))))
+        elif kind == "prefix":
+            found.append((in_dim, _merged((Fraction(0), b) for a, b in parts)))
+        elif kind == "rotate":
+            rotated = out.may is None or bool(out.may - {0})
+            found.append((in_dim, _merged([*parts, *(p for part in parts if rotated for p in _partner(part))])))
         else:                   # the output's fraction y reads lo + y (hi - lo) of the input's
             found.append((in_dim, _merged((lo + a * (hi - lo), lo + b * (hi - lo)) for a, b in parts)))
     shared = [(d, parts) for d, parts in out.features
               if m.passes and x.dims.count(d) == 1 and y.dims.count(d) == 1 and d not in related]
     return tuple(found + shared)
+
+
+def _partner(part: tuple) -> tuple:
+    """The parts half a dim away from ``part`` (fractions of [0, 1)): [0, 1/2) and [1/2, 1) swapped."""
+    half = Fraction(1, 2)
+    a, b = part
+    return tuple((lo + half, hi + half) if hi <= half else (lo - half, hi - half)
+                 for lo, hi in ((a, min(b, half)), (max(a, half), b)) if hi > lo)
 
 
 def pulled(graph: Graph, op: Op, out: Reads) -> list[Reads]:

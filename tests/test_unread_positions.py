@@ -12,6 +12,7 @@ import torch.nn.functional as F
 
 from tensor_engine import ADAM, derive_for, parameterize, trace
 from tensor_engine.index_maps import ALL, SOME, exactly, pulled
+from tensor_engine.primitives.rope import rotary
 from tensor_engine.validate import SMALL_SIZES
 from tests import bands
 
@@ -355,3 +356,55 @@ def test_a_feature_concat_records_its_joined_axis_once_even_where_its_dim_repeat
     assert [relation[1:3] for relation in _placed(prim, op)] == [(n, h1), (n, h2)]
     xs = [torch.zeros(2, 3, 2), torch.ones(2, 3, 1)]
     assert torch.equal(prim.run(op, xs, None, None), torch.cat(xs, dim=2))
+
+
+class ScanJoined(nn.Module):
+    """Two projections joined along the features, scanned (a cumulative sum) along them, the first half read."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.left, self.right = nn.Linear(FEATURES, width), nn.Linear(FEATURES, width)
+
+    def forward(self, x):
+        joint = torch.cat((self.left(x), self.right(x)), dim=-1)
+        return joint.cumsum(-1)[..., :joint.shape[-1] // 2].sum(-1)
+
+
+class RopeJoined(nn.Module):
+    """Two projections joined along the features, rotated (RoPE pairs each feature with the one half a dim away), the
+    first half read at one position."""
+
+    def __init__(self, width, position=0):
+        super().__init__()
+        self.left, self.right = nn.Linear(FEATURES, width), nn.Linear(FEATURES, width)
+        self.position, self.width = position, width
+
+    def forward(self, x):
+        joint = rotary(torch.cat((self.left(x), self.right(x)), dim=-1))
+        return joint[:, self.position:self.position + 1, :self.width].sum(-1)
+
+
+def _joined_reads(module, *args):
+    """Per concat part, whether the derivation reads it at no feature part, and whether autograd reaches it."""
+    from tensor_engine.index_maps import reads
+    traced = trace(lambda width: module(width, *args), lambda m: (torch.randn(2, 4, FEATURES),), (4, 4), {"x": "BTF"})
+    (concat,) = [op for op in traced.graph.ops if op.kind == "concat"]
+    edges = reads(traced.graph)[1]
+    parts = [torch.randn(2, 4, 4, dtype=torch.float64, requires_grad=True) for _ in range(2)]
+    joint = torch.cat(parts, dim=-1)
+    if module is RopeJoined:
+        out = rotary(joint)[:, args[0]:args[0] + 1, :4].sum()
+    else:
+        out = joint.cumsum(-1)[..., :4].sum()
+    grads = torch.autograd.grad(out, parts)
+    return [(edges[(id(concat), i)].unread, bool(g.any())) for i, g in enumerate(grads)]
+
+
+@pytest.mark.parametrize("module, args", [(ScanJoined, ()), (RopeJoined, (0,)), (RopeJoined, (1,))],
+                         ids=["scan", "rope first position", "rope second position"])
+def test_a_feature_scan_or_rotation_reads_only_the_features_it_reaches(module, args):
+    """Executed (autograd), the right part is reached exactly where the derivation does not call it unread: a scan
+    along the features reads the prefix of the read half, RoPE a feature's partner only where it rotates (not at the
+    first position, the identity there)."""
+    found = _joined_reads(module, *args)
+    assert all(unread == (not reached) for unread, reached in found), found
