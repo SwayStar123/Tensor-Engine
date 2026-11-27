@@ -1632,3 +1632,35 @@ def test_a_replica_run_is_freed_by_refcount_when_its_replica_returns(monkeypatch
     finally:
         gc.enable()
     assert alive and not any(alive)
+
+
+@pytest.mark.parametrize("collects", [True, False], ids=["clean", "planted-no-collection"])
+def test_a_run_refused_inside_its_build_is_collected_before_the_next_run_is_built(monkeypatch, collects):
+    """A run refused after its LimitModel is built is held in reference cycles (its context's bound methods); the next
+    `kappa._run` collects it before building its own, so no two runs are alive at once. The plant skips that collection
+    and the earlier run survives."""
+    built, alive = [], []
+
+    def build(*args, **kwargs):
+        alive.append(sum(ref() is not None for ref in built))
+        limit = LimitModel(*args, **kwargs)
+        built.append(weakref.ref(limit))
+        return limit
+
+    def refuse():
+        raise LimitRefusal("planted refusal")
+
+    model = _model(mlp(), SGD, MLP_BASE)
+    first_steps(model, SGD, **PROBE, replicas=2, groups={"W_h"}, virtual=16)    # first use builds caches (cycles)
+    monkeypatch.setattr(kappa, "LimitModel", build)
+    monkeypatch.setattr(kappa, "take_unreached", refuse)
+    if not collects:
+        monkeypatch.setattr(kappa.gc, "collect", lambda *args: 0)
+    gc.collect()
+    gc.disable()
+    try:
+        found = first_steps(model, SGD, **PROBE, replicas=2, groups={"W_in", "W_h"}, virtual=16)
+    finally:
+        gc.enable()
+    assert all(isinstance(x, Undetermined) and "planted refusal" in x.reason for x in found.values()), found
+    assert alive == ([0, 0] if collects else [0, 1])
