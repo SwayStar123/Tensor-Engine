@@ -47,7 +47,7 @@ L0, EPS, BETAS, WARMUP = 4, 1e-8, (0.9, 0.99), 0.05
 FLOOR_QUANTILES = ("0.001", "0.01", "0.1")    # of the held-out tokens' ln_f input RMS, over its median
 VAL_BATCHES = 16                    # validation: VAL_BATCHES x BATCH fixed windows of the held-out files
 BRANCH = ("c_proj", "c_out")        # the branch-output modules of each block
-PINNED = "b92220c0111bc31b"          # the corpus every row since test 1 ran on
+PINNED = "b92220c0111bc31b"          # the corpus the rows were run on
 LOCK = Path(__file__).with_name("d6_corpus")
 FINDER = "__editable___tensor_engine_0_1_0_finder.py"   # the image's editable install, part of the pinned corpus
 
@@ -428,8 +428,13 @@ def vertex_loss(ks: np.ndarray, losses: np.ndarray, k: float) -> float:
 def separation(rows: list[dict], draws: int = 2000) -> dict:
     """Per horizon and depth L > L0: the shift k*(L) - k*(L0) against the rho = 0 end, its residual from d6 at each
     draw's rho_T*, and F*(L) - F*(L0) (the optimum's loss: does depth help?). Each depth's seeds are resampled on their
-    own (unpaired), so depths may have different seeds."""
-    assert {r["corpus"] for r in rows} == {PINNED}, {r["corpus"] for r in rows}
+    own (unpaired), so depths may have different seeds. Verdicts read the point vertices; the draws' edge / concave
+    fractions are reported. A non-finite interval is "undetermined"."""
+    for key in ("corpus", "width", "log2_lr"):
+        if len({r.get(key) for r in rows}) != 1:
+            raise ValueError(f"rows mix {key}: {sorted({str(r.get(key)) for r in rows})}")
+    if rows[0]["corpus"] != PINNED:
+        raise ValueError(f"rows are at corpus {rows[0]['corpus']}, not {PINNED}")
     rng = np.random.default_rng(0)
     out = {}
     for steps in sorted({r["steps"] for r in rows}):
@@ -446,8 +451,10 @@ def separation(rows: list[dict], draws: int = 2000) -> dict:
                     vertex_loss(ks, curve, k)
             draws_at[d] = len(seeds), [at(np.arange(len(seeds)))] + [
                 at(rng.integers(0, len(seeds), len(seeds))) for _ in range(draws)]
+        if L0 not in draws_at:
+            raise ValueError(f"no L0 = {L0} rows at {steps} steps")
         base = draws_at[L0][1]
-        for d in depths[1:]:
+        for d in (d for d in depths if d != L0):
             n, own = draws_at[d]
             shift = np.array([a[0] - b[0] for a, b in zip(own, base)])
             resid = shift - [predicted_shift(d, a[2], b[2])["d6"] for a, b in zip(own, base)]
@@ -458,6 +465,7 @@ def separation(rows: list[dict], draws: int = 2000) -> dict:
             d6_ok = ci["resid"][0] <= 0 <= ci["resid"][1]
             excludes = not ci["shift"][0] <= rho0 <= ci["shift"][1]
             edge = "edge" in (own[0][1], base[0][1])
+            finite = all(np.isfinite(v).all() for v in ci.values())
             out[f"T={steps} L={d}"] = {
                 "seeds (L0, L)": [draws_at[L0][0], n], "vertices": [base[0][1], own[0][1]],
                 "k*(L0), k*(L)": [base[0][0], own[0][0]], "rho_T* (L0, L)": [base[0][2], own[0][2]],
@@ -466,7 +474,9 @@ def separation(rows: list[dict], draws: int = 2000) -> dict:
                 "shift - d6": float(resid[0]), "shift - d6 se": float(np.std(resid[1:])), "shift - d6 ci95": ci["resid"],
                 "F*(L) - F*(L0)": float(helps[0]), "F* ci95": ci["helps"],
                 "depth helps": "yes" if ci["helps"][1] < 0 else "no" if ci["helps"][0] > 0 else "unresolved",
-                "verdict": "unresolved (edge vertex)" if edge else
+                "draws edge / concave (L0, L)": [[float(np.mean([f[1] == how for f in x[1:]])) for how in ("edge", "concave")]
+                                                 for x in (base, own)],
+                "verdict": "undetermined (non-finite interval)" if not finite else "unresolved (edge vertex)" if edge else
                            ("d6 separated from rho=0" if excludes else "d6 not separated from rho=0") if d6_ok else
                            ("d6 rejected, rho=0 end excluded too" if excludes else "d6 rejected, rho=0 end not")}
     return out
@@ -493,6 +503,8 @@ def main():
         build_corpus(Path(a.out))
         os.environ["D6_CORPUS"] = a.out
         print(corpus())
+        if corpus() != PINNED:
+            sys.exit(f"built corpus is not the pinned {PINNED}")
         return
     if a.cmd == "corpus":
         print(corpus())
