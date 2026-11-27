@@ -2189,6 +2189,9 @@
  "tests/test_demos_seeds.py": {
   "fast": 7.8
  },
+ "tests/test_dep_map.py": {
+  "fast": 212.3
+ },
  "tests/test_depth.py": {
   "fast": 31.2
  },

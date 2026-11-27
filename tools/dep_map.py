@@ -64,8 +64,7 @@ import pluggy
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-if __name__ == "__main__":
-    sys.path[0] = str(ROOT)     # this checkout, as `python -m pytest` from it sees it
+sys.path.insert(0, str(ROOT))   # this checkout, as `python -m pytest` from it sees it, not the editable install
 
 # pytest's own config reader (its version is in `environment`)
 from _pytest.config.findpaths import load_config_dict_from_file  # noqa: E402
