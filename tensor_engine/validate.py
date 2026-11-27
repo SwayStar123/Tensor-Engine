@@ -698,8 +698,8 @@ def _positions(seq: int, positions: Mono, ratios) -> int:
 
 def _inputs(graph, shape: Shape, batch: int, T: int) -> dict:
     """A random value of every graph input, drawn from its encoding (`torch_ops.ENCODINGS`) in graph order: ids
-    uniform over the first dim of an input built from ids (one-hot), the position index, unit Gaussian dense
-    features."""
+    uniform over the first dim of an input built from ids (one-hot; over its first rows under a support,
+    `Graph.input`), the position index, unit Gaussian dense features."""
     from .torch_ops import ENCODINGS
     values = {}
     for t in (t for t in graph.tensors.values() if t.producer is None):
@@ -709,7 +709,8 @@ def _inputs(graph, shape: Shape, batch: int, T: int) -> dict:
             continue
         size = shape.size(graph, t.dims[0].name)
         from_ids = ENCODINGS[t.encoding].from_ids
-        ids = torch.randint(0, size, (batch, T)) if from_ids else torch.zeros(batch, T, dtype=torch.long)
+        ids = (torch.randint(0, min(size, t.support or size), (batch, T)) if from_ids
+               else torch.zeros(batch, T, dtype=torch.long))
         values[t.name] = build(ids, size)
     return values
 
@@ -4804,7 +4805,7 @@ def draw_inputs(model, batch: int, T: int, data=None) -> dict:
                                          dtype=torch.float64)
         elif enc.from_ids:
             p = None if data is None or data.tokens is None else torch.as_tensor(data.tokens, dtype=torch.float64)
-            ids = (torch.randint(0, size, (batch, positions)) if p is None else
+            ids = (torch.randint(0, min(size, t.support or size), (batch, positions)) if p is None else
                    torch.multinomial(p, batch * positions, True).view(batch, positions))
             inputs[t.name] = enc.build(ids, size).double()
         else:

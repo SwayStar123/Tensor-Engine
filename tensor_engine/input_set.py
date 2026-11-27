@@ -77,7 +77,8 @@ def _factors(graph: Graph) -> tuple[dict[str, Factors], dict[str, Bound]]:
     unordered: set[str] = set()         # stream starts an update of which has no entry
     while True:
         known = len(unordered)
-        counts = {t.name: _dims(t.dims) for t in graph.tensors.values() if t.producer is None and is_lookup_input(t)}
+        counts = {t.name: _dims(t.dims) if t.support is None else (ONE, t.support)
+                  for t in graph.tensors.values() if t.producer is None and is_lookup_input(t)}
         factors: dict[str, Factors] = {t.name: (frozenset({t.name}) if t.name in counts else None)
                                        for t in graph.tensors.values() if t.producer is None}
         for op in graph.ops:

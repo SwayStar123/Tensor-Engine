@@ -51,7 +51,8 @@ class LookupLaw:
 
 
 # the only source of which inputs a matrix reads by column lookup (`Graph.input`, `is_lookup_input`): a token
-# id holds 1 / size of the uses (two share it with chance 1 / size), a position index one
+# id holds 1 / size of the uses (two share it with chance 1 / size; size: the ids reached, `lookup_ids`), a position
+# index one
 LOOKUP_ENCODINGS = {ONE_HOT: LookupLaw(lambda size, uses: -size, lambda size: -size, (UNIFORM_IDS,)),
                     POSITION_INDEX: LookupLaw(lambda size, uses: -uses)}
 PARAM_ROLES = ("in", "out", "diag")                    # `Primitive.param_roles`
@@ -61,6 +62,11 @@ def sequence_uses(op) -> Mono:
     """A use's hard count per example: its ``uses`` (positions x broadcast copies) without its batch factor
     (`graph.use_batch`)."""
     return op.attrs.get("uses", ONE) - use_batch(op)
+
+
+def lookup_ids(t) -> Mono:
+    """The ids lookup input ``t`` reaches: its one-hot size, or ONE under a fixed support (`Graph.input`)."""
+    return t.size if t.support is None else ONE
 
 
 def is_lookup_input(t) -> bool:
@@ -337,15 +343,18 @@ class ParamGeometry:
 
     @property
     def _lookup_rows(self) -> tuple[Mono, int | None]:
-        """Its ids (at most its stored one-hot side) capped by its uses per example. Where the two grow along different
-        axes the min is an envelope, which the rules branching on whether a fan grows (`fan_in_grows`, `strictly_below`)
-        cannot carry: refused, to be derived ray by ray (`Graph.along`)."""
+        """Its ids (at most its stored one-hot side and the ids its uses reach, `input_set`) capped by its uses per
+        example. Where these grow along different axes the min is an envelope, which the rules branching on whether a
+        fan grows (`fan_in_grows`, `strictly_below`) cannot carry: refused, to be derived ray by ray (`Graph.along`)."""
         uses = self.uses_per_example
-        rows = self.fan_in.min(uses)
+        ids, base_ids = (self.fan_in, self.base_fan_in) if self.input_set is None else (
+            self.fan_in.min(self.input_set[0]), None if None in (self.base_fan_in, self.input_set[1])
+            else min(self.base_fan_in, self.input_set[1]))
+        rows = ids.min(uses)
         if not is_mono(rows):
-            raise DerivationError(f"lookup-only parameter {self}: the rows a step reads, min(ids {self.fan_in}, uses "
+            raise DerivationError(f"lookup-only parameter {self}: the rows a step reads, min(ids {ids}, uses "
                              f"{uses}), differ by scaling ray; project the graph onto one with Graph.along")
-        return rows, None if None in (self.base_fan_in, self.base_uses) else min(self.base_fan_in, self.base_uses)
+        return rows, None if None in (base_ids, self.base_uses) else min(base_ids, self.base_uses)
 
     @property
     def input_set(self) -> tuple[Mono, int | None] | None:

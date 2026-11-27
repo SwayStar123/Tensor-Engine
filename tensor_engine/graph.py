@@ -290,6 +290,7 @@ class Tensor:
     encoding: str | None = None     # a graph input's data encoding (`Graph.input`); None for computed tensors
     layout: tuple | None = None     # verified physical axes; None until established by the producer
     origin: str | None = None       # a graph input's origin (`INPUT_ORIGINS`); None for computed tensors
+    support: int | None = None      # a lookup input's fixed count of reached ids (`Graph.input`); None: its size
     source: object = field(default_factory=_TensorSource, init=False, repr=False)
 
     @property
@@ -451,19 +452,25 @@ class Graph:
         self.dims[name] = d
         return d
 
-    def input(self, name: str, dims: Dim | tuple[Dim, ...], encoding: str = ONE_HOT, origin: str = "data") -> Tensor:
+    def input(self, name: str, dims: Dim | tuple[Dim, ...], encoding: str = ONE_HOT, origin: str = "data",
+              support: int | None = None) -> Tensor:
         """A graph input with O(1) entries. ``encoding`` says what the data is: "one_hot" (ids, e.g. tokens,
         one-hot over the input dim), "position_index" (each position's own index, one-hot: e.g. the input
-        of a learned position embedding) or "dense" (features); ``origin`` where it comes from (`INPUT_ORIGINS`). The
-        derivation only needs O(1) entries; the executor (`GraphModel`) builds the input and its base constants from
-        the encoding."""
+        of a learned position embedding) or "dense" (features); ``origin`` where it comes from (`INPUT_ORIGINS`);
+        ``support``: one-hot ids reaching only this fixed number of rows (computed ids, e.g. t % 4), uniform over
+        them. The derivation only needs O(1) entries; the executor (`GraphModel`) builds the input and its base
+        constants from the encoding."""
         if encoding not in INPUT_ENCODINGS:
             raise ValueError(f"unknown input encoding {encoding!r}; one of {INPUT_ENCODINGS}")
         if origin not in INPUT_ORIGINS:
             raise ValueError(f"unknown input origin {origin!r}; one of {INPUT_ORIGINS}")
+        if support is not None and (encoding != ONE_HOT or isinstance(support, bool) or not isinstance(support, int)
+                                    or support < 1):
+            raise ValueError(f"input {name!r}: a support is a positive integer count of one-hot ids")
         t = self._tensor(name, as_dims(dims), None)
         t.encoding = encoding
         t.origin = origin
+        t.support = support
         t.layout = ("batch", self.seq, *t.dims)
         return t
 

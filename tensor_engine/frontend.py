@@ -269,6 +269,8 @@ class Value:
     window: frozenset[tuple[str, int]] | None = None
     # for computed ids: a bound on their distinct values the arithmetic makes visible (`_Builder.id_map`; 1: one id)
     support: int | None = None
+    # for kind "ids": (a, b) where they are a t + b of the token ids t (`_Builder.id_map`); None: no such form
+    affine: tuple[int, int] | None = (1, 0)
     # kind "objective" (a mean or sum over every axis, the batch's included): the reductions it folds into the loss
     # boundary, this value's tensor (`_Builder.objective_reduction`)
     objective: Objective | None = None
@@ -360,6 +362,8 @@ HAND_WRITTEN_MASK = ("a dropout mask traces as nn.Dropout, F.dropout, timm's dro
                      "stochastic_depth / StochasticDepth or tensor_engine.primitives.dropout.drop_path")
 SORTS = {"sort", "argsort"}     # data-dependent permutations (`_Builder.selection_refusal`)
 RELABELS = {"where", "masked_fill", *CLAMPS}    # an integer result replacing ids at chosen entries (`_Builder.relabel`)
+COMPARISONS = {"ge": operator.ge, "gt": operator.gt, "le": operator.le, "lt": operator.lt, "eq": operator.eq,
+               "ne": operator.ne}       # of ids with a fixed integer (`_Builder.constant_condition`)
 FEATURE_MAP_USE = ("a feature map of integer or per-sample scalar inputs (e.g. a sinusoidal timestep embedding) enters "
                    "the network only through a linear map")
 EMBEDDED_FEATURE_MAP = ("a reshape or arithmetic left these integer ids out of the canonical (batch, position) layout "
@@ -5766,9 +5770,12 @@ class _Builder:
         return FrontendError(f"{n1.name}: {sort}")
 
     def relabel(self, n1) -> Value | None:
-        """``where`` / ``masked_fill`` of token ids by a fixed id at entries a data condition chooses (e.g. a label drop
-        to a null class), or a clamp to constant bounds: new ids of the same axes, an input independent of the
-        parameters. None for anything else."""
+        """``where`` / ``masked_fill`` of token ids by fixed ids at entries a condition chooses (e.g. a label drop to a
+        null class), or a clamp to constant bounds: new ids of the same axes, an input independent of the parameters;
+        None for anything else. A clamp whose bounds hold every id the source reaches, or a fill whose condition holds
+        at none, is the source itself; any other is many-to-one, computed ids (`window_ids`) with at most the
+        source's values and the fill's (the fill's alone where the condition holds at every id), or a clamp's
+        clamp(lo) .. clamp(hi) of the source's range (exact of ids reaching every integer from their least)."""
         nodes = [node for node in (*n1.args, *n1.kwargs.values()) if isinstance(node, fx.Node)]
         ids = [node for node in nodes if getattr(self.values.get(node.name), "kind", None) == "ids"]
         if len(ids) != 1 or self.values[ids[0].name].encoding != ONE_HOT or self.values[ids[0].name].rolled \
@@ -5776,8 +5783,88 @@ class _Builder:
                        for node in nodes if node not in ids) \
                 or self.shapes(n1) != self.shapes(ids[0]):
             return None
-        source = self.values[ids[0].name]           # a computed source keeps its window and support (`window_ids`)
-        return replace(source, axes=list(source.axes))
+        source = self.values[ids[0].name]
+        least, most = -math.inf, math.inf                               # the range of the ids the source reaches
+        if source.affine is not None:
+            a, b = source.affine                                        # a t + b of the token ids t >= 0
+            least, most = b if a >= 0 else -math.inf, b if a <= 0 else math.inf
+        key = op_key(n1)
+        if key in CLAMPS:
+            named = [name for name in CLAMPS[key] if name]
+            bounds = [self.fixed_integers(n1, 1 + named.index(name), name) if name else frozenset()
+                      for name in CLAMPS[key]]
+            if None in bounds or any(len(bound) > 1 for bound in bounds):
+                return self.many_to_one(ids[0], source, None)          # a bound varying between builds or entries
+            lo, hi = (min(bound, default=default) for bound, default in zip(bounds, (-math.inf, math.inf)))
+            if lo <= least and most <= hi:
+                return source                                           # the identity on every id reached
+            clamped = [min(max(x, lo), hi) for x in (least, most)]      # monotone: the image's range
+            spread = clamped[1] - clamped[0] + 1
+            return self.many_to_one(ids[0], source, None if math.isinf(spread) else int(spread))
+        if key == "masked_fill":
+            fill, condition, filled_when = node_argument(n1, "value", 2), node_argument(n1, "mask", 1), True
+        else:                   # torch.where(condition, input, other); Tensor.where(input, condition, other)
+            order = ("input", "condition", "other") if n1.op == "call_method" else ("condition", "input", "other")
+            where = {name: node_argument(n1, name, k) for k, name in enumerate(order)}
+            condition = where["condition"]
+            fill, filled_when = (where["other"], False) if where["input"] is ids[0] else (where["input"], True)
+        holds = self.constant_condition(condition, ids[0], least, most)
+        fills = self.fixed_integers(n1, None, None, fill)
+        if holds is not None and holds != filled_when:
+            return source                                               # the fill is never taken
+        counts = (len(fills),) if holds is not None else (len(fills), source.support)
+        return self.many_to_one(ids[0], source, None if fills is None or None in counts else sum(counts))
+
+    def many_to_one(self, node, source: Value, support: int | None) -> Value:
+        """Ids relabelled many-to-one from ``source`` (the value of ``node``): computed ids (`window_ids`) reading its
+        window, at most ``support`` values (and the source's)."""
+        bounds = [s for s in (support, source.support) if s is not None]
+        return replace(source, axes=list(source.axes), window=self.window_of(node, source),
+                       support=min(bounds, default=None), affine=None)
+
+    def fixed_integers(self, n, index: int | None, key: str | None, arg=None) -> frozenset[int] | None:
+        """The integers argument ``index`` / ``key`` of ``n`` (or ``arg`` itself) holds, equal in every build (empty:
+        absent); None where they differ between builds or are not integers."""
+        built = []
+        for node, record in zip(self.groups[n.name], self.records):
+            value = arg if index is None and key is None else (
+                node.kwargs.get(key) if key in node.kwargs else node.args[index] if len(node.args) > index else None)
+            if isinstance(value, fx.Node):
+                if self.values[value.name].kind != "const":
+                    return None                                         # computed from the data, not fixed
+                value = record[value.name]
+            if isinstance(value, torch.Tensor):
+                if value.is_floating_point() or value.is_complex():
+                    return None
+                value = frozenset(int(v) for v in value.flatten().tolist())
+            elif isinstance(value, numbers.Integral) and not isinstance(value, bool):
+                value = frozenset({int(value)})
+            elif value is None:
+                value = frozenset()
+            else:
+                return None
+            built.append(value)
+        return built[0] if len(set(built)) == 1 else None
+
+    def constant_condition(self, condition, ids_node, least: float, most: float) -> bool | None:
+        """Whether ``condition``, a fixed mask or a comparison of ``ids_node`` with a fixed integer, holds at every
+        (True) or no (False) entry, an id in [``least``, ``most``]; None for any other condition or where it varies."""
+        if isinstance(condition, fx.Node) and self.values[condition.name].kind == "const":
+            entries = self.fixed_integers(condition, None, None, condition)
+            return bool(min(entries)) if entries is not None and len(entries) == 1 else None
+        key = op_key(condition) if isinstance(condition, fx.Node) else None
+        if key not in COMPARISONS or len(condition.args) != 2 or ids_node not in condition.args:
+            return None
+        other = condition.args[1] if condition.args[0] is ids_node else condition.args[0]
+        constant = self.fixed_integers(condition, None, None, other)
+        if constant is None or len(constant) != 1:
+            return None
+        (k,) = constant
+        compare = COMPARISONS[key] if condition.args[0] is ids_node else (lambda x, y, f=COMPARISONS[key]: f(y, x))
+        ends = {compare(least, k), compare(most, k)}
+        if key in ("eq", "ne") and least < k < most:
+            return None
+        return ends.pop() if len(ends) == 1 else None
 
     # ----- modules ------------------------------------------------------------------------------
     def call_module(self, n) -> Value:
@@ -5871,7 +5958,7 @@ class _Builder:
             raise FrontendError(f"{path}: nn.Embedding scale_grad_by_freq is not supported with sparse gradients")
         self.window_lookup(n, x, n.args[0])
         vocab = self.dim(*(m[n.target].num_embeddings for m in self.modules))
-        ids = self.g.input(n.name + "_ids", vocab, encoding=x.encoding)
+        ids = self.g.input(n.name + "_ids", vocab, encoding=x.encoding, support=x.support)
         self.traced.integer_inputs[ids.name] = self.ids_source(n.args[0], x)
         axes = self.rebase_position_lineage(x.axes, ids, n.args[0])
         ids.layout = self.input_layout(ids, axes + [Axis("feat", vocab)])
@@ -6583,7 +6670,7 @@ class _Builder:
             raise FrontendError(f"{n.name}: tensor indexing of parameter {weight.param!r} requires a rank-two table")
         self.window_lookup(n, ids, ids_node)
         vocab = self.dim(*(shape[0] for shape in shapes))
-        encoded = self.g.input(n.name + "_ids", vocab, encoding=ids.encoding)
+        encoded = self.g.input(n.name + "_ids", vocab, encoding=ids.encoding, support=ids.support)
         self.traced.integer_inputs[encoded.name] = self.ids_source(ids_node, ids)
         axes = self.rebase_position_lineage(ids.axes, encoded, ids_node)
         encoded.layout = self.input_layout(encoded, axes + [Axis("feat", vocab)])
@@ -7208,45 +7295,58 @@ class _Builder:
             if any(size != 1 for shape in self.shapes(node) for size in shape):
                 raise FrontendError(f"{n.name}: integer arithmetic of token ids with a fixed table varying along "
                                     "the batch or positions; only a fixed integer combines with every id")
-        injective, bound = self.id_map(n, ids[0]) if len(ids) == 1 else (False, None)
+        injective, bound, affine = self.id_map(n, ids[0]) if len(ids) == 1 else (False, None, None)
         if len(ids) == 2 and ids[0] is ids[1] and op_key(n) in {"xor", "bitwise_xor", *SUBTRACTIONS}:
             bound = 1                                           # x - x, x ^ x: zero
         if injective and values[0].window is None:
-            return values[0]        # an injective relabelling of each position's own id: an exact alias, token ids
+            # an injective relabelling of each position's own id: an exact alias, token ids
+            return replace(values[0], affine=affine)
         # a function of the operands takes at most as many values as one operand when it is the only one
         bounds = [b for b in (bound, values[0].support if len(ids) == 1 else None) if b is not None]
         window = frozenset().union(*(self.window_of(node, value) for node, value in zip(ids, values)))
-        return replace(values[0], window=window, support=min(bounds, default=None))
+        return replace(values[0], window=window, support=min(bounds, default=None), affine=affine)
 
-    def id_map(self, n, ids_node) -> tuple[bool, int | None]:
-        """(injective, a bound on the distinct values) of integer arithmetic of one ids operand ``ids_node`` with fixed
-        integers, from the op and its constants: a shift by a constant, xor or negation is injective (distinct ids stay
-        distinct, so the lookup keeps the token law's use counts); a multiple is unless by 0 (one value); a floor
-        remainder by m takes at most |m| values (fmod 2|m| - 1), a mask c at most 2^popcount(c); any other op (floor
+    def id_map(self, n, ids_node) -> tuple[bool, int | None, tuple[int, int] | None]:
+        """(injective, the distinct values, `Value.affine`) of integer arithmetic of one ids operand ``ids_node`` with
+        fixed integers, from the op and its constants. A shift, multiple, negation (affine: a t + b, exact) or xor is
+        injective unless a multiple by 0 (one value), so the lookup keeps the token law's use counts. Of affine ids
+        a t + b, the token ids reaching every residue (`WINDOW_IDS`), a floor remainder by m takes exactly |m| / gcd(a,
+        m) values (fmod too where a t + b keeps one sign), a mask c >= 0 exactly 2^popcount(c with a's trailing zero
+        bits cleared); of other ids those are upper bounds (|m|, fmod 2|m| - 1, 2^popcount(c)). Any other op (floor
         division, shifts, or) is read as neither."""
-        constants = []
+        constants = {}
         for arg in (*n.args, *n.kwargs.values()):
             if isinstance(arg, fx.Node) and arg is not ids_node:
                 built = {int(record[arg.name]) for record in self.records}     # a fixed table of one entry
-                constants.append(built.pop() if len(built) == 1 else None)
-            elif isinstance(arg, numbers.Integral) and not isinstance(arg, bool):
-                constants.append(int(arg))
-        key = op_key(n)
-        if n.kwargs.get("alpha", 1) == 0:                       # add / sub(a, b, alpha=0) is a; rsub(a, b, alpha=0) b
-            kept = n.args[1] if key == "rsub" else n.args[0]
-            return (True, None) if kept is ids_node else (False, 1)
-        if key in {"neg", "xor", "bitwise_xor", "add", "iadd", *SUBTRACTIONS}:
-            return True, None
-        if len(constants) != 1 or constants[0] is None:
-            return False, None
-        c = constants[0]
-        if key in ("mul", "imul"):
-            return (True, None) if c else (False, 1)
+                constants[arg] = built.pop() if len(built) == 1 else None
+        fixed = [*constants.values(), *(a for a in (*n.args, *n.kwargs.values())
+                                        if isinstance(a, numbers.Integral) and not isinstance(a, bool))]
+        key, affine = op_key(n), self.val(ids_node).affine
+        if key in {"neg", "add", "iadd", "mul", "imul", *SUBTRACTIONS}:
+            if None in constants.values():
+                return key not in ("mul", "imul"), None, None    # a shift by a varying constant is still one
+
+            def at(x: int) -> int:
+                args, kwargs = fx.map_arg((n.args, n.kwargs), lambda a: torch.tensor(x) if a is ids_node
+                                          else constants[a])
+                return int(_apply(n, args, kwargs))
+            slope, offset = at(1) - at(0), at(0)
+            composed = None if affine is None else (slope * affine[0], slope * affine[1] + offset)
+            return (True, None, composed) if slope else (False, 1, (0, offset))
+        if key in ("xor", "bitwise_xor"):
+            return True, None, None
+        if len(fixed) != 1 or fixed[0] is None:
+            return False, None, None
+        c = fixed[0]
+        a, b = affine or (1, 0)
         if key in ("mod", "remainder", "fmod") and n.args[0] is ids_node and c:
-            return False, abs(c) if key != "fmod" else 2 * abs(c) - 1      # fmod keeps the dividend's sign
+            if key == "fmod" and (affine is None or a * b < 0):
+                return False, 2 * abs(c) - 1, None                # fmod keeps the dividend's sign, here either
+            return False, abs(c) // math.gcd(a, c), None
         if key in ("and_", "bitwise_and") and c >= 0:
-            return False, 2 ** bin(c).count("1")
-        return False, None
+            fixed_bits = (a & -a) - 1 if a else -1                # a t + b fixes a's trailing zero bits (all: a = 0)
+            return False, 2 ** bin(c & ~fixed_bits).count("1"), None
+        return False, None, None
 
     def shift_ids(self, n, ids: Value, pad: tuple, value) -> Value:
         """F.pad of token ids by fixed amounts along their position axis: entry i reads what entry i - before did."""

@@ -126,7 +126,8 @@ GRAPH = {
         lambda g, x, name, pretrained: _free(g, x, pretrained) if name == "s" else g.freeze(name),
         ("s", True), [("nowhere", True), ("s", None)]),
     "tensor_engine.graph:Graph.input": _graph_guard(lambda g, x, *how: g.input("z", g.dims["d"], *how),
-                                                    ("dense", "data"), [("bits", "data"), ("dense", "sky")]),
+                                                    ("dense", "data"), [("bits", "data"), ("dense", "sky"),
+                                                                        ("dense", "data", 4), ("one_hot", "data", 0)]),
     "tensor_engine.graph:Graph.limit_columns": _graph_guard(
         lambda g, x, ball, linear=False: g.limit_columns(g.linear(x, g.dims["d"], "W"), ball) if linear
         else _lookup(g, x, ball), (NormBall(1.0),), [(NormBall(1.0), True), (NormBall(2.0),)]),
