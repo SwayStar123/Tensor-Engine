@@ -188,13 +188,13 @@ def test_a_start_change_flows_through_parameter_free_ops_until_a_parameter_or_a_
 
 
 def test_an_op_reading_an_unattained_claim_ends_the_chain(monkeypatch):
-    """Its change is not known attained: neither it nor the ops after it read the start's change. (The masked body
-    carries through its scale until the scale reads one.)"""
-    assert carried_kinds("masked") == (["scale"], ["blocks.stream"])
+    """Its change is not known attained: neither it nor the ops after it read the start's change. (The difference body
+    carries through its roll's layout, the roll and a scale; the layout reshape comes first.)"""
+    assert carried_kinds("difference") == (["reshape", "scale", "spatial_transform"], ["blocks.stream"])
     inputs = Unattained.inputs
-    monkeypatch.setattr(Unattained, "inputs", lambda self, op, used, direction: frozenset({0}) if op.kind == "scale"
+    monkeypatch.setattr(Unattained, "inputs", lambda self, op, used, direction: frozenset({0}) if op.kind == "reshape"
                         else inputs(self, op, used, direction))
-    assert carried_kinds("masked") == ([], [])
+    assert carried_kinds("difference") == ([], [])
 
 
 def zeroed(product):

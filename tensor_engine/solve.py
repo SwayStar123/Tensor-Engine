@@ -59,6 +59,7 @@ from fractions import Fraction
 from typing import NamedTuple
 
 import copy
+import functools
 import itertools
 import math
 from functools import cache, cached_property, reduce, wraps
@@ -1941,8 +1942,15 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                     **{c: [] for c in CHANNELS}, Channel.PROP: start.change.get(Channel.PROP, []),
                     Channel.PROP_GROWN: [term for c in CHANNELS if c != Channel.PROP
                                          for term in start.change.get(c, ())]}, start.met)
-            elif Graph.stream_of(out) in carried_of:
-                carried_of[out] = carried_of[Graph.stream_of(out)]
+            elif (stream_carry := carried_of.get(Graph.stream_of(out))) is not None:
+                # a write copying one of the start carry's sources (a re-read of the stream, a tied parameter) can
+                # cancel it: met, and no view from here on carries it
+                writes = [t for t in op.inputs if t.producer is None or not _in_stream(t.producer)]
+                if meeting := set(stream_carry.sources) & {s for t in writes for s in _copy_sources(t)}:
+                    del carried_of[Graph.stream_of(out)]
+                    met[out.name] = tuple(sorted(meeting))
+                else:
+                    carried_of[out] = stream_carry
             change[out] = {**NO_CHANGE, Channel.PROP: prop, Channel.PROP_GROWN: grown}
             change_terms_of[out] = [prop, grown]
             # a partial stream op carries no attained change: its change is the stream's S, which has no lower-bound form
@@ -8909,12 +8917,13 @@ def _stream_writes(graph: Graph, stream: str) -> list[str]:
 
 
 def _accumulation_checked(graph: Graph, stream: str) -> Passed:
-    """Whether ``stream``'s accumulated change has a lower-bound justification: one summand (one update op, its depth
-    copies read under `GROWN_MAP_ATTAINMENT`, and a start no trainable parameter moves). Two or more summands (writes,
-    a moving start) add and may cancel (W and -W, P(y) and -P(y), a write cancelling a re-read of the stream) with no
+    """Whether ``stream``'s accumulated change has a lower-bound justification: at most one summand among its update
+    ops and a start a trainable parameter moves (one update op's depth copies read under `GROWN_MAP_ATTAINMENT`). Two
+    or more summands add and may cancel (W and -W, P(y) and -P(y), a write cancelling a re-read of the stream) with no
     rule stating otherwise, so the stream's change variables (S, Sprop: their terms' max) are only an upper bound and
     witness no lower bound (`_build_rows` and `_propagate` read its ops as partial). A start's own carried change
     (`_carry`, its noncancellation stated) is a separate witness."""
+    @functools.cache
     def moving(t: Tensor) -> bool:          # another stream's view moves with that stream (conservative)
         op = t.producer
         return op is not None and (_in_stream(op) or op.param is not None and op.param.trainable
@@ -8943,6 +8952,19 @@ class _Carried(NamedTuple):
     sources: tuple[str, ...]    # whose changes: "parameter <name>" (its own update's), "stream <start>" (its start's)
     change: dict                # their part of its change, per channel (empty where withheld)
     met: tuple[str, ...]        # the sources two copies of which met here or upstream: no lower bound of them
+
+
+def _copy_sources(t: Tensor) -> frozenset[str]:
+    """The carry sources (`_Carried.sources`) ``t``'s change copies: a stream's view ("stream <start>") or a
+    parameter's output ("parameter <name>", a tied use alike), reached through parameter-free ops."""
+    op = t.producer
+    if op is None:
+        return frozenset()
+    if _in_stream(op):
+        return frozenset({f"stream {Graph.stream_of(t).name}"})
+    if op.param is not None:
+        return frozenset({f"parameter {op.param.name}"})
+    return frozenset().union(*map(_copy_sources, op.inputs))
 
 
 def _carry(op: Op, xs: list, carried_of: dict[Tensor, _Carried], ctx, exact: dict) -> _Carried | None:

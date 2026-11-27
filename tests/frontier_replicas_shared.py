@@ -404,8 +404,8 @@ def define_tests(namespace):
         behind = behind_sinkhorns(d.graph)
         upper = upper_gradients(d) & upstream_params(mixing_logits(d.graph))
         assert behind and behind <= upper and not upper & (set(mhc_projections(d.graph)) - behind)
-        # each other upper one rests on an upper-only row of its own, not the Sinkhorn's
-        sinkhorn = {"sinkhorn_step_derivative"}
+        # each other upper one rests on an upper-only row of its own beside the mixers' (the Sinkhorn's)
+        sinkhorn = {reason for name in behind for reason in unattained_reasons(d, name)}
         assert all(set(unattained_reasons(d, name)) - sinkhorn for name in upper - behind), {
             name: unattained_reasons(d, name) for name in upper - behind}
 

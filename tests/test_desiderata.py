@@ -150,6 +150,14 @@ def test_the_desiderata_are_stated_only_where_the_derived_point_leaves_them_open
     assert failed_tensors == failed_reads == set() and d.lazy() == {} and d.degenerate() == {}
     for name in tensors | uncancelled if expected_tensors is not None else ():
         assert d.unattained_delta.get(name) is not None
+    # a member beside a summed stream names it and its writes (`solve._stream_writes`)
+    for stream in solve._summed_streams(d.graph):
+        beside = f"beside stream {stream}'s writes {', '.join(solve._stream_writes(d.graph, stream))})"
+        readers = {op.output.name for op in d.graph.ops if not solve._in_stream(op) and any(
+            t.producer is not None and solve._in_stream(t.producer) and d.graph.stream_of(t).name == stream
+            for t in op.inputs)}
+        assert all(use.endswith(beside) for use in uses.split("; ") if use.split(" (non-lazy")[0] in readers
+                   and " (non-lazy" in use and "its stream" not in use)
     if expected_reads is None:
         return
     regimes = d.regimes()

@@ -260,8 +260,9 @@ def _reach(build, name: str):
     return solve._gate_reach(graph, solve._consumers(graph), {}, op, 0)
 
 
-def _writes(cancelling: bool) -> Graph:
-    """A frozen stream with the write y and, ``cancelling``, its negation -y (`solve._accumulation_checked`)."""
+def _writes(cancelling: bool, start_trains: bool = False) -> Graph:
+    """A stream with the write y and, ``cancelling``, its negation -y; its start frozen unless ``start_trains``
+    (`solve._accumulation_checked`)."""
     g = Graph()
     vocab, width, out = g.dim("vocab"), g.dim("d", width=1), g.dim("out")
     h = g.stream(g.linear(g.input("tokens", vocab), width, "W_e"), "stream", depth=Mono.of(depth=1))
@@ -270,13 +271,17 @@ def _writes(cancelling: bool) -> Graph:
     if cancelling:
         h = g.residual(h, g.scale(y, Mono(), name="neg", base_factor=-1.0), "minus")
     g.loss(g.linear(g.norm(h, "read", gain=False), out, "W_out"))
-    g.freeze("W_e")
+    if not start_trains:
+        g.freeze("W_e")
     return g
 
 
 SOLVE = {
-    "tensor_engine.solve:_accumulation_checked": Plant(lambda: solve._accumulation_checked(_writes(True), "stream"),
-                                                       lambda: solve._accumulation_checked(_writes(False), "stream")),
+    "tensor_engine.solve:_accumulation_checked": (
+        Plant(lambda: solve._accumulation_checked(_writes(True), "stream"),
+              lambda: solve._accumulation_checked(_writes(False), "stream")),
+        Plant(lambda: solve._accumulation_checked(_writes(False, start_trains=True), "stream"),     # a moving start
+              lambda: solve._accumulation_checked(_writes(False), "stream"))),
     "tensor_engine.solve:_verify_sampled_rules": (
         Plant(lambda: _sampled_check(solve._verify_sampled_rules, coupled="other"),
               lambda: _sampled_check(solve._verify_sampled_rules), raises=CertificateValidationError),

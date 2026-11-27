@@ -247,15 +247,18 @@ def _depth_sums(d):
     from . import primitives
     from .assumptions import GROWN_MAP_ATTAINMENT
     from .rules import Channel
+    from .solve import _accumulation_checked
     for op in d.graph.ops:
         if primitives.of(op).stream_role != "update":
             continue
         start = d.graph.stream_of(op.output)
         channels = d.streams.get(start.name, {})
         grown = channels.get(Channel.PROP_GROWN)
+        # the init-map part floors it only where the stream's summands do not cancel (`solve._accumulation_checked`)
+        floor = channels.get(Channel.PROP) if _accumulation_checked(d.graph, start.name) else None
         if grown is not None:
             yield ("delta", op.output.name), QuantityType(
-                grown, channels.get(Channel.PROP), "the stream's change is its blocks' grown channel summed aligned "
+                grown, floor, "the stream's change is its blocks' grown channel summed aligned "
                 "over depth (`rules.depth_coherence`), the triangle inequality's bound", GROWN_MAP_ATTAINMENT,
                 rest=grown, count=primitives.of(start.producer).stream_depth(start.producer))
 

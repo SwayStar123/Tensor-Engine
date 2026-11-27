@@ -20,8 +20,6 @@ import tensor_engine
 from tensor_engine import lipschitz as L, lipschitz_growth as G, onset, primitives, rule_memo, solve, torch_ops
 from tensor_engine.assumptions import Propagation
 from tensor_engine.claims.step_constants import quintic_divided_difference
-from tensor_engine.desiderata import Desideratum
-from tests.witnessed_rows import witnessed
 from tensor_engine.dual import Dual
 from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal, ScaleTooComplex,
                                   UnsupportedMeasurementError)
@@ -58,6 +56,7 @@ from tests.test_scalar_temperature import clip
 from tests.test_tp_primitives import pairwise_scores
 from tests.test_tp_reference import _keys_joined_from_a_zero_part
 from tests.tp_checks import norm_on_tape
+from tests.witnessed_rows import witnessed
 
 n = Mono.of(width=1)
 

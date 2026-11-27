@@ -46,8 +46,8 @@ def _upper(claim: str, direction: str):
 
 def _witnessed(graph, scale: str):
     """What the last `witness` call of the derivation's consumer-sum statement returned (a nested check, reached only
-    through its caller)."""
-    seen = []
+    through its caller). Its fire is a found witness (the sum is witnessed); its clean case none."""
+    seen, previous = [], sys.getprofile()
 
     def profile(frame, event, value):
         if event == "return" and frame.f_code.co_qualname == "_state_consumer_sums.<locals>.witness":
@@ -56,7 +56,7 @@ def _witnessed(graph, scale: str):
     try:
         derive_for(graph, ADAM, Assumptions(gradient_scale=scale))
     finally:
-        sys.setprofile(None)
+        sys.setprofile(previous)
     return seen[-1]
 
 

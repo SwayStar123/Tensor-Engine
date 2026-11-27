@@ -64,8 +64,8 @@ from tests.test_first_step_pool import BASE as POOL_BASE, BATCH, SEQ, pool_graph
 from tests.test_seeded import _copied_pair, _curved_pair, _linear_chain, _twice_used_pair
 from tests.test_streammix import _positive_eps_stream
 from tests.tp_models import dense_tanh_mlp
-from tools.solver_certificates import certificates, uniqueness
 from tests.witnessed_rows import witnessed
+from tools.solver_certificates import certificates, uniqueness
 
 
 def _against(clean, *faults) -> tuple[Plant, ...]:
