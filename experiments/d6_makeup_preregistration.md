@@ -86,3 +86,12 @@ Commands: `python -m experiments.d6_makeup run results/d6_makeup/stageA.jsonl --
 - Rule 2 reports each prediction's deviation in bootstrap SE.
 - Rule 4 (stage B): a t interval over the seeds, not a percentile bootstrap (8 seeds under-cover).
 - The data are this Python's standard library (3.13.18 here); results are tied to it.
+
+## Stage A executed; stage B frozen (before any stage B run)
+
+- Stage A ran on six cloud VMs (seeds 0–3, …, 20–23), each at commit 5b64be49 with Python 3.13.18, rows pushed to
+  `cl-d6-stageA-0` … `-5`: 480 of 480 runs complete (the grid is 4 depths × 5 k × 24 seeds; "600" in earlier notes
+  was a miscount). The partial local rows were set aside (container restarts).
+- Stage A gives k*(4) = 2.60, ρ_T*(4) = 0.128, ρ_T*(16) = 0.066, ρ_T*(32) = 0.068. Stage B's d6 factors
+  (`predicted_shift`, ρ_T(64) = ρ_T(128) = ρ_T*(32), g = 0): k̂ = 3.337 (L = 16), 3.517 (32), 3.635 (64), 3.702 (128).
+  Runs at k̂ ± 0.25, seeds 0–7, `results/d6_makeup/stageB_L.jsonl`, analysed by `hypergradient`.
