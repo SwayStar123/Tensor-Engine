@@ -1095,6 +1095,9 @@ PLANTS = {
         lambda: _builder("block").unified_step(SimpleNamespace(name="getitem"), [(1, 2), (1,)]),
         lambda: _builder("block").unified_step(SimpleNamespace(name="getitem"), [(1, 2), (1, 2)]),
         raises=FrontendError),
+    "tensor_engine.frontend:_Builder.exact_count": Plant(     # 17 rounds the power law 4, 8, 16 at widths 8, 16, 32
+        lambda: _builder("block").exact_count([4, 8, 17]), lambda: _builder("block").exact_count([4, 8, 16]),
+        raises=FrontendError),
     "tensor_engine.frontend:_Builder.record_param": Plant(
         lambda: _builder("block").record_param("ghost", torch.zeros(2)),
         lambda: _builder("block").record_param("proj.weight", torch.zeros(2)), raises=FrontendError),

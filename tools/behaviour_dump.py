@@ -337,7 +337,7 @@ def graph_lines(graph) -> list[str]:
     out += [f"  param {p.name}: out=({','.join(d.name for d in p.out_dims)}) in=({','.join(d.name for d in p.in_dims)})"
             f" zero={p.zero_init}" + ("" if p.trainable else " frozen") for p in graph.params.values()]
     out += [f"  input {t.name}: ({','.join(d.name for d in t.dims)}) {t.encoding}"
-            + ("" if t.rows is None else f" rows={t.rows.count} {list(t.rows.builds[0][1])}")
+            + ("" if t.ids is None else f" ids={t.ids.count} at {t.ids.rows} of {t.ids.domain.name}")
             for t in graph.tensors.values() if t.producer is None]
     for op in graph.ops:
         attributes = dict(op.attrs)

@@ -623,8 +623,10 @@ FRONTEND = {
         _ids(lambda m, x: m.emb(F.pad(x, (1, 0))[:1, :-1])),
         _ids(lambda m, x: m.emb(F.pad(x, (1, 0))[:, -5:]))]),
     "window_lookup": (SHIFTED, [_ids(lambda m, x: m.emb(F.pad(x, (1, 0))))]),
-    "reach_rows": (SHIFTED, [_ids(lambda m, x: m.emb(x * 0)), _ids(lambda m, x: m.emb(x + 3))]),
-    "enumerated": (SHIFTED, [_ids(lambda m, x: m.emb((x % 4).view(2, 5)))]),
+    "reach_rows": (_ids(lambda m, x: m.emb(x) + m.emb(x % 4)), [
+        _ids(lambda m, x: m.emb(x) + m.emb(x * 0)), _ids(lambda m, x: m.emb(x) + m.emb(x + 3)),
+        _ids(lambda m, x: m.emb(x) + m.emb((x + F.pad(x, (1, 0))[:, :-1]) % 2))]),
+    "reached": (_ids(lambda m, x: m.emb(x) + m.emb(x % 4)), [_ids(lambda m, x: m.emb(x) + m.emb((x % 4).view(2, 5)))]),
     "addition": (_net(lambda m, x: x + x), [
         _net(lambda m, x: x.mean(-1, keepdim=True) + x.mean(-1).unsqueeze(1))]),
     "materialize_virtual_broadcast": (_net(lambda m, x: x + x), [

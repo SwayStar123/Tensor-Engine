@@ -376,6 +376,9 @@ def test_grouped_topk_counts_its_member_keys():
     grouped = g.keymask(scores, "grouped", "topk", selector=selector, count=w, block=block)
     assert grouped.producer.attrs["keys"] == w.size + block.size
     assert of(grouped.producer).visible_key_extent(grouped.producer) == ("mul", w, block)
+    one = g.keymask(selector, "one", "window", count=1)              # one visible selector entry per query
+    confined = g.keymask(scores, "confined", "topk", selector=one, count=w, block=block)
+    assert confined.producer.attrs["keys"] == block.size         # the growing count capped by the selector's one
     with pytest.raises(ValueError, match="groups the keys of modes 'blocks' and 'topk' only"):
         g.keymask(scores, "windowed", "window", count=2, block=block)
 
@@ -399,6 +402,30 @@ def test_grouped_topk_counts_follow_a_restricted_selector():
     growth = [T * F(math.log(large / small) / math.log(4)).limit_denominator(8)
               for small, large in zip(*executed)]
     assert (grouped.attrs["keys"], grouped.attrs["queries"]) == tuple(growth)
+
+
+def _read_per_key(seq: int, r: int, seeds: int = 4) -> float:
+    """The mean number of queries reading a key read at all, of a grouped top-k of one group (uniform: a random
+    selector over the complete groups) over scores under a causal window of r keys, over ``seeds``."""
+    counts = []
+    for seed in range(seeds):
+        torch.manual_seed(seed)
+        windowed = keymask(torch.zeros(1, 1, seq, seq, dtype=DT), "window", count=r)
+        shown = torch.isfinite(keymask(windowed, "topk", count=1, block=r,
+                                       selector=torch.randn(1, seq, seq // r, dtype=DT)))[0, 0].sum(0)
+        counts.append(shown[shown > 0].double())
+    return float(torch.cat(counts).mean())
+
+
+def test_grouped_topk_under_a_causal_window_reads_each_key_a_fixed_number_of_times():
+    """A causal window of r = sqrt(T) keys and one of the T / r groups selected per query: a key read at all is read by
+    Theta(1) queries (executed at T = 64 and 1024), and the builder's count grows as the executed one (not as r)."""
+    g, scores, selector, block = _grouped(seq=F(1, 2))
+    window = g.keymask(scores, "window", "window", count=block)
+    grouped = g.keymask(window, "grouped", "topk", selector=selector, count=1, block=block).producer
+    small, large = _read_per_key(64, 8), _read_per_key(1024, 32)
+    exponent = math.log(large / small) / math.log(1024 / 64)
+    assert abs(exponent - float(grouped.attrs["queries"].get("seq"))) < 0.1
 
 
 def test_softmax_of_masked_scores_is_the_restricted_softmax():

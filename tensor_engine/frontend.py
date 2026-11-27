@@ -79,7 +79,7 @@ class ProbedEffectivePositions:
 from . import certified
 from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
-from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, WINDOW_IDS, Stated, structural_depth,
+from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, SPREAD_IDS, WINDOW_IDS, Stated, structural_depth,
                           traced_power_law)
 from .buffers import BufferFamily
 from .errors import DerivationError, FrontendError, UnsupportedMeasurementError
@@ -97,7 +97,7 @@ from .fx_rewrites import (CLAMPS, AugmentedProxy, canonical_activations, canonic
                           parameter_repeats_as_broadcast, parameter_splits_as_indexing, positional_shapes,
                           slice_writes_as_cat, stacks_as_cat, summed_stacks_promote_nothing)
 from .objectives import REDUCTIONS, Objective
-from .graph import (DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, Op, Param, ReachedRows, Reduction, Tensor,
+from .graph import (DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, IdMap, Op, Param, Reduction, Tensor,
                     count_value)
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
@@ -266,8 +266,8 @@ class Value:
     reads: tuple[Callable, ...] = ()   # for kind "gathered": per build, the parameter's value -> this tensor
     # for kind "ids": (the unrolled ids' node, ((shifts, dims), ...)): read only by a lookup, rolled after it
     rolled: tuple[str, tuple] | None = None
-    # for kind "ids" computed from token ids (`_Builder.window_ids`): the (token ids' FX node, d) pairs whose token at
-    # position i - d each entry at position i reads; None: the token ids themselves
+    # for kind "ids" computed from token ids (`_Builder.window_ids`), or a feature map of them: the (token ids' FX node,
+    # d) pairs whose token at position i - d each entry at position i reads; None: the token ids themselves (ids), none
     window: frozenset[tuple[str, int]] | None = None
     # kind "objective" (a mean or sum over every axis, the batch's included): the reductions it folds into the loss
     # boundary, this value's tensor (`_Builder.objective_reduction`)
@@ -3271,6 +3271,37 @@ def _rotate_half_sign(node, source, shape) -> tuple[int, set] | None:
 VIEW_READS = {*IDENTITY_METHODS, "unsqueeze", "expand", "double", "transpose", "permute"}
 
 
+def _token_root(node):
+    """The node whose entries ``node`` holds through casts and views (`_keeps_entries`)."""
+    while _keeps_entries(node) and isinstance(node.args[0], fx.Node):
+        node = node.args[0]
+    return node
+
+
+def _extracted(graph: fx.Graph, node: str, source: str, used: set[str], leaves: dict) -> fx.GraphModule:
+    """The map from ``source`` (its only input) to ``node`` of ``graph``: the ``used`` nodes copied, each of ``leaves``
+    a buffer of its traced value (shape and dtype kept) or the scalar itself."""
+    g, root, env = fx.Graph(), nn.Module(), {}
+    env[source] = g.placeholder("tokens")
+    for m in graph.nodes:
+        if m.name in leaves:
+            value = leaves[m.name]
+            if isinstance(value, torch.Tensor):
+                root.register_buffer(m.name, value.detach().clone())
+                env[m.name] = g.get_attr(m.name)
+            else:
+                env[m.name] = value
+        elif m.name in used:
+            env[m.name] = g.node_copy(m, lambda a: env[a.name])
+    g.output(env[node])
+    return fx.GraphModule(root, g)
+
+
+def _same_buffers(a: nn.Module, b: nn.Module) -> bool:
+    return a._buffers.keys() == b._buffers.keys() and all(
+        a._buffers[k].dtype == b._buffers[k].dtype and torch.equal(a._buffers[k], b._buffers[k]) for k in a._buffers)
+
+
 def _keeps_entries(node) -> bool:
     """Whether ``node`` is a dtype cast or a view that keeps its first argument's entries (`VIEW_READS`, axes added by
     indexing)."""
@@ -5227,7 +5258,7 @@ class _Builder:
             return ids
         if scalars and all(v.kind in ("const", "ids", "feature_map") for v in values) and (
                 feature_map or integer and any(v.kind == "const" for v in values)):
-            return Value(None, [], "feature_map")
+            return Value(None, [], "feature_map", window=self.operand_window(operand_nodes))
         if feature_map and n1.target is not F.linear:
             raise FrontendError(f"{n1.name}: {EMBEDDED_FEATURE_MAP if n1.target is F.embedding else FEATURE_MAP_USE}")
         positions = [v for v in values if v.kind == "ids" and v.encoding == POSITION_INDEX]
@@ -5815,7 +5846,7 @@ class _Builder:
                 or self.shapes(n1) != self.shapes(ids[0]):
             return None
         source = self.values[ids[0].name]
-        return replace(source, axes=list(source.axes), window=self.window_of(ids[0], source))
+        return replace(source, axes=list(source.axes), window=self.operand_window(nodes))
 
     # ----- modules ------------------------------------------------------------------------------
     def call_module(self, n) -> Value:
@@ -7210,6 +7241,13 @@ class _Builder:
         """The FX node a lookup of ``ids`` (the value of ``node``) reads: the unrolled ids for rolled ones."""
         return ids.rolled[0] if ids.rolled else node.name
 
+    def operand_window(self, nodes) -> frozenset[tuple[str, int]]:
+        """The token positions values of ``nodes`` read: token ids' windows (`window_of`), feature maps' own."""
+        values = [(node, self.values.get(node.name)) for node in nodes if isinstance(node, fx.Node)]
+        return frozenset().union(*(self.window_of(node, v) if v.kind == "ids" else v.window or frozenset()
+                                   for node, v in values if isinstance(v, Value) and v.kind in ("ids", "feature_map")
+                                   and (v.kind == "feature_map" or ops.ENCODINGS[v.encoding].from_ids)))
+
     @staticmethod
     def window_of(node, ids: Value) -> frozenset[tuple[str, int]]:
         """`Value.window` of ``ids`` (the value of ``node``), token ids' own as reading themselves."""
@@ -7286,45 +7324,78 @@ class _Builder:
         rows `reach_rows` reads once every lookup is traced."""
         if ids.window is None:
             if not ids.rolled:
-                self.token_tables.setdefault(node.name, []).append(rows)
+                self.token_tables.setdefault(_token_root(node).name, []).append((rows, encoded.dims[0]))
             return
         if any([tuple(r[source].shape) for r in self.records] != self.shapes(node) for source, _ in ids.window):
             raise FrontendError(f"{n.name}: a lookup of ids computed from a window of tokens reads one id per token "
                                 "position; these ids' extents differ from the tokens'")
         self.computed_lookups.append((n.name, node.name, ids.window, encoded, rows))
 
+    def token_domain(self, source: str) -> tuple[tuple[int, ...], Dim] | None:
+        """The token ids ``source`` holds, through id-preserving ops (`_keeps_entries`): below the rows of the least
+        table reading them directly in every build (its rows, its dim); None where no table reads them."""
+        tables = self.token_tables.get(_token_root(self.by_name[0][source]).name, [])
+        least = [(rows, dim) for rows, dim in tables if all(r <= min(o) for r, *o in zip(rows, *(t for t, _ in tables)))]
+        return least[0] if least else None
+
     def reach_rows(self) -> None:
-        """The rows each lookup of computed ids reaches (`graph.ReachedRows`). A map of one position's id with fixed
-        scalars is executed in each build on every token id (`enumerated`): its distinct values are the rows, their
-        count's law read across the builds as a size's. One row at every build is a fixed index, refused; rows outside
-        the table are refused. Ids of several positions (an n-gram hash), or a map reading other values than the id and
-        fixed scalars, are read as reaching every row. `WINDOW_IDS` is stated for all but a bijection of each
-        position's own id onto the table."""
+        """The rows each lookup of computed ids reaches. A map of one position's id with fixed scalars, the tokens
+        below a table reading them directly, is replayed in each build on every token id (`id_maps`): its distinct
+        values are the rows (`graph.IdMap`), their count's law exact at every traced build. One row at every build is
+        a fixed index, refused, as are rows outside the table. Other computed ids (several positions, a map reading
+        other values, tokens no table reads) rest on `SPREAD_IDS`, refused where a map of the tokens alone shows a cap
+        below the table: the rows every tuple of a few positions' tokens reaches, or D^k for k positions over D ids.
+        `WINDOW_IDS` is stated for all but a bijection of each position's own id."""
         for name, node, window, encoded, rows in self.computed_lookups:
             self.current_node = name
+            domains = [self.token_domain(source) for source, _ in window]
             (source, offset), *rest = sorted(window)
-            reached = None if rest else self.enumerated(node, source, self.token_tables.get(source), rows)
-            if reached is not None:
-                domain, found = reached
-                if all(len(f) == 1 for f in found):
-                    raise FrontendError(f"{name}: ids computed from token ids take one value: a lookup at a fixed "
-                                        "index, a fixed-index table read rather than a token lookup")
-                if any(f[0] < 0 or f[-1] >= size for f, size in zip(found, rows)):
-                    raise FrontendError(f"{name}: ids computed from the token ids below {list(domain)} reach rows "
-                                        f"outside the table's {list(rows)}")
-            every = reached is not None and all(len(f) == size for f, size in zip(found, rows))
-            if not (every and not offset and domain == rows) and WINDOW_IDS not in self.g.stated:
-                self.g.stated.append(WINDOW_IDS)        # all but a bijection of each position's own id
-            if reached is not None and not every:
-                encoded.rows = ReachedRows(self.factor(*(len(f) for f in found)), tuple(zip(rows, found)))
+            maps = None if None in domains or len({s for s, _ in window}) > 1 else self.id_maps(node, source)
+            if maps is None or rest:
+                length, cap = max(d for _, d in window) + 1, None       # a cap: of a map of the tokens alone
+                if maps is not None:
+                    cap = ([len(r) for r in self.reached(maps, source, domains[0][0], length)]
+                           if domains[0][0][0] ** length * length <= 2 ** 24 else
+                           [domain ** len(window) for domain in domains[0][0]])
+                if cap is not None and any(c < r for c, r in zip(cap, rows)):
+                    raise FrontendError(f"{name}: ids of {len(window)} positions reach at most {cap} rows, below the "
+                                        f"table's {list(rows)}: their spread over the table does not hold")
+                self.state(SPREAD_IDS, WINDOW_IDS)
+                continue
+            reached = self.reached(maps, source, domains[0][0])
+            if all(len(f) == 1 for f in reached):
+                raise FrontendError(f"{name}: ids computed from token ids take one value: a lookup at a fixed index, "
+                                    "a fixed-index table read rather than a token lookup")
+            if any(f[0] < 0 or f[-1] >= size for f, size in zip(reached, rows)):
+                raise FrontendError(f"{name}: ids computed from the token ids below {list(domains[0][0])} reach rows "
+                                    f"outside the table's {list(rows)}")
+            same = all(m.code == maps[0].code and _same_buffers(m, maps[0]) for m in maps)
+            keyed = ((None, maps[0]),) if same else tuple(((d, r), m) for d, r, m in zip(domains[0][0], rows, maps))
+            encoded.ids = IdMap(domains[0][1], self.exact_count([len(f) for f in reached]), len(reached[0]),
+                                tuple(self.records[0][source].shape[1:]), keyed)
+            bijection = not offset and domains[0][0] == rows and all(len(f) == r for f, r in zip(reached, rows))
+            if not (bijection and same and not maps[0]._buffers):
+                self.state(WINDOW_IDS)
 
-    def enumerated(self, node: str, source: str, tables: list | None, rows: tuple[int, ...]):
-        """(the token range per build, the sorted distinct values of ``node`` per build) with ``source`` holding each
-        token id below the least table looking the tokens up directly (``tables``, else ``rows``); None where
-        ``node`` reads a value other than ``source``, its shape and fixed scalars (all entries equal), or a fresh draw."""
-        domain = tuple(min(sizes) for sizes in zip(*tables)) if tables else rows
-        found = []
-        for k, size in enumerate(domain):
+    def state(self, *premises: Stated) -> None:
+        self.g.stated.extend(p for p in premises if p not in self.g.stated)
+
+    def exact_count(self, counts: list[int]) -> Mono:
+        """The law of integer ``counts`` (one per build), exact at every traced build: an integer-coefficient power
+        law, true at the traced builds only (a count of the same law there but another between them is not seen)."""
+        law = self.law(counts)
+        points = [*self.probe_points, *(point for _, point in self.targets)]
+        if law.rounded or any(not math.isclose(counts[0] * law.scale(point, points[0]), count, rel_tol=1e-12)
+                              for point, count in zip(points, counts)):
+            raise FrontendError(f"{self.current_node}: reached row counts {counts} are not exactly one power law at "
+                                "the traced builds")
+        return Mono.from_dict(dict(law.exponents))
+
+    def id_maps(self, node: str, source: str) -> list[fx.GraphModule] | None:
+        """Per build, the map from ``source`` to ``node`` (`_extracted`); None where ``node`` reads a value other than
+        ``source``, its shape and fixed scalars (one entry, any shape), or a fresh draw or a module."""
+        maps = []
+        for k in range(len(self.records)):
             graph, record = self.by_name[k], self.records[k]
             dependent, pending = {source}, [graph[source]]
             while pending:
@@ -7332,41 +7403,44 @@ class _Builder:
                     if user.name not in dependent and not size_read(user):      # a shape read: a leaf
                         dependent.add(user.name)
                         pending.append(user)
-            leaves, pending = {}, [graph[node]]          # the values the map reads besides the token ids
+            used, leaves, pending = set(), {}, [graph[node]]
             while pending:
                 m = pending.pop()
+                if m.name in used or m.name in leaves or m.name == source:
+                    continue
                 if m.name in dependent:
-                    if op_key(m) in RANDOM_DRAWS:
-                        return None                         # a fresh draw: not a map of the id
-                    pending.extend(a for a in m.all_input_nodes if a.name != source)
-                elif m.name not in leaves:
-                    fixed, value = record[m.name], self.values.get(m.name)
-                    if not isinstance(value, Value) or value.kind != "const" or isinstance(fixed, torch.Tensor) \
-                            and fixed.numel() and not bool((fixed == fixed.reshape(-1)[0]).all()):
-                        return None                         # not a map of one position's id and fixed scalars
-                    leaves[m.name] = fixed.reshape(-1)[0] if isinstance(fixed, torch.Tensor) else fixed
-            shape = record[source].shape
+                    if op_key(m) in RANDOM_DRAWS or m.op == "call_module":
+                        return None                         # a fresh draw or a module: not a map of the id
+                    used.add(m.name)
+                    pending.extend(m.all_input_nodes)
+                    continue
+                fixed, value = record[m.name], self.values.get(m.name)
+                if isinstance(fixed, torch.Tensor) and (not isinstance(value, Value) or value.kind != "const"
+                                                        or fixed.numel() != 1):
+                    return None                             # not a map of one position's id and fixed scalars
+                leaves[m.name] = fixed
+            maps.append(_extracted(self.gms[k].graph, node, source, used, leaves))
+        return maps
+
+    def reached(self, maps: list, source: str, domain: tuple[int, ...], length: int = 0) -> list[tuple[int, ...]]:
+        """Per build, the sorted distinct values of its map over every token id below ``domain``: each id held at
+        every position of the source's traced shape, or (``length``) every tuple of ``length`` positions."""
+        found = []
+        for m, size, record in zip(maps, domain, self.records):
+            shape = record[source].shape if not length else (1, length)
+            tokens = (torch.cartesian_prod(*[torch.arange(size)] * length).reshape(-1, length) if length else
+                      torch.arange(size).reshape(-1, *[1] * (len(shape) - 1)).expand(size, *shape[1:]))
+            tokens = tokens.to(record[source].dtype)
             per_chunk = max(1, 2 ** 22 // max(1, math.prod(shape[1:])))
             values = set()
-            for start in range(0, size, per_chunk):
-                ids = torch.arange(start, min(size, start + per_chunk), dtype=record[source].dtype)
-                replayed = {source: ids.reshape(-1, *[1] * (len(shape) - 1)).expand(len(ids), *shape[1:]).clone()}
-
-                def run(m):
-                    if m.name not in replayed:
-                        if m.name in leaves:
-                            leaf = leaves[m.name]
-                            return leaf.clone() if isinstance(leaf, torch.Tensor) else leaf
-                        args, kwargs = fx.map_arg((m.args, m.kwargs), run)
-                        replayed[m.name] = _apply(m, args, kwargs, self.modules[k])
-                    return replayed[m.name]
+            for start in range(0, len(tokens), per_chunk):
                 try:
-                    values.update(run(graph[node]).unique().tolist())
+                    values.update(m(tokens[start:start + per_chunk].clone()).unique().tolist())
                 except Exception as exc:
                     raise FrontendError(f"{self.current_node}: the map from token ids {source} to the looked-up ids "
-                                        f"{node} does not run on the token range: {exc}") from exc
+                                        f"does not run on the token range: {exc}") from exc
             found.append(tuple(sorted(values)))
-        return domain, found
+        return found
 
     @staticmethod
     def along(n, x: Value, dim: int, what: str) -> int:

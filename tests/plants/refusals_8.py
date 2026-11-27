@@ -28,7 +28,7 @@ from tensor_engine.exponents import Envelope
 from tensor_engine.formats import FP16
 from tensor_engine.frontend import ParameterMap, trace
 from tensor_engine.gradient_spectrum import spread_exponent
-from tensor_engine.graph import Count, Dim, Graph, ReachedRows, Reduction, _unreserved, count_value, parameter_axes
+from tensor_engine.graph import Count, Dim, Graph, IdMap, Reduction, _unreserved, count_value, parameter_axes
 from tensor_engine.init_law import InitLaw
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.norm_ball import NormBall
@@ -107,6 +107,8 @@ def _uses(g, x, name):
     return g._parameter_uses(x, (), name=name, base=2)
 
 
+VOCAB = Dim("vocab", Mono(), 8)
+TOKEN_INPUT = SimpleNamespace(name="tokens", encoding="one_hot", dims=(VOCAB,), ids=None)    # a plain token input
 GRAPH = {
     "tensor_engine.graph:Dim.validate_extent": guards(Dim("d", Mono(), 4).validate_extent, (4,), [(5,)]),
     "tensor_engine.graph:Graph._op": Plant(lambda: _after_reduction(True), lambda: _after_reduction(False),
@@ -139,11 +141,10 @@ GRAPH = {
         _reduced, ((Count(Mono()),), ((1,), 3)), [((Count(Mono(), ("input", "y", 1)),), ((1,), 3))]),
     "tensor_engine.graph:_unreserved": guards(_unreserved, ("dim", ("width",)), [("dim", (":width",))]),
     "tensor_engine.graph:count_value": guards(count_value, (("add", 1, 2), None), [(("bogus", 1), None)]),
-    "tensor_engine.graph:ReachedRows.at": guards(ReachedRows(Mono(), ((8, (0, 1)), (16, (0, 2)))).at, (16,),
-                                                 [(32,)]),
+    "tensor_engine.graph:IdMap.at": guards(IdMap(VOCAB, Mono(), 4, (5,), (((8, 8), abs),)).at, (8, 8), [(16, 16)]),
     "tensor_engine.torch_ops:input_ids": guards(
-        input_ids, (SimpleNamespace(name="ids", rows=ReachedRows(Mono(), ((8, (0, 2)),))), torch.tensor([1]), 8),
-        [(SimpleNamespace(name="ids", rows=ReachedRows(Mono(), ((8, (0, 2)),))), torch.tensor([2]), 8)]),
+        input_ids, (TOKEN_INPUT, torch.tensor([7]), lambda d: 8),
+        [(TOKEN_INPUT, torch.tensor([-1]), lambda d: 8), (TOKEN_INPUT, torch.tensor([8]), lambda d: 8)]),
     "tensor_engine.graph:parameter_axes": guards(
         parameter_axes, (((d := Dim("d", Mono(), 4)),), (d,), "W"), [((d,), (Dim("e", Mono(), 4),), "W")]),
 }

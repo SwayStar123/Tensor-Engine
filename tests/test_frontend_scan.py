@@ -3,21 +3,24 @@ and token ids shifted or hashed over a fixed window: each traces with the graph-
 permutation, a scan over a fixed extent and a lookup of window ids derive as the model without them; what has no rule
 is refused."""
 import math
+from types import SimpleNamespace
 from dataclasses import replace
 
+import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, SGD, Graph, derive_for, format_table, parameterize
-from tensor_engine.assumptions import WINDOW_IDS
+from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, format_table, parameterize
+from tensor_engine.assumptions import SPREAD_IDS, WINDOW_IDS
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Dim
 from tensor_engine.index_maps import POSITION_WISE, position_map
 from tensor_engine.torch_model import Shape
+from tensor_engine.torch_ops import id_law
 from tensor_engine.tp.kappa import _sizes
 from tensor_engine.tp.reference import limit_data
 from tensor_engine.validate import _inputs
@@ -153,16 +156,17 @@ def test_cumsum_over_a_fixed_feature_dim_derives_as_the_unscanned_model():
 
 
 class _Ids(nn.Module):
-    """The embedding of ``ids(tokens)``, read out."""
+    """The embedding of ``ids(tokens)``, beside the tokens' own (their 11 ids) unless ``direct`` is False, read out."""
 
-    def __init__(self, width, ids):
+    def __init__(self, width, ids, direct=True):
         super().__init__()
         self.ids = ids
-        self.embedding = nn.Embedding(11, width)
-        self.out = nn.Linear(width, 11)
+        self.direct = nn.Embedding(11, width) if direct else None
+        self.embedding, self.out = nn.Embedding(11, width), nn.Linear(width, 11)
 
     def forward(self, tokens):
-        return self.out(self.embedding(self.ids(tokens)))
+        looked = self.embedding(self.ids(tokens))
+        return self.out(looked if self.direct is None else looked + self.direct(tokens))
 
 
 def test_rolled_token_ids_derive_as_the_unrolled_model():
@@ -249,7 +253,7 @@ class _Hashed(nn.Module):
 def test_every_lookup_form_reads_window_ids(lookup):
     traced, rules = _rules(lambda width: _Hashed(width, lookup), TOKENS, {"tokens": "BT"})
     assert WINDOW_IDS in traced.graph.stated
-    assert rules == _rules(lambda width: _Ids(width, lambda t: t), TOKENS, {"tokens": "BT"})[1]
+    assert rules == _rules(lambda width: _Ids(width, lambda t: t, direct=False), TOKENS, {"tokens": "BT"})[1]
 
 
 @pytest.mark.parametrize(("ids", "computed"), [
@@ -273,7 +277,7 @@ class _Filled(_Ids):
         self.register_buffer("everywhere", torch.ones(1, 5, dtype=torch.bool))
 
     def forward(self, tokens):
-        return self.out(self.embedding(self.ids(self, tokens)))
+        return self.out(self.direct(tokens) + self.embedding(self.ids(self, tokens)))
 
 
 @pytest.mark.parametrize("ids", [lambda t: t * 0, lambda t: (t & 4) * 0 + 3, lambda t: t % 1, lambda t: t - t,
@@ -287,36 +291,36 @@ def test_ids_of_one_value_are_a_fixed_index_not_a_token_lookup(ids):
         trace(lambda width: _Ids(width, ids), TOKENS, (8, 16), {"tokens": "BT"})
 
 
-@pytest.mark.parametrize(("ids", "one"), [
-    (lambda self, t: t.masked_fill(t >= self.zero, 3), True),
-    (lambda self, t: t.masked_fill(self.everywhere, 3), True),
-    (lambda self, t: torch.where(self.everywhere, t, 3), False),
-    (lambda self, t: torch.where(t < self.zero, 3, t), False),
-    (lambda self, t: t.where(t >= self.zero, 3), False)], ids=["at_every_id", "everywhere", "kept", "never", "method"])
-def test_a_fill_taken_at_every_id_is_a_fixed_index_and_one_never_taken_the_ids(ids, one):
-    """A fill whose condition (a fixed mask, or ids compared with a fixed integer) holds at every token id: one row; one
-    that never holds: the token ids themselves."""
-    build = lambda width: _Filled(width, ids)  # noqa: E731
-    if one:
-        with pytest.raises(FrontendError, match="ids computed from token ids take one value"):
-            trace(build, TOKENS, (8, 16), {"tokens": "BT"})
-    else:
-        assert WINDOW_IDS not in trace(build, TOKENS, (8, 16), {"tokens": "BT"}).graph.stated
+def test_a_fill_taken_at_every_id_is_a_fixed_index():
+    """A fill whose condition (ids compared with a fixed integer) holds at every token id: one row."""
+    with pytest.raises(FrontendError, match="ids computed from token ids take one value"):
+        trace(lambda width: _Filled(width, lambda self, t: t.masked_fill(t >= self.zero, 3)), TOKENS, (8, 16),
+              {"tokens": "BT"})
+
+
+@pytest.mark.parametrize("ids", [lambda self, t: torch.where(t < self.zero, 3, t),
+                                 lambda self, t: t.where(t >= self.zero, 3)], ids=["never", "method"])
+def test_a_fill_never_taken_reads_every_row_under_its_buffer_premise(ids):
+    """A fill whose condition never holds reaches every token row, read through the buffer it compares with: the
+    token law's rows, `WINDOW_IDS` stated (the buffer held fixed)."""
+    traced = trace(lambda width: _Filled(width, ids), TOKENS, (8, 16), {"tokens": "BT"})
+    (computed,) = [t for t in traced.graph.tensors.values() if t.producer is None and t.ids is not None]
+    assert computed.ids.count == computed.size and WINDOW_IDS in traced.graph.stated
 
 
 class _Growing(nn.Module):
-    """The lookup of ``ids(self, tokens)`` in a table of ``table(rows)`` rows (default ``rows``), read by ``rows``
-    positions; ``self.root`` holds isqrt(rows)."""
+    """The lookup of ``ids(self, tokens)`` in a table of ``table(rows)`` rows (default ``rows``) beside the tokens' own
+    (``rows`` ids), read by ``rows`` positions; ``self.root`` holds isqrt(rows)."""
 
     def __init__(self, rows, ids, table=None):
         super().__init__()
         self.rows, self.ids = rows, ids
         self.register_buffer("root", torch.tensor(math.isqrt(rows)))
-        self.embedding = nn.Embedding(table(rows) if table else rows, 8)
+        self.direct, self.embedding = nn.Embedding(rows, 8), nn.Embedding(table(rows) if table else rows, 8)
         self.out = nn.Linear(8, 11)
 
     def forward(self, tokens):
-        return self.out(self.embedding(self.ids(self, tokens)))
+        return self.out(self.direct(tokens) + self.embedding(self.ids(self, tokens)))
 
 
 def _growing_rules(ids, table, optimizer, rows=(16, 64)):
@@ -377,17 +381,153 @@ class _Sourced(nn.Module):
     (_Ids, lambda t: t & 6, 11),
     (_Ids, lambda t: F.pad(2 * t + 1, (1, 0))[:, :-1] & 1, 11)], ids=["sourced", "mask", "padded"])
 def test_reached_rows_are_the_executed_map_on_the_token_range(build, ids, tokens):
-    """The rows a lookup of computed ids reaches are its map executed on every token id (the pad id included), and
-    the executor draws only those."""
+    """A lookup of computed ids reads the map executed on every token id: its law (a position past the shifts) is the
+    executed ids' frequencies, the executors draw them (the pad id included), and the shared token draws cover the
+    tokens' own range."""
     traced = trace(lambda width: build(width, ids), lambda m: (torch.randint(0, tokens, (2, 5)),), (8, 16),
                    {"tokens": "BT"})
-    (computed,) = [t for t in traced.graph.tensors.values() if t.producer is None and t.rows is not None]
-    executed = tuple(torch.unique(ids(torch.arange(tokens).reshape(-1, 1).expand(-1, 5))).tolist())
-    assert {rows for _, rows in computed.rows.builds} == {executed}
+    (computed,) = [t for t in traced.graph.tensors.values() if t.producer is None and t.ids is not None]
     shape = Shape(traced.base_sizes, traced.ratios({"width": 8}), {})
-    assert _inputs(traced.graph, shape, 64, 5)[computed.name].argmax(-1).unique().tolist() == list(executed)
+    executed = ids(torch.arange(tokens).reshape(-1, 1).expand(-1, 5))
+    rows = computed.dims[0].base_size
+    law = torch.bincount(executed[:, -1], minlength=rows).double() / tokens
+    assert torch.allclose(id_law(computed, lambda d: shape.size(traced.graph, d.name)), law)
+    drawn = _inputs(traced.graph, shape, 256, 5)[computed.name].argmax(-1)
+    assert drawn.unique().tolist() == executed.unique().tolist()
     base = {d.name: d.base_size for d in traced.graph.dims.values()}
-    assert int(limit_data(traced.graph, base)[0].max()) < len(executed) == _sizes(traced.graph, base)[0]
+    assert int(limit_data(traced.graph, base)[0].max()) < tokens == _sizes(traced.graph, base)[0]
+
+
+def _computed(traced):
+    (computed,) = [t for t in traced.graph.tensors.values() if t.producer is None and t.ids is not None]
+    return computed
+
+
+def test_first_step_reads_a_computed_lookup_through_its_map():
+    """The first step's collision and columns of a lookup at t & 6 (11 token ids) are the executed map's: 4 rows at
+    their frequencies, 7 inactive."""
+    from tensor_engine.step_constants import Stat, StepContext, _input_stat
+    from tensor_engine.torch_ops import Context
+    from tensor_engine.use_kernels import Uses
+    computed = _computed(trace(lambda width: _Ids(width, lambda t: t & 6), TOKENS, (8, 16), {"tokens": "BT"}))
+    context = Context(size=lambda d: d.base_size, base_size=None, factor=lambda op: 1.0, init_scale=None,
+                      multiplier=None, base_residuals=None, base_std={}, seq_len=5, position_extents={})
+    sc = StepContext(context, batch=2, seq_len=5, tracked=frozenset())
+    executed = torch.bincount(torch.arange(11) & 6, minlength=11).double() / 11
+    assert _input_stat(computed, sc).rho_across == pytest.approx(float((executed ** 2).sum()))
+    columns = sc.lookup_columns(computed, uses=10, delta=Stat(1.0, uses=Uses(np.eye(5), 0.0), positions=5))
+    assert [c.count for c in columns] == [1] * int((executed > 0).sum()) + [int((executed == 0).sum())]
+    assert columns[-1].energy == 0.0
+
+
+class _Mapped(nn.Module):
+    """``ids(self, tokens)`` looked up in a ``table``-row table beside a ``direct``-row table looking up the tokens
+    through ``view`` (0: none); ``self.big`` an int64 (1, 1) multiplier."""
+
+    def __init__(self, width, ids, table=11, direct=11, view=lambda t: t):
+        super().__init__()
+        self.ids, self.view = ids, view
+        self.register_buffer("big", torch.tensor([[3_000_000_007]]))
+        self.register_buffer("five", torch.tensor(5))
+        self.register_buffer("everywhere", torch.ones(1, 5, dtype=torch.bool))
+        self.direct = nn.Embedding(direct, width) if direct else None
+        self.embedding, self.out = nn.Embedding(table, width), nn.Linear(width, 11)
+
+    def forward(self, tokens):
+        looked = self.embedding(self.ids(self, tokens))
+        return self.out(looked if self.direct is None else looked + self.direct(self.view(tokens)))
+
+
+def _mapped(ids, tokens=11, **parts):
+    return trace(lambda width: _Mapped(width, ids, **parts), lambda m: (torch.randint(0, tokens, (2, 5)),), (8, 16),
+                 {"tokens": "BT"})
+
+
+@pytest.mark.parametrize("ids", [
+    lambda self, t: t.masked_fill(self.everywhere, 3),                    # a position-shaped mask: not a fixed scalar
+    lambda self, t: (t * 7 + F.pad(t, (1, 0))[:, :-1] * 13) % 11,          # a bigram hash reaching every row
+    lambda self, t: torch.where(F.pad(t, (1, 0))[:, :-1] < self.five, t, 0),   # a condition on the previous token
+], ids=["position_mask", "hash", "predicate"])
+def test_ids_not_enumerated_rest_on_the_spread_premise(ids):
+    """Computed ids that are no map of one position's id and fixed scalars are read spread over the table, stated."""
+    traced = _mapped(ids)
+    assert SPREAD_IDS in traced.graph.stated
+    assert not [t for t in traced.graph.tensors.values() if t.producer is None and t.ids is not None]
+
+
+class _Dropped(nn.Module):
+    """Labels looked up directly and, after a label drop drawn in the forward, in a table with a null class."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.labels, self.dropped = nn.Embedding(11, width), nn.Embedding(12, width)
+        self.inp, self.out = nn.Linear(4, width), nn.Linear(width, 4)
+
+    def forward(self, x, y):
+        dropped = torch.where(torch.rand_like(y, dtype=torch.float) < 0.1, 11, y)
+        return self.out(torch.relu(self.inp(x) + self.labels(y) + self.dropped(dropped)))
+
+
+def test_ids_drawn_afresh_rest_on_the_spread_premise():
+    """A label drop drawn in the forward is no map of the label: not enumerated, the premise stated."""
+    traced = trace(_Dropped, lambda m: (torch.randn(2, 4), torch.randint(0, 11, (2,))), (8, 16), {"x": "BF", "y": "B"})
+    assert SPREAD_IDS in traced.graph.stated and not any(t.ids for t in traced.graph.tensors.values())
+
+
+def test_ids_of_tokens_no_table_reads_rest_on_the_spread_premise():
+    """With only an 8-row table at tokens // 2 the tokens' range is not derived: no enumeration, the premise stated."""
+    traced = _mapped(lambda self, t: t // 2, tokens=16, table=8, direct=0)
+    assert SPREAD_IDS in traced.graph.stated and not any(t.ids for t in traced.graph.tensors.values())
+
+
+def test_the_tokens_range_is_read_through_a_copy_of_them():
+    """A 3-row table at tokens.clone() bounds the tokens: t % 8 reaches 3 rows."""
+    computed = _computed(_mapped(lambda self, t: t % 8, tokens=3, direct=3, view=lambda t: t.clone()))
+    assert computed.ids.rows == 3
+
+
+def test_a_hash_capped_below_its_table_is_refused():
+    """(t + the previous t) % 2 reaches 2 of 11 rows over every pair of token ids: the spread premise fails."""
+    with pytest.raises(FrontendError, match="reach at most \\[2, 2, 2\\] rows, below the table's"):
+        _mapped(lambda self, t: (t + F.pad(t, (1, 0))[:, :-1]) % 2)
+
+
+def test_the_map_keeps_its_buffers_dtype():
+    """int32 tokens times an int64 (1, 1) buffer promote to int64: the law is the executed map's."""
+    ids = lambda self, t: (t * self.big) % 11  # noqa: E731
+    traced = trace(lambda width: _Mapped(width, ids), lambda m: (torch.randint(0, 11, (2, 5), dtype=torch.int32),),
+                   (8, 16), {"tokens": "BT"})
+    executed = (torch.arange(11, dtype=torch.int32)[:, None] * torch.tensor([[3_000_000_007]])) % 11
+    law = torch.bincount(executed[:, 0], minlength=11).double() / 11
+    assert torch.allclose(id_law(_computed(traced), lambda d: d.base_size), law)
+
+
+def test_reached_rows_at_an_untraced_size_replay_the_map():
+    """t % 32 reaches every row of tables of 8, 16, 32 rows; at 64 its law is the executed map's 32 rows."""
+    computed = _computed(trace(lambda rows: _Growing(rows, lambda self, t: t % 32), lambda m: (
+        torch.randint(0, 8, (2, m.rows)),), None, {"tokens": "BT"}, axes={"rows": (8, 16)}, objective=CROSS_ENTROPY))
+    assert int((id_law(computed, lambda d: 64) > 0).sum()) == len((torch.arange(64) % 32).unique())
+
+
+def test_a_reached_row_count_projects_with_its_graph():
+    """`Graph.along` maps the count's law with the dims': t // 2's rows grow as its table's."""
+    traced = trace(lambda rows: _Growing(rows, lambda self, t: t // 2), lambda m: (torch.randint(0, 8, (2, m.rows)),),
+                   None, {"tokens": "BT"}, axes={"rows": (8, 16)}, objective=CROSS_ENTROPY)
+    computed = _computed(SimpleNamespace(graph=traced.graph.along({"rows": 1})))
+    assert computed.ids.count == computed.size == Mono.of(t=1)
+
+
+def test_a_count_one_rounding_off_its_power_law_is_refused():
+    """t % (N / 2 + 1) at N = 16, 64, 256: counts 9, 33, 129, no exact power law."""
+    with pytest.raises(FrontendError, match="power law"):
+        _growing_rules(lambda self, t: t % (self.rows // 2 + 1), None, ADAM)
+
+
+@pytest.mark.xfail(strict=True, reason="limit: a count read exactly at the traced builds only; 2^floor(log2 N) equals N "
+                                       "at the dyadic probes (`_Builder.exact_count`)")
+def test_a_count_differing_from_its_law_between_the_traced_builds_is_refused():
+    with pytest.raises(FrontendError):
+        _growing_rules(lambda self, t: t & ((1 << (self.rows.bit_length() - 1)) - 1), None, ADAM)
 
 
 @pytest.mark.parametrize(("ids", "match"), [
@@ -401,7 +541,7 @@ def test_reached_rows_are_the_executed_map_on_the_token_range(build, ids, tokens
 def test_ids_from_a_growing_or_moving_window_are_refused(ids, match):
     """A window that grows or moves with the sequence extent, or ids not aligned with the tokens' positions."""
     with pytest.raises(FrontendError, match=match):
-        trace(lambda width: _Ids(width, ids), TOKENS, (8, 16), {"tokens": "BT"})
+        trace(lambda width: _Ids(width, ids, direct=False), TOKENS, (8, 16), {"tokens": "BT"})
 
 
 @pytest.mark.parametrize(("body", "match"), [

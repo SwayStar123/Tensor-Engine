@@ -494,21 +494,37 @@ class Encoding:
     ids: Callable[[torch.Tensor], torch.Tensor] | None = None
 
 
-def drawn_ids(t, size: int) -> int:
-    """How many ids a uniform draw for lookup input ``t`` (a table of ``size`` rows) covers: its rows reached."""
-    return size if t.rows is None else len(t.rows.at(size))
+def token_range(t, size_of: Callable) -> int:
+    """How many token ids a draw for lookup input ``t`` covers (``size_of``: a dim's size): its table's rows, or for
+    computed ids (`graph.IdMap`) their tokens' domain."""
+    return size_of(t.dims[0] if t.ids is None else t.ids.domain)
 
 
-def input_ids(t, tokens: torch.Tensor, size: int) -> torch.Tensor:
-    """The ids lookup input ``t`` (a table of ``size`` rows) reads from a draw ``tokens`` below `drawn_ids`: the
-    tokens, or the ``tokens``-th of its reached rows (`graph.ReachedRows`)."""
-    if t.rows is None:
+def input_ids(t, tokens: torch.Tensor, size_of: Callable) -> torch.Tensor:
+    """The ids lookup input ``t`` reads from token ids ``tokens`` (below `token_range`): the tokens, or their map; an
+    input not built from ids reads none (`Encoding.from_ids`)."""
+    if not ENCODINGS[t.encoding].from_ids:
         return tokens
-    rows = torch.tensor(t.rows.at(size), device=tokens.device)
-    if tokens.numel() and int(tokens.max()) >= len(rows):
-        raise ValueError(f"input {t.name!r} reaches {len(rows)} rows: a draw for it holds ids below that, not "
-                         f"{int(tokens.max())}")
-    return rows[tokens]
+    below = token_range(t, size_of)
+    if tokens.numel() and (int(tokens.min()) < 0 or int(tokens.max()) >= below):
+        raise ValueError(f"input {t.name!r} reads token ids below {below}, not {int(tokens.min())}..{int(tokens.max())}")
+    return tokens if t.ids is None else t.ids.at(below, size_of(t.dims[0]))(tokens)
+
+
+def id_law(t, size_of: Callable, probs=None) -> torch.Tensor:
+    """The probability of each of lookup input ``t``'s rows: its tokens uniform (or by ``probs``) through its map (a
+    position past the map's shifts)."""
+    below, rows = token_range(t, size_of), size_of(t.dims[0])
+    weights = torch.full((below,), 1.0 / below, dtype=torch.float64) if probs is None else \
+        torch.as_tensor(probs, dtype=torch.float64)
+    if len(weights) != below:
+        raise ValueError(f"input {t.name!r}: a token law of {len(weights)} entries for {below} token ids")
+    if t.ids is None:
+        return weights
+    shape = t.ids.shape
+    tokens = torch.arange(below).reshape(-1, *[1] * len(shape)).expand(below, *shape).contiguous()
+    last = input_ids(t, tokens, size_of).reshape(below, -1)[:, -1]
+    return torch.zeros(rows, dtype=torch.float64).index_add_(0, last, weights)
 
 
 def _one_hot_ids(x: torch.Tensor) -> torch.Tensor:

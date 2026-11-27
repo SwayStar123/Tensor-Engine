@@ -21,6 +21,7 @@ import math
 import weakref
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
+from collections.abc import Callable
 from typing import Any, Union
 
 from .assumptions import Stated
@@ -282,22 +283,26 @@ class _TensorSource:
         return self
 
 
-@dataclass(frozen=True)
-class ReachedRows:
-    """The rows a lookup input's computed ids reach (`frontend._Builder.reach_rows`), uniform over them: ``count``
-    how their number grows, ``builds`` each traced build's (table rows, the rows reached, sorted)."""
+@dataclass(frozen=True, eq=False)
+class IdMap:
+    """Computed ids of a lookup input (`frontend._Builder.reach_rows`): a parameter-free map of each position's token
+    id, the tokens below the rows of ``domain`` (the dim of a table reading them directly). ``count``: how the rows it
+    reaches grow, exact at the traced builds, ``rows`` at the base build; ``shape``: a traced example's token shape past
+    the batch; ``maps``: the replayable map per traced build's (domain, table) rows, or one map (key None) where its
+    constants are the same in every build."""
+    domain: Dim
     count: Mono
-    builds: tuple[tuple[int, tuple[int, ...]], ...]
+    rows: int
+    shape: tuple[int, ...]
+    maps: tuple[tuple[tuple[int, int] | None, Callable], ...]
 
-    def at(self, size: int) -> tuple[int, ...]:
-        """The rows reached in a table of ``size`` rows: a traced build's, or the one set every build reaches (the map
-        is not kept, so other sizes are refused)."""
-        found = {rows for table, rows in self.builds if table == size} or {rows for _, rows in self.builds}
-        rows = found.pop()
-        if found or rows[-1] >= size:
-            raise ValueError(f"the rows computed ids reach in a table of {size} rows: traced at "
-                             f"{sorted(table for table, _ in self.builds)} rows only, where they differ")
-        return rows
+    def at(self, domain: int, table: int) -> Callable:
+        """The map of a build with ``domain`` token ids and ``table`` rows."""
+        found = [m for key, m in self.maps if key in (None, (domain, table))]
+        if not found:
+            raise ValueError(f"computed ids at {domain} token ids and {table} rows: their map's constants follow the "
+                             f"traced builds {[key for key, _ in self.maps]} only")
+        return found[0]
 
 
 @dataclass(eq=False)
@@ -308,7 +313,7 @@ class Tensor:
     encoding: str | None = None     # a graph input's data encoding (`Graph.input`); None for computed tensors
     layout: tuple | None = None     # verified physical axes; None until established by the producer
     origin: str | None = None       # a graph input's origin (`INPUT_ORIGINS`); None for computed tensors
-    rows: ReachedRows | None = None     # a lookup input's reached rows (computed ids); None: every row
+    ids: IdMap | None = None            # a lookup input's computed ids, enumerated; None: token ids or not enumerated
     source: object = field(default_factory=_TensorSource, init=False, repr=False)
 
     @property
@@ -723,6 +728,8 @@ class Graph:
         for tensor in g.tensors.values():
             if tensor.layout is not None:
                 tensor.layout = mapped_entry(tensor.layout)
+            if tensor.ids is not None:
+                tensor.ids = replace(tensor.ids, count=mapped(tensor.ids.count))
         for op in g.ops:
             if is_mono(op.attrs.get("uses")):
                 op.attrs["use_batch"] = use_batch(op)       # mapped below with the uses it is a factor of

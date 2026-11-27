@@ -221,20 +221,21 @@ class Keymask(Primitive):
             default = count.size if isinstance(count, Dim) else ONE
             if among is not None:
                 default = _within(default, among.keys, name)    # no more than the selector's visible entries
+            selected = default
             if block is not None:
                 default = default + block.size          # each selected group shows its r member keys (exponents add)
         before = visible_counts(scores, MASKED) or contracted_pairs(scores) or PairCounts(graph.seq, graph.seq)
-        # top-k: a selected key is seen by 1 + Binomial(Q - 1, k / K) queries under balanced exposure; a window by
-        # min(w, Q), block causality by Q (each attained by a constant fraction of keys); none exceeds the keys and
-        # queries it restricts (an earlier mask's, else the contraction's own), nor, of top-k, the queries seeing its
-        # selector entry
+        # top-k: a key is seen by 1 + Binomial(Q - 1, k / K) of the Q queries the scores show it to, under balanced
+        # exposure, k of the K selector entries a query sees selected; a window by min(w, Q), block causality by Q
+        # (each attained by a constant fraction of keys); none exceeds the keys and queries it restricts (an earlier
+        # mask's, else the contraction's own), nor, of top-k, the queries seeing its selector entry
         given = (keys is not None, queries is not None)
         if keys is None:
             keys = _within(default, before.keys, name)
         if queries is None:
             queries = (_within(_within(mono_max(ROUTED_EFFECTIVE_POSITIONS.exponent(
-                positions=before.queries, top=default, members=before.keys)), before.queries, name),
-                before.queries if among is None else among.queries, name) if mode == "topk"
+                positions=before.queries, top=selected, members=(among or before).keys)), before.queries, name),
+                (among or before).queries, name) if mode == "topk"
                 else _within(*KEYMASK_ATTENDING_COUNTS.exponent(
                     window=default if mode == "window" else before.queries, queries=before.queries), name))
         if not all(is_mono(count) for count in (keys, queries)):

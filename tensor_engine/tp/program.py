@@ -690,6 +690,9 @@ class LimitModel:
         return (t.name, 0)
 
     @_kept
+    def _base_size(self, d) -> int:
+        return self.layout.base[d.name]
+
     def forward(self, tokens: torch.Tensor, step: int = 0, inputs: dict | None = None, keep: set | None = None) -> dict:
         """One forward pass on the tape; returns {(tensor, layer): Node}. Graph inputs are built by their
         encoding (`torch_ops.ENCODINGS`) from ``tokens`` (batch, positions), or given in ``inputs`` (name ->
@@ -714,7 +717,7 @@ class LimitModel:
                 x = given[t.name]
             elif self._gathered(t):
                 axes, size = self.act_axes(t), self.layout.base[t.dims[0].name]
-                values[(t.name, 0)] = LookupInput(ops.input_ids(t, tokens, size), size, self.dtype,
+                values[(t.name, 0)] = LookupInput(ops.input_ids(t, tokens, self._base_size), size, self.dtype,
                                                   ops.ENCODINGS[t.encoding].build, axes, t.name)
                 self._runtime_shapes[t.name] = (*tokens.shape, size)
                 continue
@@ -722,8 +725,7 @@ class LimitModel:
                 build = ops.ENCODINGS[t.encoding].build
                 if build is None:
                     raise ValueError(f"input {t.name!r} is {t.encoding}: pass it as inputs={{{t.name!r}: tensor}}")
-                size = self.layout.base[t.dims[0].name]
-                x = build(ops.input_ids(t, tokens, size), size)
+                x = build(ops.input_ids(t, tokens, self._base_size), self._base_size(t.dims[0]))
             x = x.to(self.dtype)
             self._runtime_shapes[t.name] = tuple(x.shape)
             axes = self.act_axes(t)
