@@ -1195,7 +1195,6 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     selected update; a strictly increasing tuple of steps is measured in one run per seed and ratio, exactly as runs per
     step (a measured update leaves the parameters and the RNG as an unmeasured one; a float64 rerun through the last
     step at roundoff gives each such step its prefix; a step's error is raised once the earlier steps are complete).
-    A gradient row is measured at the layer its reading at ``gradient_scale`` selects (`earliest_on`).
     ``init_law``: how the random parameters are drawn (`init_law`). ``base_eps``: as the module docstring's;
     ``base_betas``: the optimizer's (`param_groups`). Without a ``derivation`` it derives and runs the graph at the
     measurement's counts (`at_measurement`). The declared use count of every parameter whose rules rest on it (a
@@ -1301,6 +1300,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                             trained.append(damped_sizes(opt, _layer_name))
                             continue
                         acc, pool, flag, residue = accs[update], pooled[update], flags[update], residues[update]
+                        chosen = earliest[update]     # the rows its gradient reading selects (`earliest_on`)
                         step_counted, _, capped = counted[update]
                         # the passes before and after the step reuse one top-k selection; the unmeasured updates do not
                         with HeldSelection() as held:
@@ -1328,18 +1328,18 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                                     raise UnsupportedMeasurementError(
                                         f"grad {name}: formed at some layers and not at others")
                                 if tracked and not lost:
-                                    rms = (_first_nonzero([_rms([x.grad], [x]) for x in tracked]) if name in earliest[update]
+                                    rms = (_first_nonzero([_rms([x.grad], [x]) for x in tracked]) if name in chosen
                                            else _rms([x.grad for x in tracked], tracked))
                                     acc.setdefault(("grad", name), []).append(count * rms)
                                     pool.setdefault(("grad", name), set()).add(
-                                        (ratio, 1 if name in earliest[update] else len(tracked)))
+                                        (ratio, 1 if name in chosen else len(tracked)))
                             layers: dict[str, dict[int, float]] = {}    # a block parameter's mean square per layer
                             for key, p in model.params.items():
                                 if p.grad is not None:
                                     name, layer = key.rsplit("__", 1)
                                     layers.setdefault(name, {})[int(layer)] = p.grad.pow(2).mean().item()
                             for name, by_layer in layers.items():   # the live layers' average, or the earliest
-                                value, count = _pooled(("param", name), by_layer, flag, residue, name in earliest[update])
+                                value, count = _pooled(("param", name), by_layer, flag, residue, name in chosen)
                                 acc.setdefault(("param", name), []).append(value)
                                 pool.setdefault(("param", name), set()).add((ratio, count))
                             before = {n: [x.detach().clone() for x in xs] for n, xs in rec.items()}
@@ -1384,7 +1384,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                                             by_ratio = retraction[update].setdefault(name, {})
                                             by_ratio[ratio] = max(by_ratio.get(ratio, 0.0), share)
                                 for name, by_layer in displaced.items():
-                                    value, count = _pooled(("update", name), by_layer, flag, {}, name in earliest[update])
+                                    value, count = _pooled(("update", name), by_layer, flag, {}, name in chosen)
                                     acc.setdefault(("update", name), []).append(value)
                                     pool.setdefault(("update", name), set()).add((ratio, count))
                             _set_rng_states(masks)
@@ -1432,7 +1432,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                     base_eps=base_eps, base_betas=base_betas, base_weight_decay=base_weight_decay, seeds=1,
                     derivation=d, positions=positions, gauge=gauge, edit_rules=edit_rules, seed_offset=seed_offset,
                     init_law=init_law, gradient_scale=gradient_scale)
-    found, fewest = {}, _fewest_blocks(graph, axis, ratios, base, base_depth)
+    found = {}
     for s in live:
         checked = _cancellations(residues[s], tuple(range(seed_offset, seed_offset + seeds)), (axis, tuple(ratios), s),
                                  lambda s=s: rerun(step=s)[3], nulls.get(s))
@@ -1443,7 +1443,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             tuple(x), first[s], s == 1, checked, _varying(pooled[s]), _by_ratio(retraction[s], ratios),
             MappingProxyType(unread[s]), _alignment_by_ratio(alignment[s], ratios), row_keyed=frozenset(keyed[s]),
             optimizer=optimizer, steps=s, unmeasured=_unmeasured(units_unread[s]), stepped=stepped,
-            probed=stepped, probed_first=first[s], earliest=earliest[s], blocks=fewest)
+            probed=stepped, probed_first=first[s], earliest=earliest[s],
+            blocks=_fewest_blocks(graph, axis, ratios, base, base_depth))
     if failed is not None:
         raise failed
     return found[step] if one_step else found
