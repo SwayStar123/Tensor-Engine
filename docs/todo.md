@@ -633,6 +633,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     conditional premise (the noise-fires control stays).
   - **Film's emb / conv choice.** The bound types drop the rows that fixed it: its reported witness is provisional
     (`test_frontend_cases_undet` film, strict xfail) until a solver step makes it exact.
+  - **Conflict reports across a gauge.** An unscaled q . k (`test_tied_head_gauge`, strict xfail) derives the
+    free form's rules but reports a conflict through the W_q / W_k midpoint pin the free form no longer reports (its
+    conflict read identity(W_q)'s upper-witnessed non-lazy row): `placements` sees different regimes.
   - **Passthrough rows.** Terms built from the inputs alone (source `passthrough`: residual / depth_push ties,
     unfold, scan `prod`, spatial_transform, lerp backward, zero, hyper_residual forward) are untyped: `typed_run` tags
     claim readings only. A stream's accumulation is typed (`solve._accumulation_checked`); the rest is open (#507).
