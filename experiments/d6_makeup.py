@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import functools
+import hashlib
 import json
 import math
 import os
@@ -44,7 +45,8 @@ BRANCH = ("c_proj", "c_out")        # the branch-output modules of each block
 
 
 class CodeBytes:
-    """Byte windows of the Python standard library, split by file: train (crc32 % 20 >= 2) or val (the others)."""
+    """Byte windows of the Python library directory, split by file: train (crc32 % 20 >= 2) or val (the others). It
+    holds the installed third-party packages (dist-packages), so the data depend on the environment: `corpus`."""
 
     def __init__(self, split: str):
         lib = Path(os.__file__).parent
@@ -57,6 +59,12 @@ class CodeBytes:
         starts = torch.randint(0, len(self.data) - SEQ - 1, (n,), generator=gen)
         s = self.data[starts[:, None] + torch.arange(SEQ + 1)].long()
         return s[:, :-1], s[:, 1:]
+
+
+@functools.cache
+def corpus() -> str:
+    """The digest of the train and val bytes, recorded in each row: rows are comparable only at one digest."""
+    return hashlib.sha256(b"".join(CodeBytes(split).data.numpy().tobytes() for split in ("train", "val"))).hexdigest()[:16]
 
 
 def build(width: int, depth: int) -> GPT:
@@ -165,7 +173,8 @@ def run(depth: int, k: float, seed: int, steps: int, log2_lr: float, width: int 
     median = float(floor.median())
     floor = floor / median
     probe, _ = val.batch(torch.Generator().manual_seed(4242), PROBE)
-    return {"depth": depth, "k": k, "seed": seed, "steps": steps, "log2_lr": log2_lr, "width": width, "status": status,
+    return {"depth": depth, "k": k, "seed": seed, "steps": steps, "log2_lr": log2_lr, "width": width, "corpus": corpus(),
+            "status": status,
             "val": float(np.mean(losses)) if status == "complete" else None,
             "floor": {q: float(floor.quantile(float(q))) for q in FLOOR_QUANTILES} | {"min": float(floor.min()), "median": median},
             "secs": round(time.time() - start, 1), **makeup(model, probe),
@@ -386,7 +395,7 @@ def width_test(rows: list[dict], draws: int = 2000) -> dict:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=("run", "analyze", "hypergradient", "width"))
+    ap.add_argument("cmd", choices=("run", "analyze", "hypergradient", "width", "corpus"))
     ap.add_argument("out")
     ap.add_argument("--depths")
     ap.add_argument("--ks")
@@ -397,6 +406,9 @@ def main():
     ap.add_argument("--width", type=int, default=WIDTH)
     ap.add_argument("--pair", help="L_a:u:u+h,L_b:v-h:v")
     a = ap.parse_args()
+    if a.cmd == "corpus":
+        print(corpus())
+        return
     if a.cmd == "width":
         rows = [r for path in a.out.split(",") for r in map(json.loads, Path(path).read_text().splitlines())
                 if r["depth"] in (L0, 32) and r["seed"] < 8]

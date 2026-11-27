@@ -118,3 +118,19 @@ n = 64, transferred by the engine's width rules; `--width`), with seeds 0–7 an
   - "explains part of it": the slope is above 0 but Δk(256) is still more than 2 SE from d6's shift.
   - "does not explain it": otherwise.
   - Test 4 (horizon, 3000 steps) runs only if the verdict is not "width explains it".
+
+## Test 1 relaunch: amendment before any test-1 row (2026-11-27)
+
+The first test-1 launch pushed no rows (account limit). Before relaunching:
+- **The corpus depends on the environment.** `CodeBytes` reads every `.py` under the library directory, and that
+  directory includes `dist-packages` (186 of 196 MB here), so the data are whatever packages the VM had installed.
+  This VM does not reproduce stage A (L = 4, k = 1, seed 0: val 2.113 against 2.054; step-one probe embedding norm
+  509.8 against 511.5; the same at stage A's commit 5b64be49 and with torch's PyPI wheel). Stage A's paired contrasts
+  are unaffected (each seed ran every cell on one VM), but its six VMs' corpora are unknown.
+- Rows now record the corpus digest (`corpus`); every test-1 VM installs one pinned package set and must print digest
+  `b92220c0111bc31b` before running.
+- The statistic and decision rule above are unchanged and are applied to two row sets:
+  - (a) **primary, as pre-registered:** n = 64 from stage A plus new L = 32, k = 4, 5; n = 128 and 256 new.
+  - (b) **disclosed sensitivity:** every width from the pinned environment (the n = 64 grid rerun: L = 4 k = 1…5,
+    L = 32 k = −1…5, seeds 0–7).
+  - If (a) and (b) give different verdicts, the result is reported as environment-sensitive, not as either verdict.
