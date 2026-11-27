@@ -100,7 +100,7 @@ def test_only_a_gainless_norm_reads_its_start_change(gain):
     norms = {name for name in derived.forward if name.endswith("_norm")}
     uses = [s.statement for s in derived.stated if s.name == UNCANCELLED]
     if gain:
-        assert derived.carried_reads == {} and uses == []
+        assert derived.carried_reads == {} and not any("its stream" in use for use in uses)
     else:
         assert set(derived.carried_reads) == norms and norms
         assert len(uses) == 1 and all(f"{name} (non-lazy, its stream" in uses[0] for name in norms)
@@ -174,16 +174,17 @@ def carried_kinds(body):
 
 
 @pytest.mark.parametrize("body, kinds", [
-    ("chain", ["act", "reshape", "spatial_transform"]),   # a relu, then a roll (its layout and its shift)
-    ("parameterised", ["act"]),                           # the relu after `inner` reads no start change
+    # a relu's change is its Lipschitz upper bound (`act_lipschitz`, upper-typed): the chain ends before it
+    ("chain", []),                                        # a relu, then a roll (its layout and its shift)
+    ("parameterised", []),                                # the relu after `inner` reads no start change
     ("masked", ["scale"]),                                # a fixed mask: a scale of the start's change
     ("concat", ["concat"]),                               # both copies, in disjoint slots
     # two copies of one start's change meet at the difference (they can cancel: ``h - h``), which reads none
     ("difference", ["reshape", "scale", "spatial_transform"]),
-    ("relu_difference", ["act", "scale"]),
+    ("relu_difference", ["scale"]),
 ])
 def test_a_start_change_flows_through_parameter_free_ops_until_a_parameter_or_a_meeting(body, kinds):
-    assert carried_kinds(body) == (kinds, ["blocks.stream"])
+    assert carried_kinds(body) == (kinds, ["blocks.stream"] if kinds else [])
 
 
 def test_an_op_reading_an_unattained_claim_ends_the_chain(monkeypatch):
@@ -241,7 +242,7 @@ MEETINGS = {
     ("none", "square", "last"): {"mul": (STREAM, EMBED)},
     ("none", "views", "last"): {"sub": (STREAM, EMBED)},
     ("difference", "norm", "last"): {"sub": (EMBED,), "blocks_0_norm": (EMBED,)},
-    ("relu_difference", "norm", "last"): {"sub": (EMBED,), "blocks_0_norm": (EMBED,)},
+    ("relu_difference", "norm", "last"): {},    # the relu's copy carries nothing (upper-typed): no row reads a meeting
     ("tied", "norm", "last"): {"sub": (EMBED,), "blocks_0_norm": (EMBED,)},
     ("none", "norm", "skip"): {"sub": (EMBED,)},
     ("none", "concat", "last"): {},

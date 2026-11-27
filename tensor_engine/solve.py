@@ -1654,6 +1654,9 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     # (bounded and split at its terms as a change variable is: `_term_splits`), None where nothing is attained
     partial: dict[Tensor, dict] = {}
     summed = _summed_streams(graph)
+    # partial only through a stream's change (a stream op, or an op otherwise whole reading one): a start's carried change
+    # (`_carry`, its noncancellation stated) still passes, being no part of the stream's variables
+    streamed: set[Tensor] = set()
     weak_params, unattained = unattained_gradients(graph, a, zero)
     readings = _unattained(graph, zero, structure)
     from .roles import identity_streams, stream_maps
@@ -1795,8 +1798,12 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
         attained = claims_ok and not readings.inputs(op, used[:delta_before], "forward")
         if not attained:
             exempt.append(out.name)
+        carries = claims_ok and name not in weak_params and not any(t in partial and t not in streamed
+                                                                    for t in rules.operands(op))
         whole = (claims_ok and name not in weak_params and not any(t in partial for t in rules.operands(op))
                  and not (_in_stream(op) and graph.stream_of(out).name in summed))
+        if not whole and (carries or _in_stream(op)):
+            streamed.add(out)
         if not whole:
             partial[out] = dict(NO_CHANGE)
         required = {(name if read.input_index is None else op.inputs[read.input_index], read.what)
@@ -1859,14 +1866,10 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 count = len(ctx.minimums)
                 at_exact = _delta_terms(op, operand_xs, change, live.get(name), frozen.get(name), scratch)
                 assert len(ctx.minimums) == count, "the exact-scale terms introduced a minimum of their own"
-            if out in seeds and op.param is not None and whole and None not in nonzero.values():
-                # its own update's change alone: what its inputs' changes build reads their bounds
-                carried_of[out] = _Carried((f"parameter {name}",), {
-                    c: at_exact[c] if c in (Channel.SHARED, Channel.LOCAL) else [] for c in CHANNELS}, ())
             at_exact = at_exact if with_desiderata else None
         learns = non_lazy and not _in_stream(op) and attained
         has_change = any(terms.values())       # (an op that never changes carries none)
-        if learns and whole and op.param is None and id(op) not in maps and has_change:
+        if learns and carries and op.param is None and id(op) not in maps and has_change:
             carried = _carry(op, operand_xs, carried_of, ctx, nonzero)
             if carried is not None:
                 carried_of[out] = carried
@@ -1927,7 +1930,13 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             attained_terms_of[out] = own_terms if whole else _attained_change(
                 readings, op, operand_xs, change, live, frozen, partial, _carries_attained(op, unattained),
                 name not in weak_params, claims_ok, a, known, ctx,
-                exact if with_desiderata and None not in exact_inputs else None)
+                exact if (with_desiderata or out in seeds) and None not in exact_inputs else None)
+            if out in seeds and op.param is not None and name not in weak_params and None not in nonzero.values():
+                # its own update's witnessed change alone (`_attained_change`'s, whatever else its rule reads): what
+                # its inputs' changes build reads their bounds
+                carried_of[out] = _Carried((f"parameter {name}",), {
+                    c: attained_terms_of[out].get(c, []) if c in (Channel.SHARED, Channel.LOCAL) else []
+                    for c in CHANNELS}, ())
             change[out] = {c: _bound_var(ctx, terms[c], Var("D" + c, out.name), f"{out.name} changes by O(1) per step")
                            for c in CHANNELS}
             if not whole:
@@ -8596,9 +8605,12 @@ def _own_fractions(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, Para
 
 
 def _summed_streams(graph: Graph) -> frozenset[str]:
-    """The streams whose change sums two or more summands (its writes, and its start's change where a trainable
-    parameter feeds the start): they may cancel, so the stream's change variables, which hold their terms' max, are
-    only an upper bound and witness no lower bound downstream (`build` reads its ops as partial)."""
+    """The streams whose change sums two or more summands (its update ops, and its start's change where a trainable
+    parameter feeds the start, through any op): they may cancel, so the stream's change variables, which hold their
+    terms' max, are only an upper bound and witness no lower bound downstream (`_build_rows` and `_propagate` read
+    their ops as partial; a start's own carried change, `_carry`, is a separate witness). One update op's depth copies
+    are its one write summed aligned over depth: `GROWN_MAP_ATTAINMENT`. A replacing stream map counts as a summand
+    (conservative)."""
     count: Counter = Counter()
     for op in graph.ops:
         role = primitives.of(op).stream_role
@@ -8631,7 +8643,8 @@ def _carry(op: Op, xs: list, carried_of: dict[Tensor, _Carried], ctx, exact: dic
     exactly zero input, so a product with it carries nothing; `_attained_runs`). Every view of an identity stream is
     its start plus the blocks' writes, so the start's change reaches it whole. Where two operands carry one source, at
     any op but one placing its operands in disjoint slots (`Primitive.joins_operands`), that source's copies may cancel
-    (``h - h``, ``x * (1 / x)``): withheld and met."""
+    (``h - h``, ``x * (1 / x)``): withheld and met. (A copy through a partial operand ends at that op: `build` carries
+    nothing there.)"""
     reads = [carried_of[t] for t in rules.operands(op) if t in carried_of]
     if not reads:
         return None
