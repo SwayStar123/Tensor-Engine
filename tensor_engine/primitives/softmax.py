@@ -21,7 +21,7 @@ from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map
-from .base import (NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts,
+from .base import (first_order, NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts,
                    Primitive, Sums, UnsupportedFirstStepError, backward_sum, count_attrs, emptied_rows, finite_keys,
                    gradient_formed, passes, visible_counts, visible_keys, same_axes, unmasked)
 from .keymask import Visibility
@@ -71,7 +71,7 @@ class Softmax(Primitive):
     kind = "softmax"
     sums_operands = False
     unit_constant = False
-    built_gradient_order = 1
+    gradient_order = first_order
     carries_copies = True                   # normalises over key positions, alike for every slice of its dims
     sums = Sums.DECLARED
     layout_preserving = True

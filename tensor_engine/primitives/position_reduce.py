@@ -12,7 +12,7 @@ from ..exponents import ONE, is_mono
 from ..graph import SUMMED, Dim, count_value
 from ..lipschitz import OpBound, const, no_rule
 from ..index_maps import IndexMap, Map
-from .base import POSITION, RELEASED, ZERO, Dependence, Primitive, Sums, own_first, passes, rescaled, same_axes
+from .base import first_order, POSITION, RELEASED, ZERO, Dependence, Primitive, Sums, own_first, passes, rescaled, same_axes
 from ..rulelang import Attr, Need, linear_reduction
 from ..rulelang import semantics
 from .feature_reduce import per_count, reduction_sum
@@ -44,7 +44,7 @@ class PositionReduce(Primitive):
     kind = "position_reduce"
     sums_operands = False
     unit_constant = False
-    built_gradient_order = 1
+    gradient_order = first_order
     first_step_excluded = "position reduction requires first-step gradient statistics"
     carries_copies = True                   # reduces over positions, alike for every slice of its dims
     affine = True

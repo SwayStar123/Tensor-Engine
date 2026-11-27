@@ -20,7 +20,7 @@ from ..overlap import Carry, Role
 from ..physical_layout import PhysicalLayout, expanded, factors
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
 from ..index_maps import IndexMap, Map
-from .base import (KEPT, MAPS, MOVES_COORDINATES, NORMALISED, POSITION, Dependence, Primitive, Sums, Tail,
+from .base import (first_order, KEPT, MAPS, MOVES_COORDINATES, NORMALISED, POSITION, Dependence, Primitive, Sums, Tail,
                    UnsupportedFirstStepError, own_first, passes, rescaled)
 from .dependence import Gather
 
@@ -138,7 +138,7 @@ class Reshape(Gather, Primitive):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    built_gradient_order = 1
+    gradient_order = first_order
     first_step_profile = MAPS  # `Stat.profile`: a selection pads it; a regroup keeps its order
     carries_copies = True                   # a kept axis moves its slices whole
     affine = True

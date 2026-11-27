@@ -16,7 +16,7 @@ from ..rulelang import Var, linear_reduction
 from ..rulelang import semantics
 from ..tp.claim_bridge import sum_power
 from ..index_maps import position_wise
-from .base import (NONNEGATIVE, NORMALISED, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive, Sums, Tail,
+from .base import (first_order, NONNEGATIVE, NORMALISED, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive, Sums, Tail,
                    attr_axes, bounded, derived_factor, independent_along, passes, rescaled, restricted, scaled_tail,
                    feature_axis, grown_attr_axes)
 
@@ -55,7 +55,7 @@ class FeatureReduce(Primitive):
     kind = "feature_reduce"
     sums_operands = False
     unit_constant = False
-    built_gradient_order = 1
+    gradient_order = first_order
     claims = ("EQUICORRELATED_SUM",)
     affine = True
     equivariant = True                      # a fixed sum over its reduced dims, alike for every slice of the rest

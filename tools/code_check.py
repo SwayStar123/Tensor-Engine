@@ -1273,8 +1273,9 @@ def _properties(src: Source) -> set[str]:
 
 def constant_hooks(project: Project, src: Source):
     """A constant default of `Primitive`: a hook's constant body (a parameter's constant default returned bare
-    included), a property's, a lambda's, a class attribute's. Not caught: a constant computed from a default argument
-    (``order + 1``), which the fold does not trace (a strict-xfail plant in tests/test_code_check.py)."""
+    included), a property's, a lambda's, a class attribute's. Not caught (strict-xfail plants in
+    tests/test_code_check.py): a constant computed from a default argument (``order + 1``), which the fold does not
+    trace, and a property bound another way (``from builtins import property as p``, ``c = functools.cached_property``)."""
     if src.path != "tensor_engine/primitives/base.py":
         return
     cls = next(n for n in src.tree.body if isinstance(n, ast.ClassDef) and n.name == "Primitive")

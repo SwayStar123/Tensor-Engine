@@ -12,7 +12,7 @@ from ..lipschitz import const, factor, scaled
 from ..netsor import Combine, Outside
 from ..rulelang import DX, G, K, X, claim, present
 from ..index_maps import position_map, position_wise
-from .base import (CARRIES, KEPT, KEYS, MASKED, POSITION, Dependence, OwnGains, Primitive, Sums, every_entry,
+from .base import (first_order, CARRIES, KEPT, KEYS, MASKED, POSITION, Dependence, OwnGains, Primitive, Sums, every_entry,
                    loaded_table_stated, loaded_table_tail, passes, rescaled, same_axes)
 from .offset import _constant, table_rows
 
@@ -41,7 +41,7 @@ class Scale(Primitive):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    built_gradient_order = 1
+    gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: a constant factor
     elementwise = True
     layout_preserving = True

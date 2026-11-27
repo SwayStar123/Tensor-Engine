@@ -19,7 +19,7 @@ from ..index_maps import IndexMap, Map
 from ..lipschitz import OpBound, const
 from ..objectives import CROSS_ENTROPY
 from ..rulelang import NOTHING, Attr, Cat, Change, Do, G, If, Input, Require, Str, StrIn, Sum, SumGains
-from .base import CARRIES, Dependence, DepthShare, OwnGains, Primitive, Sums, rescaled, same_axes
+from .base import first_order, CARRIES, Dependence, DepthShare, OwnGains, Primitive, Sums, rescaled, same_axes
 from .residual import SUMMED_BOUND, stream_blocks
 
 STREAM, VALUE, DEPTH = Input(0), Input(1), Attr("depth")
@@ -48,7 +48,7 @@ class StreamMap(Primitive):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    built_gradient_order = 1
+    gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: the identity on the map's value
     layout_preserving = True
     equivariant = True

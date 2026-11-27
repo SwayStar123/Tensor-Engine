@@ -7,7 +7,7 @@ from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
 from ..index_maps import position_wise
-from .base import (CARRIES, KEPT, PARAM, POSITION, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive, Sums, Tail,
+from .base import (first_order, CARRIES, KEPT, PARAM, POSITION, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive, Sums, Tail,
                    bounded, constant_start, derived_scale_tail, init_value, mapped_parameter, param_along, passes,
                    per_entry_support, refuse_unknown_gain, rescaled, same_axes, sign_symmetric_draw, weight_gradient,
                    use_positions)
@@ -30,7 +30,7 @@ class Gain(Primitive):
     kind = "gain"
     sums_operands = False
     unit_constant = False
-    built_gradient_order = 1
+    gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
     sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS, MULTIPLIER_SCALE_BOUNDS)

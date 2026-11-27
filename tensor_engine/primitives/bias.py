@@ -16,7 +16,7 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
 from ..index_maps import position_wise
-from .base import (ALL, CARRIES, KEPT, KEYS, MASKED, PARAM, POSITION, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
+from .base import (first_order, ALL, CARRIES, KEPT, KEYS, MASKED, PARAM, POSITION, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
                    Primitive, Sums, Tail, equal, heavier, mix, own_first, pairwise_contractions, param_along,
                    param_axes, passes, per_entry_support, released_zeros_stated, rescaled, same_axes, scaled_tail,
                    sign_symmetric_draw, stored_std, suffix_axes, weight_gradient, weight_std, use_positions)
@@ -185,7 +185,7 @@ class Bias(AddedParameter):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    built_gradient_order = 1
+    gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
 
     def keeps_entries(self, op):

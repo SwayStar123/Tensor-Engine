@@ -30,7 +30,7 @@ from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
-from .base import (ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums, attr_axes,
+from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums, attr_axes,
                    coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
 from .softmax import SAMPLES, mean_sum_p2, softmax_draws, softmax_sums
 
@@ -48,7 +48,7 @@ class FeatureSoftmax(Primitive):
     kind = "feature_softmax"
     sums_operands = False
     unit_constant = False
-    built_gradient_order = 1
+    gradient_order = first_order
     layout_preserving = True
     equivariant = True                  # equal logits along any dim give equal weights along it
     first_step_excluded = (

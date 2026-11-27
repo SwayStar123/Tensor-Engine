@@ -14,7 +14,7 @@ from ..lipschitz import OpBound
 from ..rulelang import (COPIES, DX, G, ONE_, SIGMA, X, Acting, Cat, Change, Input, MaxOf, Term, Var, broadcast_pick,
                         claim, present)
 from ..index_maps import position_wise
-from .base import (CARRIES, Dependence, Primitive, Sums, equal, own_sum, rescaled, weight_gradient, weight_std,
+from .base import (first_order, CARRIES, Dependence, Primitive, Sums, equal, own_sum, rescaled, weight_gradient, weight_std,
                    param_axes, same_axes, suffix_axes, per_entry_support, use_positions)
 
 
@@ -25,7 +25,7 @@ TO_END = Term(claim("LERP_BACKWARD", g=G, sigma=SIGMA), 0, 1)
 class Lerp(Primitive):
     kind = "lerp"
     unit_constant = False
-    built_gradient_order = 1
+    gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
     sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS,)     # its change w (b - a): claims.LERP_DELTA

@@ -51,7 +51,7 @@ from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X
 from ..rulelang import semantics
 from . import linear
 from ..index_maps import position_wise
-from .base import (Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed, product_sum,
+from .base import (first_order, Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed, product_sum,
                    weight_gradient, same_axes, use_positions, declared_positions)
 from .depth_stack import EARLY_READS, DepthStack, _count_key, stack_depth, stack_start
 
@@ -180,7 +180,7 @@ class DepthRead(Primitive):
     kind = "depth_read"
     sums_operands = False
     unit_constant = False
-    built_gradient_order = 1
+    gradient_order = first_order
     first_step_excluded = (
         "a softmax mixture over the depth stack's entries, an axis the first-step `Stat` does not carry (see "
         "depth_stack), with a zero-initialised pseudo-query")

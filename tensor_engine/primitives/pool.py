@@ -89,7 +89,6 @@ class Pool(Primitive):
     kind = "pool"
     sums_operands = False
     unit_constant = False
-    built_gradient_order = 1
 
     def keeps_entries(self, op):
         return False
@@ -120,7 +119,7 @@ class Pool(Primitive):
 
     def gradient_order(self, op, i):
         # one slot a block: neither the logits nor the bias move the output (a softmax over one entry is 1)
-        return None if one_slot(op) and i != 0 else self.built_gradient_order
+        return None if one_slot(op) and i != 0 else 1
 
     def output_layout(self, op):
         # (batch, T, *dims) -> (batch, T // r, *out dims): the position axis floor-divided by the block size

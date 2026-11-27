@@ -510,8 +510,19 @@ def _pulled(op: Op, out: Reads, spans: dict) -> list[Reads]:
         reads = _lagged(_positions(m, out, spans[x], spans[op.output], parts, same), m.lag, spans[x])
         if m.unsure and not reads.unread:
             reads = Reads(frozenset(), reads.may, False)
+        if not reads.unread and any(kind == "rotate" for kind, *_ in m.features) and (out.may is None or out.may - {0}):
+            reads = _identity_at_first(reads)
         found.append(reads if reads.unread else replace(reads, features=_features(m, out, x, op.output)))
     return found
+
+
+def _identity_at_first(read: Reads) -> Reads:
+    """``read`` with its first position no longer certain: a rotation is the identity there, so a partner half (read
+    with every other feature) is not; the read sets hold no position per feature."""
+    if read.must is None:
+        return replace(read, missing=read.missing | {0})
+    must = read.must - {0}
+    return replace(read, must=must, some=bool(must))
 
 
 def reads(graph: Graph, cut=frozenset()) -> tuple[dict[Tensor, Reads], dict]:

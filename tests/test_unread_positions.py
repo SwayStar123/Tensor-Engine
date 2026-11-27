@@ -374,23 +374,24 @@ class ScanJoined(nn.Module):
 
 
 class RopeJoined(nn.Module):
-    """Two projections joined along the features, rotated (RoPE pairs each feature with the one half a dim away), the
-    first half read at one position."""
+    """Two projections joined along the features, rotated (RoPE pairs each feature with the one half a dim away; angles
+    scaled by ``scale``), the first half read at positions [start, stop)."""
 
-    def __init__(self, width, position=0):
+    def __init__(self, width, start=0, stop=1, scale=1):
         super().__init__()
         self.left, self.right = nn.Linear(FEATURES, width), nn.Linear(FEATURES, width)
-        self.position, self.width = position, width
+        self.start, self.stop, self.scale, self.width = start, stop, scale, width
 
     def forward(self, x):
         return self.read(torch.cat((self.left(x), self.right(x)), dim=-1))
 
     def read(self, joint):
-        return rotary(joint)[:, self.position:self.position + 1, :self.width].sum(-1)
+        return rotary(joint, position_scale=self.scale)[:, self.start:self.stop, :self.width].sum(-1)
 
 
 def _joined_reads(module, *args):
-    """Per concat part, whether the derivation reads it at no feature part, and whether autograd reaches it."""
+    """Per concat part: whether the derivation reads it at no feature part, the positions it reads it at certainly
+    (None: every one), and the positions autograd reaches it at."""
     from tensor_engine.index_maps import reads
     traced = trace(lambda width: module(width, *args), lambda m: (torch.randn(2, 4, FEATURES),), (4, 4), {"x": "BTF"})
     built = module(4, *args)
@@ -398,14 +399,21 @@ def _joined_reads(module, *args):
     edges = reads(traced.graph)[1]
     parts = [torch.randn(2, 4, 4, dtype=torch.float64, requires_grad=True) for _ in range(2)]
     grads = torch.autograd.grad(built.read(torch.cat(parts, dim=-1)).sum(), parts)
-    return [(edges[(id(concat), i)].unread, bool(g.any())) for i, g in enumerate(grads)]
+    return [(edges[(id(concat), i)].unread, edges[(id(concat), i)].must, edges[(id(concat), i)].missing,
+             set((g != 0).any(-1).any(0).nonzero().flatten().tolist())) for i, g in enumerate(grads)]
 
 
-@pytest.mark.parametrize("module, args", [(ScanJoined, ()), (RopeJoined, (0,)), (RopeJoined, (1,))],
-                         ids=["scan", "rope first position", "rope second position"])
+@pytest.mark.parametrize("module, args", [(ScanJoined, ()), (RopeJoined, (0, 1)), (RopeJoined, (1, 2)),
+                                          (RopeJoined, (0, 2)), (RopeJoined, (0, 2, 0))],
+                         ids=["scan", "rope first position", "rope second position", "rope first two positions",
+                              "rope at angle zero"])
 def test_a_feature_scan_or_rotation_reads_only_the_features_it_reaches(module, args):
     """Executed (autograd), the right part is reached exactly where the derivation does not call it unread: a scan
     along the features reads the prefix of the read half, RoPE a feature's partner only where it rotates (not at the
-    first position, the identity there)."""
+    first position, the identity there, nor anywhere at angle zero), and at no position certainly that it does not
+    reach."""
     found = _joined_reads(module, *args)
-    assert all(unread == (not reached) for unread, reached in found), found
+    for unread, must, missing, hit in found:
+        assert unread == (not hit), found
+        certain = set(range(4)) - set(missing) if must is None else {k % 4 for k in must}
+        assert unread or certain <= hit, found

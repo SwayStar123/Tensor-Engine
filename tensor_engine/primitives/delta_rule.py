@@ -45,7 +45,7 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
                         activation_gain, aligned_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map
-from .base import (Accumulation, Dependence, Primitive, Sums, backward_coherence, backward_cuts, backward_sum,
+from .base import (first_order, Accumulation, Dependence, Primitive, Sums, backward_coherence, backward_cuts, backward_sum,
                    gradient_formed, rescaled)
 from ..errors import DerivationError, FirstStepRefused
 
@@ -436,7 +436,7 @@ class DeltaRule(Primitive):
     kind = "delta_rule"
     sums_operands = False
     unit_constant = False
-    built_gradient_order = 1
+    gradient_order = first_order
     first_step_excluded = (
         "a causal matrix-state recurrence: its read is a contraction through products of data-dependent "
         "transition matrices (claims.DELTA_RULE_UNROLL), for which the engine has exponents but no Gaussian "

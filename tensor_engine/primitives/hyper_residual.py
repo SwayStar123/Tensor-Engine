@@ -16,7 +16,7 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, 
                         Under, Var, activation_gain, claim, common_part, present, present_, str_eq)
 from ..rulelang import semantics
 from ..index_maps import position_wise
-from .base import (ALL, BUFFERS_DIFFER, IDENTICAL_PART, Accumulation, Dependence, DepthShare, OwnGains, Primitive,
+from .base import (first_order, ALL, BUFFERS_DIFFER, IDENTICAL_PART, Accumulation, Dependence, DepthShare, OwnGains, Primitive,
                    Sums, backward_sum, buffers_differ, gradient_formed, identical_share, mix, passes, rescaled,
                    stream_depth_sums, same_axes)
 
@@ -102,7 +102,7 @@ class HyperResidual(Primitive):
     kind = "hyper_residual"
     sums_operands = False
     unit_constant = False
-    built_gradient_order = 1
+    gradient_order = first_order
     equivariant = True                      # permuting the streams permutes M's rows and columns and c with them
     stream_role = "update"
     assumes = (FIXED_MIXING, PRODUCT_CHANGE_MOMENTS)

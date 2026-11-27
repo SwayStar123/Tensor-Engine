@@ -11,7 +11,7 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, least
 from ..rulelang import DX, G, X, Change, Input, claim, present
 from ..index_maps import position_wise
-from .base import (CARRIES, KEPT, NONNEGATIVE, ZERO, Dependence, OwnGains, Primitive, Sums, heavier, rescaled,
+from .base import (first_order, CARRIES, KEPT, NONNEGATIVE, ZERO, Dependence, OwnGains, Primitive, Sums, heavier, rescaled,
                    scaled_tail, subgaussian, weaker, same_axes)
 
 
@@ -19,7 +19,7 @@ class Mul(Primitive):
     kind = "mul"
     sums_operands = False
     unit_constant = False
-    built_gradient_order = 1
+    gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise, per input of the output's dims
     elementwise = True
     layout_preserving = True

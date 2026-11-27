@@ -7,10 +7,12 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 Each was a read claimed through master's old every-position default; each now has an autograd plant.
 - **A pool with blocks of one slot** has weights identically 1: its logits and bias get no gradient. Its map now reads
-  no logit, and `step_damping` reads the logits' and bias' paths as undetermined (`Primitive.gradient_order`, per input).
+  no logit, and `step_damping` reads the logits' and bias' paths as undetermined. `Primitive.gradient_order(op, i)` is
+  now the one order hook (`built_gradient_order` deleted; `first_order` the uniform case, undetermined by default).
 - **A scan along a feature dim** reads each fraction's prefix; **RoPE** each fraction and, where a read position may
-  be past the first (it is the identity at position 0), its partner half a dim away. Both read their whole dim before,
-  so a concat proved a read of an unread half.
+  be past the first (it is the identity at position 0), its partner half a dim away; that first position is then no
+  certain read (read sets hold no position per feature), and at `position_scale` 0 no partner is read. Both read their
+  whole dim before, so a concat proved a read of an unread half.
 - **Causal (sink) softmax** reads the keys at or before each query (`keys="prefix"`), not every key. The oracle now
   checks key reads on (query, key) inputs both ways.
 - **A window over queries joined past its keys** (a 2 x 2 contraction concatenated to 4 x 2) shows rows 2 and 3 no key.

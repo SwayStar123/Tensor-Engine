@@ -13,7 +13,7 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
 from ..index_maps import IndexMap, Map
-from .base import MAPS, Dependence, Primitive, Sums, UnsupportedFirstStepError, own_first, rescaled, same_axes
+from .base import first_order, MAPS, Dependence, Primitive, Sums, UnsupportedFirstStepError, own_first, rescaled, same_axes
 
 
 ROPE_BASE = 10000.0       # RoPE's conventional frequency base
@@ -31,7 +31,7 @@ class Rope(Primitive):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    built_gradient_order = 1
+    gradient_order = first_order
     first_step_profile = MAPS  # `Stat.profile`: carried where each rotated pair has one scale
 
     builders = ("rope",)
@@ -41,8 +41,9 @@ class Rope(Primitive):
 
     def index_map(self, op):
         # a rotation by each position's angle: each feature and its pair partner, the identity at the first position
-        over = op.attrs["over"]
-        return IndexMap((Map(passes=True, features=(("rotate", over, over, Fraction(0), Fraction(1)),)),), None)
+        over, rotates = op.attrs["over"], op.attrs.get("position_scale", 1) != 0
+        return IndexMap((Map(passes=True, features=(("rotate", over, over, Fraction(0), Fraction(1)),) if rotates
+                             else ()),), None)
 
     def vanishing_order(self, op, orders, n):
         return orders.of(op.inputs[0], n)     # rotates pairs: |y_S| over whole pairs is |x_S|, a split pair is stated

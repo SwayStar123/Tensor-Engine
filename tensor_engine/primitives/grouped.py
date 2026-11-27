@@ -27,7 +27,7 @@ from ..graph import Dim, Graph, Tensor, as_dims
 from ..objectives import CROSS_ENTROPY
 from ..rulelang import NOTHING, G, K, Absent, Cat, Do, Flag, If, Need, Sum, Var, claim
 from . import linear
-from .base import declared_positions
+from .base import first_order, declared_positions
 from .linear import MatrixUse, spatial
 
 MEMBERS = Need(Var("group"), "the parameter's group")
@@ -50,7 +50,7 @@ class Grouped(MatrixUse):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    built_gradient_order = 1
+    gradient_order = first_order
     first_step_excluded = "a stack of member matrices: its first-step law is not derived"
 
     builders = ("grouped", "grouped_conv")

@@ -18,7 +18,7 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
 from ..index_maps import position_wise
-from .base import (ANY, FEATURES, KEPT, MOVES_COORDINATES, Accumulation, Dependence, Primitive, Sums,
+from .base import (first_order, ANY, FEATURES, KEPT, MOVES_COORDINATES, Accumulation, Dependence, Primitive, Sums,
                    UnsupportedFirstStepError, backward_coherence, own_first, passes, rescaled)
 from .dependence import Gather
 
@@ -28,7 +28,7 @@ class Expand(Gather, Primitive):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    built_gradient_order = 1
+    gradient_order = first_order
     sums = Sums.DECLARED
     equivariant = True
     affine = True

@@ -680,3 +680,19 @@ def test_a_window_over_queries_joined_past_its_keys_may_show_a_row_none(monkeypa
     assert not keymask.shows_every_row(masked.op) and soundness.check_index_map(masked) == []
     monkeypatch.setattr(keymask, "shows_every_row", lambda op: op.attrs["mode"] == "window")
     assert soundness.check_index_map(masked)
+
+
+def test_a_causal_sink_softmax_executed_unmasked_is_refuted_at_its_first_row(monkeypatch):
+    """The first query of a causal sink softmax reads its one key (the sink keeps its score's derivative nonzero); run
+    without the causal mask it reaches every key, which the key check refutes there (the last row reads every key
+    either way)."""
+    from tensor_engine.primitives.sink_softmax import sink_softmax
+    causal = [site for group in sites().values() for site in group
+              if site.op.kind == "sink_softmax" and site.op.attrs["mask"] == "causal"]
+    assert causal and not any(soundness.check_index_map(site) for site in causal)
+
+    def unmasked(self, op, xs, w, ctx):
+        return sink_softmax(xs[0].movedim((1, 2), (-2, -1)), w, causal=False).movedim((-2, -1), (1, 2))
+    monkeypatch.setattr(type(PRIMITIVES["sink_softmax"]), "run", unmasked)
+    found = [r for site in causal for r in soundness.check_index_map(site) or ()]
+    assert found and all("query 0" in r for r in found), found

@@ -285,7 +285,7 @@ def _key_reads(site: Site, w, g) -> list[str]:
                 grad, = torch.autograd.grad(y, xs[i], cotangent, allow_unused=True)
             reached = set() if grad is None else set(_hit(grad[:, q].unsqueeze(1), 2))
             keys = set(range(x.shape[2] if m.keys == "all" else min(q + 1, x.shape[2])))
-            if len(keys) > 1 and reached != keys:       # a softmax over one key is constant: it reaches none
+            if reached != keys:
                 found.append(refute(site, "index_map", f"query {q} of input {i} reaches keys {sorted(reached)[:6]}, "
                                                        f"declared {m.keys} ({sorted(keys)[:6]})"))
     return found

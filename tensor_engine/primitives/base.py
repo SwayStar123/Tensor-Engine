@@ -423,14 +423,17 @@ def per_entry_support(op: Op, declared: frozenset[str] = frozenset()) -> str | N
     return "full" if set(op.attrs) <= known and not op.param.group_dims else None
 
 
+def first_order(self, op: Op, i: int | None) -> int:
+    """`Primitive.gradient_order` of an op whose output depends on every input and its parameter to first order."""
+    return 1
+
+
 class Primitive:
     kind: str                               # the `Op.kind` it handles (every primitive declares these four)
     # names of the claims its module holds or its rules name (`CLAIMS_USED`)
     claims: tuple[str, ...] = ()    # Top: a kind naming none is credited with none (`verification`: never proved)
     assumes: tuple[Stated, ...]             # what its rules assume that is not a modelling choice
     builders: tuple[str, ...]               # its static methods installed as `Graph` methods (`install`)
-    # the order of its output's dependence on an input change at the generic operating point (`step_damping`)
-    built_gradient_order: int | None = None     # Top: undetermined, `step_damping` reports the step undetermined
     rule_set: Any                           # its theory rules written in the rule language (`rulelang.RuleSet`), if any
     # output has exactly the physical axes shared by every activation input
     layout_preserving: bool = False     # Top: `output_layout` establishes none
@@ -443,8 +446,10 @@ class Primitive:
     normalises: tuple[Any, tuple[int, ...] | None] | None = None    # Probed: `soundness.check_normalises`
 
     def gradient_order(self, op: Op, i: int | None) -> int | None:
-        """`built_gradient_order` along input ``i`` (None: the op's own parameter), as `step_damping` reads it."""
-        return self.built_gradient_order
+        """The order of the output's dependence on a change of input ``i`` (None: the op's own parameter) at the generic
+        operating point, as `step_damping` reads it (`first_order` the uniform case).
+        Top: undetermined, `step_damping` reports the step undetermined."""
+        return None
 
     def output_layout(self, op):
         """Verified physical output axes, or None when this primitive has not established them."""

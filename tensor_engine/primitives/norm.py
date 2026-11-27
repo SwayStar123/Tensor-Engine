@@ -25,7 +25,7 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
-from .base import (ANY, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE, Accumulation, Dependence, OwnGains,
+from .base import (first_order, ANY, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE, Accumulation, Dependence, OwnGains,
                    GatedStatistic, Primitive, per_entry_support, Sums, Tail, UnsupportedFirstStepError, backward_sum,
                    constant_start, couples_slots, gradient_formed, mapped_parameter, passes, refuse_unknown_gain,
                    rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes, use_positions)
@@ -137,7 +137,7 @@ class Norm(Primitive):
     kind = "norm"
     sums_operands = False
     unit_constant = False
-    built_gradient_order = 1
+    gradient_order = first_order
     first_step_profile = MAPS  # `Stat.profile`: its projection adds a floor to every coordinate
     sums = Sums.DECLARED
     layout_preserving = True

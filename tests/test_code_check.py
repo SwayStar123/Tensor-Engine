@@ -665,7 +665,20 @@ def test_constant_hooks_are_public_op_methods_of_primitive_with_a_constant_body(
     # (self only), `run`
 
 
-@pytest.mark.xfail(strict=True, reason="todo: P0.14 (`constant_hooks` folds a default argument only returned bare)")
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="todo: P0.14 (`constant_hooks` follows property aliases of two forms only)")
+def test_a_property_bound_through_builtins_or_an_attribute_alias_is_a_constant_hook():
+    source = (PRIMITIVE.replace("from functools import cached_property as cached_alias\n",
+                                "import functools\nfrom builtins import property as builtin_alias\n")
+              .replace("prop_alias = property\n", "prop_alias = functools.cached_property\n")
+              .replace("    @cached_alias\n", "    @builtin_alias\n"))
+    sources = {p: code_check.Source(p, textwrap.dedent(t)) for p, t in {**SUPPORT, BASE: source}.items()}
+    hooks = [v.scope for v in code_check.check(sources) if v.rule == "constant-hook"]
+    assert "Primitive.aliased" in hooks and "Primitive.rebound" in hooks
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="todo: P0.14 (`constant_hooks` folds a default argument only returned bare)")
 def test_a_constant_computed_from_a_default_argument_is_a_constant_hook():
     sources = {p: code_check.Source(p, textwrap.dedent(t)) for p, t in SUPPORT.items()}
     assert "Primitive.computed" in [v.scope for v in code_check.check(sources) if v.rule == "constant-hook"]

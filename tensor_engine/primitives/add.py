@@ -8,7 +8,7 @@ from ..lipschitz import OpBound, const
 from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
 from ..index_maps import position_wise
-from .base import (CARRIES, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED, SHIFTS, ZERO, Dependence,
+from .base import (first_order, CARRIES, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED, SHIFTS, ZERO, Dependence,
                    Primitive, Sums, equal, heavier, mix, own_sum, passes, released_zeros_stated, rescaled,
                    scaled_tail, union_restrictions, visible_keys, same_axes)
 
@@ -17,7 +17,7 @@ class Add(Primitive):
     kind = "add"
     assumes = ()
     unit_constant = False
-    built_gradient_order = 1
+    gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient
     flip_sum = True
     elementwise = True

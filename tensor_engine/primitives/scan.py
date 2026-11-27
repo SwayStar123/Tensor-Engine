@@ -10,7 +10,7 @@ from ..exponents import ONE, is_mono
 from ..graph import Dim
 from ..rulelang import BOUNDED_CHANGE, DX, NOTHING, G, If, Do, Regime, Require, Str, StrIn, X
 from ..index_maps import IndexMap, Map
-from .base import (NORMALISED, Dependence, Primitive, Sums, bounded, coupled_examples, feature_axis, own_first, passes,
+from .base import (first_order, NORMALISED, Dependence, Primitive, Sums, bounded, coupled_examples, feature_axis, own_first, passes,
                    rescaled, restricted, same_axes)
 from ..errors import DerivationError, FirstStepRefused
 
@@ -45,7 +45,7 @@ class Scan(Primitive):
     kind = "scan"
     sums_operands = False
     unit_constant = False
-    built_gradient_order = 1
+    gradient_order = first_order
     first_step_excluded = "scan requires first-step gradient statistics along its axis"
 
     def keeps_entries(self, op):
