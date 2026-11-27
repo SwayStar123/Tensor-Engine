@@ -631,6 +631,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **Pool logit maps' eps.** A gradient through `block_softmax_derivative` (upper_only) leaves W_z's damped row
     undetermined: `test_damped`'s coherent-reading check is a strict xfail until that reading has a lower bound or a
     conditional premise (the noise-fires control stays).
+  - **Film's emb / conv choice.** The bound types drop the rows that fixed it: its reported witness is provisional
+    (`test_frontend_cases_undet` film, strict xfail) until a solver step makes it exact.
   - **Passthrough rows.** Terms built from the inputs alone (source `passthrough`: residual / depth_push ties,
     unfold, scan `prod`, spatial_transform, lerp backward, zero, hyper_residual forward) are untyped: `typed_run` tags
     claim readings only. A stream's accumulation is typed (`solve._accumulation_checked`); the rest is open (#507).

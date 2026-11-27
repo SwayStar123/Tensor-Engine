@@ -734,13 +734,23 @@ class SphereBlock(nn.Module):
         return F.normalize(x + self.rate * (F.normalize(self.fc(x), dim=-1) - x), dim=-1)
 
 
+class GainlessStart(PostNorm):
+    """The start a gainless LayerNorm: its entries are O(1) by structure, no init the solve picks can move them."""
+    block = SphereBlock
+
+    def __init__(self, width=16, depth=1):
+        super().__init__(width, depth)
+        self.embed_norm = nn.LayerNorm(width, elementwise_affine=False)
+
+
 def test_a_map_off_its_streams_start_scale_leaves_the_stacks_depth_rows_undetermined():
     """Archfuzz's sphere stack: an unnormalised start (entries O(1)) mapped onto the unit sphere (n^-1/2) breaks
     `KEEPS_SCALE`, a width excess. Every layer after the first then differs from it, so the depth reading over 2..8 layers
-    fell like L^-1/2 against 0: the stack's depth rows rest on the premise and are undetermined, naming it."""
-    traced = trace(stack(SphereBlock), example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
+    fell like L^-1/2 against 0: the stack's depth rows rest on the premise and are undetermined, naming it. The start is
+    gainless: with a gain, the solve may init it at n^-1/2, the map's scale, and the premise holds."""
+    traced = trace(GainlessStart, example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
     derivation = derive_for(traced.graph, ADAM)
-    result = module_conformance(stack(SphereBlock), example, traced, derivation, parameterize(derivation, ADAM), ADAM,
+    result = module_conformance(GainlessStart, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
                                 ratios={"depth": (2, 4, 8)}, seeds=DEPTH_SEEDS)
     stream = next(c for c in result["depth"] if c.quantity == "forward" and c.name == "blocks.stream")
     assert "keeps its scale" in stream.undetermined

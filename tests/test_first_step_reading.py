@@ -15,6 +15,7 @@ from torch import nn
 
 from tensor_engine import ADAM, SGD, Mono, derive_for, parameterize, trace
 from tensor_engine.assumptions import ACTIVATION_ALIGNMENT, Coherence
+from tensor_engine.bound_types import change_type
 from tensor_engine.bounds import LOWER, UNDETERMINED, UPPER, Bound, _merged, bounds
 from tensor_engine.errors import DerivationError
 from tensor_engine.model_zoo import torch_models as zoo
@@ -59,7 +60,9 @@ def _measured():
 
 def test_a_first_step_bounds_the_aligned_score_change_by_its_independent_reading():
     """The scores' change reads dq . k aligned (Theta(1)); at the first step no training has aligned them, so it is
-    an upper bound, floored at the independent reading's change, and the measured slope falls between."""
+    an upper bound, floored at the independent reading's change only where the change's unattained rest is shown
+    below its attained part (`bound_types.change_type`: else that rest may cancel it, and the merge drops the floor);
+    the measured slope conforms."""
     derivation, result = _measured()
     independent = reading(derivation, first_step_reading(derivation, SGD)[0],
                           activation_alignment=Coherence.INDEPENDENT)
@@ -68,7 +71,9 @@ def test_a_first_step_bounds_the_aligned_score_change_by_its_independent_reading
     for name in SCORES:
         check = checks["delta", name]
         floor = engine_slope(independent.delta[name], "width", result.ratios["width"])
-        assert check.bound.side == UPPER and check.floor == floor < check.engine, check
+        witnessed = change_type(derivation, name).floor("width") is not None
+        assert check.bound.side == UPPER and floor < check.engine, check
+        assert check.floor == (floor if witnessed else None), check
         assert check.failure(SMALL_SIZES, level) is None, check
 
 

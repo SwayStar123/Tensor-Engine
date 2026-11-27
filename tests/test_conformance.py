@@ -647,12 +647,24 @@ def test_mlp_width_tangent_step(opt):
     assert off([c for c in checks if c.undetermined is None], MLP_SIZES) == []
 
 
+def one_sided_damped(checks) -> set[tuple[str, str]]:
+    """The damped rows a run leaves undetermined, checked to be exactly those whose eps is sized on a gradient the
+    run's own `param` row bounds above only (`validate._checks`)."""
+    eps = {c.name for c in checks if c.quantity == "damped"}
+    upper = {c.name for c in checks if c.quantity == "param" and c.bound is not None and c.bound.side == UPPER}
+    damped = {("damped", c.name) for c in checks if c.quantity == "damped" and c.undetermined is not None}
+    assert damped == {("damped", name) for name in upper & eps}, damped
+    return damped
+
+
 @pytest.mark.parametrize("activation", ["sin", "relu6", "hardsigmoid", "hardswish", "abs", "leaky_relu"])
 def test_mlp_width_activation(activation):
-    """Frontend-relevant activations (bounded-input ones, and abs, homogeneous) are numerically measured like relu."""
+    """Frontend-relevant activations (bounded-input ones, and abs, homogeneous) are numerically measured like relu;
+    a damped row whose gradient is one-sided (an act without a backward lower bound) is undetermined."""
     checks = conformance(mlp(act=activation), ADAM, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(mlp(act=activation), first_step=True)
-    assert off(checks, MLP_SIZES) == []
+    damped = one_sided_damped(checks)
+    assert off([c for c in checks if (c.quantity, c.name) not in damped], MLP_SIZES) == []
 
 
 @pytest.mark.parametrize("slope", [0.3, 0.7])
@@ -692,7 +704,8 @@ def test_mlp_width_sqrt_on_a_floored_input(opt):
         positive_input_floor(f"s{i}", "sqrt", claims) for i in range(2)}
     checks = conformance(_floored_sqrt(), opt, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(_floored_sqrt(), first_step=True)
-    assert off(checks, MLP_SIZES) == []
+    damped = one_sided_damped(checks)
+    assert off([c for c in checks if (c.quantity, c.name) not in damped], MLP_SIZES) == []
     with pytest.raises(DerivationError, match="no positive floor for its input"):
         mlp(act="sqrt")
 
@@ -883,7 +896,8 @@ def test_transformer_depth(init_law):
     updates = {("delta", op.output.name) for op in graph.ops if of(op).stream_role == "update"}
     assert {(c.quantity, c.name) for c in checks if c.bound and c.bound.stated is GROWN_MAP_ATTAINMENT} == updates
     assert all(c.bound.side == UPPER for c in checks if c.bound)
-    assert off(checks, DEPTH_SIZES) == []
+    damped = one_sided_damped(checks)
+    assert off([c for c in checks if (c.quantity, c.name) not in damped], DEPTH_SIZES) == []
 
 
 @pytest.mark.parametrize("rank", [1, 2])
@@ -1932,8 +1946,6 @@ def _runs(case):
 QUERY_UPDATE = lr_miss("pooled own reads: QUERY_UPDATE's representative block l=L; the last block conforms (-1.006), "
                        "early blocks dominate the pooled mean square (≈ -0.56)", ("own", "read_attn0"),
                        ("own", "read_mlp0"))
-SIGN_OVER_POOL = ("pooled_bias own row: its sign step over B·T/r block instances dilutes coherence (B=1 +0.05, B=8 "
-                  "-0.28, B=64 -0.45 vs 0)")
 ATTNRES_QUERIES = ("read_attn0", "read_mlp0", "read_attn1", "read_mlp1")
 # the damped rows `test_primitive_case`'s runs leave undetermined below their eps reading's depth range
 # (`solve.EARLIEST_DEPTH`; checked from 8 blocks by `test_attnres_query_eps_holds_from_eight_blocks`), by run
@@ -1943,8 +1955,6 @@ SHALLOW = {run: {("damped", query) for query in ATTNRES_QUERIES}
 CASE_MISSES = {
     ("depth_push", "depth", "adam"): QUERY_UPDATE,
     ("depth_stack", "depth", "muon"): QUERY_UPDATE,
-    ("pool", "compression", "adam"): lr_miss(SIGN_OVER_POOL, ("own", "pooled_bias")),
-    ("pool", "compression", "muon"): lr_miss(SIGN_OVER_POOL, ("own", "pooled_bias")),
 }
 
 
@@ -2274,14 +2284,16 @@ ROUTED_FAST_SEEDS = powered_seeds(56)
 
 def test_routed_experts_run_in_the_fast_tier():
     """Route's full runs and its `stale` are slow: its experts / Muon run at ROUTED_FAST_SEEDS conforms, its members'
-    first-step rows undetermined (their rank reads a routing share no one step shows: `first_step_unverified`)."""
+    first-step rows undetermined (their rank reads a routing share no one step shows: `first_step_unverified`), and
+    the damped rows whose eps is sized on a one-sided gradient (`one_sided_damped`)."""
     case = _cases()["route"]
     assert dict(case.kwargs)["seeds"] == ROUTED_FAST_SEEDS
     checks, d = _case_run("route", "experts", "muon")
     crossed = first_step_crossed(d, _optimizer("muon"), "experts", dict(case.kwargs)["ratios"])
     unverified = first_step_unverified(d, _optimizer("muon"), case.graph())
     assert {("own", name) for name in ("W_gate", "W_up", "W_down")} <= unverified
-    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed | unverified
+    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == \
+        crossed | unverified | one_sided_damped(checks)
     assert gate([c for c in checks if c.undetermined is None], case.allowance) == ([], [])
 
 

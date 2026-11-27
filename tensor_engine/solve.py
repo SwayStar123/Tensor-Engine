@@ -1910,9 +1910,11 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                            for v, _ in x.coeffs}
             inherited = [t for t in at_exact[Channel.PROP] + at_exact[Channel.PROP_GROWN]
                          if not ctx.read_vars(t) & unwitnessed] + start_terms
-            own = lower(typed(at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] or inherited, False, weak_updates),
-                        why)
-            if own is None and at_exact[Channel.PROP] + at_exact[Channel.PROP_GROWN]:
+            # its own change likewise: no term reading an input's unwitnessed change witnesses it
+            updated = [t for t in at_exact[Channel.SHARED] + at_exact[Channel.LOCAL]
+                       if not ctx.read_vars(t) & unwitnessed]
+            own = lower(typed(updated or inherited, False, weak_updates), why)
+            if own is None and any(at_exact[c] for c in CHANNELS):
                 exempt.append(out.name)
             if start_terms and not at_exact[Channel.SHARED] + at_exact[Channel.LOCAL]:
                 carried_reads[out.name] = ", ".join(s.removeprefix("stream ") for s in carried.sources
