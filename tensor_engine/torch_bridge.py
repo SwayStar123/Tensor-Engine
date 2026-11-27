@@ -12,6 +12,7 @@ from typing import Callable, Collection, Mapping
 import torch
 
 from . import certified
+from .calculus import derived_for_another
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
 from .parameterization import Rule, rule_for
@@ -67,9 +68,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         name = engine_name(key)
         rule = rule_for(rules, name, True)
         if rule.optimizer is not None and rule.optimizer != optimizer:
-            raise ValueError(f"{name}: rules derived for {rule.optimizer.name}; derive again with "
-                             f"optimizer={optimizer.name} (parameterize(derive_for(graph, {optimizer.name}), "
-                             f"{optimizer.name}))")
+            raise ValueError(f"{name}: rules {derived_for_another(rule.optimizer, optimizer)}")
         if rule.lr is None:
             continue        # a frozen engine parameter, or one the loss ignores: no lr
 

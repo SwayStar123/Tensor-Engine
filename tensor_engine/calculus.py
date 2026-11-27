@@ -3863,6 +3863,13 @@ class Assignment(Optimizer):
         return optimizer.weight_decay(r, lr, radius) if manifold is None or not manifold.fixed_radius else None
 
 
+def derived_for_another(recorded: Optimizer, requested: Optimizer) -> str:
+    """Why coefficients derived for ``recorded`` cannot serve ``requested`` (`parameterize`, `param_groups`)."""
+    same = " (another descriptor of that name)" if recorded.name == requested.name else ""
+    return (f"derived for {recorded.name}{same}; derive again with optimizer={requested.name} "
+            f"(parameterize(derive_for(graph, {requested.name}), {requested.name}))")
+
+
 def update_descriptor(optimizer: Optimizer, param, geometry: ParamGeometry) -> tuple:
     """One parameter's resolved optimizer data, recorded by `parameterize`."""
     return (optimizer.transform_for(param, geometry), optimizer.manifold_for(param, geometry),

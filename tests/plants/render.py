@@ -48,8 +48,9 @@ def _undetermined():
 
 
 def _groups(rules):
+    """W_h1's groups under the descriptor ``rules`` were rendered for."""
     return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, rules, {"width": 1, "batch": 1, "tokens": 1},
-                        1.0, 1e-8, optimizer=FIXED_MEMORY, graph=mlp(biases=False),
+                        1.0, 1e-8, optimizer=next(iter(rules.values())).optimizer, graph=mlp(biases=False),
                         base_betas=(0.9, 0.99))
 
 
