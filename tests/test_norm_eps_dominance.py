@@ -1833,13 +1833,14 @@ def test_a_transfer_from_a_reference_off_the_branch_is_refused(clamped_l2):
     (the trace) with reference 16 (past the boundary at 36) is refused; reference 128 is not. `generate` inherits it."""
     from tensor_engine.errors import DerivationError
     traced, d, rules = clamped_l2
-    kwargs = dict(base_betas=(0.9, 0.95), base_eps=1e-8)
+    kwargs = dict(base_betas=(0.9, 0.95), base_eps=1e-8, optimizer=ADAM)
     assert traced.param_groups(_ClampedL2(64), rules, {"width": 64}, 1e-3, reference={"width": 128}, **kwargs)
     with pytest.raises(DerivationError, match=OFF_BRANCH):
         traced.param_groups(_ClampedL2(64), rules, {"width": 64}, 1e-3, reference={"width": 16}, **kwargs)
     with pytest.raises(DerivationError, match=OFF_BRANCH):
         generate(traced, _ClampedL2(64), rules, {"width": 64}, 1e-3, 1e-8, reference={"width": 16},
-                 premises=coefficient_premises(d), numeric_scales=d.numeric_scales, base_betas=(0.9, 0.95))
+                 premises=coefficient_premises(d), numeric_scales=d.numeric_scales, optimizer=ADAM,
+                 base_betas=(0.9, 0.95))
 
 
 def test_the_public_engine_model_refuses_a_build_off_the_branch(clamped_l2):
