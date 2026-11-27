@@ -555,7 +555,7 @@ def test_a_class_probe_that_moves_nothing_reads_exactly_zero(monkeypatch):
     monkeypatch.setattr(validate, "_class_changes", lambda *a: found.append(probed(*a)) or found[-1])
     with pytest.raises(ValueError, match=r"damped statistics measured for \[\]"):     # a step that adds no eps
         _conformance(SharedHeadsAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=2)
-    assert found and all(value == 0 for changes, _ in found for value in changes.values())
+    assert found and all(value == 0 for changes, *_ in found for value in changes.values())
 
 
 class BiasedMLP(nn.Module):
