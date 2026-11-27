@@ -41,7 +41,7 @@ from tensor_engine.score_clip import clip_plan
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import Context
-from tensor_engine.torch_optim import DEFAULT_BETAS
+from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.tp import kappa, series
 from tensor_engine.tp.series import Series
 from tensor_engine.validate import UPPER, Check, Deviation, GradientPass, Use, UserModule, _ModuleRecorder
@@ -169,6 +169,20 @@ def _tiny_measure(**kwargs):
     return V.measure(M.mlp(), ADAM, "width", (1,), MLP_BASE, {}, batch=1, seq=1, seeds=1, **kwargs)
 
 
+def _stepped(fail_at: int):
+    """`measure` of steps 1 and 2 in one run, each optimizer's update ``fail_at`` (0: none) failing: an optimizer is
+    one model's run, so its k-th step is update k."""
+    real = EngineOptimizer.step
+
+    def failing(self, *args, **kw):
+        self.planted_updates = getattr(self, "planted_updates", 0) + 1
+        if self.planted_updates == fail_at:
+            raise RuntimeError(f"planted failure of update {fail_at}")
+        return real(self, *args, **kw)
+    with mock.patch.object(EngineOptimizer, "step", failing):
+        return _tiny_measure(step=(1, 2))
+
+
 def _routed_measure():
     """`measure` of a MoE block whose routed expert's rules read its count (auto-rank Muon): no one step shows it."""
     from tensor_engine.primitives.route import moe_block
@@ -257,10 +271,15 @@ VALIDATE = {
         [("u", {}), ("t", {})], U),
     "tensor_engine.validate:draw_inputs": guards(_drawn, (), [([2, 3],)], U),
     "tensor_engine.validate:measure": guards(lambda kw: _tiny_measure(**kw), ({},), [
-        ({"step": 0},), ({"edit_rules": list},), ({"edit_rules": lambda rules: {}},)]) + (
+        ({"step": 0},), ({"edit_rules": list},), ({"edit_rules": lambda rules: {}},),
+        ({"nulls": {1: None}},)]) + (
+        Plant(lambda: _stepped(2), lambda: _stepped(0), raises=RuntimeError),
         Plant(lambda: _measured(_fed(FEEDS["untied ones gain"][0]), 4, 8), _tiny_measure, raises=U),
         Plant(_routed_measure, _tiny_measure, raises=U),
         Plant(lambda: _unfed(True), lambda: _unfed(False), raises=U)),
+    "tensor_engine.validate:measure.<locals>.deferred": Plant(lambda: _stepped(1), lambda: _stepped(0),
+                                                              raises=RuntimeError),
+    "tensor_engine.validate:measure.<locals>.uses_counted": Plant(_routed_measure, _tiny_measure, raises=U),
     "tensor_engine.validate:measure_first_step": guards(_first_step, (False,), [(True,)], U),
     "tensor_engine.validate:measure_noise": guards(_noise, ("mean",), [("first",)]),
     "tensor_engine.validate:measure_spectra.<locals>.eigenvalues": guards(_spectra, (False,), [(True,)], U),

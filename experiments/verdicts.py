@@ -1,6 +1,6 @@
 """Calibrated verdicts of the transfer experiments (release PROTOCOL "Paired verdicts"): paired tests of two arms that
-share their seeds (init and data order) against the tolerance Δ, their power rule, the curvature bound behind Δ, and
-the equivalence test of an optimum's drift slope."""
+share their seeds (init and data order) against the tolerance Δ, their power rule, the curvature bound behind Δ, the
+equivalence test of an optimum's drift slope and the bound on the regret of carrying the proxy's lr."""
 
 from __future__ import annotations
 
@@ -12,12 +12,12 @@ from functools import cache
 from typing import NamedTuple
 
 import numpy as np
-from scipy import integrate, special
+from scipy import integrate, special, stats
 
 from experiments import quantiles
 from experiments.looks import look_level, look_schedule
 from tensor_engine.assumptions import GAUSSIAN_DRIFT_SEEDS
-from tensor_engine.checks import Passed, Record
+from tensor_engine.checks import Fired, Passed, Record
 from tensor_engine.claims import DRIFT_LEVEL
 from tensor_engine.validate import t_isf
 
@@ -457,8 +457,8 @@ def joint_reach(curves, weights, regions, level, thresholds) -> float:
     per width (grid, seeds × grid losses, a non-finite loss missing), the same seeds, every w_k ≠ 0) that survive the
     joint one-sided t at ``level`` of T_s(m) = Σ_k w_k S'_{s,k}(m_k), a width's term dropped at its grid end opposite
     sign(w_k); −inf where every m is cut. Certified branch and bound over boxes of one piece per width, a box cut only
-    where every slope support is observed; it stops once the bound is on a known side of each of ``thresholds``, erring
-    only outward. Method and level: PROTOCOL "Gate 2.1, size and power"."""
+    where every slope support is observed; it stops once the bound is on a known side of each of ``thresholds`` (None:
+    at its resolution or budget), erring only outward. Method and level: PROTOCOL "Gate 2.1, size and power"."""
     tables = [np.asarray(table, dtype=float) for _, table in curves]
     n = len(tables[0])
     gamma = _gamma(n, max(len(grid) for grid, _ in curves) + len(curves))
@@ -493,7 +493,8 @@ def joint_reach(curves, weights, regions, level, thresholds) -> float:
         return complete & _t_cut(kappa, total, spread.T, gamma)
 
     best, evaluated, value = -math.inf, 0, bound(piece, lo, hi)
-    while len(value) and any(best < c <= value.max() for c in thresholds) and evaluated < JOINT_BOXES:
+    while (len(value) and evaluated < JOINT_BOXES
+           and (best < value.max() if thresholds is None else any(best < c <= value.max() for c in thresholds))):
         top = np.argpartition(-value, min(JOINT_BATCH, len(value)) - 1)[:JOINT_BATCH]
         take = top[value[top] > best]
         rest = value > best    # the boxes left pending: a box bounded by the best kept one cannot raise it
@@ -523,12 +524,13 @@ DRIFT_LEVELS = {share: DRIFT_LEVEL.value(share) for share in ("slope", "gap", "j
 too), the joint t over widths, the per-width sign tests (over the W widths)."""
 
 
-def optimum_drift(curves, axis, tolerance, levels=DRIFT_LEVELS, optima=None) -> Record:
+def optimum_drift(curves, axis, tolerance, levels=DRIFT_LEVELS, optima=None, exact=False) -> Record:
     """Gate 2.1 on ``curves``, per width (its grid, its seeds × grid losses, a non-finite loss missing): {"slope": the OLS
     slope against ``axis`` of the `point_optimum`s (None where one is), "bounds": one-sided bounds on θ = Σ a_k m*_k
     (`joint_reach` over the box from each width's opposite grid end to its `argmin_reach`, at ``levels``' shares, the
     per-width ones over W), "fixed" / "falls": `drift_verdicts` of the bounds, "assumes": the law the level rests on}.
-    ``optima``, if supplied, are the `point_optimum` results of these same curves in width order.
+    ``optima``, if supplied, are the `point_optimum` results of these same curves in width order; ``exact`` resolves
+    the bounds fully instead of only against ±``tolerance`` and 0.
     Level ≤ LEVEL under any divergence (`claims.DRIFT_LEVEL`) given `assumptions.GAUSSIAN_DRIFT_SEEDS`; method: PROTOCOL
     "Gate 2.1, size and power". `NoOptimum` where a width's grid has fewer than 3 points (seed 1 diverged around its
     best): no interpolant to locate an argmin on."""
@@ -542,7 +544,7 @@ def optimum_drift(curves, axis, tolerance, levels=DRIFT_LEVELS, optima=None) -> 
         optima = [point_optimum(grid, table) for grid, table in curves]
     elif len(optima) != len(curves):
         raise ValueError(f"{len(optima)} optima for {len(curves)} curves")
-    thresholds = {-1: (tolerance,), 1: (tolerance, 0.0)}    # what `drift_verdicts` compares each side's bound with
+    thresholds = {side: None for side in (-1, 1)} if exact else {-1: (tolerance,), 1: (tolerance, 0.0)}    # `drift_verdicts`
     bounds = []
     for side in (-1, 1):
         reach = [argmin_reach(*curves[k], side * np.sign(a[k]), slope_level, gap_level, levels["sign"] / len(used))
@@ -575,6 +577,98 @@ def drift_look(curves, axis, tolerance, look, optima=None) -> Record:
         raise ValueError(f"look {look} with {sorted({len(table) for _, table in curves})} seeds: gate 2.1 reads only its "
                          f"registered looks {DRIFT_LOOKS}")
     return optimum_drift(curves, axis, tolerance, drift_levels(look), optima=optima)
+
+
+STEP_MARGIN = Fraction(1, 8)    # half the planted exponent error: a read within it is nearer no error than a ¼ one
+PLANTED = Fraction(1, 4)        # the control's lr exponent error, octaves per width doubling
+
+
+def step_conformance(checks, level=LEVEL, margin=STEP_MARGIN) -> Record:
+    """Gate 2.1's step test on `validate.Check`s of the reads' own-output changes along width: per read with a derived
+    exponent, the TOST of its slope's error within ±``margin`` (t on the seeds' slopes, `Check.se`, n − 1 df, each side
+    at ``level``); "shown": every read's (intersection-union: no split); "undetermined": the reads measured across a
+    crossover of their derived exponent (`Check.undetermined`), whose exponent is only a bound (`Check.bound`) or which
+    are uncalibrated, reported only."""
+    tested = [c for c in checks if c.undetermined is None and c.bound is None and c.uncalibrated is None]
+    shown = {c.name: tost(c.error, c.se, c.seeds, float(margin), level) for c in tested}
+    return {"errors": {c.name: c.error for c in tested}, "shown": bool(shown) and all(shown.values()),
+            "failing": sorted(name for name, ok in shown.items() if not ok),
+            "undetermined": sorted(c.name for c in checks if c not in tested)}
+
+
+def tost(error, se, seeds, margin, level) -> Passed:
+    """The TOST: ``error`` (a mean with standard error ``se`` over ``seeds``) shown inside ±``margin``."""
+    half = t_isf(level, seeds - 1) * se
+    return -margin < error - half and error + half < margin
+
+
+def step_control(check, planted, level=LEVEL, margin=STEP_MARGIN) -> Fired:
+    """Whether the planted control fires: the read whose lr exponent was moved by ``planted`` octaves per doubling
+    shows its slope's error beyond ``margin`` on that side (one-sided t at ``level``)."""
+    side = math.copysign(1, planted)
+    return side * check.error - t_isf(level, check.seeds - 1) * check.se > float(margin)
+
+
+def drift_difference(reference, engine, axis, look) -> Record:
+    """Gate 2.1's reported slope difference at registered look ``look``: bounds on θ_ref − θ_E from each arm's `optimum_drift`
+    (``reference``, ``engine``: their curves on the same seeds) at half the look's shares, so the difference keeps
+    them (union bound), resolved fully; "falls": the upper bound below 0. A width-shared finite-size drift (several τ
+    at widths below the vocabulary's loaded token count) cancels in it, an absolute slope does not."""
+    if look not in range(len(DRIFT_LOOKS)) or {len(table) for _, table in [*reference, *engine]} != {DRIFT_LOOKS[look]}:
+        raise ValueError(f"look {look}: gate 2.1 reads only its registered looks {DRIFT_LOOKS}")
+    levels = {share: level / 2 for share, level in drift_levels(look).items()}
+    ref, eng = (optimum_drift(curves, axis, math.inf, levels, exact=True) for curves in (reference, engine))
+    slope = None if None in (ref["slope"], eng["slope"]) else ref["slope"] - eng["slope"]
+    bounds = [ref["bounds"][0] - eng["bounds"][1], ref["bounds"][1] - eng["bounds"][0]]
+    return {"slope": slope, "bounds": bounds, "falls": bool(bounds[1] < 0), "assumes": GAUSSIAN_DRIFT_SEEDS.statement}
+
+
+def regret_bound(carried, rivals, level) -> float:
+    """A one-sided (1 − ``level``) upper bound on the regret of the carried lr c (``carried``: {seed: loss}) against the
+    ``rivals`` g ({lr: {seed: loss}}, the same seeds; a diverged run inf): inf if c diverged on any seed (checked first,
+    with or without rivals); else the largest paired t bound on E[L(c) − L(g) | c and g finish], each over the seeds
+    where both finished. Valid with no split over the rivals: the regret exceeds it only if the bound of the g attaining
+    it does (intersection-union). c is its own rival, so the bound is ≥ 0; a rival finishing with c on fewer than 2
+    seeds leaves it inf (no pass). c's divergence rate is bounded separately (`divergence_bound`)."""
+    if not all(math.isfinite(loss) for loss in carried.values()):    # c diverged, whatever the rivals
+        return math.inf
+    bound = 0.0
+    for losses in rivals.values():
+        joint = [x for x in differences(carried, losses) if math.isfinite(x)]    # −inf: g diverged
+        if len(joint) < 2:
+            return math.inf
+        bound = max(bound, interval(joint, level)[1])
+    return bound
+
+
+def regret_look(targets, tolerance, look) -> Record:
+    """Gate 2.1's regret test at registered look ``look`` (``targets``: per target width (carried, rivals) as
+    `regret_bound`'s): {"bounds": per width at `looks.look_level` of LEVEL, "shown": every bound below ``tolerance``,
+    "divergence": `divergence_bound`, what a pass certifies of the carried lr's divergence rate at each width}.
+    Across the widths the test is again an intersection-union one. ValueError unless every width holds exactly the
+    look's DRIFT_LOOKS seeds."""
+    if look not in range(len(DRIFT_LOOKS)) or {len(carried) for carried, _ in targets} != {DRIFT_LOOKS[look]}:
+        raise ValueError(f"look {look} with {sorted({len(carried) for carried, _ in targets})} seeds: gate 2.1 reads "
+                         f"only its registered looks {DRIFT_LOOKS}")
+    bounds = [regret_bound(carried, rivals, look_level(LEVEL, look)) for carried, rivals in targets]
+    return {"bounds": bounds, "shown": all(bound < tolerance for bound in bounds), "divergence": divergence_bound(look)}
+
+
+def divergence_bound(look) -> float:
+    """The one-sided (1 − level) upper bound on a divergence probability that no divergence in look ``look``'s
+    DRIFT_LOOKS seeds certifies, 1 − level^(1/n) at `looks.look_level` of LEVEL: what a regret pass, which fails on any
+    observed carried divergence, says of that rate. A rate below it can pass, so the infinite-loss regret of a rarer
+    divergence is not tested (no finite design tests it with power at rate 0)."""
+    return 1 - look_level(LEVEL, look) ** (1 / DRIFT_LOOKS[look])
+
+
+def bounds_power(gaps, tolerance, spread, seeds, level) -> float:
+    """A lower bound on P(every one-sided t upper bound on the means ``gaps`` is below ``tolerance``), per-seed values
+    Gaussian with sd ``spread``: 1 − Σ P(a bound ≥ tolerance), each a noncentral t. `regret_bound`'s power (one gap
+    per rival); `step_conformance`'s (each read's deviation and its negative)."""
+    quantile = t_isf(level, seeds - 1)
+    miss = sum(stats.nct.cdf(quantile, seeds - 1, (tolerance - gap) * math.sqrt(seeds) / spread) for gap in gaps)
+    return max(0.0, 1 - float(miss))
 
 
 def differences(losses, reference) -> list[float]:

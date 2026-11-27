@@ -24,10 +24,13 @@ is a scale iff finite and continuous, continuous iff the candidates agree on eve
 it is derived, `Diverges` (+oo on a cell) or `Jumps` (a face where they differ), when the rays are the only
 parameters. With other variables as parameters only +oo at their least value 0 is decided (the map rises with them:
 `Diverges`); the rest waits for the other variables' elimination (Bekić's lemma holds in any order), and is
-`Unsolved` where every remaining equation waits. Inside `bounded` a jump, or the first equation where every one
-waits, raises lower to each undecided group's threshold instead: lower then lies in its set on every ray, a pre-fixed
-point above the least one (a sound upper bound, over-read on the rays where the group would constrain nothing).
-A divergence after substituting a bound is the bound's, not the system's: `Unsolved`."""
+`Unsolved` where every remaining equation waits. With no +oo cell any jump makes it wait: one met on the simplex's
+edges (exact points, no LP) decides that before any cell is found, identically wherever the cell search returns, and
+exactly in some cases it refuses (its LP work budget spent, a coefficient its float LP cannot round back). Inside
+`bounded` a jump, or the first equation where every one waits, raises lower to each undecided group's threshold
+instead: lower then lies in its set on every ray, a pre-fixed point above the least one (a sound upper bound,
+over-read on the rays where the group would constrain nothing). A divergence after substituting a bound is the
+bound's, not the system's: `Unsolved`."""
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -38,6 +41,7 @@ from fractions import Fraction
 
 from . import exponents, rule_memo
 from ._parametric_affine import _strict_witness, mutable_lp_state_active
+from .checks import Fired
 from .claims import FIXPOINT_BEKIC, FIXPOINT_LEAST_CANDIDATE
 from .errors import DerivationError, ScaleTooComplex
 from .exponents import ONE, Mono, NotUniform, Scale, _groups, exact_key, message, mono_max, mono_min, ray_label
@@ -307,12 +311,14 @@ def _by_cells(v: str, scale: Scale, variables: frozenset[str], eliminated: list[
     parameters = sorted(w for w in variables - {v} if w in axes)
     # each group with a piece holding every v above its threshold (a < 1) or every v (a = 1, c = 0): no cell is +oo
     finite = all(any(a < 1 or (a == 1 and c == ONE) for a, c in g) for g in groups)
+    # with parameters and no +oo cell, an edge's jump decides (the module docstring)
+    jumped = bool(parameters) and finite and cells.jumps_on_edges(value)
     values = []     # the cells in order, up to one that decides: a +oo, or a jump with parameters and no +oo cell
-    while cells.more():
+    while not jumped and cells.more():
         values.append(value(cells.signs[-1]))
         if values[-1] is None or (parameters and finite and cells.jumps_at(values)):
             break
-    if parameters and (None in values or cells.jump(values)):
+    if parameters and (jumped or None in values or cells.jump(values)):
         # the map rises with the parameters, so a variable with no pre-fixed point at their least value 0 has none
         least = mono_max(mono_min(m - Mono.from_dict({w: m.get(w) for w in parameters}) for m in g)
                          for g in _groups(scale))
@@ -419,8 +425,8 @@ class _Cells:
         simplex = [(tuple(-Fraction(i == j) for j in range(len(axes))), Fraction(0), False) for i in range(len(axes))]
         simplex += [(tuple(Fraction(1) for _ in axes), Fraction(1), False),
                     (tuple(Fraction(-1) for _ in axes), Fraction(-1), False)]
+        self._simplex = simplex
         self.signs: list[tuple[int, ...]] = []
-        self._rows_of: dict[tuple[int, ...], list] = {}       # each cell's rows
         self._index: dict[Mono, tuple[int, int]] = {}       # `index` by form
         self._empty: dict[int, dict] = {}       # by key index: a trie of row names with no point (`_point`)
         self._trie: dict = {}       # the cells' signs, a cell's index under None at its end
@@ -454,7 +460,6 @@ class _Cells:
                     node = node.setdefault(s, {})
                 node[None] = len(self.signs)
                 self.signs.append(sign)
-                self._rows_of[sign] = rows
                 return True
             key = self._keys[len(sign)]
             at = sum(a * x for a, x in zip(key, point))
@@ -520,15 +525,39 @@ class _Cells:
                     yield from walk(node[t], depth + 1)
         return walk(self._trie, 0)
 
-    def _differ(self, values: list, cell: int, face: int) -> bool:
-        """Whether the cells' ``values`` differ on the face ``face`` of ``cell``."""
-        return values[cell] != values[face] and bool(self.sign(self.signs[face], values[cell] - values[face]))
+    def _differ(self, value: Mono, at_face: Mono, face: tuple[int, ...]) -> bool:
+        """Whether a cell's ``value`` differs from its face ``face``'s value ``at_face`` on that face."""
+        return value != at_face and bool(self.sign(face, value - at_face))
+
+    def jumps_on_edges(self, value) -> Fired:
+        """Whether ``value`` (a sign -> its value, never None there) jumps between a cell and a face of it on an edge
+        of the simplex: the edge's points and the open pieces between them are cells, each piece holding its ends."""
+        n = len(self.axes)
+        for i in range(n):
+            for j in range(i + 1, n):
+                # the edge's points r(t) = t e_i + (1 - t) e_j, where each key changes sign
+                ts = sorted({Fraction(0), Fraction(1)} | {key[j] / (key[j] - key[i]) for key in self._keys
+                                                           if key[i] * key[j] < 0})
+                points = [self._edge_sign(i, j, t) for t in ts]
+                for k, (low, high) in enumerate(zip(ts, ts[1:])):
+                    piece = self._edge_sign(i, j, (low + high) / 2)
+                    inside, ends = value(piece), [value(face) for face in points[k:k + 2]]
+                    if None in (inside, *ends):
+                        raise RuntimeError(f"a +oo cell on an edge: {piece} (`jumps_on_edges` reads finite values)")
+                    if any(self._differ(inside, end, face) for end, face in zip(ends, points[k:k + 2])):
+                        return True
+        return False
+
+    def _edge_sign(self, i: int, j: int, t: Fraction) -> tuple[int, ...]:
+        """The sign of every key at the edge point t e_i + (1 - t) e_j."""
+        return tuple((x > 0) - (x < 0) for key in self._keys for x in [key[i] * t + key[j] * (1 - t)])
 
     def jumps_at(self, values: list) -> bool:
         """Whether the values (finite) of the cells found differ on a face held by the last found or one of its."""
         last = len(values) - 1
-        return (any(self._differ(values, i, last) for i in self._holding(self.signs[last]))
-                or any(self._differ(values, last, j) for j in self._holding(self.signs[last], True)))
+        face = self.signs[last]
+        return (any(self._differ(values[i], values[last], face) for i in self._holding(face))
+                or any(self._differ(values[last], values[j], self.signs[j]) for j in self._holding(face, True)))
 
     def jump(self, values: list) -> tuple[int, int] | None:
         """The first (a cell, a face of it) on which the cells' ``values`` (finite) differ, or None: continuity."""
@@ -537,14 +566,14 @@ class _Cells:
             for i in self._holding(face):
                 if best is not None and i >= best[0]:
                     break
-                if self._differ(values, i, j):
+                if self._differ(values[i], values[j], self.signs[j]):
                     best = i, j
                     break
         return best
 
     def ray(self, cell: int) -> dict[str, Fraction]:
         """An exact rational ray satisfying every row of the cell."""
-        rows = self._rows_of[self.signs[cell]]
+        rows = self._simplex + [row for key, s in zip(self._keys, self.signs[cell]) for row in self._rows(key, s)]
         n = len(self.axes)
         lp_rows = [({i: c for i, c in enumerate(form) if c} | ({n: Fraction(1)} if strict else {}), bound)
                    for form, bound, strict in rows]

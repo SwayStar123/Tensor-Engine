@@ -5,6 +5,7 @@ import json
 import math
 import random
 
+from experiments import verdicts
 from experiments.release import sweep
 
 
@@ -19,7 +20,21 @@ def seed_noise(config):
     Other stages: QUIET times that, a nonzero spread (the power rule needs one) well below Δ = κh²/8 = 0.0125 (planted
     κ = 0.4)."""
     bound = (1.0 if config["stage"] in LANDSCAPES else QUIET) * (0.01 if config["seed"] == 1 else 0.08)
-    return bound * random.Random(config["name"]).uniform(-1, 1)
+    return bound * random.Random(_noise_key(config)).uniform(-1, 1)
+
+
+def _noise_key(config):
+    """A run's place on its curves, spelled as the fixtures' draws were calibrated (stage, arch, arm, shape, lr, seed,
+    batch, tokens and the controls): independent of the content hash that names it."""
+    suffix = "-beta" if config["engine_hold_betas"] else ""
+    if config.get("duration_factor", 1) != 1:
+        suffix += f"-Dx{config['duration_factor']:g}"
+    if config.get("scan_role"):
+        suffix += f"-{config['scan_role']}x{config['role_lr'][config['scan_role']]:g}"
+    if config.get("transfer_source"):
+        suffix += f"-{config['transfer_source']}"
+    return (f"{config['stage']}-{config['arch']}-{config['arm']}-d{config['width']}-L{config['depth']}"
+            f"-lr{config['log2_lr']:.1f}-s{config['seed']}-B{config['batch_seqs']}-tok{config['tokens']}{suffix}")
 
 
 @functools.cache
@@ -62,3 +77,11 @@ def planted_result(config, engine_drift=0.0, noise=True):
 def write_planted(root, configs, engine_drift=0.0, noise=True):
     for config in configs:
         write_run(root, config, **planted_result(config, engine_drift, noise))
+
+
+def due_looks(variant, stage, results):
+    """The configs of every sequential look reached (P's κ looks, W's later regret looks; one phase per look) that have
+    not run yet: the runs the ladder submits next."""
+    prefix, count = {"P": ("kappa-seeds", len(verdicts.LOOKS)), "W": ("w-seeds", len(verdicts.DRIFT_LOOKS) - 1)}[stage]
+    return [c for look in range(1, count + 1) for c in sweep.generate(variant, stage, f"{prefix}-{look}", results)
+            if not (results / c["name"] / "final.json").exists()]
