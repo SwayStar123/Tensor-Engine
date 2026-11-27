@@ -3,16 +3,20 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-26 — Quickstart trip-ups: groups, rules and derivations carry their optimizer; two limits stay
+## 2026-11-26 — Quickstart trip-ups: groups and rules carry their optimizer; two limits stay
 
 A new-user audit of the library path (trace → `derive_for` → `parameterize` → `param_groups` → `EngineOptimizer`).
 Refused with what to do (`tests/test_quickstart_errors.py`, `tests/test_param_groups.py`): `widths` not a pair, equal,
 or given with `axes`; a non-base build failing on the example (possibly a builder whose first parameter is not the
 width); an objective passed by name; a scale passed as a number; a `reference` missing an axis of `scale`; a `Traced`
 or a torch optimizer where a graph or descriptor goes; `format_table(derivation)`; a library loss inside the module;
-an additive `-inf` score table. A `Derivation` and each `Rule` record the descriptor they were derived for:
-`parameterize` and `param_groups` refuse another one; `param_groups` requires `optimizer=`, every group carries it, and
-`EngineOptimizer` refuses groups without one or derived for different optimizers. `__all__` lost 32 names. Limits:
+an additive `-inf` score table. Each `Rule` records the descriptor it was rendered for and its update data
+(`Rule.update`); `param_groups` requires `optimizer=`, refuses rules whose update data differ from that descriptor's
+(equal data under another name serve), and every group carries it; `EngineOptimizer` refuses groups without one or
+derived for different optimizers. `__all__` lost 32 names. Correction to the audit: `parameterize(d, X)` for a
+derivation made under another optimizer is a supported re-render, not a trap: it already refuses what the derivation
+read of its optimizer (eps sizes, row-block steps: `parameterization.refusal`) and restates what the rest rests on
+(exchange certificates, `tests/test_exchange.py`), so no blanket refusal was added. Limits:
 - **A stock `torch.optim` class** cannot check the descriptor; the README states the rule (Adam groups with `AdamW`).
 - **Rules loaded from JSON** (`load_rules`) carry no descriptor, so `param_groups` cannot check them; `derive()` without
   an optimizer records none and `parameterize` sizes it for its own (by design).
