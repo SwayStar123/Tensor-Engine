@@ -452,7 +452,7 @@ def branch(d, name: str, value: Scale, ratios: Mapping[str, float], axis: str, w
     if len(slopes) != 2 or slopes[1] - slopes[0] != abs(gap * rate):
         return open_(f"its branches along {axis} are not the two sides of its sign-coherence crossover")
     low, high = min(c.span[0] for c in signs), max(c.span[1] for c in signs)
-    if high == math.inf:
+    if math.isinf(high):
         return open_(f"its step-one crossover along {axis} is undetermined at the declared input")
     meeting = sorted((low ** float(rate), high ** float(rate)))     # fan-ins over the base's
     fans = (1.0, math.prod(float(ratios[a]) ** float(count.size.at({a: Fraction(1)})) for a in count.size.axes))
