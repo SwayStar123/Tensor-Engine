@@ -37,7 +37,8 @@ from tensor_engine.assumptions import GradientScale
 from tensor_engine.bounds import LOWER, bounds
 from tensor_engine.errors import MissingScale
 from tensor_engine.frontend import _load_check_buffers
-from tensor_engine.torch_model import AxisRatios, param_groups
+from tensor_engine.parameterization import STEP_FIELDS
+from tensor_engine.torch_model import AxisRatios, _measuring_param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS
 from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, STACK_RATIOS, Check, Finding, _backward_pass,
                                     compared, fit, measure_first_step, module_conformance, n_tests)
@@ -176,7 +177,8 @@ def _mean_squares(r, uses: dict, ratio, seed, measured, draws: int) -> dict:
                                          init_independent_of=("depth",), rules=r.rules, buffers=_buffers(r, ratio))
     norms = {_key(k): float(p.grad.pow(2).sum()) for k, p in model.params.items() if p.grad is not None}
     assert norms == measured.grad_f2, f"the kernels' pass is not the measured step's at width ratio {ratio}, seed {seed}"
-    groups = {g["name"]: g for g in param_groups(model, 1.0, DEFAULT_EPS, optimizer=ADAM, base_betas=DEFAULT_BETAS)}
+    groups = {g["name"]: g for g in _measuring_param_groups(model, 1.0, DEFAULT_EPS, optimizer=ADAM,    # as executed
+                                                            base_betas=DEFAULT_BETAS)}
     gen = torch.Generator().manual_seed(seed * len(WIDTH_RATIOS) + WIDTH_RATIOS.index(ratio))
     out = {}
     for name, op in uses.items():
@@ -204,6 +206,13 @@ def _mean_squares(r, uses: dict, ratio, seed, measured, draws: int) -> dict:
     return out
 
 
+def _past_crossover(rule) -> list[str]:
+    """The crossovers past which ``rule``'s step coefficients are undetermined at some of WIDTH_RATIOS
+    (`Rule.past_crossover`; no build's evidence confirms a premised location here)."""
+    return [str(p) for p in rule.past_crossover
+            if set(p.fields) & set(STEP_FIELDS) and any(p.excludes({"width": ratio}) for ratio in WIDTH_RATIOS)]
+
+
 def _undefined(values) -> str | None:
     """Why a row's measurement is undefined (``values``: RMS changes, sizes x seeds): its per-width mean RMS and the
     widths where a seed's change is zero (the step leaves it unchanged) or not finite, which have no log; None if
@@ -224,7 +233,8 @@ def _first_steps(model, first_seed=0, perturbed=(), seeds=STEP_SEEDS, only=()) -
     output (kind "delta") against the derivation with that group alone stepped (selections re-drawn, as the measured
     step re-draws them), read as conformance reads a change row (`validate.compared`: undetermined across a crossover
     or on violated requirements, one-sided where bounded). A row with a zero or non-finite change is undefined
-    (`_undefined`). Each LAW row carries its null at the checks' level (`row_null` on its design rotations); ``only``:
+    (`_undefined`); a group's rows are undetermined where its step's rule is past a crossover at these widths
+    (`_past_crossover`: executed there, as the measuring executors run it, not derived). Each LAW row carries its null at the checks' level (`row_null` on its design rotations); ``only``:
     the groups stepped (default all)."""
     from tests.slope_null import alone, evaluated
     r = _release(model, perturbed)
@@ -248,6 +258,14 @@ def _first_steps(model, first_seed=0, perturbed=(), seeds=STEP_SEEDS, only=()) -
         outputs = _layer_outputs(graph, g)
         assert outputs, f"{g} writes no tensor: its first step goes unchecked"
         measured = {t: [[m.changes[g][t] for m in runs[ratio]] for ratio in WIDTH_RATIOS] for t in outputs}
+        if past := _past_crossover(r.rules[g]):     # its step is executed there, not derived: every row undetermined
+            for t, values in measured.items():
+                kind = LAW if g in uses and t == uses[g].output.name else "delta"
+                f = fit(x, values, 1, varying=False) if _undefined(values) is None else None
+                checks["width", kind, f"{g} -> {t}"] = Check(
+                    "delta", f"{g} -> {t}", math.nan, math.nan if f is None else f.slope,
+                    math.nan if f is None else f.se, seeds, undetermined=f"past crossover: {'; '.join(past)}")
+            continue
         for t, values in list(measured.items()):
             if (why := _undefined(values)) is not None:
                 kind = LAW if g in uses and t == uses[g].output.name else "delta"
@@ -631,6 +649,17 @@ def test_an_invalid_prediction_is_its_own_category_and_fails_a_listed_miss():
     assert _missed(checks)[key][0] == "invalid"
     with pytest.raises(AssertionError, match="another category"):
         _ratchet({key: "miss"}, checks)
+
+
+def test_a_step_past_its_crossover_at_the_checked_widths_is_read_undetermined():
+    """`_past_crossover` names a step coefficient's crossover inside WIDTH_RATIOS, not one beyond them or on init."""
+    from types import SimpleNamespace
+    from tensor_engine.parameterization import PastCrossover
+    past = lambda fields, at: PastCrossover(fields, "norm", "width", "past", at, "eps-free",  # noqa: E731
+                                            Fraction(-1, 2), (("width", Fraction(1)),))
+    inside, beyond, init = past(("lr",), 2.0), past(("lr",), 32.0), past(("init_std",), 2.0)
+    assert _past_crossover(SimpleNamespace(past_crossover=(inside, beyond, init))) == [str(inside)]
+    assert _past_crossover(SimpleNamespace(past_crossover=(beyond, init))) == []
 
 
 def test_the_off_sign_correction_is_signed_and_capped():
