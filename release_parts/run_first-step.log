@@ -1,0 +1,38 @@
+               total        used        free      shared  buff/cache   available
+Mem:              15           0          13           0           1          15
+Swap:              0           0           0
+Traceback (most recent call last):
+  File "/tmp/memwatch.py", line 17, in <module>
+    runpy.run_module("tests.release_status", run_name="__main__")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<frozen runpy>", line 234, in run_module
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/user/Tensor-Engine/tests/release_status.py", line 208, in <module>
+    run(model, rest[0])
+    ~~~^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tests/release_status.py", line 182, in run
+    built = checks._first_steps(model) if part == FIRST_STEP else checks._conformance(model, axes=(part,))
+            ~~~~~~~~~~~~~~~~~~~^^^^^^^
+  File "/home/user/Tensor-Engine/tests/cached.py", line 25, in call
+    return by_key(tuple(bound.arguments.items()))
+  File "/home/user/Tensor-Engine/tests/cached.py", line 18, in <lambda>
+    by_key = functools.cache(lambda key: fn(**dict(key)))
+                                         ~~^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tests/test_release_checks.py", line 243, in _first_steps
+    squares[ratio].append(_mean_squares(r, uses, ratio, seed, m, _cell_draws(seeds)))
+                          ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tests/test_release_checks.py", line 179, in _mean_squares
+    groups = {g["name"]: g for g in param_groups(model, 1.0, DEFAULT_EPS, optimizer=ADAM, base_betas=DEFAULT_BETAS)}
+                                    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/torch_model.py", line 609, in param_groups
+    return bridge_param_groups(model.params, model.rules, model.shape.ratios, base_lr, base_eps, optimizer=optimizer,
+                               graph=model.graph, engine_name=lambda key: key.rsplit("__", 1)[0],
+                               base_weight_decay=base_weight_decay, base_betas=base_betas, base_steps=base_steps,
+                               moving=lambda value, ratios, what: value, confirmed=confirmed)
+  File "/home/user/Tensor-Engine/tensor_engine/torch_bridge.py", line 81, in param_groups
+    require_branch(rule, ratios if branch_ratios is None else branch_ratios, STEP_FIELDS, confirmed)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/parameterization.py", line 199, in require_branch
+    raise DerivationError(f"{rule.param} at ratios {dict(ratios)}: {'; '.join(off)}")
+tensor_engine.errors.DerivationError: embed.weight at ratios {'width': 4}: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of enc.0.attn.body.kv_norm.weight (its limit attenuation exponent -1/2, a diagnostic); multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of enc.0.attn.body.c_norm.weight (its limit attenuation exponent -1/2, a diagnostic); multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of kv_global_norm.weight (its limit attenuation exponent -1/2, a diagnostic); multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of dec.0.attn.body.kv_norm.weight (its limit attenuation exponent -1/2, a diagnostic)
+EXIT=1
