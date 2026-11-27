@@ -116,19 +116,20 @@ def test_qsa_replica_derives_with_its_selection_a_grouped_topk():
 
 
 def test_qsa_selects_whole_blocks_before_expanding_them():
-    """The grouped top-k the replica's QSA reads (`keymask`): a tie at the cutoff admits one whole block, a masked
-    (-inf) block none, and the incomplete block's tail no key (HF `Qwen4ExpTextQSAIndexer`)."""
+    """The grouped top-k the replica's QSA reads (`keymask`): a tie at the cutoff admits one whole block, a nonfinite
+    block none (nor a rank), and the incomplete block's tail no key (HF `Qwen4ExpTextQSAIndexer`)."""
     keys = 4 * BLOCK + 3                                                # 4 complete blocks and a tail of 3
     scores = torch.zeros(1, 1, 1, keys)
 
-    def visible(block_scores):
-        out = keymask(scores, "topk", count=2, block=BLOCK, selector=torch.tensor([[block_scores]]))
+    def visible(block_scores, count=2):
+        out = keymask(scores, "topk", count=count, block=BLOCK, selector=torch.tensor([[block_scores]]))
         return set(torch.isfinite(out[0, 0, 0]).nonzero().flatten().tolist())
     tied = visible([5.0, 2.0, 2.0, float("-inf")])
     blocks = {k // BLOCK for k in tied}
     assert len(blocks) == 2 and 0 in blocks and blocks <= {0, 1, 2}
     assert tied == {k for b in blocks for k in range(b * BLOCK, (b + 1) * BLOCK)}
     assert visible([1.0, float("-inf"), float("-inf"), float("-inf")]) == set(range(BLOCK))
+    assert visible([float("inf"), 1.0, 0.0], count=1) == set(range(BLOCK, 2 * BLOCK))   # nonfinite never ranks
 
 
 @pytest.mark.parametrize("positions", [64, 65])
