@@ -121,9 +121,10 @@ def _listed(d, name: str) -> tuple[set[str], set[str]]:
 # (`attainment.Unattained`: an activation's Lipschitz bound, W's init on a change, a product's ties, attention's
 # backward mean terms); in the readout stack the stream's start is a readout of the outer level
 # deep_transformer's norms, scores, probs and merge reach their natural scale through their witnessed change (a tie under
-# a max read at its witnessed member, `bound_types.typed_run`): uncancelled, not open
+# a max read at its witnessed member, `bound_types.typed_run`): uncancelled, not open; ln_attn's own gain update beside
+# the stream it reads, whose writes' sum witnesses no lower bound (`solve._accumulation_checked`), likewise
 LEFT_OPEN = {"deep_transformer": ({"W_down", "W_k", "W_o", "W_q", "W_up", "W_v", "act", "attn", "unembed"},
-                                  {"k_norm", "ln_f", "ln_mlp", "merge", "probs", "q_norm", "scores"}, None),
+                                  {"k_norm", "ln_attn", "ln_f", "ln_mlp", "merge", "probs", "q_norm", "scores"}, None),
              "readout_stack": ({"W_a", "W_out", "gelu(mid.up)", "merge", "mid.norm", "mid.up", "split", "tanh(W_a)",
                                 "tanh(W_in)", "tanh(split)"}, {"mid.down"}, {"split (read by tanh(split))"})}
 
@@ -139,7 +140,8 @@ def test_the_desiderata_are_stated_only_where_the_derived_point_leaves_them_open
     tensors, failed_tensors = _listed(d, "non-lazy tensors")
     reads, failed_reads = _listed(d, "nondegenerate reads")
     uses = next((s.statement.split(": ")[0] for s in d.stated if s.name == UNCANCELLED), "")
-    uncancelled = {use.removesuffix(" (non-lazy)") for use in uses.split("; ") if use.endswith(" (non-lazy)")}
+    uncancelled = {use.split(" (non-lazy")[0] for use in uses.split("; ")
+                   if use.endswith(" (non-lazy)") or " (non-lazy, beside stream " in use}
     covered = {t.name for t in d.graph.tensors.values() if t.producer is not None
                and not solve._in_stream(t.producer) and d.delta[t.name] is not None}
     named = {f"{r.tensor} (read by {r.op})" for r in d.reads if r.enforced}

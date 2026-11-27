@@ -669,7 +669,7 @@ def test_a_gain_whose_case_split_runs_out_of_budget_is_reported_as_not_computed(
     """The partner's maximum over the union of the desiderata's alternatives is a budgeted search (`solve._enforce`):
     out of budget, the choice is reported with the witness's rise as what is known, not raised. A partner unbounded
     on the witness's own piece (a <= 0, a + b <= 0, 2a + b <= 0: no gauge, b <= a) is unbounded without the search."""
-    split = solve.Desideratum("non_lazy", (_alt({A: -1}, 1), _alt({B: 1}, 2)), "split")
+    split = witnessed("non_lazy", (_alt({A: -1}, 1), _alt({B: 1}, 2)), "split")
     calls = [_lp([A, B], [({A: 1}, 0), ({A: 1, B: 1}, 0)], [split]),
              _lp([A, B], [({A: 1}, 0), ({A: 1, B: 1}, 0), ({A: 2, B: 1}, 0)])]
     certs = [sc.certify(call, "lp") for call in calls]         # the levels' solves search the union too
@@ -788,7 +788,7 @@ def _rounding_tie(*alternatives):
     """The bounded tradeoff |a| + b <= 1 (a, b in [-1, 1]; x* = (1, 0)) with the desideratum (``alternatives``): b's
     maximiser, the witness's float point, is (0, 1)."""
     rows = [({A: 1, B: 1}, 1), ({A: -1, B: 1}, 1), ({A: 1}, 1), ({B: 1}, 1), ({A: -1}, 1), ({B: -1}, 1)]
-    return _lp([A, B], rows, [solve.Desideratum("non_lazy", alternatives, "tie")])
+    return _lp([A, B], rows, [witnessed("non_lazy", alternatives, "tie")])
 
 
 TINY = F(1, 10 ** 8)        # below `HELD`: a float point violating a row by it holds the row

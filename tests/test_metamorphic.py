@@ -404,31 +404,66 @@ def test_cancelling_writes_witness_no_non_lazy_read_downstream():
     assert "read" in d.unattained_non_lazy() and "read" in open_members.partition(".")[0].split("; ")
 
 
-def test_cancelling_whole_writes_witness_no_non_lazy_read_downstream():
-    """The control above with writes whose change is wholly witnessed (the writer reads a graph input, so its change is
-    its own update): the stream still sums two writes, which cancel, so its grown change is their coherent upper
-    bound and never a lower witness (`solve._summed_streams`): the downstream norm gets no non-lazy row and stays open,
-    while the writer derives its own rule."""
-    def derived(cancelling: bool):
-        g = Graph()
-        vocab, width, out = g.dim("vocab"), g.dim("d", width=1), g.dim("out")
-        h = g.stream(g.linear(g.input("tokens", vocab), width, "W_e"), "stream", depth=Mono.of(depth=1))
-        y = g.linear(g.input("side", vocab), width, "W")
-        h = g.residual(h, y, "plus")
-        if cancelling:
-            h = g.residual(h, g.scale(y, Mono(), name="neg", base_factor=-1.0), "minus")
-        g.loss(g.linear(g.norm(h, "read", gain=False), out, "W_out"))
-        g.loss(g.linear(y, out, "W_aux"))
-        g.freeze("W_e")
-        d = derive_for(g, ADAM)
-        assert "W" not in d.unattained_delta and d.params["W"].mu is not None      # the writes are witnessed
-        built = d.desiderata_built if d.desiderata_built is not None else d.desiderata_builder()
-        return d, [row for row in built if row.family == "non_lazy" and row.why.startswith("read'")]
-    assert derived(False)[1]                    # one write: the norm's row reads the stream's witnessed change
-    d, rows = derived(True)
+def _writes(kind: str):
+    """A frozen stream read by a downstream norm (``read``), whose writes, each witnessed on its own (the writer y reads
+    a graph input and an auxiliary loss trains it), cancel exactly: y and -y; frozen maps W and -W of y (their values
+    the graph does not see); one tied projection P(y) and -P(y), the sign after the second call; one gain shared by
+    both, the sign after the second; a write cancelling a re-read of the stream (h1 = h0 + y, then -h1 and a fixed c,
+    so the read is c). ``"one"``: a single write, the positive control."""
+    g = Graph()
+    vocab, width, out = g.dim("vocab"), g.dim("d", width=1), g.dim("out")
+    h = g.stream(g.linear(g.input("tokens", vocab), width, "W_e"), "stream", depth=Mono.of(depth=1))
+    y = g.linear(g.input("side", vocab), width, "W")
+
+    def negated(t):
+        return g.scale(t, Mono(), name="neg", base_factor=-1.0)
+    first, second = {
+        "one": lambda: (y, None),
+        "negated": lambda: (y, negated(y)),
+        "frozen maps": lambda: (g.linear(y, width, "M"), g.linear(y, width, "M_neg")),
+        "tied projection": lambda: (g.linear(y, width, "P"), negated(g.linear(y, width, "P_again", shared="P"))),
+        "shared gain": lambda: (g.gain(y, "ga", (width,), "G"), negated(g.gain(y, "gb", (width,), "G"))),
+        "re-read": lambda: (y, None)}[kind]()
+    h = g.residual(h, first, "plus")
+    if kind == "re-read":
+        h = g.residual(g.residual(h, negated(h), "minus"), g.linear(g.input("fixed", vocab), width, "C"), "c")
+        g.freeze("C")
+    elif second is not None:
+        h = g.residual(h, second, "minus")
+    g.loss(g.linear(g.norm(h, "read", gain=False), out, "W_out"))
+    g.loss(g.linear(y, out, "W_aux"))
+    g.freeze("W_e", *(name for name in ("M", "M_neg") if name in g.params))
+    return g
+
+
+def _read_rows(g):
+    d = derive_for(g, ADAM)
+    assert "W" not in d.unattained_delta and d.params["W"].mu is not None      # the writes are witnessed
+    built = d.desiderata_built if d.desiderata_built is not None else d.desiderata_builder()
+    return d, [row for row in built if row.family == "non_lazy" and row.why.startswith("read'")]
+
+
+# the cancelling writes no other rule types partial (the others: a map's action on y's change is `propagation_split`'s
+# upper bound; a residual re-reading its own stream reads its tie upper): there the accumulation check alone guards
+SOLE = ("negated", "shared gain")
+
+
+@pytest.mark.parametrize("kind", ["negated", "frozen maps", "tied projection", "shared gain", "re-read"])
+def test_cancelling_whole_writes_witness_no_non_lazy_read_downstream(kind, monkeypatch):
+    """The control above with writes that cancel (`_writes`): the stream's accumulated change is their sum, so its
+    change variables are an upper bound only and witness nothing (`solve._accumulation_checked`): the downstream norm
+    gets no non-lazy row and stays open. One write keeps the row. With the check disabled the wrong row appears where
+    it alone guards (`SOLE`); elsewhere a write, or the residual adding it, is partial by its own rule as well."""
+    assert _read_rows(_writes("one"))[1]
+    d, rows = _read_rows(_writes(kind))
     assert not rows
     (open_members,) = [s.statement for s in d.stated if s.name == "non-lazy tensors"]
     assert "read" in d.unattained_non_lazy() and "read" in open_members.partition(".")[0].split("; ")
+    from tensor_engine import solve
+    monkeypatch.setattr(solve, "_accumulation_checked", lambda graph, stream: True)
+    unchecked, rows = _read_rows(_writes(kind))
+    writes = {t.name for op in unchecked.graph.ops if op.kind == "residual" for t in (op.output, *op.inputs[1:])}
+    assert bool(rows) == (kind in SOLE) and (kind in SOLE or writes & set(unchecked.unattained_delta))
 
 
 class _Cuts(nn.Module):

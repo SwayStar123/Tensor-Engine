@@ -263,10 +263,14 @@ def test_a_pools_merged_gradients_leave_their_mean_open_one_sided():
     merged = ("W_in", "W_v", "W_z", "W_v2", "W_z2", "pooled_bias", "pooled_overlap_bias", "W_out")
     rows = {c.name: c for c in _damped(checks)}
     assert set(rows) == set(merged)
-    upper = {name for name, c in rows.items() if c.undetermined}
-    assert upper and all("block_softmax_derivative" in rows[name].undetermined for name in upper)
-    assert upper != set(merged) and all(rows[name].bound.side == "lower" and "is not derived" in rows[name].incomplete
-                                        for name in set(merged) - upper)
+    # the pools' own biases and the maps building their logits: their gradient passes only the pooling weights
+    graph = case.graph()
+    logits = {op.param.name for pool in graph.ops if pool.kind == "pool" for op in (pool, pool.inputs[1].producer)}
+    assert logits == {"W_z", "W_z2", "pooled_bias", "pooled_overlap_bias"}
+    assert {name for name, c in rows.items() if c.undetermined} == logits
+    assert all("block_softmax_derivative" in rows[name].undetermined for name in logits)
+    assert all(rows[name].bound.side == "lower" and "is not derived" in rows[name].incomplete
+               for name in set(merged) - logits)
     level = ERROR_RATE / n_tests(checks)
     assert all(c.failure(case.allowance, level) is None for c in rows.values() if not c.undetermined)
 
@@ -316,14 +320,35 @@ SQUASHED = dict(base={"feats": 16, "d": 32, "block": 8, "classes": 8}, ratios=(1
                 seeds=14)
 
 
-def test_a_logit_maps_eps_is_not_the_noise_where_its_mean_is_nonzero():
-    """Behind a sigmoid the classifier sends the pooled output a gradient g with a mean, and the logits' map reads its
-    input's covariance with the values (they share h): its gradient's mean over the blocks is nonzero. Its eps keeps
-    the coherent reading; its gradient rests on the pooling weights' upper-only `block_softmax_derivative`, so the row
-    is undetermined, naming it (the coherent-versus-noise check waits on that reading's lower bound: docs/todo.md)."""
+@pytest.fixture(scope="module")
+def squashed_logits():
+    """W_z's damped row behind a sigmoid, and its eps's derived slope (the coherent reading) along compression."""
     checks = conformance(_pooled(squash=True), ADAM, "compression", **SQUASHED)
     (z,) = [c for c in _damped(checks) if c.name == "W_z"]
+    rules = parameterize(derive_for(_pooled(squash=True), ADAM), ADAM)
+    return checks, z, engine_slope(rules["W_z"].eps, "compression", SQUASHED["ratios"])
+
+
+@pytest.mark.xfail(strict=True, reason="W_z's gradient rests on the pooling weights' upper-only "
+                                       "`block_softmax_derivative`: its damped row is undetermined until that reading "
+                                       "has a lower bound or a conditional premise")
+def test_a_logit_maps_eps_is_not_the_noise_where_its_mean_is_nonzero(squashed_logits):
+    """Behind a sigmoid the classifier sends the pooled output a gradient g with a mean, and the logits' map reads its
+    input's covariance with the values (they share h): its gradient's mean over the blocks is nonzero. Its eps keeps
+    the coherent reading, a lower bound that passes."""
+    checks, z, coherent = squashed_logits
+    level = ERROR_RATE / n_tests(checks)
+    assert z.bound.side == "lower" and z.engine == coherent == 0 and z.failure(SMALL_SIZES, level) is None
+
+
+def test_the_noise_reading_of_a_logit_maps_eps_fails(squashed_logits):
+    """The control on the one-sided (coherent) reading: the noise reading, 1/2 above it along compression, fails the
+    same run; the row itself names the upper-only reading it rests on."""
+    from dataclasses import replace
+    checks, z, coherent = squashed_logits
     assert z.undetermined and "block_softmax_derivative" in z.undetermined
+    noise = replace(z, engine=coherent + 0.5, bound=None, incomplete=None, undetermined=None)
+    assert noise.failure(SMALL_SIZES, ERROR_RATE / n_tests(checks)) is not None, noise
 
 
 def test_an_eps_on_an_upper_bounded_gradient_names_the_claims_it_rests_on():

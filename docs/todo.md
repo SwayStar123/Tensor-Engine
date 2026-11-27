@@ -629,11 +629,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Bound types, remaining (2026-11-25, `bound_types.py`).** Every rule term is typed exact / lower / upper from its
   claim's `bounds` and ATTAINS row; lower-needing consumers take lower bounds only from `bound_types.lower`. Open:
   - **Pool logit maps' eps.** A gradient through `block_softmax_derivative` (upper_only) leaves W_z's damped row
-    undetermined, so master's coherent-versus-noise check on it (`test_damped`) is off until that reading has a lower
-    bound or a conditional premise.
+    undetermined: `test_damped`'s coherent-reading check is a strict xfail until that reading has a lower bound or a
+    conditional premise (the noise-fires control stays).
   - **Passthrough rows.** Terms built from the inputs alone (source `passthrough`: residual / depth_push ties,
     unfold, scan `prod`, spatial_transform, lerp backward, zero, hyper_residual forward) are untyped: `typed_run` tags
-    claim readings only. A summed stream is typed (`solve._summed_streams`); the rest is open (#507 found it).
+    claim readings only. A stream's accumulation is typed (`solve._accumulation_checked`); the rest is open (#507).
   - **Type the 386 upper_only rows of non-UPPER claims (follow-up lead, after #484).** Plan, in order:
     1. Classify every row (`attains_table()` with `bounds is not UPPER`) by the premise its attainment rests on,
        as data beside ATTAINS: alignment (`ACTIVATION_ALIGNMENT`, 47), training statement / Pairing (158: the

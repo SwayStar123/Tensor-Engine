@@ -399,10 +399,15 @@ def define_tests(namespace):
         upper-bound gradient (`tests.test_mhc_depth`: the mixer's depth leverage is not attained); the projection that
         also feeds the gates does not. Others upstream are upper bounds by their own upper-only rows (the replica's
         attention and routing backward rows), as `tests.test_mhc_depth.OTHER_UPPER_ROWS` on the small graphs."""
+        from tensor_engine.solve import unattained_reasons
         d, _ = rules(model, optimizer, replica_tier)
         behind = behind_sinkhorns(d.graph)
         upper = upper_gradients(d) & upstream_params(mixing_logits(d.graph))
         assert behind and behind <= upper and not upper & (set(mhc_projections(d.graph)) - behind)
+        # each other upper one rests on an upper-only row of its own, not the Sinkhorn's
+        sinkhorn = {"sinkhorn_step_derivative"}
+        assert all(set(unattained_reasons(d, name)) - sinkhorn for name in upper - behind), {
+            name: unattained_reasons(d, name) for name in upper - behind}
 
     def test_moe_replica_runs_and_traces_along_each_axis(model, replica_tier):
         rep = registry(replica_tier)[model]

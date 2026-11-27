@@ -21,6 +21,7 @@ from tensor_engine import lipschitz as L, lipschitz_growth as G, onset, primitiv
 from tensor_engine.assumptions import Propagation
 from tensor_engine.claims.step_constants import quintic_divided_difference
 from tensor_engine.desiderata import Desideratum
+from tests.witnessed_rows import witnessed
 from tensor_engine.dual import Dual
 from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal, ScaleTooComplex,
                                   UnsupportedMeasurementError)
@@ -552,7 +553,7 @@ def _row(coefs: dict, bound) -> tuple:
 
 
 def _either(*alternatives, why="either"):
-    return Desideratum("non_lazy", tuple(_row(*a)[0] for a in alternatives), why)
+    return witnessed("non_lazy", tuple(_row(*a)[0] for a in alternatives), why)
 
 
 BOX = [_row({A: 1}, 1), _row({B: 1}, 1), _row({A: -1}, 0), _row({B: -1}, 0)]      # 0 <= a, b <= 1

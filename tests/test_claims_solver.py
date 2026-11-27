@@ -340,8 +340,8 @@ def test_pruning_renderer_rejects_a_broken_ordered_trace():
             pruning, steps=(misplaced, *pruning.steps[1:]))))
 
     from tensor_engine import ADAM, derive_for
-    from tensor_engine.model_zoo.models import two_stage_stack
-    call = next(call for call in sc.capture(lambda: derive_for(two_stage_stack(), ADAM))
+    from tests.derivation_grid import GRAPHS
+    call = next(call for call in sc.capture(lambda: derive_for(GRAPHS["moe"](), ADAM))
                 if call.pruning and any(step.kind == "alternative" for step in call.pruning.steps))
     pruning = call.pruning
     assert pruning is not None

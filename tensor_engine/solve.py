@@ -95,6 +95,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           beside, consumer_sum_noncancellation, entry_name, floor_rows_above_eps, held, joint_rule,
                           name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
+from .checks import Passed
 from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError,
                      ScaleTooComplex)
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
@@ -1458,8 +1459,16 @@ def _state_uncancelled(graph: Graph, d: Derivation, non_lazy: bool) -> None:
     carried = d.carried_reads if non_lazy else {}
     if not reads and not tensors and not carried:
         return
+    summed = _summed_streams(graph)
+
+    def beside(name: str) -> str:        # the summed streams a tensor reads: their writes are what may cancel it
+        op = graph.tensors[name].producer
+        streams = dict.fromkeys(graph.stream_of(t).name for t in rules.operands(op)
+                                if t.producer is not None and _in_stream(t.producer)
+                                and graph.stream_of(t).name in summed)
+        return "".join(f", beside stream {s}'s writes {', '.join(_stream_writes(graph, s))}" for s in streams)
     statement = attained_change_uncancelled([f"{read.tensor} (read by {read.op})" for read in reads]
-                                            + [f"{name} (non-lazy)" for name in tensors]
+                                            + [f"{name} (non-lazy{beside(name)})" for name in tensors]
                                             + [f"{name} (non-lazy, its stream {stream}'s start change)"
                                                for name, stream in carried.items()])
     d.stated += (statement,)
@@ -8887,27 +8896,35 @@ def _own_fractions(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, Para
 
 
 def _summed_streams(graph: Graph) -> frozenset[str]:
-    """The streams two of whose summands (its update ops' writes, its start's input) are copies of one change: reached
-    from one source (a parameter's output or a stream's view) through parameter-free ops, as ``y`` and ``-y``. They
-    may cancel exactly, so the stream's change variables, which hold their terms' max, are only an upper bound and
-    witness no lower bound downstream (`_build_rows` and `_propagate` read its ops as partial; a start's own carried
-    change, `_carry`, is a separate witness). Distinct summands rest on their stated noncancellation, one update op's
-    depth copies on `GROWN_MAP_ATTAINMENT`."""
-    def sources(t: Tensor) -> set[Tensor]:
-        if t.producer is None:
-            return set()            # a graph input: no change to cancel
+    """The streams whose accumulated change has no lower-bound justification (`_accumulation_checked`)."""
+    return frozenset(op.output.name for op in graph.ops if primitives.of(op).stream_role == "start"
+                     and not _accumulation_checked(graph, op.output.name))
+
+
+def _stream_writes(graph: Graph, stream: str) -> list[str]:
+    """The writes ``stream`` accumulates: each update op's non-stream operands."""
+    return [t.name for op in graph.ops if primitives.of(op).stream_role == "update"
+            and graph.stream_of(op.output).name == stream
+            for t in op.inputs if t.producer is None or not _in_stream(t.producer)]
+
+
+def _accumulation_checked(graph: Graph, stream: str) -> Passed:
+    """Whether ``stream``'s accumulated change has a lower-bound justification: one summand (one update op, its depth
+    copies read under `GROWN_MAP_ATTAINMENT`, and a start no trainable parameter moves). Two or more summands (writes,
+    a moving start) add and may cancel (W and -W, P(y) and -P(y), a write cancelling a re-read of the stream) with no
+    rule stating otherwise, so the stream's change variables (S, Sprop: their terms' max) are only an upper bound and
+    witness no lower bound (`_build_rows` and `_propagate` read its ops as partial). A start's own carried change
+    (`_carry`, its noncancellation stated) is a separate witness."""
+    def moving(t: Tensor) -> bool:          # another stream's view moves with that stream (conservative)
         op = t.producer
-        if op.param is not None or _in_stream(op):
-            return {t}
-        return {s for x in op.inputs for s in sources(x)}
-    summands: dict[str, list[set[Tensor]]] = defaultdict(list)
+        return op is not None and (_in_stream(op) or op.param is not None and op.param.trainable
+                                   or any(moving(x) for x in op.inputs))
+    summands = 0
     for op in graph.ops:
         role = primitives.of(op).stream_role
-        if role in ("update", "start"):
-            writes = [t for t in op.inputs if role == "start" or t.producer is None or not _in_stream(t.producer)]
-            summands[graph.stream_of(op.output).name].append({s for t in writes for s in sources(t)})
-    return frozenset(stream for stream, found in summands.items()
-                     if any(a & b for k, a in enumerate(found) for b in found[k + 1:]))
+        if role in ("update", "start") and graph.stream_of(op.output).name == stream:
+            summands += role == "update" or moving(op.inputs[0])
+    return summands <= 1
 
 
 def _feeding(starts) -> set[Tensor]:
