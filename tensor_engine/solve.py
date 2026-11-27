@@ -1944,11 +1944,10 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                                          for term in start.change.get(c, ())]}, start.met)
             elif (stream_carry := carried_of.get(Graph.stream_of(out))) is not None:
                 # a write copying one of the start carry's sources (a re-read of the stream, a tied parameter) can
-                # cancel it: met, and no view from here on carries it
+                # cancel it: no view from here on carries it, so no row reads it (they stay open)
                 writes = [t for t in op.inputs if t.producer is None or not _in_stream(t.producer)]
-                if meeting := set(stream_carry.sources) & {s for t in writes for s in _copy_sources(t)}:
+                if set(stream_carry.sources) & {s for t in writes for s in _copy_sources(t)}:
                     del carried_of[Graph.stream_of(out)]
-                    met[out.name] = tuple(sorted(meeting))
                 else:
                     carried_of[out] = stream_carry
             change[out] = {**NO_CHANGE, Channel.PROP: prop, Channel.PROP_GROWN: grown}

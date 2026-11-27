@@ -475,7 +475,7 @@ def test_cancelling_writes_witness_no_non_lazy_read(kind, monkeypatch):
     assert "read" in d.unattained_non_lazy() and "read" in open_members.partition(".")[0].split("; ")
     from tensor_engine import solve
     if kind in START:
-        assert "read" not in d.carried_reads and d.met        # the write meets the start's carry: withheld
+        assert "read" not in d.carried_reads        # the write copies the start carry's source: withheld
         monkeypatch.setattr(solve, "_copy_sources", lambda t: frozenset())
         assert _read_rows(_writes(kind))[1]
         return
