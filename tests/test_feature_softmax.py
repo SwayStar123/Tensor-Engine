@@ -303,11 +303,18 @@ STACKED_SEEDS = 24
 STACKED_ROWS = {(q, name) for name in ("scores", "scores1") for q in ("forward", "grad", "delta")}
 
 
+# the rows the engine leaves undetermined, by optimizer: under Muon the second router's change rests on W_up1's use
+# count, which a routed member's step does not verify
+STACKED_UNDETERMINED = {"adam": set(), "muon": {("delta", "scores1")}}
+
+
 @cache
 def _stacked_rows(optimizer):
     """The two softmax routers' forward, backward and weights' change rows of two MoE blocks (k fixed) along the experts,
-    at the conformance case's settings. The first's change carries the case's deviation (`WEIGHTS_CHANGE`); the
-    second's, derived as an upper bound, is closed above at the first's measured slope: it departs no further."""
+    at the conformance case's settings, but the ones left undetermined. The first's change carries the case's deviation
+    (`WEIGHTS_CHANGE`). The second's change is derived only as an upper bound, which that deviation exceeds. It is read
+    two-sided against the first's measured slope: an experiment-against-experiment guard, not a derivation, catching
+    a second router that departs either way from the validated first."""
     case = FeatureSoftmax().conformance_case()
     graph = moe_block("softmax", shared_act="softplus", normalize=False, layers=2, fixed_top=True)
     checks = conformance(graph, optimizer, "experts", allowance=case.allowance,
@@ -315,10 +322,13 @@ def _stacked_rows(optimizer):
     rows = {(c.quantity, c.name): c for c in expect(checks, [Deviation("delta", "scores", LOWER, WEIGHTS_CHANGE,
                                                                        axis="experts")], "experts")
             if (c.quantity, c.name) in STACKED_ROWS}
-    second = rows["delta", "scores1"]
-    assert second.bound is not None and second.bound.side == UPPER
-    rows["delta", "scores1"] = replace(second, engine=rows["delta", "scores"].measured)
-    return list(rows.values())
+    undetermined = {key for key, c in rows.items() if c.undetermined is not None}
+    assert undetermined == STACKED_UNDETERMINED[optimizer.name], undetermined
+    if ("delta", "scores1") not in undetermined:
+        second = rows["delta", "scores1"]
+        assert second.bound is not None and second.bound.side == UPPER
+        rows["delta", "scores1"] = replace(second, engine=rows["delta", "scores"].measured, bound=None)
+    return [c for key, c in rows.items() if key not in undetermined]
 
 
 def _closed_below(check) -> bool:
@@ -332,10 +342,10 @@ def _closed_above(check) -> bool:
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
 def test_a_second_softmax_router_conforms_along_the_experts_as_the_first(optimizer):
     """The second router reads the first block's route (k of the members), experts and softmax over the growing
-    members, none a sum whose terms grow with them, so it derives (`joint_growth`), and every row of both routers is
-    closed on some side and passes the gate."""
+    members, none a sum whose terms grow with them, so it derives (`joint_growth`), and every determined row of both
+    routers is closed on some side and passes the gate."""
     rows = _stacked_rows(optimizer)
-    assert {(c.quantity, c.name) for c in rows} == STACKED_ROWS
+    assert {(c.quantity, c.name) for c in rows} == STACKED_ROWS - STACKED_UNDETERMINED[optimizer.name]
     assert all(_closed_below(c) or _closed_above(c) for c in rows)
     assert gate(rows, FeatureSoftmax().conformance_case().allowance) == ([], [])
 

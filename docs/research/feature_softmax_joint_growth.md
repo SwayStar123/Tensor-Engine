@@ -79,8 +79,11 @@ and softmax normaliser:
 | weights' change | -0.58 +- 0.021 | -0.80 +- 0.054 (derived as an upper bound) |
 
 The derived values are forward -1, backward -1/2 and weights' change -1. The second router conforms where the first
-does. Its change departs from the bound by less than the first's stated order-statistic deviation. `test_feature_softmax`
-gates every row, closing the second's change above at the first's slope.
+does. Its change departs from its derived upper bound by less than the first's stated order-statistic deviation.
+`test_feature_softmax` gates every row. Since the second's change is only bounded, it is compared two-sided with the
+first's measured slope: an experiment-against-experiment guard, not a derivation. Under Muon (forward -0.89 / -0.89,
+backward -0.48 / -0.50) the second's change is undetermined: it rests on a routed member's use count, which one step
+does not verify.
 
 k growing with N (granularity): the first block's route adds k terms, so the second router is refused. Measured with
 the check bypassed (Adam, 12 seeds), its weights' change is -0.97 +- 0.03 under its derived upper bound -1. A fixed-k
