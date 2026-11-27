@@ -91,7 +91,7 @@ from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
                      Written, call_key, identity_root, node_argument, op_key, overwritten, returns_input, size_read,
                      storages)
-from .fx_rewrites import (CLAMPS, AugmentedProxy, canonical_activations, canonical_addmm, canonical_depth_to_space,
+from .fx_rewrites import (CLAMPS, HARDTANH_BOUNDS, AugmentedProxy, canonical_activations, canonical_addmm, canonical_depth_to_space,
                           canonical_functionals, canonical_maps, einsums_as_matmul, inherit_inserted, inherit_meta,
                           narrows_as_slices, out_of_place_augmented, parameter_matmuls_as_linear,
                           parameter_repeats_as_broadcast, parameter_splits_as_indexing, positional_shapes,
@@ -3574,7 +3574,7 @@ def _parameter_operation(node, record, source_node, source, output, modules, par
         entry_slopes = (torch.autograd.grad(at_init.sum(), entries)[0] if at_init.requires_grad
                         else torch.zeros_like(entries))                     # no autograd path: no derivative
         at_init = at_init.detach()
-        floor = math.sqrt(finfo.eps) * at_init.abs()                        # f' bounded away from 0 relative to f
+        floor = math.sqrt(finfo.eps) * at_init.abs()        # f' bounded away from 0 relative to f (float64's eps)
         if not (torch.isfinite(at_init).all() and torch.all(at_init != 0)
                 and torch.isfinite(entry_slopes).all() and torch.all(entry_slopes.abs() > floor)):
             raise FrontendError(f"{node.name}: value-changing map {target_name} of parameter {parameter!r} requires "
@@ -5773,9 +5773,9 @@ class _Builder:
         """``where`` / ``masked_fill`` of token ids by fixed ids at entries a condition chooses (e.g. a label drop to a
         null class), or a clamp to constant bounds: new ids of the same axes, an input independent of the parameters;
         None for anything else. A clamp whose bounds hold every id the source reaches, or a fill whose condition holds
-        at none, is the source itself; any other is many-to-one, computed ids (`window_ids`) with at most the
-        source's values and the fill's (the fill's alone where the condition holds at every id), or a clamp's
-        clamp(lo) .. clamp(hi) of the source's range (exact of ids reaching every integer from their least)."""
+        at none, is the source itself. Any other is many-to-one computed ids (`window_ids`): a fill's values plus the
+        source's (the fill's alone where the condition holds at every id); a clamp's at most the integers from
+        clamp(least) to clamp(most) of the source's range (exactly, for ids a t + b with |a| = 1)."""
         nodes = [node for node in (*n1.args, *n1.kwargs.values()) if isinstance(node, fx.Node)]
         ids = [node for node in nodes if getattr(self.values.get(node.name), "kind", None) == "ids"]
         if len(ids) != 1 or self.values[ids[0].name].encoding != ONE_HOT or self.values[ids[0].name].rolled \
@@ -5795,12 +5795,14 @@ class _Builder:
                       for name in CLAMPS[key]]
             if None in bounds or any(len(bound) > 1 for bound in bounds):
                 return self.many_to_one(ids[0], source, None)          # a bound varying between builds or entries
-            lo, hi = (min(bound, default=default) for bound, default in zip(bounds, (-math.inf, math.inf)))
+            defaults = HARDTANH_BOUNDS if key == "hardtanh" else (-math.inf, math.inf)     # an absent bound's
+            lo, hi = (min(bound, default=default) for bound, default in zip(bounds, defaults))
             if lo <= least and most <= hi:
                 return source                                           # the identity on every id reached
             clamped = [min(max(x, lo), hi) for x in (least, most)]      # monotone: the image's range
             spread = clamped[1] - clamped[0] + 1
-            return self.many_to_one(ids[0], source, None if math.isinf(spread) else int(spread))
+            bounds = [b for b in (None if math.isinf(spread) else int(spread), source.support) if b is not None]
+            return self.many_to_one(ids[0], source, min(bounds, default=None))
         if key == "masked_fill":
             fill, condition, filled_when = node_argument(n1, "value", 2), node_argument(n1, "mask", 1), True
         else:                   # torch.where(condition, input, other); Tensor.where(input, condition, other)
@@ -5809,18 +5811,18 @@ class _Builder:
             condition = where["condition"]
             fill, filled_when = (where["other"], False) if where["input"] is ids[0] else (where["input"], True)
         holds = self.constant_condition(condition, ids[0], least, most)
-        fills = self.fixed_integers(n1, None, None, fill)
         if holds is not None and holds != filled_when:
             return source                                               # the fill is never taken
-        counts = (len(fills),) if holds is not None else (len(fills), source.support)
-        return self.many_to_one(ids[0], source, None if fills is None or None in counts else sum(counts))
+        fills = self.fixed_integers(n1, None, None, fill)
+        if fills is None or holds is None and source.support is None:
+            return self.many_to_one(ids[0], source, None)
+        return self.many_to_one(ids[0], source, len(fills) + (0 if holds is not None else source.support))
 
     def many_to_one(self, node, source: Value, support: int | None) -> Value:
         """Ids relabelled many-to-one from ``source`` (the value of ``node``): computed ids (`window_ids`) reading its
-        window, at most ``support`` values (and the source's)."""
-        bounds = [s for s in (support, source.support) if s is not None]
-        return replace(source, axes=list(source.axes), window=self.window_of(node, source),
-                       support=min(bounds, default=None), affine=None)
+        window, at most ``support`` values (None: unbounded)."""
+        return replace(source, axes=list(source.axes), window=self.window_of(node, source), support=support,
+                       affine=None)
 
     def fixed_integers(self, n, index: int | None, key: str | None, arg=None) -> frozenset[int] | None:
         """The integers argument ``index`` / ``key`` of ``n`` (or ``arg`` itself) holds, equal in every build (empty:
@@ -7308,17 +7310,16 @@ class _Builder:
 
     def id_map(self, n, ids_node) -> tuple[bool, int | None, tuple[int, int] | None]:
         """(injective, the distinct values, `Value.affine`) of integer arithmetic of one ids operand ``ids_node`` with
-        fixed integers, from the op and its constants. A shift, multiple, negation (affine: a t + b, exact) or xor is
-        injective unless a multiple by 0 (one value), so the lookup keeps the token law's use counts. Of affine ids
-        a t + b, the token ids reaching every residue (`WINDOW_IDS`), a floor remainder by m takes exactly |m| / gcd(a,
-        m) values (fmod too where a t + b keeps one sign), a mask c >= 0 exactly 2^popcount(c with a's trailing zero
-        bits cleared); of other ids those are upper bounds (|m|, fmod 2|m| - 1, 2^popcount(c)). Any other op (floor
-        division, shifts, or) is read as neither."""
+        fixed integers. Xor and affine maps (a t + b) are injective, unless a = 0. Of affine ids, a remainder by m takes
+        exactly |m| / gcd(a, m) values (fmod: where a t + b keeps one sign) and a mask c exactly 2^popcount(c above a's
+        trailing zeros); of other ids |m|, 2|m| - 1 and 2^popcount(c) bound them. Floor division, shifts, or: neither."""
         constants = {}
-        for arg in (*n.args, *n.kwargs.values()):
-            if isinstance(arg, fx.Node) and arg is not ids_node:
+
+        def record_constant(arg):
+            if arg is not ids_node:
                 built = {int(record[arg.name]) for record in self.records}     # a fixed table of one entry
                 constants[arg] = built.pop() if len(built) == 1 else None
+        fx.map_arg((n.args, n.kwargs), record_constant)
         fixed = [*constants.values(), *(a for a in (*n.args, *n.kwargs.values())
                                         if isinstance(a, numbers.Integral) and not isinstance(a, bool))]
         key, affine = op_key(n), self.val(ids_node).affine

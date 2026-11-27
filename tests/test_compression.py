@@ -372,7 +372,8 @@ def test_grouped_topk_counts_its_member_keys():
     assert grouped.producer.attrs["keys"] == w.size + block.size
     assert of(grouped.producer).visible_key_extent(grouped.producer) == ("mul", w, block)
     one = g.keymask(selector, "one", "window", count=1)              # one visible selector entry per query
-    assert g.keymask(scores, "confined", "topk", selector=one, count=w, block=block).producer.attrs["keys"] == block.size
+    confined = g.keymask(scores, "confined", "topk", selector=one, count=w, block=block)
+    assert confined.producer.attrs["keys"] == block.size
     assert g.keymask(scores, "single", "topk", selector=one, count=w).producer.attrs["keys"] == Mono()
     with pytest.raises(ValueError, match="groups the keys of modes 'blocks' and 'topk' only"):
         g.keymask(scores, "windowed", "window", count=2, block=block)

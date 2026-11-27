@@ -300,6 +300,21 @@ def test_a_fill_taken_at_every_id_is_a_fixed_index_and_one_never_taken_the_ids(i
         assert WINDOW_IDS not in trace(build, TOKENS, (8, 16), {"tokens": "BT"}).graph.stated
 
 
+def test_fills_count_their_values_beside_the_sources():
+    """A fill at entries a fixed mask chooses adds its values to the source's: a one-valued source filled with 5 at
+    some entries takes two values (not refused); a float fill's values are not read (no support)."""
+    class Half(_Filled):
+        def __init__(self, width, ids):
+            super().__init__(width, ids)
+            self.register_buffer("some", torch.tensor([[True, False, True, False, True]]))
+    two = trace(lambda width: Half(width, lambda self, t: (t * 0).masked_fill(self.some, 5)), TOKENS, (8, 16),
+                {"tokens": "BT"})
+    assert [t.support for t in two.graph.tensors.values() if t.producer is None] == [2]
+    floated = trace(lambda width: Half(width, lambda self, t: (t * 0).masked_fill(self.some, 0.5)), TOKENS, (8, 16),
+                    {"tokens": "BT"})
+    assert [t.support for t in floated.graph.tensors.values() if t.producer is None] == [None]
+
+
 class _Growing(nn.Module):
     """The lookup of ``ids(tokens)`` in a table of ``rows`` rows (or ``table``), read by ``rows`` positions."""
 
