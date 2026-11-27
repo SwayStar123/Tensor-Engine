@@ -610,9 +610,8 @@ class Derivation(DesiderataReport):
 
     def uncancelled_non_lazy(self) -> list[str]:
         """The tensors of `_unattained_non_lazy` whose attained parts (total and own) reach the natural scale: non-lazy
-        assuming the unattained part does not cancel them (`attained_change_uncancelled`). It is never shown smaller
-        (`unattained_below`): `_propagate` narrows the unattained bound below the whole change only for an op reading an
-        unattained claim, whose output is `exempt`."""
+        assuming the unattained part does not cancel them (`attained_change_uncancelled`), stated even where that part
+        is shown smaller (`unattained_below`): conservative."""
         return [name for name in self._unattained_non_lazy() if self._attained_non_lazy(name)]
 
     def _unattained_non_lazy(self) -> list[str]:

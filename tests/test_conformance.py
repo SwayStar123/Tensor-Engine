@@ -35,6 +35,7 @@ from tensor_engine.primitives.act import range_claims
 from tensor_engine.primitives.depth_read import HEAD_CHANGE
 from tensor_engine.validate import (Check, Deviation, conformance, expect, expected_quantities, gate, measured, off,
                                     powered_seeds, stale)
+from tensor_engine.claims.attainment import attains_table
 from tensor_engine.frontend import trace
 from tensor_engine.onset import orders
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
@@ -663,8 +664,8 @@ def test_mlp_width_activation(activation):
     """Frontend-relevant activations (bounded-input ones, and abs, homogeneous) are numerically measured like relu."""
     checks = conformance(mlp(act=activation), ADAM, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(mlp(act=activation), first_step=True)
-    # leaky_relu's backward is attained (`act_leaky_relu_backward_lower`); the others' only bounded above
-    assert bool(upper_eps(checks)) == (activation != "leaky_relu")
+    upper = attains_table()[("act", "backward", "act_backward", 0, f"{activation}: in0: g")][0] == "upper_only"
+    assert bool(upper_eps(checks)) == upper
     assert off(read(checks), MLP_SIZES) == []
 
 

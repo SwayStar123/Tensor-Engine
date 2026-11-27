@@ -616,6 +616,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Activation changes (`act_lipschitz`) have a lower theorem only for leaky_relu (bounded_decay's is stated:
     `attained gate change`); relu / silu / gelu / tanh need a change-law statement. Split `act_backward_lower` per
     function (drops `_PAIRED_FUNCTIONS`).
+  - Non-lazy rows on attained terms (2026-11-26): normhalf's unit-gain case is now reported `coupled` (the relaxation
+    meets the W_q/k/v rows, the exact point stays lazy), no longer a shown conflict: derive why the exact point fails.
+    `attained change not cancelled` is also stated where the unattained rest is shown smaller (conservative).
   - relu's forward E relu(z)^2 = m/2 holds on any symmetric law (pairing): prove it so a symmetry certificate
     discharges the reading (now Gaussian-only, as sin's, which needs the Gaussian).
   - `attained score scale`, `attained memory sum`, `attained scan gradient` are charged per op kind (`attained score
