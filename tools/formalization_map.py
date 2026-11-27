@@ -1014,6 +1014,9 @@ ASSUMPTION_DISPOSITIONS = {
                                    "on the ops by `frontend._probe_effective_positions`; no rule reads it"),
     "regular map of a constant parameter": ("frontend representation — an elementwise map of a constant-initialised "
                                             "parameter (f, f' finite and nonzero there) is read as that parameter"),
+    "regular map in training": ("conditional modelling assumption — a value map of a parameter with spread initial "
+                                "entries keeps f and f' finite and bounded away from zero at every value training "
+                                "reaches, uniformly in the size; checked only at the traced initial entries"),
     "regular map of a bounded parameter": ("frontend representation, approximation for per-entry constants — an "
                                            "elementwise map of a parameter with O(1) non-constant initial entries (f, "
                                            "f' finite and nonzero at each) is read as that parameter; the init law's "

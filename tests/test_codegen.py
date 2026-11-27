@@ -610,7 +610,28 @@ def test_random_mapped_initialization_is_a_bounded_parameter_map():
 
     traced = trace(build, lambda m: (torch.ones(2, 8),), (16, 32), {"x": "BF"})
     assert traced.graph.fixed_inits == {"g"}
-    assert [s.name for s in traced.graph.stated if "regular map" in s.name] == ["regular map of a bounded parameter"]
+    assert [s.name for s in traced.graph.stated if "regular map" in s.name] == ["regular map of a bounded parameter",
+                                                                                "regular map in training"]
+
+
+class CosGain(MappedGain):
+    def forward(self, x):
+        return self.head(torch.relu(self.fc(x)) * torch.cos(self.g))
+
+
+def test_a_map_with_a_zero_derivative_at_a_traced_entry_is_refused():
+    """cos at entries 1, 0, 8: cos'(0) = 0 exactly (a forward difference reads it as nonzero), so the map is not a
+    regular reparameterisation of the parameter there; at entries 1, 2, 8 it is."""
+    def build(entries):
+        def make(width):
+            model = CosGain(width)
+            with torch.no_grad():
+                model.g.copy_(torch.tensor(entries).repeat(width)[:width])
+            return model
+        return trace(make, lambda m: (torch.ones(2, 8),), (16, 32), {"x": "BF"})
+    with pytest.raises(FrontendError, match="requires finite, nonzero f and f' at its initial values"):
+        build([1.0, 0.0, 8.0])
+    assert "regular map in training" in [s.name for s in build([1.0, 2.0, 8.0]).graph.stated]
 
 
 class _DeadMarker(nn.Module):

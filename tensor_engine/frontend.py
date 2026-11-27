@@ -315,9 +315,14 @@ BOUNDED_PARAMETER_MAP = Stated(
     "a value-changing elementwise map f of one parameter whose initial entries are not all equal (e.g. A_log = "
     "log U(1, 16)) is represented by that parameter as for a constant one (`Graph.fixed_inits`: init scale O(1), steps "
     "O(1), gauge multiplier one): its initial entries are taken to follow one O(1) law at every size (the init plan "
-    "keeps or redraws them at the base build's scale), and f and f' are finite and nonzero at each traced entry "
-    "(checked); so f(w) and f'(w) are O(1) per entry and its forward, chain-rule and step exponents are unchanged. "
+    "keeps or redraws them at the base build's scale), and f and f' (exact, by autograd) are finite and nonzero at each "
+    "traced entry, f' bounded away from zero (checked; in training: `REGULAR_MAP_IN_TRAINING`); so f(w) and f'(w) are O(1) per entry and its forward, chain-rule and step exponents are unchanged. "
     "Per-entry constants read the map at one representative entry (an approximation)")
+REGULAR_MAP_IN_TRAINING = Stated(
+    "regular map in training",
+    "a value map of a parameter with spread initial entries keeps f and f' finite and bounded away from zero, uniformly "
+    "in the size, at every value the parameter takes in training: checked only at the traced initial entries "
+    "(`BOUNDED_PARAMETER_MAP`), so the map's O(1) reading at every step rests on it")
 
 # what traces to each activation (`activations.ACTIVATIONS`)
 ACTIVATION_MODULES = traced_modules()
@@ -3553,12 +3558,15 @@ def _parameter_operation(node, record, source_node, source, output, modules, par
                           rtol=max(1e-4, 16 * math.sqrt(finfo.eps)), atol=1e-6):
         raise FrontendError(f"{node.name}: operation {target_name} "
                             f"on parameter {parameter!r} is a non-uniform elementwise map (dense perturbation)")
-    at_init, entry_slopes = baseline, slopes
-    if not torch.all(flat == flat[0]):
-        at_init = evaluate(probe)
-        entry_slopes = (evaluate(probe + step * perturbation) - at_init) / (step * perturbation)
+    # f and the exact f' (autograd) at every traced entry: a forward difference reads a zero of f' as nonzero
+    entries = probe.clone().requires_grad_(True)
+    at_init = evaluate(entries)
+    entry_slopes = (torch.autograd.grad(at_init.sum(), entries)[0] if at_init.requires_grad
+                    else torch.zeros_like(entries))                     # no autograd path: no derivative
+    at_init = at_init.detach()
+    floor = math.sqrt(finfo.eps) * at_init.abs().clamp_min(1)           # f' bounded away from 0 relative to f
     if not (torch.isfinite(at_init).all() and torch.all(at_init != 0)
-            and torch.isfinite(entry_slopes).all() and torch.all(entry_slopes != 0)):
+            and torch.isfinite(entry_slopes).all() and torch.all(entry_slopes.abs() > floor)):
         raise FrontendError(f"{node.name}: value-changing map {target_name} "
                             f"of parameter {parameter!r} requires finite, nonzero f and f' at its initial values")
     result = ("value", float(sum(derivatives) / len(derivatives)))
@@ -5427,9 +5435,10 @@ class _Builder:
                                                                     previous.apply(value), parameter),
                                          previous.source_shape, True, previous.storage_shape, previous.axes,
                                          _map_sign(node, modules, previous.sign))
-            assumption = CONSTANT_PARAMETER_MAP if uniform else BOUNDED_PARAMETER_MAP
-            if assumption not in self.g.stated:
-                self.g.stated.append(assumption)
+            for assumption in (CONSTANT_PARAMETER_MAP,) if uniform else (BOUNDED_PARAMETER_MAP,
+                                                                         REGULAR_MAP_IN_TRAINING):
+                if assumption not in self.g.stated:
+                    self.g.stated.append(assumption)
             return replace(p, parameter_map=parameter_map)
         return self.call_function(n1)
 
