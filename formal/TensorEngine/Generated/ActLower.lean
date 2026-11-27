@@ -3,6 +3,7 @@
 import Mathlib.Probability.CDF
 import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.Ops.Elementwise
+import TensorEngine.Ops.ElementwiseVjp
 import TensorEngine.OpsReal.Gelu
 import TensorEngine.Ops.GeluTanh
 import TensorEngine.Proofs.ActLower.CdfCheck
@@ -156,6 +157,28 @@ def act_sin_lower_scaling : Prop :=
   ∀ (N ξ : ℝ), 1 ≤ N → ξ ≤ 0 →
     ((1 : ℝ) / 4) * (N ^ ((1 : ℝ) * ξ)) ^ 2 ≤ ∫ z, (Ops.Scalar.sin z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
       ∫ z, (Ops.Scalar.sin z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ (1 : ℝ) * (N ^ ξ) ^ 2
+
+/-- Leaky ReLU's backward as executed (`Ops.leakyReluVjp s`: dy for x > 0, dy s else; ATen's leaky_relu_backward) at a slope 0 < s <= 1 (the engine runs s in (0, 1), `activations._leaky_relu`): s^2 dy^2 <= vjp(dy, x)^2 <= dy^2 for every dy and x, so s^2 ms(g) <= ms(vjp(g, x)) <= ms(g) whatever the joint law of the gradient and the input: the rule's [g] is attained within s^2. Deterministic.
+    Used by: ATTAINS (act backward, leaky_relu: the [g] term of `act_backward` is attained). -/
+def act_leaky_relu_backward_lower_identity : Prop :=
+  ∀ s : ℝ, 0 < s → s ≤ 1 → ∀ dy x : ℝ,
+    s ^ 2 * dy ^ 2 ≤ Ops.leakyReluVjp s dy x ^ 2 ∧ Ops.leakyReluVjp s dy x ^ 2 ≤ dy ^ 2
+
+/-- Exponent reading of `act_leaky_relu_backward_lower_identity` (coefficients generated from the engine). -/
+def act_leaky_relu_backward_lower_scaling : Prop :=
+  ∀ (N γ s x : ℝ), 0 < N → 0 < s → s ≤ 1 →
+    s ^ 2 * (N ^ ((1 : ℝ) * γ)) ^ 2 ≤ Ops.leakyReluVjp s (N ^ γ) x ^ 2 ∧
+      Ops.leakyReluVjp s (N ^ γ) x ^ 2 ≤ (N ^ ((1 : ℝ) * γ)) ^ 2
+
+/-- Leaky ReLU as executed (`Ops.leakyRelu s`) at a slope 0 < s <= 1 is monotone with slopes s and 1, so it keeps a change within the slope: s^2 d^2 <= (phi(x + d) - phi(x))^2 for every x and d, hence ms(phi(x + dx) - phi(x)) >= s^2 ms(dx) whatever the joint law of the input and its change: the rule's [dx] (`act_lipschitz`, Lipschitz constant 1) is attained within s^2. Deterministic.
+    Used by: ATTAINS (act delta, leaky_relu: the [dx] term of `act_lipschitz` is attained). -/
+def act_leaky_relu_lipschitz_lower_identity : Prop :=
+  ∀ s : ℝ, 0 < s → s ≤ 1 → ∀ x d : ℝ, s ^ 2 * d ^ 2 ≤ (Ops.leakyRelu s (x + d) - Ops.leakyRelu s x) ^ 2
+
+/-- Exponent reading of `act_leaky_relu_lipschitz_lower_identity` (coefficients generated from the engine). -/
+def act_leaky_relu_lipschitz_lower_scaling : Prop :=
+  ∀ (N ξ s x : ℝ), 0 < N → 0 < s → s ≤ 1 →
+    s ^ 2 * (N ^ ((1 : ℝ) * ξ)) ^ 2 ≤ (Ops.leakyRelu s (x + N ^ ξ) - Ops.leakyRelu s x) ^ 2
 
 /-- SiLU and exact GELU as executed (`Ops.silu` = x sigma(x), `Ops.gelu` = x Phi(x)) under a centred Gaussian z ~ N(0, v), every v >= 0: E|silu(z)| = E|gelu(z)| = E|z| / 2, exactly. Both are x s(x) with 0 <= s <= 1 and s(-x) = 1 - s(x), so |act(z)| + |act(-z)| = |z| (s(z) + s(-z)) = |z|, and the law is symmetric. With E|z| = sqrt(2 v / pi) (the Gaussian absolute moment, proved as `Updates.integral_abs_gaussianReal`, formal/TensorEngine/Proofs/Updates.lean, v > 0) the mean |.| is sqrt(v / (2 pi)), monotone in v. No exponent reading.
     Used by: coefficient certificates (the mean |.| of a silu / gelu layer's output, which an Adam step-1 coefficient bound needs: E|phi(z)| = sqrt(v / (2 pi)) for z ~ N(0, v)). -/

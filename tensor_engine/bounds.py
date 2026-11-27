@@ -163,12 +163,12 @@ def _gradients(d, axis: str) -> dict[tuple[str, str], Bound]:
            "unattained claim (`Claim.unattained`), a sum over copies read coherent as a bound "
            "(`provenance.coherent_copy_sums`) or passes a weight that is exactly zero at init, or the attained part's "
            "envelope is incomparable with it (read unattained)")
-    params, unproved = unproved_gradients(d)
+    params, tensors_unproved = unproved_gradients(d)
     upper = ("each backward path rests on a reading the attainment table classifies upper_only (`positivity.ATTAINS`, "
              "`solve.unproved_gradients`), which the solve reads as attained")
     return ({("grad", name): Bound(UPPER, why) for name in tensors if not _independence_reading(d, name, axis)}
             | {("param", name): Bound(UPPER, why) for name in weak}
-            | {("grad", name): Bound(UPPER, upper) for name in unproved}
+            | {("grad", name): Bound(UPPER, upper) for name in tensors_unproved}
             | {("param", name): Bound(UPPER, f"{upper}: {', '.join(refs)}") for name, refs in params.items()})
 
 

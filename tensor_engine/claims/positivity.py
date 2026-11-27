@@ -776,7 +776,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('act', 'delta', 'act_lipschitz', 0, 'hardsigmoid: dx0'): _LIPSCHITZ + '; flat outside (-3, 3)',
     ('act', 'delta', 'act_lipschitz', 0, 'hardswish: dx0'): _LIPSCHITZ + '; flat below -3',
     ('act', 'delta', 'act_lipschitz', 0, 'identity: dx0'): 'exact',
-    ('act', 'delta', 'act_lipschitz', 0, 'leaky_relu: dx0'): _LIPSCHITZ,
+    ('act', 'delta', 'act_lipschitz', 0, 'leaky_relu: dx0'): 'lower: act_leaky_relu_lipschitz_lower',
     ('act', 'delta', 'act_lipschitz', 0, 'relu: dx0'): _LIPSCHITZ + '; relu removes a change of its inactive half',
     ('act', 'delta', 'act_lipschitz', 0, 'relu6: dx0'): _LIPSCHITZ + '; flat outside (0, 6)',
     ('act', 'delta', 'act_lipschitz', 0, 'sigmoid: dx0'): _LIPSCHITZ,
@@ -793,7 +793,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('act', 'backward', 'act_backward', 0, 'gelu_tanh: in0: g'): _NO_BACKWARD_LOWER.format('gelu_tanh'),
     ('act', 'backward', 'act_backward', 0, 'hardsigmoid: in0: g'): _NO_BACKWARD_LOWER.format('hardsigmoid'),
     ('act', 'backward', 'act_backward', 0, 'hardswish: in0: g'): _NO_BACKWARD_LOWER.format('hardswish'),
-    ('act', 'backward', 'act_backward', 0, 'leaky_relu: in0: g'): _NO_BACKWARD_LOWER.format('leaky_relu'),
+    ('act', 'backward', 'act_backward', 0, 'leaky_relu: in0: g'): 'lower: act_leaky_relu_backward_lower',
     ('act', 'backward', 'act_backward', 0, 'identity: in0: g'): 'exact',
     # E[act'(X)^2] bounded below for a Gaussian input, and E[(dy act'(X))^2] = E[dy^2] E[act'^2] for dy independent of X
     ('act', 'backward', 'act_backward', 0, 'relu: in0: g'): 'lower: act_backward_lower',
@@ -1370,9 +1370,6 @@ ATTAINS.update({("linear", "delta", c, i, role): ATTAINS[("linear", "delta", c, 
 # the lower bounds that pair phi(z) with phi(-z) (relu6: relu's half, on a Gaussian), so rest on a symmetric input
 _PAIRED = {claim.name for claim in (ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_SILU_LOWER, ACT_RELU6_LOWER,
                                     ACT_HARDSWISH_LOWER, ACT_HARDSIGMOID_FORWARD)}
-# the update action's own pairing (`_PAIRING`): attained where the update meets the non-lazy desideratum the solve
-# imposes and states, so a solve reading it reads no bound as attained (`attainment.unproved`)
-PREMISED = frozenset(key for key, value in ATTAINS.items() if _PAIRING in value)
 READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
             **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items()
                if key[0] == 'act' and how.startswith('lower: ') and how.removeprefix('lower: ') in _PAIRED}}

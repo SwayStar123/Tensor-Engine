@@ -24,6 +24,10 @@ namespace TensorEngine
 #print axioms act_hardswish_lower_scaling_holds
 #print axioms act_sin_lower_identity_holds
 #print axioms act_sin_lower_scaling_holds
+#print axioms act_leaky_relu_backward_lower_identity_holds
+#print axioms act_leaky_relu_backward_lower_scaling_holds
+#print axioms act_leaky_relu_lipschitz_lower_identity_holds
+#print axioms act_leaky_relu_lipschitz_lower_scaling_holds
 #print axioms act_abs_mean_identity_holds
 #print axioms act_gaussian_brackets_identity_holds
 #print axioms normal_cdf_brackets_identity_holds

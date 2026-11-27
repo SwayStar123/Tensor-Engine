@@ -24,13 +24,14 @@ import math
 from fractions import Fraction
 
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
-from .elementwise import ACT_BACKWARD, ACT_BOUNDED_FORWARD
+from .elementwise import ACT_BACKWARD, ACT_BOUNDED_FORWARD, ACT_LIPSCHITZ
 
 AREA = "ActLower"
 # Lean modules the generated statements import: the executed activations over ℝ, the GP kernel recursion
 # (`Limits.kernel`) and the rational bracket checks (`ActLower.bracketOk`)
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.CDF",
                                  "Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Ops.Elementwise",
+                                 "TensorEngine.Ops.ElementwiseVjp",
                                  "TensorEngine.OpsReal.Gelu", "TensorEngine.Ops.GeluTanh",
                                  "TensorEngine.Proofs.ActLower.CdfCheck",
                                  "TensorEngine.Proofs.ActLower.Check", "TensorEngine.Proofs.Limits.Defs")
@@ -296,6 +297,46 @@ ACT_ABS_MEAN = Claim(
 """,
 )
 
+# ----- leaky ReLU: pointwise, any law ------------------------------------------------------------------------------
+
+ACT_LEAKY_RELU_BACKWARD_LOWER = Claim(
+    name="act_leaky_relu_backward_lower",
+    bounds=Bounds.LOWER,
+    used_by="ATTAINS (act backward, leaky_relu: the [g] term of `act_backward` is attained)",
+    statement=("Leaky ReLU's backward as executed (`Ops.leakyReluVjp s`: dy for x > 0, dy s else; ATen's "
+               "leaky_relu_backward) at a slope 0 < s <= 1 (the engine runs s in (0, 1), `activations._leaky_relu`): "
+               "s^2 dy^2 <= vjp(dy, x)^2 <= dy^2 for every dy and x, so s^2 ms(g) <= ms(vjp(g, x)) <= ms(g) whatever "
+               "the joint law of the gradient and the input: the rule's [g] is attained within s^2. Deterministic."),
+    terms=ACT_BACKWARD.terms,
+    lean_identity="""
+∀ s : ℝ, 0 < s → s ≤ 1 → ∀ dy x : ℝ,
+  s ^ 2 * dy ^ 2 ≤ Ops.leakyReluVjp s dy x ^ 2 ∧ Ops.leakyReluVjp s dy x ^ 2 ≤ dy ^ 2
+""",
+    lean_scaling="""
+∀ (N γ s x : ℝ), 0 < N → 0 < s → s ≤ 1 →
+  s ^ 2 * (N ^ ({c0_g} * γ)) ^ 2 ≤ Ops.leakyReluVjp s (N ^ γ) x ^ 2 ∧
+    Ops.leakyReluVjp s (N ^ γ) x ^ 2 ≤ (N ^ ({c0_g} * γ)) ^ 2
+""",
+)
+
+ACT_LEAKY_RELU_LIPSCHITZ_LOWER = Claim(
+    name="act_leaky_relu_lipschitz_lower",
+    bounds=Bounds.LOWER,
+    used_by="ATTAINS (act delta, leaky_relu: the [dx] term of `act_lipschitz` is attained)",
+    statement=("Leaky ReLU as executed (`Ops.leakyRelu s`) at a slope 0 < s <= 1 is monotone with slopes s and 1, so "
+               "it keeps a change within the slope: s^2 d^2 <= (phi(x + d) - phi(x))^2 for every x and d, hence "
+               "ms(phi(x + dx) - phi(x)) >= s^2 ms(dx) whatever the joint law of the input and its change: the "
+               "rule's [dx] (`act_lipschitz`, Lipschitz constant 1) is attained within s^2. Deterministic."),
+    terms=ACT_LIPSCHITZ.terms,
+    lean_identity="""
+∀ s : ℝ, 0 < s → s ≤ 1 → ∀ x d : ℝ, s ^ 2 * d ^ 2 ≤ (Ops.leakyRelu s (x + d) - Ops.leakyRelu s x) ^ 2
+""",
+    lean_scaling="""
+∀ (N ξ s x : ℝ), 0 < N → 0 < s → s ≤ 1 →
+  s ^ 2 * (N ^ ({c0_dx} * ξ)) ^ 2 ≤ (Ops.leakyRelu s (x + N ^ ξ) - Ops.leakyRelu s x) ^ 2
+""",
+)
+
 # ----- rational brackets (coefficient-checker atoms) ---------------------------------------------------------------
 
 ACT_GAUSSIAN_BRACKETS = Claim(
@@ -399,8 +440,8 @@ ACT_KERNEL_POS = Claim(
 
 CLAIMS: tuple[Claim, ...] = (ACT_TANH_LOWER, ACT_SILU_LOWER, ACT_BACKWARD_LOWER, ACT_GELU_LOWER,
                              ACT_GELU_BACKWARD_LOWER, ACT_RELU6_LOWER, ACT_GELU_TANH_LOWER, ACT_HARDSWISH_LOWER,
-                             ACT_SIN_LOWER, ACT_ABS_MEAN, ACT_GAUSSIAN_BRACKETS, NORMAL_CDF_BRACKETS,
-                             ACT_KERNEL_POS)
+                             ACT_SIN_LOWER, ACT_LEAKY_RELU_BACKWARD_LOWER, ACT_LEAKY_RELU_LIPSCHITZ_LOWER,
+                             ACT_ABS_MEAN, ACT_GAUSSIAN_BRACKETS, NORMAL_CDF_BRACKETS, ACT_KERNEL_POS)
 
 # further Lean theorems whose axioms the tests check: the closed-form brackets, the moment-only lower bounds, the
 # enclosure soundness in the form a coefficient-checker atom needs, and the independence factorisation

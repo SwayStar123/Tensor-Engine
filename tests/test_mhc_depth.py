@@ -155,7 +155,8 @@ def test_mixing_only_gradients_are_upper_bounds_and_only_gradient_readers_rest_o
     on those parameters only."""
     d = derive_for(conformance_graph(random_biases=True, eps=eps), optimizer)
     behind = behind_sinkhorns(d.graph)
-    assert behind and upper_gradients(d) - set(unproved_gradients(d)[0]) == behind     # beside upper_only readings
+    unproved = set(unproved_gradients(d)[0])      # upper_only ATTAINS readings, read attained by the solve
+    assert behind and behind.isdisjoint(unproved) and upper_gradients(d) == behind | unproved
     assert all(d.delta[t.name] == d.forward[t.name] for t in mixing_logits(d.graph))
     shift = Mono.of(depth=-1)
     rules = parameterize(d, optimizer)
@@ -221,7 +222,8 @@ def test_fused_mhc_projection_has_no_upper_bound_gradient_under_every_frontier_o
     behind = behind_sinkhorns(d.graph)
     (fused,) = mhc_projections(d.graph)
     assert fused in upstream_params(mixing_logits(d.graph)) - behind
-    assert behind and upper_gradients(d) - set(unproved_gradients(d)[0]) == behind     # beside upper_only readings
+    unproved = set(unproved_gradients(d)[0])      # upper_only ATTAINS readings, read attained by the solve
+    assert behind and behind.isdisjoint(unproved) and upper_gradients(d) == behind | unproved
     assert all(d.delta[t.name] == d.forward[t.name] for t in mixing_logits(d.graph))
     assert_mhc_row_steps(d, name, [fused], d.unresolved)
 

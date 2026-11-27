@@ -12,6 +12,7 @@ import TensorEngine.Proofs.ActLower.AbsMean
 import TensorEngine.Proofs.ActLower.Brackets
 import TensorEngine.Proofs.ActLower.Moments
 import TensorEngine.Proofs.Gelu.CdfSeries
+import TensorEngine.OpsReal.ElementwiseVjp
 
 open MeasureTheory ProbabilityTheory
 
@@ -214,5 +215,41 @@ theorem act_kernel_pos_identity_holds : act_kernel_pos_identity := by
       have : |silu y| ≤ |y| := sq_le_sq.mp h
       linarith
     · rw [silu_real, one_mul]; exact (Real.sigmoid_pos 1).ne'
+
+/-! ### act_leaky_relu_backward_lower, act_leaky_relu_lipschitz_lower -/
+
+theorem act_leaky_relu_backward_lower_identity_holds : act_leaky_relu_backward_lower_identity := by
+  intro s hs0 hs1 dy x
+  have hs2 : s ^ 2 ≤ 1 := by nlinarith
+  rw [leakyReluVjp_real]
+  split_ifs
+  · exact ⟨mul_le_of_le_one_left (sq_nonneg dy) hs2, le_rfl⟩
+  · rw [mul_pow, mul_comm (dy ^ 2)]
+    exact ⟨le_rfl, mul_le_of_le_one_left (sq_nonneg dy) hs2⟩
+
+theorem act_leaky_relu_backward_lower_scaling_holds : act_leaky_relu_backward_lower_scaling := by
+  intro N γ s x _ hs0 hs1
+  simpa only [one_mul] using act_leaky_relu_backward_lower_identity_holds s hs0 hs1 (N ^ γ) x
+
+theorem act_leaky_relu_lipschitz_lower_identity_holds : act_leaky_relu_lipschitz_lower_identity := by
+  intro s hs0 hs1 x d
+  have hs2 : s ^ 2 ≤ 1 := by nlinarith
+  simp only [leakyRelu_real]
+  split_ifs with h1 h2 h2
+  · rw [show x + d - x = d by ring]
+    exact mul_le_of_le_one_left (sq_nonneg d) hs2
+  · -- x ≤ 0 < x + d: the change x + d - x s is at least s d ≥ 0
+    have hd : 0 ≤ s * d := mul_nonneg hs0.le (by linarith)
+    have hle : s * d ≤ x + d - x * s := by nlinarith
+    nlinarith [mul_self_le_mul_self hd hle]
+  · -- x + d ≤ 0 < x: the change (x + d) s - x is at most s d ≤ 0
+    have hd : 0 ≤ -(s * d) := by nlinarith
+    have hle : -(s * d) ≤ -((x + d) * s - x) := by nlinarith
+    nlinarith [mul_self_le_mul_self hd hle]
+  · rw [show (x + d) * s - x * s = s * d by ring, mul_pow]
+
+theorem act_leaky_relu_lipschitz_lower_scaling_holds : act_leaky_relu_lipschitz_lower_scaling := by
+  intro N ξ s x _ hs0 hs1
+  simpa only [one_mul] using act_leaky_relu_lipschitz_lower_identity_holds s hs0 hs1 x (N ^ ξ)
 
 end TensorEngine

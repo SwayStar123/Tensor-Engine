@@ -93,8 +93,8 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           Decision, ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure,
                           Verdict, attained_change_uncancelled, attained_divisors, beside, entry_name, held,
                           joint_rule, name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
-                          one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, upper_bounds_read,
-                          with_held)
+                          one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence,
+                          upper_bounds_read, with_held)
 from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError,
                      ScaleTooComplex)
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, axes_carried, carries_axis, exact_key,
@@ -363,6 +363,8 @@ class Derivation(DesiderataReport):
     attained_own: dict[str, Mono | None] = field(default_factory=dict)     # `attained_delta`'s own channels' part
     # the parameters and tensors whose gradient is only an upper bound (`_attained_by_order`)
     unattained_grads: tuple[frozenset[str], frozenset[str]] = (frozenset(), frozenset())
+    # `unattained_grads` with the upper_only readings cut too (`unproved_gradients`)
+    unproved_grads: tuple[frozenset[str], frozenset[str]] = (frozenset(), frozenset())
     # the (op output name, input index) edges whose backward is cut by an unattained claim, a coherent copy sum or a
     # weight zero at init (`unattained_paths`)
     unattained_cuts: frozenset[tuple[str, int]] = frozenset()
@@ -1176,25 +1178,34 @@ def _unattained_claims(graph: Graph, op, used) -> dict[int, tuple[str, ...]]:
 
 
 def _unproved_claims(op, used, direction: str, init: InitStructure) -> dict[int, tuple[str, ...]]:
-    """By input (a backward reading's: its slot; any other: 0), why op's readings of ``used`` in ``direction`` are upper
-    bounds only (`attainment.unproved`)."""
+    """By input (a backward reading's: its slot; any other: 0), why op's readings in ``direction`` of the claims
+    ``used`` and of its inputs alone ("passthrough") are upper bounds only (`attainment.unproved`); a claim with an
+    exponent reading the table has no key for is one too. A claim known unattained (`Claim.unattained`) is cut, not
+    listed."""
     found: dict[int, tuple[str, ...]] = {}
     slots = dict(enumerate(input_names(op))) if direction == "backward" else {0: None}
-    for claim in dict.fromkeys(used):
-        for i, slot in slots.items():
-            if reasons := unproved(op, direction, claim, init, slot):
+    claims = {claim.name: claim for claim in used if not claim.unattained}
+    for source in (*claims, "passthrough"):
+        read = {i: unproved(op, direction, source, init, slot) for i, slot in slots.items()}
+        if source in claims and claims[source].terms and all(reasons is None for reasons in read.values()):
+            read = {i: (f"{source}#0: no ATTAINS entry for {op.kind} {direction}",) for i in slots}
+        for i, reasons in read.items():
+            if reasons:
                 found[i] = found.get(i, ()) + reasons
     return found
 
 
-def unattained_reasons(d: Derivation, name: str, unproved: bool = False) -> tuple[str, ...]:
+def unattained_reasons(d: Derivation, name: str) -> tuple[str, ...]:
     """What leaves parameter ``name``'s gradient only an upper bound (`unattained_paths` under ``d``'s zero-initialised
-    parameters, as `_attained_by_order`; ``unproved`` as there): the unattained claims (with ``unproved``, the
-    upper_only readings: "claim#term: reason"), or coherent copy sums, cutting its own use or an edge downstream of it.
-    Empty where only the order refinement does (`_attained_by_order`)."""
+    parameters, as `_attained_by_order`): the unattained claims, or coherent copy sums, cutting its own use or an edge
+    downstream of it. Empty where only the order refinement does (`_attained_by_order`)."""
     graph = d.graph
-    *_, why = unattained_paths(graph, d.assumptions, {n for n in graph.params if _zero_init(d.scales.get(n))},
-                               unproved)
+    *_, why = unattained_paths(graph, d.assumptions, {n for n in graph.params if _zero_init(d.scales.get(n))})
+    return _cut_reasons(graph, why, name)
+
+
+def _cut_reasons(graph: Graph, why: dict, name: str) -> tuple[str, ...]:
+    """`unattained_reasons` from `unattained_paths`' reasons ``why`` (each edge's or use's)."""
     ops = {id(op): op for op in graph.ops}
     own = [op for op in graph.ops if op.param is not None and op.param.name == name]
     below = {op.output for op in own}
@@ -1208,14 +1219,15 @@ def unattained_reasons(d: Derivation, name: str, unproved: bool = False) -> tupl
 
 
 def unproved_gradients(d: Derivation) -> tuple[dict[str, tuple[str, ...]], frozenset[str]]:
-    """The parameters and tensors no path reaches free of upper_only readings (`unattained_paths` with ``unproved``)
-    beside those `Derivation.unattained_grads` holds: each parameter with the readings that cut it ("claim#term")."""
+    """The parameters and tensors whose gradient's order no path free of upper_only readings reaches
+    (`Derivation.unproved_grads`) beside those `Derivation.unattained_grads` holds: each parameter with the readings
+    cutting it or a use downstream of it ("claim#term")."""
     zero = {n for n in d.graph.params if _zero_init(d.scales.get(n))}
-    weak, tensors, *_ = unattained_paths(d.graph, d.assumptions, zero, unproved=True)
-    params = {name: tuple(dict.fromkeys(reason.partition(":")[0] for reason in unattained_reasons(d, name, True)
+    why = unattained_paths(d.graph, d.assumptions, zero, unproved=True)[-1]
+    params = {name: tuple(dict.fromkeys(reason.partition(":")[0] for reason in _cut_reasons(d.graph, why, name)
                                         if "#" in reason.partition(":")[0]))
-              for name in sorted(weak - set(d.unattained_grads[0]))}
-    return params, frozenset(t.name for t in tensors) - set(d.unattained_grads[1])
+              for name in sorted(d.unproved_grads[0] - d.unattained_grads[0])}
+    return params, d.unproved_grads[1] - d.unattained_grads[1]
 
 
 def unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[set[str], set[Tensor]]:
@@ -1331,14 +1343,15 @@ def _proven_grads(graph: Graph, acts: dict, scales: dict, ctx, symmetry, full: d
 
 
 def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales: dict, ctx, symmetry,
-                       zero: set[str], seen: dict, limit: Callable | None) -> tuple[set[str], set[Tensor]]:
+                       zero: set[str], seen: dict, limit: Callable | None,
+                       unproved: bool = False) -> tuple[set[str], set[Tensor]]:
     """`unattained_gradients` refined at the evaluated scales: a gradient (a tensor's, a parameter's) counts as
     attained only where its attained paths alone (`unattained_paths`' edges and uses left out) reach its whole value
     on every axis: a bounded or unattained path of at least an attained one's order sets the reading, which is then an
     upper bound. Incomparable envelopes read unattained (the conservative side). ``limit``: the limit both are compared
-    in, the one the rows are read in (`onset.init_reading`'s zero-init limit; None vanishes)."""
-    weak, unattained = unattained_gradients(graph, ctx.assumptions, zero)     # the structural sets, refined here
-    _, _, edges, cut, *_ = unattained_paths(graph, ctx.assumptions, zero)
+    in, the one the rows are read in (`onset.init_reading`'s zero-init limit; None vanishes). ``unproved``: upper_only
+    readings cut too (`unattained_paths`)."""
+    weak, unattained, edges, cut, *_ = unattained_paths(graph, ctx.assumptions, zero, unproved)    # refined here
     if not edges and not cut:           # every path attained: nothing to refine
         return weak, unattained
     scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
@@ -1496,7 +1509,9 @@ def _decide_desiderata(graph: Graph, d: Derivation) -> None:
 def _state_upper_bounds(graph: Graph, d: Derivation) -> None:
     """State, per applying desideratum, the upper_only readings (`Derivation.unproved`) its members' scales rest on: a
     non-lazy tensor's change, and an enforced read's forward scale or change, through every op upstream of it (a change
-    also through the forward scales its rules read); on the rules the desideratum bound (`Derivation.bound`)."""
+    also through the forward scales its rules read); on the rules the desideratum bound (`Derivation.bound`) and the
+    parameters nearest each op making such a reading."""
+    from .findings import nearest_params     # (it reads the primitives' rescalings: not a graph walk alone)
     def cone(found, names, directions):
         for op in Graph.upstream_ops(tuple(graph.tensors[name] for name in names)):
             for direction in directions:
@@ -1513,7 +1528,8 @@ def _state_upper_bounds(graph: Graph, d: Derivation) -> None:
             continue
         item = upper_bounds_read(family, members[family])
         d.stated += (item,)
-        for name in d.bound.get(family, ()):
+        charged = {t for names in members[family].values() for t in names}
+        for name in sorted(set(d.bound.get(family, ())) | set(nearest_params(graph, *charged))):
             d.param_stated[name] = d.param_stated.get(name, ()) + (item,)
 
 
@@ -1796,16 +1812,17 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             operand_xs = [fwd[t] for t in rules.operands(op)]
             terms = _delta_terms(op, operand_xs, change, live.get(name), frozen.get(name), ctx)
             ctx.frozen = ctx.used_known
-        # The desiderata are lower bounds: none rests on a claim whose bound is not attained (`Claim.unattained`). A part
-        # an op may absorb (`_blurred`) leaves its verdicts open (`evaluate`), not its rows.
+        # The desiderata are lower bounds: none rests on a claim whose bound is not attained (`Claim.unattained`); one
+        # resting on an upper_only reading (`unproved`) reads it at its bound, stated (`_state_upper_bounds`). A part an
+        # op may absorb (`_blurred`) leaves its verdicts open (`evaluate`), not its rows.
         attained = not _unattained_inputs(graph, op, used)
         if not attained:
             exempt.append(out.name)
         claims_ok = not _unattained_inputs(graph, op, used[delta_before:])
-        unproved[out.name] = {direction: reasons for direction, claims in (("forward", used[:delta_before]),
-                                                                         ("delta", used[delta_before:]))
-                              if (reasons := tuple(dict.fromkeys(
-                                  r for rs in _unproved_claims(op, claims, direction, structure).values() for r in rs)))}
+        unproved[out.name] = {}
+        for direction, claims in (("forward", used[:delta_before]), ("delta", used[delta_before:])):
+            if found := _unproved_claims(op, claims, direction, structure):
+                unproved[out.name][direction] = tuple(dict.fromkeys(r for rs in found.values() for r in rs))
         whole = claims_ok and name not in weak_params and not any(t in partial for t in rules.operands(op))
         if not whole:
             partial[out] = dict(NO_CHANGE)
@@ -2001,7 +2018,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                  held=holding, frozen_reads=frozenset(ctx.known_reads) if frozen_rows else frozenset(),
                  frozen_params=frozenset(v.owner for expr in rule_rows for v, c in expr.coeffs
                                          if c and v.kind in ("sigma", "mu")),
-                 capped=frozenset(ctx.capped), known_read=frozenset(known.read), carried_reads=carried_reads, unproved=unproved,
+                 capped=frozenset(ctx.capped), known_read=frozenset(known.read), carried_reads=carried_reads,
+                 unproved=unproved,
                  met=met)
 
 
@@ -7247,6 +7265,9 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     proven = _proven_grads(graph, acts, scales, ctx, symmetry, param_grads, seen)
     zero = {n for n in graph.params if _zero_init(scales.get(n))}     # the effective init (an init= override too)
     weak = _attained_by_order(graph, grad, uses, acts, scales, ctx, symmetry, zero, seen, limit)
+    unproved_weak = (weak if unattained_paths(graph, assumptions, zero, True)[2:5]
+                     == unattained_paths(graph, assumptions, zero)[2:5]     # no upper_only reading cuts more
+                     else _attained_by_order(graph, grad, uses, acts, scales, ctx, symmetry, zero, seen, limit, True))
     if weak != (ctx.weak_params, ctx.unattained):       # the attained changes re-read at the refined sets
         refined = _sweep(graph, scales, assumptions, factors, weak=weak)[0]
         ctx.attained_change, ctx.unattained_change, ctx.attained_own = (
@@ -7280,6 +7301,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    attained_delta=ctx.attained_change, unattained_delta=ctx.unattained_change,
                    attained_own=ctx.attained_own,
                    unattained_grads=(frozenset(ctx.weak_params), frozenset(t.name for t in ctx.unattained)),
+                   unproved_grads=(frozenset(unproved_weak[0]), frozenset(t.name for t in unproved_weak[1])),
                    unattained_cuts=_cut_edges(graph, assumptions, zero),
                    own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                    grad={t.name: v for t, v in grad.items()},
