@@ -1,6 +1,7 @@
 """Read and match the per-primitive positivity classifications."""
 from __future__ import annotations
 
+import functools
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -14,7 +15,7 @@ from ..graph import Graph, Op
 from ..primitives.base import backward_cuts, sign_symmetric_draw
 from ..rules import CHANGE_CHANNELS, NOISE_CHANNELS
 from .core import attributing, unlogged
-from .positivity import READINGS, STRUCTURAL, SYMMETRIC_READS
+from .positivity import PREMISED, READINGS, STRUCTURAL, SYMMETRIC_READS
 
 # the variables naming an op input's scale (x) or change (dx); a noise channel's (`solve`: ``"N" + channel``, per tensor
 # or per stream) is its change, the trained scale T its scale
@@ -68,6 +69,32 @@ def attains_table() -> Table:
         how, _, detail = str(value).partition(":")
         entries[key] = (how.strip(), detail.strip())
     return Table(entries)
+
+
+@functools.cache
+def _by_source() -> dict[tuple[str, str, str], tuple[tuple[Key, tuple[str, str]], ...]]:
+    """`attains_table`'s entries by (op kind, direction, source claim)."""
+    found: dict = {}
+    for key, value in attains_table().items():
+        found.setdefault(key[:3], []).append((Key(*key), value))
+    return {source: tuple(entries) for source, entries in found.items()}
+
+
+def unproved(op: Op, direction: str, claim, init: InitStructure, slot: str | None = None) -> tuple[str, ...]:
+    """Why op's reading of ``claim`` in ``direction`` (a backward one: for input ``slot``, an `input_names` name) is an
+    upper bound only: the reasons of its upper_only ATTAINS keys for op's variant (`role_prefix`), `gated` at op's
+    structure, the update action's pairing (`positivity.PREMISED`) aside. Any such key counts, whichever term a
+    configuration emits (conservative). A claim known unattained (`Claim.unattained`) is the solve's to cut: none."""
+    if claim.unattained:
+        return ()
+    prefix = role_prefix(op)
+    if slot is not None:
+        prefix += f"in{'0' if primitives.of(op).rule_set.exchangeable else slot}: "
+    read = [(key, gated(key, value, lambda: init.met(op)))
+            for key, value in _by_source().get((op.kind, direction, claim.name), ())
+            if key.role.startswith(prefix) and key not in PREMISED]
+    return tuple(dict.fromkeys(f"{claim.name}#{key.index}: {detail}" for key, (how, detail) in read
+                               if how == "upper_only"))
 
 
 def settled(factor: tuple, table: Table) -> bool:

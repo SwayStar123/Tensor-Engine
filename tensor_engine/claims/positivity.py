@@ -1370,6 +1370,9 @@ ATTAINS.update({("linear", "delta", c, i, role): ATTAINS[("linear", "delta", c, 
 # the lower bounds that pair phi(z) with phi(-z) (relu6: relu's half, on a Gaussian), so rest on a symmetric input
 _PAIRED = {claim.name for claim in (ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_SILU_LOWER, ACT_RELU6_LOWER,
                                     ACT_HARDSWISH_LOWER, ACT_HARDSIGMOID_FORWARD)}
+# the update action's own pairing (`_PAIRING`): attained where the update meets the non-lazy desideratum the solve
+# imposes and states, so a solve reading it reads no bound as attained (`attainment.unproved`)
+PREMISED = frozenset(key for key, value in ATTAINS.items() if _PAIRING in value)
 READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
             **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items()
                if key[0] == 'act' and how.startswith('lower: ') and how.removeprefix('lower: ') in _PAIRED}}
