@@ -2,6 +2,7 @@
 `tensor_engine.copies` reverted."""
 from __future__ import annotations
 
+from fractions import Fraction
 from unittest import mock
 
 from tensor_engine import copies, solve
@@ -26,7 +27,13 @@ def _linear_in_parameter_excluded(op, xs, inits, p, flow, run):
     return [] if PARAM in copies.linear_in(op, flow.axis) else _UPDATE_MEETS_CURVED(op, xs, inits, p, flow, run)
 
 
-_DEVIATION_VAR, _UPDATE_MEETS_CURVED = solve._deviation_var, copies.update_meets_curved
+def _trained_parts_only(op, xs, inits, trains, changes, p, flow, run):
+    """`copies.init_meets_own` with no operand's change met (only the others' trained parts)."""
+    return _INIT_MEETS_OWN(op, xs, inits, trains, {c: [None] * len(xs) for c in changes}, p, flow, run)
+
+
+_DEVIATION_VAR, _UPDATE_MEETS_CURVED, _INIT_MEETS_OWN = (solve._deviation_var, copies.update_meets_curved,
+                                                         copies.init_meets_own)
 _NOTHING = lambda *args: []  # noqa: E731
 
 
@@ -61,8 +68,13 @@ PLANTS = {
         lambda: _without(solve, "_deviation_var", _exact_only_at_init, audit.lp_misses_deviation, audit.gained_mix()),
         lambda: audit.lp_misses_deviation(audit.gained_mix()), slow=True),
     "tests.copy_deviation_audit:surviving_product_missed": tuple(
-        Plant(lambda drawn=drawn: _without(copies, "init_meets_own", _NOTHING, audit.surviving_product_missed, drawn),
-              lambda drawn=drawn: audit.surviving_product_missed(drawn)) for drawn in (False, True)),
+        Plant(lambda case=case: _without(copies, "init_meets_own", _NOTHING, audit.surviving_product_missed, *case),
+              lambda case=case: audit.surviving_product_missed(*case))
+        for case in ((False, Fraction(-2)), (True, Fraction(-2)), (True, Fraction(0)))),
+    # the product run fed the trained parts only: an off-flow operand's change never met
+    "tests.copy_deviation_audit:branch_change_missed": Plant(
+        lambda: _without(copies, "init_meets_own", _trained_parts_only, audit.branch_change_missed),
+        audit.branch_change_missed),
     "tests.copy_deviation_audit:lookup_update_missed": Plant(
         lambda: _without(copies, "update_meets_curved", _linear_in_parameter_excluded, audit.lookup_update_missed),
         audit.lookup_update_missed),

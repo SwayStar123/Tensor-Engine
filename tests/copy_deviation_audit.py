@@ -14,7 +14,7 @@ from torch import nn
 
 from tensor_engine import ADAM, MSE, Assumptions, EngineOptimizer, Graph, copies, derive_for, parameterize, solve, trace
 from tensor_engine.checks import Fired
-from tensor_engine.exponents import ONE, Mono
+from tensor_engine.exponents import ONE, Mono, mono_max
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.rules import Channel, ParamScales
@@ -245,36 +245,58 @@ def lp_misses_deviation(graph: Graph) -> Fired:
     return False
 
 
-def _parts(g: Graph, scales: dict, updates: dict) -> dict:
-    """The deviation parts of ``g``'s one copy flow at unit init scales and no change (`copies.deviation_pass`)."""
-    (flow,) = copies.flows(g)
-    ctx = solve._EvalContext(g, solve.resolve_assumptions(g, Assumptions()), {})
+def _parts(g: Graph, scales: dict, updates: dict, fwd: dict | None = None, change: dict | None = None):
+    """The deviation parts of ``g``'s copy flow along ``n`` (`copies.deviation_pass`) at unit init scales but ``fwd``'s,
+    no change but ``change``'s (by tensor, in the shared channel) and unit multipliers, and its evaluation context."""
+    (flow,) = [f for f in copies.flows(g) if f.axis == "n"]
+    ctx = solve._EvalContext(g, solve.resolve_assumptions(g, Assumptions()), {op.output.name: ONE for op in g.ops})
     ctx.emitted = {c: [] for c in Channel}
-    return copies.deviation_pass(g, flow, {t: ONE for t in g.tensors.values()},
-                                 {t: dict(solve.NO_CHANGE) for t in g.tensors.values()}, scales, updates, ctx, {})
+    changes = {t: dict(solve.NO_CHANGE) for t in g.tensors.values()}
+    for t, moved in (change or {}).items():
+        changes[t][Channel.SHARED] = moved
+    init = {t: ONE for t in g.tensors.values()} | (fwd or {})
+    return copies.deviation_pass(g, flow, init, changes, scales, updates, ctx, {}), ctx
 
 
-def surviving_product_missed(drawn: bool) -> Fired:
+def surviving_product_missed(drawn: bool, change: Fraction) -> Fired:
     """Whether the trained part of a fixed-sum mixing's deviation is not its change met by the values' init deviation:
     two copies, M a Sinkhorn of logits (``drawn``: per-copy random, so M also deviates at init; else zero-init, exact at
-    init) whose per-copy updates make it deviate by dM, the values exact copies plus a per-copy random bias of entry
-    scale e = width^-1. dM = a [[1, -1], [-1, 1]] on dX = (e, -e) gives (2ae, -2ae) exactly
-    (claims.FIXED_SUM_ANNIHILATION): the trained part is dM e, not the init-time M e."""
+    init) whose per-copy updates of scale a = width^``change`` make it deviate by dM, the values exact copies plus a
+    per-copy random bias of entry scale e = width^-1. dM = a [[1, -1], [-1, 1]] on dX = (e, -e) gives (2ae, -2ae)
+    exactly (claims.FIXED_SUM_ANNIHILATION): the trained part is dM e, not the init-time M e (equal to it in value where
+    dM ~ M)."""
     g = Graph()
     d, n = g.dim("d", width=1), g.dim("n", base_size=2)
     x = g.expand(g.input("x", (d,), encoding="dense"), (n, d), "copies", new=(0,))
     weights = g.sinkhorn(g.linear(x, (n, n), "W_res", zero_init=not drawn), n, n, "M", eps=0)
     mixed = g.mix(weights, g.bias(x, "b", zero_init=False), n, "mixed")
     g.loss(g.linear(mixed, g.dim("classes"), "head"), CROSS_ENTROPY)
-    e, a = Mono.of(width=-1), Mono.of(width=-2)
-    scales = {"b": ParamScales(e, None, None), "W_res": ParamScales(ONE if drawn else None, a, a)}
-    parts = _parts(g, scales, {"W_res": a})
+    e, a = Mono.of(width=-1), Mono.of(width=change)
+    parts, _ = _parts(g, {"b": ParamScales(e, None, None), "W_res": ParamScales(ONE if drawn else None, a, a)},
+                      {"W_res": a})
     return parts[weights][1] is None or parts[mixed][1] != parts[weights][1] + e
 
 
+def branch_change_missed() -> Fired:
+    """Whether a hyper-connection's write c, deviating at init (entry scale e = width^-1), met by the branch's shared
+    change db (off the copy flow, a = width^-2) is missing from the trained part: c_b db - c_bar db = (c_b - c_bar) db,
+    an ordinary product (claims.MUL_DELTA) no fixed sum cancels, exponent e a."""
+    g = Graph()
+    d, n = g.dim("d", width=1), g.dim("n", base_size=2)
+    stream = g.stream(g.expand(g.input("x", (d,), encoding="dense"), (n, d), "copies", new=(0,)), "stream",
+                      depth=Mono.of(depth=1))
+    write, branch = g.input("write", (n,), encoding="dense"), g.input("branch", (d,), encoding="dense")
+    mixing = g.sinkhorn(g.linear(g.norm(stream, "xh", gain=False), (n, n), "W_res", zero_init=True), n, n, "M", eps=0)
+    out = g.hyper_residual(stream, mixing, write, branch, "res")
+    g.loss(out, CROSS_ENTROPY)
+    e, a = Mono.of(width=-1), Mono.of(width=-2)
+    parts, _ = _parts(g, {"W_res": ParamScales(None, None, None)}, {}, {write: e}, {branch: a})
+    return parts[out][1] != e + a
+
+
 def lookup_update_missed() -> Fired:
-    """Whether a shared trainable table's update is missing from the trained part of its lookup of ids that deviate at
-    init (an op linear in its table, not in its ids: the update's action on the whole output bounds it)."""
+    """Whether the trained part of a lookup of ids that deviate at init is not its shared trainable table's update acting
+    on the whole output (the change rule's own term for that update: the lookup is linear in its table, not its ids)."""
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=4)
     looked = g.linear(g.input("tokens", (n, vocab)), d, "embed", over=(vocab,))
@@ -282,4 +304,8 @@ def lookup_update_missed() -> Fired:
     summed = g.add(looked, g.expand(g.input("x", (d,), encoding="dense"), (n, d), "copies", new=(0,)), "summed")
     g.loss(g.linear(summed, g.dim("classes"), "head"), CROSS_ENTROPY)
     a = Mono.of(width=-1)
-    return _parts(g, {"embed": ParamScales(ONE, a, a)}, {})[looked][1] is None
+    table = ParamScales(ONE, a, a)
+    parts, ctx = _parts(g, {"embed": table}, {})
+    ctx.channel = Channel.SHARED
+    update = solve.rule_delta(looked.producer, [ONE], [None], table, ctx)
+    return parts[looked][1] != mono_max(update)

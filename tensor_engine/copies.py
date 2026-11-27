@@ -1,6 +1,7 @@
 """Propagate deviations from copy symmetry and their centered gradients."""
 from __future__ import annotations
 
+from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass
 
@@ -11,18 +12,20 @@ from .errors import DerivationError
 from .graph import Graph, Op, Tensor
 from .primitives import differs_at_init, of
 from .rules import CHANGE_CHANNELS, Channel, ParamScales
-from .rulelang import And, DeviatingAlong, Expr, FixedSums, If, Not, Or, Str, StrIn, walk
+from .rulelang import And, DeviatingAlong, Expr, FixedSums, If, Not, Or, Str, StrIn
 from .rulelang.vocabulary import fixes_sums
 
 COPY_DEVIATION = Stated(
     "copy deviation",
     "A copy-axis deviation is the larger of an init part, through a primitive's forward rule where it is linear in the "
     "deviating operand (read independent of the other operands across every sum: a covariance premise), its own "
-    "deviation rule where one holds, else its change rule (over-stating), and a trained part, every change read by the "
-    "change rule; a non-linear op's init part met by its operands' changes keeps its init reading (second order). No "
-    "deviation is capped at its tensor's trained scale: an over-stated one can make a derivation falsely infeasible. "
-    "Centered gradients use each primitive's Jacobian rule (first order), else the whole gradient; activation-kink "
-    "crossings assume bounded input density at each kink.")
+    "deviation rule where one holds, else its change rule (over-stating), and a trained part: every change read by the "
+    "change rule, its coherence tracked as outside copies (per-copy draws and init parts met by changes included), a "
+    "shared update on a non-linear op bounded by its action on the whole output (over-stating); a non-linear op's init "
+    "part met by its operands' changes keeps its init reading (second order). No deviation is capped at its tensor's "
+    "trained scale: an over-stated one can make a derivation falsely infeasible. Centered gradients use each "
+    "primitive's Jacobian rule (first order), else the whole gradient; activation-kink crossings assume bounded input "
+    "density at each kink.")
 
 
 @dataclass(frozen=True)
@@ -172,31 +175,34 @@ def deviation_rule(op: Op, axis: str) -> bool:
 
 
 def _reaches_own(node, op: Op, axis: str) -> bool:
-    """Whether a `DeviatingAlong` branch of ``node`` is reachable for op (guards it cannot decide read as reachable)."""
+    """Whether ``node`` reaches, for op, an arm a `DeviatingAlong` along ``axis`` selects (guards op cannot decide read as
+    reachable either way)."""
     if isinstance(node, If):
-        held = _holds(node.cond, op, axis)
-        if held is not False and any(isinstance(n, DeviatingAlong) for n in walk(node.cond)):
+        held = _holds(node.cond, op, axis, True)
+        if held != _holds(node.cond, op, axis, False):
             return True
-        return (held is not False and _reaches_own(node.then, op, axis)
-                or held is not True and _reaches_own(node.orelse, op, axis))
+        if held is None:
+            return _reaches_own(node.then, op, axis) or _reaches_own(node.orelse, op, axis)
+        return _reaches_own(node.then if held else node.orelse, op, axis)
     children = (c[1] if isinstance(c, tuple) else c for value in vars(node).values()
                 for c in (value if isinstance(value, tuple) else (value,)))
     return any(isinstance(c, Expr) and _reaches_own(c, op, axis) for c in children)
 
 
-def _holds(cond, op: Op, axis: str) -> bool | None:
-    """``cond`` for op in its change rule's deviation run along ``axis`` (None: not decided by op alone)."""
+def _holds(cond, op: Op, axis: str, deviating: bool) -> bool | None:
+    """``cond`` for op in its change rule's deviation run along ``axis``, a `DeviatingAlong` along it read as
+    ``deviating`` (None: not decided by op alone)."""
     if isinstance(cond, DeviatingAlong):
-        return op.attrs.get(cond.axis) is not None and op.attrs[cond.axis].name == axis
+        return deviating and op.attrs.get(cond.axis) is not None and op.attrs[cond.axis].name == axis
     if isinstance(cond, StrIn) and isinstance(cond.s, Str) and cond.s.name == "channel":
         return str(Channel.DEVIATION) in cond.values
     if isinstance(cond, FixedSums):
         return fixes_sums(op, cond.input, cond.axis)
     if isinstance(cond, Not):
-        held = _holds(cond.c, op, axis)
+        held = _holds(cond.c, op, axis, deviating)
         return None if held is None else not held
     if isinstance(cond, (And, Or)):
-        parts = (_holds(cond.a, op, axis), _holds(cond.b, op, axis))
+        parts = (_holds(cond.a, op, axis, deviating), _holds(cond.b, op, axis, deviating))
         decided = False if isinstance(cond, And) else True
         return decided if decided in parts else None if None in parts else not decided
     return None
@@ -205,7 +211,7 @@ def _holds(cond, op: Op, axis: str) -> bool | None:
 def linear_in(op: Op, axis: str) -> frozenset:
     """The operands whose deviation along ``axis`` op's forward rule carries: those op is linear in, the rest fixed
     (f(x_b) - f(x_bar) = f(x_b - x_bar)): `Primitive.linear_inputs`, and the one operand of a parameter-free op both
-    affine and homogeneous of degree one in it (so f(0) = 0); none where op's change rule has an `deviation_rule`."""
+    affine and homogeneous of degree one in it (so f(0) = 0); none where op's change rule has a `deviation_rule`."""
     if deviation_rule(op, axis):
         return frozenset()
     single = (of(op).affine and op.param is None and len(rules.operands(op)) == 1
@@ -245,8 +251,16 @@ def trained_terms(op: Op, xs: list, inits: list, trains: list, changes: dict, p:
     `draws_meet_changes` and `init_meets_changes` (``changes``: the operands' changes by channel)."""
     per_copy = op.param is not None and op.param.name in flow.per_copy
     with _deviation_rule(op, ctx, flow) as base:
-        def run(at: list, ins: list, q: ParamScales | None) -> list:
-            return _rule_run(op, at, ins, q, ctx, flow, base)
+        outer = ctx.checking, ctx.requirements_only
+
+        def run(at: list, ins: list, q: ParamScales | None, discard: bool = False) -> list:
+            """The rule run; ``discard``: its terms only compared (no requirement, no row logged)."""
+            if discard:
+                ctx.checking, ctx.requirements_only = False, True
+            try:
+                return _rule_run(op, at, ins, q, ctx, flow, base)
+            finally:
+                ctx.checking, ctx.requirements_only = outer
         terms = []
         if any(d is not None for d in trains) or (update is not None and per_copy):
             terms += run(xs, trains, None if p is None else ParamScales(p.sigma, update if per_copy else None, p.grown))
@@ -269,8 +283,8 @@ def init_meets_changes(op: Op, xs: list, inits: list, trains: list, changes: dic
                        run) -> list:
     """The operands' init parts met by the other operands' changes and the parameter's update (live in the shared
     channel only): `init_meets_linear`, `init_meets_own`, `update_meets_curved`."""
-    return (init_meets_linear(op, xs, inits, changes, p, flow, run) + init_meets_own(op, xs, inits, trains, p, flow, run)
-            + update_meets_curved(op, xs, inits, p, flow, run))
+    return (init_meets_linear(op, xs, inits, changes, p, flow, run)
+            + init_meets_own(op, xs, inits, trains, changes, p, flow, run) + update_meets_curved(op, xs, inits, p, flow, run))
 
 
 def _live(c: Channel, p: ParamScales | None) -> ParamScales | None:
@@ -294,21 +308,27 @@ def init_meets_linear(op: Op, xs: list, inits: list, changes: dict, p: ParamScal
     return terms
 
 
-def init_meets_own(op: Op, xs: list, inits: list, trains: list, p: ParamScales | None, flow: Flow, run) -> list:
-    """Where op has a `deviation_rule`: each operand's init part met by the others' trained parts through it (its reading
-    cancels their shared change: a fixed-sum mixing's change on the values' init deviation survives), its products only
-    (the terms the joint run has and neither part's own run does: the init part's own transport stays init)."""
+def init_meets_own(op: Op, xs: list, inits: list, trains: list, changes: dict, p: ParamScales | None, flow: Flow,
+                   run) -> list:
+    """Where op has a `deviation_rule`: each operand's init part met through it by the others' trained parts (on the
+    flow: its reading cancels their shared change, a fixed-sum mixing's) and changes (off the flow: alike for every copy,
+    no copy sum cancels them), its products only: the joint run's terms less, as a multiset, the init part's own run's
+    and the others' (a product equal in value to an init term stays; the init part's own transport stays init)."""
     if not deviation_rule(op, flow.axis):
         return []
-    q = None if p is None else ParamScales(p.sigma, None, p.grown)
+    on = [t.name in flow.tensors for t in rules.operands(op)]
     terms = []
-    for i, d in enumerate(inits):
-        others = [None if j == i else t for j, t in enumerate(trains)]
-        if d is None or all(t is None for t in others):
-            continue
-        alone = [d if j == i else None for j in range(len(xs))]
-        singles = run(xs, alone, q) + run(xs, others, q)
-        terms += [t for t in run(xs, [d if j == i else t for j, t in enumerate(trains)], q) if t not in singles]
+    for c, moved in changes.items():
+        q = _live(c, p)
+        met = [t if flowing else dx for t, dx, flowing in zip(trains, moved, on)]
+        for i, d in enumerate(inits):
+            others = [None if j == i else m for j, m in enumerate(met)]
+            if d is None or all(m is None for m in others):
+                continue
+            alone = [d if j == i else None for j in range(len(xs))]
+            products = Counter(run(xs, [d if j == i else m for j, m in enumerate(met)], q))
+            products.subtract(run(xs, alone, q, discard=True) + run(xs, others, q, discard=True))
+            terms += [t for t, k in products.items() if k > 0 and t not in terms]
     return terms
 
 

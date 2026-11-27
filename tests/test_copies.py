@@ -809,10 +809,17 @@ def test_a_fixed_sum_mixing_of_exact_copies_is_exact_at_init():
 
 
 @pytest.mark.parametrize("drawn", [False, True])
-def test_a_fixed_sum_mixing_s_change_on_the_values_init_deviation_survives(drawn):
+@pytest.mark.parametrize("change", [Fraction(-2), Fraction(0)])
+def test_a_fixed_sum_mixing_s_change_on_the_values_init_deviation_survives(drawn, change):
     """dM = a [[1, -1], [-1, 1]] on dX = (e, -e) gives (2ae, -2ae): the trained part is dM e (not the init-time M e),
-    also where M deviates at init itself."""
-    assert not audit.surviving_product_missed(drawn)
+    also where M deviates at init itself and where dM ~ M (dM e then equal in value to M e)."""
+    assert not audit.surviving_product_missed(drawn, change)
+
+
+def test_a_hyper_connection_s_init_write_meets_the_branch_change():
+    """A write deviating at init times the branch's shared change (off the copy flow) is an ordinary product no fixed sum
+    cancels: (c_b - c_bar) db in the trained part."""
+    assert not audit.branch_change_missed()
 
 
 def test_a_shared_table_s_update_reaches_its_lookup_of_deviating_ids():
