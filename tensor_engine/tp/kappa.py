@@ -830,23 +830,34 @@ def _resolved(x: torch.Tensor, e: torch.Tensor, c: float, what: str) -> None:
                            f"{_rms(e):.3g} against {_rms(x):.3g} (`KAPPA_ROUNDING_ESTIMATE`)")
 
 
+_leaked = False      # whether the last run raised (`_run`)
+
+
 def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, batches,
          step: float | None) -> _Replica:
     """One replica (the step ``step``, or the pilot's; None for a replica whose held-out rows read nothing the step
-    moved, `_unread`, without a step given): its run is released on return (a refused one's before the next is built),
-    so no two are alive at once."""
-    gc.collect()        # a run is held in reference cycles (its context's bound methods) past its handled refusal
-    line = _stepped(model, group, rules, optimizer, betas, virtual, seed, data, *batches)
+    moved, `_unread`, without a step given). No two runs are alive at once: a returning run is freed by refcount (the
+    `finally` drops its context); after a raise (KeyboardInterrupt too), which may leave it in reference cycles, the
+    next run collects first (only then: a full collection costs time in the heap's size)."""
+    global _leaked
+    if _leaked:
+        gc.collect()
+        _leaked = False
     try:
-        if line.unread:     # exact zeros, no step read: a later replica pilots
-            return _Replica([0.0] * 4, [0.0] * 4, tuple(dict.fromkeys(s for _, s in line.limit.stated)), step, 0.0,
-                            (0.0, 0.0), (0.0, 0.0))
-        readout = line.readout
-        step = _within(line, _pilot(lambda c: line.forward(c).mean(0))) if step is None else step
-        perp = _perp(model, group, model.graph.tensors[readout.op.output.name].producer, readout.classes)
-        replica = _replica(line, step, perp != 0)
-    finally:
-        line.limit.ctx = None       # its bound methods would keep the run in a cycle
+        line = _stepped(model, group, rules, optimizer, betas, virtual, seed, data, *batches)
+        try:
+            if line.unread:     # exact zeros, no step read: a later replica pilots
+                return _Replica([0.0] * 4, [0.0] * 4, tuple(dict.fromkeys(s for _, s in line.limit.stated)), step, 0.0,
+                                (0.0, 0.0), (0.0, 0.0))
+            readout = line.readout
+            step = _within(line, _pilot(lambda c: line.forward(c).mean(0))) if step is None else step
+            perp = _perp(model, group, model.graph.tensors[readout.op.output.name].producer, readout.classes)
+            replica = _replica(line, step, perp != 0)
+        finally:
+            line.limit.ctx = None       # its bound methods would keep the run in a cycle
+    except BaseException:
+        _leaked = True
+        raise
     replica.row = [x + perp * replica.radial[i // 2] if i % 2 else x for i, x in enumerate(replica.row)]
     replica.rounding = [x + abs(perp) * replica.radial_rounding[i // 2] if i % 2 else x
                         for i, x in enumerate(replica.rounding)]

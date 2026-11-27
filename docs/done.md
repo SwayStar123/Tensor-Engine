@@ -2217,6 +2217,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   nonpositive input (GDN's decay, entry ceilings and signed parameter maps); lookups of window ids (n-gram hashes); four
   frontend crashes; an exactly-zero input read at no scale. GR's feature split traces through master's
   `regroup_features`. The replica's QSA, decay and n-gram layers are the released forms (findings 2026-11-26).
+- **κ runs collect only after a raise (2026-11-27).** `tp.kappa._run` ran a full `gc.collect()` before every
+  replica, whose cost grows with the worker's heap: it set the Jacobian-rescale tests' 850–4300 s. `Slices.derived`
+  (weak refs to its other operands) and a normaliser's radial callback (its nodes' values) no longer form cycles, so a
+  returning run is freed by refcount; a raise schedules one collection. The rescale test's peak RSS: 0.64 → 0.60 GiB.
 - **O24 Earliest-layer stream evaluation (2026-11-26).** The solver reads each stream block at its earliest layer with
   the same rules (`solve.earliest_layer`, `Assumptions.earliest`). A parameter's gradient is the larger reading, and its
   eps reads both. This replaces `layer_spread`, `earliest_gradient` and `EARLY_READS` (findings 2026-11-26).
