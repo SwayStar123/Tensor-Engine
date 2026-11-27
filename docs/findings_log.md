@@ -125,6 +125,61 @@ lower bound refuted the "all" default for causal mixers: a partly read output no
 The final review removed that default: an op that declares no map proves no read (`TOP`); twelve that relied on it
 now declare one (a pool, its whole blocks: a five-token pool in blocks of two drops its fifth). A feature concat's
 joined axis is recorded once by its builder (a repeated output dim made `dims.index` name the wrong one).
+## 2026-11-24 — The floored divisor's limit row moved its own branch; coefficients past the crossover are undetermined
+
+Refines 2026-11-23 (Codex review of PR #427; CTO decisions). Past its crossover the base-branch rule keeps a forward
+exponent 0 and a VJP divisor +1 where the limit gives -1 and 0 (control B, base moment 1e-2, crossover 100x).
+- Reading the limit D^2 ~ max(m, eps) in the LP made the solve choose the branch it then moved: it rescaled upstream
+  weights to undo the attenuation (`readout_into_stack`: the stream gradients diverged; 157 fast-tier failures). The
+  LP reads the base branch again; every coefficient resting on a crossover names it, undetermined past it, with the
+  limit exponent 1/2 min(a, 0) as a diagnostic (`Rule.past_crossover`). Self-consistent selection is todo O25.
+- A downstream divisor's crossover is unknown along an axis an upstream one crosses on (break-it: read at 1e3, the
+  true one ~1e6).
+- A floored norm's base value is Jensen's upper bound: one looked-up coordinate into a wide row executes E Z^2 / (1 +
+  Z^2) ~ 0.34 in mean square against the 0.5 read at E m.
+- `Rescalings.exact` rests on nothing: a trade through a floored norm is a stated order selection naming
+  `norm eps negligible`.
+- Break-it (2026-11-24): an onset the base may lie below now leaves fields undetermined below it; a location is
+  placed only from a base value bounding the moment on its conservative side (else unknown); ReLU passes its base
+  value (E relu(y)^2 = E y^2 / 2). A floored norm's upper-bound base places a downstream location only under the
+  checked `upstream floored rows above eps`; an unknown location's rows are compared only where the measured runs
+  stay on the branch.
+- Break-it on 70cd14639: a downstream location is placed only inside the upstream branches' validity intervals (else
+  unknown); the premise is read against the eps the run executes (its dtype's default); applying a field at a target
+  outside its established branch refuses (`require_branch`: init, multipliers, groups); measured evidence is read on
+  both ends of the update in both executors and survives a gradient reread and `compare`.
+- O26 (2026-11-25): a stream whose writes are centred given it (zero at init, or odd in a fresh untied draw) keeps
+  at least its start's mean square, and a LayerNorm over centred uncorrelated entries reads (1 - 1/n) of it: the
+  stack-audit and HDiT norms' ends are derived (depth ~9e4x, width ~8e6x). DeepSeek-V4.1's mHC stream has no such
+  rule (a doubly stochastic mix contracts it): its norms' ends stay underived and its width targets refuse.
+
+## 2026-11-23 — `norm eps dominance` was false on release GDN and unnecessary there; a floored divisor reads its base branch
+
+P402 (referee `results/pro_answers/verify/P402.md`): at init 3.6-6.3% of the position-0 heads of release GDN's output
+norm (eps 1e-6, groups of 8) sit below eps at every width while its slopes stay the derived 0
+(`tests/test_norm_eps_dominance.py`, control C). The premise is deleted.
+
+- Rule: a floored divisor reads the branch its declared base moment selects (eps-free; floor-bound: D = sqrt(eps), the
+  map linear); the other branch is a crossover; both are upper bounds at every eps.
+- The spec's `1/2 min(a, 0)` LP row was replaced by that branch read: at release eps the min's branch holds only past
+  ~1e12x. The branch statement (`floor_branch`, checked by `validate.floor_branch`) is the guard; where the base value
+  is not derived the eps-free branch is read, its end at the unit constants' magnitude (`unit crossover constant`).
+- Base values (`primitives.base.declared_base`) come only from rules that give them: a lookup's row (1), one-hot ids
+  (size^-1/2), dense data (the open constant 1), fixed multipliers, fresh weights, unit gains, unfloored norms, floored
+  norms over a growing entry count (over a fixed count the row moment fluctuates: not derived). An upper bound at or
+  below eps proves floor-bound (a centred statistic).
+- A default eps is read at the traced dtype's; a run in another dtype is unmeasured by the branch check, and
+  conformance reports the rows resting on it as not derived.
+- Stated per op: the branch where the moment's order is nonzero; attainment (output and gradient side, init and
+  training). The output side at init is derived where every row keeps m >= c E m (`measurable.Rows`).
+- A floored norm is never an exact scale symmetry (rho = eps / (m + eps)); consumers that still read one as a symmetry
+  rest on the unchecked stated `norm eps negligible` (init and training in one statement). A floor-bound norm pins its
+  input (no `SCALE`).
+- The crossover sits on every row resting on the divisor: gradient and parameter rows, and the change rows of a step
+  sized by its gradient (`solve.gradient_coefficients`: SGD's lr, Adam's eps; Lion's none). A normalised residual has
+  no floor-bound branch (one such block multiplies the stream by eps^-1/2).
+- No release field became premise-free: the fixed-group Q/K and delta-rule output norms, the gradient side and
+  training stay stated.
 ## 2026-11-25 — Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses
 
 The random-architecture fuzzer's (#464, master 36fae2e) buckets with residual streams, post-norm or stacks, adjudicated

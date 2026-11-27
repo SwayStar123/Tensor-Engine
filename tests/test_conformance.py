@@ -2235,7 +2235,9 @@ def test_an_in_block_reads_lower_bound_holds_only_on_a_measurement_pooling_its_c
     high = float(d.forward["read_attn0"].get("depth")) + 0.5
     noise = np.random.default_rng(0).standard_normal((len(ratios), 8))
     data = {r: {key: tuple(r ** high * (1 + 0.01 * noise[i]))} for i, r in enumerate(ratios)}
-    executed = validate.Executed(tuple(np.log(ratios)), None, True, varying=frozenset({key} if pooled else ()))
+    floored = validate._floored(d.graph)        # the synthetic rows stand for runs on every divisor's branch
+    executed = validate.Executed(tuple(np.log(ratios)), None, True, varying=frozenset({key} if pooled else ()),
+                                 on_branch=floored, above_eps=floored)
     [check] = validate.compare(d.graph, d, "depth", ratios, data, executed=executed)
     assert (check.side == LOWER) is pooled
     assert (check.failure(0.1, 0.05) is None) is pooled
@@ -2412,12 +2414,12 @@ EVIDENCE = ("certificates", "row_steps", "pruning", "rises")
 
 def _differences(base_d, d) -> list[tuple[str, object]]:
     """(field, key) of every difference between two derivations, over all their fields but the graphs (derived and
-    `source`), `derived_with`, the orders memo, the `EVIDENCE` fields and closures: key is the entry of a dict field
-    that differs, None for another field."""
+    `source`), `derived_with`, the orders and row-floor memos, the `EVIDENCE` fields and closures: key is the entry of
+    a dict field that differs, None for another field."""
     out = []
     for f in dataclasses.fields(d):
         before, after = getattr(base_d, f.name), getattr(d, f.name)
-        if f.name in ("graph", "source", "derived_with", "orders_memo", *EVIDENCE) or callable(after):
+        if f.name in ("graph", "source", "derived_with", "orders_memo", "row_floors", *EVIDENCE) or callable(after):
             continue
         if isinstance(after, dict) and isinstance(before, dict):
             out += [(f.name, k) for k in before.keys() | after.keys() if repr(before.get(k)) != repr(after.get(k))]

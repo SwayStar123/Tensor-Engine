@@ -13,6 +13,7 @@ from ..along import INDEPENDENT, Along
 from ..activations import ACTIVATIONS, key, member
 from ..assumptions import Stated, bounded_data, bounded_input_range, positive_input_floor, subgaussian_input
 from ..capture import Law
+from ..claims.core import attributing
 from ..errors import DerivationError
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
@@ -22,9 +23,9 @@ from ..overlap import Carry, Role
 from ..rulelang import Case, Input, Str, Var, claim, present
 from ..uniform_value import ZERO_VALUE
 from ..index_maps import position_wise
-from .base import (first_order, ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITIVE, ZERO, Dependence, Primitive, Sums, Tail,
-                   bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled, subgaussian,
-                   same_axes)
+from .base import (first_order, ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITIVE, ZERO, BaseValue, Dependence,
+                   Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled,
+                   same_axes, sign_symmetric_draw, subgaussian)
 
 FN = Str("fn")
 SUBGAUSSIAN_INPUT = rulelang.Flag("subgaussian_input")     # `subgaussian_read`
@@ -158,7 +159,7 @@ def _registered() -> rulelang.RuleSet:
     return _Registry.rules
 
 
-class Act(Primitive):
+class Act(BaseValue, Primitive):
     kind = "act"
     assumes = ()
     sums_operands = False
@@ -170,6 +171,18 @@ class Act(Primitive):
 
     def keeps_entries(self, op):
         return False
+    def base_value(self, op, bases, graph):
+        """Its declared second moment's (`Activation.second_moment_claim`: E phi(y)^2 = c E y^2 for a symmetric y,
+        ReLU's c = 1/2, which its claim proves for every symmetric law) at an input a fresh sign-symmetric draw makes
+        symmetric; else not derived."""
+        a, x = ACTIVATIONS[executed(op)], op.inputs[0].producer
+        if a.second_moment_claim is None or bases[0] is None or x is None or x.param is None or x.kind != "linear":
+            return None
+        if not sign_symmetric_draw(x):
+            return None
+        with attributing(None):         # a base value, no rule term: nothing to attribute it to
+            c = float(getattr(claims, a.second_moment_claim).value("second_moment"))
+        return bases[0].scaled(math.sqrt(c))._replace(centred=frozenset())
 
     def vanishing_order(self, op, orders, n):
         """Entrywise: the input's order where the function's only zero on [-8, 8] is a simple one at 0 (f(0) = 0,

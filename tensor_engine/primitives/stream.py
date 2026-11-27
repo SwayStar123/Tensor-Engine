@@ -1,16 +1,17 @@
 """stream: starts a residual stream through ``depth`` repeated blocks; its output is the stream at a typical layer."""
 from __future__ import annotations
 
-from .. import rulelang
+from .. import provenance, rulelang
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..netsor import Identity
 from ..index_maps import position_wise
-from .base import first_order, CARRIES, Dependence, Primitive, Sums, own_first, rescaled, same_axes
+from .base import (first_order, AT_LEAST, CARRIES, EXACT, Base, BaseValue, Dependence, InitRows, KeepsStreamMoment,
+                   Primitive, Sums, centred_write, own_first, rescaled, same_axes)
 
 
-class Stream(Primitive):
+class Stream(InitRows, BaseValue, Primitive):
     kind = "stream"
     assumes = ()
     sums_operands = False
@@ -56,6 +57,19 @@ class Stream(Primitive):
     def netsor(self, op, ctx):
         return Identity()
 
+    def base_value(self, op, bases, graph):
+        """At least its start's where every update keeps the stream's mean square (`keeps_stream_moment`): by
+        induction over the layers each typical layer's is; centred where its start and every write are."""
+        from . import of
+        start = bases[0]
+        if graph is None or start is None or start.side not in (EXACT, AT_LEAST):
+            return None
+        updates = [o for o in graph.ops if of(o).stream_role == "update" and graph.stream_of(o.output) is op.output]
+        if not all(isinstance(rule := of(o), KeepsStreamMoment) and rule.keeps_stream_moment(o) for o in updates):
+            return None
+        centred = start.centred.intersection(*(centred_write(o.inputs[1], o.inputs[0]) for o in updates))
+        return Base(start.value, AT_LEAST, centred=centred)
+
     def stream_depth(self, op):
         return op.attrs["depth"]
 
@@ -88,6 +102,18 @@ class Stream(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]
+
+    def init_rows(self, op, over, rows):
+        """Over a fixed number of blocks: its input's floor where every update of the stream keeps it (an induction over
+        the blocks, each layer's step the representative block's: the other layers' draws are other atoms). A growing
+        depth has none: the writes' failure probabilities add up along it."""
+        from . import of
+        if provenance.count_grows(op.attrs["depth"]):
+            return None
+        graph = rows.d.graph
+        updates = [o.output for o in graph.ops
+                   if of(o).stream_role == "update" and graph.stream_of(o.output) is op.output]
+        return rows.kept(op.output, over, rows.of(op.inputs[0], over), updates)
 
     def odd_slots(self, op):
         return (0,)                         # linear in x

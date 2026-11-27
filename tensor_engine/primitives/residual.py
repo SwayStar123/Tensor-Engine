@@ -7,9 +7,8 @@ stream / block structure would need a stream norm op.
 """
 from __future__ import annotations
 
-from .. import provenance, rulelang, rules
-from ..assumptions import (NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, UNCORRELATED_COPY_GRADIENTS, Coherence,
-                           Stated)
+from .. import measurable, provenance, rulelang, rules
+from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..crossover import BaseCount
 from ..errors import FirstStepRefused, UnsupportedMeasurementError
@@ -20,10 +19,11 @@ from ..netsor import Combine, Outside
 from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, Expr, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
 from ..index_maps import position_wise
-from .base import (first_order, BUFFERS_DIFFER, CARRIES, IDENTICAL_PART, POSITION, Accumulation, Dependence, DepthShare, OwnGains,
-                   Primitive, Sums, backward_sum, buffers_differ, constant_start, derived_factor, equal,
-                   identical_share, mix, param_axes, passes, per_entry_support, rescaled, same_axes,
-                   stream_depth_sums, suffix_axes, undeclared, weight_gradient, use_positions)
+from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, CARRIES, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
+                   Base, BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment, OwnGains,
+                   Primitive, Sums, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, equal,
+                   floor_read, identical_share, mix, param_axes, passes, per_entry_support, rescaled, same_axes,
+                   stream_depth_sums, suffix_axes, undeclared, unknown_value, use_positions, weight_gradient)
 
 
 def _floored_end(branch):
@@ -124,7 +124,7 @@ class _DerivedScales(dict):
     """A derivation's scales as `capture_write_scale` reads them: tensor scales, with ``factors`` and ``params``."""
 
 
-class Residual(Primitive):
+class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     kind = "residual"
     assumes = ()
     sums_operands = False
@@ -271,9 +271,38 @@ class Residual(Primitive):
     base_counts = stream_blocks
 
     def own_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
+        return (NORMALIZED_STREAM_TRANSPORT,) if _normalized(op) else ()
+
+    def post_solve_premises(self, op, d, readers):
+        return floor_read(op, d, readers) if _normalized(op) else ()
+
+    def init_rows(self, op, over, rows):
+        """The stream plus its write (`measurable.Rows.summed`). Normalised, over every feature, with a known nonzero
+        step c: the interpolated row h = (1 - c) x + c b has |h|^2 >= ((1 - c)^2 |x|^2 + c^2 |b|^2)(1 - |cos(x, b)|)
+        and E |h|^2 = (1 - c)^2 E |x|^2 + c^2 E |b|^2 for a fresh write b (`measurable.Rows.fresh`), so the stream's
+        and the write's floors together are its own, which the renormalisation keeps (as `Norm.init_rows`)."""
+        x, b = op.inputs
+        d = rows.d
         if not _normalized(op):
-            return ()
-        return NORM_EPS_DOMINANCE, NORMALIZED_STREAM_TRANSPORT
+            return rows.summed([(x, d.forward[x.name]), (b, d.forward[b.name] + derived_factor(op, d))], over)
+        if over != op.output.dims or unknown_value(op) is not None:
+            return None
+        return measurable.weakest(measurable.jointly(rows.of(x, over), rows.of(b, over)), rows.fresh(b, [x], over))
+
+    def keeps_stream_moment(self, op):
+        """A plain sum with a centred write (`centred_write`): E |x + a b|^2 = E |x|^2 + a^2 E |b|^2."""
+        return not _normalized(op) and centred_write(op.inputs[1], op.inputs[0]) is not None
+
+    def base_value(self, op, bases, graph):
+        """At least its stream input's where it keeps the stream's mean square (`keeps_stream_moment`); centred where
+        both terms are (the write's cross terms vanish)."""
+        x = bases[0]
+        if x is None or x.side not in (EXACT, AT_LEAST) or not self.keeps_stream_moment(op):
+            return None
+        return Base(x.value, AT_LEAST, centred=x.centred & centred_write(op.inputs[1], op.inputs[0]))
+
+    def floor_rows(self, op):
+        return op.output.dims if _normalized(op) else None
 
     def issues(self, op, assumptions):
         if not _normalized(op) or _floored_end(op.inputs[1]):
@@ -321,9 +350,16 @@ class Residual(Primitive):
         # conservative side, which drops invariances), a zero branch over a nonzero stream does not
         return _normalized(op) and z[0]
 
-    def eps_moment(self, op, ins):
+    def eps_moment(self, op, ins, bases):
+        """The interpolated row h = (1 - c) x + c b's moment, of order at least the smaller input's at every step c:
+        |h|^2 >= ((1 - c)^2 |x|^2 + c^2 |b|^2)(1 - |cos(x, b)|) and min_c (1 - c)^2 X + c^2 B = X B / (X + B) >=
+        min(X, B) / 2 (cos bounded below 1: `UNCORRELATED_WRITES`), at least their per-axis minimum as the axis
+        grows. Its base value is not derived (it reads the write, the step and the blocks before): read at unit RMS."""
         from ..torch_ops import NORMALIZED_EPS
-        return (ins[0] * 2, NORMALIZED_EPS) if _normalized(op) else None     # it divides by sqrt(ms + eps)
+        if not _normalized(op):
+            return None
+        least = Mono.from_dict({axis: min(x.get(axis) for x in ins) for axis in ins[0].axes | ins[1].axes})
+        return least * 2, NORMALIZED_EPS, UNIT
 
     def eps_statistic(self, op, xs, w, ctx):
         """Reads the step ``w``: unmeasurable on a user's module, which records no used parameter."""

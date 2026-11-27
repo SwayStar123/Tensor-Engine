@@ -688,21 +688,24 @@ def test_let_is_lexical():
 
 def test_the_norm_delta_uses_the_solvers_saturation():
     """The linear-program pass uses its exact piecewise minimum; Mono evaluation stays sound on every ray."""
+    from tensor_engine.primitives.base import floor_bound
     from tensor_engine.primitives.norm import Norm
     from tensor_engine.rulelang.semantics import delta as rule_delta
-    op = _Op()
-    op.attrs = {"norm_kind": "rms"}
-    dx = Affine.var(LPVar("mu", "W"))
-
-    rs = Norm().rule_set
-    assert rule_delta(rs, op, [W], [L], None, _Ctx()) == [(L - W).min(Mono())]   # unordered: the context's piecewise minimum
-    assert rule_delta(rs, op, [W], [W * -1], None, _Ctx()) == [W * -2]         # ordered relative change
-
     from tensor_engine import solve
     from tensor_engine.graph import Graph
     graph = Graph()
-    x = graph.input("x", graph.dim("model", width=1))
-    real_op = graph.norm(x, "norm", gain=False).producer
+    x = graph.input("x", graph.dim("model", width=1, base_size=32))     # a declared size: the one-hot's RMS
+    real_op = graph.norm(x, "norm", gain=False).producer        # a real op: the rule reads its branch off its graph
+    dx = Affine.var(LPVar("mu", "W"))
+
+    rs = Norm().rule_set
+    assert rule_delta(rs, real_op, [W], [L], None, _Ctx()) == [(L - W).min(Mono())]   # unordered: the piecewise minimum
+    assert rule_delta(rs, real_op, [W], [W * -1], None, _Ctx()) == [W * -2]         # ordered relative change
+    # on the floor-bound branch (the base moment at most eps) the divisor is fixed: the change itself
+    small = graph.scale(x, Mono(), "small", base_factor=1e-8)
+    bound = graph.norm(small, "bound", gain=False).producer
+    assert floor_bound(bound) and not floor_bound(real_op)
+    assert rule_delta(rs, bound, [W * -1], [W * -2], None, _Ctx()) == [W * -2]
     ctx = solve._LPContext(Assumptions(), {x.name: W})
     ctx.channel = rules.Channel.SHARED
     result = rule_delta(rs, real_op, [W], [dx], None, ctx)

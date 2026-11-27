@@ -222,6 +222,15 @@ def test_no_declared_fact_is_refuted_on_execution_beyond_the_listed_findings():
     assert set(refuted) == set(REFUTED), "\n".join(r for facts in refuted.values() for r in facts)
 
 
+def test_a_unit_norm_declared_under_its_eps_premise_passes_the_oracle():
+    """The L2 norm "unit" (default eps) declares its unit extents with the premise its eps rests on: the oracle reads
+    the declaration's extents and the executed norms are unit within the eps tolerance."""
+    (site,) = [s for s in _all_sites() if s.op.output.name == "unit"]
+    extents, premises = PRIMITIVES["norm"].unit_l2_over(site.op)
+    assert extents == site.op.output.dims[-1:] and premises
+    assert soundness.check_unit_l2_over(site) == []
+
+
 def test_every_primitive_and_every_probe_is_exercised():
     assert {site.op.kind for site, _ in results()} == set(PRIMITIVES)
     probed = {fact for _, found in results() for fact, facts in found.items() if not _skipped(facts)}
@@ -327,7 +336,7 @@ PLANTED = [
     ("noncancelling", "linear", "noncancelling", _plant(True)),
     ("entry_floor", "linear", "entry_floor", _plant(POSITIVE)),
     ("fixed_radius", "act", "fixed_radius", _plant(True)),
-    ("unit_l2_over", "act", "unit_l2_over", _plant(lambda op: op.output.dims)),
+    ("unit_l2_over", "act", "unit_l2_over", _plant(lambda op: (op.output.dims, ()))),
     ("fixed_sums", "act", "fixed_sums", _plant(frozenset({0}))),
     ("order_preserving", "linear", "order_preserving", _plant(True)),
     ("order_preserving", "act", "order_preserving", _plant(True)),                             # relu's ties at 0

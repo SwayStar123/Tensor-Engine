@@ -7,10 +7,10 @@ from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
 from ..index_maps import position_wise
-from .base import (first_order, CARRIES, KEPT, PARAM, POSITION, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive, Sums, Tail,
-                   bounded, constant_start, derived_scale_tail, init_value, mapped_parameter, param_along, passes,
-                   per_entry_support, refuse_unknown_gain, rescaled, same_axes, sign_symmetric_draw, weight_gradient,
-                   use_positions)
+from .base import (first_order, CARRIES, KEPT, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence, OwnGains,
+                   Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value, mapped_parameter,
+                   param_along, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
+                   sign_symmetric_draw, unit_start, use_positions, weight_gradient)
 
 
 def aligned(op, w):
@@ -26,7 +26,7 @@ def aligned(op, w):
     return w.reshape([next(sizes) if axis in indexed else 1 for axis in range(len(dims))])
 
 
-class Gain(Primitive):
+class Gain(BaseValue, Primitive):
     kind = "gain"
     sums_operands = False
     unit_constant = False
@@ -82,6 +82,9 @@ class Gain(Primitive):
 
     def parameter_multiplied_inputs(self, op):
         return (0,)
+
+    def base_value(self, op, bases, graph):
+        return bases[0] if unit_start(op) else None
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(

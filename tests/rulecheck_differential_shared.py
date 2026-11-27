@@ -134,6 +134,18 @@ def zero_gain_norm_graph() -> Graph:
     return g
 
 
+def floor_bound_graph() -> Graph:
+    """Each norm kind fed below its eps at the base build (a fixed multiplier of base value 1e-8): its rules read the
+    floor-bound branch (`primitives.base.floor_bound`)."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1, base_size=32), g.dim("out")
+    s = h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono(), "small", base_factor=1e-8)
+    for kind, gain in (("rms", True), ("l2", False), ("layer", True)):
+        s = g.add(s, g.norm(h, f"{kind}_norm", kind=kind, gain=gain), f"with_{kind}")
+    g.loss(g.linear(s, d_out, "W_out"))
+    return g
+
+
 def random_bias_pool_graph() -> Graph:
     """Pool whose positional bias has a random initial part, complementing the zero-init conformance graph."""
     g = Graph()
@@ -495,6 +507,7 @@ GRAPHS = {
     "frontier_scan": scan_graph,
     "frontier_layer_norm": layer_norm_graph,
     "frontier_zero_gain_norm": zero_gain_norm_graph,
+    "frontier_floor_bound": floor_bound_graph,
     # post-norm: the map's own gains' and biases' writes beside the matrices' changes passing through it
     "frontier_stream_map": lambda: stream_map_graph(weights=True),
     **SHARED_GRAPHS,
@@ -669,6 +682,7 @@ def _op_fields(op) -> dict:
          "zero_gain": "1" if at.get("constant_gain", 1.0) == 0 else "0",
          "private_input": "1" if at.get("private_input") else "0",
          "subgaussian_input": "1" if op.kind == "act" and subgaussian_read(op) else "0",
+         "floor_bound": "1" if vocabulary.FLAGS["floor_bound"](SimpleNamespace(op=op)) else "0",
          "same": "1" if len(op.inputs) >= 2 and op.inputs[0] is op.inputs[1] else "0",
          "insizes": _l([t.size for t in op.inputs]),
          "infeat": _l([t.dims[-1].size if t.dims else None for t in op.inputs]), "outsize": _m(op.output.size),
@@ -1800,6 +1814,23 @@ def test_lean_takes_the_flag_arms_python_takes_on_the_range_graph():
 
 
 @requires_lean
+def test_lean_takes_the_floor_bound_arms_python_takes():
+    """Lean reads `floor_bound` as Python does, true and false (`floor_bound_graph`, `layer_norm_graph`); the field
+    sent as 0 fails."""
+    graphs = ("frontier_floor_bound", "frontier_layer_norm")
+    queries = _flag_queries(graphs)
+    seen = {(rule, read["floor_bound"]) for rule, read in queries.values() if "floor_bound" in read}
+    assert seen == {(rule, value) for rule in ("forward", "delta", "backward") for value in (False, True)}, seen
+    mismatches = _flag_mismatches(queries)
+    assert not mismatches, "\n".join(mismatches[:10])
+    module = importlib.import_module(__name__)
+    real = _op_fields
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(module, "_op_fields", lambda op: {**real(op), "floor_bound": "0"})
+        assert _flag_mismatches(_flag_queries(graphs))
+
+
+@requires_lean
 @READS
 def test_lean_rule_model_equals_rules_py():
     queries, failed, _ = collected()
@@ -2785,17 +2816,18 @@ def _attribute_accesses(active_reads):
     interpreter's own path."""
     graph_module = importlib.import_module("tensor_engine.graph")
     overlap_module = importlib.import_module("tensor_engine.overlap")
-    flag = vocabulary.FLAGS["subgaussian_input"]
     collision = overlap_module.mean_collision
 
-    def unrecorded(env):
-        # its arms answer alike, so its upstream reads have no answer witness: its value is the witness instead
-        # (`test_lean_takes_the_flag_arms_python_takes_on_the_range_graph`)
-        saved, active_reads[0] = active_reads[0], None
-        try:
-            return flag(env)
-        finally:
-            active_reads[0] = saved
+    def unrecorded(flag):
+        # a derived flag the protocol carries in one field: its upstream reads have no answer witness, its value is the
+        # witness instead (`test_lean_takes_the_flag_arms_python_takes_on_the_range_graph`, `test_lean_takes_the_floor_bound_arms_python_takes`)
+        def read(env):
+            saved, active_reads[0] = active_reads[0], None
+            try:
+                return flag(env)
+            finally:
+                active_reads[0] = saved
+        return read
 
     def collision_snapshot(op):
         # The protocol carries this structural certificate in one field. Its source mutations are checked by
@@ -2809,7 +2841,8 @@ def _attribute_accesses(active_reads):
         for cls in vars(graph_module).values():
             if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
                 patch.setattr(cls, "attrs", _RecordedAttrs(active_reads), raising=False)
-        patch.setitem(vocabulary.FLAGS, "subgaussian_input", unrecorded)
+        for name in ("subgaussian_input", "floor_bound"):
+            patch.setitem(vocabulary.FLAGS, name, unrecorded(vocabulary.FLAGS[name]))
         patch.setattr(overlap_module, "mean_collision", collision_snapshot)
         yield
 

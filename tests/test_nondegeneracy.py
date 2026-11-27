@@ -11,11 +11,11 @@ from tensor_engine import nondegeneracy as nd
 from tensor_engine.exponents import mono_max
 from tensor_engine.activations import ACTIVATIONS, at_zero
 from tensor_engine.claims import attainment
-from tensor_engine.assumptions import (GROWN_MAP_ATTAINMENT, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE,
-                                       NORM_EPS_DOMINANCE_BEYOND_SAMPLE)
+from tensor_engine.assumptions import (GROWN_MAP_ATTAINMENT, LOSS_INVARIANT_PARAMETER, NORM_EPS_NEGLIGIBLE)
 from tensor_engine.onset import DegenerateInit
 from tensor_engine.claims import solver_certificates as sc
 
+from tensor_engine.primitives.base import EXACT, Base
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.model_zoo.models import (attention_block, deep_transformer, dropout_attention, dropout_mlp,
                                            dropout_stack, mlp, prenorm_mlp_stack)
@@ -116,8 +116,10 @@ def test_a_norm_adds_eps_to_the_mean_or_the_sum_of_squares(kind, clamp, grows, m
     g = Graph()
     over = g.dim("d", width=int(grows), base_size=8)
     op = g.norm(g.input("x", over, encoding="dense"), "y", gain=False, kind=kind, eps=1e-3, clamp=clamp).producer
-    found, ratio = primitives.of(op).eps_moment(op, [Mono.of(width="-1/2")])
-    assert str(found) == moment and ratio == pytest.approx(eps, rel=1e-12)
+    found, ratio, side = primitives.of(op).eps_moment(op, [Mono.of(width="-1/2")], [Base(1.0, EXACT)])
+    assert str(found) == moment and ratio == pytest.approx(eps, rel=1e-12) and side == EXACT
+    assert primitives.of(op).eps_moment(op, [Mono.of(width="-1/2")], [Base(1e-2, EXACT)])[1] == pytest.approx(eps * 1e4, rel=1e-12)
+    assert primitives.of(op).eps_moment(op, [Mono.of(width="-1/2")], [None])[1:] == (pytest.approx(eps), "unit")
 
 
 def test_renormalising_ops_add_eps_to_their_sources_moments():
@@ -129,10 +131,10 @@ def test_renormalising_ops_add_eps_to_their_sources_moments():
     read = next(op for op in attnres_graph().ops if op.kind == "depth_read" and len(op.inputs) == 2)
     g = Graph()
     exact = g.norm(g.input("x", g.dim("d", width=1), encoding="dense"), "y", gain=False, eps=0).producer
-    assert str(primitives.of(normalized).eps_moment(normalized, [small, unit])[0]) == "n^-1"
-    assert str(primitives.of(read).eps_moment(read, [unit, small])[0]) == "n^-1"
-    assert primitives.of(plain).eps_moment(plain, [small, unit]) is None
-    assert primitives.of(exact).eps_moment(exact, [small]) is None
+    assert str(primitives.of(normalized).eps_moment(normalized, [small, unit], [1.0, 1.0])[0]) == "n^-1"
+    assert str(primitives.of(read).eps_moment(read, [unit, small], [1.0, 1.0])[0]) == "n^-1"
+    assert primitives.of(plain).eps_moment(plain, [small, unit], [1.0, 1.0]) is None
+    assert primitives.of(exact).eps_moment(exact, [small], [1.0]) is None
 
 
 def test_unknown_zero_parameter():
@@ -630,14 +632,16 @@ def test_the_mhc_first_block_gates_are_null_and_the_mixing_gates_with_them(rando
     assert on.never == [] and all(on.update[p] == 1 for p in ("W_post", "S_post", "W_head_pre", "S_head_pre"))
 
 
-def test_a_gain_frozen_before_a_norm_states_the_norms_eps_dominance():
-    """The freeze is exact without an eps; with one it holds only while the norm's moment dominates it (a large eps makes
-    the gain's gradient nonzero): the frozen gain's rule then states the norm's own eps-dominance, derived from the
-    norm's `Rescaling.stated`."""
+def test_a_gain_frozen_before_a_norm_states_the_norms_eps_negligible():
+    """The freeze is exact without an eps; with one the gain's gradient is the share eps / (m + eps) of the norm's
+    input's (nonzero): the frozen gain's rule then states that share negligible, from the norm's `Rescaling.stated`.
+    An eps above the base moment (the floor-bound branch: a share near 1) freezes nothing."""
 
-    for eps, stated in ((0.0, ()), (100.0, (NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE))):
+    for eps, stated in ((0.0, ()), (1e-6, (NORM_EPS_NEGLIGIBLE,))):
         d = derive_for(_gain_before_norm(GAIN_PLACEMENTS["direct"], eps)(lambda dim: ()), ADAM)
         assert parameterize(d, ADAM)["s"].assumes == (LOSS_INVARIANT_PARAMETER,) + stated
+    bound = derive_for(_gain_before_norm(GAIN_PLACEMENTS["direct"], 100.0)(lambda dim: ()), ADAM)
+    assert not bound.unstepped and LOSS_INVARIANT_PARAMETER not in parameterize(bound, ADAM)["s"].assumes
 
 
 def distinct_start_mhc(consensus: bool) -> Graph:

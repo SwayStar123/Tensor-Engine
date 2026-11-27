@@ -25,7 +25,7 @@ from tensor_engine import (ADAM, MUON, Assumptions, Graph, Mono, derive, derive_
                            rulelang)
 from tensor_engine.exponents import mono_max
 from tensor_engine.validate import off
-from tensor_engine.assumptions import TESTED_USE_NONCANCELLATION
+from tensor_engine.assumptions import NORM_EPS_NEGLIGIBLE, TESTED_USE_NONCANCELLATION
 from tensor_engine.errors import DerivationError
 from tensor_engine.claims.depthmix import DEPTHMIX_UNIFORM_WEIGHTS
 from tensor_engine.primitives.depth_push import depth_push
@@ -436,13 +436,20 @@ def test_a_read_whose_scale_the_loss_sees_breaks_the_earliest_layer(scale):
 def test_normed_reads_need_no_earliest_entry_reading():
     """Block AttnRes reads its stack only through norms: no gradient is its earliest layer's above the
     representative's on either axis (`validate.earliest_on` is empty, so the conformance case measures its layers'
-    average), and only the queries, whose earliest layer reads one block's writes, read differently there."""
+    average), and only the queries, whose earliest layer reads one block's writes, read differently there. Under the
+    norms' eps the reads' scale reaches the loss by its share: stated (`NORM_EPS_NEGLIGIBLE`), not at eps 0."""
     from tensor_engine.validate import earliest_on
     d = derive_for(attnres_graph(), ADAM, Assumptions(gradient_scale="init"))
     assert not any(earliest_on(d, axis, (1, 2, 4)) for axis in ("width", "depth"))
     assert not any(i.startswith(EARLIEST_ISSUE) for i in d.issues)
     queries = {op.param.name for block in roles.blocks(d.graph).values() for op in block.ops if op.kind == "depth_read"}
     assert {name for name, r in d.params.items() if r.layer_grads} == queries
+    assert NORM_EPS_NEGLIGIBLE in d.stated
+    exact = attnres_graph()
+    for op in exact.ops:
+        if op.kind == "norm":
+            op.attrs["eps"] = 0.0
+    assert NORM_EPS_NEGLIGIBLE not in derive_for(exact, ADAM, Assumptions(gradient_scale="init")).stated
 
 
 def earliest_slopes(sets: int) -> dict[str, Mean]:
@@ -643,8 +650,9 @@ def test_the_init_query_gradient_records_its_keys_crossover():
     queries = [op.param.name for op in g.ops if op.kind == "depth_read"]
     readings, sizes = executed_eps_readings(d, ADAM, queries, frozenset())[:2]
     for name in queries:
-        depth, width = sorted(d.crossovers["param", name], key=lambda c: c.axis)
-        assert (depth.axis, width.axis) == ("depth", "width") and depth.claim == width.claim == PROPAGATION_SPLIT.name
+        split = [c for c in d.crossovers["param", name] if c.claim == PROPAGATION_SPLIT.name]
+        depth, width = sorted(split, key=lambda c: c.axis)
+        assert (depth.axis, width.axis) == ("depth", "width")
         assert depth.holds == width.holds == "above"
         assert depth.crossover == pytest.approx(features / (blocks + 1)) == pytest.approx(1 / width.crossover)
         keys = rules.propagation_gain(stack_depth(g.tensors[name].producer.inputs[0]), n(1), Mono())
@@ -659,7 +667,8 @@ def test_the_init_query_gradient_records_its_keys_crossover():
             assert {a - b for a in eps.terms for b in eps.terms} == {a - b for a in keys.terms for b in keys.terms}
     assert {name for name in queries if any(r.earliest for r in readings[name])} == {
         op.param.name for block in roles.blocks(g).values() for op in block.ops if op.kind == "depth_read"}
-    assert not [key for key in derive_for(g, SGD, init_independent_of=()).crossovers if key[0] == "param"]
+    sgd = derive_for(g, SGD, init_independent_of=()).crossovers
+    assert not [c for key, found in sgd.items() if key[0] == "param" for c in found if c.claim == PROPAGATION_SPLIT.name]
 
 
 def test_a_partial_sum_that_is_the_start_drops_to_the_writes_with_it():
@@ -1143,7 +1152,8 @@ def _traced_attnres(attnres: bool = True):
 
 
 def test_frontend_traces_block_attnres_along_width_and_depth():
-    """The traced module derives the graph-built AttnRes's rules: its branch outputs (proj, down) init and lr L^-1."""
+    """The traced module derives the graph-built AttnRes's rules: its branch outputs (proj, down) init and lr L^-1.
+    Its groups cover the base model; a deeper one is refused, past its floored divisors' underived crossovers."""
     t = _traced_attnres()
     assert t.stacks == {"blocks": "depth"}
     kinds = [op.kind for op in t.graph.ops]
@@ -1165,9 +1175,12 @@ def test_frontend_traces_block_attnres_along_width_and_depth():
         assert r["blocks.0.layers.1.up.weight"].lr == hidden == built["W_q0"].lr
         assert r["blocks.0.layers.0.q_attn"].init_std is None
     rules = parameterize(derive_for(t.graph, ADAM), ADAM)
-    groups = t.param_groups(AttnResGPT(64, 3), rules, {"width": 64, "depth": 3}, 1e-3, 1e-8, base_betas=(0.9, 0.99),
+    groups = t.param_groups(AttnResGPT(32, 1), rules, {"width": 32, "depth": 1}, 1e-3, 1e-8, base_betas=(0.9, 0.99),
                             reference=t.bases)
-    assert sum(len(g["params"]) for g in groups) == len(list(AttnResGPT(64, 3).parameters()))
+    assert sum(len(g["params"]) for g in groups) == len(list(AttnResGPT(32, 1).parameters()))
+    with pytest.raises(DerivationError, match="undetermined past crossover at depth an underived ratio"):
+        t.param_groups(AttnResGPT(64, 3), rules, {"width": 64, "depth": 3}, 1e-3, 1e-8, base_betas=(0.9, 0.99),
+                       reference=t.bases)
 
 
 # ----- tensors read by every block of a stream (cross-layer reuse) ----------------------------------------------------

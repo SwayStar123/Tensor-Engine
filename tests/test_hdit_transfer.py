@@ -161,9 +161,9 @@ def test_proxy_grids_run_first_and_the_budget_is_written_before_any_other_condit
     order, state = [], []
     base = landscape_train(order=order)
 
-    def spy(p, point, root, rules, factors):
+    def spy(p, point, root, rules, factors, branches):
         state.append((point.cond == PROXY, (tmp_path / "budget.json").exists()))
-        return base(p, point, root, rules, factors)
+        return base(p, point, root, rules, factors, branches)
 
     run_synthetic(tmp_path, monkeypatch, spy)
     assert [pt.cond for pt in order[:14]] == [PROXY] * 14 and {pt.seed for pt in order[:14]} == {1}
@@ -397,7 +397,7 @@ def toy_engine_unless_slow(request):
 
 
 def toy_setup(derived):
-    return ht.Setup(ht.trace_engine(TOY), derived.factors, derived.rules)
+    return ht.Setup(ht.trace_engine(TOY), derived.factors, derived.branches, derived.rules)
 
 
 def test_the_report_pins_what_the_engine_rests_on(toy):
@@ -419,7 +419,8 @@ def test_a_worker_retraces_the_same_engine_init_as_the_driver(toy):
     model = ht.build_hdit(64, 128, 1, 1)
     scale = {"width_outer": 64, "width_mid": 128}
     assert driver.init_plan(model, toy.rules, scale) == worker.init_plan(model, toy.rules, scale)
-    rules, factors = pickle.loads(pickle.dumps((toy.rules, toy.factors)))               # what a worker receives
+    # what a worker receives
+    rules, factors, branches = pickle.loads(pickle.dumps((toy.rules, toy.factors, toy.branches)))
     assert driver.init_plan(model, rules, scale) == worker.init_plan(model, rules, scale)
 
 
@@ -455,9 +456,9 @@ def test_engine_arm_passes_the_derivations_factors_to_apply_multipliers(toy, mon
     seen = []
     original = type(setup.traced).apply_multipliers
 
-    def spy(self, net, rules, scale, factors=None):
+    def spy(self, net, rules, scale, factors=None, branches=None):
         seen.append((rules, scale, factors))
-        return original(self, net, rules, scale, factors=factors)
+        return original(self, net, rules, scale, factors=factors, branches=branches)
 
     monkeypatch.setattr(type(setup.traced), "apply_multipliers", spy)
     ht.make_arm(TOY, "engine", (64, 128, 1, 1), -9.0, 1, setup)
@@ -543,7 +544,7 @@ def test_every_arm_steps_on_the_raw_gradient_and_sees_the_same_training_batches_
     for arm in ARMS3:
         running[:] = [arm]
         for seed in (1, 2):
-            record = ht.train(TOY, ht.Point(arm, cond, -18, seed), root, toy.rules, toy.factors)
+            record = ht.train(TOY, ht.Point(arm, cond, -18, seed), root, toy.rules, toy.factors, toy.branches)
             assert not record["diverged"] and 0 < record["val"] < 10 and 0 < record["test"] < 10
     assert len(steps) == len(ARMS3) * 2 * TOY.steps and all(ok and all(ok) for ok in steps)
     for seed in (1, 2):
@@ -603,6 +604,7 @@ def real_derivation(toy, toy_trace, monkeypatch):
 
     monkeypatch.setattr(hd, "trace_hdit", traced_at)
     monkeypatch.setattr(hd, "derive_for", lambda graph, optimizer: derivation)
+    monkeypatch.setattr(ht, "factor_branches", lambda d: dict.fromkeys(d.factors, ()))  # the stand-in records none
     return derivation
 
 
@@ -700,7 +702,7 @@ def test_the_results_directory_refuses_a_different_protocol_budget_or_engine_rep
     with pytest.raises(ValueError, match="protocol.json differs"):
         ht.execute(InlinePool(), dataclasses.replace(P, steps=299), tmp_path, "unused", SYNTHETIC)
     with pytest.raises(ValueError, match="engine.txt differs"):
-        ht.execute(InlinePool(), P, tmp_path, "unused", ht.Derived({}, {}, "another report\n"))
+        ht.execute(InlinePool(), P, tmp_path, "unused", ht.Derived({}, {}, {}, "another report\n"))
     runs = ht.load_runs(tmp_path, P)
     (tmp_path / "budget.json").write_text(json.dumps(dataclasses.asdict(ht.budget_for(1.5))))
     with pytest.raises(ValueError, match="budget.json differs"):
@@ -823,10 +825,10 @@ def test_a_section_missing_from_one_report_is_a_difference():
 
 def test_the_engine_command_compares_a_fresh_derivation_with_the_pinned_report(tmp_path, monkeypatch, capsys):
     pinned = synthetic_report()
-    run_synthetic(tmp_path, monkeypatch, landscape_train(), derived=ht.Derived({}, {}, pinned))
+    run_synthetic(tmp_path, monkeypatch, landscape_train(), derived=ht.Derived({}, {}, {}, pinned))
     derived = []
     monkeypatch.setattr(ht, "derive_engine", lambda p: derived.append(p) or ht.Derived(
-        {}, {}, synthetic_report(rules="- other rule", stated="- other assumption")))
+        {}, {}, {}, synthetic_report(rules="- other rule", stated="- other assumption")))
     ht.main(["engine", "--out", str(tmp_path)])
     text = capsys.readouterr().out
     assert derived == [P]
@@ -1006,7 +1008,7 @@ def test_run_files_are_named_by_condition_arm_lr_and_seed_and_carry_the_register
 
 def test_a_real_run_record_has_the_registered_fields(toy, tmp_path):
     point = ht.Point("engine", (32, 64, 1, 1), -18, 1)
-    record = ht.train(TOY, point, synthetic_cifar(tmp_path), toy.rules, toy.factors)
+    record = ht.train(TOY, point, synthetic_cifar(tmp_path), toy.rules, toy.factors, toy.branches)
     assert set(record) == {"arm", "condition", "log2_lr", "seed", "steps", "val", "test", "diverged", "seconds", "code"}
     assert record["steps"] == TOY.steps and re.fullmatch("[0-9a-f]{40}", record["code"]["commit"])
     assert record["code"]["tree"] == hf.tree_hash() and isinstance(record["code"]["dirty"], bool)
@@ -1016,7 +1018,7 @@ def test_a_diverging_run_records_no_losses_and_flags_divergence(toy, tmp_path):
     root = synthetic_cifar(tmp_path)
     for arm in ARMS3:
         cond = (64, 128, 1, 1)
-        record = ht.train(dataclasses.replace(TOY, steps=10), ht.Point(arm, cond, 40, 1), root, toy.rules, toy.factors)
+        record = ht.train(dataclasses.replace(TOY, steps=10), ht.Point(arm, cond, 40, 1), root, toy.rules, toy.factors, toy.branches)
         assert record["diverged"] is True and record["val"] is None and record["test"] is None
 
 
@@ -1025,7 +1027,7 @@ def test_a_non_finite_test_loss_does_not_void_a_finite_val_loss(toy, monkeypatch
     root = synthetic_cifar(tmp_path)
     data = ht.load_data(root, TOY.val_images, TOY.test_images, TOY.device)
     monkeypatch.setattr(ht, "evaluate", lambda net, chunks: val if chunks is data.val else test)
-    record = ht.train(TOY, ht.Point("sp", PROXY, -18, 1), root, toy.rules, toy.factors)
+    record = ht.train(TOY, ht.Point("sp", PROXY, -18, 1), root, toy.rules, toy.factors, toy.branches)
     assert record["val"] == (None if math.isnan(val) else val)
     assert record["test"] == (None if math.isnan(test) else test)
     assert record["diverged"] is diverged
@@ -1120,7 +1122,7 @@ def test_the_spawn_pool_path_runs_a_single_point(toy, tmp_path):
     root = synthetic_cifar(tmp_path)
     out = tmp_path / "out"
     with hf.spawn_pool(1) as pool:
-        job = (TOY, root, toy.rules, toy.factors, str(out), ht.Point("sp", PROXY, -18, 1), hf.tree_hash())
+        job = (TOY, root, toy.rules, toy.factors, toy.branches, str(out), ht.Point("sp", PROXY, -18, 1), hf.tree_hash())
         (out / "runs").mkdir(parents=True)
         point, record = pool.submit(ht.execute_job, job).result()
         assert point == job[-2] and ht.run_path(out, point).exists() and not record["diverged"]
@@ -1165,7 +1167,7 @@ def test_the_real_derivation_passes_the_refusals_and_is_pinned_by_its_report(rea
 
 @pytest.mark.slow
 def test_the_real_engine_groups_equal_the_base_values_at_the_proxy_and_the_rules_elsewhere(real):
-    setup = ht.Setup(ht.trace_engine(P), real.factors, real.rules)
+    setup = ht.Setup(ht.trace_engine(P), real.factors, real.branches, real.rules)
     base_lr = 2.0 ** -9
     for cond in (PROXY, (64, 128, 2, 2), (16, 32, 1, 4), (128, 256, 4, 1)):     # widths jointly (merge's init)
         scale = dict(zip(ht.AXES, cond))

@@ -37,8 +37,7 @@ import math
 from fractions import Fraction
 
 from .. import certified, provenance, rulelang, rules
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, NORM_EPS_DOMINANCE, TRAINED_GAIN_READING, Coherence,
-                           Stated)
+from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, Stated
 from ..capture import join_scaled, leading_indices
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono, mono_max
@@ -51,8 +50,8 @@ from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X
 from ..rulelang import semantics
 from . import linear
 from ..index_maps import position_wise
-from .base import (first_order, Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed, product_sum,
-                   weight_gradient, same_axes, use_positions, declared_positions)
+from .base import (first_order, UNIT, Accumulation, Dependence, Primitive, Sums, backward_sum, floor_read,
+                   gradient_formed, product_sum, weight_gradient, same_axes, use_positions, declared_positions)
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
 
 RANDOM_QUERY = Stated(
@@ -183,7 +182,7 @@ class DepthRead(Primitive):
     first_step_excluded = (
         "a softmax mixture over the depth stack's entries, an axis the first-step `Stat` does not carry (see "
         "depth_stack), with a zero-initialised pseudo-query")
-    assumes = (QUERY_UPDATE, NORM_EPS_DOMINANCE)       # the keys are RMS-normalised sources
+    assumes = (QUERY_UPDATE,)
     normalises = (SOURCES, None)        # logits w . RMSNorm(v_s): the query, its parameter, and every source
 
     def keeps_entries(self, op):
@@ -254,8 +253,14 @@ class DepthRead(Primitive):
         random = () if op.param.zero_init else (RANDOM_QUERY,)
         return super().own_stated(op, assumptions) + random + update
 
-    def eps_moment(self, op, ins):
-        return functools.reduce(Mono.min, ins) * 2, KEY_EPS      # each source's keys divide by sqrt(ms + eps)
+    def post_solve_premises(self, op, d, readers):
+        """The keys' divisor: their attenuation where the query's logits read them, their backward to the sources."""
+        return floor_read(op, d, readers, output=op.param.trainable or not op.param.zero_init)
+
+    def eps_moment(self, op, ins, bases):
+        """Each source's keys divide by sqrt(ms + eps). The sources' base values are not derived (the stack holds its
+        stream at every depth): the rule reads the keys at unit, the eps-free branch."""
+        return functools.reduce(Mono.min, ins) * 2, KEY_EPS, UNIT
 
     def eps_statistic(self, op, xs, w, ctx):
         values = source_values(xs[0].double(), xs[1].double() if _partial(op) else None)

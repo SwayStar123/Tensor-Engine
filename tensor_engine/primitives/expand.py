@@ -18,12 +18,12 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
 from ..index_maps import position_wise
-from .base import (first_order, ANY, FEATURES, KEPT, MOVES_COORDINATES, Accumulation, Dependence, Primitive, Sums,
-                   UnsupportedFirstStepError, backward_coherence, own_first, passes, rescaled)
+from .base import (first_order, ANY, FEATURES, KEPT, MOVES_COORDINATES, Accumulation, BaseValue, Dependence, Primitive,
+                   Sums, UnsupportedFirstStepError, backward_coherence, own_first, passes, rescaled)
 from .dependence import Gather
 
 
-class Expand(Gather, Primitive):
+class Expand(BaseValue, Gather, Primitive):
     kind = "expand"
     assumes = ()
     sums_operands = False
@@ -42,6 +42,10 @@ class Expand(Gather, Primitive):
                 if i is not None and out[j] == x[i]]
 
     builders = ("expand",)
+
+    def base_value(self, op, bases, graph):
+        """Its input's: every entry is copied equally often (the copies correlated)."""
+        return None if bases[0] is None else bases[0]._replace(centred=frozenset())
 
     def index_map(self, op):
         return position_wise(op)  # copies features within a position

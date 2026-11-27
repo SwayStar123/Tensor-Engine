@@ -120,7 +120,6 @@ noncomputable def normWitness : Node (ℕ × ℕ → ℝ) where
   exec := normExec (P := fun _ => 1) (D := wdim) true (fun _ => finProdFinEquiv.trans (finCongr (one_mul _))) (1 / 2)
     fun _ _ => 1
   κ := normκ normWitnessConsts true (1 / 2) (Mlp2.width 1) wA (fun _ => 1)
-  discharged := ["norm eps dominance"]
 
 /-- **`normEpsDominated` is satisfiable on a growing ray**, two-sided: on `normWitness` (eps = 1/2 > 0) and `W_h1`'s
     fresh Gaussian output (`hidden`, within `linOut`: lower constant 1, m4 12, exponent 0) the precondition holds,
@@ -158,16 +157,15 @@ noncomputable def normNode (g : GOp) (D : ℝ → ℕ) : Node WΩ where
   exec := normExec (P := fun _ => 1) false (fun N => finProdFinEquiv.trans (finCongr (one_mul (D N)))) torchEps
     fun _ _ => 1
   κ := normκ ⟨1, 1, 1, 1, 1⟩ false torchEps (g.op.over.getD Exp.one) wA fun _ => 1
-  discharged := ["norm eps dominance"]
 
-/-- `normEpsDominated` for `normNode`, the gain's exponent `γ` 0 (no gain or init 1). -/
+/-- `normEpsDominated` for `normNode` on the rule's eps-free branch, the gain's exponent `γ` 0 (no gain or init 1). -/
 theorem normNode_pre (asm : String → Prop) (S : String → ℝ → MeasurableSpace WΩ) {g : GOp} {D : ℝ → ℕ}
-    {v : ℝ → WΩ → ℕ → ℝ} {o : Exp} (hng : pretrainedShape g.p = false)
+    {v : ℝ → WΩ → ℕ → ℝ} {o : Exp} (hf : g.op.floorBound = false) (hng : pretrainedShape g.p = false)
     (hγ : (g.p = none ∧ Exp.one = Exp.one) ∨ ∃ mu gr, g.p = some ⟨some Exp.one, mu, gr⟩)
     (hk : g.op.normKind = "rms") (ho : g.op.over = some o) (hD : ∀ N : ℝ, 1 ≤ N → 0 < D N) :
     normEpsDominated ⟨1, 1, 1, 1, 1⟩ false wA (fun _ => 1) asm S (normNode g D) gaussianEntries
       ⟨[D], [v]⟩ D := by
-  refine ⟨rfl, D, v, Exp.one, o, fun _ => 1, D, _, torchEps, fun _ _ => 1, rfl, rfl, rfl, hng, hγ, hk, ho, rfl,
+  refine ⟨hf, D, v, Exp.one, o, fun _ => 1, D, _, torchEps, fun _ _ => 1, rfl, rfl, rfl, hng, hγ, hk, ho, rfl,
     by simp [normNode, ho], rfl, inferInstance, by norm_num [torchEps], one_pos, by simp, fun N hN _ => ?_⟩
   simp [val_one, hD N hN]
 
@@ -228,7 +226,7 @@ noncomputable def catVal : ℕ → ℝ → WΩ → ℕ → ℝ
 
 noncomputable def catNet : Net WΩ := ⟨catDim, catVal⟩
 
-/-- The norm's stated assumptions but the discharged `norm eps dominance`, and the concatenation's. -/
+/-- The norm's stated assumptions and the concatenation's. -/
 def catStated : List String := ["bounded radial share", "input-proportional consumer update"]
 
 /-- The certificates, all two-sided: the embeddings Θ(1) Gaussian (ratio 2, entry fourth moment 12), the
@@ -332,7 +330,7 @@ theorem absint_witness_catnorm (asm : String → Prop) :
         simp only [hv, Real.rpow_one, catParts2, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp,
           forall_eq, catNet, catDim, List.length_cons, List.length_nil, Nat.cast_mul, Nat.cast_ofNat]
         refine ⟨by omega, by linarith, by linarith, ⟨by linarith, by linarith⟩, by linarith, by linarith⟩
-      · exact ⟨_, norm_kindSound _ false, normNode_pre asm _ rfl (Or.inl ⟨rfl, rfl⟩) rfl rfl
+      · exact ⟨_, norm_kindSound _ false, normNode_pre asm _ rfl rfl (Or.inl ⟨rfl, rfl⟩) rfl rfl
           fun N hN => by have := (ceil_bounds hN).1; omega⟩
       · exact ⟨_, linear_init_kindSound (fanConsts 4) true, linNode_pre asm catSrc (p := "W_out") (by decide) rfl
           rfl rfl rfl (by decide +kernel) (f := Mlp2.width 1) (by decide +kernel) (fun N hN => by
@@ -390,7 +388,7 @@ noncomputable def attnVal : ℕ → ℝ → WΩ → ℕ → ℝ
 
 noncomputable def attnNet : Net WΩ := ⟨attnDim, attnVal⟩
 
-/-- The norm's stated assumptions but the discharged `norm eps dominance`. -/
+/-- The norm's stated assumptions. -/
 def normStated : List String := ["bounded radial share"]
 
 /-- The certificates, all two-sided Θ(1): the embedding a Gaussian mixture (ratio 2, entry fourth moment 12), the
@@ -488,7 +486,7 @@ theorem absint_witness_attn_prefix (asm : String → Prop) :
       · exact ⟨_, linear_init_kindSound (fanConsts 2) true, linNode_pre asm attnSrc (p := "embed") (by decide) rfl
           rfl rfl rfl (by decide +kernel) (f := Exp.one) (by decide +kernel)
           (fun N hN => ⟨(ceil_bounds hN).1, (fan_one N).1, (fan_one N).2, by simp [val_one]⟩) _⟩
-      · exact ⟨_, norm_kindSound _ false, normNode_pre asm _ rfl (Or.inr ⟨_, _, rfl⟩) rfl rfl
+      · exact ⟨_, norm_kindSound _ false, normNode_pre asm _ rfl rfl (Or.inr ⟨_, _, rfl⟩) rfl rfl
           fun N hN => (ceil_bounds hN).1⟩
       · exact attn_proj_pre asm (k := 2) (by norm_num)
       · exact attn_proj_pre asm (k := 3) (by norm_num)

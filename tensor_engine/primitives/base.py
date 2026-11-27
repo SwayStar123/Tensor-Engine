@@ -63,12 +63,13 @@ from enum import Enum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 
-from .. import lineage, provenance, rules
+from .. import lineage, measurable, provenance, rules
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS,
-                           TRAINED_GAIN_READING, Assumptions, Coherence, Decided, GradientScale, Stated, beside)
+                           TRAINED_GAIN_READING, Assumptions, Coherence, Decided, Decision, GradientScale, Stated,
+                           beside, floor_attained, floor_branch)
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
@@ -551,17 +552,19 @@ class Primitive:
         Top: no base count leaves a crossover's base value unknown (unlocated)."""
         return ()
 
-    def eps_moment(self, op: Op, ins: list[Mono]) -> tuple[Mono, float | None] | None:
-        """(the scale of the quantity this op adds a fixed epsilon to, from its inputs' scales; that epsilon over the
-        quantity's base value with every base constant at 1, None: unknown), None: no epsilon."""
+    def eps_moment(self, op: Op, ins: list[Mono],
+                   bases: list[Base | None]) -> tuple[Mono, float | None, str | None] | None:
+        """(the scale of the quantity this op adds a fixed epsilon to, from its inputs' scales ``ins``; that epsilon
+        over a base value of the quantity from ``bases`` (`declared_base`); how that value bounds the quantity's:
+        `EXACT`, `AT_MOST`, `AT_LEAST`, or `UNIT` where it is not derived), None: no epsilon."""
         return None
 
     def eps_statistic(self, op: Op, xs: list, w, ctx) -> tuple | None:
         """`eps_moment` executed (`validate.norm_eps_dominance`): (per entry of each statistic, the quantity the op adds
         its fixed epsilon to, in float64 from its executed inputs ``xs`` as recorded and used parameter ``w``; that
-        epsilon at ``ctx``; the rounding floor at or below which a statistic is a zero one, per entry or 0.0), None
-        where `eps_moment` is. On a user's module ``w`` and ``ctx`` are None (the traced epsilon); a statistic that
-        needs ``w`` then raises `errors.UnsupportedMeasurementError`.
+        epsilon as traced (`default_eps`); the rounding floor at or below which a statistic is a zero one, per entry or
+        0.0), None where `eps_moment` is. On a user's module ``w`` and ``ctx`` are None; a statistic that needs ``w``
+        then raises `errors.UnsupportedMeasurementError`.
         Top: `validate` raises where `eps_moment` declares an epsilon and this answers None."""
         return None
 
@@ -580,8 +583,8 @@ class Primitive:
         """Whether its output at init is c x / sqrt(m + eps) for a fixed c != 0, m the mean square of the x it divides
         by (so mean square c^2 m / (m + eps)): at least c^2 / 2 only where m >= eps (`rms_norm_output_lower`). Every
         primitive with this property answers (the RMS norm, a residual that renormalises its sum);
-        `attainment.InitStructure` also requires m not identically zero; m >= eps beyond that is the stated
-        `norm eps dominance`."""
+        `attainment.InitStructure` also requires m not identically zero; that m >= eps holds on the eps-free
+        branch is `assumptions.floor_attained`."""
         return False
 
     def overlap_carry(self, op: Op, i: int) -> Carry | None:
@@ -652,8 +655,9 @@ class Primitive:
         """Premises used by this op's capture-law result, apart from those carried by its inputs."""
         return ()
 
-    def unit_l2_over(self, op: Op) -> tuple | None:
-        """The extents over which the output has unit L2 norm on every input (up to an epsilon), or None.
+    def unit_l2_over(self, op: Op) -> tuple[tuple, tuple[Stated, ...]] | None:
+        """The extents over which the output has unit L2 norm on every input and what that rests on (none: exactly),
+        or None.
         Probed: `soundness.check_unit_l2_over` refutes the default's claim wherever it is false."""
         return None
 
@@ -1145,7 +1149,8 @@ class Primitive:
         (or none at all, for the values the op is at) gets `ALL`, i.e. an identically zero gradient. Default: an ignored
         output's operands are ignored (`passes`), nothing else. Contract (`liveness` relies on it): a kind listed for an
         operand at out={o} means every change of that kind to it changes the output by an o-change (at out=∅: not at
-        all), and the rule at ``out`` is the union of the rules at each single kind of it. `ALL` with `LOCAL`: this
+        all; exactly, or for a rescaling kind under the slot's `Rescaling.stated`, which the readers carry), and the
+        rule at ``out`` is the union of the rules at each single kind of it. `ALL` with `LOCAL`: this
         holds of small changes only (locally constant), which `liveness` and the gradient readers take and finite ones
         (`rescaling`) do not. A rule adds `LOCAL` only where its own invariance is local; `operand_invariances` adds
         what ``out`` carries."""
@@ -1218,7 +1223,7 @@ class Primitive:
     def eps_dominated(self, op: Op, z: list[bool]) -> bool:
         """Whether a zero input may leave the output set by a normaliser's eps (`onset.Onset.eps_dominated`). Default:
         wherever an input is zero and the op adds an epsilon (`eps_moment`); one adding none has none to be set by."""
-        return any(z) and self.eps_moment(op, [ONE] * len(op.inputs)) is not None
+        return any(z) and self.eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is not None
 
     # ----- sign-flip parity at every width (`measurable`) ---------------------------------------------------------
     # the output is a sum of one term per slot, each odd in its own slot (copies count)
@@ -1549,6 +1554,251 @@ def product_sum(what: str, length: Mono, term: Scale, op: Op, d: Derivation,
     return Accumulation(what, length, d.trained(op.output.name) - term, assumes + trained)
 
 
+# how an `eps_moment`'s base value bounds the quantity's: it is the value, the quantity is at most it, at least it;
+# `UNIT`: not derived, read at 1 (a crossover's magnitude, `crossover.UNIT_CROSSOVER_CONSTANT`: it proves no side)
+EXACT, AT_MOST, AT_LEAST, UNIT = "exact", "at most", "at least", "unit"
+
+
+# ----- optional rules: a primitive with the rule inherits its class; on any other op the fact is not derived -----------
+class BaseValue:
+    """A rule for the output's base value (`declared_base`)."""
+
+    def base_value(self, op: Op, bases: list[Base | None], graph) -> Base | None:
+        """Its output's RMS at the base build per unit of the base constants the rules leave open, before its fused
+        multiplier's base value, and how it bounds the executed one, from its inputs' (``bases``, `declared_base`, in
+        ``graph`` where given); None: its rule does not give it."""
+        raise NotImplementedError(f"{type(self).__name__} inherits base_value without its rule")
+
+
+class KeepsStreamMoment:
+    """A stream update's rule for keeping the stream's mean square (`Stream.base_value`)."""
+
+    def keeps_stream_moment(self, op: Op) -> bool:
+        """For a stream update: whether at init its output's mean square is at least its stream input's, so the stream
+        keeps its start's as a lower bound (`Stream.base_value`)."""
+        raise NotImplementedError(f"{type(self).__name__} inherits keeps_stream_moment without its rule")
+
+
+class FloorRows:
+    """The rows a floored divisor's moment is carried over (`floor_certificate`)."""
+
+    def floor_rows(self, op: Op) -> tuple | None:
+        """The trailing dims over which its output's rows carry the floored divisor's moment (None: not derived)."""
+        raise NotImplementedError(f"{type(self).__name__} inherits floor_rows without its rule")
+
+
+class InitRows:
+    """A rule for its output rows' floor at init (`measurable.Rows`)."""
+
+    def init_rows(self, op: Op, over: tuple, rows) -> str | None:
+        """The floor of its output's rows over the trailing dims ``over`` at init (`measurable.Rows`: EVERY, SOME, or
+        None: none derived), from its inputs' (``rows.of``)."""
+        raise NotImplementedError(f"{type(self).__name__} inherits init_rows without its rule")
+
+
+class RowMultiple:
+    """A rule for keeping each output row a multiple of its input 0's (`measurable.Rows.fresh`)."""
+
+    def row_multiple(self, op: Op, over: tuple) -> bool:
+        """Whether each row of its output over the trailing dims ``over`` is that row of its input 0 times one nonzero
+        number (which may read the row)."""
+        raise NotImplementedError(f"{type(self).__name__} inherits row_multiple without its rule")
+
+
+class Base(NamedTuple):
+    """A tensor's RMS at the base build per unit of the open base constants (`declared_base`), and how it bounds the
+    executed one: `EXACT`, `AT_MOST` or `AT_LEAST`. ``lower``: an upper bound's lower one under
+    `assumptions.FLOOR_ROWS_ABOVE_EPS` (the floored norms it passed through keep every row above eps), which only
+    places crossover locations (`solve._eps_crossovers`). ``centred``: the dims over which its entries are zero-mean
+    and pairwise uncorrelated at init (a fresh draw's output dims), so a centred statistic over them keeps all but one
+    entry's share of the moment."""
+    value: float
+    side: str
+    lower: float | None = None
+    centred: frozenset = frozenset()
+
+    def scaled(self, factor: float) -> "Base":
+        return self._replace(value=factor * self.value, lower=None if self.lower is None else factor * self.lower)
+
+    def premised(self) -> "Base | None":
+        """Its lower bound under `assumptions.FLOOR_ROWS_ABOVE_EPS` (itself where it is no upper bound only)."""
+        if self.side != AT_MOST:
+            return self
+        return None if self.lower is None else Base(self.lower, AT_LEAST, centred=self.centred)
+
+
+def bounding(*sides: str) -> str:
+    """How a quantity monotone in values bounded on ``sides`` is bounded: `EXACT` if every one is; one direction if
+    every other is exact; else `UNIT` (no side)."""
+    found = set(sides) - {EXACT}
+    return EXACT if not found else found.pop() if len(found) == 1 and UNIT not in found else UNIT
+
+
+def above_floor(found: tuple) -> bool:
+    """Whether an `eps_moment` proves its quantity above its epsilon at the base build."""
+    return found[1] < 1 and found[2] in (EXACT, AT_LEAST)
+
+
+def declared_base(t: Tensor, graph=None) -> Base | None:
+    """``t``'s RMS at the base build per unit of the base constants the rules leave open (the data's scale, the init
+    constants): a graph input's declared encoding's (`_input_base`), else its producer's `BaseValue` rule times
+    its fused multiplier's base value (``base_factor``); None: not derived. Without ``graph`` a stream gives none: it
+    gives only a lower side (`Stream.base_value`), which `floor_bound` never reads."""
+    from . import of
+    found: dict[Tensor, Base | None] = {}
+    pending = [t]
+    while pending:
+        out = pending[-1]
+        op = out.producer
+        if op is None:
+            found[pending.pop()] = _input_base(out)
+        elif missing := [x for x in op.inputs if x not in found]:
+            pending += missing
+        else:
+            rule = of(op)          # an op without a base-value rule (`BaseValue`): not derived
+            value = rule.base_value(op, [found[x] for x in op.inputs], graph) if isinstance(rule, BaseValue) \
+                else None
+            found[pending.pop()] = None if value is None else value.scaled(abs(op.attrs.get("base_factor", 1.0)))
+    return found[t]
+
+
+def _input_base(t: Tensor) -> Base | None:
+    """A graph input's RMS: a lookup encoding holds one entry 1 among its size (None: a size not declared); dense
+    data's scale is the open base constant 1."""
+    if not is_lookup_input(t):
+        return Base(1.0, EXACT)
+    sizes = [dim.base_size for dim in t.dims]
+    return None if None in sizes else Base(math.prod(sizes) ** -0.5, EXACT)
+
+
+def floor_bound(op: Op) -> bool:
+    """Whether ``op``'s `Primitive.eps_moment` is proved at or below its epsilon at the base build: its rules then
+    read the divisor at the epsilon (floor-bound branch), else at the quantity (eps-free). Read without the graph
+    (a rule's op): only upper or exact sides decide it, which a stream never adds (`declared_base`)."""
+    from . import of
+    found = of(op).eps_moment(op, [ONE] * len(op.inputs), [declared_base(t) for t in op.inputs])
+    return found is not None and found[1] >= 1 and found[2] in (EXACT, AT_MOST)
+
+
+def floored_sources(op: Op) -> list[Op]:
+    """The floored normalisers whose output base value (an upper bound, `Base.lower` its premised lower one) reaches
+    ``op``'s inputs' (`declared_base`): the ones `assumptions.FLOOR_ROWS_ABOVE_EPS` is about, each the first on its
+    path."""
+    from . import of
+    found, pending, seen = [], list(op.inputs), set()
+    while pending:
+        t = pending.pop()
+        if t.producer is None or id(t) in seen:
+            continue
+        seen.add(id(t))
+        if of(t.producer).eps_moment(t.producer, [ONE] * len(t.producer.inputs), [None] * len(t.producer.inputs)):
+            found.append(t.producer)
+        else:
+            pending += t.producer.inputs
+    return list(dict.fromkeys(found))
+
+
+def floor_certificate(op: Op, d: Derivation, side: str) -> str | None:
+    """Why ``side`` (`assumptions.FLOOR_SIDES`) of ``op``'s floored divisor is attained at init (None: stated): the
+    output side from its rows' floor (`FloorRows`, `measurable.Rows`); the gradient side reads a joint law
+    no row floor gives."""
+    from . import of
+    rule = of(op)
+    over = rule.floor_rows(op) if isinstance(rule, FloorRows) else None
+    level = measurable.rows(d).of(op.output, over) if side == "output" and over else None
+    if level is None:
+        return None
+    found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs],
+                              [declared_base(t, d.graph) for t in op.inputs])
+    onset = provenance.count_grows(found[0]) and not above_floor(found)
+    return (f"{level} of its output rows keeps m at least a constant times E m at init (`measurable.Rows`)"
+            + (", E m above eps past the recorded onset (`solve._eps_crossovers`)" if onset else ""))
+
+
+def floor_premises(op: Op, d: Derivation, side: str) -> tuple[Stated | Decided, ...]:
+    """What reading ``side`` of ``op``'s floored divisor as attained rests on (`assumptions.floor_attained`): its init
+    part derived where a certificate gives it (`floor_certificate`), stated otherwise; training's stated."""
+    init = floor_attained(side, op.output.name)
+    why = floor_certificate(op, d, side)
+    return (init if why is None else Decided(init.name, Decision.DERIVED, f"{op.output.name}: {why}"), init.remainder)
+
+
+def reads_scale(op: Op, d: Derivation, readers: Mapping[Tensor, list[Op]]) -> bool:
+    """Whether a consumer reads the scale of ``op``'s output: the loss or the returned outputs, or an op through a slot
+    it is not exactly invariant to (`Primitive.invariance`'s `SCALE` on a slot its `Rescaling.stated` leaves bare)."""
+    from . import of
+    out = op.output
+    if out in d.graph.loss_inputs or out in d.graph.return_inputs:
+        return True
+    for reader in readers[out]:
+        kinds = of(reader).invariance(reader, frozenset(), [frozenset()] * len(reader.inputs))
+        stated = of(reader).rescaling(reader).stated
+        slots = enumerate(zip(reader.inputs, kinds))
+        if any(t is out and (SCALE not in kind or stated.get(i)) for i, (t, kind) in slots):
+            return True
+    return False
+
+
+def floor_ratio(eps: float, base: Base | None) -> float | None:
+    """``eps`` over a moment of base value ``base`` squared (None: unknown; inf for a zero base)."""
+    return None if base is None else eps / base.value ** 2 if base.value else math.inf
+
+
+def branch_stated(op: Op, d: Derivation) -> Stated | None:
+    """`assumptions.floor_branch` of ``op`` where its moment moves along some axis; None where the branches agree."""
+    from . import of
+    bases = {t.name: declared_base(t, d.graph) for t in op.inputs}
+    found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], list(bases.values()))
+    if found is None or not found[0].axes:
+        return None
+    read = ", ".join(f"{name}: {'not derived' if base is None else f'{base.side} {base.value:g}'}"
+                     for name, base in bases.items())
+    eps = default_eps(op) if found[2] != UNIT else None
+    default = "" if eps is None else f" against its default epsilon at the traced dtype ({eps:g})"
+    return floor_branch(op.output.name, floor_bound(op), f"its inputs' declared base values ({read}){default}")
+
+
+def default_eps(op: Op, dtype=None) -> float | None:
+    """``op``'s epsilon where it is a dtype's machine epsilon (attr ``default_eps``): ``dtype``'s, the traced one's
+    without; None: a fixed epsilon, the same in every run."""
+    if not op.attrs.get("default_eps"):
+        return None
+    if dtype is None:
+        return op.attrs["eps"]
+    import torch
+    return torch.finfo(dtype).eps
+
+
+def other_eps(op: Op, d: Derivation, dtype) -> str | None:
+    """Why a run in ``dtype`` (None: the traced one) is off the branch ``op`` states (`branch_stated`): it executes
+    another default epsilon than the one the base moment was read against. None: the same, or none was read."""
+    from . import of
+    read = default_eps(op)
+    if dtype is None or read is None or (run := default_eps(op, dtype)) == read:
+        return None
+    found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs],
+                              [declared_base(t, d.graph) for t in op.inputs])
+    if found[2] == UNIT:
+        return None
+    return (f"its branch is read against its default epsilon at the traced dtype ({read:g}); this run executes "
+            f"{dtype}'s ({run:g})")
+
+
+def floor_read(op: Op, d: Derivation, readers: Mapping[Tensor, list[Op]],
+               output: bool | None = None) -> tuple[Stated | Decided, ...]:
+    """What reading ``op``'s floored divisor rests on, per side read (`floor_premises`), with its branch
+    (`branch_stated`): the output's scale (``output``; default `reads_scale`); the factor 1 / D where the backward
+    forms an input's gradient for a trainable parameter upstream, or the output read passes on an input's change."""
+    from ..solve import upstream_params     # cycle: solve imports the primitives
+    read = reads_scale(op, d, readers) if output is None else output
+    formed = any(gradient_formed(op, d, i) for i in range(len(op.inputs)))
+    passed = (formed and bool(upstream_params(list(op.inputs)) & d.params.keys())
+              or read and any(d.delta.get(t.name) is not None for t in op.inputs))
+    out = (floor_premises(op, d, "output") if read else ()) + (floor_premises(op, d, "gradient") if passed else ())
+    branch = branch_stated(op, d) if out else None
+    return out if branch is None else (branch, *out)
+
+
 def gradient_formed(op: Op, d: Derivation, index: int) -> bool:
     """Whether the backward pass forms input ``index``'s gradient (a graph input's is not)."""
     x = op.inputs[index]
@@ -1706,6 +1956,55 @@ def draw(op: Op, shape, std: float, ctx):
     return torch.randn(shape) * std
 
 
+def _write_source(b: Tensor) -> tuple[Op | None, bool]:
+    """The parameter use ``b`` is odd in through parameter-free ops odd in their one input (None: not one), and
+    whether those ops keep its entries' dims."""
+    from . import of
+    kept = True
+    while b.producer is not None and b.producer.param is None:
+        op = b.producer
+        if len(op.inputs) != 1 or 0 not in of(op).odd_slots(op):
+            return None, kept
+        kept = kept and op.output.dims == op.inputs[0].dims
+        b = op.inputs[0]
+    return b.producer, kept
+
+
+def zero_write(b: Tensor) -> bool:
+    """Whether ``b`` is exactly zero at init: linear in a zero-initialised parameter (`_write_source`)."""
+    from . import of
+    op, _ = _write_source(b)
+    return op is not None and op.param.zero_init and PARAM in of(op).linear_inputs(op)
+
+
+def _upstream_params(t: Tensor) -> set[str]:
+    found, seen, pending = set(), set(), [t]
+    while pending:
+        x = pending.pop()
+        if id(x) in seen or x.producer is None:
+            continue
+        seen.add(id(x))
+        if x.producer.param is not None:
+            found.add(x.producer.param.name)
+        pending += x.producer.inputs
+    return found
+
+
+def centred_write(b: Tensor, x: Tensor) -> frozenset | None:
+    """Where ``b`` is zero at init (`zero_write`) or odd in a fresh zero-mean draw used nowhere else
+    (`sign_symmetric_draw`, untied) that ``x`` is not computed from, so E[x . b] = 0: the dims over which its entries
+    are centred and uncorrelated (every dim of a zero write; the draw's output dims through dim-keeping ops); else
+    None."""
+    from . import of
+    if zero_write(b):
+        return frozenset(b.dims)
+    op, kept = _write_source(b)
+    if (op is None or not (sign_symmetric_draw(op) and not op.param.tied and PARAM in of(op).odd_slots(op))
+            or op.param.name in _upstream_params(x)):
+        return None
+    return frozenset(op.param.out_dims) if kept else frozenset()
+
+
 def sign_symmetric_draw(op: Op) -> bool:
     """Whether op's parameter is a zero-mean random draw at init, so flipping its sign is a symmetry of its law: not
     zero, constant or pretrained, and either a traced base read zero-mean ("normal": `init_law.base_law`, redrawn by
@@ -1743,6 +2042,14 @@ def constant_start(op: Op, shape, scale, ctx):
     RMS."""
     import torch
     return draw(op, shape, scale, ctx) if op.param.init_law == "normal" else torch.ones(shape) * scale
+
+
+def unit_start(op: Op) -> bool:
+    """Whether a constant-param op's parameter starts at RMS 1 per unit of its base constant (`constant_start`), as it
+    multiplies: not zero, pretrained, a kept module's ("rescaled") or read through a parameter map."""
+    p = op.param
+    return (not p.zero_init and p.pretrained is None and p.init_law != "rescaled"
+            and "parameter_map" not in op.attrs)
 
 
 def base_std(op: Op, ctx) -> float:

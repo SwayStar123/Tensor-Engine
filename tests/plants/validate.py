@@ -133,7 +133,7 @@ def _own(undetermined: bool) -> tuple:
     d, _, data, _ = _cheap()
     held = SimpleNamespace(get=lambda key: Bound(UNDETERMINED, "planted"))
     with mock.patch.object(validate, "bounds", lambda *args: held) if undetermined else nullcontext():
-        return own_bounded(d, "W_in", "width", tuple(data), None)
+        return own_bounded(d, "W_in", "width", tuple(data), None, executed=validate.Executed((), None, True))
 
 
 @contextmanager

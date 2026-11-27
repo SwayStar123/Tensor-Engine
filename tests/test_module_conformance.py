@@ -12,6 +12,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from tensor_engine.parameterization import factor_branches
 from tests import bands
 from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
 from tensor_engine.assumptions import GradientScale
@@ -1288,12 +1289,14 @@ def test_user_module_conformance_sets_and_restores_marker_factors():
 
 
 def test_set_multipliers_ignores_axes_used_only_by_free_module_factors():
-    traced = Traced(Graph(), {"width": 4, "batch": 2}, multiplier_names=["mark"])
+    class MarkedMLP(BiaslessMLP):
+        def forward(self, x):
+            return multiplier(super().forward(x), "mark")
+
+    traced = trace(MarkedMLP, EXAMPLE, (16, 32), {"x": "BF"})
     _MULTIPLIERS.clear()
-    traced.set_multipliers(
-        {"mark": Mono.of(width=1), "unrelated_free": Mono.of(batch=1)},
-        {"width": 8},
-    )
+    traced.set_multipliers({"mark": Mono.of(width=1), "unrelated_free": Mono.of(batch=1)}, {"width": 32},
+                           factor_branches(derive(traced.graph)))
     assert _MULTIPLIERS["mark"] == 2.0
     _MULTIPLIERS.clear()
 
@@ -1477,7 +1480,7 @@ def test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent():
     assert (factor + proj.init_std, factor + proj.lr) == (plain["blocks.0.proj.weight"].init_std,
                                                           plain["blocks.0.proj.weight"].lr)
     with pytest.raises(ValueError, match="missing scaling axis 'depth'"):
-        traced.set_multipliers(derivation.factors, {"width": 8})
+        traced.set_multipliers(derivation.factors, {"width": 8}, factor_branches(derivation))
     checks = module_conformance(marked, example, traced, derivation, rules, ADAM, ratios=(4, 8, 16),
                                 seeds=MODULE_SEEDS)
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
@@ -1493,7 +1496,7 @@ def test_engine_optimizer_matches_torch_adam_on_frontend_groups(mlp_case):
     traced.init_(models[0], rules, {"width": 32})
     models[1].load_state_dict(models[0].state_dict())
     for model in models:
-        traced.apply_multipliers(model, rules, {"width": 32}, factors=derivation.factors)
+        traced.apply_multipliers(model, rules, {"width": 32}, factors=derivation.factors, branches=factor_branches(derivation), derivation=derivation)
     x = torch.randn(8, 16)
     for model in models:
         model(x).sum().backward()

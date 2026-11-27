@@ -738,10 +738,12 @@ def check_fixed_radius(site: Site):
 
 
 def check_unit_l2_over(site: Site):
-    """`Primitive.unit_l2_over`: unit L2 norm over the declared extents, up to an epsilon."""
-    extents = of(site.op).unit_l2_over(site.op)
-    if extents is None:
+    """`Primitive.unit_l2_over`: unit L2 norm over the declared extents, up to an epsilon (its premises are not
+    checked here)."""
+    declared = of(site.op).unit_l2_over(site.op)
+    if declared is None:
         return _undeclared_unit_norm(site)
+    extents, _ = declared
     out, dims = site.run(), site.op.output.dims
     if not all(isinstance(e, Dim) for e in extents):
         return [refute(site, "unit_l2_over", f"extents {extents} are not output dims")]
@@ -971,7 +973,7 @@ def check_eps_moment(site: Site):
     eps = op.attrs.get("eps")
     if not isinstance(eps, (int, float)) or eps == 0:
         return None
-    declared = of(op).eps_moment(op, [ONE] * len(op.inputs)) is not None
+    declared = of(op).eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is not None
     out = site.run()
     op.attrs["eps"] = max(10 * eps, 0.1)
     try:

@@ -12,8 +12,9 @@ from ..lipschitz import const, factor, scaled
 from ..netsor import Combine, Outside
 from ..rulelang import DX, G, K, X, claim, present
 from ..index_maps import position_map, position_wise
-from .base import (first_order, CARRIES, KEPT, KEYS, MASKED, POSITION, Dependence, OwnGains, Primitive, Sums, every_entry,
-                   loaded_table_stated, loaded_table_tail, passes, rescaled, same_axes)
+from .base import (first_order, CARRIES, KEPT, KEYS, MASKED, POSITION, BaseValue, Dependence, InitRows, OwnGains,
+                   Primitive, RowMultiple, Sums, every_entry, loaded_table_stated, loaded_table_tail, passes, rescaled,
+                   same_axes)
 from .offset import _constant, table_rows
 
 
@@ -36,7 +37,7 @@ def _known_scale(op) -> bool:
                                             for key in ("base_factor", "table_value"))
 
 
-class Scale(Primitive):
+class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     kind = "scale"
     assumes = ()
     sums_operands = False
@@ -92,6 +93,16 @@ class Scale(Primitive):
 
     def keeps_entries(self, op):
         return True
+
+    def row_multiple(self, op, over):
+        # one nonzero multiplier for every entry (no table)
+        return set(op.attrs) <= {"factor", "free_axes", "base_factor"} and _known_scale(op)
+
+    def init_rows(self, op, over, rows):
+        return rows.of(op.inputs[0], over) if self.row_multiple(op, over) else None
+
+    def base_value(self, op, bases, graph):
+        return bases[0] if self.row_multiple(op, ()) else None      # its input's, times its `base_factor`
 
     def hidden_after(self, op, hidden):
         # a finite recorded multiplier keeps 0 (a derived factor is positive); -inf only a positive one (a negative or

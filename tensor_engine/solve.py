@@ -72,7 +72,8 @@ from . import (absorption, backward_scale, certified, coordinates, copies, cross
                index_maps, measurable, parts,
                primitives, rule_memo, rules)
 from .crossover import Crossover, Rise
-from .primitives.base import (DepthScales, loss_key_count, pairwise_contractions,
+from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, floored_sources,
+                              loss_key_count, pairwise_contractions,
                               positions_stated, unknown_value, use_positions)
 from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
@@ -85,15 +86,15 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA,
                           EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER,
                           GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
-                          INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, NORM_EPS_DOMINANCE,
+                          INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE,
                           PEAK_STEP_ONSET, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
                           TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
                           USE_EFFECTIVE_POSITIONS,
                           USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided,
                           Decision, ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure,
                           Verdict, attained_change_uncancelled, attained_divisors, beside, entry_name, held,
-                          joint_rule, name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
-                          one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
+                          joint_rule, floor_rows_above_eps, name_fields, nested_share, non_lazy_tensors,
+                          nondegenerate_reads, one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError,
                      ScaleTooComplex)
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, axes_carried, carries_axis, exact_key,
@@ -376,9 +377,10 @@ class Derivation(DesiderataReport):
     # the unit-scale check (`_propagate`), primitives' `issues` and `issue` calls (rope's), `_across_issues`,
     # `_buffer_issues` and gradient rules' checks
     violations: tuple[Violation, ...] = ()
-    # (quantity, name) -> the crossovers its forward or change exponent rests on (`_crossovers`: a closure that
-    # over-includes; `crossover_reach` keeps the rows each one moves, with its direction); a "param" row's: its
-    # gradient rule's own (`_param_crossovers`), and those of the other gradient scale's its eps is sized at
+    # (quantity, name) -> the crossovers its exponent rests on (`_crossovers`: a closure that over-includes;
+    # `crossover_reach` keeps the rows each one moves, with its direction); a gradient row's: the floored divisors'
+    # only; a "param" row's: those, its gradient rule's own (`_param_crossovers`), and those of the other gradient
+    # scale's its eps is sized at
     crossovers: dict[tuple[str, str], tuple[Crossover, ...]] = field(default_factory=dict)
     # the finite-size factors the rules read at their asymptote (`crossover.Rise`), from the ops stating them
     rises: tuple[Rise, ...] = ()
@@ -414,6 +416,12 @@ class Derivation(DesiderataReport):
     # the optimizer transform's assumptions (`derive_for`).
     param_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
     decided: tuple[Decided, ...] = ()       # obligations the engine decided in place of stating them
+    # by tensor in a divisor's cone, the largest of its forward scale's attained alternatives (`_unattained_divisors`);
+    # equal to ``forward``: its scale is attained at init. Empty for an evaluation
+    attained_forward: dict[str, Mono] = field(default_factory=dict)
+    row_floors: object | None = field(default=None, repr=False, compare=False)     # `measurable.rows`' memo
+    # the stepped parameters a coefficient of whose step is read from the gradient's scale (`_use_crossovers`)
+    gradient_sized: frozenset[str] = frozenset()
     claims_read: frozenset[str] = frozenset()   # the claims the derivation computed from (`claims_computed`)
     # input-capture certificates of the parameters whose transform states the capture lr contract (`capture`)
     capture: dict = field(default_factory=dict)
@@ -528,9 +536,9 @@ class Derivation(DesiderataReport):
         return {key: rests for key, rests in along.items() if rests}
 
     def eps_crossovers(self) -> set[tuple[str, str]]:
-        """(op, axis) of every op whose fixed eps outgrows its moment along the axis (`_eps_crossovers`)."""
+        """(op, axis) of every op whose floored divisor changes branch along the axis (`_eps_crossovers`)."""
         return {(c.tensor, c.axis) for found in self.crossovers.values() for c in found
-                if c.claim == NORM_EPS_DOMINANCE.name}
+                if c.claim == crossover.FLOORED_DIVISOR}
 
     def crossovers_along(self, axis: str, *, step: int) -> dict[tuple[str, str], tuple[Crossover, ...]]:
         """`crossovers` along ``axis`` that bound a measurement of optimizer step ``step`` (`Crossover.applies`)."""
@@ -980,7 +988,8 @@ def _role_terms(op: Op, concrete: ParamScales | None, a: Assumptions, known: dic
 
 
 def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: dict[Tensor, list]) -> frozenset[str]:
-    """Divisors whose maximal forward envelope has no attained alternative in some region."""
+    """Divisors whose maximal forward envelope has no attained alternative in some region; records the attained
+    envelopes it finds (`Derivation.attained_forward`)."""
     attained = {t.name: d.forward[t.name] for t in d.graph.tensors.values() if t.producer is None}
     trained_streams = _trained_stream_reads(d.graph, d)
 
@@ -1016,6 +1025,7 @@ def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: d
             raise DerivationError(f"forward alternatives for {op.output.name} do not reproduce its derived scale")
         if attained_terms:
             attained[op.output.name] = mono_max(attained_terms)
+    d.attained_forward = attained
     return frozenset(name for name in divided if attained.get(name) != d.forward[name])
 
 
@@ -2307,10 +2317,14 @@ def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: li
                                for pick in (min, max)) for op in group for v in of_op[id(op)]}
             found.symmetric_groups.append((params(group), spread))
             return
-        ranking = next(r for r, point in zip(ranked, points) if not _is_exchange(graph, point, values))
+        ranking, point = next((r, point) for r, point in zip(ranked, points) if not _is_exchange(graph, point, values))
+        moved, laws = _rescaled(point, values), rescalings(graph)
+        rests = laws.rests_on(moved) if moved is not None and laws.spanned(moved) else ()
+        only = f" (one exact only under {', '.join(s.name for s in rests)} does)" if rests else ""
         found.state(Stated(ORDER_SELECTION, f"{named(group)}: the {how} orders them; maximised in the order "
-                           f"{', '.join(named([op]) for op in ranking)} they give a point no rescaling of the loss "
-                           "maps to the derived one, and no automorphism of the graph exchanges them"), params(group))
+                           f"{', '.join(named([op]) for op in ranking)} they give a point no exact rescaling of the "
+                           f"loss maps to the derived one{only}, and no automorphism of the graph exchanges them"),
+                    params(group))
 
     def unchecked(ops: list[Op], why: str) -> None:
         found.state(Stated(ORDER_UNCHECKED, f"{named(ops)}: whether their order decides the rules is not checked "
@@ -2397,17 +2411,23 @@ ORDER_UNCHECKED = "order choice unchecked"
 
 
 def _is_exchange(graph: Graph, point: dict[Var, dict[str, Fraction]], values: dict[Var, dict[str, Fraction]]) -> bool:
-    """Whether ``point`` is ``values`` rescaled exactly (`rescaling.exact`): each parameter's sigma and mu moved by one
-    scale, nothing else moved."""
+    """Whether ``point`` is ``values`` rescaled exactly (`rescaling.Rescalings.exact`: resting on nothing)."""
+    moved = _rescaled(point, values)
+    return moved is not None and rescalings(graph).exact(moved)
+
+
+def _rescaled(point: dict[Var, dict[str, Fraction]], values: dict[Var, dict[str, Fraction]]) -> dict[str, Mono] | None:
+    """Each parameter's move from ``values`` to ``point``, its sigma and mu moved by one scale; None where they move
+    apart or anything else moves."""
     moved: dict[str, Mono] = {}
     for v, by_axis in point.items():
         shift = Mono.from_dict({axis: x - values[v][axis] for axis, x in by_axis.items()})
         if v.kind not in ("sigma", "mu"):
             if shift != ONE:
-                return False
+                return None
         elif moved.setdefault(v.owner, shift) != shift:
-            return False
-    return rescalings(graph).exact(moved)
+            return None
+    return moved
 
 
 def rescalings(graph: Graph):
@@ -3654,6 +3674,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     _state_one_sided_gradients(d, optimizer, geometry)
     _concat_consumers(d, optimizer, geometry)
     _state_upstream_premises(d, optimizer)
+    _state_invariance_premises(d)
     _state_read_premises(d)
     _earliest_layer_premises(d)
     switched_off = () if assumptions.grown_starts is not None else _grown_starts(graph, d)
@@ -3937,6 +3958,26 @@ def _state_upstream_premises(d: Derivation, optimizer) -> None:
                 d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (premise,)))
 
 
+def _state_invariance_premises(d: Derivation) -> None:
+    """State what the invariances the derivation reads rest on (`onset.Invariances`: a floored norm read as a scale
+    symmetry), on the stepped parameters whose gradient they cut a part of: those upstream of a tensor the loss ignores
+    (`onset.loss_ignored`) or of a depth-stack read `profiled_reads` leaves out, and one with a use the loss ignores
+    (`Invariances.null_uses`)."""
+    from .onset import invariances, loss_ignored, loss_scale_invariant      # cycle: onset imports solve
+    found = invariances(d.graph)
+    read = loss_ignored(d.graph) | (stack_reads(d.graph) & loss_scale_invariant(d.graph))
+    for op in d.graph.ops:
+        cut = {}
+        if op.output.name in read:
+            cut = {name: found.relies[op.output.name] for name in upstream_params([op.output])}
+        elif op.output.name in found.null_uses:
+            cut = {op.param.name: found.reliance[op.param.name]}
+        for name, premises in cut.items():
+            if name in d.params and premises:
+                d.stated = tuple(dict.fromkeys((*d.stated, *premises)))
+                d.param_stated[name] = tuple(dict.fromkeys((*d.param_stated.get(name, ()), *premises)))
+
+
 def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
     """Decide each feature concat's training backward reading against the slices its readers build (`_concat_built`):
     a part read above its built slice on some ray is a `NotMaximal` issue on the parameters upstream of it (their
@@ -3968,6 +4009,16 @@ def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
         d.stated = tuple(s for s in d.stated if s is not INPUT_PROPORTIONAL_UPDATE)
         for outcome, reason in decisions:
             decide(d, INPUT_PROPORTIONAL_UPDATE, outcome, reason)
+
+
+def _gradient_sized(d: Derivation, optimizer, geometry, name: str) -> bool:
+    """Whether a coefficient of ``name``'s step is read from its gradient's scale (`gradient_coefficients`); also where
+    that reading is not derived on this graph (it differs by scaling ray): its change rows then rest on its
+    gradient's."""
+    try:
+        return bool(gradient_coefficients(d, optimizer, geometry, name))
+    except DerivationError:
+        return True
 
 
 def gradient_coefficients(d: Derivation, optimizer, geometry, name: str) -> tuple[str, ...]:
@@ -4016,8 +4067,11 @@ def _rises(graph: Graph, d: Derivation, optimizer, geometry) -> tuple[Rise, ...]
 def _use_crossovers(d: Derivation, optimizer, geometry) -> dict[str, tuple[Stated, ...]]:
     """Record in ``d`` the crossovers at each trained parameter use's change row, closed like the rules'
     (`rests_on`): its rank reading's (`Optimizer.rank_reading`), its rank floors' (`_rank_floor_crossovers`) and a
-    routed member's selection's (`selection_crossovers`); what each parameter's reading rests on (`derive_uncertified`
-    states it)."""
+    routed member's selection's (`selection_crossovers`); and the floored divisors' (`_eps_crossovers`) re-closed
+    through the steps sized by a gradient (`gradient_coefficients`: an lr, weight decay or eps read from its scale),
+    whose change rows read their parameter's row. An eps read there is sized for the derived gradient: where past the
+    divisor's crossover it starts to damp is not derived, so the row rests on the crossover itself. Returns what each
+    parameter's rank reading rests on (`derive_uncertified` states it)."""
     readings = {name: reading for name, p in d.graph.params.items()
                 if p.trainable and (reading := optimizer.rank_reading(p, geometry[name])) is not None}
     own: dict[tuple[str, str], tuple] = {}
@@ -4030,6 +4084,12 @@ def _use_crossovers(d: Derivation, optimizer, geometry) -> dict[str, tuple[State
     for key, found in rests_on(d.graph, own, d.assumptions).items():
         if key[0] in ("forward", "delta"):
             d.crossovers[key] = _union(d.crossovers.get(key, ()), found)
+    floored = {key: kept for key, found in d.crossovers.items()
+               if (kept := tuple(c for c in found if c.claim == crossover.FLOORED_DIVISOR))}
+    d.gradient_sized = frozenset(name for name, p in d.graph.params.items()
+                                 if p.trainable and _gradient_sized(d, optimizer, geometry, name))
+    for key, found in rests_on(d.graph, floored, d.assumptions, d.gradient_sized).items():
+        d.crossovers[key] = _union(d.crossovers.get(key, ()), found)
     return {name: reading.stated for name, reading in readings.items()}
 
 
@@ -6412,6 +6472,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
             raise DerivationError(f"the streams read at their start's change did not settle: {starts}")
     derivation.issues.extend(derivation.degenerate_issues())
     _report_balls(graph, derivation)
+    _post_solve_premises(derivation)        # what its rows rest on at these scales, as a derivation's
     return derivation
 
 
@@ -7187,7 +7248,8 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         ctx.issues.extend(f"use {use} of a parameter is zero at the copies' symmetric point: read with the copies "
                           "broken, its data exposure checked (they may break in training)" for use in sorted(broken))
     param_grads = {name: mono_max(values.values()) for name, values in uses.items()}
-    crossovers.update(_param_crossovers(graph, ctx))
+    for key, found in _param_crossovers(graph, ctx).items():
+        crossovers[key] = _union(crossovers.get(key, ()), found)
     proven = _proven_grads(graph, acts, scales, ctx, symmetry, param_grads, seen)
     zero = {n for n in graph.params if _zero_init(scales.get(n))}     # the effective init (an init= override too)
     weak = _attained_by_order(graph, grad, uses, acts, scales, ctx, symmetry, zero, seen, limit)
@@ -7888,34 +7950,105 @@ def _grown_response_unchecked(updates: list[str]) -> Stated:
                   "action a relative to the incoming change as L^(a - 1): bounded only for a <= 1)")
 
 
-def _eps_crossovers(graph: Graph,
-                    fwd: dict[Tensor, Mono]) -> dict[tuple[str, str], tuple[Crossover, ...]]:
-    """At the forward row of each op whose fixed eps outgrows, along an axis, the init scale of the moment it is added to
-    (`Primitive.eps_moment`): the stated `norm eps dominance`, and the rules with it, hold only below the ratio where
-    the moment (its base value read at 1) falls to eps; past it eps sets the scale. Read at init, the smallest moment
-    when the input's change adds to it: for later steps the crossover is an early (conservative) one. A moment of
-    exponent 0 has none: its regime, set by base constants, holds at every width (both branches share the exponents)."""
+def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, str], tuple[Crossover, ...]]:
+    """At the forward row of each op with a floored divisor (`Primitive.eps_moment`), along each axis its moment's init
+    scale moves on: the ratio where the moment, from its declared base value (`primitives.base.declared_base`), meets
+    eps and the branch the rules read (`primitives.base.floor_bound`) changes, on whichever side of the base the moment
+    moves toward eps: the eps-free branch holds below it for a falling moment and above it (an onset, below the base
+    when the base is above eps) for a growing one; the floor-bound one below it for a growing moment and above it for
+    a falling one. Its location is derived only where the base value bounds the
+    moment on the side that makes it conservative (the eps-free branch: exact or a lower bound; the floor-bound one:
+    exact or an upper bound); a base value not derived (`UNIT`) or bounded the other way leaves it unknown (None). It
+    is read only over the interval where every upstream divisor's reading holds (`_inside`; outside it the moment
+    moves at another order). A moment of exponent 0 has none: both branches share the exponents. Read at init: an
+    input's change adds to the moment. Fields resting on a crossover are undetermined on its far side
+    (`parameterization.PastCrossover`)."""
     out = {}
+    supported: dict[Tensor, dict[str, Interval]] = {}     # by axis, where every upstream divisor's reading holds
     for op in graph.ops:
-        if (found := primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs])) is None:
+        upstream = _intersected([supported.get(t, {}) for t in op.inputs])
+        supported[op.output] = upstream
+        primitive = primitives.of(op)
+        found = primitive.eps_moment(op, [fwd[t] for t in op.inputs], [declared_base(t, graph) for t in op.inputs])
+        if found is None:
             continue
-        moment, eps = found
-        out["forward", op.output.name] = tuple(  # boundary: float — numeric crossover ratio
-            Crossover(op.output.name, "forward", axis, NORM_EPS_DOMINANCE.name, "identity", moment.get(axis),
-                      Fraction(0), (), _eps_crossing(eps, moment.get(axis)), 1, None,
-                      ("the moment's base value",), False, holds="below")
-            for axis in sorted(moment.axes) if moment.get(axis) < 0)
-    return {key: found for key, found in out.items() if found}
+        moment, eps, side = found
+        bound = floor_bound(op)
+        sides = (EXACT, AT_MOST) if bound else (EXACT, AT_LEAST)
+        under = ("the moment's base constants" if side == EXACT else "the moment's base value",)
+        premise = ()
+        if side not in sides:       # an upper bound through floored norms: a lower one under their rows' premise
+            premised = [None if b is None else b.premised() for b in (declared_base(t, graph) for t in op.inputs)]
+            lower = primitive.eps_moment(op, [fwd[t] for t in op.inputs], premised)
+            if lower[2] in sides:
+                eps, side = lower[1], lower[2]
+                premise = (floor_rows_above_eps(op.output.name, [o.output.name for o in floored_sources(op)]),)
+        known = side in sides
+
+        def record(axis, order, leading, dropped, holds):
+            kind = "identity" if holds == "below" else "alternatives"
+            return Crossover(op.output.name, "forward", axis, crossover.FLOORED_DIVISOR, kind, leading, dropped, (),
+                             _inside(_meets(eps, order, holds == "above") if known else None, upstream.get(axis, WHOLE), holds), 1,
+                             None, under, False, premise, holds=holds)
+        records = []
+        for axis in sorted(moment.axes):
+            order = moment.get(axis)
+            if order != 0:      # the branch ends where the moment moves toward eps: above the base or below it
+                leading, dropped = (Fraction(0), order) if bound else (order, Fraction(0))
+                records.append(record(axis, order, leading, dropped, "below" if (order > 0) == bound else "above"))
+        if records:
+            out["forward", op.output.name] = tuple(records)
+            supported[op.output] = _intersected([upstream, {c.axis: _validity(c) for c in records}])
+    return out
 
 
-def _eps_crossing(eps: float | None, exponent: Fraction) -> float | None:
-    """The ratio eps^(1/exponent) where a moment of that (negative) exponent and unit base value falls to eps, rounded
-    down (`certified.bound`); inf for no eps, None for an unknown one."""
+Interval = tuple[float, float] | None  # boundary: float — (lowest, highest) ratio where a reading holds; None: not derived
+WHOLE: Interval = (0.0, math.inf)  # boundary: float — every positive ratio
+
+
+def _inside(at: float | None, region: Interval, holds: str) -> float | None:
+    """A divisor's own crossover ``at``, read over ``region`` (where every upstream reading holds, so its moment moves
+    at its derived order): a branch end ("below") is kept, or the region's own end where that comes first (the branch
+    holds at least to it); an onset ("above") is kept inside the region, at its start where it falls before it, and is
+    unknown past its end (the moment there moves at another order)."""
+    if at is None or region is None:
+        return None
+    low, high = region
+    if holds == "below":
+        return None if at < low else min(at, high)
+    return None if at > high else max(at, low)
+
+
+def _validity(c: Crossover) -> Interval:  # boundary: float — numeric crossover ratio bounds
+    """Where the branch read at ``c`` holds along its axis (None: not derived)."""
+    if c.crossover is None:
+        return None
+    return (0.0, c.crossover) if c.holds == "below" else (c.crossover, math.inf)
+
+
+def _intersected(found: list[dict[str, Interval]]) -> dict[str, Interval]:
+    """By axis, the intersection of the intervals ``found`` (an underived one or an empty intersection: None)."""
+    out: dict[str, Interval] = {}
+    for intervals in found:
+        for axis, interval in intervals.items():
+            current = out.get(axis, WHOLE)
+            if interval is None or current is None:
+                out[axis] = None
+                continue
+            low, high = max(current[0], interval[0]), min(current[1], interval[1])
+            out[axis] = (low, high) if low <= high else None
+    return out
+
+
+def _meets(eps: float | None, order: Fraction, up: bool) -> float | None:  # boundary: float — a crossover ratio
+    """The ratio r with r^order = eps (eps over the moment's base value; None: unknown), rounded up or toward 0
+    (`certified.bound`: past the float range a branch end the largest float, an onset inf); an eps of 0 is met at no
+    positive ratio (inf for a falling moment, 0 for a growing one)."""
     if eps is None:
         return None
     if eps == 0:
-        return math.inf  # boundary: float — a saturated crossover ratio
-    return certified.bound([(Fraction(eps), 1 / exponent)], False)
+        return math.inf if order < 0 else 0.0  # boundary: float — a saturated crossover ratio
+    return certified.bound([(Fraction(eps), 1 / order)], up)
 
 
 def _own_row_notes(graph: Graph, fractions: dict[str, OwnFraction]) -> list[str]:
@@ -7990,11 +8123,13 @@ def _unsound(graph: Graph, violations: list[Violation], assumptions: Assumptions
 
 
 def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions, fwd: dict[Tensor, Mono]) -> dict:
-    """By (quantity, name), forward and change rows, the crossovers (`crossover.crossovers` of each rule's claim
-    readings, with its primitive's `base_counts`, and `_eps_crossovers`) its exponent rests on: `rests_on`'s closure,
-    which over-includes (a rule's crossovers reach every row reading it, whether or not they move it there: `_reach` is
-    precise). A copy deviation run (`copies`) counts as its op's change rule. Tensor gradient rules' readings are not
-    recorded; a parameter gradient rule's are its row's alone (`_param_crossovers`).
+    """By (quantity, name) the crossovers (`crossover.crossovers` of each rule's claim readings, with its primitive's
+    `base_counts`, and `_eps_crossovers`) its exponent rests on: `rests_on`'s closure, which over-includes (a rule's
+    crossovers reach every row reading it, whether or not they move it there: `_reach` is precise). A copy deviation
+    run (`copies`) counts as its op's change rule. Tensor gradient rules' readings are not recorded, so a gradient or
+    parameter row holds only the floored divisors' (their backward reads the same branch; a parameter gradient rule's
+    own readings are added by `_param_crossovers`); a step sized by its gradient carries them on to its change row
+    (`_use_crossovers`).
     Every rule must have run (`_propagate` reads given init scales without running their rules)."""
     missing = [op.output.name for op in graph.ops for q in ("forward", "delta")
                if (q, op.output.name) not in ctx.claim_reads]
@@ -8006,7 +8141,13 @@ def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions, fwd: 
         if found := tuple(crossover.crossovers(name, quantity, reads, counts[name])):
             row = "delta" if quantity.startswith(copies.DEVIATION_ROW) else quantity
             own[row, name] = _union(own.get((row, name), ()), found)
-    return {key: found for key, found in rests_on(graph, own, assumptions).items() if key[0] in ("forward", "delta")}
+    out = {}
+    for key, found in rests_on(graph, own, assumptions).items():
+        if key[0] not in ("forward", "delta"):
+            found = tuple(c for c in found if c.claim == crossover.FLOORED_DIVISOR)
+        if found:
+            out[key] = found
+    return out
 
 
 def _param_crossovers(graph: Graph, ctx: _EvalContext) -> dict:
@@ -8032,7 +8173,8 @@ PROBE_HOPS, MAX_PERIOD = 32, 4
 
 def _reach(d: Derivation, axis: str) -> dict:
     """By forward or change row, how each "above" crossover along ``axis`` reaches it (`crossover.reach`; a "below"
-    one, the rank reading's, is no claim reading to probe: past it the row is not derived, `Derivation.crossed_along`):
+    one, the rank reading's, and a floored divisor's branch change are no claim reading to probe: across one the row is
+    not derived, `Derivation.crossed_along`):
     the derivation's sweep re-run at its scales on the ray (`provenance.along_ray`: every scale an exponent of the
     one axis "t", so a probe leaves no two scales incomparable) with the crossover's claim readings probed (`crossover.probe`, `_PROBE`):
     lowered and raised by `crossover.PROBE` of the gap (raising catches a tie, a max of equal terms such as a stream's
@@ -8044,7 +8186,7 @@ def _reach(d: Derivation, axis: str) -> dict:
     all, where the derivation or its unprobed re-run does not settle (`Reach.why` says which). The sweep re-run
     unprobed must give the derivation's rows on the ray."""
     found = list(dict.fromkeys(c for (quantity, _), cs in d.crossovers.items() if quantity != "param" for c in cs
-                               if c.axis == axis and c.holds == "above"))
+                               if c.axis == axis and c.holds == "above" and c.claim != crossover.FLOORED_DIVISOR))
     if not found:
         return {}
     d.stated = tuple(dict.fromkeys(d.stated + (crossover.CROSSOVER_PROBE,)))
@@ -8188,13 +8330,16 @@ def _probed_rows(along, probe: tuple[dict, Fraction] | None, sweeps: int | None 
     return _rows(fwd, change), ctx.settled
 
 
-def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assumptions) -> dict:
+def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assumptions,
+             gradient_sized: Collection[str] = ()) -> dict:
     """By (quantity, name) the items ``own`` gives the rules an exponent rests on, closed under stream membership (a
     stream op's scales are its stream's) and these reads: a change reads its inputs' forward scales and changes, a
     forward its inputs' forward scales but not those it is invariant to (`_scale_free`), a gradient its consumers'
     gradients and its consumers' inputs' scales (and outputs' forward), a ``param`` row its uses' gradients and inputs'
-    scales (the trained scales under `GradientScale.TRAINING`). `evaluate_lax_sound_upto` (Violated.lean) proves only
-    the input and stream closure for changes; the other reads are read off the code, not proved."""
+    scales (the trained scales under `GradientScale.TRAINING`), a change of an op whose parameter is among
+    ``gradient_sized`` (its step reads its gradient's scale) that parameter's row. `evaluate_lax_sound_upto`
+    (Violated.lean) proves only the input and stream closure for changes; the other reads are read off the code, not
+    proved."""
     if not own:
         return {}
     items = list(dict.fromkeys(item for found in own.values() for item in found))
@@ -8212,6 +8357,8 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
             for name in scaled:
                 fwd[out] |= fwd.get(name, 0)
             change[out] = change.get(out, 0) | fwd[out] | mask.get(("delta", out), 0)
+            if op.param is not None and op.param.name in gradient_sized:
+                change[out] |= param.get(op.param.name, 0)
             for t in op.inputs:
                 change[out] |= fwd.get(t.name, 0) | change.get(t.name, 0)
         for op in graph.ops:
@@ -8241,10 +8388,12 @@ def _union(*parts: tuple) -> tuple:
 
 
 def _scale_free(op: Op) -> set[int]:
-    """The inputs op's output is invariant to rescaling (`Primitive.rescaling`: a free slot of degree 0, a norm's under
-    its stated eps dominance, which its own eps crossover covers), so its forward scale reads none of theirs."""
+    """The inputs op's output is exactly invariant to rescaling (`Primitive.rescaling`: a free slot of degree 0
+    resting on nothing), so its forward scale reads none of theirs. A floored norm's slot is degree 0 only under a
+    statement (its forward reads the input's scale through the floor, `primitives.norm.through_floor`)."""
     r = primitives.of(op).rescaling(op)
-    return {i for i in range(len(op.inputs)) if r.degrees.get(i, 0) == 0 and not any(t.get(i) for t in r.ties)}
+    return {i for i in range(len(op.inputs))
+            if r.degrees.get(i, 0) == 0 and not any(t.get(i) for t in r.ties) and not r.stated.get(i)}
 
 
 def _across_issues(graph: Graph, fwd: dict, assumptions: Assumptions) -> list[str]:
@@ -8272,16 +8421,17 @@ def _across_issues(graph: Graph, fwd: dict, assumptions: Assumptions) -> list[st
 
 
 def _eps_uncertified(graph: Graph, fwd: dict, name: str) -> str:
-    """The ops downstream of ``name`` adding a fixed eps (`Primitive.eps_moment`), whose eps crossovers read its
-    coherent scale: where the read falls below it, their eps dominance is not certified."""
+    """The ops downstream of ``name`` with a floored divisor (`Primitive.eps_moment`), whose eps crossovers read its
+    coherent scale: where the read falls below it, their eps-free branch ends earlier than recorded."""
     reached, eps = {name}, []
     for op in graph.ops:
         if any(t.name in reached for t in op.inputs):
             reached.add(op.output.name)
-            if primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs]) is not None:
+            if primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs], [None] * len(op.inputs)) is not None:
                 eps.append(op.output.name)
-    return (f"; the eps dominance of {', '.join(eps)} downstream (`{NORM_EPS_DOMINANCE.name}`), its crossovers read "
-            "at that bound, is not certified where the read falls below it") if eps else ""
+    return (f"; the floored divisors of {', '.join(eps)} downstream read their eps crossovers "
+            f"(`{crossover.FLOORED_DIVISOR}`) at that bound: where the read falls below it their eps-free branch "
+            "ends earlier") if eps else ""
 
 
 def reads_own_row(op: Op, a: Assumptions) -> bool:
@@ -9051,12 +9201,15 @@ def _vanishing(x: Mono | Envelope | None) -> bool:
     return x is None or (x.le(ONE) and not ONE.le(x))
 
 
+def stack_reads(graph: Graph) -> frozenset[str]:
+    """The outputs of the ops reading a depth stack (`Primitive.keeps_writes`)."""
+    return frozenset(op.output.name for op, _, _ in _history_reads(graph))
+
+
 def profiled_reads(graph: Graph) -> frozenset[str]:
-    """The outputs of the ops reading a depth stack (`Primitive.keeps_writes`) whose scale the loss sees (no normaliser
-    after them: `onset.loss_scale_invariant`)."""
+    """The `stack_reads` whose scale the loss sees (no normaliser after them: `onset.loss_scale_invariant`)."""
     from .onset import loss_scale_invariant        # cycle: onset imports solve
-    invariant = loss_scale_invariant(graph)
-    return frozenset(op.output.name for op, _, _ in _history_reads(graph) if op.output.name not in invariant)
+    return stack_reads(graph) - loss_scale_invariant(graph)
 
 
 def _history_reads(graph: Graph):

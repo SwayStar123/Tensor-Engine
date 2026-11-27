@@ -1379,14 +1379,17 @@ def gradient_premises(graph: Graph, assumptions, scales: dict) -> dict[str, tupl
 
     def cone(name: str) -> tuple[Stated, ...]:
         """The premises of every op ``name``'s scale is computed from (a repeated block's stream: its block's too); an
-        input whose scale the op's output is invariant to (`Primitive.invariance`'s `SCALE`: a norm's) adds nothing."""
+        input whose scale the op's output is exactly invariant to (`Primitive.invariance`'s `SCALE` on a slot its
+        `Rescaling.stated` leaves bare: an eps-free norm's) adds nothing."""
         if name not in cones:
             cones[name] = ()            # a repeated block reaches its own stream: the cycle adds nothing
             producer = graph.tensors[name].producer
             sources = []
             if producer is not None:
                 kinds = primitives.of(producer).invariance(producer, frozenset(), [frozenset()] * len(producer.inputs))
-                sources = [t.name for t, kind in zip(producer.inputs, kinds) if SCALE not in kind]
+                stated = primitives.of(producer).rescaling(producer).stated
+                sources = [t.name for i, (t, kind) in enumerate(zip(producer.inputs, kinds))
+                           if SCALE not in kind or stated.get(i)]
             sources += [block.output.name for block in repeated if block.stream.name == name]
             here = primitives.of(producer).stated(producer, assumptions) if producer is not None else ()
             cones[name] = tuple(dict.fromkeys(here + tuple(s for t in sources for s in cone(t))))

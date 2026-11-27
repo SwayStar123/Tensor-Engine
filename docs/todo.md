@@ -225,7 +225,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O16 Precision (open part).** "unit crossover constant" (145 lists) rests on what no Lean statement fixes:
     propagation_split's share base in its leading term (140 lists, sole source of 130; `transpose_reuse_mixed` bounds
     it by 1, sound only in a dropped term), route_weights_split's constants (proved for one descent step; sole source
-    of 5), residual_forward's base scales, the norm eps moment's base value.
+    of 5), residual_forward's base scales, the floored divisors' base moments (`floor_branch`).
   - **O17 Exact, not sampled (owner, 2026-11-17).** "No closed form" often meant "none derived". Exact means a closed
     form or a quadrature with a certified bound; fixed-seed Monte Carlo on the coefficient path goes.
     (a) Softmax row moments, `mean_sum_p2`, `member_overlap`, `cross_entropy_gradient_ms` (20 000 fixed-seed draws, rare
@@ -260,6 +260,26 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O23 Crossovers between a change rule's alternatives (archfuzz, owner: PR 489's lead).** The ReLU MLP fixture's
     up / down first-step changes measure -0.4 against 0: own-update and propagated terms cross at fixed counts near
     10-60x the base width; no constant is derived. Strict xfails on the two rows (`test_archfuzz_fixtures.py`).
+  - **O25 Floored divisors past their crossover (CTO, 2026-11-24).** The rule reads the branch its base moment
+    selects; past its crossover coefficients are undetermined (`Rule.past_crossover`, the limit a diagnostic). The
+    limit row in the LP moved the moment its branch was chosen from (`readout_into_stack` diverged). Next:
+    self-consistent piecewise selection (solve per branch with its condition as a constraint, keep the consistent
+    solution), then the eps-dominated Lean theorems for the norm's forward, change, backward and gain gradient.
+    Consequence: a traced AttnRes (`test_frontend_traces_block_attnres_along_width_and_depth`) gets no groups off
+    its base depth, its norms' crossovers along depth underived (unit base reading).
+  - **O26 A floored norm's lower-side base value (CTO, 2026-11-24/25).** Done: base values through copies, regroups,
+    streams and sums with a centred write (`centred_write`: zero, or odd in a fresh untied draw; `keeps_stream_moment`),
+    and a LayerNorm's centred moment over centred uncorrelated entries (E var = (1 - 1/n) E m); the stack-audit and
+    HDiT norms' locations are derived. Open: (a) the mHC stream (`hyper_residual` has no `keeps_stream_moment`; with
+    lead 84705abf's mix moments, PR #427 comment): DeepSeek-V4.1's kv / c / global-kv norms stay underived and its
+    width targets refuse; (b) a norm's lower side from an input bounded below (Cauchy-Schwarz: E m / (m + eps) >=
+    1 / (kappa + eps / E m), kappa >= E m^2 / (E m)^2 propagated per producer: a fresh Gaussian layer multiplies it by
+    1 + 2 / n), which retires `upstream floored rows above eps`.
+  - **O27 Structure-visible violations of two stated premises (break-it #427, 2026-11-25).** A LayerNorm after a
+    constant offset breaks `bounded centred share` (var ~ N^-2 against ms ~ 1: grad W_in -1.05 vs -2 at eps 0; at
+    eps 1e-6 an unrecorded crossover, forward -0.78 vs 0); a normalised residual with b = -x (+ small u) breaks
+    `UNCORRELATED_WRITES` (h = 0; forward -0.46 vs 0). Both are stated, neither checked: derive the centred share
+    through an offset and the writes' correlation from lineage, or check them.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
@@ -727,10 +747,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     spread attention, head scores, grown-map norm, EMA step bound, decay equilibrium.
   - `declared P_eff` (119): not derivable at fixed P (P_eff unbounded when the tested coefficient is small); needs
     a data statement or a check.
-  - Norm eps (Gemma3's sandwich norms refute it at init, #168): the forward attained reading without `norm eps
-    dominance` at a moment of exponent 0 needs a width-uniform E ms² / (E ms)² of the input's rows (a statement or
-    derivation) and the input's attainment read through the norm; the moment form and the backward's Jensen step are
-    proved (findings 2026-11-09). Then the rule model's `NormLower`.
+  - Floored divisors (`norm eps dominance` deleted, findings 2026-11-23, 2026-11-24; the limit row is O21): the
+    output side at init is derived where every row keeps m >= c E m (`measurable.Rows`). Open: that certificate
+    for the fixed-group Q/K and delta-rule output norms (GDN's expectation-level one, P402), the gradient side and
+    training (stated, `floor_attained`), per-field dependencies (P402 item 4: `verification.statuses` is an
+    all-fields union). Default eps: `ShippedModel` runs float64, so `floor_branch` leaves a traced default-eps
+    branch unmeasured there.
   P42/P43/P49 (114c, 114f): open are the positions axis of `head-averaged scores`, the optimal k_t, the sharp
   T >= 2 score-convergence thresholds (P49 at beta = 2/3: gamma < 3/(4 zeta_T) vs failure from 3/(4T)), spread
   at the engine's derived keys rate past t = 2, and any `spread attention` discharge (data and loss facts).

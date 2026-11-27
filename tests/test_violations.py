@@ -19,15 +19,15 @@ n = Mono.of
 OUTGROWN = ("violated: branches of res1 summed over depth stay within the stream's scale at init (scale L^(1/2))")
 
 
-def outgrown_stream(factor=Mono(), later=n(depth=-1)):
+def outgrown_stream(factor=Mono(), later=n(depth=-1), eps=0.0):
     """embed -> stream; res1 adds an O(1) branch at ``factor`` over L blocks (1: outgrowing the stream, SP's residual),
-    res2 one at factor ``later`` (L^-1); a final norm and head."""
+    res2 one at factor ``later`` (L^-1); a final norm and head. The norms at ``eps`` (0: exactly scale-free)."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
     h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=n(depth=1))
-    a = g.residual(h, g.linear(g.norm(h, "ln1", gain=False), d, "W1"), "res1", scale=factor)
-    b = g.residual(a, g.linear(g.norm(a, "ln2", gain=False), d, "W2"), "res2", scale=later)
-    g.loss(g.linear(g.norm(b, "ln_f", gain=False), vocab, "head"))
+    a = g.residual(h, g.linear(g.norm(h, "ln1", gain=False, eps=eps), d, "W1"), "res1", scale=factor)
+    b = g.residual(a, g.linear(g.norm(a, "ln2", gain=False, eps=eps), d, "W2"), "res2", scale=later)
+    g.loss(g.linear(g.norm(b, "ln_f", gain=False, eps=eps), vocab, "head"))
 
     def scales(sigma, mu):
         return ParamScales(n(width=sigma), n(width=mu), n(width=mu))
@@ -72,10 +72,13 @@ def test_the_gradients_and_parameter_rows_rest_on_the_scales_their_backward_pass
 
 
 def test_a_norm_is_invariant_to_its_input_forward_violation_but_its_change_rests_on_it():
-    """ln1 reads res1's input, the stream: its forward is untouched by the stream's violation, its change is not."""
+    """ln1 reads res1's input, the stream: at eps 0 its forward is untouched by the stream's violation, its change is
+    not. A floored norm is scale-free only under a statement, so its forward rests on it too (`solve._scale_free`)."""
     d = evaluate(*outgrown_stream())
     assert ("forward", "ln1") not in d.unsound and ("delta", "ln1") in d.unsound
     assert ("forward", "ln_f") not in d.unsound and ("delta", "ln_f") in d.unsound
+    floored = evaluate(*outgrown_stream(eps=1e-6))
+    assert {("forward", "ln1"), ("forward", "ln_f")} <= floored.unsound.keys()
 
 
 def test_a_violation_on_a_later_stream_op_reaches_the_earlier_ones_through_membership():

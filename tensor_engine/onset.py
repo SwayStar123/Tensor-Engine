@@ -228,22 +228,25 @@ def _init_blocks(graph: Graph, pzero: dict[str, bool]) -> tuple[dict[str, bool],
 
 
 def invariant_params(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
-                     zero: Iterable[str] = (), finite: bool = False, every: bool = False) -> frozenset[str]:
+                     zero: Iterable[str] = (), finite: bool = False, every: bool = False,
+                     exact: bool = False) -> frozenset[str]:
     """Parameters whose gradient is identically zero (in exact arithmetic: `assumptions.LOSS_INVARIANT_PARAMETER`): a
     reverse sweep of the ops' invariances (`Primitive.operand_invariances`), a parameter being invariant (`ANY`) if every
     use of it is. ``copies``: the axes (positions) along which each tensor's slices are identical (one block's, `_blocks`), at which
     some invariances hold only; default none, the invariances of every block at every step (e.g. a position-constant bias on
     a softmax's keys). ``zero``: as `onset`'s, for `eps_dominated`. ``finite``: only those the loss ignores at
     every sign-keeping value, exactly (none of their uses only locally invariant, `LOCAL`, nor through a premised one,
-    `Primitive.unpremised`); ``every``: those it ignores at every value (no positive rescaling either, `signed`)."""
-    return frozenset(invariant_reliance(graph, copies, zero, finite, every))
+    `Primitive.unpremised`); ``every``: those it ignores at every value (no positive rescaling either, `signed`).
+    ``exact``: as `invariances`'."""
+    return frozenset(invariant_reliance(graph, copies, zero, finite, every, exact))
 
 
 def invariant_reliance(graph: Graph, copies: dict[str, frozenset[int]] | None = None, zero: Iterable[str] = (),
-                       finite: bool = False, every: bool = False) -> dict[str, tuple[Stated, ...]]:
+                       finite: bool = False, every: bool = False,
+                       exact: bool = False) -> dict[str, tuple[Stated, ...]]:
     """`invariant_params` with the assumptions each one's invariance rests on (the ops' `Rescaling.stated`, e.g. a
-    norm's eps dominance for a gain before it)."""
-    found = invariances(graph, copies, eps_dominated(graph, zero), finite, every)
+    floored norm's `NORM_EPS_NEGLIGIBLE` for a gain before it)."""
+    found = invariances(graph, copies, eps_dominated(graph, zero), finite, every, exact)
     return {p: tuple(found.reliance[p]) for p, flag in found.null.items() if flag}
 
 
@@ -260,14 +263,18 @@ class Invariances(NamedTuple):
     null: dict[str, bool]                       # per parameter, whether the loss ignores its complete gradient
     null_uses: frozenset[str]                   # the outputs of the parameter uses structurally zero on their own
     reliance: dict[str, dict[Stated, None]]     # per parameter, the assumptions its invariance rests on
+    relies: dict[str, dict[Stated, None]]       # per tensor, the assumptions its kinds rest on
 
 
 def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
-                dominated: Collection[str] = (), finite: bool = False, every: bool = False) -> Invariances:
+                dominated: Collection[str] = (), finite: bool = False, every: bool = False,
+                exact: bool = False) -> Invariances:
     """The reverse sweep of `invariant_params` (`Primitive.operand_invariances`); a parameter's reliance is what is
     stated on the slots whose invariance an op derived. ``copies`` maps tensor names to the axes they are copied along
     (default none); an op whose output is in ``dominated`` (`eps_dominated`) has none of its own invariances, which need
-    its normalising moment above its eps; ``finite``, ``every``: as `invariant_params`'."""
+    its normalising moment above its eps; ``finite``, ``every``: as `invariant_params`'. ``exact``: without the
+    rescaling kinds an op derives on a slot its `Rescaling.stated` covers (a floored norm's `SCALE`), so nothing rests
+    on a statement but the loss's own."""
     copies = copies or {}
     uses: dict[str, list[frozenset]] = {t.name: [] for t in graph.tensors.values()}
     relies: dict[str, dict[Stated, None]] = {t.name: {} for t in graph.tensors.values()}
@@ -293,6 +300,9 @@ def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
             operands, own = signed(operands), signed(own)
         stated = of(op).rescaling(op).stated
         slots = [*range(len(op.inputs)), *([PARAM] if op.param is not None else [])]
+        if exact:
+            operands = [kinds - ((kinds - passes(out)) & {SCALE, ANY}) if stated.get(slot) else kinds
+                        for slot, kinds in zip(slots, operands)]
         # a slot inherits the output's reliance where the output's invariance changed what the op derived for it, and
         # the rescaling's premises where it derived a rescaling kind (a norm's centring is exact at any eps)
         reads = [{**(relies[op.output.name] if kinds != base else {}),
@@ -309,7 +319,7 @@ def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
                 null_uses.add(op.output.name)
     for name, kinds in uses.items():
         kinds_of.setdefault(name, _joined(kinds))
-    return Invariances(kinds_of, null, frozenset(null_uses), reliance)
+    return Invariances(kinds_of, null, frozenset(null_uses), reliance, relies)
 
 
 def loss_invariance(t) -> frozenset:
