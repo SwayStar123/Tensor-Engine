@@ -140,10 +140,10 @@ class FirstStep:
 
 
 def _sizes(graph, base: dict) -> tuple[int, int]:
-    """(token ids, target classes) of a probe: below every id-encoded input's size, over the smallest loss input's
-    classes."""
+    """(token ids, target classes) of a probe: below the largest id-encoded input's token range (each input reads them
+    folded to its own, `torch_ops.input_ids`), over the smallest loss input's classes."""
     inputs = [t for t in graph.tensors.values() if t.producer is None]
-    return (min((token_range(t, lambda d: base[d.name]) for t in inputs if ENCODINGS[t.encoding].from_ids), default=1),
+    return (max((token_range(t, lambda d: base[d.name]) for t in inputs if ENCODINGS[t.encoding].from_ids), default=1),
             min(base[t.dims[-1].name] for t in graph.loss_inputs if t.dims))
 
 

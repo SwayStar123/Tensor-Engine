@@ -71,6 +71,9 @@ class Shape:
         d.validate_extent(self.base[dim_name])
         return max(1, d.size.count(self.ratios, self.base[dim_name]))
 
+    def dim_size(self, graph: Graph, d) -> int:
+        return self.size(graph, d.name)
+
     def validate(self, graph: Graph) -> None:
         for d in graph.dims.values():
             d.validate_extent(self.base[d.name])
@@ -235,7 +238,7 @@ class GraphModel(torch.nn.Module):
         return self.first_use[op.param.name]
 
     def _dim_size(self, d) -> int:
-        return self.shape.size(self.graph, d.name)
+        return self.shape.dim_size(self.graph, d)
 
     def _base_dim_size(self, d) -> int:
         return self.shape.base[d.name]

@@ -111,13 +111,13 @@ def derive_in_limit_regime(graph, optimizer, base: dict, base_depth: dict | None
 
 
 def limit_data(graph, base: dict):
-    """(tokens, targets, inputs): one token ids tensor below every id-encoded input's token range
-    (`torch_ops.token_range`; computed ids map it), normal draws for the dense inputs, one targets tensor labelling
-    every loss input."""
+    """(tokens, targets, inputs): one token ids tensor below the largest id-encoded input's token range
+    (`torch_ops.token_range`; each input reads it folded to its own, `input_ids`), normal draws for the dense inputs,
+    one targets tensor labelling every loss input."""
     gen = torch.Generator().manual_seed(0)
     inputs = [t for t in graph.tensors.values() if t.producer is None]
     ids = [token_range(t, lambda d: base[d.name]) for t in inputs if ENCODINGS[t.encoding].from_ids]
-    tokens = torch.randint(0, min(ids, default=1), (BATCH, POSITIONS), generator=gen)
+    tokens = torch.randint(0, max(ids, default=1), (BATCH, POSITIONS), generator=gen)
     dense = {t.name: torch.randn(BATCH, POSITIONS, *(base[d.name] for d in t.dims), generator=gen)
              for t in inputs if ENCODINGS[t.encoding].build is None}
     classes = min(base[t.dims[-1].name] for t in graph.loss_inputs if t.dims)

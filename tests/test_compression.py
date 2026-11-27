@@ -429,6 +429,34 @@ def test_grouped_topk_under_a_causal_window_reads_each_key_a_fixed_number_of_tim
     assert abs(exponent - derived) < abs(exponent - group)
 
 
+def _selected_per_key(seq: int, w: int, seeds: int = 4) -> float:
+    """The mean number of queries reading a key read at all, of a top-1 over full scores whose (random) selector is
+    masked to a causal window of w keys, over ``seeds``."""
+    counts = []
+    for seed in range(seeds):
+        torch.manual_seed(seed)
+        selector = keymask(torch.randn(1, seq, seq, dtype=DT), "window", count=w)
+        shown = torch.isfinite(keymask(torch.zeros(1, 1, seq, seq, dtype=DT), "topk", count=1,
+                                       selector=selector))[0, 0].sum(0)
+        counts.append(shown[shown > 0].double())
+    return float(torch.cat(counts).mean())
+
+
+def test_top_one_under_a_causal_selector_window_reads_each_key_a_fixed_number_of_times():
+    """A selector masked to a causal window of w = sqrt(T) keys over full scores: an interior key is eligible for w
+    queries, each selecting it with chance 1 / w (executed at T = 64 and 1024): the builder's growth, not w's."""
+    g = Graph(seq=T)
+    hd, w = g.dim("hd"), g.dim("w", seq=F(1, 2))
+    h = g.input("x", g.dim("d", width=1), encoding="dense")
+    scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores")
+    selector = g.keymask(g.contract(g.linear(h, hd, "W_i"), g.linear(h, hd, "W_j"), over=hd, name="index"),
+                         "selector", "window", count=w)
+    top = g.keymask(scores, "top", "topk", selector=selector, count=1).producer
+    exponent = math.log(_selected_per_key(1024, 32) / _selected_per_key(64, 8)) / math.log(1024 / 64)
+    derived, window = float(top.attrs["queries"].get("seq")), float(w.size.get("seq"))
+    assert abs(exponent - derived) < abs(exponent - window)
+
+
 def test_softmax_of_masked_scores_is_the_restricted_softmax():
     s = torch.randn(4, 5, 5, dtype=DT)
     m = keymask(s, "window", count=2)

@@ -625,7 +625,8 @@ FRONTEND = {
     "window_lookup": (SHIFTED, [_ids(lambda m, x: m.emb(F.pad(x, (1, 0))))]),
     "reach_rows": (_ids(lambda m, x: m.emb(x) + m.emb(x % 4)), [
         _ids(lambda m, x: m.emb(x) + m.emb(x * 0)), _ids(lambda m, x: m.emb(x) + m.emb(x + 3)),
-        _ids(lambda m, x: m.emb(x) + m.emb((x + F.pad(x, (1, 0))[:, :-1]) % 2))]),
+        _net(lambda m, x: m.emb(x) + m.grown((x + F.pad(x, (1, 0))[:, :-1]) % 2),
+             lambda w: {"emb": nn.Embedding(10, w), "grown": nn.Embedding(w, w)}, "BT")]),
     "reached": (_ids(lambda m, x: m.emb(x) + m.emb(x % 4)), [_ids(lambda m, x: m.emb(x) + m.emb((x % 4).view(2, 5)))]),
     "addition": (_net(lambda m, x: x + x), [
         _net(lambda m, x: x.mean(-1, keepdim=True) + x.mean(-1).unsqueeze(1))]),

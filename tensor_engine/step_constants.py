@@ -52,6 +52,7 @@ Muon / HyperP hidden 0.39-0.61 (rising with width).
 """
 from __future__ import annotations
 
+import collections
 import math
 from dataclasses import InitVar, dataclass, field, replace
 from fractions import Fraction
@@ -605,10 +606,12 @@ def lookup_columns(counts: Sequence[float], delta: Stat, corr: float = 0.0) -> t
                  for c in counts)
 
 
-def _binomial_column(n: float, k: int, p: float, delta: Stat, corr: float = 0.0) -> Column:
+def _binomial_column(n: float, k: int, p: float, delta: Stat, corr: float = 0.0, fixed: int = 0) -> Column:
+    """``n`` columns each selected by ``fixed`` uses and a Binomial(k, p) count of others."""
     pmf = np.exp(_log_binom_pmf(k, p))
-    root = float(sum(pmf[c] * sum_root(c, delta, corr) for c in range(k + 1)))
-    return Column(n, k * p + corr * k * (k - 1) * p * p, root, 1.0 - float(pmf[0]))
+    root = float(sum(pmf[c] * sum_root(fixed + c, delta, corr) for c in range(k + 1)))
+    pairs = k * (k - 1) * p * p + 2 * fixed * k * p + fixed * (fixed - 1)
+    return Column(n, fixed + k * p + corr * pairs, root, 1.0 if fixed else 1.0 - float(pmf[0]))
 
 
 def uniform_token_columns(n: int, uses: float, delta: Stat, corr: float = 0.0) -> tuple[Column, ...]:
@@ -945,11 +948,15 @@ class StepContext:
             energy = self.batch * (1.0 + (self.batch - 1) * across)
             return (Column(used, energy, sum_root(self.batch, delta, across)), Column(n - used, 0.0, 0.0, 0.0))
         corr = self.pair_correlation(delta)         # the signals of two random uses
-        if tensor.ids is not None:                  # computed ids: the rows their map reaches, the rest inactive
-            from .torch_ops import id_law
-            law = id_law(tensor, lambda d: self.ctx.numel((d,)), self.token_probs)
-            active = [float(p) for p in law if p > 0]
-            return (*token_columns(active, uses, delta, corr), Column(n - len(active), 0.0, 0.0, 0.0))
+        if tensor.ids is not None:      # computed ids: their map's rows, grouped by law and fixed reads; the rest none
+            from .torch_ops import id_reads
+            law, pads = id_reads(tensor, lambda d: self.ctx.numel((d,)), self.token_probs)
+            steady = int(round(uses)) - self.batch * sum(pads.values())    # the uses at a token's position
+            groups = collections.Counter((float(p), self.batch * pads.get(row, 0)) for row, p in enumerate(law.tolist())
+                                         if p > 0 or row in pads)
+            active = sum(groups.values())
+            return (*(_binomial_column(count, steady, p, delta, corr, fixed) for (p, fixed), count in groups.items()),
+                    Column(n - active, 0.0, 0.0, 0.0))
         if self.token_probs is not None:
             if len(self.token_probs) != n:
                 raise ValueError(f"token_probs has {len(self.token_probs)} entries for an input of size {n}")
@@ -2043,7 +2050,7 @@ def _input_stat(t, sc) -> Stat:
     if not is_lookup_input(t):           # dense inputs are drawn i.i.d. standard normal
         return Stat(rms, rho, positions=positions, row=GAUSSIAN_ROWS if t.encoding == DENSE else None)
     if t.ids is not None:
-        rho = across = float((id_law(t, lambda d: sc.ctx.numel((d,)), sc.token_probs) ** 2).sum())
+        rho = across = float((id_law(t, lambda d: sc.ctx.numel((d,)), sc.token_probs, positions) ** 2).sum())
     elif enc.from_ids and sc.token_probs is not None:
         if len(sc.token_probs) != n:
             raise ValueError(f"{t.name}: token_probs has {len(sc.token_probs)} entries for a vocabulary of {n}")

@@ -2096,19 +2096,16 @@ UNIFORM_IDS = Stated(
 
 WINDOW_IDS = Stated(
     "window ids",
-    "a lookup at ids computed from the token ids (a map of each position's id, a shift: pad and slice, an n-gram hash) "
-    "reads them independently of the other lookups' ids; a shifted id adds terms to its row's gradient as an "
-    "independent use would, the pad id one row read B times per step. An enumerated map (`graph.IdMap`) has exact rows "
-    "at the traced builds and is replayed at others, the buffers it reads held fixed in training; the derivation reads "
-    "each reached row as a 1 / rows share (a clamp gives its end rows more), the executors the map's own law")
+    "a lookup at ids computed from the token ids reads them independently of the other lookups' ids (a shifted id "
+    "adds terms as an independent use would). An enumerated map (`graph.IdMap`) is exact at the traced builds, "
+    "replayed elsewhere and refused where its rows leave its count's law; the buffers it reads held fixed in training; "
+    "the derivation reads each reached row a 1 / rows share")
 
 SPREAD_IDS = Stated(
     "spread ids",
-    "computed ids that are not enumerated (ids of several positions, e.g. an n-gram hash; a map reading values other "
-    "than its position's id and fixed scalars; token ids no table reads directly) spread over Theta(table) rows: each "
-    "row a Theta(1 / table) share of the uses, two uses sharing a row with chance Theta(1 / table). Refused where a "
-    "cap below the table is visible (k positions over D token ids reach at most D^k rows); a real n-gram hash "
-    "(V^k >> table) meets it",
+    "computed ids not enumerated (several positions, e.g. an n-gram hash; a map reading other values; tokens no table "
+    "reads) spread over Theta(table) rows; refused where a map of the tokens alone reaches rows growing slower than "
+    "its table",
     check="uniform_ids")
 
 

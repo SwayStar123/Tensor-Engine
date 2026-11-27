@@ -2,6 +2,7 @@
 and token ids shifted or hashed over a fixed window: each traces with the graph-equals-model check and derives; a fixed
 permutation, a scan over a fixed extent and a lookup of window ids derive as the model without them; what has no rule
 is refused."""
+import collections
 import math
 from types import SimpleNamespace
 from dataclasses import replace
@@ -256,16 +257,18 @@ def test_every_lookup_form_reads_window_ids(lookup):
     assert rules == _rules(lambda width: _Ids(width, lambda t: t, direct=False), TOKENS, {"tokens": "BT"})[1]
 
 
-@pytest.mark.parametrize(("ids", "computed"), [
-    (lambda t: 10 - t, False), (lambda t: -(t - 10), False),           # injective: distinct ids stay distinct
-    (lambda t: torch.sub(t, 5, alpha=0), False), (lambda t: torch.fmod(t, 4), True),
-    (lambda t: (t * 3 + 1) % 11, False), (lambda t: t & 6, True),          # 3 t + 1 permutes the 11 rows
-    (lambda t: F.pad(t, (1, 0))[:, :-1].clamp(0, 8), True),                # a clamp keeps the shift's window
-    (lambda t: t.clamp(0, 8), True), (lambda t: t.clamp_min(0), False),    # 11 ids onto 9; every id kept
+@pytest.mark.parametrize(("ids", "every"), [
+    (lambda t: 10 - t, True), (lambda t: -(t - 10), True),             # injective: distinct ids stay distinct
+    (lambda t: torch.sub(t, 5, alpha=0), True), (lambda t: torch.fmod(t, 4), False),
+    (lambda t: (t * 3 + 1) % 11, True), (lambda t: t & 6, False),          # 3 t + 1 permutes the 11 rows
+    (lambda t: F.pad(t, (1, 0))[:, :-1].clamp(0, 8), False),               # a clamp keeps the shift's window
+    (lambda t: t.clamp(0, 8), False), (lambda t: t.clamp_min(0), True),    # 11 ids onto 9; every id kept
 ], ids=["reversed", "negated", "alpha_zero", "fmod", "remainder", "mask", "clamped_shift", "clamp", "clamp_kept"])
-def test_only_an_injective_relabelling_of_each_positions_own_id_is_the_token_law(ids, computed):
+def test_only_an_injective_relabelling_of_each_positions_own_id_reaches_every_row(ids, every):
+    """Computed ids state `WINDOW_IDS` (a bijection at the traced builds need not be one elsewhere); an injective map
+    of each position's own id reaches every row, a many-to-one one fewer."""
     traced = trace(lambda width: _Ids(width, ids), TOKENS, (8, 16), {"tokens": "BT"})
-    assert (WINDOW_IDS in traced.graph.stated) == computed
+    assert WINDOW_IDS in traced.graph.stated and (_computed(traced).ids.rows == 11) == every
 
 
 class _Filled(_Ids):
@@ -416,8 +419,26 @@ def test_first_step_reads_a_computed_lookup_through_its_map():
     executed = torch.bincount(torch.arange(11) & 6, minlength=11).double() / 11
     assert _input_stat(computed, sc).rho_across == pytest.approx(float((executed ** 2).sum()))
     columns = sc.lookup_columns(computed, uses=10, delta=Stat(1.0, uses=Uses(np.eye(5), 0.0), positions=5))
-    assert [c.count for c in columns] == [1] * int((executed > 0).sum()) + [int((executed == 0).sum())]
-    assert columns[-1].energy == 0.0
+    groups = collections.Counter(float(p) for p in executed if p > 0)       # one column per row law
+    assert [c.count for c in columns] == [*groups.values(), int((executed == 0).sum())]
+    assert [c.energy for c in columns[:-1]] == pytest.approx([10 * p for p in groups]) and columns[-1].energy == 0.0
+
+
+def test_first_step_columns_group_rows_of_one_law():
+    """A bijection's 11 rows share one law: one column group, as the token ids' own; a shift's pad row, read at the
+    first position of each sequence whatever the tokens, is a group of its own with those reads fixed."""
+    from tensor_engine.step_constants import Stat, StepContext
+    from tensor_engine.torch_ops import Context
+    from tensor_engine.use_kernels import Uses
+    context = Context(size=lambda d: d.base_size, base_size=None, factor=lambda op: 1.0, init_scale=None,
+                      multiplier=None, base_residuals=None, base_std={}, seq_len=5, position_extents={})
+    sc = StepContext(context, batch=2, seq_len=5, tracked=frozenset())
+    delta = Stat(1.0, uses=Uses(np.eye(5), 0.0), positions=5)
+    reversed_ids = _computed(trace(lambda width: _Ids(width, lambda t: 10 - t), TOKENS, (8, 16), {"tokens": "BT"}))
+    assert [c.count for c in sc.lookup_columns(reversed_ids, uses=10, delta=delta)] == [11, 0]
+    padded = _computed(_mapped(lambda self, t: F.pad(t, (1, 0), value=11)[:, :-1], table=12))
+    pad = sc.lookup_columns(padded, uses=10, delta=delta)
+    assert [c.count for c in pad] == [11, 1, 0] and pad[1].energy == pytest.approx(2) and pad[1].active == 1.0
 
 
 class _Mapped(nn.Module):
@@ -486,10 +507,20 @@ def test_the_tokens_range_is_read_through_a_copy_of_them():
     assert computed.ids.rows == 3
 
 
-def test_a_hash_capped_below_its_table_is_refused():
-    """(t + the previous t) % 2 reaches 2 of 11 rows over every pair of token ids: the spread premise fails."""
-    with pytest.raises(FrontendError, match="reach at most \\[2, 2, 2\\] rows, below the table's"):
-        _mapped(lambda self, t: (t + F.pad(t, (1, 0))[:, :-1]) % 2)
+def test_a_hash_capped_below_its_growing_table_is_refused():
+    """(t + the previous t) % 2 reaches 2 rows over every pair of token ids of a growing table: the spread fails."""
+    with pytest.raises(FrontendError, match="growing slower than the table's"):
+        _growing_rules(lambda self, t: (t + F.pad(t, (1, 0))[:, :-1]) % 2, None, ADAM)
+
+
+@pytest.mark.parametrize(("ids", "table"), [
+    (lambda self, t: (t * 7 + F.pad(t, (1, 0))[:, :-1] * 13) % self.rows, None),
+    (lambda self, t: t * self.rows + F.pad(t, (0, 1))[:, 1:], lambda rows: rows * rows)], ids=["hash", "lookahead"])
+def test_a_hash_of_every_pair_spreads_over_its_growing_table(ids, table):
+    """A bigram hash over the table's ids reaches Theta(table) rows, though a few may be missed; N t + the next token
+    reaches all N^2 rows (offsets on both sides of the position): the premise holds."""
+    assert SPREAD_IDS in trace(lambda rows: _Growing(rows, ids, table), lambda m: (torch.randint(0, 8, (2, m.rows)),),
+                               None, {"tokens": "BT"}, axes={"rows": (8, 16)}, objective=CROSS_ENTROPY).graph.stated
 
 
 def test_a_pad_row_is_counted_and_read_at_its_share_of_the_positions():
@@ -499,21 +530,40 @@ def test_a_pad_row_is_counted_and_read_at_its_share_of_the_positions():
     assert float(id_law(computed, lambda d: d.base_size)[11]) == pytest.approx(1 / 5)
 
 
-def test_the_map_keeps_its_buffers_dtype():
-    """int32 tokens times an int64 (1, 1) buffer promote to int64: the law is the executed map's."""
+def test_probe_tokens_cover_the_largest_range_and_each_input_reads_its_own():
+    """Tokens of an 11-row table beside a 4-row hash of them: the TP and kappa probes draw over the 11 token ids, the
+    hash's input reading them folded to its own 4."""
+    traced = _mapped(lambda self, t: (t * 7 + F.pad(t, (1, 0))[:, :-1] * 3) % 4, table=4)
+    base = {d.name: d.base_size for d in traced.graph.dims.values()}
+    assert _sizes(traced.graph, base)[0] == 11 and int(limit_data(traced.graph, base)[0].max()) >= 4
+
+
+@pytest.mark.parametrize("big", [torch.tensor([[3_000_000_007]]), torch.tensor(1_000_000_007, dtype=torch.int32)],
+                         ids=["int64_buffer", "int32_wrap"])
+def test_the_map_keeps_its_buffers_and_tokens_dtype(big):
+    """int32 tokens times an int64 (1, 1) buffer promote to int64; times an int32 one they wrap: the law (the replay
+    in the tokens' dtype) is the executed map's."""
     ids = lambda self, t: (t * self.big) % 11  # noqa: E731
-    traced = trace(lambda width: _Mapped(width, ids), lambda m: (torch.randint(0, 11, (2, 5), dtype=torch.int32),),
-                   (8, 16), {"tokens": "BT"})
-    executed = (torch.arange(11, dtype=torch.int32)[:, None] * torch.tensor([[3_000_000_007]])) % 11
+
+    def build(width):
+        model = _Mapped(width, ids)
+        model.big = big
+        return model
+    traced = trace(build, lambda m: (torch.randint(0, 11, (2, 5), dtype=torch.int32),), (8, 16), {"tokens": "BT"})
+    executed = ((torch.arange(11, dtype=torch.int32)[:, None] * big) % 11).reshape(11, -1)
     law = torch.bincount(executed[:, 0], minlength=11).double() / 11
     assert torch.allclose(id_law(_computed(traced), lambda d: d.base_size), law)
 
 
 def test_reached_rows_at_an_untraced_size_replay_the_map():
-    """t % 32 reaches every row of tables of 8, 16, 32 rows; at 64 its law is the executed map's 32 rows."""
-    computed = _computed(trace(lambda rows: _Growing(rows, lambda self, t: t % 32), lambda m: (
-        torch.randint(0, 8, (2, m.rows)),), None, {"tokens": "BT"}, axes={"rows": (8, 16)}, objective=CROSS_ENTROPY))
-    assert int((id_law(computed, lambda d: 64) > 0).sum()) == len((torch.arange(64) % 32).unique())
+    """t % 4 reaches its 4 rows at an untraced 64 (its law's); t % 32 reaches every row of tables of 8, 16, 32 rows,
+    a linear law, and 32 of 64 at 64: refused there."""
+    def computed(ids):
+        return _computed(trace(lambda rows: _Growing(rows, ids), lambda m: (torch.randint(0, 8, (2, m.rows)),), None,
+                               {"tokens": "BT"}, axes={"rows": (8, 16)}, objective=CROSS_ENTROPY))
+    assert int((id_law(computed(lambda self, t: t % 4), lambda d: 64) > 0).sum()) == 4
+    with pytest.raises(ValueError, match="its map reaches 32 rows at 64 token ids, off its count's law"):
+        id_law(computed(lambda self, t: t % 32), lambda d: 64)
 
 
 def test_a_reached_row_count_projects_with_its_graph():
@@ -524,10 +574,11 @@ def test_a_reached_row_count_projects_with_its_graph():
     assert computed.ids.count == computed.size == Mono.of(t=1)
 
 
-def test_a_count_one_rounding_off_its_power_law_is_refused():
-    """t % (N / 2 + 1) at N = 16, 64, 256: counts 9, 33, 129, no exact power law."""
-    with pytest.raises(FrontendError, match="power law"):
-        _growing_rules(lambda self, t: t % (self.rows // 2 + 1), None, ADAM)
+@pytest.mark.parametrize("ids", [lambda self, t: t % (self.rows // 2 + 1), lambda self, t: 1 + t % (self.rows - 1)],
+                         ids=["half_and_one", "padding_row_kept"])
+def test_a_count_off_its_power_law_by_a_fixed_offset_reads_its_power(ids):
+    """N / 2 + 1 and N - 1 reached rows (N = 16, 64, 256): an exact a N^e + b at every build, read as N's growth."""
+    assert _growing_rules(ids, None, ADAM) == _growing_rules(PLAIN, None, ADAM)
 
 
 @pytest.mark.xfail(strict=True, raises=pytest.fail.Exception,

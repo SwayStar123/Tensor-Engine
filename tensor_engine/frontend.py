@@ -3297,8 +3297,8 @@ def _extracted(graph: fx.Graph, node: str, source: str, used: set[str], leaves: 
     return fx.GraphModule(root, g)
 
 
-def _same_buffers(a: nn.Module, b: nn.Module) -> bool:
-    return a._buffers.keys() == b._buffers.keys() and all(
+def _same_map(a: fx.GraphModule, b: fx.GraphModule) -> bool:
+    return a.code == b.code and a._buffers.keys() == b._buffers.keys() and all(
         a._buffers[k].dtype == b._buffers[k].dtype and torch.equal(a._buffers[k], b._buffers[k]) for k in a._buffers)
 
 
@@ -7340,27 +7340,24 @@ class _Builder:
         return least[0] if least else None
 
     def reach_rows(self) -> None:
-        """The rows each lookup of computed ids reaches. A map of one position's id with fixed scalars, the tokens
-        below a table reading them directly, is replayed in each build on every token id (`id_maps`): its distinct
-        values are the rows (`graph.IdMap`), their count's law exact at every traced build. One row at every build is
-        a fixed index, refused, as are rows outside the table. Other computed ids (several positions, a map reading
-        other values, tokens no table reads) rest on `SPREAD_IDS`, refused where a map of the tokens alone shows a cap
-        below the table: the rows every tuple of a few positions' tokens reaches, or D^k for k positions over D ids.
-        `WINDOW_IDS` is stated for all but a bijection of each position's own id."""
+        """The rows each lookup of computed ids reaches (`WINDOW_IDS`). A map of one position's id and fixed scalars,
+        its tokens below a table reading them directly, is replayed per build on every token id: its distinct values
+        are the rows (`graph.IdMap`), one value at every build refused, as are rows outside the table. Other ids rest
+        on `SPREAD_IDS`, refused where a map of the tokens alone visibly reaches rows growing slower than its table."""
         for name, node, window, encoded, rows in self.computed_lookups:
             self.current_node = name
             domains = [self.token_domain(source) for source, _ in window]
-            (source, offset), *rest = sorted(window)
+            source, offsets = next(iter(window))[0], sorted(d for _, d in window)
             maps = None if None in domains or len({s for s, _ in window}) > 1 else self.id_maps(node, source)
-            if maps is None or rest:
-                length, cap = max(d for _, d in window) + 1, None       # a cap: of a map of the tokens alone
+            if maps is None or len(window) > 1:
                 if maps is not None:
-                    cap = ([len(r) for r in self.reached(maps, source, domains[0][0], length)]
-                           if max(domains[0][0]) ** length * length <= 2 ** 24 else
-                           [domain ** len(window) for domain in domains[0][0]])
-                if cap is not None and any(c < r for c, r in zip(cap, rows)):
-                    raise FrontendError(f"{name}: ids of {len(window)} positions reach at most {cap} rows, below the "
-                                        f"table's {list(rows)}: their spread over the table does not hold")
+                    span = max(offsets[-1], 0) - min(offsets[0], 0) + 1
+                    reach = ([len(r) for r in self.reached(maps, source, domains[0][0], offsets)]
+                             if max(domains[0][0]) ** span * span <= 2 ** 24 else
+                             [domain ** len(window) for domain in domains[0][0]])
+                    if not self.grows_as(reach, rows):
+                        raise FrontendError(f"{name}: ids of {len(window)} positions reach {reach} rows, growing "
+                                            f"slower than the table's {list(rows)}: their spread does not hold")
                 self.state(SPREAD_IDS, WINDOW_IDS)
                 continue
             reached = self.reached(maps, source, domains[0][0])
@@ -7370,30 +7367,45 @@ class _Builder:
             if any(f[0] < 0 or f[-1] >= size for f, size in zip(reached, rows)):
                 raise FrontendError(f"{name}: ids computed from the token ids below {list(domains[0][0])} reach rows "
                                     f"outside the table's {list(rows)}")
-            same = all(m.code == maps[0].code and _same_buffers(m, maps[0]) for m in maps)
             keys = list(zip(domains[0][0], rows))            # a key two builds' differing maps share is none's
-            keyed = ((None, maps[0]),) if same else tuple(
-                (key, m) for key, m in zip(keys, maps)
-                if all(m.code == o.code and _same_buffers(m, o) for k, o in zip(keys, maps) if k == key))
+            keyed = ((None, maps[0]),) if all(_same_map(m, maps[0]) for m in maps) else tuple(
+                (key, m) for key, m in zip(keys, maps) if all(_same_map(m, o) for k, o in zip(keys, maps) if k == key))
             encoded.ids = IdMap(domains[0][1], self.exact_count([len(f) for f in reached]), len(reached[0]),
-                                tuple(self.records[0][source].shape[1:]), keyed)
-            bijection = not offset and domains[0][0] == rows and all(len(f) == r for f, r in zip(reached, rows))
-            if not (bijection and same and not maps[0]._buffers):
-                self.state(WINDOW_IDS)
+                                tuple(self.records[0][source].shape[1:]), self.records[0][source].dtype,
+                                tuple(keys), keyed)
+            self.state(WINDOW_IDS)
 
     def state(self, *premises: Stated) -> None:
         self.g.stated.extend(p for p in premises if p not in self.g.stated)
 
+    def grows_as(self, counts, rows) -> bool:
+        """Whether ``counts`` grow as the table's ``rows`` along every scaling axis (Theta(table)), read at its pair."""
+        return all(_exponent_reading(counts[1 + k] / counts[0], along[1] / along[0])
+                   == _exponent_reading(rows[1 + k] / rows[0], along[1] / along[0])
+                   for k, along in enumerate(self.axes.values()))
+
     def exact_count(self, counts: list[int]) -> Mono:
-        """The law of integer ``counts`` (one per build), exact at every traced build: an integer-coefficient power
-        law, true at the traced builds only (a count of the same law there but another between them is not seen)."""
-        law = self.law(counts)
+        """The law of integer ``counts`` (one per build): a N^e + b with b fixed (e.g. a row kept for padding), exact
+        at every traced build only (a count of that law there and another between them is not seen)."""
         points = [*self.probe_points, *(point for _, point in self.targets)]
-        if law.rounded or any(not math.isclose(counts[0] * law.scale(point, points[0]), count, rel_tol=1e-12)
-                              for point, count in zip(points, counts)):
-            raise FrontendError(f"{self.current_node}: reached row counts {counts} are not exactly one power law at "
-                                "the traced builds")
-        return Mono.from_dict(dict(law.exponents))
+        offsets = {0}
+        for k, axis in enumerate(self.axes):        # (c1 - b)^2 = (c0 - b)(c2 - b) at base, pair, third
+            c0, c1, c2 = counts[0], counts[1 + k], counts[self.third_builds[axis]]
+            if 2 * c1 != c0 + c2:
+                offsets.add(Fraction(c1 * c1 - c0 * c2, 2 * c1 - c0 - c2))
+        for b in sorted(map(Fraction, offsets), key=abs):
+            shifted = [int(c - b) for c in counts]
+            if b.denominator != 1 or min(shifted) <= 0:
+                continue
+            try:
+                law = self.law(shifted)
+            except FrontendError:
+                continue
+            if not law.rounded and all(math.isclose(shifted[0] * law.scale(point, points[0]), c, rel_tol=1e-12)
+                                       for point, c in zip(points, shifted)):
+                return Mono.from_dict(dict(law.exponents))
+        raise FrontendError(f"{self.current_node}: reached row counts {counts} are not exactly a N^e + b at the traced "
+                            "builds")
 
     def id_maps(self, node: str, source: str) -> list[fx.GraphModule] | None:
         """Per build, the map from ``source`` to ``node`` (`_extracted`); None where ``node`` reads a value other than
@@ -7426,23 +7438,22 @@ class _Builder:
             maps.append(_extracted(self.gms[k].graph, node, source, used, leaves))
         return maps
 
-    def reached(self, maps: list, source: str, domain: tuple[int, ...], length: int = 0) -> list[tuple[int, ...]]:
-        """Per build, the sorted distinct values of its map over every token id below ``domain``: each id held at
-        every position of the source's traced shape, or (``length``) every tuple of ``length`` positions."""
+    def reached(self, maps: list, source: str, domain: tuple[int, ...], offsets=None) -> list[tuple[int, ...]]:
+        """Per build, the sorted distinct values of its map over every token id below ``domain`` (`token_grid`): each id
+        at every position of the source's traced shape, or for ids reading the tokens ``offsets`` back, every tuple
+        over their span, at the position reading them all."""
         found = []
         for m, size, record in zip(maps, domain, self.records):
-            shape = record[source].shape if not length else (1, length)
-            tokens = (torch.cartesian_prod(*[torch.arange(size)] * length).reshape(-1, length) if length else
-                      torch.arange(size).reshape(-1, *[1] * (len(shape) - 1)).expand(size, *shape[1:]))
-            tokens = tokens.to(record[source].dtype)
-            per_chunk = max(1, 2 ** 22 // max(1, math.prod(shape[1:])))
+            low, high = (0, 0) if offsets is None else (min(offsets[0], 0), max(offsets[-1], 0))
             values = set()
-            for start in range(0, len(tokens), per_chunk):
+            for tokens in ops.token_grid(size, tuple(record[source].shape[1:]), record[source].dtype,
+                                         high - low + 1 if offsets else 0):
                 try:
-                    values.update(m(tokens[start:start + per_chunk].clone()).unique().tolist())
+                    out = m(tokens)
                 except Exception as exc:
                     raise FrontendError(f"{self.current_node}: the map from token ids {source} to the looked-up ids "
                                         f"does not run on the token range: {exc}") from exc
+                values.update((out if offsets is None else out[:, high]).unique().tolist())
             found.append(tuple(sorted(values)))
         return found
 
