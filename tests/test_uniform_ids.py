@@ -8,7 +8,7 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, derive, derive_for, parameterize
-from tensor_engine.assumptions import UNIFORM_IDS, DataLaw, Rung
+from tensor_engine.assumptions import SPREAD_IDS, UNIFORM_IDS, DataLaw, Rung
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo import models as M
 from tensor_engine.validate import ERROR_RATE, ShippedModel, UserModule, collision_p_value, uniform_ids
@@ -24,7 +24,8 @@ def _zipf_law(size: int) -> np.ndarray:
 
 
 def test_the_assumption_is_checked_by_this_function():
-    assert UNIFORM_IDS.rung is Rung.CHECKABLE and uniform_ids.checks == (UNIFORM_IDS.name,)
+    assert UNIFORM_IDS.rung is SPREAD_IDS.rung is Rung.CHECKABLE
+    assert uniform_ids.checks == (UNIFORM_IDS.name, SPREAD_IDS.name)
 
 
 def test_the_collision_test_fires_on_uniform_ids_at_the_level():

@@ -49,7 +49,7 @@ from tensor_engine.sde import Undetermined
 from tensor_engine.step_constants import Stat, StepContext
 from tensor_engine.torch_bridge import _stored_update_config
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.torch_ops import delta_rule, input_ids
+from tensor_engine.torch_ops import delta_rule, id_law, input_ids
 from tensor_engine.torch_routing import AuxFreeBias
 from tensor_engine.tp.program import LimitModel, LogitsGrow, Trace, to_scalar, transform_of
 from tensor_engine.tp.series import Saturated, Series
@@ -142,6 +142,7 @@ GRAPH = {
     "tensor_engine.graph:_unreserved": guards(_unreserved, ("dim", ("width",)), [("dim", (":width",))]),
     "tensor_engine.graph:count_value": guards(count_value, (("add", 1, 2), None), [(("bogus", 1), None)]),
     "tensor_engine.graph:IdMap.at": guards(IdMap(VOCAB, Mono(), 4, (5,), (((8, 8), abs),)).at, (8, 8), [(16, 16)]),
+    "tensor_engine.torch_ops:id_law": guards(id_law, (TOKEN_INPUT, lambda d: 8), [(TOKEN_INPUT, lambda d: 8, [0.5, 0.5])]),
     "tensor_engine.torch_ops:input_ids": guards(
         input_ids, (TOKEN_INPUT, torch.tensor([7]), lambda d: 8),
         [(TOKEN_INPUT, torch.tensor([-1]), lambda d: 8), (TOKEN_INPUT, torch.tensor([8]), lambda d: 8)]),
