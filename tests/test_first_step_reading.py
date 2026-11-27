@@ -220,7 +220,7 @@ def test_own_refuses_a_leading_use_whose_bound_is_undetermined(monkeypatch):
     real = validate.bounds
     monkeypatch.setattr(validate, "bounds", lambda *args: {**real(*args), ("delta", use): Bound(UNDETERMINED, "x")})
     with pytest.raises(DerivationError, match="undetermined"):
-        own_bounded(d, "q.weight", "width", (1, 2, 4), SGD)
+        own_bounded(d, "q.weight", "width", (1, 2, 4), SGD, executed=validate.Executed((), None, True))
 
 
 def test_the_module_loss_drops_minus_infinity_entries_and_propagates_nan():

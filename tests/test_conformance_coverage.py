@@ -21,12 +21,15 @@ from tensor_engine.frontend import canonical_graph, trace
 from tensor_engine.model_zoo import torch_models as zoo
 from tensor_engine.parameterization import COEFFICIENTS
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import (DEPARTURE, ERROR_RATE, SIGNAL_FLOOR, SMALL_SIZES, Check, Finding, HeldSelection,
-                                    _HeldObjective, _eps_checks, _gradient_signal, _node_positions, engine_slope,
-                                    fired, module_conformance, n_tests, own_bounded, own_change, param_uses)
+from tensor_engine.validate import (DEPARTURE, ERROR_RATE, SIGNAL_FLOOR, SMALL_SIZES, Check, Executed, Finding,
+                                    HeldSelection, _HeldObjective, _eps_checks, _gradient_signal, _node_positions,
+                                    engine_slope, fired, module_conformance, n_tests, own_bounded, own_change,
+                                    param_uses)
 from tensor_engine.validate import measured as quantities
 from tensor_engine.verification import Level, Outcome, conformed, summary
 from tests import bands
+
+UNRUN = Executed((), None, True)     # no runs: no divisor evidence
 
 # finite-size allowance of these tiny stacks (2 .. 8 blocks of width 32): as tests/test_module_conformance.py's
 ALLOWANCE = 0.4
@@ -401,7 +404,7 @@ def test_own_carries_its_leading_uses_bound(monkeypatch):
     (use,) = [op.output.name for op in param_uses(derivation.graph, "fc2.weight")]
     real = validate.bounds
     monkeypatch.setattr(validate, "bounds", lambda *args: {**real(*args), ("delta", use): Bound(UPPER, "planted")})
-    m, bound, _ = own_bounded(derivation, "fc2.weight", "width", (1, 2, 4), None)
+    m, bound, _ = own_bounded(derivation, "fc2.weight", "width", (1, 2, 4), None, executed=UNRUN)
     assert m == own_change(derivation, "fc2.weight", "width", [use]) and bound.side == UPPER and "planted" in bound.why
 
 
@@ -417,7 +420,7 @@ def test_own_is_two_sided_where_an_unbounded_use_ties_its_lead(monkeypatch):
     slopes = [engine_slope(own_change(derivation, "fc.weight", "width", [use]), "width", (1, 2, 4))
               for use in (first, second)]
     assert abs(slopes[0] - slopes[1]) < 1e-9, slopes
-    assert own_bounded(derivation, "fc.weight", "width", (1, 2, 4), None)[1] is None
+    assert own_bounded(derivation, "fc.weight", "width", (1, 2, 4), None, executed=UNRUN)[1] is None
 
 
 def test_a_bias_masked_on_its_use_is_not_passed_and_its_init_execution_still_fails_a_fault():

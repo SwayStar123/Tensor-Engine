@@ -14,8 +14,8 @@ from .exponents import Envelope, Mono, is_mono, mono_max, mono_min
 from .graph import AVERAGED, Tensor
 from .calculus import DecayRadius
 from .decay_reading import DecayReading, DecayRun, Reading
-from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, Rule, Status, coefficient_premises,
-                               parameterize, unit_rules)
+from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, PastCrossover, Rule, Status,
+                               coefficient_premises, parameterize, unit_rules)
 from .roles import ParamRole
 from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
 from .errors import BoundedCopySum, CertificateValidationError, DerivationError
@@ -247,9 +247,9 @@ def _ablations(derivation: Derivation):
         name = item.name
         # desiderata below; held selections and per-op activation alignments are a measurement's readings (the latter
         # a first step's, `bounds`); the margin law's beta has no vocabulary; rescaled steps and weight reads are the
-        # optimizer's executed ones, the steps the run's: no choice
+        # optimizer's executed ones, the steps the run's, the earliest layer an evaluation point: no choice
         if name in ("desiderata", "held_selection", "activation_alignments", "route_margin_exponent", "fraction_steps",
-                    "weight_reads", "steps"):
+                    "weight_reads", "steps", "earliest"):
             continue
         value = getattr(assumptions, name)
         if name == "update_alignment" and set(parameters) <= set(dict(assumptions.structures)):
@@ -535,6 +535,12 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                 "response_source": rule.response_source,
             },
             "capture": None if rule.capture is None else _capture(rule.capture),
+            "past_crossover": [{"fields": list(c.fields), "tensor": c.tensor, "axis": c.axis, "side": c.side,
+                                "at": "inf" if c.at is not None and math.isinf(c.at) else c.at, "branch": c.branch,
+                                "limit": str(c.limit),
+                                "orders": {axis: str(order) for axis, order in c.orders}, "premise": list(c.premise),
+                                "text": str(c)}
+                               for c in rule.past_crossover],
             "step_share": _share_data(rule.step_share),
             "decay_reading": None if rule.decay_reading is None else rule.decay_reading.value,
             "decay_readings": [_reading(item) for item in rule.decay_readings],
@@ -772,6 +778,13 @@ def load_rules(data: Mapping) -> LoadedRules:
                             response_source=diagnostics["response_source"],
                             gradient_coupled_l2=parameter["gradient_coupled_l2"],
                             capture=_load_capture(parameter["capture"], name),
+                            past_crossover=tuple(PastCrossover(tuple(c["fields"]), c["tensor"], c["axis"], c["side"],
+                                                               math.inf if c["at"] == "inf" else c["at"], c["branch"],
+                                                               Fraction(c["limit"]),
+                                                               tuple((axis, Fraction(order))
+                                                                     for axis, order in c["orders"].items()),
+                                                               tuple(c["premise"]))
+                                                 for c in parameter["past_crossover"]),
                             exposure=exposure,
                             role=role,
                             plain_step=parameter["plain_step"],

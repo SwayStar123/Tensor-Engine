@@ -22,9 +22,10 @@ from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
                         Scale, averaged_product_delta, claim, common_part, semantics, trained_common)
 from . import softmax
-from .base import (MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Dependence, PositionMap, Primitive,
-                   RegimeRead, Sums, UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys,
-                   pairwise_contractions, rescaled, same_axes, weights_logits)
+from ..index_maps import IndexMap, Map
+from .base import (first_order, MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Dependence, Primitive, RegimeRead, Sums,
+                   UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, pairwise_contractions,
+                   rescaled, same_axes, shown_values, weights_logits)
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
 
@@ -49,14 +50,20 @@ ACROSS_COVARIANCE_ROUNDOFF = 8 * np.finfo(float).eps  # covariances are normaliz
 
 class Attend(Primitive):
     kind = "attend"
+    sums_operands = False
+    gradient_order = first_order
     first_step_profile = MAPS  # `Stat.profile`: the values keep it, the probs sum it
     carries_copies = True                   # the key weights are shared by every slice of the value axes
     sums = Sums.DECLARED
     assumes = (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS)    # keys averaged at init; the change (claims.MUL_DELTA)
     unit_constant = True
 
-    def position_map(self, op):
-        return PositionMap(of=0)        # at the queries (a pairwise input's are its queries')
+    def keeps_entries(self, op):
+        return False
+
+    def index_map(self, op):
+        # at the queries: the weights' keys read whole, the values at the keys a row shows (all, unrestricted)
+        return IndexMap((Map(keys="all"), shown_values(op.inputs[0])), None)
 
     def axis_links(self, op):
         links = same_axes(op, [1])                       # the output has v's dims; probs prefix them
@@ -242,8 +249,10 @@ class Attend(Primitive):
 
     def constants(self, op, step):
         import torch
+        # a term is an exact zero where a factor is, the other finite (0 * inf is NaN)
         p, v = _factors(step)
-        return torch.where((p & v).any(2), float("nan"), 0.0).to(torch.float64)
+        reached = (p != 0) & (v != 0) | p.isinf() | v.isinf()
+        return torch.where(reached.any(2), float("nan"), 0.0).to(torch.float64)
 
     def run(self, op, xs, w, ctx):
         return attend(*xs)
@@ -335,8 +344,8 @@ def _shared_weight_noise(op, ctx, score_rms, shared_draw: bool) -> bool:
 
 
 def _factors(step):
-    """The nonzero masks of the weights and values laid out as `attend` multiplies them."""
-    p, v = step.nonzero(0), step.nonzero(1)
+    """The weights' and values' known entries (NaN: not known) laid out as `attend` multiplies them."""
+    p, v = step.constants
     return p.reshape(*p.shape, *[1] * (v.dim() - (p.dim() - 1))), v.unsqueeze(1)
 
 

@@ -18,15 +18,23 @@ from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import scaled
 from ..overlap import Carry, Role
 from ..rulelang import DX, X
-from .base import KEPT, POSITION_WISE, Dependence, Primitive, Sums, own_first, same_axes
+from ..index_maps import IndexMap, Map
+from .base import first_order, KEPT, Dependence, Primitive, Sums, own_first, same_axes
 
 
 class StopGradient(Primitive):
     kind = "stop_gradient"
+    gradient_order = first_order     # forward, its input itself (`step_damping` reads the forward dependence)
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
     carries_copies = True                   # the identity forward
     elementwise = True
     layout_preserving = True
     affine = True
+
+    def keeps_entries(self, op):
+        return True         # its input, detached
 
     def axis_links(self, op):
         return same_axes(op, [0])
@@ -35,8 +43,8 @@ class StopGradient(Primitive):
 
     sums = Sums.NONE  # the identity forward, no backward
 
-    def position_map(self, op):
-        return POSITION_WISE
+    def index_map(self, op):
+        return IndexMap((Map(passes=True, detached=True),))        # no gradient reads its input
 
     @staticmethod
     def stop_gradient(graph: Graph, x: Tensor, name: str | None = None) -> Tensor:
@@ -111,9 +119,6 @@ class StopGradient(Primitive):
 
     def jet(self, op, xs):
         return xs[0].detached()
-
-    def read_positions(self, op, read):
-        return [frozenset()]        # no gradient reads its input
 
     def run(self, op, xs, w, ctx):
         return xs[0].detach()

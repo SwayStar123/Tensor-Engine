@@ -356,6 +356,19 @@ GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.ml
           _tied_attnres,
           # positive-epsilon Sinkhorn mixing (the conformance cases use eps = 0)
           lambda: hyper_residual_graph(eps=1e-6)]
+
+
+def _floor_bound_norm(kind: str, gain: bool = True) -> Graph:
+    """A norm whose input enters through a fixed multiplier of base value 1e-8: its moment sits below its eps at the
+    base build, so its rules read the floor-bound branch (`primitives.base.floor_bound`)."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", width=1, base_size=32), g.dim("out", base_size=8)
+    h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono(), "small", base_factor=1e-8)
+    g.loss(g.linear(g.norm(h, "norm", kind=kind, gain=gain), d_out, "W_out"))
+    return g
+
+
+GRAPHS += [partial(_floor_bound_norm, kind, gain) for kind in ("rms", "l2", "layer") for gain in (True, False)]
 # every primitive's conformance graph (`Primitive.conformance_case`): a new primitive's terms are instrumented
 GRAPHS.append(lambda: moe_block("sigmoid", normalize=False))     # unnormalised route weights
 GRAPHS += [pretrained_mlp, pretrained_deep, pretrained_ngpt]                # frozen trained weights
@@ -1043,6 +1056,21 @@ def test_normalized_residual_side_conditions_follow_the_graph():
     # an identically zero branch tanh(W1 (Z h)), Z zero-init: W1 still flips its parity, but the branch is 0
     zero_fed = lambda g, h, d, w: _normed("tanh")(g, g.linear(h, d, w + "_z", zero_init=True), d, w)   # noqa: E731
     assert _residual_conditions(_normalized_stream(zero_fed)) == {"res1": frozenset({"constant step"})}
+
+
+@pytest.mark.parametrize("base_factor, renormalised", [(1.0, True), (1e-4, False)])
+def test_a_floor_bound_branch_norm_gives_no_renormalised_input(base_factor, renormalised):
+    """A branch norm(s W tokens) at eps 1e-6: at s = 1e-4 its input moment 1e-8 sits below eps (`floor_bound`), so its
+    output ms is m / eps with no lower bound by construction; at s = 1 the condition holds."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    tokens = g.input("tokens", vocab)
+    h = g.stream(g.norm(g.linear(tokens, d, "embed"), "n0", gain=False), "stream", depth=Mono.of(depth=1))
+    scaled = g.scale(g.linear(tokens, d, "W1"), Mono.of(), "scaled", base_factor=base_factor)
+    h = g.residual(h, g.norm(scaled, "W1_norm", gain=False, eps=1e-6), "res1", normalized="step1")
+    g.loss(g.linear(h, vocab, "unembed"))
+    expected = ALL_MET if renormalised else ALL_MET - {"renormalised inputs"}
+    assert _residual_conditions(g) == {"res1": expected}
 
 
 def test_an_underived_update_blocks_the_updates_after_it():

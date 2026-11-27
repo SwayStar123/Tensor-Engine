@@ -33,7 +33,7 @@ from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack, topk_moe
 from tensor_engine.model_zoo.torch_models import MLP
 from tensor_engine.norm_ball import NormBall
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.parameterization import UnitInit
+from tensor_engine.parameterization import UnitInit, factor_branches
 from tensor_engine.primitives.attend import ATTEND_DEGREE, Attend, attend_output_correlation, mean_cosine
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.softmax import row_law
@@ -717,7 +717,7 @@ def _built_sizes(stored=None, shape=(32, 32)):
 
 
 def _engine_model(unit: bool):
-    return _mlp()[0].engine_model(SCALE, _unit("mlp")[1] if unit else _mlp()[1])
+    return _mlp()[0]._engine_model(SCALE, _unit("mlp")[1] if unit else _mlp()[1])
 
 
 class _Kept(MLP):
@@ -769,6 +769,14 @@ def _unfactored():
     return traced.apply_multipliers(_TiedHead(64), parameterize(derive(traced.graph), ADAM), SCALE)
 
 
+def _underived():
+    """The tied head's derived multiplier applied with the derivation's factors but not the derivation."""
+    traced = trace(_TiedHead, MLP_INPUTS, (16, 32), {"x": "BF"}, free={"head": ("width",)}, check=False,
+                   objective=CROSS_ENTROPY)
+    d = derive(traced.graph)
+    return traced.apply_multipliers(_TiedHead(64), parameterize(d, ADAM), SCALE, d.factors)
+
+
 def _applied(factors=None, registered=False):
     """``registered``: the multipliers applied once already."""
     traced = _mlp()[0]
@@ -786,12 +794,12 @@ class _Marked(MLP):
 @functools.cache
 def _marked():
     traced = trace(_Marked, MLP_INPUTS, (16, 32), {"x": "BF"}, check=False)
-    return traced, derive(traced.graph).factors
+    return traced, derive(traced.graph)
 
 
 def _set_multipliers(missing: bool):
-    traced, factors = _marked()
-    return traced.set_multipliers({} if missing else factors, SCALE)
+    traced, d = _marked()
+    return traced.set_multipliers({} if missing else d.factors, SCALE, factor_branches(d))
 
 
 class _Apart(dict):
@@ -1149,11 +1157,12 @@ PLANTS = {
                                                      [({"width": -1},), ({"ghost": 1.0},), ({},)]),
     "tensor_engine.frontend:Traced._built_sizes": guards(
         _built_sizes, (), [((7, 16),), ((4, 4, 16), (4, 4, 32))], raises=FrontendError),
-    "tensor_engine.frontend:Traced.engine_model": guards(_engine_model, (False,), [(True,)]),
+    "tensor_engine.frontend:Traced._engine_model": guards(_engine_model, (False,), [(True,)]),
     "tensor_engine.frontend:Traced.init_": guards(_init, (), [("bias", True)]),
     "tensor_engine.frontend:Traced.init_plan": guards(_init_plan, ("bias",), [("head",)], raises=FrontendError),
     "tensor_engine.frontend:Traced.apply_multipliers": (
-        *guards(_applied, (), [(None, True), ({"ghost": Mono()},)]), Plant(_unfactored, _applied, raises=ValueError)),
+        *guards(_applied, (), [(None, True), ({"ghost": Mono()},)]), Plant(_unfactored, _applied, raises=ValueError),
+        Plant(_underived, _applied, raises=ValueError)),
     "tensor_engine.frontend:Traced.set_multipliers": guards(_set_multipliers, (False,), [(True,)]),
     "tensor_engine.frontend:Traced.unit_factors": (
         Plant(lambda: _unit_factors(derivation=False), _unit_factors, raises=ValueError),

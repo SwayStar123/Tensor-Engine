@@ -537,7 +537,7 @@ def test_stream_change_nonconvergence_is_reported(monkeypatch):
     (not a sweep count)."""
     graph = multi_stream()
 
-    def grown(graph, scales, ctx, streams, injected, forward):
+    def grown(graph, scales, ctx, streams, injected, forward, held):
         previous = streams.get("stream", {})
         return {}, {}, {"stream": {c: previous[c] + Mono.of(width=1) if c in previous else ONE
                                    for c in (Channel.PROP, Channel.PROP_GROWN)}}

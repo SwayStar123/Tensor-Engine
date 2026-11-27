@@ -3884,6 +3884,13 @@
  "tests/test_norm_eps_dominance.py": {
   "fast": 20.6
  },
+ "tests/test_norm_exact_invariance.py": {
+  "fast": 5.0
+ },
+ "tests/test_norm_init_certificate.py": {
+  "fast": 5.5,
+  "slow": 8.0
+ },
  "tests/test_norm_zero_gain.py": {
   "fast": 1.1
  },

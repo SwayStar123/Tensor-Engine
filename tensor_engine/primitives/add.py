@@ -7,13 +7,18 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import (CARRIES, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITION_WISE, POSITIVE, RELEASED, SHIFTS, ZERO,
-                   Dependence, Primitive, Sums, equal, heavier, mix, own_sum, passes, released_zeros_stated, rescaled, scaled_tail,
-                   union_restrictions, visible_keys, same_axes)
+from ..index_maps import position_wise
+from .base import (first_order, AT_LEAST, CARRIES, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
+                   SHIFTS, ZERO, Base, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, equal, heavier,
+                   mix, own_sum, passes, released_zeros_stated, rescaled, same_axes, scaled_tail, union_restrictions,
+                   visible_keys, zero_write)
 
 
-class Add(Primitive):
+class Add(BaseValue, InitRows, Primitive):
     kind = "add"
+    assumes = ()
+    unit_constant = False
+    gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient
     flip_sum = True
     elementwise = True
@@ -22,6 +27,24 @@ class Add(Primitive):
     affine = True
     sums_operands = True
 
+    def keeps_entries(self, op):
+        return False
+    def base_value(self, op, bases, graph):
+        """A term's own beside a zero write (`zero_write`); at least an exact or lower-bounded term's beside a centred
+        write (`centred_write`: E |a + b|^2 = E |a|^2 + E |b|^2); else not derived."""
+        if len(op.inputs) != 2:
+            return None
+        for i, base in enumerate(bases):
+            other = op.inputs[1 - i]
+            if base is None or other.dims != op.output.dims:
+                continue
+            if zero_write(other):
+                return base
+            write = centred_write(other, op.inputs[i])
+            if write is not None and base.side in (EXACT, AT_LEAST):
+                return Base(base.value, AT_LEAST, centred=base.centred & write)
+        return None
+
     def axis_links(self, op):
         return same_axes(op, [0, 1])
 
@@ -29,8 +52,8 @@ class Add(Primitive):
 
     sums = Sums.NONE  # two operands: an O(1) sum, not an accumulation
 
-    def position_map(self, op):
-        return POSITION_WISE
+    def index_map(self, op):
+        return position_wise(op)
 
     def exchangeable_inputs(self, op):
         return (0, 1)           # a + b = b + a
@@ -109,6 +132,9 @@ class Add(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], xs[1])
+
+    def init_rows(self, op, over, rows):
+        return rows.summed([(t, rows.d.forward[t.name]) for t in op.inputs], over)
 
     def lipschitz_layouts(self, op):
         return True                    # entrywise
