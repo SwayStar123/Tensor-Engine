@@ -660,7 +660,7 @@ python -m pytest -n 4 --dist loadfile --basetemp=<dir> -m "not slow and not lean
 python -m pytest -n 4 --dist loadfile --basetemp=<dir>                              # full suite: the merge gate
 python -m pytest                                                                    # serial
 python -m pytest -m "not lean"                                                      # without the Lean toolchain
-python -m pytest -n 4 --dist loadfile --shard 2/3                                   # machine 2 of 3 (whole files)
+python -m pytest -n 4 --dist loadfile --shard 2/3                                   # machine 2 of 3
 python -m pytest -n 4 --dist loadfile --changed-since master                        # dev loop: test / tool edits
 # refresh tests/file_times.json and tests/file_memory.json from a complete Linux run
 python -m pytest -n 4 --dist loadfile --write-file-times \
@@ -671,27 +671,42 @@ The seed-design freshness test (`test_seed_designs_block_is_current`) is slow-ti
 `python -m experiments.demos.seed_design rekey` once per train (about 35 min per generation, the generating side cached in
 `results/`). Task PRs never touch `experiments/demos/seed_designs.json`.
 
-An integration train runs the full suite once, on its frozen merged head, as twelve machines (I = 1, ..., 12), each
-after `python tools/lean_cache.py build` (warm cache):
+An integration train runs the full suite once, on its frozen merged head, as K cloud machines (`tools/shard_run.py`):
 
 ```bash
-PYTHONHASHSEED=0 TE_REQUIRE_LEAN=1 python -m pytest --shard I/12 -n 4 --dist loadfile --basetemp=<dir> \
-    --write-file-times --expect-failure tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden
-PYTHONHASHSEED=0 python -m pytest --collect-only -q --shard I/12 > shard_I.txt
+python tools/shard_run.py prompts --shards 12 --tier full --ref <branch>   # an invocation id, one prompt per session
+python tools/shard_run.py run I/12 --tier full --invocation ID              # what each prompt runs: tests, upload
+python tools/shard_run.py collect --sha SHA --tier full --shards 12 --invocation ID --base MASTER_SHA MASTER_ID [--write-times]
+python tools/shard_run.py rerun --sha SHA --tier full --shards 12 --invocation ID [--at origin/master]   # bar (b) / bar (a)
 ```
 
-A shard expects only the failures in its own files. Each machine reports its raw summary line, its elapsed time and
-its `file_times.json` / `file_memory.json` rows; the train commits the merged rows and checks that the twelve
-`shard_I.txt` lists together are `--collect-only -q`'s, each test once. Twelve shards spread the measured load
-(`file_times.json`) at about 23 min per machine over four workers; a machine still takes at least its longest file or
-shared-build unit.
+Bars: (a) every failure passes on rerun or fails identically on master (`rerun --at`: same phase, crash
+`file:line: Type` and normalised message); (b) every failed id and the affected tests (every test in a failed id's file)
+pass on rerun (`rerun`, which keeps pytest's exit code; an unrun or uncalled target fails, a skip passes only for a
+listed id that did not fail; a failed id must pass, not xfail).
+
+A shard expects only the failures in its own files. Each machine uploads its summary line, elapsed time, failures,
+collected and ran ids and table rows (full tier only: the fast tier's `-m` forbids `--write-file-times`). `collect`
+fails a shard where a collected id has no or more than one JUnit outcome, never ran its test function (an
+`xfail(run=False)`: no `called` property) or skips an id not in `tests/expected_skips.txt`. It checks that the shards
+together are the inventory (`--collect-only -q` without the ini `addopts`; `PYTEST_ADDOPTS` / `PYTEST_PLUGINS` are
+refused), each test once. It classifies each failure against a complete
+base run, and `--write-times` (refused unless the run is complete, clean and every shard wrote tables) merges the rows.
+
+A file above 300 s (`SPLIT_SECONDS`) is split into units for `--shard` and `--dist loadfile` (`split_units`): its
+heaviest pieces (a `shares` group, a test function, each test of a function above 300 s) peel off until the rest is
+below 300 s. A machine still takes at least its longest unit and all readers of a shared build; memory-heavy files stay
+whole on one worker. The machines must collect the same node ids and `shares` keys (`collect`'s partition check).
+
+`--write-file-times` records such a file per test; machines' rows merge by the machine that collected the test, and a
+split file's peak is the largest.
 
 The suite is CPU-bound; the rulecheck attribute corpus is built once per run in a process pool (half the cores while
 other files run, all of them otherwise) and shared by the workers through `tests/disk_cache.py`. A test that reads such
 a shared build requests its fixture (`rulecheck_corpus`; `tests/prebuild.py`): the run builds it in the background from
-the start, hands its light readers' files out last, and `--shard` keeps all its readers in one shard. `--dist loadfile`
-keeps each file on one worker and schedules light files by duration for the selected test classes (fast, slow and lean).
-`--write-file-times` records these durations in `tests/file_times.json` and Linux per-file peak RSS (GiB) in
+the start, hands its light readers' files out last, and `--shard` keeps all its readers in one shard (a `per_machine`
+build, which every machine reproduces bit-identically, lets them split). `--dist loadfile` keeps each file (or unit)
+on one worker and schedules light ones by duration for the selected test classes (fast, slow and lean). `--write-file-times` records these durations in `tests/file_times.json` and Linux per-file peak RSS (GiB) in
 `tests/file_memory.json`. Files above one worker's share of `--memory-budget GiB` run first on one worker, largest
 first, and other workers start as their shares fit alongside the largest remaining file. The budget counts only test
 workers, with the Linux default reserving 1.5 GiB of MemTotal for the prebuild pool and controller; elsewhere
@@ -711,6 +726,20 @@ tests, tools and experiments; an engine edit selects nearly every file (imports 
 modules together, and conftest reaches the corpus builder). `tools/test_select.py --train BASE` is a merge train's
 preflight before committing an incoming squash (the working tree's changes): of the test files the incoming change
 reaches, those it or the train since BASE touched (a doc or golden edit reaches every test, so then every touched one).
+
+The dependency map (`tools/dep_map.py`, whose docstring has what it records, the selection rule and its assumptions):
+
+```bash
+PYTHONHASHSEED=0 TE_REQUIRE_LEAN=1 python tools/dep_map.py record --out MAP.json.gz -j N --workers 4   # lake on PATH
+python tools/dep_map_store.py upload MAP.json.gz        # nightly, on master: the bucket's dep-maps/<commit>.json.gz
+python tools/dep_map_store.py fetch --out MAP.json.gz   # the newest stored map at most 20 first-parent commits back
+python tools/dep_map.py select MAP.json.gz --workers 4   # the files --select-from-map MAP.json.gz runs, with reasons
+```
+
+`--workers` is the train's `-n`; on K machines, `record --part I/K` each, then `merge PART... --out MAP`.
+`--select-from-map MAP` is advisory (a dev loop, or a train comparing it with its full run), never a train's gate:
+it is not yet shown sound and useful.
+`tools/dep_map_mutation.py` checks the rule against injected faults.
 
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean tests run
 when `lake` is on PATH and are skipped otherwise, and the summary prints `lean skips: N`. `TE_REQUIRE_LEAN=1` aborts
@@ -772,7 +801,11 @@ secrets and local paths out of the tree at every commit.
 1. Set the version in `tensor_engine/_version.py`.
 2. `python tools/release_tree.py <empty dir>`: fix every blocker it lists, commit, rerun until it writes the tree.
 3. In the exported tree (`git init`, one commit), on Linux: the full suite
-   (`pip install -r tests/requirements-corpus.txt`, then `python -m pytest -n auto --dist loadfile`),
+   (`pip install -r tests/requirements-corpus.txt`, then `python -m pytest -n auto --dist loadfile`), and the release
+   tier trains leave out over ~8 VMs, VM I of 8 running `python -m pytest --release -m release -n 3 --dist loadfile
+   --shard I/8 --junitxml=<file>` (`tools/shard_run.py` runs train tiers only), each building its own pinned ~70 min
+   replica measurement (~2-3 h in all); `python tools/replica_digests.py --machines 8 <every VM's JUnit>` must find
+   the same one on all of them,
    `python tools/package_check.py` (builds the sdist and wheel twice, checks they reproduce, installs each into fresh
    venvs with and without `[torch]` and runs this README's library workflow; it uses the active pip configuration and
    never uploads), Lean with `python tools/lean_cache.py build --no-cache` plus `lake build TwoStepCert` in

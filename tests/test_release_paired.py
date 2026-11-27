@@ -13,7 +13,9 @@ from experiments.paired_power import (KAPPA, VARIANTS, anchor_tables, binomial_i
 from experiments.verdicts import (LEVEL, POWER, STEP, dropped, drift_tolerance,
                                   equivalence_power, equivalent, non_inferior, seed_count, tolerance, vertex_weight)
 from experiments import verdicts
+from experiments.looks import look_level
 from experiments.release import coord
+from tensor_engine.validate import Check
 from tests import bands
 
 DRAWS = 3000
@@ -865,3 +867,191 @@ def test_the_t_cuts_use_an_outward_certified_quantile(level, df):
         assert mp.mpf(math.nextafter(float(kappa), math.inf)) > mp.sqrt(n * (n - 1)) / (mp.mpf(found.numerator)
                                                                                            / found.denominator)
         assert bound * (1 - mp.mpf(10) ** -9) <= mp.mpf(float(kappa)) <= bound
+
+
+WIDTHS = (256, 512, 1024, 2048)
+X = [STEP * (i - 3) for i in range(7)]    # 7 half-octave points around the proxy winner, offset 0
+
+
+def landscape(rng, minima, seeds, noise=1e-4):
+    """Per width the curve 2 + (x − m)²/2 (κ = 1) at X with N(0, noise²) per run: {width: {x: {seed: loss}}}."""
+    return {width: {x: {seed: 2 + (x - m) ** 2 / 2 + noise * rng.standard_normal() for seed in seeds} for x in X}
+            for width, m in zip(WIDTHS, minima)}
+
+
+def regret_targets(losses, carried):
+    """`regret_look`'s targets on the widths above the proxy (512)."""
+    return [(losses[width][carried], losses[width]) for width in WIDTHS[2:]]
+
+
+def test_a_late_monotone_drift_passes_the_slope_but_fails_the_regret():
+    """The external review's case (look 0, 24 seeds, minima 0, 0, 0, 0.375, κ = 1, noise 1e-4): the slope test shows the
+    drift within ±τ = 0.125 (its bounds ≈ [0.112, 0.113]), yet carrying the proxy's x = 0 to width 2048 costs
+    0.375²/2 − 0.125²/2 = 0.0625 against the grid's best x = 0.5, twice Δ = κh²/8. The regret test fails it; with
+    every minimum at 0 it passes."""
+    rng = np.random.default_rng(0)
+    seeds = verdicts.drift_seeds(0)
+    late = landscape(rng, (0.0, 0.0, 0.0, 0.375), seeds)
+    curves = [(X, [[late[width][x][seed] for x in X] for seed in seeds]) for width in WIDTHS]
+    drift = verdicts.drift_look(curves, AXIS, TAU, 0)
+    assert drift["fixed"] and 0.11 < drift["bounds"][0] < drift["bounds"][1] < TAU
+    delta = tolerance(1.0)
+    found = verdicts.regret_look(regret_targets(late, 0.0), delta, 0)
+    assert not found["shown"] and found["bounds"][1] == pytest.approx(2 * delta, abs=1e-4)
+    still = verdicts.regret_look(regret_targets(landscape(rng, (0.0,) * 4, seeds), 0.0), delta, 0)
+    assert still["shown"] and max(still["bounds"]) == pytest.approx(0.0, abs=1e-4)
+
+
+def test_regret_bound_conditions_a_rival_on_its_finished_seeds():
+    """A diverged carried seed: inf. A rival is read on the seeds where it finished (here 2 of 3: d = 0.5, 0.5, bound
+    0.5); one finished seed is too few (inf, no pass); with no rival, c against itself: 0."""
+    carried = {2: 1.0, 3: 1.1, 4: 0.9}
+    worse = {2: 1.2, 3: 1.3, 4: 1.1}
+    better = {2: 0.5, 3: INF, 4: 0.4}
+    assert verdicts.regret_bound(carried, {0.0: worse}, LEVEL) == 0.0    # c is its own rival
+    assert verdicts.regret_bound(carried, {0.0: worse, 0.5: better}, LEVEL) == pytest.approx(0.5)
+    assert verdicts.regret_bound({**carried, 3: INF}, {0.0: worse}, LEVEL) == INF
+    assert verdicts.regret_bound(carried, {0.5: {**better, 2: INF}}, LEVEL) == INF
+    assert verdicts.regret_bound(carried, {}, LEVEL) == 0.0
+
+
+def test_regret_look_reads_only_a_registered_look():
+    seeds = verdicts.drift_seeds(0)
+    targets = regret_targets(landscape(np.random.default_rng(1), (0.0,) * 4, seeds), 0.0)
+    short = [({seed: carried[seed] for seed in list(seeds)[:-1]}, {x: {seed: by[seed] for seed in list(seeds)[:-1]}
+                                                                   for x, by in rivals.items()})
+             for carried, rivals in targets]
+    for wrong, look in ((targets, 1), (targets, -1), (short, 0)):
+        with pytest.raises(ValueError, match="reads only its registered looks"):
+            verdicts.regret_look(wrong, 1.0, look)
+
+
+@pytest.mark.parametrize("shared", [True, False])
+@pytest.mark.parametrize("look", [0, len(verdicts.DRIFT_LOOKS) - 1])
+def test_regret_size_and_power_against_monte_carlo(look, shared):
+    """Two rivals, Gaussian differences of sd 1 at Δ = 1, a look's seeds and level, the rivals' noise ``shared`` or
+    independent: at the null's edge (a rival's gap exactly Δ, the other's −Δ) the pass rate is at most the level; at
+    gaps (0, −Δ) and (½Δ, −4Δ) it lies between `bounds_power`'s bound and the nearest rival's own power (the test
+    passes only if that rival's does)."""
+    seeds, level = verdicts.DRIFT_LOOKS[look], look_level(LEVEL, look)
+    rng = np.random.default_rng(seeds)
+    noise = rng.standard_normal((DRAWS, 1 if shared else 2, seeds))
+    zeros = {seed: 0.0 for seed in range(seeds)}
+
+    def rate(gaps):    # rival losses: carried 0, gap = c − g
+        rows = [[noise[i, k % len(noise[i])] - gap for k, gap in enumerate(gaps)] for i in range(DRAWS)]
+        return sum(verdicts.regret_bound(zeros, {k: dict(enumerate(row)) for k, row in enumerate(draw)}, level) < 1.0
+                   for draw in rows) / DRAWS
+
+    assert rate((1.0, -1.0)) <= binomial_interval(level, DRAWS)[1]
+    for gaps in ((0.0, -1.0), (0.5, -4.0)):
+        measured = rate(gaps)
+        assert binomial_interval(verdicts.bounds_power(gaps, 1.0, 1.0, seeds, level), DRAWS)[0] <= measured
+        assert measured <= binomial_interval(verdicts.bounds_power(gaps[:1], 1.0, 1.0, seeds, level), DRAWS)[1]
+
+
+def test_slope_difference_cancels_a_shared_finite_size_drift():
+    """Both arms' optima falling 0.3 octave per doubling (a finite-size drift several τ, as below the vocabulary's loaded
+    token count): SP's absolute slope reads it falling, the difference does not; SP falling a further 0.25 is shown
+    below the Engine (reported lines)."""
+    rng = np.random.default_rng(5)
+    seeds = verdicts.drift_seeds(0)
+
+    def curves(slope):
+        minima = [slope * (x - np.mean(AXIS)) for x in AXIS]    # inside the grid
+        losses = landscape(rng, minima, seeds, noise=1e-3)
+        return [(X, [[losses[width][x][seed] for x in X] for seed in seeds]) for width in WIDTHS]
+
+    engine, shared, falling = curves(-0.3), curves(-0.3), curves(-0.55)
+    assert verdicts.drift_look(shared, AXIS, TAU, 0)["falls"]
+    same = verdicts.drift_difference(shared, engine, AXIS, 0)
+    assert not same["falls"] and same["bounds"][0] < 0 < same["bounds"][1]
+    assert verdicts.drift_difference(falling, engine, AXIS, 0)["falls"]
+    with pytest.raises(ValueError, match="reads only its registered looks"):
+        verdicts.drift_difference(falling, engine, AXIS, 1)
+
+
+def read(error, se=0.01, seeds=32, undetermined=None):
+    return Check("delta", f"r{error}", 0.0, error, se, seeds, undetermined=undetermined)
+
+
+def test_step_conformance_is_a_tost_per_read_and_every_read_must_pass():
+    """With se 0.01 at 32 seeds the TOST half-width is 0.017: errors 0 and ±0.1 are shown within ±⅛, 0.11 is not; a read
+    across a crossover is reported, not tested; no tested read shows nothing."""
+    assert verdicts.step_conformance([read(0.0), read(0.1), read(-0.1)])["shown"]
+    found = verdicts.step_conformance([read(0.0), read(0.11), read(0.3, undetermined="crossed")])
+    assert not found["shown"] and found["failing"] == ["r0.11"] and found["undetermined"] == ["r0.3"]
+    assert not verdicts.step_conformance([read(0.0, undetermined="crossed")])["shown"]
+    for few in (read(0.0, se=math.nan, seeds=1), read(0.0, se=math.nan, seeds=0)):    # no seed scatter: not shown
+        assert not verdicts.step_conformance([few])["shown"] and not verdicts.step_control(few, 0.25)
+
+
+@pytest.mark.parametrize("planted", [0.25, -0.25])
+def test_step_control_fires_beyond_the_margin_on_the_planted_side(planted):
+    assert verdicts.step_control(read(planted), planted)
+    assert not verdicts.step_control(read(-planted), planted)    # the wrong side
+    assert not verdicts.step_control(read(math.copysign(0.14, planted)), planted)    # 0.14 − 0.017 < ⅛
+
+
+@pytest.mark.parametrize("look", [0, len(verdicts.DRIFT_LOOKS) - 1])
+def test_regret_look_against_the_divergence_null(look):
+    """The external review's case: the carried lr diverges at width 1024 with probability p and otherwise beats a stable
+    rival by Δ; 2048 is clean. At p = `divergence_bound` (the edge of what a pass certifies) the pass rate is at most the
+    look's level ((1 − p)^n is exactly it); at p = 0.001, inside the certified range, it passes with (1 − p)^n."""
+    seeds, level = verdicts.DRIFT_LOOKS[look], look_level(LEVEL, look)
+    rng = np.random.default_rng(look)
+
+    def rate(p, draws=4000):
+        passed = 0
+        for _ in range(draws):
+            rival = {seed: 2.0 + 0.01 * rng.standard_normal() for seed in range(seeds)}
+            carried = {seed: INF if rng.random() < p else loss - 1.0 for seed, loss in rival.items()}
+            clean = {seed: loss - 1.0 for seed, loss in rival.items()}
+            passed += verdicts.regret_look([(carried, {0.5: rival}), (clean, {0.5: rival})], 1.0, look)["shown"]
+        return passed / draws
+
+    edge = verdicts.divergence_bound(look)
+    assert (1 - edge) ** seeds == pytest.approx(level)
+    assert rate(edge) <= binomial_interval(level, 4000)[1]
+    assert binomial_interval(0.999**seeds, 4000)[0] <= rate(0.001) <= binomial_interval(0.999**seeds, 4000)[1]
+
+
+@pytest.mark.parametrize("look", [0, len(verdicts.DRIFT_LOOKS) - 1])
+@pytest.mark.parametrize("p", [0.01, 0.2])
+def test_regret_look_against_a_diverging_rival_null(look, p):
+    """The re-review's case: c always finishes; a rival diverges with probability p and, where it finishes, beats c by
+    exactly Δ (the null's edge). Read on its finished seeds it stays in the test: the pass rate is at most the look's
+    level (dropping it on its first divergence passed 21.4% at look 0, p = 0.01)."""
+    seeds, level = verdicts.DRIFT_LOOKS[look], look_level(LEVEL, look)
+    rng = np.random.default_rng(10 * look + int(100 * p))
+    passed, draws = 0, 4000
+    for _ in range(draws):
+        carried = {seed: 2.0 + 0.01 * rng.standard_normal() for seed in range(seeds)}
+        rival = {seed: INF if rng.random() < p else loss - 1.0 + 0.01 * rng.standard_normal()
+                 for seed, loss in carried.items()}
+        passed += verdicts.regret_look([(carried, {0.5: rival}), (carried, {})], 1.0, look)["shown"]
+    assert passed / draws <= binomial_interval(level, draws)[1]
+
+
+@pytest.mark.parametrize("look", [0, len(verdicts.DRIFT_LOOKS) - 1])
+@pytest.mark.parametrize(("tail", "inflation"), [("high", 1), ("low", 1.5)])
+def test_regret_look_sensitivity_to_a_finish_correlated_with_the_difference(look, tail, inflation):
+    """A sensitivity check, not the guarantee: the exact t level assumes Gaussian paired differences conditional on c
+    and g both finishing. Here g diverges (p = 0.2) exactly when the seed's latent z is in one tail and d = c − g rises
+    with z, so the conditional law is a truncated Gaussian, centred so E[d | both finish] is exactly Δ (the null's
+    edge). With the high tail truncated the pass rate stays within the look's level; with the low tail it exceeds it,
+    by at most 1.5 times (PROTOCOL "Gate 2.1, transfer regret" reports the rates)."""
+    seeds, level = verdicts.DRIFT_LOOKS[look], look_level(LEVEL, look)
+    rng = np.random.default_rng(look + 7 + 10 * (tail == "low"))
+    cut = stats.norm.ppf(0.8 if tail == "high" else 0.2)
+    kept = stats.norm.cdf(cut) if tail == "high" else stats.norm.sf(cut)
+    shift = (-1 if tail == "high" else 1) * stats.norm.pdf(cut) / kept    # E[z | z kept]
+    passed, draws = 0, 40000
+    for _ in range(draws):
+        z = rng.standard_normal(seeds)
+        noise = 0.5 * rng.standard_normal(seeds)
+        out = z > cut if tail == "high" else z < cut
+        carried = {seed: 2.0 for seed in range(seeds)}
+        rival = {seed: INF if out[seed] else 2.0 - (1.0 + (z[seed] - shift) + noise[seed]) for seed in range(seeds)}
+        passed += verdicts.regret_look([(carried, {0.5: rival}), (carried, {})], 1.0, look)["shown"]
+    assert passed / draws <= binomial_interval(inflation * level, draws)[1]

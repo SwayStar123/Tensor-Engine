@@ -101,7 +101,7 @@ def test_collect_reports_every_gate_with_its_status(dry):
         ("1b.1 environment", "1b.2 throughput", "1b.3 requeue", "1b.4 data order"), "MISSING"
     )
     assert report["gates"]["2"] == dict.fromkeys(
-        ("2.1 engine optimum fixed", "2.2 parity", "2.3 transfer", "2.4 beta control", "2.5 stability"), "MISSING"
+        ("2.1 width transfer", "2.2 parity", "2.3 transfer", "2.4 beta control", "2.5 stability"), "MISSING"
     )
     planned = {row["name"] for row in sweep.generate("small", "smoke", "tiny", root / "absent")}
     curves = {name: codes for name, codes in report["exits"].items() if name in planned}
