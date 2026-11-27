@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from collections import namedtuple
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 import torch
@@ -116,6 +118,8 @@ def test_the_balanced_steps_action_follows_the_position_sum_reading(name, monkey
         dm, rules_m, predicted_m = _derived(case, BALANCED)
     lr, lr_m = (float(r[case.param].lr.get("width")) for r in (rules, rules_m))
     assert lr != lr_m, "the mutant must misread the lr"
+    # the mutant's coefficients executed by the real step (its rules record the mutated update data)
+    rules_m = {name: replace(rule, update=rules[name].update) for name, rule in rules_m.items()}
     for at, shift in (((d, rules), 0.0), ((dm, rules_m), lr_m - lr)):     # measured at each lr, both predictions
         _decide(_slopes(case, *at, BALANCED), predicted + shift, predicted_m + shift - (lr_m - lr))
 
