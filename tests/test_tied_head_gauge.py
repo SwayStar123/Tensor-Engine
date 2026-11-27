@@ -331,17 +331,11 @@ def test_no_norm_before_the_tied_head_is_no_placement():
     assert kinds["vanishing"].params == ("emb.weight",) and "unchecked" not in kinds
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="the free form's desiderata conflict rested on identity(W_q)'s non-lazy row, witnessed only "
-                          "by W_q's upper-only change; the fixed form's conflict, through the W_q / W_k midpoint pin, "
-                          "stands: gauge-equivalent rules, different conflict reports (docs/todo.md)")
 def test_an_unscaled_score_is_a_placement():
     """The same analysis at a parameter-free op: q . k with multiplier 1 where the derived one is 1/head dim; the rules
     carry the difference split equally between W_q and W_k (their exchange at its midpoint, `solve._order_choices`)."""
     free = derive_for(attention(), ADAM)
-    found = placements(derive_for(attention(scale=ONE), ADAM), ADAM)
-    assert not isinstance(found, NoPlacement), found
-    (placement,) = found.placements
+    (placement,) = placements(derive_for(attention(scale=ONE), ADAM), ADAM).placements
     assert placement.sites == {"scores": (ONE, free.factors["scores"])} and free.factors["scores"] != ONE
     assert placement.moved == dict.fromkeys(("W_q", "W_k"), free.factors["scores"] / 2)
 

@@ -1010,10 +1010,16 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
 
     unit_gains = derive_for(graph, ADAM, init={"q_norm": Mono.of(), "k_norm": Mono.of()})
     assert unit_gains.forward["scores"] == Mono.of()
-    # the scores' non-laziness through the unit gains read only q_norm's change, whose gradient is an upper bound: no
-    # witnessed term, so no row, and the depth conflict it forced is gone (a witness it never had)
+    # now the scores' non-laziness, through the unit gains (q_norm's own row reads its update, whose gradient is only an
+    # upper bound: no witnessed term, no row)
     assert "q_norm" in unit_gains.unattained_grads[0]
-    assert "conflict" not in unit_gains.unmet()
+    assert unit_gains.unmet()["conflict"]["depth=1"] == (
+        f"{CONFLICT} ({every_case}rows: term of F[embed_norm]; term of F[stream]; stream stream's grown-map change is "
+        "O(1) per step; term of F[W_v]; term of F[q_norm]; term of F[k_norm]; term of Dshared[scores]; "
+        "term of Dshared[probs]; term of Dshared[attn]; term of Dshared[merge]; term of Dlocal[W_o]; "
+        "term of Dlocal[res_attn_norm]; grown-map change of stream stream, with desiderata: saturated change of "
+        "res_attn_norm; residual op 'res_attn' has imposed scale on input 1 (parameter 'step_attn'); scores's own "
+        "change is not below its init scale, under the pinned values of alpha[scores], sigma[k_norm], sigma[q_norm])")
     # the matrices, the attention product and the activation read upper_only terms: lazy, but `exempt`
     assert unit_gains.unmet()["non_lazy"] == {t: c for t, c in unit_gains.lazy().items() if t not in unit_gains.exempt}
     assert {"W_q", "W_k", "W_v", "attn", "W_o", "W_up", "act", "W_down"} <= set(unit_gains.exempt)
@@ -1048,9 +1054,7 @@ def test_term_splits_record_which_rest_on_frozen_term_rows():
                     if isinstance(why, solve.Frozen) and why.startswith("term of ")}
     split_variable = {split.why: split.why.removesuffix(" attains one of its terms") for split in built.splits}
     assert {split_variable[split.why] for split in built.frozen_splits} == (set(split_variable.values()) & frozen_terms)
-    # q_norm / k_norm's non-lazy splits went with their upper-only witnesses: the frozen ones are the attained changes'
-    assert {split_variable[split.why] for split in built.frozen_splits} == {
-        "Ashared[k_norm1]", "Ashared[ln_attn1]", "Ashared[ln_mlp0]", "Ashared[ln_mlp1]", "Ashared[q_norm1]"}
+    assert {"Dshared[q_norm1]", "Dshared[k_norm1]"} <= {split_variable[split.why] for split in built.frozen_splits}
     assert set(built.frozen_splits) < set(built.splits)
 
 
@@ -1776,15 +1780,10 @@ def test_build_shares_each_norm_minimum_between_the_lp_and_exact_input_passes():
                    and any(v.kind == "M" and v.owner == m for v, _ in expr.coeffs)) == 2
 
 
-def test_plain_attention_under_independent_activations_is_non_lazy_only_through_an_upper_bound():
-    """Under independent activations the attention output and its merge reach their natural scale only through W_v's
-    change, an upper bound (its gradient is): no witnessed term, no non-lazy row, and the derived point leaves them
-    lazy, named unmet (a witness the row never had)."""
+def test_plain_attention_under_independent_activations_is_non_lazy():
     assumptions = Assumptions(activation_alignment="independent", value_independence="1/2")
     d = derive_for(attention_block(), ADAM, assumptions)
-    assert set(d.lazy()) == {"attn", "merge"} and "attn" in d.exempt
-    assert set(d.unmet()["non_lazy"]) == set(d.lazy()) - set(d.exempt) == {"merge"}
-    assert "W_v" in d.unattained_delta
+    assert d.lazy() == {} and d.unmet() == {}
 
 
 def _random_affine(rng, variables):

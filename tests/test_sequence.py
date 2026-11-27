@@ -373,14 +373,12 @@ def test_averaged_value_change_keeps_the_values_common_part():
     """One position-shared W_v change acts on every key's input, so the attention average of the values' change keeps
     their common part: delta attn = seq^-beta/2 = seq^-1/4 exactly (not a CLT sum over the keys, seq^-1/2), at the
     values' change scale (delta W_v = 1). The forward is attend's overlap read, W_v's scale times max(common part,
-    scores n^-1/2; a vocabulary growing like the width). W_v's change is only an upper bound (its gradient is), so it
-    witnesses no non-lazy row: no seq gauge lifts the change to the forward, and attn and merge stay lazy, named."""
+    scores n^-1/2; a vocabulary growing like the width), so it lies strictly below that change: forward <= delta."""
     d = derive_for(attention_block(vocab=N(1)), ADAM, Assumptions(activation_alignment="independent", value_independence="1/2"))
     assert d.delta["W_v"] == Mono() and d.delta["attn"] == T("-1/4")
     assert d.forward["attn"] - d.forward["W_v"] == mono_max([T("-1/4"), d.forward["scores"] + N("-1/2")])
-    assert "W_v" in d.unattained_delta and d.forward["W_v"] == Mono()
-    assert d.lazy() == {"attn": d.delta["attn"], "merge": d.delta["merge"]}
-    assert set(d.unmet()["non_lazy"]) == set(d.lazy()) - set(d.exempt)
+    assert d.forward["attn"].le(d.delta["attn"]) and not d.delta["attn"].le(d.forward["attn"])
+    assert d.lazy() == {}
 
 
 BETA_HALF_SEQS, BETA_HALF_SEEDS = (16, 256), 3
