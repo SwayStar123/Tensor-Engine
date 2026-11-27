@@ -190,7 +190,8 @@ def _cell_ray(empty: bool, outside: bool):
 
 
 def _edge_jump(jump: bool, infinite: bool = False):
-    """`jumps_on_edges` of a value constant off a = b (the first key zero); ``jump``: it differs there, ``infinite``: it is +oo off it."""
+    """`jumps_on_edges` of a value constant off a = b (the first key zero); ``jump``: it differs there, ``infinite``:
+    it is +oo off it."""
     def value(sign):
         if sign[0] == 0:
             return Mono.of(a=1, b=-2) if jump else Mono()

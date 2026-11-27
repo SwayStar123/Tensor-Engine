@@ -4,7 +4,6 @@ language, grades, the strict feasibility LP, depth push, formats and the top-k r
 from __future__ import annotations
 
 import contextlib
-import itertools
 import math
 from fractions import Fraction
 from dataclasses import replace
@@ -171,12 +170,14 @@ def _tiny_measure(**kwargs):
 
 
 def _stepped(fail_at: int):
-    """`measure` of steps 1 and 2 in one run, the ``fail_at``-th optimizer step (1: step 1's, 8: step 2's) failing."""
-    real, calls = EngineOptimizer.step, itertools.count(1)
+    """`measure` of steps 1 and 2 in one run, each optimizer's update ``fail_at`` (0: none) failing: an optimizer is
+    one model's run, so its k-th step is update k."""
+    real = EngineOptimizer.step
 
     def failing(self, *args, **kw):
-        if next(calls) == fail_at:
-            raise RuntimeError("planted step failure")
+        self.planted_updates = getattr(self, "planted_updates", 0) + 1
+        if self.planted_updates == fail_at:
+            raise RuntimeError(f"planted failure of update {fail_at}")
         return real(self, *args, **kw)
     with mock.patch.object(EngineOptimizer, "step", failing):
         return _tiny_measure(step=(1, 2))
@@ -272,7 +273,7 @@ VALIDATE = {
     "tensor_engine.validate:measure": guards(lambda kw: _tiny_measure(**kw), ({},), [
         ({"step": 0},), ({"edit_rules": list},), ({"edit_rules": lambda rules: {}},),
         ({"nulls": {1: None}},)]) + (
-        Plant(lambda: _stepped(8), lambda: _stepped(0), raises=RuntimeError),
+        Plant(lambda: _stepped(2), lambda: _stepped(0), raises=RuntimeError),
         Plant(lambda: _measured(_fed(FEEDS["untied ones gain"][0]), 4, 8), _tiny_measure, raises=U),
         Plant(_routed_measure, _tiny_measure, raises=U),
         Plant(lambda: _unfed(True), lambda: _unfed(False), raises=U)),
