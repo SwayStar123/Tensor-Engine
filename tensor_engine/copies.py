@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from . import rules
 from .assumptions import EXACT_COPIES, Stated
-from .exponents import Mono, message, mono_max, mono_min
+from .exponents import Mono, message, mono_max
 from .errors import DerivationError
 from .graph import Graph, Op, Tensor
 from .primitives import differs_at_init, of
@@ -14,13 +14,12 @@ from .rules import CHANGE_CHANNELS, Channel, ParamScales
 
 COPY_DEVIATION = Stated(
     "copy deviation",
-    "A copy-axis deviation is an init part (per-copy random draws, read as a noise, and fully deviating inputs at their "
-    "init scale), carried by each primitive's forward rule where it is linear in the deviating operand and its change "
-    "rule elsewhere, plus a trained part (per-copy updates and changes, and an init part met by the other operands' "
-    "changes), carried by its change rule; the deviation is the larger, at most its tensor's trained scale. Centered "
-    "gradients use each primitive's Jacobian rule, and an op without one bounds them by the whole gradient (sound, "
-    "loose where the copies' symmetry would make them smaller). Bounds are exact for affine and bilinear ops; "
-    "activation-kink crossings assume bounded input density at each kink.")
+    "A copy-axis deviation is the larger of an init part (per-copy random draws, fully deviating inputs), carried by "
+    "each primitive's forward rule where it is linear in the operand and its change rule elsewhere, and a trained part "
+    "(per-copy updates, an init part met by other operands' changes), carried by its change rule. Centered gradients "
+    "use each primitive's Jacobian rule, else the whole gradient (sound, loose where the copies' symmetry would make "
+    "them smaller). Bounds are exact for affine and bilinear ops; activation-kink crossings assume bounded input "
+    "density at each kink.")
 
 
 @dataclass(frozen=True)
@@ -162,18 +161,17 @@ def _deviation_rule(op: Op, ctx, flow: Flow):
 
 
 def linear_in(op: Op) -> frozenset:
-    """The operands whose deviation op's forward rule carries: those op is linear in, the rest fixed
-    (`Primitive.linear_inputs`: f(x_b) - f(x_bar) = f(x_b - x_bar)), and the one operand of a parameter-free affine op
-    (`Primitive.affine`: f(x_b) - f(x_bar) = f(x_b - x_bar) - f(0), within f's forward scale at x_b - x_bar)."""
-    single = of(op).affine and op.param is None and len(rules.operands(op)) == 1
+    """The operands op is linear in, the rest fixed (f(x_b) - f(x_bar) = f(x_b - x_bar)): `Primitive.linear_inputs`, and
+    the one operand of a parameter-free op both affine and homogeneous of degree one in it (so f(0) = 0)."""
+    single = (of(op).affine and op.param is None and len(rules.operands(op)) == 1
+              and 0 in of(op).rescaling(op).homogeneous)
     return frozenset(of(op).linear_inputs(op)) | ({0} if single else set())
 
 
 def init_terms(op: Op, xs: list, inits: list, p: ParamScales | None, ctx, flow: Flow) -> list:
-    """Terms of the init part of op's output deviation along the flow's axis (what the copies' init draws leave, at the
-    operands' trained scales ``xs``), from the operands' init parts ``inits`` (None: none): a per-copy random parameter's
-    draws, read as a noise (independent through every sum), and each operand's init part through op's forward rule
-    where `linear_in` (read as the forward pass reads its input), through its change rule elsewhere."""
+    """Terms of the init part of op's output deviation (what the copies' init draws leave) at the operands' trained
+    scales ``xs``, from their init parts ``inits`` (None: none): a per-copy random parameter's draws, read as a noise,
+    and each operand's init part through op's forward rule where `linear_in`, its change rule elsewhere."""
     from .solve import rule_forward   # cycle: solve imports this module
     linear = linear_in(op)
     frozen = None if p is None else ParamScales(p.sigma, None, p.grown)
@@ -185,23 +183,23 @@ def init_terms(op: Op, xs: list, inits: list, p: ParamScales | None, ctx, flow: 
         curved = [None if i in linear else d for i, d in enumerate(inits)]
         if any(d is not None for d in curved):
             terms += _rule_run(op, xs, curved, frozen, ctx, flow, base)
-        ctx.assumptions = base
+        ctx.assumptions, ctx.channel, ctx.deviation_axis = base, Channel.DEVIATION, flow.axis
         ctx.checking = False        # op's forward requirements are its own forward's, at the whole operands
         for i, d in enumerate(inits):
             if d is not None and i in linear:
-                terms += rule_forward(op, [d if j == i else x for j, x in enumerate(xs)], p, ctx)
+                terms += rule_forward(op, [d if j == i else x for j, x in enumerate(xs)], p, ctx,
+                                      str(Channel.DEVIATION))
     return terms
 
 
-def trained_terms(op: Op, xs: list, inits: list, trains: list, changes: dict, p: ParamScales | None, frozen, update,
-                  ctx, flow: Flow) -> list:
-    """Terms of the trained part of op's output deviation along the flow's axis: op's change rule run on the operands'
-    trained parts ``trains`` and a per-copy parameter's ``update``, and, where op is linear in an operand with an init
-    part (`linear_in`), that part met by the other operands' changes ``changes`` (by channel; ``p`` live in the shared
-    one, else ``frozen``): f(x_b) - f(x_bar) = f(x_b - x_bar) at the trained others, whose change part sums as a change
-    does."""
+def trained_terms(op: Op, xs: list, inits: list, trains: list, changes: dict, p: ParamScales | None, update, ctx,
+                  flow: Flow) -> list:
+    """Terms of the trained part of op's output deviation: op's change rule run on the operands' trained parts
+    ``trains`` and a per-copy parameter's ``update``, and an init part of an operand op is linear in (`linear_in`) met
+    by the other operands' changes ``changes`` (by channel; the parameter live only in the shared one)."""
     per_copy = op.param is not None and op.param.name in flow.per_copy
     linear = linear_in(op)
+    frozen = None if p is None else ParamScales(p.sigma, None, p.grown)
     terms = []
     with _deviation_rule(op, ctx, flow) as base:
         if any(d is not None for d in trains) or (update is not None and per_copy):
@@ -231,16 +229,13 @@ def deviation_of(op: Op, xs: list, parts: list, changes: dict, p, update, ctx, f
     """The (init, trained) parts of op's output deviation along the flow's axis (None: none), from the operands' parts
     and changes by channel (`trained_terms`)."""
     inits, trains = [part[0] for part in parts], [part[1] for part in parts]
-    frozen = None if p is None else ParamScales(p.sigma, None, p.grown)
     init = None if op.output.name in flow.exact else mono_max(init_terms(op, xs, inits, p, ctx, flow))
-    return init, mono_max(trained_terms(op, xs, inits, trains, changes, p, frozen, update, ctx, flow))
+    return init, mono_max(trained_terms(op, xs, inits, trains, changes, p, update, ctx, flow))
 
 
-def total(parts: tuple, trained):
-    """A deviation from its (init, trained) parts, below the trained scale (|x_b - x_bar| <= 2 max_b |x_b|; None:
-    exact)."""
-    found = mono_max(part for part in parts if part is not None)
-    return None if found is None else mono_min([found, trained])
+def total(parts: tuple):
+    """A deviation from its (init, trained) parts (None: exact)."""
+    return mono_max(part for part in parts if part is not None)
 
 
 def deviations(graph: Graph, flow: Flow, fwd: dict, change: dict, scales: dict, updates: dict, ctx,

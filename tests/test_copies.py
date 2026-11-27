@@ -784,7 +784,7 @@ _KEY_COPIES, _KEY_FEATURES = 4, 8
 
 class _PerCopyKeyGate(nn.Module):
     """A gated residual over exact copies R of a stream whose gate (k . RMSNorm(R)) / sqrt(d) reads a key k from a
-    per-copy random linear (Qwen 3.8 Flash Next's n-gram gate, reduced)."""
+    per-copy random linear."""
 
     def __init__(self, width):
         super().__init__()
@@ -809,15 +809,18 @@ class _PerCopyKeyGate(nn.Module):
 
 def test_a_per_copy_random_key_gate_deviates_at_its_init_clt_scale():
     """Each copy's gate sums independent Theta(1) draws of its own key against the shared normalised stream: a CLT sum
-    at init, the forward pass's reading (the change rule's aligned reading made it sqrt(d), an infeasible deviation).
-    The derived deviation's width slope is the executed one's, and it is told apart from that sqrt(d) reading."""
+    at init (the change rule's aligned reading made it sqrt(d): the derivation was infeasible). The init deviation's
+    width slope is the executed one's, which the measurement tells apart from sqrt(d)."""
     traced = trace(_PerCopyKeyGate, lambda m: (torch.randn(2, 3, _KEY_FEATURES),), widths=(16, 32),
                    layouts={"x": "BTF"}, objective=MSE)
     graph = traced.graph
     (flow,) = copies.flows(graph)
     gate = next(op.inputs[0] for op in graph.ops if op.kind == "act")
-    d = derive_for(graph, ADAM)
-    exponent = float(_width(d.deviation[(gate.name, flow.axis)]) or 0)
+    trained, init = _derive(graph)
+    assert trained.deviation[(gate.name, flow.axis)] is not None
+    deviation = init.deviation[(gate.name, flow.axis)]
+    assert deviation is not None
+    exponent = float(_width(deviation) or 0)
     slopes = []
     for k in range(SETS):
         spread = []

@@ -722,12 +722,12 @@ def _proof(expr: Affine) -> bool:
         return False
 
 
-def rule_forward(op: Op, xs: list, p, ctx) -> list:
-    """`rules.forward`, logged where ``ctx`` is an LP context and a `row_log` is live."""
+def rule_forward(op: Op, xs: list, p, ctx, phase: str = "forward") -> list:
+    """`rules.forward`, logged under ``phase`` where ``ctx`` is an LP context and a `row_log` is live."""
     log = _row_log.get()
     if log is None or not isinstance(ctx, _LPContext):
         return rules.forward(op, xs, p, ctx)
-    return log.called(ctx, op, "forward", (xs, None, p), lambda: rules.forward(op, xs, p, ctx))
+    return log.called(ctx, op, phase, (xs, None, p), lambda: rules.forward(op, xs, p, ctx))
 
 
 def rule_delta(op: Op, xs: list, dxs: list, p, ctx) -> list:
@@ -1874,8 +1874,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             trained[out] = _bound_var(ctx, scales, Var("T", out.name), f"{out.name} is O(1) in training")
         for flow in flows:
             if out.name in flow.tensors:
-                ctx.deviations[(out, flow.axis)] = _deviation_var(graph, op, fwd, change, trained, live.get(name),
-                                                                  frozen.get(name), ctx, flow)
+                ctx.deviations[(out, flow.axis)] = _deviation_var(graph, op, fwd, change, trained, live.get(name), ctx,
+                                                                  flow)
         if noisy:
             noise[out] = {}
             first = len(ctx.rows)
@@ -2035,7 +2035,7 @@ class _Recorded(dict):
         return super().get(name, default)
 
 
-def _deviation_var(graph: Graph, op: Op, fwd: dict, change: dict, trained: dict, live, frozen, ctx: _LPContext, flow):
+def _deviation_var(graph: Graph, op: Op, fwd: dict, change: dict, trained: dict, live, ctx: _LPContext, flow):
     """The LP's bound on op's output's trained deviation along the flow's axis (`copies`): None for exact copies, the
     trained scale for a fully deviating tensor, else a variable above its init and trained parts (`copies.init_terms`,
     `copies.trained_terms`; kept in ``ctx.deviation_parts``), a stream's one variable of each above every stream
@@ -2055,8 +2055,8 @@ def _deviation_var(graph: Graph, op: Op, fwd: dict, change: dict, trained: dict,
     ctx.used_known = False
     channels = {c: [change[t][c] for t in operands] for c in CHANNELS}
     init_terms = copies.init_terms(op, xs, inits, live, ctx, flow)
-    trained_terms = copies.trained_terms(op, xs, inits, trains, channels, live, frozen,
-                                         None if live is None else live.mu, ctx, flow)
+    trained_terms = copies.trained_terms(op, xs, inits, trains, channels, live, None if live is None else live.mu,
+                                         ctx, flow)
     ctx.frozen = ctx.used_known         # rows built from the previous solve's scales (`exact`)
     try:
         if not _in_stream(op):
@@ -7111,7 +7111,6 @@ def _trained_deviations(graph: Graph, flows, fwd: dict, change: dict, scales: di
     ``sweeps``, the per-copy parameters' updates deviating fully); given ``previous`` (such a result's parts,
     ``deviation_parts`` of the context it was found in), one sweep of it from there (`copies.deviation_pass`). The
     parts are kept in ``ctx.deviation_parts``."""
-    trained = {t: _trained_scale(fwd[t], change[t]) for t in fwd}
     out, ctx.deviation_parts = {}, {}
     for flow in flows:
         updates = {name: scales[name].mu for name in flow.per_copy}
@@ -7119,7 +7118,7 @@ def _trained_deviations(graph: Graph, flows, fwd: dict, change: dict, scales: di
                  else copies.deviation_pass(graph, flow, fwd, change, scales, updates, ctx,
                                             {t: v for (t, axis), v in previous.items() if axis == flow.axis}))
         ctx.deviation_parts.update({(t, flow.axis): v for t, v in found.items()})
-        out.update({(t, flow.axis): copies.total(v, trained[t]) for t, v in found.items()})
+        out.update({(t, flow.axis): copies.total(v) for t, v in found.items()})
     return out
 
 
@@ -7272,7 +7271,7 @@ def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str,
         updates = {} if init else {name: scales[name].mu for name in flow.per_copy}
         if init:
             found = copies.deviations(graph, flow, fwd, {t: NO_CHANGE for t in fwd}, scales, updates, ctx)
-            deviations.update({(t, flow.axis): copies.total(v, fwd[t]) for t, v in found.items()})
+            deviations.update({(t, flow.axis): copies.total(v) for t, v in found.items()})
         else:
             deviations.update({key: v for key, v in ctx.deviations.items() if key[1] == flow.axis})
         for name, random in flow.per_copy.items():

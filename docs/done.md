@@ -2210,7 +2210,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Architecture fuzzer (2026-11-25).** `experiments/archfuzz`: a typed-grammar synthesizer, a three-look referee
   calibrated on sampled zoo architectures, coverage by stage, shrinking, 16 rewrites established as one function before
   their rules are compared; the recorder gives pass-through nodes their own gradient (findings 2026-11-25).
-- **Copy deviations: init and trained parts (2026-11-27).** A copy deviation is an init part (per-copy draws, fully
-  deviating inputs) carried by forward rules where linear, plus a trained part through change rules, capped at the
-  trained scale (`copies.init_terms`, `trained_terms`). The change rule's aligned reduction read per-copy init draws as
-  an LLN sum: Qwen's n-gram gate (k . RMSNorm(R)) / sqrt(d) derived infeasible, its deviation is Theta(1) (measured).
+- **Copy deviations: init and trained parts (2026-11-27).** A copy deviation is the larger of an init part (per-copy
+  draws, fully deviating inputs) carried by forward rules where linear and a trained part through change rules
+  (`copies.init_terms`, `trained_terms`). The change rule's aligned reduction read per-copy init draws as an LLN sum: a
+  gate (k . RMSNorm(R)) / sqrt(d) over per-copy random keys derived infeasible; its deviation is Theta(1) (measured).
