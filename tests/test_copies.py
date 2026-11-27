@@ -783,8 +783,7 @@ def test_a_per_copy_random_key_gate_deviates_at_its_init_clt_scale():
     normalised stream: variance 1 per copy, 3/4 centred over the 4 copies, exponent 0 exactly (the change rule's aligned
     reading made it sqrt(d), an infeasible deviation). The executed init slope conforms to 0 and is told apart from
     the old reading's 1/2."""
-    gate = audit.Case(audit.PerCopyKeyGate, "sum_1", audit.INIT, Fraction(0))
-    assert audit.derived(gate) == ONE
+    assert audit.derived(audit.GATE) == ONE
     measured = audit.executed_slopes(audit.PerCopyKeyGate, audit.INIT)
     assert measured.conforms(0.0)
     assert measured.rejects(0.5, at=0.0)
@@ -809,9 +808,25 @@ def test_a_fixed_sum_mixing_of_exact_copies_is_exact_at_init():
     assert audit.derived(audit.Case(audit.fixed_sum_mix, "mixed", audit.INIT)) is None
 
 
-def test_a_fixed_sum_mixing_s_change_on_the_values_init_deviation_survives():
-    """dM = a [[1, -1], [-1, 1]] on dX = (e, -e) gives (2ae, -2ae): the trained part keeps the term a e."""
-    assert not audit.surviving_product_missed()
+@pytest.mark.parametrize("drawn", [False, True])
+def test_a_fixed_sum_mixing_s_change_on_the_values_init_deviation_survives(drawn):
+    """dM = a [[1, -1], [-1, 1]] on dX = (e, -e) gives (2ae, -2ae): the trained part is dM e (not the init-time M e),
+    also where M deviates at init itself."""
+    assert not audit.surviving_product_missed(drawn)
+
+
+def test_a_shared_table_s_update_reaches_its_lookup_of_deviating_ids():
+    """A lookup is linear in its table, not in its ids: the table's update on init-deviating ids is in the trained
+    part."""
+    assert not audit.lookup_update_missed()
+
+
+def test_a_deviation_rule_holds_only_where_its_guards_do():
+    """A mixing's own deviation reading (its fixed-sum cancellation) is taken where its weights fix their sums (a
+    Sinkhorn), not for a sigmoid gate, whose deviations go through its forward rule."""
+    for mixing, fixed in (("sinkhorn", True), ("sigmoid", False)):
+        graph = multi_stream(blocks=1, mixing=mixing, eps=0.0)
+        assert copies.deviation_rule(graph.tensors["mixed0"].producer, "n") is fixed
 
 
 def test_an_init_deviation_through_a_shared_zero_init_map_is_exactly_zero_at_init():

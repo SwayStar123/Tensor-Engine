@@ -152,6 +152,10 @@ class Case:
         return self.build()
 
 
+# each copy's normalised key against the shared normalised stream: gate variance 1, 3/4 centred over 4 copies
+GATE = Case(PerCopyKeyGate, "sum_1", INIT, Fraction(0))
+
+
 @cache
 def _traced(build: type):
     return trace(build, lambda m: (torch.randn(2, 3, FEATURES),), widths=(16, 32), layouts={"x": "BTF"},
@@ -241,29 +245,41 @@ def lp_misses_deviation(graph: Graph) -> Fired:
     return False
 
 
-SURVIVING = Mono.of(width=-3)       # a * e: a fixed-sum mixing's change a = width^-2 on values' init deviation e = width^-1
+def _parts(g: Graph, scales: dict, updates: dict) -> dict:
+    """The deviation parts of ``g``'s one copy flow at unit init scales and no change (`copies.deviation_pass`)."""
+    (flow,) = copies.flows(g)
+    ctx = solve._EvalContext(g, solve.resolve_assumptions(g, Assumptions()), {})
+    ctx.emitted = {c: [] for c in Channel}
+    return copies.deviation_pass(g, flow, {t: ONE for t in g.tensors.values()},
+                                 {t: dict(solve.NO_CHANGE) for t in g.tensors.values()}, scales, updates, ctx, {})
 
 
-def surviving_product_missed() -> Fired:
-    """Whether the trained part of a fixed-sum mixing's deviation misses its change met by the values' init deviation:
-    two copies, M exact at init (a zero-init Sinkhorn) changed by a = width^-2, values exact copies plus a per-copy
-    random bias of entry scale e = width^-1. dM = a [[1, -1], [-1, 1]] on dX = (e, -e) gives (2ae, -2ae) exactly
-    (claims.FIXED_SUM_ANNIHILATION), a term of exponent a e."""
+def surviving_product_missed(drawn: bool) -> Fired:
+    """Whether the trained part of a fixed-sum mixing's deviation is not its change met by the values' init deviation:
+    two copies, M a Sinkhorn of logits (``drawn``: per-copy random, so M also deviates at init; else zero-init, exact at
+    init) whose per-copy updates make it deviate by dM, the values exact copies plus a per-copy random bias of entry
+    scale e = width^-1. dM = a [[1, -1], [-1, 1]] on dX = (e, -e) gives (2ae, -2ae) exactly
+    (claims.FIXED_SUM_ANNIHILATION): the trained part is dM e, not the init-time M e."""
     g = Graph()
     d, n = g.dim("d", width=1), g.dim("n", base_size=2)
     x = g.expand(g.input("x", (d,), encoding="dense"), (n, d), "copies", new=(0,))
-    weights = g.sinkhorn(g.linear(x, (n, n), "W_res", zero_init=True), n, n, "M", eps=0)
+    weights = g.sinkhorn(g.linear(x, (n, n), "W_res", zero_init=not drawn), n, n, "M", eps=0)
     mixed = g.mix(weights, g.bias(x, "b", zero_init=False), n, "mixed")
     g.loss(g.linear(mixed, g.dim("classes"), "head"), CROSS_ENTROPY)
-    (flow,) = copies.flows(g)
-    change = {t: dict(solve.NO_CHANGE) for t in g.tensors.values()}
-    change[weights][Channel.SHARED] = Mono.of(width=-2)
-    scales = {"b": ParamScales(Mono.of(width=-1), None, None), "W_res": ParamScales(None, None, None)}
-    ctx = solve._EvalContext(g, solve.resolve_assumptions(g, Assumptions()), {})
-    ctx.emitted = {c: [] for c in Channel}
-    parts = copies.deviation_pass(g, flow, {t: ONE for t in g.tensors.values()}, change, scales, {}, ctx, {})
-    operands = mixed.producer.inputs
-    channels = {c: [change[t][c] for t in operands] for c in change[weights]}
-    terms = copies.trained_terms(mixed.producer, [ONE] * len(operands), [parts[t][0] for t in operands],
-                                 [None] * len(operands), channels, None, None, ctx, flow)
-    return SURVIVING not in terms
+    e, a = Mono.of(width=-1), Mono.of(width=-2)
+    scales = {"b": ParamScales(e, None, None), "W_res": ParamScales(ONE if drawn else None, a, a)}
+    parts = _parts(g, scales, {"W_res": a})
+    return parts[weights][1] is None or parts[mixed][1] != parts[weights][1] + e
+
+
+def lookup_update_missed() -> Fired:
+    """Whether a shared trainable table's update is missing from the trained part of its lookup of ids that deviate at
+    init (an op linear in its table, not in its ids: the update's action on the whole output bounds it)."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=4)
+    looked = g.linear(g.input("tokens", (n, vocab)), d, "embed", over=(vocab,))
+    looked.producer.attrs["embedding"] = {}         # a lookup, as the frontend records one
+    summed = g.add(looked, g.expand(g.input("x", (d,), encoding="dense"), (n, d), "copies", new=(0,)), "summed")
+    g.loss(g.linear(summed, g.dim("classes"), "head"), CROSS_ENTROPY)
+    a = Mono.of(width=-1)
+    return _parts(g, {"embed": ParamScales(ONE, a, a)}, {})[looked][1] is None

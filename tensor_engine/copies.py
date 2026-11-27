@@ -10,23 +10,19 @@ from .exponents import Mono, message, mono_max
 from .errors import DerivationError
 from .graph import Graph, Op, Tensor
 from .primitives import differs_at_init, of
-from .primitives.base import PARAM
 from .rules import CHANGE_CHANNELS, Channel, ParamScales
-from .rulelang import DeviatingAlong, walk
+from .rulelang import And, DeviatingAlong, Expr, FixedSums, If, Not, Or, Str, StrIn, walk
+from .rulelang.vocabulary import fixes_sums
 
 COPY_DEVIATION = Stated(
     "copy deviation",
-    "A copy-axis deviation is the larger of an init part and a trained part. The init part (per-copy random draws, read "
-    "as a noise; fully deviating inputs at their init scale) goes through a primitive's forward rule where it is linear "
-    "in the deviating operand, read as independent of the other operands across every sum (a covariance premise, not "
-    "linearity alone); through its own deviation rule where it has one; through its change rule elsewhere, which "
-    "over-states (its sums aligned). The trained part reads every change through the change rule, its coherence "
-    "tracked as outside copies: per-copy updates, per-copy draws and init parts met by changes, and a shared update on "
-    "a non-linear op's whole output (over-stated); a non-linear op's init part met by its operands' changes keeps its "
-    "init reading (a second-order modulation). No deviation is capped at its tensor's trained scale, so an over-stated "
-    "deviation row can exceed that scale and make a derivation falsely infeasible. Centered gradients use each "
-    "primitive's Jacobian rule (first order in the deviations of what it reads), and an op without one bounds them by "
-    "the whole gradient; activation-kink crossings assume bounded input density at each kink.")
+    "A copy-axis deviation is the larger of an init part, through a primitive's forward rule where it is linear in the "
+    "deviating operand (read independent of the other operands across every sum: a covariance premise), its own "
+    "deviation rule where one holds, else its change rule (over-stating), and a trained part, every change read by the "
+    "change rule; a non-linear op's init part met by its operands' changes keeps its init reading (second order). No "
+    "deviation is capped at its tensor's trained scale: an over-stated one can make a derivation falsely infeasible. "
+    "Centered gradients use each primitive's Jacobian rule (first order), else the whole gradient; activation-kink "
+    "crossings assume bounded input density at each kink.")
 
 
 @dataclass(frozen=True)
@@ -167,19 +163,50 @@ def _deviation_rule(op: Op, ctx, flow: Flow):
         ctx.assumptions, ctx.channel, ctx.deviation_axis, ctx.emitted, ctx.checking = saved
 
 
-def own_reading(op: Op, axis: str) -> bool:
-    """Whether op's change rule has a reading of its own for deviations along ``axis`` (a `DeviatingAlong` branch: e.g.
-    a fixed-sum mixing's exact cancellation on copies), which its forward rule does not know."""
+def deviation_rule(op: Op, axis: str) -> bool:
+    """Whether op's change rule, run on deviations along ``axis``, takes a branch of its own for them: a `DeviatingAlong`
+    branch whose guards hold for op (e.g. a mixing whose weights fix their sums, `FixedSums`), a reading its forward
+    rule does not know (the copies' exact cancellation)."""
     rs = of(op).rule_set
-    return rs is not None and any(isinstance(n, DeviatingAlong) and op.attrs[n.axis].name == axis
-                                  for n in walk(rs.delta))
+    return rs is not None and _reaches_own(rs.delta, op, axis)
+
+
+def _reaches_own(node, op: Op, axis: str) -> bool:
+    """Whether a `DeviatingAlong` branch of ``node`` is reachable for op (guards it cannot decide read as reachable)."""
+    if isinstance(node, If):
+        held = _holds(node.cond, op, axis)
+        if held is not False and any(isinstance(n, DeviatingAlong) for n in walk(node.cond)):
+            return True
+        return (held is not False and _reaches_own(node.then, op, axis)
+                or held is not True and _reaches_own(node.orelse, op, axis))
+    children = (c[1] if isinstance(c, tuple) else c for value in vars(node).values()
+                for c in (value if isinstance(value, tuple) else (value,)))
+    return any(isinstance(c, Expr) and _reaches_own(c, op, axis) for c in children)
+
+
+def _holds(cond, op: Op, axis: str) -> bool | None:
+    """``cond`` for op in its change rule's deviation run along ``axis`` (None: not decided by op alone)."""
+    if isinstance(cond, DeviatingAlong):
+        return op.attrs.get(cond.axis) is not None and op.attrs[cond.axis].name == axis
+    if isinstance(cond, StrIn) and isinstance(cond.s, Str) and cond.s.name == "channel":
+        return str(Channel.DEVIATION) in cond.values
+    if isinstance(cond, FixedSums):
+        return fixes_sums(op, cond.input, cond.axis)
+    if isinstance(cond, Not):
+        held = _holds(cond.c, op, axis)
+        return None if held is None else not held
+    if isinstance(cond, (And, Or)):
+        parts = (_holds(cond.a, op, axis), _holds(cond.b, op, axis))
+        decided = False if isinstance(cond, And) else True
+        return decided if decided in parts else None if None in parts else not decided
+    return None
 
 
 def linear_in(op: Op, axis: str) -> frozenset:
     """The operands whose deviation along ``axis`` op's forward rule carries: those op is linear in, the rest fixed
     (f(x_b) - f(x_bar) = f(x_b - x_bar)): `Primitive.linear_inputs`, and the one operand of a parameter-free op both
-    affine and homogeneous of degree one in it (so f(0) = 0); none where op's change rule has an `own_reading`."""
-    if own_reading(op, axis):
+    affine and homogeneous of degree one in it (so f(0) = 0); none where op's change rule has an `deviation_rule`."""
+    if deviation_rule(op, axis):
         return frozenset()
     single = (of(op).affine and op.param is None and len(rules.operands(op)) == 1
               and 0 in of(op).rescaling(op).homogeneous)
@@ -224,25 +251,25 @@ def trained_terms(op: Op, xs: list, inits: list, trains: list, changes: dict, p:
         if any(d is not None for d in trains) or (update is not None and per_copy):
             terms += run(xs, trains, None if p is None else ParamScales(p.sigma, update if per_copy else None, p.grown))
         terms += draws_meet_changes(op, xs, changes, p, flow, run)
-        terms += init_meets_changes(op, xs, inits, changes, p, flow, run)
+        terms += init_meets_changes(op, xs, inits, trains, changes, p, flow, run)
     return terms
 
 
 def draws_meet_changes(op: Op, xs: list, changes: dict, p: ParamScales | None, flow: Flow, run) -> list:
     """A per-copy random parameter's draws met by the operands' changes, which backpropagation through those draws builds
-    coherent with them: read as the change rule reads an init weight on a change (`Assumptions.propagation`)."""
+    coherent with them: read as the change rule reads an init weight on a change (`Assumptions.propagation`), in every
+    channel (over-stating one not built through the draws)."""
     if op.param is None or not flow.per_copy.get(op.param.name, False):
         return []
     draws = ParamScales(p.sigma, None, None)
     return [t for moved in changes.values() if any(dx is not None for dx in moved) for t in run(xs, moved, draws)]
 
 
-def init_meets_changes(op: Op, xs: list, inits: list, changes: dict, p: ParamScales | None, flow: Flow, run) -> list:
+def init_meets_changes(op: Op, xs: list, inits: list, trains: list, changes: dict, p: ParamScales | None, flow: Flow,
+                       run) -> list:
     """The operands' init parts met by the other operands' changes and the parameter's update (live in the shared
     channel only): `init_meets_linear`, `init_meets_own`, `update_meets_curved`."""
-    if all(d is None for d in inits):
-        return []
-    return (init_meets_linear(op, xs, inits, changes, p, flow, run) + init_meets_own(op, xs, inits, changes, p, flow, run)
+    return (init_meets_linear(op, xs, inits, changes, p, flow, run) + init_meets_own(op, xs, inits, trains, p, flow, run)
             + update_meets_curved(op, xs, inits, p, flow, run))
 
 
@@ -267,27 +294,29 @@ def init_meets_linear(op: Op, xs: list, inits: list, changes: dict, p: ParamScal
     return terms
 
 
-def init_meets_own(op: Op, xs: list, inits: list, changes: dict, p: ParamScales | None, flow: Flow, run) -> list:
-    """Where op has an `own_reading`: that rule on the init parts with the changes of the operands op does not carry
-    (`Primitive.carried`): a fixed-sum mixing's change on the values' init deviation survives its cancellation; a carried
-    operand's change is no deviation."""
-    if not own_reading(op, flow.axis):
+def init_meets_own(op: Op, xs: list, inits: list, trains: list, p: ParamScales | None, flow: Flow, run) -> list:
+    """Where op has a `deviation_rule`: each operand's init part met by the others' trained parts through it (its reading
+    cancels their shared change: a fixed-sum mixing's change on the values' init deviation survives), its products only
+    (the terms the joint run has and neither part's own run does: the init part's own transport stays init)."""
+    if not deviation_rule(op, flow.axis):
         return []
-    kept = {id(t) for t in of(op).carried(op)}
+    q = None if p is None else ParamScales(p.sigma, None, p.grown)
     terms = []
-    for c, moved in changes.items():
-        ins = [d if d is not None else None if id(t) in kept else dx
-               for t, d, dx in zip(rules.operands(op), inits, moved)]
-        if any(d is None and x is not None for d, x in zip(inits, ins)):
-            terms += run(xs, ins, _live(c, p))
+    for i, d in enumerate(inits):
+        others = [None if j == i else t for j, t in enumerate(trains)]
+        if d is None or all(t is None for t in others):
+            continue
+        alone = [d if j == i else None for j in range(len(xs))]
+        singles = run(xs, alone, q) + run(xs, others, q)
+        terms += [t for t in run(xs, [d if j == i else t for j, t in enumerate(trains)], q) if t not in singles]
     return terms
 
 
 def update_meets_curved(op: Op, xs: list, inits: list, p: ParamScales | None, flow: Flow, run) -> list:
-    """Where op is linear in neither an operand with an init part nor its shared parameter: the parameter's update acting
-    on op's whole output bounds its action on the output's init part (|du_b - du_bar| <= 2 max_b |du_b|)."""
+    """Where op is not linear in an operand with an init part: its shared parameter's update acting on op's whole output
+    bounds its action on that init part (|du_b - du_bar| <= 2 max_b |du_b|)."""
     linear = linear_in(op, flow.axis)
-    if (p is None or p.mu is None or op.param.name in flow.per_copy or PARAM in linear
+    if (p is None or p.mu is None or op.param.name in flow.per_copy
             or all(d is None or i in linear for i, d in enumerate(inits))):
         return []
     return run(xs, [None] * len(xs), p)
