@@ -103,8 +103,9 @@ class GatedDeltaNet(nn.Module):
 def select_blocks(block_scores: torch.Tensor, count: int, keys: int) -> torch.Tensor:
     """QSA's selection (HF `Qwen4ExpTextQSAIndexer`): the top ``count`` blocks among the finite block scores, then
     their tokens, (B, T, keys); the incomplete block's tail is never selected (the window reads it)."""
-    padded = F.pad(block_scores, (0, count), value=float("-inf"))   # fewer than ``count`` blocks: all selected
-    chosen = torch.zeros_like(padded).scatter(-1, padded.topk(count, dim=-1).indices, 1.0) * torch.isfinite(padded)
+    finite = torch.isfinite(block_scores)
+    ranked = F.pad(block_scores.masked_fill(~finite, float("-inf")), (0, count), value=float("-inf"))
+    chosen = torch.zeros_like(ranked).scatter(-1, ranked.topk(count, dim=-1).indices, 1.0) * torch.isfinite(ranked)
     tokens = chosen[..., :block_scores.shape[-1]].repeat_interleave(BLOCK, dim=-1)
     return F.pad(tokens, (0, keys - tokens.shape[-1])) > 0
 

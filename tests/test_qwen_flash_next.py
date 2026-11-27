@@ -120,7 +120,7 @@ def _derived(name: str):
 
 
 def test_qsa_selects_whole_blocks_before_expanding_them():
-    """A tie at the cutoff admits one whole block, a masked (-inf) block none, and the incomplete block's tail no key
+    """A tie at the cutoff admits one whole block, a nonfinite block none (nor does it take a rank), and the incomplete block's tail no key
     (HF `Qwen4ExpTextQSAIndexer`): exactly the selected blocks' tokens."""
     keys = 4 * BLOCK + 3                                                # 4 complete blocks and a tail of 3
     chosen = select_blocks(torch.tensor([[[5.0, 2.0, 2.0, float("-inf")]]]), 2, keys)
@@ -130,6 +130,8 @@ def test_qsa_selects_whole_blocks_before_expanding_them():
     assert visible == {k for b in blocks for k in range(b * BLOCK, (b + 1) * BLOCK)}
     few = select_blocks(torch.tensor([[[1.0, float("-inf"), float("-inf"), float("-inf")]]]), 2, keys)
     assert few[0, 0].nonzero().flatten().tolist() == list(range(BLOCK))      # fewer finite blocks than the count
+    ranked_finite = select_blocks(torch.tensor([[[float("inf"), 1.0, 0.0]]]), 1, keys)
+    assert ranked_finite[0, 0].nonzero().flatten().tolist() == list(range(BLOCK, 2 * BLOCK))   # +inf never ranks
 
 
 @pytest.mark.parametrize("positions", [64, 65])
