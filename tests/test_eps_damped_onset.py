@@ -189,7 +189,7 @@ def test_eps_sized_for_one_optimizer_are_refused_for_another():
     resized = solve.eps_sized_for(adam, SOAP)
     assert names and all(resized.params[n].eps_gradient == adam.params[n].eps_gradient for n in names)
     assert stated(resized) == stated(adam) and solve.eps_mismatch(adam, SOAP) is None
-    with pytest.raises(ValueError, match="derived for adam and read its structures, which soap sets otherwise"):
+    with pytest.raises(ValueError, match="derived for adam, which reads its structures otherwise than soap"):
         parameterize(adam, SOAP)
 
 

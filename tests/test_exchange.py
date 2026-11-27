@@ -518,8 +518,8 @@ def test_a_certificate_holds_for_its_optimizer_only():
     traded = d.exchange_certificates[0]
     assert all(traded.stated not in own[name].assumes for name in traded.params)
     assert all(traded.stated in foreign[name].assumes for name in traded.params)
-    with pytest.raises(ValueError, match=f"derived for adam and read its structures, fraction_steps, which "
-                                         f"{NORMUON.name} sets otherwise"):
+    with pytest.raises(ValueError, match=f"derived for adam, which reads its structures, fraction_steps otherwise "
+                                         f"than {NORMUON.name}"):
         parameterize(d, NORMUON)
 
 

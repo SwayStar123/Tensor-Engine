@@ -375,8 +375,8 @@ def test_rules_record_the_optimizer_they_were_rendered_for():
 def test_parameterize_refuses_a_derivation_for_another_optimizer():
     """What a derivation read of its optimizer (update structures, eps sizes: `parameterization.refusal`) is refused
     for one setting it otherwise."""
-    with pytest.raises(ValueError, match="derived for adam and read its structures, which muon sets otherwise: derive "
-                                         "it again with derive_for\\(graph, muon\\)"):
+    with pytest.raises(ValueError, match="derived for adam, which reads its structures otherwise than muon: derive it "
+                                         "again with derive_for\\(graph, muon\\)"):
         parameterize(derive_for(mlp(), ADAM), MUON)
     with pytest.raises(ValueError, match="its eps are sized for sgd, not adam"):
         parameterize(derive_for(mlp(), SGD), ADAM)

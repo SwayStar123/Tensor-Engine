@@ -3548,9 +3548,10 @@ OPTIMIZER_READS = ("structures", "update_ranks", "fraction_steps", "weight_reads
 
 
 def structure_mismatch(d: Derivation, optimizer) -> str | None:
-    """Why what ``d`` read of its optimizer's updates of the trained parameters (`_for`: `OPTIMIZER_READS`; a frozen
-    one's pretraining copy is its pretraining optimizer's) is not ``optimizer``'s; None where ``d`` read none (`derive`
-    without an optimizer) or ``optimizer`` sets the same."""
+    """Why ``optimizer`` reads the trained parameters' updates (`_for`: `OPTIMIZER_READS`) otherwise than the one ``d``
+    was derived for (`Derivation.eps_sized`; a frozen one's pretraining copy is its pretraining optimizer's); None
+    where ``d`` records none (`derive` without an optimizer) or the reads agree. Both read fresh, so assumptions
+    overridden on ``d`` (an ablation) are not a mismatch."""
     if d.eps_sized is None:
         return None
     trained = {name for name, p in d.graph.params.items() if p.trainable}
@@ -3558,12 +3559,12 @@ def structure_mismatch(d: Derivation, optimizer) -> str | None:
     def reads(assumptions: Assumptions, field: str) -> frozenset:
         return frozenset(item for item in getattr(assumptions, field) or ()
                          if (item[0] if isinstance(item, tuple) else item) in trained)
-    read = _for(d.graph, optimizer, d.assumptions)
-    changed = [field for field in OPTIMIZER_READS if reads(read, field) != reads(d.assumptions, field)]
+    asked, recorded = (_for(d.graph, read, d.assumptions) for read in (optimizer, d.eps_sized))
+    changed = [field for field in OPTIMIZER_READS if reads(asked, field) != reads(recorded, field)]
     if not changed:
         return None
-    return (f"the derivation was derived for {d.eps_sized.name} and read its {', '.join(changed)}, which "
-            f"{optimizer.name} sets otherwise")
+    return (f"the derivation was derived for {d.eps_sized.name}, which reads its {', '.join(changed)} otherwise than "
+            f"{optimizer.name}")
 
 
 def eps_mismatch(d: Derivation, optimizer) -> str | None:

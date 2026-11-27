@@ -13,8 +13,9 @@ or a torch optimizer where a graph or descriptor goes; `format_table(derivation)
 an additive `-inf` score table. Each `Rule` records the descriptor it was rendered for and its update data
 (`Rule.update`); `param_groups` requires `optimizer=`, refuses rules whose update data differ from that descriptor's
 (equal data under another name serve), and every group carries it; `EngineOptimizer` refuses groups without one or
-derived for different optimizers. `parameterize(d, X)` refuses a derivation that read another optimizer's update
-structures, ranks, rescaled steps or weight reads (`solve.structure_mismatch`, beside the eps and row-block checks):
+derived for different optimizers. `parameterize(d, X)` refuses a derivation made for an optimizer that reads the
+update structures, ranks, rescaled steps or weight reads otherwise than X (`solve.structure_mismatch`, beside the eps
+and row-block checks; assumptions overridden on the derivation, as in an ablation, are not a mismatch):
 an Adam derivation rendered for Muon or SOAP changed 24 of a transformer's coefficients silently and kept Adam's
 premises. An optimizer reading the same (another name, Lion) still renders, with certificates restated. Limits:
 - **A stock `torch.optim` class** cannot check the descriptor; the README states the rule (Adam groups with `AdamW`).
