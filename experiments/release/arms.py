@@ -35,6 +35,7 @@ from tensor_engine.roles import stream_contacts
 from tensor_engine.rules import ParamScales
 from tensor_engine.sde import parameter_exposures
 from tensor_engine.solve import _for, evaluate    # _for: the optimizer's update structure, as derive_for reads it
+from tensor_engine.torch_optim import ENGINE_OBJECT_KEYS
 from tensor_engine.validate import module_conformance
 
 ROLES = ("in", "hidden", "write", "out", "vector", "other")
@@ -131,7 +132,7 @@ def make_groups(cfg, model, info):
         for group in groups:
             group["betas"] = tuple(cfg.betas)
     info["groups"] = [
-        {key: value for key, value in group.items() if key != "params"}
+        {key: value for key, value in group.items() if key not in ("params", *ENGINE_OBJECT_KEYS)}
         for group in groups
     ]
     return groups

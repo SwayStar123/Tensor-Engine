@@ -12,7 +12,7 @@ from typing import Callable, Collection, Mapping
 import torch
 
 from . import certified
-from .calculus import derived_for_another
+from .calculus import derived_for_another, update_descriptor
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
 from .parameterization import Rule, rule_for
@@ -67,7 +67,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             continue        # frozen in torch (e.g. a LoRA base weight): not optimised, so no group
         name = engine_name(key)
         rule = rule_for(rules, name, True)
-        if rule.optimizer is not None and rule.optimizer != optimizer:
+        if rule.update is not None and rule.update != update_descriptor(optimizer, graph.params[name], geometry[name]):
             raise ValueError(f"{name}: rules {derived_for_another(rule.optimizer, optimizer)}")
         if rule.lr is None:
             continue        # a frozen engine parameter, or one the loss ignores: no lr

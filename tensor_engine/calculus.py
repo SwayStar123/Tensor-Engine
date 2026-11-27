@@ -3864,7 +3864,7 @@ class Assignment(Optimizer):
 
 
 def derived_for_another(recorded: Optimizer, requested: Optimizer) -> str:
-    """Why coefficients derived for ``recorded`` cannot serve ``requested`` (`parameterize`, `param_groups`)."""
+    """Why rules rendered for ``recorded`` cannot serve ``requested``, whose update data differ (`param_groups`)."""
     same = " (another descriptor of that name)" if recorded.name == requested.name else ""
     return (f"derived for {recorded.name}{same}; derive again with optimizer={requested.name} "
             f"(parameterize(derive_for(graph, {requested.name}), {requested.name}))")

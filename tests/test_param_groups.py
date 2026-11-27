@@ -6,7 +6,7 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, SGD, Sphere, TrainingScale, derive, derive_for, parameterize
+from tensor_engine import ADAM, SGD, Sphere, TrainingScale, derive_for, parameterize
 from tensor_engine.errors import DerivationError
 from tensor_engine.frontend import trace
 from tensor_engine.sde import Undetermined
@@ -368,15 +368,14 @@ def test_engine_optimizer_refuses_groups_without_a_descriptor_or_derived_for_dif
     assert len(optimizer.param_groups) == 2
 
 
-def test_derivation_and_rules_record_the_optimizer_they_were_derived_for():
-    graph = mlp()
-    derivation = derive_for(graph, SGD)
-    assert derivation.optimizer is SGD and derive(graph).optimizer is None
-    assert all(rule.optimizer is SGD for rule in parameterize(derivation, SGD).values())
+def test_rules_record_the_optimizer_they_were_rendered_for():
+    assert all(rule.optimizer is SGD for rule in parameterize(derive_for(mlp(), SGD), SGD).values())
 
 
-def test_parameterize_refuses_a_derivation_for_another_optimizer():
-    with pytest.raises(ValueError, match="derivation derived for sgd; derive again with optimizer=adam"):
+def test_parameterize_refuses_a_derivation_sized_for_another_optimizer():
+    """What a derivation reads of its optimizer (eps sizes, row-block steps: `parameterization.refusal`) is refused for
+    another; the rest renders under it with what it rests on restated (`test_exchange`)."""
+    with pytest.raises(ValueError, match="its eps are sized for sgd, not adam.*derive_for"):
         parameterize(derive_for(mlp(), SGD), ADAM)
 
 

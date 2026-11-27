@@ -19,7 +19,7 @@ from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_ST
 from .capture import Capture
 from .claims.core import claims_computed
 from .errors import DerivationError
-from .calculus import DecayRadius, Optimizer, derived_for_another, update_descriptors
+from .calculus import DecayRadius, Optimizer, update_descriptors
 from .decay_reading import DECAY_BOX, DECAY_HORIZON, DecayReading, DecayRun, Reading, readings, run_record, step_shares
 from .exponents import ONE, Envelope, Mono
 from .linear_filter import Filter
@@ -240,8 +240,6 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     if not isinstance(d, Derivation) or not isinstance(optimizer, Optimizer):
         raise TypeError("parameterize takes derive_for(graph, optimizer)'s Derivation and the same engine optimizer "
                         "descriptor (e.g. tensor_engine.ADAM)")
-    if d.optimizer is not None and d.optimizer != optimizer:
-        raise ValueError(f"derivation {derived_for_another(d.optimizer, optimizer)}")
     with claims_computed() as read:
         rules = _rendered(d, optimizer, gauge, training, decay_radius, run)
     for name, found in statuses(d, rules, read).items():

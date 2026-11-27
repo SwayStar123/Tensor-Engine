@@ -104,7 +104,7 @@ def update_config(optimizer: Optimizer, param, geometry, side: str = "in") -> di
     return config if manifold.constraint is None else {**config, "constraint": manifold.constraint}
 
 
-_OBJECT_KEYS = ("transform", "optimizer")      # engine objects a group holds: kept out of the state dict
+ENGINE_OBJECT_KEYS = ("transform", "optimizer")      # engine objects a group holds: kept out of the state dict
 
 
 class EngineOptimizer(torch.optim.Optimizer):
@@ -231,7 +231,7 @@ class EngineOptimizer(torch.optim.Optimizer):
         """torch's without the groups' transform and descriptor objects, so it is plain data."""
         state = super().state_dict()
         for group in state["param_groups"]:
-            for key in _OBJECT_KEYS:
+            for key in ENGINE_OBJECT_KEYS:
                 group.pop(key, None)
         return state
 
@@ -239,7 +239,7 @@ class EngineOptimizer(torch.optim.Optimizer):
         """torch's, refusing saved groups that put weight decay on a sphere; this optimizer's transforms are kept."""
         for group in state_dict["param_groups"]:
             self._validate_decay(group)
-        objects = [{key: group[key] for key in _OBJECT_KEYS if key in group} for group in self.param_groups]
+        objects = [{key: group[key] for key in ENGINE_OBJECT_KEYS if key in group} for group in self.param_groups]
         super().load_state_dict(state_dict)
         for group, kept in zip(self.param_groups, objects):
             group.update(kept)
