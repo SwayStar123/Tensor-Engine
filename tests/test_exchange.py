@@ -18,8 +18,8 @@ import torch
 from tensor_engine import Assumptions, Mono, derive_for, parameterize
 from tensor_engine import exchange, solve, torch_bridge
 from tensor_engine.assumptions import EXCHANGE_EXECUTION_ARITHMETIC, NORM_EPS_DOMINANCE, Decision
-from tensor_engine.calculus import (ADAM, LION, MUON, SGD, Chain, Elementwise, Grafted, Identity, Kronecker, MemoryClass,
-                                    Orthogonal, executed_transforms)
+from tensor_engine.calculus import (ADAM, LION, MUON, SGD, Chain, Elementwise, Grafted, Identity, Kronecker,
+                                    MemoryClass, Orthogonal, executed_transforms)
 from tensor_engine.dual import Dual
 from tensor_engine.exponents import ONE, Envelope
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
@@ -509,18 +509,15 @@ def test_order_point_fixes_the_named_order():
 
 def test_a_certificate_holds_for_its_optimizer_only():
     """Rendered under an optimizer reading the same update structures but other update data (Lion) the certified
-    exchange is stated again; one reading other structures (NorMuon) is refused (`solve.structure_mismatch`), and its
-    own derivation's order points train apart (`test_a_step_whose_eps_damps_two_grades_keeps_the_statement_and_trains_
-    apart`)."""
+    exchange is stated again; one reading other structures (NorMuon) is refused (`solve.structure_mismatch`). Under
+    its own derivation the order points train apart:
+    `test_a_step_whose_eps_damps_two_grades_keeps_the_statement_and_trains_apart`."""
     d, _ = points(qk(), ADAM)
     assert d.exchange_certificates
     own, foreign = parameterize(d, ADAM), parameterize(d, LION)
     traded = d.exchange_certificates[0]
     assert all(traded.stated not in own[name].assumes for name in traded.params)
     assert all(traded.stated in foreign[name].assumes for name in traded.params)
-    with pytest.raises(ValueError, match=f"derived for adam and read its structures, fraction_steps, which "
-                                         f"{NORMUON.name} sets otherwise"):
-        parameterize(d, NORMUON)
     with pytest.raises(ValueError, match=f"derived for adam and read its structures, fraction_steps, which "
                                          f"{NORMUON.name} sets otherwise"):
         parameterize(d, NORMUON)

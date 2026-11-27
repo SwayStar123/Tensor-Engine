@@ -3551,7 +3551,7 @@ def structure_mismatch(d: Derivation, optimizer) -> str | None:
     """Why what ``d`` read of its optimizer's updates of the trained parameters (`_for`: `OPTIMIZER_READS`; a frozen
     one's pretraining copy is its pretraining optimizer's) is not ``optimizer``'s; None where ``d`` read none (`derive`
     without an optimizer) or ``optimizer`` sets the same."""
-    if not d.assumptions.structures:
+    if d.eps_sized is None:
         return None
     trained = {name for name, p in d.graph.params.items() if p.trainable}
 
