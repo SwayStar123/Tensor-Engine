@@ -2,7 +2,8 @@
    Σ_j out_j² = Σ_j g_j² x_j² / (T + eps) (T = Σ x², or its mean for rms), so ms(out) ≤ gHi N^(2γ) / c (c
    = D for l2, else 1) on every draw. Lower bound, from the input's certificate only: t/(t + eps) ≥ t/(2A) −
    t²/(4A²) (eps ≤ A) at A = c B / E ms(x), B ≥ E ms4(x), gives E ms(out) ≥ gLo N^(2γ) lo² / (4 c M),
-   where the certificate puts eps below c E ms(x) (`normLo`). No law fact. -/
+   where the certificate puts eps below c E ms(x) (`normLo`). No law fact. The rule's floor-bound branch (exponent
+   γ + ξ) is not covered. -/
 import TensorEngine.AbsInt.Moments
 import TensorEngine.AbsInt.Obligation
 import TensorEngine.AbsInt.Pre.Norm
@@ -153,9 +154,9 @@ theorem norm_ms_bounds (l2 : Bool) {P D d : ℝ → ℕ} {ix : ∀ N, Fin (P N) 
         ring
     _ ≤ _ := div_le_div_of_nonneg_right (Finset.sum_le_sum fun q _ => hq q) hd'.le
 
-/-- The rule's output exponent for an RMS or unit-L2 norm: its gain's γ (claims.RMS_NORM_OUTPUT), minus size/2 for
-    l2 (claims.L2_NORM_OUTPUT). -/
-theorem norm_rule_val {op : OpInfo} (hk : op.kind = "norm") {l2 : Bool}
+/-- The rule's output exponent for an RMS or unit-L2 norm on its eps-free branch: its gain's γ
+    (claims.RMS_NORM_OUTPUT), minus size/2 for l2 (claims.L2_NORM_OUTPUT). -/
+theorem norm_rule_val {op : OpInfo} (hk : op.kind = "norm") (hf : op.floorBound = false) {l2 : Bool}
     (hl : op.normKind = if l2 then "l2" else "rms") {o : Exp} (ho : op.over = some o) {js : List ℕ}
     {p : Option ParamScales} {γ x e : Exp} {ctx : Ctx} (hng : pretrainedShape p = false)
     (hγ : (p = none ∧ γ = Exp.one) ∨ ∃ mu gr, p = some ⟨some γ, mu, gr⟩)
@@ -166,7 +167,7 @@ theorem norm_rule_val {op : OpInfo} (hk : op.kind = "norm") {l2 : Bool}
   have hrs : Gen.forwardRules op.kind = some Gen.norm := by rw [hk]; rfl
   rcases hγ with ⟨rfl, rfl⟩ | ⟨mu, gr, rfl⟩ <;> cases l2 <;>
     simp [forwardPrim_gen hrs, RuleSet.runForward, Gen.normOutput, Gen.normGain, Gen.normL2Shift,
-      Gen.normL2Length, hl, ho, nth, need, Claim.exponent, Claim.termValue, Claims.RMS_NORM_OUTPUT,
+      Gen.normL2Length, Env.flag, hf, hl, ho, nth, need, Claim.exponent, Claim.termValue, Claims.RMS_NORM_OUTPUT,
       Claims.L2_NORM_OUTPUT, StateT.run] at hrun <;> norm_num at hrun <;>
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj hrun) <;>
     simp only [maxList, List.foldl_nil, Option.some.injEq] at hm <;> subst hm <;> simp <;> ring
@@ -248,13 +249,13 @@ theorem normLo_eq_some {C : NormConsts} {l2 : Bool} {eps : ℝ} {o : Exp} {c : C
     sources the input's. -/
 theorem norm_kindSound (C : NormConsts) (l2 : Bool) : KindSound "norm" (normEpsDominated (Ω := Ω) C l2) := by
   intro A r _ asm S n μ ins od hk hpre cs c hcs _ hc
-  obtain ⟨-, d, v, γ, o, P, D, ix, eps, g, hd, hv, hod, hng, hγ, hl, ho, hexec, hκ, hlaw, hμ, he, hgLo, hcD, hb⟩
+  obtain ⟨hf, d, v, γ, o, P, D, ix, eps, g, hd, hv, hod, hng, hγ, hl, ho, hexec, hκ, hlaw, hμ, he, hgLo, hcD, hb⟩
       :=
     hpre
   subst hod
   have := hμ
   obtain ⟨cx, e, ⟨hcx, hfx⟩, he', -, rfl⟩ := certify_one hd hv hcs hc
-  have hval := norm_rule_val (A := A) (r := r) hk hl ho hng hγ he'
+  have hval := norm_rule_val (A := A) (r := r) hk hf hl ho hng hγ he'
   simp only [hv, hexec, List.map_cons, List.map_nil]
   have hasm0 : (∀ t ∈ (Cert.of e (n.κ [cx]) (n.stated ++ cx.stated).eraseDups (n.law [cx]) (n.deps [cx])).stated,
       asm t) → ∀ t ∈ cx.stated, asm t := fun hasm t ht => hasm t (stated_sub (List.Subset.refl _) t ht)

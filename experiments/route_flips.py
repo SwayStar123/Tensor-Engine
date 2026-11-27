@@ -38,7 +38,7 @@ import torch.nn.functional as F
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 from experiments._context import default_dtype
-from tensor_engine import ADAM, EngineOptimizer, Mono, derive_for, parameterize, trace
+from tensor_engine import ADAM, EngineOptimizer, Mono, derive_for, factor_branches, parameterize, trace
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.onset import invariant_params
 from tensor_engine.primitives.grouped import grouped_linear
@@ -114,7 +114,7 @@ def built(traced, derivation, rules, scale: dict, seed: int, base_lr: float, top
     traced.init_(model, rules, scale)
     groups = traced.param_groups(model, rules, scale, base_lr=base_lr, base_eps=1e-8, base_betas=BETAS,
                                  optimizer=ADAM, reference=traced.bases)
-    traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
+    traced.apply_multipliers(model, rules, scale, factors=derivation.factors, branches=factor_branches(derivation), derivation=derivation)
     return model, EngineOptimizer(groups)
 
 

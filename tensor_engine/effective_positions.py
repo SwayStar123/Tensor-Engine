@@ -20,6 +20,7 @@ from scipy.special import bdtrc, erfcx, gammaln, xlog1py, xlogy
 
 from .assumptions import INDEPENDENT_TOKENS, Stated
 from .graph import ONE_HOT, Graph
+from .index_maps import position_map
 from .primitives import differs_at_init, of
 from .provenance import init_provenance, zero_params
 from .primitives.base import PARAM
@@ -138,7 +139,7 @@ def _lookup(op, zero: frozenset) -> tuple:
     distinct ids' inputs are centred and independent, and independent across the fan."""
     if len(op.inputs) != 1:
         return None, f"it reads {len(op.inputs)} inputs"
-    if mixing := [o.output.name for o in Graph.upstream_ops(op.inputs) if of(o).position_map(o).rows != 1]:
+    if mixing := [o.output.name for o in Graph.upstream_ops(op.inputs) if position_map(o).rows != 1]:
         return None, (f"{mixing[0]} reads another position, a table or fresh randomness (`PositionMap.rows`): P_eff "
                       "is not derived past a token-mixing op")
     t = op.inputs[0]

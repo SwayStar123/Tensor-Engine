@@ -26,6 +26,7 @@ from tensor_engine.activations import ACTIVATIONS, resolve, sqrt_softplus
 from tensor_engine.assumptions import (UNREACHED_PARAMETER, Assumptions, ExactRank, GradientScale, bounded_data,
                                        bounded_input_range, positive_input_floor, subgaussian_input)
 from tensor_engine.parameterization import Status
+from tensor_engine.index_maps import extents
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from tensor_engine.codegen import generate
 from experiments.models.vit import ViT
@@ -7937,11 +7938,8 @@ def test_physical_reshape_tracks_position_slice_and_concat_extents():
 
     traced = trace(Model, lambda _: (torch.randn(2, 4, 3),), (4, 8), {"x": "BTF"}, objective=CROSS_ENTROPY)
     concat = next(op for op in traced.graph.ops if op.kind == "concat")
-    assert concat.attrs["source_extent"] == (
-        "add",
-        ("slice", ("input", "x", 1), 1, None, None),
-        ("slice", ("input", "x", 1), None, 2, None),
-    )
+    assert extents(traced.graph)[concat.output].axis == (
+        "add", ("slice", ("input", "x", 1), 1, None, None), ("slice", ("input", "x", 1), None, 2, None))
     model = Model(4)
     for positions in (6, 9):
         inputs = (torch.randn(2, positions, 3),)
@@ -7968,8 +7966,9 @@ def test_concat_over_batch_or_position_executes_changed_extent_and_gradients(axi
     traced = trace(Model, example, (4, 8), {"left": "BTF", "right": "BTF"}, check=True, objective=CROSS_ENTROPY)
     concat = next(op for op in traced.graph.ops if op.kind == "concat")
     assert concat.attrs["physical_axis"] == axis
-    assert concat.attrs["source_extent"] == (
-        "add", ("input", "left", axis), ("input", "right", axis))
+    # a batch concat keeps the parts' positions (one runtime extent), a positions one adds theirs
+    assert extents(traced.graph)[concat.output].axis == (
+        ("input", "left", 1) if axis == 0 else ("add", ("input", "left", 1), ("input", "right", 1)))
     assert traced.graph.return_inputs[0].producer is concat
 
     model = Model(4)
@@ -7994,11 +7993,7 @@ def test_concat_over_spatial_axis_executes_changed_extent_and_gradients():
     traced = trace(Model, example, (4, 8), {"top": "BCHW", "bottom": "BCHW"}, check=True, objective=CROSS_ENTROPY)
     concat = next(op for op in traced.graph.ops if op.kind == "concat")
     assert concat.attrs["physical_axis"] == 2
-    assert concat.attrs["source_extent"] == (
-        "add",
-        ("input", "top", 2),
-        ("input", "bottom", 2),
-    )
+    assert extents(traced.graph)[concat.output].axis is None      # axis 1 is the channels: no position axis derived
 
     model = Model(4)
     inputs = (torch.randn(3, 3, 4, 7), torch.randn(3, 3, 2, 7))
@@ -8020,11 +8015,8 @@ def test_concat_over_sliced_batch_tracks_extent_and_executes_changed_batch():
 
     traced = trace(Model, lambda _: (torch.randn(3, 4, 3),), (4, 8), {"x": "BTF"}, check=True, objective=CROSS_ENTROPY)
     concat = next(op for op in traced.graph.ops if op.kind == "concat")
-    assert concat.attrs["source_extent"] == (
-        "add",
-        ("slice", ("input", "x", 0), None, 1, None),
-        ("slice", ("input", "x", 0), 1, None, None),
-    )
+    assert concat.attrs["physical_axis"] == 0
+    assert extents(traced.graph)[concat.output].axis is None      # the batch slices' positions are not derived
 
     model = Model(4)
     inputs = (torch.randn(7, 5, 3),)

@@ -340,7 +340,7 @@ def test_preset_assignments_equal_the_sphere_constructor(preset, graph):
 @pytest.mark.parametrize("eps", [0.0, 1e-5])
 def test_an_invariance_resting_on_a_statement_proves_nothing(eps):
     """A scalar gain before a norm: the loss ignores its scale exactly without eps, and only while eps is negligible
-    with one (`NORM_EPS_DOMINANCE`: an eps-sized gradient remains). Liveness takes exact invariances only: the gain is
+    with one (`NORM_EPS_NEGLIGIBLE`: an eps-sized gradient remains). Liveness takes exact invariances only: the gain is
     dead by invariance without eps and live with it."""
     from tensor_engine.liveness import executed, liveness
 

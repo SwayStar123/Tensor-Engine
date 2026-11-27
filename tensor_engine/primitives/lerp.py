@@ -13,8 +13,9 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound
 from ..rulelang import (COPIES, DX, G, ONE_, SIGMA, X, Acting, Cat, Change, Input, MaxOf, Term, Var, broadcast_pick,
                         claim, present)
-from .base import (CARRIES, POSITION_WISE, Dependence, Primitive, Sums, equal, own_sum, rescaled, weight_gradient,
-                   weight_std, param_axes, same_axes, suffix_axes, per_entry_support, use_positions)
+from ..index_maps import position_wise
+from .base import (first_order, CARRIES, Dependence, Primitive, Sums, equal, own_sum, rescaled, weight_gradient, weight_std,
+                   param_axes, same_axes, suffix_axes, per_entry_support, use_positions)
 
 
 # the gradient to the end: claims.LERP_BACKWARD (g + sigma); to the start: dy (1 - w), at most max(g, g + sigma)
@@ -23,6 +24,8 @@ TO_END = Term(claim("LERP_BACKWARD", g=G, sigma=SIGMA), 0, 1)
 
 class Lerp(Primitive):
     kind = "lerp"
+    unit_constant = False
+    gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
     sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS,)     # its change w (b - a): claims.LERP_DELTA
@@ -31,14 +34,17 @@ class Lerp(Primitive):
     affine = True
     sums_operands = True
 
+    def keeps_entries(self, op):
+        return False
+
     def axis_links(self, op):
         # the executor broadcasts the weight against a's trailing axes
         return same_axes(op, [0, 1]) + suffix_axes(len(op.inputs[0].dims), param_axes(op, "out_dims"))
 
     builders = ("lerp",)
 
-    def position_map(self, op):
-        return POSITION_WISE
+    def index_map(self, op):
+        return position_wise(op)
 
     def sum_rule(self, op, d):
         """Two operands (no growing sum); the weight gradient over its uses, P_eff the graph's positions."""

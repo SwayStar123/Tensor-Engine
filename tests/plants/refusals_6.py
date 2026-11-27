@@ -71,7 +71,7 @@ def _supplied_mark(values=None):
 
 
 def _evidence(fields):
-    return Stated("norm eps dominance", "s", **fields)._validate_evidence()
+    return Stated("floored divisor base branch", "s", **fields)._validate_evidence()
 
 
 def _premised_evidence():
@@ -96,9 +96,9 @@ ASSUMPTIONS = {
         [({"irreducible": "x"},), ({"irreducible": A.Irreducible(DataLaw, (("tokens", None), ("targets", None)))},),
          ({"irreducible": _supplied_mark((("tokens", None),))},), ({"references": ("a",), "check": "b"},)],
         (TypeError, ValueError, ValueError, ValueError)),
-    "tensor_engine.assumptions:Stated._validate_evidence": guards(_evidence, ({"check": "norm_eps_dominance"},), [
+    "tensor_engine.assumptions:Stated._validate_evidence": guards(_evidence, ({"check": "floor_branch"},), [
         ({"references": ("no such claim",)},), ({"references": ("adam_clock_bound",)},), ({"check": "bogus"},)]) + (
-        Plant(_premised_evidence, lambda: _evidence({"check": "norm_eps_dominance"}), raises=ValueError),),
+        Plant(_premised_evidence, lambda: _evidence({"check": "floor_branch"}), raises=ValueError),),
     "tensor_engine.assumptions:_declared": guards(A._declared, (DataLaw, "data law"), [(DataLaw, "x")]),
     "tensor_engine.assumptions:_parse": guards(A._parse, ("aligned", A.Coherence, False, "c"),
                                                [("x", A.Coherence, False, "c")]),

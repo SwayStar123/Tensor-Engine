@@ -438,8 +438,10 @@ before they are relied on.
     stream with factor 1; a zero-query read is that over n): Block AttnRes takes its pre-norm twin's coefficients, and
     its depth case passes with only the executor's entries-for-state deviation; its push's summed change is unseen
     there (the embedding's change hides it). A norm after each read cancels the read's 1/l, so every entry, the earliest
-    included, gets the representative's gradient (L^0 at init, measured flat); #287's earliest-entry reading applies
-    only to reads whose scale the loss sees (stated, `EARLY_READS`). Random queries are stated (`RANDOM_QUERY`).
+    included, gets the representative's gradient (L^0 at init, measured flat). Each block is also evaluated at its
+    earliest layer (`solve.earliest_layer`): there only the queries read differently (one block's writes over O(1)
+    sources), and their eps is sized there; without a norm block 1's maps leave O(1) (reported). Random queries are
+    stated (`RANDOM_QUERY`).
     A query's gradient is its read's adjoint (weight × g × the sources' sum, no count over the sources): the state
     where the loss sees the read's scale, the writes' depth sum behind a norm, which projects out the start
     (`STATE_DIRECTION`); at init the keys act on their own transpose's product, CLT below a width's worth of
@@ -699,6 +701,12 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Read-set overclaims after the index-map default: one-slot pools, feature scans, RoPE, causal keys](findings_log.md#2026-11-27--read-set-overclaims-after-the-index-map-default-one-slot-pools-feature-scans-rope-causal-keys)
+- [Primitive defaults, review of #505: hidden tables, a default derivative order, attribute defaults](findings_log.md#2026-11-27--primitive-defaults-review-of-505-hidden-tables-a-default-derivative-order-attribute-defaults)
+- [Primitive constant defaults classified; sinkhorn's undeclared epsilon refuted by execution](findings_log.md#2026-11-26--primitive-constant-defaults-classified-sinkhorns-undeclared-epsilon-refuted-by-execution)
+- [The earliest layer is evaluated, not shifted: the queries' eps on joint rays and under partial depth coherence](findings_log.md#2026-11-26--the-earliest-layer-is-evaluated-not-shifted-the-queries-eps-on-joint-rays-and-under-partial-depth-coherence)
+- [One index-map hook; attention's values read at the keys a row shows](findings_log.md#2026-11-25--one-index-map-hook-attentions-values-read-at-the-keys-a-row-shows)
+- [Read sets as a dataflow domain: a dropped feature part sends none; `zero` reads no input](findings_log.md#2026-11-25--read-sets-as-a-dataflow-domain-a-dropped-feature-part-sends-none-zero-reads-no-input)
 - [Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses](findings_log.md#2026-11-25--archfuzzs-depth-and-stream-buckets-post-norm-gains-and-a-gainless-pre-norms-embedding-init-were-engine-misses)
 - [Conformance sees a planted ±½ lr on every optimizer family; the release Llama proxy's own rows miss at step 1](findings_log.md#2026-11-25--conformance-sees-a-planted--lr-on-every-optimizer-family-the-release-llama-proxys-own-rows-miss-at-step-1)
 - [Fuzzer buckets: two coefficient bugs from one stale non-lazy row; the forward misses were the grown reading](findings_log.md#2026-11-25--fuzzer-buckets-two-coefficient-bugs-from-one-stale-non-lazy-row-the-forward-misses-were-the-grown-reading)
@@ -719,6 +727,7 @@ before they are relied on.
 - [Probe (one seed): GDN's R3 refusal came from the pilot step; the piloted step is now shrunk into the smooth region](findings_log.md#2026-11-24--probe-one-seed-gdns-r3-refusal-came-from-the-pilot-step-the-piloted-step-is-now-shrunk-into-the-smooth-region)
 - [Blind wave 7's eps classes: cancelling paths, SOAP's fused share, pre-stack depth](findings_log.md#2026-11-24--blind-wave-7s-eps-classes-cancelling-paths-soaps-fused-share-pre-stack-depth)
 - [A static checker for the recurring review classes: calibrated precision and the real bugs it found](findings_log.md#2026-11-24--a-static-checker-for-the-recurring-review-classes-calibrated-precision-and-the-real-bugs-it-found)
+- [The floored divisor's limit row moved its own branch; coefficients past the crossover are undetermined](findings_log.md#2026-11-24--the-floored-divisors-limit-row-moved-its-own-branch-coefficients-past-the-crossover-are-undetermined)
 - [#426's zoo Llama rope-path and BERT attention-gradient misses were the training reading](findings_log.md#2026-11-24--426s-zoo-llama-rope-path-and-bert-attention-gradient-misses-were-the-training-reading)
 - [On train v44 the understate band re-selects 0.09, not #432's 0.08](findings_log.md#2026-11-24--on-train-v44-the-understate-band-re-selects-009-not-432s-008)
 - [A shared target mean sets the collision P_eff at real batch sizes](findings_log.md#2026-11-24--a-shared-target-mean-sets-the-collision-p_eff-at-real-batch-sizes)
@@ -734,6 +743,7 @@ before they are relied on.
 - [The conformance slope moved with the entries a seed averages over](findings_log.md#2026-11-24--the-conformance-slope-moved-with-the-entries-a-seed-averages-over)
 - [HF Llama / ViT engine vs tuned SP restated as paired differences; the "within tolerance" verdict used the removed range rule](findings_log.md#2026-11-24--hf-llama--vit-engine-vs-tuned-sp-restated-as-paired-differences-the-within-tolerance-verdict-used-the-removed-range-rule)
 - [Arm (d)'s GDN κ: ShortConv and kept pass values were the cost; at V/2 GDN refuses at every batch](findings_log.md#2026-11-24--arm-ds-gdn-κ-shortconv-and-kept-pass-values-were-the-cost-at-v2-gdn-refuses-at-every-batch)
+- [`norm eps dominance` was false on release GDN and unnecessary there; a floored divisor reads its base branch](findings_log.md#2026-11-23--norm-eps-dominance-was-false-on-release-gdn-and-unnecessary-there-a-floored-divisor-reads-its-base-branch)
 - [The sign crossover reads the token-collision P_eff, not the hard use count](findings_log.md#2026-11-23--the-sign-crossover-reads-the-token-collision-p_eff-not-the-hard-use-count)
 - [A post-norm block's stream ended at its first norm](findings_log.md#2026-11-23--a-post-norm-blocks-stream-ended-at-its-first-norm)
 - [A bias before BatchNorm behind a position merge is loss-invariant](findings_log.md#2026-11-23--a-bias-before-batchnorm-behind-a-position-merge-is-loss-invariant)

@@ -678,10 +678,10 @@ def test_every_primitive_states_its_sums():
     assert undeclared == {"sinkhorn"}
     assert {"spatial_pool", "unfold"} <= sum_free         # a fixed window, no scaling axis
     with pytest.raises(TypeError, match="states no `Sums`"):       # an engine bug, not undeclared sums
-        Primitive().accumulations(None, None)
+        type("Bare", (Primitive,), {"kind": "bare", "sums": None})().accumulations(None, None)
 
     class Declaring(Primitive):
-        sums = Sums.DECLARED
+        kind, sums = "declaring", Sums.DECLARED
     with pytest.raises(TypeError, match="no sum rule"):
         Declaring().accumulations(None, None)
 

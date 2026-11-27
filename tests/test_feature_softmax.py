@@ -280,3 +280,14 @@ def test_a_softmax_over_the_batch_axis_is_refused():
     with pytest.raises(FrontendError) as error:
         _trace_logits(dim=0)
     assert str(error.value) == "softmax: softmax over the batch axis is not supported"
+
+
+def test_a_logit_source_growing_with_n_two_maps_up_is_refused():
+    """The logits read a fixed-size hidden layer itself read from a dim growing with N: the source two maps up (each
+    keeping no dims) grows jointly, and is found (`joint_growth` walks every op upstream, not only the first map)."""
+    g = Graph()
+    outer, fixed, members = g.dim("outer", width_outer=1), g.dim("fixed"), g.dim("members", width_outer=1)
+    hidden = g.linear(g.input("x", outer, encoding="dense"), fixed, "W_hidden")
+    with pytest.raises(DerivationError) as error:
+        g.feature_softmax(g.linear(hidden, members, "W_logits"), members, "p")
+    assert str(error.value) == "feature_softmax p: " + JOINT.format(members, "width_outer", outer)

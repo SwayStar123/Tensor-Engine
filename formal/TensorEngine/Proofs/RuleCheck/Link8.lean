@@ -103,7 +103,8 @@ theorem EQ_norm_ratio_le (n : ℝ → ℕ) (Gy w V : ∀ N, Ω N → Fin (n N) �
 /-- An RMS norm with a gain (entries w_i² ≤ hi, hi with the gain's scale), from claims.RMS_NORM_BACKWARD:
     ms(dx) ≤ ms(dy ⊙ w) / (ms x + eps) ≤ hi ms(dy) / ms x. Its input's mean square is bounded below for every draw by
     xlow (`hxlow`, the norm input's exact scale from below: `Lower xlow x`), eps ≥ 0. -/
-theorem bwdHyp_normRms_of_claim {op : OpInfo} (hk : op.kind = "norm") (hl : op.normKind ≠ "l2")
+theorem bwdHyp_normRms_of_claim {op : OpInfo} (hk : op.kind = "norm") (hfb : op.floorBound = false)
+    (hl : op.normKind ≠ "l2")
     (hll : op.normKind ≠ "layer") {a : Assumptions}
     {x σ : Exp} {xr : List Exp} {μ gr f : Option Exp} (n : ℝ → ℕ) (hn : ∀ N, 0 < n N) (eps hi xlow : ℝ → ℝ)
     (heps : ∀ N, 0 ≤ eps N) (X Gy w : ∀ N, Ω N → Fin (n N) → ℝ) (hGy : MsInt Ω n Gy)
@@ -111,7 +112,7 @@ theorem bwdHyp_normRms_of_claim {op : OpInfo} (hk : op.kind = "norm") (hl : op.n
     (hxlow : ∀ N ω, xlow N ≤ Ops.meanSquare (n N) (X N ω)) :
     BwdHyp A r op (x :: xr) (some ⟨some σ, μ, gr⟩) f a (EQ Ω n Gy)
       [EQ Ω n fun N ω => Ops.rmsnormGainVjp (eps N) (w N ω) (Gy N ω) (X N ω)] := by
-  refine BwdHyp.normRms hk hl hll hhi hx ⟨EQ_nonneg n Gy, hhi0, fun N hN => (lower_pos' hx N hN).le⟩ 1
+  refine BwdHyp.normRms hk hfb hl hll hhi hx ⟨EQ_nonneg n Gy, hhi0, fun N hN => (lower_pos' hx N hN).le⟩ 1
     (fun N hN => ?_)
   have hxp := lower_pos' hx N hN
   rw [one_mul, ← le_div_iff₀ hxp]
@@ -122,14 +123,15 @@ theorem bwdHyp_normRms_of_claim {op : OpInfo} (hk : op.kind = "norm") (hl : op.n
 
 /-- A centred norm (LayerNorm) with a gain, from claims.LAYER_NORM_BACKWARD: ms(dx) ≤ ms(dy ⊙ w) / (ms(centre x) +
     eps) ≤ hi ms(dy) / ms(centre x); the centred input's mean square is bounded below for every draw by xlow. -/
-theorem bwdHyp_normLayer_of_claim {op : OpInfo} (hk : op.kind = "norm") (hl : op.normKind = "layer")
+theorem bwdHyp_normLayer_of_claim {op : OpInfo} (hk : op.kind = "norm") (hfb : op.floorBound = false)
+    (hl : op.normKind = "layer")
     {a : Assumptions} {x σ : Exp} {xr : List Exp} {μ gr f : Option Exp} (n : ℝ → ℕ) (hn : ∀ N, 0 < n N)
     (eps hi xlow : ℝ → ℝ) (heps : ∀ N, 0 ≤ eps N) (X Gy w : ∀ N, Ω N → Fin (n N) → ℝ) (hGy : MsInt Ω n Gy)
     (hw : ∀ N ω i, w N ω i ^ 2 ≤ hi N) (hhi : Upper A r hi σ) (hhi0 : Nonneg hi) (hx : Lower A r xlow x)
     (hxlow : ∀ N ω, xlow N ≤ Ops.meanSquare (n N) (Ops.centre (n N) (X N ω))) :
     BwdHyp A r op (x :: xr) (some ⟨some σ, μ, gr⟩) f a (EQ Ω n Gy)
       [EQ Ω n fun N ω => Ops.layernormGainVjp (eps N) (w N ω) (Gy N ω) (X N ω)] := by
-  refine BwdHyp.normLayer hk hl hhi hx ⟨EQ_nonneg n Gy, hhi0, fun N hN => (lower_pos' hx N hN).le⟩ 1
+  refine BwdHyp.normLayer hk hfb hl hhi hx ⟨EQ_nonneg n Gy, hhi0, fun N hN => (lower_pos' hx N hN).le⟩ 1
     (fun N hN => ?_)
   have hxp := lower_pos' hx N hN
   rw [one_mul, ← le_div_iff₀ hxp]

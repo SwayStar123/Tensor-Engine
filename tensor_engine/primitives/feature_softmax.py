@@ -29,8 +29,9 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..rulelang import semantics
-from .base import (ANY, FEATURES, NONNEGATIVE, POSITION, POSITION_WISE, SCALE, Dependence, PositionMap, Primitive, Sums,
-                   attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
+from ..index_maps import IndexMap, Map, position_wise
+from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums, attr_axes,
+                   coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
 from .softmax import SAMPLES, mean_sum_p2, softmax_draws, softmax_sums
 
 SPREAD_MEMBERS = Stated(
@@ -45,6 +46,9 @@ OVER = Var("over_size")
 
 class FeatureSoftmax(Primitive):
     kind = "feature_softmax"
+    sums_operands = False
+    unit_constant = False
+    gradient_order = first_order
     layout_preserving = True
     equivariant = True                  # equal logits along any dim give equal weights along it
     first_step_excluded = (
@@ -52,6 +56,9 @@ class FeatureSoftmax(Primitive):
         "covariance across positions are not derived")
     assumes = (SPREAD_MEMBERS,)
     normalises = (OVER, (0,))
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         links = same_axes(op, [0])
@@ -63,8 +70,11 @@ class FeatureSoftmax(Primitive):
 
     sums = Sums.DECLARED
 
-    def position_map(self, op):
-        return PositionMap() if "groups" in op.attrs else POSITION_WISE
+    def index_map(self, op):
+        # a group softmax normalises over the groups of a position axis, on the position axis or another
+        if "groups" not in op.attrs:
+            return position_wise(op)
+        return IndexMap((Map(("window", True)) if op.attrs["axis"] == 1 else Map(keys="all"),), None)
 
     def own_stated(self, op, assumptions=None):
         # fixed N: its factor is a constant, so only `coupled_examples` remains
@@ -294,20 +304,12 @@ def _in_groups(op, mask):
 
 def joint_growth(x: Tensor, over: Dim) -> tuple[str, Dim] | None:
     """(an axis, a dim) along which ``over`` grows together with a dim the logits ``x`` are computed from: their other
-    dims and the dims of the inputs of the op that computes them, looking through ops that keep the dims (a bias, a
-    softcap, a norm). N growing with the width it is read from is not validated, N growing alone is."""
+    dims and the input dims of every op upstream that does not keep its dims (a bias, a softcap, a norm keep them). N
+    growing with the width it is read from is not validated, N growing alone is."""
     from . import of
-    sources, pending, seen = list(x.dims[:-1]), [x], set()
-    while pending:
-        tensor = pending.pop()
-        if tensor.producer is None or id(tensor) in seen:
-            continue
-        seen.add(id(tensor))
-        keeps_dims = of(tensor.producer).elementwise or of(tensor.producer).layout_preserving
-        if keeps_dims:
-            pending.extend(tensor.producer.inputs)
-        else:
-            sources.extend(d for source in tensor.producer.inputs for d in source.dims)
+    sources = [*x.dims[:-1], *(d for op in Graph.upstream_ops((x,))
+                               if not (of(op).elementwise or of(op).layout_preserving)
+                               for t in op.inputs for d in t.dims)]
     for axis, power in over.size.powers:
         for d in sources:
             if power > 0 and d.size.get(axis) > 0:
