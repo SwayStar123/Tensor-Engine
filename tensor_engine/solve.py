@@ -1489,16 +1489,16 @@ def _decided_by_ops(graph: Graph, assumptions: Assumptions) -> tuple[Decided, ..
     return tuple(Decided(name, outcome, "; ".join(sorted(why))) for (name, outcome), why in sorted(reasons.items()))
 
 
-def unattained_below(d: Derivation, name: str) -> bool:
+def unattained_below(d: Derivation, name: str, axis: str | None = None) -> bool:
     """Whether the unattained part of ``name``'s change (`Derivation.unattained_delta`) is shown strictly below its
-    attained part on every axis either grows on (`_strictly_below`): a sufficient condition for it not to cancel the
-    leading attained term (`attained_change_uncancelled` otherwise)."""
+    attained part, on every axis either grows on (`_strictly_below`) or along ``axis``: a sufficient condition for it
+    not to cancel the leading attained term (`attained_change_uncancelled` otherwise)."""
     attained, rest = d.attained_delta.get(name), d.unattained_delta.get(name)
     if rest is None:
         return True
     if attained is None:
         return False
-    return _strictly_below(rest, attained)
+    return rest.get(axis) < attained.get(axis) if axis is not None else _strictly_below(rest, attained)
 
 
 def _strictly_below(low, high) -> bool:

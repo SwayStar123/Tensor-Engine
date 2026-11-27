@@ -588,21 +588,21 @@ def _head_gain_query_into_qk_norm() -> Graph:
 @pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
 def test_a_rescale_a_qk_norm_absorbs_is_not_derived_nondegenerate(build, optimizer):
     """The queries' only change is a rescaling their norm ignores: GraphModel measures the scores moving at float32
-    rounding only while the gain moves (at least 100x more), and their forward at the derived exponent (n^-1/2 where
-    the softmax read stays degenerate; Theta(1) where the derivation's alpha holds it, its queries' changes open); the
-    derivation must not record nondegenerate reads DERIVED."""
-    from tensor_engine.validate import measure
+    rounding only while the gain moves measurably (10x rounding: SGD's derived aq lr n^-1/2 leaves its relative change
+    ~5e-5 at 8x), and their forward conforms to the derived exponent (n^-1/2 where the softmax read stays degenerate;
+    Theta(1) where the derivation's alpha holds it, its queries' changes open); the derivation must not record
+    nondegenerate reads DERIVED."""
+    from tensor_engine.validate import SMALL_SIZES, conformance, measure, off, powered_seeds
     ratios = (1, 2, 4, 8)
-    _, _, data, _ = measure(build(), optimizer, "width", ratios,
-                            {"vocab": 32, "d_model": 32, "heads": 2, "head_dim": 16, "one": 1}, {}, batch=2, seq=8,
-                            seeds=2, base_lr=1e-2)
+    base = {"vocab": 32, "d_model": 32, "heads": 2, "head_dim": 16, "one": 1}
+    _, _, data, _ = measure(build(), optimizer, "width", ratios, base, {}, batch=2, seq=8, seeds=2, base_lr=1e-2)
     rms = {r: {key: float(np.mean(v)) for key, v in data[r].items()} for r in ratios}
     change = {name: [rms[r]["delta", name] / rms[r]["forward", name] for r in ratios] for name in ("aq", "scores")}
-    assert max(change["scores"]) < FLOAT32_ROUNDING, change
-    assert all(aq > 100 * scores for aq, scores in zip(change["aq"], change["scores"])), change
+    assert max(change["scores"]) < FLOAT32_ROUNDING < 10 * FLOAT32_ROUNDING < min(change["aq"]), change
+    checks = conformance(build(), optimizer, "width", ratios, base, {}, batch=2, seq=8, seeds=powered_seeds(3),
+                         base_lr=1e-2)     # (3: the head gain's forward scores row's `Check.seeds_needed`)
+    assert off([c for c in checks if (c.quantity, c.name) == ("forward", "scores")], SMALL_SIZES) == []
     d = derive_for(build(), optimizer)
-    slope = np.polyfit(np.log(ratios), np.log([rms[r]["forward", "scores"] for r in ratios]), 1)[0]
-    assert abs(slope - float(d.forward["scores"].get("width"))) < SIZES, slope
     assert "nondegenerate reads" in {s.name for s in d.stated}
     assert "nondegenerate reads" not in {o.name for o in d.decided if o.outcome is Decision.DERIVED}, d.delta["scores"]
 

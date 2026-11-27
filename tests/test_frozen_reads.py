@@ -7,10 +7,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from tensor_engine import ADAM, Mono, derive_for, frozen_reads, solve
+from tensor_engine import ADAM, Graph, Mono, derive_for, frozen_reads, solve
 from tensor_engine.assumptions import Assumptions, Decision
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.exponents import Affine, NotUniform, Var, mono_min, swept
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.model_zoo.models import attention_block, readout_into_stack, transformer
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.validate import measure
@@ -130,14 +131,24 @@ def test_desiderata_that_read_a_held_divisor_keep_the_statement(monkeypatch):
 
 
 INDEPENDENT = Assumptions(activation_alignment="independent", value_independence="1/2")
-HELD = {"embed": Mono.of(seq="-1/2"), "W_o": Mono.of(width="-1/2")}       # given inits of the frozen embed and W_o
+HELD = {"embed": Mono.of(seq="-1/2")}       # the given init of the frozen embed
 BASE = {"vocab": 4096, "d_model": 64, "heads": 2, "head_dim": 32}
 
 
 def _frozen_attention():
-    """attention_block with embed, W_o and ln_f's gain frozen: res changes only through merge, by seq^-1/4."""
-    g = attention_block()
-    g.freeze("embed", "W_o", "ln_f")
+    """attention_block's attention added to its stream without W_o (a frozen W_o leaves res no attained change: its
+    action on merge's change is only `propagation_split`'s bound), embed and ln_f's gain frozen: res changes only
+    through merge, whose attained change is seq^-1/2 (the whole, seq^-1/4, is a bound)."""
+    g = Graph(seq=Mono.of(seq=1))
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    a = g.norm(h, "ln")
+    q, k, v = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qkv")
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    h = g.add(h, g.reshape(g.attend(g.softmax(scores, "probs"), v, "attn"), (d,), "merge"), "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
+    g.freeze("embed", "ln_f")
     return g
 
 
@@ -155,12 +166,12 @@ def _started(monkeypatch, read: Mono):
 
 def test_negative_control_a_refused_desideratum_is_met_from_a_lower_read(monkeypatch):
     """Executed negative control, shipped ops: `_frozen_attention` (ADAM, independent activations). Started at res's
-    read 1, ln_f's non-lazy lower bound asks res's change seq^-1/4 to reach that read: stability refuses the
-    desiderata on seq, the order's point is kept (W_v at n^-1/2, res at 1, self-consistent). Started at res =
-    seq^-1/4, every desideratum holds: W_v at seq^-1/4 n^-1/2, res's own scale the read, another fixed point. The rows
-    alone pass `holds`, but the refused conflict reads ln_f's saturated change, which loosens as the read falls
+    read 1, ln_f's non-lazy lower bound asks res's attained change (seq^-1/2) to reach that read: stability refuses the
+    desiderata on seq, the order's point is kept (W_v at n^-1/2, res at 1, self-consistent). Started at res's attained
+    change, every desideratum holds: W_v lowered by it, res's own scale the read, another fixed point. The rows alone
+    pass `holds`, but the refused conflict reads ln_f's saturated change, which loosens as the read falls
     (`stays_refused`): stated. Executed with the same draws, merge's forward under the second rules is the first's
-    times r^-1/4 along seq (their one difference, W_v's init), to float32 roundoff."""
+    times that factor along seq (their one difference, W_v's init), to float32 roundoff."""
     d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, _frozen_attention(), ADAM, INDEPENDENT, (), HELD)
     assert known["res"] == d.forward["res"] == Mono() and not d.enforced
     core = d.desiderata_conflicts["seq=1"].conflict
@@ -170,7 +181,8 @@ def test_negative_control_a_refused_desideratum_is_met_from_a_lower_read(monkeyp
     assert not frozen_reads.stays_refused(graph, assumptions, known, zero, grown, built, d.desiderata_conflicts,
                                           frozenset(d.given_inits))
     assert _stated(d)
-    low = Mono.of(seq="-1/4")
+    low = d.attained_delta["res"]
+    assert low.get("seq") < 0
     other = _started(monkeypatch, low)
     assert other.forward["res"] == low and other.enforced == {"non_lazy": ("seq",)} and not other.unmet()
     assert (d.params["W_v"].sigma, other.params["W_v"].sigma) == (Mono.of(width="-1/2"), low + Mono.of(width="-1/2"))
@@ -181,7 +193,7 @@ def test_negative_control_a_refused_desideratum_is_met_from_a_lower_read(monkeyp
                                 derivation=derivation, positions=Mono.of(seq=1))
         return {r: data[r]["forward", "merge"][0] for r in data}
     top, lowered = merge(d), merge(other)
-    assert all(lowered[r] / top[r] == pytest.approx(r ** -0.25, rel=1e-6) for r in top)
+    assert all(lowered[r] / top[r] == pytest.approx(r ** float(low.get("seq")), rel=1e-6) for r in top)
 
 
 def _saturated_system(read: Mono):
