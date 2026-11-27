@@ -24,7 +24,7 @@ Useful runs (the dev extra installs pytest-xdist; `--basetemp` avoids a stale pe
     python -m pytest --shard 2/3 ...                         # machine 2 of 3: units balanced by file_times.json
     python -m pytest -n 4 --dist loadfile --write-file-times   # refresh both tables from a complete run or shard
     python -m pytest -n 4 --dist loadfile --select-from-map MAP   # the files a change since MAP's commit reaches
-    ... --write-file-times --expect-failure NODEID             # same, the run failing exactly NODEID (repeatable)
+    ... --write-file-times --expect-failure NODEID MESSAGE     # same, NODEID's call failing with MESSAGE (repeatable)
 `--write-file-times` records durations by test class in `file_times.json` (per test for a file above `SPLIT_SECONDS`)
 and Linux per-file peak RSS in `file_memory.json`. Both `--shard` and `--dist loadfile` split such a file into units
 (`split_units`). With `--dist loadfile`, files above one worker's share of `--memory-budget GiB` (Linux default:
@@ -77,6 +77,7 @@ RSS_RESET = pytest.StashKey[bool]()
 CLEAR_REFS = Path("/proc/self/clear_refs")
 PEAK_RSS = "file_peak_rss_gb"
 CALLED = "called"     # a test's user property: its function ran (`tools/shard_run.py` reads it from JUnit)
+CRASH_PHASE = "???"      # the phase of xdist's synthetic report for a test whose worker crashed
 TIME_CLASS = "time_class"     # a test's user property: its `time_class`, for the xdist controller's `FileTimes`
 CORPUS_REQUIREMENTS = Path(__file__).with_name("requirements-corpus.txt")
 
@@ -457,8 +458,9 @@ def pytest_addoption(parser):
     parser.addoption("--memory-budget", type=float, metavar="GiB",
                      help="loadfile test-worker memory budget in GiB "
                           "(Linux default: MemTotal minus 1.5 GiB; required elsewhere)")
-    parser.addoption("--expect-failure", action="append", default=[], metavar="NODEID",
-                     help="with --write-file-times: a test that is known to fail here; the run must fail exactly these")
+    parser.addoption("--expect-failure", action="append", nargs=2, default=[], metavar=("NODEID", "MESSAGE"),
+                     help="with --write-file-times: a test known to fail here, in its call, with a message starting "
+                          "MESSAGE; the run must fail these, and a file failing otherwise keeps its rows")
     parser.addoption("--replicas", choices=("full", "reduced"), default="full",
                      help="frontier replicas the replica tests use: full (trains, default) or reduced (task PRs)")
     parser.addoption("--changed-since", metavar="REF",
@@ -495,7 +497,8 @@ class FileTimes:
     measured in part of its classes, never lowers its recorded peak."""
 
     def __init__(self, expected, sharded=False, classes=None):
-        self.expected = set(expected)
+        self.expected = dict(expected)      # node id -> the start of its known call failure's message
+        self.excused = set()    # expected node ids whose call failed with their known message
         self.sharded = sharded
         self.classes = classes
         self.failed = set()     # (node id, phase)
@@ -521,8 +524,10 @@ class FileTimes:
     def pytest_runtest_logreport(self, report):
         file, name = report.nodeid.split("::", 1)
         kind = dict(report.user_properties).get(TIME_CLASS)
-        # only xdist's report of a crashed worker has no class: a failure, so its file keeps its rows (`unsettled`)
-        assert kind is not None or report.failed, f"{report.nodeid}: a report without its {TIME_CLASS}"
+        # only xdist's synthetic report of a crashed worker (phase "???") has no class: a failure, so its file keeps
+        # its rows (`unsettled`)
+        assert kind is not None or (report.failed and report.when == CRASH_PHASE), (
+            f"{report.nodeid}: a report without its {TIME_CLASS}")
         if kind is not None:
             tests = self.seconds.setdefault(file, {}).setdefault(kind, {})
             tests[name] = tests.get(name, 0.0) + report.duration
@@ -539,6 +544,10 @@ class FileTimes:
         self.reported.add(report.nodeid)
         if report.failed:
             self.failed.add((report.nodeid, report.when))
+            crash = getattr(report.longrepr, "reprcrash", None)
+            if (report.when == "call" and report.nodeid in self.expected and crash is not None
+                    and crash.message.startswith(self.expected[report.nodeid])):
+                self.excused.add(report.nodeid)
 
     def pytest_collectreport(self, report):
         if report.failed:
@@ -559,7 +568,7 @@ class FileTimes:
             return file in suite and (file not in here or (nodeid not in self.collected
                                                            and nodeid.split("::", 1)[1] in split.get(file, ())))
         others = {nodeid for nodeid in self.expected if self.sharded and elsewhere(nodeid)}
-        passed = sorted(self.expected - others - {nodeid for nodeid, when in self.failed if when == "call"})
+        passed = sorted(self.expected.keys() - others - {nodeid for nodeid, when in self.failed if when == "call"})
         uncollected = sorted(self.reported - self.collected)
         parts = [f"tests collected more than once {sorted(self.duplicated)}"] if self.duplicated else []
         if passed:
@@ -569,9 +578,9 @@ class FileTimes:
         return "; ".join(parts)
 
     def unsettled(self) -> set[str]:
-        """The files whose measurement may stop short: a failure beyond the expected call failures, or a collected
-        test without a report."""
-        failed = {nodeid for nodeid, when in self.failed if not (when == "call" and nodeid in self.expected)}
+        """The files whose measurement may stop short: a failure other than an expected call failure with its known
+        message, or a collected test without a report."""
+        failed = {nodeid for nodeid, when in self.failed if not (when == "call" and nodeid in self.excused)}
         return {file_of(nodeid) for nodeid in failed | (self.collected - self.reported)}
 
     def pytest_sessionfinish(self, session, exitstatus):

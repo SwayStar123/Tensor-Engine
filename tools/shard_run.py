@@ -273,7 +273,7 @@ def format_report(result, key):
 def run_argv(tier, shard, tmp):
     """A shard's pytest argv, recording its rows of the tables."""
     tier_args = [*markers(tier), "--write-file-times"] if tier == "fast" else ["--write-file-times", "--expect-failure",
-                                                                               EXPECTED]
+                                                                               EXPECTED, GOLDEN_MISMATCH]
     return [sys.executable, "-m", "pytest", "--shard", shard, "-n", str(WORKERS), "--dist", "loadfile",
             f"--basetemp={tmp / 'base'}", f"--junitxml={tmp / 'junit.xml'}", *tier_args]
 

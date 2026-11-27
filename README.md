@@ -664,7 +664,8 @@ python -m pytest -n 4 --dist loadfile --shard 2/3                               
 python -m pytest -n 4 --dist loadfile --changed-since master                        # dev loop: test / tool edits
 # refresh tests/file_times.json and tests/file_memory.json from a complete Linux run (or the fast tier's class)
 python -m pytest -n 4 --dist loadfile --write-file-times \
-    --expect-failure tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden
+    --expect-failure tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden \
+    "Failed: execution.txt dump differs from its golden"
 ```
 
 The seed-design freshness test (`test_seed_designs_block_is_current`) is slow-tier: trains run it, and the train lead runs
