@@ -127,6 +127,9 @@ LEFT_OPEN = {"deep_transformer": ({"W_down", "W_k", "W_o", "W_q", "W_up", "W_v",
                                   {"k_norm", "ln_attn", "ln_f", "ln_mlp", "merge", "probs", "q_norm", "scores"}, None),
              "readout_stack": ({"W_a", "W_out", "gelu(mid.up)", "merge", "mid.norm", "mid.up", "split", "tanh(W_a)",
                                 "tanh(W_in)", "tanh(split)"}, {"mid.down"}, {"split (read by tanh(split))"})}
+# the members whose uncancelled change is a stream's start change beside its summed writes (the readout stack's stream
+# has one write)
+BESIDE = {"deep_transformer": {"ln_attn", "ln_f", "ln_mlp"}, "readout_stack": set()}
 
 
 @pytest.mark.parametrize("graph", [deep_transformer, readout_into_stack], ids=list(LEFT_OPEN))
@@ -151,13 +154,11 @@ def test_the_desiderata_are_stated_only_where_the_derived_point_leaves_them_open
     for name in tensors | uncancelled if expected_tensors is not None else ():
         assert d.unattained_delta.get(name) is not None
     # a member beside a summed stream names it and its writes (`solve._stream_writes`)
-    for stream in solve._summed_streams(d.graph):
-        beside = f"beside stream {stream}'s writes {', '.join(solve._stream_writes(d.graph, stream))})"
-        readers = {op.output.name for op in d.graph.ops if not solve._in_stream(op) and any(
-            t.producer is not None and solve._in_stream(t.producer) and d.graph.stream_of(t).name == stream
-            for t in op.inputs)}
-        assert all(use.endswith(beside) for use in uses.split("; ") if use.split(" (non-lazy")[0] in readers
-                   and " (non-lazy" in use and "its stream" not in use)
+    beside = {f" (non-lazy, beside stream {stream}'s writes {', '.join(solve._stream_writes(d.graph, stream))})"
+              for stream in solve._summed_streams(d.graph)}
+    besides = {use for use in uses.split("; ") if " (non-lazy, beside stream " in use}
+    assert {use for use in besides if any(use.endswith(b) for b in beside)} == besides
+    assert {use.split(" (non-lazy")[0] for use in besides} == BESIDE[request.node.callspec.id]
     if expected_reads is None:
         return
     regimes = d.regimes()
@@ -1047,7 +1048,9 @@ def test_term_splits_record_which_rest_on_frozen_term_rows():
                     if isinstance(why, solve.Frozen) and why.startswith("term of ")}
     split_variable = {split.why: split.why.removesuffix(" attains one of its terms") for split in built.splits}
     assert {split_variable[split.why] for split in built.frozen_splits} == (set(split_variable.values()) & frozen_terms)
-    assert built.frozen_splits
+    # q_norm / k_norm's non-lazy splits went with their upper-only witnesses: the frozen ones are the attained changes'
+    assert {split_variable[split.why] for split in built.frozen_splits} == {
+        "Ashared[k_norm1]", "Ashared[ln_attn1]", "Ashared[ln_mlp0]", "Ashared[ln_mlp1]", "Ashared[q_norm1]"}
     assert set(built.frozen_splits) < set(built.splits)
 
 
@@ -1779,7 +1782,8 @@ def test_plain_attention_under_independent_activations_is_non_lazy_only_through_
     lazy, named unmet (a witness the row never had)."""
     assumptions = Assumptions(activation_alignment="independent", value_independence="1/2")
     d = derive_for(attention_block(), ADAM, assumptions)
-    assert set(d.lazy()) == {"attn", "merge"} and set(d.unmet()["non_lazy"]) <= {"attn", "merge"}
+    assert set(d.lazy()) == {"attn", "merge"} and "attn" in d.exempt
+    assert set(d.unmet()["non_lazy"]) == set(d.lazy()) - set(d.exempt) == {"merge"}
     assert "W_v" in d.unattained_delta
 
 

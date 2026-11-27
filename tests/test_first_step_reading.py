@@ -58,11 +58,10 @@ def _measured():
     return derivation, result
 
 
-def test_a_first_step_bounds_the_aligned_score_change_by_its_independent_reading():
+def test_a_first_step_reads_the_aligned_score_change_as_an_upper_bound_only():
     """The scores' change reads dq . k aligned (Theta(1)); at the first step no training has aligned them, so it is
-    an upper bound, floored at the independent reading's change only where the change's unattained rest is shown
-    below its attained part (`bound_types.change_type`: else that rest may cancel it, and the merge drops the floor);
-    the measured slope conforms."""
+    an upper bound above the independent reading's change. That reading is no floor: the change rests on an unattained
+    claim above its attained part, which may cancel it (`bound_types.change_type`); the measured slope conforms."""
     derivation, result = _measured()
     independent = reading(derivation, first_step_reading(derivation, SGD)[0],
                           activation_alignment=Coherence.INDEPENDENT)
@@ -70,10 +69,9 @@ def test_a_first_step_bounds_the_aligned_score_change_by_its_independent_reading
     level = ERROR_RATE / n_tests(result["width"])
     for name in SCORES:
         check = checks["delta", name]
-        floor = engine_slope(independent.delta[name], "width", result.ratios["width"])
-        witnessed = change_type(derivation, name).floor("width") is not None
-        assert check.bound.side == UPPER and floor < check.engine, check
-        assert check.floor == (floor if witnessed else None), check
+        assert change_type(derivation, name).floor("width") is None and check.floor is None, check
+        assert check.bound.side == UPPER, check
+        assert engine_slope(independent.delta[name], "width", result.ratios["width"]) < check.engine, check
         assert check.failure(SMALL_SIZES, level) is None, check
 
 

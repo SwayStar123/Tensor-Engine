@@ -59,7 +59,6 @@ from fractions import Fraction
 from typing import NamedTuple
 
 import copy
-import functools
 import itertools
 import math
 from functools import cache, cached_property, reduce, wraps
@@ -8918,13 +8917,11 @@ def _stream_writes(graph: Graph, stream: str) -> list[str]:
 
 
 def _accumulation_checked(graph: Graph, stream: str) -> Passed:
-    """Whether ``stream``'s accumulated change has a lower-bound justification: at most one summand among its update
-    ops and a start a trainable parameter moves (one update op's depth copies read under `GROWN_MAP_ATTAINMENT`). Two
-    or more summands add and may cancel (W and -W, P(y) and -P(y), a write cancelling a re-read of the stream) with no
-    rule stating otherwise, so the stream's change variables (S, Sprop: their terms' max) are only an upper bound and
-    witness no lower bound (`_build_rows` and `_propagate` read its ops as partial). A start's own carried change
-    (`_carry`, its noncancellation stated) is a separate witness."""
-    @functools.cache
+    """Whether ``stream``'s accumulated change has a lower-bound justification: it has at most one summand, counting
+    each update op and a start a trainable parameter moves (one update op's depth copies: `GROWN_MAP_ATTAINMENT`).
+    Summands may cancel (W and -W, a write cancelling a re-read), so then S and Sprop (their terms' max) are an upper
+    bound only. A start's own carry (`_carry`, its noncancellation stated) is a separate witness."""
+    @cache
     def moving(t: Tensor) -> bool:          # another stream's view moves with that stream (conservative)
         op = t.producer
         return op is not None and (_in_stream(op) or op.param is not None and op.param.trainable

@@ -410,7 +410,8 @@ def _writes(kind: str):
     projection of a graph input, P(x) and -P(x), the sign after the second call; one gain shared by both, the sign
     after the second; a write cancelling a re-read of the stream (h1 = h0 + y, then -h1 and a fixed c, so the read is
     c), with a frozen start and with a trained one; a write tied to the start's own map, -(W_e x), then c. ``"one"``:
-    a single write, the positive control (``"start one"``: its start trained)."""
+    a single write, the positive control (``"start one"``: its start trained; ``"mapped start"``: a trained start and
+    one frozen map M of the stream, h0 + M h0, cancelling only where M = -I)."""
     g = Graph()
     vocab, width, out = g.dim("vocab"), g.dim("d", width=1), g.dim("out")
     tokens = g.input("tokens", vocab)
@@ -427,6 +428,8 @@ def _writes(kind: str):
     if kind in ("re-read", "start re-read"):
         h = g.residual(h, y, "plus")
         h = fixed(g.residual(h, negated(h), "minus"))
+    elif kind == "mapped start":
+        h = g.residual(h, g.linear(h, width, "M"), "plus")
     elif kind == "tied start":
         h = fixed(g.residual(h, negated(g.linear(tokens, width, "W_e_again", shared="W_e")), "minus"))
     else:
@@ -444,7 +447,7 @@ def _writes(kind: str):
     g.loss(g.linear(g.norm(h, "read", gain=False), out, "W_out"))
     g.loss(g.linear(y, out, "W_aux"))
     g.freeze(*(name for name in ("W_e", "M", "M_neg") if name in g.params
-               and (name != "W_e" or kind not in ("start one", "start re-read", "tied start"))))
+               and (name != "W_e" or kind not in ("start one", "mapped start", "start re-read", "tied start"))))
     return g
 
 
@@ -485,9 +488,15 @@ def test_cancelling_writes_witness_no_non_lazy_read(kind, monkeypatch):
     assert bool(rows) == (kind in SOLE) and (kind in SOLE or writes & set(unchecked.unattained_delta))
 
 
-def test_a_start_carry_reaches_a_read_its_writes_do_not_cancel():
-    """The positive control of the start cases: a trained start with one write y carries its change to the read."""
-    assert "read" in derive_for(_writes("start one"), ADAM).carried_reads
+@pytest.mark.parametrize("kind", ["start one", "mapped start"])
+def test_a_start_carry_reaches_a_read_its_writes_do_not_cancel(kind):
+    """The positive control of the start cases: a trained start with one write (y, or a frozen map of the stream: a
+    parameter's map is no copy, `solve._copy_sources`) carries its change to the read, its writes' noncancellation
+    stated."""
+    d = derive_for(_writes(kind), ADAM)
+    assert "read" in d.carried_reads and _read_rows(_writes(kind))[1]
+    (uncancelled,) = [s.statement for s in d.stated if s.name == "attained change not cancelled"]
+    assert "read (non-lazy, its stream stream's start change)" in uncancelled
 
 
 class _Cuts(nn.Module):

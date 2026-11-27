@@ -274,6 +274,10 @@ def mlp_baseline():
     return mutants.baseline(mutants.config("mlp", "adam"), CALIBRATED)
 
 
+# the act's change rows are upper bounds (`act_lipschitz`): raised, the measurement stays below them
+HIDDEN = {"act.delta+1/2@width"}
+
+
 @pytest.mark.parametrize("mutant", [mutants.Mutant(k, r, o) for k, r in NAMED for o in (mutants.HALF, -mutants.HALF)],
                          ids=str)
 def test_a_planted_mutant_is_recovered_at_the_mutated_op(mutant, mlp_baseline):
@@ -285,7 +289,7 @@ def test_a_planted_mutant_is_recovered_at_the_mutated_op(mutant, mlp_baseline):
     mutated = mutants.at_op(run.graph(), mutant)
     rows = [s for s in recovery.stats if s.quantity == quantity and s.name in mutated]
     hidden = bool(rows) and all(s.side == (UPPER if mutant.offset > 0 else LOWER) for s in rows)
-    assert recovery.outcome == "recovered" and (recovery.at_op or hidden), recovery
+    assert recovery.outcome == "recovered" and recovery.at_op != hidden == (str(mutant) in HIDDEN), recovery
 
 
 @pytest.mark.slow

@@ -556,7 +556,8 @@ UP, DOWN = bounds.Bound(bounds.UPPER, "up"), bounds.Bound(bounds.LOWER, "down")
 LIFT = bounds.Bound(bounds.UPPER, "lifted", lift=Fraction(1))
 FLOORS = [bounds.Bound(bounds.UPPER, "floored", floor=floor) for floor in (WIDE, Mono())]
 BOUNDS = {
-    "tensor_engine.bounds:_merged": guards(bounds._merged, ("k", UP, UP), [("k", UP, DOWN), ("k", *FLOORS), ("k", LIFT, LIFT), ("k", LIFT, DOWN)],
+    "tensor_engine.bounds:_merged": guards(bounds._merged, ("k", UP, UP),
+                                           [("k", UP, DOWN), ("k", *FLOORS), ("k", LIFT, LIFT), ("k", LIFT, DOWN)],
                                            raises=DerivationError),
     "tensor_engine.bounds:rank_one_lifts": _lift_plants("damped, uses unknown", "uses unknown", "unproved layout"),
     "tensor_engine.bounds:_lift": _lift_plants("tangent", "damped", "coupled"),
@@ -909,7 +910,6 @@ PRUNING_FAULTS = (      # (certified derivation, step kind, change, last), the e
      AssertionError),
     (("hdit", "desideratum", lambda step, call: dataclasses.replace(
         step, target=dataclasses.replace(step.target, why="in no current state"))), ValueError),
-    (("hdit", "desideratum", lambda step, call: _implying(step, *step.implications[::-1])), ValueError),
     (("MlpSgd", "always", lambda step, call: dataclasses.replace(step, kind="bogus")), ValueError),
     (("MlpSgd", "always", lambda step, call: None, True), ValueError),
     (("MlpSgd", "always", lambda step, call: _implying(step, *step.implications * 2), True), ValueError),
@@ -919,6 +919,14 @@ PRUNING_FAULTS = (      # (certified derivation, step kind, change, last), the e
 def _lean_pruning(*fault):
     call = _pruned(*fault) if fault else certificates("MlpSgd")[2][0]
     return SC._lean_pruning(0, call)
+
+
+def _shifted_witnesses(name: str = "hdit"):
+    """`_lean_pruning` of ``name``'s first desideratum pruning, each witness's target row shifted by one."""
+    call = _pruned(name, "desideratum")
+    shifted = [dataclasses.replace(w, target=(w.target[0], w.target[1] + 1)) for w in SC.pruning_witnesses(call)]
+    with mock.patch.object(SC, "pruning_witnesses", return_value=shifted):
+        return SC._lean_pruning(0, call)
 
 
 ONE_X = [({0: Fraction(1001)}, Fraction(1)), ({0: Fraction(-1001)}, Fraction(-1))]     # 1001 x = 1
@@ -996,7 +1004,8 @@ SOLVER_CERTIFICATES = {
         Plant(lambda: SC._lean_pruning(0, dataclasses.replace(FIRST_CALL(), pruning=None)), _lean_pruning,
               raises=ValueError),
         *(Plant(lambda fault=fault: _lean_pruning(*fault), _lean_pruning, raises=raises)
-          for fault, raises in PRUNING_FAULTS)),
+          for fault, raises in PRUNING_FAULTS),
+        Plant(_shifted_witnesses, lambda: _lean_pruning("hdit", "desideratum"), raises=ValueError)),
     "tensor_engine.claims.solver_certificates:_lean_pruning.<locals>.removed_index": Plant(
         lambda: _lean_pruning("moe", "alternative",
                               lambda step, call: dataclasses.replace(step, target=step.source)),

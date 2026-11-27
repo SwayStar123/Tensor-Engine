@@ -339,7 +339,7 @@ def test_a_logit_maps_eps_is_not_the_noise_where_its_mean_is_nonzero(squashed_lo
     checks, z, coherent = squashed_logits
     assert not z.undetermined, z.undetermined
     level = ERROR_RATE / n_tests(checks)
-    assert z.bound.side == "lower" and z.engine == coherent and z.failure(SMALL_SIZES, level) is None
+    assert z.bound.side == "lower" and z.engine == coherent == 0 and z.failure(SMALL_SIZES, level) is None
 
 
 def test_the_noise_reading_of_a_logit_maps_eps_fails(squashed_logits):
