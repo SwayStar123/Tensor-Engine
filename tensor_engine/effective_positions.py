@@ -18,7 +18,7 @@ from numpy.lib.stride_tricks import sliding_window_view
 from scipy import sparse
 from scipy.special import bdtrc, erfcx, gammaln, xlog1py, xlogy
 
-from .assumptions import INDEPENDENT_TOKENS, Stated
+from .assumptions import BALANCED_EXPOSURE, INDEPENDENT_TOKENS, Stated
 from .graph import ONE_HOT, Graph
 from .index_maps import position_map
 from .primitives import differs_at_init, of
@@ -184,6 +184,25 @@ def declared(p_eff: float, law: str, *, bounded: bool = False) -> EffectivePosit
                                       "row moving; P_eff <= the read's uses per step "
                                       + ("established by the law, checked" if bounded else "not checked")), SIGN_LAW),
                               bounded=bounded)
+
+
+UNCORRELATED_ROUTED_INPUTS = Stated(
+    "uncorrelated routed inputs",
+    "a routed member's uses' inputs are uncorrelated across positions with equal variance (the input Gram S is the "
+    "identity over its uses: no shared mean, no repeated rows); a shared mean or repeats raise 1/P_eff")
+
+
+def routed(positions: int, exposure: float) -> EffectivePositions:
+    """P_eff of a routed member's read over ``positions`` uses per step, each selecting it with probability
+    ``exposure`` = k / N (`ParamGeometry.routed`): its uses number M = 1 + Binomial(positions - 1, exposure) seen from a
+    tested use (`BALANCED_EXPOSURE`), and with S = I over them z^2 / w averages to 1 / M at s = 1, so
+    1/P_eff = E[1 / M] = (1 - (1 - q)^positions) / (positions q) exactly; tokens per member, positions q, is it times
+    1 - (1 - q)^positions."""
+    if not 0 < exposure <= 1 or positions < 1:
+        raise ValueError(f"routed P_eff: needs 0 < exposure <= 1 and positions >= 1, got {positions}, {exposure}")
+    q = float(exposure)
+    return EffectivePositions(-math.expm1(positions * math.log1p(-q)) / (positions * q) if q < 1 else 1 / positions,
+                              (BALANCED_EXPOSURE, UNCORRELATED_ROUTED_INPUTS, SIGN_LAW), bounded=True)
 
 
 def from_kernels(gram, cotangents, *, coordinates: int | None = None) -> EffectivePositions:

@@ -13,7 +13,8 @@ import pytest
 import torch
 from torch.utils.checkpoint import checkpoint
 
-from tensor_engine import (ADAM, MUON, Assumptions, BroadcastMean, Graph, Mono, derive_for, finite_width, parts, solve,
+from tensor_engine import (ADAM, MUON, Assumptions, BroadcastMean, Graph, Mono, derive_for, effective_positions,
+                           finite_width, parts, solve,
                            structural)
 from tensor_engine.along import ALONG_ENTRIES, checked_entries
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked
@@ -744,7 +745,10 @@ def _moving_w_down(width: int):
 
 # W_down's lr envelope at the base build (every branch moves alike), then a width move with no P_eff declared
 FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_moving_w_down, (1,), [(2,)],
-                                                                         OpenBranchConstants)}
+                                                                         OpenBranchConstants),
+                # a routed read of 128 positions at exposure 1/2, then no position, exposure 0, above 1
+                "tensor_engine.effective_positions:routed": guards(effective_positions.routed, (128, 0.5),
+                                                                   [(0, 0.5), (128, 0.0), (128, 1.25)])}
 
 PLANTS = SOLVE | CALCULUS | PARTS | PRIMITIVE_CHECKS | STRUCTURE | STRUCTURAL | CERTIFICATES | FINITE_WIDTH
 

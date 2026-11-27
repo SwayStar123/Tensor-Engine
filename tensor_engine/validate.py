@@ -1073,17 +1073,18 @@ def _unverified_rows(d: Derivation, unverified: Mapping[str, str]) -> dict[tuple
                              for name, why in unverified.items()})
 
 
-def _rows_reached(d: Derivation, reasons: Mapping[str, str]) -> dict[tuple[str, str], str]:
+def _rows_reached(d: Derivation, reasons: Mapping[str, str], predicted: bool = True) -> dict[tuple[str, str], str]:
     """The rows a class's first update reaches (later steps' dynamics are not covered), each with its class's reason:
-    its own, step and decay rows and the change of every tensor downstream of its uses; where a loss input's change is
-    among them, every stepped class's step and decay rows too (they are bounded by the loss inputs' predicted
-    change)."""
+    its own, step, decay and update rows and the change of every tensor downstream of its uses; with ``predicted`` (the
+    reason undermines the derivation's reading of that update, not only its execution) and a loss input among them,
+    every stepped class's step and decay rows too (they are bounded by the loss inputs' predicted change). Another
+    class's step and decay probes step that class alone, so an executed value reaches none of them."""
     rows = {}
     for name, reason in reasons.items():
         reached = d.graph.downstream_tensors([op.output for op in param_uses(d.graph, name)])
         rows.update({(q, name): reason for q in ("own", "step", "decay", "update")})
         rows.update({("delta", t.name): reason for t in reached})
-        if any(t in reached for t in d.graph.loss_inputs):
+        if predicted and any(t in reached for t in d.graph.loss_inputs):
             rows.update({(q, cls): reason for cls in d.params if cls not in d.unstepped for q in ("step", "decay")})
     return rows
 
@@ -3021,7 +3022,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     probed_first = optimizer if len(rows) == 1 else None
     first = probed_first if steps == 1 else None
     # rows resting on an unverified count or an open coefficient are undetermined (`Executed.unread`, as `measure`'s)
-    unverified = {**_rows_reached(d, {n: why for (n, c), why in opened.items() if c != "weight_decay"}),
+    unverified = {**_rows_reached(d, {n: why for (n, c), why in opened.items() if c != "weight_decay"}, False),
                   **{("decay", n): why for (n, c), why in opened.items() if c == "weight_decay"}, **unverified}
     unread = {key: why for key, why in unverified.items() if any(key in by_key for by_key in out.values())}
     unchecked.update({key: why for key, why in unverified.items() if key not in unread})

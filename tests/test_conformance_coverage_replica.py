@@ -9,7 +9,7 @@ import pytest
 
 from tensor_engine import ADAM, finite_width
 from tensor_engine.coverage import coverage
-from tensor_engine.effective_positions import declared
+from tensor_engine.effective_positions import declared, routed
 from tensor_engine.verification import Outcome
 from tests.coverage_replica import DIGEST, conformance, derived, digest
 from tests.known_misses import listed
@@ -59,3 +59,24 @@ def test_a_declared_p_eff_decides_the_routed_down_projections_lr_branch():
         chosen, why = finite_width.branch(declared_d, name, lr, ratios, "width", what)
         ray = {"width": Fraction(1 if side == finite_width.AFTER else -1)}
         assert chosen.at(ray) == lr.at(ray) and f"sit {side}" in why and "declared positions law" in why
+
+
+
+def test_the_derived_p_eff_puts_the_width_sweep_across_the_routed_down_projections_crossover():
+    """The routed down-projections' P_eff from the replica's own counts (`effective_positions.routed`: its example's
+    positions and its members' routed exposure k / N) places their sign-coherence meeting inside the measured width
+    sweep (`validate.DEFAULT_RATIOS`): the 2x build sits with the base on one side, decided; the 4x build straddles it,
+    a stated finite-width crossover, so the lr stays open there with no declaration that is not a pick."""
+    from tensor_engine.validate import DEFAULT_RATIOS
+    from tests.coverage_replica import _example
+    traced, derivation, rules = derived()
+    (batch, seq) = _example(None)[0].shape
+    uses = {op.output.name: op.param.name for op in derivation.graph.ops
+            if op.param is not None and op.param.name in W_DOWN}
+    (share,) = {s.constant for name in W_DOWN for s in derivation.params[name].geometry.routed}   # k / N at the base
+    declared_d = finite_width.declare(derivation, ADAM, dict.fromkeys(uses, routed(batch * seq, share)), damping=0.0)
+    for name in W_DOWN:
+        decided = [finite_width.branch(declared_d, name, rules[name].lr,
+                                       {"width": r, "depth": 2, "experts": 1, "granularity": 1}, "width",
+                                       f"{name}.lr")[0] is not None for r in DEFAULT_RATIOS[1:]]
+        assert decided == [True, False]

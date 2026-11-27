@@ -752,6 +752,9 @@ def test_an_open_lr_leaves_the_rows_its_step_reaches_undetermined():
     why = checks["update", "down.weight"].undetermined
     assert "down.weight's lr is open" in why and "declare P_eff (finite_width.declare)" in why
     assert checks["update", "head.weight"].undetermined is None
+    # another class's step probe steps that class alone: no executed open value reaches it
+    assert all(c.undetermined is None or "is open" not in c.undetermined or c.undetermined.startswith(f"{name}'s")
+               for (quantity, name), c in checks.items() if quantity == "step")
     cell = coverage(d, rules, result, ("width",))["down.weight"]["lr"]["width"]
     assert cell.status is Outcome.UNDETERMINED and any("down.weight's lr is open" in c for c in cell.checks)
 
