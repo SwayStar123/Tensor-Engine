@@ -351,13 +351,13 @@ def hypergradient(rows: list[dict]) -> dict:
     return out
 
 
-def width_test(rows: list[dict], draws: int = 2000) -> dict:
-    """The width check of G1's L = 32 rejection: per width, k*(L) at L = 4 and 32 (as `analyze`'s vertex), the shift
-    k*(32) - k*(4) against d6's at that width's rho_T*, and the shift's slope on log2 width; seeds resampled whole,
-    paired across widths."""
+def width_test(rows: list[dict], draws: int = 2000, by: str = "width") -> dict:
+    """The width check of G1's L = 32 rejection (``by`` = "steps": the horizon check): per group, k*(L) at L = 4 and
+    32 (as `analyze`'s vertex), the shift k*(32) - k*(4) against d6's at that group's rho_T*, and the shift's slope on
+    log2 of the group's value; seeds resampled whole, paired across groups."""
     by_width = {}
     for r in rows:
-        by_width.setdefault(r.get("width", WIDTH), []).append(r)
+        by_width.setdefault(r.get(by, WIDTH), []).append(r)
     widths = sorted(by_width)
     data = {n: cells(by_width[n]) for n in widths}
     seeds = sorted(set.intersection(*(set(s) for s, _ in data.values())))
@@ -377,19 +377,19 @@ def width_test(rows: list[dict], draws: int = 2000) -> dict:
     shift = {n: [f[n][32][0] - f[n][L0][0] for f in [point] + sampled] for n in widths}
     x = np.log2(widths)
     slopes = [float(np.polyfit(x, [shift[n][i] for n in widths], 1)[0]) for i in range(len(sampled) + 1)]
-    out = {"seeds": len(seeds), "per width": {}}
+    out = {"seeds": len(seeds), f"per {by}": {}}
     for n in widths:
         d6 = predicted_shift(32, point[n][32][2], point[n][L0][2])["d6"]
         se = float(np.std(shift[n][1:]))
-        out["per width"][n] = {"k*(4)": point[n][L0][0], "k*(32)": point[n][32][0],
+        out[f"per {by}"][n] = {"k*(4)": point[n][L0][0], "k*(32)": point[n][32][0],
                                "vertices": [point[n][L0][1], point[n][32][1]], "shift": shift[n][0], "shift se": se,
                                "d6 shift": d6, "deviation in SE": (shift[n][0] - d6) / se if se else None}
-    out["slope of shift on log2 width"] = {"point": slopes[0], "ci95": [float(np.quantile(slopes[1:], 0.025)),
+    out[f"slope of shift on log2 {by}"] = {"point": slopes[0], "ci95": [float(np.quantile(slopes[1:], 0.025)),
                                                                         float(np.quantile(slopes[1:], 0.975))]}
-    top = out["per width"][widths[-1]]
-    lo = out["slope of shift on log2 width"]["ci95"][0]
-    out["verdict"] = ("width explains it" if lo > 0 and abs(top["deviation in SE"]) <= 2 else
-                      "width explains part of it" if lo > 0 else "width does not explain it")
+    top = out[f"per {by}"][widths[-1]]
+    lo = out[f"slope of shift on log2 {by}"]["ci95"][0]
+    out["verdict"] = (f"{by} explains it" if lo > 0 and abs(top["deviation in SE"]) <= 2 else
+                      f"{by} explains part of it" if lo > 0 else f"{by} does not explain it")
     return out
 
 
@@ -404,6 +404,7 @@ def main():
     ap.add_argument("--log2-lr", type=float)
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--width", type=int, default=WIDTH)
+    ap.add_argument("--by", choices=("width", "steps"), default="width", help="the width command's grouping")
     ap.add_argument("--pair", help="L_a:u:u+h,L_b:v-h:v")
     a = ap.parse_args()
     if a.cmd == "corpus":
@@ -412,7 +413,7 @@ def main():
     if a.cmd == "width":
         rows = [r for path in a.out.split(",") for r in map(json.loads, Path(path).read_text().splitlines())
                 if r["depth"] in (L0, 32) and r["seed"] < 8]
-        print(json.dumps(width_test(rows), indent=1))
+        print(json.dumps(width_test(rows, by=a.by), indent=1))
         return
     if a.cmd == "hypergradient":
         print(json.dumps(hypergradient([json.loads(line) for line in Path(a.out).read_text().splitlines()]),

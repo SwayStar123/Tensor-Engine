@@ -134,3 +134,16 @@ The first test-1 launch pushed no rows (account limit). Before relaunching:
   - (b) **disclosed sensitivity:** every width from the pinned environment (the n = 64 grid rerun: L = 4 k = 1…5,
     L = 32 k = −1…5, seeds 0–7).
   - If (a) and (b) give different verdicts, the result is reported as environment-sensitive, not as either verdict.
+
+## Test 4 (horizon), pre-registered before any test-1 row was read
+
+Runs only if test 1's verdict is not "width explains it" (on row set (a); also if (a) and (b) disagree).
+- **Question:** is the L = 32 shift a short-horizon effect? The protocol is test 1's at n = 64 with 3000 steps
+  (base lr 2^-7 kept, warmup and cosine stretched; no retuning), seeds 0–7, pinned environment (digest
+  `b92220c0111bc31b`). Grids: L = 4 k = 1…5, L = 32 k = −1…5.
+- Baseline: the same cells at 1000 steps, row set (b)'s n = 64 rows.
+- Statistic: `width --by steps` on the two horizons: Δk(T) = k*(32) − k*(4) at T = 1000 and 3000, d6's shift at
+  each horizon's ρ_T*, the slope of Δk on log2 T, seeds paired.
+- **Prediction if the horizon is the cause:** Δk rises with T toward d6's shift.
+- **Decision:** "steps explains it" (slope's 95 % interval above 0, Δk(3000) within 2 SE of d6's shift); "explains part
+  of it" (slope above 0 only); "does not explain it" otherwise.
