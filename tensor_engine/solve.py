@@ -727,7 +727,7 @@ def rule_forward(op: Op, xs: list, p, ctx, phase: str = "forward") -> list:
     log = _row_log.get()
     if log is None or not isinstance(ctx, _LPContext):
         return rules.forward(op, xs, p, ctx)
-    return log.called(ctx, op, phase, (xs, None, p), lambda: rules.forward(op, xs, p, ctx))
+    return log.called(ctx, op, phase, (xs, None, p), lambda: rules.forward(op, xs, p, ctx), "forward")
 
 
 def rule_delta(op: Op, xs: list, dxs: list, p, ctx) -> list:
@@ -2519,15 +2519,15 @@ class RowLog:
         if self.building:
             self.rows.append((self.op, self.phase, ctx, source))
 
-    def called(self, ctx: _LPContext, op: Op, phase: str, args: tuple, run: Callable):
-        """``run()``, a rule call of ``op`` in ``ctx``: recorded (once per equal record) unless its terms are dropped,
-        and the rows emitted meanwhile attributed to it; a top-level call's attribution stays for the rows of its
-        terms."""
+    def called(self, ctx: _LPContext, op: Op, phase: str, args: tuple, run: Callable, direction: str = "delta"):
+        """``run()``, a ``direction`` rule call of ``op`` in ``ctx`` logged under ``phase``: recorded (once per equal
+        record) unless its terms are dropped, and the rows emitted meanwhile attributed to it; a top-level call's
+        attribution stays for the rows of its terms."""
         if not self.building:
             return run()
         if not ctx.requirements_only:
             calls = self.calls.setdefault((id(op), phase), [])
-            made = self.call(op, "forward" if phase == "forward" else "delta", *args, ctx)
+            made = self.call(op, direction, *args, ctx)
             if made not in calls:
                 calls.append(made)
         outer = self.op, self.phase, self.nested
