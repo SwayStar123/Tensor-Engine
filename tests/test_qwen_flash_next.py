@@ -6,7 +6,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from experiments.models.qwen import BRANCHES, GatedResidual, QwenFlashNext
+from experiments.models.qwen import BLOCK, BRANCHES, GatedResidual, QwenFlashNext, select_blocks
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.activations import bounded_decay
 from tensor_engine.depth_law import OP_FACTOR, depth_factors
@@ -22,8 +22,7 @@ from tests.test_community_model_corpus import require_pinned
 
 AXES = {"width": (64, 128), "depth": (1, 2), "experts": (4, 8)}
 # QSA's selection is top-k over blocks of r keys, expanded to the blocks' tokens: no keymask mode reads it (docs/todo.md)
-QSA_EXPANSION = ("flattening into features a batch axis or a position axis whose extent grows or is read at runtime is "
-                 "not modelled (only a fixed block of positions folds)")
+QSA_SELECTION = "scatter: top-k dispatch from topk: scatter of the member ids has no known semantics in the index algebra"
 # the released indexer loops over queries in Python and branches on each query's count of complete blocks
 HF_INDEXER = ("Caused by: if num_complete_blocks > 0:  # transformers/models/qwen4_exp/modeling_qwen4_exp.py:727 in "
               "forward")
@@ -120,12 +119,29 @@ def _derived(name: str):
     return derive_for(_traced().graph, OPTIMIZERS[name])
 
 
-def test_qsa_runs_eagerly_and_refuses_at_the_block_to_token_expansion():
+def test_qsa_selects_whole_blocks_before_expanding_them():
+    """A tie at the cutoff admits one whole block, a masked (-inf) block none, and the incomplete block's tail no key
+    (HF `Qwen4ExpTextQSAIndexer`): exactly the selected blocks' tokens."""
+    keys = 4 * BLOCK + 3                                                # 4 complete blocks and a tail of 3
+    chosen = select_blocks(torch.tensor([[[5.0, 2.0, 2.0, float("-inf")]]]), 2, keys)
+    visible = set(chosen[0, 0].nonzero().flatten().tolist())
+    blocks = {k // BLOCK for k in visible}
+    assert len(blocks) == 2 and 0 in blocks and blocks <= {0, 1, 2}
+    assert visible == {k for b in blocks for k in range(b * BLOCK, (b + 1) * BLOCK)}
+    few = select_blocks(torch.tensor([[[1.0, float("-inf"), float("-inf"), float("-inf")]]]), 2, keys)
+    assert few[0, 0].nonzero().flatten().tolist() == list(range(BLOCK))      # fewer finite blocks than the count
+
+
+@pytest.mark.parametrize("positions", [64, 65])
+def test_qsa_runs_eagerly_with_an_incomplete_tail(positions):
     torch.manual_seed(0)
-    assert torch.isfinite(QwenFlashNext(qsa=True, gdn_layers=1)(torch.randint(0, 256, (2, 64)))).all()
+    assert torch.isfinite(QwenFlashNext(qsa=True, gdn_layers=1)(torch.randint(0, 256, (2, positions)))).all()
+
+
+def test_qsa_refuses_at_its_block_selection():
     with pytest.raises(FrontendError) as error:
         _trace(qsa=True, gdn_layers=1)
-    assert str(error.value).endswith(QSA_EXPANSION)
+    assert str(error.value).endswith(QSA_SELECTION)
 
 
 @pytest.mark.slow
