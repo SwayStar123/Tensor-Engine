@@ -1,0 +1,9 @@
+PART=width RELAUNCH  RESULT=FAILED (no pkl): OOM-killed (EXIT=137, cgroup memory limit), not a time limit.
+commit run: 6477bb2 (cl-release-checks-v43, conformance code unchanged since 70ab28f except tests/test_release_checks.py)
+sha256: none. exit code: 137.
+launch: setsid nohup, PYTHONPATH=. python /tmp/memwatch.py deepseek_v41 width. start 11:17:06, killed ~14:41:00, wall ~3h24m. nproc=4, 15 GiB RAM, no swap.
+peak RSS: sampler peak 9153520 kB at 14:40:55 (rss=9055436 kB). Kernel log: oom-kill, memcg limit, python pid 2847 anon-rss 13966672 kB (13.3 GiB) at kill, so RSS grew ~9 -> ~14 GB within the last <15 s sample interval.
+Where it died: tests/test_release_checks.py:104 _conformance -> validate.module_conformance (3477) -> _module_measure (3055) -> _cancellations (683) -> _module_measure (2865) -> _rms (585) -> ms (583). Rss jumped 7.2 -> 9.06 GB at 14:40:55 under validate.py:583 ms, and the process was gone before the next sample.
+Earlier growth (same pattern as the 2 h killed run, README_width.txt): baseline 6.8-7.3 GB inside module_conformance, with periodic +1.3-1.9 GB spikes under torch autograd backward (validate.py:2606 check_reference genexpr and validate.py:3128 _gradient_signal), each freed ~15 s later: 8.04 GB 13:28, 8.68 GB 13:34, 8.24 GB 13:56, 8.74 GB 14:16. 
+Step-ups before that: 1.1 GB graph build (lineage.py spread_piece), 2.6 GB at 11:47 check_reference, 6.8 GB at ~12:25 (autograd backward / fused_reference matmul).
+Baseline, not leak: rss returns to ~6.8-7.3 GB after every spike. The kill came from one spike under _cancellations/_rms (validate.py:583-585, 2865) that is ~7 GB above baseline, which does not fit with the ~7 GB resident baseline in 15 GiB. Needs a >=24 GB machine or less resident state in module_conformance (fp64 reference tensors/graphs kept across _module_measure steps).
