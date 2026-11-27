@@ -529,7 +529,8 @@ def _map(t, size_of: Callable):
         reached.update(found(tokens).unique().tolist())
     ratio = {axis: Fraction(e) / Fraction(ids.domain.size.get(axis)) for axis, e in ids.count.powers}
     if any(not ids.domain.size.get(axis) for axis, _ in ids.count.powers) or len(set(ratio.values())) > 1 or \
-            len(reached) != round(ids.rows * (below / ids.domain.base_size) ** float(next(iter(ratio.values()), 0))):
+            len(reached) != ids.offset + round((ids.rows - ids.offset)
+                                               * (below / ids.domain.base_size) ** float(next(iter(ratio.values()), 0))):
         raise ValueError(f"input {t.name!r}: its map reaches {len(reached)} rows at {below} token ids, off its count's "
                          f"law {ids.count} (read at the traced builds)")
     _REPLAYED[found, below, rows] = len(reached)
@@ -564,16 +565,20 @@ def id_reads(t, size_of: Callable, probs=None) -> tuple[torch.Tensor, dict[int, 
         raise ValueError(f"input {t.name!r}: a token law of {len(weights)} entries for {below} token ids")
     if t.ids is None:
         return weights, {}
-    grid = list(token_grid(below, t.ids.shape, t.ids.dtype))
-    outs = [input_ids(t, tokens, size_of).reshape(len(tokens), -1) for tokens in grid]
-    low, high = (torch.stack([getattr(o, f)(0).values for o in outs]) for f in ("min", "max"))
-    fixed = (low.min(0).values == high.max(0).values)               # a position read the same whatever the tokens
+    def outs():
+        for tokens in token_grid(below, t.ids.shape, t.ids.dtype):
+            yield input_ids(t, tokens, size_of).reshape(len(tokens), -1)
+    low = high = None                                               # pass 1: a position read alike by every token
+    for out in outs():
+        low = out.min(0).values if low is None else torch.minimum(low, out.min(0).values)
+        high = out.max(0).values if high is None else torch.maximum(high, out.max(0).values)
+    fixed = low == high
     law, start = torch.zeros(rows, dtype=torch.float64), 0
-    for out in outs:
+    for out in outs():                                              # pass 2: the law at the other positions
         steady = out[:, ~fixed]
         law.index_add_(0, steady.flatten(), weights[start:start + len(out)].repeat_interleave(steady.shape[1]))
         start += len(out)
-    pads = torch.bincount(outs[0][0, fixed], minlength=rows)
+    pads = torch.bincount(low[fixed], minlength=rows)
     return law / max(1, int((~fixed).sum())), {int(r): int(c) for r, c in enumerate(pads.tolist()) if c}
 
 

@@ -564,6 +564,16 @@ def test_reached_rows_at_an_untraced_size_replay_the_map():
     assert int((id_law(computed(lambda self, t: t % 4), lambda d: 64) > 0).sum()) == 4
     with pytest.raises(ValueError, match="its map reaches 32 rows at 64 token ids, off its count's law"):
         id_law(computed(lambda self, t: t % 32), lambda d: 64)
+    kept = computed(lambda self, t: t.clamp(min=1))             # N - 1 rows: an offset law, replayed at 32 and 64
+    assert [int((id_law(kept, lambda d: n) > 0).sum()) for n in (32, 64)] == [31, 63]
+
+
+def test_a_hash_too_wide_to_enumerate_is_bounded_from_above():
+    """A trigram hash over 256 to 4096 token ids: its D^3 bound grows faster than its table, the premise holds."""
+    ids = lambda self, t: (t * 7 + F.pad(t, (1, 0))[:, :-1] * 13 + F.pad(t, (2, 0))[:, :-2] * 17) % self.rows  # noqa
+    traced = trace(lambda rows: _Growing(rows, ids), lambda m: (torch.randint(0, 256, (2, 8)),), None,
+                   {"tokens": "BT"}, axes={"rows": (256, 1024)}, objective=CROSS_ENTROPY)
+    assert SPREAD_IDS in traced.graph.stated
 
 
 def test_a_reached_row_count_projects_with_its_graph():

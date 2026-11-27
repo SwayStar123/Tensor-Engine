@@ -7352,10 +7352,10 @@ class _Builder:
             if maps is None or len(window) > 1:
                 if maps is not None:
                     span = max(offsets[-1], 0) - min(offsets[0], 0) + 1
-                    reach = ([len(r) for r in self.reached(maps, source, domains[0][0], offsets)]
-                             if max(domains[0][0]) ** span * span <= 2 ** 24 else
-                             [domain ** len(window) for domain in domains[0][0]])
-                    if not self.grows_as(reach, rows):
+                    enumerable = max(domains[0][0]) ** span * span <= 2 ** 24
+                    reach = ([len(r) for r in self.reached(maps, source, domains[0][0], offsets)] if enumerable else
+                             [domain ** len(window) for domain in domains[0][0]])     # D^k: an upper bound
+                    if not self.grows_as(reach, rows, bound=not enumerable):
                         raise FrontendError(f"{name}: ids of {len(window)} positions reach {reach} rows, growing "
                                             f"slower than the table's {list(rows)}: their spread does not hold")
                 self.state(SPREAD_IDS, WINDOW_IDS)
@@ -7370,7 +7370,7 @@ class _Builder:
             keys = list(zip(domains[0][0], rows))            # a key two builds' differing maps share is none's
             keyed = ((None, maps[0]),) if all(_same_map(m, maps[0]) for m in maps) else tuple(
                 (key, m) for key, m in zip(keys, maps) if all(_same_map(m, o) for k, o in zip(keys, maps) if k == key))
-            encoded.ids = IdMap(domains[0][1], self.exact_count([len(f) for f in reached]), len(reached[0]),
+            encoded.ids = IdMap(domains[0][1], *self.exact_count([len(f) for f in reached]), len(reached[0]),
                                 tuple(self.records[0][source].shape[1:]), self.records[0][source].dtype,
                                 tuple(keys), keyed)
             self.state(WINDOW_IDS)
@@ -7378,14 +7378,16 @@ class _Builder:
     def state(self, *premises: Stated) -> None:
         self.g.stated.extend(p for p in premises if p not in self.g.stated)
 
-    def grows_as(self, counts, rows) -> bool:
-        """Whether ``counts`` grow as the table's ``rows`` along every scaling axis (Theta(table)), read at its pair."""
-        return all(_exponent_reading(counts[1 + k] / counts[0], along[1] / along[0])
-                   == _exponent_reading(rows[1 + k] / rows[0], along[1] / along[0])
-                   for k, along in enumerate(self.axes.values()))
+    def grows_as(self, counts, rows, bound: bool = False) -> bool:
+        """Whether ``counts`` grow as the table's ``rows`` along every scaling axis (Theta(table); an upper ``bound``:
+        at least as fast), read at its pair."""
+        def growth(values, k, along):
+            return _exponent_reading(values[1 + k] / values[0], along[1] / along[0])
+        return all(growth(counts, k, along) >= growth(rows, k, along) if bound else
+                   growth(counts, k, along) == growth(rows, k, along) for k, along in enumerate(self.axes.values()))
 
-    def exact_count(self, counts: list[int]) -> Mono:
-        """The law of integer ``counts`` (one per build): a N^e + b with b fixed (e.g. a row kept for padding), exact
+    def exact_count(self, counts: list[int]) -> tuple[Mono, int]:
+        """(N^e, b) of integer ``counts`` (one per build): a N^e + b with b fixed (e.g. a row kept for padding), exact
         at every traced build only (a count of that law there and another between them is not seen)."""
         points = [*self.probe_points, *(point for _, point in self.targets)]
         offsets = {0}
@@ -7403,7 +7405,7 @@ class _Builder:
                 continue
             if not law.rounded and all(math.isclose(shifted[0] * law.scale(point, points[0]), c, rel_tol=1e-12)
                                        for point, c in zip(points, shifted)):
-                return Mono.from_dict(dict(law.exponents))
+                return Mono.from_dict(dict(law.exponents)), int(b)
         raise FrontendError(f"{self.current_node}: reached row counts {counts} are not exactly a N^e + b at the traced "
                             "builds")
 
