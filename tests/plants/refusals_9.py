@@ -553,9 +553,10 @@ def _lift_plants(*cases: str) -> tuple[Plant, ...]:
 
 
 UP, DOWN = bounds.Bound(bounds.UPPER, "up"), bounds.Bound(bounds.LOWER, "down")
+LIFT = bounds.Bound(bounds.UPPER, "lifted", lift=Fraction(1))
 FLOORS = [bounds.Bound(bounds.UPPER, "floored", floor=floor) for floor in (WIDE, Mono())]
 BOUNDS = {
-    "tensor_engine.bounds:_merged": guards(bounds._merged, ("k", UP, UP), [("k", UP, DOWN), ("k", *FLOORS)],
+    "tensor_engine.bounds:_merged": guards(bounds._merged, ("k", UP, UP), [("k", UP, DOWN), ("k", *FLOORS), ("k", LIFT, LIFT), ("k", LIFT, DOWN)],
                                            raises=DerivationError),
     "tensor_engine.bounds:rank_one_lifts": _lift_plants("damped, uses unknown", "uses unknown", "unproved layout"),
     "tensor_engine.bounds:_lift": _lift_plants("tangent", "damped", "coupled"),
@@ -852,10 +853,20 @@ def _absent(d):
     return dataclasses.replace(d, pruning=dataclasses.replace(d.pruning, before=d.pruning.before + (ABSENT,)))
 
 
+@functools.cache
+def _solves(name: str) -> list:
+    """The solves of certified derivation ``name``; of the grid graph ``name`` where it is one (no certified derivation
+    prunes an alternative or a desideratum)."""
+    from tests.derivation_grid import GRAPHS
+    if name not in GRAPHS:
+        return certificates(name)[2]
+    return SC.capture(lambda: derive_for(GRAPHS[name](), ADAM))
+
+
 def _pruned(name: str, kind: str, change=lambda step, call: step, last: bool = False):
-    """The first solve of certified derivation ``name`` pruning a ``kind`` step, its first (``last``: last) such step
+    """The first solve of ``name`` (`_solves`) pruning a ``kind`` step, its first (``last``: last) such step
     changed by ``change(step, call)`` (None: dropped)."""
-    call = next(c for c in certificates(name)[2] if c.pruning and any(st.kind == kind for st in c.pruning.steps))
+    call = next(c for c in _solves(name) if c.pruning and any(st.kind == kind for st in c.pruning.steps))
     steps = call.pruning.steps
     k = max(i for i, st in enumerate(steps) if st.kind == kind) if last else next(
         i for i, st in enumerate(steps) if st.kind == kind)
@@ -873,6 +884,14 @@ def _self_implied(step, call):
     return _implying(step, (step.implications[0][1],) * 2)
 
 
+def _misremoved(step, call):
+    """The alternative step removing an alternative other than the one its witness implies away."""
+    alternatives, (removed, target) = step.source.alternatives, step.implications[0]
+    other = next(i for i, value in enumerate(alternatives) if value not in (removed, target))
+    return dataclasses.replace(step, target=dataclasses.replace(
+        step.source, alternatives=alternatives[:other] + alternatives[other + 1:]))
+
+
 def _unimplied(step, call):
     """The always step's implication retargeted at a bound no row implies."""
     return _implying(step, (None, Affine.var(call.variables[0]) + Mono.of(width=100)))
@@ -881,16 +900,16 @@ def _unimplied(step, call):
 PRUNING_FAULTS = (      # (certified derivation, step kind, change, last), the exception
     (("MlpSgd", "always", lambda step, call: dataclasses.replace(step, position=len(call.pruning.before))),
      ValueError),
-    (("DeepTransformerAdam", "alternative", lambda step, call: dataclasses.replace(step, target=None)), AssertionError),
-    (("DeepTransformerAdam", "alternative", lambda step, call: _implying(step, (step.implications[0][0],) * 2)),
+    (("moe", "alternative", lambda step, call: dataclasses.replace(step, target=None)), AssertionError),
+    (("moe", "alternative", lambda step, call: _implying(step, (step.implications[0][0],) * 2)),
      ValueError),
-    (("DeepTransformerAdam", "alternative", _self_implied), ValueError),
+    (("moe", "alternative", _misremoved), ValueError),
     (("MlpSgd", "always", _self_implied), ValueError),
-    (("AttentionScaledAdam", "desideratum", lambda step, call: dataclasses.replace(step, target=None)),
+    (("hdit", "desideratum", lambda step, call: dataclasses.replace(step, target=None)),
      AssertionError),
-    (("AttentionScaledAdam", "desideratum", lambda step, call: dataclasses.replace(
+    (("hdit", "desideratum", lambda step, call: dataclasses.replace(
         step, target=dataclasses.replace(step.target, why="in no current state"))), ValueError),
-    (("AttentionScaledAdam", "desideratum", lambda step, call: _implying(step, *step.implications[::-1])), ValueError),
+    (("hdit", "desideratum", lambda step, call: _implying(step, *step.implications[::-1])), ValueError),
     (("MlpSgd", "always", lambda step, call: dataclasses.replace(step, kind="bogus")), ValueError),
     (("MlpSgd", "always", lambda step, call: None, True), ValueError),
     (("MlpSgd", "always", lambda step, call: _implying(step, *step.implications * 2), True), ValueError),
@@ -979,9 +998,9 @@ SOLVER_CERTIFICATES = {
         *(Plant(lambda fault=fault: _lean_pruning(*fault), _lean_pruning, raises=raises)
           for fault, raises in PRUNING_FAULTS)),
     "tensor_engine.claims.solver_certificates:_lean_pruning.<locals>.removed_index": Plant(
-        lambda: _lean_pruning("DeepTransformerAdam", "alternative",
+        lambda: _lean_pruning("moe", "alternative",
                               lambda step, call: dataclasses.replace(step, target=step.source)),
-        lambda: _lean_pruning("DeepTransformerAdam", "alternative"), raises=ValueError),
+        lambda: _lean_pruning("moe", "alternative"), raises=ValueError),
     "tensor_engine.claims.solver_certificates:fixed_point": guards(_fixed_point, (), [
         (lambda v, read: -Affine.var(v),)]),
     "tensor_engine.claims.solver_certificates:fixed_point.<locals>.row": guards(_fixed_point, (), [
