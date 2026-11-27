@@ -96,6 +96,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_formalization_map.py::test_release_rules_render_every_release_model",
     "test_conformance_coverage.py::test_an_open_lr_leaves_the_rows_its_step_reaches_undetermined",
     "test_conformance_coverage.py::test_a_declared_p_eff_decides_the_open_lr_branch",
+    "test_conformance_coverage.py::test_a_declared_p_eff_places_both_builds_or_leaves_the_branch_open",
     "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[deep]",
     "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[deep_alpha_half]",
     "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[deep_normalized_alpha_half]",

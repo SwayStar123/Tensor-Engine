@@ -426,37 +426,51 @@ def report(d, optimizer, declared: EffectivePositions | Mapping[str, EffectivePo
 
 
 def branch(d, name: str, value: Scale, ratios: Mapping[str, float], axis: str, what: str) -> tuple[Scale | None, str]:
-    """The branch of ``value``, an envelope of ``name``'s coefficient whose branches move apart between the base
-    build and ``ratios`` (`exponents.joint`), that step one executes along ``axis`` where the uses' sign-coherence
-    crossover is read at a declared P_eff (`declare`): the one binding as the fan-in grows when both builds sit after
-    the meeting, as it shrinks when both sit before; else None. With why, or the side and premises it rests on."""
-    uses = {op.output.name for op in d.graph.ops if op.param is not None and op.param.name == name}
+    """``name``'s open lr envelope ``value`` at ``ratios`` (`exponents.joint`): the branch binding on the side of its
+    uses' step-one sign-coherence crossover (`declare`) that the base and the build both sit on, in fan-in; else None.
+    With why, or the side and premises it rests on."""
+    def open_(why: str) -> tuple[None, str]:
+        return None, f"{what} = {value}: {why}"
+    if not what.endswith(".lr"):
+        return open_(f"its branches move apart at {dict(ratios)}; only an lr's are read off its sign-coherence crossover")
+    ops = [op for op in d.graph.ops if op.param is not None and op.param.name == name]
     found = [c for cs in d.crossovers.values() for c in cs
-             if c.tensor in uses and c.axis == axis and c.claim == SIGN_UPDATE_COHERENCE.name and c.applies(1)]
-    spans = [c.span for c in found if c.span is not None]
-    if not found:
-        return None, f"{what} = {value}: its branches move apart at {dict(ratios)}, which the theory leaves open"
-    if not spans:
-        return None, (f"{what} = {value}: its branches meet where the fan-in reaches the sign update's coherence "
-                      f"crossover, pi P_eff / 2 - 1; declare P_eff (finite_width.declare) to decide the branch")
-    low, high = min(lo for lo, _ in spans), max(hi for _, hi in spans)
-    ends = (1.0, float(ratios[axis]))
+             if c.tensor in {op.output.name for op in ops} and c.axis == axis and c.applies(1)]
+    signs = [c for c in found if c.claim == SIGN_UPDATE_COHERENCE.name]
+    if not signs:
+        return open_(f"its branches move apart at {dict(ratios)}, which the theory leaves open")
+    if any(c.span is None for c in signs):
+        return open_("its branches meet where the fan-in reaches the sign update's coherence crossover, "
+                     "pi P_eff / 2 - 1; declare P_eff (finite_width.declare) to decide the branch")
+    counts = {fan_in(op, d.graph) for op in ops}
+    rates = {None if c is None else c.size.at({axis: Fraction(1)}) for c in counts}
+    gaps = {c.leading - c.dropped for c in signs}
+    slopes = sorted({m.at({axis: Fraction(1)}) for g in value.groups for m in g})
+    if len(found) != len(signs) or len(rates) != 1 or None in rates or 0 in rates or len(gaps) != 1:
+        return open_(f"its uses' crossovers along {axis} are not one sign-coherence meeting on one fan-in")
+    (rate,), (gap,), (count,) = rates, gaps, counts
+    if len(slopes) != 2 or slopes[1] - slopes[0] != abs(gap * rate):
+        return open_(f"its branches along {axis} are not the two sides of its sign-coherence crossover")
+    low, high = min(c.span[0] for c in signs), max(c.span[1] for c in signs)
     if high == math.inf:
-        return None, f"{what} = {value}: its step-one crossover along {axis} is undetermined at the declared input"
-    if min(ends) < high and max(ends) >= low:
-        return None, (f"{what} = {value}: its builds ({_shown(_span(ends), 'g')}x the base {axis}) straddle its "
-                      f"step-one sign-coherence crossover at {_shown((low, high), '.4g')}x, a stated finite-width "
-                      "crossover (`report`)")
-    side = AFTER if min(ends) >= high else BEFORE
-    ray = {axis: Fraction(1 if side == AFTER else -1)}
+        return open_(f"its step-one crossover along {axis} is undetermined at the declared input")
+    meeting = sorted((low ** float(rate), high ** float(rate)))     # fan-ins over the base's
+    fans = (1.0, math.prod(float(ratios[a]) ** float(count.size.at({a: Fraction(1)})) for a in count.size.axes))
+    if min(fans) < meeting[1] and max(fans) >= meeting[0]:
+        return open_(f"its base and build (fan-in {_shown(_span(fans), 'g')}x the base's) straddle its step-one "
+                     f"sign-coherence crossover (fan-in {_shown(tuple(meeting), '.4g')}x), a stated finite-width "
+                     "crossover (`report`)")
+    side = AFTER if min(fans) >= meeting[1] else BEFORE
+    grows = 1 if rate > 0 else -1
+    ray = {axis: Fraction(grows if side == AFTER else -grows)}
     binding = mono_min(m for g in value.groups for m in g if m.at(ray) == value.at(ray))
     try:
         chosen = joint(binding, ratios, what)
     except OpenBranchConstants as error:
         return None, str(error)
-    premises = ", ".join(dict.fromkeys(s.name for c in found if c.span is not None for s in c.under))
-    return chosen, (f"{what} executed as {chosen}: both builds sit {side} its step-one sign-coherence crossover "
-                    f"({_shown((low, high), '.4g')}x the base {axis}), conditional on {premises}")
+    premises = ", ".join(dict.fromkeys(s.name for c in signs for s in c.under))
+    return chosen, (f"{what} executed as {chosen}: the base and build sit {side} its step-one sign-coherence "
+                    f"crossover (fan-in {_shown(tuple(meeting), '.4g')}x the base's), conditional on {premises}")
 
 
 def moving(d, axis: str, branched: dict) -> Callable:

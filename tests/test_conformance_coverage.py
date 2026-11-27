@@ -2,6 +2,7 @@
 coverage map of every emitted coefficient (`tensor_engine.coverage`, `verification.conformed`)."""
 from copy import copy
 from dataclasses import replace
+from fractions import Fraction
 from functools import cache
 
 from types import SimpleNamespace
@@ -766,8 +767,37 @@ def test_a_declared_p_eff_decides_the_open_lr_branch():
     result = module_conformance(_Narrow, example, traced, declared_d, rules, ADAM, seeds=2, allow_unobservable=True,
                                 axes=("width",))
     branch = result.branches["width"][("down.weight", "lr")]
-    assert f"sit {side}" in branch and "declared positions law" in branch
+    chosen, _ = finite_width.branch(declared_d, "down.weight", rules["down.weight"].lr,
+                                    {"width": 2, "granularity": 1}, "width", "down.weight.lr")
+    assert f"executed as {chosen}: the base and build sit {side}" in branch and "declared positions law" in branch
     checks = {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}
     assert checks["update", "down.weight"].undetermined is None
     cell = coverage(declared_d, rules, result, ("width",))["down.weight"]["lr"]["width"]
     assert branch in cell.reason
+
+
+def test_a_declared_p_eff_places_both_builds_or_leaves_the_branch_open():
+    """`finite_width.branch` on the narrow MLP's down-projection lr: after the meeting it executes the branch the
+    derivation's per-axis exponent reads as width grows, before it the one binding as width shrinks, a straddle
+    leaves it open as a stated crossover, and along granularity (a second, propagation-split meeting on the use) it
+    stays open."""
+    _, _, d, rules = _narrow()
+    lr = rules["down.weight"].lr
+    grow, shrink = {"width": Fraction(1)}, {"width": Fraction(-1)}
+
+    def branch(p_eff, axis="width"):
+        declared_d = finite_width.declare(d, ADAM, declared(p_eff, "a test's declared P_eff"), damping=0.0)
+        ratios = {"width": 1, "granularity": 1, axis: 2}
+        return finite_width.branch(declared_d, "down.weight", lr, ratios, axis, "down.weight.lr")
+
+    sides = {p_eff: {w.side for r in finite_width.report(d, ADAM, declared(p_eff, "a test's declared P_eff"), "width",
+                                                       (1, 2), damping=0.0) if r.param == "down.weight"
+                     for w in r.widths} for p_eff in (16.0, 30.0, 1000.0)}
+    assert sides == {16.0: {finite_width.AFTER}, 30.0: {finite_width.BEFORE, finite_width.AFTER},
+                     1000.0: {finite_width.BEFORE}}
+    after, before = branch(16.0)[0], branch(1000.0)[0]
+    assert after.at(grow) == lr.at(grow) and before.at(shrink) == lr.at(shrink) and after != before
+    chosen, why = branch(30.0)
+    assert chosen is None and "straddle" in why
+    chosen, why = branch(16.0, "granularity")
+    assert chosen is None and "not one sign-coherence meeting" in why
