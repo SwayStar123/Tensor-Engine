@@ -36,30 +36,32 @@ def exp_scales(d):
 
 @pytest.mark.parametrize("form", ["exp_softplus", "logsigmoid"])
 def test_a_decay_of_a_normalised_input_has_the_rules_of_the_sigmoid_it_equals(form):
-    """exp(-softplus(s)) = exp(logsigmoid(-s)) = sigmoid(-s), s a linear map of an RMSNorm output: sub-Gaussian at init
-    (Gaussian given the norm's output, whose mean square its statistic bounds), so exp reads it under that law."""
+    """exp(-softplus(s)) = exp(logsigmoid(-s)) = sigmoid(-s), s a linear map of an RMSNorm output: the exponent is <= 0
+    at every step (`base.entry_ceiling`), so exp reads it on (-inf, 0] ahead of its sub-Gaussian law at init."""
     d = derived(Decay, form)
     assert rendered(d) == rendered(derived(Decay, "sigmoid"))
-    assert "sub-Gaussian input at exp" in stated(d)
-    assert "sub-Gaussian input at exp" not in stated(derived(Decay, "sigmoid"))
+    assert "nonpositive input at exp" in stated(d) and "sub-Gaussian input at exp" not in stated(d)
+    assert "nonpositive input at exp" not in stated(derived(Decay, "sigmoid"))
 
 
 def test_mambas_decay_traces_with_its_output_at_the_scale_of_one():
     """exp(softplus(W h + dt_bias) * -exp(A_log)), dt_bias a spread init (added, not mapped), A_log constant."""
     d = derived(Decay, "faithful")
     assert set(exp_scales(d).values()) == {ONE}
-    assert {"sub-Gaussian input at exp_1", "regular map of a constant parameter"} <= stated(d)
+    assert {"nonpositive input at exp_1", "regular map of a constant parameter"} <= stated(d)
 
 
 SPREADS = {"uniform": lambda n: torch.empty(n).uniform_(1.0, 16.0).log(), "width": lambda n: torch.randn(n) / n ** 0.5}
 
 
 @pytest.mark.parametrize("spread", SPREADS)
-def test_exp_of_a_parameter_with_a_spread_init_is_refused(spread):
-    """A_log = log(Uniform(1, 16)) as Mamba-2 draws it, and a spread shrinking with width alike."""
-    with pytest.raises(FrontendError, match=re.escape("exp of parameter 'A_log' requires a fixed O(1) initial "
-                                                      "constant; its entries spread over")):
-        trace(lambda width: Decay(width, "faithful", SPREADS[spread]), tokens_example, None, TOKENS, axes=AXES)
+def test_exp_of_a_parameter_with_a_spread_init_is_a_stated_bounded_map(spread):
+    """A_log = log(Uniform(1, 16)) as Mamba-2 draws it, and a spread shrinking with width alike: exp is finite with a
+    nonzero slope at every traced entry, read at one representative entry (`frontend.BOUNDED_PARAMETER_MAP`)."""
+    d = derive_for(trace(lambda width: Decay(width, "faithful", SPREADS[spread]), tokens_example, None, TOKENS,
+                         axes=AXES).graph, ADAM)
+    assert set(exp_scales(d).values()) == {ONE}
+    assert {"nonpositive input at exp_1", "regular map of a bounded parameter"} <= stated(d)
 
 
 def test_exp_of_a_prefix_sum_over_fixed_positions_has_the_rules_of_the_prefix_product_it_equals():
