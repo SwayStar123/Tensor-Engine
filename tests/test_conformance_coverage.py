@@ -2,6 +2,7 @@
 coverage map of every emitted coefficient (`tensor_engine.coverage`, `verification.conformed`)."""
 from copy import copy
 from dataclasses import replace
+from fractions import Fraction
 from functools import cache
 
 from types import SimpleNamespace
@@ -12,9 +13,11 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, Mono, derive_for, parameterize
-from tensor_engine import calculus
+from tensor_engine import calculus, finite_width
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import SOAP
+from tensor_engine.effective_positions import declared
+from tensor_engine.exponents import is_envelope
 from tensor_engine.coverage import (ALTERNATIVE, FIRST_STEP, INIT, STEP_COEFFICIENTS, TRAINED_UNCHECKED,
                                     TRAINING_READING, UNREAD, coverage, identified)
 from tensor_engine.frontend import canonical_graph, trace
@@ -706,3 +709,95 @@ def test_an_eps_fault_along_an_axis_its_sizing_gradient_tracks_fires_two_sided()
         assert sound.failure(SMALL_SIZES, ERROR_RATE) is None, sound
         assert (fault.failure(SMALL_SIZES, ERROR_RATE) is not None) == (axis == "depth"), fault
     assert sides == {"width": LOWER, "depth": None}
+
+
+class _Narrow(nn.Module):
+    """A down-projection whose fan-in, width / 2 / granularity, crosses the two axes: its lr is the envelope
+    min(granularity^(1/2) n^(-1/2), granularity n^-1) (the incoherent and coherent sign-update branches)."""
+
+    def __init__(self, width=64, granularity=1):
+        super().__init__()
+        self.embed = nn.Embedding(256, width)
+        self.norm = nn.RMSNorm(width)
+        self.up = nn.Linear(width, width // 2 // granularity, bias=False)
+        self.down = nn.Linear(width // 2 // granularity, width, bias=False)
+        self.head = nn.Linear(width, 256, bias=False)
+
+    def forward(self, idx):
+        h = self.embed(idx)
+        return self.head(h + self.down(torch.relu(self.up(self.norm(h)))))
+
+
+@cache
+def _narrow():
+    example = lambda model: (torch.randint(0, 256, (2, 32)),)  # noqa: E731
+    traced = trace(_Narrow, example, None, {"idx": "BT"}, axes={"width": (64, 128), "granularity": (1, 2)})
+    d = derive_for(traced.graph, ADAM)
+    return example, traced, d, parameterize(d, ADAM)
+
+
+def test_an_open_lr_leaves_the_rows_its_step_reaches_undetermined():
+    """Along width the down-projection's lr branches move apart (2^(-1/2) against 2^-1): with no P_eff declared their
+    meeting is not placed, so conformance executes it at its base value and every row its first update reaches is
+    undetermined, naming the open coefficient and the declaration that decides it; rows its step does not reach (the
+    head's update) are still judged."""
+    example, traced, d, rules = _narrow()
+    assert is_envelope(rules["down.weight"].lr)
+    result = module_conformance(_Narrow, example, traced, d, rules, ADAM, seeds=2, allow_unobservable=True,
+                                axes=("width",))
+    checks = {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}
+    why = checks["update", "down.weight"].undetermined
+    assert "down.weight's lr is open" in why and "declare P_eff (finite_width.declare)" in why
+    assert checks["update", "head.weight"].undetermined is None
+    cell = coverage(d, rules, result, ("width",))["down.weight"]["lr"]["width"]
+    assert cell.status is Outcome.UNDETERMINED and any("down.weight's lr is open" in c for c in cell.checks)
+
+
+def test_a_declared_p_eff_decides_the_open_lr_branch():
+    """At a declared P_eff the down-projection's step-one sign-coherence crossover is placed (`finite_width.declare`):
+    both builds sit on the side `finite_width.report` reads, so its lr executes that side's branch, its update row is
+    judged, and its cell states the branch and the P_eff premise."""
+    example, traced, d, rules = _narrow()
+    positions = declared(16.0, "a test's declared P_eff")
+    (read,) = (r for r in finite_width.report(d, ADAM, positions, "width", (1, 2), damping=0.0)
+               if r.param == "down.weight")
+    (side,) = {w.side for w in read.widths}
+    assert side in (finite_width.BEFORE, finite_width.AFTER)
+    declared_d = finite_width.declare(d, ADAM, positions, damping=0.0)
+    result = module_conformance(_Narrow, example, traced, declared_d, rules, ADAM, seeds=2, allow_unobservable=True,
+                                axes=("width",))
+    branch = result.branches["width"][("down.weight", "lr")]
+    chosen, _ = finite_width.branch(declared_d, "down.weight", rules["down.weight"].lr,
+                                    {"width": 2, "granularity": 1}, "width", "down.weight.lr")
+    assert f"executed as {chosen}: the base and build sit {side}" in branch and "declared positions law" in branch
+    checks = {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}
+    assert checks["update", "down.weight"].undetermined is None
+    cell = coverage(declared_d, rules, result, ("width",))["down.weight"]["lr"]["width"]
+    assert branch in cell.reason
+
+
+def test_a_declared_p_eff_places_both_builds_or_leaves_the_branch_open():
+    """`finite_width.branch` on the narrow MLP's down-projection lr: after the meeting it executes the branch the
+    derivation's per-axis exponent reads as width grows, before it the one binding as width shrinks, a straddle
+    leaves it open as a stated crossover, and along granularity (a second, propagation-split meeting on the use) it
+    stays open."""
+    _, _, d, rules = _narrow()
+    lr = rules["down.weight"].lr
+    grow, shrink = {"width": Fraction(1)}, {"width": Fraction(-1)}
+
+    def branch(p_eff, axis="width"):
+        declared_d = finite_width.declare(d, ADAM, declared(p_eff, "a test's declared P_eff"), damping=0.0)
+        ratios = {"width": 1, "granularity": 1, axis: 2}
+        return finite_width.branch(declared_d, "down.weight", lr, ratios, axis, "down.weight.lr")
+
+    sides = {p_eff: {w.side for r in finite_width.report(d, ADAM, declared(p_eff, "a test's declared P_eff"), "width",
+                                                       (1, 2), damping=0.0) if r.param == "down.weight"
+                     for w in r.widths} for p_eff in (16.0, 30.0, 1000.0)}
+    assert sides == {16.0: {finite_width.AFTER}, 30.0: {finite_width.BEFORE, finite_width.AFTER},
+                     1000.0: {finite_width.BEFORE}}
+    after, before = branch(16.0)[0], branch(1000.0)[0]
+    assert after.at(grow) == lr.at(grow) and before.at(shrink) == lr.at(shrink) and after != before
+    chosen, why = branch(30.0)
+    assert chosen is None and "straddle" in why
+    chosen, why = branch(16.0, "granularity")
+    assert chosen is None and "not one sign-coherence meeting" in why

@@ -13,7 +13,8 @@ import pytest
 import torch
 from torch.utils.checkpoint import checkpoint
 
-from tensor_engine import ADAM, MUON, Assumptions, BroadcastMean, Graph, Mono, derive_for, parts, solve, structural
+from tensor_engine import (ADAM, MUON, Assumptions, BroadcastMean, Graph, Mono, derive_for, finite_width, parts, solve,
+                           structural)
 from tensor_engine.along import ALONG_ENTRIES, checked_entries
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked
 from tensor_engine.backward_scale import _refusal, _tall, _uncounted, weight_read
@@ -21,7 +22,7 @@ from tensor_engine.bounds import _damping_change
 from tensor_engine.calculus import (SHAMPOO2, SOAP, Chain, Elementwise, Identity, Orthogonal, Orthogonaliser, Sphere,
                                     _check_spectral_cap, _checked_rank, check_rank_one, clip_binds)
 from tensor_engine.desiderata import Desideratum
-from tensor_engine.errors import CertificateValidationError, DerivationError
+from tensor_engine.errors import CertificateValidationError, DerivationError, OpenBranchConstants
 from tensor_engine.exponents import ONE
 from tensor_engine.fixpoint import Unsolved, check_monotone
 from tensor_engine.graph import Reduction
@@ -41,7 +42,7 @@ from tensor_engine.sde import (H, Innovations, MemoryClocks, Undetermined, _run_
                                transform_rule_data)
 from tensor_engine.tangent import _checked
 from tensor_engine.update_norms import NORMUON, Clipped, PostSecondMoment, SecondMoment
-from tests.plants import Plant
+from tests.plants import Plant, guards
 from tests.plants.engine_rest import V, alternative
 from tests.test_backward_scale import _square, chain
 from tests.test_batch_duration import DRIFT, FIXED_ADAM, GAUSSIAN_SCALE, _memory_refusal, _probe, with_innovations
@@ -730,7 +731,22 @@ CERTIFICATES = {
 }
 
 
-PLANTS = SOLVE | CALCULUS | PARTS | PRIMITIVE_CHECKS | STRUCTURE | STRUCTURAL | CERTIFICATES
+@cache
+def _moe():
+    return derive_for(moe_block(), ADAM)
+
+
+def _moving_w_down(width: int):
+    d = _moe()
+    return finite_width.moving(d, "width", {})(d.params["W_down"].mu, {"width": width, "granularity": 1},
+                                               "W_down.lr")
+
+
+# W_down's lr envelope at the base build (every branch moves alike), then a width move with no P_eff declared
+FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_moving_w_down, (1,), [(2,)],
+                                                                         OpenBranchConstants)}
+
+PLANTS = SOLVE | CALCULUS | PARTS | PRIMITIVE_CHECKS | STRUCTURE | STRUCTURAL | CERTIFICATES | FINITE_WIDTH
 
 NOT_CHECKS = {
     "tensor_engine.solve:_read_by_every_rule": "rewrites a verdict's owners to every rule, the reason given; its "

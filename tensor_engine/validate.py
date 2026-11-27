@@ -43,7 +43,7 @@ import torch
 import torch.nn.functional as F
 from scipy import stats
 
-from . import roles
+from . import finite_width, roles
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION,
                           FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, NORM_EPS_DOMINANCE, SMALL_POLAR_RETRACTION,
                           SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, DataLaw, GradientScale, SpectralProbe,
@@ -53,8 +53,8 @@ from .claims.core import growing
 from .input_set import further_uses
 from .calculus import TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declared, step_degree, step_one_rank
 from .checks import Fired, Passed
-from .errors import REFUSALS, DerivationError, FrontendError, UnsupportedMeasurementError
-from .exponents import ONE, Mono, is_mono, mono_max, mono_min
+from .errors import REFUSALS, DerivationError, FrontendError, OpenBranchConstants, UnsupportedMeasurementError
+from .exponents import ONE, Mono, is_mono, joint, mono_max, mono_min
 from .graph import Graph
 from .objectives import law as objective_law
 from .objectives import batch_scale, seed as objective_seed
@@ -152,6 +152,8 @@ class ModuleConformance(dict):
         self.unstepped: dict = {}       # the derivation's unstepped parameters (`Derivation.unstepped`): held fixed
         self.gradient_scale = GradientScale.INIT    # the reading the first-step gradients were compared with
         self.loss: str | None = None    # the loss the gradients and updates read (`_loss_read`)
+        # per axis, (class, coefficient) -> the branch of its open envelope executed (`finite_width.branch`)
+        self.branches: dict[str, dict[tuple[str, str], str]] = {}
 
 
 # Finite-size allowance (`off`): how far a slope at a case's small sizes may sit from its exponent (subleading terms).
@@ -1049,14 +1051,33 @@ def first_step_reads_counts(optimizer, r) -> bool:
                                   or probe != optimizer.first_step_probe())
 
 
+def _open_at_base(opened: dict[tuple[str, str], str], decided: Callable) -> Callable:
+    """`torch_bridge.param_groups`' ``moving``: ``decided`` (`finite_width.moving`), except that a coefficient it
+    leaves open executes at its base value, recorded in ``opened`` by (class, coefficient) so the rows it reaches are
+    unread."""
+    def moving(value, ratios, what: str) -> Mono:
+        try:
+            return decided(value, ratios, what)
+        except OpenBranchConstants as error:
+            name, coefficient = what.rsplit(".", 1)
+            opened.setdefault((name, coefficient), f"{name}'s {coefficient} is open: {error}")
+            return ONE
+    return moving
+
+
 def _unverified_rows(d: Derivation, unverified: Mapping[str, str]) -> dict[tuple[str, str], str]:
-    """The rows whose prediction reads an unverified class's update (so its unverified use count), at the first step
-    (later steps' dynamics are not covered): its own, step and decay rows and the change of every tensor downstream of
-    its uses; where a loss input's change is among them, every stepped class's step and decay rows too (they are
-    bounded by the loss inputs' predicted change)."""
+    """The rows whose prediction reads an unverified class's update (so its unverified use count) (`_rows_reached`)."""
+    return _rows_reached(d, {name: f"the use count of {name}, which its update rests on, is not verified: {why}"
+                             for name, why in unverified.items()})
+
+
+def _rows_reached(d: Derivation, reasons: Mapping[str, str]) -> dict[tuple[str, str], str]:
+    """The rows a class's first update reaches (later steps' dynamics are not covered), each with its class's reason:
+    its own, step and decay rows and the change of every tensor downstream of its uses; where a loss input's change is
+    among them, every stepped class's step and decay rows too (they are bounded by the loss inputs' predicted
+    change)."""
     rows = {}
-    for name, why in unverified.items():
-        reason = f"the use count of {name}, which its update rests on, is not verified: {why}"
+    for name, reason in reasons.items():
         reached = d.graph.downstream_tensors([op.output for op in param_uses(d.graph, name)])
         rows.update({(q, name): reason for q in ("own", "step", "decay", "update")})
         rows.update({("delta", t.name): reason for t in reached})
@@ -1718,6 +1739,8 @@ class Executed:
     stepped: Optimizer | None = None
     probed: Optimizer | None = None
     probed_first: Optimizer | None = None
+    # (class, coefficient) -> the branch of its open envelope a declared P_eff decided (`finite_width.branch`)
+    branches: Mapping[tuple[str, str], str] = field(default_factory=lambda: MappingProxyType({}))
 
 
 def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
@@ -2582,7 +2605,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None, data_law=None) -> tuple:
     """Measure one scaling axis on fresh instances of the user's module, the other stack axes at ``stack_sizes``,
     under the loss boundary's declared objective (`_HeldObjective`, ``data_law`` its targets'): `measure`'s data and
-    `Executed`, the rows left unchecked, the signal and the unverified rows (`_unverified_rows`)."""
+    `Executed`, the rows left unchecked, the signal and the unread rows (`_unverified_rows`, an open coefficient's
+    `_rows_reached`)."""
     if traced.objective_reduction is not None:
         raise UnsupportedMeasurementError("the module returns its objective, a reduction over the batch: module "
                                           "conformance reads per-example values, return them")
@@ -2607,6 +2631,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     counted, unverified, capped = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer), first=True)
     boundary = d.graph.return_inputs[0]          # the first returned value (`frontend.trace`)
     row_blocks, keyed, units_unread = slice_rows(d), set(), {}
+    opened: dict[tuple[str, str], str] = {}     # (class, coefficient) -> why it is open (`_open_at_base`)
+    branched: dict[tuple[str, str], str] = {}   # (class, coefficient) -> the branch a declared P_eff decides
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out, rows, signal, unmatched, retraction, alignment, literal_zeros = {}, set(), {}, set(), {}, {}, {}
     unverified = _unverified_rows(d, unverified)
@@ -2662,8 +2688,11 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                             pooled.setdefault(("grad", name), set()).add((ratio, len(xs)))
                     before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
                     traced.hold_modes(model.train())        # set up in the mode it steps in
+                    # past the first step every row rests on every class's steps: an open coefficient is refused
+                    moving = (_open_at_base(opened, finite_width.moving(d, axis, branched)) if steps == 1
+                              else joint)
                     groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
-                                                 base_betas=base_betas, reference=traced.bases)
+                                                 base_betas=base_betas, reference=traced.bases, moving=moving)
                     opt = EngineOptimizer(groups, record_damping=True)
                     damped = []
                     held_fixed = {name: p.detach().clone() for name, p in model.named_parameters()
@@ -2719,7 +2748,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                     name, (0.0, 0.0)), found))      # residue at every seed
                             decayed = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
                                                           base_betas=base_betas, base_weight_decay=DECAY_PROBE,
-                                                          reference=traced.bases)
+                                                          reference=traced.bases, moving=moving)
 
                             def probe() -> tuple:    # every probe pass on one path: the measured passes', eval mode
                                 held.rewind()
@@ -2808,7 +2837,9 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                           f"typical layer's change: the row has no slope along {axis}")
     probed_first = optimizer if len(rows) == 1 else None
     first = probed_first if steps == 1 else None
-    # the measured rows resting on an unverified count are undetermined (`Executed.unread`, as `measure`'s)
+    # rows resting on an unverified count or an open coefficient are undetermined (`Executed.unread`, as `measure`'s)
+    unverified = {**_rows_reached(d, {n: why for (n, c), why in opened.items() if c != "weight_decay"}),
+                  **{("decay", n): why for (n, c), why in opened.items() if c == "weight_decay"}, **unverified}
     unread = {key: why for key, why in unverified.items() if any(key in by_key for by_key in out.values())}
     unchecked.update({key: why for key, why in unverified.items() if key not in unread})
     # a class probe unread at some seed is unread at all (`_class_changes`)
@@ -2834,7 +2865,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                           _by_ratio(retraction, ratios), MappingProxyType(unread), _alignment_by_ratio(alignment, ratios),
                           row_keyed=frozenset(keyed), optimizer=optimizer, steps=steps,
                           unmeasured=_unmeasured(units_unread), stepped=optimizer if steps == 1 else None,
-                          probed=optimizer, probed_first=probed_first),
+                          probed=optimizer, probed_first=probed_first,
+                          branches=MappingProxyType(branched)),
             unchecked, signal, unverified)
 
 
@@ -3242,6 +3274,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
             base_eps=base_eps, base_betas=base_betas, seeds=seeds, first_seed=first_seed, steps=steps, device=device,
             stack_sizes=stack_sizes, init_law=init_law, seq_len=seq_len, data_law=data_law)
         result.ratios[axis] = executed_ratios
+        result.branches[axis] = dict(executed.branches)
         executions[axis] = executed
         # a class whose gradient is rounding residue has no slope to fit in what its gradient drives: where the outputs
         # do not depend on it its finding fails; where only the measured loss (their sum) cancels it, it is unmeasured

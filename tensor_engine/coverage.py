@@ -243,6 +243,8 @@ def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes,
                     training = (result.gradient_scale is GradientScale.TRAINING
                                 and GRADIENT_CHECKS & {q for q, _ in keys})
                     cell = _at_regime(cell, coefficient in STEP_COEFFICIENTS, training)
+                    if executed := result.branches.get(axis, {}).get((name, coefficient)):
+                        cell = replace(cell, reason="; ".join(filter(None, (executed, cell.reason))))
                     cells[axis] = cell if not rule.refused or cell.status is Outcome.FAILED else Cell(
                         Outcome.NOT_DERIVED, f"measured, not derived: {rule.refused[0]}", cell.checks, cell.regime)
     return out
