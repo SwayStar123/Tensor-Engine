@@ -95,3 +95,26 @@ Commands: `python -m experiments.d6_makeup run results/d6_makeup/stageA.jsonl --
 - Stage A gives k*(4) = 2.60, ρ_T*(4) = 0.128, ρ_T*(16) = 0.066, ρ_T*(32) = 0.068. Stage B's d6 factors
   (`predicted_shift`, ρ_T(64) = ρ_T(128) = ρ_T*(32), g = 0): k̂ = 3.337 (L = 16), 3.517 (32), 3.635 (64), 3.702 (128).
   Runs at k̂ ± 0.25, seeds 0–7, `results/d6_makeup/stageB_L.jsonl`, analysed by `hypergradient`.
+
+## Diagnosis of the L = 32 rejection (pre-registered before any run of test 1)
+
+Analysis only, on stage A:
+- **Instability (2): ruled out.** 0 of 480 runs diverged; no run lies more than 4 MAD above its cell's median.
+- **Identification (3): ruled out at L = 32.** Its seed-mean curve has curvature 0.046 nats/oct² and a minimum 0.023
+  nats deep (about 4 cell SE). Per-seed k*(32) has median 1.29 (IQR 1.00–1.59) against k*(4)'s 2.28 (2.19–2.98), and
+  the leave-one-seed-out m*-slope spans −0.65 to −0.60. L = 16 is the unidentified depth (concave in 83 % of
+  resamples); without it the m*-slope is −0.82.
+
+**Test 1: is the width too small for the depth (n = 64 ≈ 2L at L = 32)?** The protocol is unchanged (lr 2^-7 tuned at
+n = 64, transferred by the engine's width rules; `--width`), with seeds 0–7 and L = 4 and 32 at n = 64, 128, 256.
+- L = 32 grid k = 0…5 brackets both stage A's k*(32) = 1.2 and d6's 3.5. At n = 64 it reuses stage A's
+  k = −1…3 and adds k = 4, 5.
+- L = 4 grid k = 1…5 (stage A's at n = 64).
+- Statistic: `width`: Δk(n) = k*(32) − k*(4) per width (vertex as in `analyze`), d6's shift at that width's ρ_T*,
+  and the slope of Δk on log2 n, from whole seeds resampled and paired across widths.
+- **Prediction if width is the cause:** Δk rises with n toward d6's shift (+0.9 at stage A's ρ_T; −1.39 at n = 64).
+- **Decision:**
+  - "width explains it": the slope's 95 % interval lies above 0 and Δk(256) is within 2 SE of d6's shift.
+  - "explains part of it": the slope is above 0 but Δk(256) is still more than 2 SE from d6's shift.
+  - "does not explain it": otherwise.
+  - Test 4 (horizon, 3000 steps) runs only if the verdict is not "width explains it".

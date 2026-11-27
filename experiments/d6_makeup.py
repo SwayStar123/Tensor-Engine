@@ -36,7 +36,7 @@ from tensor_engine import ADAM, depth_factors, derive_for, parameterize  # noqa:
 from tensor_engine.frontend import trace  # noqa: E402
 from tensor_engine.model_zoo.torch_models import GPT  # noqa: E402
 
-WIDTH, HEAD, SEQ, BATCH, PROBE = 64, 16, 64, 16, 32
+WIDTH, HEAD, SEQ, BATCH, PROBE = 64, 16, 64, 16, 32  # WIDTH: the base the lr is tuned at
 L0, EPS, BETAS, WARMUP = 4, 1e-8, (0.9, 0.99), 0.05
 FLOOR_QUANTILES = ("0.001", "0.01", "0.1")    # of the held-out tokens' ln_f input RMS, over its median
 VAL_BATCHES = 16                    # validation: VAL_BATCHES x BATCH fixed windows of the held-out files
@@ -76,12 +76,12 @@ def is_branch(name: str) -> bool:
     return name.split(".")[-2] in BRANCH
 
 
-def model_and_optimizer(depth: int, k: float, seed: int, log2_lr: float):
+def model_and_optimizer(depth: int, k: float, seed: int, log2_lr: float, width: int = WIDTH):
     """The engine-built GPT at ``depth`` with the branch factor 2^k on top of the engine's, and its Adam."""
     traced, _, rules = engine()
-    scale = {"width": WIDTH, "depth": depth}
+    scale = {"width": width, "depth": depth}
     torch.manual_seed(seed)
-    model = build(WIDTH, depth)
+    model = build(width, depth)
     traced.init_(model, rules, scale)
     groups = traced.param_groups(model, rules, scale, 2.0 ** log2_lr, EPS, base_betas=BETAS,
                                  reference={"width": WIDTH, "depth": L0})
@@ -134,10 +134,10 @@ def makeup(model: GPT, idx: torch.Tensor) -> dict:
     return parts(centred(e).flatten(), centred(W).flatten(1)) | {"raw_" + key: v for key, v in raw.items()}
 
 
-def run(depth: int, k: float, seed: int, steps: int, log2_lr: float) -> dict:
+def run(depth: int, k: float, seed: int, steps: int, log2_lr: float, width: int = WIDTH) -> dict:
     torch.set_num_threads(1)
     train, val = CodeBytes("train"), CodeBytes("val")
-    model, opt = model_and_optimizer(depth, k, seed, log2_lr)
+    model, opt = model_and_optimizer(depth, k, seed, log2_lr, width)
     gen = torch.Generator().manual_seed(10_000 + seed)        # the batches: one stream per seed, shared across (L, k)
     start, status, first = time.time(), "complete", {}
     for t in range(steps):
@@ -165,7 +165,7 @@ def run(depth: int, k: float, seed: int, steps: int, log2_lr: float) -> dict:
     median = float(floor.median())
     floor = floor / median
     probe, _ = val.batch(torch.Generator().manual_seed(4242), PROBE)
-    return {"depth": depth, "k": k, "seed": seed, "steps": steps, "log2_lr": log2_lr, "status": status,
+    return {"depth": depth, "k": k, "seed": seed, "steps": steps, "log2_lr": log2_lr, "width": width, "status": status,
             "val": float(np.mean(losses)) if status == "complete" else None,
             "floor": {q: float(floor.quantile(float(q))) for q in FLOOR_QUANTILES} | {"min": float(floor.min()), "median": median},
             "secs": round(time.time() - start, 1), **makeup(model, probe),
@@ -342,9 +342,51 @@ def hypergradient(rows: list[dict]) -> dict:
     return out
 
 
+def width_test(rows: list[dict], draws: int = 2000) -> dict:
+    """The width check of G1's L = 32 rejection: per width, k*(L) at L = 4 and 32 (as `analyze`'s vertex), the shift
+    k*(32) - k*(4) against d6's at that width's rho_T*, and the shift's slope on log2 width; seeds resampled whole,
+    paired across widths."""
+    by_width = {}
+    for r in rows:
+        by_width.setdefault(r.get("width", WIDTH), []).append(r)
+    widths = sorted(by_width)
+    data = {n: cells(by_width[n]) for n in widths}
+    seeds = sorted(set.intersection(*(set(s) for s, _ in data.values())))
+    boots = np.random.default_rng(0).integers(0, len(seeds), (draws, len(seeds)))
+
+    def at(n, idx):
+        own, c = data[n]
+        pick = np.array([own.index(s) for s in seeds])[idx]
+        out = {}
+        for d in (L0, 32):
+            ks = np.array(sorted(k for e, k in c if e == d))
+            k, how = vertex(ks, np.array([c[d, x]["val"][pick].mean() for x in ks]))
+            out[d] = (k, how, float(np.interp(k, ks, [c[d, x]["rho"][pick].mean() for x in ks])))
+        return out
+    point = {n: at(n, np.arange(len(seeds))) for n in widths}
+    sampled = [{n: at(n, b) for n in widths} for b in boots]
+    shift = {n: [f[n][32][0] - f[n][L0][0] for f in [point] + sampled] for n in widths}
+    x = np.log2(widths)
+    slopes = [float(np.polyfit(x, [shift[n][i] for n in widths], 1)[0]) for i in range(len(sampled) + 1)]
+    out = {"seeds": len(seeds), "per width": {}}
+    for n in widths:
+        d6 = predicted_shift(32, point[n][32][2], point[n][L0][2])["d6"]
+        se = float(np.std(shift[n][1:]))
+        out["per width"][n] = {"k*(4)": point[n][L0][0], "k*(32)": point[n][32][0],
+                               "vertices": [point[n][L0][1], point[n][32][1]], "shift": shift[n][0], "shift se": se,
+                               "d6 shift": d6, "deviation in SE": (shift[n][0] - d6) / se if se else None}
+    out["slope of shift on log2 width"] = {"point": slopes[0], "ci95": [float(np.quantile(slopes[1:], 0.025)),
+                                                                        float(np.quantile(slopes[1:], 0.975))]}
+    top = out["per width"][widths[-1]]
+    lo = out["slope of shift on log2 width"]["ci95"][0]
+    out["verdict"] = ("width explains it" if lo > 0 and abs(top["deviation in SE"]) <= 2 else
+                      "width explains part of it" if lo > 0 else "width does not explain it")
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=("run", "analyze", "hypergradient"))
+    ap.add_argument("cmd", choices=("run", "analyze", "hypergradient", "width"))
     ap.add_argument("out")
     ap.add_argument("--depths")
     ap.add_argument("--ks")
@@ -352,26 +394,32 @@ def main():
     ap.add_argument("--steps", type=int)
     ap.add_argument("--log2-lr", type=float)
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--width", type=int, default=WIDTH)
     ap.add_argument("--pair", help="L_a:u:u+h,L_b:v-h:v")
     a = ap.parse_args()
+    if a.cmd == "width":
+        rows = [r for path in a.out.split(",") for r in map(json.loads, Path(path).read_text().splitlines())
+                if r["depth"] in (L0, 32) and r["seed"] < 8]
+        print(json.dumps(width_test(rows), indent=1))
+        return
     if a.cmd == "hypergradient":
         print(json.dumps(hypergradient([json.loads(line) for line in Path(a.out).read_text().splitlines()]),
                          indent=1))
         return
     if a.cmd == "analyze":
         pair = tuple((int(d), float(x), float(y)) for d, x, y in (p.split(":") for p in a.pair.split(",")))
-        rows = [json.loads(line) for line in Path(a.out).read_text().splitlines()]
+        rows = [r for r in map(json.loads, Path(a.out).read_text().splitlines()) if r.get("width", WIDTH) == a.width]
         print(json.dumps(analyze(rows, pair), indent=1, default=str))
         return
     seeds = [int(s) for r in a.seeds.split(",") for s in (range(*map(int, r.split(":"))) if ":" in r else [r])]
     jobs = [(int(d), float(k), s) for d in a.depths.split(",") for k in a.ks.split(",") for s in seeds]
     out = Path(a.out)
     rows = [json.loads(line) for line in out.read_text().splitlines()] if out.exists() else []
-    done = {(r["depth"], r["k"], r["seed"], r["steps"], r["log2_lr"]) for r in rows}
-    todo = sorted((j for j in jobs if j + (a.steps, a.log2_lr) not in done), key=lambda j: -j[0])
+    done = {(r["depth"], r["k"], r["seed"], r["steps"], r["log2_lr"], r.get("width", WIDTH)) for r in rows}
+    todo = sorted((j for j in jobs if j + (a.steps, a.log2_lr, a.width) not in done), key=lambda j: -j[0])
     engine()
     with ProcessPoolExecutor(a.workers) as pool, out.open("a") as f:
-        for row in pool.map(run, *zip(*todo), [a.steps] * len(todo), [a.log2_lr] * len(todo)) if todo else ():
+        for row in pool.map(run, *zip(*todo), [a.steps] * len(todo), [a.log2_lr] * len(todo), [a.width] * len(todo)) if todo else ():
             f.write(json.dumps(row) + "\n")
             f.flush()
     print(json.dumps({"rows": len(rows) + len(todo)}))
