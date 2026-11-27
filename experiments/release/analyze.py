@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import defaultdict
 import csv
 from dataclasses import dataclass, replace
 from functools import cache
@@ -97,14 +98,9 @@ def best_point(rows):
     return [row for row in rows if row["log2_lr"] == lr]
 
 
-def transfer_point(runs, source):
-    """The runs of exploratory transfer ``source`` that enter its comparison: zero-shot's one lr, the retuned grid's best
-    point (none when the grid diverged at every seed-1 point)."""
-    return runs if source == "llama-zero" else best_point(runs)
-
-
 def target_arm(row):
-    identity = ExperimentIdentity.from_row(row)
+    """A T run's (or config's) arm in the target comparisons."""
+    identity = ExperimentIdentity.from_row(row if "config" in row else {"config": row})
     if identity.arm == "engine" and not identity.transfer_source:
         return "beta control" if identity.engine_hold_betas else "engine"
     if identity.transfer_source == "proxy":
@@ -124,14 +120,56 @@ def seed_losses(rows, field="val_loss"):
     return losses
 
 
-def target_losses(rows, arch):
-    """Test losses {seed: loss} per PROTOCOL target arm of the finished or diverged runs; tuned SP is its best point's
-    seeds."""
-    arms = {label: [] for label in ("engine", "tuned sp", "sp-transfer", "mup-transfer", "beta control")}
-    for row in rows:
-        if row.get("stage") == "T" and row.get("arch") == arch and (row.get("finished") is True or row.get("diverged") is not None):
+TARGET_GRIDS = {"tuned sp": "tuned sp", "retuned engine": "engine"}    # arms tuned on a seed-1 target grid: their runs' `target_arm`
+
+
+def terminal(row):
+    """A run with an outcome: finished, or diverged (loss ∞); a crash or an OOM has none."""
+    return row.get("finished") is True or row.get("diverged") is not None
+
+
+def tuned_grids(variant):
+    """The tuned target grids ``variant`` runs: tuned SP's, and the retuned Engine's in `sweep.RETUNED_VARIANTS`."""
+    return [label for label in TARGET_GRIDS if label == "tuned sp" or variant in sweep.RETUNED_VARIANTS]
+
+
+def tuned_best(rows, arch, label, variant):
+    """The terminal registered runs at the best seed-1 point of tuned target grid ``label`` (its target-phase configs,
+    and its confirmation seeds there) once every registered seed-1 point is terminal; [] when they all diverged; None
+    before (an unreported point could still win)."""
+    try:
+        lrs = sweep.target_grid(rows, arch, label, variant)
+        grid = [c for c in sweep.phase_configs(variant, "T", "target", rows, (arch,))
+                if c["seed"] == 1 and target_arm(c) == TARGET_GRIDS[label] and c["log2_lr"] in lrs]
+    except ValueError:    # not known before the W SP optima, P's lr and the seed counts: nothing to choose yet
+        return None
+    first = [row for row in sweep.registered(rows, grid) if terminal(row)]
+    if {row["log2_lr"] for row in first} != {c["log2_lr"] for c in grid}:
+        return None
+    point = best_point(first)
+    if not point:
+        return []
+    seeds = sweep.confirmation_seeds(arch_seed_count(rows, arch))
+    best = {**grid[0], "log2_lr": point[0]["log2_lr"]}
+    return point + [row for row in sweep.registered(rows, [{**best, "seed": seed} for seed in seeds]) if terminal(row)]
+
+
+TARGET_ARMS = ("engine", "tuned sp", "sp-transfer", "mup-transfer", "beta control")    # `target_arm` of T's runs
+
+
+def target_losses(rows, arch, variant, labels):
+    """Test losses {seed: loss} of the terminal runs of each target arm ``labels`` names (`TARGET_ARMS`, `tuned_grids`),
+    only those validated (a seed with two runs: ValueError); the tuned grids' are their best registered point's seeds
+    (none until every registered point is in, or when all diverged: `tuned_best`), the Engine its seeds at P's lr."""
+    arms = {label: [] for label in labels}
+    for row in sweep.registered(rows, sweep.registered_configs(variant, "T", rows)):    # only the runs T registers now
+        if row["arch"] == arch and terminal(row) and target_arm(row) in arms:
             arms[target_arm(row)].append(row)
-    arms["tuned sp"] = best_point(arms["tuned sp"])    # none when its grid diverged everywhere (collect: 2.3 FAIL)
+    if arms.get("engine"):
+        carried = sweep.proxy_lr(rows, arch)
+        arms["engine"] = [row for row in arms["engine"] if row["log2_lr"] == carried and row["seed"] != 1]
+    for label in set(labels) & set(tuned_grids(variant)):
+        arms[label] = tuned_best(rows, arch, label, variant) or []
     return {label: seed_losses(values, "test_loss") for label, values in arms.items()}
 
 
@@ -188,37 +226,48 @@ def drift_tolerance(arch):
 
 
 def _w_blocks(runs, arch, arm):
-    """Index the runs once and prepare each width's seed-1 block and compared rows on demand."""
-    widths = tuple(sweep.PROTOCOL["widths"])
-    rows_by_width = {width: [] for width in widths}
-    for row in runs:
-        if row.get("stage") == "W" and row.get("arch") == arch and row.get("arm") == arm:
-            if (width := row.get("width")) in widths:
-                rows_by_width[width].append(row)
-
+    """Prepare each width's seed-1 block and its compared rows on demand, from registered points only: seed 1 on the
+    grid and its extension (`sweep.seed_one`), the compared seeds of every look on the block (and the carried lr at the
+    Engine's target widths). Two terminal runs of one point invalidate the curve once a look reading that point's seed
+    reads it (its `single` check), so a later look's duplicate fails that look, not an earlier one."""
     @cache
     def prepare(width):
         name = f"{arch} {arm} W d{width}"
-        rows = rows_by_width[width]
+        lrs, first = sweep.seed_one(runs, "W", arch, arm, width=width)
         losses = {}
-        for row in rows:
-            if (row["log2_lr"], row["seed"]) in losses:
-                raise ValueError(f"{name}: two runs at log2 lr {row['log2_lr']}, seed {row['seed']}: {row['name']}")
-            losses[row["log2_lr"], row["seed"]] = measured_loss(row)
-        first = sorted(x for x, seed in losses if seed == 1)
-        registered = sweep.half_grid(sweep.PROTOCOL["centres"][arch][arm], sweep.PROTOCOL["grid_points"]["W"])
-        if not set(registered) <= set(first):
+        for row in first:
+            if (row["log2_lr"], 1) in losses:
+                raise ValueError(f"{name}: two runs at log2 lr {row['log2_lr']}, seed 1: {row['name']}")
+            losses[row["log2_lr"], 1] = measured_loss(row)
+        if not set(sweep.stage_grid("W", arch, arm)) <= {x for x, _ in losses}:
             raise Pending(f"{name}: seed 1's grid is incomplete")
-        if not set(sweep.extension_lrs("W", arch, arm, [row for row in rows if row["seed"] == 1])) <= set(first):
+        if not set(lrs) <= {x for x, _ in losses}:
             raise Pending(f"{name}: seed 1's best point is a grid edge and its extension has not run")
-        block = sweep.finite_block(first, [losses[x, 1] for x in first])
+        xs = sorted(lrs)
+        block = sweep.finite_block(xs, [losses[x, 1] for x in xs])
+        lrs = {*block, _carried(prepare, arch)} if arm == "engine" and width in target_widths(arch) else set(block)
+        points = {(x, seed) for x in lrs for seed in verdicts.drift_seeds(len(verdicts.DRIFT_LOOKS) - 1)}
+        tests = {(row["log2_lr"], 1): measured_loss(row, "test_loss") for row in first}
+        twice = defaultdict(list)    # seed -> [(lr, a second run's name)]
+        for row in filter(terminal, sweep.curve_runs(runs, "W", arch, arm, points, width=width)):    # a crash: pending
+            if (row["log2_lr"], row["seed"]) in losses:
+                twice[row["seed"]].append((row["log2_lr"], row["name"]))
+                continue
+            losses[row["log2_lr"], row["seed"]] = measured_loss(row)
+            tests[row["log2_lr"], row["seed"]] = measured_loss(row, "test_loss")
+
+        def single(seeds):
+            if doubled := [(x, seed, other) for seed in seeds for x, other in twice[seed]]:
+                x, seed, other = doubled[0]
+                raise ValueError(f"{name}: two runs at log2 lr {x}, seed {seed}: {other}")
 
         @cache
         def seed_row(seed):
+            single([seed])
             values = [losses.get((x, seed)) for x in block]
             return values, [(x, seed) for x, value in zip(block, values) if value is None]
 
-        return block, seed_row
+        return block, seed_row, losses, tests, single
 
     return prepare
 
@@ -228,7 +277,7 @@ def _w_curves(prepare, arch, arm, compared):
     curves, optima, pending = [], [], []
     for width in sweep.PROTOCOL["widths"]:
         try:
-            block, seed_row = prepare(width)
+            block, seed_row, *_ = prepare(width)
         except Pending as error:
             pending.append(error)
             continue
@@ -275,26 +324,136 @@ def drift_walk(rows, arch, arm):
     return DriftWalk("FAIL", look, reason, found, curves)
 
 
+def slope_lines(rows, arch):
+    """Gate 2.1's reported slope lines at look 0 (SP runs no later look): SP's θ (`verdicts.drift_look`, its "falls")
+    and SP's θ minus the Engine's (`verdicts.drift_difference`); `Pending` / ValueError as `_w_curves`."""
+    sp, engine = (_w_curves(_w_blocks(rows, arch, arm), arch, arm, verdicts.drift_seeds(0))[0] for arm in ("sp", "engine"))
+    axis = [math.log2(width) for width in sweep.PROTOCOL["widths"]]
+    return verdicts.drift_look(sp, axis, drift_tolerance(arch), 0), verdicts.drift_difference(sp, engine, axis, 0)
+
+
+def drift_report(rows, arch, arm, look):
+    """`verdicts.drift_look` of one arm at registered look ``look`` (the Engine's slope diagnostic, read at its regret
+    walk's deciding look)."""
+    curves, optima = _w_curves(_w_blocks(rows, arch, arm), arch, arm, verdicts.drift_seeds(look))
+    axis = [math.log2(width) for width in sweep.PROTOCOL["widths"]]
+    return verdicts.drift_look(curves, axis, drift_tolerance(arch), look, optima=optima)
+
+
+def target_widths(arch):
+    """Gate 2.1's claimed target widths: W's widths above the proxy's."""
+    return [width for width in sweep.PROTOCOL["widths"] if width > sweep.PROTOCOL["proxy"][arch][0]]
+
+
+def _carried(prepare, arch):
+    block, _, losses, *_ = prepare(sweep.PROTOCOL["proxy"][arch][0])
+    return min(block, key=lambda x: losses[x, 1])
+
+
+def carried_lr(rows, arch):
+    """The Engine's lr a user tuning at the proxy keeps: seed 1's best val-loss point at W's proxy width."""
+    return _carried(_w_blocks(rows, arch, "engine"), arch)
+
+
+def _regret_targets(prepare, arch, compared):
+    """(carried lr, per target width (carried, rivals) of `verdicts.regret_bound` at the ``compared`` seeds, per target
+    width the seed-1-finite lrs outside its block): the carried lr's test losses against seed 1's finite block's there (a
+    stable lr past a seed-1 divergence is not a rival); `Pending` while a run is absent."""
+    carried = _carried(prepare, arch)
+    targets, excluded, pending = [], [], []
+    for width in target_widths(arch):
+        block, _, vals, losses, single = prepare(width)
+        single(compared)
+        excluded.append(sorted({x for (x, seed), loss in vals.items() if seed == 1 and math.isfinite(loss)} - set(block)))
+        if missing := [(x, seed) for x in sorted({*block, carried}) for seed in compared if (x, seed) not in losses]:
+            pending.append(Pending(f"{arch} engine W d{width} lacks runs (lr, seed) {missing}", missing))
+            continue
+        targets.append(({seed: losses[carried, seed] for seed in compared},
+                        {x: {seed: losses[x, seed] for seed in compared} for x in block}))
+    if pending:
+        raise pending[0]
+    return carried, targets, excluded
+
+
+def _carried_divergence(prepare, arch, seeds):
+    """The (width, seed) of each recorded run of the carried lr at the compared ``seeds`` (a look's: its registered
+    points) whose test loss diverged, at any target width whose block is known (E L(c) = ∞ either way); [] while the
+    carried lr is not known yet."""
+    try:
+        carried = _carried(prepare, arch)
+    except ValueError:    # Pending, or an invalid curve the walk fails on
+        return []
+    diverged = []
+    for width in target_widths(arch):
+        try:
+            losses = prepare(width)[3]
+        except ValueError:    # this width's block is pending or invalid: the others still decide
+            continue
+        diverged += [(width, seed) for seed in seeds
+                     if (carried, seed) in losses and not math.isfinite(losses[carried, seed])]
+    return sorted(diverged)
+
+
+class RegretWalk(NamedTuple):
+    status: str            # "PASS", "FAIL", or "MISSING" while ``look``'s runs or Δ are absent
+    look: int              # the look that decided, or the one due (0 while Δ is pending)
+    reason: str | None     # why it failed or waits; None on a pass
+    carried: float | None  # the carried log2 lr
+    found: dict | None     # `verdicts.regret_look`'s record at the deciding look, if evaluated
+
+
+def regret_walk(rows, arch) -> RegretWalk:
+    """Gate 2.1's Engine test: walk the registered looks (`verdicts.DRIFT_LOOKS`) of `verdicts.regret_look` at the
+    architecture's Δ on the W target widths; PASS at the first look showing every regret below Δ, FAIL on an invalid
+    curve or the last look, MISSING while Δ or the due look's runs are absent."""
+    prepare = _w_blocks(rows, arch, "engine")
+    if diverged := _carried_divergence(prepare, arch, verdicts.drift_seeds(0)):    # final, whatever is missing (Δ too)
+        return RegretWalk("FAIL", 0, f"the carried lr diverged at a target width: {diverged}", None, None)
+    try:
+        delta = arch_tolerance(rows, arch)
+    except Pending as error:
+        return RegretWalk("MISSING", 0, str(error), None, None)
+    except ValueError as error:
+        return RegretWalk("FAIL", 0, str(error), None, None)
+    for look in range(len(verdicts.DRIFT_LOOKS)):
+        if diverged := _carried_divergence(prepare, arch, verdicts.drift_seeds(look)):    # this look's seeds, before Δ
+            return RegretWalk("FAIL", look, f"the carried lr diverged at a target width: {diverged}", None, None)
+        try:
+            carried, targets, excluded = _regret_targets(prepare, arch, verdicts.drift_seeds(look))
+            found = {**verdicts.regret_look(targets, delta, look), "delta": delta, "excluded": excluded}
+        except Pending as error:
+            return RegretWalk("MISSING", look, str(error), None, None)
+        except ValueError as error:
+            return RegretWalk("FAIL", look, str(error), None, None)
+        if found["shown"]:
+            return RegretWalk("PASS", look, None, carried, found)
+    short = [width for width, bound in zip(target_widths(arch), found["bounds"]) if bound == math.inf]
+    reason = (f"a regret not shown below Δ by the last look ({verdicts.DRIFT_LOOKS[-1]} seeds)"
+              + (f"; at d{short} a rival finished with c on fewer than 2 seeds" if short else ""))
+    return RegretWalk("FAIL", look, reason, carried, found)
+
+
 def anchor(rows, arch, arm):
-    """P's seed-1 best lr and its two neighbours (the anchor) and {log2 lr: {seed: loss}} of the arm's runs."""
-    curve = {}
-    for row in rows:
-        if row.get("stage") == "P" and row.get("arch") == arch and row.get("arm") == arm:
-            if row["seed"] in curve.setdefault(row["log2_lr"], {}):
-                raise ValueError(f"{arch} {arm}: P has two runs at log2 lr {row['log2_lr']}, seed {row['seed']}: {row['name']}")
-            curve[row["log2_lr"]][row["seed"]] = measured_loss(row)
+    """P's seed-1 best lr and its two neighbours (the anchor) and {log2 lr: {seed: loss}} of the arm's registered runs:
+    seed 1 on its grid and extension (`sweep.seed_one`), the seeds phase's and the κ looks' seeds at the anchor."""
+    lrs, first = sweep.seed_one(rows, "P", arch, arm)
     name = f"{arch} {arm}"
-    first = sorted(x for x, losses in curve.items() if 1 in losses)
-    grid = sweep.half_grid(sweep.PROTOCOL["centres"][arch][arm], sweep.PROTOCOL["grid_points"]["P"])
-    if not all(x in first for x in grid):
+    xs = sorted(row["log2_lr"] for row in first)
+    if not set(sweep.stage_grid("P", arch, arm)) <= set(xs):
         raise Pending(f"{name}: P's seed-1 grid is incomplete")
-    runs = [row for row in rows if row.get("stage") == "P" and row.get("arch") == arch and row.get("arm") == arm]
-    index = first.index(best_lr(runs))
-    if not 0 < index < len(first) - 1:
-        if not all(x in first for x in sweep.extension_lrs("P", arch, arm, [row for row in runs if row["seed"] == 1])):
-            raise Pending(f"{name}: P's seed-1 best point is a grid edge and its extension has not run")
+    if not set(lrs) <= set(xs):
+        raise Pending(f"{name}: P's seed-1 best point is a grid edge and its extension has not run")
+    index = xs.index(best_lr(first))
+    if not 0 < index < len(xs) - 1:
         raise ValueError(f"{name}: P's seed-1 best point is a grid edge")
-    return first[index - 1 : index + 2], curve
+    seeds = range(2, sweep.P_SEEDS.stop) if arm == "engine" else sweep.PROTOCOL["seeds"][1:]
+    points = {(x, seed) for x in xs[index - 1 : index + 2] for seed in seeds}
+    curve = {}
+    for row in first + [row for row in sweep.curve_runs(rows, "P", arch, arm, points) if terminal(row)]:
+        if row["seed"] in curve.setdefault(row["log2_lr"], {}):
+            raise ValueError(f"{arch} {arm}: P has two runs at log2 lr {row['log2_lr']}, seed {row['seed']}: {row['name']}")
+        curve[row["log2_lr"]][row["seed"]] = measured_loss(row)
+    return xs[index - 1 : index + 2], curve
 
 
 def anchor_losses(rows, arch, arm, seeds):
@@ -354,16 +513,16 @@ def arch_seed_count(rows, arch):
     return arch_design(rows, arch)["seeds"]
 
 
-def design_line(arch, design, cost):
-    """One architecture's seed-count design with the T target GPU-hours at its n (``cost``: GPU-hours of one T run)."""
+def design_line(arch, design, variant):
+    """One architecture's seed-count design with the ``variant``'s T target GPU-hours at its n."""
+    hours = sweep.target_runs(design["seeds"], variant) * sweep.run_gpu_hours(variant, "T", arch)
     return (f"{arch}: r̂ = σ̂/(κ̂h²) = {design['r']:.3g} (σ̂ {design['sigma']:.4g}, κ̂ {design['kappa']:.4g}), Δ {design['delta']:.4g}, "
-            f"σ̂_d {design['spread']:.4g}, n {design['seeds']}, T {sweep.target_runs(design['seeds']) * cost:.4g} GPU-h")
+            f"σ̂_d {design['spread']:.4g}, n {design['seeds']}, T {hours:.4g} GPU-h")
 
 
-def compared_seeds(losses, count):
-    """``losses`` at seeds 2..count + 1, the registered seeds of a comparison (seed 1 chose a grid point or an anchor, so
-    its loss there is biased), None while one is missing."""
-    seeds = range(2, count + 2)
+def compared_seeds(losses, seeds):
+    """``losses`` at a comparison's registered ``seeds`` (`sweep.confirmation_seeds`, `sweep.exploratory_seeds`: never
+    seed 1, which chose a grid point or an anchor, so its loss there is biased), None while one is missing."""
     return {seed: losses[seed] for seed in seeds} if all(seed in losses for seed in seeds) else None
 
 
@@ -392,13 +551,14 @@ def tuning_gpu_hours(rows):
 
 
 def load_runs(root):
+    """The runs under ``root`` on its current data (`sweep.current`), each with its directory."""
     result = []
     for p in (Path(root) / "runs").glob("*/final.json"):
         row = json.loads(p.read_text())
         ExperimentIdentity.from_row(row)
         row["path"] = p.parent
         result.append(row)
-    return result
+    return sweep.current(result, root)
 
 
 def main(argv=None):
@@ -407,12 +567,14 @@ def main(argv=None):
     p.add_argument("--variant", choices=sweep.PROTOCOL["variants"], required=True)
     p.add_argument("--bench", action="store_true")
     a = p.parse_args(argv)
+    from . import gates    # the gate table imports this module
     rows = [row for row in load_runs(a.root) if sweep.in_variant(a.variant, row)]
+    evidence = sweep.registered_runs(rows, a.variant)    # the plots, optima and tuning hours read registered runs only
     out = Path(a.root) / "analysis" / a.variant
     out.mkdir(parents=True, exist_ok=True)
-    plot_landscapes(rows, out)
+    plot_landscapes(evidence, out)
     curves = {}
-    for r in rows:
+    for r in evidence:
         if "val_loss" in r:
             curves.setdefault(ExperimentIdentity.from_row(r), {}).setdefault(
                 r["log2_lr"], []
@@ -430,55 +592,44 @@ def main(argv=None):
         w = csv.writer(f)
         w.writerow([*ExperimentIdentity.__dataclass_fields__, "log2_lr_optimum"])
         w.writerows(opt)
-    targets, broken = {}, {}
+    lines = ["# Transfer", ""]
     for arch in ("llama", "deepseek"):
-        try:
-            targets[arch] = target_losses(rows, arch)
-        except ValueError as error:    # e.g. a duplicate seed: that architecture's line, not a crash
-            broken[arch] = error
-    lines = ["# Transfer", ""] + [f"- {arch}: {error}." for arch, error in broken.items()]
-    for arch, arms in targets.items():
-        lines.extend(
-            f"- {arch} {label}: mean {np.mean(list(values.values())):.6g} over {len(values)} seeds"
-            for label, values in arms.items() if values
-        )
+        for label in [*TARGET_ARMS, *(label for label in tuned_grids(a.variant) if label not in TARGET_ARMS)]:
+            try:
+                values = target_losses(rows, arch, a.variant, [label])[label]
+            except ValueError as error:    # e.g. a duplicate seed: that arm's line, not a crash
+                lines.append(f"- {arch} {label}: {error}.")
+                continue
+            if values:
+                lines.append(f"- {arch} {label}: mean {np.mean(list(values.values())):.6g} over {len(values)} seeds")
     (out / "transfer.md").write_text("\n".join(lines) + "\n")
     target_lines = ["# Gates", "", "## Target results", ""]
-    for arch in ("llama", "deepseek"):
-        if arch in broken:
-            target_lines.append(f"- {arch}: {broken[arch]}.")
-            continue
-        arms = targets[arch]
-        try:
-            design = arch_design(rows, arch)
-        except Pending as error:
-            target_lines.append(f"- {arch}: pending: {error}.")
-            continue
-        except ValueError as error:
-            target_lines.append(f"- {arch}: undetermined: {error}.")
-            continue
-        delta, count = design["delta"], design["seeds"]
-        target_lines.append(f"- {design_line(arch, design, sweep.run_gpu_hours(a.variant, "T", arch))}.")
-        engine = compared_seeds(arms["engine"], count)
-        for name, label in (("tuned SP", "tuned sp"), ("β control", "beta control")):
-            reference = compared_seeds(arms[label], count)
-            report = paired_report(engine, reference, delta) if engine and reference else "missing"
-            target_lines.append(f"- {arch} Engine vs {name}, seeds 2..{count + 1}: {report}.")
+    found = gates.record(("2.3", "2.4"), rows, a.root, a.variant)    # the lines render the gates' verdicts alone
+    designs = found["p-design"].value or {}
+    target_lines += [f"- {design_line(arch, design, a.variant)}." if isinstance(design, dict) else
+                     f"- {arch}: undetermined: {design}." for arch, design in designs.items()]
+    target_lines += [f"- pending: {found['p-design'].missing}."] if found["p-design"].missing else []
+    for number in ("2.3", "2.4"):
+        verdict = gates.verdict(number, found, a.variant)
+        label = f"diagnostic, gate {number} incomplete: " if verdict.status == "MISSING" else f"gate {number}: "
+        target_lines += [f"- {label}{item.name}: {item.status}: {item.detail}." for item in verdict.components]
+        target_lines += [f"- gate {number} waits for: {reason}." for reason in verdict.waiting]
     target_lines += ["", "Tuning GPU-hours:"]
     target_lines += [
-        f"- {arch} {arm}: {hours:.6g}" for (arch, arm), hours in sorted(tuning_gpu_hours(rows).items())
+        f"- {arch} {arm}: {hours:.6g}" for (arch, arm), hours in sorted(tuning_gpu_hours(evidence).items())
     ]
     (out / "gates.md").write_text("\n".join(target_lines) + "\n")
-    exploratory = [row for row in rows if row.get("stage") in ("X", "XT")]
+    exploratory = [row for row in evidence if row["stage"] in ("X", "XT")]
     lines = ["# Exploratory cross-architecture constants", ""]
     if not exploratory:
         lines.append("No exploratory results are available.")
     else:
         vectors = {}
         for arch in ("llama", "deepseek"):
-            own = [r for r in exploratory if r.get("arch") == arch and r.get("transfer_source") == "own"]
-            if own:
-                vectors[arch] = json.loads(ExperimentIdentity.from_row(own[0]).role_lr)
+            try:
+                vectors[arch] = sweep.fitted_role_lrs(rows, arch)    # from the registered role scans
+            except ValueError:    # P's lr not known yet
+                pass
         shifts = {role: math.log2(vectors["deepseek"][role] / vectors["llama"][role]) for role in vectors.get("llama", {}) if role in vectors.get("deepseek", {})}
         if shifts:
             lines.append("- role shifts (octaves): " + ", ".join(f"{role}={value:.6g}" for role, value in sorted(shifts.items())))
@@ -490,20 +641,22 @@ def main(argv=None):
         except ValueError as error:
             lines.append(f"- transfer gaps undetermined: {error}.")
         else:
+            points = sweep.exploratory_points(rows)
+            seeds = sweep.exploratory_seeds(count)
             try:
-                own = compared_seeds(seed_losses([r for r in exploratory if r.get("arch") == "deepseek" and r.get("transfer_source") == "own"]), count)
+                own = compared_seeds(seed_losses(points["own"] or []), seeds)
             except ValueError as error:
                 lines.append(f"- own: {error}.")
             else:
                 for source in ("llama-zero", "llama-retuned"):
-                    runs = [r for r in exploratory if r.get("stage") == "X" and r.get("arch") == "deepseek" and r.get("transfer_source") == source]
+                    point = points[source]
                     try:
-                        transferred = compared_seeds(seed_losses(transfer_point(runs, source)), count)
+                        transferred = compared_seeds(seed_losses([r for r in point or [] if r["seed"] != 1]), seeds)
                     except ValueError as error:
                         lines.append(f"- {source}: {error}.")
                         continue
                     report = paired_report(transferred, own, delta) if own and transferred else (
-                        "every seed-1 run diverged" if runs and not transfer_point(runs, source) else "missing"
+                        "every seed-1 run diverged" if point == [] else "missing"
                     )
                     lines.append(f"- {source} vs own, seeds 2..{count + 1}: {report}.")
         lines.append(f"- Exploratory GPU-hours: {sum(float(r['gpu_seconds']) for r in exploratory) / 3600:.6g}.")

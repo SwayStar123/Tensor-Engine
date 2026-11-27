@@ -1119,14 +1119,15 @@ class Traced:
             name = original_parameter_name(stored_name)
             engine = self.engine_name(name)
             graph_param = self.graph.params.get(engine)
-            unreached = engine in rules and rules[engine].status is Status.UNREACHED
-            if (graph_param is not None and graph_param.pretrained) or unreached:
+            trainable = graph_param is None or graph_param.trainable
+            rule = rule_for(rules, engine, trainable) if engine in rules else None     # a refusal surfaces here
+            if (graph_param is not None and graph_param.pretrained) or rule and rule.status is Status.UNREACHED:
                 continue
             kind, value = self.base_init[engine]
             if kind == "const" and value == 0:
                 plan.append((name, "zero", 0.0))
                 continue
-            rule = rule_for(rules, engine, graph_param is None or graph_param.trainable)
+            rule = rule or rule_for(rules, engine, trainable)
             if rule.init_std is None:
                 plan.append((name, "zero", 0.0))
                 continue

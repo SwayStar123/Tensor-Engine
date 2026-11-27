@@ -113,7 +113,7 @@ def config(variant, arm, width, log2_lr, seed):
     arm = run_arm(arm, width)
     c = sweep.base_config("small", "W", "llama", arm, width, DEPTH, log2_lr, seed, nodes=1, tokens=TOKENS)
     shape = VARIANTS[variant]
-    c.update(shape, mup_base_width=PROXY, ema_halflife=EMA_HALFLIFE,
+    c.update(shape, mup_base_width=PROXY, ema_halflife=EMA_HALFLIFE, experiment="demos", ranks_per_node=1,
              name=f"{variant}-{arm}-d{width}-lr{log2_lr:g}-s{seed}")
     c["trace_axes"] = {"width": c["trace_axes"]["width"]}    # depth fixed at DEPTH, untraced (PROTOCOL "Model")
     c["reference"] = {"width": PROXY, "batch_seqs": c["batch_seqs"], "tokens": TOKENS}    # P tunes there
@@ -546,6 +546,25 @@ def arm_d_cost(pairs=None):
                      "wall_hours": max(hours.values()) * sum(math.ceil(count / ARM_D_GPUS) for count in rounds),
                      "fires": not arm_d.blockers(pair, len(ARM_D_SEEDS))}
     return out
+
+
+def registered_runs(root):
+    """{name: config as the trainer reads it} of every run a phase registers under ``root`` now (`phase_configs`)."""
+    rows, found = finished(root), {}
+    for phase in PHASES:
+        try:
+            configs = phase_configs(phase, rows)[0]
+        except (verdicts.Pending, ValueError):    # a phase still waiting for its prerequisites registers nothing yet
+            continue
+        found.update((c["name"], json.loads(json.dumps(asdict(RunConfig(**c))))) for c in configs)
+    return found
+
+
+def authorize(config, root):
+    """Why ``config`` may not train under the demos' ``root``, or None: it must be a run a phase registers now, exactly."""
+    if registered_runs(root).get(config["name"]) != json.loads(json.dumps(config)):
+        return f"{config['name']} is no run the demos' plan registers now"
+    return None
 
 
 def write_jobs(root, phase):
