@@ -218,20 +218,23 @@ class Keymask(Primitive):
             if block is not None and mode != "topk":
                 raise ValueError(f"keymask {name}: a block dim groups the keys of modes 'blocks' and 'topk' only")
             default = count.size if isinstance(count, Dim) else ONE
-            if selector is not None and (among := visible_counts(selector, MASKED) or contracted_pairs(selector)):
+            among = None if selector is None else visible_counts(selector, MASKED) or contracted_pairs(selector)
+            if among is not None:
                 default = _within(default, among.keys, name)    # no more than the selector's visible entries
             if block is not None:
                 default = default + block.size          # each selected group shows its r member keys (exponents add)
         before = visible_counts(scores, MASKED) or contracted_pairs(scores) or PairCounts(graph.seq, graph.seq)
         # top-k: a selected key is seen by 1 + Binomial(Q - 1, k / K) queries under balanced exposure; a window by
         # min(w, Q), block causality by Q (each attained by a constant fraction of keys); none exceeds the keys and
-        # queries it restricts (an earlier mask's, else the contraction's own)
+        # queries it restricts (an earlier mask's, else the contraction's own), nor, of top-k, the queries seeing its
+        # selector entry
         given = (keys is not None, queries is not None)
         if keys is None:
             keys = _within(default, before.keys, name)
         if queries is None:
-            queries = (_within(mono_max(ROUTED_EFFECTIVE_POSITIONS.exponent(
-                positions=before.queries, top=default, members=before.keys)), before.queries, name) if mode == "topk"
+            queries = (_within(_within(mono_max(ROUTED_EFFECTIVE_POSITIONS.exponent(
+                positions=before.queries, top=default, members=before.keys)), before.queries, name),
+                before.queries if among is None else among.queries, name) if mode == "topk"
                 else _within(*KEYMASK_ATTENDING_COUNTS.exponent(
                     window=default if mode == "window" else before.queries, queries=before.queries), name))
         if not all(is_mono(count) for count in (keys, queries)):
@@ -313,13 +316,13 @@ class Keymask(Primitive):
         # the visible scores keep their moments; the restriction is noted for the softmax / attend downstream
         count = op.attrs["count"]
         block = op.attrs["block"]
-        within = ctx.notes.get(op.inputs[1]) if len(op.inputs) > 1 else None
-        extent = ctx.notes.get(op.inputs[0])
+        from .softmax import noted_visibility       # cycle: softmax imports this module
+        # through ops keeping masked entries (a positive scale): the restrictions the selector and scores carry
         ctx.notes[op.output] = Visibility(op.attrs["mode"],
                                           count=ctx.size(count) if isinstance(count, Dim) else (count or 0),
                                           block=ctx.size(block) if block is not None else 1,
-                                          within=within if isinstance(within, Visibility) else None,
-                                          extent=extent if isinstance(extent, Visibility) else None)
+                                          within=noted_visibility(op.inputs[1], ctx) if len(op.inputs) > 1 else None,
+                                          extent=noted_visibility(op.inputs[0], ctx))
         return xs[0]
 
     def first_step(self, op, xs, y, sc):

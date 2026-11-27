@@ -332,23 +332,31 @@ def test_topk_ranks_only_finite_selector_entries():
         False, False, True, True, False, False]
 
 
-def test_grouped_topk_visibility_keeps_the_scores_own_mask():
-    """The predicted visibility (`Keymask.predict`) of a grouped top-k over scores already masked to a width-one window
-    is the executed one: both groups selected, one finite key per row."""
+def _grouped(**block):
+    """(graph, scores, selector, block): pairwise scores and a selector with one entry per complete group of a
+    ``block`` dim's keys (an indexer's query against pooled keys)."""
     g = Graph(seq=T)
-    hd, block = g.dim("hd"), g.dim("block", base_size=2)
+    hd, block = g.dim("hd"), g.dim("block", **block)
     h = g.input("x", g.dim("d", width=1), encoding="dense")
     scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores")
-    selector = g.contract(g.linear(h, hd, "W_i"), g.linear(h, hd, "W_j"), over=hd, name="selector")
+    pooled = g.pool(g.linear(h, hd, "W_j"), g.linear(h, hd, "W_z", zero_init=True), block, "pooled")
+    return g, scores, g.contract(g.linear(h, hd, "W_i"), pooled, over=hd, name="selector"), block
+
+
+@pytest.mark.parametrize("scaled", [False, True], ids=["direct", "scaled"])
+def test_grouped_topk_visibility_keeps_the_scores_own_mask(scaled):
+    """The predicted visibility (`Keymask.predict`) of a grouped top-k over scores masked to a width-one window, also
+    through a positive scale between them, is the executed one: both groups selected, one finite key per row."""
+    g, scores, selector, block = _grouped(base_size=2)
     window = g.keymask(scores, "window", "window", count=1)
-    grouped = g.keymask(window, "grouped", "topk", selector=selector, count=2, block=block)
+    held = g.scale(window, Mono(), "scaled", base_factor=2.0) if scaled else window
+    grouped = g.keymask(held, "grouped", "topk", selector=selector, count=2, block=block)
     ctx = SimpleNamespace(notes={}, size=lambda dim: dim.base_size)
     for op in (window.producer, grouped.producer):
         of(op).predict(op, [None] * len(op.inputs), ctx)
-    executed = keymask(keymask(torch.zeros(1, 4, 4, dtype=DT), "window", count=1), "topk", count=2, block=2,
+    executed = keymask(keymask(torch.zeros(1, 4, 4, dtype=DT), "window", count=1) * 2.0, "topk", count=2, block=2,
                        selector=torch.zeros(1, 4, 2, dtype=DT))
     assert (ctx.notes[grouped].mask(4) == torch.isfinite(executed)[0].numpy()).all()
-    assert ctx.notes[grouped].mask(4).sum(axis=1).tolist() == [1] * 4
 
 
 def test_grouped_topk_reads_exactly_the_complete_groups():
@@ -361,22 +369,36 @@ def test_grouped_topk_reads_exactly_the_complete_groups():
 
 
 def test_grouped_topk_counts_its_member_keys():
-    """The builder's visible count is the selected groups (at most the selector's visible entries) times r, its extent
-    the product; a block groups top-k keys only."""
-    g = Graph(seq=T)
-    hd, block, w = g.dim("hd"), g.dim("block", base_size=4), g.dim("w", seq=F(1, 2))
-    h = g.input("x", g.dim("d", width=1), encoding="dense")
-    scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores")
-    selector = g.contract(g.linear(h, hd, "W_i"), g.linear(h, hd, "W_j"), over=hd, name="selector")
+    """The builder's visible count is the selected groups times r, its extent the product; a block groups top-k keys
+    only."""
+    g, scores, selector, block = _grouped(base_size=4)
+    w = g.dim("w", seq=F(1, 2))
     grouped = g.keymask(scores, "grouped", "topk", selector=selector, count=w, block=block)
     assert grouped.producer.attrs["keys"] == w.size + block.size
     assert of(grouped.producer).visible_key_extent(grouped.producer) == ("mul", w, block)
-    one = g.keymask(selector, "one", "window", count=1)              # one visible selector entry per query
-    confined = g.keymask(scores, "confined", "topk", selector=one, count=w, block=block)
-    assert confined.producer.attrs["keys"] == block.size
-    assert g.keymask(scores, "single", "topk", selector=one, count=w).producer.attrs["keys"] == Mono()
     with pytest.raises(ValueError, match="groups the keys of modes 'blocks' and 'topk' only"):
         g.keymask(scores, "windowed", "window", count=2, block=block)
+
+
+def _executed_counts(seq: int, r: int) -> tuple[int, int]:
+    """(most keys a query sees, most queries seeing a key) of a grouped top-k of one group per query over ``seq``
+    positions in groups of ``r``, its selector (one entry per complete group) masked to a width-one window."""
+    selector = keymask(torch.randn(1, seq, seq // r, dtype=DT), "window", count=1)
+    shown = torch.isfinite(keymask(torch.zeros(1, 1, seq, seq, dtype=DT), "topk", count=1, block=r,
+                                   selector=selector))[0, 0]
+    return int(shown.sum(1).max()), int(shown.sum(0).max())
+
+
+def test_grouped_topk_counts_follow_a_restricted_selector():
+    """Groups of r = sqrt(T) keys and a selector seen by one query per entry: each query sees r keys and each key one
+    query, as executed at T = 16 and 64; the builder's counts carry the executed growth."""
+    g, scores, selector, block = _grouped(seq=F(1, 2))
+    one = g.keymask(selector, "one", "window", count=1)
+    grouped = g.keymask(scores, "grouped", "topk", selector=one, count=1, block=block).producer
+    executed = [_executed_counts(seq, int(seq ** 0.5)) for seq in (16, 64)]
+    growth = [T * F(math.log(large / small) / math.log(4)).limit_denominator(8)
+              for small, large in zip(*executed)]
+    assert (grouped.attrs["keys"], grouped.attrs["queries"]) == tuple(growth)
 
 
 def test_softmax_of_masked_scores_is_the_restricted_softmax():

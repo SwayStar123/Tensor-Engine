@@ -700,9 +700,9 @@ def _positions(seq: int, positions: Mono, ratios) -> int:
 
 def _inputs(graph, shape: Shape, batch: int, T: int) -> dict:
     """A random value of every graph input, drawn from its encoding (`torch_ops.ENCODINGS`) in graph order: ids
-    uniform over the first dim of an input built from ids (one-hot; over its first rows under a support,
-    `Graph.input`), the position index, unit Gaussian dense features."""
-    from .torch_ops import ENCODINGS
+    uniform over the first dim of an input built from ids (one-hot; over its reached rows, `graph.ReachedRows`), the
+    position index, unit Gaussian dense features."""
+    from .torch_ops import ENCODINGS, drawn_ids, input_ids
     values = {}
     for t in (t for t in graph.tensors.values() if t.producer is None):
         build = ENCODINGS[t.encoding].build
@@ -711,7 +711,7 @@ def _inputs(graph, shape: Shape, batch: int, T: int) -> dict:
             continue
         size = shape.size(graph, t.dims[0].name)
         from_ids = ENCODINGS[t.encoding].from_ids
-        ids = (torch.randint(0, min(size, t.support or size), (batch, T)) if from_ids
+        ids = (input_ids(t, torch.randint(0, drawn_ids(t, size), (batch, T)), size) if from_ids
                else torch.zeros(batch, T, dtype=torch.long))
         values[t.name] = build(ids, size)
     return values
@@ -4555,12 +4555,12 @@ def _lookup_reads(d) -> dict:
 def uniform_ids(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.UNIFORM_IDS` checked at init: per op stating it, per id input it reads, the distinct batches
     executed over the seeds (once per forward: a graph input; a batch repeated at another seed is one draw, not two),
-    pooled over batches and positions, against as many uniform ids (`collision_p_value`); margin p / level,
-    `ERROR_RATE` split over the inputs tested. Where even one id throughout would not reach p below the level, the
+    pooled over batches and positions, against as many ids uniform over its rows reached (`collision_p_value`); margin
+    p / level, `ERROR_RATE` split over the inputs tested. Where even one id throughout would not reach p below the level, the
     sample cannot reject: unmeasured. The ids are the law itself: read only where they are declared data. Power grows
     with the ids pooled: ids uniform over 64 of 4096 (a 64x skew) confirmed 3 of 20 times on 12 ids (batch 1, 4
     positions, 3 seeds)."""
-    from .torch_ops import ENCODINGS
+    from .torch_ops import ENCODINGS, drawn_ids
     if seeds < 1:
         raise ValueError(f"uniform_ids reads the ids of at least 1 seed, not {seeds}")
     reads = _lookup_reads(model.derivation)
@@ -4589,7 +4589,7 @@ def uniform_ids(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed:
                         unmeasured[op.output.name] = str(error)
                         continue
                     read.add(t.name)
-                    size = math.prod(x.shape[x.dim() - len(t.dims):])      # its dims trail the batch and positions
+                    size = drawn_ids(t, math.prod(x.shape[x.dim() - len(t.dims):]))     # dims trail batch, positions
                     batches = pooled.setdefault(t.name, (size, []))[1]
                     if not _repeats(ids, batches):
                         batches.append(ids)
@@ -5054,8 +5054,9 @@ class StepMeasure:
 def draw_inputs(model, batch: int, T: int, data=None) -> dict:
     """A random batch of ``model``'s graph inputs (float64) at its shape: dense inputs standard normal, token inputs
     i.i.d. from ``data.tokens`` (uniform by default), position indices as the encoding builds them; one position axis
-    each, of its recorded extent at the shape (`Context.input_extents`), else ``T``."""
-    from .torch_ops import ENCODINGS
+    each, of its recorded extent at the shape (`Context.input_extents`), else ``T``; computed ids uniform over their
+    reached rows (`graph.ReachedRows`)."""
+    from .torch_ops import ENCODINGS, drawn_ids, input_ids
     graph, shape, ctx = model.graph, model.shape, model.ctx
     inputs = {}
     for t in (t for t in graph.tensors.values() if t.producer is None):
@@ -5070,7 +5071,8 @@ def draw_inputs(model, batch: int, T: int, data=None) -> dict:
                                          dtype=torch.float64)
         elif enc.from_ids:
             p = None if data is None or data.tokens is None else torch.as_tensor(data.tokens, dtype=torch.float64)
-            ids = (torch.randint(0, min(size, t.support or size), (batch, positions)) if p is None else
+            ids = (input_ids(t, torch.randint(0, drawn_ids(t, size), (batch, positions)), size)
+                   if p is None or t.rows is not None else
                    torch.multinomial(p, batch * positions, True).view(batch, positions))
             inputs[t.name] = enc.build(ids, size).double()
         else:

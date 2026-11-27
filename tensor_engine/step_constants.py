@@ -2028,15 +2028,18 @@ def _input_stat(t, sc) -> Stat:
     """A graph input's statistics: its encoding's moments (`torch_ops.ENCODINGS`); a one-hot input has one entry of size 1
     per position (mean absolute value 1 over that entry) and holds the same index at two uses with the probability the
     encoding gives (two tokens: sum of the squared unigram probabilities; two positions of different sequences: 1 / seq),
-    which is the mean of its correlation and its second moment (`use_kernels.indicator_uses`)."""
-    from .torch_ops import ENCODINGS
+    which is the mean of its correlation and its second moment (`use_kernels.indicator_uses`). Computed ids reaching
+    some rows (`graph.ReachedRows`) are uniform over them."""
+    from .torch_ops import ENCODINGS, drawn_ids
     enc = ENCODINGS[t.encoding]
     n = sc.ctx.numel(t.dims)
-    rms, rho = enc.moments(n, None)
     positions = _input_positions(t, sc)
     if not is_lookup_input(t):           # dense inputs are drawn i.i.d. standard normal
+        rms, rho = enc.moments(n, None)
         return Stat(rms, rho, positions=positions, row=GAUSSIAN_ROWS if t.encoding == DENSE else None)
-    if enc.from_ids and sc.token_probs is not None:
+    n = drawn_ids(t, n)
+    rms, rho = enc.moments(n, None)
+    if enc.from_ids and sc.token_probs is not None and t.rows is None:
         if len(sc.token_probs) != n:
             raise ValueError(f"{t.name}: token_probs has {len(sc.token_probs)} entries for a vocabulary of {n}")
         rho = across = sum(float(p) ** 2 for p in sc.token_probs)

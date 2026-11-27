@@ -2096,18 +2096,13 @@ UNIFORM_IDS = Stated(
 
 WINDOW_IDS = Stated(
     "window ids",
-    "a lookup at ids computed from the token ids at a fixed window of other positions (a shift: pad and slice; an "
-    "n-gram hash: integer arithmetic over shifted ids), or a many-to-one map of each position's own id (a remainder, "
-    "a mask, a clamp, a fill), reads them as `UNIFORM_IDS` over the table rows they reach, independent of the other "
-    "lookups' ids: the arithmetic spreads the window's id tuples uniformly over those rows. They reach all rows, or a "
-    "fixed count the arithmetic makes visible (`Graph.input`'s support; the token ids reaching every residue its "
-    "remainders and masks read), whose rows then each hold a fixed share of the uses at any table size. The count is "
-    "exact for a remainder or mask of a t + b and a clamp of consecutive ids, else an upper bound (an fmod of ids of "
-    "either sign, a remainder of a hash); any fixed count reads as Θ(1) rows, so an overcount moves only the "
-    "executor's O(1) row constant, not an exponent, though one of a single id escapes the fixed-index refusal. A "
-    "shifted id, equal to the unshifted one a fixed number of positions back, adds terms to its row's gradient as an "
-    "independent use would. The pad id, read at the first positions of every sequence, is one row read B times per "
-    "step, as a beginning-of-sequence token")
+    "a lookup at ids computed from the token ids (a map of each position's id, a shift: pad and slice, an n-gram hash "
+    "over shifted ids) reads them as `UNIFORM_IDS` over the rows they reach, independent of the other lookups' ids. "
+    "A map of one position's id is executed in each build on every token id (below the tables reading the tokens "
+    "directly, else its own), so its rows are exact (`graph.ReachedRows`); uniformity over them is assumed (a clamp "
+    "gives its end rows more ids). Ids of several positions (a hash) are read as reaching every row, an upper bound. "
+    "A shifted id adds terms to its row's gradient as an independent use would; the pad id is one row read B times "
+    "per step")
 
 
 INDEPENDENT_TOKENS = Stated(

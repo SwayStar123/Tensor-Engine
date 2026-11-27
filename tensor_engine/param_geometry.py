@@ -65,8 +65,8 @@ def sequence_uses(op) -> Mono:
 
 
 def lookup_ids(t) -> Mono:
-    """The ids lookup input ``t`` reaches: its one-hot size, or ONE under a fixed support (`Graph.input`)."""
-    return t.size if t.support is None else ONE
+    """How the ids lookup input ``t`` reaches grow: its one-hot size, or its reached rows' (`graph.ReachedRows`)."""
+    return t.size if t.rows is None else t.rows.count
 
 
 def is_lookup_input(t) -> bool:

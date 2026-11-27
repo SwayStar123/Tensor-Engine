@@ -18,7 +18,7 @@ from ..param_geometry import param_geometry
 from ..parameterization import parameterize, rule_for
 from ..primitives import PRIMITIVES, Primitive
 from ..solve import derive_for
-from ..torch_ops import ENCODINGS
+from ..torch_ops import ENCODINGS, drawn_ids
 from ..validate import at_measurement
 from . import BASE_EPS
 from .compare import OPEN_KINDS, Row, check_robust, compare, rank_regime_mismatches
@@ -111,11 +111,11 @@ def derive_in_limit_regime(graph, optimizer, base: dict, base_depth: dict | None
 
 
 def limit_data(graph, base: dict):
-    """(tokens, targets, inputs): one ids tensor below every id-encoded input's own size, normal draws for the dense
-    inputs, one targets tensor labelling every loss input."""
+    """(tokens, targets, inputs): one ids tensor below every id-encoded input's own size (its rows reached,
+    `torch_ops.drawn_ids`), normal draws for the dense inputs, one targets tensor labelling every loss input."""
     gen = torch.Generator().manual_seed(0)
     inputs = [t for t in graph.tensors.values() if t.producer is None]
-    ids = [base[t.dims[0].name] for t in inputs if ENCODINGS[t.encoding].from_ids]
+    ids = [drawn_ids(t, base[t.dims[0].name]) for t in inputs if ENCODINGS[t.encoding].from_ids]
     tokens = torch.randint(0, min(ids, default=1), (BATCH, POSITIONS), generator=gen)
     dense = {t.name: torch.randn(BATCH, POSITIONS, *(base[d.name] for d in t.dims), generator=gen)
              for t in inputs if ENCODINGS[t.encoding].build is None}

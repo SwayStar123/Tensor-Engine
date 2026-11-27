@@ -2,6 +2,7 @@
 and token ids shifted or hashed over a fixed window: each traces with the graph-equals-model check and derives; a fixed
 permutation, a scan over a fixed extent and a lookup of window ids derive as the model without them; what has no rule
 is refused."""
+import math
 from dataclasses import replace
 
 import pytest
@@ -16,6 +17,8 @@ from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Dim
 from tensor_engine.index_maps import POSITION_WISE, position_map
+from tensor_engine.torch_model import Shape
+from tensor_engine.validate import _inputs
 
 TOKENS = lambda m: (torch.randint(0, 11, (2, 5)),)  # noqa: E731
 IMAGES = lambda m: (torch.randn(2, 3, 8, 8),)  # noqa: E731
@@ -250,7 +253,7 @@ def test_every_lookup_form_reads_window_ids(lookup):
 @pytest.mark.parametrize(("ids", "computed"), [
     (lambda t: 10 - t, False), (lambda t: -(t - 10), False),           # injective: distinct ids stay distinct
     (lambda t: torch.sub(t, 5, alpha=0), False), (lambda t: torch.fmod(t, 4), True),
-    (lambda t: (t * 3 + 1) % 11, True), (lambda t: t & 6, True),           # many-to-one: a stated law
+    (lambda t: (t * 3 + 1) % 11, False), (lambda t: t & 6, True),          # 3 t + 1 permutes the 11 rows
     (lambda t: F.pad(t, (1, 0))[:, :-1].clamp(0, 8), True),                # a clamp keeps the shift's window
     (lambda t: t.clamp(0, 8), True), (lambda t: t.clamp_min(0), False),    # 11 ids onto 9; every id kept
 ], ids=["reversed", "negated", "alpha_zero", "fmod", "remainder", "mask", "clamped_shift", "clamp", "clamp_kept"])
@@ -273,11 +276,11 @@ class _Filled(_Ids):
 
 @pytest.mark.parametrize("ids", [lambda t: t * 0, lambda t: (t & 4) * 0 + 3, lambda t: t % 1, lambda t: t - t,
                                  lambda t: torch.rsub(t, 3, alpha=0), lambda t: (t * 2) % 2, lambda t: t.clamp(3, 3),
-                                 lambda t: t.clamp(0, 0)],
+                                 lambda t: t.clamp(0, 0), lambda t: (t & 6).clamp_max(0), lambda t: (t % 4) // 4],
                          ids=["times_zero", "constant", "remainder_one", "difference_with_itself", "rsub_alpha_zero",
-                              "even_remainder", "clamp_to_one", "clamp_to_zero"])
+                              "even_remainder", "clamp_to_one", "clamp_to_zero", "masked_clamp", "remainder_divided"])
 def test_ids_of_one_value_are_a_fixed_index_not_a_token_lookup(ids):
-    """Every lookup reads one row: the derived support is 1, not the uniform token law."""
+    """Every lookup reads one row (the map executed on every token id): a fixed index, not the uniform token law."""
     with pytest.raises(FrontendError, match="ids computed from token ids take one value: a lookup at a fixed index"):
         trace(lambda width: _Ids(width, ids), TOKENS, (8, 16), {"tokens": "BT"})
 
@@ -299,50 +302,89 @@ def test_a_fill_taken_at_every_id_is_a_fixed_index_and_one_never_taken_the_ids(i
         assert WINDOW_IDS not in trace(build, TOKENS, (8, 16), {"tokens": "BT"}).graph.stated
 
 
-def test_fills_count_their_values_beside_the_sources():
-    """A fill at entries a fixed mask chooses adds its values to the source's: a one-valued source filled with 5 at
-    some entries takes two values (not refused); a float fill's values are not read (no support)."""
-    class Half(_Filled):
-        def __init__(self, width, ids):
-            super().__init__(width, ids)
-            self.register_buffer("some", torch.tensor([[True, False, True, False, True]]))
-    two = trace(lambda width: Half(width, lambda self, t: (t * 0).masked_fill(self.some, 5)), TOKENS, (8, 16),
-                {"tokens": "BT"})
-    assert [t.support for t in two.graph.tensors.values() if t.producer is None] == [2]
-    floated = trace(lambda width: Half(width, lambda self, t: (t * 0).masked_fill(self.some, 0.5)), TOKENS, (8, 16),
-                    {"tokens": "BT"})
-    assert [t.support for t in floated.graph.tensors.values() if t.producer is None] == [None]
-
-
 class _Growing(nn.Module):
-    """The lookup of ``ids(tokens)`` in a table of ``rows`` rows (or ``table``), read by ``rows`` positions."""
+    """The lookup of ``ids(self, tokens)`` in a table of ``table(rows)`` rows (default ``rows``), read by ``rows``
+    positions; ``self.root`` holds isqrt(rows)."""
 
     def __init__(self, rows, ids, table=None):
         super().__init__()
         self.rows, self.ids = rows, ids
-        self.embedding = nn.Embedding(table or rows, 8)
+        self.register_buffer("root", torch.tensor(math.isqrt(rows)))
+        self.embedding = nn.Embedding(table(rows) if table else rows, 8)
         self.out = nn.Linear(8, 11)
 
     def forward(self, tokens):
-        return self.out(self.embedding(self.ids(tokens)))
+        return self.out(self.embedding(self.ids(self, tokens)))
 
 
-def _growing_rules(ids, table, optimizer):
-    traced = trace(lambda rows: _Growing(rows, ids, table), lambda m: (torch.randint(0, 8, (2, m.rows)),), None,
-                   {"tokens": "BT"}, axes={"rows": (8, 16)}, objective=CROSS_ENTROPY)
+def _growing_rules(ids, table, optimizer, rows=(16, 64)):
+    """The rules of a `_Growing` lookup (its shape column dropped) traced at ``rows``, tokens below the least table."""
+    least = table(rows[0]) if table else rows[0]
+    traced = trace(lambda rows: _Growing(rows, ids, table), lambda m: (torch.randint(0, least, (2, m.rows)),), None,
+                   {"tokens": "BT"}, axes={"rows": rows}, objective=CROSS_ENTROPY)
     rules = parameterize(derive_for(traced.graph, optimizer), optimizer)
     return {name: replace(rule, shape=None) for name, rule in rules.items()}
 
 
+PLAIN = lambda self, t: t  # noqa: E731
+
+
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
-@pytest.mark.parametrize("ids", [lambda t: t & 6, lambda t: t % 4, lambda t: t.clamp(0, 3)],
+@pytest.mark.parametrize("ids", [lambda self, t: t & 6, lambda self, t: t % 4, lambda self, t: t.clamp(0, 3)],
                          ids=["mask", "remainder", "clamp"])
 def test_ids_of_a_fixed_support_read_a_growing_table_as_a_fixed_one(ids, optimizer):
     """With the table and its uses both growing, ids reaching a fixed set of rows (a mask, remainder or clamp) give
     every reached row a fixed share of the uses: the table's rules are the same lookup's of a fixed 11-row table, not
     the token ids' of the growing table (a 1 / rows share)."""
-    assert _growing_rules(ids, None, optimizer) == _growing_rules(ids, 11, optimizer)
-    assert _growing_rules(lambda t: t, None, optimizer) != _growing_rules(lambda t: t, 11, optimizer)
+    fixed = lambda rows: 11  # noqa: E731
+    assert _growing_rules(ids, None, optimizer) == _growing_rules(ids, fixed, optimizer)
+    assert _growing_rules(PLAIN, None, optimizer) != _growing_rules(PLAIN, fixed, optimizer)
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+@pytest.mark.parametrize(("ids", "reached"), [
+    (lambda self, t: t % (self.rows // 2), lambda rows: rows // 2),       # a literal modulus differing between builds
+    (lambda self, t: t % self.root, math.isqrt),                           # a buffer modulus sqrt(rows)
+    (lambda self, t: t // 2, lambda rows: rows // 2)], ids=["literal", "buffer", "floor_division"])
+def test_reached_rows_growing_with_the_builds_read_as_a_table_of_that_many(ids, reached, optimizer):
+    """Ids reaching a number of rows read in each build (their exact count, e.g. a modulus growing with the table)
+    derive as the token ids of a table of that many rows."""
+    assert _growing_rules(ids, None, optimizer) == _growing_rules(PLAIN, reached, optimizer)
+
+
+def test_equal_clamp_bounds_moving_with_the_builds_are_a_fixed_index():
+    """clamp(rows // 8, rows // 8): one row at every build, though a different one."""
+    with pytest.raises(FrontendError, match="ids computed from token ids take one value"):
+        _growing_rules(lambda self, t: t.clamp(self.rows // 8, self.rows // 8), None, ADAM)
+
+
+class _Sourced(nn.Module):
+    """``ids(tokens)`` looked up in an 11-row table, beside a 3-row table looking the tokens up directly."""
+
+    def __init__(self, width, ids):
+        super().__init__()
+        self.ids = ids
+        self.direct, self.embedding, self.out = nn.Embedding(3, width), nn.Embedding(11, width), nn.Linear(width, 11)
+
+    def forward(self, tokens):
+        return self.out(self.direct(tokens) + self.embedding(self.ids(tokens)))
+
+
+@pytest.mark.parametrize(("build", "ids", "tokens"), [
+    (_Sourced, lambda t: t % 8, 3),                                        # the tokens' range is the 3-row table's
+    (_Ids, lambda t: t & 6, 11),
+    (_Ids, lambda t: F.pad(2 * t + 1, (1, 0))[:, :-1] & 1, 11)], ids=["sourced", "mask", "padded"])
+def test_reached_rows_are_the_executed_map_on_the_token_range(build, ids, tokens):
+    """The rows a lookup of computed ids reaches are its map executed on every token id (the pad id included), and
+    the executor draws only those."""
+    traced = trace(lambda width: build(width, ids), lambda m: (torch.randint(0, tokens, (2, 5)),), (8, 16),
+                   {"tokens": "BT"})
+    (computed,) = [t for t in traced.graph.tensors.values() if t.producer is None and t.rows is not None]
+    executed = tuple(torch.unique(ids(torch.arange(tokens).reshape(-1, 1).expand(-1, 5))).tolist())
+    assert {rows for _, rows in computed.rows.builds} == {executed}
+    shape = Shape(traced.base_sizes, traced.ratios({"width": 8}), {})
+    drawn = _inputs(traced.graph, shape, 64, 5)[computed.name].argmax(-1).unique().tolist()
+    assert set(drawn) <= set(executed)
 
 
 @pytest.mark.parametrize(("ids", "match"), [

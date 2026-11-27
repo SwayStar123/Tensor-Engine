@@ -494,6 +494,17 @@ class Encoding:
     ids: Callable[[torch.Tensor], torch.Tensor] | None = None
 
 
+def drawn_ids(t, size: int) -> int:
+    """How many ids a uniform draw for lookup input ``t`` (a table of ``size`` rows) covers: its rows reached."""
+    return size if t.rows is None else len(t.rows.at(size))
+
+
+def input_ids(t, tokens: torch.Tensor, size: int) -> torch.Tensor:
+    """The ids lookup input ``t`` (a table of ``size`` rows) reads from a draw ``tokens`` below `drawn_ids`: the
+    tokens, or the ``tokens``-th of its reached rows (`graph.ReachedRows`)."""
+    return tokens if t.rows is None else torch.tensor(t.rows.at(size), device=tokens.device)[tokens]
+
+
 def _one_hot_ids(x: torch.Tensor) -> torch.Tensor:
     if not (((x == 0) | (x == 1)).all() and (x.sum(-1) == 1).all()):
         raise UnsupportedMeasurementError("the executed one-hot input is not one-hot")

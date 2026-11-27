@@ -355,7 +355,7 @@ class GraphModel(torch.nn.Module):
             if t.name in stated and t.encoding != DENSE:
                 raise ValueError(f"input {t.name!r} is {t.encoding}: only a dense input has a stated mean square")
             state[t] = ((math.sqrt(stated.pop(t.name)), 0.0) if t.name in stated
-                        else ops.ENCODINGS[t.encoding].moments(self.ctx.numel(t.dims), input_rho))
+                        else ops.ENCODINGS[t.encoding].moments(ops.drawn_ids(t, self.ctx.numel(t.dims)), input_rho))
         if stated:
             raise ValueError(f"no graph input named {sorted(stated)}")
         self._walk(run, state, own)
@@ -558,7 +558,8 @@ class GraphModel(torch.nn.Module):
                                  f"{inp.name!r}: tensor}})")
             if tokens is None:
                 raise ValueError(f"input {inp.name!r} is built from token ids, but tokens is None")
-            value = build(tokens, self.shape.size(self.graph, inp.dims[0].name))
+            size = self.shape.size(self.graph, inp.dims[0].name)
+            value = build(ops.input_ids(inp, tokens, size), size)
             dtype = next(self.parameters(), value).dtype
             value = value.to(dtype) if value.is_floating_point() else value
             values[inp] = value

@@ -57,7 +57,7 @@ from ..objectives import law as objective_law
 from ..objectives import seed as objective_seed
 from ..parameterization import Status
 from ..sde import Undetermined
-from ..torch_ops import ENCODINGS
+from ..torch_ops import ENCODINGS, drawn_ids
 from ..torch_optim import DEFAULT_EPS
 from ..param_geometry import param_geometry
 from ..primitives import of
@@ -143,7 +143,7 @@ def _sizes(graph, base: dict) -> tuple[int, int]:
     """(token ids, target classes) of a probe: below every id-encoded input's size, over the smallest loss input's
     classes."""
     inputs = [t for t in graph.tensors.values() if t.producer is None]
-    return (min((base[t.dims[0].name] for t in inputs if ENCODINGS[t.encoding].from_ids), default=1),
+    return (min((drawn_ids(t, base[t.dims[0].name]) for t in inputs if ENCODINGS[t.encoding].from_ids), default=1),
             min(base[t.dims[-1].name] for t in graph.loss_inputs if t.dims))
 
 

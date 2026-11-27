@@ -28,7 +28,7 @@ from tensor_engine.exponents import Envelope
 from tensor_engine.formats import FP16
 from tensor_engine.frontend import ParameterMap, trace
 from tensor_engine.gradient_spectrum import spread_exponent
-from tensor_engine.graph import Count, Dim, Graph, Reduction, _unreserved, count_value, parameter_axes
+from tensor_engine.graph import Count, Dim, Graph, ReachedRows, Reduction, _unreserved, count_value, parameter_axes
 from tensor_engine.init_law import InitLaw
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.norm_ball import NormBall
@@ -126,8 +126,7 @@ GRAPH = {
         lambda g, x, name, pretrained: _free(g, x, pretrained) if name == "s" else g.freeze(name),
         ("s", True), [("nowhere", True), ("s", None)]),
     "tensor_engine.graph:Graph.input": _graph_guard(lambda g, x, *how: g.input("z", g.dims["d"], *how),
-                                                    ("dense", "data"), [("bits", "data"), ("dense", "sky"),
-                                                                        ("dense", "data", 4), ("one_hot", "data", 0)]),
+                                                    ("dense", "data"), [("bits", "data"), ("dense", "sky")]),
     "tensor_engine.graph:Graph.limit_columns": _graph_guard(
         lambda g, x, ball, linear=False: g.limit_columns(g.linear(x, g.dims["d"], "W"), ball) if linear
         else _lookup(g, x, ball), (NormBall(1.0),), [(NormBall(1.0), True), (NormBall(2.0),)]),
@@ -140,6 +139,7 @@ GRAPH = {
         _reduced, ((Count(Mono()),), ((1,), 3)), [((Count(Mono(), ("input", "y", 1)),), ((1,), 3))]),
     "tensor_engine.graph:_unreserved": guards(_unreserved, ("dim", ("width",)), [("dim", (":width",))]),
     "tensor_engine.graph:count_value": guards(count_value, (("add", 1, 2), None), [(("bogus", 1), None)]),
+    "tensor_engine.graph:ReachedRows.at": guards(ReachedRows(Mono(), ((8, (0, 1)), (16, (0, 2)))).at, (16,), [(32,)]),
     "tensor_engine.graph:parameter_axes": guards(
         parameter_axes, (((d := Dim("d", Mono(), 4)),), (d,), "W"), [((d,), (Dim("e", Mono(), 4),), "W")]),
 }

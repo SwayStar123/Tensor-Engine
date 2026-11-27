@@ -282,6 +282,22 @@ class _TensorSource:
         return self
 
 
+@dataclass(frozen=True)
+class ReachedRows:
+    """The rows a lookup input's computed ids reach (`frontend._Builder.reach_rows`), uniform over them: ``count``
+    how their number grows, ``builds`` each traced build's (table rows, the rows reached, sorted)."""
+    count: Mono
+    builds: tuple[tuple[int, tuple[int, ...]], ...]
+
+    def at(self, size: int) -> tuple[int, ...]:
+        """The rows reached in a table of ``size`` rows: a traced build's, or the one set every build reaches."""
+        found = {rows for table, rows in self.builds if table == size} or {rows for _, rows in self.builds}
+        if len(found) != 1:
+            raise ValueError(f"the rows computed ids reach in a table of {size} rows: traced at "
+                             f"{sorted(table for table, _ in self.builds)} rows only, where they differ")
+        return found.pop()
+
+
 @dataclass(eq=False)
 class Tensor:
     name: str
@@ -290,7 +306,7 @@ class Tensor:
     encoding: str | None = None     # a graph input's data encoding (`Graph.input`); None for computed tensors
     layout: tuple | None = None     # verified physical axes; None until established by the producer
     origin: str | None = None       # a graph input's origin (`INPUT_ORIGINS`); None for computed tensors
-    support: int | None = None      # a lookup input's fixed count of reached ids (`Graph.input`); None: its size
+    rows: "ReachedRows | None" = None   # a lookup input's reached rows (computed ids); None: every row
     source: object = field(default_factory=_TensorSource, init=False, repr=False)
 
     @property
@@ -452,25 +468,19 @@ class Graph:
         self.dims[name] = d
         return d
 
-    def input(self, name: str, dims: Dim | tuple[Dim, ...], encoding: str = ONE_HOT, origin: str = "data",
-              support: int | None = None) -> Tensor:
+    def input(self, name: str, dims: Dim | tuple[Dim, ...], encoding: str = ONE_HOT, origin: str = "data") -> Tensor:
         """A graph input with O(1) entries. ``encoding`` says what the data is: "one_hot" (ids, e.g. tokens,
         one-hot over the input dim), "position_index" (each position's own index, one-hot: e.g. the input
-        of a learned position embedding) or "dense" (features); ``origin`` where it comes from (`INPUT_ORIGINS`);
-        ``support``: one-hot ids reaching only this fixed number of rows (computed ids, e.g. t % 4), uniform over
-        them. The derivation only needs O(1) entries; the executor (`GraphModel`) builds the input and its base
-        constants from the encoding."""
+        of a learned position embedding) or "dense" (features); ``origin`` where it comes from (`INPUT_ORIGINS`). The
+        derivation only needs O(1) entries; the executor (`GraphModel`) builds the input and its base constants from
+        the encoding."""
         if encoding not in INPUT_ENCODINGS:
             raise ValueError(f"unknown input encoding {encoding!r}; one of {INPUT_ENCODINGS}")
         if origin not in INPUT_ORIGINS:
             raise ValueError(f"unknown input origin {origin!r}; one of {INPUT_ORIGINS}")
-        if support is not None and (encoding != ONE_HOT or isinstance(support, bool) or not isinstance(support, int)
-                                    or support < 1):
-            raise ValueError(f"input {name!r}: a support is a positive integer count of one-hot ids")
         t = self._tensor(name, as_dims(dims), None)
         t.encoding = encoding
         t.origin = origin
-        t.support = support
         t.layout = ("batch", self.seq, *t.dims)
         return t
 
