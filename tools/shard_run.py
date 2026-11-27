@@ -422,7 +422,7 @@ def load_base(store, sha, invocation, tier):
 
 def table_refusal(found, missing, problems, unfinished):
     """Why `--write-times` must not write, if anything: the run must be complete (`incomplete`), each shard with tables
-    (a file with a failure keeps its old rows: `conftest.FileTimes`)."""
+    (a file with an unexcused failure keeps its old rows: `merge_tables`)."""
     if missing:
         return f"shards {', '.join(f'{index}/{len(found) + len(missing)}' for index in missing)} are missing"
     if problems:
@@ -434,10 +434,14 @@ def table_refusal(found, missing, problems, unfinished):
 
 
 def merge_tables(results):
-    """Merge the shards' changed rows into the tables (`tests.conftest.merged_shards`)."""
+    """Merge the shards' changed rows into the tables (`tests.conftest.merged_shards`), none of a file with an
+    unexcused failure on any shard (`failure_map`: a split file's other machines measured only part of a run that
+    failed, and the full tier's golden failing otherwise than excused is not a clean measurement)."""
+    failed = {nodeid.split("::", 1)[0] for nodeid in failure_map(results)}
     times, memory = merged_shards(*(json.loads((ROOT / table).read_text()) for table in TABLES),
-                                  [(result["file_times"], result["file_memory"], result["collected"])
-                                   for result in results])
+                                  [({file: row for file, row in result["file_times"].items() if file not in failed},
+                                    {file: peak for file, peak in result["file_memory"].items() if file not in failed},
+                                    result["collected"]) for result in results])
     (ROOT / TABLES[0]).write_text(json.dumps(times, indent=1) + "\n")
     (ROOT / TABLES[1]).write_text(json.dumps(memory, indent=1) + "\n")
 

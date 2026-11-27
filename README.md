@@ -692,8 +692,8 @@ fails a shard where a collected id has no or more than one JUnit outcome, never 
 `xfail(run=False)`: no `called` property) or skips an id not in `tests/expected_skips.txt`. It checks that the shards
 together are the inventory (`--collect-only -q` without the ini `addopts`; `PYTEST_ADDOPTS` / `PYTEST_PLUGINS` are
 refused), each test once. It classifies each failure against a complete
-base run, and `--write-times` (refused unless the run is complete and every shard wrote tables; a file with a failure
-keeps its old rows, so a file that keeps failing keeps stale ones) merges the rows.
+base run, and `--write-times` (refused unless the run is complete and every shard wrote tables; a file with an
+unexcused failure on any shard keeps its old rows, so a file that keeps failing keeps stale ones) merges the rows.
 
 A file above 300 s (`SPLIT_SECONDS`) is split into units for `--shard` and `--dist loadfile` (`split_units`): its
 heaviest pieces (a `shares` group, a test function, each test of a function above 300 s) peel off until the rest is

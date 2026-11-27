@@ -15,9 +15,10 @@ from xdist.scheduler import LoadFileScheduling
 
 import tests.conftest
 from tests.conftest import (CLASSES, FILE_TIMES, HEAVY_SCOPE, PEAK_RSS, ROOT, SHARD_PLAN, SHARES, SPLIT_SECONDS,
-                            TIME_CLASSES, FileTimes, assign_shards, class_seconds, file_weights, merged_shards, merged_times,
-                            pytest_xdist_make_scheduler, reader_units, run_classes, seconds_per_test, select_shard,
-                            shard_units, shard_weights, split_units, suite_files, time_class)
+                            TIME_CLASS, TIME_CLASSES, FileTimes, assign_shards, class_seconds, file_weights,
+                            merged_shards, merged_times, pytest_xdist_make_scheduler, reader_units, run_classes,
+                            seconds_per_test, select_shard, shard_units, shard_weights, split_units, suite_files,
+                            time_class)
 from tests.prebuild import READERS, readers
 from tests.test_prebuild import DECLARES
 
@@ -61,7 +62,7 @@ def collect(no_addopts):
             return selected
         config = collector(args).config
         classes = run_classes(config)
-        items = [item for item in collector(()).items if time_class(item.keywords) in classes]
+        items = [item for item in collector(()).items if time_class(item) in classes]
         config.option.shard = "{}/{}".format(*shard)
         select_shard(config, items)
         kept = {item.nodeid for item in items}
@@ -176,16 +177,20 @@ def test_every_test_file_has_a_positive_recorded_weight():
 
 
 @pytest.mark.parametrize("markexpr, release, weights", [
-    ("", False, {"only": 0.0, "mixed": 4.0, "plain": 2.0}),
-    ("", True, {"only": 900.0, "mixed": 904.0, "plain": 2.0}),
-    ("not slow and not lean", False, {"only": 0.0, "mixed": 0.0, "plain": 2.0}),
-    ("not slow", False, {"only": 0.0, "mixed": 4.0, "plain": 2.0}),     # not a class selection: every class
+    ("", False, {"only": 0.0, "mixed": 4.0, "plain": 2.0, "unrowed": 7.0}),
+    ("", True, {"only": 900.0, "mixed": 904.0, "plain": 2.0, "unrowed": 7.0}),
+    ("not slow and not lean", False, {"only": 0.0, "mixed": 0.0, "plain": 2.0, "unrowed": 2.0}),
+    ("not slow", False, {"only": 0.0, "mixed": 4.0, "plain": 2.0, "unrowed": 7.0}),     # not a class selection
 ], ids=["train", "release", "fast-tier", "other-marker"])
-def test_a_shard_weighs_the_classes_its_run_deselects_at_nothing(markexpr, release, weights):
-    """A file of only deselected classes weighs 0, a mixed one the classes its run executes."""
+def test_a_shard_weighs_the_classes_its_run_executes(markexpr, release, weights):
+    """A file with no collected test of the run's classes weighs 0, a mixed one the classes its run executes, and one
+    whose collected fast tests have no rows of them (``unrowed``: only a slow row) the unknown file's median."""
     config = SimpleNamespace(option=SimpleNamespace(markexpr=markexpr), getoption={"release": release}.__getitem__)
-    times = {"only": {"release": 900.0}, "mixed": {"slow": 4.0, "release": 900.0}, "plain": {"fast": 2.0}}
-    assert shard_weights(times, list(times), run_classes(config)) == weights
+    times = {"only": {"release": 900.0}, "mixed": {"slow": 4.0, "release": 900.0}, "plain": {"fast": 2.0},
+             "unrowed": {"slow": 7.0}}
+    classes = run_classes(config)
+    collected = {file for file, row in times.items() if set(row) & classes} | {"unrowed"}
+    assert shard_weights(times, list(times), classes, collected) == weights
 
 
 def test_a_missing_file_weighs_the_median_and_a_stale_entry_is_ignored():
@@ -293,25 +298,24 @@ def test_a_shard_without_its_plan_refuses_to_write_the_tables(tmp_path, monkeypa
     assert times.read_text() == "{}"
 
 
-def report(nodeid, keywords=(), outcome="passed", when="call", duration=1.0):
+def report(nodeid, kind="fast", outcome="passed", when="call", duration=1.0):
     return SimpleNamespace(nodeid=nodeid, duration=duration, failed=False, when=when, outcome=outcome,
-                           keywords=dict.fromkeys(keywords), user_properties=[])
+                           user_properties=[(TIME_CLASS, kind)])
 
 
-def reports(nodeid, keywords=(), skipped=False):
+def reports(nodeid, kind="fast", skipped=False):
     """A test's reports as pytest sends them: setup, call, teardown; a skipped one's setup is skipped, it has no call
     and its teardown passes."""
     if skipped:
-        return [report(nodeid, keywords, "skipped", "setup", 0.0),
-                report(nodeid, keywords, when="teardown", duration=0.0)]
-    return [report(nodeid, keywords, when="setup", duration=0.0), report(nodeid, keywords),
-            report(nodeid, keywords, when="teardown", duration=0.0)]
+        return [report(nodeid, kind, "skipped", "setup", 0.0), report(nodeid, kind, when="teardown", duration=0.0)]
+    return [report(nodeid, kind, when="setup", duration=0.0), report(nodeid, kind),
+            report(nodeid, kind, when="teardown", duration=0.0)]
 
 
 def test_a_class_runs_only_through_a_call_that_ran_an_xfail_included():
     plugin = FileTimes([])
-    skipped_in_call = [report("a.py::test_1", ["slow"], when="setup", duration=0.0),
-                       report("a.py::test_1", ["slow"], "skipped"), report("a.py::test_1", ["slow"], when="teardown")]
+    skipped_in_call = [report("a.py::test_1", "slow", when="setup", duration=0.0),
+                       report("a.py::test_1", "slow", "skipped"), report("a.py::test_1", "slow", when="teardown")]
     xfailed = [report("a.py::test_2", when="setup", duration=0.0),
                SimpleNamespace(**vars(report("a.py::test_2", outcome="skipped", duration=5.0)), wasxfail="known"),
                report("a.py::test_2", when="teardown", duration=0.0)]
@@ -323,8 +327,8 @@ def test_a_class_runs_only_through_a_call_that_ran_an_xfail_included():
 
 def test_the_writer_records_a_file_per_class_and_keeps_a_class_whose_tests_all_skipped():
     plugin = FileTimes([])
-    for rep in (*reports("a.py::test_1"), *reports("a.py::test_2", ["slow"]),
-                *reports("a.py::test_3", ["slow", "lean"], skipped=True)):    # lean wins over slow
+    for rep in (*reports("a.py::test_1"), *reports("a.py::test_2", "slow"),
+                *reports("a.py::test_3", "lean", skipped=True)):
         plugin.pytest_runtest_logreport(rep)
     table = {"a.py": {"lean": 30.0, "fast": 9.0}}
     assert merged_times(table, plugin.seconds, plugin.ran) == {"a.py": {"fast": 1.0, "lean": 30.0, "slow": 1.0}}
@@ -730,6 +734,20 @@ def test_a_class_selected_run_measures_its_classes_and_keeps_the_others(xdist_ru
         assert memory["t/test_fast.py"] < 50.0
 
 
+MARKER_IDS = {"test_ids.py": "import pytest\n\n@pytest.mark.parametrize('kind', ['release', 'slow', 'lean'])\n"
+                             "def test_named(kind):\n    pass\n\n@pytest.mark.slow\ndef test_marked():\n    pass\n"}
+
+
+@pytest.mark.parametrize("selection", [[], ["-m", "not slow and not lean"]], ids=["train", "fast-tier"])
+def test_a_parametrize_id_named_like_a_class_neither_deselects_nor_classes_its_test(xdist_run, selection):
+    """Pytest adds ids to `keywords`; the class is read off the markers, at collection and in the timing reports."""
+    code, outcomes, table, out = xdist_run(MARKER_IDS, "--write-file-times", *selection)
+    assert code == pytest.ExitCode.OK, out
+    assert outcomes == {**{f"test_named[{kind}]": ["passed"] for kind in ("release", "slow", "lean")},
+                        **({} if selection else {"test_marked": ["passed"]})}
+    assert sorted(table["t/test_ids.py"]) == (["fast"] if selection else ["fast", "slow"])
+
+
 def test_a_lost_test_marks_its_file_unsettled_without_refusing():
     plugin = FileTimes([])
     plugin.pytest_xdist_node_collection_finished(None, ["a.py::test_1", "a.py::test_2", "c.py::test_4"])
@@ -826,11 +844,21 @@ def test_a_failure_without_expectations_keeps_its_files_old_rows(times_run):
     assert "kept the old rows of ['test_fixture.py']" in out
 
 
-def test_write_file_times_refuses_a_class_selection_with_release(times_run):
-    code, table, out = times_run("--write-file-times", "-m", "not slow and not lean", "--release")
+@pytest.mark.parametrize("write", [[], ["--write-file-times"]], ids=["run", "write"])
+def test_a_class_selection_with_release_is_a_usage_error(times_run, write):
+    """`run_classes` would deselect the release tier that ``--release`` asks for."""
+    code, table, out = times_run(*write, "-m", "not slow and not lean", "--release")
     assert code == pytest.ExitCode.USAGE_ERROR
     assert "-m 'not slow and not lean' selects its classes, not --release's" in out
     assert table == {"tests/other.py": {"fast": 7.0}}
+
+
+def test_a_test_collected_twice_refuses_the_write(times_run, tmp_path):
+    """Its reports would add up to twice its time."""
+    _, table, out = times_run("--write-file-times", "--keep-duplicates", str(tmp_path / "test_fixture.py"),
+                              source="def test_ok():\n    pass\n")
+    assert table == {"tests/other.py": {"fast": 7.0}}
+    assert "tests collected more than once ['test_fixture.py::test_ok']" in out
 
 
 def test_write_file_times_refuses_reduced_replicas(times_run):
@@ -871,7 +899,8 @@ FAILS_OUTSIDE_THE_CALL = {
 
 
 @pytest.mark.parametrize("phase, verdict", [
-    ("setup", "expected failures that did not fail ['test_fixture.py::test_bad'], timing and memory tables not written"),
+    ("setup", "expected failures that did not fail ['test_fixture.py::test_bad'], timing and memory tables not "
+              "written"),
     ("teardown", "kept the old rows of ['test_fixture.py']"),     # its call failed as expected, its teardown too
 ])
 def test_an_error_outside_the_call_of_the_expected_test_never_records_its_file(times_run, phase, verdict):

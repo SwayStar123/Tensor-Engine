@@ -309,7 +309,7 @@ def test_each_tiers_argv_is_accepted_by_the_repos_conftest_with_the_documented_f
     done = subprocess.run(argv, cwd=shard_run.ROOT, env=shard_run.environment(tier), capture_output=True, text=True)
     assert done.returncode == 0, done.stdout + done.stderr
     assert (shard_run.FAST[1] in argv) == (tier == "fast") and "--write-file-times" in argv
-    assert shard_run.FAST[1] in tests.conftest.CLASS_SELECTIONS      # the fast tier measures, and is weighed by, whole classes
+    assert shard_run.FAST[1] in tests.conftest.CLASS_SELECTIONS      # measured and weighed by whole classes
     assert argv[argv.index("-n") + 1] == "4"
 
 
@@ -651,22 +651,48 @@ def test_an_exit_code_beyond_1_is_incomplete_even_when_only_the_expected_failure
         shard_run.main(rerun_args(tmp_path, sha, tier="full"))
 
 
-def test_write_times_refuses_an_unfinished_shard_but_merges_a_run_with_failures(tmp_path, monkeypatch, capsys, skips):
+def test_write_times_refuses_an_unfinished_shard_and_keeps_a_failed_files_rows_on_every_shard(tmp_path, monkeypatch,
+                                                                                               capsys, skips):
+    """``t.py`` is split over the shards: shard 1 fails in it, so shard 2's rows of it are dropped too, while ``u.py``
+    takes shard 2's rows."""
     sha, store = head(), DirStore(tmp_path / "store")
-    monkeypatch.setattr(shard_run, "collected_ids", lambda tier: ["t.py::a"])
-    merged = []
-    monkeypatch.setattr(shard_run, "merge_tables", lambda results: merged.append([one["index"] for one in results]))
-    result = fake_result(sha, 1, 1, ["t.py::a"], ran=[])
-    result["tables_written"] = True
-    store_results(store, sha, 1, [result])
-    assert shard_run.main(collect_args(tmp_path, sha, 1, "--write-times")) == 1
-    assert "refused: shards 1/1 are incomplete" in capsys.readouterr().out
-    assert merged == []
-    result.update(ran=["t.py::a"], failures=[failure("t.py::a", "x")], exit_code=1)
-    store_results(store, sha, 1, [result])
-    assert shard_run.main(collect_args(tmp_path, sha, 1, "--write-times")) == 1     # the failure still fails the run
+    tables = (tmp_path / "file_times.json", tmp_path / "file_memory.json")
+    old = {"t.py": {"fast": {"a": 1.0, "b": 1.0}}, "u.py": {"fast": 1.0}}
+    tables[0].write_text(json.dumps(old))
+    tables[1].write_text(json.dumps({"t.py": 1.0, "u.py": 1.0}))
+    monkeypatch.setattr(shard_run, "TABLES", tables)
+    monkeypatch.setattr(tests.conftest, "suite_files", lambda: ["t.py", "u.py"])
+    monkeypatch.setattr(shard_run, "collected_ids", lambda tier: ["t.py::a", "t.py::b", "u.py::c"])
+    one, two = fake_result(sha, 1, 2, ["t.py::a"], ran=[]), fake_result(sha, 2, 2, ["t.py::b", "u.py::c"])
+    two.update(file_times={"t.py": {"fast": {"a": 1.0, "b": 9.0}}, "u.py": {"fast": 5.0}},
+               file_memory={"t.py": 9.0, "u.py": 2.0})
+    one["tables_written"] = two["tables_written"] = True
+    store_results(store, sha, 2, [one, two])
+    assert shard_run.main(collect_args(tmp_path, sha, 2, "--write-times")) == 1
+    assert "refused: shards 1/2 are incomplete" in capsys.readouterr().out
+    assert json.loads(tables[0].read_text()) == old
+    one.update(ran=["t.py::a"], failures=[failure("t.py::a", "x")], exit_code=1)
+    store_results(store, sha, 2, [one, two])
+    assert shard_run.main(collect_args(tmp_path, sha, 2, "--write-times")) == 1     # the failure still fails the run
     assert "refused" not in capsys.readouterr().out
-    assert merged == [[1]]      # its file keeps its old rows in the shard's own tables (`conftest.FileTimes`)
+    assert json.loads(tables[0].read_text()) == {"t.py": {"fast": {"a": 1.0, "b": 1.0}}, "u.py": {"fast": 5.0}}
+    assert json.loads(tables[1].read_text()) == {"t.py": 1.0, "u.py": 2.0}
+
+
+@pytest.mark.parametrize("message, kept", [(shard_run.GOLDEN_MISMATCH, False), ("AssertionError: other", True)],
+                         ids=["excused", "other-failure"])
+def test_the_golden_failing_otherwise_than_excused_keeps_its_files_rows(tmp_path, monkeypatch, message, kept):
+    golden = shard_run.EXPECTED.split("::", 1)[0]
+    monkeypatch.setattr(tests.conftest, "suite_files", lambda: [golden])
+    tables = (tmp_path / "file_times.json", tmp_path / "file_memory.json")
+    tables[0].write_text(json.dumps({golden: {"slow": 1.0}}))
+    tables[1].write_text(json.dumps({golden: 1.0}))
+    monkeypatch.setattr(shard_run, "TABLES", tables)
+    result = fake_result("s", 1, 1, [shard_run.EXPECTED], [failure(shard_run.EXPECTED, message)], tier="full")
+    result.update(file_times={golden: {"slow": 3.0}}, file_memory={golden: 2.0})
+    shard_run.merge_tables([result])
+    assert json.loads(tables[0].read_text()) == {golden: {"slow": 1.0 if kept else 3.0}}
+    assert json.loads(tables[1].read_text()) == {golden: 1.0 if kept else 2.0}
 
 
 def test_write_times_refuses_an_incomplete_run_or_a_shard_without_tables(tmp_path, monkeypatch, capsys, skips):

@@ -33,6 +33,7 @@ the budget allows.
 Other scopes go out longest first by the collected classes, with background-build readers last (`tests.prebuild`).
 Lean tests need `lake` on PATH, otherwise they skip.
 """
+import collections
 import ctypes
 import gc
 import importlib.metadata
@@ -76,6 +77,7 @@ RSS_RESET = pytest.StashKey[bool]()
 CLEAR_REFS = Path("/proc/self/clear_refs")
 PEAK_RSS = "file_peak_rss_gb"
 CALLED = "called"     # a test's user property: its function ran (`tools/shard_run.py` reads it from JUnit)
+TIME_CLASS = "time_class"     # a test's user property: its `time_class`, for the xdist controller's `FileTimes`
 CORPUS_REQUIREMENTS = Path(__file__).with_name("requirements-corpus.txt")
 
 # tests that take more than ~10 s, measured under `-n 4 --dist loadfile` on 4 cores in the full run and in the run
@@ -498,23 +500,32 @@ class FileTimes:
         self.classes = classes
         self.failed = set()     # (node id, phase)
         self.collected = set()
+        self.duplicated = set()     # their reports would add up (`--keep-duplicates`)
         self.reported = set()
         self.seconds = {}       # file -> class -> test (its node id after the file) -> seconds
         self.ran = set()        # node ids whose call ran
         self.peaks = {}
         self.rss_reset_failed = False
 
+    def collect(self, ids):
+        self.duplicated.update(nodeid for nodeid, count in collections.Counter(ids).items() if count > 1)
+        self.collected.update(ids)
+
     def pytest_collection_finish(self, session):
-        self.collected.update(item.nodeid for item in session.items)
+        self.collect([item.nodeid for item in session.items])
 
     @pytest.hookimpl(optionalhook=True)
     def pytest_xdist_node_collection_finished(self, node, ids):
-        self.collected.update(ids)      # the xdist controller collects nothing itself
+        self.collect(ids)      # the xdist controller collects nothing itself
 
     def pytest_runtest_logreport(self, report):
         file, name = report.nodeid.split("::", 1)
-        tests = self.seconds.setdefault(file, {}).setdefault(time_class(report.keywords), {})
-        tests[name] = tests.get(name, 0.0) + report.duration
+        kind = dict(report.user_properties).get(TIME_CLASS)
+        # only xdist's report of a crashed worker has no class: a failure, so its file keeps its rows (`unsettled`)
+        assert kind is not None or report.failed, f"{report.nodeid}: a report without its {TIME_CLASS}"
+        if kind is not None:
+            tests = self.seconds.setdefault(file, {}).setdefault(kind, {})
+            tests[name] = tests.get(name, 0.0) + report.duration
         # a call ran unless skipped (an xfail ran: "skipped" with wasxfail); a skipped test's teardown still passes
         if report.when == "call" and (report.outcome != "skipped" or hasattr(report, "wasxfail")):
             self.ran.add(report.nodeid)
@@ -550,7 +561,7 @@ class FileTimes:
         others = {nodeid for nodeid in self.expected if self.sharded and elsewhere(nodeid)}
         passed = sorted(self.expected - others - {nodeid for nodeid, when in self.failed if when == "call"})
         uncollected = sorted(self.reported - self.collected)
-        parts = []
+        parts = [f"tests collected more than once {sorted(self.duplicated)}"] if self.duplicated else []
         if passed:
             parts.append(f"expected failures that did not fail {passed}")
         if uncollected:
@@ -599,10 +610,10 @@ class FileTimes:
                                         "(no peaks recorded for affected files)", yellow=True)
 
 
-def time_class(keywords):
-    """The class of a test: release, else lean, else slow, else fast (`keywords` holds node names too: none may be
-    named so)."""
-    return next((kind for kind in ("release", "lean", "slow") if kind in keywords), "fast")
+def time_class(item):
+    """The class of a test by its markers (never its keywords, which hold parametrize ids): release, else lean, else
+    slow, else fast."""
+    return next((kind for kind in ("release", "lean", "slow") if item.get_closest_marker(kind)), "fast")
 
 
 def measured(seconds):
@@ -708,11 +719,10 @@ def pytest_configure(config):
         config.pluginmanager.register(Prebuild(config), "prebuild")
     if config.getoption("expect_failure") and not config.getoption("write_file_times"):
         raise pytest.UsageError("--expect-failure needs --write-file-times")
+    selection = config.option.markexpr in CLASS_SELECTIONS
+    if selection and config.getoption("release"):     # `run_classes` would deselect the release tier
+        raise pytest.UsageError(f"-m {config.option.markexpr!r} selects its classes, not --release's")
     if config.getoption("write_file_times"):
-        selection = config.option.markexpr in CLASS_SELECTIONS
-        if selection and config.getoption("release"):     # a selection's classes leave the release tier out
-            raise pytest.UsageError(f"--write-file-times: -m {config.option.markexpr!r} selects its classes, not "
-                                    "--release's")
         partial = [flag for flag, dest in PARTIAL_RUN_OPTIONS if getattr(config.option, dest, None)
                    and not (dest == "markexpr" and selection)]
         partial += [arg for arg in config.args if "::" in arg]      # a node id runs part of its file
@@ -869,12 +879,11 @@ def class_rows(times, classes):
     return {file: {kind: value for kind, value in row.items() if kind in classes} for file, row in times.items()}
 
 
-def shard_weights(times, files, classes):
-    """`file_weights` for `--shard` over the run's ``classes`` (`run_classes`): a file with rows of none of them
-    weighs nothing (its tests are deselected)."""
-    rest = class_rows(times, classes)
-    weights = file_weights(rest, files)
-    return {file: 0.0 if times.get(file) and not rest[file] else weight for file, weight in weights.items()}
+def shard_weights(times, files, classes, collected):
+    """`file_weights` for `--shard` over the run's ``classes`` (`run_classes`): a file without a test of them in the
+    run's collection (``collected``: its files) weighs nothing, one without rows of them the unknown file's median."""
+    weights = file_weights(class_rows(times, classes), files)
+    return {file: weight if file in collected else 0.0 for file, weight in weights.items()}
 
 
 def assign_shards(weights, count):
@@ -969,7 +978,7 @@ def shard_plan(items, times, count, classes):
     ``items``: every test file on disk weighed by the rows of the run's ``classes`` (`shard_weights`), the long ones
     split (`split_units`), the units reading a shared build joined (`reader_units`) unless every machine builds its own
     identical copy (`prebuild.PER_MACHINE`)."""
-    weights = shard_weights(times, suite_files(), classes)
+    weights = shard_weights(times, suite_files(), classes, {file_of(item.nodeid) for item in items})
     split, split_seconds = split_units(class_rows(times, classes), weights, [item.nodeid for item in items],
                                        shares_of(items))
     joined = reader_units({build: ids for build, ids in prebuild.readers(items).items()
@@ -1181,7 +1190,7 @@ def classes_of(items):
     """File -> the time classes of its items."""
     found: dict = {}
     for item in items:
-        found.setdefault(file_of(item.nodeid), set()).add(time_class(item.keywords))
+        found.setdefault(file_of(item.nodeid), set()).add(time_class(item))
     return {file: sorted(kinds) for file, kinds in found.items()}
 
 
@@ -1225,10 +1234,11 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(pytest.mark.slow)
         if config.getoption("replicas") == "reduced" and item.get_closest_marker("full_replica"):
             item.add_marker(pytest.mark.skip(reason="full_replica: needs --replicas full"))
+        item.user_properties.append((TIME_CLASS, time_class(item)))
     # the classes the run does not execute go before the shard plan, which weighs only the others (`run_classes`)
     classes = run_classes(config)
-    outside = [item for item in items if time_class(item.keywords) not in classes]
-    items[:] = [item for item in items if time_class(item.keywords) in classes]
+    outside = [item for item in items if time_class(item) not in classes]
+    items[:] = [item for item in items if time_class(item) in classes]
     config.hook.pytest_deselected(items=outside)
     if config.getoption("shard") is not None:
         select_shard(config, items)
