@@ -8,8 +8,10 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 import torch
+import torch.nn.functional as F
+from torch import nn
 
-from tensor_engine import Graph, copies, derive_for, solve
+from tensor_engine import MSE, Graph, copies, derive_for, solve, trace
 from tensor_engine.along import Along
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.calculus import ADAM
@@ -18,6 +20,7 @@ from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.add import Add
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.expand import expand_copies
+from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.lerp import Lerp
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import Sinkhorn
@@ -774,3 +777,56 @@ def test_a_shared_weight_on_a_copy_flow_keeps_its_output_exact():
     g.loss(g.linear(g.bias(shared, "b", zero_init=False), g.dim("classes"), "W_out"))
     (flow,) = copies.flows(g)
     assert flow.exact == {"copies", "W_shared"} and "W_shared" not in flow.per_copy and flow.per_copy["b"]
+
+
+_KEY_COPIES, _KEY_FEATURES = 4, 8
+
+
+class _PerCopyKeyGate(nn.Module):
+    """A gated residual over exact copies R of a stream whose gate (k . RMSNorm(R)) / sqrt(d) reads a key k from a
+    per-copy random linear (Qwen 3.8 Flash Next's n-gram gate, reduced)."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.stream = nn.Linear(_KEY_FEATURES, width, bias=False)
+        self.embed = nn.Linear(_KEY_FEATURES, width, bias=False)
+        self.keys = nn.Parameter(torch.randn(_KEY_COPIES, width, width) / width ** 0.5)
+        self.value = nn.Linear(width, width, bias=False)
+        self.head = nn.Linear(width, 2, bias=False)
+
+    def forward(self, x):
+        stream, e, g = self.gate(x)
+        return self.head((stream + torch.sigmoid(g) * self.value(e).unsqueeze(2)).mean(2))
+
+    def gate(self, x):
+        """The copies, the embedding and the gate."""
+        h, e = self.stream(x), self.embed(x)
+        batch, seq, width = h.shape
+        stream = h.unsqueeze(2).expand(batch, seq, _KEY_COPIES, width)
+        k = F.rms_norm(grouped_linear(e, self.keys), (width,))
+        return stream, e, (k * F.rms_norm(stream, (width,))).sum(-1, keepdim=True) / width ** 0.5
+
+
+def test_a_per_copy_random_key_gate_deviates_at_its_init_clt_scale():
+    """Each copy's gate sums independent Theta(1) draws of its own key against the shared normalised stream: a CLT sum
+    at init, the forward pass's reading (the change rule's aligned reading made it sqrt(d), an infeasible deviation).
+    The derived deviation's width slope is the executed one's, and it is told apart from that sqrt(d) reading."""
+    traced = trace(_PerCopyKeyGate, lambda m: (torch.randn(2, 3, _KEY_FEATURES),), widths=(16, 32),
+                   layouts={"x": "BTF"}, objective=MSE)
+    graph = traced.graph
+    (flow,) = copies.flows(graph)
+    gate = next(op.inputs[0] for op in graph.ops if op.kind == "act")
+    d = derive_for(graph, ADAM)
+    exponent = float(_width(d.deviation[(gate.name, flow.axis)]) or 0)
+    slopes = []
+    for k in range(SETS):
+        spread = []
+        for width in WIDTHS:
+            torch.manual_seed(1000 * k + width)
+            with torch.no_grad():
+                g = _PerCopyKeyGate(width).gate(torch.randn(4, 8, _KEY_FEATURES))[2]
+            spread.append((g - g.mean(2, keepdim=True)).square().mean().sqrt().item())
+        slopes.append(log_slope(WIDTHS, spread))
+    measured = Mean.of(slopes)
+    assert measured.conforms(exponent)
+    assert measured.rejects(exponent + 0.5, at=exponent)
