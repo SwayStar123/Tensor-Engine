@@ -709,13 +709,13 @@ def _rows(tensors) -> torch.Tensor:
 def _passes(d, op, batch: int, seq: int) -> list[list[tuple]]:
     """Per width ratio, per seed: (x, x grad, y, y grad) of ``op`` (rows over its last axis) in one float64 backward
     pass of the shipped model at that width."""
-    from tensor_engine.validate import backward_pass
+    from tensor_engine.validate import _backward_pass
     assert [o for o in d.graph.ops if op.inputs[0] in o.inputs] == [op]    # x's gradient is the norm's VJP alone
     out = []
     for ratio in WIDTHS:
         seeds = []
         for seed in range(SEEDS):
-            *_, rec, _ = backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": ratio}, batch=batch, seq=seq,
+            *_, rec, _ = _backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": ratio}, batch=batch, seq=seq,
                                        seed=seed, base_depth=d.graph.base_depths, data=None, derivation=d,
                                        init_independent_of=())
             xs, ys = rec[op.inputs[0].name], rec[op.output.name]
@@ -864,14 +864,14 @@ def test_p402_c_the_release_gdn_output_norm_refutes_the_diagnostic_and_keeps_its
     of position-0 heads sits below eps, the diagnostic refutes at the base build, confirmed with eps below its
     smallest row moment, while over widths 32-256 its output-RMS and VJP-gain slopes are the derived exponents."""
     from experiments.models.llama import OUTPUT_NORM_EPS
-    from tensor_engine.validate import backward_pass
+    from tensor_engine.validate import _backward_pass
     d = _release_gdn()
     (op,) = [op for op in d.graph.ops if op.kind == "norm" and op.inputs[0].producer is not None
              and op.inputs[0].producer.kind == "delta_rule"]
     name = op.output.name
     assert op.attrs["eps"] == OUTPUT_NORM_EPS
     for ratio in WIDTHS:        # (batch, position, head, head_dim): position 0's heads, every seed pooled
-        heads = torch.cat([backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": ratio}, batch=GDN_BATCH, seq=8,
+        heads = torch.cat([_backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": ratio}, batch=GDN_BATCH, seq=8,
                                          seed=seed, base_depth=d.graph.base_depths, data=None, derivation=d,
                                          init_independent_of=())[-2][op.inputs[0].name][0][:, 0].detach().flatten(0, 1)
                            for seed in range(SEEDS)])
@@ -1067,8 +1067,8 @@ BAND_SEEDS = 16      # draws per executed RMS
 
 def _executed_squares(d, name: str) -> list[float]:
     """Per seed, ``name``'s mean square in one float64 backward pass of the shipped base build (BAND_SEEDS draws)."""
-    from tensor_engine.validate import backward_pass
-    return [_rms(_rows(backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
+    from tensor_engine.validate import _backward_pass
+    return [_rms(_rows(_backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
                                      base_depth={}, data=None, derivation=d, init_independent_of=())[-2][name])
                  .detach()) ** 2 for seed in range(BAND_SEEDS)]
 
@@ -1119,7 +1119,7 @@ def test_a_floored_norm_over_a_fixed_entry_count_has_no_base_value(kind, clamp, 
     """A norm at eps 1 over ``head`` entries of unit rows: the row moment fluctuates at order 1 and m / D^2 is concave,
     so the executed RMS is below ``at_mean``, its value at E m. The base value is not derived, and the next norm reads
     its ratio to its eps at the unit reading only."""
-    from tensor_engine.validate import backward_pass
+    from tensor_engine.validate import _backward_pass
     g = Graph()
     vocab, heads, per = g.dim("vocab", base_size=64), g.dim("heads", base_size=32, width=1), g.dim("h", base_size=head)
     a = g.norm(g.linear(g.input("tokens", vocab), (heads, per), "E"), "a", over=(per,), kind=kind, eps=1.0,
@@ -1129,7 +1129,7 @@ def test_a_floored_norm_over_a_fixed_entry_count_has_no_base_value(kind, clamp, 
     b = _norm(d, "b")
     assert declared_base(a) is None and of(b).eps_moment(b, [d.forward["a"]], [declared_base(a)])[2] == UNIT
     for seed in range(SEEDS):
-        *_, rec, _ = backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
+        *_, rec, _ = _backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
                                    base_depth={}, data=None, derivation=d, init_independent_of=())
         assert _rms(torch.cat([t.detach().flatten() for t in rec["a"]])) < 0.95 * at_mean
 
@@ -1205,7 +1205,7 @@ def test_a_streams_base_value_is_only_bounded_below_by_its_starts():
     import numpy as np
 
     from tensor_engine.crossover import FLOORED_DIVISOR, UNIT_CROSSOVER_CONSTANT
-    from tensor_engine.validate import SMALL_SIZES, Check, backward_pass, engine_slope, fit, off
+    from tensor_engine.validate import SMALL_SIZES, Check, _backward_pass, engine_slope, fit, off
     d = derive_for(_small_start_stream(), ADAM, init_independent_of=("depth",))
     op = _norm(d, "pre")
     assert declared_base(op.inputs[0]) is None and not floor_bound(op)
@@ -1217,7 +1217,7 @@ def test_a_streams_base_value_is_only_bounded_below_by_its_starts():
                if p.tensor == "pre")
     (branch,) = _branch(d)
     assert "is above its epsilon" in branch.statement and "s: at least 0.0001" in branch.statement
-    rms = [[_rms(_rows(backward_pass(
+    rms = [[_rms(_rows(_backward_pass(
         d.graph, ADAM, _base_sizes(d, 1), {"width": ratio}, batch=4, seq=4, seed=seed, base_depth={"s": 4}, data=None,
         derivation=d, init_independent_of=("depth",))[-2]["pre"][1:]).detach()) for seed in range(SEEDS)]
         for ratio in WIDTHS]
@@ -1258,7 +1258,7 @@ def test_a_floored_norms_base_value_bounds_a_row_moment_that_does_not_concentrat
     """One looked-up coordinate Z mapped to a wide row: the row moment tends to Z^2, so a norm at eps 1 executes
     E[Z^2 / (1 + Z^2)] ~ 0.34 in mean square, below the 1/2 its base value reads at E m: the value is an upper bound
     (`AT_MOST`), not the executed RMS (64 seeds: the mean square's standard error ~0.04)."""
-    from tensor_engine.validate import backward_pass
+    from tensor_engine.validate import _backward_pass
     g = Graph()
     one, n, d_out = g.dim("one", base_size=1), g.dim("hidden", base_size=512, width=1), g.dim("out", base_size=8)
     z = g.linear(g.input("tokens", one), g.dim("z", base_size=1), "E")
@@ -1266,7 +1266,7 @@ def test_a_floored_norms_base_value_bounds_a_row_moment_that_does_not_concentrat
     d = derive_for(g, ADAM)
     base = declared_base(d.graph.tensors["norm"])
     assert base.side == AT_MOST and base.value == pytest.approx(0.5 ** 0.5, rel=1e-12)
-    squares = [_rms(_rows(backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
+    squares = [_rms(_rows(_backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
                                         base_depth={}, data=None, derivation=d, init_independent_of=())[-2]["norm"])
                     .detach()) ** 2 for seed in range(64)]       # each seed one draw of Z: its law over seeds
     assert sum(squares) / len(squares) < 0.8 * base.value ** 2
@@ -1963,14 +1963,14 @@ def test_the_derived_lower_sides_hold_on_the_shipped_executor():
     least (1 - 1/32) of it."""
     import numpy as np
 
-    from tensor_engine.validate import backward_pass
+    from tensor_engine.validate import _backward_pass
     d = derive_for(_centred_stream("fresh"), ADAM, init_independent_of=("depth",))
     ln = _norm(d, "ln")
     moment, ratio, side = of(ln).eps_moment(ln, [d.forward["res"]], [declared_base(ln.inputs[0], d.graph)])
     assert side == AT_LEAST and ratio == pytest.approx(P402_EPS / (1 - 1 / 32))
     found = {"s": [], "res": [], "var": []}
     for seed in range(4 * SEEDS):
-        recorded = backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=8, seq=8, seed=seed,
+        recorded = _backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=8, seq=8, seed=seed,
                                  base_depth={"s": 4}, data=None, derivation=d, init_independent_of=("depth",))[-2]
         for name in ("s", "res"):
             found[name].append(_rows(recorded[name]).detach().pow(2).mean().item())
