@@ -446,7 +446,7 @@ def branch(d, name: str, value: Scale, ratios: Mapping[str, float], axis: str, w
     rates = {None if c is None else c.size.at({axis: Fraction(1)}) for c in counts}
     gaps = {c.leading - c.dropped for c in signs}
     slopes = sorted({m.at({axis: Fraction(1)}) for g in value.groups for m in g})
-    if len(found) != len(signs) or len(rates) != 1 or None in rates or 0 in rates or len(gaps) != 1:
+    if len(found) != len(signs) or len(counts) != 1 or None in rates or 0 in rates or len(gaps) != 1:
         return open_(f"its uses' crossovers along {axis} are not one sign-coherence meeting on one fan-in")
     (rate,), (gap,), (count,) = rates, gaps, counts
     if len(slopes) != 2 or slopes[1] - slopes[0] != abs(gap * rate):

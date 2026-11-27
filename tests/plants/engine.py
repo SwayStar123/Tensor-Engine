@@ -731,7 +731,6 @@ CERTIFICATES = {
 }
 
 
-
 @cache
 def _moe():
     return derive_for(moe_block(), ADAM)
