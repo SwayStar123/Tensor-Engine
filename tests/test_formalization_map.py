@@ -728,7 +728,6 @@ class P:
     assert fm.decided_only_in([tree], sites) == {"only decided"}
 
 
-@pytest.mark.slow
 def test_release_rules_render_every_release_model():
     """`release_rules` traces, derives and renders every release model as the engine arm does (the replica's
     objective declared, which #441's batch rules read): one rule set per model, every stepped rule verified."""

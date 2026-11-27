@@ -3,23 +3,27 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-26 — The replica's routed W_down lr is open along width: its branches meet at a crossover near P_eff
+## 2026-11-26 — The replica's routed W_down lr is open along width until P_eff is declared
 
 The DeepSeek-V4.1 replica's conformance crash (`OpenBranchConstants`, `enc.0.moe.body.w_down.lr` at the width ratio)
 predates train v48: its lr, min(L^-1 g^(1/2) n^(-1/2), L^-1 g n^-1), is identical and certified as coupled over
 (granularity, width) at a3499d07 and at every v48 commit. Module conformance raises at a3499d07 too. It started with
 #448 (2a525d4, train v47), whose `exponents.joint` refuses a factor that rests on branch constants.
-- **Theory.** A sign update over the expert fan-in ff = n/(2g) moves an output by η sqrt(ff + ff(ff - 1)μ²)
-  (`sign_response_sum`). μ² ~ 1/P_eff and P_eff is not a trace axis, so the branches cross at an O(1) ff* ~ P_eff.
-  On this trace that is ≈ 64 positions per expert, against ff = 32 → 64. Between widths 64 and 128 the lr's factor
-  lies in [1/2, 1/√2] (times depth's), set by μ, which the theory leaves open. Asymptotically along width it is 1/2.
-  The release trace (g fixed) collapses to L^-1 n^-1, stating the `sign_update_coherence` crossover ("above").
+- **Theory** (an independent referee's, which corrected this entry's first draft):
+  - A sign-like step-one update over the expert fan-in h = n/(2g) moves an output by
+    A^2 = h<s>(1 + (2/pi)(h - 1)/P_eff) (`effective_positions`, P300 (8)), coherence mu^2 ~ 2/(pi P_eff).
+  - The branches therefore meet at h* = pi P_eff / 2 - 1. A numpy toy agrees within about 10% for h from 8 to 2048.
+  - mu is not O(1), and tokens per expert is not an untraced constant: P_eff is a modelled premise the engine reads
+    when declared (`finite_width.declare`). A shared input mean caps it below the raw token count.
 - **Refuted fix.** Restricting coupled cones to rays where no stored dim shrinks breaks the zoo MoE's certificate
-  (the per-axis granularity solve certifies mu[W_down] = g^(1/2)). It would also drop a regime the builds reach: the
-  listed granularity step-share miss (-0.104 against -1/2) sits between the branches.
-- **Change.** Conformance executes an open coefficient at its base value. Every row its first update reaches is
-  undetermined, naming the envelope (`validate._rows_reached`); later steps still refuse it. The release rules
-  (#473's 581 rows) are byte-identical at a3499d07 and v48.
+  (the per-axis granularity solve certifies mu[W_down] = g^(1/2)). It also drops a regime the builds reach.
+- **Change.**
+  - At a declared P_eff, conformance executes the branch whose side both builds sit on (`finite_width.branch`), and
+    the coefficient's cell states it with its premises. Builds that straddle the meeting are a stated finite-width
+    crossover.
+  - Undeclared, the coefficient executes at its base value. Every row its first update reaches is undetermined,
+    naming the `finite_width.declare` that would decide it.
+  - The release rules (#473's 581 rows) are byte-identical at a3499d07 and v48.
 
 ## 2026-11-25 — Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses
 

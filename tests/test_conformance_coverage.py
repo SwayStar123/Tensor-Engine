@@ -12,9 +12,10 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, Mono, derive_for, parameterize
-from tensor_engine import calculus
+from tensor_engine import calculus, finite_width
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import SOAP
+from tensor_engine.effective_positions import declared
 from tensor_engine.exponents import is_envelope
 from tensor_engine.coverage import (ALTERNATIVE, FIRST_STEP, INIT, STEP_COEFFICIENTS, TRAINED_UNCHECKED,
                                     TRAINING_READING, UNREAD, coverage, identified)
@@ -726,19 +727,47 @@ class _Narrow(nn.Module):
         return self.head(h + self.down(torch.relu(self.up(self.norm(h)))))
 
 
-def test_an_open_lr_leaves_the_rows_its_step_reaches_undetermined():
-    """Along width the down-projection's lr branches move apart (2^(-1/2) against 2^-1): its factor rests on their
-    open constants, so conformance executes it at its base value and every row its first update reaches is
-    undetermined, naming the open coefficient; rows its step does not reach (the head's update) are still judged."""
+@cache
+def _narrow():
     example = lambda model: (torch.randint(0, 256, (2, 32)),)  # noqa: E731
     traced = trace(_Narrow, example, None, {"idx": "BT"}, axes={"width": (64, 128), "granularity": (1, 2)})
     d = derive_for(traced.graph, ADAM)
-    rules = parameterize(d, ADAM)
+    return example, traced, d, parameterize(d, ADAM)
+
+
+def test_an_open_lr_leaves_the_rows_its_step_reaches_undetermined():
+    """Along width the down-projection's lr branches move apart (2^(-1/2) against 2^-1): with no P_eff declared their
+    meeting is not placed, so conformance executes it at its base value and every row its first update reaches is
+    undetermined, naming the open coefficient and the declaration that decides it; rows its step does not reach (the
+    head's update) are still judged."""
+    example, traced, d, rules = _narrow()
     assert is_envelope(rules["down.weight"].lr)
     result = module_conformance(_Narrow, example, traced, d, rules, ADAM, seeds=2, allow_unobservable=True,
                                 axes=("width",))
     checks = {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}
-    assert "down.weight's lr is open" in checks["update", "down.weight"].undetermined
+    why = checks["update", "down.weight"].undetermined
+    assert "down.weight's lr is open" in why and "declare P_eff (finite_width.declare)" in why
     assert checks["update", "head.weight"].undetermined is None
     cell = coverage(d, rules, result, ("width",))["down.weight"]["lr"]["width"]
     assert cell.status is Outcome.UNDETERMINED and any("down.weight's lr is open" in c for c in cell.checks)
+
+
+def test_a_declared_p_eff_decides_the_open_lr_branch():
+    """At a declared P_eff the down-projection's step-one sign-coherence crossover is placed (`finite_width.declare`):
+    both builds sit on the side `finite_width.report` reads, so its lr executes that side's branch, its update row is
+    judged, and its cell states the branch and the P_eff premise."""
+    example, traced, d, rules = _narrow()
+    positions = declared(16.0, "a test's declared P_eff")
+    (read,) = (r for r in finite_width.report(d, ADAM, positions, "width", (1, 2), damping=0.0)
+               if r.param == "down.weight")
+    (side,) = {w.side for w in read.widths}
+    assert side in (finite_width.BEFORE, finite_width.AFTER)
+    declared_d = finite_width.declare(d, ADAM, positions, damping=0.0)
+    result = module_conformance(_Narrow, example, traced, declared_d, rules, ADAM, seeds=2, allow_unobservable=True,
+                                axes=("width",))
+    branch = result.branches["width"][("down.weight", "lr")]
+    assert f"sit {side}" in branch and "declared positions law" in branch
+    checks = {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}
+    assert checks["update", "down.weight"].undetermined is None
+    cell = coverage(declared_d, rules, result, ("width",))["down.weight"]["lr"]["width"]
+    assert branch in cell.reason

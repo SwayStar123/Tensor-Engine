@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from functools import cached_property
@@ -26,7 +26,8 @@ from .assumptions import Stated
 from .claims import SIGN_UPDATE_COHERENCE
 from .crossover import BaseCount, Crossover
 from .effective_positions import EffectivePositions
-from .errors import DerivationError
+from .errors import DerivationError, OpenBranchConstants
+from .exponents import Scale, joint, mono_min
 
 FIRST_STEP_SIGN_LAW = Stated(
     "first-step sign action law",
@@ -422,3 +423,54 @@ def report(d, optimizer, declared: EffectivePositions | Mapping[str, EffectivePo
                         _span(_crossing(end, fan_in, axis) for end in ends), tolerance,
                         tuple(end.onsets(tolerance) for end in ends), tuple(width(ratio) for ratio in ratios)))
     return tuple(out)
+
+
+def branch(d, name: str, value: Scale, ratios: Mapping[str, float], axis: str, what: str) -> tuple[Scale | None, str]:
+    """The branch of ``value``, an envelope of ``name``'s coefficient whose branches move apart between the base
+    build and ``ratios`` (`exponents.joint`), that step one executes along ``axis`` where the uses' sign-coherence
+    crossover is read at a declared P_eff (`declare`): the one binding as the fan-in grows when both builds sit after
+    the meeting, as it shrinks when both sit before; else None. With why, or the side and premises it rests on."""
+    uses = {op.output.name for op in d.graph.ops if op.param is not None and op.param.name == name}
+    found = [c for cs in d.crossovers.values() for c in cs
+             if c.tensor in uses and c.axis == axis and c.claim == SIGN_UPDATE_COHERENCE.name and c.applies(1)]
+    spans = [c.span for c in found if c.span is not None]
+    if not found:
+        return None, f"{what} = {value}: its branches move apart at {dict(ratios)}, which the theory leaves open"
+    if not spans:
+        return None, (f"{what} = {value}: its branches meet where the fan-in reaches the sign update's coherence "
+                      f"crossover, pi P_eff / 2 - 1; declare P_eff (finite_width.declare) to decide the branch")
+    low, high = min(lo for lo, _ in spans), max(hi for _, hi in spans)
+    ends = (1.0, float(ratios[axis]))
+    if high == math.inf:
+        return None, f"{what} = {value}: its step-one crossover along {axis} is undetermined at the declared input"
+    if min(ends) < high and max(ends) >= low:
+        return None, (f"{what} = {value}: its builds ({_shown(_span(ends), 'g')}x the base {axis}) straddle its "
+                      f"step-one sign-coherence crossover at {_shown((low, high), '.4g')}x, a stated finite-width "
+                      "crossover (`report`)")
+    side = AFTER if min(ends) >= high else BEFORE
+    ray = {axis: Fraction(1 if side == AFTER else -1)}
+    binding = mono_min(m for g in value.groups for m in g if m.at(ray) == value.at(ray))
+    try:
+        chosen = joint(binding, ratios, what)
+    except OpenBranchConstants as error:
+        return None, str(error)
+    premises = ", ".join(dict.fromkeys(s.name for c in found if c.span is not None for s in c.under))
+    return chosen, (f"{what} executed as {chosen}: both builds sit {side} its step-one sign-coherence crossover "
+                    f"({_shown((low, high), '.4g')}x the base {axis}), conditional on {premises}")
+
+
+def moving(d, axis: str, branched: dict) -> Callable:
+    """`torch_bridge.param_groups`' ``moving`` along ``axis``: `exponents.joint`, except that an envelope whose
+    branches move apart executes the branch a declared P_eff decides (`branch`), recorded in ``branched`` by
+    (parameter, coefficient) with its side and premises; refused (`OpenBranchConstants`, saying why) where none is."""
+    def read(value, ratios, what: str) -> Scale:
+        try:
+            return joint(value, ratios, what)
+        except OpenBranchConstants as error:
+            name, coefficient = what.rsplit(".", 1)
+            chosen, why = branch(d, name, value, ratios, axis, what)
+            if chosen is None:
+                raise OpenBranchConstants(why) from error
+            branched.setdefault((name, coefficient), why)
+            return chosen
+    return read
