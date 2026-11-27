@@ -41,6 +41,7 @@ def chain_groups(groups: list[dict], graph, kind: str, base_eps: float, precondi
     transform = transform_named(kind, momentum=0.95, e_left="1/4", e_right="1/4", every=precondition_every)
     for g in groups:
         name = g["name"].rsplit("__", 1)[0]
+        g["optimizer"] = Chain(transform)
         g["transform"] = transform if g["params"][0].dim() > 1 else transform.vectors()
         g["out_ndim"] = len(graph.params[name].out_dims)
         g.setdefault("eps", base_eps)

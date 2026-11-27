@@ -263,6 +263,7 @@ def test_engine_optimizer_runs_every_chain_as_its_transform_on_free_groups(chain
     transform = transform_named(chain.transform.name)
     for g in gb:
         name = g["name"].rsplit("__", 1)[0]
+        g["optimizer"] = Chain(transform)
         g["transform"] = transform if g["params"][0].dim() > 1 else transform.vectors()
         g["out_ndim"] = len(graph.params[name].out_dims)
         g.setdefault("eps", 1e-8)
@@ -511,9 +512,9 @@ def test_optimizer_state_dicts_load_with_weights_only():
     for (name, p), q in zip(a.params.items(), b.params.values()):
         assert torch.equal(p, q), name
     w = torch.nn.Parameter(torch.randn(4, 3))
-    by_transform = EngineOptimizer([{"optimizer": ADAM, "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1,
+    by_transform = EngineOptimizer([{"optimizer": MUON, "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1,
                                      "transform": transform_named("muon")}])
-    legacy = EngineOptimizer([{"optimizer": ADAM, "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "direction": "muon"}])
+    legacy = EngineOptimizer([{"optimizer": MUON, "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "direction": "muon"}])
     for opt in (by_transform, legacy):
         torch.load(io.BytesIO(_saved(opt.state_dict())), weights_only=True)
 
@@ -535,9 +536,9 @@ def test_engine_optimizer_group_checks():
         EngineOptimizer([{"optimizer": ADAM, "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "name": "layer1"}])
     opt = EngineOptimizer([{"optimizer": ADAM, "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "direction": "adam"}])
     assert opt.param_groups[0]["transform"] == Elementwise()
-    opt = EngineOptimizer([{"optimizer": ADAM, "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "transform": Orthogonal()}], momentum=0.5)
+    opt = EngineOptimizer([{"optimizer": MUON, "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "transform": Orthogonal()}], momentum=0.5)
     assert opt.param_groups[0]["transform"] == Orthogonal(momentum=0.5)
-    opt = EngineOptimizer([{"optimizer": ADAM, "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "transform": Orthogonal(momentum=0.8)}],
+    opt = EngineOptimizer([{"optimizer": Chain(Orthogonal(momentum=0.8)), "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "transform": Orthogonal(momentum=0.8)}],
                           momentum=None)
     assert opt.param_groups[0]["transform"] == Orthogonal(momentum=0.8)
 
@@ -547,9 +548,9 @@ def test_engine_optimizer_default_keeps_the_transforms_own_momentum():
 
     from tensor_engine.torch_optim import EngineOptimizer
     w = torch.nn.Parameter(torch.randn(4, 3))
-    opt = EngineOptimizer([{"optimizer": ADAM, "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "transform": Orthogonal(momentum=0.9)}])
+    opt = EngineOptimizer([{"optimizer": Chain(Orthogonal(momentum=0.9)), "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "transform": Orthogonal(momentum=0.9)}])
     assert opt.param_groups[0]["transform"] == Orthogonal(momentum=0.9)
-    opt = EngineOptimizer([{"optimizer": ADAM, "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "transform": Orthogonal(momentum=0.9)}],
+    opt = EngineOptimizer([{"optimizer": Chain(Orthogonal(momentum=0.9)), "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "transform": Orthogonal(momentum=0.9)}],
                           momentum=0.5)
     assert opt.param_groups[0]["transform"] == Orthogonal(momentum=0.5)
 

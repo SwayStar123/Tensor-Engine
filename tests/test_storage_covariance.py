@@ -2,6 +2,7 @@
 import pytest
 import torch
 
+from tensor_engine.calculus import transform_named, Chain
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine import ADAM
 
@@ -18,9 +19,9 @@ def _trajectory(direction, scale, *, lr=0.037, eps=0.013, decay=0.021, steps=7):
         mapped_lr, mapped_eps, mapped_decay = lr / magnitude, eps * magnitude, decay * magnitude
     else:
         mapped_lr, mapped_eps, mapped_decay = lr / scale**2, eps, decay * scale**2
-    ow = EngineOptimizer([dict(optimizer=ADAM, params=[w], direction=direction, lr=lr, eps=eps, weight_decay=decay,
+    ow = EngineOptimizer([dict(optimizer=Chain(transform_named(direction)), params=[w], direction=direction, lr=lr, eps=eps, weight_decay=decay,
                                betas=(0.73, 0.81))], momentum=0.64)
-    ov = EngineOptimizer([dict(optimizer=ADAM, params=[v], direction=direction, lr=mapped_lr, eps=mapped_eps,
+    ov = EngineOptimizer([dict(optimizer=Chain(transform_named(direction)), params=[v], direction=direction, lr=mapped_lr, eps=mapped_eps,
                                weight_decay=mapped_decay, betas=(0.73, 0.81))], momentum=0.64)
     for step in range(steps):
         # This varying linear loss gives exactly related gradients: dL/dV = scale dL/dW.

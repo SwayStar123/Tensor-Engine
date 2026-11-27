@@ -8,7 +8,6 @@ import torch
 from tensor_engine import SGD, Mono, derive_for, parameterize, torch_ops
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine import ADAM
 
 TARGETS = (1 / 512, 1.0)
 D = torch.float64
@@ -63,7 +62,7 @@ def _engine_outputs(raw, eta, rules, target, steps):
     width monomial."""
     n = raw[0].shape[0]
     params = {k: p.requires_grad_(True) for k, p in _engine_params(raw, rules).items()}
-    groups = [dict(optimizer=ADAM, params=[p], lr=eta * rules[k].lr.value({"width": n}), direction="sgd", betas=(0.0, 0.0))
+    groups = [dict(optimizer=SGD, params=[p], lr=eta * rules[k].lr.value({"width": n}), direction="sgd", betas=(0.0, 0.0))
               for k, p in params.items()]
     optimizer = EngineOptimizer(groups)
     outputs = []

@@ -10,6 +10,13 @@ import math
 
 import numpy as np
 
+from tensor_engine.calculus import MUON, SGD, Assignment
+from tensor_engine.param_geometry import both_fans_grow
+
+# Muon on the operators whose fans both grow (the hidden matrix), SGD elsewhere (input and readout layers, vectors).
+MUON_HIDDEN_SGD_EDGES = Assignment([(both_fans_grow, MUON, None), (lambda _param, _geometry: True, SGD, None)],
+                                   "muon_hidden_sgd_edges")
+
 
 def _cls_g(mat, tr, s):
     return 2 * mat[s] + int(tr[s])

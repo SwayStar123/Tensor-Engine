@@ -289,7 +289,7 @@ def _group(transform=ADAM.transform, weight=None, **extra):
     param = nn.Parameter(torch.randn(3, 4, generator=torch.Generator().manual_seed(0)) if weight is None else weight)
     param.grad = torch.randn(3, 4, generator=torch.Generator().manual_seed(1))
     return {"name": "probe", "betas": (0.9, 0.99), "params": [param], "lr": 0.1, "transform": transform, "eps": 1e-8,
-            "optimizer": ADAM, **extra}
+            "optimizer": Chain(transform), **extra}
 
 
 def _optimizer(**extra):

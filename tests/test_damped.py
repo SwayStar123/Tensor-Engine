@@ -9,7 +9,7 @@ import torch
 import torch.nn as nn
 
 from tensor_engine import Graph, derive_for, parameterize, validate
-from tensor_engine.calculus import (ADAM, EIGENBASIS_DIAGONAL_GRADIENT, LION, MUON, SHAMPOO, SOAP, Elementwise,
+from tensor_engine.calculus import (Chain, ADAM, EIGENBASIS_DIAGONAL_GRADIENT, LION, MUON, SHAMPOO, SOAP, Elementwise,
                                     Grafted, Identity, Kronecker, Orthogonal, Rotated, executed_transforms)
 from tensor_engine.damped import REUSED, Recording, Sizes, consumed, recording
 from tensor_engine.dual import Dual
@@ -93,7 +93,7 @@ def _sizes(transform, c: float, steps: int = 3) -> list[float]:
     torch.manual_seed(0)
     gradients = [torch.randn(6, 5, dtype=torch.double) for _ in range(steps)]
     weight = nn.Parameter(torch.randn(6, 5, dtype=torch.double))
-    opt = EngineOptimizer([{"optimizer": ADAM, "params": [weight], "transform": transform, "betas": BETAS, "eps": 1e-14, "lr": 1e-3}],
+    opt = EngineOptimizer([{"optimizer": Chain(transform), "params": [weight], "transform": transform, "betas": BETAS, "eps": 1e-14, "lr": 1e-3}],
                           record_damping=True)
     for g in gradients:
         weight.grad = c * g
@@ -129,7 +129,7 @@ def test_the_first_step_records_what_its_eps_is_added_to(transform, expected, b2
     momentum."""
     g = torch.randn(6, 5, dtype=torch.double, generator=torch.Generator().manual_seed(3))
     weight = nn.Parameter(torch.zeros(6, 5, dtype=torch.double))
-    opt = EngineOptimizer([{"optimizer": ADAM, "params": [weight], "transform": transform, "betas": (BETAS[0], b2), "eps": 1e-14,
+    opt = EngineOptimizer([{"optimizer": Chain(transform), "params": [weight], "transform": transform, "betas": (BETAS[0], b2), "eps": 1e-14,
                             "lr": 1e-3}], record_damping=True)
     weight.grad = g
     opt.step()
@@ -142,7 +142,7 @@ def test_a_max_of_uses_records_its_governing_steps():
     for solve in (False, True):
         transform = Dual(solve=solve).resolved(param_geometry(models.deep_transformer(tied=True))["embed"])
         weight = nn.Parameter(torch.randn(2, 5, dtype=torch.double))
-        opt = EngineOptimizer([{"optimizer": ADAM, "params": [weight], "transform": transform, "betas": BETAS, "eps": 1e-3,
+        opt = EngineOptimizer([{"optimizer": Chain(transform), "params": [weight], "transform": transform, "betas": BETAS, "eps": 1e-3,
                                 "lr": 1e-3}], record_damping=True)
         weight.grad = torch.randn(2, 5, dtype=torch.double)
         opt.step()
@@ -150,7 +150,7 @@ def test_a_max_of_uses_records_its_governing_steps():
 
 
 WEIGHT = nn.Parameter(torch.randn(6, 5))
-SHAMPOO_STEP = EngineOptimizer([{"optimizer": ADAM, "params": [WEIGHT], "transform": Kronecker("1/4", "1/4"), "betas": BETAS, "eps": 1e-8,
+SHAMPOO_STEP = EngineOptimizer([{"optimizer": SHAMPOO, "params": [WEIGHT], "transform": Kronecker("1/4", "1/4"), "betas": BETAS, "eps": 1e-8,
                                  "lr": 1e-3}], record_damping=True)
 
 

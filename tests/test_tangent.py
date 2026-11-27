@@ -14,7 +14,7 @@ from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import ADAM, DUAL, MUON, DerivationError, Manifold, Mono, Stiefel, derive_for, parameterize
 from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE
 from tensor_engine.errors import UnsupportedMeasurementError
-from tensor_engine.calculus import LION, TANGENT_STEP, Assignment, MemoryClass, Orthogonal, executed_transforms
+from tensor_engine.calculus import transform_named, Chain, LION, TANGENT_STEP, Assignment, MemoryClass, Orthogonal, executed_transforms
 from tensor_engine.max_norm import plan, within_uses
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.param_geometry import is_matrix, is_vector, norm_value, param_geometry
@@ -304,7 +304,7 @@ def test_a_float32_point_raises_at_its_work_dtype_s_rounding_bound():
 # ----- execution in EngineOptimizer ----------------------------------------------------------------------------
 
 def _group(p, direction, constraint, per="matrix", side="in", lr=0.05, **extra):
-    return {"optimizer": ADAM, "betas": (0.9, 0.99), "params": [p], "lr": lr, "direction": direction, "sphere": True,
+    return {"optimizer": Chain(transform_named(direction)), "betas": (0.9, 0.99), "params": [p], "lr": lr, "direction": direction, "sphere": True,
             "step": "tangent",
             "per": per,
             "side": side, "constraint": constraint, **extra}

@@ -42,7 +42,6 @@ from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, orth
 
 from tensor_engine.model_zoo.models import mlp
 from .tp_helpers import _limit_m, _moment, _tsteps_layout
-from tensor_engine import ADAM
 
 D = torch.float64
 T_MU, MU, ETA, LAM, EPS0 = 2, 0.5, 0.5, 0.5, 0.05
@@ -186,9 +185,9 @@ def _train_shipped(g0, v0, w0, T, act=torch.tanh, loss=_logistic, eps0=EPS0, mu=
     n = g0.shape[0]
     U, v, W = (x.clone().requires_grad_(True) for x in (g0, v0, w0))
     opt = EngineOptimizer([
-        dict(optimizer=ADAM, params=[W], lr=LAM * math.sqrt(n), direction="muon", eps=eps0 / math.sqrt(n), momentum=mu,
+        dict(optimizer=_MIXED, params=[W], lr=LAM * math.sqrt(n), direction="muon", eps=eps0 / math.sqrt(n), momentum=mu,
              betas=(0.9, 0.99)),
-        dict(optimizer=ADAM, params=[U, v], lr=eta * n, direction="sgd", betas=(0.0, 0.0))])
+        dict(optimizer=_MIXED, params=[U, v], lr=eta * n, direction="sgd", betas=(0.0, 0.0))])
     outs, dh2 = [], None
     for t in range(T + 1):
         h2 = torch_ops.linear(act(U), W, 1, 1, factor=1 / math.sqrt(n))

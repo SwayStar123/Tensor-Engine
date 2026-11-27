@@ -71,7 +71,7 @@ def test_engine_sgd_rules_are_the_theorems_network():
     assert abs(float(ref[-1] - ref[0])) > 1e-2   # training moves the output
     params = [U.clone().requires_grad_(True), (W / math.sqrt(n)).requires_grad_(True),
               (v / n).reshape(1, n).requires_grad_(True)]
-    opt = EngineOptimizer([dict(optimizer=ADAM, params=[p], lr=eta * _val(rules[k].lr, n), direction="sgd", betas=(0.0, 0.0))
+    opt = EngineOptimizer([dict(optimizer=SGD, params=[p], lr=eta * _val(rules[k].lr, n), direction="sgd", betas=(0.0, 0.0))
                            for p, k in zip(params, ("W_in", "W_h1", "W_out"))])
     for t in range(steps + 1):
         h1 = torch_ops.linear(X, params[0], 1, 1)

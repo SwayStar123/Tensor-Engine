@@ -4,7 +4,8 @@ import pytest
 import torch
 
 from experiments.damping_observation import DampingObservation, DampingObserver, damping_history_json, validate_damping_history
-from tensor_engine import ADAM
+from tensor_engine import ADAM, MUON
+from tensor_engine.calculus import Assignment
 from tensor_engine.torch_optim import EngineOptimizer
 
 
@@ -42,9 +43,11 @@ def test_damping_observer_distinguishes_inactive_and_not_observable_groups():
     active = torch.nn.Parameter(torch.zeros(2))
     inactive = torch.nn.Parameter(torch.zeros(2))
     observer = DampingObserver()
+    mixed = Assignment([(lambda param, _geometry: param.name == "active", MUON, None),
+                        (lambda _param, _geometry: True, ADAM, None)], "active_muon")
     optimizer = EngineOptimizer([
-        {"optimizer": ADAM, "betas": (0.9, 0.99), "params": [active], "lr": 0.1, "eps": 1.0, "direction": "muon", "name": "active"},
-        {"optimizer": ADAM, "betas": (0.9, 0.99), "params": [inactive], "lr": 0.1, "eps": 1.0, "direction": "adam", "name": "inactive"},
+        {"optimizer": mixed, "betas": (0.9, 0.99), "params": [active], "lr": 0.1, "eps": 1.0, "direction": "muon", "name": "active"},
+        {"optimizer": mixed, "betas": (0.9, 0.99), "params": [inactive], "lr": 0.1, "eps": 1.0, "direction": "adam", "name": "inactive"},
     ])
     optimizer.register_step_post_hook(observer)
     active.grad = torch.ones(2)
