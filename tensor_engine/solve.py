@@ -8605,19 +8605,27 @@ def _own_fractions(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, Para
 
 
 def _summed_streams(graph: Graph) -> frozenset[str]:
-    """The streams whose change sums two or more summands (its update ops, and its start's change where a trainable
-    parameter feeds the start, through any op): they may cancel, so the stream's change variables, which hold their
-    terms' max, are only an upper bound and witness no lower bound downstream (`_build_rows` and `_propagate` read
-    their ops as partial; a start's own carried change, `_carry`, is a separate witness). One update op's depth copies
-    are its one write summed aligned over depth: `GROWN_MAP_ATTAINMENT`. A replacing stream map counts as a summand
-    (conservative)."""
-    count: Counter = Counter()
+    """The streams two of whose summands (its update ops' writes, its start's input) are copies of one change: reached
+    from one source (a parameter's output or a stream's view) through parameter-free ops, as ``y`` and ``-y``. They
+    may cancel exactly, so the stream's change variables, which hold their terms' max, are only an upper bound and
+    witness no lower bound downstream (`_build_rows` and `_propagate` read its ops as partial; a start's own carried
+    change, `_carry`, is a separate witness). Distinct summands rest on their stated noncancellation, one update op's
+    depth copies on `GROWN_MAP_ATTAINMENT`."""
+    def sources(t: Tensor) -> set[Tensor]:
+        if t.producer is None:
+            return set()            # a graph input: no change to cancel
+        op = t.producer
+        if op.param is not None or _in_stream(op):
+            return {t}
+        return {s for x in op.inputs for s in sources(x)}
+    summands: dict[str, list[set[Tensor]]] = defaultdict(list)
     for op in graph.ops:
         role = primitives.of(op).stream_role
-        if role == "update" or role == "start" and any(o.param is not None and o.param.trainable
-                                                      for o in Graph.upstream_ops((op.inputs[0],))):
-            count[graph.stream_of(op.output).name] += 1
-    return frozenset(stream for stream, n in count.items() if n > 1)
+        if role in ("update", "start"):
+            writes = [t for t in op.inputs if role == "start" or t.producer is None or not _in_stream(t.producer)]
+            summands[graph.stream_of(op.output).name].append({s for t in writes for s in sources(t)})
+    return frozenset(stream for stream, found in summands.items()
+                     if any(a & b for k, a in enumerate(found) for b in found[k + 1:]))
 
 
 def _feeding(starts) -> set[Tensor]:

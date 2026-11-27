@@ -257,16 +257,20 @@ def test_only_a_read_of_its_own_growing_history_sizes_eps_at_the_smallest_layer(
 def test_a_pools_merged_gradients_leave_their_mean_open_one_sided():
     """claims.SUM_OF_MEAN_PLUS_NOISE: a mean of K terms is max(m, s K^-1/2), m not derived. Every parameter whose
     gradient terms the pool merges into its T / r blocks (`solve.merged_counts`: its maps, its bias, the readout after
-    it) has a row one-sided at the coherent reading, naming that open mean, and passing."""
+    it) has a row one-sided at the coherent reading, naming that open mean, and passing; one whose gradient rests on
+    an upper-only reading (the pooling weights' `block_softmax_derivative`) is undetermined, naming it."""
     from tensor_engine.primitives.pool import Pool
     case = Pool().conformance_case()
     checks = case.measure("compression", ADAM)
     merged = ("W_in", "W_v", "W_z", "W_v2", "W_z2", "pooled_bias", "pooled_overlap_bias", "W_out")
     rows = {c.name: c for c in _damped(checks)}
     assert set(rows) == set(merged)
-    assert all(rows[name].bound.side == "lower" and "is not derived" in rows[name].incomplete for name in merged)
+    upper = {name for name, c in rows.items() if c.undetermined}
+    assert upper and all("block_softmax_derivative" in rows[name].undetermined for name in upper)
+    assert upper != set(merged) and all(rows[name].bound.side == "lower" and "is not derived" in rows[name].incomplete
+                                        for name in set(merged) - upper)
     level = ERROR_RATE / n_tests(checks)
-    assert all(c.failure(case.allowance, level) is None for c in rows.values())
+    assert all(c.failure(case.allowance, level) is None for c in rows.values() if not c.undetermined)
 
 
 def _pooled(squash: bool = False, twice: bool = False, offset: bool = False):
@@ -317,14 +321,11 @@ SQUASHED = dict(base={"feats": 16, "d": 32, "block": 8, "classes": 8}, ratios=(1
 def test_a_logit_maps_eps_is_not_the_noise_where_its_mean_is_nonzero():
     """Behind a sigmoid the classifier sends the pooled output a gradient g with a mean, and the logits' map reads its
     input's covariance with the values (they share h): its gradient's mean over the blocks is nonzero. Its eps keeps
-    the coherent reading, a lower bound that passes; the noise reading (+1/2 along compression) fails the same run."""
-    from dataclasses import replace
+    the coherent reading; its gradient rests on the pooling weights' upper-only `block_softmax_derivative`, so the row
+    is undetermined, naming it (the coherent-versus-noise check waits on that reading's lower bound: docs/todo.md)."""
     checks = conformance(_pooled(squash=True), ADAM, "compression", **SQUASHED)
-    level = ERROR_RATE / n_tests(checks)
     (z,) = [c for c in _damped(checks) if c.name == "W_z"]
-    assert z.bound.side == "lower" and z.engine == 0 and z.failure(SMALL_SIZES, level) is None
-    noise = replace(z, engine=z.engine + 0.5, bound=None, incomplete=None)
-    assert noise.failure(SMALL_SIZES, level) is not None, noise
+    assert z.undetermined and "block_softmax_derivative" in z.undetermined
 
 
 def test_an_eps_on_an_upper_bounded_gradient_names_the_claims_it_rests_on():
