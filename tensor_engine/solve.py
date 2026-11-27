@@ -1511,6 +1511,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     # tensors with change terms resting on an unattained claim or update -> per channel their attained-change variable
     # (bounded and split at its terms as a change variable is: `_term_splits`), None where nothing is attained
     partial: dict[Tensor, dict] = {}
+    summed = _summed_streams(graph)
     weak_params, unattained = unattained_gradients(graph, a, zero)
     readings = _unattained(graph, zero, structure)
     weak_updates = frozenset(Var("mu", name) for name in weak_params)   # updates whose gradient is only an upper bound
@@ -1641,7 +1642,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
         attained = claims_ok and not readings.inputs(op, used[:delta_before], "forward")
         if not attained:
             exempt.append(out.name)
-        whole = claims_ok and name not in weak_params and not any(t in partial for t in rules.operands(op))
+        whole = (claims_ok and name not in weak_params and not any(t in partial for t in rules.operands(op))
+                 and not (_in_stream(op) and graph.stream_of(out).name in summed))
         if not whole:
             partial[out] = dict(NO_CHANGE)
         required = {(name if read.input_index is None else op.inputs[read.input_index], read.what)
@@ -8189,6 +8191,19 @@ def _own_fractions(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, Para
     return fractions, issues
 
 
+def _summed_streams(graph: Graph) -> frozenset[str]:
+    """The streams whose change sums two or more summands (its writes, and its start's change where a trainable
+    parameter feeds the start): they may cancel, so the stream's change variables, which hold their terms' max, are
+    only an upper bound and witness no lower bound downstream (`build` reads its ops as partial)."""
+    count: Counter = Counter()
+    for op in graph.ops:
+        role = primitives.of(op).stream_role
+        if role == "update" or role == "start" and any(o.param is not None and o.param.trainable
+                                                      for o in Graph.upstream_ops((op.inputs[0],))):
+            count[graph.stream_of(op.output).name] += 1
+    return frozenset(stream for stream, n in count.items() if n > 1)
+
+
 def _in_stream(op: Op) -> bool:
     """Whether the op is part of a residual stream (`Primitive.stream_role`): its output carries the stream's single
     accumulated change."""
@@ -8205,6 +8220,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
     change: dict[Tensor, dict] = {}
     partial: dict[Tensor, dict] = {}    # tensors with an unattained change term -> their attained change per channel
     unattained = _unattained(graph, {name for name, s in scales.items() if _zero_init(s)})
+    summed = _summed_streams(graph)
     for t in graph.tensors.values():
         if t.producer is None:
             fwd[t], change[t] = ONE, NO_CHANGE
@@ -8235,7 +8251,8 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         claims_ok = not unattained.inputs(op, used, "delta")
         update_ok = name not in ctx.weak_params
         blurred = _blurred(op)
-        whole = claims_ok and update_ok and not blurred and not any(t in partial for t in rules.operands(op))
+        whole = (claims_ok and update_ok and not blurred and not any(t in partial for t in rules.operands(op))
+                 and not (_in_stream(op) and graph.stream_of(out).name in summed))
         if injected and out in injected:
             terms[Channel.LOCAL] = terms[Channel.LOCAL] + [injected[out]]
         if _in_stream(op):

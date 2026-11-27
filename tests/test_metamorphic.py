@@ -404,6 +404,27 @@ def test_cancelling_writes_witness_no_non_lazy_read_downstream():
     assert "read" in d.unattained_non_lazy() and "read" in open_members.partition(".")[0].split("; ")
 
 
+def test_cancelling_whole_writes_witness_no_non_lazy_read_downstream():
+    """The control above with writes whose change is wholly witnessed (the writer reads a graph input, so its change is
+    its own update): the stream still sums two writes, which cancel, so its grown change is their coherent upper
+    bound and never a lower witness (`solve._summed_streams`): the downstream norm gets no non-lazy row and stays open,
+    while the writer derives its own rule."""
+    g = Graph()
+    vocab, width, out = g.dim("vocab"), g.dim("d", width=1), g.dim("out")
+    h = g.stream(g.linear(g.input("tokens", vocab), width, "W_e"), "stream", depth=Mono.of(depth=1))
+    y = g.linear(g.input("side", vocab), width, "W")
+    h = g.residual(g.residual(h, y, "plus"), g.scale(y, Mono(), name="neg", base_factor=-1.0), "minus")
+    g.loss(g.linear(g.norm(h, "read", gain=False), out, "W_out"))
+    g.loss(g.linear(y, out, "W_aux"))
+    g.freeze("W_e")
+    d = derive_for(g, ADAM)
+    assert "W" not in d.unattained_delta and d.params["W"].mu is not None      # the writes are witnessed
+    built = d.desiderata_built if d.desiderata_built is not None else d.desiderata_builder()
+    assert not [row for row in built if row.family == "non_lazy" and row.why.startswith("read'")]
+    (open_members,) = [s.statement for s in d.stated if s.name == "non-lazy tensors"]
+    assert "read" in d.unattained_non_lazy() and "read" in open_members.partition(".")[0].split("; ")
+
+
 class _Cuts(nn.Module):
     """A bounded slice of the positions (the input's size) and one of the features (the build's)."""
 
