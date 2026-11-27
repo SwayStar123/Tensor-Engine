@@ -1215,14 +1215,6 @@ def pytest_terminal_summary(terminalreporter):
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_collection_modifyitems(config, items):
-    if not config.getoption("release"):
-        release = [item for item in items if item.get_closest_marker("release")]
-        items[:] = [item for item in items if not item.get_closest_marker("release")]
-        config.hook.pytest_deselected(items=release)
-    if config.getoption("shard") is not None:
-        select_shard(config, items)
-    if MAP_SELECTION in config.stash:
-        deselect_unmapped(config, items)
     for item in items:
         if any(m.kwargs.get("reason") == LEAN_SKIP_REASON for m in item.iter_markers("skipif")):
             item.add_marker(pytest.mark.lean)
@@ -1230,6 +1222,15 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(pytest.mark.slow)
         if config.getoption("replicas") == "reduced" and item.get_closest_marker("full_replica"):
             item.add_marker(pytest.mark.skip(reason="full_replica: needs --replicas full"))
+    # the classes the run does not execute go before the shard plan, which weighs only the others (`run_classes`)
+    classes = run_classes(config)
+    outside = [item for item in items if time_class(item.keywords) not in classes]
+    items[:] = [item for item in items if time_class(item.keywords) in classes]
+    config.hook.pytest_deselected(items=outside)
+    if config.getoption("shard") is not None:
+        select_shard(config, items)
+    if MAP_SELECTION in config.stash:
+        deselect_unmapped(config, items)
     items[:] = grouped_by_share(items)
     # the files with slow tests first (`--dist loadfile` orders its scopes by file_times.json itself)
     slow_files = {file_of(item.nodeid) for item in items if item.get_closest_marker("slow")}

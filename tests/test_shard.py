@@ -17,7 +17,7 @@ import tests.conftest
 from tests.conftest import (CLASSES, FILE_TIMES, HEAVY_SCOPE, PEAK_RSS, ROOT, SHARD_PLAN, SHARES, SPLIT_SECONDS,
                             FileTimes, assign_shards, class_seconds, file_weights, merged_shards, merged_times,
                             pytest_xdist_make_scheduler, reader_units, run_classes, seconds_per_test, select_shard,
-                            shard_units, shard_weights, split_units, suite_files)
+                            shard_units, shard_weights, split_units, suite_files, time_class)
 from tests.prebuild import READERS, readers
 from tests.test_prebuild import DECLARES
 
@@ -45,8 +45,9 @@ def real_collection(*args):
 @pytest.fixture(scope="module")
 def collect(no_addopts):
     """`collect(*args, shard=(index, count))`: a real collection's node ids (`collect.items(*args)`: its items), each
-    selection collected once; a shard keeps those `select_shard` keeps of the whole collection (the hook runs before
-    `-m` or `-k` deselect). `test_the_shard_option_collects_what_select_shard_selects` runs the real `--shard`."""
+    selection collected once; a shard keeps those `select_shard` keeps of the whole collection's tests of the run's
+    classes (`run_classes`; the hook runs before `-m` or `-k` deselect).
+    `test_the_shard_option_collects_what_select_shard_selects` runs the real `--shard`."""
     collected = {}
 
     def collector(args):
@@ -58,10 +59,11 @@ def collect(no_addopts):
         selected = [item.nodeid for item in collector(args).items]
         if shard is None:
             return selected
-        whole = collector(())
-        items = list(whole.items)
-        whole.config.option.shard = "{}/{}".format(*shard)
-        select_shard(whole.config, items)
+        config = collector(args).config
+        classes = run_classes(config)
+        items = [item for item in collector(()).items if time_class(item.keywords) in classes]
+        config.option.shard = "{}/{}".format(*shard)
+        select_shard(config, items)
         kept = {item.nodeid for item in items}
         return [nodeid for nodeid in selected if nodeid in kept]
     run.items = lambda *args: list(collector(args).items)
@@ -73,10 +75,10 @@ def files_of(nodeids):
     return {nodeid.split("::", 1)[0] for nodeid in nodeids}
 
 
-SELECTIONS = [[], ["-m", "not slow"], ["-k", "limit"]]
+SELECTIONS = [[], ["-m", "not slow"], ["-m", "not slow and not lean"], ["-k", "limit"]]
 
 
-@pytest.mark.parametrize("selection", SELECTIONS[:2])
+@pytest.mark.parametrize("selection", SELECTIONS[:3])
 def test_the_shard_option_collects_what_select_shard_selects(collect, selection):
     """The same tests; the order differs where a split file's slow tests are in another shard (slow files go first)."""
     real = real_collection(*selection, "--shard", "2/3")
@@ -990,9 +992,10 @@ def shard_run(tmp_path, files, index, *args):
 PLAIN = "def test_a():\n    pass\n"
 
 
-@pytest.mark.parametrize("selection", SELECTIONS[1:])
+@pytest.mark.parametrize("selection", [SELECTIONS[1], SELECTIONS[3]])
 def test_the_shard_option_assigns_readers_before_deselection(tmp_path, selection):
-    """Removing a reader before sharding would put the 75-second file on shard 1 instead of shard 2."""
+    """Removing a reader before sharding would put the 75-second file on shard 1 instead of shard 2 (a selection of
+    whole classes removes the others' tests first: they never run, so never read)."""
     slow_reader = "import pytest\n\n@pytest.mark.slow\ndef test_read(probe_entry):\n    pass\n"
     fast_reader = "def test_limit(helper):\n    pass\n"
     non_reader = "import pytest\n\ndef test_limit():\n    pass\n\n@pytest.mark.slow\ndef test_other():\n    pass\n"
