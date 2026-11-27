@@ -12,6 +12,7 @@ from tensor_engine.depth_law import OP_FACTOR, depth_factors
 from tensor_engine.geometry import BLOCK_UNIT_RMS
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.act import capped, nonpositive_read
+from tensor_engine.primitives.keymask import keymask
 from tensor_engine.parameterization import PRODUCT_COEFFICIENTS
 from tensor_engine.errors import FrontendError
 from tensor_engine.solve import Infeasible
@@ -112,6 +113,28 @@ def test_qsa_replica_derives_with_its_selection_a_grouped_topk():
     routers = sorted(p for p in traced.graph.params if p.endswith("router.weight"))
     held = [Issue(HELD_INIT_ISSUE, router) for router in routers]
     assert derivation.issues == _uncertified_horizons(traced.graph) + held
+
+
+def test_qsa_selects_whole_blocks_before_expanding_them():
+    """The grouped top-k the replica's QSA reads (`keymask`): a tie at the cutoff admits one whole block, a masked
+    (-inf) block none, and the incomplete block's tail no key (HF `Qwen4ExpTextQSAIndexer`)."""
+    keys = 4 * BLOCK + 3                                                # 4 complete blocks and a tail of 3
+    scores = torch.zeros(1, 1, 1, keys)
+
+    def visible(block_scores):
+        out = keymask(scores, "topk", count=2, block=BLOCK, selector=torch.tensor([[block_scores]]))
+        return set(torch.isfinite(out[0, 0, 0]).nonzero().flatten().tolist())
+    tied = visible([5.0, 2.0, 2.0, float("-inf")])
+    blocks = {k // BLOCK for k in tied}
+    assert len(blocks) == 2 and 0 in blocks and blocks <= {0, 1, 2}
+    assert tied == {k for b in blocks for k in range(b * BLOCK, (b + 1) * BLOCK)}
+    assert visible([1.0, float("-inf"), float("-inf"), float("-inf")]) == set(range(BLOCK))
+
+
+@pytest.mark.parametrize("positions", [64, 65])
+def test_qsa_runs_eagerly_with_an_incomplete_tail(positions):
+    torch.manual_seed(0)
+    assert torch.isfinite(QwenFlashNext(qsa=True, gdn_layers=1)(torch.randint(0, 256, (2, positions)))).all()
 
 
 @pytest.mark.slow
