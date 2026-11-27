@@ -168,8 +168,6 @@ BENIGN: tuple[Site, ...] = (
     Site('float-equality', 'tensor_engine/primitives/feature_softmax.py', 'FeatureSoftmax.first_step.backward',
          'm.energy == 0.0', 1, EXACT_GUARD),
     Site('float-equality', 'tensor_engine/primitives/keymask.py', 'Keymask.constants', "c == float('-inf')", 1, INF),
-    Site('float-equality', 'tensor_engine/primitives/keymask.py', '_visible', "step.constants[1] != float('-inf')", 1,
-         INF),
     Site('float-equality', 'tensor_engine/primitives/norm.py', 'Norm.norm', 'constant_gain != 1.0', 1, EXACT_GUARD),
     Site('float-equality', 'tensor_engine/primitives/pool.py', 'Pool.first_step', 'weight_std(op, sc.ctx) != 0.0', 1,
          EXACT_GUARD),
