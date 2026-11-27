@@ -1107,19 +1107,19 @@ def moe_block(router: str = "sigmoid", shared_act: str | None = "silu", normaliz
     shared_ff = None if shared_act is None else g.dim("shared_ff", width=1)
     h = g.linear(g.input("tokens", vocab), d, "embed")
     for layer in range(layers):
-        n = str(layer or "")
-        x = g.norm(h, f"ln{n}")
-        logits = g.linear(x, experts, f"W_router{n}")
-        scores = (g.feature_softmax(logits, experts, f"scores{n}") if router == "softmax"
-                  else g.act(logits, router, f"scores{n}"))
-        gate = g.act(g.grouped(x, experts, ff, f"W_gate{n}"), "silu", f"gate{n}")
-        up = g.grouped(x, experts, ff, f"W_up{n}")
-        y = g.grouped(g.mul(gate, up, f"glu{n}"), experts, d, f"W_down{n}")
-        routed = g.route(scores, y, experts, topk, f"routed{n}", normalize=normalize, eps=eps)
+        suffix = str(layer or "")
+        x = g.norm(h, f"ln{suffix}")
+        logits = g.linear(x, experts, f"W_router{suffix}")
+        scores = (g.feature_softmax(logits, experts, f"scores{suffix}") if router == "softmax"
+                  else g.act(logits, router, f"scores{suffix}"))
+        gate = g.act(g.grouped(x, experts, ff, f"W_gate{suffix}"), "silu", f"gate{suffix}")
+        up = g.grouped(x, experts, ff, f"W_up{suffix}")
+        y = g.grouped(g.mul(gate, up, f"glu{suffix}"), experts, d, f"W_down{suffix}")
+        routed = g.route(scores, y, experts, topk, f"routed{suffix}", normalize=normalize, eps=eps)
         if shared_ff is not None:
-            shared = g.linear(g.act(g.linear(x, shared_ff, f"W_shared_up{n}"), shared_act, f"shared_h{n}"), d,
-                              f"W_shared_down{n}")
-            routed = g.add(routed, shared, f"moe{n}")
-        h = g.add(h, routed, f"res{n}")
+            shared = g.linear(g.act(g.linear(x, shared_ff, f"W_shared_up{suffix}"), shared_act, f"shared_h{suffix}"), d,
+                              f"W_shared_down{suffix}")
+            routed = g.add(routed, shared, f"moe{suffix}")
+        h = g.add(h, routed, f"res{suffix}")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g

@@ -98,8 +98,8 @@ class FeatureSoftmax(Primitive):
         joint = joint_growth(x, over)
         if joint:
             axis, op, terms = joint
-            raise DerivationError(f"feature_softmax {name}: a softmax over {over}, which grows along {axis} with the "
-                                  f"{terms} terms {op.kind} {op.output.name} adds in computing its logits, is not "
+            raise DerivationError(f"feature_softmax {name}: a softmax over {over}, which grows along {axis} with a sum "
+                                  f"of {terms} terms computing its logits ({op.kind} {op.output.name}), is not "
                                   "validated (its weights' change departs from the rules)")
         return graph._op(FeatureSoftmax.kind, (x,), x.dims, name, over=over)
 
@@ -306,7 +306,7 @@ def _in_groups(op, mask):
 def joint_growth(x: Tensor, over: Dim) -> tuple[str, Op, Mono] | None:
     """(an axis, an op, its term count) where ``over`` grows along the axis together with the terms a sum adds that an
     op computing the logits ``x`` runs (`Primitive.summed_terms`; docs/research/feature_softmax_joint_growth.md). A dim
-    the logits or an op merely carry is none: a route's members, of which it adds the top k."""
+    merely carried is none (a route adds k of its members). The width-only Tensor Programs limit is not examined."""
     from . import of
     for op in Graph.upstream_ops((x,)):
         for terms in of(op).summed_terms(op):

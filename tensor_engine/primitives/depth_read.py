@@ -204,6 +204,9 @@ class DepthRead(Primitive):
     def index_map(self, op):
         return position_wise(op)  # mixes one position's entries
 
+    def summed_terms(self, op):
+        return semantics.quantity(SOURCES, op), semantics.quantity(FEATURES, op)   # the mixture, the logits' w . v_s
+
     def sum_rule(self, op, d):
         """Per source the key's mean square over the features (aligned) and its logit w . u over them (a trainable
         query read aligned, `QUERY_UPDATE`; else CLT); over the n sources the softmax's denominator (positive,

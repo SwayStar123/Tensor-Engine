@@ -315,6 +315,9 @@ class HyperResidual(Primitive):
     def carried(self, op):
         return (op.inputs[0], op.inputs[3])     # the stream's and the branch's feature coordinates
 
+    def summed_terms(self, op):
+        return semantics.quantity(STREAMS, op), op.attrs["depth"]      # the mixing over the streams, a write per block
+
     def dependence(self, op):
         # stream and branch: a sum of independent parts (FIXED_MIXING covers the mixing's dependence on the stream and
         # the writes across blocks, not a branch reading this block's stream through no fresh weight)

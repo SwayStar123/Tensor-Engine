@@ -188,7 +188,7 @@ def test_a_softmax_over_a_feature_axis_not_executed_last_is_rejected():
         trace(Heads, lambda m: (torch.randn(2, 3, m.proj.in_features),), (16, 32), {"x": "BTF"})
 
 
-JOINT = ("a softmax over {}, which grows along {} with the {} terms {} adds in computing its logits, is not validated (its "
+JOINT = ("a softmax over {}, which grows along {} with a sum of {} terms computing its logits ({}), is not validated (its "
          "weights' change departs from the rules)")
 WIDE = JOINT.format("n16", "width", "n", "linear router.weight")        # a router over the width it reads
 
@@ -301,20 +301,24 @@ def test_a_logit_source_growing_with_n_two_maps_up_is_refused():
 # ----- stacked routers: a dim present upstream is no joint growth (docs/research/feature_softmax_joint_growth.md) ------
 STACKED_SEEDS = 24
 STACKED_ROWS = {(q, name) for name in ("scores", "scores1") for q in ("forward", "grad", "delta")}
-# the second router's change is derived as an upper bound, and the case's order-statistic deviation opens it above
-STACKED_OPEN = ("delta", "scores1")
 
 
 @cache
 def _stacked_rows(optimizer):
     """The two softmax routers' forward, backward and weights' change rows of two MoE blocks (k fixed) along the experts,
-    at the conformance case's settings, with its weights' change deviation on each (`WEIGHTS_CHANGE`)."""
+    at the conformance case's settings. The first's change carries the case's deviation (`WEIGHTS_CHANGE`); the
+    second's, derived as an upper bound, is closed above at the first's measured slope: it departs no further."""
     case = FeatureSoftmax().conformance_case()
     graph = moe_block("softmax", shared_act="softplus", normalize=False, layers=2, fixed_top=True)
     checks = conformance(graph, optimizer, "experts", allowance=case.allowance,
                          **{**dict(case.kwargs), "seeds": STACKED_SEEDS})
-    deviations = [Deviation("delta", name, LOWER, WEIGHTS_CHANGE, axis="experts") for name in ("scores", "scores1")]
-    return [c for c in expect(checks, deviations, "experts") if (c.quantity, c.name) in STACKED_ROWS]
+    rows = {(c.quantity, c.name): c for c in expect(checks, [Deviation("delta", "scores", LOWER, WEIGHTS_CHANGE,
+                                                                       axis="experts")], "experts")
+            if (c.quantity, c.name) in STACKED_ROWS}
+    second = rows["delta", "scores1"]
+    assert second.bound is not None and second.bound.side == UPPER
+    rows["delta", "scores1"] = replace(second, engine=rows["delta", "scores"].measured)
+    return list(rows.values())
 
 
 def _closed_below(check) -> bool:
@@ -327,18 +331,18 @@ def _closed_above(check) -> bool:
 
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
 def test_a_second_softmax_router_conforms_along_the_experts_as_the_first(optimizer):
-    """The second router reads the first block's route (k of the members), experts and normaliser over the growing
-    members, none a sum whose terms grow with them, so it derives (`joint_growth`), and its rows pass the gate as the
-    first's do. Its weights' change is open both ways (`STACKED_OPEN`): no side of it is checked."""
+    """The second router reads the first block's route (k of the members), experts and softmax over the growing
+    members, none a sum whose terms grow with them, so it derives (`joint_growth`), and every row of both routers is
+    closed on some side and passes the gate."""
     rows = _stacked_rows(optimizer)
     assert {(c.quantity, c.name) for c in rows} == STACKED_ROWS
-    assert [(c.quantity, c.name) for c in rows if not (_closed_below(c) or _closed_above(c))] == [STACKED_OPEN]
+    assert all(_closed_below(c) or _closed_above(c) for c in rows)
     assert gate(rows, FeatureSoftmax().conformance_case().allowance) == ([], [])
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
 def test_the_second_routers_gate_fires_on_an_exponent_half_off_its_measured_slope(optimizer):
-    """Planted fault: each row's exponent put 1/2 beyond its measured slope on a closed side fails the gate."""
+    """Planted fault: each row's exponent put 1/2 beyond its measured slope on each closed side fails the gate."""
     allowance = FeatureSoftmax().conformance_case().allowance
     for check in _stacked_rows(optimizer):
         for closed, shift in ((_closed_below, 0.5), (_closed_above, -0.5)):

@@ -389,6 +389,9 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def carried(self, op):
         return op.inputs
 
+    def summed_terms(self, op):
+        return (op.attrs["depth"],)         # one write per block (a normalised stream's mean square is a normaliser)
+
     def dependence(self, op):
         # claims.RESIDUAL_FORWARD given the stream, `mix`, the first step's sum_kurtosis
         return Dependence(((0, 1),), sum=True)

@@ -988,8 +988,12 @@ class Primitive:
     def summed_terms(self, op: Op) -> tuple[Mono, ...]:
         """How many terms each sum ``op``'s forward adds per output entry: by default the extent of each coordinate it
         contracts (`rules.summed_links` whose axes reach the output through no other link: not a bias's or a gain's
-        parameter axis) and each count (`count_dims`). A normaliser's statistic (a norm's, a softmax's) is none.
+        parameter axis) and each count (`count_dims`); none for an op declaring no sum (`Sums.NONE`). A sum over a
+        stream's blocks or streams, which no link shows, its primitive declares. A normaliser's statistic (a norm's, a
+        softmax's) is not counted (docs/research/feature_softmax_joint_growth.md).
         Top: a coordinate the op adds only some entries of is counted whole (a growth claimed where there may be none)."""
+        if self.sums is Sums.NONE:
+            return ()
         kept = {end for link in self.axis_links(op) if any(e[0] == "out" for e in link) for end in link}
         return (tuple(rules.slot_dim(op, ends[0]).size for ends in rules.summed_links(op) if not kept & set(ends))
                 + tuple(d.size for d in self.count_dims(op)))

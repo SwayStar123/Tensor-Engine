@@ -33,7 +33,8 @@ The row is N exchangeable draws from one law, which is the n-slot reading the cl
 - the row's common part <p, ds> is an average over i.i.d. rows, CLT-suppressed by N^-1/2 against each entry, so P2
   holds.
 
-A route over the N members adds k of them (`Route.summed_terms`). With k fixed, the routed output's law moves only by
+Sums no axis link shows declare their counts: a stream's blocks and streams (`residual`, `hyper_residual`), a depth
+read's sources. A route over the N members adds k of them (`Route.summed_terms`). With k fixed, the routed output's law moves only by
 the selected weights' order statistic, the same log factor. A softmax's or a norm's normaliser is no summed term: it is
 an LLN mean of positive terms, whose limit the op's own rule reads.
 
@@ -49,7 +50,8 @@ Mere presence of a growing dim is no such sum. Examples:
 - a route over growing members with k fixed;
 - the logits' other dims, which give separate rows.
 
-The dim-presence walk (#505) refused these. That stopped every softmax-routed MoE stack at its second router.
+The dim-presence walk (#505) refused these. It refused the Qwen 3.8 Flash Next replica's second router (7 of 11
+tests on #504).
 
 ## Measured (`validate.conformance`, the check bypassed; batch 2 x 16 positions)
 
@@ -63,10 +65,12 @@ Weights' change `delta p`, derived -1 in every row, each sum growing or fixed on
 | same, n fixed | none | -0.93 +- 0.05 | -0.88 +- 0.06 |
 
 The two-maps-up row departs by -0.57 only when its upstream sum grows. The direct map departs beyond its N-alone
-value under Muon. The order-statistic part above -1 is `SPREAD_MEMBERS`' stated deviation in every row.
+value under Muon (-0.57 against -0.74). Under Adam the two are within 1.5 se, so the direct map's refusal rests on
+Muon. The order-statistic part above -1 is `SPREAD_MEMBERS`' stated deviation in every row.
 
 Two softmax-routed MoE blocks (`moe_block(layers=2, fixed_top=True)`, the shipped case's settings, Adam, 24 seeds), along
-the experts. The second router sits behind the first block's route, experts and normaliser:
+the experts. The second router sits behind the first block's route (raw weights, so no route normaliser), experts
+and softmax normaliser:
 
 | row | first router | second router |
 | --- | --- | --- |
@@ -75,7 +79,8 @@ the experts. The second router sits behind the first block's route, experts and 
 | weights' change | -0.58 +- 0.021 | -0.80 +- 0.054 (derived as an upper bound) |
 
 The derived values are forward -1, backward -1/2 and weights' change -1. The second router conforms where the first
-does, its change inside the same stated order-statistic deviation. `test_feature_softmax` gates it.
+does. Its change departs from the bound by less than the first's stated order-statistic deviation. `test_feature_softmax`
+gates every row, closing the second's change above at the first's slope.
 
 k growing with N (granularity): the first block's route adds k terms, so the second router is refused. Measured with
 the check bypassed (Adam, 12 seeds), its weights' change is -0.97 +- 0.03 under its derived upper bound -1. A fixed-k
@@ -86,4 +91,6 @@ departure: whether a growing *selection* sum departs, as a growing contraction d
 
 - The `Tensor Programs` limit (width only) was not re-examined: no limit test covers a softmax over a width-growing N.
 - Normalisers are excluded on the LLN argument above and on the second router's measurement (it sits behind the first
-  router's normaliser over N). A norm's statistic over a dim growing with N is not separately measured.
+  softmax's normaliser over N). A norm's statistic or a route's normaliser over a growing count is not measured.
+- The logits' other dims are separate rows. The router's weight gradient summed over them is its own rule's, not the
+  softmax's.
