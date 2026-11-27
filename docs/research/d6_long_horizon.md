@@ -45,3 +45,8 @@ for the new cells: where depth helps, d6 is not rejected. A cell where depth hel
 
 The engine cannot evaluate this premise from structure; `depth_factors` should list it as a stated assumption of the
 d6 factor (design note on #503), not compute it.
+
+**Retrospective check (old rows, after this note was committed):** at n = 256, 1000 steps, depth helps
+(F*(32) − F*(4) = −0.024 [−0.037, −0.013]) and d6 is rejected. "Depth helps" is therefore not sufficient; the premise
+above is contradicted as written. What remains: at n = 64 d6 failed at 1000 steps and held at 3000, at every width it
+failed at 1000. The onset tracks the horizon, not whether depth helps; the theory still has no quantity for it.

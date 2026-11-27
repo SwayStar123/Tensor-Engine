@@ -207,3 +207,12 @@ at gaps 0.46 / 0.6 / 0.91 if d6 is true (gap forecast 0.46–0.91). At L = 64 (S
 
 Commands (`--corpus ROOT` on every run): `run OUT --depths L --ks=GRID --seeds A:B --steps T --log2-lr=-7`; analysis
 `separation` over test 4b's L = 4 / 3000 rows plus all new rows (5, 6), and over the 9000-step rows (7).
+
+**Amendment (before any new row; tests 5–8 unchanged).** Retrospective check of test 8's premise on old rows (pinned
+digest, seeds 0–7, `separation` per width), run after the premise was committed in fef94f77:
+- n = 64: 1000 steps, depth does not help (F*(32) − F*(4) = +0.004 [−0.013, +0.023]), d6 rejected; 3000 steps, depth
+  helps (−0.032 [−0.045, −0.022]), d6 not rejected.
+- n = 128, 1000 steps: depth does not help (+0.002 [−0.019, +0.027]), d6 rejected.
+- **n = 256, 1000 steps: depth helps (−0.024 [−0.037, −0.013]) and d6 is rejected** (residual [−3.28, −2.91]).
+So "depth helps" is not sufficient: the premise is contradicted on old rows at n = 256. Test 8 still runs on the new
+cells as registered; the onset note records this.
