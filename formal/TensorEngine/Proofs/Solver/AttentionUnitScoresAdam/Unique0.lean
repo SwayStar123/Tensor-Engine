@@ -3,8 +3,6 @@ import TensorEngine.Proofs.Solver.AttentionUnitScoresAdam.Solve0Gauge0
 import TensorEngine.Proofs.Solver.AttentionUnitScoresAdam.Solve0Gauge1
 import TensorEngine.Proofs.Solver.AttentionUnitScoresAdam.Solve0Gauge2
 import TensorEngine.Proofs.Solver.AttentionUnitScoresAdam.Solve0Gauge3
-import TensorEngine.Proofs.Solver.AttentionUnitScoresAdam.Solve0Gauge4
-import TensorEngine.Proofs.Solver.AttentionUnitScoresAdam.Solve0Gauge5
 
 namespace TensorEngine.Solver.AttentionUnitScoresAdam
 
@@ -12,8 +10,8 @@ open TensorEngine.Solver
 
 theorem unique0_check : uniqueOk u0 = true := by
   have h : u0.gauge.all (gaugeOk u0) = true := by
-    show [u0_g0, u0_g1, u0_g2, u0_g3, u0_g4, u0_g5].all (gaugeOk u0) = true
-    simp only [List.all_cons, List.all_nil, u0_g0_check, u0_g1_check, u0_g2_check, u0_g3_check, u0_g4_check, u0_g5_check, Bool.and_true]
+    show [u0_g0, u0_g1, u0_g2, u0_g3].all (gaugeOk u0) = true
+    simp only [List.all_cons, List.all_nil, u0_g0_check, u0_g1_check, u0_g2_check, u0_g3_check, Bool.and_true]
   rw [uniqueOk, h]
   decide +kernel
 

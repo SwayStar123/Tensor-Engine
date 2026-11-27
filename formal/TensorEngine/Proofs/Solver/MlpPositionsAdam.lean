@@ -44,7 +44,7 @@ def uniqueness : List Uniqueness := [u0, u1, u2]
 theorem unique_checks : uniqueness.all uniqueOk = true := by
   simp [uniqueness, unique0_check, unique1_check, unique2_check]
 
-def uniquenessCertificates : List Certificate := [lp0, lp1, lp2]
+def uniquenessCertificates : List Certificate := [u0_lp, u1_lp, u2_lp]
 
 theorem uniqueness_envelopes_check : envelopes.all (envelopeOk uniquenessCertificates) = true := by decide +kernel
 
