@@ -3562,17 +3562,19 @@ def _parameter_operation(node, record, source_node, source, output, modules, par
                           rtol=max(1e-4, 16 * math.sqrt(finfo.eps)), atol=1e-6):
         raise FrontendError(f"{node.name}: operation {target_name} "
                             f"on parameter {parameter!r} is a non-uniform elementwise map (dense perturbation)")
-    # f and the exact f' (autograd) at every traced entry: a forward difference reads a zero of f' as nonzero
-    entries = probe.clone().requires_grad_(True)
-    at_init = evaluate(entries.clone())                                 # a non-leaf: in-place maps replay too
-    entry_slopes = (torch.autograd.grad(at_init.sum(), entries)[0] if at_init.requires_grad
-                    else torch.zeros_like(entries))                     # no autograd path: no derivative
-    at_init = at_init.detach()
-    floor = math.sqrt(finfo.eps) * at_init.abs()                        # f' bounded away from 0 relative to f
-    if not (torch.isfinite(at_init).all() and torch.all(at_init != 0)
-            and torch.isfinite(entry_slopes).all() and torch.all(entry_slopes.abs() > floor)):
-        raise FrontendError(f"{node.name}: value-changing map {target_name} "
-                            f"of parameter {parameter!r} requires finite, nonzero f and f' at its initial values")
+    # f and the exact f' (autograd) at every traced entry, in float64 and as executed (in float32 sigmoid'(17) is 0):
+    # a forward difference reads a zero of f' as nonzero
+    for values, executed in ((probe, False), (source.detach(), True)):
+        entries = values.clone(memory_format=torch.contiguous_format).requires_grad_(True)
+        at_init = evaluate(entries.clone(), preserve_dtypes=executed)     # a non-leaf: in-place maps replay too
+        entry_slopes = (torch.autograd.grad(at_init.sum(), entries)[0] if at_init.requires_grad
+                        else torch.zeros_like(entries))                     # no autograd path: no derivative
+        at_init = at_init.detach()
+        floor = math.sqrt(finfo.eps) * at_init.abs()                        # f' bounded away from 0 relative to f
+        if not (torch.isfinite(at_init).all() and torch.all(at_init != 0)
+                and torch.isfinite(entry_slopes).all() and torch.all(entry_slopes.abs() > floor)):
+            raise FrontendError(f"{node.name}: value-changing map {target_name} of parameter {parameter!r} requires "
+                                f"finite, nonzero f and f' at its initial values (in {entries.dtype})")
     result = ("value", float(sum(derivatives) / len(derivatives)))
     return result if details else result[0]
 

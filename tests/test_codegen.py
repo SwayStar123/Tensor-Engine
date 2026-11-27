@@ -4,6 +4,7 @@ import subprocess
 import sys
 import itertools
 import json
+import re
 from dataclasses import replace
 import pytest
 import torch
@@ -631,6 +632,26 @@ def test_a_map_with_a_zero_derivative_at_a_traced_entry_is_refused():
         return trace(make, lambda m: (torch.ones(2, 8),), (16, 32), {"x": "BF"})
     with pytest.raises(FrontendError, match="requires finite, nonzero f and f' at its initial values"):
         build([1.0, 0.0, 8.0])
+    assert "regular map in training" in [s.name for s in build([1.0, 2.0, 8.0]).graph.stated]
+
+
+class SigmoidGain(MappedGain):
+    def forward(self, x):
+        return self.head(torch.relu(self.fc(x)) * torch.sigmoid(self.g))
+
+
+def test_a_map_whose_executed_derivative_vanishes_is_refused():
+    """A float32 sigmoid at entries 1, 17, 2: its executed derivative at 17 is exactly 0 (float64's is 4e-8), so the
+    map is refused; at entries 1, 2, 8 it is not."""
+    def build(entries):
+        def make(width):
+            model = SigmoidGain(width)
+            with torch.no_grad():
+                model.g.copy_(torch.tensor(entries).repeat(width)[:width])
+            return model
+        return trace(make, lambda m: (torch.ones(2, 8),), (16, 32), {"x": "BF"})
+    with pytest.raises(FrontendError, match=re.escape("nonzero f and f' at its initial values (in torch.float32)")):
+        build([1.0, 17.0, 2.0])
     assert "regular map in training" in [s.name for s in build([1.0, 2.0, 8.0]).graph.stated]
 
 

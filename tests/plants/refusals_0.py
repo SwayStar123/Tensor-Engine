@@ -390,6 +390,7 @@ MAPPED = {    # a fault of each refusal of `_parameter_operation`: (map of the g
     "an overflowing map": (lambda w: (w * 100).exp(), 1.0),
     "a prefix sum": (lambda w: w.cumsum(0), 1.0),
     "a map vanishing at its init": (torch.sin, 0.0),
+    "a map flat at its executed dtype": (torch.sigmoid, 17.0),        # sigmoid'(17) is 0 in float32, not in float64
 }
 
 
