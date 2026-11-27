@@ -8,11 +8,15 @@ from .. import rulelang
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import scaled
 from ..rulelang import NOTHING, X
-from .base import POSITION_WISE, Dependence, OwnGains, Primitive, Sums, rescaled, same_axes
+from ..index_maps import IndexMap, Map
+from .base import Dependence, OwnGains, Primitive, Sums, rescaled, same_axes
 
 
 class Zero(Primitive):
     kind = "zero"
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
     layout_preserving = True
     affine = True
     builders = ("zero",)
@@ -20,13 +24,16 @@ class Zero(Primitive):
     # remove every value, change and backward path; no change, no gradient
     rule_set = rulelang.RuleSet("zero", forward=X, delta=NOTHING, backward=())
 
+    def keeps_entries(self, op):
+        return False
+
     def axis_links(self, op):
         return same_axes(op, [0])
 
     sums = Sums.NONE  # a constant
 
-    def position_map(self, op):
-        return POSITION_WISE
+    def index_map(self, op):
+        return IndexMap((Map(detached=True),))      # its output reads no entry of its input: no gradient reaches it
 
     @staticmethod
     def zero(graph: Graph, x: Tensor, name: str | None = None) -> Tensor:

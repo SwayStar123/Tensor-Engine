@@ -30,8 +30,9 @@ from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTe
                         Var, claim, present_, str_eq)
 from ..rulelang import semantics
 from . import linear
-from .base import (PARAM, Dependence, OwnGains, PositionMap, Primitive, Sums, backward_sum, gradient_formed,
-                   product_sum, rescaled, weight_gradient, weight_std, same_axes, use_positions)
+from ..index_maps import IndexMap, Map
+from .base import (first_order, PARAM, Dependence, OwnGains, Primitive, Sums, backward_sum, gradient_formed, product_sum, rescaled,
+                   weight_gradient, weight_std, same_axes, use_positions)
 
 TAP_INDEPENDENCE = Stated(
     "tap independence",
@@ -82,10 +83,17 @@ BACKWARD = with_taps(Cat(If(present_(SIGMA), Under((TAP_INDEPENDENCE,), window(S
 
 class ShortConv(Primitive):
     kind = "shortconv"
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
+    gradient_order = first_order
     affine = True
 
-    def position_map(self, op):
-        return PositionMap(keeps=True)        # a causal window per position
+    def keeps_entries(self, op):
+        return False
+
+    def index_map(self, op):
+        return IndexMap((Map("prefix"),), None)        # a causal window per position
 
     def vanishing_order(self, op, orders, n):
         """Per channel a tap-weighted sum over positions: at the first position its first tap times the input."""

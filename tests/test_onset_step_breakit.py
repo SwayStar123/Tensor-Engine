@@ -16,7 +16,7 @@ from tensor_engine.model_zoo import models as M
 from tensor_engine.onset import TRAINED_ALIGNMENT, orders
 from tensor_engine.precision.range import Kind, stored_tensors
 from tensor_engine.sde import TrainingScale
-from tensor_engine.torch_model import GraphModel, Shape, param_groups
+from tensor_engine.torch_model import GraphModel, Shape, _measuring_param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import BASE_EPS, _classes, _inputs, mean_loss, _ratios, at_measurement
 from tests import bands
@@ -43,7 +43,9 @@ def gradient_slopes(graph: Graph, optimizer, base: dict, lr: float, seeds: int =
             torch.manual_seed(seed)
             shape = Shape(base, _ratios("width", ratio), {})
             model = GraphModel(d.graph, d, rules, shape)
-            opt = EngineOptimizer(param_groups(model, lr, BASE_EPS / SEQ, optimizer=optimizer, base_betas=(0.0, 0.99)))
+            # a measurement, run past the crossovers it checks (`torch_model._measuring_param_groups`)
+            opt = EngineOptimizer(_measuring_param_groups(model, lr, BASE_EPS / SEQ, optimizer=optimizer,
+                                                          base_betas=(0.0, 0.99)))
             rows: dict[str, list[float]] = {}
             for _ in range(STEPS):
                 targets = torch.randint(0, _classes(d.graph, shape), (BATCH, SEQ))

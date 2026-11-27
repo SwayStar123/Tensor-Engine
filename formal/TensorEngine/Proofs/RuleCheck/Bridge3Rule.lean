@@ -41,17 +41,20 @@ inductive BwdHyp (A : Finset String) (r : String → ℝ) : OpInfo → List Exp 
       (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * (kk N * s2 N * n N * qg N + Gq N * (qg N * kk N * qG N))) :
       BwdHyp A r op xs (some ⟨some σ, μ, some gr⟩) (some k) a qg [qgx]
   | normRms {op : OpInfo} {a : Assumptions} {x σ : Exp} {xr : List Exp} {μ gr f : Option Exp}
-      {qg qgx qw qx : ℝ → ℝ} (hk : op.kind = "norm") (hl : op.normKind ≠ "l2") (hll : op.normKind ≠ "layer")
+      {qg qgx qw qx : ℝ → ℝ} (hk : op.kind = "norm") (hfb : op.floorBound = false) (hl : op.normKind ≠ "l2")
+      (hll : op.normKind ≠ "layer")
       (hw : Upper A r qw σ) (hx : Lower A r qx x) (h0 : Nonneg qg ∧ Nonneg qw ∧ Nonneg qx) (K : ℝ)
       (hid : ∀ N : ℝ, 1 ≤ N → qgx N * qx N ≤ K * (qg N * qw N)) :
       BwdHyp A r op (x :: xr) (some ⟨some σ, μ, gr⟩) f a qg [qgx]
   | normLayer {op : OpInfo} {a : Assumptions} {x σ : Exp} {xr : List Exp} {μ gr f : Option Exp}
-      {qg qgx qw qx : ℝ → ℝ} (hk : op.kind = "norm") (hl : op.normKind = "layer") (hw : Upper A r qw σ)
+      {qg qgx qw qx : ℝ → ℝ} (hk : op.kind = "norm") (hfb : op.floorBound = false) (hl : op.normKind = "layer")
+      (hw : Upper A r qw σ)
       (hx : Lower A r qx x) (h0 : Nonneg qg ∧ Nonneg qw ∧ Nonneg qx) (K : ℝ)
       (hid : ∀ N : ℝ, 1 ≤ N → qgx N * qx N ≤ K * (qg N * qw N)) :
       BwdHyp A r op (x :: xr) (some ⟨some σ, μ, gr⟩) f a qg [qgx]
   | normL2 {op : OpInfo} {a : Assumptions} {o x σ : Exp} {xr : List Exp} {μ gr f : Option Exp}
-      {qg qgx qw qx n : ℝ → ℝ} (hk : op.kind = "norm") (hl : op.normKind = "l2") (ho : op.over = some o)
+      {qg qgx qw qx n : ℝ → ℝ} (hk : op.kind = "norm") (hfb : op.floorBound = false) (hl : op.normKind = "l2")
+      (ho : op.over = some o)
       (hw : Upper A r qw σ) (hx : Lower A r qx x) (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r o)
       (h0 : Nonneg qg ∧ Nonneg qw ∧ Nonneg qgx) (K : ℝ)
       (hid : ∀ N : ℝ, 1 ≤ N → qgx N * (n N * qx N) ≤ K * (qg N * qw N)) :

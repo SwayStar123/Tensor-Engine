@@ -75,7 +75,7 @@ def test_the_engine_traces_widths_at_the_proxy_and_depths_at_one():
 @pytest.mark.parametrize("arm", ["sp", "mup", "engine"])
 def test_make_arm_builds_the_groups_from_the_parameters_on_the_device(arm, toy, toy_engine):
     p = dataclasses.replace(TOY, device="meta")
-    setup = ht.Setup(ht.trace_engine(TOY), toy.factors, toy.rules) if arm == "engine" else None
+    setup = ht.Setup(ht.trace_engine(TOY), toy.factors, toy.branches, toy.rules) if arm == "engine" else None
     net, optimizer = ht.make_arm(p, arm, (64, 128, 1, 1), -18.0, 1, setup)
     parameters = list(net.parameters())
     assert {q.device.type for q in parameters} == {"meta"}
@@ -109,7 +109,7 @@ def test_the_real_jupiter_protocol_derives_and_its_engine_lr_is_the_base_lr_at_t
         derived = ht.derive_engine(JUPITER)
     assert "width_outer 256, width_mid 512, depth_outer 1, depth_mid 1" in derived.report.splitlines()[1]
     cpu = dataclasses.replace(JUPITER, device="cpu", matmul="highest")
-    setup = ht.Setup(traced, derived.factors, derived.rules)
+    setup = ht.Setup(traced, derived.factors, derived.branches, derived.rules)
     net, at_proxy = ht.make_arm(cpu, "engine", JUPITER.proxy, -10.0, 1, setup)
     assert all(g["lr"] == pytest.approx(2.0 ** -10, rel=1e-12) for g in at_proxy.param_groups)    # tuned there
     del net, at_proxy
@@ -140,7 +140,7 @@ def test_a_single_run_writes_the_cpu_sweeps_record_through_the_same_train(prepar
         config = config_of(out, root, arm, cond=cond)
         assert run.execute([config]) == 0
         record = json.loads(ht.run_path(out, config.point).read_text())
-        expected = ht.train(TOY, config.point, root, toy.rules, toy.factors)
+        expected = ht.train(TOY, config.point, root, toy.rules, toy.factors, toy.branches)
         assert set(record) == REGISTERED_FIELDS == set(expected)
         assert (record["val"], record["test"], record["diverged"]) == (expected["val"], expected["test"], False)
         assert record["code"] == expected["code"] and record["condition"] == list(cond)
@@ -212,7 +212,7 @@ def test_a_run_refuses_another_engine_tree_other_protocols_and_a_changed_protoco
 def fill(out, p, points, train=landscape_train()):
     """Run files of the synthetic landscape (noise-free by default; SP's optimum falls with width) for the points."""
     for point in points:
-        ht.write_atomic(ht.run_path(Path(out), point), json.dumps(train(p, point, "unused", {}, {})))
+        ht.write_atomic(ht.run_path(Path(out), point), json.dumps(train(p, point, "unused", {}, {}, {})))
 
 
 def play(out, p):
@@ -244,7 +244,7 @@ def test_prepare_writes_the_registered_files_once_and_refuses_a_changed_report(t
     assert json.loads((out / "timing.json").read_text()) == {"time_scale": 1.0}
     assert ht.read_refused(out) == {}
     with pytest.raises(ValueError, match="engine.txt differs"):
-        stage.prepare(JUPITER, out, ht.Derived({}, {}, "another report\n"))
+        stage.prepare(JUPITER, out, ht.Derived({}, {}, {}, "another report\n"))
     with pytest.raises(ValueError, match="refused.json differs"):
         stage.prepare(JUPITER, out, SYNTHETIC._replace(refused={ht.target(JUPITER, "wo"): "synthetic refusal"}))
     with pytest.raises(ValueError, match="protocol.json differs"):

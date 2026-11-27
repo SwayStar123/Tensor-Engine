@@ -30,7 +30,8 @@ from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import factor, scaled
 from ..rulelang import DX, G, K, NOTHING, X, And, Cat, Do, Flag, If, Or, Require, Str, StrIn, claim, present, str_eq
-from .base import CARRIES, KEPT, ZERO, Dependence, PositionMap, Primitive, Sums, own_first, rescaled, same_axes, weights_logits
+from ..index_maps import IndexMap, Map
+from .base import first_order, CARRIES, KEPT, ZERO, Dependence, Primitive, Sums, own_first, rescaled, same_axes, weights_logits
 
 NOISE_CHANNEL = {"coordinate": rules.Channel.NOISE, "example": rules.Channel.EXAMPLE_NOISE}   # mask granularity -> channel
 Per = Literal["coordinate", "example"]
@@ -59,12 +60,18 @@ MASK_INDEPENDENT_GRADIENT = Stated(
 
 class Dropout(Primitive):
     kind = "dropout"
+    sums_operands = False
+    unit_constant = False
+    gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: a per-coordinate mask
     elementwise = True
     layout_preserving = True
 
-    def position_map(self, op):
-        return PositionMap(keeps=True)        # a fresh mask per entry
+    def keeps_entries(self, op):
+        return False
+
+    def index_map(self, op):
+        return IndexMap((Map(passes=True),), None)      # a fresh mask per entry
 
     def axis_links(self, op):
         return same_axes(op, [0])

@@ -15,10 +15,11 @@ from .. import rulelang
 from ..assumptions import Stated
 from ..exponents import Mono, mono_max
 from ..graph import DENSE, Graph, Tensor
+from ..index_maps import IndexMap, Map
 from ..lipschitz import OpBound, const
 from ..objectives import CROSS_ENTROPY
 from ..rulelang import NOTHING, Attr, Cat, Change, Do, G, If, Input, Require, Str, StrIn, Sum, SumGains
-from .base import CARRIES, POSITION_WISE, Dependence, DepthShare, OwnGains, Primitive, Sums, rescaled, same_axes
+from .base import first_order, CARRIES, Dependence, DepthShare, OwnGains, Primitive, Sums, rescaled, same_axes
 from .residual import SUMMED_BOUND, stream_blocks
 
 STREAM, VALUE, DEPTH = Input(0), Input(1), Attr("depth")
@@ -44,12 +45,19 @@ TRANSPORT = Stated(
 
 class StreamMap(Primitive):
     kind = "stream_map"
+    assumes = ()
+    sums_operands = False
+    unit_constant = False
+    gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: the identity on the map's value
     layout_preserving = True
     equivariant = True
     affine = True
     elementwise = True
     stream_role = "update"
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         return same_axes(op, [0, 1])
@@ -58,8 +66,9 @@ class StreamMap(Primitive):
 
     sums = Sums.NONE  # the map's own writes are summed by its change rule; at init it adds nothing
 
-    def position_map(self, op):
-        return POSITION_WISE
+    def index_map(self, op):
+        # the stream read at each position through its value's ops (the residual reading's transport, `TRANSPORT`)
+        return IndexMap((Map(passes=True, through=True), Map(passes=True)), None)
 
     @staticmethod
     def stream_map(graph: Graph, stream: Tensor, value: Tensor, name: str) -> Tensor:

@@ -11,7 +11,7 @@ from .. import measurable, primitives, provenance, roles, rules
 from ..exponents import Affine, Envelope, Mono, Var, is_envelope, is_mono, maxes_reported
 from ..errors import DerivationError
 from ..graph import Graph, Op
-from ..primitives.base import backward_cuts, sign_symmetric_draw
+from ..primitives.base import backward_cuts, floor_bound, sign_symmetric_draw
 from ..rules import CHANGE_CHANNELS, NOISE_CHANNELS
 from .core import attributing, unlogged
 from .positivity import READINGS, STRUCTURAL, SYMMETRIC_READS
@@ -182,9 +182,10 @@ class InitStructure:
                                 and all(sign_symmetric_draw(o) and not primitives.of(o).constant_param for o in uses))
             self._sources.update(dict.fromkeys(block.ops, sources))
         self._met: dict[Op, frozenset[str]] = {}
-        # the ops that renormalise a nonzero quantity (not eps-dominated, `Primitive.eps_dominated`) and meet their
-        # structural conditions: a greatest fixed point, from the candidates down (`renormalised` reads the set)
-        self._renormalising = {o for o in graph.ops if primitives.of(o).renormalises_output(o)
+        # the ops that renormalise a nonzero quantity (not eps-dominated, `Primitive.eps_dominated`, nor on a floored
+        # divisor's floor-bound branch, `floor_bound`: its output ms is m / eps, no lower bound by construction) and
+        # meet their structural conditions: a greatest fixed point, from the candidates down (`renormalised` reads it)
+        self._renormalising = {o for o in graph.ops if primitives.of(o).renormalises_output(o) and not floor_bound(o)
                                and not primitives.of(o).eps_dominated(o, [self.zeros[t.name] for t in o.inputs])}
         failing = True
         while failing:
