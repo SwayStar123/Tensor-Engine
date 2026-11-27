@@ -1752,6 +1752,11 @@ class RankReading:
     derived: tuple[tuple[str, Fraction], ...]
     drifting: bool = False
 
+    def __str__(self) -> str:
+        # the base count and the growth apart: a fixed count of 4 (`ExactRank(ONE)`) is not the rank-one regime "one"
+        regime = f"'{self.rank}'" if isinstance(self.rank, str) else str(self.rank)
+        return f"r = {self.base} at the base, growth {_growth(self.size)} (regime {regime})"
+
     @functools.cached_property
     def bounds(self) -> tuple[tuple[RankCrossing, float | None, str], ...]:
         """(crossing, constant, regime) per axis and side: step one's crossings (constant 1); past it the most
@@ -2003,6 +2008,11 @@ def full_rank_reading(geometry: ParamGeometry) -> RankReading | None:
                        terms, tuple((axis, r.get(axis)) for axis in axes), geometry.input_drifts)
 
 
+def _growth(size: Scale) -> str:
+    """A count's growth exponents, "none" for a fixed count (Scale ONE)."""
+    return "none" if size == ONE else str(size)
+
+
 def _cap_size(cap: Mono | ExactRank) -> Scale:
     return cap.r if isinstance(cap, ExactRank) else cap
 
@@ -2038,9 +2048,15 @@ def check_rank_one(transform: Transform, geometry: ParamGeometry, first_step: bo
     ends = () if reading is None else {term for _, term in reading.limits}
     if base > 1 or not (reading is None or (reading.size.le(ONE) and all(term.base == 1 for term in ends))):
         where = "" if reading is None else " and, in the limit, " + ", ".join(
-            f"its {term.what} (base {term.base}, exponents {term.size})" for term in sorted(ends, key=str))
-        raise ValueError(f"rank 'one' ({RANK_ONE_GRADIENT.name}): the declared counts read a gradient of rank {base} "
-                         f"at the base{where}; give rank='auto' (read off the graph) or the rank")
+            f"its {term.what} (base {term.base}, growth {_growth(term.size)})" for term in sorted(ends, key=str))
+        try:
+            with_settings(transform, rank="auto").resolved(geometry)
+            advice = "give rank='auto' (read off the graph) or the rank"
+        except (ValueError, DerivationError) as error:
+            advice = (f"rank='auto' is refused too ({error}), so no rank of this transform fits these counts: drop "
+                      "the setting that needs rank one, or train where each step's gradient is one outer product")
+        raise DerivationError(f"rank 'one' ({RANK_ONE_GRADIENT.name}): the declared counts read a gradient of rank "
+                              f"{base} at the base{where}; {advice}")
 
 
 def step_one_rank(geometry: ParamGeometry) -> RankReading | None:
@@ -2782,12 +2798,16 @@ class Rotated(Transform):
         if not all(0 <= s <= 1 for s in self._spreads):
             raise ValueError(f"Rotated spread {self.spread}: each side's spread is in [0, 1]")
         object.__setattr__(self, "rank", _checked_rank("Rotated", self.rank, self.block))
-        if self.rank != "auto" and self._flat and (self.decay is not None or self.spread != 0):
-            raise DerivationError(f"Rotated rank {self.rank!r}: two-sided SOAP reads a spread or decay only at rank "
-                                  "'one'")
-        if not (self.left and self.right) and self.rank not in ("one", "auto"):
-            raise DerivationError(f"Rotated rank {self.rank!r}: one-sided SOAP has only the rank-one model (rank "
-                                  "'one', or 'auto' read off the graph)")
+        if self.rank != "auto" and (why := self._unmodelled(self.rank)):
+            raise DerivationError(f"Rotated rank {repr(self.rank) if isinstance(self.rank, str) else self.rank}: {why}")
+
+    def _unmodelled(self, rank) -> str | None:
+        """Why it has no model at the resolved ``rank``; None: it has one."""
+        if not (self.left and self.right) and rank != "one":
+            return "one-sided SOAP has only the rank-one model (rank 'one')"
+        if self.left and self.right and _rank_cap(rank) != ONE and (self.decay is not None or self.spread != 0):
+            return "two-sided SOAP reads a spread or decay only in the rank-one regime 'one'"
+        return None
 
     @property
     def spectral(self):
@@ -2831,10 +2851,10 @@ class Rotated(Transform):
         return (*regime, DEGENERATE_EIGENBASIS)
 
     def resolved(self, geometry: ParamGeometry) -> Transform:
-        rank = self._read_rank(geometry)
-        if not (self.left and self.right) and rank != "one":
-            raise DerivationError(f"Rotated rank 'auto' read {rank!r}: one-sided SOAP has only the rank-one model")
-        return dataclasses.replace(self, rank=rank)
+        reading = self.rank_reading(geometry)
+        if reading is not None and (why := self._unmodelled(reading.rank)):
+            raise DerivationError(f"Rotated rank 'auto' read {reading}: {why}")
+        return dataclasses.replace(self, rank=self.rank if reading is None else reading.rank)
 
     @property
     def cap(self) -> Mono | None:
@@ -3685,7 +3705,8 @@ class Assignment(Optimizer):
                     if transform.unit_ball() is None:
                         raise DerivationError(f"{param.name}: {no_unit_ball(transform)}")
                 return optimizer, manifold
-        raise ValueError(f"assignment {self.name!r} has no rule for {param.name} ({geometry})")
+        raise DerivationError(f"assignment {self.name!r} has no rule for {param.name} ({geometry}): add a rule "
+                              "that applies to it")
 
     def with_settings(self, moving: bool = False, **settings) -> Assignment:
         out = copy.copy(self)
@@ -3705,7 +3726,8 @@ class Assignment(Optimizer):
                 out.rules = list(self.rules)
                 out.rules[i] = (applies, optimizer.with_settings_for(param, geometry, moving, **settings), manifold)
                 return out
-        raise ValueError(f"assignment {self.name!r} has no rule for {param.name} ({geometry})")
+        raise DerivationError(f"assignment {self.name!r} has no rule for {param.name} ({geometry}): add a rule "
+                              "that applies to it")
 
     def transform_for(self, param, geometry):
         return self._update(param, geometry)[0].transform_for(param, geometry)

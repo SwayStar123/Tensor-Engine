@@ -1,0 +1,117 @@
+"""Constructs on a recorded physical layout, or with a shape read as an argument, trace to the rules of the equivalent
+form the frontend already traced (`tests/frontend_cases_layout.py`), or are refused with their reason."""
+import re
+
+import pytest
+import torch
+
+from tensor_engine import ADAM, derive_for, trace
+from tensor_engine.errors import FrontendError
+from tensor_engine.objectives import MSE
+from tests.cached import cache
+from tests.frontend_cases_layout import (AXES, FILM_LAYOUTS, LENGTH, ChannelsFirstNorm, ConvGLU, FiLM, FixedScores,
+                                         FusedHeads, MaskedAttention, MessagePassing, PixelAttention, SegmentSum,
+                                         ShapeReadNorm, attention_example, film_example, image_example, nodes_example,
+                                         sequence_example, signal_example, tied_scores_example, tokens_example)
+from tests.test_frontend_cases import rendered
+
+CASES = {
+    "film": (FiLM, film_example, FILM_LAYOUTS, None),
+    "norm": (ChannelsFirstNorm, image_example, {"x": "BCHW"}, None),
+    "messages": (MessagePassing, nodes_example, {"x": "TF"}, None),
+    "attention": (PixelAttention, image_example, {"x": "BCHW"}, None),
+    "shape_read": (ShapeReadNorm, tokens_example, {"x": "BTF"}, MSE),   # width-wide outputs: their objective declared
+    "masked": (MaskedAttention, attention_example, {"x": "BTF"}, MSE),
+    "heads": (FusedHeads, signal_example, {"x": "BCT"}, None),
+}
+
+
+@cache
+def derived(case, form, kind=None):
+    module, example, layouts, objective = CASES[case]
+    options = {} if kind is None else {"kind": kind}
+    return derive_for(trace(lambda width: module(width, form, **options), example, None, layouts, axes=AXES,
+                            objective=objective).graph, ADAM)
+
+
+@pytest.mark.parametrize("form", ["chunk_after_unsqueeze", "scalar_add"])
+def test_film_on_an_unsqueezed_embedding_is_the_film_unsqueezed_after(form):
+    """A feature chunk and a scalar add on the (B, 2C, 1, 1) / (B, C, 1, 1) embedding act on its entries wherever its
+    layout puts them."""
+    assert rendered(derived("film", form)) == rendered(derived("film", "conceded"))
+
+
+def test_a_feature_chunk_over_several_position_axes_is_refused_by_its_reason():
+    with pytest.raises(FrontendError, match=r"chunk of the features of a tensor with 2 position axes in a recorded "
+                                            r"physical layout \['batch', 'feat', 'pos', 'pos'\] is not executed"):
+        trace(ConvGLU, image_example, None, {"x": "BCHW"}, axes=AXES)
+
+
+@pytest.mark.parametrize("form,kind", [("mean", "layer"), ("var", "layer"), ("manual", "rms")])
+def test_a_hand_written_channels_first_norm_is_the_norm_of_the_channels_moved_last(form, kind):
+    assert rendered(derived("norm", form, kind)) == rendered(derived("norm", "permute", kind))
+
+
+def test_index_select_at_a_fixed_table_is_indexing_by_it():
+    assert rendered(derived("messages", "index_select")) == rendered(derived("messages", "getitem"))
+
+
+def test_ddpm_conv1d_attention_on_the_channel_layout_is_the_token_attention():
+    """1x1 Conv1d projections on (B, C, T), the einsum output read by proj_out in that layout (the graph check once fed
+    it (B, T, C)), derive the token form's rules: a (C, C, 1) kernel is a (C, C) matrix."""
+    assert rendered(derived("attention", "conv1d")) == rendered(derived("attention", "tokens"))
+
+
+def test_unflatten_of_the_fused_channels_of_a_conv_layout_is_their_reshape():
+    assert rendered(derived("heads", "unflatten")) == rendered(derived("heads", "reshape"))
+
+
+@pytest.mark.parametrize("kind", ["layer", "rms"])
+def test_a_norm_shape_read_from_the_input_is_the_norm_module(kind):
+    assert rendered(derived("shape_read", "shape", kind)) == rendered(derived("shape_read", "module", kind))
+
+
+@pytest.mark.parametrize("kind", ["causal", "window"])
+@pytest.mark.parametrize("form", ["masked_fill", "where", "lowest", "lowest_where"])
+def test_a_fixed_mask_filled_into_the_scores_is_sdpas_mask(form, kind):
+    """The dtype's lowest value fills as -inf does wherever a row keeps a visible key (exp underflows to 0)."""
+    assert rendered(derived("masked", form, kind)) == rendered(derived("masked", "sdpa", kind))
+
+
+@pytest.mark.parametrize("form", ["masked_fill", "where", "lowest", "lowest_where", "sdpa"])
+def test_a_mask_leaving_a_query_no_key_is_refused_whatever_its_fill(form):
+    """A row filled entirely with -inf softmaxes to NaN, one filled with the lowest value to uniform weights: the
+    refusal keeps the finite fill exact."""
+    with pytest.raises(FrontendError, match="attention mask leaves query row 0 with no visible source key"):
+        derived("masked", form, "first_row_masked")
+
+
+@pytest.mark.parametrize("example", [
+    pytest.param(lambda model: (torch.randn(2, LENGTH, 8),), id="generic"),
+    pytest.param(tied_scores_example, id="visible_score_at_lowest", marks=pytest.mark.xfail(
+        strict=True, raises=FrontendError,
+        reason="owner: frontend lead. A visible score equal to the dtype's lowest value ties with the finite fill in "
+               "native softmax (equal mass on the hidden keys); the engine gives hidden keys zero mass"))])
+def test_a_finite_fill_matches_native_softmax_at_a_visible_score_equal_to_it(example):
+    """The traced graph reproduces the module's output (the trace's own check) at generic scores and, where a row's
+    visible scores all equal the fill, at native's uniform weights over visible and hidden keys."""
+    try:
+        trace(FixedScores, example, None, {"x": "BTF"}, axes=AXES)
+    except FrontendError as exc:
+        assert "graph check output differs" in str(exc), exc
+        raise
+
+
+@pytest.mark.parametrize("form, reason", [
+    ("large_negative", re.escape("read only by softmaxes over their last (key) axis (fills [-1000000000.0]")),
+    ("masked_fill_", "unsupported op masked_fill_")])
+def test_a_finite_or_in_place_score_fill_is_refused(form, reason):
+    with pytest.raises(FrontendError, match=reason):
+        derived("masked", form, "causal")
+
+
+def test_a_minus_infinity_fill_read_by_exp_is_refused_by_its_reason():
+    """exp(masked_fill(s, ~tril, -inf)) is a decay kernel, not attention scores: no rule reads it."""
+    with pytest.raises(FrontendError, match=r"masked_fill: .* read only by softmaxes over their last \(key\) axis "
+                                            r"\(fills \[-inf\], other readers \['exp'\]\)"):
+        trace(SegmentSum, sequence_example, None, {"u": "BTF"}, axes=AXES)

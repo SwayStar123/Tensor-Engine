@@ -38,8 +38,8 @@ from tensor_engine.bounds import LOWER, bounds
 from tensor_engine.errors import MissingScale
 from tensor_engine.torch_model import AxisRatios, param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS
-from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, STACK_RATIOS, Check, Finding, backward_pass, compared,
-                                    fit, measure_first_step, module_conformance, n_tests)
+from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, STACK_RATIOS, Check, Finding, _backward_pass,
+                                    compared, fit, measure_first_step, module_conformance, n_tests)
 from tests import cached, known_misses, release_status
 from tests.known_misses import RELEASE_MODELS
 from tests.sign_law import (LawCheck, _pair_sums, law_check, law_statistic, mean_square, move, moves, null_draws,
@@ -156,9 +156,9 @@ def _mean_squares(r, uses: dict, ratio, seed, measured, draws: int) -> dict:
     over lr U's."""
     graph = r.traced.graph
     batch, seq = r.example(None)[0].shape
-    model, _, _, rec, _ = backward_pass(graph, ADAM, r.traced.base_sizes, {"width": ratio}, batch=batch, seq=seq,
-                                        seed=seed, base_depth=graph.base_depths, data=None, derivation=r.derivation,
-                                        init_independent_of=("depth",), rules=r.rules)
+    model, _, _, rec, _ = _backward_pass(graph, ADAM, r.traced.base_sizes, {"width": ratio}, batch=batch, seq=seq,
+                                         seed=seed, base_depth=graph.base_depths, data=None, derivation=r.derivation,
+                                         init_independent_of=("depth",), rules=r.rules)
     norms = {_key(k): float(p.grad.pow(2).sum()) for k, p in model.params.items() if p.grad is not None}
     assert norms == measured.grad_f2, f"the kernels' pass is not the measured step's at width ratio {ratio}, seed {seed}"
     groups = {g["name"]: g for g in param_groups(model, 1.0, DEFAULT_EPS, optimizer=ADAM, base_betas=DEFAULT_BETAS)}

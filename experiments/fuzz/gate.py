@@ -71,8 +71,8 @@ class SlopeStat:
     parameter gradient's mean square); ``x``: the log abscissa it is fitted over (`validate.Executed`); ``engine``: the
     engine's slope over the ratios (`validate._checks`). ``reason``: why there is no slope (then ``values`` is empty);
     ``failed``: the verdict that measurement failure is (`FIRES`), None if it is unobservable. ``side``: the side a
-    derived bound leaves open (`validate.Check.side`; None: a point prediction); an upper bound's attained floor
-    (`Check.floor`) is not gated here, nor by `validate` on fuzzed graphs: a collapse below it agrees (docs/todo.md).
+    derived bound leaves open (`validate.Check.side`; None: a point prediction); ``floor``: an upper bound's attained
+    floor's slope (`validate.Check.floor`; None: none), closed from below as a point prediction's low side is.
     ``shift``: the (low, high) range the derivation's crossovers add to the slope on these ratios (`_shift`); an
     infinite end leaves that side unresolved."""
     quantity: str
@@ -89,6 +89,7 @@ class SlopeStat:
     optimizer: str | None = None
     varying: bool = False       # its seed value pools a copy count changing across the ratios (`validate.Executed`)
     shift: tuple[float, float] = (0.0, 0.0)
+    floor: float | None = None
 
     @property
     def key(self) -> tuple[str, str, int]:
@@ -118,9 +119,11 @@ class SlopeStat:
 
     def closed(self, deviation: float) -> tuple[float, ...]:
         """A mean deviation's size beyond the crossovers' range (`shift`) on each side the exponent closes: both for a
-        point prediction, above it for an upper bound, below it for a lower one; NaN where that side is unresolved."""
+        point prediction, above it for an upper bound (and below its `floor`), below it for a lower one; NaN where that
+        side is unresolved."""
         above, below = beyond(deviation - self.shift[1]), beyond(self.shift[0] - deviation)
-        return {None: (above, below), UPPER: (above,), LOWER: (below,)}[self.side]
+        floored = () if self.floor is None else (beyond(self.floor - self.engine + self.shift[0] - deviation),)
+        return {None: (above, below), UPPER: (above, *floored), LOWER: (below,)}[self.side]
 
 
 def beyond(size: float) -> float:
@@ -165,9 +168,9 @@ def _skipped(graph, key) -> str:
 @dataclass(frozen=True)
 class _Block:
     """One block of seeds measured at one step: {key: per-seed values per ratio (seeds x ratios)}, {key: the engine's
-    slope, its bound's open side and its crossovers' range (`_shift`)}, the log abscissa, the rejected quantities
-    ({key: (verdict, reason)}), the ones `_checks` left out or has no exponent for ({key: reason}), its checked null
-    blocks and its rows pooling a varying copy count (`validate.Executed`)."""
+    slope, its bound's open side, its crossovers' range (`_shift`) and its floor's slope}, the log abscissa, the rejected
+    quantities ({key: (verdict, reason)}), the ones `_checks` left out or has no exponent for ({key: reason}), its
+    checked null blocks and its rows pooling a varying copy count (`validate.Executed`)."""
     seeds: int
     values: dict
     engine: dict
@@ -202,8 +205,8 @@ def _measure_block(graph, d, reached, optimizer, axis, ratios, seeds: range, ste
     values = {key: tuple(zip(*(data[r][key] for r in ratios))) for key in compared}
     skipped = {key: checks[key].undetermined if key in checks else _skipped(graph, key)
                for key in data[ratios[0]] if key not in compared}
-    judged = {key: (checks[key].engine, checks[key].side, _shift(reached.get(key, ()), ratios, executed.x))
-              for key in compared}
+    judged = {key: (checks[key].engine, checks[key].side, _shift(reached.get(key, ()), ratios, executed.x),
+                    checks[key].floor) for key in compared}
     return _Block(len(seeds), values, judged, executed.x, rejected, skipped, executed.nulls, executed.varying)
 
 
@@ -220,10 +223,10 @@ def _stats(blocks: list[_Block], step: int, ratios, axis, optimizer: str) -> lis
         if step > 1 and key[0] != "delta":
             continue
         if key in compared:
-            engine, side, shift = blocks[0].engine[key]
+            engine, side, shift, floor = blocks[0].engine[key]
             out.append(SlopeStat(*key, step, ratios, blocks[0].x, engine,
                                  tuple(v for b in blocks for v in b.values[key]), axis=axis, side=side,
-                                 optimizer=optimizer, varying=key in blocks[0].varying, shift=shift))
+                                 optimizer=optimizer, varying=key in blocks[0].varying, shift=shift, floor=floor))
         else:
             failed, reason = rejected.get(key) or (None, skipped[key])
             out.append(SlopeStat(*key, step, ratios, blocks[0].x, None, (), reason, failed, axis, optimizer=optimizer))
@@ -239,6 +242,18 @@ def judged(graph, optimizer, base: dict, base_depth: dict, **measure_kwargs) -> 
         "init_independent_of", _MEASURE["init_independent_of"].default), **options)
 
 
+def step_reach(d, optimizer, axis: str, step: int) -> dict:
+    """The crossovers moving each row compared at ``step`` (`Derivation.crossover_reach`) of the reading `_checks`
+    compares it with: step 1's at its step-1 updates (`validate.first_step_reading`; none where that reading refuses,
+    as `_checks` then compares no change row), a later step's the trained held one."""
+    if step == 1:
+        try:
+            return validate.first_step_reading(d, optimizer)[1].crossover_reach(axis)
+        except validate.UNSOLVED:
+            return {}
+    return validate.held_reading(d).crossover_reach(axis)
+
+
 def slopes(graph_factory: Callable, optimizer, axis: str, *, ratios: Sequence[float], looks: Sequence[int] = LOOKS,
            gate: Gate | None = None, steps: Sequence[int] = STEPS, base: dict | None = None,
            base_depth: dict | None = None, gradient_scale="training", seed_offset: int = 0,
@@ -251,13 +266,13 @@ def slopes(graph_factory: Callable, optimizer, axis: str, *, ratios: Sequence[fl
     ratios = tuple(ratios)
     base, base_depth = base or {}, base_depth or {}
     graph, d = judged(graph_factory(), optimizer, base, base_depth, **measure_kwargs)
-    reached = validate.held_reading(d).crossover_reach(axis)     # the change rows `_checks` compares are held ones
+    reached = {step: step_reach(d, optimizer, axis, step) for step in steps}
     measure_kwargs = {**measure_kwargs, "base": base, "base_depth": base_depth}
     measured: dict[int, list[_Block]] = {step: [] for step in steps}
     for lo, hi in pairwise((0, *looks)):
         for step in steps:
             first = measured[step][0].nulls if measured[step] else None
-            measured[step].append(_measure_block(graph, d, reached, optimizer, axis, ratios,
+            measured[step].append(_measure_block(graph, d, reached[step], optimizer, axis, ratios,
                                                  range(seed_offset + lo, seed_offset + hi), step, gradient_scale,
                                                  measure_kwargs, first))
         stats = [s for step in steps for s in _stats(measured[step], step, ratios, axis, optimizer.name)]
