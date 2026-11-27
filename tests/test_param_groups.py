@@ -6,7 +6,7 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, SGD, Sphere, TrainingScale, derive_for, parameterize
+from tensor_engine import ADAM, MUON, SGD, Sphere, TrainingScale, derive_for, parameterize
 from tensor_engine.errors import DerivationError
 from tensor_engine.frontend import trace
 from tensor_engine.sde import Undetermined
@@ -372,10 +372,13 @@ def test_rules_record_the_optimizer_they_were_rendered_for():
     assert all(rule.optimizer is SGD for rule in parameterize(derive_for(mlp(), SGD), SGD).values())
 
 
-def test_parameterize_refuses_a_derivation_sized_for_another_optimizer():
-    """What a derivation reads of its optimizer (eps sizes, row-block steps: `parameterization.refusal`) is refused for
-    another; the rest renders under it with what it rests on restated (`test_exchange`)."""
-    with pytest.raises(ValueError, match="its eps are sized for sgd, not adam.*derive_for"):
+def test_parameterize_refuses_a_derivation_for_another_optimizer():
+    """What a derivation read of its optimizer (update structures, eps sizes: `parameterization.refusal`) is refused
+    for one setting it otherwise."""
+    with pytest.raises(ValueError, match="derived for adam and read its structures, which muon sets otherwise: derive "
+                                         "it again with derive_for\\(graph, muon\\)"):
+        parameterize(derive_for(mlp(), ADAM), MUON)
+    with pytest.raises(ValueError, match="its eps are sized for sgd, not adam"):
         parameterize(derive_for(mlp(), SGD), ADAM)
 
 

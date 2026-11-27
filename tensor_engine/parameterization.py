@@ -27,7 +27,7 @@ from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Ex
                   parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
 from .solve import (QUALIFYING_KINDS, Derivation, ParamResult, eps_mismatch, eps_sized_for,
-                    steps_grow_with_gradient)
+                    steps_grow_with_gradient, structure_mismatch)
 from .roles import ParamRole, parameter_roles
 from .symbolic_betas import Gaps, as_gaps
 from .verification import Verification, statuses
@@ -187,8 +187,9 @@ def refusal(d: Derivation, optimizer: Optimizer,
         return ValueError(f"the derivation reads streams {streams} at their start's change, which a step growing with "
                           "the gradient does not support: derive it with derive_for(graph, optimizer), which reads "
                           "them at their init")
-    if (why := row_steps_mismatch(d, optimizer) or eps_mismatch(d, optimizer)) is not None:
-        return ValueError(f"{why}: derive it with derive_for(graph, optimizer)")
+    if (why := row_steps_mismatch(d, optimizer) or eps_mismatch(d, optimizer)
+            or structure_mismatch(d, optimizer)) is not None:
+        return ValueError(f"{why}: derive it again with derive_for(graph, {optimizer.name})")
     if not d.settled:
         return DerivationError("coefficients not derived: the derivation's fixed points did not settle ("
                                + "; ".join(d.unsettled) + ")")

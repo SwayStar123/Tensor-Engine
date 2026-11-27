@@ -13,10 +13,10 @@ or a torch optimizer where a graph or descriptor goes; `format_table(derivation)
 an additive `-inf` score table. Each `Rule` records the descriptor it was rendered for and its update data
 (`Rule.update`); `param_groups` requires `optimizer=`, refuses rules whose update data differ from that descriptor's
 (equal data under another name serve), and every group carries it; `EngineOptimizer` refuses groups without one or
-derived for different optimizers. `__all__` lost 32 names. Correction to the audit: `parameterize(d, X)` for a
-derivation made under another optimizer is a supported re-render, not a trap: it already refuses what the derivation
-read of its optimizer (eps sizes, row-block steps: `parameterization.refusal`) and restates what the rest rests on
-(exchange certificates, `tests/test_exchange.py`), so no blanket refusal was added. Limits:
+derived for different optimizers. `parameterize(d, X)` refuses a derivation that read another optimizer's update
+structures, ranks, rescaled steps or weight reads (`solve.structure_mismatch`, beside the eps and row-block checks):
+an Adam derivation rendered for Muon or SOAP changed 24 of a transformer's coefficients silently and kept Adam's
+premises. An optimizer reading the same (another name, Lion) still renders, with certificates restated. Limits:
 - **A stock `torch.optim` class** cannot check the descriptor; the README states the rule (Adam groups with `AdamW`).
 - **Rules loaded from JSON** (`load_rules`) carry no descriptor, so `param_groups` cannot check them; `derive()` without
   an optimizer records none and `parameterize` sizes it for its own (by design).
