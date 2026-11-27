@@ -208,6 +208,8 @@ class Keymask(Primitive):
             if block is not None and mode != "topk":
                 raise ValueError(f"keymask {name}: a block dim groups the keys of modes 'blocks' and 'topk' only")
             default = count.size if isinstance(count, Dim) else ONE
+            if selector is not None and (among := visible_counts(selector, MASKED) or contracted_pairs(selector)):
+                default = _within(default, among.keys, name)    # no more than the selector's visible entries
             if block is not None:
                 default = default + block.size          # each selected group shows its r member keys (exponents add)
         before = visible_counts(scores, MASKED) or contracted_pairs(scores) or PairCounts(graph.seq, graph.seq)
@@ -434,7 +436,8 @@ def visible(mode: str, Tq: int, Tk: int, count: int | None = None, block: int | 
     if mode == "topk":
         def draw():
             finite = torch.isfinite(selector)
-            top = selector.detach().topk(min(count, selector.shape[-1]), dim=-1).indices
+            ranked = selector.detach().masked_fill(~finite, float("-inf"))         # a nonfinite entry takes no rank
+            top = ranked.topk(min(count, selector.shape[-1]), dim=-1).indices
             return members(torch.zeros_like(finite).scatter(-1, top, True) & finite, block, Tk)
         from .. import torch_ops
         return torch_ops.select(draw)
@@ -529,7 +532,7 @@ class Visibility:
             for t in range(T):
                 for group in rng.permutation(np.flatnonzero(allowed[t]))[:self.count]:
                     out[t, group * self.block:(group + 1) * self.block] = True
-            return out
+            return out if self.extent is None else out & self.extent.mask(T, keys)   # the scores' own mask stands
         if self.mode == "joint":
             return np.concatenate([p.mask(T) for p in self.parts], axis=1)
         raise ValueError(f"unknown visibility {self.mode!r}")
@@ -537,12 +540,12 @@ class Visibility:
 
 def _visible(op, step):
     """The scores (batch, queries, keys, *lead) a keymask may show: a top-k selection is value dependent, so any key
-    whose selector entry (its group's) is not -inf."""
+    whose selector entry (its group's) is not infinite (NaN: unknown, so selectable)."""
     mode, count, block = op.attrs["mode"], op.attrs["count"], op.attrs["block"]
     shape = step.shapes[0]
     block = None if block is None else step.ctx.size(block)
     if mode == "topk":
-        selectable = members((step.constants[1] != float("-inf")).movedim(2, -1), block, shape[2]).movedim(-1, 2)
+        selectable = members(~step.constants[1].isinf().movedim(2, -1), block, shape[2]).movedim(-1, 2)
         return selectable.reshape(*selectable.shape, *[1] * (len(shape) - selectable.dim()))
     shown = visible(mode, shape[1], shape[2], step.ctx.size(count) if isinstance(count, Dim) else count, block)
     return shown.reshape(1, *shape[1:3], *[1] * (len(shape) - 3))

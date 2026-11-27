@@ -323,6 +323,34 @@ def test_grouped_topk_selects_whole_groups_of_keys_and_passes_no_gradient():
         assert len(groups) == min(2, t // r) and shown[t].sum() == r * len(groups) and max(groups, default=-1) < t // r
 
 
+def test_topk_ranks_only_finite_selector_entries():
+    """A nonfinite selector entry takes no rank: selector [+inf, 1, 0] at a count of one shows key (group) 1."""
+    scores, selector = torch.zeros(1, 1, 1, 6, dtype=DT), torch.tensor([[[float("inf"), 1.0, 0.0]]], dtype=DT)
+    assert torch.isfinite(keymask(scores[..., :3], "topk", count=1, selector=selector))[0, 0, 0].tolist() == [
+        False, True, False]
+    assert torch.isfinite(keymask(scores, "topk", count=1, block=2, selector=selector))[0, 0, 0].tolist() == [
+        False, False, True, True, False, False]
+
+
+def test_grouped_topk_visibility_keeps_the_scores_own_mask():
+    """The predicted visibility (`Keymask.predict`) of a grouped top-k over scores already masked to a width-one window
+    is the executed one: both groups selected, one finite key per row."""
+    g = Graph(seq=T)
+    hd, block = g.dim("hd"), g.dim("block", base_size=2)
+    h = g.input("x", g.dim("d", width=1), encoding="dense")
+    scores = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores")
+    selector = g.contract(g.linear(h, hd, "W_i"), g.linear(h, hd, "W_j"), over=hd, name="selector")
+    window = g.keymask(scores, "window", "window", count=1)
+    grouped = g.keymask(window, "grouped", "topk", selector=selector, count=2, block=block)
+    ctx = SimpleNamespace(notes={}, size=lambda dim: dim.base_size)
+    for op in (window.producer, grouped.producer):
+        of(op).predict(op, [None] * len(op.inputs), ctx)
+    executed = keymask(keymask(torch.zeros(1, 4, 4, dtype=DT), "window", count=1), "topk", count=2, block=2,
+                       selector=torch.zeros(1, 4, 2, dtype=DT))
+    assert (ctx.notes[grouped].mask(4) == torch.isfinite(executed)[0].numpy()).all()
+    assert ctx.notes[grouped].mask(4).sum(axis=1).tolist() == [1] * 4
+
+
 def test_grouped_topk_reads_exactly_the_complete_groups():
     """A selector with a group per complete group of r keys: one more (a group over the incomplete tail) is refused."""
     scores = torch.zeros(1, 1, 1, 11, dtype=DT)
@@ -333,8 +361,8 @@ def test_grouped_topk_reads_exactly_the_complete_groups():
 
 
 def test_grouped_topk_counts_its_member_keys():
-    """The builder's visible count is the selected groups times r, its extent the product; a block groups top-k keys
-    only."""
+    """The builder's visible count is the selected groups (at most the selector's visible entries) times r, its extent
+    the product; a block groups top-k keys only."""
     g = Graph(seq=T)
     hd, block, w = g.dim("hd"), g.dim("block", base_size=4), g.dim("w", seq=F(1, 2))
     h = g.input("x", g.dim("d", width=1), encoding="dense")
@@ -343,6 +371,9 @@ def test_grouped_topk_counts_its_member_keys():
     grouped = g.keymask(scores, "grouped", "topk", selector=selector, count=w, block=block)
     assert grouped.producer.attrs["keys"] == w.size + block.size
     assert of(grouped.producer).visible_key_extent(grouped.producer) == ("mul", w, block)
+    one = g.keymask(selector, "one", "window", count=1)              # one visible selector entry per query
+    assert g.keymask(scores, "confined", "topk", selector=one, count=w, block=block).producer.attrs["keys"] == block.size
+    assert g.keymask(scores, "single", "topk", selector=one, count=w).producer.attrs["keys"] == Mono()
     with pytest.raises(ValueError, match="groups the keys of modes 'blocks' and 'topk' only"):
         g.keymask(scores, "windowed", "window", count=2, block=block)
 
