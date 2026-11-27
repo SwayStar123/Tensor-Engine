@@ -8,12 +8,13 @@ import torch
 
 from tensor_engine import SGD
 from tensor_engine.torch_optim import EngineOptimizer, _onto
+from tensor_engine import ADAM
 
 
 def _step(w: torch.Tensor, grad: torch.Tensor, per: str, step: str) -> torch.Tensor:
     """One SGD step at lr 1 on a sphere of ``w``'s radius (per matrix or per row): the parameter after it."""
     p = torch.nn.Parameter(w.clone())
-    engine = EngineOptimizer([{"params": [p], "lr": 1.0, "betas": (0.0, 0.99), "transform": SGD.transform,
+    engine = EngineOptimizer([{"optimizer": ADAM, "params": [p], "lr": 1.0, "betas": (0.0, 0.99), "transform": SGD.transform,
                                "sphere": True, "per": per, "step": step}])
     p.grad = grad.clone()
     engine.step()

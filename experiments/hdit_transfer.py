@@ -38,7 +38,7 @@ from experiments.hf_transfer import (BETAS, COLORS, EPS, LOG2_STEP, MARKERS, SEE
                                      ordinary_groups, paired_design, paired_line, plan, read_protocol, seed1_grid,
                                      seed_shift_line, seed_shifts, spawn_pool, transfer_indices, transfer_table,
                                      tree_hash, tuned_row, verdict_text, width_role, write_atomic)
-from tensor_engine import DerivationError, format_table
+from tensor_engine import ADAM, DerivationError, format_table
 
 AXES = tuple(BASES)                         # a condition is the tuple of these four values, in this order
 WIDTH_AXES = (0, 1)                         # indices of the width axes in a condition
@@ -374,7 +374,7 @@ def engine_groups(p: Protocol, setup: Setup, net: nn.Module, cond: tuple, lr: fl
     traced.apply_multipliers(net, rules, scale, factors=factors)
     proxy = {axis: v for axis, v in zip(AXES, p.proxy) if axis in traced.bases}     # where the base lr is tuned
     groups = traced.param_groups(net, rules, scale, lr, base_eps=EPS, base_weight_decay=WEIGHT_DECAY, base_betas=BETAS,
-                                 reference=proxy)
+                                 optimizer=ADAM, reference=proxy)
     names = {id(parameter): name for name, parameter in net.named_parameters()}
     for group in groups:
         group["params"] = [names[id(parameter)] for parameter in group["params"]]

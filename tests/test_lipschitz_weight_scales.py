@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import lipschitz as L, lipschitz_growth as G
+from tensor_engine import ADAM, lipschitz as L, lipschitz_growth as G
 from tensor_engine.liveness import liveness
 from tensor_engine.model_zoo import models
 from tensor_engine.primitives import of
@@ -59,7 +59,7 @@ def _norm_changes(name, seed, *, read_sizes=False):
         for (samples, count), measured in zip(NORM_STEPS, (aligned, many), strict=True):
             if measured is many:
                 model = _norm_model(name, ratio, seed)
-            opt = torch.optim.Adam(param_groups(model, 1e-2, 1e-8, base_betas=(0.9, 0.99)))
+            opt = torch.optim.Adam(param_groups(model, 1e-2, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99)))
             inputs = draw_inputs(model, *samples)
             for _ in range(count):
                 opt.zero_grad()

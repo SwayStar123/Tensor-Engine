@@ -304,7 +304,7 @@ def test_a_float32_point_raises_at_its_work_dtype_s_rounding_bound():
 # ----- execution in EngineOptimizer ----------------------------------------------------------------------------
 
 def _group(p, direction, constraint, per="matrix", side="in", lr=0.05, **extra):
-    return {"betas": (0.9, 0.99), "params": [p], "lr": lr, "direction": direction, "sphere": True,
+    return {"optimizer": ADAM, "betas": (0.9, 0.99), "params": [p], "lr": lr, "direction": direction, "sphere": True,
             "step": "tangent",
             "per": per,
             "side": side, "constraint": constraint, **extra}

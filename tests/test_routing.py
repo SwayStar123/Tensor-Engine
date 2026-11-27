@@ -2355,7 +2355,7 @@ def test_values_gradient_carries_the_exposure():
 
 def _muon_group(param, rows_ndim=1, group_ndim=1, sphere=False):
     from tensor_engine.torch_optim import EngineOptimizer
-    return EngineOptimizer([{"betas": (0.9, 0.99), "params": [param], "lr": 0.1, "transform": MUON.transform,
+    return EngineOptimizer([{"optimizer": ADAM, "betas": (0.9, 0.99), "params": [param], "lr": 0.1, "transform": MUON.transform,
                              "out_ndim": rows_ndim,
                              "group_ndim": group_ndim, "sphere": sphere, "per": "matrix", "step": "normalized",
                              "eps": 1e-7}], momentum=0.0)
@@ -3781,7 +3781,7 @@ def _one_step(case: str, n: int, seed: int, sign: float, optimizer: str):
     scores = {"a": torch.sigmoid(z), "b": torch.softmax(z, -1), "c": rank, "d": z}[case]
     routed = torch_ops.route(scores[None], values[None, :, None], TOP, False).sum()
     (sign * routed + (aux * z).sum() * (case in "cd")).backward()
-    groups = [{"params": [weights], "lr": ETA / n}, {"params": [bias], "lr": ETA if case == "c" else 0.0}]
+    groups = [{"optimizer": ADAM, "params": [weights], "lr": ETA / n}, {"optimizer": ADAM, "params": [bias], "lr": ETA if case == "c" else 0.0}]
     (torch.optim.SGD(groups) if optimizer == "sgd" else torch.optim.Adam(groups, eps=1e-12)).step()
     cut = ranking()[1].detach().sort(descending=True).values[TOP - 1:TOP + 1]
     return rank.detach().topk(TOP).indices, (cut[0] - cut[1]).item()

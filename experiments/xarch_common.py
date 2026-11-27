@@ -333,8 +333,8 @@ def make_arm(task: Task, method: str, width: int, depth: int, seed: int, lr: flo
         opt = torch.optim.AdamW(params, lr=lr, betas=(0.9, 0.99), eps=ADAM_EPS, weight_decay=wd)
         return Arm(model, opt, scaled_schedule(opt, cosine))
     if method == "mup":
-        groups = trainable(traced.param_groups(model, rules, scale, lr, ADAM_EPS, base_weight_decay=wd,
-                                               base_betas=(0.9, 0.99), reference=tuned))
+        groups = trainable(traced.param_groups(model, rules, scale, lr, ADAM_EPS, optimizer=geometry.optimizer,
+                                               base_weight_decay=wd, base_betas=(0.9, 0.99), reference=tuned))
         opt = torch.optim.AdamW(groups, betas=(0.9, 0.99))
         return Arm(model, opt, scaled_schedule(opt, cosine))
 

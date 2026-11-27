@@ -209,7 +209,7 @@ def test_lean_gauge_is_the_engine_run_but_the_query_and_key_eps():
 
     def engine_run(eps):
         p_eng = {k: (v / scale[k]).requires_grad_() for k, v in lean.items()}
-        opt = EngineOptimizer([{"params": [p_eng[k]], "lr": ETA * val(rules[k].lr), "eps": EPS0 * val(eps[k]),
+        opt = EngineOptimizer([{"optimizer": ADAM, "params": [p_eng[k]], "lr": ETA * val(rules[k].lr), "eps": EPS0 * val(eps[k]),
                                 "direction": "adam", "betas": BETAS} for k in SHAPES])
         return _run(p_eng, lambda p, tok: _forward(p, 1.0, 1.0, C0 * res_attn, scores, tok),
                     lambda t: (opt.step(), opt.zero_grad()), tokens, target)

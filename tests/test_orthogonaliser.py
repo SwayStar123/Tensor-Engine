@@ -19,6 +19,7 @@ from tests import bands
 from tensor_engine.unit_ball import UnitBall
 from tensor_engine.dual import DUAL, Dual
 from tensor_engine.update_norms import SignOrthogonal
+from tensor_engine import ADAM
 
 POLAR = Orthogonaliser.EXACT_POLAR
 QUINTIC = Orthogonaliser.NEWTON_SCHULZ
@@ -159,7 +160,7 @@ def test_engine_optimizer_runs_the_chosen_orthogonaliser():
     gen = torch.Generator().manual_seed(2)
     w = torch.nn.Parameter(torch.randn(5, 3, generator=gen, dtype=torch.float64))
     start, grad = w.detach().clone(), torch.randn(5, 3, generator=gen, dtype=torch.float64)
-    opt = EngineOptimizer([{"params": [w], "lr": 0.1, "transform": Orthogonal(orthogonaliser="exact_polar"),
+    opt = EngineOptimizer([{"optimizer": ADAM, "params": [w], "lr": 0.1, "transform": Orthogonal(orthogonaliser="exact_polar"),
                             "sphere": False, "step": "raw", "betas": (0.9, 0.99), "eps": 1e-8}], momentum=None)
     w.grad = grad
     opt.step()

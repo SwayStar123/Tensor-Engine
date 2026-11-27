@@ -49,7 +49,8 @@ def _undetermined():
 
 def _groups(rules):
     return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, rules, {"width": 1, "batch": 1, "tokens": 1},
-                        1.0, 1e-8, base_betas=(0.9, 0.99))
+                        1.0, 1e-8, optimizer=FIXED_MEMORY, graph=mlp(biases=False),
+                        base_betas=(0.9, 0.99))
 
 
 RUN = DecayRun(1e-2, 0.1, 40)
@@ -59,8 +60,8 @@ def _run_chosen(reading=DecayReading.HORIZON, base_steps=RUN.steps):
     """Groups of W_h1 whose decay reading ``RUN`` chose (`run_record`), at base lr, decay and ``base_steps``."""
     rule = replace(_adam()[1]["W_h1"], decided=(run_record(RUN),), decay_reading=reading)
     return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
-                        {"width": 1, "batch": 1, "tokens": 1}, RUN.lr, 1e-8, base_betas=(0.9, 0.99),
-                        base_weight_decay=RUN.weight_decay, base_steps=base_steps)
+                        {"width": 1, "batch": 1, "tokens": 1}, RUN.lr, 1e-8, optimizer=ADAM, graph=mlp(biases=False),
+                        base_betas=(0.9, 0.99), base_weight_decay=RUN.weight_decay, base_steps=base_steps)
 
 
 @functools.cache
@@ -116,7 +117,7 @@ def _generated(optimizer=ADAM, training=None, **change):
         rules = parameterize(derive_for(traced.graph, optimizer), optimizer, training=training)
     call = {"factors": d.factors, "premises": coefficient_premises(d), "numeric_scales": d.numeric_scales} | change
     return generate(traced, MarkerGPT(32, n_layer=1, tied=True), rules, {"width": 32}, 1e-3, 1e-8,
-                    base_betas=(0.9, 0.99), reference=traced.bases, **call)
+                    optimizer=optimizer, base_betas=(0.9, 0.99), reference=traced.bases, **call)
 
 
 def _factors(*names):
@@ -143,7 +144,7 @@ def _alias_generated(factor_premises: tuple = ()):
     premises = coefficient_premises(d)
     premises["blocks.1.fc.weight"] += factor_premises
     return generate(traced, _AliasMarked(8, 2), rules, {"width": 8, "depth": 2}, 1e-3, 1e-8, factors=d.factors,
-                    premises=premises, numeric_scales=d.numeric_scales, base_betas=(0.9, 0.99), reference=traced.bases)
+                    premises=premises, numeric_scales=d.numeric_scales, optimizer=ADAM, base_betas=(0.9, 0.99), reference=traced.bases)
 
 
 GENERATE_FAULTS = (

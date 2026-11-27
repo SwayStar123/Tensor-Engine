@@ -7,6 +7,7 @@ from experiments.hdepth_adversary import (DTYPE, SearchConfig, _adam_history, _a
                                             _forward, _initial_weights, _linear_channels, _norm, _propagated_parts, run)
 from tensor_engine.calculus import transform_named
 from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine import ADAM
 
 
 def test_kappa_is_the_exact_aggregate_over_diagonal_ratio():
@@ -25,7 +26,7 @@ def test_functional_adam_matches_engine_for_zero_and_small_gradients():
     moment = torch.zeros_like(expected)
     variance = torch.zeros_like(expected)
     lr, eps = 0.03, 1e-8
-    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "params": [parameter], "lr": lr, "eps": eps,
+    optimizer = EngineOptimizer([{"optimizer": ADAM, "betas": (0.9, 0.99), "params": [parameter], "lr": lr, "eps": eps,
                                   "transform": transform_named("adam"),
                                   "sphere": False, "step": "raw"}])
     for step, gradient in enumerate(gradients, 1):

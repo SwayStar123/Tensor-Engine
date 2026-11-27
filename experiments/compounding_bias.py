@@ -54,7 +54,7 @@ def f32(x: float) -> Fraction:
 
 def adam(p, path: str, beta2: float = BETAS[1], lr: float = 1e-3, eps: float = 1e-8):
     if path == "engine":
-        return EngineOptimizer([dict(params=[p], direction="adam", lr=lr, betas=(BETAS[0], beta2),
+        return EngineOptimizer([dict(optimizer=ADAM, params=[p], direction="adam", lr=lr, betas=(BETAS[0], beta2),
                                      eps=eps)])
     return torch.optim.Adam([p], lr=lr, betas=(BETAS[0], beta2), eps=eps, foreach=path == "foreach",
                             fused=True if path == "fused" else None)
@@ -184,7 +184,7 @@ def update_run(seed: int, width: int, arm: str, steps: int, short: int, lr: floa
             pm.copy_(pb)
     stepped = model if arm == "bf16 params" else master
     groups = traced.param_groups(stepped, rules, {"width": width}, lr, base_eps=1e-8, base_betas=BETAS,
-                                 reference=traced.bases)
+                                 optimizer=ADAM, reference=traced.bases)
     opt = torch.optim.Adam(groups, foreach=False)
     fc2 = stepped.fc2.weight
     out = {"lr": next(g["lr"] for g in opt.param_groups if g["params"][0] is fc2),
@@ -276,7 +276,7 @@ def flush():
                 traced.init_(model, rules, {"width": width})
                 model = model.half()
                 groups = traced.param_groups(model, rules, {"width": width}, 1e-3, base_eps=base_eps,
-                                             base_betas=BETAS, reference=traced.bases)
+                                             base_betas=BETAS, optimizer=ADAM, reference=traced.bases)
                 opt = torch.optim.Adam(groups, foreach=False)
                 x, y = teacher(seed)(torch.Generator().manual_seed(seed), 64)
                 ((model(x.half()) - y.half()) ** 2).mean().backward()
@@ -387,7 +387,7 @@ def train_run(seed: int, arm: str, width: int, steps: int, traced, rules):
     traced.init_(model, rules, {"width": width})
     model = model.to(dtype)
     groups = traced.param_groups(model, rules, {"width": width}, 3e-3, base_eps=base_eps, base_betas=BETAS,
-                                 optimizer=ADAM if path == "engine" else None, reference=traced.bases)
+                                 optimizer=ADAM, reference=traced.bases)
     if path == "engine":
         opt = EngineOptimizer(groups)
         for p in model.parameters() if bf16_states else ():     # no dtype option: states are allocated like the grad

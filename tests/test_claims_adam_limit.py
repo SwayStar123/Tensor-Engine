@@ -33,6 +33,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 from .adam_programs import BETAS, D, ETA, EPS0, SingleInputMlp, adam_hist, check_limit, o_instr, run_program
 from .adam_programs import T  # noqa: F401  (tests/test_claims_stable_degree.py imports it from here)
 from .tp_helpers import _limit_m
+from tensor_engine import ADAM
 
 PROGRAM = SingleInputMlp("tanh")
 _prog, _run_exec, _steps = PROGRAM.prog, PROGRAM.run_exec, PROGRAM.steps   # (tests/test_claims_stable_degree.py)
@@ -102,7 +103,7 @@ def test_eps0_first_step_is_sign_update_shipped():
                    torch.randn(n, generator=gen, dtype=D))
         params = [p.clone().requires_grad_(True) for p in (U, W, v)]
         groups = [{"lr": ETA, "eps": 0.0}, {"lr": ETA / math.sqrt(n), "eps": 0.0}, {"lr": ETA, "eps": 0.0}]
-        opt = EngineOptimizer([dict(g, params=[p], direction="adam", betas=BETAS) for g, p in zip(groups, params)])
+        opt = EngineOptimizer([dict(g, optimizer=ADAM, params=[p], direction="adam", betas=BETAS) for g, p in zip(groups, params)])
         h1, f0 = PROGRAM.net(*params)
         h2 = torch.tanh(W @ torch.tanh(h1) / math.sqrt(n))
         opt.zero_grad()
@@ -165,7 +166,7 @@ def test_eps0_one_step_limit_shipped():
     g, m, (W0,) = run_program(_sign_prog(), n, torch.Generator().manual_seed(7))
     params = [p.clone().requires_grad_(True) for p in (g[0], W0, g[1])]
     groups = [{"lr": ETA, "eps": 0.0}, {"lr": ETA / math.sqrt(n), "eps": 0.0}, {"lr": ETA, "eps": 0.0}]
-    opt = EngineOptimizer([dict(gr, params=[p], direction="adam", betas=BETAS) for gr, p in zip(groups, params)])
+    opt = EngineOptimizer([dict(gr, optimizer=ADAM, params=[p], direction="adam", betas=BETAS) for gr, p in zip(groups, params)])
     fs = []
     for t in range(2):
         _, f = PROGRAM.net(torch.stack([params[0], torch.zeros(n, dtype=D)], dim=1), params[1], params[2])
