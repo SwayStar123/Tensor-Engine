@@ -1,9 +1,26 @@
 """Memory-mapped token shards and deterministic affine window order."""
+import functools
+import hashlib
 import json
 import math
 from pathlib import Path
 
 import numpy as np
+
+
+def manifest_identity(data_dir):
+    """The SHA-256 of the train, validation and test splits' manifest entries (their shard files and the hashes
+    preprocessing recorded) under ``data_dir``; "" where there is no manifest."""
+    path = Path(data_dir) / "manifest.json"
+    if not path.exists():
+        return ""
+    stat = path.stat()
+    return _identity(str(path.resolve()), stat.st_mtime_ns, stat.st_size)
+
+
+@functools.cache
+def _identity(path, mtime, size):    # one read per manifest version: every config and loader asks
+    return hashlib.sha256(json.dumps(json.loads(Path(path).read_text())["splits"], sort_keys=True).encode()).hexdigest()
 
 
 class Shards:
@@ -16,6 +33,8 @@ class Shards:
             raise ValueError(f"unknown split {split!r}")
         self.shards = [np.memmap(self.data_dir / item["file"], dtype="<u2", mode="r")
                        for item in manifest["splits"][split]]
+        # the split's manifest entries (files and their hashes): two evaluations read the same split iff they agree
+        self.identity = hashlib.sha256(json.dumps(manifest["splits"][split], sort_keys=True).encode()).hexdigest()
         self.offsets = np.cumsum([0] + [len(shard) for shard in self.shards])
 
     @property

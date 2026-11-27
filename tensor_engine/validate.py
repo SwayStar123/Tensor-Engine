@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from bisect import bisect_left
 from collections import Counter
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
@@ -1171,11 +1172,13 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             base_weight_decay: float | None = None, seeds: int = 3, assumptions=None,
             gradient_scale: GradientScale | str = GradientScale.TRAINING,
             init_independent_of=("depth",), derivation: Derivation | None = None, positions: Mono = ONE,
-            gauge: Gauge = MultiplierFree(), edit_rules: Callable[[dict], dict] | None = None, step: int = 1,
-            seed_offset: int = 0, init_law: InitLaw | str = InitLaw.GAUSSIAN,
-            nulls: NullCheck | None = None) -> tuple[Derivation, dict, dict, Executed]:
+            gauge: Gauge = MultiplierFree(), edit_rules: Callable[[dict], dict] | None = None,
+            step: int | tuple[int, ...] = 1, seed_offset: int = 0, init_law: InitLaw | str = InitLaw.GAUSSIAN,
+            nulls: NullCheck | Mapping[int, NullCheck | None] | None = None
+            ) -> tuple[Derivation, dict, dict, Executed] | dict[int, tuple[Derivation, dict, dict, Executed]]:
     """Per ratio along ``axis``: every quantity at each seed (an RMS; a parameter gradient's mean square, `_POWER`).
-    Returns (derivation, rules, {ratio: {(quantity, name): (value per seed, ...)}}, `Executed`).
+    Returns (derivation, rules, {ratio: {(quantity, name): (value per seed, ...)}}, `Executed`), or {step: that} for a
+    tuple ``step``.
 
     ``base_weight_decay``: the executed steps decay too (each group's base value times its rule's; default none), and
     no update rows are recorded.
@@ -1188,26 +1191,60 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     over the batch and positions; with several loss inputs (an auxiliary objective, `Graph.loss`), the sum of each
     one's (`mean_loss`). ``step`` selects the optimizer update to measure: preceding updates use deterministic fresh
     batches, and the reported forward, gradients and delta use one fresh batch immediately before and after the
-    selected update. A gradient row is measured at the layer its reading at ``gradient_scale`` selects (`earliest_on`).
-    ``init_law``: how the random parameters are drawn (`init_law`). ``base_eps``: as the module
-    docstring's; ``base_betas``: the optimizer's (`param_groups`). Without a ``derivation`` it derives and runs the
-    graph at the measurement's counts (`at_measurement`). The declared use count of every parameter whose rules rest
-    on it (a first-step lift, a rank read off the counts: `counted_uses`) is checked against the recorded matrix
-    inputs at every size and seed; mismatched or uncountable executed uses raise. ``nulls``: an earlier measurement's
-    null check (`Executed.nulls`) at these arguments but its seeds, whose float64 re-measure stands for this one's if it
-    left out the same blocks (`NullCheck.seeds` states its coverage)."""
-    if isinstance(step, bool) or not isinstance(step, int) or step < 1:
-        raise ValueError("measurement requires a positive integer selected step")
+    selected update; a strictly increasing tuple of steps is measured in one run per seed and ratio, exactly as runs per
+    step (a measured update leaves the parameters and the RNG as an unmeasured one; a float64 rerun through the last
+    step at roundoff gives each such step its prefix; a step's error is raised once the earlier steps are complete).
+    ``init_law``: how the random parameters are drawn (`init_law`). ``base_eps``: as the module docstring's;
+    ``base_betas``: the optimizer's (`param_groups`). Without a ``derivation`` it derives and runs the graph at the
+    measurement's counts (`at_measurement`). The declared use count of every parameter whose rules rest on it (a
+    first-step lift, a rank read off the counts: `counted_uses`) is checked against the recorded matrix inputs at every
+    size and seed; mismatched or uncountable executed uses raise. ``nulls``: an earlier measurement's null check
+    (`Executed.nulls`) at these arguments but its seeds ({step: one} with a tuple ``step``), whose float64 re-measure
+    stands for this one's if it left out the same blocks (`NullCheck.seeds` states its coverage)."""
+    one_step = not isinstance(step, tuple)
+    steps = (step,) if one_step else step
+    if not steps or any(isinstance(s, bool) or not isinstance(s, int) or s < 1 for s in steps) \
+            or list(steps) != sorted(set(steps)):
+        raise ValueError("measurement requires a positive integer selected step or a strictly increasing tuple of them")
+    if nulls is not None and isinstance(nulls, Mapping) == one_step:
+        raise ValueError("nulls: an earlier null check for one step, {step: one} for a tuple of steps")
+    nulls = {step: nulls} if one_step else nulls or {}
+    live, failed = steps, None      # the steps still measured; the error at the next one
+
+    @contextmanager
+    def deferred(at: Callable[[], int]) -> Iterator[None]:
+        """An error at ``live[at()]``: raised now at the first live step, else once the earlier ones are complete."""
+        nonlocal live, failed
+        try:
+            yield
+        except Exception as error:
+            if (index := at()) == 0:
+                raise
+            live, failed = live[:index], error
+
+    def per_step(compute: Callable[[int], object]) -> dict:
+        found = {}
+        for s in steps:
+            if s in live:
+                with deferred(lambda s=s: live.index(s)):
+                    found[s] = compute(s)
+        return found
+
     kwargs = {} if assumptions is None else {"assumptions": assumptions}
     if derivation is None:
         graph = at_measurement(graph, base, base_depth, batch=batch, seq=seq)
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of, **kwargs)
     graph = d.graph             # what the derivation steps: the dead ops and the unstepped parameters do not execute
-    first = optimizer if first_step_rows(step, positions, axis) else None
-    lifted = rank_one_lifts(d, axis, first) if first is not None else {}
-    counted, unverified, capped = counted_uses(d, optimizer, lifted, first=first is not None)
-    if refused := {name: why for name, why in unverified.items() if name not in capped}:
-        raise UnsupportedMeasurementError("; ".join(f"{name}: use-count: {why}" for name, why in refused.items()))
+    first = {s: optimizer if first_step_rows(s, positions, axis) else None for s in steps}
+
+    def uses_counted(s: int) -> tuple:
+        lifted = rank_one_lifts(d, axis, first[s]) if first[s] is not None else {}
+        found = counted_uses(d, optimizer, lifted, first=first[s] is not None)
+        if refused := {name: why for name, why in found[1].items() if name not in found[2]}:
+            raise UnsupportedMeasurementError("; ".join(f"{name}: use-count: {why}" for name, why in refused.items()))
+        return found
+
+    counted = per_step(uses_counted)        # (counted, unverified, capped) per step
     rules = parameterize(d, optimizer, gauge)
     if edit_rules is not None:
         rendered = frozenset(rules)         # before the edit: it may change ``rules`` in place
@@ -1217,18 +1254,21 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
         if rules.keys() != rendered:
             raise ValueError(f"edit_rules changed the rule keys: dropped {sorted(map(str, rendered - rules.keys()))}, "
                              f"added {sorted(map(str, rules.keys() - rendered))}")
-    out, executed, retraction, alignment = {}, {}, {}, {}
+    executed = {}
+    out, retraction, alignment = ({s: {} for s in steps} for _ in range(3))
     measures = expected_quantities(graph, first_step=True)      # only first-step rows rest on these counts
-    unread = {key: why for key, why in _unverified_rows(d, unverified).items() if key in measures}
-    earliest = earliest_on(gradient_reading(d, gradient_scale, step == 1)[0], axis, ratios)
-    flags, residues, pooled = _null_flags(d, step), {}, {}
+    unread = per_step(lambda s: {key: why for key, why in _unverified_rows(d, counted[s][1]).items()
+                                 if key in measures})
+    earliest = per_step(lambda s: earliest_on(gradient_reading(d, gradient_scale, s == 1)[0], axis, ratios))
+    flags = per_step(lambda s: _null_flags(d, s))
+    residues, pooled, units_unread = ({s: {} for s in steps} for _ in range(3))
     unfed = unfed_first_layer(graph)
     uses = _class_uses(d, rules)
-    blocks, keyed, units_unread = slice_rows(d), set(), {}
+    blocks, keyed, wide = slice_rows(d), {s: set() for s in steps}, []
     for ratio in ratios:
         shape = Shape(base, _ratios(axis, ratio), base_depth)
         T = executed[ratio] = _positions(seq, positions, shape.ratios)
-        acc: dict[tuple[str, str], list[float]] = {}
+        accs: dict[int, dict[tuple[str, str], list[float]]] = {s: {} for s in steps}
         for seed in range(seed_offset, seed_offset + seeds):
             single = (len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
                       and objective_law(graph, graph.loss_inputs[0]) == "cross_entropy")
@@ -1238,144 +1278,175 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                           for n, x in _inputs(graph, shape, batch, T).items()}
                 return inputs, torch.randint(0, _classes(graph, shape), (batch, T)) if single else None
 
-            runs, by_run = [torch.get_default_dtype()], []
-            for again, dtype in enumerate(runs):     # a float64 rerun is appended when a unit reads at roundoff
-                torch.manual_seed(seed)             # drawn in float32, then cast: the same init
-                model = GraphModel(graph, d, _unrefused(rules), shape, init_law=init_law).to(dtype)
-                groups = param_groups(model, base_lr, base_eps / seq, optimizer=optimizer,
-                                      base_weight_decay=base_weight_decay, base_betas=base_betas)
-                opt = EngineOptimizer(groups, record_damping=True)
-                trained = []
-                for _ in range(1, step + again):   # the rerun also takes the measured step
-                    inputs, targets = batch_and_targets(dtype)
-                    opt.zero_grad()
-                    logits, _ = model(None, inputs=inputs)
-                    mean_loss(graph, logits, targets, batch, shape.ratios).backward()
-                    opt.step()
-                    trained.append(damped_sizes(opt, _layer_name))
-                by_run.append(trained)
-                if again:
-                    continue
-                inputs, targets = batch_and_targets(dtype)
-                # the passes before and after the step reuse one top-k selection; the preceding updates do not
-                with HeldSelection() as held:
-                    opt.zero_grad()
-                    masks = _rng_states()           # the after-step forward redraws the same random ops (dropout)
-                    logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
-                    mean_loss(graph, logits, targets, batch, shape.ratios).backward()
-                    if uncounted := _verify_use_counts(
-                            graph, _expected_uses(counted, shape.ratios),
-                            lambda t: [inputs[t.name]] if t.producer is None else rec[t.name],
-                            lambda dim: shape.size(graph, dim.name), first=step == 1,
-                            caps=_rank_caps(counted, capped, shape.ratios)):
-                        raise UnsupportedMeasurementError(
-                            f"{', '.join(sorted(uncounted))}: use-count: fewer executed outer-product terms at the "
-                            "first step than declared for every step, the layers' inputs coinciding at init "
-                            "(`roles.init_coincident`); measure a later step")
-                    # the mean's batch x T, rescaling tensor gradients to the summed loss's
-                    count = batch * _loss_positions(graph.loss_inputs[0], logits[0], batch)
-                    for name, xs in rec.items():
-                        acc.setdefault(("forward", name), []).append(_rms(xs))
-                        pooled.setdefault(("forward", name), set()).add((ratio, len(xs)))
-                        tracked = xs[1:] if name in unfed and xs[0].grad is None else xs
-                        lost = any(x.grad is None for x in tracked)
-                        if lost and any(x.grad is not None for x in xs):
-                            raise UnsupportedMeasurementError(f"grad {name}: formed at some layers and not at others")
-                        if tracked and not lost:
-                            rms = (_first_nonzero([_rms([x.grad], [x]) for x in tracked]) if name in earliest
-                                   else _rms([x.grad for x in tracked], tracked))
-                            acc.setdefault(("grad", name), []).append(count * rms)
-                            pooled.setdefault(("grad", name), set()).add(
-                                (ratio, 1 if name in earliest else len(tracked)))
-                    layers: dict[str, dict[int, float]] = {}    # a block parameter's mean square per layer
-                    for key, p in model.params.items():
-                        if p.grad is not None:
-                            name, layer = key.rsplit("__", 1)
-                            layers.setdefault(name, {})[int(layer)] = p.grad.pow(2).mean().item()
-                    for name, by_layer in layers.items():   # the live layers' average, or the earliest
-                        value, count = _pooled(("param", name), by_layer, flags, residues, name in earliest)
-                        acc.setdefault(("param", name), []).append(value)
-                        pooled.setdefault(("param", name), set()).add((ratio, count))
-                    before = {n: [x.detach().clone() for x in xs] for n, xs in rec.items()}
-                    if first is not None:
-                        stored = {key: p.detach().clone() for key, p in model.params.items() if p.grad is not None}
-                        _read_alignment(alignment, ratio, d, uses, lambda op: (
-                            [inputs[op.inputs[0].name]] if op.inputs[0].producer is None else rec[op.inputs[0].name]),
-                            lambda dim: shape.size(graph, dim.name))
+            runs, measured, damped, widened = [torch.get_default_dtype()], {}, {}, []
+            for again, dtype in enumerate(runs):    # a float64 rerun is appended when a unit reads at roundoff
+                update = 1
+                with deferred(lambda: live.index(wide[bisect_left(wide, update)]) if again
+                              else bisect_left(live, update)):
+                    torch.manual_seed(seed)         # drawn in float32, then cast: the same init
+                    model = GraphModel(graph, d, _unrefused(rules), shape, init_law=init_law).to(dtype)
+                    groups = param_groups(model, base_lr, base_eps / seq, optimizer=optimizer,
+                                          base_weight_decay=base_weight_decay, base_betas=base_betas)
+                    opt = EngineOptimizer(groups, record_damping=True)
+                    trained = widened if again else []
+                    for update in range(1, (wide if again else live)[-1] + 1):
+                        inputs, targets = batch_and_targets(dtype)
+                        if again or update not in live:     # the rerun takes the measured steps unmeasured
+                            opt.zero_grad()
+                            logits, _ = model(None, inputs=inputs)
+                            mean_loss(graph, logits, targets, batch, shape.ratios).backward()
+                            opt.step()
+                            trained.append(damped_sizes(opt, _layer_name))
+                            continue
+                        acc, pool, flag, residue = accs[update], pooled[update], flags[update], residues[update]
+                        chosen = earliest[update]     # the rows its gradient reading selects (`earliest_on`)
+                        step_counted, _, capped = counted[update]
+                        # the passes before and after the step reuse one top-k selection; the unmeasured updates do not
+                        with HeldSelection() as held:
+                            opt.zero_grad()
+                            masks = _rng_states()       # the after-step forward redraws the same random ops (dropout)
+                            logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
+                            mean_loss(graph, logits, targets, batch, shape.ratios).backward()
+                            if uncounted := _verify_use_counts(
+                                    graph, _expected_uses(step_counted, shape.ratios),
+                                    lambda t: [inputs[t.name]] if t.producer is None else rec[t.name],
+                                    lambda dim: shape.size(graph, dim.name), first=update == 1,
+                                    caps=_rank_caps(step_counted, capped, shape.ratios)):
+                                raise UnsupportedMeasurementError(
+                                    f"{', '.join(sorted(uncounted))}: use-count: fewer executed outer-product terms "
+                                    "at the first step than declared for every step, the layers' inputs coinciding at "
+                                    "init (`roles.init_coincident`); measure a later step")
+                            # the mean's batch x T, rescaling tensor gradients to the summed loss's
+                            count = batch * _loss_positions(graph.loss_inputs[0], logits[0], batch)
+                            for name, xs in rec.items():
+                                acc.setdefault(("forward", name), []).append(_rms(xs))
+                                pool.setdefault(("forward", name), set()).add((ratio, len(xs)))
+                                tracked = xs[1:] if name in unfed and xs[0].grad is None else xs
+                                lost = any(x.grad is None for x in tracked)
+                                if lost and any(x.grad is not None for x in xs):
+                                    raise UnsupportedMeasurementError(
+                                        f"grad {name}: formed at some layers and not at others")
+                                if tracked and not lost:
+                                    rms = (_first_nonzero([_rms([x.grad], [x]) for x in tracked]) if name in chosen
+                                           else _rms([x.grad for x in tracked], tracked))
+                                    acc.setdefault(("grad", name), []).append(count * rms)
+                                    pool.setdefault(("grad", name), set()).add(
+                                        (ratio, 1 if name in chosen else len(tracked)))
+                            layers: dict[str, dict[int, float]] = {}    # a block parameter's mean square per layer
+                            for key, p in model.params.items():
+                                if p.grad is not None:
+                                    name, layer = key.rsplit("__", 1)
+                                    layers.setdefault(name, {})[int(layer)] = p.grad.pow(2).mean().item()
+                            for name, by_layer in layers.items():   # the live layers' average, or the earliest
+                                value, count = _pooled(("param", name), by_layer, flag, residue, name in chosen)
+                                acc.setdefault(("param", name), []).append(value)
+                                pool.setdefault(("param", name), set()).add((ratio, count))
+                            before = {n: [x.detach().clone() for x in xs] for n, xs in rec.items()}
+                            if first[update] is not None:
+                                drawn = _rng_states()      # as the backward leaves it: the class probes rewind it
+                                stored = {key: p.detach().clone() for key, p in model.params.items()
+                                          if p.grad is not None}
+                                _read_alignment(alignment[update], ratio, d, uses, lambda op: (
+                                    [inputs[op.inputs[0].name]] if op.inputs[0].producer is None
+                                    else rec[op.inputs[0].name]), lambda dim: shape.size(graph, dim.name))
 
-                        def probe() -> tuple:    # the measured passes' selections and random draws; no loss inputs read
+                                def probe() -> tuple:    # the measured passes' selections and draws; no loss inputs
+                                    _set_rng_states(masks)
+                                    held.rewind()
+                                    with torch.no_grad():
+                                        _, found = model(None, record=True, inputs=inputs)
+                                    return None, {t: found[t] for ts in uses.values() for t in ts}
+                                engine = {id(p): key.rsplit("__", 1)[0] for key, p in model.params.items()}
+                                owns, skipped = _class_changes(model, engine, rules, groups, None, probe, uses)
+                                unread[update].update(skipped)  # its own rows only: the graph path reads no loss inputs
+                                for key, change in owns.items():
+                                    acc.setdefault(key, []).append(change)
+                                    if key[0] == "own":     # pooled over its uses' recorded copies
+                                        pool.setdefault(key, set()).add((ratio, sum(len(rec[t]) for t in uses[key[1]])))
+                                _set_rng_states(drawn)      # the step draws as an unmeasured one does
+                            opt.step()
+                            trained.append(damped_sizes(opt, _layer_name))
+                            if update < live[-1]:       # where an unmeasured update leaves the RNG and the parameters
+                                stepped = _rng_states(), {k: v.clone() for k, v in model.state_dict().items()}
+                            # each stepped class's stored displacement, pooled as its gradient; none under a decay (the
+                            # displacement then holds the decay beside the step the update row compares)
+                            if first[update] is not None and base_weight_decay is None:
+                                displaced: dict[str, dict[int, float]] = {}
+                                group = {id(p): g for g in groups for p in g["params"]}
+                                for key, before_step in stored.items():
+                                    name, layer = key.rsplit("__", 1)
+                                    if name in uses:
+                                        p = model.params[key]
+                                        moved = (p.detach() - before_step).double()
+                                        displaced.setdefault(name, {})[int(layer)] = moved.pow(2).mean().item()
+                                        if (share := _retraction_share(group[id(p)], p, before_step)) is not None:
+                                            by_ratio = retraction[update].setdefault(name, {})
+                                            by_ratio[ratio] = max(by_ratio.get(ratio, 0.0), share)
+                                for name, by_layer in displaced.items():
+                                    value, count = _pooled(("update", name), by_layer, flag, {}, name in chosen)
+                                    acc.setdefault(("update", name), []).append(value)
+                                    pool.setdefault(("update", name), set()).add((ratio, count))
                             _set_rng_states(masks)
                             held.rewind()
-                            with torch.no_grad():
-                                _, found = model(None, record=True, inputs=inputs)
-                            return None, {t: found[t] for ts in uses.values() for t in ts}
-                        engine = {id(p): key.rsplit("__", 1)[0] for key, p in model.params.items()}
-                        owns, skipped = _class_changes(model, engine, rules, groups, None, probe, uses)
-                        unread.update(skipped)      # its own rows only: the graph path reads no loss inputs
-                        for key, change in owns.items():
-                            acc.setdefault(key, []).append(change)
-                            if key[0] == "own":     # pooled over its uses' recorded copies
-                                pooled.setdefault(key, set()).add((ratio, sum(len(rec[t]) for t in uses[key[1]])))
-                    opt.step()
-                    trained.append(damped_sizes(opt, _layer_name))
-                    # each stepped class's stored displacement, pooled as its gradient; none under a decay (the
-                    # displacement then holds the decay beside the step the update row compares)
-                    if first is not None and base_weight_decay is None:
-                        steps: dict[str, dict[int, float]] = {}
-                        group = {id(p): g for g in groups for p in g["params"]}
-                        for key, before_step in stored.items():
-                            name, layer = key.rsplit("__", 1)
-                            if name in uses:
-                                p = model.params[key]
-                                moved = (p.detach() - before_step).double()
-                                steps.setdefault(name, {})[int(layer)] = moved.pow(2).mean().item()
-                                if (share := _retraction_share(group[id(p)], p, before_step)) is not None:
-                                    by_ratio = retraction.setdefault(name, {})
-                                    by_ratio[ratio] = max(by_ratio.get(ratio, 0.0), share)
-                        for name, by_layer in steps.items():
-                            value, count = _pooled(("update", name), by_layer, flags, {}, name in earliest)
-                            acc.setdefault(("update", name), []).append(value)
-                            pooled.setdefault(("update", name), set()).add((ratio, count))
-                    _set_rng_states(masks)
-                    held.rewind()
-                    with torch.no_grad():
-                        _, rec2 = model(None, record=True, inputs=inputs)
-                sizes, roundoff = smallest_damped(trained, blocks)
-                if any(roundoff.values()):      # outside the held selections: its passes select afresh
+                            with torch.no_grad():   # it may change state (a norm ball renormalises in place)
+                                _, rec2 = model(None, record=True, inputs=inputs)
+                        if update < live[-1]:
+                            _set_rng_states(stepped[0])
+                            model.load_state_dict(stepped[1])
+                        measured[update] = trained[:], before, rec2
+                if again:
+                    continue
+                for s in tuple(live):
+                    with deferred(lambda s=s: live.index(s)):
+                        damped[s] = smallest_damped(measured[s][0], blocks)
+                if wide := [s for s in live if any(damped[s][1].values())]:     # each such step reads its prefix
                     runs.append(torch.float64)
-            damped = by_run[0]
-            if len(by_run) == 2:
-                narrow, wide = ([{name: damped_units(layers, blocks.get(name)) for name, layers in sizes_at.items()}
-                                 for sizes_at in by_step] for by_step in by_run)
-                for name, unit in resolved_roundoff(sizes, roundoff, narrow, wide):
-                    units_unread.setdefault(name, set()).add(f"unit {unit} at roundoff at ratio {ratio:g}")
-            for name, size in sizes.items():
-                acc.setdefault(("damped", name), []).append(tuple(size))
-            keyed |= row_keyed(damped)
-            for name, xs in rec2.items():
-                # entries masked (-inf) before or after the step are left out of the change
-                diffs = [torch.where(torch.isneginf(a) | torch.isneginf(b), float("-inf"), a - b)
-                         for a, b in zip(xs, before[name])]
-                acc.setdefault(("delta", name), []).append(_rms(diffs))
-                pooled.setdefault(("delta", name), set()).add((ratio, len(diffs)))
-        out[ratio] = {k: tuple(v) for k, v in _limiting_units(acc, ratio, units_unread).items()}
+            for s in tuple(live):
+                with deferred(lambda s=s: live.index(s)):
+                    trained, before, rec2 = measured[s]
+                    sizes, roundoff = damped[s]
+                    acc = accs[s]
+                    if s in wide:
+                        narrow, wide_units = ([{name: damped_units(layers, blocks.get(name))
+                                                for name, layers in sizes_at.items()} for sizes_at in by_step]
+                                              for by_step in (trained, widened[:s]))
+                        for name, unit in resolved_roundoff(sizes, roundoff, narrow, wide_units):
+                            units_unread[s].setdefault(name, set()).add(f"unit {unit} at roundoff at ratio {ratio:g}")
+                    for name, size in sizes.items():
+                        acc.setdefault(("damped", name), []).append(tuple(size))
+                    keyed[s] |= row_keyed(trained)
+                    for name, xs in rec2.items():
+                        # entries masked (-inf) before or after the step are left out of the change
+                        diffs = [torch.where(torch.isneginf(a) | torch.isneginf(b), float("-inf"), a - b)
+                                 for a, b in zip(xs, before[name])]
+                        acc.setdefault(("delta", name), []).append(_rms(diffs))
+                        pooled[s].setdefault(("delta", name), set()).add((ratio, len(diffs)))
+        for s in tuple(live):
+            with deferred(lambda s=s: live.index(s)):
+                out[s][ratio] = {k: tuple(v) for k, v in _limiting_units(accs[s], ratio, units_unread[s]).items()}
     x = np.log(np.array(ratios, dtype=float))
     if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
         x = np.log(np.array([executed[r] for r in ratios], dtype=float)) / float(positions.get(axis))
     rerun = partial(measure, graph, optimizer, axis, ratios, base, base_depth, seq=seq, batch=batch, base_lr=base_lr,
-                    base_eps=base_eps, base_betas=base_betas, base_weight_decay=base_weight_decay, seeds=1, derivation=d,
-                    positions=positions, gauge=gauge, edit_rules=edit_rules, step=step, seed_offset=seed_offset,
+                    base_eps=base_eps, base_betas=base_betas, base_weight_decay=base_weight_decay, seeds=1,
+                    derivation=d, positions=positions, gauge=gauge, edit_rules=edit_rules, seed_offset=seed_offset,
                     init_law=init_law, gradient_scale=gradient_scale)
-    checked = _cancellations(residues, tuple(range(seed_offset, seed_offset + seeds)), (axis, tuple(ratios), step),
-                             lambda: rerun()[3], nulls)
-    out = {ratio: {key: v for key, v in by_key.items() if key not in unread} for ratio, by_key in out.items()}
-    stepped = optimizer if step == 1 else None
-    return d, rules, out, Executed(tuple(x), first, step == 1, checked, _varying(pooled), _by_ratio(retraction, ratios),
-                                   MappingProxyType(unread), _alignment_by_ratio(alignment, ratios),
-                                   row_keyed=frozenset(keyed), optimizer=optimizer, steps=step,
-                                   unmeasured=_unmeasured(units_unread), stepped=stepped, probed=stepped,
-                                   probed_first=first, earliest=earliest,
-                                   blocks=_fewest_blocks(graph, axis, ratios, base, base_depth))
+    found = {}
+    for s in live:
+        checked = _cancellations(residues[s], tuple(range(seed_offset, seed_offset + seeds)), (axis, tuple(ratios), s),
+                                 lambda s=s: rerun(step=s)[3], nulls.get(s))
+        stepped = optimizer if s == 1 else None
+        kept = {ratio: {key: v for key, v in by_key.items() if key not in unread[s]}
+                for ratio, by_key in out[s].items()}
+        found[s] = d, rules, kept, Executed(
+            tuple(x), first[s], s == 1, checked, _varying(pooled[s]), _by_ratio(retraction[s], ratios),
+            MappingProxyType(unread[s]), _alignment_by_ratio(alignment[s], ratios), row_keyed=frozenset(keyed[s]),
+            optimizer=optimizer, steps=s, unmeasured=_unmeasured(units_unread[s]), stepped=stepped,
+            probed=stepped, probed_first=first[s], earliest=earliest[s],
+            blocks=_fewest_blocks(graph, axis, ratios, base, base_depth))
+    if failed is not None:
+        raise failed
+    return found[step] if one_step else found
 
 
 def _by_ratio(found: Mapping[str, Mapping[float, float]], ratios) -> Mapping[str, tuple[float, ...]]:

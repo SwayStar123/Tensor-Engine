@@ -1,4 +1,6 @@
 #!/bin/bash
+# Sets the release environment and writes nothing (run.sbatch sources it before `gates --authorize`); the caches below
+# are created by the libraries that use them (torch's import creates the inductor one).
 nounset=false
 [[ $- == *u* ]] && nounset=true
 set +u    # the JSC module scripts read unset variables
@@ -50,7 +52,6 @@ export TORCHINDUCTOR_CACHE_DIR=$RELEASE_ROOT/cache/inductor
 export TRITON_HOME=$RELEASE_ROOT/cache/triton
 export PYTHONPATH=$REPO${PYTHONPATH:+:$PYTHONPATH}
 export PATH=$RELEASE_VENV/bin:$PATH
-mkdir -p "$HF_HOME" "$TORCHINDUCTOR_CACHE_DIR" "$TRITON_HOME"
 if [[ -n ${RELEASE_CONTAINER:-} ]]; then
     release_python=(apptainer exec --nv "$RELEASE_CONTAINER" "$RELEASE_VENV/bin/python")
 else

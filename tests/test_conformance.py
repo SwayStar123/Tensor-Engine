@@ -39,6 +39,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.onset import orders
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Count
+from tensor_engine.norm_ball import NormBall
 from tensor_engine.assumptions import (FIRST_STEP_ALIGNMENT, UNIFORM_IDS, GradientScale, bounded_input_range,
                                        positive_input_floor, subgaussian_input)
 from tensor_engine.solve import evaluate, evaluate_resolved
@@ -1758,7 +1759,7 @@ def test_a_multi_stream_mixing_s_own_gradient_is_an_upper_bound_where_its_readin
     assert all(("grad", name) not in found for found in marked.values() for name in "CA")
 
 
-@pytest.mark.parametrize("step", [0, -1, True, 1.5])
+@pytest.mark.parametrize("step", [0, -1, True, 1.5, (), (3, 1), (1, 1), (1, True)])
 def test_measure_rejects_invalid_selected_steps(step):
     with pytest.raises(ValueError, match="positive integer selected step"):
         validate.measure(mlp(), ADAM, "width", **MLP, base_depth={}, step=step)
@@ -1803,6 +1804,106 @@ def test_measure_runs_updates_through_the_selected_step(monkeypatch):
     events.clear()
     validate.measure(mlp(), ADAM, "width", **kwargs, step=2)
     assert events == ["zero_grad", "step", "zero_grad", "step"]
+
+
+def _norm_ball_lookup():
+    """A width-wide lookup whose columns a norm ball renormalises in place as the forward reads them."""
+    g = Graph()
+    y = g.linear(g.input("x", g.dim("vocab")), g.dim("hidden", width=1), "E")
+    g.limit_columns(y, NormBall(0.01))
+    g.loss(g.linear(g.act(y, "tanh"), g.dim("out"), "W_out"), CROSS_ENTROPY)
+    return g
+
+
+class _DrawingOptimizer(validate.EngineOptimizer):
+    """An update that draws from the RNG (as a stochastic rounding would)."""
+
+    def step(self):
+        torch.rand(())
+        super().step()
+
+
+@pytest.mark.parametrize("kind", ["dropout", "keymask", "norm ball", "drawing step", "decay", "float64 rerun"])
+def test_one_run_measures_every_selected_step_as_a_run_per_step(kind, monkeypatch):
+    """`validate.measure` at steps (1, 3) equals it at each step, exactly, where the passes draw dropout masks
+    or top-k selections, the after-step forward renormalises a norm ball's columns, the update draws from the RNG
+    (a measured update leaves the parameters and the RNG as an unmeasured one), the steps decay, or a damped unit at
+    roundoff is read again in float64 (one rerun through step 3 standing for one per step); step 1 records its
+    first-step rows (own; update without a decay)."""
+    if kind == "norm ball":
+        graph, kwargs = _norm_ball_lookup(), {"base": {"vocab": 64, "hidden": 16, "out": 4}, "batch": 2, "seq": 4}
+    else:
+        case = _cases()["keymask" if kind == "keymask" else "dropout"]
+        kwargs = {k: v for k, v in case.kwargs if k in ("base", "batch", "seq")}
+        graph = case.graph()
+    if kind == "drawing step":
+        monkeypatch.setattr(validate, "EngineOptimizer", _DrawingOptimizer)
+    reread = []
+    if kind == "float64 rerun":
+        real_smallest, real_resolved = validate.smallest_damped, validate.resolved_roundoff
+
+        def at_roundoff(steps, blocks):     # every parameter's unit 0 at roundoff at the last step
+            sizes, _ = real_smallest(steps, blocks)
+            return sizes, {name: {0: {len(steps) - 1: validate.AtRoundoff(1e-7)}} for name, units in sizes.items()
+                           if units}
+
+        def resolved(sizes, roundoff, narrow, wide):
+            reread.append(len(wide))
+            return real_resolved(sizes, roundoff, narrow, wide)
+        monkeypatch.setattr(validate, "smallest_damped", at_roundoff)
+        monkeypatch.setattr(validate, "resolved_roundoff", resolved)
+    graph = validate.at_measurement(graph, kwargs["base"], {}, batch=kwargs["batch"], seq=kwargs["seq"])
+    run = dict(kwargs, base_depth={}, seeds=2, derivation=derive_for(graph, ADAM),
+               base_weight_decay=0.1 if kind == "decay" else None)
+    together = validate.measure(graph, ADAM, "width", (1, 2), **run, step=(1, 3))
+    # per ratio and seed, the one rerun's prefixes: step 1's, then step 3's
+    assert reread == ([1, 3] * 4 if kind == "float64 rerun" else [])
+    for step in (1, 3):
+        assert repr(together[step][2:]) == repr(validate.measure(graph, ADAM, "width", (1, 2), **run, step=step)[2:])
+    first = {quantity for quantity, _ in together[1][2][1]}
+    assert together[1][3].first_step is not None and "own" in first and ("update" in first) == (kind != "decay")
+
+
+class _FailingUpdate(validate.EngineOptimizer):
+    """An update that raises at its ``FAILS``-th step."""
+    FAILS = 3
+
+    def step(self):
+        self.taken = getattr(self, "taken", 0) + 1
+        if self.taken == self.FAILS:
+            raise RuntimeError("a later step's error")
+        super().step()
+
+
+@pytest.mark.parametrize("fault", ["update 2", "update 3", "null flags 3"])
+@pytest.mark.parametrize("first_fails", [False, True])
+def test_one_run_raises_a_later_steps_error_after_the_earlier_steps_null_check(fault, first_fails, monkeypatch):
+    """With steps (1, 3), an error at the unmeasured update 2, at the measured update 3 or in step 3's null flags
+    surfaces after step 1's float64 null check (`_cancellations`) runs and only if that passes, as separate runs raise
+    them."""
+    real, checked = validate._cancellations, []
+
+    def cancellations(residues, seeds, run, remeasure, nulls):
+        checked.append(run[2])
+        if first_fails:
+            raise ValueError("step 1's null check")
+        return real(residues, seeds, run, remeasure, nulls)
+
+    def null_flags(d, step):
+        if step == 3:
+            raise RuntimeError("a later step's error")
+        return real_flags(d, step)
+
+    real_flags = validate._null_flags
+    if fault == "null flags 3":
+        monkeypatch.setattr(validate, "_null_flags", null_flags)
+    else:
+        monkeypatch.setattr(_FailingUpdate, "FAILS", int(fault[-1]))
+        monkeypatch.setattr(validate, "EngineOptimizer", _FailingUpdate)
+    monkeypatch.setattr(validate, "_cancellations", cancellations)
+    with pytest.raises(ValueError if first_fails else RuntimeError, match="null check" if first_fails else "later"):
+        validate.measure(mlp(), ADAM, "width", (1, 2), MLP["base"], {}, batch=1, seq=1, seeds=2, step=(1, 3))
+    assert checked == [1]
 
 
 # ----- every primitive's own case (`Primitive.conformance_case`): a new primitive is measured automatically --------

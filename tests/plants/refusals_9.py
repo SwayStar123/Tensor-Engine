@@ -144,8 +144,17 @@ def _scaling(coupling=Mono(), momentum=Mono(), decay=None):
     return seeded.EscapeScaling(coupling, Mono(), momentum, decay, gradient_regimes=())
 
 
+def _unrefused(refused: bool):
+    """`seeded._unrefused` of the chain's first weight's rule, its coefficients refused with ``refused``."""
+    rule = parameterize(derive_for(_linear_chain(), SGD), SGD)["W_1"]
+    return seeded._unrefused(dataclasses.replace(rule, refused=("not derived",)) if refused else rule, "W_1")
+
+
 WIDE, NARROW = Mono.of(width=1), Mono.of(width=-1)
+
+
 SEEDED = {
+    "tensor_engine.seeded:_unrefused": guards(_unrefused, (False,), [(True,)], DerivationError),
     "tensor_engine.seeded:escape_steps": guards(seeded.escape_steps, (0.1, 0.01), [(0.0, 0.01), (0.1, 2.0)]),
     "tensor_engine.seeded:momentum_log_growth": guards(seeded.momentum_log_growth, (0.1, 0.9), [
         (0.1, 1.0), (0.1, 0.9, 1.0), (-0.1, 0.9)]),

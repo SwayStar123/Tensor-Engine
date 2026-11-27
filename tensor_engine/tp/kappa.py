@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import copy
 import functools
+import gc
 import math
 import sys
 from itertools import product
@@ -601,7 +602,7 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, see
     graph, dim = _reclassed(model.graph, op, len(classes.scales))
     limit = LimitModel(graph, model.derivation, rules, optimizer, {**model.shape.base, dim: len(classes.scales)},
                        dict(model.shape.base_depth), dict(model.shape.ratios), base_lr=1.0, base_eps=DEFAULT_EPS,
-                       betas=betas, virtual=virtual, sample=SAMPLE * virtual, seed=seed)
+                       betas=betas, virtual=virtual, sample=SAMPLE * virtual, seed=seed, rows=tokens)
     op = limit.graph.tensors[op.output.name].producer
     layer = limit._final_layer(op.output)
     key = limit._param_key(op, layer)
@@ -652,7 +653,7 @@ def _unread(limit: LimitModel, explicit: list, ids: torch.Tensor, given: dict) -
             moved = torch.zeros(node.shape[axis], dtype=torch.bool)
             for term in moves.terms.values():
                 moved |= (term.coef.expand(node.shape) != 0).movedim(axis, 0).flatten(1).any(1)
-            if bool(moved[ids.flatten()].any()):
+            if bool(moved[limit.held_ids(name, ids.flatten())].any()):
                 return False
             moved_any |= bool(moved.any())
     return moved_any
@@ -832,7 +833,9 @@ def _resolved(x: torch.Tensor, e: torch.Tensor, c: float, what: str) -> None:
 def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, batches,
          step: float | None) -> _Replica:
     """One replica (the step ``step``, or the pilot's; None for a replica whose held-out rows read nothing the step
-    moved, `_unread`, without a step given): its run is released on return, so no two are alive at once."""
+    moved, `_unread`, without a step given): its run is released on return (a refused one's before the next is built),
+    so no two are alive at once."""
+    gc.collect()        # a run is held in reference cycles (its context's bound methods) past its handled refusal
     line = _stepped(model, group, rules, optimizer, betas, virtual, seed, data, *batches)
     try:
         if line.unread:     # exact zeros, no step read: a later replica pilots
