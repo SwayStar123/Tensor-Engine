@@ -168,9 +168,10 @@ class Rung(Choice):
 
 
 # `validate` function name -> the assumptions it checks (its ``checks``), held here so a rung reads without torch
-CHECKS = {"norm_eps_dominance": ("norm eps dominance",), "dense_gradient_support": ("dense gradient support",),
+CHECKS = {"floor_branch": ("floored divisor base branch",), "dense_gradient_support": ("dense gradient support",),
           "bounded_radial_share": ("bounded radial share",), "uniform_ids": ("uniform ids",),
           "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",),
+          "upstream_floor_rows": ("upstream floored rows above eps",),
           "first_step_alignment": ("first-step alignment",)}
 
 _SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one
@@ -1809,19 +1810,72 @@ LOADED_TABLE_ENTRIES = Stated(
     "do not determine these laws")
 
 
-# Stated by every op dividing by sqrt(moment + eps), on every read of claims.RMS_NORM_OUTPUT_LOWER (eps <= ms); the eps
-# crossovers (`solve._eps_crossovers`) place where it stops along an axis (findings 2026-11-09).
-NORM_EPS_DOMINANCE_BEYOND_SAMPLE = Stated(
-    "norm eps dominance beyond the sample",
-    "the rows the init check does not sample, and every row in training, keep their normalising second moment at "
-    "least epsilon: an input's change does not cancel its init part below it.")
-NORM_EPS_DOMINANCE = Stated(
-    "norm eps dominance",
-    "at init, on the rows sampled at the base build, each row's normalising second moment (what the op adds its "
-    "epsilon to) is at least epsilon; otherwise epsilon attenuates the output. Exactly zero rows are handled "
-    "structurally.",
-    check="norm_eps_dominance",
-    remainder=NORM_EPS_DOMINANCE_BEYOND_SAMPLE)
+# The lower side of the rule of a divisor D = sqrt(m + eps) or max(sqrt(m), eps) (`primitives.norm.through_floor`,
+# P402 1c, 2c), stated per op where a consumer reads that side (`primitives.base.floor_read`); the eps crossovers
+# (`solve._eps_crossovers`) place where the branch the rule reads ends.
+_FLOOR_OUTPUT = (
+    "each row is attenuated by A = m / D^2 <= min(1, m / eps), m its normalising second moment. The rule reads it on "
+    "the branch E m selects at the base build: eps-free above eps, (E m / eps)^1/2 of that at or below. Each is an "
+    "upper bound under every row law (E A <= min(1, E m / eps): averaging keeps it), attained iff E A is of the "
+    "order min(1, E m / eps), which E m does not give (m = N with probability 1/N: E m = 1, E A ~ 1/N). Read as "
+    "attained: a share of rows bounded below along the scaling axes keeps m at least a constant times E m")
+_FLOOR_GRADIENT = (
+    "the backward is (u_perp + rho u_par) / D, rho = eps / (m + eps), u the output gradient times the gain; an input "
+    "change passes the same way. The rule reads the one factor 1 / D at E m, or at eps on the floor-bound branch. "
+    "Under the rows' joint law of "
+    "(u, m) that is no upper bound (the cotangent may weight rows of small m: m = N^a Z^2 gives E 1/(m + eps) ~ "
+    "N^(-a/2), not N^-a), nor given by a floor on most rows' output (two floored factors need E[s_q^2 s_k^2], not "
+    "their marginals); where eps dominates a radial cotangent passes at the full 1 / D even with no tangential part. "
+    "Read as the gradient's order: E[(|u_perp|^2 + rho^2 |u_par|^2) / (m + eps)] is of the order "
+    "E |u|^2 / (E m + eps)")
+FLOOR_SIDES = ("output", "gradient")
+
+
+def floor_attained(side: str, name: str) -> Stated:
+    """What reading op ``name``'s floored divisor on ``side`` (`FLOOR_SIDES`) as attained rests on at init; its
+    `Stated.remainder`: in training."""
+    init, training = "on the rows of the init law.", "on the rows of every training step."
+    if side == "output":
+        trained = Stated("floored divisor attenuation attained in training", f"{name}: {_FLOOR_OUTPUT}, {training}")
+        return Stated("floored divisor attenuation attained at init", f"{name}: {_FLOOR_OUTPUT}, {init}",
+                      remainder=trained)
+    if side == "gradient":
+        trained = Stated("floored divisor gradient at its mean moment in training",
+                         f"{name}: {_FLOOR_GRADIENT}, {training}")
+        return Stated("floored divisor gradient at its mean moment at init", f"{name}: {_FLOOR_GRADIENT}, {init}",
+                      remainder=trained)
+    raise ValueError(f"floored divisor side {side!r}: one of {FLOOR_SIDES}")
+
+
+def floor_rows_above_eps(name: str, sources: list[str]) -> Stated:
+    """What placing ``name``'s crossover location from its ``sources``' (floored norms upstream) output base values
+    rests on (`primitives.base.Base.lower`): no exponent reads it."""
+    return Stated("upstream floored rows above eps",
+                  f"{name}: every row of {', '.join(sources)} has its normalising second moment above its epsilon at "
+                  "the trace and target sizes, so each row's attenuation is at least 1/2 (a clamp's 1) and their "
+                  "output base value, else only an upper bound, is one from below too. It places this crossover's "
+                  "location only.", check="upstream_floor_rows")
+
+
+def floor_branch(name: str, bound: bool, bases: str) -> Stated:
+    """The side of its floor ``name``'s mean base moment is read on (`primitives.base.floor_bound`), stated where the
+    branches' exponents differ (`floor_read`); ``bases``: what it is read from."""
+    side, branch = ("at most", "floor-bound") if bound else ("above", "eps-free")
+    return Stated("floored divisor base branch",
+                  f"{name}: at the base build the mean of its rows' normalising second moment is {side} its epsilon: "
+                  f"the rules read the {branch} branch, whose exponents differ from the other's along the axes the "
+                  f"moment moves on, up to its recorded crossover (past it undetermined). Read from {bases}, with the "
+                  "data's scale, the init constants and every other base constant the rules leave open at 1.",
+                  check="floor_branch")
+
+
+# What reading a floored normaliser as a scale symmetry rests on (`primitives.norm.Norm.exactly_scale_free`).
+NORM_EPS_NEGLIGIBLE = Stated(
+    "norm eps negligible",
+    "on every row this reading uses, at init and in training, the normaliser's floor is negligible beside its "
+    "normalising second moment m. An added epsilon passes the share rho = eps / (m + eps) of a rescaling of its input "
+    "(x . dF/dx = rho F(x)); a clamp is degree 0 only on rows strictly above it. The reading takes rho = 0: the "
+    "output unchanged by the rescaling, the gradient along it zero (m >= eps would only bound rho by 1/2).")
 # The TP limit's reading of a normaliser over a fixed statistic (`norm._tail_guard`): d > 4 is checked, this is the rest
 NORMALISER_TAIL = Stated(
     "normaliser input tail",
@@ -1928,7 +1982,7 @@ LAYER_NORM_UNCORRELATED = Stated(
 BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE = Stated(
     "bounded radial share beyond the sample",
     "the output gradient's radial share stays below a constant c < 1 along the scaling axes and in training, so the "
-    "input gradient is the output gradient times the gain over the input's RMS (exact in exponent); a consumer reading "
+    "input gradient is the output gradient times the gain over the divisor (exact in exponent); a consumer reading "
     "the output's magnitude at a higher order than its direction (a loss on it) breaks this: over-estimate, stable. At "
     "init, in the width limit of a finite Gaussian-init Tensor Program (i.i.d. Gaussian matrices, pseudo-Lipschitz "
     "nonlinearities, fixed length and fan ratios) whose output feeds a fixed set of matrices w each used forward "
@@ -1968,8 +2022,8 @@ BOUNDED_CENTRED_SHARE = Stated(
     "bounded centred share",
     "a centred norm's output gradient u (gain times dy) keeps its share in span{1, y} below a constant c < 1 (1 the "
     "constant over the centred entries, y the normalised output; `layer_norm_backward` annihilates the first exactly and "
-    "shrinks the second by eps / (ms + eps), negligible under `norm eps dominance`), so the input "
-    "gradient is u over the centred input's RMS (exact in exponent); a consumer summing or averaging the output over the "
+    "shrinks the second by eps / (ms + eps)), so the input gradient is u over the centred input's divisor (exact in "
+    "exponent); a consumer summing or averaging the output over the "
     "centred entries, or reading its magnitude (a loss on it), breaks this: over-estimate, stable")
 
 SHARED_BATCH_MEAN = Stated(
@@ -2195,6 +2249,9 @@ class Assumptions:
         readout's output): their zero-init writes are bounded over depth against max(init, the start's change)
         (`solve._start_change`); the stream's init scale is unchanged. None (default): derived by `derive` and
         `evaluate` from the parameterization (rule-level calls read none). A tuple overrides it.
+    earliest: output names of the ops read at their stream block's earliest layer, an evaluation point as
+        ``gradient_scale`` is (`solve.earliest_layer`): a stream op's blocks so far and a read's entries so far are
+        O(1) there (`rulelang.vocabulary.attr`). Empty (default): the representative layer.
     sinkhorn_defect_decay: declared growth of the Sinkhorn iteration count: the copied-stream column-sum defect
         eps C rho^(K-1), C with any matrix-size factor (claims.SINKHORN_COLUMN_SENSITIVITY: C n-free in l1 over
         the logits, not per entry), is at most c eps prod N_axis^(-gamma_axis), a Mono of the gammas > 0
@@ -2268,6 +2325,7 @@ class Assumptions:
     depth_tied: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     copy_common: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     grown_starts: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
+    earliest: tuple[str, ...] = field(default=(), metadata={"names": "tensor"})
     sinkhorn_defect_decay: Mono = field(default=Mono(), metadata=UNNAMED)
     broadcast_means: tuple[tuple[str, BroadcastMean], ...] | None = field(default=None, metadata={"names": "tensor"})
     desiderata: tuple[str, ...] = field(default=DESIDERATA, metadata=UNNAMED)

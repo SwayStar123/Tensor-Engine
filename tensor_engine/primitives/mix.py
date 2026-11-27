@@ -37,9 +37,10 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Abse
                         Deviation, FixedSums, If, Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, SumGains, Under, Var,
                         activation_gain, aligned_gain, claim, common_part, present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
-from .base import (ALL, POSITION_WISE, SCALE, Dependence, OwnGains, PositionMap, Primitive, Sums,
-                   UnsupportedFirstStepError, attr_axes, backward_sum, derived_factor, gradient_formed, grown_attr_axes,
-                   passes, product_sum, rescaled, weights_logits)
+from ..index_maps import IndexMap, Map, position_wise
+from .base import (first_order, ALL, SCALE, Dependence, OwnGains, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
+                   backward_sum, derived_factor, gradient_formed, grown_attr_axes, passes, product_sum, rescaled,
+                   shown_values, weights_logits)
 
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
@@ -209,9 +210,15 @@ def mix(weights, values):
 
 class Mix(Primitive):
     kind = "mix"
+    sums_operands = False
+    unit_constant = False
+    gradient_order = first_order
     equivariant = True                      # permuting copies jointly in the weights and values permutes the output
     assumes = (ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS)
     output_factor = True
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         # weights (*over, *targets), values (*over, *rest), output (*targets, *rest)
@@ -257,13 +264,11 @@ class Mix(Primitive):
 
     sums = Sums.DECLARED
 
-    def position_map(self, op):
-        # with `keys`, the values at the key positions are read, not just this position's
-        return POSITION_WISE if op.attrs.get("keys") is None else PositionMap()
-
-    def position_count(self, op, counts):
-        # over keys: at the weights' queries (a pairwise input's count is its queries')
-        return super().position_count(op, counts) if op.attrs.get("keys") is None else counts[0]
+    def index_map(self, op):
+        # with `keys`, the values at the key positions a weights' row shows are read (all, unrestricted)
+        if op.attrs.get("keys") is None:
+            return position_wise(op)
+        return IndexMap((Map(keys="all"), shown_values(op.inputs[0])), None)
 
     def sum_rule(self, op, d):
         """sum_i w_i x_i over the summed dims (`product_sum`; orthogonal terms at init unless provenance finds them
@@ -362,6 +367,13 @@ class Mix(Primitive):
                 [] if part is None else [rules.backward(op, xs, part, p, factor, a)[1]])
             cen[1][axis] = mono_max(terms) if terms else None
         return grads, cen
+
+    def upstream_stated(self, op, d, optimizer):
+        # what `copy_backward`'s read "seen only up to a rescaling" rests on (a floored norm's)
+        from ..onset import invariances
+        found = provenance.cached(("invariances",), d.graph, lambda: invariances(d.graph))
+        scaled = not op.attrs.get("targets") and SCALE in found.kinds[op.output.name]
+        return tuple(found.relies[op.output.name]) if scaled else ()
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})  # bilinear in the weights and the values, times a fixed factor

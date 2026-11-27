@@ -619,7 +619,7 @@ def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
     """On the pre-norm, normalised-stream, hierarchical-DiT, softplus MLP, MoE and attention test graphs under Adam and
     SGD, each derivation that reads a claim with a `Claim.regime` (`claims_used`) lists that regime in
     `Derivation.stated`; every such claim read by an engine function (`claim_readers.readers`) is read by one of these
-    derivations, and the claims with no reader are the listed ones. Only claims read by forward readers only: a backward
+    derivations (none has no reader). Only claims read by forward readers only: a backward
     regime is stated only when a trained parameter is upstream
     (`test_every_reader_of_a_regime_claim_states_the_regime`)."""
     from tensor_engine import ADAM, SGD, derive_for
@@ -637,7 +637,7 @@ def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
             read_in.append((derivation, {claim.name for claim in read}))
     regime_claims = [claim for claim in CLAIMS.values() if claim.regime is not None]
     unread = {claim.name for claim in regime_claims if claim.name not in readers()}
-    assert unread == {"rms_norm_output_nonuniform"}
+    assert not unread
     forward_only = [claim for claim in regime_claims if claim.name not in unread
                     and not any(label.endswith(".backward") for label in readers()[claim.name])]
     assert forward_only

@@ -186,6 +186,7 @@ inductive DeltaHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option 
 
   | normRms {op : OpInfo} {σ : Exp} {mu gr : Option Exp} {ctx : Ctx} {q1 : ChangeQ} {rest : List ChangeQ}
       {qz : ChangeQ} {xe : Exp} {qg qmu : ℝ → ℝ} {qrel : Fin 4 → ℝ → ℝ} (hk : op.kind = "norm")
+      (hfb : op.floorBound = false)
       (hzg : op.zeroGain = false) (hl : op.normKind ≠ "l2") (hxe : ctx.exact = some xe) (hx : Lower A r q1.1 xe) (hg : Upper A r qg σ)
       (hmu : OptScale A r qmu mu) (h0 : Nonneg qg ∧ Nonneg qmu ∧ ∀ c, Nonneg (qrel c) ∧ Nonneg (chq q1 c))
       (K1 K2 : ℝ) (hrel1 : ∀ c (N : ℝ), 1 ≤ N → qrel c N * q1.1 N ≤ K1 * (qg N * chq q1 c N))
@@ -194,7 +195,8 @@ inductive DeltaHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option 
       DeltaHyp A r op (some ⟨some σ, mu, gr⟩) ctx (q1 :: rest) qz
 
   | norm {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {q1 : ChangeQ} {rest : List ChangeQ} {qz : ChangeQ}
-      {xe g : Exp} {qg qmu : ℝ → ℝ} {qrel : Fin 4 → ℝ → ℝ} (hk : op.kind = "norm") (hzg : op.zeroGain = false)
+      {xe g : Exp} {qg qmu : ℝ → ℝ} {qrel : Fin 4 → ℝ → ℝ} (hk : op.kind = "norm") (hfb : op.floorBound = false)
+      (hzg : op.zeroGain = false)
       (hno : normOutput op p = pure g) (hxe : ctx.exact = some xe) (hx : Lower A r q1.1 xe) (hg : Upper A r qg g)
       (hmu : OptScale A r qmu (p.bind (·.mu))) (h0 : Nonneg qg ∧ Nonneg qmu ∧ ∀ c, Nonneg (qrel c) ∧ Nonneg (chq q1 c))
       (K1 K2 : ℝ) (hrel1 : ∀ c (N : ℝ), 1 ≤ N → qrel c N * q1.1 N ≤ K1 * (qg N * chq q1 c N))

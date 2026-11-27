@@ -60,8 +60,9 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, 
                         present, present_, str_eq)
 from ..rulelang import semantics
 from ..sde import Exposure
-from .base import (ALL, LOCAL, NONNEGATIVE, PARAM, POSITION_WISE, POSITIVE, SCALE, Accumulation, Dependence, Primitive,
-                   Sums, backward_sum, derived_factor, entry_floor, gradient_formed, passes, product_sum, rescaled)
+from ..index_maps import position_wise
+from .base import (first_order, ALL, LOCAL, NONNEGATIVE, PARAM, POSITIVE, SCALE, Accumulation, Dependence, Primitive, Sums,
+                   backward_sum, derived_factor, entry_floor, gradient_formed, passes, product_sum, rescaled)
 
 SPREAD_ROUTING = Stated(
     "spread routing weights",
@@ -399,6 +400,9 @@ def _flips(op, assumptions) -> bool:
 
 class Route(Primitive):
     kind = "route"
+    sums_operands = False
+    unit_constant = False
+    gradient_order = first_order
     carries_copies = True                   # one selection per position for every slice of the values' axes
     first_step_excluded = (
         "top-k routing sends each expert a data-dependent fraction of the positions, so an expert's "
@@ -406,6 +410,9 @@ class Route(Primitive):
         "`StepContext.uses`, and the selected weights depend on the router's scores")
     output_factor = True
     assumes = (UNCORRELATED_MEMBERS, BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS)
+
+    def keeps_entries(self, op):
+        return False
 
     def axis_links(self, op):
         # scores (over,), values (over, *d), output (*d)
@@ -423,10 +430,10 @@ class Route(Primitive):
 
     sums = Sums.DECLARED
 
-    def position_map(self, op):
+    def index_map(self, op):
         # selects members per position (the balancing bias is fixed within a step); capacity-based token dropping
-        # would make it False
-        return POSITION_WISE
+        # would not
+        return position_wise(op)
 
     def sum_rule(self, op, d):
         """sum_e w_e v_e over the k selected members (`product_sum`, uncorrelated at init: `UNCORRELATED_MEMBERS`) and
@@ -944,7 +951,7 @@ def carried_selections(graph: Graph, over: Dim) -> dict[int, Op | str]:
         for t in op.inputs:
             consumers.setdefault(id(t), {})[op] = None
     losses = {id(t) for t in graph.loss_inputs}
-    unseen = invariances(graph).kinds              # per tensor name: the kinds of its changes the loss is invariant to
+    unseen = invariances(graph, exact=True).kinds   # per tensor name: the kinds of its changes the loss ignores exactly
     carried: dict[int, Op | str] = {}
     for op in reversed(graph.ops):
         t = op.output

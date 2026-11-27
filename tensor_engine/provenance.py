@@ -578,7 +578,7 @@ def _layers(block, out: InitProvenance, local: set[str]) -> tuple[dict, dict, di
 def _position_mixed(graph: Graph, streams: dict) -> dict[str, frozenset]:
     """The graph inputs each tensor reads across positions: through an op not position-wise (`PositionMap.rows` None:
     it reads another position, or declares no map), a stream's start carrying its layers' (a fixed point)."""
-    from .primitives import of
+    from .index_maps import position_map
     carried: dict[str, tuple[frozenset, frozenset]] = {}
     while True:
         reads = {t.name: frozenset((t.name,)) for t in graph.tensors.values() if t.producer is None}
@@ -586,7 +586,7 @@ def _position_mixed(graph: Graph, streams: dict) -> dict[str, frozenset]:
         for op in graph.ops:
             read, mix = carried.get(op.output.name, (frozenset(), frozenset()))
             reads[op.output.name] = read.union(*(reads[t.name] for t in op.inputs))
-            mixed[op.output.name] = (reads[op.output.name] if of(op).position_map(op).rows is None
+            mixed[op.output.name] = (reads[op.output.name] if position_map(op).rows is None
                                      else mix.union(*(mixed[t.name] for t in op.inputs)))
         settled = {name: (reads[block.output.name], mixed[block.output.name]) for name, block in streams.items()}
         if settled == carried:
@@ -1379,14 +1379,17 @@ def gradient_premises(graph: Graph, assumptions, scales: dict) -> dict[str, tupl
 
     def cone(name: str) -> tuple[Stated, ...]:
         """The premises of every op ``name``'s scale is computed from (a repeated block's stream: its block's too); an
-        input whose scale the op's output is invariant to (`Primitive.invariance`'s `SCALE`: a norm's) adds nothing."""
+        input whose scale the op's output is exactly invariant to (`Primitive.invariance`'s `SCALE` on a slot its
+        `Rescaling.stated` leaves bare: an eps-free norm's) adds nothing."""
         if name not in cones:
             cones[name] = ()            # a repeated block reaches its own stream: the cycle adds nothing
             producer = graph.tensors[name].producer
             sources = []
             if producer is not None:
                 kinds = primitives.of(producer).invariance(producer, frozenset(), [frozenset()] * len(producer.inputs))
-                sources = [t.name for t, kind in zip(producer.inputs, kinds) if SCALE not in kind]
+                stated = primitives.of(producer).rescaling(producer).stated
+                sources = [t.name for i, (t, kind) in enumerate(zip(producer.inputs, kinds))
+                           if SCALE not in kind or stated.get(i)]
             sources += [block.output.name for block in repeated if block.stream.name == name]
             here = primitives.of(producer).stated(producer, assumptions) if producer is not None else ()
             cones[name] = tuple(dict.fromkeys(here + tuple(s for t in sources for s in cone(t))))

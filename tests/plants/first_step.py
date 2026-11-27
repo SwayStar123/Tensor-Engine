@@ -114,7 +114,7 @@ PLANTS = {
     "tensor_engine.validate:_by_ratio": guards(V._by_ratio, ({"W": {1: 0.1, 2: 0.2}}, (1, 2)),
                                                [({"W": {1: 0.1}}, (1, 2))]),
     "tensor_engine.validate:_copies_pooled": guards(
-        lambda copies: V._copies_pooled(KEY, copies, NULL_FIRST, {}), ({"a": (0, 1.0), "b": (1, 4.0)},),
+        lambda copies: V._copies_pooled(KEY, copies, NULL_FIRST, {}, False), ({"a": (0, 1.0), "b": (1, 4.0)},),
         [({"a": (None, 1.0)},), ({"a": (0, 1.0), "b": (0, 4.0)},)], U),
     "tensor_engine.validate:_unit_rows": guards(V._unit_rows, ([ROWS], True, HALVES), [
         ([ROWS], True, "its slice reads no block of its rows"), ([ROWS], False, HALVES), ([ROWS, ROWS], True, HALVES),
