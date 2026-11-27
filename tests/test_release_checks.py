@@ -24,6 +24,7 @@ Slow: minutes per Llama, more for DeepSeek-V4.1 (every check of a release model,
 import math
 from dataclasses import replace
 from fractions import Fraction
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -37,7 +38,7 @@ from tensor_engine.assumptions import GradientScale
 from tensor_engine.bounds import LOWER, bounds
 from tensor_engine.errors import MissingScale
 from tensor_engine.frontend import _load_check_buffers
-from tensor_engine.parameterization import STEP_FIELDS
+from tensor_engine.parameterization import STEP_FIELDS, PastCrossover
 from tensor_engine.torch_model import AxisRatios, _measuring_param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS
 from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, STACK_RATIOS, Check, Finding, _backward_pass,
@@ -177,8 +178,8 @@ def _mean_squares(r, uses: dict, ratio, seed, measured, draws: int) -> dict:
                                          init_independent_of=("depth",), rules=r.rules, buffers=_buffers(r, ratio))
     norms = {_key(k): float(p.grad.pow(2).sum()) for k, p in model.params.items() if p.grad is not None}
     assert norms == measured.grad_f2, f"the kernels' pass is not the measured step's at width ratio {ratio}, seed {seed}"
-    groups = {g["name"]: g for g in _measuring_param_groups(model, 1.0, DEFAULT_EPS, optimizer=ADAM,    # as executed
-                                                            base_betas=DEFAULT_BETAS)}
+    executed = _measuring_param_groups(model, 1.0, DEFAULT_EPS, optimizer=ADAM, base_betas=DEFAULT_BETAS)
+    groups = {g["name"]: g for g in executed}
     gen = torch.Generator().manual_seed(seed * len(WIDTH_RATIOS) + WIDTH_RATIOS.index(ratio))
     out = {}
     for name, op in uses.items():
@@ -233,9 +234,9 @@ def _first_steps(model, first_seed=0, perturbed=(), seeds=STEP_SEEDS, only=()) -
     output (kind "delta") against the derivation with that group alone stepped (selections re-drawn, as the measured
     step re-draws them), read as conformance reads a change row (`validate.compared`: undetermined across a crossover
     or on violated requirements, one-sided where bounded). A row with a zero or non-finite change is undefined
-    (`_undefined`); a group's rows are undetermined where its step's rule is past a crossover at these widths
-    (`_past_crossover`: executed there, as the measuring executors run it, not derived). Each LAW row carries its null at the checks' level (`row_null` on its design rotations); ``only``:
-    the groups stepped (default all)."""
+    (`_undefined`), and every row of a group whose step rule is past a crossover at these widths undetermined
+    (`_past_crossover`). Each LAW row carries its null at the checks' level (`row_null` on its design rotations);
+    ``only``: the groups stepped (default all)."""
     from tests.slope_null import alone, evaluated
     r = _release(model, perturbed)
     graph, d = r.traced.graph, r.derivation    # release_derivation: todo O28 (#418's declared P_eff at this shape)
@@ -258,16 +259,9 @@ def _first_steps(model, first_seed=0, perturbed=(), seeds=STEP_SEEDS, only=()) -
         outputs = _layer_outputs(graph, g)
         assert outputs, f"{g} writes no tensor: its first step goes unchecked"
         measured = {t: [[m.changes[g][t] for m in runs[ratio]] for ratio in WIDTH_RATIOS] for t in outputs}
-        if past := _past_crossover(r.rules[g]):     # its step is executed there, not derived: every row undetermined
-            for t, values in measured.items():
-                kind = LAW if g in uses and t == uses[g].output.name else "delta"
-                f = fit(x, values, 1, varying=False) if _undefined(values) is None else None
-                checks["width", kind, f"{g} -> {t}"] = Check(
-                    "delta", f"{g} -> {t}", math.nan, math.nan if f is None else f.slope,
-                    math.nan if f is None else f.se, seeds, undetermined=f"past crossover: {'; '.join(past)}")
-            continue
+        past = _past_crossover(r.rules[g])
         for t, values in list(measured.items()):
-            if (why := _undefined(values)) is not None:
+            if (why := f"past crossover: {'; '.join(past)}" if past else _undefined(values)) is not None:
                 kind = LAW if g in uses and t == uses[g].output.name else "delta"
                 checks["width", kind, f"{g} -> {t}"] = Check("delta", f"{g} -> {t}", math.nan, math.nan, math.nan,
                                                              seeds, undetermined=why)
@@ -651,15 +645,19 @@ def test_an_invalid_prediction_is_its_own_category_and_fails_a_listed_miss():
         _ratchet({key: "miss"}, checks)
 
 
+def _crossing(fields, at, premise=()) -> PastCrossover:
+    return PastCrossover(fields, "norm", "width", "past", at, "eps-free", Fraction(-1, 2), (("width", Fraction(1)),),
+                         premise)
+
+
 def test_a_step_past_its_crossover_at_the_checked_widths_is_read_undetermined():
-    """`_past_crossover` names a step coefficient's crossover inside WIDTH_RATIOS, not one beyond them or on init."""
-    from types import SimpleNamespace
-    from tensor_engine.parameterization import PastCrossover
-    past = lambda fields, at: PastCrossover(fields, "norm", "width", "past", at, "eps-free",  # noqa: E731
-                                            Fraction(-1, 2), (("width", Fraction(1)),))
-    inside, beyond, init = past(("lr",), 2.0), past(("lr",), 32.0), past(("init_std",), 2.0)
+    """`_past_crossover` names a step coefficient's crossover inside WIDTH_RATIOS, not one beyond them or on init; an
+    underived location, or one premised on norms no build here confirmed, may lie inside, so it is named too."""
+    inside, beyond, init = _crossing(("lr",), 2.0), _crossing(("lr",), 32.0), _crossing(("init_std",), 2.0)
+    underived, premised = _crossing(("lr",), None), _crossing(("lr",), 32.0, premise=("norm_0",))
     assert _past_crossover(SimpleNamespace(past_crossover=(inside, beyond, init))) == [str(inside)]
     assert _past_crossover(SimpleNamespace(past_crossover=(beyond, init))) == []
+    assert _past_crossover(SimpleNamespace(past_crossover=(underived, premised))) == [str(underived), str(premised)]
 
 
 def test_the_off_sign_correction_is_signed_and_capped():
