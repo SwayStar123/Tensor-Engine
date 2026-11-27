@@ -3749,7 +3749,7 @@ class CheckReading:
     def __deepcopy__(self, memo) -> CheckReading:
         return self      # read-only once built
 
-    def __reduce__(self):
+    def __reduce__(self) -> tuple:
         return CheckReading, (*(dict(getattr(self, f)) for f in ("margins", "unmeasured", "partial", "failures")),)
 
     @property
