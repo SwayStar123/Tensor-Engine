@@ -24,7 +24,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, P
 from . import softmax
 from .base import (MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Dependence, PositionMap, Primitive,
                    RegimeRead, Sums, UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys,
-                   pairwise_contractions, rescaled, same_axes, weights_logits)
+                   pairwise_contractions, rescaled, same_axes, visible_keys, weights_logits)
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
 
@@ -57,6 +57,11 @@ class Attend(Primitive):
 
     def position_map(self, op):
         return PositionMap(of=0)        # at the queries (a pairwise input's are its queries')
+
+    def index_map(self, op):
+        # each query's row of weights; the values at every key where no row hides one (`visible_keys`), else at some
+        from ..index_maps import Map
+        return [Map(), Map("all" if visible_keys(op.inputs[0]) is None else "some")]
 
     def axis_links(self, op):
         links = same_axes(op, [1])                       # the output has v's dims; probs prefix them

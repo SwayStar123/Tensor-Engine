@@ -24,6 +24,29 @@ blocks of the case's models (`test_attnres_query_eps_holds_from_eight_blocks`). 
 claim's stated depth range (`solve.EARLIEST_DEPTH`, 8 blocks): undetermined there, so the bend is not gated. `query_moments` models it (+0.82, +0.36,
 +0.53, +0.78; +0.03 .. +0.07 at 8 .. 32), but for its first nonzero copy's RMS, not the gate's limiting unit.
 
+
+## 2026-11-25 — Read sets as a dataflow domain: a dropped feature part sends none; `zero` reads no input
+
+Stage 2 A1 of P0.14: `index_maps` pulls the loss's reads back through each op's `index_map` (`dataflow.backward`),
+positions and feature parts alike, with an unknown read (`TOP`) distinct from every position (`ALL`). A feature concat
+read through a slice of p's half (`cat([p, q], -1)[..., :w]`) sent q its O(1) part: q's edge is now read at no feature
+and sends none, so q's eps follows its live n^-1 gradient (measured, two-sided). The oracle's `index_map` probe found
+`zero` declared to read its input wherever its output is read; it reads none. Its corpus pass refuted four more, all
+"every position read" defaults: a causal softmax's first query row is a constant one-hot, so its scores' first position
+is never read (a class token read through causal attention sends W_q, W_k nothing); a delta rule's decay at the first
+position scales a zero state; a top-k selector sends no gradient; a positions concat without a recorded axis is
+placed by parts. A read now carries the positions missing from "every" (`Reads.missing`), so the scores' read count
+keeps its seq scale. Derivation goldens unchanged.
+
+The pre-train review found the feature-part rule a no-op wherever a slice was read across its whole output dim (a
+`take` or `place` applied only to a part-restricted read): `cat([p, q], -1)[:, 0, :w]` credited q's dropped half with
+an O(1) gradient (eps 0 against the measured -1.09). The plain `[..., :w]` case passed only because the frontend
+fuses it away. A position pick now keeps its feature select, the sweep sends a feature-unread edge only its unread
+positions' gradient, and a parameter so reached at no part is reported, not given a rule. The probe's every-position
+lower bound refuted the "all" default for causal mixers: a partly read output now proves some input position only.
+The final review removed that default: an op that declares no map proves no read (`TOP`); twelve that relied on it
+now declare one (a pool, its whole blocks: a five-token pool in blocks of two drops its fifth). A feature concat's
+joined axis is recorded once by its builder (a repeated output dim made `dims.index` name the wrong one).
 ## 2026-11-25 — Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses
 
 The random-architecture fuzzer's (#464, master 36fae2e) buckets with residual streams, post-norm or stacks, adjudicated

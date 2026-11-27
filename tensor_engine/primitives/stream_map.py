@@ -61,6 +61,11 @@ class StreamMap(Primitive):
     def position_map(self, op):
         return POSITION_WISE
 
+    def index_map(self, op):
+        # the stream read at each position through its value's ops (the residual reading's transport, `TRANSPORT`)
+        from ..index_maps import Map
+        return [Map(passes=True, through=True), Map(passes=True)]
+
     @staticmethod
     def stream_map(graph: Graph, stream: Tensor, value: Tensor, name: str) -> Tensor:
         """Continue ``stream`` at ``value``, a function of it computed in every block (``x = norm(x + f(x))``)."""

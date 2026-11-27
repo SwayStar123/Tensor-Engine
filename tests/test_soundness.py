@@ -4,12 +4,14 @@ are calibrated against valid identities and small local violations, and the prob
 from __future__ import annotations
 
 import functools
+from fractions import Fraction
 
 import pytest
 import torch
 
 from tensor_engine import Graph, parameterize, soundness
 from tensor_engine.calculus import ADAM
+from tensor_engine.index_maps import Map
 from tensor_engine.primitives import PRIMITIVES, conformance_cases, of
 from tensor_engine.primitives.base import POSITION_WISE, POSITIVE, PositionMap, rescaled
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
@@ -51,6 +53,29 @@ def _one_row_members():
     return g
 
 
+def _feature_halves():
+    """cat([p, q]) along the features, read through the first half (p's): q's concat part is read at no feature, q
+    itself through its own head."""
+    g = Graph()
+    d, e, joint, half = (g.dim(name, width=1) for name in ("d", "e", "joint", "half"))
+    out = g.dim("out")
+    x = g.input("x", d, encoding="dense")
+    q = g.linear(x, e, "W_q")
+    joined = g.concat([g.linear(x, d, "W_p"), q], (joint,), "joined")
+    first = g.slice(joined, (half,), "first", select={0: (Fraction(0), Fraction(1, 2))})
+    g.loss(g.add(g.linear(first, out, "head"), g.linear(q, out, "head_q"), "sum"))
+    return g
+
+
+def _broadcast_mean():
+    """A one-position mean an add broadcasts against its positions: the identity's broadcast hedge."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", d, encoding="dense"), d, "W")
+    g.loss(g.linear(g.add(g.position_reduce(h, "mean", keepdim=True), h, "sum"), g.dim("out"), "head"))
+    return g
+
+
 def _corpus():
     """(name, graph builder, base sizes, base depths, positions) of every graph the oracle executes."""
     for name, make in GRAPHS.items():
@@ -62,7 +87,11 @@ def _corpus():
     yield "eps-free norms", _eps_free, {"d": 16, "out": 8}, {}, 8
     yield "sinkhorn eps 0", _gated_mix, {"vocab": 16, "d": 16, "n": 4}, {}, 8
     yield "sinkhorn eps 1e-6", _sinkhorn_eps, {"d": 16, "n": 4, "out": 8}, {}, 8
+    yield "feature halves", _feature_halves, {"d": 8, "e": 8, "joint": 16, "half": 8, "out": 8}, {}, 8
+    yield "broadcast mean", _broadcast_mean, {"d": 8, "out": 8}, {}, 8
     yield "one-row members", _one_row_members, {"d": 16, "group": 2, "one": 1, "out": 8}, {}, 8
+    pool = dict(conformance_cases()["pool"].kwargs)
+    yield "pool odd tail", conformance_cases()["pool"].graph, pool["base"], {}, 5     # blocks of 2: the 5th dropped
 
 
 @functools.cache
@@ -117,6 +146,7 @@ SKIPPED = {
     ("reshape", "position_map"): "a feature axis precedes a position axis",
     ("linear", "constant_param"): "not the use the parameter is initialised at, or a mapped parameter",
     ("grouped", "applies_matrix"): "one output row per member: reach cannot tell a matrix from a per-entry map",
+    ("stream_map", "index_map"): "an input read through other ops of the graph (`Map.through`), not this op's run",
 }
 
 
@@ -177,6 +207,18 @@ PLANTED = [
     ("unit_l2_over", "norm", "unit_l2_over", _plant(None)),                                  # the default's claim
     ("noise_channel", "dropout", "noise_channel", _plant(None)),
     ("constant_param", "linear", "constant_param", True),
+    ("index_map", "stop_gradient", "index_map", _plant(lambda op: [Map()])),           # its gradient reads none
+    ("index_map", "attend", "index_map", _plant(lambda op: [Map("all")] * len(op.inputs))),   # a key no row shows
+    ("index_map", "softmax", "index_map", _plant(lambda op: [Map()] * len(op.inputs))),  # its causal first row read
+    ("index_map", "delta_rule", "index_map", _plant(lambda op: [Map("prefix")] * len(op.inputs))),  # a first decay
+    ("index_map", "keymask", "index_map", _plant(lambda op: [Map("all")] * len(op.inputs))),   # a top-k selector
+    ("index_map", "zero", "index_map", _plant(lambda op: [Map()])),                    # its output reads none
+    ("index_map", "concat", "index_map", _plant(lambda op: [Map(features=(("place", op.output.dims[0], x.dims[0],
+                                                                         Fraction(1, 2) - Fraction(i, 2),
+                                                                         1 - Fraction(i, 2)),), passes=True)
+                                                            for i, x in enumerate(op.inputs)])),     # parts swapped
+    ("index_map", "reshape", "index_map", _plant(lambda op: [Map(features=(("take", op.output.dims[0], op.inputs[0].dims[0],
+                                                                          Fraction(1, 2), Fraction(1)),))])),
     # a vanishing divisor (a zero pattern's: zero input, zero scores) taken as nonzero, read by every zero, constant
     # and change rule of a dividing op
     *((fact, kind, "divisor_nonzero", _plant(True)) for kind in ("norm", "route")
@@ -219,6 +261,16 @@ def test_a_kind_whose_attainment_rows_differ_by_variant_declares_its_variant():
     prefixes = {(kind, m[1]) for kind, *_, role in ATTAINS if (m := re.match(r"(\w+): ", role))}
     prefixed = {kind for kind, prefix in prefixes - operands}
     assert prefixed and all(type(PRIMITIVES[kind]).variant is not Primitive.variant for kind in prefixed)
+
+
+def test_a_pool_read_claimed_at_its_dropped_tail_is_refuted(monkeypatch):
+    """Five positions in blocks of two: the executed pool drops the fifth. A claim that every position is read (the
+    old `Map("all")` default) is refuted there by the every-position bound; the declared map is not."""
+    pools = [site for site in sites()["pool odd tail"] if site.op.kind == "pool"]
+    assert pools and not any(soundness.check_index_map(site) for site in pools)
+    monkeypatch.setattr(type(PRIMITIVES["pool"]), "index_map", _plant(lambda op: [Map("all")] * len(op.inputs)))
+    found = [r for site in pools for r in soundness.check_index_map(site) or ()]
+    assert found and all("output position every misses input" in r and "[4]" in r for r in found), found
 
 
 def test_controls_cover_every_probe():

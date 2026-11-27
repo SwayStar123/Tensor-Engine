@@ -82,6 +82,11 @@ class Contract(Primitive):
     output_factor = True
     bilinear_score = True
 
+    def index_map(self, op):
+        # at the queries, every key's position read
+        from ..index_maps import Map
+        return [Map(), Map("all")]
+
     def position_map(self, op):
         return PositionMap(of=0)        # at the queries (a pairwise input's are its queries')
 

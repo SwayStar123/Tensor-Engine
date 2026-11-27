@@ -31,6 +31,11 @@ class Offset(Primitive):
 
     sums = Sums.NONE  # adds a fixed table elementwise
 
+    def index_map(self, op):
+        # each position reads its own input entries (a table's row count may be uncounted, its read is not)
+        from ..index_maps import Map
+        return [Map(passes=self.elementwise)]
+
     def position_map(self, op):
         return PositionMap(rows=1 if "value" in op.attrs else table_rows(op), keeps=True)
 

@@ -13,14 +13,13 @@ from ..assumptions import REPEATED_SELECTION
 from ..capture import Law
 from ..errors import DerivationError, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE
-from ..graph import Dim, Graph, Tensor, count_value, exact_count, least_count, selected_positions, total_size
+from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
 from ..overlap import Carry, Role
 from ..physical_layout import PhysicalLayout, expanded, factors
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from .base import (KEPT, MAPS, MOVES_COORDINATES, NORMALISED, POSITION, POSITION_WISE, SOME_POSITIONS,
-                   UNKNOWN_POSITIONS, Dependence, PositionMap, Primitive, Sums, Tail, UnsupportedFirstStepError, own_first,
-                   passes, rescaled)
+from .base import (KEPT, MAPS, MOVES_COORDINATES, NORMALISED, POSITION, POSITION_WISE, Dependence, PositionMap, Primitive,
+                   Sums, Tail, UnsupportedFirstStepError, own_first, passes, rescaled)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -132,19 +131,6 @@ def _positions_from_positions(op) -> bool:
     return layout is None or len(attrs["order"]) == len(layout)
 
 
-def _position_extent(t: Tensor):
-    """``t``'s position count (axis 1) as a count expression: a graph input's, a positions concat's recorded sum,
-    through position-wise ops of one input; None where not recorded (an op of several may broadcast one against
-    another, a residual's stream against its branch)."""
-    from . import of
-    while t.producer is not None and of(t.producer).position_map(t.producer).rows is not None and len(
-            t.producer.inputs) == 1:
-        t = t.producer.inputs[0]
-    if t.producer is None:
-        return ("input", t.name, 1)
-    return t.producer.attrs.get("source_extent") if t.producer.attrs.get("physical_axis") == 1 else None
-
-
 class Reshape(Gather, Primitive):
     kind = "reshape"
     first_step_profile = MAPS  # `Stat.profile`: a selection pads it; a regroup keeps its order
@@ -209,36 +195,22 @@ class Reshape(Gather, Primitive):
 
     sums = Sums.NONE  # regroups entries
 
-    def read_positions(self, op, read):
-        # a selection on the position axis (1): an integer removes the axis (its output is read wherever it is read), a
-        # slice keeps the positions it picks; a read one not placed exactly reads some, which not determined
+    def index_map(self, op):
+        # a selection on the position axis (1): an integer removes the axis, a slice keeps the positions it picks; a
+        # feature select, alone or with it, reads each selected dim's kept fraction (`index_maps.Map` "take")
+        from ..index_maps import Map
         selected = op.attrs.get("position_index")      # (axis, index), or a slice of every axis
         axis, index = selected if isinstance(selected, tuple) and len(selected) == 2 else (None, None)
-        if axis != 1:
-            return super().read_positions(op, read)
-        if isinstance(index, slice) and index in (slice(None), slice(0, None)):     # the whole axis, unmoved
-            return [read]
-        if read is UNKNOWN_POSITIONS or read == frozenset():
-            return [read]
-        picked = selected_positions(index)
-        if picked is None or read is SOME_POSITIONS:
-            return [SOME_POSITIONS]
-        if not isinstance(index, slice):
-            return [frozenset(picked)]
-        if read is None:        # every kept position: clamped to an exact extent, else listed only within the least
-            extent = _position_extent(op.inputs[0])
-            exact = None if extent is None else exact_count(extent)
-            if exact is not None:
-                # the first `exact` from the start, or the last from the end (picked[-0:] would keep them all)
-                kept = picked[:exact] if picked.start >= 0 else picked[-exact:] if exact else range(0)
-                return [frozenset(p for p in kept if -exact <= p < exact)]
-            least = 0 if extent is None else least_count(extent)
-            if not picked or -least <= picked[0] and picked[-1] < least:
-                return [frozenset(picked)]
-            return [SOME_POSITIONS]
-        if any(k < 0 for k in read) or (picked and picked[0] < 0):    # a slice clamped to the extent shifts these
-            return [SOME_POSITIONS]
-        return [frozenset(picked[k] for k in read if k < len(picked))]
+        # an integer picks one; any other selector is a slice (an unplaced one reads some)
+        positions = None if axis != 1 else ("pick", index) if isinstance(index, Integral) else ("slice", index)
+        select = op.attrs.get("select") if op.attrs.get("slice") else None
+        x = op.inputs[0]
+        taken = () if not select or len(x.dims) != len(op.output.dims) or any(
+            x.dims[j] is not op.output.dims[j] for j in range(len(x.dims)) if j not in select) else tuple(
+            ("take", op.output.dims[j], x.dims[j], Fraction(lo), Fraction(hi)) for j, (lo, hi) in select.items())
+        if positions is None and not taken:     # a regroup, unbind or axis order: every entry kept, which not placed
+            return [Map("all")]
+        return [Map(positions or "identity", features=taken)]
 
     def position_map(self, op):
         if _keeps_positions(op):

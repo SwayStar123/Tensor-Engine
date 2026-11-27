@@ -439,20 +439,6 @@ def per_entry_support(op: Op, declared: frozenset[str] = frozenset()) -> str | N
     return "full" if set(op.attrs) <= known and not op.param.group_dims else None
 
 
-class _Undetermined:
-    """A read set not determined (`Primitive.read_positions`)."""
-
-    def __init__(self, name: str):
-        self.name = name
-
-    def __repr__(self):
-        return self.name
-
-
-SOME_POSITIONS = _Undetermined("SOME_POSITIONS")         # some positions, which not determined
-UNKNOWN_POSITIONS = _Undetermined("UNKNOWN_POSITIONS")   # any subset, possibly none
-
-
 class Primitive:
     kind: str = ""                          # the `Op.kind` it handles
     claims: tuple[str, ...] = ()            # names of the claims its module holds or its rules name (`CLAIMS_USED`)
@@ -490,14 +476,14 @@ class Primitive:
         count of a tensor with no recorded layout its count: `validate._lead_entries`). Default: none known (top)."""
         return PositionMap()
 
-    def read_positions(self, op: Op, read: frozenset[int] | _Undetermined | None) -> list:
-        """Per input, the positions whose values reach the output's positions ``read`` (`solve.position_reads`): a
-        frozenset (indices on the position axis, a negative one from the end), None (every one), `SOME_POSITIONS` or
-        `UNKNOWN_POSITIONS`. Default: the same ones where the op is position-wise (`PositionMap.rows`), else every one
-        where some are read (possibly none where those are)."""
-        if self.position_map(op).rows is not None:
-            return [read] * len(op.inputs)
-        return [UNKNOWN_POSITIONS if read is UNKNOWN_POSITIONS else None] * len(op.inputs)
+    def index_map(self, op: Op) -> list:
+        """Per input, how an output entry reads its positions and features (`index_maps.Map`; `index_maps.reads` pulls the
+        loss's reads back through it). Default: a position-wise op's (`PositionMap.rows`) the same positions (each its
+        own feature coordinate where `elementwise`), any other op's nothing known (`index_maps.TOP`: it proves no read)."""
+        from ..index_maps import Map
+        if self.position_map(op).rows is None:
+            return [Map("top")] * len(op.inputs)
+        return [Map(passes=self.elementwise)] * len(op.inputs)
 
     def position_count(self, op: Op, counts: list):
         """The output's position count per example from the inputs' (`counts.position_counts`). Default: theirs

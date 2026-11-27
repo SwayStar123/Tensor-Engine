@@ -177,6 +177,88 @@ def _moved_positions(a, b, p: int) -> set[tuple]:
     return {tuple(ix[:p]) for ix in m.nonzero().tolist()}
 
 
+def _hit(grad, position_axis: int):
+    """The positions (on ``position_axis``) where a gradient is nonzero."""
+    other = tuple(a for a in range(grad.dim()) if a != position_axis)
+    return set((grad != 0).any(dim=other).nonzero().flatten().tolist()) if other else set()
+
+
+def _within(index: int, extent: int, read) -> bool:
+    """Whether executed position ``index`` of ``extent`` is one of the anchored positions ``read`` (None: every one)."""
+    return read is None or index in read or index - extent in read
+
+
+def check_index_map(site: Site):
+    """`Primitive.index_map` (`index_maps.pulled`): with the loss reading one output position (its first, its last;
+    the first's first half of its last feature dim) or every one, the executed backward (autograd of `run`, at finite inputs: an
+    upstream mask's -inf is a value no rule sees) reaches each input only at positions the pulled read ``may`` hold, at
+    every one it ``must`` (every one but its ``missing``, where it reads every one), and only within the feature parts
+    it reads."""
+    from .index_maps import Reads, exactly, pulled
+    op, out = site.op, site.run()
+    if positions(op.output, out) != 2:
+        return None
+    found, through = [], False
+    g = torch.Generator().manual_seed(23)
+    w = None if site.w is None else site.w + noise_like(site.w, g)     # a zero-initialised matrix reaches nothing
+    dims = op.output.dims
+    halves = [(dims[-1], ((Fraction(0), Fraction(1, 2)),))] if dims and dims.count(dims[-1]) == 1 and \
+        out.shape[-1] >= 2 and lead(op.output, out) is not None else []
+    for k, half in [(0, None), (-1, None), (None, None), *((0, h) for h in halves)]:    # None: every position
+        read = exactly(None if k is None else frozenset({k}))
+        expected = pulled(site.model.graph, op, read if half is None else Reads(read.must, read.may, True, (half,)))
+        with torch.enable_grad():
+            xs = tuple(torch.where(x.isfinite(), x, noise_like(x, g)).requires_grad_() if x.is_floating_point() else
+                       x.clone() for x in site.xs)
+            y = site.run(xs, w)
+            cotangent = torch.zeros_like(y)
+            at, where = (slice(None), "every") if k is None else (k, k)
+            cotangent[:, at] = torch.randn(cotangent[:, at].shape, dtype=y.dtype, generator=g)
+            if half is not None:        # its last feature dim's second half not read
+                cotangent[..., y.shape[-1] // 2:] = 0
+            floating = [i for i, x in enumerate(xs) if x.requires_grad]
+            grads = (torch.autograd.grad(y, [xs[i] for i in floating], cotangent, allow_unused=True)
+                     if y.requires_grad else [None] * len(floating))       # a detached output reaches none
+        for i, grad in zip(floating, grads):
+            read, x = expected[i], site.xs[i]
+            if positions(op.inputs[i], x) != 2:
+                continue
+            if of(op).index_map(op)[i].through:     # its read is the graph's, not this op's run
+                through = True
+                continue
+            hit = set() if grad is None else _hit(grad, 1)
+            extent = x.shape[1]
+            if read.unread:
+                if hit:
+                    found.append(refute(site, "index_map", f"input {i}, read at none, reached at {sorted(hit)}"))
+                continue
+            if any(not _within(j, extent, read.may) for j in hit):
+                found.append(refute(site, "index_map", f"output position {where} reaches input {i} at {sorted(hit)}, "
+                                                       f"outside {read.may}"))
+            if read.must is not None and any(not any(_within(j, extent, {m}) for j in hit) for m in read.must):
+                found.append(refute(site, "index_map", f"output position {where} misses input {i}'s {read.must}"))
+            if read.must is None and (missed := [j for j in range(extent) if j not in hit and
+                                                 not _within(j, extent, read.missing)]):
+                found.append(refute(site, "index_map", f"output position {where} misses input {i} at {missed}, read at "
+                                                       f"every position but {set(read.missing)}"))
+            if read.some and not hit:
+                found.append(refute(site, "index_map", f"output position {where} reaches no position of input {i}"))
+            features = lead(op.inputs[i], x)
+            for dim, parts in read.features if features is not None else ():
+                axis = features + op.inputs[i].dims.index(dim)
+                size = x.shape[axis]
+                inside = [j for j in range(size) if any(lo * size <= j and (j + 1) <= hi * size for lo, hi in parts)]
+                outside = sorted(set(range(size)) - set(inside))
+                if grad is not None and outside and (grad.index_select(axis, torch.tensor(outside)) != 0).any():
+                    found.append(refute(site, "index_map", f"input {i} reached outside parts {parts} of {dim.name}"))
+                if read.some and inside and (grad is None or not (grad.index_select(axis, torch.tensor(inside)) != 0)
+                                             .any()):
+                    found.append(refute(site, "index_map", f"input {i} not reached in its parts {parts} of {dim.name}"))
+    if through and not found:
+        return Skipped("an input read through other ops of the graph (`Map.through`), not this op's run")
+    return found
+
+
 def check_position_map(site: Site):
     """`Primitive.position_map`: ``rows`` (the output at a position reads the inputs at that position only), ``keeps``
     / ``of`` (the output has every input's / input ``of``'s positions: each of their lead axes, none dropped),
@@ -894,7 +976,7 @@ def check_contracts_pairs(site: Site):
 
 
 CHECKS = {f.__name__.removeprefix("check_"): f for f in (
-    check_elementwise, check_position_map, check_local_along, check_copy_axes, check_copy_flow,
+    check_elementwise, check_index_map, check_position_map, check_local_along, check_copy_axes, check_copy_flow,
     check_linear_inputs, check_applies_matrix, check_bilinear_score, check_odd_slots, check_affine, check_rescaling,
     check_multiplicative_inputs, check_parameter_multiplied_inputs,
     check_exchangeable_inputs, check_scalar_function, check_noncancelling, check_entry_floor, check_fixed_radius,

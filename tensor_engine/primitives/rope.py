@@ -31,6 +31,10 @@ class Rope(Primitive):
 
     builders = ("rope",)
 
+    def index_map(self, op):
+        from ..index_maps import Map
+        return [Map()]          # a rotation by each position's angle
+
     def position_map(self, op):
         return PositionMap(keeps=True)        # a rotation by each position's angle
 

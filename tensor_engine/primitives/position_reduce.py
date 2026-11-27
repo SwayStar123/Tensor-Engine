@@ -55,6 +55,14 @@ class PositionReduce(Primitive):
 
     sums = Sums.DECLARED
 
+    def index_map(self, op):
+        # a mean or sum over the positions reads every one; a table's rows its nonzero entries' (an empty row none)
+        from ..index_maps import Map
+        layout, attrs = op.inputs[0].physical_layout, op.attrs
+        if layout is None or 1 not in {axis % len(layout) for axis in attrs["reduce_axes"]}:
+            return [Map("top" if layout is None else "identity")]
+        return [Map("top" if attrs["operation"] == "table" else "all")]
+
     def position_map(self, op):
         return PositionMap()
 
