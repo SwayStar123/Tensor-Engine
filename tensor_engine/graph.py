@@ -287,9 +287,10 @@ class _TensorSource:
 class IdMap:
     """Computed ids of a lookup input (`frontend._Builder.reach_rows`): a parameter-free map of each position's token
     id, the tokens below the rows of ``domain`` (the dim of a table reading them directly). ``count``: how the rows it
-    reaches grow (a N^e + ``offset``), exact at the traced builds, ``rows`` at the base build; ``shape`` and ``dtype``: a traced example's
-    token shape past the batch and its dtype; ``traced``: each traced build's (domain, table) rows; ``maps``: the
-    replayable map per traced build, or one map (key None) where its constants are the same in every build."""
+    reaches grow (a N^e + ``offset``), exact at the traced builds, ``rows`` at the base build; ``shape`` and
+    ``dtype``: a traced example's token shape past the batch and its dtype; ``traced``: each traced build's (domain,
+    table) rows; ``maps``: the replayable map per traced build, or one map (key None) where its constants are the same
+    in every build."""
     domain: Dim
     count: Mono
     offset: int

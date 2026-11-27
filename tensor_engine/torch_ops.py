@@ -529,8 +529,8 @@ def _map(t, size_of: Callable):
         reached.update(found(tokens).unique().tolist())
     ratio = {axis: Fraction(e) / Fraction(ids.domain.size.get(axis)) for axis, e in ids.count.powers}
     if any(not ids.domain.size.get(axis) for axis, _ in ids.count.powers) or len(set(ratio.values())) > 1 or \
-            len(reached) != ids.offset + round((ids.rows - ids.offset)
-                                               * (below / ids.domain.base_size) ** float(next(iter(ratio.values()), 0))):
+            len(reached) != ids.offset + round((ids.rows - ids.offset) * (below / ids.domain.base_size)
+                                               ** float(next(iter(ratio.values()), 0))):
         raise ValueError(f"input {t.name!r}: its map reaches {len(reached)} rows at {below} token ids, off its count's "
                          f"law {ids.count} (read at the traced builds)")
     _REPLAYED[found, below, rows] = len(reached)
