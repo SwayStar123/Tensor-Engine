@@ -188,7 +188,9 @@ PLANTS = {
               lambda: Rotated(rank="one", spread=HALF)._unmodelled("one"))),
     "tensor_engine.liveness:executed.<locals>.axes": guards(
         lambda layout: executed(_layout_graph(), layouts={"x": layout}), ((0, 1),), [((0, 1, 2, 3),)], Unexecuted),
-    "tensor_engine.parameterization:parameterize": guards(_named, (None,), [(NO_RULE,)], DerivationError),
+    "tensor_engine.parameterization:parameterize": (
+        *guards(_named, (None,), [(NO_RULE,)], DerivationError),
+        *guards(lambda optimizer: parameterize(_mlp_derived(), optimizer), (ADAM,), [("adam",)], raises=TypeError)),
     "tensor_engine.primitives.route:executed_bias": guards(_bias, (False,), [(True,)]),
     "tensor_engine.rules_data:_load_refused": guards(_load_refused, (["why"], "W"), [
         ("why", "W"), ([""], "W"), ([1], "W")]),

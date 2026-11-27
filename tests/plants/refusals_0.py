@@ -713,7 +713,7 @@ def _stack_groups(reference):
     traced = _batch_norm_stack()
     scale = {"width": 16, "depth": 1}
     rules = parameterize(derive(traced.graph), ADAM)
-    return traced.param_groups(BatchNormStack(**scale), rules, scale, 1e-3, 1e-8, reference=reference,
+    return traced.param_groups(BatchNormStack(**scale), rules, scale, 1e-3, 1e-8, reference=reference, optimizer=ADAM,
                                base_betas=DEFAULT_BETAS)
 
 
@@ -1165,8 +1165,6 @@ PLANTS = {
         lambda: _module_tracer().trace(_Holding(_linear())), raises=fx.proxy.TraceError),
     "tensor_engine.frontend:Traced.ratios": guards(lambda scale: _mlp()[0].ratios(scale), (SCALE,), [
         ({"width": -1},), ({"ghost": 1.0},), ({},), (64,)], raises=(ValueError, ValueError, ValueError, TypeError)),
-    "tensor_engine.parameterization:parameterize": guards(
-        lambda optimizer: parameterize(derive(_mlp()[0].graph), optimizer), (ADAM,), [("adam",)], raises=TypeError),
     "tensor_engine.parameterization:format_table": guards(
         lambda derivation: format_table(derive(_mlp()[0].graph) if derivation else _mlp()[1]), (False,), [(True,)],
         raises=TypeError),

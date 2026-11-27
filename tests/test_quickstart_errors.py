@@ -116,4 +116,5 @@ def test_a_reference_without_a_scale_axis_says_to_add_it():
     rules = parameterize(derive_for(deep.graph, ADAM), ADAM)
     scale = {"width": 32, "depth": 3}
     with pytest.raises(ValueError, match=r"missing scaling axis 'depth' in reference: add it"):
-        deep.param_groups(Stack(**scale), rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99), reference={"width": 16})
+        deep.param_groups(Stack(**scale), rules, scale, 1e-3, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99),
+                          reference={"width": 16})
