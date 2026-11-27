@@ -3,25 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-26 — Quickstart trip-ups: stock torch optimizers run engine-specific rules silently; five refusals still name no remedy
+## 2026-11-26 — Quickstart trip-ups: groups now carry their optimizer; rules rendered for another optimizer still pass
 
 A new-user audit of the library path (trace → `derive_for` → `parameterize` → `param_groups` → `EngineOptimizer`).
-Refusals that now say what to do (`tests/test_quickstart_errors.py`): `widths` not a pair or given with `axes`, an
-objective passed by name, a scale passed as a number, a `Traced` or a torch optimizer where a graph or descriptor goes,
-`format_table(derivation)`, a library loss inside the module, a hand-written `-inf` score mask. Open, ranked:
-- **Engine-specific rules through a stock optimizer.** `param_groups` without `optimizer=` returns lr / eps / betas for
-  Muon, SOAP, Shampoo or SGD rules; `torch.optim.AdamW(groups)` then runs Adam at Muon's lrs with no warning (README
-  sections 2-3 use AdamW). Codegen refuses this case (`Rule.plain_step`); `param_groups` should too.
-- **Mismatched optimizers accepted**: SGD rules with `param_groups(optimizer=ADAM)`; an Adam derivation rendered by
-  `parameterize(d, SGD)`. A `Derivation` does not record its optimizer.
-- **`reference` missing an axis of `scale`** (depth): "missing scaling axis 'depth'" does not say to add it to
-  `reference`.
-- **`widths=(4, 4)`** traces; setup at another width then refuses with "build the model at the scale you pass".
-- **A builder not taking the width first** fails inside torch with a shape mismatch.
-- **`__all__`** (117 names) holds about 25 that nothing imports from the package root and the README never mentions
-  (e.g. `LoadedRules`, `ParamResult`, `Transform`, presets reachable through `PRESETS`), internal-sounding names
-  (`NO_JOINT_DRIFT_DIFFUSION_SCALING`, `ManifoldPer`) and confusing pairs (`SHAMPOO` / `SHAMPOO2`, `derive` /
-  `derive_for`).
+Refused with what to do (`tests/test_quickstart_errors.py`, `tests/test_param_groups.py`): `widths` not a pair, equal,
+or given with `axes`; a builder whose non-base build fails on the example (first parameter not the width); an objective
+passed by name; a scale passed as a number; a `reference` missing an axis of `scale`; a `Traced` or a torch optimizer
+where a graph or descriptor goes; `format_table(derivation)`; a library loss inside the module; an additive `-inf`
+score table. `param_groups` requires `optimizer=`, every group carries that descriptor, and `EngineOptimizer` refuses
+groups without one or derived for different optimizers. `__all__` lost 32 unused or internal names. Open:
+- **Rules rendered for another optimizer**: `param_groups(sgd_rules, optimizer=ADAM)` and `parameterize(d_adam, SGD)`
+  pass. A `Derivation` and a `Rule` do not record the optimizer they were derived for.
+- **A stock `torch.optim` class** cannot check the descriptor; the README states the rule (Adam groups with `AdamW`).
+- **A builder that ignores its first argument** (identical shapes at both widths) is not caught.
 
 ## 2026-11-25 — Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses
 

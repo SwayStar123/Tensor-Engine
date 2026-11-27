@@ -699,7 +699,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [Quickstart trip-ups: stock torch optimizers run engine-specific rules silently; five refusals still name no remedy](findings_log.md#2026-11-26--quickstart-trip-ups-stock-torch-optimizers-run-engine-specific-rules-silently-five-refusals-still-name-no-remedy)
+- [Quickstart trip-ups: groups now carry their optimizer; rules rendered for another optimizer still pass](findings_log.md#2026-11-26--quickstart-trip-ups-groups-now-carry-their-optimizer-rules-rendered-for-another-optimizer-still-pass)
 - [Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses](findings_log.md#2026-11-25--archfuzzs-depth-and-stream-buckets-post-norm-gains-and-a-gainless-pre-norms-embedding-init-were-engine-misses)
 - [Conformance sees a planted ±½ lr on every optimizer family; the release Llama proxy's own rows miss at step 1](findings_log.md#2026-11-25--conformance-sees-a-planted--lr-on-every-optimizer-family-the-release-llama-proxys-own-rows-miss-at-step-1)
 - [Fuzzer buckets: two coefficient bugs from one stale non-lazy row; the forward misses were the grown reading](findings_log.md#2026-11-25--fuzzer-buckets-two-coefficient-bugs-from-one-stale-non-lazy-row-the-forward-misses-were-the-grown-reading)

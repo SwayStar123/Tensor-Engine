@@ -2208,3 +2208,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Release readiness R4 (task 135, 2026-11-26).** The export's blockers in code, tests, Lean comments and stable docs
   removed (only known misses and the working logs remain); arXiv licences re-read (75 of 75 match); quickstart
   refusals say what to do (`tests/test_quickstart_errors.py`); owner actions in the README checklist.
+- **Release readiness R4, round 2 (2026-11-27).** `param_groups` requires `optimizer=` and groups carry it
+  (`EngineOptimizer` refuses mixes); equal widths, a mis-ordered builder and a short `reference` refused; `__all__`
+  cut by 32 names; public `CONTRIBUTING.md`.
