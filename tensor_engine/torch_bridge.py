@@ -33,8 +33,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     """One optimizer param group per trainable parameter (frozen ones, requires_grad=False or a frozen engine
     parameter, `Param.trainable`, get none), with its engine-scaled lr (and eps, for Adam-like optimizers:
     ``base_eps`` is required where the rule scales eps). ``optimizer``: the engine descriptor the rules were derived
-    for; each group carries it (key "optimizer") and how the parameter is updated (`torch_optim.update_config`, plus
-    ``out_ndim``), for `torch_optim.EngineOptimizer`.
+    for (a rule rendered for one updating the parameter otherwise is refused); each group carries it (key
+    "optimizer") and how the parameter is updated (`torch_optim.update_config`, plus ``out_ndim``), for
+    `torch_optim.EngineOptimizer`.
 
     ``params``: name -> tensor (e.g. ``dict(model.named_parameters())``); each group is named by its key.
     ``engine_name`` maps a key to its engine parameter (default: the key itself; e.g. every block of a
@@ -67,7 +68,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             continue        # frozen in torch (e.g. a LoRA base weight): not optimised, so no group
         name = engine_name(key)
         rule = rule_for(rules, name, True)
-        if rule.update is not None and rule.update != update_descriptor(optimizer, graph.params[name], geometry[name]):
+        param = graph.params[name]
+        if rule.optimizer is not None and (update_descriptor(rule.optimizer, param, geometry[name])
+                                           != update_descriptor(optimizer, param, geometry[name])):
             raise ValueError(f"{name}: rules {derived_for_another(rule.optimizer, optimizer)}")
         if rule.lr is None:
             continue        # a frozen engine parameter, or one the loss ignores: no lr

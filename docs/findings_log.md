@@ -10,9 +10,9 @@ Refused with what to do (`tests/test_quickstart_errors.py`, `tests/test_param_gr
 or given with `axes`; a non-base build failing on the example (possibly a builder whose first parameter is not the
 width); an objective passed by name; a scale passed as a number; a `reference` missing an axis of `scale`; a `Traced`
 or a torch optimizer where a graph or descriptor goes; `format_table(derivation)`; a library loss inside the module;
-an additive `-inf` score table. Each `Rule` records the descriptor it was rendered for and its update data
-(`Rule.update`); `param_groups` requires `optimizer=`, refuses rules whose update data differ from that descriptor's
-(equal data under another name serve), and every group carries it; `EngineOptimizer` refuses groups without one or
+an additive `-inf` score table. Each `Rule` records the descriptor it was rendered for; `param_groups` requires
+`optimizer=`, refuses rules whose descriptor updates a parameter otherwise than it (equal update data under another
+name serve), and every group carries it; `EngineOptimizer` refuses groups without one or
 derived for different optimizers. `parameterize(d, X)` refuses a derivation made for an optimizer that reads the
 update structures, ranks, rescaled steps or weight reads otherwise than X (`solve.structure_mismatch`, beside the eps
 and row-block checks; assumptions overridden on the derivation, as in an ablation, are not a mismatch):
