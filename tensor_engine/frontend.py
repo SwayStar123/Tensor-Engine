@@ -1327,7 +1327,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
           scale_bases: Mapping[str, float] | None = None,
           pretrained: object = None, check: bool = True, use_export: bool = False,
           probe_loss: Callable[[Any], torch.Tensor] | None = None, objective: Objective | None = None) -> Traced:
-    """Trace ``build(width)`` from the two ``widths`` (low, high) into an engine graph.
+    """Trace ``build(width)`` from the two ``widths`` (low, high) into an engine graph. A builder that ignores its
+    width argument (the same model at every width) is not detected.
 
     Several independent width-like axes: pass ``axes={"width_outer": (32, 64), "width_mid": (64, 128)}``
     (and ``widths=None``); ``build`` is then called with keyword arguments. The model is built at the

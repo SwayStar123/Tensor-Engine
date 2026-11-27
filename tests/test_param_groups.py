@@ -6,7 +6,7 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, SGD, Sphere, TrainingScale, derive_for, parameterize
+from tensor_engine import ADAM, SGD, Sphere, TrainingScale, derive, derive_for, parameterize
 from tensor_engine.errors import DerivationError
 from tensor_engine.frontend import trace
 from tensor_engine.sde import Undetermined
@@ -366,3 +366,23 @@ def test_engine_optimizer_refuses_groups_without_a_descriptor_or_derived_for_dif
         optimizer.add_param_group(sgd[1])
     optimizer.add_param_group(adam[1])
     assert len(optimizer.param_groups) == 2
+
+
+def test_derivation_and_rules_record_the_optimizer_they_were_derived_for():
+    graph = mlp()
+    derivation = derive_for(graph, SGD)
+    assert derivation.optimizer is SGD and derive(graph).optimizer is None
+    assert all(rule.optimizer is SGD for rule in parameterize(derivation, SGD).values())
+
+
+def test_parameterize_refuses_a_derivation_for_another_optimizer():
+    with pytest.raises(ValueError, match="derivation derived for sgd; derive again with optimizer=adam"):
+        parameterize(derive_for(mlp(), SGD), ADAM)
+
+
+def test_param_groups_refuse_rules_rendered_for_another_optimizer():
+    t = trace(MLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"})
+    rules = parameterize(derive_for(t.graph, SGD), SGD)
+    with pytest.raises(ValueError, match="rules derived for sgd; derive again with optimizer=adam"):
+        t.param_groups(MLP(64), rules, {"width": 64}, 1e-2, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99),
+                       reference=t.bases)

@@ -94,8 +94,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `ClipMom.momBdd_of_clippable` via the NETSOR⊤⁺ embedding, and fold VardimPL's clipping chain into `ClipMom`.
   → `cloud_leads/136.md`
 - **R4 Release readiness (task 135).** Open: the export's blockers (`tests/known_misses.py`; the working logs'
-  process mentions, scrubbed at release); demo results and the Lean status (task 136); rules rendered for another
-  optimizer pass `param_groups` / `parameterize` (findings 2026-11-26). Owner actions: licence (Apache-2.0 placeholder),
+  process mentions, scrubbed at release); demo results and the Lean status (task 136). Owner actions: licence (Apache-2.0 placeholder),
   borderline paper rows, PyPI, the public push. → `cloud_leads/135.md`
 - **R5 The review queue.** Open: #189 → #201 → #208 (fixing), #238 (merging master), #233 + exact κ (final merge),
   #241 (after #233), share-bound / #226, #161, #166, #180, #182, #198, #199, #202, #203, #204, #209, #232, #235.

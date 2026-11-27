@@ -66,6 +66,10 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             continue        # frozen in torch (e.g. a LoRA base weight): not optimised, so no group
         name = engine_name(key)
         rule = rule_for(rules, name, True)
+        if rule.optimizer is not None and rule.optimizer != optimizer:
+            raise ValueError(f"{name}: rules derived for {rule.optimizer.name}; derive again with "
+                             f"optimizer={optimizer.name} (parameterize(derive_for(graph, {optimizer.name}), "
+                             f"{optimizer.name}))")
         if rule.lr is None:
             continue        # a frozen engine parameter, or one the loss ignores: no lr
 

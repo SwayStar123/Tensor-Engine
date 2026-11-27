@@ -116,6 +116,8 @@ class Rule:
     status: Status = field(kw_only=True)
     unit: bool = field(default=False, kw_only=True)     # rendered by a unit gauge (`Gauge.unit`)
     update: tuple | None = field(default=None, kw_only=True, compare=False)  # rendered optimizer (`calculus.update_descriptor`)
+    # the descriptor `parameterize` rendered it for; None: not rendered by it (built by hand, or loaded from data)
+    optimizer: Optimizer | None = field(default=None, kw_only=True, compare=False)
     # by coefficient with a value, how it is verified (`verification.statuses`); None: not rendered by `parameterize`
     verification: Mapping[str, Verification] | None = field(default=None, kw_only=True, compare=False)
     # the derivation's refusals naming it (`NotDerived`): its coefficients are not derived, so `rule_for` refuses it
@@ -238,10 +240,15 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     if not isinstance(d, Derivation) or not isinstance(optimizer, Optimizer):
         raise TypeError("parameterize takes derive_for(graph, optimizer)'s Derivation and the same engine optimizer "
                         "descriptor (e.g. tensor_engine.ADAM)")
+    if d.optimizer is not None and d.optimizer != optimizer:
+        raise ValueError(f"derivation derived for {d.optimizer.name}; derive again with optimizer={optimizer.name} "
+                         f"(derive_for(graph, {optimizer.name}))")
     with claims_computed() as read:
         rules = _rendered(d, optimizer, gauge, training, decay_radius, run)
     for name, found in statuses(d, rules, read).items():
         rules[name].verification = found
+    for rule in rules.values():
+        rule.optimizer = optimizer
     for issue in d.issues:
         for name in issue.params if isinstance(issue, NotDerived) else ():
             if name not in rules:

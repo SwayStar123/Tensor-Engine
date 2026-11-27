@@ -413,6 +413,7 @@ class Derivation(DesiderataReport):
     param_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
     decided: tuple[Decided, ...] = ()       # obligations the engine decided in place of stating them
     claims_read: frozenset[str] = frozenset()   # the claims the derivation computed from (`claims_computed`)
+    optimizer: object = None    # the descriptor it was derived for; None: `derive` without one (`parameterize` sizes it)
     # input-capture certificates of the parameters whose transform states the capture lr contract (`capture`)
     capture: dict = field(default_factory=dict)
     pretraining: dict = field(default_factory=dict)        # pretrained parameters' (sigma, grown), `_pretraining`
@@ -3243,6 +3244,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
             from .exchange import certify     # cycle: exchange re-derives through this module
             certify(d, optimizer, assumptions, init_independent_of, init)
     d.claims_read = frozenset(read)
+    d.optimizer = optimizer
     return d
 
 
@@ -4223,6 +4225,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
             _size_all_eps(d, optimizer)
         _decide_product_scales(d)
     d.claims_read = frozenset(read)
+    d.optimizer = optimizer
     return d
 
 

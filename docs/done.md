@@ -2210,4 +2210,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   refusals say what to do (`tests/test_quickstart_errors.py`); owner actions in the README checklist.
 - **Release readiness R4, round 2 (2026-11-27).** `param_groups` requires `optimizer=` and groups carry it
   (`EngineOptimizer` refuses mixes); equal widths, a mis-ordered builder and a short `reference` refused; `__all__`
-  cut by 32 names; public `CONTRIBUTING.md`.
+  cut by 32 names; public `CONTRIBUTING.md`; `Derivation` and `Rule` record their optimizer, and `parameterize` /
+  `param_groups` refuse another.

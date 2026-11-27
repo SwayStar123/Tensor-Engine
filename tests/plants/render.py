@@ -92,6 +92,7 @@ def _coupled(base_weight_decay: float):
 # a param_groups fault: (rule change, call change, what it raises)
 GROUP_FAULTS = {
     "an optimizer descriptor without the graph": ({}, {"graph": None}, ValueError),
+    "rules rendered for another optimizer": ({"optimizer": MUON}, {}, ValueError),
     "one base beta": ({}, {"base_betas": (0.9,)}, ValueError),
     "no base eps for a rule scaling it": ({}, {"base_eps": None}, ValueError),
     "betas other than the bound's": ({}, {"base_betas": (0.9, 0.8)}, ValueError),

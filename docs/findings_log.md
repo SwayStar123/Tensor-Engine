@@ -3,19 +3,20 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-26 — Quickstart trip-ups: groups now carry their optimizer; rules rendered for another optimizer still pass
+## 2026-11-26 — Quickstart trip-ups: groups, rules and derivations carry their optimizer; two limits stay
 
 A new-user audit of the library path (trace → `derive_for` → `parameterize` → `param_groups` → `EngineOptimizer`).
 Refused with what to do (`tests/test_quickstart_errors.py`, `tests/test_param_groups.py`): `widths` not a pair, equal,
-or given with `axes`; a builder whose non-base build fails on the example (first parameter not the width); an objective
-passed by name; a scale passed as a number; a `reference` missing an axis of `scale`; a `Traced` or a torch optimizer
-where a graph or descriptor goes; `format_table(derivation)`; a library loss inside the module; an additive `-inf`
-score table. `param_groups` requires `optimizer=`, every group carries that descriptor, and `EngineOptimizer` refuses
-groups without one or derived for different optimizers. `__all__` lost 32 unused or internal names. Open:
-- **Rules rendered for another optimizer**: `param_groups(sgd_rules, optimizer=ADAM)` and `parameterize(d_adam, SGD)`
-  pass. A `Derivation` and a `Rule` do not record the optimizer they were derived for.
+or given with `axes`; a non-base build failing on the example (possibly a builder whose first parameter is not the
+width); an objective passed by name; a scale passed as a number; a `reference` missing an axis of `scale`; a `Traced`
+or a torch optimizer where a graph or descriptor goes; `format_table(derivation)`; a library loss inside the module;
+an additive `-inf` score table. A `Derivation` and each `Rule` record the descriptor they were derived for:
+`parameterize` and `param_groups` refuse another one; `param_groups` requires `optimizer=`, every group carries it, and
+`EngineOptimizer` refuses groups without one or derived for different optimizers. `__all__` lost 32 names. Limits:
 - **A stock `torch.optim` class** cannot check the descriptor; the README states the rule (Adam groups with `AdamW`).
-- **A builder that ignores its first argument** (identical shapes at both widths) is not caught.
+- **Rules loaded from JSON** (`load_rules`) carry no descriptor, so `param_groups` cannot check them; `derive()` without
+  an optimizer records none and `parameterize` sizes it for its own (by design).
+- **A builder that ignores its first argument** (the same model at every width) is not detected.
 
 ## 2026-11-25 — Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses
 
