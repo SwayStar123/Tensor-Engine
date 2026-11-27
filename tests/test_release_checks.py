@@ -94,12 +94,16 @@ def _release(model, perturbed=()):
 @cached.cache
 def _conformance(model, first_seed=0, perturbed=(), seeds=SEEDS, axes=None) -> dict:
     """{(axis, quantity, name): Check} of `module_conformance` on the model as released (``perturbed``: `_release`'s
-    renderer fault; ``axes``: those measured, default all), gradients read at init as measured."""
+    renderer fault; ``axes``: those measured, default all), gradients read at init as measured. Each axis is measured
+    on its own (its alignment verdicts at its own tests' share), so parts run apart read as a whole run does."""
     r = _release(model, perturbed)
-    result = module_conformance(r.build, r.example, r.traced, r.derivation, r.rules, ADAM,
-                                ratios=_ratios(r.traced), seeds=seeds, first_seed=first_seed,
-                                gradient_scale=GradientScale.INIT, axes=axes)
-    return {(axis, c.quantity, c.name): c for axis, checks in result.items() for c in checks}
+    out = {}
+    for axis in axes or tuple(_ratios(r.traced)):
+        result = module_conformance(r.build, r.example, r.traced, r.derivation, r.rules, ADAM,
+                                    ratios=_ratios(r.traced), seeds=seeds, first_seed=first_seed,
+                                    gradient_scale=GradientScale.INIT, axes=(axis,))
+        out.update({(a, c.quantity, c.name): c for a, checks in result.items() for c in checks})
+    return out
 
 
 def _buffers(r, ratio):
