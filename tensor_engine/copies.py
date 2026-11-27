@@ -12,7 +12,9 @@ from .errors import DerivationError
 from .graph import Graph, Op, Tensor
 from .primitives import differs_at_init, of
 from .rules import CHANGE_CHANNELS, Channel, ParamScales
-from .rulelang import And, DeviatingAlong, Expr, FixedSums, If, Not, Or, Str, StrIn
+from .claims.core import claim_reads
+from .rulelang import (Absent, And, Cat, Change, Deviation, DeviatingAlong, Expr, FixedSums, If, MaxOf, Not, Or,
+                       Prune, Str, StrIn, walk)
 from .rulelang.vocabulary import fixes_sums
 
 COPY_DEVIATION = Stated(
@@ -167,26 +169,46 @@ def _deviation_rule(op: Op, ctx, flow: Flow):
 
 
 def deviation_rule(op: Op, axis: str) -> bool:
-    """Whether op's change rule, run on deviations along ``axis``, takes a branch of its own for them: a `DeviatingAlong`
-    branch whose guards hold for op (e.g. a mixing whose weights fix their sums, `FixedSums`), a reading its forward
-    rule does not know (the copies' exact cancellation)."""
+    """Whether op's change rule, run on deviations along ``axis``, takes a branch of its own for them: an arm a
+    `DeviatingAlong` along it selects, its guards holding for op (e.g. a mixing whose weights fix their sums,
+    `FixedSums`), a reading its forward rule does not know (the copies' exact cancellation). Refused where that arm is
+    not monotone in its slots (`_monotone`)."""
     rs = of(op).rule_set
-    return rs is not None and _reaches_own(rs.delta, op, axis)
+    arms = [] if rs is None else _own_arms(rs.delta, op, axis)
+    for arm in arms:
+        if (why := _monotone(arm)) is not None:
+            raise DerivationError(f"{op.kind} {op.output.name}: its deviation rule along {axis} {why}, so its products "
+                                  "cannot be told from its parts' terms (`copies.init_meets_own`)")
+    return bool(arms)
 
 
-def _reaches_own(node, op: Op, axis: str) -> bool:
-    """Whether ``node`` reaches, for op, an arm a `DeviatingAlong` along ``axis`` selects (guards op cannot decide read as
-    reachable either way)."""
+def _children(node) -> list:
+    return [c[1] if isinstance(c, tuple) else c for value in vars(node).values()
+            for c in (value if isinstance(value, tuple) else (value,))]
+
+
+def _own_arms(node, op: Op, axis: str) -> list:
+    """The arms of ``node`` a `DeviatingAlong` along ``axis`` selects for op (guards op cannot decide explore both)."""
     if isinstance(node, If):
         held = _holds(node.cond, op, axis, True)
+        arms = [node.then, node.orelse] if held is None else [node.then if held else node.orelse]
         if held != _holds(node.cond, op, axis, False):
-            return True
-        if held is None:
-            return _reaches_own(node.then, op, axis) or _reaches_own(node.orelse, op, axis)
-        return _reaches_own(node.then if held else node.orelse, op, axis)
-    children = (c[1] if isinstance(c, tuple) else c for value in vars(node).values()
-                for c in (value if isinstance(value, tuple) else (value,)))
-    return any(isinstance(c, Expr) and _reaches_own(c, op, axis) for c in children)
+            return arms
+        return [found for arm in arms for found in _own_arms(arm, op, axis)]
+    return [found for c in _children(node) if isinstance(c, Expr) for found in _own_arms(c, op, axis)]
+
+
+def _monotone(arm) -> str | None:
+    """Why ``arm``'s terms are not each a term of the arm run on more slots (None: they are): a max or prune over terms
+    reading a slot collapses them, a branch on a slot's absence emits terms its presence drops."""
+    for node in walk(arm):
+        slotted = any(isinstance(n, (Change, Deviation)) for n in walk(node))
+        if isinstance(node, (MaxOf, Prune)) and slotted:
+            return "takes a max over terms reading its slots"
+        if (isinstance(node, If) and any(isinstance(n, Absent) for n in walk(node.cond))
+                and not (isinstance(node.then, Cat) and not node.then.parts)):
+            return "emits terms where a slot is absent"
+    return None
 
 
 def _holds(cond, op: Op, axis: str, deviating: bool) -> bool | None:
@@ -254,11 +276,14 @@ def trained_terms(op: Op, xs: list, inits: list, trains: list, changes: dict, p:
         outer = ctx.checking, ctx.requirements_only
 
         def run(at: list, ins: list, q: ParamScales | None, discard: bool = False) -> list:
-            """The rule run; ``discard``: its terms only compared (no requirement, no row logged)."""
-            if discard:
-                ctx.checking, ctx.requirements_only = False, True
-            try:
+            """The rule run; ``discard``: its terms only compared (no requirement, row or claim reading kept; an exact
+            minimum it reads still adds its true rows)."""
+            if not discard:
                 return _rule_run(op, at, ins, q, ctx, flow, base)
+            ctx.checking, ctx.requirements_only = False, True
+            try:
+                with claim_reads():
+                    return _rule_run(op, at, ins, q, ctx, flow, base)
             finally:
                 ctx.checking, ctx.requirements_only = outer
         terms = []
@@ -317,14 +342,15 @@ def init_meets_own(op: Op, xs: list, inits: list, trains: list, changes: dict, p
     if not deviation_rule(op, flow.axis):
         return []
     on = [t.name in flow.tensors for t in rules.operands(op)]
-    terms = []
+    terms, seen = [], set()
     for c, moved in changes.items():
         q = _live(c, p)
         met = [t if flowing else dx for t, dx, flowing in zip(trains, moved, on)]
         for i, d in enumerate(inits):
             others = [None if j == i else m for j, m in enumerate(met)]
-            if d is None or all(m is None for m in others):
+            if d is None or all(m is None for m in others) or (i, tuple(others), q) in seen:
                 continue
+            seen.add((i, tuple(others), q))
             alone = [d if j == i else None for j in range(len(xs))]
             products = Counter(run(xs, [d if j == i else m for j, m in enumerate(met)], q))
             products.subtract(run(xs, alone, q, discard=True) + run(xs, others, q, discard=True))

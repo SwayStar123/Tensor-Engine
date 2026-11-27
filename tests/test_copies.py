@@ -809,7 +809,7 @@ def test_a_fixed_sum_mixing_of_exact_copies_is_exact_at_init():
 
 
 @pytest.mark.parametrize("drawn", [False, True])
-@pytest.mark.parametrize("change", [Fraction(-2), Fraction(0)])
+@pytest.mark.parametrize("change", [Fraction(-2), Fraction(-1)])
 def test_a_fixed_sum_mixing_s_change_on_the_values_init_deviation_survives(drawn, change):
     """dM = a [[1, -1], [-1, 1]] on dX = (e, -e) gives (2ae, -2ae): the trained part is dM e (not the init-time M e),
     also where M deviates at init itself and where dM ~ M (dM e then equal in value to M e)."""

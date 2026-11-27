@@ -5,7 +5,12 @@ from __future__ import annotations
 from fractions import Fraction
 from unittest import mock
 
+from collections import Counter
+from types import SimpleNamespace
+
 from tensor_engine import copies, solve
+from tensor_engine.errors import DerivationError
+from tensor_engine.rulelang import NOTHING, Change, DeviatingAlong, If, MaxOf
 from tensor_engine.primitives.base import PARAM
 from tests import copy_deviation_audit as audit
 from tests.plants import Plant
@@ -25,6 +30,31 @@ def _exact_only_at_init(graph, op, *args):
 def _linear_in_parameter_excluded(op, xs, inits, p, flow, run):
     """The old `copies.update_meets_curved`: no bound where op is linear in its parameter (a lookup)."""
     return [] if PARAM in copies.linear_in(op, flow.axis) else _UPDATE_MEETS_CURVED(op, xs, inits, p, flow, run)
+
+
+def _distinct(items=()) -> Counter:
+    """A `Counter` that counts each term once: the set difference `copies.init_meets_own` once took."""
+    return Counter(dict.fromkeys(items, 1))
+
+
+def _mixing():
+    """The Sinkhorn mixing of `audit.fixed_sum_mix` and its copy axis."""
+    graph = audit.fixed_sum_mix()
+    return graph.tensors["mixed"].producer, "n"
+
+
+def _mixing_arm():
+    """The arm the Sinkhorn mixing's change rule takes for deviations along its copy axis."""
+    op, axis = _mixing()
+    (arm,) = copies._own_arms(copies.of(op).rule_set.delta, op, axis)
+    return arm
+
+
+def _max_over_slots(op, axis):
+    """`copies.deviation_rule` on a rule whose deviation arm takes a max over a slot's terms."""
+    rule = SimpleNamespace(rule_set=SimpleNamespace(delta=If(DeviatingAlong("copy_axis"), MaxOf(Change(0)), NOTHING)))
+    with mock.patch.object(copies, "of", lambda op: rule):
+        return copies.deviation_rule(op, axis)
 
 
 def _trained_parts_only(op, xs, inits, trains, changes, p, flow, run):
@@ -70,7 +100,10 @@ PLANTS = {
     "tests.copy_deviation_audit:surviving_product_missed": tuple(
         Plant(lambda case=case: _without(copies, "init_meets_own", _NOTHING, audit.surviving_product_missed, *case),
               lambda case=case: audit.surviving_product_missed(*case))
-        for case in ((False, Fraction(-2)), (True, Fraction(-2)), (True, Fraction(0)))),
+        for case in ((False, Fraction(-2)), (True, Fraction(-2)), (True, Fraction(-1)))) + (
+        # products told by a set difference: one equal in value to an init term (dM ~ M) subtracted away
+        Plant(lambda: _without(copies, "Counter", _distinct, audit.surviving_product_missed, False, Fraction(-1)),
+              lambda: audit.surviving_product_missed(False, Fraction(-1))),),
     # the product run fed the trained parts only: an off-flow operand's change never met
     "tests.copy_deviation_audit:branch_change_missed": Plant(
         lambda: _without(copies, "init_meets_own", _trained_parts_only, audit.branch_change_missed),
@@ -78,4 +111,8 @@ PLANTS = {
     "tests.copy_deviation_audit:lookup_update_missed": Plant(
         lambda: _without(copies, "update_meets_curved", _linear_in_parameter_excluded, audit.lookup_update_missed),
         audit.lookup_update_missed),
+    "tensor_engine.copies:deviation_rule": Plant(lambda: _max_over_slots(*_mixing()),
+                                                lambda: copies.deviation_rule(*_mixing()), raises=DerivationError),
+    "tensor_engine.copies:_monotone": Plant(lambda: copies._monotone(MaxOf(Change(0))),
+                                            lambda: copies._monotone(_mixing_arm())),
 }

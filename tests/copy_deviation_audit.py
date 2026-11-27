@@ -263,8 +263,8 @@ def surviving_product_missed(drawn: bool, change: Fraction) -> Fired:
     two copies, M a Sinkhorn of logits (``drawn``: per-copy random, so M also deviates at init; else zero-init, exact at
     init) whose per-copy updates of scale a = width^``change`` make it deviate by dM, the values exact copies plus a
     per-copy random bias of entry scale e = width^-1. dM = a [[1, -1], [-1, 1]] on dX = (e, -e) gives (2ae, -2ae)
-    exactly (claims.FIXED_SUM_ANNIHILATION): the trained part is dM e, not the init-time M e (equal to it in value where
-    dM ~ M)."""
+    exactly (claims.FIXED_SUM_ANNIHILATION): the trained part is dM e, not the init-time M e (equal to it in value at
+    a = width^-1, where the logits' aligned update over d makes dM ~ M)."""
     g = Graph()
     d, n = g.dim("d", width=1), g.dim("n", base_size=2)
     x = g.expand(g.input("x", (d,), encoding="dense"), (n, d), "copies", new=(0,))
