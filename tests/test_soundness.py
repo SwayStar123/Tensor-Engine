@@ -668,7 +668,8 @@ def test_a_one_slot_pool_reads_no_logits_and_its_order_is_undetermined(monkeypat
     values = Map(("block", pool.op.attrs["block"]), "all")
     monkeypatch.setattr(type(PRIMITIVES["pool"]), "index_map", _plant(lambda op: IndexMap((values, values), None)))
     assert soundness.check_index_map(pool)
-    monkeypatch.setattr(type(PRIMITIVES["pool"]), "gradient_order", Primitive.gradient_order)
+    from tensor_engine.primitives.base import first_order
+    monkeypatch.setattr(type(PRIMITIVES["pool"]), "gradient_order", first_order)       # the uniform case
     assert _gradient_reads(graph)[1]["pooled_bias"] is None
 
 
