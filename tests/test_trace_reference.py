@@ -56,7 +56,7 @@ def _traced(outer: int, inner: int, frozen: tuple[str, ...] = ()):
 
 def _groups(traced, rules, scale, reference, model=None, **kwargs) -> dict[str, dict]:
     groups = traced.param_groups(model or Hourglass(**scale), rules, scale, 1.0, 1.0, reference=reference,
-                                 base_betas=BETAS, **kwargs)
+                                 optimizer=ADAM, base_betas=BETAS, **kwargs)
     return {group["name"]: group for group in groups}
 
 
@@ -170,8 +170,8 @@ def test_generate_renders_reference_relative_groups_and_refuses_what_setup_refus
     traced, d = _traced(**A)
     rules = parameterize(d, ADAM)
     model = Hourglass(**C)
-    common = dict(premises=coefficient_premises(d), numeric_scales=d.numeric_scales, base_betas=BETAS,
-                  factors=d.factors)
+    common = dict(premises=coefficient_premises(d), numeric_scales=d.numeric_scales, optimizer=ADAM,
+                  base_betas=BETAS, factors=d.factors)
     code = generate(traced, model, rules, C, 1.0, 1.0, reference=A, **common)
     assert {g["name"]: g["eps"] for g in code.groups}["merge.weight"] == pytest.approx(1 / 16, rel=1e-12)
     with pytest.raises(OpenBranchConstants, match=r"merge\.weight\.eps"):

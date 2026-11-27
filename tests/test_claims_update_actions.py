@@ -277,7 +277,7 @@ def _run(direction, m, n, lr, steps, rng, **opt_kw):
     returns the weights W_0, ..., W_T, the gradients and the inputs."""
     W = torch.tensor(rng.standard_normal((m, n)), dtype=D) / math.sqrt(n)
     W.requires_grad_(True)
-    opt = EngineOptimizer([dict(params=[W], lr=lr, direction=direction, **opt_kw)])
+    opt = EngineOptimizer([dict(optimizer=ADAM, params=[W], lr=lr, direction=direction, **opt_kw)])
     Ws, grads, xs = [W.detach().clone()], [], []
     for _ in range(steps):
         x = torch.tensor(rng.standard_normal(n), dtype=D)

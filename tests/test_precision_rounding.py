@@ -204,7 +204,7 @@ def _lifetime(transform, betas, eps, inject, steps):
     finals = []
     for perturbation in (0.0, 1e-3):
         parameter = torch.nn.Parameter(torch.zeros(3, dtype=torch.float64))
-        optimizer = EngineOptimizer([{"params": [parameter], "lr": 0.01, "transform": transform, "betas": betas,
+        optimizer = EngineOptimizer([{"optimizer": ADAM, "params": [parameter], "lr": 0.01, "transform": transform, "betas": betas,
                                       "eps": eps}])
         for t in range(steps):
             parameter.grad = gradients[t] + (perturbation if t + 1 == inject else 0.0)

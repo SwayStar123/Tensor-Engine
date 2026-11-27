@@ -117,7 +117,7 @@ def _generated(optimizer=ADAM, training=None, **change):
         rules = parameterize(derive_for(traced.graph, optimizer), optimizer, training=training)
     call = {"factors": d.factors, "premises": coefficient_premises(d), "numeric_scales": d.numeric_scales} | change
     return generate(traced, MarkerGPT(32, n_layer=1, tied=True), rules, {"width": 32}, 1e-3, 1e-8,
-                    base_betas=(0.9, 0.99), reference=traced.bases, **call)
+                    optimizer=optimizer, base_betas=(0.9, 0.99), reference=traced.bases, **call)
 
 
 def _factors(*names):

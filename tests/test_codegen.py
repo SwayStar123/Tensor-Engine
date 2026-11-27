@@ -73,7 +73,8 @@ def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=
     assert [g["name"] for g in got] == [g["name"] for g in expected]
     for e, g in zip(expected, got):
         assert g["params"][0] is e["params"][0]
-        for key in e:
+        assert {"name", "lr", "betas", "weight_decay"} <= g.keys()
+        for key in g:
             if key != "params":
                 assert g[key] == e[key], (e["name"], key)
         if base_weight_decay is not None:
@@ -762,7 +763,7 @@ def test_an_envelope_factor_round_trips_through_export_load_and_codegen():
     loaded = load_rules(json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes=traced.bases))))
     assert loaded.factors == d.factors and loaded.rules == rules and loaded.premises == coefficient_premises(d)
     common = dict(factors=loaded.factors, premises=loaded.premises, numeric_scales=d.numeric_scales,
-                  base_betas=(0.9, 0.99), reference=traced.bases)
+                  optimizer=ADAM, base_betas=(0.9, 0.99), reference=traced.bases)
     code = generate(traced, _Grams(64, 64), loaded.rules, {"a": 64, "b": 64}, 1e-3, 1e-8, **common)
     assert code.multipliers == code.load()["MULTIPLIERS"] == {"mix": 64 / 16}
     with pytest.raises(OpenBranchConstants, match=r"mix = min\(a, b\)"):

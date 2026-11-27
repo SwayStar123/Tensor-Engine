@@ -21,6 +21,7 @@ from tensor_engine.bounds import UPPER
 from tensor_engine.validate import Deviation, conformance, expect, off, stale
 from tests import references as ref
 from tests.known_misses import listed
+from tensor_engine import ADAM
 
 n = Mono.of(width=1)
 ONE = Mono()
@@ -370,7 +371,7 @@ def test_slow_memory_refuses_an_explicit_momentum(make):
 
 
 def test_engine_optimizer_refuses_a_momentum_for_slow_muon():
-    group = {"params": [torch.nn.Parameter(torch.randn(4, 6))], "transform": Orthogonal(memory_class="slow"),
+    group = {"optimizer": ADAM, "params": [torch.nn.Parameter(torch.randn(4, 6))], "transform": Orthogonal(memory_class="slow"),
              "betas": (0.9, 0.99), "lr": 0.01, "eps": 1e-8}
     with pytest.raises(ValueError, match="momentum applies to fixed memory only"):
         EngineOptimizer([group], momentum=0.9)

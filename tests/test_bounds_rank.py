@@ -84,7 +84,7 @@ def test_tangent_steps_refuse_transform_rank_one_certificates(monkeypatch):
         gradient[0, 1] = 1      # one outer product, already tangent to the Frobenius sphere at I
         assert torch.linalg.matrix_rank(gradient).item() == 1
         weight.grad = gradient
-        opt = EngineOptimizer([{**update_config(optimizer, r.param, r.geometry), "params": [weight],
+        opt = EngineOptimizer([{"optimizer": optimizer, **update_config(optimizer, r.param, r.geometry), "params": [weight],
                                 "lr": 0.125, "betas": (0.9, 0.95), "eps": None}])
         opt.step()
         assert opt.state[weight]["tangent_gap"] <= opt.param_groups[0]["tangent_gap"]
@@ -271,7 +271,7 @@ def _diagonal_action(optimizer, r, n: int, uses: int) -> float:
     x = torch.eye(n, dtype=torch.float64)[:uses]
     support = x.T @ x
     weight.grad = support
-    step = EngineOptimizer([{**update_config(optimizer, r.param, r.geometry), "params": [weight], "lr": 1.0,
+    step = EngineOptimizer([{"optimizer": optimizer, **update_config(optimizer, r.param, r.geometry), "params": [weight], "lr": 1.0,
                              "betas": (0.9, 0.95), "eps": 1e-8}])
     group = step.param_groups[0]
     raw = group["transform"].execute(weight.grad, {}, 1, group["betas"], group["eps"], weight=weight)
@@ -335,7 +335,7 @@ def test_raw_shampoo_lift_matches_a_diagonal_executed_action(optimizer):
             assert torch.equal(gradient, singular * support)
             assert torch.linalg.matrix_rank(gradient).item() == uses
             weight = torch.nn.Parameter(torch.eye(n, dtype=torch.float64))
-            opt = EngineOptimizer([{**update_config(optimizer, r.param, r.geometry), "params": [weight],
+            opt = EngineOptimizer([{"optimizer": optimizer, **update_config(optimizer, r.param, r.geometry), "params": [weight],
                                     "lr": 1.0, "betas": (0.5, 0.5), "eps": eps}])
             group = opt.param_groups[0]
             state = {"t": 1, "radius": opt._norms(weight.detach(), group["per"], group["side"])}
@@ -460,7 +460,7 @@ def test_coupled_l2_removes_the_grafts_rank_one_premise(width):
         gradient = data_gradient + decay * weight.detach()
         assert torch.linalg.matrix_rank(gradient).item() == (1 if decay == 0 else width)
         before = weight.detach().clone()
-        opt = EngineOptimizer([{**update_config(optimizer, r.param, r.geometry), "params": [weight], "lr": 1.0,
+        opt = EngineOptimizer([{"optimizer": optimizer, **update_config(optimizer, r.param, r.geometry), "params": [weight], "lr": 1.0,
                                 "betas": (0.0, 0.5), "eps": 0.0, "weight_decay": decay,
                                 "gradient_coupled_l2": optimizer.gradient_coupled_l2_for(r.param, r.geometry)}])
         opt.step()

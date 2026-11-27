@@ -104,6 +104,9 @@ def update_config(optimizer: Optimizer, param, geometry, side: str = "in") -> di
     return config if manifold.constraint is None else {**config, "constraint": manifold.constraint}
 
 
+_OBJECT_KEYS = ("transform", "optimizer")      # engine objects a group holds: kept out of the state dict
+
+
 class EngineOptimizer(torch.optim.Optimizer):
     """Any executable transform's direction (`calculus.Transform.execute`), optionally on a sphere of the
     parameter's init radius (per matrix or per row), with the step either raw or normalised to
@@ -225,21 +228,21 @@ class EngineOptimizer(torch.optim.Optimizer):
                              "its radius replaces decay, so it must be 0")
 
     def state_dict(self):
-        """torch's without the groups' transform objects, so it is plain data."""
+        """torch's without the groups' transform and descriptor objects, so it is plain data."""
         state = super().state_dict()
         for group in state["param_groups"]:
-            group.pop("transform", None)
+            for key in _OBJECT_KEYS:
+                group.pop(key, None)
         return state
 
     def load_state_dict(self, state_dict: dict) -> None:
         """torch's, refusing saved groups that put weight decay on a sphere; this optimizer's transforms are kept."""
         for group in state_dict["param_groups"]:
             self._validate_decay(group)
-        transforms = [group.get("transform") for group in self.param_groups]
+        objects = [{key: group[key] for key in _OBJECT_KEYS if key in group} for group in self.param_groups]
         super().load_state_dict(state_dict)
-        for group, transform in zip(self.param_groups, transforms):
-            if transform is not None:
-                group["transform"] = transform
+        for group, kept in zip(self.param_groups, objects):
+            group.update(kept)
 
     @staticmethod
     def _norms(m: torch.Tensor, per: str, side: str) -> torch.Tensor:

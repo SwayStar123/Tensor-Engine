@@ -333,9 +333,9 @@ def test_an_undetermined_coefficient_is_refused_whatever_base_values_are_given(c
                      optimizer=ADAM, graph=mlp(), base_betas=(0.9, 0.99))
 
 
-def _mlp_groups(optimizer, **kwargs):
+def _mlp_groups(derived_for_optimizer, **kwargs):
     t = trace(MLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"})
-    rules = parameterize(derive_for(t.graph, optimizer), optimizer)
+    rules = parameterize(derive_for(t.graph, derived_for_optimizer), derived_for_optimizer)
     return t.param_groups(MLP(64), rules, {"width": 64}, 1e-2, 1e-8, base_betas=(0.9, 0.99), reference=t.bases, **kwargs)
 
 
