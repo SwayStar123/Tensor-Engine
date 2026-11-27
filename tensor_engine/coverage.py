@@ -218,6 +218,9 @@ def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes,
             structural["damped", op.param.name] = "its first step is identically zero (`onset`): eps damps nothing"
     shifts = {axis: _Shifts(derivation, rules, axis, result.ratios[axis]) for axis in axes
               if result is not None and axis in result}
+    # a cell reading a row an open coefficient's base value reached is read from the run past its meeting
+    past = {axis: (result.past[axis], _Shifts(derivation, rules, axis, result.past[axis].ratios[axis]))
+            for axis in shifts if axis in result.past}
     out = {}
     for name, rule in rules.items():
         uses = [op.output.name for op in param_uses(graph, name)]
@@ -234,17 +237,19 @@ def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes,
                 elif result is None or axis not in result:
                     cells[axis] = Cell(Outcome.REFUSED, refused)
                 else:
-                    checks = result[axis]
-                    level = result.level
-                    hidden = {(u.quantity, u.name): u.reason for u in result.unobservable if u.axis == axis}
-                    why = {**structural, **hidden, **result.unchecked.get(axis, {})}
-                    cell = _cell(name, coefficient, keys, {(c.quantity, c.name): c for c in checks}, level, why,
-                                 shifts[axis])
-                    training = (result.gradient_scale is GradientScale.TRAINING
+                    read, shift, note = result, shifts[axis], None
+                    if axis in past and set(keys) & result.opened[axis]:
+                        (read, shift), note = past[axis], (f"measured at {axis} ratios {past[axis][0].ratios[axis]}, "
+                                                           "past every open coefficient's meeting")
+                    hidden = {(u.quantity, u.name): u.reason for u in read.unobservable if u.axis == axis}
+                    why = {**structural, **hidden, **read.unchecked.get(axis, {})}
+                    cell = _cell(name, coefficient, keys, {(c.quantity, c.name): c for c in read[axis]}, read.level,
+                                 why, shift)
+                    training = (read.gradient_scale is GradientScale.TRAINING
                                 and GRADIENT_CHECKS & {q for q, _ in keys})
                     cell = _at_regime(cell, coefficient in STEP_COEFFICIENTS, training)
-                    if executed := result.branches.get(axis, {}).get((name, coefficient)):
-                        cell = replace(cell, reason="; ".join(filter(None, (executed, cell.reason))))
+                    executed = read.branches.get(axis, {}).get((name, coefficient))
+                    cell = replace(cell, reason="; ".join(filter(None, (note, executed, cell.reason))))
                     cells[axis] = cell if not rule.refused or cell.status is Outcome.FAILED else Cell(
                         Outcome.NOT_DERIVED, f"measured, not derived: {rule.refused[0]}", cell.checks, cell.regime)
     return out

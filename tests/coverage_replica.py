@@ -1,12 +1,15 @@
 """The DeepSeek-V4.1 replica's width conformance (`tests/test_conformance_coverage_replica.py`): its derivation, and
 its `module_conformance` measured once per run and shared by the per-parameter coverage tests (`replica_conformance`)."""
 import hashlib
+import math
 import os
 import pickle
 
 import torch
 
-from tensor_engine import ADAM, derive_for, parameterize
+from tensor_engine import ADAM, derive_for, finite_width, parameterize
+from tensor_engine.claims import SIGN_UPDATE_COHERENCE
+from tensor_engine.effective_positions import routed
 from tensor_engine.frontend import trace
 from tensor_engine.validate import module_conformance
 from tests import cached
@@ -40,8 +43,22 @@ def derived():
     return traced, derivation, parameterize(derivation, ADAM)
 
 
+@cached.cache
+def declared():
+    """The replica's derivation with P_eff declared (`finite_width.declare`, damping 0: the sign limit) on each routed
+    member's reads whose lr envelope's branch it decides (`Rule.lr_crossovers`): the engine's routed count over the
+    example's positions at the member's exposure (`effective_positions.routed`)."""
+    _, derivation, rules = derived()
+    positions = math.prod(_example(None)[0].shape)
+    reads = {op.output.name: routed(positions, float(share.constant)) for op in derivation.graph.ops
+             if op.param is not None and SIGN_UPDATE_COHERENCE.name in rules[op.param.name].lr_crossovers
+             for share in derivation.params[op.param.name].geometry.routed}
+    return finite_width.declare(derivation, ADAM, reads, damping=0.0)
+
+
 def build_conformance(capability: str) -> bytes:
-    """The replica's width conformance at 8 seeds, pickled, measured on `NUMERICS` and the CPU ``capability`` its entry
+    """The replica's width conformance at 8 seeds on its `declared` derivation (and the run past its routed
+    down-projections' meeting, `ModuleConformance.past`), pickled, measured on `NUMERICS` and the CPU ``capability`` its entry
     is keyed on."""
     from experiments.models.frontier import REPLICAS
     torch.set_num_interop_threads(1)
@@ -49,8 +66,8 @@ def build_conformance(capability: str) -> bytes:
              {name: value for name, value in os.environ.items() if name.startswith(THREADING)})
     if found != (capability, int(NUMERICS["OMP_NUM_THREADS"]), True, NUMERICS):
         raise RuntimeError(f"the build runs on {found}, not on its keyed configuration")
-    traced, derivation, rules = derived()
-    return pickle.dumps(module_conformance(REPLICAS["deepseek_v41"].build, _example, traced, derivation, rules, ADAM,
+    traced, _, rules = derived()
+    return pickle.dumps(module_conformance(REPLICAS["deepseek_v41"].build, _example, traced, declared(), rules, ADAM,
                                            ratios=DEPTH, seeds=8, allow_unobservable=True, axes=("width",)))
 
 
