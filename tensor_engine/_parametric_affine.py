@@ -214,13 +214,14 @@ def _strict_witness_uncached(inequalities: Sequence[tuple[tuple[Fraction, ...], 
     if not result.optimal or result.x is None or result.dual is None:
         raise ValueError("strict-feasibility LP did not have a finite optimum")
     point = rational_point(rows, {}, result.x)
+    if point[margin] > 0:       # a point: no dual needed
+        return tuple(point[:dimensions]), frozenset()
     dual = exact_dual(rows, (), {margin: Fraction(1)}, result.dual[:len(rows)])
     bound = sum(value * rows[row][1] for row, value in dual.items())
-    if point[margin] <= 0 < bound:      # a margin below the rounding's resolution: the exact vertex has it
+    if bound > 0:      # a margin below the rounding's resolution: the exact vertex has it
         point = vertex(rows, {}, result.x)
-    if point[margin] > 0:
-        return tuple(point[:dimensions]), frozenset()
-    if bound > 0:
+        if point[margin] > 0:
+            return tuple(point[:dimensions]), frozenset()
         raise ValueError("strict-feasibility primal and dual certificates disagree")
     return None, frozenset(r for r in dual if r < len(inequalities))        # the margin is at most bound <= 0
 
