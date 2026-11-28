@@ -906,7 +906,7 @@ def test_frontend_convolution_padding_mode_conformance(padding_mode, rank):
     axes = {"fan_in": (8, 16), "fan_out": (8, 16)}
     traced = trace(Convolution, example, None, {"x": ("BCT", "BCHW")[rank - 1]}, axes=axes, check=True,
                    objective=READOUT)
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     checks = validate.module_conformance(
         Convolution, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
         ratios=(1, 2, 4), seeds=CONVOLUTION_SEEDS, device="cpu")
@@ -926,7 +926,7 @@ def _node_map_setup(aggregate, options):
 
     example = EXAMPLES["TF"]
     traced = trace(build, example, (32, 64), {"x": "TF"})
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     return build, example, traced, derivation, parameterize(derivation, ADAM)
 
 
@@ -1027,7 +1027,7 @@ def _token_gate_checks(edit=lambda rules: rules):
         return (torch.randn(4, 6, 16),)
 
     traced = trace(_TokenGate, example, (32, 64), {"x": "BTF"})
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     return _measured_module(_TokenGate, example, traced, derivation, edit(parameterize(derivation, ADAM)), GATE_SEEDS,
                             (1, 4, 16))
 
@@ -1057,7 +1057,7 @@ def _attention_trace():
 @cache
 def _attention_setup():
     traced = _attention_trace()
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     return traced, derivation, parameterize(derivation, ADAM)
 
 
@@ -1090,7 +1090,7 @@ def test_frontend_grouped_softmax_conformance_fires_on_a_mutated_softmax_rule():
     traced = _attention_trace()
     (weights,) = [op.output.name for op in traced.graph.ops if op.kind == "feature_softmax"]
     with planted(Mutant("feature_softmax", "forward", Fraction(-1, 2))):
-        derivation = derive(traced.graph)
+        derivation = derive_for(traced.graph, ADAM)
         checks = _attention_checks(traced, derivation, parameterize(derivation, ADAM))
     assert any(f.startswith(f"forward {weights} ") for f in validate.fired(checks, GRAPH_SIZES))
 
@@ -1114,7 +1114,7 @@ def test_frontend_strided_convolution_conformance(rank):
 
     axes = {"fan_in": (8, 16), "fan_out": (8, 16)}
     traced = trace(Strided, example, None, {"x": layout}, axes=axes, check=True, objective=READOUT)
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     checks = validate.module_conformance(
         Strided, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
         ratios=(1, 2, 4), seeds=CONVOLUTION_SEEDS, device="cpu")
@@ -1140,7 +1140,7 @@ def test_frontend_integer_power_conformance(power):
         return (torch.randn(4, 16),)
 
     traced = trace(Power, example, (32, 64), {"x": "BF"}, check=True)
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     checks = validate.module_conformance(Power, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
                                          ratios=(1, 4, 16), seeds=validate.powered_seeds(25),   # head's damped row
                                          allow_unobservable=True)
@@ -1171,7 +1171,7 @@ def _physical_l2(dim):
 
 
 def _l2_checks(module, example, traced, axis):
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     checks = validate.module_conformance(
         module, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
         ratios=(1, 2, 4), seeds=L2_SEEDS, device="cpu")
@@ -1331,6 +1331,7 @@ def test_the_init_gradient_reading_is_taken_from_the_shipped_scales_not_a_new_so
     maximal = derive_for(graph, ADAM)
     scales = {n: replace(s, sigma=s.sigma + Mono.of(width=-1)) if n == "W_v" else s for n, s in maximal.scales.items()}
     shipped = evaluate(graph, scales, maximal.assumptions, maximal.evaluated_factors)
+    shipped.contract = maximal.contract     # evaluated under Adam's derivation's reads: executed under its contract
     init = replace(shipped.assumptions, gradient_scale=GradientScale.INIT)
     reading = evaluate_resolved(graph, shipped.scales, init, shipped.evaluated_factors)
     assert reading.params["W_q"].grad != derive_for(graph, ADAM, init).params["W_q"].grad
