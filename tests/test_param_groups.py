@@ -690,6 +690,33 @@ def test_a_vector_rule_no_parameter_runs_is_no_part_of_the_contract():
     assert {g["name"] for g in groups} == {"inp.weight", "out.weight"}
 
 
+class Shift(int):
+    """A user number whose own state its repr does not show."""
+
+
+class Values:
+    """A user object with a `tolist` and other state."""
+    def __init__(self, hidden):
+        self.hidden = hidden
+
+    def tolist(self):
+        return [1]
+
+
+@pytest.mark.parametrize("build", [lambda h: setattr(shift := Shift(1), "hidden", h) or shift, Values],
+                         ids=["number_subclass", "tolist"])
+def test_a_user_objects_hidden_state_is_part_of_the_contract(build):
+    """A user number subclass or a user object with `tolist` is described by its state too, not only by its repr or
+    its list."""
+    r = derive_for(mlp(), ADAM).params["W_h1"]
+    contracts = []
+    for hidden in (0, 1):
+        held = copy.deepcopy(ADAM)
+        held.extra = build(hidden)
+        contracts.append(calculus.update_contract(held, r.param, r.geometry).update)
+    assert contracts[0] != contracts[1]
+
+
 def test_descriptor_state_the_contract_cannot_record_is_refused():
     opaque = copy.deepcopy(ADAM)
     opaque.extra = threading.Lock()     # no fields, no repr of its state

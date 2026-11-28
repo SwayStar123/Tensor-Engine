@@ -4016,13 +4016,17 @@ def _described(value, seen: frozenset = frozenset()) -> str:
                                for k, v in sorted(value.items(), key=lambda kv: repr(kv[0]))) + "}"
     if isinstance(value, set | frozenset):
         return "{" + ", ".join(sorted(_described(item, seen) for item in value)) + "}"
-    if callable(getattr(value, "tolist", None)):     # numpy, torch values (scalars too): by value
+    if _engine(type(value)) and callable(getattr(value, "tolist", None)):     # numpy, torch values (scalars too)
         return f"{_where(type(value))}({value.tolist()!r})"
-    if value is None or isinstance(value, numbers.Number | str | Enum) or type(value).__module__ == (
-            f"{__package__}.exponents"):        # an exponent's repr is canonical
+    if value is None or type(value).__module__ == f"{__package__}.exponents":     # an exponent's repr is canonical
+        return repr(value)
+    if isinstance(value, Enum):
+        kind = _where(type(value)) if _engine(type(value)) else _described(type(value), seen)
+        return f"{kind}.{value.name}"
+    if isinstance(value, numbers.Number | str):     # a user subclass: its class and its own state too
         if _engine(type(value)):
-            return repr(value) if not isinstance(value, Enum) else f"{_where(type(value))}.{value.name}"
-        return f"{_described(type(value), seen)}.{value.name if isinstance(value, Enum) else repr(value)}"
+            return repr(value)
+        return f"{_described(type(value), seen)}({value!r}, {_described(getattr(value, '__dict__', {}), seen)})"
     if isinstance(value, staticmethod | classmethod | property | functools.cached_property):
         return _described(getattr(value, "__func__", getattr(value, "fget", getattr(value, "func", None))), seen)
     if not _engine(type(value)) and hasattr(value, "__dict__"):     # an object of a class outside this package

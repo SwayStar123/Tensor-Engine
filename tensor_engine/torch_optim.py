@@ -31,7 +31,7 @@ import math
 import torch
 
 from .calculus import (Constraint, Manifold, ManifoldPer, ManifoldStep, Optimizer, SpectralBall, Stiefel,
-                       contract_describes, group_transform, no_unit_ball, with_settings)
+                       _described, contract_describes, contract_item, group_transform, no_unit_ball, with_settings)
 from .damped import REUSED, Recording, recording
 from .errors import UnsupportedMeasurementError
 from .max_norm import within_uses
@@ -121,6 +121,11 @@ def stored_layout(group) -> dict:
     return {"group_ndim": group.get("group_ndim", 0), "out_ndim": group.get("out_ndim", 1),
             "side": group.get("side", "in"), "transposed": group.get("transposed", False),
             "member_shape": group.get("member_shape")}
+
+
+def layout_item(group) -> str:
+    """The contract item recording a group's `stored_layout` (`torch_bridge.param_groups` adds it; execution checks it)."""
+    return contract_item("layout", _described(stored_layout(group)))
 
 
 ENGINE_OBJECT_KEYS = ("transform", "optimizer")      # engine objects a group holds: kept out of the state dict

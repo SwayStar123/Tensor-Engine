@@ -1,7 +1,6 @@
 """The executed use counts `module_conformance` verifies for SOAP and Shampoo (`validate.counted_uses`): windowed (conv)
 uses counted on their output positions, a planted wrong declared count fired, a routed class's count left unverified
 (its rows undetermined, as `measure`'s; under Muon too, whose first step alone reads it)."""
-from dataclasses import replace
 
 import pytest
 import torch
@@ -136,13 +135,14 @@ CASES = {
 
 
 def _run(case, optimizer, plant=None):
+    """``case`` derived and measured under ``optimizer``; ``plant``: its traced graph declares one use more of the
+    weight than the module executes (derivation and execution both read it, so only the use-count check can tell)."""
     cls, example, axes, weight, *sizes = CASES[case]
     traced = trace(cls, example, sizes[0] if sizes else (16, 32), axes)
-    derivation = derive_for(traced.graph, optimizer)
     if plant:
-        geometry = derivation.params[weight].geometry
-        derivation.params[weight] = replace(derivation.params[weight],
-                                            geometry=replace(geometry, base_uses=geometry.base_uses + 1))
+        uses = [op.output.name for op in traced.graph.ops if op.param is not None and op.param.name == weight]
+        traced.graph.base_uses.update({name: traced.graph.base_uses[name] + 1 for name in uses[:1]})
+    derivation = derive_for(traced.graph, optimizer)
     rules = parameterize(derivation, optimizer)
     return derivation, module_conformance(cls, example, traced, derivation, rules, optimizer, seeds=2)
 
@@ -160,12 +160,7 @@ def test_counted_uses_run_without_refusal(case, optimizer):
 @pytest.mark.parametrize("optimizer", OPTIMIZERS)
 @pytest.mark.parametrize("case", ["mlp", "embedding", "position", "conv1d", "conv2d", "grouped", "dilated"])
 def test_a_wrong_declared_count_fires(case, optimizer):
-    """A derivation declaring one use more than the module executes is refused: by the optimizer contract where the
-    optimizer's rank reading reads the count (its contract records the reading), else by the use-count check."""
-    cls, example, axes, weight, *sizes = CASES[case]
-    r = derive_for(trace(cls, example, sizes[0] if sizes else (16, 32), axes).graph, optimizer).params[weight]
-    reads = optimizer.rank_reading(r.param, r.geometry) is not None
-    with pytest.raises(ValueError, match="whose rank reading: " if reads else "use-count: executed .* declares"):
+    with pytest.raises(ValueError, match="use-count: executed .* declares"):
         _run(case, optimizer, plant=True)
 
 

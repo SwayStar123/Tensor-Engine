@@ -95,7 +95,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   One clipping proof: derive #270's square `MomBdd` (`SquareMom`, `VardimReal/Square`) from
   `ClipMom.momBdd_of_clippable` via the NETSOR⊤⁺ embedding, and fold VardimPL's clipping chain into `ClipMom`.
   → `cloud_leads/136.md`
-- **R4 Release readiness (task 135).** Open: the export's 474 blockers (`python tools/release_tree.py`): shipped
+- **R4 Release readiness (task 135).** Open: the export's 474 blockers (`python tools/release_tree.py <empty dir>`): shipped
   references to todo, done and `docs/research/`, process mentions (pro answers, gpt-*-pro, CTO, `cl-` branches) in
   code and logs, `references/` paths, the release model's known misses; bare pro-answer ids (`p8`) are not scanned;
   generated code for SGD with momentum has no stock class until codegen emits `momentum` (setup-boundary lead);

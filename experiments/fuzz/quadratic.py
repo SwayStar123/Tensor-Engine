@@ -11,11 +11,11 @@ import numpy as np
 import torch
 
 from tensor_engine import Mono, TrainingScale, derive_for, parameterize
-from tensor_engine.calculus import Chain, MemoryClass, _described, contract_item
+from tensor_engine.calculus import Chain, MemoryClass
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.sde import Innovations, Undetermined, matched_horizon
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
-from tensor_engine.torch_optim import EngineOptimizer, stored_layout
+from tensor_engine.torch_optim import EngineOptimizer, layout_item
 
 FIXED_MEMORY = 2           # base 1 / (1 - beta) of a fixed memory, in steps
 SLOW_FRACTION = 8          # a slow memory's base 1 / (1 - beta) is the base run's steps over this
@@ -310,9 +310,9 @@ def layout(entrywise: bool, quad: Quadratic, seeds: int) -> dict:
 def on_seeds(group: dict, p, entrywise: bool, quad: Quadratic, seeds: int) -> dict:
     """``group``'s step on the quadratic's seed stack ``p``, another tensor than the one it was derived for: its stored
     layout (`layout`) restated in its contract; its transform and constraint still checked (`EngineOptimizer`)."""
-    out = {**group, "params": [p], **layout(entrywise, quad, seeds)}
-    restated = contract_item("layout", _described(stored_layout(out)))
-    out["contract"] = tuple(restated if item.startswith("layout: ") else item for item in group["contract"])
+    out = {**{key: value for key, value in group.items() if key != "member_shape"}, "params": [p],
+           **layout(entrywise, quad, seeds)}         # only the stacking keys change: side and transpose carry over
+    out["contract"] = tuple(layout_item(out) if item.startswith("layout: ") else item for item in group["contract"])
     return out
 
 
