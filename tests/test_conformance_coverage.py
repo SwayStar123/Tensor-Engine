@@ -890,7 +890,7 @@ def test_an_envelope_is_read_off_the_sign_crossover_only_as_its_two_branches():
     table = format_table(rules)
     assert "down.weight: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff" \
         in table
-    assert "norm.weight: its lr's branch depends on the build's sizes, which the theory leaves open" in table
+    assert "norm.weight: its lr's branch depends on the build's sizes, which no declared input decides" in table
 
 
 def test_the_past_sweep_replaces_only_the_rows_it_resolves_and_every_failure_stays():
@@ -935,9 +935,8 @@ def _dense(batch: int, seq: int):
     traced = trace(_Dense, example, None, {"x": "BTF"}, axes={"width": (64, 128), "granularity": (1, 2)})
     d = derive_for(traced.graph, ADAM)
     (use,) = (op.output.name for op in param_uses(d.graph, "w.weight"))
-    (uses,) = {b.base for cs in d.crossovers.values() for c in cs if c.tensor == use for b in c.base
-               if b.input == "positions"}
-    positions = routed(uses, 1.0)
+    positions = finite_width.counted(d)[use]
+    assert positions.inverse == routed(batch * seq, 1.0).inverse        # its uses per step, a dense read's exposure
     return example, traced, d, parameterize(d, ADAM), positions, finite_width.declare(d, ADAM, positions, damping=0.0)
 
 
@@ -965,8 +964,8 @@ def _dense_run(batch: int, seq: int, side: str, derivation=None):
 
 def test_before_its_meeting_a_dense_reads_lr_executes_and_is_judged_on_the_incoherent_branch():
     """At P_eff = 512 uses per step every build's fan-in sits before the meeting: the lr executes the incoherent
-    branch, the update row expects it and passes. Every row the class's first update reaches carries the branch's
-    premises (the declared law's, the first-step sign law, the damping) even where the derivation does not state them;
+    branch, the update row expects it and passes. Every row the class's predicted first update reaches (with every
+    class's loss-bounded step and decay rows) carries the branch's premises (the declared law's, the first-step sign law, the damping) even where the derivation does not state them;
     the readout's own update row, not reached, does not."""
     *_, declared_d = _dense(4, 128)
     premises = tuple(dict.fromkeys(s for cs in declared_d.crossovers.values() for c in cs
@@ -975,7 +974,7 @@ def test_before_its_meeting_a_dense_reads_lr_executes_and_is_judged_on_the_incoh
     unstated = replace(declared_d, stated=tuple(s for s in declared_d.stated if s not in premises))
     _, branch, checks = _dense_run(4, 128, finite_width.BEFORE, unstated)
     assert set(branch.premises) == set(premises)
-    reached = _rows_reached(declared_d, {"w.weight": ""}, False)
+    reached = _rows_reached(declared_d, {"w.weight": ""})      # its update, and the loss-bounded step / decay rows
     assert {key for key, c in checks.items() if set(premises) <= set(c.stated)} == reached.keys() & checks.keys()
     assert not set(premises) & set(checks["update", "head.weight"].stated)
 

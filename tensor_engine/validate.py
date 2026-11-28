@@ -3055,7 +3055,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     others = _opened_rows(d, {key: why for key, why in opened.items() if key not in pasts})
     premised = {}       # the rows a decided branch's class's first update reaches, with its premises
     for (name, _), found in branched.items():
-        for key in _rows_reached(d, {name: ""}, False):
+        for key in _rows_reached(d, {name: ""}):        # its predicted update bounds the loss-bounded rows too
             premised[key] = tuple(dict.fromkeys(premised.get(key, ()) + found.premises))
     unread = {key: why for key, why in unverified.items() if any(key in by_key for by_key in out.values())}
     unchecked.update({key: why for key, why in unverified.items() if key not in unread})

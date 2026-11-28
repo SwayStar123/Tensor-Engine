@@ -547,6 +547,6 @@ def format_table(rules: dict[str, Rule]) -> str:
     lines += [f"! {r.param}: not derived, not to be applied: {reason}" for r in rules.values() for reason in r.refused]
     lines += [f"{r.param}: its lr's branch depends on the build's sizes ({', '.join(r.lr_crossovers)} crossover); "
               "declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds"
-              if r.lr_crossovers else f"{r.param}: its lr's branch depends on the build's sizes, which the theory "
-              "leaves open" for r in rules.values() if isinstance(r.lr, Envelope)]
+              if r.lr_crossovers else f"{r.param}: its lr's branch depends on the build's sizes, which no declared "
+              "input decides" for r in rules.values() if isinstance(r.lr, Envelope)]
     return "\n".join(lines)

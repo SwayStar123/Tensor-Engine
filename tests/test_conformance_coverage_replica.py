@@ -26,31 +26,38 @@ PARAMETERS = 83         # the replica's parameters: one test each
 LISTED = set(listed("deepseek_v41 replica width coverage"))
 W_DOWN = ("enc.0.moe.body.w_down", "dec.0.moe.body.w_down")
 MISS_ROWS = ("own", "step", "delta")    # the quantities a listed lr miss's slope is read on
-MEMORY_CAP = "the 16 GB VM's memory (todo O21)"
+ACROSS = "measured across a crossover of its derived exponent"      # `validate`'s reason for a straddled row
+# the measured cost of the widest run (todo O21): ratios 4 .. 16 peak at 12.2 GB RSS of the 16 GB VM
+MEMORY_CAP = "the 16 GB VM's memory (ratios 4 .. 16 peak at 12.2 GB; todo O21)"
+# what the dense reads' meetings rest on (`finite_width.counted`), which the replica's attention, token lookups and depth
+# do not establish
+PREMISES = (f"the dense meetings rest on the stated {UNCORRELATED_INPUTS.name} and {INDEPENDENT_COTANGENTS.name}, "
+            "which the replica does not establish")
 
 
 def _past_every_meeting(result) -> str:
     """The width ratios that would sit past every sign read's declared meeting (`finite_width.report`), against the
     run's, for a coverage-lost reason."""
     traced, derivation, _ = derived()
-    at = max(r.crossover[1] for r in finite_width.report(derivation, ADAM, finite_width.counted(derivation), "width",
-                                                         DEFAULT_RATIOS, damping=0.0) if r.crossover is not None)
-    needed = _past_ratios(DEFAULT_RATIOS, traced.bases["width"], at)
+    ends = [r.crossover[1] for r in finite_width.report(derivation, ADAM, finite_width.counted(derivation), "width",
+                                                        DEFAULT_RATIOS, damping=0.0) if r.crossover is not None]
+    assert ends and all(map(math.isfinite, ends)), ends
+    at = max(ends)
     measured = sorted({result.ratios["width"], *(r.ratios["width"] for r in result.past.values())})
-    return (f"the run measures width ratios {measured}; past every read's meeting (fan-in {at:.3g}x the base's) needs "
-            f"{needed}, beyond {MEMORY_CAP}")
+    return (f"the run measures width ratios {measured}; past every read's meeting (width ratio {at:.3g}) needs "
+            f"{_past_ratios(DEFAULT_RATIOS, traced.bases['width'], at)}, beyond {MEMORY_CAP}; {PREMISES}")
 
 
 def _gate(name: str, cells, result) -> list[str]:
-    """Why ``name``'s width cells break the gate: an unlisted failure, or a listed cell that does not fail, with each
-    of its miss rows that lost coverage and the crossover it rests on."""
+    """Why ``name``'s width cells break the gate: an unlisted failure, or a listed cell that does not fail, naming each
+    of its miss rows measured across a crossover (its coverage lost), else its status."""
     problems = []
     for coefficient, by_axis in cells[name].items():
         cell, listed_cell = by_axis["width"], (name, coefficient) in LISTED
         if cell.status is Outcome.FAILED and not listed_cell:
             problems.append(f"unlisted miss: {name} {coefficient}: {cell.reason}")
         elif cell.status is not Outcome.FAILED and listed_cell:
-            lost = [check for check in cell.checks if check.split()[0] in MISS_ROWS and " UNDETERMINED " in check]
+            lost = [check for check in cell.checks if check.split()[0] in MISS_ROWS and ACROSS in check]
             problems += [f"coverage lost: {check} rests on its crossover outside the measurable widths: "
                          f"{_past_every_meeting(result)}" for check in lost] or [
                 f"listed miss {name} {coefficient} does not fail ({cell.status.name}): {cell.reason}"]

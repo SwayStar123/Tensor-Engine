@@ -742,13 +742,15 @@ def _moving_w_down(width: int):
                                                "W_down.lr")
 
 
-def _counted(exposures: tuple) -> dict:
-    """The block's counted reads (`finite_width.counted`) with W_down's uses carrying ``exposures`` (None: its own)."""
-    d = _moe()
+def _counted(exposures: tuple | None) -> dict:
+    """A traced MoE's counted reads (`finite_width.counted`) with its down experts' uses at ``exposures`` (None: its
+    own)."""
+    from tests.test_frontend_moe import _trace
+    d = derive_for(_trace(dispatch="scattered", normalize=False, softmax=True).graph, ADAM)
     if exposures is not None:
-        result = d.params["W_down"]
+        result = d.params["down"]
         routed = tuple(Share(None, Fraction(e)) for e in exposures)
-        d = replace(d, params={**d.params, "W_down": replace(result, geometry=replace(result.geometry, routed=routed))})
+        d = replace(d, params={**d.params, "down": replace(result, geometry=replace(result.geometry, routed=routed))})
     return finite_width.counted(d)
 
 
@@ -763,7 +765,7 @@ def _unlocated(positions) -> str | None:
 # W_down's lr envelope at the base build (every branch moves alike), then a width move with no P_eff declared
 FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_moving_w_down, (1,), [(2,)],
                                                                          OpenBranchConstants),
-                # fault: W_down's uses at two exposures (one read, one P_eff); clean: its own
+                # fault: the down experts' uses at two exposures (one read, one P_eff); clean: their own
                 "tensor_engine.finite_width:counted": guards(_counted, (None,), [(("1/2", "1/4"),)], DerivationError),
                 # fault: no read's P_eff declared, its crossover unlocated; clean: one P_eff declared for every read
                 "tensor_engine.finite_width:unlocated": Plant(

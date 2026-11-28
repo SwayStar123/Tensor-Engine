@@ -702,3 +702,15 @@ def test_a_declared_copy_reads_its_own_crossovers_at_the_first_step():
         return {c.span for cs in first_step_reading(copy, ADAM)[1].crossovers.values() for c in cs if c.span}
     assert (0.0, math.inf) not in spans(located)
     assert spans(unlocated) == {(0.0, math.inf)}
+
+
+def test_counted_reads_each_sign_reads_uses_per_step_at_its_exposure():
+    """A traced MoE (`tests.test_frontend_moe`): `counted` gives each sign read `routed` over the example's tokens per
+    step, at its member's k / N (the experts' 2 of 4) or 1 (the router and head, dense)."""
+    from tensor_engine.effective_positions import routed
+    from tests.test_frontend_moe import TOKENS, _trace
+    d = derive_for(_trace(dispatch="scattered", normalize=False, softmax=True).graph, ADAM)
+    tokens = math.prod(TOKENS(None)[0].shape)
+    expected = {"router.weight": 1.0, "up": 2 / 4, "down": 2 / 4, "head.weight": 1.0}
+    assert {name: law.inverse for name, law in fw.counted(d).items()} == {
+        name: routed(tokens, q).inverse for name, q in expected.items()}
