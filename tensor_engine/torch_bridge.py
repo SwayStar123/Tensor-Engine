@@ -122,8 +122,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             raise DerivationError(f"{name}: its rule's moving-beta step bound ({clock[0].reason}) needs rendered betas "
                                   f">= 1/2, got {betas}")
         if stock:
-            group["stock"] = _stock(name, rule, base_weight_decay, None if optimizer is None else stock_class(
-                optimizer, graph.params[name], geometry[name]))
+            group["stock"] = _stock(name, rule, base_weight_decay, optimizer,
+                                    *((graph.params[name], geometry[name]) if optimizer is not None else (None, None)))
         if stock and group["stock"] == "SGD":     # its own heavy-ball setting: SGD reads no betas
             group.update(momentum=betas[0], dampening=0.0, nesterov=False)
         else:
@@ -163,10 +163,10 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     return groups
 
 
-def _stock(name: str, rule: Rule, base_weight_decay: float | None, expected: str | None) -> str:
+def _stock(name: str, rule: Rule, base_weight_decay: float | None, optimizer, param, geometry) -> str:
     """The `torch.optim` class executing ``rule``'s update from its group (`Rule.stock`), refused where none does or
-    where the descriptor's (``expected``, `calculus.stock_class`; None: no descriptor) is another."""
-    if expected is not None and rule.stock != expected:
+    where ``optimizer``'s (the descriptor's, `calculus.stock_class`; None: no descriptor) is another."""
+    if optimizer is not None and rule.stock != (expected := stock_class(optimizer, param, geometry)):
         raise ValueError(f"{name}: its rule names torch.optim.{rule.stock} where the descriptor executes "
                          f"torch.optim.{expected}: render the rules for this descriptor")
     if rule.stock not in (None, *STOCK_CLASSES):
