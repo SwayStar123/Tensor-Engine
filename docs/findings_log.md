@@ -6,8 +6,9 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-11-28 — A sharp softmax base moves its weights' change along an axis that shrinks its logits
 
 `joint_router`'s softmax change missed along the width alone: Adam -0.49, Muon -0.47 against 0, with N fixed. The
-cause is premise P1 (`SPREAD_MEMBERS`) at the base build. The logits' predicted RMS is 1 over N = 32, against P1's
-O(1 / sqrt(log N)), and it falls as width^-1/2. The factors the rules read at 1 then fall toward 1 along the width.
+cause is premise P1 (`SPREAD_MEMBERS`) at the base. The logits' predicted RMS is 1 over N = 32, large beside the
+reference scale 1 / sqrt(ln 32) = 0.54 (a scale, not a cutoff the O() implies). It falls as width^-1/2, so the factors
+the rules read at 1 fall toward 1 along the width.
 
 Ruled out (Adam, 16 seeds; Muon alike):
 - the centring (P2): the p-centred change carries all of ds;
@@ -18,27 +19,24 @@ Confirmations:
 - **Small logits remove the miss:** with the router's init times 0.1, dp slopes -0.18 against ds -0.17.
 - **A wider base does not:** σ is anchored at the base, so a base width of 512 gives ds -0.02, dp -0.47.
 
-`sharpness_factors` gives the factors by quadrature over i.i.d. Gaussian logits at the predicted RMS:
-- the weights' RMS × N;
-- the change's ratio, for ds independent of p and for ds = p u.
+**The forward is predicted** by the engine's predicted weights' RMS (`sharpness_deviation`), gated in
+`test_feature_softmax` (24 seeds):
 
-An uncorrelated mixture of the two puts each size's factor between the two readings, whatever the share carrying p.
-The least-squares slope's range over that box is the change's prediction, made only within the allowance.
+| row | predicted | measured |
+| --- | --- | --- |
+| width, ratios (1, 2, 4) | -0.22 | -0.21 |
+| ray | +0.04 | +0.05 |
+| width, ratios (16, 32, 64) | -0.02 | -0.02 |
 
-Predicted against measured (24 seeds):
+**The change is not predicted.** Its factor's slope depends on the logits' change's law against p.
 
-| ratios | row | predicted | Adam | Muon |
-| --- | --- | --- | --- | --- |
-| (1, 2, 4) | forward | -0.22 | -0.21 | -0.21 |
-| (1, 2, 4) | change | [-0.96, +0.15], too wide | -0.49 | -0.47 |
-| (16, 32, 64) | change | [-0.10, +0.01] | -0.05 | -0.07 |
+Conditional diagnostic (`sharpness_bracket`): suppose ds is an uncorrelated sum of an i.i.d. part and a p u part, in any
+share. Then the factor's least-squares slope over (1, 2, 4) lies within [-0.96, +0.15]. The measured excess over the
+logits' change is -0.35 (Adam) and -0.34 (Muon), which lies inside. The actual self term J_p g lies outside that model:
+at uniform p its factor is 1, against both readings' sqrt(1 - 1/N).
 
-The near change rows stay listed: predicting them needs the carried share, which is not derived (todo O29).
-
-Elsewhere:
-- **The MoE case (N = 4) along width:** the bracket is about 0, which is why it passes.
-- **The mixed ray:** [-0.94, +0.20], uninformative for O28.
-- **Along experts:** [+0.12, +0.90], which contains the listed Adam +0.48 / Muon +0.84.
+Past the sharp base (ratios 16 .. 64) the change conforms to 0 (-0.05, -0.07). The near rows stay listed (todo O29).
+The MoE case (N = 4) passes along width because its factors barely move there.
 
 ## 2026-11-27 — A feature softmax's joint growth is a growing sum computing its logits, not a present dim
 

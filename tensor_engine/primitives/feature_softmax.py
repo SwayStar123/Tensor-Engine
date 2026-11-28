@@ -42,7 +42,7 @@ SPREAD_MEMBERS = Stated(
     "(claims.BLOCK_SOFTMAX_WEIGHTS, claims.BLOCK_SOFTMAX_DERIVATIVE). At O(1) logits of RMS sigma the rules omit "
     "e^{sigma sqrt(2 ln N)} on the largest weights (effective exponent +sigma / sqrt(2 ln N): 0.5 at N = 8, 0.3 at "
     "N = 256 for sigma = 1), so a sharp softmax is under-estimated. Along an axis that moves sigma or N those factors "
-    "move too: at the measured sizes `sharpness_deviations` gives their slopes")
+    "move too: the forward's by `sharpness_deviation`, the change's only conditionally (`sharpness_bracket`)")
 
 OVER = Var("over_size")
 
@@ -417,63 +417,58 @@ def member_moments(n: int, logit_rms: float, samples: int = SAMPLES) -> MemberMo
                          float((w ** 2).sum(1).mean()))
 
 
-def sharpness_factors(n: int, logit_rms: float) -> tuple[float, float, float]:
-    """What the rules read at 1 (`SPREAD_MEMBERS`) over n i.i.d. N(0, logit_rms^2) logits (fixed-seed quadrature): the
-    weights' RMS times n, and the change's RMS times n over the logits' change's, dp = p (ds - <p, ds>), for ds of
-    i.i.d. entries independent of p (E Sum w, claim `softmax_backward_second_moment`) and for ds = p u, u such (a change
-    carrying the weights, as one formed through the softmax's own backward does). Each tends to sqrt(1 - 1/n) as the
-    logits vanish."""
+def sharpness_factors(n: int, logit_rms: float) -> tuple[float, float]:
+    """What the change rule reads at 1 (`SPREAD_MEMBERS`) over n i.i.d. N(0, logit_rms^2) logits (fixed-seed
+    quadrature): N rms(dp) / rms(ds), dp = p (ds - <p, ds>), for ds of i.i.d. entries independent of p (E Sum w, claim
+    `softmax_backward_second_moment`) and for ds = p u, u such. Both tend to sqrt(1 - 1/n) as the logits vanish."""
     from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT
     p = softmax_draws(n, logit_rms)
     p2, p4 = (p ** 2).sum(1), (p ** 4).sum(1)
     carried = (p4 - 2 * (p ** 5).sum(1) + p2 * p4).mean() / p2.mean()
-    return (math.sqrt(n * p2.mean()), math.sqrt(n * SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p).mean()),
-            n * math.sqrt(carried))
+    return math.sqrt(n * SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p).mean()), n * math.sqrt(carried)
 
 
-SHARP_WEIGHTS = ("`SPREAD_MEMBERS`' factors at each measured size's N and predicted logits' RMS, the logits i.i.d. "
-                 "Gaussian (`sharpness_factors`): the forward's slope; the change's within the slopes its sizes' two "
-                 "readings allow for ds an uncorrelated sum of an i.i.d. part and a p u part, in any share (the "
-                 "self term through the softmax's backward is p (g - <p, g>), normalised by the optimizer: not exactly "
-                 "p u)")
-
-
-def sharpness_deviations(graph, optimizer, softmax: str, kwargs: dict, axis: str, allowance: float) -> tuple:
-    """Feature softmax ``softmax``'s derived deviations along ``axis`` at a conformance case's settings (``kwargs``,
-    `validate.conformance`'s), the init rendered for ``optimizer``, from its `sharpness_factors` at the engine's
-    predicted logits' RMS (`GraphModel.predicted_rms`) and N at each ratio: the forward row's offset, their
-    least-squares slope; the change row's, the midpoint of the least-squares slopes reachable with each size's factor
-    anywhere between its two readings, its half-width half their span, only where that is within ``allowance`` (wider,
-    the change's slope is not predicted). Empty where neither N nor the RMS moves."""
-    from ..parameterization import parameterize
-    from ..solve import derive_for
-    from ..torch_model import AxisRatios, GraphModel, Shape
-    from ..validate import DEFAULT_RATIOS, LOWER, UPPER, Deviation, _unrefused
-    d = derive_for(graph, optimizer, init_independent_of=kwargs.get("init_independent_of", ("depth",)))
-    rules = _unrefused(parameterize(d, optimizer))
-    op = graph.tensors[softmax].producer
-    ratios = kwargs.get("ratios", DEFAULT_RATIOS)
-    sizes, rms = [], []
-    for ratio in ratios:
-        model = GraphModel(graph, d, rules, Shape(kwargs["base"], AxisRatios({axis: float(ratio)}),
-                                                  kwargs.get("base_depth", {})))
-        sizes.append(model.ctx.size(op.attrs["over"]))
-        rms.append(model.predicted_rms(kwargs["seq"])[op.inputs[0].name][0])
-    if len(set(sizes)) == 1 and max(rms) == min(rms):
-        return ()
-    factors = np.log([sharpness_factors(n, r) for n, r in zip(sizes, rms)])
+def sharpness_bracket(sizes, logit_rms, ratios) -> tuple[float, float]:
+    """The least-squares slope over ``ratios`` of the change's factor, conditional on ds being an uncorrelated sum of
+    the two `sharpness_factors` readings' parts in any share (each size's factor then between them): its exact range
+    over that box, each log factor at the end the slope's weight picks. A diagnostic of that model only: the softmax's
+    own self term p (g - <p, g>), normalised by an optimizer, lies outside it. One member has no change to slope."""
+    if min(sizes) == 1:
+        raise DerivationError("sharpness_bracket: one member's weight is 1, so its change is 0 and has no log-slope")
+    factors = np.log([sharpness_factors(n, r) for n, r in zip(sizes, logit_rms)])
     x = np.log(ratios)
     weights = (x - x.mean()) / ((x - x.mean()) ** 2).sum()      # the least-squares slope is weights . log factors
-    low, high = (float(weights @ np.where((weights > 0) == up, factors[:, 1:].max(1), factors[:, 1:].min(1)))
-                 for up in (False, True))
-    forward = float(weights @ factors[:, 0])
-    found = (Deviation("forward", softmax, UPPER if forward < 0 else LOWER, SHARP_WEIGHTS, axis=axis, offset=forward,
-                       derived=True, rests_on=SPREAD_MEMBERS),)
-    if (high - low) / 2 > allowance:
-        return found
-    offset = (high + low) / 2
-    return found + (Deviation("delta", softmax, UPPER if offset < 0 else LOWER, SHARP_WEIGHTS, axis=axis,
-                              offset=offset, derived=True, rests_on=SPREAD_MEMBERS, half_width=(high - low) / 2),)
+    return tuple(float(weights @ np.where((weights > 0) == up, factors.max(1), factors.min(1))) for up in (False, True))
+
+
+SHARP_FORWARD = ("the engine's predicted weights' RMS (`GraphModel.predicted_rms`: `SPREAD_MEMBERS`' factor over "
+                 "Gaussian logits at their predicted RMS) against the exponent's 1 / N, slope over the measured sizes")
+
+
+def sharpness_deviation(graph, optimizer, softmax: str, kwargs: dict, axis: str) -> tuple:
+    """Feature softmax ``softmax``'s forward row's derived offset along ``axis`` at a conformance case's settings
+    (``kwargs``, `validate.conformance`'s; built as `validate.measure` builds them, the init rendered for
+    ``optimizer``): the least-squares slope of its predicted RMS, pooled over its layers as the measurement pools them,
+    less its exponent's. Empty for logits predicted zero at every size."""
+    from ..parameterization import parameterize
+    from ..solve import derive_for
+    from ..torch_model import GraphModel, Shape
+    from ..validate import (BATCH, DEFAULT_RATIOS, LOWER, SEQ, UPPER, Deviation, _ratios, _unrefused, at_measurement,
+                            engine_slope)
+    ratios, base_depth = kwargs.get("ratios", DEFAULT_RATIOS), kwargs.get("base_depth", {})
+    batch, seq = kwargs.get("batch", BATCH), kwargs.get("seq", SEQ)
+    d = derive_for(at_measurement(graph, kwargs["base"], base_depth, batch=batch, seq=seq), optimizer,
+                   init_independent_of=kwargs.get("init_independent_of", ("depth",)))
+    rules = _unrefused(parameterize(d, optimizer))
+    logits = graph.tensors[softmax].producer.inputs[0].name
+    predicted = [GraphModel(d.graph, d, rules, Shape(kwargs["base"], _ratios(axis, r), base_depth))
+                 .predicted_rms(seq, batch=batch) for r in ratios]
+    if not any(np.any(p[logits]) for p in predicted):
+        return ()           # zero logits: uniform weights, exactly the exponent's 1 / N
+    rms = [math.sqrt(np.mean(np.square(p[softmax]))) for p in predicted]
+    offset = float(np.polyfit(np.log(ratios), np.log(rms), 1)[0]) - engine_slope(d.forward[softmax], axis, ratios)
+    return (Deviation("forward", softmax, UPPER if offset < 0 else LOWER, SHARP_FORWARD, axis=axis, offset=offset,
+                      derived=True, rests_on=SPREAD_MEMBERS),)
 
 
 @lru_cache(maxsize=None)
