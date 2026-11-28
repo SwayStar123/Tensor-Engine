@@ -25,8 +25,8 @@ Every op declares the sums its forward adds per output entry, derivation-free (`
 declaration gives `sum_rule`'s forward lengths (checked: `test_every_forward_accumulation_is_a_declared_forward_sum`)
 and is what `joint_growth` reads. An op without a declaration is refused.
 
-Suppose every declared sum on the logits' computation has a count fixed along the axes N grows on, a bounded normaliser
-aside. Then each entry s_e is a fixed-size computation from:
+Suppose every declared sum on the logits' computation has a count fixed along every axis N's size changes on (either
+way, given it grows on one: a sum on such an axis grows with N on a ray mixing the two), a bounded normaliser aside. Then each entry s_e is a fixed-size computation from:
 
 - its own parameter row, i.i.d. over the members;
 - inputs whose law does not move along those axes.
@@ -42,9 +42,10 @@ What counts:
 - A matrix's fan-in, per member for a grouped one (groups growing alone add none).
 - A route's k selected members. With k fixed, the routed output's law moves only by the selected weights' order
   statistic, the same log factor.
-- A stream's writes over its blocks: a residual's, a hyper-connection's, and a stream map's changes.
-- A scan's memory, where its horizon is certified (no decay, or a gate with a contraction gap: `EFFECTIVE_MEMORY`).
-  Otherwise it counts every position the scan keeps at a decay of 1.
+- A stream's writes over its blocks: the stream start's (the stream at a typical layer), a residual's, a
+  hyper-connection's, and a stream map's changes.
+- A scan's memory, where a gate's contraction gap certifies its horizon. Otherwise it counts every position, which a
+  decay at 1 keeps: the erasure's dk horizon is stated (`EFFECTIVE_MEMORY`), not certified.
 - A normaliser's statistic: a norm's mean square, which can raise one entry to sqrt(N).
 
 Only a normaliser whose outputs are convex weights is exempt (`ForwardSum.bounded`: a softmax's denominator). Its count

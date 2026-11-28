@@ -219,7 +219,7 @@ class DepthRead(Primitive):
         mixing weights' g . v_s over the features, sum_s alpha_s dalpha_s over the sources, each key's radial
         projection over the features; the query's gradient over the sources, then over its uses
         (`weight_gradient`). The stack's gradient over its later reads is `DepthPush`'s."""
-        n, features = semantics.quantity(SOURCES, op), semantics.quantity(Var("output_size"), op)
+        n, features = semantics.quantity(SOURCES, op), semantics.quantity(FEATURES, op)
         aligned = rules.aligned_gain(features, Coherence.ALIGNED)
         logits = (forward_accumulation(op, "logits", aligned, (TRAINED_GAIN_READING,)) if op.param.trainable else
                   forward_accumulation(op, "logits", rules.init_gain(features)))

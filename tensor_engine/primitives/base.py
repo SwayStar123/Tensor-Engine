@@ -998,8 +998,8 @@ class Primitive:
 
     def forward_sums(self, op: Op) -> tuple[ForwardSum, ...]:
         """The sums its forward adds per output entry, derivation-free: the one source of its forward accumulations'
-        lengths (`forward_accumulation`) and of `feature_softmax.joint_growth`'s refusals. None under ``Sums.NONE``;
-        undeclared sums raise; a declaring primitive states its own."""
+        lengths (`forward_accumulation`) and of `feature_softmax.joint_growth`'s refusals. Under ``Sums.NONE``, none
+        unless the op's change adds over a stream's blocks; undeclared sums raise; a declaring primitive states its own."""
         if isinstance(self.sums, str):
             undeclared(self.kind, self.sums)
         if self.sums is Sums.NONE:
@@ -1525,8 +1525,10 @@ def undeclared(kind: str, sums: str):
 def forward_accumulation(op: Op, what: str, gain: Scale, assumes: tuple[Stated, ...] = ()) -> Accumulation:
     """The forward sum ``what`` the op declares (`Primitive.forward_sums`), at its declared length."""
     from . import of
-    (declared,) = (s for s in of(op).forward_sums(op) if s.what == what)
-    return Accumulation(what, declared.length, gain, assumes, forward=True)
+    declared = [s for s in of(op).forward_sums(op) if s.what == what]
+    if len(declared) != 1:
+        raise UndeclaredSums(f"{op.kind} {op.output.name}: {len(declared)} forward sums named {what!r} declared")
+    return Accumulation(what, declared[0].length, gain, assumes, forward=True)
 
 
 def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE,

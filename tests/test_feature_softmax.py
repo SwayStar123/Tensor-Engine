@@ -347,7 +347,9 @@ def test_a_second_softmax_router_conforms_along_the_experts_as_the_first(optimiz
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
 def test_the_second_routers_gate_fires_on_a_derived_exponent_half_off_its_measured_slope(optimizer):
     """Planted fault: each row's derived exponent moved to 1/2 beyond its measured slope on each closed side (the
-    second router's change: its upper bound below the slope) fails the gate."""
+    second router's change: its upper bound below the slope) fails the gate. An upper bound too loose (the second's
+    change derived above its slope) passes by construction: only its closed side is checkable. Its pass rests on
+    0.20 +- 0.05 against the 0.25 allowance (research note)."""
     allowance = FeatureSoftmax().conformance_case().allowance
     for check in _stacked_rows(optimizer):
         for closed, shift in ((_closed_below, 0.5), (_closed_above, -0.5)):
@@ -365,29 +367,48 @@ def test_a_second_router_reading_a_route_whose_k_grows_with_the_members_is_refus
                                                                           "route routed", "forward")
 
 
-# ----- sums no link shows, an uncertified horizon, a normaliser that concentrates, a grouped fan-in -------------------
+# ----- sums no link shows, an uncertified horizon, a coupled axis, a concentrating normaliser, a grouped fan-in ------
+def stream_start(axis: str):
+    """A router inside a block reading the stream start (the stream at a typical layer: its blocks' writes,
+    `Stream.forward_sums`), its softmax over members growing along ``axis``."""
+    g = Graph()
+    d, members = g.dim("d_model", width=1), g.dim("members", **{axis: 1})
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_e"), "stream", depth=Mono.of(depth=1))
+    return g.feature_softmax(g.linear(g.norm(h, "ln"), members, "W_logits"), members, "p")
+
+
 def mapped_stream(axis: str):
     """A stream continued by its post-norm map (no residual), read by a softmax over members growing along ``axis``:
     the map's writes' changes add over the blocks (`StreamMap.forward_sums`)."""
     g = Graph()
     d, members = g.dim("d_model", width=1), g.dim("members", **{axis: 1})
-    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_e"), "stream", depth=Mono.of(depth=1))
-    h = g.stream_map(h, g.norm(h, "post"), "map")
+    start = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_e"), "stream", depth=Mono.of(depth=1))
+    h = g.stream_map(start, g.norm(start, "post"), "map")
     return g.feature_softmax(g.linear(h, members, "W_logits"), members, "p")
 
 
-def gated_scan(gate: str):
-    """Unnormalised gated linear attention (no erasure, a fixed key width) over positions growing with the width, its
-    read routed over members growing with it too. A gate with a contraction gap ("bounded_decay") certifies a fixed
-    memory; one without ("sigmoid") may sit at 1, where the scan keeps every write (`DeltaRule.forward_sums`)."""
+def gated_scan(gate: str, erase: bool = False):
+    """Gated linear attention (erasing or not, a fixed key width) over positions growing with the width, its read routed
+    over members growing with it too. Only a gate with a contraction gap ("bounded_decay") certifies a fixed memory;
+    one without ("sigmoid") may sit at 1, where the scan keeps every write, erasing or not (`DeltaRule.forward_sums`)."""
     g = Graph(seq=Mono.of(width=1))
     d, heads, dk, dv, hv = g.dim("d"), g.dim("heads"), g.dim("dk"), g.dim("dv"), g.dim("hv")
     members = g.dim("members", width=1)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in")
     q, k, v = (g.linear(h, (heads, size), f"W_{c}") for c, size in (("q", dk), ("k", dk), ("v", dv)))
     decay = g.act(g.linear(h, (heads, dk), "W_decay"), gate, "decay")
-    o = g.reshape(g.delta_rule(q, k, v, decay, None, "o", erase=False), (hv,), "merge")
+    o = g.reshape(g.delta_rule(q, k, v, decay, None, "o", erase=erase), (hv,), "merge")
     return g.feature_softmax(g.linear(o, members, "W_logits"), members, "p")
+
+
+def coupled_logits(coupled: bool):
+    """Logits over a head dim read from a sum over the heads: the head dim grows with the width and, if ``coupled``,
+    shrinks as the heads grow, so on a ray growing both it grows with the heads' sum."""
+    g = Graph()
+    heads = g.dim("heads", heads=1)
+    head_dim = g.dim("head_dim", width=1, **({"heads": -1} if coupled else {}))
+    logits = g.linear(g.linear(g.input("x", g.dim("in"), encoding="dense"), heads, "W_heads"), head_dim, "W_logits")
+    return g.feature_softmax(logits, head_dim, "p")
 
 
 def grouped_logits(inp_grows: bool):
@@ -409,34 +430,38 @@ def sparse_logits(normalised: bool):
     half, joined = g.dim("half", width=1), g.dim("joined", width=1)
     x = g.input("ids", half, encoding="one_hot")
     c = g.concat([x, g.zero(x, "pad")], (joined,), "c")
-    return g.feature_softmax(g.norm(c, "rms", gain=False, eps=0.0) if normalised else c, joined, "p")
+    return g.feature_softmax(g.norm(c, "norm", gain=False, eps=0.0) if normalised else c, joined, "p")
 
 
 @pytest.mark.parametrize(("build", "refused", "derived", "sum_of"), [
-    (mapped_stream, "depth", "experts", ("depth", "L", "stream_map map", "depth")),
-    (gated_scan, "sigmoid", "bounded_decay", ("width", "n", "delta_rule o", "memory")),
-    (grouped_logits, True, False, ("groups", "groups", "grouped W_conv", "forward")),
-    (sparse_logits, True, False, ("width", "n", "norm rms", "mean square"))], ids=lambda v: getattr(v, "__name__", None))
+    (stream_start, ("depth",), ("experts",), ("members", "depth", "L", "stream stream", "depth")),
+    (mapped_stream, ("depth",), ("experts",), ("members", "depth", "L", "stream_map map", "depth")),
+    (gated_scan, ("sigmoid",), ("bounded_decay",), ("members", "width", "n", "delta_rule o", "memory")),
+    (gated_scan, ("sigmoid", True), ("bounded_decay", True), ("members", "width", "n", "delta_rule o", "memory")),
+    (coupled_logits, (True,), (False,), ("head_dim", "heads", "heads", "linear W_logits", "forward")),
+    (grouped_logits, (True,), (False,), ("groups", "groups", "groups", "grouped W_conv", "forward")),
+    (sparse_logits, (True,), (False,), ("joined", "width", "n", "norm norm", "mean square"))],
+    ids=lambda v: getattr(v, "__name__", None))
 def test_a_growing_sum_is_refused_where_it_computes_the_logits(build, refused, derived, sum_of):
-    """Each growing sum is refused, naming it, and its control derives: a stream map's depth (beside a fixed
-    count), a scan that may keep every write (beside a certified horizon), a grouped fan-in (beside groups
-    growing alone), an RMS norm's statistic (beside the bare join)."""
+    """Each growing sum is refused, naming it, and its control derives: the stream start's and a stream map's depth
+    (beside a fixed count), a scan that may keep every write, erasing or not (beside a certified horizon), a sum on an
+    axis the softmax's size also changes on (beside separate axes), a grouped fan-in (beside groups growing alone), an
+    RMS norm's statistic (beside the bare join)."""
     with pytest.raises(DerivationError) as error:
-        build(refused)
-    over = {"depth": "members", "width": "members", "groups": "groups"}[sum_of[0]]
-    if build is sparse_logits:
-        over = "joined"
-    assert str(error.value) == "feature_softmax p: " + JOINT.format(over, *sum_of)
-    build(derived)
+        build(*refused)
+    assert str(error.value) == "feature_softmax p: " + JOINT.format(*sum_of)
+    build(*derived)
 
 
 def test_a_normalised_one_hot_row_concentrates_the_softmax():
-    """The refusal's ground (`sparse_logits`), on the executed ops: the RMS norm raises the one entry to sqrt(N), and
-    the softmax puts all but e^-sqrt(N) N of its mass there."""
+    """The refusal's ground (`sparse_logits`), on the shipped ops (`torch_ops.norm`, the softmax's own run): the RMS
+    norm raises the one entry to sqrt(N), and the softmax puts all but N e^-sqrt(N) of its mass there."""
+    from tensor_engine import torch_ops
+    op = sparse_logits(False).producer         # the same softmax, built: the normalised graph is refused
     for half in (32, 128, 512):
         row = torch.zeros(2 * half, dtype=torch.float64)
         row[0] = 1.0
-        logits = row / row.square().mean().sqrt()
+        logits = torch_ops.norm(row, (-1,), eps=0.0)
         assert logits[0] == math.sqrt(2 * half)
-        p = torch.softmax(logits, 0)
+        p = of(op).run(op, [logits], None, None)
         assert 1 - p[0] <= (2 * half) * math.exp(-math.sqrt(2 * half))

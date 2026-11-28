@@ -360,9 +360,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         sum; its init one is `weight_gradient`'s over batch entries); a gain's weight gradient."""
         size, layer = semantics.quantity(Var("over_size"), op), op.attrs["norm_kind"] == "layer"
         aligned = rules.aligned_gain(size, Coherence.ALIGNED)
-        mean = (forward_accumulation(op, "mean", aligned, (SHARED_BATCH_MEAN,)) if couples_slots(op) else
-                forward_accumulation(op, "mean", rules.init_gain(size), (LAYER_NORM_UNCORRELATED,))) if layer else None
-        sums = (mean,) if layer else ()
+        sums = ((forward_accumulation(op, "mean", aligned, (SHARED_BATCH_MEAN,)) if couples_slots(op) else
+                 forward_accumulation(op, "mean", rules.init_gain(size), (LAYER_NORM_UNCORRELATED,))),) if layer else ()
         sums += (forward_accumulation(op, "mean square", aligned),)
         if gradient_formed(op, d, 0):
             gradient = (("mean gradient",) if layer else ()) + ("radial gradient",)

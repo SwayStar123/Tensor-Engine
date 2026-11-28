@@ -24,7 +24,7 @@ import numpy as np
 from .. import provenance, rulelang
 from ..assumptions import Stated
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
-from ..exponents import is_mono
+from ..exponents import is_envelope, is_mono
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
@@ -314,11 +314,22 @@ def joint_growth(x: Tensor, over: Dim) -> str | None:
         except UndeclaredSums:
             return f"{op.kind} {op.output.name} computes its logits and declares no forward sums"
         for s in sums:
-            axis = next((a for a, power in over.size.powers if power > 0 and s.length.get(a) > 0), None)
-            if axis is not None and not s.bounded:
+            axis = None if s.bounded else _coupled_axis(over.size, s.length)
+            if axis is not None:
                 return (f"it grows along {axis} with a sum of {s.length} terms computing its logits ({op.kind} "
                         f"{op.output.name}'s {s.what})")
     return None
+
+
+def _coupled_axis(size, length) -> str | None:
+    """An axis on which ``length`` grows while ``size``, growing on some axis, changes either way (so a ray mixing it
+    with one ``size`` grows on grows both); an envelope's every monomial is read (a growth claimed where its min may
+    not)."""
+    terms = lambda x: [m for g in x.groups for m in g] if is_envelope(x) else [x]
+    powers = [(a, p) for m in terms(size) for a, p in m.powers]
+    if not any(p > 0 for _, p in powers):
+        return None
+    return next((a for a, p in powers if p != 0 and any(m.get(a) > 0 for m in terms(length))), None)
 
 
 LOGIT_LAW = Stated(

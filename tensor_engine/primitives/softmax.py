@@ -14,7 +14,7 @@ from .. import provenance, rulelang, rules
 from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
 from ..claims import KEY_POSITION_NULL
 from ..errors import DerivationError, LimitRefusal
-from ..exponents import Mono, mono_max
+from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
 from ..overlap import Carry, Role
@@ -273,9 +273,7 @@ def softmax_forward(keys: Mono) -> tuple[ForwardSum, ...]:
 def softmax_sums(op, d, backward: bool) -> tuple[Accumulation, ...]:
     """A softmax's normaliser, a sum of positive exponentials over its declared entries (aligned), and, when its
     backward runs, sum_k p_k g_k over them (`backward_sum`)."""
-    from . import of
-    (declared,) = of(op).forward_sums(op)
-    keys = declared.length
+    keys = forward_accumulation(op, "denominator", ONE).length
     sums = (forward_accumulation(op, "denominator", rules.aligned_gain(keys, Coherence.ALIGNED)),)
     return sums + ((backward_sum("weighted gradient", keys, d),) if backward else ())
 

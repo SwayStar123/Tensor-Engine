@@ -581,8 +581,7 @@ class DeltaRule(Primitive):
         if not memory.le(graph.seq):
             raise ValueError(f"delta_rule {name}: memory {memory} exceeds the sequence {graph.seq} on some ray: a "
                              "state cannot hold more positions than exist")
-        span = effective_memory(graph.seq, q.dims[-1].size, False, erase)     # the positions a decay at 1 keeps
-        return graph._op(DeltaRule.kind, tuple(inputs), v.dims, name, memory=memory, span=span,
+        return graph._op(DeltaRule.kind, tuple(inputs), v.dims, name, memory=memory, span=graph.seq,
                          erase=bool(erase), slots=tuple(slots), **per)
 
     # ----- theory --------------------------------------------------------------------------------------------------
@@ -593,10 +592,10 @@ class DeltaRule(Primitive):
         return self._self_read_issues(op) + self._decay_issues(op)
 
     def forward_sums(self, op):
-        # the memory's positions where its horizon is certified (no decay, or a gate with a contraction gap:
-        # `EFFECTIVE_MEMORY`); else every position the scan keeps at a decay of 1 (its span)
+        # the memory's positions where a gate's contraction gap certifies its horizon; else every position, which a
+        # decay at 1 keeps (the erasure's dk horizon is stated, `EFFECTIVE_MEMORY`, not certified)
         slots, key = op.attrs["slots"], semantics.quantity(KEY_SIZE, op)
-        certified = "decay" not in slots or _contraction_certificate(op.inputs[slots.index("decay")]) is not None
+        certified = "decay" in slots and _contraction_certificate(op.inputs[slots.index("decay")]) is not None
         memory = op.attrs["memory" if certified else "span"]
         sums = (ForwardSum("memory", memory, False), ForwardSum("read", key, False))
         return sums + ((ForwardSum("erasure", key, False),) if op.attrs["erase"] else ())
