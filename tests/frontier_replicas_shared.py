@@ -50,6 +50,7 @@ from tensor_engine.assumptions import Checked, NotDerived
 from tensor_engine.exponents import ONE, Mono, ray_label
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import parameterize
 from tensor_engine.provenance import contractions
 from tensor_engine.solve import upstream_ops, upstream_params
@@ -72,7 +73,7 @@ def traced(model, tier):
     rep = registry(tier)[model]
     torch.manual_seed(0)
     return trace(lambda **kw: rep.build(**kw), lambda m: (torch.randint(0, 256, (2, rep.seq)),), None, {"idx": "BT"},
-                 axes=rep.trace_axes)
+                 axes=rep.trace_axes, objective=CROSS_ENTROPY)        # the replicas' language-model loss
 
 
 @single
