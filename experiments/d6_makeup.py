@@ -7,8 +7,8 @@ and bias) has its init, lr and eps multiplied by 2^k. Byte-level Python source: 
 >= 2, validate on the others. Probes on a fixed validation batch at the horizon, in the stream metric before ln_f:
 the embedding E (wte + wpe), each block's whole write W_l (block output - input, both sublayers), and
 s = ||sum W|| / ||E||, rho_T = (Q / D - 1) / (L - 1) (Q = ||sum W||^2, D = sum ||W||^2), dt = sqrt(D / L) / ||E||,
-also after step one (keys step1_). With --traj DIR, `Trajectory` probes the writes along training (row keys traj_,
-Grams in DIR/*.npz); every row carries the bitwise fingerprints state_sha and loss_sha.
+also after step one (keys step1_). --traj DIR: `Trajectory` (row keys traj_, Grams in DIR/*.npz). Every row carries
+the bitwise fingerprints state_sha, loss_sha.
 
     python -m experiments.d6_makeup run OUT.jsonl --depths 4,32 --ks=-1,0 --seeds 0:16 --steps 300 --log2-lr=-6
     python -m experiments.d6_makeup analyze OUT.jsonl --pair 4:1.5:2,32:0:0.5
@@ -157,7 +157,7 @@ def parts(e: torch.Tensor, W: torch.Tensor) -> dict:
 def writes(model: GPT, idx: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """The embedding E, the blocks' writes W (stacked) and the logits on ``idx``, in double: before ln_f, raw."""
     flows = []
-    hooks = [b.register_forward_hook(lambda m, a, out: flows.append((out - a[0]).double()))
+    hooks = [b.register_forward_hook(lambda m, a, out: flows.append(out.double() - a[0].double()))
              for b in model.h]
     logits = model(idx)
     for h in hooks:
@@ -184,26 +184,18 @@ def ratio(G: torch.Tensor) -> float:
 
 
 TRIANGLE = ("G_W", "G_D0", "G_Dp", "G_U")     # symmetric Grams, stored as their upper triangles (np.triu_indices)
+STEP = ("loss", "grad_total", "grad_block", "grad_branch", "G_U", "C_UW")   # of step t; nan where no step t ran
 
 
 class Trajectory:
-    """The blocks' writes along training on the probe batch, centred, before ln_f, at the `checkpoints` t (the state
-    after t steps). Per checkpoint: the Grams of W(t) (G_W), of W(t) - W(0) (G_D0), of W(t) - W(t_prev) (the previous
-    checkpoint; G_Dp), of the one-step write change U(t) = W(t + 1) - W(t) of the run's own step t (G_U) and U W(t)^T
-    (C_UW), E . W_l (EW) and |E|^2 (e2), the probe loss, the schedule value and step t's loss, and the squared gradient
-    norm of each block (grad_block) and of its branch outputs (grad_branch) at step t, and of all parameters
-    (grad_total). The step-t quantities have one entry fewer than t (none after the last state). The run is
-    unchanged: probes are no-grad forwards (GPT has no dropout, buffers or randomness) on a probe batch from its own
-    generator, and gradients are only read; `test_d6_trajectory` checks the final
-    parameters, optimizer state and per-step losses bitwise against an uninstrumented run."""
+    """Probes at the `checkpoints` t (the state after t steps; centred, before ln_f) and of the run's own step t:
+    Grams of W(t), W(t) - W(0), W(t) - W(previous checkpoint), U(t) = W(t + 1) - W(t), and `STEP`'s gradient norms^2.
+    The run is unchanged (no-grad probes on their own batch, gradients only read): `tests/test_d6_trajectory.py`."""
 
     def __init__(self, model: GPT, probe: tuple[torch.Tensor, torch.Tensor], steps: int):
         self.model, self.probe, self.at = model, probe, set(checkpoints(steps))
-        self.first = self.prev = self.pending = None
-        self.data, self.secs = {}, 0.0
-
-    def _record(self, key: str, value) -> None:
-        self.data.setdefault(key, []).append(value)
+        self.first = self.prev = self.active = None
+        self.data, self.step, self.secs = {}, {}, 0.0
 
     def _probe(self) -> tuple[torch.Tensor, torch.Tensor, float]:
         """Centred E (flat), centred W (one row per block) and the probe batch's loss."""
@@ -212,7 +204,8 @@ class Trajectory:
         return centred(e).flatten(), centred(W).flatten(1), loss
 
     def before(self, t: int, lam: float) -> None:
-        """At the state after t steps, before step t (t = steps: the final state, no step follows)."""
+        """At the state after t steps, before step t (t = steps: the final state)."""
+        self.active = None
         if t not in self.at:
             return
         start = time.time()
@@ -222,43 +215,40 @@ class Trajectory:
         for key, value in (("t", t), ("lam", lam), ("probe_loss", probe_loss), ("e2", float(e @ e)),
                            ("EW", (W @ e).tolist()), ("G_W", W @ W.T), ("G_D0", (W - first) @ (W - first).T),
                            ("G_Dp", (W - prev) @ (W - prev).T)):
-            self._record(key, value)
-        self.first, self.prev, self.pending = first, W, W
+            self.data.setdefault(key, []).append(value)
+        self.first, self.prev, self.active = first, W, t
         self.secs += time.time() - start
 
     def grads(self, loss: float) -> None:
-        """After step t's backward (only at a checkpoint)."""
-        if self.pending is None:
+        """After step t's backward."""
+        if self.active is None:
             return
         sq = {n: float(p.grad.double().pow(2).sum()) for n, p in self.model.named_parameters()}
         blocks = [{n: v for n, v in sq.items() if n.startswith(f"h.{i}.")} for i in range(len(self.model.h))]
-        self._record("loss", loss)
-        self._record("grad_total", sum(sq.values()))
-        self._record("grad_block", [sum(b.values()) for b in blocks])
-        self._record("grad_branch", [sum(v for n, v in b.items() if is_branch(n)) for b in blocks])
+        self.step[self.active] = {"loss": loss, "grad_total": sum(sq.values()),
+                                  "grad_block": [sum(b.values()) for b in blocks],
+                                  "grad_branch": [sum(v for n, v in b.items() if is_branch(n)) for b in blocks]}
 
     def after(self) -> None:
-        """After step t's optimizer step (only at a checkpoint)."""
-        if self.pending is None:
+        """After step t's optimizer step."""
+        if self.active is None:
             return
         start = time.time()
-        U = self._probe()[1] - self.pending
-        self._record("G_U", U @ U.T)
-        self._record("C_UW", U @ self.pending.T)
-        self.pending = None
+        U = self._probe()[1] - self.prev
+        self.step[self.active] |= {"G_U": U @ U.T, "C_UW": U @ self.prev.T}
         self.secs += time.time() - start
 
     def save(self, path: Path, losses: list[float]) -> dict:
-        """Write the npz (Grams float32, triangles for `TRIANGLE`; per-step losses) and return the row's scalar
-        trajectories: s, dt, the Gram ratios rho_W, rho_D0, rho_Dp, rho_U, lam, probe_loss, loss, gradient shares."""
-        d = {key: [] for key in ("loss", "G_U", "C_UW", "grad_total", "grad_block", "grad_branch")} | self.data
+        """Write the npz (float64; one entry per checkpoint; per-step losses) and return the row's scalar trajectories."""
         L = len(self.model.h)
         iu = np.triu_indices(L)
-        arrays = {key: np.array([np.asarray(g)[iu] if key in TRIANGLE else np.asarray(g) for g in d[key]], np.float32)
-                  for key in (*TRIANGLE, "C_UW", "EW")}
-        arrays |= {key: np.array(d[key], np.float64) for key in ("t", "lam", "probe_loss", "e2", "loss", "grad_total")}
-        arrays |= {key: np.array(d[key], np.float64).reshape(-1, L) for key in ("grad_block", "grad_branch")}
-        arrays["losses"] = np.array(losses, np.float32)
+        nan = {"loss": math.nan, "grad_total": math.nan, "grad_block": [math.nan] * L,
+               "grad_branch": [math.nan] * L, "G_U": torch.full((L, L), math.nan), "C_UW": torch.full((L, L), math.nan)}
+        d = self.data | {key: [{**nan, **self.step.get(t, {})}[key] for t in self.data["t"]] for key in STEP}
+        arrays = {key: np.array([np.asarray(g)[iu] if key in TRIANGLE else np.asarray(g) for g in d[key]], np.float64)
+                  for key in (*TRIANGLE, "C_UW", "EW", "t", "lam", "probe_loss", "e2", "loss", "grad_total",
+                              "grad_block", "grad_branch")}
+        arrays["losses"] = np.array(losses, np.float64)
         path.parent.mkdir(parents=True, exist_ok=True)
         np.savez_compressed(path, **arrays)
         e = np.sqrt(arrays["e2"])
@@ -339,7 +329,7 @@ def run(depth: int, k: float, seed: int, steps: int, log2_lr: float, width: int 
            "secs": round(time.time() - start, 1), **fingerprint, **makeup(model, probe[0]),
            **{"step1_" + key: v for key, v in first.items()}}
     if tracker:
-        row |= tracker.save(Path(traj) / f"L{depth}_k{k:+g}_s{seed}_T{steps}.npz", losses)
+        row |= tracker.save(traj / f"L{depth}_k{k:+g}_s{seed}_T{steps}_lr{log2_lr:+g}_n{width}.npz", losses)
     return row
 
 
@@ -643,7 +633,7 @@ def main():
     ap.add_argument("--pair", help="L_a:u:u+h,L_b:v-h:v")
     ap.add_argument("--se-plan", help="L:SE,...: separation's planned shift SE per depth")
     ap.add_argument("--corpus", help="a corpus-build root (default: this Python's library directory)")
-    ap.add_argument("--traj", help="run: record each run's `Trajectory` into this directory")
+    ap.add_argument("--traj", type=Path, help="run: record each run's `Trajectory` into this directory")
     a = ap.parse_args()
     if a.corpus:
         os.environ["D6_CORPUS"] = a.corpus
@@ -687,6 +677,8 @@ def main():
     out = Path(a.out)
     rows = [json.loads(line) for line in out.read_text().splitlines()] if out.exists() else []
     done = {(r["depth"], r["k"], r["seed"], r["steps"], r["log2_lr"], r.get("width", WIDTH)) for r in rows}
+    if a.traj and any("traj_file" not in r for r in rows):
+        sys.exit(f"{out} holds rows without a trajectory: use a fresh OUT with --traj")
     todo = sorted((j for j in jobs if j + (a.steps, a.log2_lr, a.width) not in done), key=lambda j: -j[0])
     engine()
     with ProcessPoolExecutor(a.workers) as pool, out.open("a") as f:
