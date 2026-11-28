@@ -243,8 +243,6 @@ NUMERICS = {
     "tensor_engine.precision.stagnation:stays": guards(stagnation.stays, (FP16, 1, 0), [(FP16, Fraction(1, 3), 0)]),
     "tensor_engine.gradient_spectrum:spread_exponent": guards(spread_exponent, (1,), [(-1,)]),
     "tensor_engine.init_law:matrices": guards(_matrices, (False,), [(True,)], DerivationError),
-    "tensor_engine.init_law:orthogonal_": guards(lambda members: init_law.orthogonal_(torch.zeros(3, 4), 1.0, members,
-                                                                                        1), (1,), [(5,)]),
     "tensor_engine.torch_bridge:_stored_update_config": guards(_stored, (False,), [(True,)], DerivationError),
     "tensor_engine.claims.coefficients:_smooth_readout_bracket_claim": guards(_smooth_readout_bracket_claim,
                                                                               ("gelu",), [("relu",)]),

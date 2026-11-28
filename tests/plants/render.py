@@ -110,14 +110,21 @@ def _marked():
     return traced, d, parameterize(d, ADAM)
 
 
-def _generated(optimizer=ADAM, training=None, **change):
-    traced, d, rules = _marked()
+def _generated(optimizer=ADAM, training=None, rules=None, **change):
+    traced, d, marked = _marked()
+    rules = rules or marked
     if optimizer is not ADAM or training is not None:
         rules = parameterize(derive_for(traced.graph, optimizer), optimizer, training=training)
     call = {"factors": d.factors, "premises": coefficient_premises(d), "branches": factor_branches(d),
             "derivation": d} | change
     return generate(traced, MarkerGPT(32, n_layer=1, tied=True), rules, {"width": 32}, 1e-3, 1e-8,
                     base_betas=(0.9, 0.99), reference=traced.bases, **call)
+
+
+def _mixed():
+    """Codegen of rules two of whose groups need different torch.optim classes."""
+    traced, d, rules = _marked()
+    return _generated(rules={**rules, "wte.weight": replace(rules["wte.weight"], stock="SGD")})
 
 
 def _factors(*names):
@@ -158,6 +165,7 @@ GENERATE_FAULTS = (
     (lambda: _generated(premises=coefficient_premises(_marked()[1]) | {"wte.weight": (DECAY_EQUILIBRIUM,)}),
      ValueError),
     (lambda: _generated(LION), UnsupportedMeasurementError),
+    (_mixed, UnsupportedMeasurementError),
     (lambda: _generated(branches=None), ValueError),
 )
 
