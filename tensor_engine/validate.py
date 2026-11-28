@@ -2739,15 +2739,29 @@ def _built_size(traced, model, scale) -> Callable:
     return lambda dim: built.get(dim.name, dim.size.count(ratios, dim.base_size))
 
 
-def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
-                    ratios, *, base_lr: float, base_eps: float, base_betas: tuple[float, float], seeds: int,
-                    steps: int, device, stack_sizes: Mapping[str, int], first_seed: int = 0,
-                    init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None, data_law=None,
-                    gradient_scale: GradientScale | str = GradientScale.INIT) -> tuple:
+def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str, ratios,
+                    *, seeds: int, first_seed: int = 0, **options) -> tuple:
+    """`_module_measured`, its null blocks checked cancellations in float64 (`_cancellations`) once its pass has
+    returned: a float64 rerun beside the pass's last build would hold both."""
+    (out, executed, *rest), residues = _module_measured(build, example, traced, d, rules, optimizer, axis, ratios,
+                                                        seeds=seeds, first_seed=first_seed, **options)
+    rerun = partial(_module_measure, build, example, traced, d, rules, optimizer, axis, ratios, seeds=1,
+                    first_seed=first_seed, **{**options, "steps": 1})      # init: one step
+    nulls = _cancellations(residues, tuple(range(first_seed, first_seed + seeds)), (axis, tuple(ratios), 1),
+                           lambda: rerun()[1], None)
+    return (out, replace(executed, nulls=nulls), *rest)
+
+
+def _module_measured(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
+                     ratios, *, base_lr: float, base_eps: float, base_betas: tuple[float, float], seeds: int,
+                     steps: int, device, stack_sizes: Mapping[str, int], first_seed: int = 0,
+                     init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None, data_law=None,
+                     gradient_scale: GradientScale | str = GradientScale.INIT) -> tuple:
     """Measure one scaling axis on fresh instances of the user's module, the other stack axes at ``stack_sizes``,
-    under the loss boundary's declared objective (`_HeldObjective`, ``data_law`` its targets'): `measure`'s data and
-    `Executed`, the rows left unchecked, the signal and the unverified rows (`_unverified_rows`); a gradient row at the
-    layer its reading at ``gradient_scale`` selects (`earliest_on`)."""
+    under the loss boundary's declared objective (`_HeldObjective`, ``data_law`` its targets'): (`measure`'s data and
+    `Executed` with no null check, the rows left unchecked, the signal and the unverified rows (`_unverified_rows`)),
+    and the null blocks' residues (`_live_blocks`); a gradient row at the layer its reading at ``gradient_scale`` selects
+    (`earliest_on`)."""
     if traced.objective_reduction is not None:
         raise UnsupportedMeasurementError("the module returns its objective, a reduction over the batch: module "
                                           "conformance reads per-example values, return them")
@@ -2836,6 +2850,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                             pooled.setdefault(("grad", name), set()).add((ratio, 1 if name in earliest else len(xs)))
                     _gather(d.graph, recorded, off, below, unread_divisors)
                     before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
+                    del recorder, recorded      # every node's value and gradient, read: not held through the steps
                     traced.hold_modes(model.train())        # set up in the mode it steps in
                     groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
                                                  base_betas=base_betas, reference=traced.bases)
@@ -2868,6 +2883,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                             # traced modules tie no depth (`trace`), so no use's inputs coincide at init
                             _verify_use_counts(d.graph, _expected_uses(counted, traced.ratios(scale)), input_values,
                                                size, first=False, caps=_rank_caps(counted, capped, traced.ratios(scale)))
+                        executed_blocks = stepper.blocks
+                        del stepper     # likewise, before the probes' passes
                         if step == 0:
                             # per engine parameter, its copies' executed stack blocks (None outside)
                             blocks: dict[str, dict] = {}
@@ -2875,7 +2892,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                 if p.grad is not None and traced.engine_name(torch_name) not in d.unstepped:
                                     member = stack_member(traced.stack_outside, torch_name)
                                     blocks.setdefault(traced.engine_name(torch_name), {})[torch_name] = (
-                                        None if member is None else stepper.blocks[member[0]].index(member[1]))
+                                        None if member is None else executed_blocks[member[0]].index(member[1]))
                             params = dict(model.named_parameters())
                             for name, copies in blocks.items():
                                 squares = {n: (b, params[n].grad.pow(2).mean().item()) for n, b in copies.items()}
@@ -2927,7 +2944,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                 acc.setdefault(key, []).append(change)
                                 if key[0] == "own":     # pooled over its uses' recorded copies
                                     pooled.setdefault(key, set()).add(
-                                        (ratio, sum(len(recorded[t]) for t in uses[key[1]])))
+                                        (ratio, sum(len(before[t]) for t in uses[key[1]])))
                         opt.step()
                         damped.append(damped_sizes(opt, traced.engine_name))
                         if step == 0 and stored:    # each stepped class's stored displacement, pooled as its gradient
@@ -3008,13 +3025,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
               for name in set().union(*signal.values()) - unmatched}
     unchecked.update({("signal", name): "its eval-mode forward draws random numbers: its float32 and float64 passes "
                                         "cannot be matched draw for draw" for name in unmatched})
-    rerun = partial(_module_measure, build, example, traced, d, rules, optimizer, axis, ratios, base_lr=base_lr,
-                    base_eps=base_eps, base_betas=base_betas, seeds=1, steps=1, device=device,  # init: one step
-                    stack_sizes=stack_sizes, first_seed=first_seed, init_law=init_law, seq_len=seq_len,
-                    data_law=data_law, gradient_scale=gradient_scale)
-    nulls = _cancellations(residues, tuple(range(first_seed, first_seed + seeds)), (axis, tuple(ratios), 1),
-                           lambda: rerun()[1], None)
-    return (out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, True, nulls, _varying(pooled),
+    return (out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, True, NullCheck(), _varying(pooled),
                           _by_ratio(retraction, ratios), MappingProxyType(unread), _alignment_by_ratio(alignment, ratios),
                           row_keyed=frozenset(keyed), optimizer=optimizer, steps=steps,
                           unmeasured=_unmeasured(units_unread), stepped=optimizer if steps == 1 else None,
@@ -3022,7 +3033,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                           on_branch=_floored(d.graph) - off - unread_divisors,
                           above_eps=_floored(d.graph) - below - unread_divisors, off_branch=frozenset(off),
                           class_off=MappingProxyType({k: frozenset(v) for k, v in class_off.items()})),
-            unchecked, signal, unverified)
+            unchecked, signal, unverified), residues
 
 
 def _copies_pooled(key, copies: Mapping[str, tuple[int | None, float]], flags, residues: dict,
