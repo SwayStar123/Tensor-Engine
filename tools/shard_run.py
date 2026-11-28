@@ -19,7 +19,9 @@ checkout root as path prefixes; one without a crash line matches nothing. The in
 shards alike.
 The full tier excuses EXPECTED only for its call-phase golden mismatch (GOLDEN_MISMATCH). Runs use the documented
 `-n 4` and refuse a machine of fewer cores. Both tiers record table rows (`--write-file-times`; the fast tier measures
-its whole time class, `conftest.CLASS_SELECTIONS`), so every train refreshes the weights of what it ran. The full
+its whole time class, `conftest.CLASS_SELECTIONS`), so every train refreshes the weights of what it ran. A full-tier
+`--write-times` records its run (sha, invocation, failed ids) in `FULL_RECORD`; a fast-tier one is refused unless that
+run lies within `FULL_EVERY` first-parent commits, so the slow and Lean tests cannot go unrun. The full
 tier's collecting checkout must collect the same set as the shards (Lean installed: `TE_REQUIRE_LEAN=1` makes a
 missing `lake` abort the collection).
 """
@@ -40,6 +42,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))  # this checkout, not the editable install
 from tests.conftest import CALLED, WRITTEN, merged_shards, parse_shard  # noqa: E402
 TABLES = ("tests/file_times.json", "tests/file_memory.json")
+FULL_RECORD = ROOT / "tests/full_tier.json"     # the last complete full-tier run: its sha, invocation and failed ids
+FULL_EVERY = 30         # first-parent commits a fast-tier table refresh may lie past the last full-tier run
 EXPECTED = "tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden"
 GOLDEN_MISMATCH = "Failed: execution.txt dump differs from its golden"   # EXPECTED's one excused failure
 EXPECTED_SKIPS = ROOT / "tests/expected_skips.txt"
@@ -433,6 +437,21 @@ def table_refusal(found, missing, problems, unfinished):
     return f"shards {', '.join(unwritten)} wrote no tables" if unwritten else ""
 
 
+def full_tier_refusal(sha):
+    """Why a fast-tier `--write-times` at ``sha`` must not write, if anything: the slow and Lean tests run only in the
+    full tier, so a train refreshing from the fast tier needs a full-tier run within `FULL_EVERY` first-parent commits
+    (`FULL_RECORD`), or they rot unseen."""
+    if not FULL_RECORD.exists():
+        return "no full-tier run is recorded: run the full tier"
+    recorded = json.loads(FULL_RECORD.read_text())["sha"]
+    if subprocess.run(["git", "merge-base", "--is-ancestor", recorded, sha], cwd=ROOT).returncode:
+        return f"the recorded full-tier run {recorded} is not an ancestor of {sha}: run the full tier"
+    behind = int(git("rev-list", "--first-parent", "--count", f"{recorded}..{sha}"))
+    if behind > FULL_EVERY:
+        return f"the last full-tier run {recorded} is {behind} first-parent commits back: run the full tier"
+    return ""
+
+
 def merge_tables(results):
     """Merge the shards' changed rows into the tables (`tests.conftest.merged_shards`), none of a file with an
     unexcused failure on any shard (`failure_map`: a split file's other machines measured only part of a run that
@@ -477,10 +496,14 @@ def collect(args):
         label = f" [{classify(nodeid, cases, base_failures, base_ids)}]" if args.base else ""
         print("".join(f"  FAILED {nodeid}{label} ({case['phase']}) - {case['message'][:200]}\n" for case in cases), end="")
     if args.write_times:
-        if refusal := table_refusal(found, missing, problems, unfinished):
+        if refusal := table_refusal(found, missing, problems, unfinished) or (
+                args.tier == "fast" and full_tier_refusal(args.sha)):
             print(f"--write-times refused: {refusal}")
             return 1
         merge_tables(found.values())
+        if args.tier == "full":
+            FULL_RECORD.write_text(json.dumps({"sha": args.sha, "invocation": args.invocation,
+                                               "failures": sorted(failures)}, indent=1) + "\n")
     return int(bool(problems or missing or failures or unfinished))
 
 

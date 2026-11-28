@@ -672,7 +672,9 @@ The seed-design freshness test (`test_seed_designs_block_is_current`) is slow-ti
 `python -m experiments.demos.seed_design rekey` once per train (about 35 min per generation, the generating side cached in
 `results/`). Task PRs never touch `experiments/demos/seed_designs.json`.
 
-An integration train runs the full suite once, on its frozen merged head, as K cloud machines (`tools/shard_run.py`):
+An integration train runs the full suite once, on its frozen merged head, as K cloud machines (`tools/shard_run.py`).
+A full-tier `collect --write-times` records that run (sha, invocation, failed ids) in `tests/full_tier.json`; a
+fast-tier one is refused unless that run is within 30 first-parent commits, so the slow and Lean tests cannot go unrun:
 
 ```bash
 python tools/shard_run.py prompts --shards 12 --tier full --ref <branch>   # an invocation id, one prompt per session

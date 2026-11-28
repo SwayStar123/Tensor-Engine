@@ -39,6 +39,14 @@ def no_inherited_options(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
+@pytest.fixture(autouse=True)
+def full_record(tmp_path, monkeypatch):
+    """A full-tier run recorded at HEAD, so a fast-tier `--write-times` may write (`full_tier_refusal`)."""
+    monkeypatch.setattr(shard_run, "FULL_RECORD", tmp_path / "full_tier.json")
+    shard_run.FULL_RECORD.write_text(json.dumps({"sha": head(), "invocation": "f", "failures": []}))
+    return shard_run.FULL_RECORD
+
+
 @pytest.fixture
 def skips(tmp_path, monkeypatch):
     """An empty tests/expected_skips.txt; a test appends the ids it approves."""
@@ -711,6 +719,46 @@ def test_write_times_refuses_an_incomplete_run_or_a_shard_without_tables(tmp_pat
     assert "refused: the partition has problems" in capsys.readouterr().out
     assert shard_run.main(collect_args(tmp_path, sha, 3, "--write-times")) == 1
     assert "refused: shards 1/3, 2/3, 3/3 are missing" in capsys.readouterr().out
+
+
+def test_a_fast_write_times_needs_a_recent_full_tier_run(tmp_path, monkeypatch, capsys, skips, full_record):
+    sha, store = head(), DirStore(tmp_path / "store")
+    one = fake_result(sha, 1, 1, ["t.py::a"])
+    one["tables_written"] = True
+    store_results(store, sha, 1, [one])
+    monkeypatch.setattr(shard_run, "collected_ids", lambda tier: ["t.py::a"])
+    merged = []
+    monkeypatch.setattr(shard_run, "merge_tables", merged.append)
+    parent = subprocess.run(["git", "rev-parse", "HEAD~1"], cwd=shard_run.ROOT, capture_output=True, text=True,
+                            check=True).stdout.strip()
+    full_record.write_text(json.dumps({"sha": parent, "invocation": "f", "failures": []}))
+    monkeypatch.setattr(shard_run, "FULL_EVERY", 0)
+    assert shard_run.main(collect_args(tmp_path, sha, 1, "--write-times")) == 1
+    assert f"refused: the last full-tier run {parent} is 1 first-parent commits back" in capsys.readouterr().out
+    monkeypatch.setattr(shard_run, "FULL_EVERY", 1)
+    assert shard_run.main(collect_args(tmp_path, sha, 1, "--write-times")) == 0
+    assert len(merged) == 1
+    full_record.write_text(json.dumps({"sha": "0" * 40, "invocation": "f", "failures": []}))
+    assert shard_run.main(collect_args(tmp_path, sha, 1, "--write-times")) == 1
+    assert "is not an ancestor" in capsys.readouterr().out
+    full_record.unlink()
+    assert shard_run.main(collect_args(tmp_path, sha, 1, "--write-times")) == 1
+    assert "refused: no full-tier run is recorded" in capsys.readouterr().out
+    assert len(merged) == 1
+
+
+def test_a_full_write_times_records_its_run_and_failures_without_a_prior_record(tmp_path, monkeypatch, capsys, skips,
+                                                                                full_record):
+    sha, store = head(), DirStore(tmp_path / "store")
+    one = fake_result(sha, 1, 1, ["t.py::a", "t.py::b"], [("t.py::b", "boom")], tier="full")
+    one["tables_written"] = True
+    store_results(store, sha, 1, [one], tier="full")
+    monkeypatch.setattr(shard_run, "collected_ids", lambda tier: ["t.py::a", "t.py::b"])
+    monkeypatch.setattr(shard_run, "merge_tables", lambda results: None)
+    full_record.unlink()
+    assert shard_run.main(["collect", "--sha", sha, "--tier", "full", "--shards", "1", "--store", str(tmp_path / "store"),
+                           "--invocation", INV, "--write-times"]) == 1      # the failure still fails the run
+    assert json.loads(full_record.read_text()) == {"sha": sha, "invocation": INV, "failures": ["t.py::b"]}
 
 
 def test_changed_rows_keep_new_and_changed_rows_only():
