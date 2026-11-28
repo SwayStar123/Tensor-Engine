@@ -1,8 +1,10 @@
 """Compare two kappa record directories: per test, outcome and every recorded return value, exactly."""
 import glob, json, sys
 def load(d):
+    """Worker files only when xdist ran: the controller's main.jsonl repeats each report with no calls."""
     out = {}
-    for p in glob.glob(f"{d}/*.jsonl"):
+    paths = glob.glob(f"{d}/gw*.jsonl") or glob.glob(f"{d}/main.jsonl")
+    for p in paths:
         for line in open(p):
             r = json.loads(line); out[(r["test"], r["when"])] = r
     return out
