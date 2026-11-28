@@ -3,6 +3,24 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-28 — Setup-path review: a cached check, stock optimizers and numeric constants the setup let through
+
+Each was a failing test on master 6879f9622 (`tests/test_setup_path.py`):
+- The forward-state digest built its method table subclass-first, so a base class's entries overwrote a subclass's:
+  a changed `Sub.GAIN` or `Sub.forward` kept the digest and reused the cached check.
+- `torch.optim.SGD` read none of the engine's heavy-ball momentum (its groups carried `betas`) and couples decay before
+  momentum; the engine's update is decoupled. Groups now name the class that executes the update (`Rule.stock`) and
+  carry its own settings; SGD with decoupled decay, Lion, Muon and spheres are refused for stock optimizers.
+- A depth-scaled numeric constant (Sinkhorn's eps ∝ 1/L) cannot be applied in a traced forward: a block whose
+  constant changes with depth is not one repeated block. Traced setup now refuses a target where one moves.
+- A second `apply_multipliers` without parameter multipliers stacked a free module's factor; a parent weight tied to
+  a child's lost its name once parametrized.
+The cached-vs-uncached fuzzer (`tests/test_forward_fuzz.py`) found one more: a slotted (or private-slotted) callback
+receiver's changed state passed the cached check while a fresh check refused it. The fingerprint now reads slots; the
+README premise is gone. The four-way oracle (GraphModel, Traced + EngineOptimizer, Traced + stock class, codegen +
+stock class; `tests/test_setup_oracle.py`) agrees on two steps for every case it covers; the mHC model's unit gauge is
+refused alike by every consumer (unit scaling's op constants have no rule for its correlated mix operands).
+
 ## 2026-11-26 — The earliest layer is evaluated, not shifted: the queries' eps on joint rays and under partial depth coherence
 
 The solver now reads each stream block at its earliest layer too (`solve.earliest_layer`: O(1) blocks so far, the

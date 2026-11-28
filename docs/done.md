@@ -2220,3 +2220,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   eps reads both. This replaces `layer_spread`, `earliest_gradient` and `EARLY_READS` (findings 2026-11-26).
 - **Soundness stage 1 (2026-11-26).** Every constant `Primitive` default states why it is top (`Top:`) or names the
   probe refuting it (`Probed:`); new probes `eps_moment`, `added_table`, `local_along` positions (findings 2026-11-26).
+- **Setup path: one runtime, one plan (2026-11-28).** `setup_runtime` (torch only, copied into generated files) and
+  `setup_plan.SetupPlan` are what Traced's setup and codegen both apply; `Rule.stock` names the torch.optim class that
+  executes an update; Traced refuses moved numeric constants. Guards: a four-way oracle, a cached-vs-uncached fuzzer,
+  four code_check rules and a consumer table for every executable field (findings 2026-11-28).
