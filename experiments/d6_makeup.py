@@ -23,6 +23,7 @@ import functools
 import hashlib
 import json
 import math
+import multiprocessing
 import os
 import shutil
 import subprocess
@@ -36,6 +37,8 @@ from pathlib import Path
 import numpy as np
 import torch
 import torch.nn.functional as F
+from torch.func import functional_call, grad, jvp, vmap
+from torch.nn.attention import SDPBackend, sdpa_kernel
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
@@ -153,18 +156,20 @@ def parts(e: torch.Tensor, W: torch.Tensor) -> dict:
             "lag": [float(torch.diagonal(G, t).mean()) * L / D for t in range(1, L)]}
 
 
-@torch.no_grad()
-def writes(model: GPT, idx: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """The embedding E, the blocks' writes W (stacked) and the logits on ``idx``, in double: before ln_f, raw."""
+def writes(model: GPT, idx: torch.Tensor, params: dict | None = None) -> tuple[torch.Tensor, ...]:
+    """The embedding E, the blocks' writes W (stacked) and the logits on ``idx`` (E, W in double): before ln_f, raw;
+    with ``params``, of the functional model at them."""
     flows = []
     hooks = [b.register_forward_hook(lambda m, a, out: flows.append(out.double() - a[0].double()))
              for b in model.h]
-    logits = model(idx)
+    logits = model(idx) if params is None else functional_call(model, params, (idx,))
     for h in hooks:
         h.remove()
-    return (model.wte(idx) + model.wpe(torch.arange(idx.shape[1]))).double(), torch.stack(flows), logits
+    p = params or dict(model.named_parameters())
+    return (p["wte.weight"][idx] + p["wpe.weight"][:idx.shape[1]]).double(), torch.stack(flows), logits
 
 
+@torch.no_grad()
 def makeup(model: GPT, idx: torch.Tensor) -> dict:
     """`parts` on the probe batch before ln_f, in the centred metric ln_f reads, and raw (keys prefixed raw_)."""
     e, W, _ = writes(model, idx)
@@ -184,23 +189,30 @@ def ratio(G: torch.Tensor) -> float:
 
 
 TRIANGLE = ("G_W", "G_D0", "G_Dp", "G_U")     # symmetric Grams, stored as their upper triangles (np.triu_indices)
-STEP = ("loss", "grad_total", "grad_block", "grad_branch", "G_U", "C_UW")   # of step t; nan where no step t ran
+STEP = ("loss", "grad_total", "grad_block", "grad_branch", "G_U", "C_UW",   # of step t; nan where no step t ran
+        "align_block", "u_sq_block")                                      # <g(t + 1), u(t)>, |u(t)|^2 per block
 
 
 class Trajectory:
     """Probes at the `checkpoints` t (the state after t steps; centred, before ln_f) and of the run's own step t:
-    Grams of W(t), W(t) - W(0), W(t) - W(previous checkpoint), U(t) = W(t + 1) - W(t), and `STEP`'s gradient norms^2.
-    The run is unchanged (no-grad probes on their own batch, gradients only read): `tests/test_d6_trajectory.py`."""
+    Grams of W(t), W(t) - W(0), W(t) - W(previous checkpoint), U(t) = W(t + 1) - W(t), `STEP`'s gradient norms^2 and
+    the alignment of step t + 1's gradient with step t's parameter update u(t), and P_ln, the token mean of
+    |P_perp(h) sum_l (W_l(t) - W_l(0))|^2 / |h|^2 (h the stream into ln_f); with a `Tangent`, its probes. The run is
+    unchanged (no-grad probes on their own batch, gradients only read): `tests/test_d6_trajectory.py`."""
 
-    def __init__(self, model: GPT, probe: tuple[torch.Tensor, torch.Tensor], steps: int):
-        self.model, self.probe, self.at = model, probe, set(checkpoints(steps))
-        self.first = self.prev = self.active = None
+    def __init__(self, model: GPT, probe: tuple[torch.Tensor, torch.Tensor], steps: int, tangent: Tangent | None = None):
+        self.model, self.probe, self.at, self.tangent = model, probe, set(checkpoints(steps)), tangent
+        self.first = self.prev = self.active = self.before_step = self.u = None
         self.data, self.step, self.secs = {}, {}, 0.0
 
+    def _blocks(self, values: dict) -> list[float]:
+        return [sum(v for n, v in values.items() if n.startswith(f"h.{i}.")) for i in range(len(self.model.h))]
+
+    @torch.no_grad()
     def _probe(self) -> tuple[torch.Tensor, torch.Tensor, float]:
-        """Centred E (flat), centred W (one row per block) and the probe batch's loss."""
-        e, W, logits = writes(self.model, self.probe[0])
-        loss = F.cross_entropy(logits.flatten(0, 1), self.probe[1].flatten()).item()
+        """Centred E (flat), centred W (one row per block) and the probe batch's loss; keeps the logits."""
+        e, W, self.logits = writes(self.model, self.probe[0])
+        loss = F.cross_entropy(self.logits.flatten(0, 1), self.probe[1].flatten()).item()
         return centred(e).flatten(), centred(W).flatten(1), loss
 
     def before(self, t: int, lam: float) -> None:
@@ -212,22 +224,37 @@ class Trajectory:
         e, W, probe_loss = self._probe()
         first = W if self.first is None else self.first
         prev = W if self.prev is None else self.prev
+        width = self.model.wte.weight.shape[1]
+        delta, h = (W - first).sum(0).view(-1, width), (e + W.sum(0)).view(-1, width)
+        h2 = h.pow(2).sum(1)
+        p_ln = float(((delta.pow(2).sum(1) - (delta * h).sum(1) ** 2 / h2) / h2).mean())
         for key, value in (("t", t), ("lam", lam), ("probe_loss", probe_loss), ("e2", float(e @ e)),
                            ("EW", (W @ e).tolist()), ("G_W", W @ W.T), ("G_D0", (W - first) @ (W - first).T),
-                           ("G_Dp", (W - prev) @ (W - prev).T)):
+                           ("G_Dp", (W - prev) @ (W - prev).T), ("P_ln", p_ln)):
             self.data.setdefault(key, []).append(value)
+        if math.isnan(lam):
+            self.data["z"], self.data["y"] = [self.logits], [self.probe[1]]
+        if self.tangent:
+            for key, value in self.tangent.probe(self.probe, W, final=math.isnan(lam)).items():
+                self.data.setdefault(key, []).append(value)
         self.first, self.prev, self.active = first, W, t
+        self.before_step = {n: q.detach().clone() for n, q in self.model.named_parameters()}
         self.secs += time.time() - start
 
     def grads(self, loss: float) -> None:
-        """After step t's backward."""
+        """After step t's backward (every step: the alignment of the previous checkpoint's update is read here)."""
+        named = dict(self.model.named_parameters())
+        if self.u is not None:
+            t, u = self.u
+            self.step[t] |= {"align_block": self._blocks({n: float(named[n].grad.double().flatten() @ v.double().flatten())
+                                                          for n, v in u.items()}),
+                             "u_sq_block": self._blocks({n: float(v.double().pow(2).sum()) for n, v in u.items()})}
+            self.u = None
         if self.active is None:
             return
-        sq = {n: float(p.grad.double().pow(2).sum()) for n, p in self.model.named_parameters()}
-        blocks = [{n: v for n, v in sq.items() if n.startswith(f"h.{i}.")} for i in range(len(self.model.h))]
-        self.step[self.active] = {"loss": loss, "grad_total": sum(sq.values()),
-                                  "grad_block": [sum(b.values()) for b in blocks],
-                                  "grad_branch": [sum(v for n, v in b.items() if is_branch(n)) for b in blocks]}
+        sq = {n: float(p.grad.double().pow(2).sum()) for n, p in named.items()}
+        self.step[self.active] = {"loss": loss, "grad_total": sum(sq.values()), "grad_block": self._blocks(sq),
+                                  "grad_branch": self._blocks({n: v for n, v in sq.items() if is_branch(n)})}
 
     def after(self) -> None:
         """After step t's optimizer step."""
@@ -236,18 +263,21 @@ class Trajectory:
         start = time.time()
         U = self._probe()[1] - self.prev
         self.step[self.active] |= {"G_U": U @ U.T, "C_UW": U @ self.prev.T}
+        self.u = self.active, {n: q.detach() - self.before_step[n] for n, q in self.model.named_parameters()}
         self.secs += time.time() - start
 
     def save(self, path: Path, losses: list[float]) -> dict:
         """Write the npz (float64; one entry per checkpoint; per-step losses) and return the row's scalar trajectories."""
         L = len(self.model.h)
         iu = np.triu_indices(L)
-        nan = {"loss": math.nan, "grad_total": math.nan, "grad_block": [math.nan] * L,
-               "grad_branch": [math.nan] * L, "G_U": torch.full((L, L), math.nan), "C_UW": torch.full((L, L), math.nan)}
+        nan = {"loss": math.nan, "grad_total": math.nan, "G_U": torch.full((L, L), math.nan),
+               "C_UW": torch.full((L, L), math.nan)} | {key: [math.nan] * L for key in STEP if key.endswith("_block")
+                                                         or key == "grad_branch"}
         d = self.data | {key: [{**nan, **self.step.get(t, {})}[key] for t in self.data["t"]] for key in STEP}
         arrays = {key: np.array([np.asarray(g)[iu] if key in TRIANGLE else np.asarray(g) for g in d[key]], np.float64)
-                  for key in (*TRIANGLE, "C_UW", "EW", "t", "lam", "probe_loss", "e2", "loss", "grad_total",
-                              "grad_block", "grad_branch")}
+                  for key in d if key not in FINAL}
+        arrays |= {key: np.asarray(d[key][-1], {"z": np.float32, "dz": np.float32, "y": np.int64}.get(key, np.float64))
+                   for key in FINAL if key in d}
         arrays["losses"] = np.array(losses, np.float64)
         path.parent.mkdir(parents=True, exist_ok=True)
         np.savez_compressed(path, **arrays)
@@ -261,7 +291,112 @@ class Trajectory:
                 "traj_s": (np.sqrt(QW) / e).tolist(), "traj_dt": (np.sqrt(DW / L) / e).tolist(),
                 **{f"traj_rho_{key[2:]}": [ratio(g) for g in d[key]] for key in TRIANGLE},
                 "traj_grad_block_share": (block.sum(1) / arrays["grad_total"]).tolist(),
-                "traj_grad_branch_share": (arrays["grad_branch"].sum(1) / block.sum(1)).tolist()}
+                "traj_grad_branch_share": (arrays["grad_branch"].sum(1) / block.sum(1)).tolist(),
+                "traj_P_ln": d["P_ln"]}
+
+
+FINAL = ("z", "y", "dz", "R")    # at the last state only: probe logits, targets; `Tangent`: dz, response Grams
+TANGENTS = ("k", "log2_lr")      # the branch factor and the global log2 lr, each at the run's own value
+
+
+class Tangent:
+    """Forward-mode tangents of the run in `TANGENTS`, carried beside the unchanged primal through the functional GPT
+    and Adam (torch.func jvp over grad, the two tangents vmapped; SDPA's math kernel; ``threads`` threads)."""
+
+    def __init__(self, model: GPT, opt: torch.optim.Optimizer, threads: int):
+        self.model, self.opt, self.threads = model, opt, threads
+        self.params = dict(model.named_parameters())
+        self.group = {n: g for g in opt.param_groups for n, q in self.params.items() if any(q is r for r in g["params"])}
+        ln2 = math.log(2)
+        self.dtheta = {n: torch.stack([ln2 * q.detach() if is_branch(n) else torch.zeros_like(q), torch.zeros_like(q)])
+                       for n, q in self.params.items()}
+        self.dm = {n: torch.zeros_like(v) for n, v in self.dtheta.items()}
+        self.dv = {n: torch.zeros_like(v) for n, v in self.dtheta.items()}
+        self.secs = 0.0
+
+    def _transform(self, f, *tangents):
+        """vmap over the two tangents of jvp(f) at the current parameters, in the tangent's thread and kernel setting."""
+        start = time.time()
+        torch.set_num_threads(self.threads)
+        with sdpa_kernel(SDPBackend.MATH):
+            out = vmap(lambda *dt: jvp(f, self.primals, dt)[1])(*tangents)
+        torch.set_num_threads(1)
+        self.secs += time.time() - start
+        return out
+
+    def step(self, x: torch.Tensor, y: torch.Tensor) -> None:
+        """Step t's tangent update: after its backward, before its optimizer step (Adam's state is still step t's)."""
+        theta = {n: q.detach() for n, q in self.params.items()}
+        state = {n: self.opt.state.get(q, {}) for n, q in self.params.items()}
+        m = {n: s["exp_avg"] if s else torch.zeros_like(theta[n]) for n, s in state.items()}
+        v = {n: s["exp_avg_sq"] if s else torch.zeros_like(theta[n]) for n, s in state.items()}
+        first = next(iter(state.values()))
+        count = int(first["step"]) + 1 if first else 1
+        lr = {n: torch.tensor(self.group[n]["lr"]) for n in theta}
+        eps = {n: torch.tensor(self.group[n]["eps"]) for n in theta}
+        ln2 = math.log(2)
+        dlr = {n: torch.stack([ln2 * lr[n] * is_branch(n), ln2 * lr[n]]) for n in theta}
+        deps = {n: torch.stack([ln2 * eps[n] * is_branch(n), 0 * eps[n]]) for n in theta}
+        b1, b2 = BETAS
+
+        def loss(params):
+            return F.cross_entropy(functional_call(self.model, params, (x,)).flatten(0, 1), y.flatten())
+
+        def adam(theta, m, v, lr, eps):
+            g = grad(loss)(theta)
+            m2 = {n: b1 * m[n] + (1 - b1) * g[n] for n in theta}
+            v2 = {n: b2 * v[n] + (1 - b2) * g[n] * g[n] for n in theta}
+            root = {n: torch.where(v2[n] > 0, torch.where(v2[n] > 0, v2[n], 1.0).sqrt(), 0.0) for n in theta}
+            return ({n: theta[n] - lr[n] / (1 - b1 ** count) * m2[n] / (root[n] / math.sqrt(1 - b2 ** count) + eps[n])
+                     for n in theta}, m2, v2)
+        self.primals = theta, m, v, lr, eps
+        self.dtheta, self.dm, self.dv = self._transform(adam, self.dtheta, self.dm, self.dv, dlr, deps)
+
+    def probe(self, probe: tuple[torch.Tensor, torch.Tensor], W: torch.Tensor, final: bool) -> dict:
+        """At a checkpoint (W: the centred writes): per tangent the Gram of the centred write tangents (T_G), their
+        cross with W (T_C), |dE|^2, the probe loss's derivative and the parameter tangent's |.|^2 per block and in
+        all; at the last state also dz and the Gram R of its parts at the final stream: the readout parameters'
+        (ln_f, lm_head) response, then those of dE and each dW_l through the readout (they sum to dz)."""
+        idx, target = probe
+        self.primals = ({n: q.detach() for n, q in self.params.items()},)
+
+        def f(params):
+            e, Wr, logits = writes(self.model, idx, params)
+            return e, Wr, logits, F.cross_entropy(logits.flatten(0, 1), target.flatten())
+        de, dW, dz, dloss = self._transform(f, self.dtheta)
+        dWc, dec = centred(dW).flatten(2), centred(de).flatten(1)
+        sq = {n: v.double().pow(2).flatten(1).sum(1) for n, v in self.dtheta.items()}
+        out = {"T_G": dWc @ dWc.transpose(1, 2), "T_C": dWc @ W.T, "T_e2": dec.pow(2).sum(1), "T_probe_loss": dloss,
+               "T_theta_block": torch.stack([torch.stack([sum(v[j] for n, v in sq.items() if n.startswith(f"h.{i}."))
+                                                         for i in range(len(self.model.h))]) for j in range(2)]),
+               "T_theta_total": sum(sq.values())}
+        if final:
+            with torch.no_grad():
+                e, Wr, _ = writes(self.model, idx)
+            h = (e + Wr.sum(0)).float()
+            names = ("ln_f.weight", "ln_f.bias", "lm_head.weight")
+            head = tuple(self.params[n].detach() for n in names)
+
+            def readout(u, w, b, out):
+                return F.linear(F.layer_norm(u, (u.shape[-1],), w, b, self.model.ln_f.eps), out)
+            grams = []
+            for j in range(2):
+                zero = tuple(torch.zeros_like(q) for q in head)
+                r = torch.stack([jvp(readout, (h, *head), (torch.zeros_like(h), *(self.dtheta[n][j] for n in names)))[1]]
+                                + [jvp(readout, (h, *head), (u.float(), *zero))[1]
+                                   for u in torch.cat([de[j][None], dW[j]])]).flatten(1)
+                grams.append(r.double() @ r.double().T)
+            out |= {"dz": dz.detach(), "R": torch.stack(grams).detach()}
+        return out
+
+    def val(self, batches: list[tuple[torch.Tensor, torch.Tensor]]) -> list[float]:
+        """d/d tangent of the mean validation loss over ``batches``."""
+        self.primals = ({n: q.detach() for n, q in self.params.items()},)
+
+        def f(params):
+            return torch.stack([F.cross_entropy(functional_call(self.model, params, (x,)).flatten(0, 1), y.flatten())
+                                for x, y in batches]).mean()
+        return self._transform(f, self.dtheta).tolist()
 
 
 def digest(*arrays) -> str:
@@ -278,14 +413,16 @@ def state_digest(model: GPT, opt: torch.optim.Optimizer) -> str:
 
 
 def run(depth: int, k: float, seed: int, steps: int, log2_lr: float, width: int = WIDTH,
-        traj: Path | None = None) -> dict:
-    """One training run; with ``traj`` (a directory) also its `Trajectory`, saved there."""
+        traj: Path | None = None, tangent_threads: int = 0) -> dict:
+    """One training run; with ``traj`` (a directory) also its `Trajectory`, saved there, and with ``tangent_threads``
+    its `Tangent` (row key dval: the validation loss's tangents)."""
     torch.set_num_threads(1)
     train, val = CodeBytes("train"), CodeBytes("val")
     model, opt = model_and_optimizer(depth, k, seed, log2_lr, width)
     gen = torch.Generator().manual_seed(10_000 + seed)        # the batches: one stream per seed, shared across (L, k)
     probe = val.batch(torch.Generator().manual_seed(4242), PROBE)
-    tracker = Trajectory(model, probe, steps) if traj else None
+    tangent = Tangent(model, opt, tangent_threads) if tangent_threads else None
+    tracker = Trajectory(model, probe, steps, tangent) if traj else None
     start, status, first, losses = time.time(), "complete", {}, []
     for t in range(steps):
         lam = schedule(t, steps)
@@ -303,6 +440,8 @@ def run(depth: int, k: float, seed: int, steps: int, log2_lr: float, width: int 
         loss.backward()
         if tracker:
             tracker.grads(losses[-1])
+        if tangent:
+            tangent.step(x, y)
         opt.step()
         if tracker:
             tracker.after()
@@ -315,9 +454,9 @@ def run(depth: int, k: float, seed: int, steps: int, log2_lr: float, width: int 
     vgen = torch.Generator().manual_seed(999)
     floors = []                         # (H): the RMS of each held-out token's centred input to ln_f
     hook = model.ln_f.register_forward_pre_hook(lambda m, a: floors.append(centred(a[0]).pow(2).mean(-1).sqrt()))
+    batches = [val.batch(vgen, BATCH) for _ in range(VAL_BATCHES)]
     with torch.no_grad():
-        losses_val = [F.cross_entropy(model(x).flatten(0, 1), y.flatten()).item()
-                      for x, y in (val.batch(vgen, BATCH) for _ in range(VAL_BATCHES))]
+        losses_val = [F.cross_entropy(model(x).flatten(0, 1), y.flatten()).item() for x, y in batches]
     hook.remove()
     floor = torch.cat([f.flatten() for f in floors]).double()
     median = float(floor.median())
@@ -328,6 +467,8 @@ def run(depth: int, k: float, seed: int, steps: int, log2_lr: float, width: int 
            "floor": {q: float(floor.quantile(float(q))) for q in FLOOR_QUANTILES} | {"min": float(floor.min()), "median": median},
            "secs": round(time.time() - start, 1), **fingerprint, **makeup(model, probe[0]),
            **{"step1_" + key: v for key, v in first.items()}}
+    if tangent and status == "complete":
+        row |= {"dval": dict(zip(TANGENTS, tangent.val(batches))), "tangent_secs": round(tangent.secs, 1)}
     if tracker:
         row |= tracker.save(traj / f"L{depth}_k{k:+g}_s{seed}_T{steps}_lr{log2_lr:+g}_n{width}.npz", losses)
     return row
@@ -617,10 +758,117 @@ def separation(rows: list[dict], draws: int = 2000, se_plan: dict[int, float] | 
     return out
 
 
+def full(tri: np.ndarray) -> np.ndarray:
+    """The symmetric matrices whose upper triangles (np.triu_indices) are the rows of ``tri``."""
+    L = round((math.sqrt(8 * tri.shape[-1] + 1) - 1) / 2)
+    out = np.zeros((*tri.shape[:-1], L, L))
+    iu = np.triu_indices(L)
+    out[..., iu[0], iu[1]] = tri
+    out[..., iu[1], iu[0]] = tri
+    return out
+
+
+def synthetic(z: np.ndarray, dz: np.ndarray, y: np.ndarray, ks: np.ndarray) -> np.ndarray:
+    """Per seed (leading axis) and factor k, the probe tokens' mean CE(z + (2^k - 1) / ln 2 dz, y)."""
+    out = np.empty((len(z), len(ks)))
+    for i, k in enumerate(ks):
+        logits = torch.from_numpy(z + (2.0 ** k - 1) / math.log(2) * dz)
+        out[:, i] = F.cross_entropy(logits.flatten(1, 2).transpose(1, 2), torch.from_numpy(y).flatten(1),
+                                    reduction="none").mean(1).numpy()
+    return out
+
+
+def d6g(grid: list[dict], k0: list[dict], fd: list[dict], npz: dict[str, Path], draws: int = 2000) -> dict:
+    """D6g (`d6_makeup_preregistration.md`): per horizon and L > L0 the predicted shifts k*(L) - k*(L0), primary
+    (the affine synthetic CE from dz/dk: jvp and the +-1/4 central difference), secondary (P, P_ln) and comparators
+    (d6 at rho_W(T) and at the schedule-weighted one-step Gram), scored against `separation` on the fresh ``grid``.
+    ``k0``: the k = 0 tangent rows; ``fd``: rows at k = +-1/4 (paired seeds); ``npz``: file name -> path."""
+    measured = separation(grid, draws)
+    load = functools.cache(lambda name: dict(np.load(npz[name])))
+    cells = {}
+    for r in k0:
+        cells.setdefault((r["steps"], r["depth"]), []).append(r)
+    pairs = {(r["steps"], r["depth"], r["seed"], r["k"]): r for r in fd}
+    rng = np.random.default_rng(0)
+    est = {}
+    for (T, L), rs in sorted(cells.items()):
+        rs = sorted(rs, key=lambda r: r["seed"])
+        ks = np.array(sorted({r["k"] for r in grid if (r["steps"], r["depth"]) == (T, L)}))
+        data = [load(r["traj_file"]) for r in rs]
+        z, y = np.stack([d["z"] for d in data]).astype(np.float64), np.stack([d["y"] for d in data])
+        curves = {"jvp": synthetic(z, np.stack([d["dz"][0] for d in data]).astype(np.float64), y, ks)}
+        if all((T, L, r["seed"], s) in pairs for r in rs for s in (0.25, -0.25)):
+            zp = [load(pairs[T, L, r["seed"], s]["traj_file"])["z"].astype(np.float64) for r in rs for s in (0.25, -0.25)]
+            curves["fd"] = synthetic(z, np.stack([(a - b) / 0.5 for a, b in zip(zp[::2], zp[1::2])]), y, ks)
+        boot = [np.arange(len(rs))] + [rng.integers(0, len(rs), len(rs)) for _ in range(draws)]
+        us = np.arange(-2, 2.01, 0.5)
+        lr_curve = synthetic(z, np.stack([d["dz"][1] for d in data]).astype(np.float64), y, us)
+        heff = sum(sum(w * g for w, g in zip(weights(d), full(d["G_U"])[:-1])) for d in data)
+        est[T, L] = {"seeds": [r["seed"] for r in rs], "ks": ks,
+                     **{f"k*({how})": [vertex(ks, c[b].mean(0)) for b in boot] for how, c in curves.items()},
+                     "u*": vertex(us, lr_curve.mean(0)),
+                     "P": float(np.mean([full(d["G_D0"][-1]).sum() for d in data])),
+                     "P_ln": float(np.mean([d["P_ln"][-1] for d in data])),
+                     "rho_W": float(np.mean([r["traj_rho_W"][-1] for r in rs])), "rho_eff": ratio(torch.from_numpy(heff)),
+                     "tangent growth": float(np.mean([np.log2(d["T_theta_total"][-1] / d["T_theta_total"][1])
+                                                      for d in data], 0)[0])}
+    out = {}
+    for (T, L), e in est.items():
+        if L == L0 or (T, L0) not in est:
+            continue
+        b, half = est[T, L0], 0.5 * math.log2(L / L0)
+        m = measured[f"T={T} L={L}"]
+        predicted = {how: [a[0] - c[0] for a, c in zip(e[f"k*({how})"], b[f"k*({how})"])]
+                     for how in ("jvp", "fd") if f"k*({how})" in e and f"k*({how})" in b}
+        point = {f"primary ({how})": v[0] for how, v in predicted.items()} | {
+            "secondary P": 0.5 * math.log2(b["P"] / e["P"]), "secondary P_ln": 0.5 * math.log2(b["P_ln"] / e["P_ln"]),
+            "d6 at rho_W(k=0)": predicted_shift(L, e["rho_W"], b["rho_W"])["d6"],
+            "d6 at H_eff": predicted_shift(L, e["rho_eff"], b["rho_eff"])["d6"]}
+        sign = lambda v: int(np.sign(v - half))
+        out[f"T={T} L={L}"] = {
+            "measured shift": m["shift"], "measured ci95": m["shift ci95"], "measured vertices": m["vertices"],
+            "rho=0 end": half, "measured sign vs rho=0 end": sign(m["shift"]),
+            "predictions": {name: {"shift": v, "in measured ci95": m["shift ci95"][0] <= v <= m["shift ci95"][1],
+                                   "sign vs rho=0 end": sign(v), "sign agrees": sign(v) == sign(m["shift"])}
+                            for name, v in point.items()},
+            "primary se": {how: float(np.std(v[1:])) for how, v in predicted.items()},
+            "primary vertices (L0, L)": {how: [b[f"k*({how})"][0][1], e[f"k*({how})"][0][1]] for how in predicted},
+            "lr diagnostic u* (L0, L)": [b["u*"], e["u*"]],
+            "rho_W, rho_eff (L0, L)": [[b["rho_W"], e["rho_W"]], [b["rho_eff"], e["rho_eff"]]],
+            "log2 tangent growth (L0, L)": [b["tangent growth"], e["tangent growth"]]}
+    return out
+
+
+def weights(d: dict) -> np.ndarray:
+    """H_eff's checkpoint weights: the schedule value times the trapezoid width in steps, over the states a step left."""
+    t = d["t"][:-1]
+    width = np.diff(t, prepend=t[0], append=t[-1])
+    return d["lam"][:-1] * (width[:-1] + width[1:]) / 2
+
+
+def gate(rows: list[dict]) -> dict:
+    """Per (L, T, tangent, delta): the seed-paired central difference (F(+delta) - F(-delta)) / (2 delta) of the
+    validation loss at k = 0, log2 lr = -7 against the k = 0 rows' jvp `dval`."""
+    base = {(r["depth"], r["steps"], r["seed"]): r for r in rows if "dval" in r}
+    plain = {(r["depth"], r["steps"], r["seed"], r["k"], r["log2_lr"]): r["val"] for r in rows if "dval" not in r}
+    out = {}
+    for (L, T, seed), r in sorted(base.items()):
+        for name, at in (("k", lambda d: (d, r["log2_lr"])), ("log2_lr", lambda d: (0.0, r["log2_lr"] + d))):
+            for delta in (0.25, 0.0625):
+                up, dn = plain.get((L, T, seed, *at(delta))), plain.get((L, T, seed, *at(-delta)))
+                if up is not None and dn is not None:
+                    out.setdefault(f"L={L} T={T} {name} delta={delta}", []).append(
+                        ((up - dn) / (2 * delta), r["dval"][name]))
+    return {cell: {"seeds": len(v), "fd mean": float(np.mean([a for a, _ in v])),
+                   "jvp mean": float(np.mean([b for _, b in v])),
+                   "paired diff se": float(np.std([a - b for a, b in v], ddof=1) / math.sqrt(len(v))) if len(v) > 1 else None,
+                   "per seed (fd, jvp)": v} for cell, v in out.items()}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=("run", "analyze", "hypergradient", "width", "separation", "interim", "corpus",
-                                    "corpus-build"))
+                                    "corpus-build", "d6g", "gate"))
     ap.add_argument("out")
     ap.add_argument("--depths")
     ap.add_argument("--ks")
@@ -634,6 +882,7 @@ def main():
     ap.add_argument("--se-plan", help="L:SE,...: separation's planned shift SE per depth")
     ap.add_argument("--corpus", help="a corpus-build root (default: this Python's library directory)")
     ap.add_argument("--traj", type=Path, help="run: record each run's `Trajectory` into this directory")
+    ap.add_argument("--tangent-threads", type=int, default=0, help="run (with --traj): carry the `Tangent` on N threads")
     a = ap.parse_args()
     if a.corpus:
         os.environ["D6_CORPUS"] = a.corpus
@@ -651,6 +900,17 @@ def main():
         rows = [r for path in a.out.split(",") for r in map(json.loads, Path(path).read_text().splitlines())
                 if r["depth"] in (L0, 32) and r["seed"] < 8]
         print(json.dumps(width_test(rows, by=a.by), indent=1))
+        return
+    if a.cmd in ("d6g", "gate"):          # OUT: comma-separated row files; their npz files are found under --traj
+        rows = [r for path in a.out.split(",") for r in map(json.loads, Path(path).read_text().splitlines())]
+        if a.cmd == "gate":
+            print(json.dumps(gate(rows), indent=1))
+            return
+        npz = {f.name: f for f in a.traj.rglob("*.npz")}
+        tangent = [r for r in rows if "dval" in r]
+        fd = [r for r in rows if "dval" not in r and r["k"] in (0.25, -0.25)]
+        grid = [r for r in rows if "dval" not in r and r["k"] not in (0.25, -0.25)]
+        print(json.dumps(d6g(grid, tangent, fd, npz), indent=1, default=lambda x: x.tolist()))
         return
     if a.cmd in ("separation", "interim"):
         rows = [r for path in a.out.split(",") for r in map(json.loads, Path(path).read_text().splitlines())]
@@ -677,13 +937,18 @@ def main():
     out = Path(a.out)
     rows = [json.loads(line) for line in out.read_text().splitlines()] if out.exists() else []
     done = {(r["depth"], r["k"], r["seed"], r["steps"], r["log2_lr"], r.get("width", WIDTH)) for r in rows}
-    if a.traj and any("traj_file" not in r for r in rows):
-        sys.exit(f"{out} holds rows without a trajectory: use a fresh OUT with --traj")
+    if a.traj and any("traj_file" not in r for r in rows) or a.tangent_threads and any("dval" not in r for r in rows):
+        sys.exit(f"{out} holds rows without the requested trajectory or tangent: use a fresh OUT")
+    if a.tangent_threads and not a.traj:
+        sys.exit("--tangent-threads needs --traj")
     todo = sorted((j for j in jobs if j + (a.steps, a.log2_lr, a.width) not in done), key=lambda j: -j[0])
     engine()
-    with ProcessPoolExecutor(a.workers) as pool, out.open("a") as f:
+    out.parent.mkdir(parents=True, exist_ok=True)
+    context = multiprocessing.get_context("spawn" if a.tangent_threads else "fork")   # threads after fork hang
+    with ProcessPoolExecutor(a.workers, mp_context=context) as pool, out.open("a") as f:
         n = len(todo)
-        for row in pool.map(run, *zip(*todo), [a.steps] * n, [a.log2_lr] * n, [a.width] * n, [a.traj] * n) if todo else ():
+        for row in pool.map(run, *zip(*todo), [a.steps] * n, [a.log2_lr] * n, [a.width] * n, [a.traj] * n,
+                            [a.tangent_threads] * n) if todo else ():
             f.write(json.dumps(row) + "\n")
             f.flush()
     print(json.dumps({"rows": len(rows) + len(todo)}))

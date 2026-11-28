@@ -333,3 +333,59 @@ earlier test used ≥ 200), every row instrumented:
 No optimum, vertex or d6 prediction is computed from these rows before the trajectory estimator is pre-registered
 against them. QA only: row counts, statuses, digests, fingerprints, instrumentation time. Rows:
 `results/d6_traj/<slice>.jsonl` and `results/d6_traj/<slice>/*.npz` on branches `cl-d6-traj-<slice>`.
+
+## D6g estimators (pre-registered 2026-11-28, before any fresh optimum, vertex or shift is read)
+
+Theory round D6g (refereed): no Gram-only law identifies the optimum. The exact quantity is the signed unrolled
+hypergradient, and the one salvageable coherence law uses the blocks' terminal factor-responses in validation
+coordinates. No tuned optimum enters any estimator.
+
+**Data added (fresh seeds, no optimum read):**
+- `run --traj DIR --tangent-threads N` (`Tangent`): forward-mode tangents in k and in the global log2 lr at the run's
+  own point. They go through the functional GPT and Adam (torch.func jvp over grad), beside the unchanged primal
+  (bitwise: `state_sha`).
+- Per checkpoint: the write tangents' Grams and cross with W, |dE|², the parameter tangent's norm per block (the
+  growth monitor), and ⟨g(t+1), u(t)⟩ and P_ln (every `--traj` run).
+- At T: the probe logits z_T, their tangents dz_T, and the Gram R of dz_T's parts. z_T is stored by every `--traj` run.
+- Cells: k = 0 at every (L, T) of the grid table, seeds 200–207 (`tan_*`); k = ±¼ at the same cells and seeds (`fd_*`,
+  paired: common batches and init).
+- Gate (`gate_*`): L ∈ {4, 32, 64}, T = 1000, seeds 290–293, k = 0 tangent rows; plain rows at k = ±¼, ±1/16 and at
+  log2 lr = −7 ± ¼, ± 1/16.
+
+**Tangent check, before the gate's rows.** In float64 the jvp equals central differences at δ = 1e-8, for both
+tangents (`tests/test_d6_trajectory.py`). Adam's few entries with |g| ≈ ε make the loss rough in k on a ~1e-5 scale,
+so wider differences differ. At L = 4 and 60 steps (float64): k-jvp −0.0168 against differences −0.0200 / −0.0074 /
+−0.0134 at δ = 1e-4 / 1e-2 / ¼. The exact derivative need not equal the bit-scale slope, and the gate decides which
+one the primary uses.
+
+**Gate rule** (`gate`): per gate cell and tangent, d = seed-mean (FD − jvp) at δ = 1/16, and its paired SE.
+- The jvp passes in a cell if |d| ≤ max(2 SE, 0.2 · |seed-mean FD(1/16)|).
+- **Primary uses the jvp if the k-tangent passes in all three gate cells, else the ±¼ central difference**
+  (dz ≈ (z(+¼) − z(−¼)) / ½).
+- Both versions are reported either way. The log2-lr tangent's gate result is reported, with no rule.
+
+**Statistic: `d6g`.** Measured: `separation` on the fresh grid (2000 draws): the shift k*(L) − k*(4) per T and L ∈
+{32, 64}, with its 95 % interval. Estimators per (L, T), each predicting Δk̂ = k̂(L) − k̂(4):
+- **Primary:** F̂_{L,T}(k) = the seed and probe-token mean of CE(z_T + (2^k − 1)/ln 2 · dz_T, y), taken on that cell's
+  harness k-grid; then `vertex`.
+- **Secondary:** ½ log2(P_4 / P_L), with P the seed mean of ‖Σ_l (W_l(T) − W_l(0))‖² at k = 0, centred, on the probe.
+- **Declared LayerNorm variant:** the same with P_ln, the token mean of |P⊥_h Σ_l ΔW_l|² / |h|², where h is the
+  centred stream into ln_f.
+- **Comparators:**
+  - d6 (`predicted_shift`) at ρ_W(T) measured at k = 0 (seed mean), not at a tuned vertex.
+  - d6 at ρ_eff = the Gram ratio of Σ_seeds Σ_i λ(t_i) Δτ_i G_U(t_i). Here Δτ_i are the trapezoid widths, in steps,
+    over the checkpoints before T. This is the schedule-weighted one-step Gram (H_eff): fixed weights, no switch.
+
+**Scoring** (per T ∈ {1000, 3000, 9000}, L ∈ {32, 64}; no other look):
+- (a) whether the measured 95 % interval contains Δk̂;
+- (b) whether sign(Δk̂ − ½ log2(L/4)) equals sign(measured shift − ½ log2(L/4)).
+- Reported, no rule: the primary's seed-bootstrap SE and vertex types, the log2-lr diagnostic u* (the vertex of the
+  lr-tangent synthetic CE on u ∈ −2…2 by ½), ρ_W, ρ_eff, and the log2 growth of the k-tangent's parameter norm.
+- An "edge" vertex in either F̂ is reported as such; grids are not grown.
+- **Not run:** L = 64 at 27000 has no L = 4 baseline, so it gets no tangent or ±¼ runs. Grid rows (`cl-d6-traj-t*`) were
+  started before D6g and carry no z_T.
+
+Commands (`--corpus ROOT` on each):
+- Tangent: `run tan.jsonl --depths L --ks=0 --seeds 200:208 --steps T --log2-lr=-7 --traj DIR --tangent-threads N`.
+- ±¼: `run fd.jsonl --ks=0.25,-0.25 … --traj DIR`.
+- Analysis: `d6g GRID,TAN,FD --traj ROOT` and `gate GATE_ROWS`.
