@@ -261,7 +261,7 @@ def lp_misses_deviation(graph: Graph) -> Fired:
     while the evaluation finds it deviating: its consumers then read it exact."""
     returned, _ = _lp_deviations(graph)
     d = derive_for(graph, ADAM)
-    return any(value is not None and name in flow.derived and returned.get((name, axis), ...) is None
+    return any(value is not None and name in flow.derived and returned[(name, axis)] is None
                for flow in copies.flows(graph) for (name, axis), value in d.deviation.items() if axis == flow.axis)
 
 
@@ -365,8 +365,8 @@ def centered_readout_understated() -> Fired:
 @cache
 def executed_centered_readout() -> Mean:
     """The executed width slope of `centered_readout_reading`'s scenario: one SGD step (lr 1) of zero-init per-copy
-    biases under a frozen readout r ~ N(0, 1/width) towards distinct per-copy targets (shared across widths), while the
-    shared input moves by an independent Theta(1) change; the spread over copies of the readout's change per sample."""
+    biases under a frozen readout r ~ N(0, 1/width) towards distinct per-copy targets (shared across widths); the spread
+    over copies of the readout's change (a shared input's change cancels in it: the share is the reading's alone)."""
     slopes = []
     for k in range(SETS):
         spreads = []
@@ -374,9 +374,9 @@ def executed_centered_readout() -> Mean:
         for width in WIDTHS:
             generator = torch.Generator().manual_seed(1000 * k + width)
             r = torch.randn(width, generator=generator, dtype=torch.float64) / width ** 0.5
-            x, moved = (torch.randn(64, width, generator=generator, dtype=torch.float64) for _ in range(2))
+            x = torch.randn(64, width, generator=generator, dtype=torch.float64)
             error = (x @ r).unsqueeze(-1) - targets                       # zero biases at init
             step = -error.mean(0).unsqueeze(-1) * r                       # -d(loss)/d(b_c) = -mean(error_c) r
-            spreads.append(_spread((moved.unsqueeze(1) + step) @ r))      # (samples, copies)
+            spreads.append(_spread(step @ r))                             # per copy
         slopes.append(log_slope(WIDTHS, spreads))
     return Mean.of(slopes)

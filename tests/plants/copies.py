@@ -10,8 +10,9 @@ from types import SimpleNamespace
 
 from tensor_engine import copies, solve
 from tensor_engine.errors import DerivationError
-from tensor_engine.primitives.hyper_residual import conformance_graph
-from tensor_engine.rulelang import NOTHING, Absent, And, Change, DeviatingAlong, Each, Else, If, Item, Le, MaxOf, Not, Ref
+from tensor_engine.primitives.hyper_residual import DEVIATION_DELTA, conformance_graph
+from tensor_engine.rulelang import (NOTHING, Absent, And, Change, DeviatingAlong, Each, Else, If, Item, Le, MaxOf, Not, Or,
+                                    Ref, Var)
 from tensor_engine.primitives.base import PARAM
 from tests import copy_deviation_audit as audit
 from tests.plants import Plant
@@ -79,9 +80,9 @@ def _whole_share(check, *args):
     """``check(*args)`` with a centered change read at the whole change's built share (the assumptions' own)."""
     real = copies.trained_terms
 
-    def whole(*args):
-        with mock.patch.object(copies, "Propagation", lambda: args[7].assumptions.propagation):
-            return real(*args)
+    def whole(op, xs, inits, trains, changes, p, update, ctx, flow):
+        with mock.patch.object(copies, "Propagation", lambda: ctx.assumptions.propagation):
+            return real(op, xs, inits, trains, changes, p, update, ctx, flow)
     with mock.patch.object(copies, "trained_terms", whole):
         return check(*args)
 
@@ -92,7 +93,8 @@ def _no_stream_deviation(check, *args):
 
 
 def _stream_ops_only(graph, op, flow) -> bool:
-    """The stream deviates where one of its own ops deviates at init or updates a per-copy parameter (the branch unread)."""
+    """The stream deviates where one of its own ops deviates at init or updates a per-copy parameter (the branch
+    unread)."""
     stream = graph.stream_of(op.output)
     return any(o.output.name not in flow.exact or (o.param is not None and o.param.name in flow.per_copy)
                for o in graph.ops if solve._in_stream(o) and graph.stream_of(o.output) is stream)
@@ -153,7 +155,10 @@ PLANTS = {
                                                 lambda: copies.deviation_rule(*_mixing()), raises=DerivationError),
     "tensor_engine.copies:_monotone": tuple(
         Plant(lambda arm=arm, lets=lets: copies._monotone(arm, lets),
-              lambda: copies._monotone(_mixing_arm(), copies._lets(copies.of(_mixing()[0]).rule_set.delta)))
+              lambda: (copies._monotone(_mixing_arm(), copies._lets(copies.of(_mixing()[0]).rule_set.delta))
+                       or copies._monotone(DEVIATION_DELTA, {})
+                       # an absence that reads no slot is a free condition
+                       or copies._monotone(If(Or(Absent(Var("mu")), Absent(Change(0))), NOTHING, Change(0)), {})))
         for arm, lets in ((MaxOf(Change(0)), {}),
                           # a slot read hidden behind a Let
                           (MaxOf(Ref("slot")), {"slot": [Change(0)]}),

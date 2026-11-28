@@ -83,9 +83,9 @@ def exact_copies(graph: Graph) -> tuple[Stated, ...]:
 
 def flows(graph: Graph) -> tuple[Flow, ...]:
     """The flows of the graph's copy axes with a tensor off the exact copies or a trainable per-copy parameter (whose
-    updates make exact copies deviate; nothing to propagate otherwise). Keyed by dim name, unlike the init copy sets (`exact_axes`): a mix with targets carries one stream's deviation from block
-    l's index space into block l+1's, so index spaces would split it; every axis of the name joins the flow
-    (docs/todo.md, task 99). Only equivariant ops derive a flow tensor (the deviation rules are theirs)."""
+    updates make exact copies deviate; nothing to propagate otherwise). Keyed by dim name, unlike the init copy sets
+    (`exact_axes`): a mix with targets carries one stream's deviation from block l's index space into block l+1's, so
+    index spaces would split it; every axis of the name joins the flow (docs/todo.md, task 99). Only equivariant ops derive a flow tensor (the deviation rules are theirs)."""
     names = dict.fromkeys(op.output.dims[j].name for op in graph.ops for j in of(op).copy_axes(op))
     streams: dict[str, list[str]] = {}       # stream start -> its update ops' outputs (the typical layer carries them)
     for op in graph.ops:
@@ -221,9 +221,9 @@ _TERMWISE = (Cat, Sum, Scale, Times, Claim, Each, Let, Ref, If)    # terms each 
 
 def _monotone(arm, lets: dict) -> str | None:
     """Why ``arm``'s terms are not each a term of the arm run on more slots (None: they are): a node reading a slot
-    (`Change`, `Deviation`, an `Item` of the changes) other than those combining terms termwise (`_TERMWISE`; a max,
-    prune, fallback or term pick collapses them), or a branch that reads a slot other than by its absence or whose terms
-    some slot's presence drops. ``lets``: the rule's `Let` values by name (each binding), which a `Ref` reads."""
+    (`Change`, an `Item` of the changes; `Deviation` and `OnCopies` too, stricter than needed) other than those
+    combining terms termwise (`_TERMWISE`, a deliberately narrow allow-list; a max, prune, fallback or term pick
+    collapses them), or a branch that reads a slot other than by its absence or whose terms some slot's presence drops. ``lets``: the rule's `Let` values by name (each binding), which a `Ref` reads."""
     def reached(node) -> list:
         nodes, todo, seen = [], [node], set()
         while todo:
@@ -244,9 +244,9 @@ def _monotone(arm, lets: dict) -> str | None:
             return f"combines its slots' terms through {type(node).__name__}"
         if isinstance(node, If) and reads(node.cond):
             atoms = _atoms(node.cond)
-            if any(reads(a.e if isinstance(a, Absent) else a) != isinstance(a, Absent) for a in atoms):
+            slots = {repr(a) for a in atoms if isinstance(a, Absent) and reads(a.e)}
+            if any(reads(a) for a in atoms if repr(a) not in slots):
                 return "branches on its slots other than by their absence"
-            slots = {repr(a) for a in atoms if isinstance(a, Absent)}
             names = sorted({repr(a) for a in atoms})
             taken = {}
             for k in range(1 << len(names)):

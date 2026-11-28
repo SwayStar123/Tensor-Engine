@@ -2101,7 +2101,8 @@ def _deviation_var(graph: Graph, op: Op, fwd: dict, change: dict, trained: dict,
 def _stream_deviates(graph: Graph, op: Op, flow) -> bool:
     """Whether op's stream can deviate along the flow's axis: an op its stream ops are computed from (a block's branch
     included) deviates at init or updates a trainable per-copy parameter. Its one variable then stands for every stream
-    op, the exact start included (its later blocks' writes feed back into it), however few terms the start's rule gives."""
+    op, the exact start included (its later blocks' writes feed back into it), however few terms the start's rule
+    gives."""
     stream = graph.stream_of(op.output)
     outs = [o.output for o in graph.ops if _in_stream(o) and graph.stream_of(o.output) is stream]
     return any((o.output.name in flow.tensors and o.output.name not in flow.exact)
