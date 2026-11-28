@@ -1,4 +1,9 @@
 # Done
+- **Upper bounds are typed, not read as attained (2026-11-25).** A rule term carries exact / lower / upper from its
+  claim's `bounds` and ATTAINS row (`bound_types`); reachability, desiderata, divisors, reads and `bounds` take lower
+  bounds only through `bound_types.lower` (a lower witness or a scoped Stated). Tie rows are conditional on `change
+  terms not anticorrelated`; a gradient summed over consumers states `consumer-sum noncancellation` unless witnessed;
+  leaky ReLU's backward and change lower bounds proved (Lean). No release exponent moved; stated lists grew.
 - **Conformance sees a wrong lr (lr-conformance lead, 2026-11-25).** Per stepped class, an `update` row: the first
   step's stored displacement against the derivation's first-step update (`validate.first_update`,
   `Optimizer.step_entry`; the emitted lr never enters), on both executors; the `own` row (one class stepped alone) on
@@ -2225,6 +2230,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   globals, bound objects) and each group's stored layout; `EngineOptimizer` executes only a group's recorded transform,
   constraint and layout, and resume compares contracts; codegen runs the stock class against the engine step; the
   export admits a reviewed manifest (`tools/release_files.txt`).
+- **Copy deviations: init and trained parts (2026-11-27).** A copy deviation is the larger of an init part (per-copy
+  draws, fully deviating inputs) carried by forward rules where linear and a trained part through change rules
+  (`copies.init_terms`, `trained_terms`). The change rule's aligned reduction read per-copy init draws as an LLN sum: a
+  gate (k . RMSNorm(R)) / sqrt(d) over per-copy random keys derived infeasible; its deviation is Theta(1) (measured).
 - **κ runs collect only after a raise (2026-11-27).** `tp.kappa._run` ran a full `gc.collect()` before every
   replica, whose cost grows with the worker's heap: it set the Jacobian-rescale tests' 850–4300 s. `Slices.derived`
   (weak refs to its other operands) and a normaliser's radial callback (its nodes' values) no longer form cycles, so a

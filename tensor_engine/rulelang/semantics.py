@@ -10,8 +10,8 @@ from typing import Any, Callable
 
 from .. import claims as claims_package
 from .. import rules
-from ..claims.core import effect_regimes, gradient_of, held_regimes, log_regimes, read_under
-from ..errors import DerivationError
+from ..claims.core import effect_regimes, gradient_of, held_readings, log_held, read_under, requiring
+from ..errors import DerivationError, TermCount
 from ..exponents import ONE
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
                EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not,
@@ -53,7 +53,7 @@ class _Env:
     assumptions: Callable       # read only by the rules that need them (as is the factor)
     factor: Callable
     bound: dict = field(default_factory=dict)
-    held: dict = field(default_factory=dict)        # the regimes each bound value's reading read (`_eval_Let`)
+    held: dict = field(default_factory=dict)        # the regimes and claims each bound value read (`_eval_Let`)
     item: int | None = None     # the input an `Each` is at
 
     @property
@@ -69,7 +69,7 @@ def _record(node, env, arm: str) -> None:
 
 def _one(terms: list, what: str):
     if len(terms) != 1:
-        raise ValueError(f"{what}: expected one term, got {len(terms)}")
+        raise TermCount(f"{what}: expected one term, got {len(terms)}")
     return terms[0]
 
 
@@ -95,7 +95,7 @@ def _claim_combinations(node: Claim, env) -> tuple:
     args = [(name, evaluate(e, env)) for name, e in node.args]
     for name, terms in args:
         if len(terms) > 1 and any(coef < 0 for term in c.terms for arg, coef in term if arg == name):   # not a read
-            raise ValueError(f"claim {node.name}: argument {name} has {len(terms)} terms and a negative coefficient")
+            raise TermCount(f"claim {node.name}: argument {name} has {len(terms)} terms and a negative coefficient")
     return c, _combinations(args)
 
 
@@ -218,12 +218,12 @@ def _eval_Unit(node, env) -> list:
 
 
 def _used(evaluate_terms) -> list:
-    """``evaluate_terms()``, the regimes its readings read logged only if its terms are present: a part of an absent
-    sum or difference reads nothing the result rests on."""
-    with held_regimes() as held:
+    """``evaluate_terms()``, the regimes and claims its readings read logged only if its terms are present: a part of an
+    absent sum or difference reads nothing the result rests on."""
+    with held_readings() as held:
         out = evaluate_terms()
     if out:
-        log_regimes(held)
+        log_held(held)
     return out
 
 
@@ -253,7 +253,7 @@ def _eval_Scale(node, env) -> list:
 def _scaled(terms: list, claim, name: str, term: int | None) -> list:
     k = claim.value(name) if term is None else claim.coef(term, name)
     if k < 0 and len(terms) > 1:
-        raise ValueError(f"a negative scale of {len(terms)} terms")
+        raise TermCount(f"a negative scale of {len(terms)} terms")
     return [t * k for t in terms]
 
 
@@ -302,7 +302,7 @@ def _eval_Claim(node, env) -> list:
 def _eval_Term(node, env) -> list:
     terms = evaluate(node.e, env)
     if len(terms) <= node.index or (node.count is not None and len(terms) != node.count):
-        raise ValueError(f"term {node.index} of {len(terms)} (expected {node.count})")
+        raise TermCount(f"term {node.index} of {len(terms)} (expected {node.count})")
     return [terms[node.index]]
 
 
@@ -329,9 +329,9 @@ def _eval_Need(node, env) -> list:
 
 
 def _eval_Let(node, env) -> list:
-    """The body with the name bound; the regimes the value's reading read are logged where a `Ref` uses it."""
+    """The body with the name bound; the regimes and claims the value read are logged where a `Ref` uses it."""
     outer, outer_held = env.bound, env.held
-    with held_regimes() as held:
+    with held_readings() as held:
         value = evaluate(node.value, env)
     env.bound, env.held = {**outer, node.name: value}, {**outer_held, node.name: held}
     try:
@@ -341,13 +341,14 @@ def _eval_Let(node, env) -> list:
 
 
 def _eval_Ref(node, env) -> list:
-    log_regimes(env.held.get(node.name))
+    log_held(env.held.get(node.name, (None, None)))
     return env.bound[node.name]
 
 
 @_effect
 def _eval_Require(node, env) -> list:
-    terms = evaluate(node.e, env)
+    with requiring():
+        terms = evaluate(node.e, env)
     if terms:
         why = node.why.format(kind=env.op.kind, name=env.op.output.name)
         bound = _one(evaluate(node.bound, env), "requirement bound")

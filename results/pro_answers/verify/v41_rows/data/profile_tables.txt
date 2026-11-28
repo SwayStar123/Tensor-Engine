@@ -1,0 +1,115 @@
+identities (max over rows): G = <X_j, g_k> 2.8868738703830274e-11 | n Gbar = -sum of later write alignments 2.0235412822560939e-10 | mean-mean share of G min 0.9999792744761674
+deviation / stream rms, max 0.0008240942645598192
+sinkhorn
+  pooled over blocks (the check's)   slope -0.418 se 0.014  (depths 2..64, 4 seeds)
+  pooled over blocks (the check's)   slope -0.495 se 0.020  (depths 4..32, 16 seeds)
+  pooled over blocks (the check's)   slope -0.522 se 0.037  (depths 8..32, 16 seeds)
+  pooled over blocks (the check's)   slope -0.462 se 0.022  (depths 8..64, 4 seeds)
+  pooled over blocks (the check's)   slope -0.401 se 0.043  (depths 2..8, 16 seeds)
+  middle block L/2                   slope -0.396 se 0.016  (depths 2..64, 4 seeds)
+  last block                         slope -0.442 se 0.012  (depths 2..64, 4 seeds)
+  first block                        slope -0.403 se 0.011  (depths 2..64, 4 seeds)
+  write alignment w, all blocks      slope -1.017 se 0.012  (depths 2..64, 4 seeds)
+  write alignment w, last block      slope -1.008 se 0.060  (depths 2..64, 4 seeds)
+  stream cotangent g, all blocks     slope -0.015 se 0.011  (depths 2..64, 4 seeds)
+  walk / independent sum             slope -0.418 se 0.014  (depths 2..64, 4 seeds)
+  independent sum of later w^2       slope -0.451 se 0.013  (depths 2..64, 4 seeds)
+  middle block L/2                   slope -0.472 se 0.020  (depths 4..32, 16 seeds)
+  last block                         slope -0.514 se 0.022  (depths 4..32, 16 seeds)
+  first block                        slope -0.488 se 0.020  (depths 4..32, 16 seeds)
+  write alignment w, all blocks      slope -1.068 se 0.026  (depths 4..32, 16 seeds)
+  write alignment w, last block      slope -1.045 se 0.051  (depths 4..32, 16 seeds)
+  stream cotangent g, all blocks     slope -0.057 se 0.018  (depths 4..32, 16 seeds)
+  walk / independent sum             slope -0.495 se 0.020  (depths 4..32, 16 seeds)
+  independent sum of later w^2       slope -0.519 se 0.019  (depths 4..32, 16 seeds)
+sinkhorn_1
+  pooled over blocks (the check's)   slope -0.409 se 0.014  (depths 2..64, 4 seeds)
+  pooled over blocks (the check's)   slope -0.489 se 0.020  (depths 4..32, 16 seeds)
+  pooled over blocks (the check's)   slope -0.518 se 0.037  (depths 8..32, 16 seeds)
+  pooled over blocks (the check's)   slope -0.460 se 0.022  (depths 8..64, 4 seeds)
+  pooled over blocks (the check's)   slope -0.383 se 0.043  (depths 2..8, 16 seeds)
+  middle block L/2                   slope -0.384 se 0.015  (depths 2..64, 4 seeds)
+  last block                         slope -0.430 se 0.012  (depths 2..64, 4 seeds)
+  first block                        slope -0.397 se 0.011  (depths 2..64, 4 seeds)
+  write alignment w, all blocks      slope -0.961 se 0.012  (depths 2..64, 4 seeds)
+  write alignment w, last block      slope -0.921 se 0.014  (depths 2..64, 4 seeds)
+  stream cotangent g, all blocks     slope +0.009 se 0.012  (depths 2..64, 4 seeds)
+  walk / independent sum             slope -0.409 se 0.014  (depths 2..64, 4 seeds)
+  independent sum of later w^2       slope -0.440 se 0.013  (depths 2..64, 4 seeds)
+  middle block L/2                   slope -0.465 se 0.020  (depths 4..32, 16 seeds)
+  last block                         slope -0.503 se 0.021  (depths 4..32, 16 seeds)
+  first block                        slope -0.482 se 0.021  (depths 4..32, 16 seeds)
+  write alignment w, all blocks      slope -1.026 se 0.019  (depths 4..32, 16 seeds)
+  write alignment w, last block      slope -0.949 se 0.025  (depths 4..32, 16 seeds)
+  stream cotangent g, all blocks     slope -0.045 se 0.018  (depths 4..32, 16 seeds)
+  walk / independent sum             slope -0.489 se 0.020  (depths 4..32, 16 seeds)
+  independent sum of later w^2       slope -0.512 se 0.019  (depths 4..32, 16 seeds)
+sinkhorn_2
+  pooled over blocks (the check's)   slope -0.426 se 0.014  (depths 2..64, 4 seeds)
+  pooled over blocks (the check's)   slope -0.511 se 0.021  (depths 4..32, 16 seeds)
+  pooled over blocks (the check's)   slope -0.530 se 0.037  (depths 8..32, 16 seeds)
+  pooled over blocks (the check's)   slope -0.460 se 0.023  (depths 8..64, 4 seeds)
+  pooled over blocks (the check's)   slope -0.444 se 0.042  (depths 2..8, 16 seeds)
+  middle block L/2                   slope -0.366 se 0.020  (depths 2..64, 4 seeds)
+  last block                         slope -0.856 se 0.022  (depths 2..64, 4 seeds)
+  first block                        slope -0.377 se 0.012  (depths 2..64, 4 seeds)
+  write alignment w, all blocks      slope -0.939 se 0.034  (depths 2..64, 4 seeds)
+  write alignment w, last block      slope -0.839 se 0.033  (depths 2..64, 4 seeds)
+  stream cotangent g, all blocks     slope +0.049 se 0.015  (depths 2..64, 4 seeds)
+  walk / independent sum             slope -0.426 se 0.014  (depths 2..64, 4 seeds)
+  independent sum of later w^2       slope -0.443 se 0.017  (depths 2..64, 4 seeds)
+  middle block L/2                   slope -0.456 se 0.020  (depths 4..32, 16 seeds)
+  last block                         slope -0.978 se 0.025  (depths 4..32, 16 seeds)
+  first block                        slope -0.469 se 0.022  (depths 4..32, 16 seeds)
+  write alignment w, all blocks      slope -1.012 se 0.031  (depths 4..32, 16 seeds)
+  write alignment w, last block      slope -1.017 se 0.056  (depths 4..32, 16 seeds)
+  stream cotangent g, all blocks     slope -0.001 se 0.018  (depths 4..32, 16 seeds)
+  walk / independent sum             slope -0.511 se 0.021  (depths 4..32, 16 seeds)
+  independent sum of later w^2       slope -0.522 se 0.018  (depths 4..32, 16 seeds)
+sinkhorn_3
+  pooled over blocks (the check's)   slope -0.411 se 0.013  (depths 2..64, 4 seeds)
+  pooled over blocks (the check's)   slope -0.498 se 0.020  (depths 4..32, 16 seeds)
+  pooled over blocks (the check's)   slope -0.522 se 0.037  (depths 8..32, 16 seeds)
+  pooled over blocks (the check's)   slope -0.454 se 0.023  (depths 8..64, 4 seeds)
+  pooled over blocks (the check's)   slope -0.416 se 0.042  (depths 2..8, 16 seeds)
+  middle block L/2                   slope -0.350 se 0.020  (depths 2..64, 4 seeds)
+  last block                         slope -0.865 se 0.023  (depths 2..64, 4 seeds)
+  first block                        slope -0.365 se 0.010  (depths 2..64, 4 seeds)
+  write alignment w, all blocks      slope -0.888 se 0.012  (depths 2..64, 4 seeds)
+  write alignment w, last block      slope -0.865 se 0.023  (depths 2..64, 4 seeds)
+  stream cotangent g, all blocks     slope +0.070 se 0.015  (depths 2..64, 4 seeds)
+  walk / independent sum             slope -0.411 se 0.013  (depths 2..64, 4 seeds)
+  independent sum of later w^2       slope -0.425 se 0.015  (depths 2..64, 4 seeds)
+  middle block L/2                   slope -0.439 se 0.019  (depths 4..32, 16 seeds)
+  last block                         slope -0.975 se 0.026  (depths 4..32, 16 seeds)
+  first block                        slope -0.462 se 0.022  (depths 4..32, 16 seeds)
+  write alignment w, all blocks      slope -0.979 se 0.017  (depths 4..32, 16 seeds)
+  write alignment w, last block      slope -0.975 se 0.026  (depths 4..32, 16 seeds)
+  stream cotangent g, all blocks     slope +0.010 se 0.017  (depths 4..32, 16 seeds)
+  walk / independent sum             slope -0.498 se 0.020  (depths 4..32, 16 seeds)
+  independent sum of later w^2       slope -0.508 se 0.017  (depths 4..32, 16 seeds)
+per-depth seed-mean values: pooled rms G | L^2 mean ms(w) | later / independent
+  sinkhorn    L=  2  G 1.2254  L^2 w^2    8.792  later/indep 0.804
+  sinkhorn    L=  4  G 0.9371  L^2 w^2    8.204  later/indep 0.866
+  sinkhorn    L=  8  G 0.6890  L^2 w^2    7.029  later/indep 0.933
+  sinkhorn    L= 16  G 0.4850  L^2 w^2    6.352  later/indep 0.977
+  sinkhorn    L= 32  G 0.3364  L^2 w^2    6.330  later/indep 0.951
+  sinkhorn    L= 64  G 0.2933  L^2 w^2    8.478  later/indep 1.045
+  sinkhorn_1  L=  2  G 1.1866  L^2 w^2   35.678  later/indep 0.813
+  sinkhorn_1  L=  4  G 0.9225  L^2 w^2   38.952  later/indep 0.866
+  sinkhorn_1  L=  8  G 0.6843  L^2 w^2   37.737  later/indep 0.933
+  sinkhorn_1  L= 16  G 0.4834  L^2 w^2   35.766  later/indep 0.977
+  sinkhorn_1  L= 32  G 0.3360  L^2 w^2   35.564  later/indep 0.951
+  sinkhorn_1  L= 64  G 0.2931  L^2 w^2   47.739  later/indep 1.045
+  sinkhorn_2  L=  2  G 0.7695  L^2 w^2    5.096  later/indep 0.936
+  sinkhorn_2  L=  4  G 0.5682  L^2 w^2    5.993  later/indep 0.950
+  sinkhorn_2  L=  8  G 0.4091  L^2 w^2    5.554  later/indep 0.956
+  sinkhorn_2  L= 16  G 0.2842  L^2 w^2    5.385  later/indep 0.982
+  sinkhorn_2  L= 32  G 0.1974  L^2 w^2    5.515  later/indep 0.979
+  sinkhorn_2  L= 64  G 0.1681  L^2 w^2    7.140  later/indep 1.022
+  sinkhorn_3  L=  2  G 0.7296  L^2 w^2   24.469  later/indep 0.957
+  sinkhorn_3  L=  4  G 0.5500  L^2 w^2   31.812  later/indep 0.953
+  sinkhorn_3  L=  8  G 0.4033  L^2 w^2   35.614  later/indep 0.957
+  sinkhorn_3  L= 16  G 0.2818  L^2 w^2   34.887  later/indep 0.980
+  sinkhorn_3  L= 32  G 0.1966  L^2 w^2   35.484  later/indep 0.979
+  sinkhorn_3  L= 64  G 0.1677  L^2 w^2   49.246  later/indep 1.022

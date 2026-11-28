@@ -13,6 +13,7 @@ from tensor_engine.activations import ACTIVATIONS, resolve
 from tensor_engine.assumptions import READOUT_COHERENCE, READOUT_COHERENCE_GENERIC
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.update_norms import Balanced
+from .patching import register_activation
 from .tp_models import mlp_zero_readout
 
 WITNESS = "one_plus_logsigmoid"     # 1 + logsigmoid: strictly increasing, neither odd nor of one sign
@@ -21,9 +22,9 @@ WITNESS = "one_plus_logsigmoid"     # 1 + logsigmoid: strictly increasing, neith
 @pytest.fixture
 def witness(monkeypatch):
     import torch.nn.functional as F
-    monkeypatch.setitem(ACTIVATIONS, WITNESS, replace(
+    register_activation(monkeypatch, WITNESS, replace(
         ACTIVATIONS["softplus"], torch=lambda x: 1 + F.logsigmoid(x), numpy=lambda x: 1 - np.logaddexp(0.0, -x),
-        functions=(), one_signed=False, nonnegative=False, positive_floor=None, magnitude=(1.0, 1.0, None)))
+        functions=(), one_signed=False, nonnegative=False, positive_floor=None, magnitude=(1.0, 1.0, None)), "softplus")
     return WITNESS
 
 

@@ -28,7 +28,6 @@ import TensorEngine.Proofs.Solver.PrenormTanhHalfSgd
 import TensorEngine.Proofs.Solver.TransformerAdam
 import TensorEngine.Proofs.Solver.AttentionUnitScoresAdam
 import TensorEngine.Proofs.Solver.AdapterPinnedAdam
-import TensorEngine.Proofs.Solver.AdapterPinnedAdam.FixedPoint
 import TensorEngine.Proofs.Solver.AttentionScaledAdam.FixedPoint
 import TensorEngine.Proofs.Solver.AttentionUnitScoresAdam.FixedPoint
 import TensorEngine.Proofs.Solver.TransformerAdam.FixedPoint
@@ -1005,6 +1004,3 @@ theorem Solver.AttentionScaledAdam.fixed_point_greatest : Solver.AttentionScaled
 
 theorem Solver.AttentionUnitScoresAdam.fixed_point_greatest : Solver.AttentionUnitScoresAdam.fixedPoint.Sound :=
   fixed_point_certificate_identity_holds _ Solver.AttentionUnitScoresAdam.fixed_point_check
-
-theorem Solver.AdapterPinnedAdam.fixed_point_greatest : Solver.AdapterPinnedAdam.fixedPoint.Sound :=
-  fixed_point_certificate_identity_holds _ Solver.AdapterPinnedAdam.fixed_point_check

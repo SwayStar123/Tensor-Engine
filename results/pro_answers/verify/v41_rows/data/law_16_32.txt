@@ -1,0 +1,12 @@
+enc.attn alpha_pre: 16->32 -2.07 [-2.40, -1.82]  first/bulk 0.0013  last/bulk 1.2
+enc.attn base_pre: 16->32 -1.99 [-2.24, -1.80]  first/bulk 0.001  last/bulk 0.88
+enc.attn fn_pre: 16->32 -1.97 [-2.16, -1.80]  first/bulk 0.0015  last/bulk 1
+enc.moe alpha_pre: 16->32 -2.06 [-2.24, -1.89]  first/bulk 1.4  last/bulk 0.78
+enc.moe base_pre: 16->32 -2.09 [-2.24, -1.95]  first/bulk 0.72  last/bulk 0.97
+enc.moe fn_pre: 16->32 -2.00 [-2.14, -1.87]  first/bulk 1.1  last/bulk 1
+dec.attn alpha_pre: 16->32 -2.12 [-2.31, -1.93]  first/bulk 0.91  last/bulk 0.86
+dec.attn base_pre: 16->32 -1.93 [-2.12, -1.74]  first/bulk 1.2  last/bulk 0.85
+dec.attn fn_pre: 16->32 -1.95 [-2.12, -1.80]  first/bulk 1  last/bulk 0.87
+dec.moe alpha_pre: 16->32 -2.02 [-2.25, -1.82]  first/bulk 1.4  last/bulk 1.3
+dec.moe base_pre: 16->32 -2.00 [-2.18, -1.83]  first/bulk 0.98  last/bulk 1.3
+dec.moe fn_pre: 16->32 -1.98 [-2.13, -1.84]  first/bulk 1.1  last/bulk 1

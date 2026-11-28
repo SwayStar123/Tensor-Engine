@@ -327,9 +327,7 @@ MISSES: tuple[Miss, ...] = (
           (("feature_reduce", "backward", -1), "no detection at 10 seeds; about 400 needed",
            "W_in's shifted gradient stays within the allowance and margin"),
           (("depth_read", "delta", -1), "zero checked exponent shifts under -1/2",
-           "the derivation changes its own-change exponents, which the case does not check"),
-          (("sinkhorn", "delta", 1), "no detection under +1/2; W_logits forward still matches",
-           "the raised change rule re-derives a self-consistent init"))),
+           "the derivation changes its own-change exponents, which the case does not check"))),
     Miss("sequence beta half read", "attn / W_v out", "-0.21 vs the engine's flat 0 (slack 0.1)",
          "tokens over seq^1/2 ids (beta = 1/2) at d = 64 are below the crossover, seq^-beta > var(scores) / width, so "
          "the read keeps seq^-1/4 where the engine reads its asymptote over the fixed vocabulary: flat (P36)",

@@ -388,9 +388,10 @@ class BroadcastMean:
 
 
 def attained_divisors(names) -> Stated:
-    """Forward scales read negatively whose claimed upper bound is not known to be attained (`solve.build`)."""
+    """Forward scales read negatively whose claimed upper bound is not known to be attained (`solve.build`); ``names``
+    in graph order."""
     return Stated("attained divisors",
-                  f"Rules divide by the forward scales of {', '.join(sorted(names))}, which rest on a claim whose bound "
+                  f"Rules divide by the forward scales of {', '.join(names)}, which rest on a claim whose bound "
                   "is not attained: they are read as attained; where one is below its bound, the quotient is larger "
                   "than derived.")
 
@@ -408,18 +409,34 @@ def attained_change_uncancelled(uses) -> Stated:
 ONE_SIDED = "one-sided gradient coefficients"
 
 
+def consumer_sum_noncancellation(sums) -> Stated:
+    """Gradients summed over several consumers with no witness of attainment (`solve._state_consumer_sums`); ``sums``:
+    a description of each, sorted (independent of op order, as `attained_change_uncancelled`)."""
+    return Stated("consumer-sum noncancellation",
+                  f"{'; '.join(sorted(sums))}: each tensor's gradient sums its consumers' contributions and is read at "
+                  "the largest of them; no witness shows the sum attained (one consumer, one contribution strictly above "
+                  "the others on every axis, `noncancel_strict_dominance`, or at init every contribution but one through "
+                  "its own fresh sign-symmetric weight, `fresh_weight_conditioning_sum`), so the reading assumes the "
+                  "contributions do not cancel it; where they do, the gradient and the coefficients read from it "
+                  "upstream are upper bounds.")
+
+
+# why a gradient is only an upper bound (`Derivation.unattained_grads`)
+UNREACHED_GRADIENT = ("no attained backward path reaches its order (`solve._attained_by_order`): each path of it rests "
+                      "on an unattained claim reading (`attainment.Unattained`), a sum over copies read coherent as a "
+                      "bound (`provenance.coherent_copy_sums`) or passes a weight that is exactly zero at init, or the "
+                      "attained part's envelope is incomparable with it (read unattained)")
+
+
 def one_sided_gradient_coefficients(readers) -> Stated:
     """Coefficients read from a gradient that is only an upper bound (`Derivation.unattained_grads`, by order:
     `solve._attained_by_order`); ``readers`` maps a parameter to those coefficients. The solve's desiderata read the
     structural attainment (`solve.unattained_gradients`), the reported bounds this one."""
     listed = "; ".join(f"{name}: {', '.join(coefficients)}" for name, coefficients in sorted(readers.items()))
     return Stated(ONE_SIDED,
-                  "No attained backward path reaches the order of these parameters' gradients (each path of that order "
-                  "rests on an unattained claim, `Claim.unattained`, a sum over copies read coherent as a bound, or a "
-                  "weight exactly zero at init; an attained path of lower order does not attain it, and envelopes "
-                  "incomparable with it read unattained: `Derivation.unattained_grads`), so their gradients are "
-                  f"upper bounds and the coefficients read from them are one-sided ({listed}): where the gradient is "
-                  "below its bound, a gradient-scaled step and the decay derived from its lr or from the gradient "
+                  f"For these parameters' gradients {UNREACHED_GRADIENT}, so they "
+                  f"are upper bounds and the coefficients read from them are one-sided ({listed}): where the gradient "
+                  "is below its bound, a gradient-scaled step and the decay derived from its lr or from the gradient "
                   "(coupled L2) are off by the shortfall and epsilon is larger than the gradient it tracks. The solve "
                   "counts such an update as meeting its desideratum where the graph's structure alone attains it.")
 
@@ -1006,7 +1023,8 @@ RANDOM_READER_CLT = Stated(
 
 GROWN_MAP_ATTAINMENT = Stated(
     "grown-map attainment",
-    "Nondegeneracy reads the coherent grown-map (PROP_GROWN) depth sum as attained.",
+    "Nondegeneracy and non-laziness read the coherent grown-map (PROP_GROWN) depth sum as attained: the blocks' "
+    "writes do not cancel.",
 )
 
 GROWN_MAP_NEAR_IDENTITY = Stated(
@@ -1724,6 +1742,17 @@ SCORE_REMAINDER = Stated(
     "for Gaussian maps only under `Gaussian score moment regime`; the bounded-score theorem does not prove that case",
     consequence=("attention_score_scale_moment",))
 
+# the conditional rows of claims.ATTENTION_SCORE_SCALE_MOMENT's reading (`positivity.ATTAINS`)
+ATTAINED_SCORE_SCALE = Stated(
+    "attained score scale",
+    "an attention output read through its overlap (`Assumptions.across_overlaps`) has mean square at least a constant "
+    "times its bound sigma_v^2 (m + lambda P), uniformly along the ray. Its linearised output does wherever m and P "
+    "are at their read scales and lambda = O(1) (claims.attention_score_scale_moment (4): (m + lambda P) / "
+    "(1 + 2 lambda) <= m + lambda A); assumed: the exact output's softmax remainder (2 e^{2M} M^2 sum_k w_k |v_k|) "
+    "stays below a fixed fraction of the linearised output's root mean square, and the common part m and overlap P "
+    "do not fall below their read scales",
+    consequence=("attention_score_scale_moment",))
+
 GAUSSIAN_SCORE_MOMENT_REGIME = Stated(
     "Gaussian score moment regime",
     "The overlap read assumes fresh independent iid Gaussian W_q, W_k, W_v, independent of the exactly normed "
@@ -1965,10 +1994,52 @@ SYMMETRIC_ACT_INPUT = Stated(
     "symmetric activation input",
     "an activation's pre-activation is symmetric at init (z and -z alike in law): the lower bounds of silu, gelu, "
     "gelu_tanh, hardswish and hardsigmoid pair phi(z) with phi(-z), so a skewed or shifted input (a bias, a mean) can "
-    "put the output below the bound; relu6's also reads E z^4 = 3 v^2, a centred Gaussian's. Discharged for the "
+    "put the output below the bound (relu's, silu's and gelu's backward bounds pair phi'(z) with phi'(-z) alike: "
+    "the gradient); relu6's also reads E z^4 = 3 v^2, a centred Gaussian's. Discharged for the "
     "paired ones where each input entry's sign flips alone under a law-preserving slice flip, the slices growing along "
     "every axis the input grows along, so a width average reads the symmetric law (`measurable.symmetric_input`)",
     consequence=("act_hardsigmoid_forward",))
+
+NONCANCELLING_CHANGE_TERMS = Stated(
+    "change terms not anticorrelated",
+    "the terms a sum's or a product's change rule adds (an input's change beside another's, a factor's change on the "
+    "other factor, their second-order product: `add_bound`, `mul_delta`, `gain_delta`) are pairwise nonnegatively "
+    "correlated, so each is attained (`noncancel_sum`); a tie between anticorrelated terms can cancel below it")
+
+# the conditional rows of the delta rule's memory sums and gradient paths (claims.recurrence, `positivity.ATTAINS`)
+ATTAINED_MEMORY_SUM = Stated(
+    "attained memory sum",
+    "a delta rule's sums over its memory's positions reach their read scale up to a constant, uniformly along the "
+    "ray: the read sum_s a_s v_s (and the value gradient's) its Cauchy-Schwarz bound where read aligned and its CLT "
+    "second moment where read uncorrelated (claims.delta_rule_readout_moment), and the state ||S_t|| its bound b "
+    "min(t, 1 / (1 - a)) (claims.delta_rule_state_bound): the writes over the effective memory do not cancel below "
+    "the reading. Exact in mean square under readout_moment (2)'s hypothesis; assumed elsewhere",
+    consequence=("delta_rule_readout_moment", "delta_rule_state_bound"))
+
+ATTAINED_GATE_CHANGE = Stated(
+    "attained gate change",
+    "a decay gate's change exp(-5 sigmoid(x + dx)) - exp(-5 sigmoid(x)) reaches its Lipschitz bound (|dx| / 4 times "
+    "5, claims.act_lipschitz) up to a constant, uniformly along the ray: a fixed fraction of the input change's mean "
+    "square sits on entries where x and x + dx lie in [-2, 2], where the gate's slope is at least 5 e^-5 / 11 "
+    "(act_bounded_decay_backward_lower's bound; mean value theorem)",
+    consequence=("act_lipschitz",))
+
+ATTAINED_GATE_GRADIENT = Stated(
+    "attained gate gradient",
+    "a decay gate's input x has mean square at most 1 and its incoming gradient is independent of x, so its backward "
+    "reaches the [g] term (act_bounded_decay_backward_lower: E[g^2 phi'(x)^2] >= c (1 - E x^2 / 4) E g^2). The "
+    "BOUNDED_INPUT requirement fixes only x's exponent (<= 0), not this constant: an O(1) input on the gate's cap "
+    "(x <= -19, e.g. tanh(.) - 25) has phi' = 0 there and passes no gradient",
+    consequence=("act_bounded_decay_backward_lower",))
+
+ATTAINED_SCAN_GRADIENT = Stated(
+    "attained scan gradient",
+    "a delta rule's key, write-strength and decay gradients reach the larger of their write- and erasure-path "
+    "readings up to a constant, uniformly along the ray (claims.delta_rule_backward_key / _beta / _decay bound "
+    "them above by sqrt(2) times it): each path's pairing of the state gradient with the state, key and value over "
+    "the key and value channels does not cancel below its read channel sums, and with erasure the two paths do not "
+    "cancel each other (write/erasure path noncancellation)",
+    consequence=("delta_rule_backward_key", "delta_rule_backward_beta", "delta_rule_backward_decay"))
 
 LAYER_NORM_UNCORRELATED = Stated(
     "LayerNorm uncorrelated coordinates",

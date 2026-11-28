@@ -28,7 +28,7 @@ from tensor_engine import measurable, solve, validate
 from tensor_engine.calculus import (ADAM, MUON, SGD, Assignment, Chain, Manifold, Orthogonal, Stiefel,
                                     executed_transforms)
 from tensor_engine.param_geometry import is_matrix, is_vector
-from tensor_engine.bounds import LOWER, UPPER, Bound, rank_one_lifts
+from tensor_engine.bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
 from tensor_engine import primitives
 from tensor_engine.primitives import PRIMITIVES, forward_homogeneity_certificates, of
 from tensor_engine.primitives.act import range_claims
@@ -40,7 +40,8 @@ from tensor_engine.onset import orders
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Count
 from tensor_engine.norm_ball import NormBall
-from tensor_engine.assumptions import (FIRST_STEP_ALIGNMENT, UNIFORM_IDS, GradientScale, bounded_input_range,
+from tensor_engine.assumptions import (FIRST_STEP_ALIGNMENT, GROWN_MAP_ATTAINMENT, UNIFORM_IDS, GradientScale,
+                                       bounded_input_range,
                                        positive_input_floor, subgaussian_input)
 from tensor_engine.solve import evaluate, evaluate_resolved
 
@@ -237,9 +238,8 @@ def test_mlp_width(opt, init_law):
     assert off(checks, MLP_SIZES) == []
     # one use, no history: a rule with a rank-one lift (AdaMuon's: Sign(M) is exactly rank one, above the flat rule,
     # `update_norms.SIGN_RANK_ONE_STEP`) bounds the changes it reaches from below where the lift grows; exactly those
-    # are seen
-    lifted = {(c.quantity, c.name) for c in checks if c.bound is not None}
-    assert all(c.bound.side == LOWER for c in checks if c.bound is not None)
+    # are seen. The upper bounds are the unattained readings' (the relu's change, `act_lipschitz`'s upper_only row)
+    lifted = {(c.quantity, c.name) for c in checks if c.bound is not None and c.bound.side == LOWER}
     assert bool(lifted) == _lifts(graph, opt)
     assert _seen_above(checks, MLP_SIZES) == lifted
 
@@ -647,12 +647,24 @@ def test_mlp_width_tangent_step(opt):
     assert off([c for c in checks if c.undetermined is None], MLP_SIZES) == []
 
 
+def one_sided_damped(checks) -> set[tuple[str, str]]:
+    """The damped rows a run leaves undetermined, checked to be exactly those whose eps is sized on a gradient the
+    run's own `param` row bounds above only (`validate._checks`)."""
+    eps = {c.name for c in checks if c.quantity == "damped"}
+    upper = {c.name for c in checks if c.quantity == "param" and c.bound is not None and c.bound.side == UPPER}
+    damped = {("damped", c.name) for c in checks if c.quantity == "damped" and c.undetermined is not None}
+    assert damped == {("damped", name) for name in upper & eps}, damped
+    return damped
+
+
 @pytest.mark.parametrize("activation", ["sin", "relu6", "hardsigmoid", "hardswish", "abs", "leaky_relu"])
 def test_mlp_width_activation(activation):
-    """Frontend-relevant activations (bounded-input ones, and abs, homogeneous) are numerically measured like relu."""
+    """Frontend-relevant activations (bounded-input ones, and abs, homogeneous) are numerically measured like relu;
+    a damped row whose gradient is one-sided (an act without a backward lower bound) is undetermined."""
     checks = conformance(mlp(act=activation), ADAM, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(mlp(act=activation), first_step=True)
-    assert off(checks, MLP_SIZES) == []
+    damped = one_sided_damped(checks)
+    assert off([c for c in checks if (c.quantity, c.name) not in damped], MLP_SIZES) == []
 
 
 @pytest.mark.parametrize("slope", [0.3, 0.7])
@@ -692,7 +704,8 @@ def test_mlp_width_sqrt_on_a_floored_input(opt):
         positive_input_floor(f"s{i}", "sqrt", claims) for i in range(2)}
     checks = conformance(_floored_sqrt(), opt, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(_floored_sqrt(), first_step=True)
-    assert off(checks, MLP_SIZES) == []
+    damped = one_sided_damped(checks)
+    assert off([c for c in checks if (c.quantity, c.name) not in damped], MLP_SIZES) == []
     with pytest.raises(DerivationError, match="no positive floor for its input"):
         mlp(act="sqrt")
 
@@ -866,7 +879,7 @@ def test_final_gain_gradient_mean_bends_its_width_slope(batch):
                          seq=seq, seeds=8, gradient_scale="init")
     (check,) = (c for c in checks if (c.quantity, c.name) == ("param", "ln_f"))
     expected = float(check.engine) + final_gain_bend(graph, ADAM, "ln_f", base, {"stream": 2}, batch, seq, ratios)
-    margin = check.margin(validate.ERROR_RATE / 2)
+    margin = replace(check, bound=None).margin(validate.ERROR_RATE / 2)     # the bend is two-sided, its bound not
     assert abs(check.measured - expected) < margin, (check, expected, margin)
     assert abs(check.measured - float(check.engine)) > margin, (check, margin)
 
@@ -878,11 +891,13 @@ def test_transformer_depth(init_law):
     graph = deep_transformer(modern=True)
     assert measured(checks) == expected_quantities(graph, first_step=True)
     # a stream's change is its blocks' updates summed aligned over depth: an upper bound (`bounds`) the measurement
-    # falls below, as the blocks' changes add incoherently at init (docs/findings.md, depth coherence)
+    # falls below, as the blocks' changes add incoherently at init (docs/findings.md, depth coherence); the other
+    # bounds are the unattained readings' (`attainment.Unattained`), upper too
     updates = {("delta", op.output.name) for op in graph.ops if of(op).stream_role == "update"}
-    assert {(c.quantity, c.name) for c in checks if c.bound} == updates
+    assert {(c.quantity, c.name) for c in checks if c.bound and c.bound.stated is GROWN_MAP_ATTAINMENT} == updates
     assert all(c.bound.side == UPPER for c in checks if c.bound)
-    assert off(checks, DEPTH_SIZES) == []
+    damped = one_sided_damped(checks)
+    assert off([c for c in checks if (c.quantity, c.name) not in damped], DEPTH_SIZES) == []
 
 
 @pytest.mark.parametrize("rank", [1, 2])
@@ -995,7 +1010,7 @@ def test_frontend_biased_readout_with_torch_bias_is_its_weight_term_below_the_cr
     traced, checks = _node_map_checks("index_add", **BIASED)
     (check,) = (c for c in checks if (c.quantity, c.name) == ("forward", "head.bias"))
     weight = validate.engine_slope(derive(traced.graph).forward["head.weight"], "width", (1, 2, 4))
-    margin = check.margin(validate.ERROR_RATE / 2)
+    margin = replace(check, bound=None).margin(validate.ERROR_RATE / 2)     # the bend is two-sided, its bound not
     assert abs(check.measured - weight) < margin, (check, weight, margin)
     assert abs(check.measured - check.engine) > margin, (check, margin)
 
@@ -1070,7 +1085,9 @@ def _attention_checks(traced, derivation, rules):
 def test_frontend_grouped_softmax_node_map_conformance():
     """Graph attention over a fixed graph: scores contracted with a learned vector, a softmax over each node's incoming
     edges (`feature_softmax` over fixed groups), the weighted messages summed, measured as derived."""
-    assert off(_attention_checks(*_attention_setup()), GRAPH_SIZES) == []
+    checks = _attention_checks(*_attention_setup())
+    damped = one_sided_damped(checks)
+    assert off([c for c in checks if (c.quantity, c.name) not in damped], GRAPH_SIZES) == []
 
 
 @pytest.mark.slow           # ~50 s: 613 seeds
@@ -1570,7 +1587,6 @@ def test_a_deviation_resting_on_an_assumption_applies_only_where_the_derivation_
 
 
 def test_a_bound_s_failure_names_the_assumption_its_open_side_rests_on():
-    from tensor_engine.assumptions import GROWN_MAP_ATTAINMENT
     check = replace(_check(1.0), bound=Bound(UPPER, "a depth sum", GROWN_MAP_ATTAINMENT))
     assert f"`{GROWN_MAP_ATTAINMENT.name}`" in off([check], 0.15)[0]
 
@@ -1682,11 +1698,14 @@ def test_a_two_sided_check_fires_on_a_mutated_init(shift):
 def test_a_lower_bound_fires_on_its_closed_side():
     """A lifted first-step change is a derived lower bound, open above; lrs off by n^-1 on the hidden weight and the
     input weight before it push the hidden change below the bound, which fails. No shipped rule keeps a one-use lift at
-    declared counts, so the subject is the stated-full Sign-Muon fixture (`tests.test_bounds_rank.LIFTED`)."""
+    declared counts, so the subject is the stated-full Sign-Muon fixture (`tests.test_bounds_rank.LIFTED`). Leaky ReLU,
+    whose change is attained (`act_leaky_relu_change_lower`): relu's is not, so h1's change would be bounded on both
+    sides, which `bounds` refuses."""
     from tests.test_bounds_rank import LIFTED
-    assert _lifts(mlp(), LIFTED)
+    graph = mlp(act="leaky_relu")
+    assert _lifts(graph, LIFTED)
     shift = {("W_in", "lr"): Fraction(-1), ("W_h1", "lr"): Fraction(-1)}
-    checks = conformance(mlp(), LIFTED, "width", **MLP_KWARGS, edit_rules=_shifted(shift))
+    checks = conformance(graph, LIFTED, "width", **MLP_KWARGS, edit_rules=_shifted(shift))
     fired = _fired(checks, MLP_SIZES, "delta   W_h1 ")
     assert fired and "(lower bound)" in fired[0]
 
@@ -1739,12 +1758,13 @@ def test_a_multi_stream_mixing_s_own_gradient_is_an_upper_bound_where_its_readin
     """`COEFFICIENT_GRADIENT`'s unattained reading cuts the mixing's gradient alone (`HyperResidual.unattained_inputs`),
     on streams that start apart too (findings_log 2026-11-24). Grad B is an upper bound where its exponent is the
     full count's Cauchy-Schwarz bound: along depth, and along width in the training reading. Along width at init it is
-    the sqrt(count) reading of `COEFFICIENT_GRADIENT_INDEPENDENCE`, stated and two-sided. The write's (C) and a mix
-    weight's (A) gradients are bounded nowhere."""
+    the sqrt(count) reading of `COEFFICIENT_GRADIENT_INDEPENDENCE`, stated and two-sided. The write's (C) gradient is
+    bounded nowhere; a mix weight's (A) wherever the write's branch input is cut (its training reading, the coherent
+    weighted sum: an upper_only row), as its only path runs through the branch."""
     from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
-    from tensor_engine.bounds import bounds
     from tensor_engine.claims import COEFFICIENT_GRADIENT
     from tensor_engine.primitives.hyper_residual import conformance_graph
+    from tensor_engine.solve import unattained_paths
     g = conformance_graph(copied=copied)
     (op,) = (op for op in g.ops if op.kind == "hyper_residual")
     assert of(op).unattained_inputs(op, COEFFICIENT_GRADIENT, g) == frozenset({1})
@@ -1757,7 +1777,14 @@ def test_a_multi_stream_mixing_s_own_gradient_is_an_upper_bound_where_its_readin
     assert {key for key, found in marked.items() if ("grad", "B") not in found} == {two_sided}
     assert all(found[("grad", "B")].side == UPPER for key, found in marked.items() if key != two_sided)
     assert COEFFICIENT_GRADIENT_INDEPENDENCE in d.stated      # a `Check`'s stated assumptions are the derivation's
-    assert all(("grad", name) not in found for found in marked.values() for name in "CA")
+    assert all(("grad", "C") not in found for found in marked.values())
+    zero = {name for name, p in g.params.items() if p.zero_init}
+    branch = op.inputs.index(g.tensors["W_down"])
+    cut = {grads.assumptions.gradient_scale for grads in (d, init)
+           if (id(op), branch) in unattained_paths(g, grads.assumptions, zero).edges}
+    assert cut == {GradientScale.TRAINING}
+    assert {key for key, found in marked.items() if ("grad", "A") in found} == {
+        (scale, axis) for scale in cut for axis in ("width", "depth")}
 
 
 @pytest.mark.parametrize("step", [0, -1, True, 1.5, (), (3, 1), (1, 1), (1, True)])
@@ -1922,8 +1949,6 @@ def _runs(case):
 QUERY_UPDATE = lr_miss("pooled own reads: QUERY_UPDATE's representative block l=L; the last block conforms (-1.006), "
                        "early blocks dominate the pooled mean square (≈ -0.56)", ("own", "read_attn0"),
                        ("own", "read_mlp0"))
-SIGN_OVER_POOL = ("pooled_bias own row: its sign step over B·T/r block instances dilutes coherence (B=1 +0.05, B=8 "
-                  "-0.28, B=64 -0.45 vs 0)")
 ATTNRES_QUERIES = ("read_attn0", "read_mlp0", "read_attn1", "read_mlp1")
 # the damped rows `test_primitive_case`'s runs leave undetermined below their eps reading's depth range
 # (`solve.EARLIEST_DEPTH`; checked from 8 blocks by `test_attnres_query_eps_holds_from_eight_blocks`), by run
@@ -1933,8 +1958,6 @@ SHALLOW = {run: {("damped", query) for query in ATTNRES_QUERIES}
 CASE_MISSES = {
     ("depth_push", "depth", "adam"): QUERY_UPDATE,
     ("depth_stack", "depth", "muon"): QUERY_UPDATE,
-    ("pool", "compression", "adam"): lr_miss(SIGN_OVER_POOL, ("own", "pooled_bias")),
-    ("pool", "compression", "muon"): lr_miss(SIGN_OVER_POOL, ("own", "pooled_bias")),
 }
 
 
@@ -2175,6 +2198,9 @@ SEEDS_FROM_EIGHT = 16      # the queries' damped rows within the allowance at 8-
 
 
 @pytest.mark.slow
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="the queries' gradient rests on the unattained `propagation_split`: their damped rows are "
+                          "undetermined (docs/todo.md: Damped rows over upper-only gradients)")
 def test_attnres_query_eps_holds_from_eight_blocks():
     """The AttnRes queries' damped rows, their eps sized on the earliest layer's step-1 reading (`solve.earliest_layer`,
     two-sided), conform along depth from 8 blocks (8-32), where that O(1) block is separated from the representative's
@@ -2264,14 +2290,16 @@ ROUTED_FAST_SEEDS = powered_seeds(56)
 
 def test_routed_experts_run_in_the_fast_tier():
     """Route's full runs and its `stale` are slow: its experts / Muon run at ROUTED_FAST_SEEDS conforms, its members'
-    first-step rows undetermined (their rank reads a routing share no one step shows: `first_step_unverified`)."""
+    first-step rows undetermined (their rank reads a routing share no one step shows: `first_step_unverified`), and
+    the damped rows whose eps is sized on a one-sided gradient (`one_sided_damped`)."""
     case = _cases()["route"]
     assert dict(case.kwargs)["seeds"] == ROUTED_FAST_SEEDS
     checks, d = _case_run("route", "experts", "muon")
     crossed = first_step_crossed(d, _optimizer("muon"), "experts", dict(case.kwargs)["ratios"])
     unverified = first_step_unverified(d, _optimizer("muon"), case.graph())
     assert {("own", name) for name in ("W_gate", "W_up", "W_down")} <= unverified
-    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed | unverified
+    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == \
+        crossed | unverified | one_sided_damped(checks)
     assert gate([c for c in checks if c.undetermined is None], case.allowance) == ([], [])
 
 
@@ -2423,17 +2451,25 @@ def _differences(base_d, d) -> list[tuple[str, object]]:
         if f.name in ("graph", "source", "derived_with", "orders_memo", "row_floors", *EVIDENCE) or callable(after):
             continue
         if isinstance(after, dict) and isinstance(before, dict):
-            out += [(f.name, k) for k in before.keys() | after.keys() if repr(before.get(k)) != repr(after.get(k))]
-        elif isinstance(after, frozenset):
-            if before != after:             # a set's repr carries its iteration order, not its contents
-                out.append((f.name, None))
-        elif repr(before) != repr(after):
+            out += [(f.name, k) for k in before.keys() | after.keys() if not _same(before.get(k), after.get(k))]
+        elif not _same(before, after):
             out.append((f.name, None))
     return out
 
 
+def _same(before, after) -> bool:
+    """Equal values: sets by their members (a set's repr carries its iteration order, not its contents), tuples
+    entrywise (`Derivation.unattained_grads` is a pair of sets), anything else by its repr."""
+    if isinstance(after, frozenset):
+        return before == after
+    if isinstance(after, tuple) and isinstance(before, tuple):
+        return len(before) == len(after) and all(map(_same, before, after))
+    return repr(before) == repr(after)
+
+
 def test_derivation_differences_read_a_set_by_its_members():
-    """Equal `gradient_uses` built in different orders are no difference; a member more is one."""
+    """Equal `gradient_uses` (or `unattained_grads`' sets) built in different orders are no difference; a member more
+    is one."""
     class Reordered(frozenset):
         """The same members, printed in another order (as a set built another way can be)."""
         def __repr__(self):
@@ -2444,6 +2480,10 @@ def test_derivation_differences_read_a_set_by_its_members():
     assert repr(same.gradient_uses) != repr(base.gradient_uses) and _differences(base, same) == []
     assert _differences(base, dataclasses.replace(base, gradient_uses=base.gradient_uses | {"x"})) == [
         ("gradient_uses", None)]
+    weak, tensors = base.unattained_grads
+    assert _differences(base, dataclasses.replace(base, unattained_grads=(Reordered(weak), Reordered(tensors)))) == []
+    assert _differences(base, dataclasses.replace(base, unattained_grads=(weak | {"x"}, tensors))) == [
+        ("unattained_grads", None)]
 
 
 def _unexplained(label, baseline, base_d, checks, d, allowance) -> str | None:
@@ -2476,6 +2516,28 @@ def _unexplained(label, baseline, base_d, checks, d, allowance) -> str | None:
     return None
 
 
+def _rule_outputs(kind, rule, graph) -> set[tuple[str, str]]:
+    """The (quantity, name) a ``rule`` of every ``kind`` op of ``graph`` returns: its output's change, its inputs'
+    gradients, its parameter's gradient (a forward has no bound type: none)."""
+    ops = [op for op in graph.ops if op.kind == kind]
+    if rule == "delta":
+        return {("delta", op.output.name) for op in ops}
+    if rule == "backward":
+        return {("grad", t.name) for op in ops for t in op.inputs}
+    if rule == "param_activation":
+        return {("param", op.param.name) for op in ops if op.param is not None}
+    return set()
+
+
+def _loosened(kind, rule, sign, axis, base_d) -> set[tuple[str, str]]:
+    """The quantities a shifted rule returns where every one is, in the unmutated derivation, a bound open on the
+    shift's side (an upper bound raised, a lower one lowered: still a bound, so no measurement can refute it, nor
+    what the solve derives from it); empty where one is not."""
+    found, side = bounds(base_d, base_d, axis, None), UPPER if sign > 0 else LOWER
+    outputs = _rule_outputs(kind, rule, base_d.graph)
+    return outputs if outputs and all(key in found and found[key].side == side for key in outputs) else set()
+
+
 def _mutation_verdict(kind, rule, sign, axis, allowance, baseline, measure):
     """Whether this run detects the shifted rule, and any unexplained silence. Bypass the separately tested
     homogeneity guard on certified forward rules so the numerical detector runs."""
@@ -2495,7 +2557,10 @@ def _mutation_verdict(kind, rule, sign, axis, allowance, baseline, measure):
     if validate.gate([c for c in checks if (c.quantity, c.name) not in open_rows], allowance, level)[0]:
         return True, None
     label = f"{kind} {rule} {sign:+d}/2"
-    return False, _unexplained(label, base_checks, base_d, checks, d, allowance)
+    reason = _unexplained(label, base_checks, base_d, checks, d, allowance)
+    if reason is not None and _loosened(kind, rule, sign, axis, base_d):
+        return False, None      # it only loosens bounds the unmutated derivation already gives on its side
+    return False, reason
 
 
 def _assert_mutation_seen(kind, rule, sign, verdicts):
@@ -2528,14 +2593,28 @@ def _measure_case_mutation(case, kind, rule, sign, axis, opt):
                              partial(case.measure, axis, _optimizer(opt)))
 
 
+# Mutants whose case's seeds lack power against them: seeds = powered_seeds(Check.seeds_for(departure, POWER, level))
+# at the case's own spread, departure the shifted exponent's 1/2 less the allowance (the slope does not move with it).
+# sink_softmax param -1/2: param sink se 0.064 at 44 seeds, departure 0.25, level 0.05 / 29 tests: 52 needed.
+MUTANT_SEEDS = {("sink_softmax", "param_activation", -1): powered_seeds(52)}
+
+
+def _mutant_case(kind, rule, sign):
+    """A fresh case (so the patch reaches all its derivations), at its mutant's seeds (`MUTANT_SEEDS`) if listed."""
+    case = PRIMITIVES[kind].conformance_case()
+    if (kind, rule, sign) not in MUTANT_SEEDS:
+        return case
+    return replace(case, kwargs=tuple({**dict(case.kwargs), "seeds": MUTANT_SEEDS[kind, rule, sign]}.items()))
+
+
 @cache
 def _case_mutation(kind, rule, sign, axis, opt):
-    """One mutant run's verdict, computed with a fresh case so the patch reaches all its derivations."""
-    return _measure_case_mutation(PRIMITIVES[kind].conformance_case(), kind, rule, sign, axis, opt)
+    """One mutant run's verdict."""
+    return _measure_case_mutation(_mutant_case(kind, rule, sign), kind, rule, sign, axis, opt)
 
 
 def _case_mutations(kind, rule, sign):
-    case = PRIMITIVES[kind].conformance_case()
+    case = _mutant_case(kind, rule, sign)
     for axis, opt in _runs(case):
         # A multi-axis walk can carry deviations derived under an earlier axis's patch.
         if case.deviations is tuple or len(case.axes) == 1:

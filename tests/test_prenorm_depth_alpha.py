@@ -335,6 +335,9 @@ def _snapshot_changes(baseline, changed):
             "graph.ops.W_out", "graph.ops.ln_f", "graph.params.ln_f",
             "graph.tensors.ln_f",
             "parameters.ln_f__0", "rules.ln_f",
+            # ln_f is non-lazy through an attained change not shown to dominate: every rule's verification lists the
+            # derivation's 'attained change not cancelled'
+            *(f"rules.{name}" for name in ("W_e", "W_out", "ln", "W_a", "W_b")),
             # The added slow-memory Adam group carries its derived pair of beta clocks.
             *(f"groups.ln_f__0.{field}" for field in (
                 "params", "name", "lr", "eps", "betas", "weight_decay", "transform", "direction", "side",

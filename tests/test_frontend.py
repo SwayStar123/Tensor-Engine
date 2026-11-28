@@ -3556,7 +3556,18 @@ def test_spatial_pooling_graph_model_matches_values_and_gradients(module, functi
                 for op in traced.graph.ops]
 
     assert structure(module_trace) == structure(functional_trace)
-    assert parameterize(derive(module_trace.graph), ADAM) == parameterize(derive(functional_trace.graph), ADAM)
+    # the statements name tensors, sorted ('attained change not cancelled' opens with the pool, its change resting on
+    # the conv bias's upper-only own update): read each under its op's position, its opening list in any order
+    def blind(traced):
+        positions = {op.output.name: f"<{i}>" for i, op in enumerate(traced.graph.ops)}
+        pattern = re.compile("|".join(rf"\b{re.escape(name)}\b" for name in positions))
+
+        def statement(s):
+            listed, colon, rest = pattern.sub(lambda m: positions[m[0]], s.statement).partition(": ")
+            return replace(s, statement="; ".join(sorted(listed.split("; "))) + colon + rest)
+        return {name: replace(rule, assumes=tuple(map(statement, rule.assumes)))
+                for name, rule in parameterize(derive(traced.graph), ADAM).items()}
+    assert blind(module_trace) == blind(functional_trace)
 
 
 @pytest.mark.parametrize("functional", [False, True])

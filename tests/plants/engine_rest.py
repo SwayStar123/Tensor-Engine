@@ -375,6 +375,12 @@ def _piece():
     return solver_certificates("MlpPositionsAdam")[3][2]
 
 
+def _piece_union(piece: bool):
+    """`lp.verify` of a union-piece certificate (its rows past `base_row_count` restrict it: the certified SGD MLP's),
+    asked as a piece or not."""
+    return lp.verify(solver_certificates("MlpSgd")[3][0], piece=piece)
+
+
 def _verified(change=lambda c: c, **request):
     return lp.verify(change(_piece()), piece=request.pop("piece", True), **request)
 
@@ -553,7 +559,7 @@ SEARCH_CHECK_FAULTS = (*SEARCH_FAULTS.values(),
 
 CERTIFICATES = {
     "tensor_engine.lp:verify": (
-        _problems(lambda: _verified(piece=False), _verified, "piece certificate"),
+        _problems(lambda: _piece_union(False), lambda: _piece_union(True), "piece certificate"),
         _problems(lambda: _verified(rows=_piece().rows[1:]), _verified, "rows differ"),
         _problems(lambda: _verified(lambda c: replace(c, disjunctions=[*c.disjunctions, [({}, Fraction(-1))]])),
                   _verified, "has no satisfied alternative"),
