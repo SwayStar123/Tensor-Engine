@@ -22,7 +22,8 @@ from tensor_engine import assumptions as A, rules, sde
 from tensor_engine.assumptions import Assumptions, Beta, BroadcastMean, DataLaw, Decided, Stated, Structure
 from tensor_engine.backward_scale import band
 from tensor_engine.buffers import AlibiSlopes, BufferFamily, RotaryFrequencies
-from tensor_engine.calculus import Chain, Elementwise, Kronecker, MemoryClocks, Orthogonal, transform_rule_data
+from tensor_engine.calculus import (Chain, Elementwise, Kronecker, MemoryClocks, Orthogonal, transform_rule_data,
+                                    update_contract, with_settings)
 from tensor_engine.claims import CLAIMS
 from tensor_engine.copies import OpSymmetry
 from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError, LimitRefusal, \
@@ -316,11 +317,23 @@ def _polar(m: torch.Tensor, steps: int | None = None) -> torch.Tensor:
         return torch_optim._polar(m)
 
 
-def _loaded(saved, contract):
-    """A one-group optimizer of ``contract`` loading its own state saved under the contract ``saved`` (None: none)."""
-    optimizer = _optimizer(contract=contract)
+@cache
+def _derived(name: str) -> dict:
+    """The update config, descriptor and contract of refusals_4's hidden matrix derived for MUON or ADAM (``name``)."""
+    from tests.plants.refusals_4 import hidden
+    param, geometry, _ = hidden()
+    optimizer = {"muon": MUON, "adam": ADAM}[name]
+    return {**update_config(optimizer, param, geometry), "optimizer": optimizer,
+            "contract": update_contract(optimizer, param, geometry).update}
+
+
+def _loaded(saved, derived):
+    """A one-group optimizer, derived for MUON or by hand (``derived`` False: no contract), loading its own state saved
+    under the contract of ``saved`` ("muon", "adam" or None: none)."""
+    config = _derived("muon") if derived else {key: v for key, v in _derived("muon").items() if key != "contract"}
+    optimizer = EngineOptimizer([_group(**config)])
     state = optimizer.state_dict()
-    state["param_groups"][0]["contract"] = saved
+    state["param_groups"][0]["contract"] = None if saved is None else _derived(saved)["contract"]
     optimizer.load_state_dict(state)
 
 
@@ -338,10 +351,16 @@ TORCH_OPTIM = {
             ({"kind": "adam"},), ({"memory_class": "slow"},), ({"eps": None},), ({"optimizer": None},),
             ({"optimizer": SGD},)]),
         Plant(lambda: _optimizer(transform=SHAMPOO_BLOCKS.transform), _optimizer, raises=UnsupportedMeasurementError),
-        *guards(lambda momentum: _optimizer(transform=MUON.transform, contract=("muon",), momentum=momentum),
-                (MUON.transform.momentum,), [(0.5,)])),
+    ),
+    "tensor_engine.torch_optim:EngineOptimizer._validate_contract": guards(
+        lambda edit, momentum=None: EngineOptimizer([edit(_group(**_derived("muon")))], momentum=momentum),
+        (lambda g: g, MUON.transform.momentum), [
+            (lambda g: g, 0.5), (lambda g: {**g, "momentum": 0.5},),
+            (lambda g: {**g, "transform": with_settings(g["transform"], momentum=0.5)},),
+            (lambda g: {**{k: v for k, v in g.items() if k != "transform"}, "direction": "adam"},),
+            (lambda g: {**g, "sphere": True},), (lambda g: {**g, "contract": _derived("adam")["contract"]},)]),
     "tensor_engine.torch_optim:EngineOptimizer.load_state_dict": guards(
-        _loaded, (("muon",), ("muon",)), [(("adam",), ("muon",)), (None, ("muon",)), (("muon",), None)]),
+        _loaded, ("muon", True), [("adam", True), (None, True), ("muon", False)]),
     "tensor_engine.torch_optim:EngineOptimizer._validate_tangent": guards(
         EngineOptimizer._validate_tangent, ({"step": "raw"},), [({"step": "raw", "tangent_gap": 1e-3},),
                                                                ({"step": "tangent", "sphere": False},),

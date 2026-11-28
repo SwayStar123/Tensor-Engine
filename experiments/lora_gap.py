@@ -147,6 +147,7 @@ def modify_engine_groups(groups, model, spec: dict, width: int, depth: int, task
         for g in groups:
             if is_A(g["name"]):
                 g["sphere"], g["step"] = False, "raw"
+                del g["contract"]       # a control: A runs off the sphere its rules were derived for
                 g["lr"] = base_lr * mup[g["name"]]["lr"]
                 g["eps"] = mup[g["name"]]["eps"]
             elif spec.get("eps_mup"):
@@ -359,7 +360,7 @@ def describe(names, width, depth, seed, allow_random_base):
     data = xc.dataset(task.data)
     for spec in resolve(names):
         arm = build_arm(spec, width, depth, seed, allow_random_base)
-        print(f"{spec["name"]}  {spec}")
+        print(f"{spec['name']}  {spec}")
         # one training step: the sphere radius is recorded at the first step
         gen = torch.Generator().manual_seed(1000 + seed)
         inputs, target = data.batch(gen, task.batch_size)

@@ -635,7 +635,9 @@ def _retraction_share(group: dict, p: torch.Tensor, before: torch.Tensor) -> flo
         return group["lr"]
     replay = torch.nn.Parameter(before.clone())
     replay.grad = p.grad
-    EngineOptimizer([{**group, "params": [replay], "sphere": False, "constraint": None}]).step()
+    # off the sphere its contract records: the replay measures the raw step, so it carries no contract
+    off = {key: value for key, value in group.items() if key != "contract"}
+    EngineOptimizer([{**off, "params": [replay], "sphere": False, "constraint": None}]).step()
     members, rows = EngineOptimizer._members(group, before)
 
     def norms(t) -> list[torch.Tensor]:

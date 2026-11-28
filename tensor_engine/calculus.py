@@ -4049,6 +4049,20 @@ def _selected(optimizer: Optimizer, param, geometry: ParamGeometry) -> tuple[Opt
     return (optimizer, *_selected(optimizer._update(param, geometry)[0], param, geometry))
 
 
+def contract_item(label: str, value) -> str:
+    """One item of a contract's update: what it reads under ``label``."""
+    return f"{label}: {value!r}"
+
+
+def contract_describes(contract: tuple[str, ...], label: str, value) -> str | None:
+    """Why ``contract`` does not record ``value`` (described by `_described`) under ``label``; None where it does."""
+    item = contract_item(label, _described(value))
+    if item in contract:
+        return None
+    recorded = [i for i in contract if i.startswith(f"{label}: ")] or ["no such item"]
+    return f"executes {item}, its rules were derived for {' / '.join(recorded)}"
+
+
 def update_contract(optimizer: Optimizer, param, geometry: ParamGeometry) -> Contract:
     """Everything a rule reads of ``optimizer`` for one parameter, resolved and normalised: where its methods are
     defined (through an `Assignment`, the selected descriptor's too), the descriptor itself (`_described`), its
@@ -4077,7 +4091,7 @@ def update_contract(optimizer: Optimizer, param, geometry: ParamGeometry) -> Con
 
     def item(label: str, read) -> str:
         try:
-            return f"{label}: {read(param, geometry)!r}"
+            return contract_item(label, read(param, geometry))
         except Unrecordable:
             raise
         except (ValueError, DerivationError) as error:

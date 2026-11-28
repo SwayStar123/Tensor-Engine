@@ -30,7 +30,8 @@ import math
 
 import torch
 
-from .calculus import Manifold, ManifoldPer, ManifoldStep, Optimizer, group_transform, no_unit_ball, with_settings
+from .calculus import (Constraint, Manifold, ManifoldPer, ManifoldStep, Optimizer, SpectralBall, Stiefel,
+                       contract_describes, group_transform, no_unit_ball, with_settings)
 from .damped import REUSED, Recording, recording
 from .errors import UnsupportedMeasurementError
 from .max_norm import within_uses
@@ -105,6 +106,15 @@ def update_config(optimizer: Optimizer, param, geometry, side: str = "in") -> di
     return config if manifold.constraint is None else {**config, "constraint": manifold.constraint}
 
 
+def _executed_constraint(group) -> Constraint | None:
+    """The `calculus.Constraint` a group's ``sphere``, ``per``, ``step`` and ``constraint`` keys execute."""
+    if group["constraint"] == "stiefel":
+        return Stiefel(step=group["step"])
+    if group["constraint"] == "spectral_ball":
+        return SpectralBall()
+    return Manifold(per=group["per"], step=group["step"]) if group["sphere"] else None
+
+
 ENGINE_OBJECT_KEYS = ("transform", "optimizer")      # engine objects a group holds: kept out of the state dict
 
 
@@ -120,8 +130,8 @@ class EngineOptimizer(torch.optim.Optimizer):
     ``momentum`` (or a group's ``momentum``): sets the transforms' own momentum where they have one (Muon's Nesterov
     momentum; `calculus.with_settings`), a fixed, declared transform setting (`Muon.momentum_filter` reads it), not a
     rendered coefficient; default None keeps each transform's setting. A group derived from rules (carrying their
-    ``contract``, `torch_bridge.param_groups`) refuses one that changes its transform: its rules were derived for that
-    transform, so derive with ``optimizer.with_settings(momentum=...)`` instead.
+    ``contract``, `torch_bridge.param_groups`) executes only the transform (after any momentum) and constraint the
+    contract records (`_validate_contract`): derive for another update instead.
 
     ``load_state_dict`` resumes a group only from a saved group of the same ``contract``; hand-built groups (no
     contract: no derived coefficients to check) load only into each other.
@@ -174,13 +184,9 @@ class EngineOptimizer(torch.optim.Optimizer):
         super().add_param_group(group)
         group = self.param_groups[-1]
         self._validate_constraint(group)
-        declared = group_transform(group)
-        group["transform"] = with_settings(declared, momentum=group["momentum"])
-        if group.get("contract") is not None and group["transform"] != declared:
-            raise ValueError(f"param group {group.get('name', '')!r}: momentum {group['momentum']} changes the "
-                             f"transform its rules were derived for ({declared} -> {group['transform']}); derive "
-                             f"with optimizer.with_settings(momentum={group['momentum']}) and build the groups from "
-                             "those rules")
+        group["transform"] = with_settings(group_transform(group), momentum=group["momentum"])
+        if group.get("contract") is not None:
+            self._validate_contract(group)
         if not group["transform"].executable:
             raise UnsupportedMeasurementError(f"param group {group.get('name', '')!r}: no torch execution for transform "
                              f"{group['transform']}")
@@ -191,6 +197,17 @@ class EngineOptimizer(torch.optim.Optimizer):
         self._validate_tangent(group)
         if group["constraint"] == "stiefel":
             self._project_stiefel(group)
+
+    @staticmethod
+    def _validate_contract(group):
+        """A derived group executes the transform and constraint its contract records (``transform``, ``manifold``:
+        `calculus.update_contract`); stored transposed, its transform is the recorded one's `transposed`."""
+        transform = group["transform"].transposed() if group.get("transposed") else group["transform"]
+        for label, executed in (("transform", transform), ("manifold", _executed_constraint(group))):
+            if (why := contract_describes(tuple(group["contract"]), label, executed)) is not None:
+                raise ValueError(f"param group {group.get('name', '')!r} {why}; derive for the optimizer that executes "
+                                 "(derive_for(graph, optimizer), optimizer.with_settings(momentum=...) for a momentum) "
+                                 "and build the groups from those rules")
 
     @staticmethod
     def _undamped_step(group) -> bool:

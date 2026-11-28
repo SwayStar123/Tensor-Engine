@@ -200,6 +200,12 @@ def _adam_transformer():
     return derive_for(transformer(), ADAM)
 
 
+def _adam_contract() -> tuple[str, ...]:
+    """The update of Adam's contract on a transformer's hidden matrix."""
+    d = _adam_transformer()
+    return d.contract["W_q0"].update
+
+
 def _with_extra(extra):
     """Adam's descriptor holding ``extra`` as a field of its own."""
     out = copy.deepcopy(ADAM)
@@ -445,6 +451,9 @@ PARTS = {
         lambda: _spanned(Chain(Orthogonal(branch="linear")))),
     "tensor_engine.calculus:_described": guards(lambda extra: calculus._described(_with_extra(extra)), (1,),
                                                 [(object(),)], calculus.Unrecordable),
+    "tensor_engine.calculus:contract_describes": Plant(
+        lambda: calculus.contract_describes(_adam_contract(), "transform", MUON.transform),
+        lambda: calculus.contract_describes(_adam_contract(), "transform", ADAM.transform)),
     "tensor_engine.calculus:contract_mismatch": (
         Plant(lambda: _contract_mismatch(True, MUON), lambda: _contract_mismatch(True, Chain(Elementwise(), "adam2"))),
         Plant(lambda: _contract_mismatch(False, ADAM), lambda: _contract_mismatch(True, ADAM))),

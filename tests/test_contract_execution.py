@@ -6,7 +6,7 @@ import pytest
 import torch
 
 from experiments import calculus_transfer, sde_post_filter, update_gain
-from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize
+from tensor_engine import ADAM, MUON, SGD, Sphere, derive_for, parameterize
 from tensor_engine.calculus import update_contract, with_settings
 from tensor_engine.model_zoo import models as M
 from tensor_engine.param_geometry import param_geometry
@@ -43,13 +43,36 @@ def test_param_groups_carry_their_rules_contract():
 def test_a_momentum_that_changes_a_derived_transform_is_refused():
     """Muon's rules were derived for its momentum 0.95: running 0.5 (the optimizer's or a group's) is refused, naming
     the derivation to run instead; its own momentum is allowed and changes nothing."""
-    with pytest.raises(ValueError, match=r"derive with optimizer.with_settings\(momentum=0.5\)"):
+    with pytest.raises(ValueError, match=r"momentum=0\.5.*optimizer.with_settings\(momentum=\.\.\.\)"):
         EngineOptimizer(_derived(MUON)[2], momentum=0.5)
-    with pytest.raises(ValueError, match="changes the transform its rules were derived for"):
+    with pytest.raises(ValueError, match="its rules were derived for transform: .*momentum=0.95"):
         EngineOptimizer([{**g, "momentum": 0.5} for g in _derived(MUON)[2]])
     groups = _derived(MUON)[2]
     kept = EngineOptimizer(groups, momentum=MUON.transform.momentum)
     assert [g["transform"] for g in kept.param_groups] == [g["transform"] for g in groups]
+
+
+@pytest.mark.parametrize("edit", [
+    lambda g: {**g, "transform": with_settings(g["transform"], momentum=0.5)},
+    lambda g: {**{k: v for k, v in g.items() if k not in ("transform", "direction")}, "direction": "adam"}],
+    ids=["transform replaced", "direction named"])
+def test_a_derived_group_running_another_transform_is_refused(edit):
+    """Muon-derived matrix groups whose transform is replaced, or named by direction in its place, execute another
+    update than their contract's: refused, naming the executed transform."""
+    groups = [edit(g) if g["params"][0].dim() > 1 else g for g in _derived(MUON)[2]]
+    with pytest.raises(ValueError, match="executes transform: .*its rules were derived for transform: .*Orthogonal"):
+        EngineOptimizer(groups)
+
+
+@pytest.mark.parametrize("sphere", [False, True], ids=["derived on a sphere", "derived off it"])
+def test_a_derived_group_on_another_manifold_is_refused(sphere):
+    """A group whose sphere key is flipped executes another constraint than its contract's manifold: refused; the
+    unflipped groups run."""
+    optimizer = Sphere(MUON) if sphere else MUON
+    groups = _derived(optimizer)[2]
+    EngineOptimizer(groups)
+    with pytest.raises(ValueError, match="executes manifold: .*its rules were derived for manifold: "):
+        EngineOptimizer([{**g, "sphere": not g["sphere"], "step": "raw"} for g in groups])
 
 
 def test_a_momentum_derived_for_runs_and_one_a_transform_lacks_is_allowed():
