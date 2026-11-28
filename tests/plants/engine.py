@@ -743,9 +743,20 @@ def _moving_w_down(width: int):
                                                "W_down.lr")
 
 
+def _unlocated(positions) -> str | None:
+    """What a row across the block's first step-one sign crossover rests on, at ``positions`` declared."""
+    d = finite_width.declare(_moe(), ADAM, positions, damping=0.0)
+    first = min((c for cs in d.crossovers.values() for c in cs if c.span is not None), key=str)
+    return finite_width.unlocated(first, d)
+
+
 # W_down's lr envelope at the base build (every branch moves alike), then a width move with no P_eff declared
 FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_moving_w_down, (1,), [(2,)],
                                                                          OpenBranchConstants),
+                # fault: no read's P_eff declared, its crossover unlocated; clean: one P_eff declared for every read
+                "tensor_engine.finite_width:unlocated": Plant(
+                    lambda: _unlocated({}),
+                    lambda: _unlocated(effective_positions.declared(16.0, "a plant's declared P_eff"))),
                 # a routed read of 128 positions at exposure 1/2, then no position, exposure 0, above 1
                 "tensor_engine.effective_positions:routed": guards(effective_positions.routed, (128, 0.5),
                                                                    [(0, 0.5), (128, 0.0), (128, 1.25)])}

@@ -1,9 +1,12 @@
 """The DeepSeek-V4.1 replica's conformance coverage along width (`tensor_engine.coverage`), release tier: one test per
 parameter (its coverage reads take ~25 min), each on the run's one width conformance at 8 seeds (`replica_conformance`).
-With the first test they assert exactly the listed failed cells (the seven mHC alpha lrs and the decoder router's) and
-no other, on the derivation with the routed down-projections' P_eff declared (`tests.coverage_replica.declared`):
-cells reading rows their open lr reaches are read from the run past its meeting, where it executes the asymptotic
-branch; undeclared, that lr is open (`test_a_declared_p_eff_decides_the_routed_down_projections_lr_branch`)."""
+With the first test they assert no failed cell but the listed ones (the seven mHC alpha lrs and the decoder router's),
+on the derivation with the routed down-projections' P_eff declared (`tests.coverage_replica.declared`): cells reading
+rows their open lr reaches are read from the run past its meeting, where it executes the asymptotic branch; undeclared,
+that lr is open (`test_a_declared_p_eff_decides_the_routed_down_projections_lr_branch`). A listed cell fails, or its
+miss's rows are undetermined across the dense reads' unlocated crossovers (no P_eff declared there: todo O21) and its
+status is `UNREAD`'s."""
+import re
 from fractions import Fraction
 
 import pytest
@@ -19,12 +22,21 @@ pytestmark = pytest.mark.release
 PARAMETERS = 83         # the replica's parameters: one test each
 LISTED = set(listed("deepseek_v41 replica width coverage"))
 W_DOWN = ("enc.0.moe.body.w_down", "dec.0.moe.body.w_down")
+MISS_ROWS = ("own", "step", "delta")    # the quantities a listed lr miss's slope is read on
+# a row measured across a dense read's step-one crossover that no declared P_eff locates (`finite_width.unlocated`)
+UNLOCATED = re.compile(r"rests on \S+'s lr across its sign-coherence crossover, which is unlocated: P_eff undeclared")
+# a listed cell's status while its miss's rows are unlocated: the update row still identifies the lr at step one
+UNREAD = {(name, "lr"): status for name, status in (
+    ("enc.0.attn.hc.alpha_pre", Outcome.UNDERPOWERED), ("enc.0.attn.hc.alpha_post", Outcome.ONSET),
+    ("enc.0.moe.hc.alpha_pre", Outcome.ONSET), ("enc.0.moe.hc.alpha_post", Outcome.ONSET),
+    ("dec.0.attn.hc.alpha_post", Outcome.ONSET), ("dec.0.moe.hc.alpha_pre", Outcome.UNDERPOWERED),
+    ("dec.0.moe.hc.alpha_post", Outcome.ONSET), ("dec.0.moe.body.router.weight", Outcome.ONSET))}
 
 
 def test_the_tests_cover_every_parameter_and_every_listed_cell():
     names = list(derived()[2])
     assert [names[index] for index in range(PARAMETERS)] == names
-    assert {name for name, _ in LISTED} <= set(names)
+    assert {name for name, _ in LISTED} <= set(names) and UNREAD.keys() == LISTED
 
 
 @pytest.mark.parametrize("index", range(PARAMETERS))
@@ -34,8 +46,18 @@ def test_a_parameter_fails_along_width_only_its_listed_cells(index, replica_conf
     _, _, rules = derived()
     name = list(rules)[index]
     cells = coverage(declared(), {name: rules[name]}, result, ("width",))
-    assert {(name, coefficient) for coefficient, by_axis in cells[name].items()
-            if by_axis["width"].status is Outcome.FAILED} == {cell for cell in LISTED if cell[0] == name}
+    failed = {(name, coefficient) for coefficient, by_axis in cells[name].items()
+              if by_axis["width"].status is Outcome.FAILED}
+    listed_here = {cell for cell in LISTED if cell[0] == name}
+    assert failed <= listed_here
+    for cell in listed_here - failed:      # unread: undetermined rows across unlocated crossovers, every one named
+        found = cells[name][cell[1]]["width"]
+        assert found.status is UNREAD[cell], (found.status, found.reason)
+        rows = [check for check in found.checks if check.split()[0] in MISS_ROWS]
+        assert {check.split()[0] for check in rows} == set(MISS_ROWS)
+        assert all(" UNDETERMINED " in check for check in rows), rows
+        assert all(UNLOCATED.search(check) for check in rows if "measured across a crossover" in check), rows
+        assert all(UNLOCATED.search(check) for check in rows if check.startswith("delta")), rows
     if name in W_DOWN:     # measured past its meeting, on the asymptotic branch its derived P_eff decides
         reason = cells[name]["lr"]["width"].reason
         assert "past its open lrs' meetings" in reason and "sit after" in reason, reason

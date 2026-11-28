@@ -39,6 +39,9 @@ FIRST_STEP_SIGN_LAW = Stated(
     "optimum (a referee's counterexample: a two-group toy on its plateau whose optimum drifts).")
 
 BEFORE, AFTER, UNDETERMINED_SIDE = "before", "after", "undetermined side"
+UNDECLARED = Stated("P_eff undeclared", "no input law (P_eff) is declared for the read (`declare`): its step-one "
+                    "sign-coherence crossover is unlocated, so the rows resting on its update are undetermined")
+NO_LAW = "crossover undetermined: no input law is declared for it"
 
 
 def _moment(f, u: float) -> float:
@@ -245,10 +248,10 @@ def _laws(d, optimizer, declared, options) -> list:
             count = fan_in(op, d.graph)
             if law is None or count is None:
                 if op.output.name in signed:
-                    why = ("no input law is declared for it" if given is None else
-                           f"its transform {transform.name} has no first-step law at the declared input "
-                           "(`Transform.action_law`)" if law is None else "its fan-in at the base build is unknown")
-                    out.append((op, None, count, f"crossover undetermined: {why}"))
+                    why = (NO_LAW if given is None else "crossover undetermined: " + (
+                        f"its transform {transform.name} has no first-step law at the declared input "
+                        "(`Transform.action_law`)" if law is None else "its fan-in at the base build is unknown"))
+                    out.append((op, None, count, why))
                 continue
             why = None
             if (missed := law.misses(d.graph, op, init)) is not None:
@@ -345,14 +348,25 @@ def _declared(c: Crossover, law, fan_in: BaseCount) -> tuple[Crossover, ...]:
     return first, replace(c, regime="past step one")
 
 
-def _undetermined(c: Crossover, law, record: Stated) -> tuple[Crossover, ...]:
+def _undetermined(c: Crossover, law, record: Stated, why: str = "") -> tuple[Crossover, ...]:
     """``c`` (the hard count's) at step one where ``law`` does not cover its read: undetermined (`Crossover.span`
-    (0, inf), crossed at every ratio), its read recorded in ``record``; past step one it stays."""
+    (0, inf), crossed at every ratio), its read recorded in ``record`` (and `UNDECLARED` where ``why`` is that no input
+    law is declared for it); past step one it stays."""
     base = tuple(BaseCount(law.reads, f"{c.tensor}'s first-step {law.reads} (undetermined)", b.size, None)
                  if b.input == law.reads else b for b in c.base)
+    under = c.under + (record,) + ((UNDECLARED,) if why == NO_LAW else ())
     first = replace(c, base=base, crossover=None, constant=None, unit=(), conservative=True,
-                    under=c.under + (record,), regime="step one", span=(0.0, math.inf))
+                    under=under, regime="step one", span=(0.0, math.inf))
     return first, replace(c, regime="past step one")
+
+
+def unlocated(c: Crossover, d) -> str | None:
+    """Why a row measured across ``c`` has no exponent, where ``c`` is a read's step-one crossover that no declared
+    P_eff locates (`UNDECLARED`); else None."""
+    if UNDECLARED not in c.under:
+        return None
+    (param,) = {op.param.name for op in d.graph.ops if op.output.name == c.tensor and op.param is not None}
+    return f"rests on {param}'s lr across its sign-coherence crossover, which is unlocated: P_eff undeclared"
 
 
 def declare(d, optimizer, declared: EffectivePositions | Mapping[str, EffectivePositions], **options):
@@ -382,7 +396,8 @@ def declare(d, optimizer, declared: EffectivePositions | Mapping[str, EffectiveP
             law, fan_in = laws[c.tensor]
             return _declared(c, law, fan_in) if _along(c, law, fan_in) is None else _undetermined(c, law, record)
         if c in hard and c.tensor in missed:
-            return _undetermined(c, missed[c.tensor][0], record)
+            law, _, why = missed[c.tensor]
+            return _undetermined(c, law, record, why)
         return (c,)
     crossovers = {key: tuple(dict.fromkeys(new for c in found for new in read(c)))
                   for key, found in d.crossovers.items()}

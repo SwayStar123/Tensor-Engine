@@ -821,6 +821,21 @@ def test_a_module_conformance_result_pickles():
     assert loaded.alignment == result.alignment and loaded.branches == result.branches
 
 
+def test_a_row_across_an_undeclared_reads_crossover_names_it():
+    """P_eff declared on the down-projection's read alone (`finite_width.declare`): the other sign reads' step-one
+    crossovers are unlocated, and a row measured across one is undetermined, naming the read whose P_eff is
+    undeclared (`finite_width.unlocated`)."""
+    example, traced, d, rules = _narrow()
+    (down,) = (op.output.name for op in d.graph.ops if op.param is not None and op.param.name == "down.weight")
+    declared_d = finite_width.declare(d, ADAM, {down: declared(16.0, "a test's declared P_eff")}, damping=0.0)
+    result = module_conformance(_Narrow, example, traced, declared_d, rules, ADAM, seeds=2, allow_unobservable=True,
+                                axes=("width",))
+    named = {name for c in result["width"] if isinstance(c, Check) and c.undetermined
+             for name in ("up.weight", "head.weight", "down.weight") if f"rests on {name}'s lr across its "
+             "sign-coherence crossover, which is unlocated: P_eff undeclared" in c.undetermined}
+    assert named and "down.weight" not in named
+
+
 def test_a_straddled_crossover_is_measured_past_its_meeting():
     """At a declared P_eff whose meeting the down-projection's builds straddle (`finite_width.branch`), conformance
     with ``past`` measures the axis again at ``ratios`` carried past the meeting (`finite_width.past`,

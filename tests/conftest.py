@@ -109,6 +109,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_conformance_coverage.py::test_a_declared_p_eff_places_both_builds_or_leaves_the_branch_open",
     "test_conformance_coverage.py::test_a_module_conformance_result_pickles",
     "test_conformance_coverage.py::test_a_straddled_crossover_is_measured_past_its_meeting",
+    "test_conformance_coverage.py::test_a_row_across_an_undeclared_reads_crossover_names_it",
     "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[deep]",
     "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[deep_alpha_half]",
     "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[deep_normalized_alpha_half]",
