@@ -185,26 +185,18 @@ BRIDGES = {
 }
 # the claims a train's Lean run found total (`formalization_map.total_claims`), with their statements' key
 TOTAL = {
-    'add_backward': '0bb963021c786eb2',
-    'aligned_update_action': 'bfb99aea1dd89b2a',
     'attention_single_key_zero': '12479d7516f8ce1f',
     'block_train_grad': 'a9bb98e008c6622a',
     'broadcast_backward_adjoint': '3f507712515c2021',
-    'delta_rule_backward_query': '0489435586971f2d',
-    'delta_rule_backward_value': '1dd863b2fb1f1afe',
     'embed_law': 'd4a3e972950b5e7c',
     'erf_bridge_float_is_generic': '5abc7776c48e762d',
     'heads_merge_projection': '926627a6942193e3',
     'linear_backward_adjoint': '41a97db2f2474061',
-    'linear_backward_aligned': '8432f5fe7009345f',
     'mul_backward_adjoint': '1db0c77918801f27',
     'norm_mlp_adam_gradient_factorization': 'e61934bed51ea1ca',
     'norm_mlp_adam_parameters_executed': 'b448cf424ce8c8e6',
     'post_filter_muon_odd': '7b91285d8ef220be',
     'prenorm_prop_alpha': 'ee9c6d1de9eddd30',
-    'residual_backward': '5c5a44b954d9c2ce',
-    'rope_rotation': '8784745b0d254a19',
-    'route_backward_values': '111dc39d75014002',
     'sde_decay_displacement': 'eaede32d7c1f1083',
     'sde_fixed_integrated_covariance': 'bf419bd8422dd96b',
     'sde_fixed_matching': '8f8fac13c8282f39',
@@ -217,5 +209,4 @@ TOTAL = {
     'tp4_stored_weight_shift': 'd6015f9bc2ee1989',
     'tp4b_endpoint_readout_radius': '590ee7af519a5c2b',
     'tp4b_history_shift': '748e182dd23df6fb',
-    'weighted_sum_vjp': 'd8659ec79ae01637',
 }
