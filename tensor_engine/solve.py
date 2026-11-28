@@ -119,8 +119,8 @@ from .parametric import ParametricBranch, ParametricFamily, ParametricPin, Param
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
-from .calculus import (Contract, ManifoldStep, Optimizer, RowBlocks, counted_rank, flat_rank_premise, read_rank,
-                       update_contract)
+from .calculus import ManifoldStep, Optimizer, RowBlocks, counted_rank, flat_rank_premise, read_rank
+from .contract import Contract, update_contract
 from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_CHANGE_READ, ReadRegimes,
                          across_overlaps, along_ray, gradient_premises, backward_regimes, backward_regimes_at,
                          broadcast_parameter_means, built_ceilings, capped_share, coherent_averages, CopySum,
@@ -464,7 +464,7 @@ class Derivation(DesiderataReport):
     # `onset.orders` results by what they read (held, so the identities in the keys stay theirs), shared by its copies
     orders_memo: dict = field(default_factory=dict, repr=False, compare=False)
     eps_sized: object | None = field(default=None, repr=False, compare=False)    # the optimizer `size_eps` sized for
-    # each stepped parameter's optimizer contract (`calculus.update_contract`), recorded by `derive_for` (and its order
+    # each stepped parameter's optimizer contract (`contract.update_contract`), recorded by `derive_for` (and its order
     # points, `exchange.order_point`) only: what `parameterize` renders and `param_groups` executes against; None:
     # derived without an optimizer's update reads
     contract: Mapping[str, Contract] | None = field(default=None, repr=False, compare=False)

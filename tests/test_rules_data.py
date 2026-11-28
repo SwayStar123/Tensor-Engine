@@ -1018,7 +1018,7 @@ def test_export_never_serializes_a_rule_without_a_derived_role():
 @pytest.mark.parametrize("contract", [lambda c: None, lambda c: replace(c, update=c.update[1:])])
 def test_export_refuses_a_rule_whose_contract_is_not_the_rendered_one(contract):
     """`Rule.contract` is no part of a rule's equality, so the export compares its update items on their own; the
-    descriptor's name is a label for messages (`calculus.contract_mismatch` compares the same way), exported as the
+    descriptor's name is a label for messages (`contract.mismatch` compares the same way), exported as the
     exported optimizer's."""
     d = derive_for(_hand_graph(), ADAM)
     rules = parameterize(d, ADAM)

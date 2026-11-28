@@ -13,7 +13,7 @@ from typing import Callable, Collection, Mapping
 import torch
 
 from . import certified
-from .calculus import contract_mismatch
+from .contract import mismatch
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
 from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
@@ -37,7 +37,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     parameter, `Param.trainable`, get none), with its engine-scaled lr (and eps, for Adam-like optimizers:
     ``base_eps`` is required where the rule scales eps). ``optimizer``: the engine descriptor the rules were derived
     for: a stepped rule without an optimizer contract (`Rule.contract`), or whose contract is not ``optimizer``'s, is
-    refused (`calculus.contract_mismatch`); each group carries a copy of it taken here (key "optimizer"), the rule's
+    refused (`contract.mismatch`); each group carries a copy of it taken here (key "optimizer"), the rule's
     contract as plain data (key "contract", `Contract.update`: `EngineOptimizer` holds a momentum override and a resumed
     state to it) and how the parameter is updated (`torch_optim.update_config`, plus ``out_ndim``), for
     `torch_optim.EngineOptimizer`.
@@ -77,7 +77,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         rule = rule_for(rules, name, True)
         if rule.lr is None:
             continue        # a frozen engine parameter, or one the loss ignores: no lr
-        if (why := contract_mismatch(rule.contract, executed, graph.params[name], geometry[name])) is not None:
+        if (why := mismatch(rule.contract, executed, graph.params[name], geometry[name])) is not None:
             raise ValueError(f"{name}: {why}")
 
         def read(coefficient: str) -> Scale:

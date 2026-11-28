@@ -2325,6 +2325,9 @@
  "tests/test_constraints.py": {
   "fast": 8.2
  },
+ "tests/test_contract.py": {
+  "fast": 5.5
+ },
  "tests/test_contract_execution.py": {
   "fast": 9.3
  },

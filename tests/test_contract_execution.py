@@ -7,13 +7,13 @@ import torch
 
 from experiments import calculus_transfer, sde_post_filter, update_gain
 from tensor_engine import ADAM, MUON, SGD, Sphere, derive_for, parameterize
-from tensor_engine import calculus
 from tensor_engine.errors import UnsupportedMeasurementError
-from tensor_engine.calculus import update_contract, with_settings
+from tensor_engine.calculus import with_settings
+from tensor_engine.contract import update_contract
 from tensor_engine.model_zoo import models as M
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
-from tensor_engine.torch_optim import EngineOptimizer, stored_layout
+from tensor_engine.torch_optim import EngineOptimizer, layout_item
 
 SHAPE = Shape({"in": 8, "hidden": 16, "out": 4}, {"width": 1.0}, {})
 
@@ -39,7 +39,7 @@ def _train(model, optimizer, steps, seed):
 
 def test_param_groups_carry_their_rules_contract():
     _, rules, groups = _derived(MUON)
-    assert groups and all(g["contract"] == rules[g["name"].rsplit("__", 1)[0]].contract.update + (_layout(g),)
+    assert groups and all(g["contract"] == rules[g["name"].rsplit("__", 1)[0]].contract.update + (layout_item(g),)
                           for g in groups)
 
 
@@ -168,12 +168,7 @@ def test_a_state_saved_under_the_same_contract_resumes_exactly():
 def _executed_contracts(model, groups):
     geometry = param_geometry(model.graph)
     return [update_contract(g["optimizer"], model.graph.params[g["name"].rsplit("__", 1)[0]],
-                            geometry[g["name"].rsplit("__", 1)[0]]).update + (_layout(g),) for g in groups]
-
-
-def _layout(group) -> str:
-    """The stored-layout item `param_groups` adds to a group's contract."""
-    return calculus.contract_item("layout", calculus._described(stored_layout(group)))
+                            geometry[g["name"].rsplit("__", 1)[0]]).update + (layout_item(g),) for g in groups]
 
 
 def test_calculus_transfer_derives_for_the_descriptor_it_runs():

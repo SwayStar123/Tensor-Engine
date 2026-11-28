@@ -23,7 +23,8 @@ from .capture import Capture
 from .claims.core import claims_computed
 from .crossover import FLOORED_DIVISOR, Crossover
 from .errors import DerivationError
-from .calculus import Contract, DecayRadius, Optimizer, contract_mismatch, update_descriptors
+from .calculus import DecayRadius, Optimizer, update_descriptors
+from .contract import Contract, mismatch
 from .decay_reading import DECAY_BOX, DECAY_HORIZON, DecayReading, DecayRun, Reading, readings, run_record, step_shares
 from .exponents import ONE, Envelope, Mono
 from .linear_filter import Filter
@@ -321,7 +322,7 @@ def refusal(d: Derivation, optimizer: Optimizer,
         return ValueError(f"{why}: derive it again with derive_for(graph, {optimizer.name})")
     for name, recorded in (d.contract or {}).items():   # its capture data and premises are the recorded optimizer's
         r = d.params[name]
-        if (why := contract_mismatch(recorded, optimizer, r.param, r.geometry)) is not None:
+        if (why := mismatch(recorded, optimizer, r.param, r.geometry)) is not None:
             return ValueError(f"{name}: the derivation was {why}")
     if not d.settled:
         return DerivationError("coefficients not derived: the derivation's fixed points did not settle ("

@@ -12,7 +12,8 @@ from .assumptions import DESIDERATA, INPUT_TYPES, Assumptions, Beta, Decided, Pr
 from .capture import Capture, Law, Obligation, Outcome
 from .exponents import Envelope, Mono, is_mono, mono_max, mono_min
 from .graph import AVERAGED, Tensor
-from .calculus import Contract, DecayRadius
+from .calculus import DecayRadius
+from .contract import Contract
 from .decay_reading import DecayReading, DecayRun, Reading
 from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, PastCrossover, Rule, Status,
                                coefficient_premises, parameterize, unit_rules)
@@ -611,7 +612,7 @@ def _load_refused(value, name: str) -> tuple[str, ...]:
 
 
 def _update(contract: Contract | None) -> tuple[str, ...] | None:
-    """What a contract compares by (`calculus.contract_mismatch`): its update items; its optimizer name is a label."""
+    """What a contract compares by (`contract.mismatch`): its update items; its optimizer name is a label."""
     return None if contract is None else contract.update
 
 

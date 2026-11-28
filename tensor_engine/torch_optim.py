@@ -31,7 +31,8 @@ import math
 import torch
 
 from .calculus import (Constraint, Manifold, ManifoldPer, ManifoldStep, Optimizer, SpectralBall, Stiefel,
-                       _described, contract_describes, contract_item, group_transform, no_unit_ball, with_settings)
+                       group_transform, no_unit_ball, with_settings)
+from .contract import describes, item
 from .damped import REUSED, Recording, recording
 from .errors import UnsupportedMeasurementError
 from .max_norm import within_uses
@@ -125,7 +126,7 @@ def stored_layout(group) -> dict:
 
 def layout_item(group) -> str:
     """The contract item recording a group's `stored_layout` (`torch_bridge.param_groups` adds it; execution checks it)."""
-    return contract_item("layout", _described(stored_layout(group)))
+    return item("layout", stored_layout(group))
 
 
 ENGINE_OBJECT_KEYS = ("transform", "optimizer")      # engine objects a group holds: kept out of the state dict
@@ -214,7 +215,7 @@ class EngineOptimizer(torch.optim.Optimizer):
     @staticmethod
     def _validate_contract(group):
         """A derived group executes the transform, constraint and stored layout its contract records (``transform``,
-        ``manifold``: `calculus.update_contract`; ``layout``: `stored_layout`, recorded by `torch_bridge.param_groups`);
+        ``manifold``: `contract.update_contract`; ``layout``: `stored_layout`, recorded by `torch_bridge.param_groups`);
         stored transposed, its transform is the recorded one's `transposed`."""
         transform = group["transform"].transposed() if group.get("transposed") else group["transform"]
         recorded = next((i for i in group["contract"] if i.startswith("manifold: ")), "")
@@ -223,7 +224,7 @@ class EngineOptimizer(torch.optim.Optimizer):
                                               f"{recorded or 'no manifold item'}, a constraint with no torch execution")
         for label, executed in (("transform", transform), ("manifold", _executed_constraint(group)),
                                 ("layout", stored_layout(group))):
-            if (why := contract_describes(tuple(group["contract"]), label, executed)) is not None:
+            if (why := describes(tuple(group["contract"]), label, executed)) is not None:
                 raise ValueError(f"param group {group.get('name', '')!r} {why}; derive for the optimizer that executes "
                                  "(derive_for(graph, optimizer), optimizer.with_settings(momentum=...) for a momentum) "
                                  "and build the groups from those rules")

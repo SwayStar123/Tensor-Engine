@@ -22,8 +22,9 @@ from tensor_engine import assumptions as A, rules, sde
 from tensor_engine.assumptions import Assumptions, Beta, BroadcastMean, DataLaw, Decided, Stated, Structure
 from tensor_engine.backward_scale import band
 from tensor_engine.buffers import AlibiSlopes, BufferFamily, RotaryFrequencies
-from tensor_engine.calculus import (_described, contract_item, Chain, Elementwise, Kronecker, MemoryClocks, Orthogonal, transform_rule_data,
-                                    update_contract, with_settings)
+from tensor_engine.calculus import (Chain, Elementwise, Kronecker, MemoryClocks, Orthogonal, transform_rule_data,
+                                    with_settings)
+from tensor_engine.contract import update_contract
 from tensor_engine.claims import CLAIMS
 from tensor_engine.copies import OpSymmetry
 from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError, LimitRefusal, \
@@ -46,7 +47,7 @@ from tensor_engine.step_correlation import decay_correlation_factor
 from tensor_engine.symbolic_betas import Gaps, NotEvaluated, NotRational, VanishingLead, ZeroGap, _pow, lead
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn
 from tensor_engine import torch_optim
-from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer, stored_layout, update_config
+from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer, layout_item, update_config
 from tensor_engine.use_kernels import Uses, _variance
 from tests.plants import Plant, calls, guards
 from tests.plants.refusals_3 import context
@@ -324,8 +325,7 @@ def _derived(name: str) -> dict:
     param, geometry, _ = hidden()
     optimizer = {"muon": MUON, "adam": ADAM}[name]
     config = {**update_config(optimizer, param, geometry), "optimizer": optimizer}
-    layout = contract_item("layout", _described(stored_layout(config)))
-    return {**config, "contract": update_contract(optimizer, param, geometry).update + (layout,)}
+    return {**config, "contract": update_contract(optimizer, param, geometry).update + (layout_item(config),)}
 
 
 def _loaded(saved, derived):

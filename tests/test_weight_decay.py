@@ -112,6 +112,8 @@ def negative_pole(monkeypatch):
 
     @dataclasses.dataclass(frozen=True)
     class AlternatingMomentum(calculus.Identity):
+        contract_key = "alternating_momentum@1"
+
         def momentum_filter(self, betas):
             return calculus.Momentum.HEAVY_BALL.filter(-betas[0])
 

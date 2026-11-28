@@ -1,13 +1,8 @@
 """One param-group builder (`torch_bridge.param_groups`) for engine graphs and traced nn.Modules alike."""
 import copy
 import dataclasses
-import enum
-import functools
 import json
-import sys
-import threading
 import types
-from unittest import mock
 from fractions import Fraction
 
 import pytest
@@ -17,6 +12,7 @@ import torch.nn.functional as F
 from tensor_engine import (ADAM, MUON, SGD, Mono, Sphere, TrainingScale, calculus, derive, derive_for, export_rules,
                            load_rules, parameterize, solve)
 from tensor_engine.calculus import MemoryClocks
+from tensor_engine.contract import UndeclaredContract
 from tensor_engine.errors import DerivationError
 from tensor_engine.frontend import trace
 from tensor_engine.sde import B, D, Undetermined
@@ -427,229 +423,16 @@ def test_parameterize_refuses_a_muon_variant(other, was, now):
         parameterize(d, other)
 
 
-class Chain(calculus.Chain):    # the engine's class name, defined elsewhere (no bare `Chain(` in this module means the engine's)
-    def eps(self, r, alpha):
-        return super().eps(r, alpha) - Mono.of(width=1)
-
-
 class Shifted(calculus.Chain):
-    """A descriptor whose lr reads a field of its own."""
+    """A descriptor whose lr reads a field of its own, declaring its identity."""
+    contract_key = "shifted@1"
+
     def __init__(self, shift: int):
         super().__init__(ADAM.transform, "shifted")
         self.shift = shift
 
     def lr(self, r, alpha):
         return super().lr(r, alpha) - Mono.of(width=self.shift)
-
-
-class PeakSized(calculus.Chain):
-    def sized_by_peak(self, param, geometry):
-        return True
-
-
-@pytest.mark.parametrize("hooked, hook", [(Chain(ADAM.transform, "adam"), "eps"),
-                                          (PeakSized(ADAM.transform, "adam"), "sized_by_peak")],
-                         ids=["same_qualname", "unlisted_hook"])
-def test_parameterize_refuses_a_descriptor_whose_methods_are_defined_elsewhere(hooked, hook):
-    """Where each method is defined is part of the contract: a subclass of the engine's class name in another module, and
-    an override of any hook, not only lr / eps / weight decay."""
-    with pytest.raises(ValueError, match=f"derived for adam \\(another descriptor of that name, or one changed since\\), "
-                                         f"whose {hook}: tensor_engine\\.calculus\\.\\w+\\.{hook} is adam's {hook}: "
-                                         f"{__name__}\\.\\w+\\.{hook}"):
-        parameterize(derive_for(mlp(), ADAM), hooked)
-
-
-def test_parameterize_refuses_a_transform_of_the_engines_name_defined_elsewhere():
-    with mock.patch.object(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS)):    # registered for this test only
-        @dataclasses.dataclass(frozen=True)
-        class Elementwise(calculus.Elementwise):    # the engine's transform name, defined elsewhere
-            def entry(self, g, fi, fo):
-                return super().entry(g, fi, fo) + Mono.of(width=1)
-    with pytest.raises(ValueError, match="derived for adam \\(another descriptor of that name, or one changed since\\), "
-                                         "whose transform: .*tensor_engine\\.calculus\\.Elementwise\\(.* is adam's transform: "
-                                         f".*{__name__}\\..*Elementwise\\("):
-        parameterize(derive_for(mlp(), ADAM), calculus.Chain(Elementwise(), "adam"))
-
-
-def _factory_lr(shift: int):
-    """A descriptor class from one factory: its lr shifted by a width power it captures (one qualified name for all)."""
-    class Shifting(calculus.Chain):
-        def lr(self, r, alpha):
-            return super().lr(r, alpha) - Mono.of(width=shift)
-    return Shifting(ADAM.transform, "factory")
-
-
-def _partial_lr(shift: int):
-    """As `_factory_lr`, the shift a `functools.partial`'s argument."""
-    class Partial(calculus.Chain):
-        offset = staticmethod(functools.partial(Fraction, shift))
-
-        def lr(self, r, alpha):
-            return super().lr(r, alpha) - Mono.of(width=self.offset())
-    return Partial(ADAM.transform, "partial")
-
-
-class RulesField(calculus.Chain):
-    """A descriptor (not an `Assignment`) whose overridden lr reads its own field named ``rules``."""
-    def __init__(self, rules: int):
-        super().__init__(ADAM.transform, "rules")
-        self.rules = rules
-
-    def lr(self, r, alpha):
-        return super().lr(r, alpha) - Mono.of(width=self.rules)
-
-
-@pytest.mark.parametrize("build", [_factory_lr, _partial_lr, RulesField], ids=["closure", "partial", "rules_field"])
-def test_a_rule_input_a_name_does_not_show_is_part_of_the_contract(build):
-    """Callables of one qualified name differ by what they capture (a closure, a partial's arguments), and a field
-    named ``rules`` is skipped on an `Assignment` only: each shift changes the derived lr and is refused."""
-    graph = mlp()
-    zero, one = build(0), build(1)
-    assert parameterize(derive_for(graph, zero), zero)["W_h1"].lr != parameterize(derive_for(graph, one), one)["W_h1"].lr
-    with pytest.raises(ValueError, match="whose .* is .*'s "):
-        parameterize(derive_for(graph, zero), one)
-
-
-def _shifted_manifold(shift: int):
-    """A sphere from one factory whose step entry an override shifts by a captured width power: fields and qualified
-    name alike for every shift, so only the manifold's methods tell them apart."""
-    @dataclasses.dataclass(frozen=True)
-    class Shifted(calculus.Manifold):
-        def step_entry(self, r, alpha, inner):
-            return super().step_entry(r, alpha, inner) - Mono.of(width=shift)
-    with mock.patch.object(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS)):
-        return calculus.Assignment([(lambda param, geometry: True, ADAM, Shifted("matrix", "normalized"))],
-                                   f"shifted{shift}")
-
-
-def test_a_manifolds_methods_are_part_of_the_contract():
-    zero, one = _shifted_manifold(0), _shifted_manifold(1)
-    d = derive_for(mlp(), zero)
-    r = d.params["W_h1"]
-    recorded, asked = (calculus.update_contract(o, r.param, r.geometry).update for o in (zero, one))
-    assert [a.split(":")[0] for a, b in zip(recorded, asked) if a != b] == ["manifold hooks"]
-    with pytest.raises(ValueError, match="whose manifold hooks: .* is shifted1's manifold hooks"):
-        parameterize(d, one)
-
-
-def _lambda_lr(shift):
-    """One factory class whose lr reads a captured function: lambdas of one qualified name, different bodies."""
-    class Reading(calculus.Chain):
-        def lr(self, r, alpha):
-            return super().lr(r, alpha) - Mono.of(width=shift())
-    return Reading(ADAM.transform, "lambda")
-
-
-class Config:
-    def __init__(self, shift):
-        self.value = shift
-
-    def shift(self):
-        return self.value
-
-
-def _bound_lr(shift):
-    """As `_lambda_lr`, the function a method bound to a config holding the shift."""
-    return _lambda_lr(Config(shift).shift)
-
-
-SHIFT = 0
-
-
-class Global(calculus.Chain):
-    """A descriptor whose lr reads a module global."""
-    def lr(self, r, alpha):
-        return super().lr(r, alpha) - Mono.of(width=SHIFT)
-
-
-class Holder:
-    shift = 0
-
-
-class OtherClass(calculus.Chain):
-    """A descriptor whose lr reads another class's attribute."""
-    def lr(self, r, alpha):
-        return super().lr(r, alpha) - Mono.of(width=Holder.shift)
-
-
-@pytest.mark.parametrize("kind", ["lambda", "bound", "global", "class"])
-def test_what_a_user_function_reads_is_part_of_the_contract(kind, monkeypatch):
-    """Lambdas of one qualified name (their code), a bound method (its object), a module global and another class's
-    attribute: each changes the derived lr, and each change is refused."""
-    graph = mlp()
-    if kind in ("lambda", "bound"):
-        zero, one = ((_lambda_lr(lambda: 0), _lambda_lr(lambda: 1)) if kind == "lambda"
-                     else (_bound_lr(0), _bound_lr(1)))
-        d_zero = derive_for(graph, zero)
-        lr_zero = parameterize(d_zero, zero)["W_h1"].lr
-    else:       # one descriptor; the global or class attribute changes after its derivation
-        zero = one = Global(ADAM.transform, "global") if kind == "global" else OtherClass(ADAM.transform, "class")
-        d_zero = derive_for(graph, zero)
-        lr_zero = parameterize(d_zero, zero)["W_h1"].lr
-        monkeypatch.setattr(*((sys.modules[__name__], "SHIFT") if kind == "global" else (Holder, "shift")), 1)
-    assert lr_zero != parameterize(derive_for(graph, one), one)["W_h1"].lr
-    with pytest.raises(ValueError, match="whose .* is .*'s "):
-        parameterize(d_zero, one)
-
-
-CONFIG = types.ModuleType("contract_config")     # a user module whose attribute a descriptor's lr reads
-CONFIG.SHIFT = 0
-
-
-def _inner_shift():
-    return SHIFT
-
-
-def _outer_shift():
-    return _inner_shift()       # the shift two globals deep
-
-
-@functools.lru_cache(maxsize=None)
-def _cached_shift(key):
-    return SHIFT + key - key
-
-
-class Step(enum.Enum):
-    ONE = 1
-
-    def shift(self):
-        return SHIFT
-
-
-class Reads(calculus.Chain):
-    """A descriptor whose lr reads ``read()``: a module attribute, a helper's global, a cached function, an enum's
-    method."""
-    read = None
-
-    def lr(self, r, alpha):
-        return super().lr(r, alpha) - Mono.of(width=type(self).read())
-
-
-@pytest.mark.parametrize("read, patch", [
-    (lambda: CONFIG.SHIFT, (CONFIG, "SHIFT")), (_outer_shift, None), (lambda: _cached_shift(0), None),
-    (lambda: Step.ONE.shift(), None)], ids=["module_attribute", "two_globals_deep", "lru_cache", "enum_method"])
-def test_what_a_user_function_reads_through_globals_is_part_of_the_contract(read, patch, monkeypatch):
-    """Each reading changes after the derivation (the shift a module attribute, else the global ``SHIFT``): the lr
-    the derivation renders moves, and executing its rules under the changed descriptor is refused."""
-    monkeypatch.setitem(sys.modules, "contract_config", CONFIG)
-    reads = type("Reads", (Reads,), {"read": staticmethod(read)})(ADAM.transform, "reads")
-    graph = mlp()
-    d = derive_for(graph, reads)
-    lr = parameterize(d, reads)["W_h1"].lr
-    _cached_shift.cache_clear()
-    monkeypatch.setattr(*(patch or (sys.modules[__name__], "SHIFT")), 1)
-    assert lr != parameterize(derive_for(graph, reads), reads)["W_h1"].lr
-    with pytest.raises(ValueError, match="whose .* is reads's "):
-        parameterize(d, reads)
-
-
-def test_a_user_functions_digest_ignores_where_its_code_sits():
-    """The same body compiled at another file and line digests alike; another body does not."""
-    first, moved, other = (types.FunctionType(compile(source, name, "exec").co_consts[0], {})
-                           for source, name in (("def f():\n    return 1\n", "a.py"),
-                                                ("\n\n\ndef f():\n    return 1\n", "b.py"),
-                                                ("def f():\n    return 2\n", "a.py")))
-    assert calculus._digest(first) == calculus._digest(moved) != calculus._digest(other)
 
 
 def test_an_auto_rank_is_no_rank_its_reading_happened_to_give():
@@ -690,42 +473,8 @@ def test_a_vector_rule_no_parameter_runs_is_no_part_of_the_contract():
     assert {g["name"] for g in groups} == {"inp.weight", "out.weight"}
 
 
-class Shift(int):
-    """A user number whose own state its repr does not show."""
-
-
-class Values:
-    """A user object with a `tolist` and other state."""
-    def __init__(self, hidden):
-        self.hidden = hidden
-
-    def tolist(self):
-        return [1]
-
-
-@pytest.mark.parametrize("build", [lambda h: setattr(shift := Shift(1), "hidden", h) or shift, Values],
-                         ids=["number_subclass", "tolist"])
-def test_a_user_objects_hidden_state_is_part_of_the_contract(build):
-    """A user number subclass or a user object with `tolist` is described by its state too, not only by its repr or
-    its list."""
-    r = derive_for(mlp(), ADAM).params["W_h1"]
-    contracts = []
-    for hidden in (0, 1):
-        held = copy.deepcopy(ADAM)
-        held.extra = build(hidden)
-        contracts.append(calculus.update_contract(held, r.param, r.geometry).update)
-    assert contracts[0] != contracts[1]
-
-
-def test_descriptor_state_the_contract_cannot_record_is_refused():
-    opaque = copy.deepcopy(ADAM)
-    opaque.extra = threading.Lock()     # no fields, no repr of its state
-    with pytest.raises(calculus.Unrecordable, match="cannot record a _thread.lock held by the descriptor"):
-        derive_for(mlp(), opaque)
-
-
 def test_param_groups_refuse_a_descriptor_field_changed_after_render():
-    """A field only an overridden hook reads (not the transform's) is part of the descriptor's contract."""
+    """A declared field of a keyed descriptor (one only its overridden lr reads) is part of its contract."""
     t = _mlp_trace()
     shifted = Shifted(0)
     rules = parameterize(derive_for(t.graph, shifted), shifted)
@@ -786,8 +535,7 @@ def test_param_groups_refuse_a_method_overridden_on_the_instance_after_render():
     rules = parameterize(derive_for(t.graph, overridden), overridden)
     overridden.lr = types.MethodType(lambda self, r, alpha: calculus.Optimizer.lr(self, r, alpha) - Mono.of(width=1),
                                      overridden)
-    with pytest.raises(ValueError, match="whose lr: tensor_engine\\.calculus\\.Optimizer\\.lr is overridden's lr: "
-                                         f"{__name__}\\..*<lambda>"):
+    with pytest.raises(UndeclaredContract, match="cannot record a tensor_engine\\.calculus\\.Chain: .*contract_key"):
         _groups(t, rules, overridden)
 
 

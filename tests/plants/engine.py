@@ -19,7 +19,8 @@ from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked
 from tensor_engine.backward_scale import _refusal, _tall, _uncounted, weight_read
 from tensor_engine.bounds import _damping_change
 from tensor_engine.calculus import (SHAMPOO2, SOAP, Chain, Elementwise, Identity, Orthogonal, Orthogonaliser, Sphere,
-                                    _check_spectral_cap, _checked_rank, check_rank_one, clip_binds, contract_mismatch)
+                                    _check_spectral_cap, _checked_rank, check_rank_one, clip_binds)
+from tensor_engine import contract
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import CertificateValidationError, DerivationError
 from tensor_engine.exponents import ONE
@@ -36,7 +37,7 @@ from tensor_engine.primitives.position_reduce import _checked_table
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.provenance import broadcast_parameter_means
 from tensor_engine.relative import LAMB
-from tensor_engine import calculus, sde
+from tensor_engine import sde
 from tensor_engine.sde import (H, Innovations, MemoryClocks, Undetermined, _run_clock_carrier, schedule,
                                transform_rule_data)
 from tensor_engine.tangent import _checked
@@ -213,12 +214,21 @@ def _with_extra(extra):
     return out
 
 
+class _Undeclared(Chain):
+    """A user descriptor not declaring its identity."""
+
+
+class _Keyed(Chain):
+    """A user descriptor declaring its identity."""
+    contract_key = "keyed@1"
+
+
 def _contract_mismatch(recorded: bool, optimizer):
-    """`calculus.contract_mismatch` on one of Adam's transformer parameters: its recorded contract, or none."""
+    """`contract.mismatch` on one of Adam's transformer parameters: its recorded contract, or none."""
     d = _adam_transformer()
-    name, contract = next(iter(d.contract.items()))
+    name, update = next(iter(d.contract.items()))
     r = d.params[name]
-    return contract_mismatch(contract if recorded else None, optimizer, r.param, r.geometry)
+    return contract.mismatch(update if recorded else None, optimizer, r.param, r.geometry)
 
 
 def _onset_claimed():
@@ -470,12 +480,16 @@ PARTS = {
     "tensor_engine.parts:_spanned": Plant(
         lambda: _spanned(Chain(Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR))),
         lambda: _spanned(Chain(Orthogonal(branch="linear")))),
-    "tensor_engine.calculus:_described": guards(lambda extra: calculus._described(_with_extra(extra)), (1,),
-                                                [(object(),)], calculus.Unrecordable),
-    "tensor_engine.calculus:contract_describes": Plant(
-        lambda: calculus.contract_describes(_adam_contract(), "transform", MUON.transform),
-        lambda: calculus.contract_describes(_adam_contract(), "transform", ADAM.transform)),
-    "tensor_engine.calculus:contract_mismatch": (
+    "tensor_engine.contract:describe": guards(lambda extra: contract.describe(_with_extra(extra)), (1,),
+                                              [(1j,), (b"x",)], contract.UndeclaredContract),
+    "tensor_engine.contract:_identity": guards(
+        contract.describe, (_Keyed(ADAM.transform),),
+        [(_Undeclared(ADAM.transform),), (_with_extra(lambda: 1),), (_with_extra(torch.zeros(1)),)],
+        contract.UndeclaredContract),
+    "tensor_engine.contract:describes": Plant(
+        lambda: contract.describes(_adam_contract(), "transform", MUON.transform),
+        lambda: contract.describes(_adam_contract(), "transform", ADAM.transform)),
+    "tensor_engine.contract:mismatch": (
         Plant(lambda: _contract_mismatch(True, MUON), lambda: _contract_mismatch(True, Chain(Elementwise(), "adam2"))),
         Plant(lambda: _contract_mismatch(False, ADAM), lambda: _contract_mismatch(True, ADAM))),
     "tensor_engine.solve:structure_mismatch": Plant(
