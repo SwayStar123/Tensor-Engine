@@ -1058,8 +1058,8 @@ def test_a_malformed_refusal_is_rejected(refused):
 
 
 def test_an_lr_envelope_names_its_crossovers_in_the_table_and_the_json():
-    """The zoo MoE's routed down-projection lr is an envelope whose branch depends on the build's sizes: its rule
-    carries its uses' step-one crossover claims, the JSON round-trips them, and `format_table` adds one footnote line
+    """The zoo MoE's routed down-projection lr is the sign crossover's two-branch envelope: its rule
+    carries that crossover's claim, the JSON round-trips it, and `format_table` adds one declare-P_eff footnote line
     for it (none for a parameter whose lr is one monomial)."""
     from tensor_engine.claims import SIGN_UPDATE_COHERENCE
     from tensor_engine.exponents import is_envelope
