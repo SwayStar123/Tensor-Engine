@@ -3915,14 +3915,16 @@ def _described(value) -> str:
 
 def _hooks(owner) -> tuple[str, ...]:
     """Everything ``owner`` resolves but dunders and its own fields (`_described`), private helpers included: a method,
-    property or a method set on the instance by where it is defined, a class-level value by its description. An override
-    anywhere on a subclass is another contract."""
-    fields = {name for name, value in getattr(owner, "__dict__", {}).items() if not callable(value)}
+    property, cached property (by its function, whatever it has cached) or a method set on the instance by where it is
+    defined, a class-level value by its description. An override anywhere on a subclass is another contract."""
+    own = getattr(owner, "__dict__", {})
     items = []
     for name in dir(owner):
-        if name.startswith("__") and name.endswith("__") or name in fields:
+        static = inspect.getattr_static(type(owner), name, None)
+        if name.startswith("__") and name.endswith("__") or (
+                name in own and not isinstance(static, functools.cached_property) and not callable(own[name])):
             continue
-        found = inspect.getattr_static(owner, name)
+        found = static if isinstance(static, functools.cached_property) or name not in own else own[name]
         found = getattr(found, "__func__", getattr(found, "fget", getattr(found, "func", found)))
         items.append(f"{name}: {_where(found) if callable(found) else _described(found)}")
     return tuple(items)
