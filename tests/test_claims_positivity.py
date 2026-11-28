@@ -148,7 +148,7 @@ def _attention_graph(self_contract=False):
     q, k, v = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qkv")
     scores = g.contract(q, q if self_contract else k, over=head_dim, name="scores", scale=None)
     o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "attn"), (d,), "merge")
-    g.loss(g.linear(o, vocab, "unembed"))
+    g.loss(g.linear(o, vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 

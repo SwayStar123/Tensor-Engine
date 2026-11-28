@@ -13,6 +13,7 @@ import torch
 from experiments.eps_onset_check import group_states
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize, provenance, solve
 from tensor_engine.assumptions import BUILT_READ_COHERENCE, RANDOM_READER_CLT
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.validate import BASE_EPS, _inputs, _ratios, at_measurement, mean_loss
@@ -56,7 +57,7 @@ def conditioned(zero: bool, silu: bool = False, tied: tuple[str, ...] = (), zero
 
     enc = stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), n, "W_in"), "enc")
     dec = stream(g.lerp(enc, g.linear(g.act(enc, "relu", "r"), n, "W_mix"), "skip", "fac"), "dec")
-    g.loss(g.linear(g.norm(dec, "out_norm"), out, "W_out", zero_init=zero))
+    g.loss(g.linear(g.norm(dec, "out_norm"), out, "W_out", zero_init=zero), CROSS_ENTROPY)
     g.tie_depth(*(f"{stream}.{name}" for stream in ("enc", "dec") for name in tied))
     return g
 
