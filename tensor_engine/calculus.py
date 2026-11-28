@@ -3909,7 +3909,7 @@ def _described(value) -> str:
         return f"{_where(type(value))}({shown})"
     if isinstance(value, list | tuple):
         return f"({', '.join(map(_described, value))})"
-    if callable(value) and not isinstance(value, Mono | Enum):     # an enum value (an orthogonaliser) by its value
+    if callable(value) and not isinstance(value, Enum):     # an enum value (a callable orthogonaliser) by its value
         return _where(value)
     return repr(value)
 
