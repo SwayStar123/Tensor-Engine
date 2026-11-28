@@ -26,6 +26,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 import functools
+import itertools
 import math
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -313,6 +314,11 @@ class Optimizer:
         return WEIGHT_DECAY_EQUILIBRIUM.exponent(ratio=ratio, lr=lr)[0]
 
 
+# every method of a descriptor (`update_contract` records where each is defined)
+OPTIMIZER_HOOKS = tuple(name for name, value in vars(Optimizer).items() if callable(value) and not name.startswith("_"))
+H = Mono.of(batch=1, tokens=-1)     # the horizon B/D: a scaling moment clock's exponent
+
+
 class DecayRadius(Choice):
     """Scale held by coupled decay: UPDATE sets radius = step; INIT uses init, falling back for zero init."""
     UPDATE = "update"
@@ -405,9 +411,8 @@ class MemoryClocks:
     @staticmethod
     def default(memory: MemoryClass) -> MemoryClocks:
         """A memory class's own clocks, where none are declared: slow memory's first moment and every scaling second
-        moment on the horizon B/D (`sde.H`), a fixed one O(1)."""
-        horizon = Mono.of(batch=1, tokens=-1)
-        return MemoryClocks(horizon if memory is MemoryClass.SLOW else ONE, ONE if memory is MemoryClass.FIXED else horizon)
+        moment on the horizon `H`, a fixed one O(1)."""
+        return MemoryClocks(H if memory is MemoryClass.SLOW else ONE, ONE if memory is MemoryClass.FIXED else H)
 
 
 def _composed_memory_class(owner: str, *parts) -> MemoryClass:
@@ -3873,41 +3878,48 @@ class Assignment(Optimizer):
 @dataclass(frozen=True)
 class Contract:
     """What one parameter's coefficients rest on of the optimizer they were derived for (`update_contract`), recorded
-    as text where they are derived: a descriptor mutated later, and rules loaded from data, compare by value. ``optimizer``
-    is the descriptor's name, for messages only."""
+    as text items where they are derived: a descriptor changed later, and rules loaded from data, compare by value.
+    ``optimizer`` is the descriptor's name, for messages only."""
     optimizer: str
-    update: str
+    update: tuple[str, ...]
 
 
-def _owners(optimizer: Optimizer, param, geometry: ParamGeometry) -> tuple[str, ...]:
-    """The classes defining the coefficient hooks this parameter's descriptors run (an override of lr, eps, weight
-    decay or the step entry), through an `Assignment` to its selected descriptor."""
-    own = tuple(getattr(type(optimizer), hook).__qualname__ for hook in ("lr", "eps", "weight_decay", "step_entry"))
-    return own + (_owners(optimizer._update(param, geometry)[0], param, geometry)
-                  if isinstance(optimizer, Assignment) else ())
+def _hooks(optimizer: Optimizer, param, geometry: ParamGeometry) -> tuple[str, ...]:
+    """Where each of the descriptor's methods is defined, as the instance resolves it (an override on a subclass or on
+    the instance itself is another), through an `Assignment` to the descriptor it selects for this parameter."""
+    def defined(name: str) -> str:
+        method = getattr(optimizer, name)
+        function = getattr(method, "__func__", method)
+        return f"{name}: {function.__module__}.{function.__qualname__}"
+    own = tuple(defined(name) for name in OPTIMIZER_HOOKS)
+    if not isinstance(optimizer, Assignment):
+        return own
+    return own + tuple(f"selected {item}" for item in _hooks(optimizer._update(param, geometry)[0], param, geometry))
 
 
 def update_contract(optimizer: Optimizer, param, geometry: ParamGeometry) -> Contract:
-    """Everything a rule reads of ``optimizer`` for one parameter, resolved and normalised: its coefficient hooks'
-    classes, transform (with its orthogonaliser, whose proof and spectrum declarations `newton_schulz.RULES` fixes),
-    manifold, gradient-coupled L2 and its declared lambda, memory class and clocks (the class's own where none is
+    """Everything a rule reads of ``optimizer`` for one parameter, resolved and normalised: where its methods are
+    defined, its transform (with its orthogonaliser, whose proof and spectrum declarations `newton_schulz.RULES`
+    fixes), manifold, gradient-coupled L2 and its declared lambda, memory class and clocks (the class's own where none is
     declared, `MemoryClocks.default`), noise powers, update structure and rank cap, eps, whether a constraint keeps its
     capture and damping, and the assumptions its update states. The name is not part of it."""
     memory = optimizer.memory_class_for(param, geometry)
-    read = (_owners(optimizer, param, geometry), optimizer.transform_for(param, geometry),
-            optimizer.manifold_for(param, geometry), optimizer.gradient_coupled_l2_for(param, geometry),
-            optimizer.coupled_l2_decay(param, geometry), memory,
-            optimizer.memory_clocks_for(param, geometry) or MemoryClocks.default(memory),
-            optimizer.noise_powers(param, geometry), optimizer.structure_for(param, geometry),
-            optimizer.rank_for(param, geometry), optimizer.has_eps(param, geometry),
-            optimizer.capture_kept(param, geometry), optimizer.keeps_damping(param, geometry),
-            tuple(s.name for s in optimizer.assumptions_for(param, geometry)))
-    return Contract(optimizer.name, repr(read))
+    read = {"transform": optimizer.transform_for(param, geometry), "manifold": optimizer.manifold_for(param, geometry),
+            "coupled l2": optimizer.gradient_coupled_l2_for(param, geometry),
+            "coupled l2 decay": optimizer.coupled_l2_decay(param, geometry), "memory class": memory,
+            "memory clocks": optimizer.memory_clocks_for(param, geometry) or MemoryClocks.default(memory),
+            "noise powers": optimizer.noise_powers(param, geometry),
+            "structure": optimizer.structure_for(param, geometry), "rank": optimizer.rank_for(param, geometry),
+            "eps": optimizer.has_eps(param, geometry), "capture kept": optimizer.capture_kept(param, geometry),
+            "damping kept": optimizer.keeps_damping(param, geometry),
+            "assumptions": tuple(s.name for s in optimizer.assumptions_for(param, geometry))}
+    return Contract(optimizer.name, _hooks(optimizer, param, geometry)
+                    + tuple(f"{label}: {value!r}" for label, value in read.items()))
 
 
 def contract_mismatch(recorded: Contract | None, optimizer: Optimizer, param, geometry: ParamGeometry) -> str | None:
-    """Why coefficients recorded under ``recorded`` cannot execute under ``optimizer`` for this parameter; None where
-    its contract is the recorded one."""
+    """Why coefficients recorded under ``recorded`` cannot execute under ``optimizer`` for this parameter (its first
+    differing item); None where its contract is the recorded one."""
     derive = f"derive again with parameterize(derive_for(graph, {optimizer.name}), {optimizer.name})"
     if recorded is None:
         return (f"its rule records no optimizer contract (rendered from derive() without an optimizer, or loaded from "
@@ -3915,21 +3927,21 @@ def contract_mismatch(recorded: Contract | None, optimizer: Optimizer, param, ge
     asked = update_contract(optimizer, param, geometry)
     if asked.update == recorded.update:
         return None
+    was, now = next((a, b) for a, b in itertools.zip_longest(recorded.update, asked.update, fillvalue="nothing")
+                    if a != b)
     same = " (another descriptor of that name, or one changed since)" if recorded.optimizer == optimizer.name else ""
-    return (f"derived for {recorded.optimizer}{same}, whose update {recorded.update} differs from {optimizer.name}'s "
-            f"{asked.update}: {derive}")
+    return f"derived for {recorded.optimizer}{same}, whose {was} is {optimizer.name}'s {now}: {derive}"
 
 
 def update_descriptor(optimizer: Optimizer, param, geometry: ParamGeometry) -> tuple:
-    """One parameter's resolved optimizer data, recorded by `parameterize`."""
+    """One parameter's resolved transform, manifold, coupled L2 and declared clocks (`Rule.update`: what `cross_arch`
+    and `exchange` match on); the full record of what its rules read is `update_contract`."""
     return (optimizer.transform_for(param, geometry), optimizer.manifold_for(param, geometry),
             optimizer.gradient_coupled_l2_for(param, geometry), optimizer.memory_clocks_for(param, geometry))
 
 
 def update_descriptors(optimizer: Optimizer, params: dict) -> dict:
-    """Each stepped parameter's update as data: the transform it runs, its manifold, gradient-coupled L2 and declared
-    memory clocks. Everything `parameterize` reads of ``optimizer`` for the parameter (lr, eps, weight decay, the records
-    and step `exchange` checks, the schedules) is a function of these, so equal data render equal rules."""
+    """Each stepped parameter's `update_descriptor`."""
     return {name: update_descriptor(optimizer, r.param, r.geometry)
             for name, r in params.items() if r.mu is not None}
 

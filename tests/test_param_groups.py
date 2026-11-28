@@ -2,6 +2,7 @@
 import copy
 import dataclasses
 import json
+import types
 from fractions import Fraction
 
 import pytest
@@ -10,7 +11,9 @@ import torch.nn.functional as F
 
 from tensor_engine import (ADAM, MUON, SGD, Sphere, TrainingScale, derive, derive_for, export_rules, load_rules,
                            parameterize, solve)
-from tensor_engine.calculus import Chain, MemoryClass, MemoryClocks
+from tensor_engine import Mono, calculus
+from tensor_engine.calculus import MemoryClocks
+from tensor_engine.sde import B, D
 from tensor_engine.errors import DerivationError
 from tensor_engine.frontend import trace
 from tensor_engine.sde import Undetermined
@@ -413,18 +416,40 @@ def test_parameterize_refuses_a_muon_variant(other):
     d = derive_for(mlp(), MUON)
     assert solve.structure_mismatch(d, other) is None
     same = " \\(another descriptor of that name, or one changed since\\)" if other.name == "muon" else ""
-    with pytest.raises(ValueError, match=f"the derivation was derived for muon{same}, whose update .* differs from "
-                                         f"{other.name}'s .*: derive again with parameterize\\(derive_for\\(graph, "
-                                         f"{other.name}\\), {other.name}\\)"):
+    with pytest.raises(ValueError, match=f"the derivation was derived for muon{same}, whose transform: Orthogonal\\(.*\\) "
+                                         f"is {other.name}'s transform: Orthogonal\\(.*\\): derive again with "
+                                         f"parameterize\\(derive_for\\(graph, {other.name}\\), {other.name}\\)"):
         parameterize(d, other)
 
 
+class Chain(calculus.Chain):    # the engine's class name, defined elsewhere
+    def eps(self, r, alpha):
+        return super().eps(r, alpha) - Mono.of(width=1)
+
+
+class PeakSized(calculus.Chain):
+    def sized_by_peak(self, param, geometry):
+        return True
+
+
+@pytest.mark.parametrize("hooked, hook", [(Chain(ADAM.transform, "adam"), "eps"),
+                                          (PeakSized(ADAM.transform, "adam"), "sized_by_peak")],
+                         ids=["same_qualname", "unlisted_hook"])
+def test_parameterize_refuses_a_descriptor_whose_methods_are_defined_elsewhere(hooked, hook):
+    """Where each method is defined is part of the contract: a subclass of the engine's class name in another module, and
+    an override of any hook, not only lr / eps / weight decay."""
+    with pytest.raises(ValueError, match=f"derived for adam \\(another descriptor of that name, or one changed since\\), "
+                                         f"whose {hook}: tensor_engine\\.calculus\\.\\w+\\.{hook} is adam's {hook}: "
+                                         f"{__name__}\\.\\w+\\.{hook}"):
+        parameterize(derive_for(mlp(), ADAM), hooked)
+
+
 @pytest.mark.parametrize("equal", [_renamed(ADAM, "adam_copy"),
-                                   Chain(ADAM.transform, "adam_clocked", memory_clocks=MemoryClocks.default(MemoryClass.SLOW))],
-                         ids=["renamed", "declared_default_clocks"])
+                                   calculus.Chain(ADAM.transform, "adam_clocked", memory_clocks=MemoryClocks(B - D, B - D))],
+                         ids=["renamed", "declared_horizon_clocks"])
 def test_an_equal_contract_under_another_name_renders_and_executes(equal):
-    """A copy under another name, and Adam declaring its memory class's own clocks (`MemoryClocks.default`), are
-    Adam's contract: rendered and executed alike."""
+    """A copy under another name, and Adam declaring its slow memory's own clocks (both on the horizon B/D), are Adam's
+    contract: rendered and executed alike."""
     t = _mlp_trace()
     d = derive_for(t.graph, ADAM)
     assert parameterize(d, equal) == parameterize(d, ADAM)
@@ -446,7 +471,8 @@ def _groups(t, rules, optimizer):
 def test_param_groups_refuse_rules_rendered_for_another_optimizer():
     t = _mlp_trace()
     rules = parameterize(derive_for(t.graph, SGD), SGD)
-    with pytest.raises(ValueError, match="derived for sgd, whose update .* differs from adam's .*: derive again with "
+    with pytest.raises(ValueError, match="derived for sgd, whose transform: Identity\\(.*\\) is adam's "
+                                         "transform: Elementwise\\(.*\\): derive again with "
                                          "parameterize\\(derive_for\\(graph, adam\\), adam\\)"):
         _groups(t, rules, ADAM)
 
@@ -459,8 +485,19 @@ def test_param_groups_refuse_a_descriptor_changed_after_render():
     _groups(t, rules, mutable)
     mutable.transform = MUON.transform
     with pytest.raises(ValueError, match="derived for mutable \\(another descriptor of that name, or one changed "
-                                         "since\\), whose update"):
+                                         "since\\), whose transform: Elementwise.* is mutable's transform: Orthogonal"):
         _groups(t, rules, mutable)
+
+
+def test_param_groups_refuse_a_method_overridden_on_the_instance_after_render():
+    t = _mlp_trace()
+    overridden = _renamed(ADAM, "overridden")
+    rules = parameterize(derive_for(t.graph, overridden), overridden)
+    overridden.lr = types.MethodType(lambda self, r, alpha: calculus.Optimizer.lr(self, r, alpha) - Mono.of(width=1),
+                                     overridden)
+    with pytest.raises(ValueError, match="whose lr: tensor_engine\\.calculus\\.Optimizer\\.lr is overridden's lr: "
+                                         f"{__name__}\\..*<lambda>"):
+        _groups(t, rules, overridden)
 
 
 def test_param_groups_refuse_rules_without_a_contract():
@@ -485,7 +522,7 @@ def _loaded(t, optimizer, contract=True):
 def test_loaded_rules_execute_under_their_contract_only():
     t = _mlp_trace()
     assert _groups(t, _loaded(t, SGD), SGD) == _groups(t, parameterize(derive_for(t.graph, SGD), SGD), SGD)
-    with pytest.raises(ValueError, match="derived for sgd, whose update .* differs from adam's"):
+    with pytest.raises(ValueError, match="derived for sgd, whose transform: .* is adam's transform"):
         _groups(t, _loaded(t, SGD), ADAM)
     with pytest.raises(ValueError, match="records no optimizer contract"):
         _groups(t, _loaded(t, SGD, contract=False), SGD)

@@ -19,7 +19,7 @@ from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARIT
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.crossover import FLOORED_DIVISOR
 from tensor_engine.param_geometry import is_matrix, is_vector
-from tensor_engine.rules_data import _ablations, _load_stated, _stated
+from tensor_engine.rules_data import SCHEMA_VERSION, _ablations, _load_stated, _stated
 from tensor_engine.roles import ParamRole, blocks, parameter_roles
 from tensor_engine.parameterization import Status
 from tensor_engine.sde import ISO_HORIZON, TrainingScale
@@ -480,7 +480,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 27
+    assert data["schema_version"] == SCHEMA_VERSION
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))

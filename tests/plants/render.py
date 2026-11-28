@@ -8,7 +8,7 @@ from dataclasses import replace
 import pytest
 import torch
 
-from tensor_engine import ADAM, Mono, derive, derive_for, export_rules, load_rules, parameterize
+from tensor_engine import ADAM, SGD, Mono, derive_for, export_rules, load_rules, parameterize
 from tensor_engine import solve
 from tensor_engine.assumptions import DECAY_EQUILIBRIUM
 from tensor_engine.calculus import MUON, Chain, Elementwise
@@ -47,11 +47,10 @@ def _undetermined():
     return parameterize(derive_for(mlp(biases=False), FIXED_MEMORY), FIXED_MEMORY, training=SKEWED)
 
 
-def _groups(rules):
-    """W_h1's groups under the descriptor ``rules`` were rendered for."""
+def _groups(rules, optimizer=ADAM):
+    """W_h1's groups under ``optimizer``."""
     return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, rules, {"width": 1, "batch": 1, "tokens": 1},
-                        1.0, 1e-8, optimizer=next(iter(rules.values())).optimizer, graph=mlp(biases=False),
-                        base_betas=(0.9, 0.99))
+                        1.0, 1e-8, optimizer=optimizer, graph=mlp(biases=False), base_betas=(0.9, 0.99))
 
 
 RUN = DecayRun(1e-2, 0.1, 40)
@@ -93,7 +92,7 @@ def _coupled(base_weight_decay: float):
 # a param_groups fault: (rule change, call change, what it raises)
 GROUP_FAULTS = {
     "an optimizer descriptor without the graph": ({}, {"graph": None}, ValueError),
-    "rules rendered for another optimizer": ({"optimizer": MUON}, {}, ValueError),
+    "rules without an optimizer contract": ({"contract": None}, {}, ValueError),
     "one base beta": ({}, {"base_betas": (0.9,)}, ValueError),
     "no base eps for a rule scaling it": ({}, {"base_eps": None}, ValueError),
     "betas other than the bound's": ({}, {"base_betas": (0.9, 0.8)}, ValueError),
@@ -109,7 +108,7 @@ def _marked():
     """A one-layer tied GPT with a multiplier marker on its logits and its lm_head free (derived factors)."""
     traced = trace(lambda width: MarkerGPT(width, n_layer=1, tied=True), GPT_TOKENS, (32, 64), {"idx": "BT"},
                    free={"lm_head": ("width",)}, check=False, objective=CROSS_ENTROPY)
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     return traced, d, parameterize(d, ADAM)
 
 
@@ -137,7 +136,7 @@ class _AliasMarked(_Stacked):
 @functools.cache
 def _alias_marked():
     traced = trace(_AliasMarked, TOKENS, (8, 16), {"x": "BTF"}, stacks={"blocks": "depth"}, check=False)
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     return traced, d, parameterize(d, ADAM)
 
 
@@ -254,9 +253,12 @@ PLANTS = {
         *(Plant(fault=lambda rule=rule, call=call: _clocked(rule, **call), clean=_clocked, raises=error)
           for rule, call, error in GROUP_FAULTS.values()),
         Plant(fault=lambda: _run_chosen(base_steps=None), clean=_run_chosen, raises=ValueError),
-        Plant(fault=lambda: _run_chosen(None), clean=_run_chosen, raises=DerivationError)),
+        Plant(fault=lambda: _run_chosen(None), clean=_run_chosen, raises=DerivationError),
+        Plant(fault=lambda: _groups(_adam()[1], SGD), clean=lambda: _groups(_adam()[1]), raises=ValueError)),
     "tensor_engine.torch_bridge:param_groups.<locals>.read": Plant(
-        fault=lambda: _groups(_undetermined()), clean=lambda: _groups(_adam()[1]), raises=DerivationError),
+        fault=lambda: _groups(_undetermined(), FIXED_MEMORY),
+        clean=lambda: _groups(parameterize(derive_for(mlp(biases=False), FIXED_MEMORY), FIXED_MEMORY), FIXED_MEMORY),
+        raises=DerivationError),
     "tensor_engine.parameterization:rule_for": (
         Plant(fault=lambda: _groups({name: r for name, r in _adam()[1].items() if name != "W_h1"}),
               clean=lambda: _groups(_adam()[1]), raises=DerivationError),

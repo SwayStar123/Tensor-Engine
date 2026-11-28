@@ -56,7 +56,6 @@ from collections import ChainMap, Counter, defaultdict
 from collections.abc import Callable, Collection, Iterable, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
-from types import MappingProxyType
 from typing import NamedTuple
 
 import copy
@@ -3274,8 +3273,8 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
             from .exchange import certify     # cycle: exchange re-derives through this module
             certify(d, optimizer, assumptions, init_independent_of, init)
     d.claims_read = frozenset(read)
-    d.contract = MappingProxyType({name: update_contract(optimizer, r.param, r.geometry)
-                                   for name, r in d.params.items() if r.mu is not None})
+    d.contract = {name: update_contract(optimizer, r.param, r.geometry) for name, r in d.params.items()
+                  if r.mu is not None}
     return d
 
 

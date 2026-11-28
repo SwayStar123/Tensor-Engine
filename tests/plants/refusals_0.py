@@ -712,7 +712,7 @@ def _stack_groups(reference):
     """`Traced.param_groups` of the depth stack at its traced scale, tuned at ``reference``."""
     traced = _batch_norm_stack()
     scale = {"width": 16, "depth": 1}
-    rules = parameterize(derive(traced.graph), ADAM)
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
     return traced.param_groups(BatchNormStack(**scale), rules, scale, 1e-3, 1e-8, reference=reference, optimizer=ADAM,
                                base_betas=DEFAULT_BETAS)
 

@@ -98,8 +98,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **R4 Release readiness (task 135).** Open: the default-deny export's blockers (`python tools/release_tree.py`):
   shipped files naming unexported docs (todo, done, `docs/research/`: rewrite or cite each), the working logs'
   process mentions, the release model's known misses (`tests/known_misses.py`); demo results and the Lean status
-  (task 136). Owner actions: licence (Apache-2.0 placeholder), borderline paper rows, PyPI, the public push.
-  → `cloud_leads/135.md`
+  (task 136); a layout-viewed weight states no dense gradient support under Adam (findings 2026-11-28). Owner
+  actions: licence (Apache-2.0 placeholder), borderline paper rows, PyPI, the public push. → `cloud_leads/135.md`
 - **R5 The review queue.** Open: #189 → #201 → #208 (fixing), #238 (merging master), #233 + exact κ (final merge),
   #241 (after #233), share-bound / #226, #161, #166, #180, #182, #198, #199, #202, #203, #204, #209, #232, #235.
 - **R6 Finite-width sign crossover (P300), open after the engine side.** Declared P_eff, `finite_width.declare` /

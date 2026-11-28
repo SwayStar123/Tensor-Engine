@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from .assumptions import (BATCH_COUPLED_STATISTICS, IN_BATCH_SCORES, MOVING_BETA_STEP_BOUND,
                           REPRESENTABLE_SECOND_MOMENT, RUN_WITHIN_STEPS, Choice, Decided, Decision, Stated)
-from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, GapOrder, MemoryClass, MemoryClocks, Optimizer,
+from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, H, GapOrder, MemoryClass, MemoryClocks, Optimizer,
                        ResponseScope, StepForm, Transform, TransformRuleData, clip_binds, horizon_power,
                        transform_rule_data)
 from .claims import (ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND,
@@ -28,7 +28,6 @@ if TYPE_CHECKING:
 
 B = Mono.of(batch=1)
 D = Mono.of(tokens=1)
-H = B - D
 
 
 @dataclass(frozen=True)

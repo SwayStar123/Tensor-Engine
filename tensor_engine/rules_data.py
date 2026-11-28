@@ -521,7 +521,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "unit": rule.unit,
             "gradient_coupled_l2": rule.gradient_coupled_l2,
             "contract": None if rule.contract is None else {"optimizer": rule.contract.optimizer,
-                                                            "update": rule.contract.update},
+                                                            "update": list(rule.contract.update)},
             "exposure": {"scale": _mono_data(rule.exposure.scale), "constant": _rational_data(rule.exposure.constant)},
             "role": {"key": list(rule.role.role_key), "gates": list(rule.role.gates)},
             "rests_on": [_stated(item) for item in rule.assumes],
@@ -607,13 +607,15 @@ def _load_refused(value, name: str) -> tuple[str, ...]:
 
 def _load_contract(value, name: str) -> Contract | None:
     """A rule's optimizer contract (`Rule.contract`): null (`param_groups` then refuses to execute it) or its descriptor
-    name and update text."""
+    name and update items."""
     if value is None:
         return None
-    if not isinstance(value, Mapping) or set(value) != {"optimizer", "update"} or not all(
-            isinstance(item, str) and item for item in value.values()):
-        raise ValueError(f"{name}.contract: expected null or nonempty strings optimizer and update, got {value!r}")
-    return Contract(value["optimizer"], value["update"])
+    if (not isinstance(value, Mapping) or set(value) != {"optimizer", "update"}
+            or not isinstance(value["optimizer"], str) or not value["optimizer"] or not isinstance(value["update"], list)
+            or not value["update"] or not all(isinstance(item, str) and item for item in value["update"])):
+        raise ValueError(f"{name}.contract: expected null, or an optimizer name and a nonempty list of nonempty update "
+                         f"items, got {value!r}")
+    return Contract(value["optimizer"], tuple(value["update"]))
 
 
 def _load_verification(level, links, where: str, *, undetermined: bool = False) -> Verification:

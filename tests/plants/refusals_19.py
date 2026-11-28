@@ -192,8 +192,9 @@ PLANTS = {
         *guards(_named, (None,), [(NO_RULE,)], DerivationError),
         *guards(lambda optimizer: parameterize(_mlp_derived(), optimizer), (ADAM,), [("adam",)], raises=TypeError)),
     "tensor_engine.primitives.route:executed_bias": guards(_bias, (False,), [(True,)]),
-    "tensor_engine.rules_data:_load_contract": guards(_load_contract, ({"optimizer": "adam", "update": "u"}, "W"), [
-        ({"optimizer": "adam"}, "W"), ({"optimizer": "adam", "update": ""}, "W"), ("adam", "W")]),
+    "tensor_engine.rules_data:_load_contract": guards(_load_contract, ({"optimizer": "adam", "update": ["u"]}, "W"), [
+        ({"optimizer": "adam"}, "W"), ({"optimizer": "adam", "update": "u"}, "W"),
+        ({"optimizer": "adam", "update": []}, "W"), ({"optimizer": "adam", "update": [""]}, "W"), ({"optimizer": "", "update": ["u"]}, "W"), ("adam", "W")]),
     "tensor_engine.rules_data:_load_refused": guards(_load_refused, (["why"], "W"), [
         ("why", "W"), ([""], "W"), ([1], "W")]),
     "tensor_engine.solve:SolveLog.of": guards(_logged, (True,), [(False,)]),

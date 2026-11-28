@@ -13,7 +13,10 @@ of the descriptor (`calculus.update_contract`; Adam's implicit clocks normalised
 contract with the target's and refuses rules without one, `export_rules` / `load_rules` keep it, and groups run a copy
 of the descriptor. New-user trip-up: rules from `derive(graph)` (no optimizer read) render for display but no longer
 execute; the refusal names `derive_for`. Limits: a stock `torch.optim` class still cannot check the descriptor; the
-contract records the classes defining lr / eps / weight decay / step entry, not their bodies.
+contract records where each descriptor method is defined (module and qualified name, on the instance), not its body.
+Moving the frontend tests to `derive_for` showed a weight read through a layout view (`w.t()`, stored transposed)
+does not state Adam's dense gradient support (`DENSE_GRADIENT_SUPPORT`) while the same weight stored (out, in) does;
+both derive the same coefficients. Open: whether the view's support is derived or the statement dropped.
 
 ## 2026-11-26 — Quickstart trip-ups: groups and rules carry their optimizer; two limits stay
 
