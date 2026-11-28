@@ -286,6 +286,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     unit sums one position (N^0) while its eps reads the mean square (N^-1/2). The damped rows cross there
     (`validate._checks`), but the rendered `Rule.eps` carries no mark: give `Rule.past_crossover` the use's
     coverage crossover (`route.selection_crossovers`) on its eps, or size eps on the live unit.
+    The crossing left `test_damped`'s one-token top-1 case undetermined, so no test now takes `compare`'s unmeasured
+    damped row into `gate`'s unresolved list: add a sparse case whose coverage does not shrink along its axis.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion

@@ -500,8 +500,8 @@ def test_compare_reads_the_damped_history_its_step_covers(monkeypatch):
 def test_compare_keeps_the_units_its_measurement_left_unmeasured():
     """A sparse top-1 sweep at one token per seed: each seed's live expert is one no other seed routes to, so the
     experts' damped rows are unmeasured (`limiting_unit`). `validate.compare` given `measure`'s `Executed` keeps that
-    flag, as `conformance` does, and `gate` passes neither row: one selecting position per expert puts them past their
-    selection crossover (`ROUTED_SELECTION`), so they are undetermined, and fail the gate on their NaN engine slope."""
+    flag, as `conformance` does, and `gate` passes neither row: one selecting position puts each past its
+    `ROUTED_SELECTION` crossover, so it is undetermined (NaN slope)."""
     kwargs = dict(ratios=(2, 4, 8), base={"vocab": 16, "d_model": 16, "ff": 16, "experts": 1, "topk": 1}, batch=1,
                   seq=1, seeds=4)
     d, rules, data, executed = validate.measure(models.topk_moe(True), ADAM, "width", base_depth={}, **kwargs)
