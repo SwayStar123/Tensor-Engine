@@ -160,7 +160,12 @@ def test_counted_uses_run_without_refusal(case, optimizer):
 @pytest.mark.parametrize("optimizer", OPTIMIZERS)
 @pytest.mark.parametrize("case", ["mlp", "embedding", "position", "conv1d", "conv2d", "grouped", "dilated"])
 def test_a_wrong_declared_count_fires(case, optimizer):
-    with pytest.raises(ValueError, match="use-count: executed .* declares"):
+    """A derivation declaring one use more than the module executes is refused: by the optimizer contract where the
+    optimizer's rank reading reads the count (its contract records the reading), else by the use-count check."""
+    cls, example, axes, weight, *sizes = CASES[case]
+    r = derive_for(trace(cls, example, sizes[0] if sizes else (16, 32), axes).graph, optimizer).params[weight]
+    reads = optimizer.rank_reading(r.param, r.geometry) is not None
+    with pytest.raises(ValueError, match="whose rank reading: " if reads else "use-count: executed .* declares"):
         _run(case, optimizer, plant=True)
 
 
