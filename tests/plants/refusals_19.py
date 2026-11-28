@@ -1,4 +1,4 @@
-"""Planted faults of the wave-7 frontend rewrites', the refused rules' and the residual's layout refusals."""
+"""Planted faults of the wave-7 frontend rewrites', the refused rules' and the residual's executed write."""
 from __future__ import annotations
 
 import dataclasses
@@ -11,7 +11,7 @@ from torch import nn
 from tensor_engine import ADAM, Graph, derive_for, parameterize, parts, solve, trace
 from tensor_engine.assumptions import NotDerived
 from tensor_engine.calculus import Rotated
-from tensor_engine.errors import DerivationError, FrontendError
+from tensor_engine.errors import DerivationError, FrontendError, UnsupportedMeasurementError
 from tensor_engine.fx_ops import call_key
 from tensor_engine.liveness import Unexecuted, executed
 from tensor_engine.model_zoo.models import mlp
@@ -190,8 +190,8 @@ PLANTS = {
     "tensor_engine.liveness:executed.<locals>.axes": guards(
         lambda layout: executed(_layout_graph(), layouts={"x": layout}), ((0, 1),), [((0, 1, 2, 3),)], Unexecuted),
     "tensor_engine.parameterization:parameterize": guards(_named, (None,), [(NO_RULE,)], DerivationError),
-    "tensor_engine.primitives.residual:Residual.residual": guards(_residual_write, ("neither",),
-                                                                  [("branch",), ("stream",)]),
+    "tensor_engine.primitives.residual:Residual.run": guards(_residual_write, (2, False), [(2, True)],
+                                                             UnsupportedMeasurementError),
     "tensor_engine.primitives.route:executed_bias": guards(_bias, (False,), [(True,)]),
     "tensor_engine.rules_data:_load_refused": guards(_load_refused, (["why"], "W"), [
         ("why", "W"), ([""], "W"), ([1], "W")]),

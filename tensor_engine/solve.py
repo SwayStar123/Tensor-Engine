@@ -5293,16 +5293,32 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
                    if not isinstance(t, Tensor) or t.source not in outputs]
         if missing:
             raise DerivationError(f"init_coherent {missing[0]!r}: tensor does not belong to the projected graph")
-        coherent = tuple((outputs[t.source], dims) for t, dims in coherent)
+        copies = [{c.site: tuple(d.name for d in c.over) for c in copy_sums(g)} for g in (graph, projected)]
+        coherent = tuple((out, kept) for t, dims in coherent
+                         if (kept := _along_coherent(out := outputs[t.source], dims, *copies)))
     return replace(assumptions, propagation=prop, init_coherent=coherent,
                    update_ranks=tuple((name, ExactRank(along_scale(m.r, rates)) if isinstance(m, ExactRank)
                                       else along_scale(m, rates)) for name, m in assumptions.update_ranks),
                    sinkhorn_defect_decay=along_scale(assumptions.sinkhorn_defect_decay, rates),
                    across_overlaps=None if assumptions.across_overlaps is None else tuple(
                        (name, along_scale(m, rates)) for name, m in assumptions.across_overlaps),
-                   broadcast_means=None if assumptions.broadcast_means is None else tuple(
+                   broadcast_means=None if assumptions.broadcast_means is None else tuple(   # of the uses with copies
                        (name, m if m.exponent is None else replace(m, exponent=along_scale(m.exponent, rates)))
-                       for name, m in assumptions.broadcast_means))
+                       for name, m in assumptions.broadcast_means if projected.tensors[name].producer.has_copies))
+
+
+def _along_coherent(t: Tensor, dims: tuple[str, ...], source: dict, copies: dict) -> tuple[str, ...]:
+    """An ``init_coherent`` entry of projected ``t``: the dims its producer still sums or averages over
+    (`rules.coherence_dims`), and, where it named the source's sum over copies (``source``: their dims by site), that
+    sum as the projection forms it (``copies``; none where the copies do not grow along it: `Op.has_copies`)."""
+    left = Counter(d.name for d in rules.coherence_dims(t.producer))
+    kept = []
+    for name in dims:
+        if left[name]:
+            left[name] -= 1
+            kept.append(name)
+    named = any(name in source.get(t.name, ()) for name in dims)
+    return tuple(kept) + (copies.get(t.name, ()) if named else ())
 
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,

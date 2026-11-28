@@ -926,33 +926,23 @@ def test_an_expand_into_a_dim_growing_slower_than_its_source_is_refused():
         g.expand(g.input("x", d, encoding="dense"), (fixed,), "copies", new=())
 
 
-def _residual_write(pairwise: str):
-    """A stream of ``x`` (f) written by a residual; ``pairwise`` names the operand holding a contraction's (query,
-    key) pairs: the branch (scores of the stream's copies, their key axis kept), the stream, or neither."""
+
+def _residual_write(batch: int, pairwise: bool):
+    """A stream written by scores of its copies (their key axis kept, ``pairwise``) or by a map of itself, executed."""
     g = Graph()
     f, d = g.dim("f"), g.dim("d", width=1)
-    x = g.input("x", f, encoding="dense")
-    if pairwise == "stream":
-        copies = g.expand(x, (f, d), "copies", new=(1,))
-        x = g.contract(copies, copies, d, "scores")
-    s = g.stream(x, "s", depth=Mono.of(depth=1))
-    if pairwise == "branch":
-        copies = g.expand(s, (f, d), "branch_copies", new=(1,))
-        branch = g.contract(copies, copies, d, "branch")
-    else:       # read from another input where the stream holds pairs, so that it holds none
-        branch = g.act(g.input("y", f, encoding="dense") if pairwise == "stream" else s, "tanh", name="branch")
-    return g, g.residual(s, branch, "res", scale=Mono())
+    s = g.stream(g.input("x", f, encoding="dense"), "s", depth=Mono.of(depth=1))
+    copies = g.expand(s, (f, d), "copies", new=(1,))
+    branch = g.contract(copies, copies, d, "scores") if pairwise else g.act(s, "tanh", name="branch")
+    g.loss(g.residual(s, branch, "res", scale=Mono()), CROSS_ENTROPY)
+    model = GraphModel(g, None, {}, Shape({"f": 3, "d": 4}, {"width": 1.0, "depth": 1.0}, {"s": 1}))
+    return model(None, inputs={"x": torch.randn(batch, 5, 3)})[0][0]
 
 
-@pytest.mark.parametrize("pairwise", ["branch", "stream"])
-def test_a_residual_refuses_a_key_axis_only_one_operand_holds(pairwise):
-    """A residual's output is its stream: scores of fixed positions (their key axis kept) written into a stream without
-    one, or the reverse, have no shared layout, refused at build (the executor crashed in torch's broadcast, or at batch
-    1 or batch = positions aligned the stream's positions with the keys silently). Operands alike still build."""
-    with pytest.raises(ValueError, match="holds the \\(query, key\\) pairs of a contraction"):
-        _residual_write(pairwise)
-    g, res = _residual_write("neither")
-    g.loss(res, CROSS_ENTROPY)
-    out, _ = GraphModel(g, None, {}, Shape({"f": 3, "d": 4}, {"width": 1.0, "depth": 1.0}, {"s": 1}))(
-        None, inputs={"x": torch.randn(2, 5, 3)})
-    assert out[0].shape == (2, 5, 3)
+@pytest.mark.parametrize("batch", [2, 1, 5])
+def test_a_residual_refuses_a_branch_axis_its_stream_lacks(batch):
+    """Scores keeping their key axis do not fit the stream they are written into: refused (torch's broadcast crashed,
+    or at batch 1 or batch = positions aligned the stream's positions with the keys silently); a fitting write runs."""
+    with pytest.raises(UnsupportedMeasurementError, match="does not broadcast into its stream"):
+        _residual_write(batch, True)
+    assert _residual_write(batch, False).shape == (batch, 5, 3)

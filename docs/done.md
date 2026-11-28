@@ -2222,6 +2222,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   probe refuting it (`Probed:`); new probes `eps_moment`, `added_table`, `local_along` positions (findings 2026-11-26).
 - **O1 engine defects (2026-11-28).** A tensor or parameter no gradient reaches has none, not an unattained bound
   (`solve.unattained_paths`; `validate._checks` crashed on a stop_gradient-cut parameter). A residual refuses a branch
-  and stream of which only one holds (query, key) pairs (the executor crashed or misaligned). `Graph.along` keeps
-  `Op.has_copies`, so a broadcast parameter's derived init coherence holds on a ray its copies do not grow along (ops
-  seed 171 refused; seed 55 derives on master).
+  that does not broadcast into its stream (scores keeping a key axis crashed the executor or misaligned it). A ray's
+  assumptions drop the copy sums its projection lacks (`solve._along_assumptions`: ops seed 171 refused on the depth
+  ray; seed 55 derives on master).

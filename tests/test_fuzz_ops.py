@@ -86,6 +86,6 @@ def test_recipes_shrink():
 @pytest.mark.parametrize("optimizer", sorted(OPTIMIZERS))
 def test_a_live_broadcast_parameter_derives_on_the_depth_ray(optimizer):
     """Seed 171: a layer norm's gain broadcast along width-growing copies, behind a depth stream. Its derived init
-    coherence names the copies, which the depth ray's projection kept (`Op.has_copies`; it refused there)."""
+    coherence names the copies, which do not grow along the depth ray (`solve._along_assumptions`; it refused there)."""
     (outcome,) = check(random_ops_recipe(random.Random(171)), (OPTIMIZERS[optimizer],))
     assert outcome.status == "derived", outcome

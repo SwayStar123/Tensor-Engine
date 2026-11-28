@@ -22,9 +22,8 @@ from ..index_maps import position_wise
 from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, CARRIES, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
                    Base, BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment, OwnGains,
                    Primitive, Sums, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, equal,
-                   floor_read, identical_share, mix, pairwise_contractions, param_axes, passes, per_entry_support,
-                   rescaled, same_axes, stream_depth_sums, suffix_axes, undeclared, unknown_value, use_positions,
-                   weight_gradient)
+                   floor_read, identical_share, mix, param_axes, passes, per_entry_support, rescaled, same_axes,
+                   stream_depth_sums, suffix_axes, undeclared, unknown_value, use_positions, weight_gradient)
 
 
 def _floored_end(branch):
@@ -240,11 +239,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         """
         from . import of
         graph._same(stream, branch)
-        if bool(pairwise_contractions(stream)) != bool(pairwise_contractions(branch)):
-            # the output is the stream: a (query, key) axis only one operand holds has no place in it
-            held, lacking = (branch, stream) if pairwise_contractions(branch) else (stream, branch)
-            raise ValueError(f"residual {name}: {held.name} holds the (query, key) pairs of a contraction "
-                             f"{lacking.name} lacks; a residual writes a branch with its stream's positions")
         start = graph.stream_of(stream)
         param = None
         if normalized is not None:
@@ -465,7 +459,16 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         return (x + ctx.factor(op) * w * (b - x)).pow(2).mean(tuple(range(-len(op.output.dims), 0))).sqrt()
 
     def run(self, op, xs, w, ctx):
+        import torch
         from .. import torch_ops
+        try:
+            fits = torch.broadcast_shapes(xs[0].shape, xs[1].shape) == xs[0].shape
+        except RuntimeError:
+            fits = False
+        if not fits:        # the output is the stream: a branch axis it lacks (a key axis kept) has no place in it
+            raise UnsupportedMeasurementError(f"residual {op.output.name}: branch {op.inputs[1].name} "
+                                              f"{tuple(xs[1].shape)} does not broadcast into its stream "
+                                              f"{op.inputs[0].name} {tuple(xs[0].shape)}")
         if _normalized(op):
             return torch_ops.normalized_residual(xs[0], xs[1], w, ctx.factor(op), n_over=len(op.output.dims))
         return torch_ops.residual(xs[0], xs[1], ctx.factor(op))

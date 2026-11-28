@@ -22,7 +22,8 @@ import pytest
 import torch
 
 from experiments.copy_gradient import CASES, fraction_trajectories
-from tensor_engine import ADAM, SGD, Assumptions, BroadcastMean, Graph, Mono, derive_for, parameterize, provenance
+from tensor_engine import (ADAM, SGD, Assumptions, BroadcastMean, Graph, Mono, derive_for, parameterize, provenance,
+                           solve)
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, EXACT_COPIES, UNCORRELATED_COPY_GRADIENTS
 from tensor_engine.errors import DerivationError
@@ -716,10 +717,9 @@ def test_a_reader_sending_no_gradient_does_not_read_an_unattained_one():
 
 
 def test_a_live_broadcast_bias_derives_on_every_ray():
-    """A bias over d broadcast along identical copies c (width-growing) sums its gradient over them coherently
-    (`provenance.copy_sums`). Along a depth-only ray c no longer grows, but the copies are still there
-    (`Op.has_copies`, recorded by `Graph.along`): the derived init coherence and broadcast mean stay valid there
-    (the depth ray refused the bias: init_coherent named c, a sum the projection had lost)."""
+    """A bias over d broadcast along identical copies c (width-growing) has its gradient's copy sum read coherent along
+    c. Along a depth-only ray c does not grow, so the projection has no such sum: its init coherence and broadcast mean
+    are mapped onto the ray without it (`solve._along_assumptions`; the depth ray refused the bias)."""
     g = Graph()
     vocab, c, d = g.dim("vocab"), g.dim("c", width=1), g.dim("d", width=1)
     h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "s", depth=Mono.of(depth=1))
@@ -730,6 +730,8 @@ def test_a_live_broadcast_bias_derives_on_every_ray():
     derived = derive_for(g, ADAM, init_independent_of=("depth",))
     assert ("c",) in {dims for t, dims in derived.assumptions.init_coherent if t.name == "b"}
     assert derived.params["b"].mu is not None
-    projected = g.along({"depth": Fraction(1)})
-    assert projected.tensors["b"].producer.has_copies
-    assert [s.site for s in provenance.copy_sums(projected)] == [s.site for s in provenance.copy_sums(g)]
+    rates = {"depth": Fraction(1)}
+    projected = g.along(rates)
+    along = solve._along_assumptions(derived.assumptions, rates, g, projected)
+    assert {t.name: dims for t, dims in along.init_coherent} == {"e": ("c",)}
+    assert "b" not in dict(along.broadcast_means) and "b" in dict(derived.assumptions.broadcast_means)
