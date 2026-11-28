@@ -755,6 +755,7 @@ class HyperConnection(nn.Module):
         self.alpha_pre, self.alpha_post, self.alpha_res = (nn.Parameter(torch.full((1,), 0.01)) for _ in range(3))
         self.base_pre, self.base_post = nn.Parameter(torch.zeros(n)), nn.Parameter(torch.zeros(n))
         self.base_res = nn.Parameter(torch.zeros(n, n))
+        self.eps = 1e-6         # the Sinkhorn's, a setting setup writes at depth (`Traced.numeric_writes`)
 
     def forward(self, X):
         B, T = X.shape[0], X.shape[1]
@@ -763,7 +764,7 @@ class HyperConnection(nn.Module):
         pre = torch.sigmoid(mixes[..., :n] * self.alpha_pre + self.base_pre) + 1e-6
         post = 2 * torch.sigmoid(mixes[..., n:2 * n] * self.alpha_post + self.base_post)
         res = mixes[..., 2 * n:].reshape(B, T, n, n) * self.alpha_res + self.base_res
-        return pre, post, sinkhorn(res)
+        return pre, post, sinkhorn(res, 20, self.eps)
 
 
 class MHCBlock(nn.Module):
@@ -886,6 +887,11 @@ def test_codegen_keeps_derived_sinkhorn_constants_end_to_end():
         assert key.endswith(".eps")
         assert value["value"] == 0.25e-6
         assert value["scale"] == "L^-1"
+    hyper = sorted(path for path, module in model.named_modules() if isinstance(module, HyperConnection))
+    assert sorted((path, name, value) for path, name, _, value in generated["NUMERIC_WRITES"]) == [
+        (path, "eps", 0.25e-6) for path in hyper]
+    generated["apply_multipliers"](model)
+    assert {model.get_submodule(path).eps for path in hyper} == {0.25e-6}
 
 
 @pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
