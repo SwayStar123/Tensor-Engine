@@ -268,7 +268,7 @@ def test_rules_keep_adams_exponents():
             for name, rule in rules.items():
                 assert rule.lr == adam[name].lr, (opt.name, name)
                 assert rule.eps == adam[name].eps * eps_power, (opt.name, name)
-                assert not rule.plain_step, (opt.name, name)
+                assert rule.stock is None, (opt.name, name)
 
 
 def test_first_step_of_a_vector_block_and_the_loud_matrix_case():

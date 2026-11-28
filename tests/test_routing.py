@@ -231,7 +231,7 @@ def test_router_rules_are_independent_of_parameter_names(growing_experts, optimi
     _, renamed = _derive(topk_moe(growing_experts, names), optimizer)
     for name, other in names.items():
         for field in ("shape", "init_std", "multiplier", "lr", "eps", "weight_decay",
-                      "one_minus_beta1", "one_minus_beta2", "plain_step"):
+                      "one_minus_beta1", "one_minus_beta2", "stock"):
             assert getattr(original[name], field) == getattr(renamed[other], field), (name, field)
 
 

@@ -1927,7 +1927,7 @@ def _build_check_graph(traced: Traced, model: nn.Module, ratios: Mapping[str, fl
 
     # Roles are not derived: the check graph is multi-axis and a projection's roles are not its roles.
     rules = {name: Rule(name, "check", ONE, ONE, ONE if param.trainable else None,
-                        ONE if param.trainable else None, role=None, plain_step=True, stock=None,
+                        ONE if param.trainable else None, role=None, stock=None,
                         status=Status.STEPPED if param.trainable else Status.FROZEN)
              for name, param in traced.graph.params.items()}
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}

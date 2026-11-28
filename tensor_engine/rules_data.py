@@ -517,7 +517,6 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
         parameters[name] = {
             "shape": rule.shape,
             "status": rule.status.value,
-            "plain_step": rule.plain_step,
             "stock": rule.stock,
             "unit": rule.unit,
             "gradient_coupled_l2": rule.gradient_coupled_l2,
@@ -788,7 +787,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                                                  for c in parameter["past_crossover"]),
                             exposure=exposure,
                             role=role,
-                            plain_step=parameter["plain_step"], stock=parameter["stock"],
+                            stock=parameter["stock"],
                             qualified_by=kept,
                             status=rule_status, unit=unit,
                             verification=verification,

@@ -77,8 +77,7 @@ DERIVATION_RECORD = "solver state or a record that `parameterize` renders into t
 RECORDS = {
     Rule: {name: RULE_RECORD for name in (
         "param", "shape", "exposure", "assumes", "corrector_status", "offset_certificate_status", "biased_drift",
-        "augmented_state", "memory_class", "response_source", "capture", "role", "decay_readings")} | {
-        "plain_step": "an exported record of the transform's plain step; `stock` decides which class executes it"},
+        "augmented_state", "memory_class", "response_source", "capture", "role", "decay_readings")},
     Derivation: {name: DERIVATION_RECORD for name in (
         "graph", "assumptions", "params", "forward", "delta", "own", "grad", "attained_delta", "unattained_delta",
         "attained_own", "unattained_grads", "unattained_cuts", "issues", "unsound", "violations", "crossovers", "rises",

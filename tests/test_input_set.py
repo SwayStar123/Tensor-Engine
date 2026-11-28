@@ -218,7 +218,7 @@ def test_a_cycle_leaves_its_tensors_unread_and_a_matrix_use_of_them_refused():
 
 def _distinct_rows(g, tokens, inputs=None):
     """Per tensor, the distinct values it takes over the executed (batch, position) slots of one step."""
-    rules = {name: Rule(name, "check", Mono(), Mono(), Mono(), Mono(), role=role, plain_step=True, stock=None,
+    rules = {name: Rule(name, "check", Mono(), Mono(), Mono(), Mono(), role=role, stock=None,
                         status=Status.STEPPED)
              for name, role in parameter_roles(g).items()}
     base = {d.name: d.base_size for d in g.dims.values()}

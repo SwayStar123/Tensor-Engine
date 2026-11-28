@@ -265,7 +265,7 @@ def test_ball_rules_are_the_unconstrained_optimizers(optimizer):
     kept = {name for name in matrices if optimizer.transform_for(graph.params[name], geometry[name]).keeps_row_space}
     assert ball_rules.keys() == free_rules.keys()
     for name, free in free_rules.items():
-        expected = replace(free, plain_step=False, stock=None) if name in matrices else free     # no plain step
+        expected = replace(free, stock=None) if name in matrices else free     # no plain step
         if name in kept:    # its clip leaves Muon's row space: the capture is uncertified and rests on attainment
             assert set(ball_rules[name].assumes) == (set(free.assumes) - {ORTHOGONAL_INPUT_CAPTURE}) | {
                 UNCERTIFIED_INPUT_CAPTURE, ATTAINED_STEP_MAGNITUDE}

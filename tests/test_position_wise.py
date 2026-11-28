@@ -22,7 +22,7 @@ def _slots(value, order):
 
 def _model(g, base, ratios, depths):
     roles = parameter_roles(g)
-    rules = {name: Rule(name, "check", Mono(), Mono(), Mono(), Mono(), role=roles[name], plain_step=True, stock=None,
+    rules = {name: Rule(name, "check", Mono(), Mono(), Mono(), Mono(), role=roles[name], stock=None,
                         status=Status.STEPPED)
              for name in g.params}
     fixed = {d.name: d.base_size for d in g.dims.values() if d.base_size is not None}
