@@ -179,7 +179,8 @@ def _independence_reading(d, name: str, axis: str) -> bool:
 
 
 def _sends_gradient(op, i: int) -> bool:
-    """Whether ``op``'s backward rule has a result for input ``i`` (an op without a rule set is assumed to)."""
+    """Whether ``op``'s backward rule has a result for input ``i``; an op without a rule set is read as a reader
+    (`_unattained_counts` then reads the bound)."""
     rule_set = primitives.of(op).rule_set
     return rule_set is None or rule_set.backward_of(i) is not None
 

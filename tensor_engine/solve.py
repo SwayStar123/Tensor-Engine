@@ -1216,17 +1216,18 @@ def unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[
 
 
 def unattained_paths(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
-    """(parameters and tensors a gradient reaches by no attained path, the unattained edges (id(op), input index), the unattained uses
-    by output name, the edges a weight zero at init cuts, and what cuts each edge or use: its unattained claims' names
-    or a coherent copy sum; a zero-init weight's grown-only edge names none). An edge (consumer, input) is unattained where the consumer's backward
-    result for that input reads an unattained claim where it fails (`Primitive.unattained_inputs`) or a sum over copies
-    read coherent as a bound (`provenance.coherent_copy_sums`: an expand's input); a use where its `param_activation`
-    reads either (a broadcast parameter's own gradient). A gradient is reached by an attained path if some path from the
-    loss to it passes no unattained edge; a zero-init weight's input edge is unattained where only its grown part passes
-    a gradient. Which claims a rule reads does not depend on the scale values, so they are evaluated at O(1). The claims
-    a backward call reads are not attributed to its results: a primitive that reads an unattained claim for one input
-    only says so in `unattained_inputs`. Once per graph, assumptions (`rule_memo.token`), zero set and enclosing
-    `provenance.memoized` zero set (the copy sums' verdicts read it) within a `rule_memo` scope."""
+    """(parameters and tensors a gradient reaches but no attained path does, the unattained edges (id(op), input index),
+    the unattained uses by output name, the edges a weight zero at init cuts, and what cuts each edge or use: its
+    unattained claims' names or a coherent copy sum; a zero-init weight's grown-only edge names none). An edge
+    (consumer, input) is unattained where the consumer's backward result for that input reads an unattained claim where
+    it fails (`Primitive.unattained_inputs`) or a sum over copies read coherent as a bound
+    (`provenance.coherent_copy_sums`: an expand's input); a use where its `param_activation` reads either (a broadcast
+    parameter's own gradient). A gradient is reached by an attained path if some path from the loss to it passes no
+    unattained edge; a zero-init weight's input edge is unattained where only its grown part passes a gradient. Which
+    claims a rule reads does not depend on the scale values, so they are evaluated at O(1). The claims a backward call
+    reads are not attributed to its results: a primitive that reads an unattained claim for one input only says so in
+    `unattained_inputs`. Once per graph, assumptions (`rule_memo.token`), zero set and enclosing `provenance.memoized`
+    zero set (the copy sums' verdicts read it) within a `rule_memo` scope."""
     from .provenance import memoized_state, zero_params     # the copy sums' verdicts read the enclosing zero set
     same, state = rule_memo.token(a), memoized_state()
     held = zero_params(graph, {} if state is None else state["init"])
@@ -1280,7 +1281,8 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
             elif op.output in attained:
                 strong.add(op.param.name)
     live = {op.param.name for op in graph.ops if op.param is not None and op.output in reached}
-    return (frozenset(live - strong), frozenset(t for t in graph.tensors.values() if t in reached and t not in attained),
+    unattained = frozenset(t for t in graph.tensors.values() if t in reached and t not in attained)
+    return (frozenset(live - strong), unattained,
             frozenset(edges), frozenset(uses), frozenset(zeroed), why)
 
 
