@@ -596,7 +596,7 @@ def _load_conformance(notes, where: str) -> tuple:
         raise ValueError(f"{where}.conformance: unknown outcome in {notes}") from None
 
 
-def _load_stock(value, name: str, coupled_l2: bool, lr, eps) -> str | None:
+def _load_stock(value, name: str, coupled_l2: bool, lr, eps):
     """A rule's torch.optim class (`Rule.stock`): null, or a supported class consistent with the rule: a stepped,
     decoupled update, with an eps where the class adds one (AdamW) and none where it does not (SGD)."""
     if value is None:

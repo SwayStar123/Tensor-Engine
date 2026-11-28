@@ -73,10 +73,17 @@ def _numeric(name: str):
     return traced_case(name).init_(CASES[name][0](scale), rules_case(name), scale)
 
 
-def _depth_eps(eps):
-    """A trace of the held-eps mHC stack whose blocks' eps is ``eps(depth)`` (`setup_cases.MHC`)."""
+class _RuntimeEps(HeldBlock):
+    """Computes its Sinkhorn eps from a weight at run time: no number the trace can read."""
+
+    def mixing_eps(self):
+        return self.res.weight.abs().mean() * 0 + self.eps
+
+
+def _depth_eps(eps, block=HeldBlock):
+    """A trace of the mHC stack of ``block``s whose eps is ``eps(depth)`` (`setup_cases.MHC`)."""
     build, example, kwargs, _ = CASES["held"]
-    return trace(lambda **s: MHC(s["width"], s["depth"], block=HeldBlock, eps=eps), example, None,
+    return trace(lambda **s: MHC(s["width"], s["depth"], block=block, eps=eps), example, None,
                  kwargs["layouts"], axes=kwargs["axes"])
 
 
@@ -123,6 +130,8 @@ def _read_back(module: nn.Module):
     return Reads().value("setting", "m", "eps", 0, [{"m": module}])
 
 
+NOT_CHECKS = {"tensor_engine.calculus:stock_class": "the torch.optim class executing a step, or None: decides nothing"}
+
 PLANTS = {
     "tensor_engine.setup_runtime:init_": guards(_initialised, (1.0,), [(0.0,)]),
     "tensor_engine.setup_runtime:parameters": guards(_listed, (False,), [(True,)]),
@@ -142,7 +151,8 @@ PLANTS = {
     "tensor_engine.setup_plan:setup_plan": guards(_law, (False,), [(True,)], raises=FrontendError),
     "tensor_engine.frontend:_numeric_depths": guards(
         _depth_eps, (lambda depth: 1e-6 / depth,),
-        [(lambda depth: 1e-6 * (1 + depth),), (lambda depth: 1e-6 * (2 - depth),)], raises=FrontendError),
+        [(lambda depth: 1e-6 * (1 + depth),), (lambda depth: 1e-6 * (2 - depth),),
+         (lambda depth: 1e-6 / depth, _RuntimeEps)], raises=FrontendError),
     "tensor_engine.torch_bridge:_stock": guards(
         _stock, (ADAM, 0.1), {(LION,): UnsupportedMeasurementError, (SGD, 0.1): UnsupportedMeasurementError,
                               (ADAM, None, "Adam"): ValueError, (ADAM, None, "SGD", ADAM): ValueError}),
