@@ -963,10 +963,9 @@ def _dense_run(batch: int, seq: int, side: str, derivation=None):
 
 
 def test_before_its_meeting_a_dense_reads_lr_executes_and_is_judged_on_the_incoherent_branch():
-    """At P_eff = 512 uses per step every build's fan-in sits before the meeting: the lr executes the incoherent
-    branch, the update row expects it and passes. Every row the class's predicted first update reaches (with every
-    class's loss-bounded step and decay rows) carries the branch's premises (the declared law's, the first-step sign law, the damping) even where the derivation does not state them;
-    the readout's own update row, not reached, does not."""
+    """At P_eff = 512 uses per step every build sits before the meeting: the lr executes the incoherent branch, and
+    its update row expects it and passes. Every row its predicted first update reaches carries the branch's premises,
+    even where the derivation does not state them; the readout's update row, not reached, does not."""
     *_, declared_d = _dense(4, 128)
     premises = tuple(dict.fromkeys(s for cs in declared_d.crossovers.values() for c in cs
                                    if c.tensor in {op.output.name for op in param_uses(declared_d.graph, "w.weight")}

@@ -376,7 +376,7 @@ def counted(d) -> dict[str, EffectivePositions]:
         counts = {b.base for cs in d.crossovers.values() for c in cs if c.tensor == op.output.name
                   and _hard(c, SignAction) for b in c.base if b.input == SignAction.reads}
         shares = {1 if share is None else share.constant for share in d.params[op.param.name].geometry.routed} or {1}
-        if len(counts) > 1 and None not in counts or len(shares) > 1:
+        if len(counts - {None}) > 1 or len(shares) > 1:
             raise DerivationError(f"{op.output.name}: counts {sorted(map(str, counts))} at exposures "
                                   f"{sorted(map(str, shares))}: one read's P_eff needs one of each")
         if len(counts) == 1 and None not in counts | shares:

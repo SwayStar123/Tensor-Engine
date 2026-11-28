@@ -742,7 +742,7 @@ def _moving_w_down(width: int):
                                                "W_down.lr")
 
 
-def _counted(exposures: tuple | None) -> dict:
+def _counted_reads(exposures: tuple | None) -> dict:
     """A traced MoE's counted reads (`finite_width.counted`) with its down experts' uses at ``exposures`` (None: its
     own)."""
     from tests.test_frontend_moe import _trace
@@ -766,7 +766,7 @@ def _unlocated(positions) -> str | None:
 FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_moving_w_down, (1,), [(2,)],
                                                                          OpenBranchConstants),
                 # fault: the down experts' uses at two exposures (one read, one P_eff); clean: their own
-                "tensor_engine.finite_width:counted": guards(_counted, (None,), [(("1/2", "1/4"),)], DerivationError),
+                "tensor_engine.finite_width:counted": guards(_counted_reads, (None,), [(("1/2", "1/4"),)], DerivationError),
                 # fault: no read's P_eff declared, its crossover unlocated; clean: one P_eff declared for every read
                 "tensor_engine.finite_width:unlocated": Plant(
                     lambda: _unlocated({}),
