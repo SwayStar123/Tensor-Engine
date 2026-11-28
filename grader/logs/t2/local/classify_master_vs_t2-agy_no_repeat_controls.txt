@@ -1,0 +1,5 @@
+order-only 129  value 4  (tests with equal outcome and differing records)
+VALUE tests/test_tp_parity.py::test_a_refusal_opens_only_the_rows_reading_it[False] 15 compare.lead_over_layers [1][2] | "0x1.92b4a174d6c62p-7" -> "0x1.92b4a174d6c63p-7"
+VALUE tests/test_tp_parity.py::test_a_refusal_opens_only_the_rows_reading_it[True] 17 compare.lead_over_layers [1][2] | "0x1.9b3ddc3e303eep-6" -> "0x1.9b3ddc3e3001ep-6"
+VALUE tests/test_tp_rank_regime.py::test_rank_read_at_the_limits_counts_agrees_on_the_update_rows 206 compare.scalar_exp [1] | "F-1" -> "F0"
+VALUE tests/test_tp_reference.py::test_a_rope_buffer_requires_a_provider_and_accepts_a_declared_family 11 reference.limit_reference [1].out_of_reach[1].where | "program.py:803" -> "program.py:841"
