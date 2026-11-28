@@ -11,7 +11,7 @@ import torch
 from scipy.optimize import minimize
 
 from tensor_engine import Mono, derive_for, parameterize
-from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.bounds import UPPER
 from tensor_engine.calculus import Chain
 from tensor_engine.dual import DUAL, Dual
@@ -385,7 +385,7 @@ def _stacked_tied() -> Graph:
     a linear use of the shared parameter, as a head (transposed): a tied parameter with `Param.group_dims`."""
     g = Graph()
     d, vocab, grp = g.dim("d", width=1), g.dim("vocab", width=1), g.dim("grp")
-    g.grouped(g.input("tok", vocab), grp, d, "E")
+    g.loss(g.grouped(g.input("tok", vocab), grp, d, "E"), MSE)     # the lookup reaches a loss: a live use
     head = g.act(g.linear(g.input("dense", d, encoding="dense"), vocab, "head", shared="E"), "relu", name="a")
     g.loss(g.linear(head, g.dim("out"), "R"))
     return g

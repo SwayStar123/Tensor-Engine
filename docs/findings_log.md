@@ -18,9 +18,9 @@ and the descriptor's fields, not what a closure captures.
 Moving the frontend tests to `derive_for` showed a weight read through a layout view (`w.t()`, stored transposed)
 does not state Adam's dense gradient support (`DENSE_GRADIENT_SUPPORT` and `DENSE_GRADIENT_SUPPORT_BEYOND_SAMPLE`)
 while the same weight stored (out, in) does; both derive the same coefficients. Open: whether the view's support is derived or the statement dropped.
-Also open: a stacked tied table's norm uses (lookup and head) are absent from its geometry on the derivation's stepped
-copy (`Derivation.graph`) but present on the model's graph, so a `Dual` step is derived without them; contracts are
-recorded and checked on the model's geometry (`Derivation.source`), which `param_groups` reads.
+A use that reaches no loss is pruned from the derivation's stepped copy (`Derivation.graph`) but stays in the model's
+geometry, so a step reading its uses' norms (`Dual`) is derived without it and executed with it: the contract (recorded
+on what the derivation read) refuses that execution.
 
 ## 2026-11-26 — Quickstart trip-ups: groups and rules carry their optimizer; two limits stay
 

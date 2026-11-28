@@ -26,6 +26,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 import functools
+import inspect
 import itertools
 import math
 from dataclasses import dataclass, field
@@ -314,8 +315,6 @@ class Optimizer:
         return WEIGHT_DECAY_EQUILIBRIUM.exponent(ratio=ratio, lr=lr)[0]
 
 
-# every method of a descriptor (`update_contract` records where each is defined)
-OPTIMIZER_HOOKS = tuple(name for name, value in vars(Optimizer).items() if callable(value) and not name.startswith("_"))
 H = Mono.of(batch=1, tokens=-1)     # the horizon B/D: a scaling moment clock's exponent
 
 
@@ -896,10 +895,6 @@ def _inner(name: str) -> property:
 def _inner_hook(name: str) -> Callable:
     """A wrapper's hook answered by its inner transform."""
     return lambda self, *args, **kwargs: getattr(self.inner, name)(*args, **kwargs)
-
-
-# every method of a transform (`update_contract` records where each is defined)
-TRANSFORM_HOOKS = tuple(name for name, value in vars(Transform).items() if callable(value) and not name.startswith("_"))
 
 
 @dataclass(frozen=True)
@@ -3918,10 +3913,19 @@ def _described(value) -> str:
     return repr(value)
 
 
-def _hooks(owner, names: tuple[str, ...]) -> tuple[str, ...]:
-    """Where each of ``owner``'s methods ``names`` is defined, as the instance resolves it (an override on a subclass or
-    on the instance itself is another)."""
-    return tuple(f"{name}: {_where(getattr(owner, name))}" for name in names)
+def _hooks(owner) -> tuple[str, ...]:
+    """Everything ``owner`` resolves but dunders and its own fields (`_described`), private helpers included: a method,
+    property or a method set on the instance by where it is defined, a class-level value by its description. An override
+    anywhere on a subclass is another contract."""
+    fields = {name for name, value in getattr(owner, "__dict__", {}).items() if not callable(value)}
+    items = []
+    for name in dir(owner):
+        if name.startswith("__") and name.endswith("__") or name in fields:
+            continue
+        found = inspect.getattr_static(owner, name)
+        found = getattr(found, "__func__", getattr(found, "fget", getattr(found, "func", found)))
+        items.append(f"{name}: {_where(found) if callable(found) else _described(found)}")
+    return tuple(items)
 
 
 def _selected(optimizer: Optimizer, param, geometry: ParamGeometry) -> tuple[Optimizer, ...]:
@@ -3945,7 +3949,7 @@ def update_contract(optimizer: Optimizer, param, geometry: ParamGeometry) -> Con
         return optimizer.memory_clocks_for(param, geometry) or MemoryClocks.default(
             optimizer.memory_class_for(param, geometry))
     reads = {"descriptor": lambda *at: _described(_selected(optimizer, *at)), "transform": lambda *at: _described(optimizer.transform_for(*at)),
-             "transform hooks": lambda *at: _hooks(optimizer.transform_for(*at), TRANSFORM_HOOKS),
+             "transform hooks": lambda *at: _hooks(optimizer.transform_for(*at)),
              "manifold": lambda *at: _described(optimizer.manifold_for(*at)),
              "coupled l2": optimizer.gradient_coupled_l2_for, "coupled l2 decay": optimizer.coupled_l2_decay,
              "memory class": optimizer.memory_class_for, "memory clocks": lambda *_: clocks(),
@@ -3959,7 +3963,7 @@ def update_contract(optimizer: Optimizer, param, geometry: ParamGeometry) -> Con
         except (ValueError, DerivationError) as error:
             return f"{label}: refused ({type(error).__name__}: {error})"
     hooks = tuple(f"{'selected ' * depth}{item}" for depth, chosen in enumerate(_selected(optimizer, param, geometry))
-                  for item in _hooks(chosen, OPTIMIZER_HOOKS))
+                  for item in _hooks(chosen))
     return Contract(optimizer.name, hooks + tuple(item(label, read) for label, read in reads.items()))
 
 

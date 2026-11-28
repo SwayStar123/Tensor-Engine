@@ -2352,7 +2352,7 @@ def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step, scales:
     found = bounds(e, e, axis, first_step)
     leading = [found.get(("delta", t)) for t, row in rows.items()
                if engine_slope(row, axis, ratios) >= top - SLOPE_ROUNDING]
-    if None in leading:         # a two-sided use attains the lead
+    if None in leading:         # a two-sided use attains the leading term
         return m, None, crossings
     if undetermined := [b.why for b in leading if b.side == UNDETERMINED]:
         raise DerivationError(f"{name}: its leading use's bound is undetermined: {undetermined}")

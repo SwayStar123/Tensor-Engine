@@ -52,12 +52,18 @@ def test_the_export_names_no_private_line(export):
     ("internal process", "see docs/cloud_leads/1.md"), ("internal process", "a Codex review"),
     ("internal process", "codex_errors.log"), ("internal process", "pro_answers/p8.txt"),
     ("internal process", "D:/MyStuff/x"), ("internal process", "astra round"), ("internal process", "a Claude review"),
-    ("internal process", "in .claude/worktrees/"),
+    ("internal process", "in .claude/worktrees/"), ("internal process", "gpt-6-pro's answer"),
+    ("internal process", "on `cl-hdit` at"), ("internal process", "for the fix leads"),
+    ("internal process", "owned by the lr-conformance lead"), ("internal process", "Left to the lead."),
+    ("internal process", "the lead's allowance"), ("internal process", "two Sonnet reviewers"),
+    ("internal process", "choice pending the user"),
 ])
 def test_each_private_term_fires(kind, text):
     assert release_tree.problems({"x.md": text.encode()}, RULES.TERMS) == [f"x.md:1: {kind}"]
 
 
-@pytest.mark.parametrize("text", ["parameter-free norms", "a learning rate held free of the width", "astray"])
+@pytest.mark.parametrize("text", ["parameter-free norms", "a learning rate held free of the width", "astray",
+                                  "the lead axis a concat joins", "The lead (non-feature) axes", "a GPT-2 baseline",
+                                  "of the lead term at r", "magnum opus"])
 def test_private_terms_ignore_ordinary_words(text):
     assert release_tree.problems({"x.md": text.encode()}, RULES.TERMS) == []
