@@ -25,7 +25,7 @@ def test_every_paper_and_cited_note_has_a_safe_citation(head):
     citations = RULES.citations(head)
     papers = {path for path in head if path.startswith(RULES.PAPERS) and path.endswith(".md")}
     assert set(citations) == papers - {f"{RULES.PAPERS}index.md", RULES.CITATIONS} | {"docs/research/lr_large_scale.md"}
-    assert all(not release_tree.public(path, RULES.EXCLUDE) for path in citations)
+    assert not set(citations) & release_tree.public(head, RULES.EXCLUDE)
     release_tree.cite({}, citations)  # raises on an unsafe citation
 
 
@@ -39,6 +39,12 @@ def test_the_export_references_no_cited_path(head, export):
 def test_a_reference_in_code_becomes_its_citation(head, export):
     assert b'_TP5 = "docs/papers/tp5.md"' in head["tests/references.py"][1]
     assert '_TP5 = "Tensor Programs V: ' in export["tests/references.py"].decode("utf-8")
+
+
+def test_the_exported_gitignore_names_no_local_material(head, export):
+    local = {line for block in RULES.LOCAL_IGNORES for line in block.splitlines() if line and not line.startswith("#")}
+    assert local <= set(head[".gitignore"][1].decode("utf-8").splitlines())
+    assert not local & set(export[".gitignore"].decode("utf-8").splitlines())
 
 
 def test_the_export_names_no_private_line(export):
@@ -57,6 +63,12 @@ def test_the_export_names_no_private_line(export):
     ("internal process", "owned by the lr-conformance lead"), ("internal process", "Left to the lead."),
     ("internal process", "the lead's allowance"), ("internal process", "two Sonnet reviewers"),
     ("internal process", "choice pending the user"),
+    ("internal process", "gpt-pro's answer"), ("internal process", "a GPT-pro proof"), ("internal process", "GPT-sol"),
+    ("internal process", "pro answer p16"), ("internal process", "a pro-answer claim"),
+    ("internal process", "see results/pro_prompts/p8.md"), ("internal process", "PRO_ANSWER_CLAIMS = ()"),
+    ("internal process", "decided by the CTO"), ("internal process", "fix lead 64ef9156 (depth)"),
+    ("internal process", "undiagnosed (lead c412647d)"), ("local material", "(references/papers/mars/main.tex:418)"),
+    ("local material", "Modula (references/modula @ 3a0b776)"),
 ])
 def test_each_private_term_fires(kind, text):
     assert release_tree.problems({"x.md": text.encode()}, RULES.TERMS) == [f"x.md:1: {kind}"]
@@ -64,6 +76,9 @@ def test_each_private_term_fires(kind, text):
 
 @pytest.mark.parametrize("text", ["parameter-free norms", "a learning rate held free of the width", "astray",
                                   "the lead axis a concat joins", "The lead (non-feature) axes", "a GPT-2 baseline",
-                                  "of the lead term at r", "magnum opus"])
+                                  "of the lead term at r", "magnum opus", "match the leads 1, 3/2, 1",
+                                  "the leads −1/2 and 0", "a gpt-2 run", "the approach answers it",
+                                  "a proper answer", "pro rata", "reprompt", "Doctor of medicine", "a lead deadbeef",
+                                  "tests/references.py", "the references/notes", "references/"])
 def test_private_terms_ignore_ordinary_words(text):
     assert release_tree.problems({"x.md": text.encode()}, RULES.TERMS) == []

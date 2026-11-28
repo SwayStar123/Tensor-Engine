@@ -1,6 +1,7 @@
 """The public release tree (`tools/release_tree.py`): the allowlist, the generic detectors, the citation rewrite and
 the refusal. Holds in this repository and in the exported one (where the private list is absent, nothing is excluded
 and nothing is left to cite)."""
+import ast
 import os
 import re
 import subprocess
@@ -28,23 +29,54 @@ def export(head):
     return {path: data for path, (_, data) in files.items()}
 
 
-@pytest.mark.parametrize("path, shipped", [
-    ("tensor_engine/graph.py", True), ("tensor_engine/primitives/norm.py", True), ("docs/findings.md", True),
-    ("formal/TensorEngine/Proofs/A/B.lean", True), ("tools/bootstrap.sh", True), ("LICENSE", True), ("NOTICE", True),
-    ("README.md", True), ("CONTRIBUTING.md", True), ("README.md.bak", False), ("notes.txt", False),
-    ("references/papers/tp5/main.tex", False), ("docs/todo.md", False), ("docs/new_note.md", False),
-    ("tools/sub/x.sh", False), ("tensor_engine/graph.pyc", False), ("xtensor_engine/graph.py", False),
-])
-def test_the_allowlist(path, shipped):
-    assert release_tree.public(path, ()) is shipped
+def test_the_manifest_lists_files_of_head_once_each_and_none_excluded(head):
+    paths = head[release_tree.MANIFEST][1].decode("utf-8").split()
+    assert paths == sorted(set(paths))
+    assert set(paths) <= set(head), "the manifest lists a file HEAD does not hold"
+    assert not [path for path in paths if path.startswith(EXCLUDE)]
 
 
-def test_every_file_of_head_is_allowlisted_or_excluded(head, export):
-    assert {"LICENSE", "NOTICE", "README.md", "CONTRIBUTING.md", "pyproject.toml", "tools/release_tree.py"} <= set(export)
+def test_every_file_of_head_is_listed_or_excluded(head, export):
+    assert {"LICENSE", "NOTICE", "README.md", "CONTRIBUTING.md", "pyproject.toml", "tools/release_tree.py",
+            release_tree.MANIFEST} <= set(export)
     assert release_tree.unreviewed(head, EXCLUDE) == []
     ignored = subprocess.run(["git", "ls-files", "-ci", "--exclude-standard"], cwd=ROOT, capture_output=True,
                              text=True, check=True).stdout.split()
     assert not set(ignored) & set(export), "a tracked file the .gitignore ignores is exported"
+
+
+def _repository_paths(source: str) -> set[str]:
+    """Each string literal of ``source``, and each `/`-join of literals (`ROOT / "docs" / "a.md"`)."""
+    found = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            found.add(node.value)
+        parts, join = [], node
+        while isinstance(join, ast.BinOp) and isinstance(join.op, ast.Div) and isinstance(join.right, ast.Constant):
+            parts.insert(0, str(join.right.value))
+            join = join.left
+        found.add("/".join(parts))
+    return found
+
+
+def test_repository_paths_reads_literals_and_joins():
+    source = 'A = ROOT / "notes" / "plan.md"\nB = Path("notes/a/b.md").read_text()\nC = tmp / name / "x"\n'
+    assert {"notes/plan.md", "notes/a/b.md"} <= _repository_paths(source)
+    assert "name/x" not in _repository_paths(source)
+
+
+def _dirs(paths) -> set[str]:
+    return {"/".join(path.split("/")[:depth]) for path in paths for depth in range(1, path.count("/") + 1)}
+
+
+def test_shipped_tests_open_only_shipped_files(head, export):
+    """A path a shipped test names (a literal or a `/`-join of literals) that is a file of HEAD, or a dir of HEAD below
+    the root (a bare name such as `"results"` is as often a scratch dir), ships."""
+    unshipped = set(head) - set(export) | {path for path in _dirs(head) - _dirs(export) if "/" in path}
+    missing = sorted(f"{test}: {path}" for test, data in export.items() if test.startswith("tests/") and
+                     test.endswith(".py") for path in _repository_paths(data.decode("utf-8"))
+                     if path.rstrip("/") in unshipped)
+    assert not missing, "\n".join(missing)
 
 
 def test_the_export_has_no_secret_or_local_path(export):
@@ -73,6 +105,13 @@ def test_the_export_has_no_secret_or_local_path(export):
     ("local path", "/Users/" + "someone"),
     ("local path", "cache in /ro" + "ot/.cache"),
     ("local path", "run `/d/" + "Tools/lake`"),
+    ("local path", "run `/d/" + "lean/locked/lake`"),
+    ("local path", "under c:" + "\\users\\someone"),
+    ("local path", 'ROOT = "c:' + '\\\\users\\\\someone"'),
+    ("local path", 'see "D:' + '\\\\Lean\\\\elan"'),
+    ("local path", "/HOME/" + "someone/repo"),
+    ("email", "mail jane.doe@" + "gmail.com"),
+    ("email", "<someone@" + "lab.university.edu>"),
 ])
 def test_each_generic_detector_fires(kind, text):
     assert release_tree.problems({"x.md": f"first\n{text}\n".encode()}, release_tree.GENERIC) == [f"x.md:2: {kind}"]
@@ -85,7 +124,10 @@ def test_each_generic_detector_fires(kind, text):
     "token_budget = 2e9; max_tokens = 4096; token_ids = torch.arange(16)",
     "secret_sauce = compute_value_v2(x); password_hash = sha256_of_input_v2; seed_token=0x1234abcd5678ef90",
     r"$X:\Omega\to\mathbb R$, the map f:\R^n\to\R, a map F:\Omega\to\R, T:\Theta\to\Theta, a \\ b \\ c",
-    "https://arxiv.org/abs/2203.03466, https://api.github.com/users/octocat, path /a/b/c, docs/todo.md",
+    "https://arxiv.org/abs/2203.03466, https://api.github.com/users/octocat, path /a/b/c, docs/notes.md",
+    "noreply@anthropic.com, http://user:pw@proxy.example:3128, a@b.example.com, x@example.org, me@host.test",
+    "@pytest.mark.slow, 'import pytest\\n@pytest.mark.slow', x = a @ b, torch@2.4.0, pkg@1.2.3",
+    "m/s/s, d/dx, (?i:\\bterm\\b), E:\\n    pass",
 ])
 def test_detectors_ignore_examples_placeholders_code_and_tex(text):
     assert release_tree.problems({"x.md": text.encode()}, release_tree.GENERIC) == []
@@ -137,9 +179,15 @@ def test_path_keyed_json_listings_lose_the_dropped_paths():
     assert release_tree.unlisted(b'{ "lib/a.md":2}', {"lib/a.md"}) == b'{ "lib/a.md":2}'  # not reproducible: kept
 
 
+def _manifest(*paths: str) -> dict[str, tuple[int, bytes]]:
+    listing = "".join(f"{path}\n" for path in sorted({*paths, release_tree.MANIFEST}))
+    return {release_tree.MANIFEST: (0o644, listing.encode())}
+
+
 class Rules:
     EXCLUDE = ("internal/", "lib/")
     CITED_DIRS = ("lib/",)
+    LOCAL_IGNORES = ()
     TERMS = {"term": (re.compile("hidden"),)}
 
     @staticmethod
@@ -153,13 +201,14 @@ class Rules:
 ])
 def test_main_writes_the_cited_tree_only_without_blockers(readme, code, tmp_path, monkeypatch):
     files = {"README.md": (0o644, readme), ".gitignore": (0o644, b"build/"), "tools/run.sh": (0o755, b"#!/bin/sh\n"),
-             "internal/x.md": (0o644, b"private\n"), "lib/a.md": (0o644, b"# a\n"), "lib/b.md": (0o644, b"# b\n")}
+             "internal/x.md": (0o644, b"private\n"), "lib/a.md": (0o644, b"# a\n"), "lib/b.md": (0o644, b"# b\n"),
+             **_manifest(".gitignore", "README.md", "tools/run.sh")}
     monkeypatch.setattr(release_tree, "private", lambda: Rules)
     monkeypatch.setattr(release_tree, "head_files", lambda: files)
     monkeypatch.setattr(known_misses, "MISSES", ())     # the tree's own blockers only
     assert release_tree.main(tmp_path) == code
     written = {path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*") if path.is_file()}
-    assert written == ({"README.md", ".gitignore", "tools/run.sh"} if code == 0 else set())
+    assert written == ({"README.md", ".gitignore", "tools/run.sh", release_tree.MANIFEST} if code == 0 else set())
     if code == 0:
         assert (tmp_path / "README.md").read_bytes() == b"readme, after A Paper (arXiv:2001.00001)\n"
         assert (tmp_path / ".gitignore").read_bytes() == b"build/\nlib/\n"
@@ -167,23 +216,31 @@ def test_main_writes_the_cited_tree_only_without_blockers(readme, code, tmp_path
         assert (tmp_path / "tools/run.sh").stat().st_mode & 0o777 == 0o755
 
 
-def test_private_material_under_a_public_dir_is_refused_by_default(tmp_path, monkeypatch, capsys):
-    files = {"README.md": (0o644, b"readme\n"), ".gitignore": (0o644, b"build/"), "tools/run.py": (0o644, b"x = 1\n"),
-             "tools/HANDOFF.md": (0o644, b"handoff\n"), "docs/research/TE-alpha.md": (0o644, b"plan\n")}
+def test_an_unlisted_file_is_refused_by_default_wherever_it_lies(tmp_path, monkeypatch, capsys):
+    planted = ("experiments/demos/TE-alpha.json", "tensor_engine/handoff_notes.py", "tools/HANDOFF.py")
+    reviewed = ("README.md", ".gitignore", "tools/run.py", "experiments/demos/designs.json", "tensor_engine/graph.py")
+    files = {path: (0o644, b"x = 1\n") for path in planted + reviewed} | _manifest(*reviewed)
     monkeypatch.setattr(release_tree, "private", lambda: Rules)
     monkeypatch.setattr(release_tree, "head_files", lambda: files)
     monkeypatch.setattr(known_misses, "MISSES", ())
-    assert set(release_tree.export(files, Rules)) == {"README.md", ".gitignore", "tools/run.py"}
+    assert set(release_tree.export(files, Rules)) == {*reviewed, release_tree.MANIFEST}
     assert release_tree.main(tmp_path) == 0
     written = {path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*") if path.is_file()}
-    assert written == {"README.md", ".gitignore", "tools/run.py"}
-    assert capsys.readouterr().out.splitlines()[:3] == [
-        "docs/research/TE-alpha.md: refused (neither allowlisted nor excluded)",
-        "tools/HANDOFF.md: refused (neither allowlisted nor excluded)", "2 files refused by default; allowlist or exclude each"]
+    assert written == {*reviewed, release_tree.MANIFEST}
+    assert capsys.readouterr().out.splitlines()[:4] == [
+        *(f"{path}: refused (neither listed nor excluded)" for path in planted),
+        f"3 files refused by default; list ({release_tree.MANIFEST}) or exclude each"]
+
+
+def test_the_exported_gitignore_drops_the_local_blocks():
+    assert release_tree.ignores(b"# local\nnotes/\n\nbuild/\n", ("# local\nnotes/\n\n",)) == b"build/\n"
+    with pytest.raises(ValueError, match="does not hold"):
+        release_tree.ignores(b"build/\n", ("# local\nnotes/\n\n",))
 
 
 def test_main_refuses_while_a_release_model_has_a_known_miss(tmp_path, monkeypatch):
-    files = {"README.md": (0o644, b"readme\n"), ".gitignore": (0o644, b"build/")}
+    files = {"README.md": (0o644, b"readme\n"), ".gitignore": (0o644, b"build/"),
+             **_manifest("README.md", ".gitignore")}
     monkeypatch.setattr(release_tree, "private", lambda: Rules)
     monkeypatch.setattr(release_tree, "head_files", lambda: files)
     miss = known_misses.Miss("g", "ln_f", "0.44 of the executed step", "undiagnosed", "todo R1", model="llama dense")

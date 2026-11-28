@@ -1,6 +1,6 @@
-"""The public release tree: the files of HEAD on an allowlist (`ALLOW`; every other file is refused), for the squashed
-release commit, with each reference to a cited file (a paper's source) rewritten into its citation.
-`python tools/release_tree.py <empty dir>` writes it and lists the files neither allowlisted nor excluded. It refuses
+"""The public release tree: the files of HEAD its manifest lists (`MANIFEST`; every other file is refused), for the
+squashed release commit, with each reference to a cited file (a paper's source) rewritten into its citation.
+`python tools/release_tree.py <empty dir>` writes it and lists the files neither listed nor excluded. It refuses
 while a shipped file holds a secret-shaped string, a local path, a mention of a dropped file or a private term, and
 while a release model has a known conformance miss (`tests/known_misses.py`).
 The excluded paths, citations and private terms live beside this file, in its `.private.py` sibling."""
@@ -19,27 +19,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))  # this checkout, not the editable install
-# the public files, as globs (`*` within a path segment, `**/` any dirs); everything else is refused
-ALLOW = (
-    # the repository's root files
-    "LICENSE", "NOTICE", "README.md", "CONTRIBUTING.md", "pyproject.toml", "MANIFEST.in", ".gitignore", ".gitattributes",
-    # the engine, its tests with their data and goldens, the tools
-    "tensor_engine/**/*.py", "tests/**/*.py", "tests/*.json", "tests/*.txt", "tests/golden/*.json",
-    "tests/golden/**/*.txt", "tools/**/*.py", "tools/*.lean", "tools/*.sh",
-    # the Lean project
-    "formal/**/*.lean", "formal/lakefile.toml", "formal/lake-manifest.json", "formal/lean-toolchain",
-    "formal/TensorEngine/BroadMathlibImports.txt",
-    # experiments: code, preregistrations, protocols and their inputs, the container and cluster scripts
-    "experiments/**/*.py", "experiments/*_preregistration.md", "experiments/*/PROTOCOL.md", "experiments/demos/*.json",
-    "experiments/demos/vast/Dockerfile", "experiments/demos/vast/README.md", "experiments/*/slurm/*.sh",
-    "experiments/*/slurm/*.sbatch", "experiments/release/slurm/release.def",
-    "experiments/release/slurm/requirements.txt",
-    # docs the README links: the findings and their log, the formal-verification guide and map, the probes guide
-    "docs/findings.md", "docs/findings_log.md", "docs/formalization.md", "docs/formalization_map.md", "docs/probes.md",
-)
-ALLOWED = re.compile("|".join(
-    "".join({"**/": "(?:[^/]+/)*", "*": "[^/]*"}.get(part, re.escape(part)) for part in re.split(r"(\*\*/|\*)", glob))
-    for glob in ALLOW))
+# the reviewed public files, one path per line: every file it does not name is refused (a new file is exported only
+# once a reviewed change lists it)
+MANIFEST = "tools/release_files.txt"
 PRIVATE = Path(__file__).with_suffix(".private.py")  # never exported
 DROPPED = "names a dropped file"
 BINARY = "binary file (unscanned)"
@@ -50,16 +32,20 @@ VALUE = (r"\s*[:=]\s*(?:(?P<q>['\"])(?=[\w/+=-]*[0-9])(?=[\w/+=-]*[A-Za-z])[\w/+
 TEX = r"(?!(?:Omega|Theta|Delta|Gamma|Lambda|Sigma|Phi|Psi|Pi|Xi|Upsilon|[RNZQC])\b)"  # capitalised TeX commands
 # kind -> patterns, each led by a literal (one alternation would scan the tree an order of magnitude slower)
 GENERIC = {
-    # a Windows drive path (a capitalised directory or a system root, not a TeX command) or UNC share, a POSIX home,
-    # an MSYS drive (`/<drive letter>/<Dir>/`)
+    # a Windows drive path (a capitalised directory or a system root, not a TeX command; `\\` escaped or not) or UNC
+    # share, a POSIX home, an MSYS drive (`/<drive letter>/<dir>/`)
     "local path": tuple(map(re.compile, (
-        r":\\(?<=(?<![\w\\$,{(|])[A-Za-z]:\\)" + TEX +
+        r":\\(?<=(?<![\w\\$,{(|?])[A-Za-z]:\\)\\?" + TEX +
         r"(?:[A-Z0-9][\w .-]*\\|(?i:users|documents|projects|data|program files|windows|temp)\b)",
         r":/(?<=(?<![\w/])[A-Za-z]:/)[\w .-]+/",
         r"\\\\(?<=(?<![\w\\]\\\\))[A-Za-z][\w.-]*\\[\w$.-]+",
-        r"/(?<![\w.]/)(?:home|[Uu]sers)/[^/\s\"'`]+",
+        r"/(?<![\w.]/)(?i:home|users)/[^/\s\"'`]+",
         r"/root(?<![\w.]/root)(?=/)",
-        r"/(?<![\w./-]/)[a-z]/(?:Users|[A-Z][\w.-]*)/"))),
+        r"/(?<![\w./-]/)[A-Za-z]/[A-Za-z][\w.-]+/"))),
+    # an address other than a reserved example domain's (RFC 2606) or a no-reply one (not `\n@decorator`)
+    "email": (re.compile(r"@(?<=[\w.%+-]@)(?<!\\[a-z]@)(?<!noreply@)"
+                         r"(?!(?:[\w-]+\.)*(?:example|test|invalid|localhost)\b)(?!example\.(?:com|net|org)\b)"
+                         r"[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}\b"),),
     # a known token format, or such a value assigned to a credential-named key
     "secret": tuple(map(re.compile, (
         r"AKIA[0-9A-Z]{16}(?![0-9A-Z])", r"ASIA[0-9A-Z]{16}(?![0-9A-Z])", r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
@@ -73,7 +59,8 @@ GENERIC = {
 
 
 def private():
-    """The private list (EXCLUDE, CITED_DIRS, TERMS, citations), or None where it is absent: the exported tree."""
+    """The private list (EXCLUDE, CITED_DIRS, LOCAL_IGNORES, TERMS, citations), or None where it is absent (the exported
+    tree)."""
     if not PRIVATE.exists():
         return None
     spec = importlib.util.spec_from_file_location("release_tree_private", PRIVATE)
@@ -82,13 +69,19 @@ def private():
     return module
 
 
-def public(path: str, exclude: tuple[str, ...]) -> bool:
-    return bool(ALLOWED.fullmatch(path)) and not path.startswith(exclude)
+def listed(head: dict[str, tuple[int, bytes]]) -> frozenset[str]:
+    """The paths the manifest of ``head`` names."""
+    return frozenset(head[MANIFEST][1].decode("utf-8").split())
+
+
+def public(head: dict[str, tuple[int, bytes]], exclude: tuple[str, ...]) -> set[str]:
+    """The files of ``head`` its manifest lists, less the excluded ones."""
+    return {path for path in listed(head) & set(head) if not path.startswith(exclude)}
 
 
 def unreviewed(head: dict[str, tuple[int, bytes]], exclude: tuple[str, ...]) -> list[str]:
-    """The files of ``head`` neither allowlisted nor excluded: refused by default, to be classified."""
-    return sorted(path for path in head if not ALLOWED.fullmatch(path) and not path.startswith(exclude))
+    """The files of ``head`` neither listed nor excluded: refused by default, to be classified."""
+    return sorted(path for path in set(head) - listed(head) if not path.startswith(exclude))
 
 
 def head_files(root: Path = ROOT) -> dict[str, tuple[int, bytes]]:
@@ -162,12 +155,24 @@ def unlisted(data: bytes, dropped: set[str]) -> bytes:
     return data
 
 
+def ignores(data: bytes, blocks: tuple[str, ...]) -> bytes:
+    """A .gitignore without ``blocks`` (those naming private local material), each of which it must hold."""
+    text = data.decode("utf-8")
+    missing = [block for block in blocks if block not in text]
+    if missing:
+        raise ValueError(f".gitignore blocks to drop that it does not hold: {missing}")
+    for block in blocks:
+        text = text.replace(block, "")
+    return text.encode()
+
+
 def export(head: dict[str, tuple[int, bytes]], rules) -> dict[str, tuple[int, bytes]]:
-    """The public files of ``head``: cited, path-keyed JSON listings without the dropped paths."""
-    files = {path: entry for path, entry in head.items() if public(path, rules.EXCLUDE)}
+    """The public files of ``head``: cited, path-keyed JSON listings without the dropped paths, the .gitignore without
+    private local material."""
+    files = {path: head[path] for path in public(head, rules.EXCLUDE)}
     dropped = set(head) - set(files)
-    listed = {path: unlisted(data, dropped) if path.endswith(".json") else data for path, (_, data) in files.items()}
-    cited = cite(listed, rules.citations(head))
+    kept = {path: unlisted(data, dropped) if path.endswith(".json") else data for path, (_, data) in files.items()}
+    cited = cite(kept, rules.citations(head)) | {".gitignore": ignores(files[".gitignore"][1], rules.LOCAL_IGNORES)}
     return {path: (mode, cited[path]) for path, (mode, _) in files.items()}
 
 
@@ -198,8 +203,8 @@ def main(out: Path) -> int:
     files = export(head, rules)
     refused = unreviewed(head, rules.EXCLUDE)
     if refused:
-        print("\n".join(f"{path}: refused (neither allowlisted nor excluded)" for path in refused))
-        print(f"{len(refused)} files refused by default; allowlist or exclude each")
+        print("\n".join(f"{path}: refused (neither listed nor excluded)" for path in refused))
+        print(f"{len(refused)} files refused by default; list ({MANIFEST}) or exclude each")
     found = blockers(head, files, rules) + [f"{m.model} {m.group} {m.key!r}: known conformance miss"
                                             for m in release_blockers()]
     if found:
