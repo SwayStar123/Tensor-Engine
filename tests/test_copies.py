@@ -22,6 +22,7 @@ from tensor_engine.primitives.lerp import Lerp
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.rules import Channel, ParamScales
+from tensor_engine.rulelang import NOTHING, Absent, Change, DeviatingAlong, If, MaxOf, Not, Or, Ref
 from tensor_engine.step_constants import Stat, StepContext
 from tensor_engine.torch_ops import sinkhorn
 
@@ -847,3 +848,28 @@ def test_copies_exact_at_init_keep_their_trained_deviation_in_the_lp():
     graph = audit.gained_mix()
     assert audit.derived(audit.Case(audit.gained_mix, "gain", audit.TRAINED)) is not None
     assert not audit.lp_misses_deviation(graph)
+
+
+def test_a_repeated_mhc_stream_from_exact_copies_carries_its_deviation_to_the_mixing():
+    """A stream starting from exact copies deviates once a repeated block's write or mixing updates per copy: the LP
+    registers the stream's deviation at its start, so every block's mixing change meets it (dM^T E_X)."""
+    graph = conformance_graph(eps=0.0)
+    assert not audit.lp_misses_deviation(graph)
+    assert not audit.mixing_drops_stream_deviation(graph, "stream", "B")
+
+
+def test_a_centered_change_through_a_frozen_readout_keeps_its_coherent_action():
+    """Per-copy bias updates built through a frozen readout r: the centered change meets r coherently (||r||^2), exponent
+    0 whatever share of the whole change r builds; the executed step conforms to 0 and is told apart from -1/2."""
+    assert not audit.centered_readout_understated()
+    assert audit.executed_centered_readout().conforms(0.0)
+    assert audit.executed_centered_readout().rejects(-0.5, at=0.0)
+
+
+@pytest.mark.parametrize("arm,lets", [
+    (MaxOf(Ref("slot")), {"slot": Change(0)}),
+    (If(Not(Absent(Change(0))), NOTHING, Change(1)), {}),
+    (If(Or(Absent(Change(0)), DeviatingAlong("copy_axis")), NOTHING, Change(1)), {})])
+def test_the_shape_check_sees_through_lets_and_negated_absences(arm, lets):
+    """A max over a slot read behind a Let, terms under a negated absence, and an absence it cannot decide are refused."""
+    assert copies._monotone(arm, lets) is not None

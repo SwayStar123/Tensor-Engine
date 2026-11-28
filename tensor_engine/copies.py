@@ -3,18 +3,18 @@ from __future__ import annotations
 
 from collections import Counter
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from . import rules
-from .assumptions import EXACT_COPIES, Stated
+from .assumptions import EXACT_COPIES, Propagation, Stated
 from .exponents import Mono, message, mono_max
 from .errors import DerivationError
 from .graph import Graph, Op, Tensor
 from .primitives import differs_at_init, of
 from .rules import CHANGE_CHANNELS, Channel, ParamScales
 from .claims.core import claim_reads
-from .rulelang import (Absent, And, Cat, Change, Deviation, DeviatingAlong, Expr, FixedSums, If, MaxOf, Not, Or,
-                       Prune, Str, StrIn, walk)
+from .rulelang import (Absent, And, Cat, Change, Deviation, DeviatingAlong, Expr, FixedSums, If, Let, MaxOf, Not,
+                       Or, Prune, Ref, Str, StrIn, walk)
 from .rulelang.vocabulary import fixes_sums
 
 COPY_DEVIATION = Stated(
@@ -28,6 +28,13 @@ COPY_DEVIATION = Stated(
     "trained scale: an over-stated one can make a derivation falsely infeasible. Centered gradients use each "
     "primitive's Jacobian rule (first order), else the whole gradient; activation-kink crossings assume bounded input "
     "density at each kink.")
+
+
+CENTERED_BUILT = Stated(
+    "centered changes built through the transpose",
+    "a copy deviation's trained part (a centered change) is read as built entirely through each weight's transpose "
+    "(the operator-norm bound): the built share the propagation analysis tracks is the whole change's, which a centered "
+    "change need not share (over-states where the centered change is independent of the weight)")
 
 
 @dataclass(frozen=True)
@@ -74,7 +81,8 @@ def exact_copies(graph: Graph) -> tuple[Stated, ...]:
 
 
 def flows(graph: Graph) -> tuple[Flow, ...]:
-    """The flows of the graph's copy axes with a tensor off the exact copies (nothing to propagate otherwise). Keyed by
+    """The flows of the graph's copy axes with a tensor off the exact copies or a trainable per-copy parameter (whose
+    updates make exact copies deviate; nothing to propagate otherwise). Keyed by
     dim name, unlike the init copy sets (`exact_axes`): a mix with targets carries one stream's deviation from block
     l's index space into block l+1's, so index spaces would split it; every axis of the name joins the flow
     (docs/todo.md, task 99). Only equivariant ops derive a flow tensor (the deviation rules are theirs)."""
@@ -103,7 +111,7 @@ def flows(graph: Graph) -> tuple[Flow, ...]:
         while broken := {name for name in exact if any(s not in exact for s in sources[name])
                          or ((p := graph.tensors[name].producer.param) is not None and per_copy.get(p.name, False))}:
             exact -= broken
-        if tensors - exact:
+        if tensors - exact or any(graph.params[name].trainable for name in per_copy):
             out.append(Flow(axis, tensors, frozenset(derived), frozenset(exact), per_copy))
     return tuple(out)
 
@@ -175,8 +183,9 @@ def deviation_rule(op: Op, axis: str) -> bool:
     not monotone in its slots (`_monotone`)."""
     rs = of(op).rule_set
     arms = [] if rs is None else _own_arms(rs.delta, op, axis)
+    lets = {} if rs is None else {n.name: n.value for n in walk(rs.delta) if isinstance(n, Let)}
     for arm in arms:
-        if (why := _monotone(arm)) is not None:
+        if (why := _monotone(arm, lets)) is not None:
             raise DerivationError(f"{op.kind} {op.output.name}: its deviation rule along {axis} {why}, so its products "
                                   "cannot be told from its parts' terms (`copies.init_meets_own`)")
     return bool(arms)
@@ -198,16 +207,44 @@ def _own_arms(node, op: Op, axis: str) -> list:
     return [found for c in _children(node) if isinstance(c, Expr) for found in _own_arms(c, op, axis)]
 
 
-def _monotone(arm) -> str | None:
+def _monotone(arm, lets: dict) -> str | None:
     """Why ``arm``'s terms are not each a term of the arm run on more slots (None: they are): a max or prune over terms
-    reading a slot collapses them, a branch on a slot's absence emits terms its presence drops."""
-    for node in walk(arm):
-        slotted = any(isinstance(n, (Change, Deviation)) for n in walk(node))
-        if isinstance(node, (MaxOf, Prune)) and slotted:
+    reading a slot collapses them; a branch whose arm under a slot's absence emits terms (its presence may drop them),
+    or whose absence it cannot decide. ``lets``: the rule's `Let` values by name, which a `Ref` reads."""
+    def reached(node) -> list:
+        nodes, todo, seen = [], [node], set()
+        while todo:
+            for n in walk(todo.pop()):
+                nodes.append(n)
+                if isinstance(n, Ref) and n.name in lets and n.name not in seen:
+                    seen.add(n.name)
+                    todo.append(lets[n.name])
+        return nodes
+    for node in reached(arm):
+        if isinstance(node, (MaxOf, Prune)) and any(isinstance(n, (Change, Deviation)) for n in reached(node)):
             return "takes a max over terms reading its slots"
-        if (isinstance(node, If) and any(isinstance(n, Absent) for n in walk(node.cond))
-                and not (isinstance(node.then, Cat) and not node.then.parts)):
-            return "emits terms where a slot is absent"
+        if isinstance(node, If) and any(isinstance(n, Absent) for n in walk(node.cond)):
+            absent = _absence(node.cond)
+            if absent is None:
+                return "branches on a slot's absence it cannot decide"
+            taken = node.then if absent else node.orelse
+            if not (isinstance(taken, Cat) and not taken.parts):
+                return "emits terms where a slot is absent"
+    return None
+
+
+def _absence(cond) -> bool | None:
+    """``cond`` with every `Absent` read true (None: it reads another condition)."""
+    if isinstance(cond, Absent):
+        return True
+    if isinstance(cond, Not):
+        held = _absence(cond.c)
+        return None if held is None else not held
+    if isinstance(cond, (And, Or)):
+        parts = (_absence(cond.a), _absence(cond.b))
+        if None in parts:
+            return None
+        return all(parts) if isinstance(cond, And) else any(parts)
     return None
 
 
@@ -270,25 +307,30 @@ def trained_terms(op: Op, xs: list, inits: list, trains: list, changes: dict, p:
                   flow: Flow) -> list:
     """Terms of the trained part of op's output deviation, every read of a change by op's change rule (its coherence
     tracked as outside copies): the operands' trained parts ``trains`` and a per-copy parameter's ``update``, then
-    `draws_meet_changes` and `init_meets_changes` (``changes``: the operands' changes by channel)."""
+    `draws_meet_changes` and `init_meets_changes` (``changes``: the operands' changes by channel). A run on centered
+    changes (the trained parts) reads every part of them as built through each weight's transpose (`CENTERED_BUILT`):
+    the share `Assumptions.propagation` tracks is the whole change's."""
     per_copy = op.param is not None and op.param.name in flow.per_copy
     with _deviation_rule(op, ctx, flow) as base:
         outer = ctx.checking, ctx.requirements_only
+        built = replace(base, propagation=Propagation())
 
-        def run(at: list, ins: list, q: ParamScales | None, discard: bool = False) -> list:
+        def run(at: list, ins: list, q: ParamScales | None, discard: bool = False, centered: bool = False) -> list:
             """The rule run; ``discard``: its terms only compared (no requirement, row or claim reading kept; an exact
-            minimum it reads still adds its true rows)."""
+            minimum it reads still adds its true rows); ``centered``: on centered changes."""
+            assumptions = built if centered else base
             if not discard:
-                return _rule_run(op, at, ins, q, ctx, flow, base)
+                return _rule_run(op, at, ins, q, ctx, flow, assumptions)
             ctx.checking, ctx.requirements_only = False, True
             try:
                 with claim_reads():
-                    return _rule_run(op, at, ins, q, ctx, flow, base)
+                    return _rule_run(op, at, ins, q, ctx, flow, assumptions)
             finally:
                 ctx.checking, ctx.requirements_only = outer
         terms = []
         if any(d is not None for d in trains) or (update is not None and per_copy):
-            terms += run(xs, trains, None if p is None else ParamScales(p.sigma, update if per_copy else None, p.grown))
+            terms += run(xs, trains, None if p is None else ParamScales(p.sigma, update if per_copy else None, p.grown),
+                         centered=True)
         terms += draws_meet_changes(op, xs, changes, p, flow, run)
         terms += init_meets_changes(op, xs, inits, trains, changes, p, flow, run)
     return terms
@@ -352,8 +394,9 @@ def init_meets_own(op: Op, xs: list, inits: list, trains: list, changes: dict, p
                 continue
             seen.add((i, tuple(others), q))
             alone = [d if j == i else None for j in range(len(xs))]
-            products = Counter(run(xs, [d if j == i else m for j, m in enumerate(met)], q))
-            products.subtract(run(xs, alone, q, discard=True) + run(xs, others, q, discard=True))
+            products = Counter(run(xs, [d if j == i else m for j, m in enumerate(met)], q, centered=True))
+            products.subtract(run(xs, alone, q, discard=True, centered=True)
+                              + run(xs, others, q, discard=True, centered=True))
             terms += [t for t, k in products.items() if k > 0 and t not in terms]
     return terms
 

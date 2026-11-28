@@ -7,12 +7,14 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 from functools import cache
 from typing import Callable
+from unittest import mock
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, MSE, Assumptions, EngineOptimizer, Graph, copies, derive_for, parameterize, solve, trace
+from tensor_engine.assumptions import Propagation
 from tensor_engine.checks import Fired
 from tensor_engine.exponents import ONE, Mono, mono_max
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -229,27 +231,42 @@ def deviation_misses(case: Case) -> Fired:
     return found != Mono.of(width=case.expected)
 
 
+def _lp_deviations(graph: Graph) -> tuple[dict, list]:
+    """The LP's deviation as `solve._deviation_var` returned it when the build visited each op (by output name) and the
+    build's rows."""
+    returned, real = {}, solve._deviation_var
+
+    def recorded(g, op, *args):
+        returned[op.output.name] = real(g, op, *args)
+        return returned[op.output.name]
+    with mock.patch.object(solve, "_deviation_var", recorded):
+        built = solve.build(graph, solve.resolve_assumptions(graph, Assumptions()), {}, set(), {})
+    return returned, [row for row, _ in built.rows]
+
+
 def lp_misses_deviation(graph: Graph) -> Fired:
-    """Whether the LP has no deviation variable (its own or its stream's) for a tensor some op derived on a copy flow
-    that the evaluation finds deviating (`solve._deviation_var`): the LP then reads it as exact copies."""
-    built = solve.build(graph, solve.resolve_assumptions(graph, Assumptions()), {}, set(), {})
-    owners = {var.owner for row, _ in built.rows for var, _ in row.coeffs if var.kind in ("V", "Vt")}
+    """Whether the LP, when it visits an op some op derived on a copy flow, reads its output as exact copies (None)
+    while the evaluation finds it deviating: its consumers then read it exact."""
+    returned, _ = _lp_deviations(graph)
     d = derive_for(graph, ADAM)
-    for flow in copies.flows(graph):
-        for (name, axis), value in d.deviation.items():
-            if axis == flow.axis and value is not None and name in flow.derived:
-                op = graph.tensors[name].producer
-                stream = Graph.stream_of(op.output).name if solve._in_stream(op) else name
-                if not {f"{name}@{axis}", f"{stream}@{axis}"} & owners:
-                    return True
-    return False
+    return any(value is not None and name in flow.derived and returned.get(name, ...) is None
+               for flow in copies.flows(graph) for (name, axis), value in d.deviation.items() if axis == flow.axis)
 
 
-def _parts(g: Graph, scales: dict, updates: dict, fwd: dict | None = None, change: dict | None = None):
+def mixing_drops_stream_deviation(graph: Graph, stream: str, mixing: str) -> Fired:
+    """Whether no LP row reads the mixing's change on the stream's deviation (claims.FIXED_SUM_ANNIHILATION's dM^T E_X,
+    the mixing's whole action on copies whose fixed sums cancel the rest)."""
+    _, rows = _lp_deviations(graph)
+    return not any(any(v.kind == "V" and v.owner.startswith(f"{stream}@") for v, _ in row.coeffs)
+                   and any(v.kind.startswith("D") and v.owner == mixing for v, _ in row.coeffs) for row in rows)
+
+
+def _parts(g: Graph, scales: dict, updates: dict, fwd: dict | None = None, change: dict | None = None,
+           assumptions: Assumptions = Assumptions()):
     """The deviation parts of ``g``'s copy flow along ``n`` (`copies.deviation_pass`) at unit init scales but ``fwd``'s,
     no change but ``change``'s (by tensor, in the shared channel) and unit multipliers, and its evaluation context."""
     (flow,) = [f for f in copies.flows(g) if f.axis == "n"]
-    ctx = solve._EvalContext(g, solve.resolve_assumptions(g, Assumptions()), {op.output.name: ONE for op in g.ops})
+    ctx = solve._EvalContext(g, solve.resolve_assumptions(g, assumptions), {op.output.name: ONE for op in g.ops})
     ctx.emitted = {c: [] for c in Channel}
     changes = {t: dict(solve.NO_CHANGE) for t in g.tensors.values()}
     for t, moved in (change or {}).items():
@@ -309,3 +326,41 @@ def lookup_update_missed() -> Fired:
     ctx.channel = Channel.SHARED
     update = solve.rule_delta(looked.producer, [ONE], [None], table, ctx)
     return parts[looked][1] != mono_max(update)
+
+
+def centered_readout_understated() -> Fired:
+    """Whether a frozen readout r (entry scale width^-1/2) of copies' centered change misses its coherent action: copies
+    of a shared trunk moving Theta(1) plus zero-init per-copy biases whose centered updates are built through r^T (entry
+    scale width^-1/2), the propagation analysis tracking r's built share as width^-1/2 of the whole (trunk-dominated)
+    change. sum_i r_i dB_ci centred is ||r||^2 = Theta(1) times the copies' error spread: exponent 0 exactly; the whole
+    change's share applied again gives width^-1/2."""
+    g = Graph()
+    d, n = g.dim("d", width=1), g.dim("n", base_size=COPIES)
+    shifted = g.bias(g.expand(g.input("x", (d,), encoding="dense"), (n, d), "copies", new=(0,)), "b")
+    readout = g.linear(shifted, g.dim("one"), "r", over=(d,))
+    g.loss(readout, CROSS_ENTROPY)
+    half = Mono.of(width=Fraction(-1, 2))
+    share = Assumptions(propagation=Propagation(shares=(("r", half),)))
+    parts, _ = _parts(g, {"b": ParamScales(None, half, half), "r": ParamScales(half, None, None)}, {"b": half},
+                      change={g.tensors["copies"]: ONE}, assumptions=share)
+    return parts[readout][1] != ONE
+
+
+@cache
+def executed_centered_readout() -> Mean:
+    """The executed width slope of the centered readout change: one SGD step of zero-init per-copy biases under a frozen
+    readout r ~ N(0, 1/width) towards distinct per-copy targets (shared across widths), the shared trunk's change cancelling in the centring."""
+    slopes = []
+    for k in range(SETS):
+        spreads = []
+        targets = torch.randn(64, COPIES, generator=torch.Generator().manual_seed(k), dtype=torch.float64)
+        for width in WIDTHS:
+            generator = torch.Generator().manual_seed(1000 * k + width)
+            r = torch.randn(width, generator=generator, dtype=torch.float64) / width ** 0.5
+            trunk = torch.randn(64, width, generator=generator, dtype=torch.float64)
+            error = (trunk @ r).unsqueeze(-1) - targets                   # zero biases at init
+            step = -error.mean(0).unsqueeze(-1) * r                       # -d(loss)/d(b_c) = -mean(error_c) r, lr 1
+            change = step @ r                                             # the readout's change per copy
+            spreads.append(_spread(change))
+        slopes.append(log_slope(WIDTHS, spreads))
+    return Mean.of(slopes)

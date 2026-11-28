@@ -10,7 +10,8 @@ from types import SimpleNamespace
 
 from tensor_engine import copies, solve
 from tensor_engine.errors import DerivationError
-from tensor_engine.rulelang import NOTHING, Change, DeviatingAlong, If, MaxOf
+from tensor_engine.primitives.hyper_residual import conformance_graph
+from tensor_engine.rulelang import NOTHING, Absent, Change, DeviatingAlong, If, MaxOf, Not, Or, Ref
 from tensor_engine.primitives.base import PARAM
 from tests import copy_deviation_audit as audit
 from tests.plants import Plant
@@ -74,6 +75,23 @@ def _executed(build, probe: str, seam: str) -> Plant:
                  lambda: audit.deviation_misses(case), slow=True)
 
 
+def _whole_share(check, *args):
+    """``check(*args)`` with a centered change read at the whole change's built share (the assumptions' own)."""
+    real = copies.trained_terms
+
+    def whole(*args):
+        with mock.patch.object(copies, "Propagation", lambda: args[7].assumptions.propagation):
+            return real(*args)
+    with mock.patch.object(copies, "trained_terms", whole):
+        return check(*args)
+
+
+def _no_stream_deviation(check, *args):
+    """``check(*args)`` with the LP registering no stream variable at an exact stream start (the old build)."""
+    return _without(solve, "_stream_deviates", lambda *a: False, check, *args)
+
+
+_MHC = conformance_graph(eps=0.0)
 _SINKHORN = audit.Case(audit.fixed_sum_mix, "mixed", audit.INIT)
 _ZERO_MAP = audit.Case(audit.zero_init_map, "W_zero", audit.INIT)
 
@@ -94,9 +112,18 @@ PLANTS = {
         Plant(lambda: _without(copies, "linear_in", lambda op, axis: frozenset(), audit.deviation_misses, audit.GATE),
               lambda: audit.deviation_misses(audit.GATE), slow=True),
     ),
-    "tests.copy_deviation_audit:lp_misses_deviation": Plant(
-        lambda: _without(solve, "_deviation_var", _exact_only_at_init, audit.lp_misses_deviation, audit.gained_mix()),
-        lambda: audit.lp_misses_deviation(audit.gained_mix()), slow=True),
+    "tests.copy_deviation_audit:lp_misses_deviation": (
+        Plant(lambda: _without(solve, "_deviation_var", _exact_only_at_init, audit.lp_misses_deviation,
+                               audit.gained_mix()),
+              lambda: audit.lp_misses_deviation(audit.gained_mix()), slow=True),
+        # a repeated mHC stream starting from exact copies: its variable registered after its consumers
+        Plant(lambda: _no_stream_deviation(audit.lp_misses_deviation, _MHC),
+              lambda: audit.lp_misses_deviation(_MHC), slow=True)),
+    "tests.copy_deviation_audit:mixing_drops_stream_deviation": Plant(
+        lambda: _no_stream_deviation(audit.mixing_drops_stream_deviation, _MHC, "stream", "B"),
+        lambda: audit.mixing_drops_stream_deviation(_MHC, "stream", "B"), slow=True),
+    "tests.copy_deviation_audit:centered_readout_understated": Plant(
+        lambda: _whole_share(audit.centered_readout_understated), audit.centered_readout_understated),
     "tests.copy_deviation_audit:surviving_product_missed": tuple(
         Plant(lambda case=case: _without(copies, "init_meets_own", _NOTHING, audit.surviving_product_missed, *case),
               lambda case=case: audit.surviving_product_missed(*case))
@@ -113,6 +140,13 @@ PLANTS = {
         audit.lookup_update_missed),
     "tensor_engine.copies:deviation_rule": Plant(lambda: _max_over_slots(*_mixing()),
                                                 lambda: copies.deviation_rule(*_mixing()), raises=DerivationError),
-    "tensor_engine.copies:_monotone": Plant(lambda: copies._monotone(MaxOf(Change(0))),
-                                            lambda: copies._monotone(_mixing_arm())),
+    "tensor_engine.copies:_monotone": tuple(
+        Plant(lambda arm=arm, lets=lets: copies._monotone(arm, lets), lambda: copies._monotone(_mixing_arm(), {}))
+        for arm, lets in ((MaxOf(Change(0)), {}),
+                          # a slot read hidden behind a Let
+                          (MaxOf(Ref("slot")), {"slot": Change(0)}),
+                          # terms emitted under a negated absence
+                          (If(Not(Absent(Change(0))), NOTHING, Change(1)), {}),
+                          # an absence the shape check cannot decide
+                          (If(Or(Absent(Change(0)), DeviatingAlong("copy_axis")), NOTHING, Change(1)), {}))),
 }

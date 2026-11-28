@@ -2055,7 +2055,8 @@ def _deviation_var(graph: Graph, op: Op, fwd: dict, change: dict, trained: dict,
     """The LP's bound on op's output's trained deviation along the flow's axis (`copies`): the trained scale for a fully
     deviating tensor, else a variable above its init part (none where exact at init, `copies.init_terms`) and its
     trained part (`copies.trained_terms`), kept in ``ctx.deviation_parts``; a stream's one variable of each above every
-    stream op's terms; None for copies exact at init that nothing makes deviate. Uncapped: each bound's own O(1) row,
+    stream op's terms, registered at its first op where the stream can deviate (`_stream_deviates`); None for copies
+    exact at init that nothing makes deviate. Uncapped: each bound's own O(1) row,
     no min with the trained scale (a case split per tensor; `copies.COPY_DEVIATION`, docs/todo.md)."""
     out, axis = op.output, flow.axis
     moved = [v for v in change[out].values() if v is not None]
@@ -2073,7 +2074,7 @@ def _deviation_var(graph: Graph, op: Op, fwd: dict, change: dict, trained: dict,
     trained_terms = copies.trained_terms(op, xs, inits, trains, channels, live, None if live is None else live.mu,
                                          ctx, flow)
     ctx.frozen = ctx.used_known         # rows built from the previous solve's scales (`exact`)
-    if not init_terms and not trained_terms:
+    if not init_terms and not trained_terms and not (_in_stream(op) and _stream_deviates(graph, op, flow)):
         ctx.frozen = False
         return None
     try:
@@ -2095,6 +2096,15 @@ def _deviation_var(graph: Graph, op: Op, fwd: dict, change: dict, trained: dict,
         return found[2]
     finally:
         ctx.frozen = False
+
+
+def _stream_deviates(graph: Graph, op: Op, flow) -> bool:
+    """Whether op's stream can deviate along the flow's axis: one of its ops deviates at init or updates a per-copy
+    parameter. Its one variable then stands for every stream op, the exact start included (its later blocks' writes
+    feed back into it), however few terms the start's own rule gives."""
+    stream = graph.stream_of(op.output)
+    return any(o.output.name not in flow.exact or (o.param is not None and o.param.name in flow.per_copy)
+               for o in graph.ops if _in_stream(o) and graph.stream_of(o.output) is stream)
 
 
 def _noise_channels(graph: Graph) -> tuple:
@@ -7905,7 +7915,7 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
     """The stated assumptions of the graph (`Graph.stated`) and of its ops (`Primitive.stated`), each once, in graph
     order, then those the ops reading correlated operands as independent rest on (`provenance.correlated_operands`);
     ``required``: the requirements each rule applied and met (`_EvalContext.required`)."""
-    copied = (copies.COPY_DEVIATION,) if copies.flows(graph) else ()
+    copied = (copies.COPY_DEVIATION, copies.CENTERED_BUILT) if copies.flows(graph) else ()
     facts = measurable.analyse(graph)
     stated = [*graph.stated, *copied, *(s for op in graph.ops for s in measurable.stated(op, facts, assumptions)),
               *correlated_operands(graph)[1], *entrywise_cones.stated(summed_cones(graph, assumptions)[1]),
