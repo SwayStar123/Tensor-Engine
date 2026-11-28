@@ -290,3 +290,11 @@ All rows `complete` at digest `b92220c0111bc31b` (L = 4: 448 new + 64 from test 
 Rows: `results/d6_makeup/sep_<slice>.jsonl` on branches `cl-d6-sep-<slice>`. A row present twice (helper VMs) keeps
 the copy from its assigned slice; the duplicates' |Δ val| is reported. Commands, `--corpus ROOT` on each:
 `run OUT --depths L --ks=GRID --seeds A:B --steps 9000 --log2-lr=-7`.
+
+## Test 9 interim (before the final analysis)
+
+Batch 1 complete: 1152 rows (L = 4 768, L = 32 240, L = 64 144), all `complete`, digest `b92220c0111bc31b`; the 288
+(L, k, seed) rows run twice by helper VMs agree bitwise (max |Δ val| 0). `interim`: shift SE 0.152 at L = 64 (plan
+0.196), 0.111 at L = 32 (plan 0.156); k* SE 0.065 / 0.088 / 0.137 at L = 4 / 32 / 64. **No batch 2.**
+Disclosure: one earlier `interim` call ran on an incomplete merge (a fetch race dropped rows: 672 / 216 / 144); it
+printed SEs only (shift SE 0.138 / 0.162), all under plan, so it could not have changed the batch-2 decision.
