@@ -9442,7 +9442,7 @@ def _gate_reach(graph: Graph, consumers: dict[int, list[tuple[Op, int]]], memo: 
         return None
     if p is not None and zero_at_init(p):
         growing = {d.name for d in op.inputs[i].dims if d.size.powers}
-        gate = (p.trainable and p.name not in graph.depth_tied
+        gate = (p.trainable and not p.depth_tied
                 and primitives.of(op).backward_zero(op, [False] * len(op.inputs), True)[0][i]
                 and (p.is_matrix or growing <= {d.name for d in p.shape}))
         return "built" if gate else None

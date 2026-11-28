@@ -83,7 +83,7 @@ def _values(graph: Graph, zero: frozenset, blocks) -> dict[str, str | None]:
     for op in graph.ops:
         if op.param is not None:
             uses = drawing.setdefault(op.param.name, [])
-            if not uses or id(op) in inside and op.param.name not in graph.depth_tied:
+            if not uses or id(op) in inside and not op.param.depth_tied:
                 uses.append(op)
     values = {}
     for name, ops in drawing.items():

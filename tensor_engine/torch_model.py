@@ -415,7 +415,7 @@ class GraphModel(torch.nn.Module):
     def _key(self, op: Op, layer: int) -> str:
         """The stored parameter ``op`` reads at ``layer``: its layer's own copy, or the one shared by every layer
         (`Graph.tie_depth`)."""
-        return self.key(op.param.name, 0 if op.param.name in self.graph.depth_tied else layer)
+        return self.key(op.param.name, 0 if op.param.depth_tied else layer)
 
     def _init(self, op: Op) -> torch.nn.Parameter:
         """A parameter at its engine init; a frozen one (`Param.trainable`) does not require gradients."""

@@ -250,7 +250,7 @@ class Param:
     ball: NormBall | None = None    # the columns' norm ball (`Graph.limit_columns`)
     # a traced module's base init ("const", "normal" or "rescaled": `init_law.base_law`); None: its primitive's `init`
     init_law: str | None = None
-    tied: bool = False              # read by more than one op, or at every layer of its block (`Graph.tie_depth`)
+    tied: bool = False              # read by more than one op, or depth-tied
     depth_tied: bool = False        # shared by every layer of its stream's block (`Graph.tie_depth`)
 
     @property

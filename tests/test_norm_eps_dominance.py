@@ -27,7 +27,8 @@ from tensor_engine.model_zoo.models import deep_transformer, tied_roundtrip
 from tensor_engine.primitives import PRIMITIVES, depth_read, of
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
-from tensor_engine.primitives.base import AT_LEAST, AT_MOST, EXACT, UNIT, declared_base, floor_bound, fresh_use
+from tensor_engine.primitives.base import (AT_LEAST, AT_MOST, EXACT, UNIT, Base, declared_base, floor_bound,
+                                          fresh_use)
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import ShippedModel, UserModule, CheckReading, _ModuleRecorder, norm_eps_dominance
 
@@ -1068,11 +1069,14 @@ def test_a_tied_use_reads_its_draw_afresh_unless_its_inputs_read_a_use_of_it():
     or a depth-tied one (its later layers) does not."""
     uses = {op.output.name: op for op in tied_roundtrip().ops if op.param is not None}
     assert {name for name in ("W", "Wt", "Wf") if fresh_use(uses[name])} == {"W", "Wt"}
+    transposed = uses["Wt"]         # centred over its own outputs, the stored matrix's input side
+    assert transposed.attrs.get("transpose") and declared_base(transposed.output).centred == set(transposed.output.dims)
     g = deep_transformer(tied=True)
     ops = {op.output.name: op for op in g.ops if op.param is not None}
     embed, unembed = ops["embed"], next(op for op in g.ops if op.param is ops["embed"].param and op is not ops["embed"])
     assert fresh_use(embed) and not fresh_use(unembed)
-    assert declared_base(embed.output) is not None
+    assert declared_base(embed.output) == Base(abs(embed.attrs.get("base_factor", 1.0)), EXACT,
+                                               centred=frozenset(embed.output.dims))      # a selected column's 1
     w_o = next(op for op in g.ops if op.param is not None and op.param.name == "W_o")
     assert fresh_use(w_o)
     g.tie_depth("W_o")

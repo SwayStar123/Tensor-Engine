@@ -701,7 +701,7 @@ class Linear(BaseValue, InitRows, MatrixUse):
         zero-mean rows)."""
         fresh = sign_symmetric_draw(op) and fresh_use(op) and op.attrs.get("kernel") is None
         found = Base(1.0, EXACT) if _selects(op) else bases[0]
-        return found._replace(centred=frozenset(op.param.out_dims)) if fresh and found is not None else None
+        return found._replace(centred=frozenset(fan_dims(op)[1])) if fresh and found is not None else None
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
