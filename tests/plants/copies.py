@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from tensor_engine import copies, solve
 from tensor_engine.errors import DerivationError
 from tensor_engine.primitives.hyper_residual import conformance_graph
-from tensor_engine.rulelang import NOTHING, Absent, Change, DeviatingAlong, If, MaxOf, Not, Or, Ref
+from tensor_engine.rulelang import NOTHING, Absent, And, Change, DeviatingAlong, If, MaxOf, Not, Or, Ref
 from tensor_engine.primitives.base import PARAM
 from tests import copy_deviation_audit as audit
 from tests.plants import Plant
@@ -91,6 +91,13 @@ def _no_stream_deviation(check, *args):
     return _without(solve, "_stream_deviates", lambda *a: False, check, *args)
 
 
+def _stream_ops_only(graph, op, flow) -> bool:
+    """The stream deviates where one of its own ops deviates at init or updates a per-copy parameter (the branch unread)."""
+    stream = graph.stream_of(op.output)
+    return any(o.output.name not in flow.exact or (o.param is not None and o.param.name in flow.per_copy)
+               for o in graph.ops if solve._in_stream(o) and graph.stream_of(o.output) is stream)
+
+
 _MHC = conformance_graph(eps=0.0)
 _SINKHORN = audit.Case(audit.fixed_sum_mix, "mixed", audit.INIT)
 _ZERO_MAP = audit.Case(audit.zero_init_map, "W_zero", audit.INIT)
@@ -118,7 +125,11 @@ PLANTS = {
               lambda: audit.lp_misses_deviation(audit.gained_mix()), slow=True),
         # a repeated mHC stream starting from exact copies: its variable registered after its consumers
         Plant(lambda: _no_stream_deviation(audit.lp_misses_deviation, _MHC),
-              lambda: audit.lp_misses_deviation(_MHC), slow=True)),
+              lambda: audit.lp_misses_deviation(_MHC), slow=True),
+        # a stream whose branch alone updates a per-copy parameter: the stream ops' own parameters do not tell it
+        Plant(lambda: _without(solve, "_stream_deviates", _stream_ops_only, audit.lp_misses_deviation,
+                               audit.branch_biased_stream()),
+              lambda: audit.lp_misses_deviation(audit.branch_biased_stream()), slow=True)),
     "tests.copy_deviation_audit:mixing_drops_stream_deviation": Plant(
         lambda: _no_stream_deviation(audit.mixing_drops_stream_deviation, _MHC, "stream", "B"),
         lambda: audit.mixing_drops_stream_deviation(_MHC, "stream", "B"), slow=True),
@@ -144,9 +155,13 @@ PLANTS = {
         Plant(lambda arm=arm, lets=lets: copies._monotone(arm, lets), lambda: copies._monotone(_mixing_arm(), {}))
         for arm, lets in ((MaxOf(Change(0)), {}),
                           # a slot read hidden behind a Let
-                          (MaxOf(Ref("slot")), {"slot": Change(0)}),
+                          (MaxOf(Ref("slot")), {"slot": [Change(0)]}),
                           # terms emitted under a negated absence
                           (If(Not(Absent(Change(0))), NOTHING, Change(1)), {}),
                           # an absence the shape check cannot decide
-                          (If(Or(Absent(Change(0)), DeviatingAlong("copy_axis")), NOTHING, Change(1)), {}))),
+                          (If(Or(Absent(Change(0)), DeviatingAlong("copy_axis")), NOTHING, Change(1)), {}),
+                          # terms emitted while one slot is absent and another present
+                          (If(And(Absent(Change(0)), Not(Absent(Change(1)))), Change(2), NOTHING), {}),
+                          # the absence's own arm, which presence swaps out
+                          (If(Absent(Change(0)), Change(2), Change(1)), {}))),
 }

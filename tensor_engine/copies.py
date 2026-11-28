@@ -183,7 +183,10 @@ def deviation_rule(op: Op, axis: str) -> bool:
     not monotone in its slots (`_monotone`)."""
     rs = of(op).rule_set
     arms = [] if rs is None else _own_arms(rs.delta, op, axis)
-    lets = {} if rs is None else {n.name: n.value for n in walk(rs.delta) if isinstance(n, Let)}
+    lets = {}
+    for n in ([] if rs is None else walk(rs.delta)):
+        if isinstance(n, Let):
+            lets.setdefault(n.name, []).append(n.value)
     for arm in arms:
         if (why := _monotone(arm, lets)) is not None:
             raise DerivationError(f"{op.kind} {op.output.name}: its deviation rule along {axis} {why}, so its products "
@@ -209,39 +212,45 @@ def _own_arms(node, op: Op, axis: str) -> list:
 
 def _monotone(arm, lets: dict) -> str | None:
     """Why ``arm``'s terms are not each a term of the arm run on more slots (None: they are): a max or prune over terms
-    reading a slot collapses them; a branch whose arm under a slot's absence emits terms (its presence may drop them),
-    or whose absence it cannot decide. ``lets``: the rule's `Let` values by name, which a `Ref` reads."""
+    reading a slot collapses them; a branch on slots' absence whose terms some slot's presence drops, or whose
+    condition reads more than absences. ``lets``: the rule's `Let` values by name (each binding), which a `Ref` reads."""
     def reached(node) -> list:
         nodes, todo, seen = [], [node], set()
         while todo:
             for n in walk(todo.pop()):
                 nodes.append(n)
-                if isinstance(n, Ref) and n.name in lets and n.name not in seen:
+                if isinstance(n, Ref) and n.name not in seen:
                     seen.add(n.name)
-                    todo.append(lets[n.name])
+                    todo += lets.get(n.name, [])
         return nodes
     for node in reached(arm):
         if isinstance(node, (MaxOf, Prune)) and any(isinstance(n, (Change, Deviation)) for n in reached(node)):
             return "takes a max over terms reading its slots"
         if isinstance(node, If) and any(isinstance(n, Absent) for n in walk(node.cond)):
-            absent = _absence(node.cond)
-            if absent is None:
-                return "branches on a slot's absence it cannot decide"
-            taken = node.then if absent else node.orelse
-            if not (isinstance(taken, Cat) and not taken.parts):
-                return "emits terms where a slot is absent"
+            slots = sorted({repr(n.e) for n in walk(node.cond) if isinstance(n, Absent)})
+            taken = {}
+            for k in range(1 << len(slots)):
+                absent = {s for i, s in enumerate(slots) if k >> i & 1}
+                held = _absent_holds(node.cond, absent)
+                if held is None:
+                    return "branches on a condition besides its slots' absence"
+                taken[frozenset(absent)] = node.then if held else node.orelse
+            if any(taken[a] is not taken[a - {s}] and not (isinstance(taken[a], Cat) and not taken[a].parts)
+                   for a in taken for s in a):
+                return "emits terms where a slot is absent that its presence drops"
     return None
 
 
-def _absence(cond) -> bool | None:
-    """``cond`` with every `Absent` read true (None: it reads another condition)."""
+def _absent_holds(cond, absent: set) -> bool | None:
+    """``cond`` with the slots in ``absent`` (by repr) absent and the others present (None: it reads another
+    condition)."""
     if isinstance(cond, Absent):
-        return True
+        return repr(cond.e) in absent
     if isinstance(cond, Not):
-        held = _absence(cond.c)
+        held = _absent_holds(cond.c, absent)
         return None if held is None else not held
     if isinstance(cond, (And, Or)):
-        parts = (_absence(cond.a), _absence(cond.b))
+        parts = (_absent_holds(cond.a, absent), _absent_holds(cond.b, absent))
         if None in parts:
             return None
         return all(parts) if isinstance(cond, And) else any(parts)

@@ -131,6 +131,18 @@ def gained_mix() -> Graph:
     return g
 
 
+def branch_biased_stream() -> Graph:
+    """A residual stream from exact copies whose one per-copy parameter is a zero-init bias in its branch: no stream op
+    updates a per-copy parameter, yet the write makes the stream deviate once the bias's updates differ."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=COPIES)
+    x = g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,))
+    X = g.stream(x, "stream", depth=Mono.of(depth=1))
+    branch = g.linear(g.bias(g.norm(X, "xh", gain=False), "b", dims=(n, d)), d, "W", over=(d,))
+    _read_out(g, g.residual(X, branch, "res"), n, vocab)
+    return g
+
+
 def _read_out(g: Graph, t, n, vocab) -> None:
     pre = g.act(g.linear(g.norm(t, "xf", gain=False), (n,), "W_pre"), "sigmoid", name="pre")
     g.loss(g.linear(g.norm(g.mix(pre, t, n, "collapse"), "ln_f"), vocab, "head"), CROSS_ENTROPY)

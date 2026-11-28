@@ -2099,12 +2099,14 @@ def _deviation_var(graph: Graph, op: Op, fwd: dict, change: dict, trained: dict,
 
 
 def _stream_deviates(graph: Graph, op: Op, flow) -> bool:
-    """Whether op's stream can deviate along the flow's axis: one of its ops deviates at init or updates a per-copy
-    parameter. Its one variable then stands for every stream op, the exact start included (its later blocks' writes
-    feed back into it), however few terms the start's own rule gives."""
+    """Whether op's stream can deviate along the flow's axis: an op its stream ops are computed from (a block's branch
+    included) deviates at init or updates a trainable per-copy parameter. Its one variable then stands for every stream
+    op, the exact start included (its later blocks' writes feed back into it), however few terms the start's rule gives."""
     stream = graph.stream_of(op.output)
-    return any(o.output.name not in flow.exact or (o.param is not None and o.param.name in flow.per_copy)
-               for o in graph.ops if _in_stream(o) and graph.stream_of(o.output) is stream)
+    outs = [o.output for o in graph.ops if _in_stream(o) and graph.stream_of(o.output) is stream]
+    return any((o.output.name in flow.tensors and o.output.name not in flow.exact)
+               or (o.param is not None and o.param.name in flow.per_copy and graph.params[o.param.name].trainable)
+               for o in upstream_ops(outs))
 
 
 def _noise_channels(graph: Graph) -> tuple:

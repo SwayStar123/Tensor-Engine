@@ -22,7 +22,7 @@ from tensor_engine.primitives.lerp import Lerp
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.rules import Channel, ParamScales
-from tensor_engine.rulelang import NOTHING, Absent, Change, DeviatingAlong, If, MaxOf, Not, Or, Ref
+from tensor_engine.rulelang import NOTHING, Absent, And, Change, DeviatingAlong, If, MaxOf, Not, Or, Ref
 from tensor_engine.step_constants import Stat, StepContext
 from tensor_engine.torch_ops import sinkhorn
 
@@ -858,6 +858,12 @@ def test_a_repeated_mhc_stream_from_exact_copies_carries_its_deviation_to_the_mi
     assert not audit.mixing_drops_stream_deviation(graph, "stream", "B")
 
 
+def test_a_stream_whose_branch_alone_updates_per_copy_carries_its_deviation_from_its_start():
+    """No stream op updates a per-copy parameter; the branch's zero-init per-copy bias makes the write deviate, so the
+    stream's start (visited first) already carries the stream's deviation."""
+    assert not audit.lp_misses_deviation(audit.branch_biased_stream())
+
+
 def test_a_centered_change_through_a_frozen_readout_keeps_its_coherent_action():
     """Per-copy bias updates built through a frozen readout r: the centered change meets r coherently (||r||^2), exponent
     0 whatever share of the whole change r builds; the executed step conforms to 0 and is told apart from -1/2."""
@@ -867,9 +873,12 @@ def test_a_centered_change_through_a_frozen_readout_keeps_its_coherent_action():
 
 
 @pytest.mark.parametrize("arm,lets", [
-    (MaxOf(Ref("slot")), {"slot": Change(0)}),
+    (MaxOf(Ref("slot")), {"slot": [Change(0)]}),
     (If(Not(Absent(Change(0))), NOTHING, Change(1)), {}),
-    (If(Or(Absent(Change(0)), DeviatingAlong("copy_axis")), NOTHING, Change(1)), {})])
+    (If(Or(Absent(Change(0)), DeviatingAlong("copy_axis")), NOTHING, Change(1)), {}),
+    (If(And(Absent(Change(0)), Not(Absent(Change(1)))), Change(2), NOTHING), {}),
+    (If(Absent(Change(0)), Change(2), Change(1)), {})])
 def test_the_shape_check_sees_through_lets_and_negated_absences(arm, lets):
-    """A max over a slot read behind a Let, terms under a negated absence, and an absence it cannot decide are refused."""
+    """A max over a slot read behind a Let, terms under a negated absence, terms one slot's presence drops while another's
+    is absent, an absence's own arm swapped out by presence, and an absence it cannot decide are refused."""
     assert copies._monotone(arm, lets) is not None
