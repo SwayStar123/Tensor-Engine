@@ -1,0 +1,2 @@
+tests 1139 vs 1139; recorded return values (base): 0
+IDENTICAL
