@@ -15,10 +15,11 @@ from xdist.scheduler import LoadFileScheduling
 
 import tests.conftest
 from tests.conftest import (CLASSES, FILE_TIMES, HEAVY_SCOPE, PEAK_RSS, ROOT, SHARD_PLAN, SHARES, SPLIT_SECONDS,
-                            FileTimes, assign_shards, class_seconds, file_weights, merged_shards, merged_times,
-                            pytest_xdist_make_scheduler, reader_units, seconds_per_test, select_shard, shard_units,
-                            split_units, suite_files)
-from tests.prebuild import READERS, readers
+                            TIME_CLASS, TIME_CLASSES, FileTimes, assign_shards, class_seconds, file_weights,
+                            merged_shards, merged_times, pytest_xdist_make_scheduler, reader_units, run_classes,
+                            seconds_per_test, select_shard, shard_units, shard_weights, split_units, suite_files,
+                            time_class)
+from tests.prebuild import READERS, file_of, readers
 from tests.test_prebuild import DECLARES
 
 
@@ -45,8 +46,9 @@ def real_collection(*args):
 @pytest.fixture(scope="module")
 def collect(no_addopts):
     """`collect(*args, shard=(index, count))`: a real collection's node ids (`collect.items(*args)`: its items), each
-    selection collected once; a shard keeps those `select_shard` keeps of the whole collection (the hook runs before
-    `-m` or `-k` deselect). `test_the_shard_option_collects_what_select_shard_selects` runs the real `--shard`."""
+    selection collected once; a shard keeps those `select_shard` keeps of the whole collection's tests of the run's
+    classes (`run_classes`; the hook runs before `-m` or `-k` deselect).
+    `test_the_shard_option_collects_what_select_shard_selects` runs the real `--shard`."""
     collected = {}
 
     def collector(args):
@@ -58,10 +60,11 @@ def collect(no_addopts):
         selected = [item.nodeid for item in collector(args).items]
         if shard is None:
             return selected
-        whole = collector(())
-        items = list(whole.items)
-        whole.config.option.shard = "{}/{}".format(*shard)
-        select_shard(whole.config, items)
+        config = collector(args).config
+        classes = run_classes(config)
+        items = [item for item in collector(()).items if time_class(item) in classes]
+        config.option.shard = "{}/{}".format(*shard)
+        select_shard(config, items)
         kept = {item.nodeid for item in items}
         return [nodeid for nodeid in selected if nodeid in kept]
     run.items = lambda *args: list(collector(args).items)
@@ -73,10 +76,10 @@ def files_of(nodeids):
     return {nodeid.split("::", 1)[0] for nodeid in nodeids}
 
 
-SELECTIONS = [[], ["-m", "not slow"], ["-k", "limit"]]
+SELECTIONS = [[], ["-m", "not slow"], ["-m", "not slow and not lean"], ["-k", "limit"]]
 
 
-@pytest.mark.parametrize("selection", SELECTIONS[:2])
+@pytest.mark.parametrize("selection", SELECTIONS[:3])
 def test_the_shard_option_collects_what_select_shard_selects(collect, selection):
     """The same tests; the order differs where a split file's slow tests are in another shard (slow files go first)."""
     real = real_collection(*selection, "--shard", "2/3")
@@ -173,14 +176,21 @@ def test_every_test_file_has_a_positive_recorded_weight():
     assert unweighed == [], f"no recorded weight: {unweighed}"
 
 
-def test_a_train_shard_weighs_the_release_tier_at_nothing():
-    """Without ``--release`` its tests are deselected: a file of only them weighs 0, a mixed one its other classes."""
-    from tests.conftest import shard_weights
-
-    times = {"only": {"release": 900.0}, "mixed": {"slow": 4.0, "release": 900.0}, "plain": {"fast": 2.0}}
-    files = ["only", "mixed", "plain"]
-    assert shard_weights(times, files, release=False) == {"only": 0.0, "mixed": 4.0, "plain": 2.0}
-    assert shard_weights(times, files, release=True) == {"only": 900.0, "mixed": 904.0, "plain": 2.0}
+@pytest.mark.parametrize("markexpr, release, weights", [
+    ("", False, {"only": 0.0, "mixed": 4.0, "plain": 2.0, "unrowed": 7.0}),
+    ("", True, {"only": 900.0, "mixed": 904.0, "plain": 2.0, "unrowed": 7.0}),
+    ("not slow and not lean", False, {"only": 0.0, "mixed": 0.0, "plain": 2.0, "unrowed": 2.0}),
+    ("not slow", False, {"only": 0.0, "mixed": 4.0, "plain": 2.0, "unrowed": 7.0}),     # not a class selection
+], ids=["train", "release", "fast-tier", "other-marker"])
+def test_a_shard_weighs_the_classes_its_run_executes(markexpr, release, weights):
+    """A file with no collected test of the run's classes weighs 0, a mixed one the classes its run executes, and one
+    whose collected fast tests have no rows of them (``unrowed``: only a slow row) the unknown file's median."""
+    config = SimpleNamespace(option=SimpleNamespace(markexpr=markexpr), getoption={"release": release}.__getitem__)
+    times = {"only": {"release": 900.0}, "mixed": {"slow": 4.0, "release": 900.0}, "plain": {"fast": 2.0},
+             "unrowed": {"slow": 7.0}}
+    classes = run_classes(config)
+    collected = {file for file, row in times.items() if set(row) & classes} | {"unrowed"}
+    assert shard_weights(times, list(times), classes, collected) == weights
 
 
 def test_a_missing_file_weighs_the_median_and_a_stale_entry_is_ignored():
@@ -247,6 +257,19 @@ def test_a_complete_run_records_every_class_of_a_long_file_per_test():
         "x.py": {"fast": {"f": 100.0}, "lean": {"l[1]": 30.0, "l[2]": 0.1}, "slow": {"s": 250.0}}}
 
 
+def test_a_class_selected_run_rebuilds_its_classes_and_keeps_the_others_toward_the_per_test_split():
+    table = {"x.py": {"fast": 90.0, "slow": 240.0, "lean": {"l": 25.0}}}
+    seconds = {"x.py": {"fast": {"f": 100.0}}}
+    assert merged_times(table, seconds, {"x.py::f"}, selected=frozenset({"fast"})) == {
+        "x.py": {"fast": {"f": 100.0}, "lean": {"l": 25.0}, "slow": 240.0}}     # 365 s with the kept classes
+    assert merged_times(table, seconds, {"x.py::f"}) == {"x.py": {"fast": 100.0}}   # a complete run: the rest left
+    release = {"x.py": {"fast": 1.0, "release": 9.0}}       # a train's run keeps the release tier's rows
+    assert merged_times(release, {"x.py": {"fast": {"f": 2.0}}}, {"x.py::f"}, selected=TIME_CLASSES - {"release"}) == {
+        "x.py": {"fast": 2.0, "release": 9.0}}
+    assert merged_times({"y.py": {"fast": 9.0, "slow": 10.0}}, {"y.py": {"fast": {"f": 4.0}}}, {"y.py::f"},
+                        selected=frozenset({"fast"})) == {"y.py": {"fast": 4.0, "slow": 10.0}}
+
+
 def test_the_machines_rows_merge_by_file_and_a_split_files_by_test_with_the_largest_peak(monkeypatch):
     monkeypatch.setattr(tests.conftest, "suite_files", lambda: ["s.py", "u.py"])
     times = {"s.py": {"fast": {"a": 1.0, "b": 1.0, "c": 1.0}, "lean": 9.0}, "u.py": {"fast": 5.0}}
@@ -275,25 +298,24 @@ def test_a_shard_without_its_plan_refuses_to_write_the_tables(tmp_path, monkeypa
     assert times.read_text() == "{}"
 
 
-def report(nodeid, keywords=(), outcome="passed", when="call", duration=1.0):
+def report(nodeid, kind="fast", outcome="passed", when="call", duration=1.0):
     return SimpleNamespace(nodeid=nodeid, duration=duration, failed=False, when=when, outcome=outcome,
-                           keywords=dict.fromkeys(keywords), user_properties=[])
+                           user_properties=[(TIME_CLASS, kind)])
 
 
-def reports(nodeid, keywords=(), skipped=False):
+def reports(nodeid, kind="fast", skipped=False):
     """A test's reports as pytest sends them: setup, call, teardown; a skipped one's setup is skipped, it has no call
     and its teardown passes."""
     if skipped:
-        return [report(nodeid, keywords, "skipped", "setup", 0.0),
-                report(nodeid, keywords, when="teardown", duration=0.0)]
-    return [report(nodeid, keywords, when="setup", duration=0.0), report(nodeid, keywords),
-            report(nodeid, keywords, when="teardown", duration=0.0)]
+        return [report(nodeid, kind, "skipped", "setup", 0.0), report(nodeid, kind, when="teardown", duration=0.0)]
+    return [report(nodeid, kind, when="setup", duration=0.0), report(nodeid, kind),
+            report(nodeid, kind, when="teardown", duration=0.0)]
 
 
 def test_a_class_runs_only_through_a_call_that_ran_an_xfail_included():
     plugin = FileTimes([])
-    skipped_in_call = [report("a.py::test_1", ["slow"], when="setup", duration=0.0),
-                       report("a.py::test_1", ["slow"], "skipped"), report("a.py::test_1", ["slow"], when="teardown")]
+    skipped_in_call = [report("a.py::test_1", "slow", when="setup", duration=0.0),
+                       report("a.py::test_1", "slow", "skipped"), report("a.py::test_1", "slow", when="teardown")]
     xfailed = [report("a.py::test_2", when="setup", duration=0.0),
                SimpleNamespace(**vars(report("a.py::test_2", outcome="skipped", duration=5.0)), wasxfail="known"),
                report("a.py::test_2", when="teardown", duration=0.0)]
@@ -305,8 +327,8 @@ def test_a_class_runs_only_through_a_call_that_ran_an_xfail_included():
 
 def test_the_writer_records_a_file_per_class_and_keeps_a_class_whose_tests_all_skipped():
     plugin = FileTimes([])
-    for rep in (*reports("a.py::test_1"), *reports("a.py::test_2", ["slow"]),
-                *reports("a.py::test_3", ["slow", "lean"], skipped=True)):    # lean wins over slow
+    for rep in (*reports("a.py::test_1"), *reports("a.py::test_2", "slow"),
+                *reports("a.py::test_3", "lean", skipped=True)):
         plugin.pytest_runtest_logreport(rep)
     table = {"a.py": {"lean": 30.0, "fast": 9.0}}
     assert merged_times(table, plugin.seconds, plugin.ran) == {"a.py": {"fast": 1.0, "lean": 30.0, "slow": 1.0}}
@@ -679,22 +701,85 @@ DROPS_A_TEST = (
     "        return True\n")
 
 
-def test_a_crashed_worker_and_a_lost_test_both_refuse_the_write(xdist_run, tmp_path):
+def test_a_crashed_workers_file_and_a_lost_tests_file_keep_their_old_rows(xdist_run, tmp_path):
     suite = {**CRASHING_SUITE, "conftest.py": DROPS_A_TEST,
              "test_l.py": CRASHING_SUITE["test_l.py"] + "\ndef test_dropped():\n    pass\n"}
-    code, _, table, out = xdist_run(suite, "--write-file-times", "--memory-budget", "12", memory=CRASHING_PEAKS)
+    old = {"tests/other.py": {"fast": 7.0}, "t/test_h1.py": {"fast": 99.0}, "t/test_l.py": {"fast": 98.0}}
+    code, _, table, out = xdist_run(suite, "--write-file-times", "--memory-budget", "12", times=old,
+                                    memory=CRASHING_PEAKS)
     assert code == pytest.ExitCode.TESTS_FAILED, out
-    assert table == {"tests/other.py": {"fast": 7.0}}
-    assert json.loads((tmp_path / "file_memory.json").read_text()) == CRASHING_PEAKS
-    assert "unexpected failures ['t/test_h1.py::test_crash (???)']" in out
-    assert "no report for collected tests ['t/test_l.py::test_dropped']" in out
+    assert table.keys() == {*old, "t/test_h2.py"} and {file: table[file] for file in old} == old
+    assert json.loads((tmp_path / "file_memory.json").read_text())["t/test_h1.py"] == CRASHING_PEAKS["t/test_h1.py"]
+    assert "kept the old rows of ['t/test_h1.py', 't/test_l.py']" in out
 
 
-def test_no_report_for_a_collected_test_refuses_the_write():
+MIXED_CLASSES = {"test_mix.py": "import pytest\n\ndef test_fast():\n    pass\n\n@pytest.mark.slow\n"
+                                "def test_slow():\n    pass\n",
+                 "test_fast.py": "def test_fast():\n    pass\n"}
+
+
+def test_a_class_selected_run_measures_its_classes_and_keeps_the_others(xdist_run, tmp_path):
+    old = {"tests/other.py": {"fast": 7.0}, "t/test_mix.py": {"fast": 50.0, "slow": 40.0},
+           "t/test_fast.py": {"fast": 50.0}}
+    peaks = {"t/test_mix.py": 50.0, "t/test_fast.py": 50.0}
+    code, outcomes, table, out = xdist_run(MIXED_CLASSES, "--write-file-times", "-m", "not slow and not lean",
+                                           "--memory-budget", "12", times=old, memory=peaks)
+    assert code == pytest.ExitCode.OK, out
+    assert outcomes == {"test_fast": ["passed", "passed"]}
+    assert table["t/test_mix.py"]["slow"] == 40.0 and table["t/test_mix.py"]["fast"] < 50.0
+    assert table["t/test_fast.py"]["fast"] < 50.0 and table["tests/other.py"] == old["tests/other.py"]
+    memory = json.loads((tmp_path / "file_memory.json").read_text())
+    assert memory["t/test_mix.py"] == 50.0      # measured without its slow tests: never lowered
+    if sys.platform == "linux":     # RSS reset available: a file measured in all its classes takes its new peak
+        assert memory["t/test_fast.py"] < 50.0
+
+
+MARKER_IDS = {"test_ids.py": "import pytest\n\n@pytest.mark.parametrize('kind', ['release', 'slow', 'lean'])\n"
+                             "def test_named(kind):\n    pass\n\n@pytest.mark.slow\ndef test_marked():\n    pass\n"}
+
+
+@pytest.mark.parametrize("selection", [[], ["-m", "not slow and not lean"]], ids=["train", "fast-tier"])
+def test_a_parametrize_id_named_like_a_class_neither_deselects_nor_classes_its_test(xdist_run, selection):
+    """Pytest adds ids to `keywords`; the class is read off the markers, at collection and in the timing reports."""
+    code, outcomes, table, out = xdist_run(MARKER_IDS, "--write-file-times", "--memory-budget", "12", *selection)
+    assert code == pytest.ExitCode.OK, out
+    assert outcomes == {**{f"test_named[{kind}]": ["passed"] for kind in ("release", "slow", "lean")},
+                        **({} if selection else {"test_marked": ["passed"]})}
+    assert sorted(table["t/test_ids.py"]) == (["fast"] if selection else ["fast", "slow"])
+
+
+def crash_report(nodeid):
+    """xdist's synthetic report for a test whose worker crashed (`DSession.handle_crashitem`)."""
+    return pytest.TestReport(nodeid=nodeid, location=(file_of(nodeid), None, file_of(nodeid)), keywords={},
+                             outcome="failed", longrepr=f"worker 'gw0' crashed while running {nodeid!r}", when="???")
+
+
+def test_xdist_s_crash_report_has_no_class_and_leaves_its_file_unsettled():
+    """It is no call failure, so the crashed expected test also did not fail as expected."""
+    plugin = FileTimes([("a.py::test_1", "")])
+    plugin.pytest_xdist_node_collection_finished(None, ["a.py::test_1"])
+    plugin.pytest_runtest_logreport(crash_report("a.py::test_1"))
+    assert plugin.seconds == {} and plugin.unsettled() == {"a.py"}
+    assert plugin.refusal(pytest.ExitCode.TESTS_FAILED) == "expected failures that did not fail ['a.py::test_1']"
+
+
+@pytest.mark.parametrize("outcome", ["failed", "passed"])
+def test_any_other_report_without_its_class_is_an_error(outcome):
+    """An expected call failure without its class must not pass for xdist's crash report."""
+    plugin = FileTimes([("a.py::test_1", "")])
+    bare = SimpleNamespace(**{**vars(report("a.py::test_1", outcome=outcome)), "failed": outcome == "failed",
+                              "user_properties": []})
+    with pytest.raises(AssertionError, match="a report without its time_class"):
+        plugin.pytest_runtest_logreport(bare)
+
+
+def test_a_lost_test_marks_its_file_unsettled_without_refusing():
     plugin = FileTimes([])
-    plugin.pytest_xdist_node_collection_finished(None, ["a.py::test_1", "a.py::test_2"])
+    plugin.pytest_xdist_node_collection_finished(None, ["a.py::test_1", "a.py::test_2", "c.py::test_4"])
     plugin.pytest_runtest_logreport(report("a.py::test_1"))
-    assert plugin.refusal(pytest.ExitCode.OK) == "no report for collected tests ['a.py::test_2']"
+    plugin.pytest_runtest_logreport(report("c.py::test_4"))
+    assert plugin.refusal(pytest.ExitCode.OK) == ""
+    assert plugin.unsettled() == {"a.py"}
     plugin.pytest_runtest_logreport(report("a.py::test_2"))
     plugin.pytest_runtest_logreport(report("b.py::test_3"))
     assert plugin.refusal(pytest.ExitCode.OK) == "reports for tests that were not collected ['b.py::test_3']"
@@ -707,7 +792,7 @@ def test_no_report_for_a_collected_test_refuses_the_write():
     (True, "tests/test_shard.py::test_missing", True),     # this shard's file: it must fail here
 ], ids=["other-shard", "unsharded", "not-a-suite-file", "own-file"])
 def test_a_shard_skips_the_expected_failures_of_the_other_shards_files(sharded, expected, refused):
-    plugin = FileTimes([expected], sharded)
+    plugin = FileTimes([(expected, "")], sharded)
     plugin.pytest_xdist_node_collection_finished(None, ["tests/test_shard.py::test_1"])
     plugin.pytest_runtest_logreport(report("tests/test_shard.py::test_1"))
     assert plugin.refusal(pytest.ExitCode.OK) == (f"expected failures that did not fail ['{expected}']" if refused
@@ -716,7 +801,7 @@ def test_a_shard_skips_the_expected_failures_of_the_other_shards_files(sharded, 
 
 def test_a_split_files_other_tests_are_expected_failures_of_the_machine_that_collected_them():
     split = {"tests/test_shard.py": ["test_1", "test_other"]}
-    plugin = FileTimes(["tests/test_shard.py::test_other", "tests/test_shard.py::test_gone"], True)
+    plugin = FileTimes([("tests/test_shard.py::test_other", ""), ("tests/test_shard.py::test_gone", "")], True)
     plugin.pytest_xdist_node_collection_finished(None, ["tests/test_shard.py::test_1"])
     plugin.pytest_runtest_logreport(report("tests/test_shard.py::test_1"))
     assert plugin.refusal(pytest.ExitCode.OK, split) == (
@@ -751,8 +836,8 @@ def times_run(tmp_path, monkeypatch, capsys):
 
 
 def test_the_table_is_written_when_the_failures_are_exactly_the_expected_ones(times_run):
-    code, table, out = times_run("--write-file-times", "--expect-failure", "test_fixture.py::test_bad",
-                                 "--expect-failure", "test_fixture.py::test_worse")
+    code, table, out = times_run("--write-file-times", "--expect-failure", "test_fixture.py::test_bad", "assert False",
+                                 "--expect-failure", "test_fixture.py::test_worse", "assert False")
     assert code == pytest.ExitCode.TESTS_FAILED
     assert set(table) == {"tests/other.py", "test_fixture.py"}
     assert "expected failures: ['test_fixture.py::test_bad', 'test_fixture.py::test_worse']" in out
@@ -764,24 +849,50 @@ def test_the_table_is_written_when_the_failures_are_exactly_the_expected_ones(ti
         assert warnings == []
 
 
-def test_an_unexpected_failure_refuses_the_write(times_run):
-    _, table, out = times_run("--write-file-times", "--expect-failure", "test_fixture.py::test_bad")
+def test_an_unexpected_failure_keeps_its_files_old_rows(times_run):
+    _, table, out = times_run("--write-file-times", "--expect-failure", "test_fixture.py::test_bad", "assert False")
     assert table == {"tests/other.py": {"fast": 7.0}}
-    assert "unexpected failures ['test_fixture.py::test_worse']" in out
+    assert "kept the old rows of ['test_fixture.py']" in out
+
+
+def test_an_expected_test_failing_with_another_message_keeps_its_files_old_rows(times_run):
+    """The known mismatch is the expected failure (`tools/shard_run.py` `excused`); any other failure there is not."""
+    _, table, out = times_run("--write-file-times", "--expect-failure", "test_fixture.py::test_bad",
+                              "Failed: execution.txt dump differs", "--expect-failure", "test_fixture.py::test_worse",
+                              "assert False")
+    assert table == {"tests/other.py": {"fast": 7.0}}
+    assert "kept the old rows of ['test_fixture.py']" in out
 
 
 def test_an_expected_failure_that_passed_refuses_the_write(times_run):
-    _, table, out = times_run("--write-file-times", "--expect-failure", "test_fixture.py::test_bad",
-                              "--expect-failure", "test_fixture.py::test_worse", "--expect-failure",
-                              "test_fixture.py::test_ok")
+    _, table, out = times_run("--write-file-times", "--expect-failure", "test_fixture.py::test_bad", "assert False",
+                              "--expect-failure", "test_fixture.py::test_worse", "assert False", "--expect-failure",
+                              "test_fixture.py::test_ok", "")
     assert table == {"tests/other.py": {"fast": 7.0}}
     assert "expected failures that did not fail ['test_fixture.py::test_ok']" in out
 
 
-def test_a_failure_refuses_the_write_without_expectations(times_run):
+def test_a_failure_without_expectations_keeps_its_files_old_rows(times_run):
     _, table, out = times_run("--write-file-times")
     assert table == {"tests/other.py": {"fast": 7.0}}
-    assert "unexpected failures" in out
+    assert "kept the old rows of ['test_fixture.py']" in out
+
+
+@pytest.mark.parametrize("write", [[], ["--write-file-times"]], ids=["run", "write"])
+def test_a_class_selection_with_release_is_a_usage_error(times_run, write):
+    """`run_classes` would deselect the release tier that ``--release`` asks for."""
+    code, table, out = times_run(*write, "-m", "not slow and not lean", "--release")
+    assert code == pytest.ExitCode.USAGE_ERROR
+    assert "-m 'not slow and not lean' selects its classes, not --release's" in out
+    assert table == {"tests/other.py": {"fast": 7.0}}
+
+
+def test_a_test_collected_twice_refuses_the_write(times_run, tmp_path):
+    """Its reports would add up to twice its time."""
+    _, table, out = times_run("--write-file-times", "--keep-duplicates", str(tmp_path / "test_fixture.py"),
+                              source="def test_ok():\n    pass\n")
+    assert table == {"tests/other.py": {"fast": 7.0}}
+    assert "tests collected more than once ['test_fixture.py::test_ok']" in out
 
 
 def test_write_file_times_refuses_reduced_replicas(times_run):
@@ -792,7 +903,7 @@ def test_write_file_times_refuses_reduced_replicas(times_run):
 
 
 def test_expect_failure_without_write_file_times_is_a_usage_error(times_run):
-    code, table, out = times_run("--expect-failure", "test_fixture.py::test_bad")
+    code, table, out = times_run("--expect-failure", "test_fixture.py::test_bad", "assert False")
     assert code == pytest.ExitCode.USAGE_ERROR
     assert "--expect-failure needs --write-file-times" in out
     assert table == {"tests/other.py": {"fast": 7.0}}
@@ -806,11 +917,11 @@ class DropsTestWorse:
         return item.name == "test_worse" or None
 
 
-def test_a_test_that_never_reported_refuses_the_write(times_run):
-    _, table, out = times_run("--write-file-times", "--expect-failure", "test_fixture.py::test_bad",
+def test_a_test_that_never_reported_keeps_its_files_old_rows(times_run):
+    _, table, out = times_run("--write-file-times", "--expect-failure", "test_fixture.py::test_bad", "assert False",
                               plugins=[DropsTestWorse()])
     assert table == {"tests/other.py": {"fast": 7.0}}
-    assert "no report for collected tests ['test_fixture.py::test_worse']" in out
+    assert "kept the old rows of ['test_fixture.py']" in out
 
 
 FAILS_OUTSIDE_THE_CALL = {
@@ -821,12 +932,16 @@ FAILS_OUTSIDE_THE_CALL = {
 }
 
 
-@pytest.mark.parametrize("phase", sorted(FAILS_OUTSIDE_THE_CALL))
-def test_an_error_outside_the_call_of_the_expected_test_refuses_the_write(times_run, phase):
-    _, table, out = times_run("--write-file-times", "--expect-failure", "test_fixture.py::test_bad",
+@pytest.mark.parametrize("phase, verdict", [
+    ("setup", "expected failures that did not fail ['test_fixture.py::test_bad'], timing and memory tables not "
+              "written"),
+    ("teardown", "kept the old rows of ['test_fixture.py']"),     # its call failed as expected, its teardown too
+])
+def test_an_error_outside_the_call_of_the_expected_test_never_records_its_file(times_run, phase, verdict):
+    _, table, out = times_run("--write-file-times", "--expect-failure", "test_fixture.py::test_bad", "assert False",
                               source=FAILS_OUTSIDE_THE_CALL[phase])
     assert table == {"tests/other.py": {"fast": 7.0}}
-    assert f"unexpected failures ['test_fixture.py::test_bad ({phase})']" in out
+    assert verdict in out
 
 
 def scopes_in_order(tmp_path, monkeypatch, times, classes, build=()):
@@ -894,7 +1009,7 @@ def test_c():
 
 def test_a_long_files_units_go_to_several_workers(xdist_run, tmp_path):
     times = {"t/test_long.py": {"fast": {"test_a": 400.0, "test_b": 400.0, "test_c": 1.0}}}
-    code, outcomes, _, out = xdist_run({"test_long.py": RECORDS_ITS_WORKER}, times=times)
+    code, outcomes, _, out = xdist_run({"test_long.py": RECORDS_ITS_WORKER}, "--memory-budget", "12", times=times)
     assert code == pytest.ExitCode.OK, out
     assert outcomes == dict.fromkeys(("test_a", "test_b", "test_c"), ["passed"])     # each ran exactly once
     workers = {name: (tmp_path / f"{name}.worker").read_text() for name in outcomes}
@@ -917,7 +1032,7 @@ def on_demand_probe():
     times = {f"t/test_{name}.py": {"fast": seconds}
              for name, seconds in {"reader": 90.0, "helped": 50.0, "on_demand": 40.0,
                                    "long": 30.0, "short": 10.0}.items()}
-    code, _, _, out = xdist_run(files, "-n", "1", times=times)
+    code, _, _, out = xdist_run(files, "-n", "1", "--memory-budget", "12", times=times)
     assert code == pytest.ExitCode.OK, out
     assert order.read_text().split() == ["test_on_demand", "test_long", "test_short", "test_reader", "test_helped"]
 
@@ -950,9 +1065,10 @@ def shard_run(tmp_path, files, index, *args):
 PLAIN = "def test_a():\n    pass\n"
 
 
-@pytest.mark.parametrize("selection", SELECTIONS[1:])
+@pytest.mark.parametrize("selection", [SELECTIONS[1], SELECTIONS[3]])
 def test_the_shard_option_assigns_readers_before_deselection(tmp_path, selection):
-    """Removing a reader before sharding would put the 75-second file on shard 1 instead of shard 2."""
+    """Removing a reader before sharding would put the 75-second file on shard 1 instead of shard 2 (a selection of
+    whole classes removes the others' tests first: they never run, so never read)."""
     slow_reader = "import pytest\n\n@pytest.mark.slow\ndef test_read(probe_entry):\n    pass\n"
     fast_reader = "def test_limit(helper):\n    pass\n"
     non_reader = "import pytest\n\ndef test_limit():\n    pass\n\n@pytest.mark.slow\ndef test_other():\n    pass\n"

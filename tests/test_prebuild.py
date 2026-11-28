@@ -15,9 +15,11 @@ import pytest
 
 import tests.prebuild
 from tests import disk_cache
-from tests.conftest import FILE_TIMES, ROOT, SPLIT_SECONDS, shard_plan, shard_weights, suite_files
+from tests.conftest import (FILE_TIMES, ROOT, SPLIT_SECONDS, TIME_CLASSES, class_rows, file_weights, shard_plan,
+                            suite_files)
 from tests.prebuild import readers
 
+TRAIN = TIME_CLASSES - {"release"}     # a train's run: every class but the release tier
 BUILDER = """import os, subprocess, sys, time
 from pathlib import Path
 from tests import disk_cache
@@ -161,21 +163,24 @@ class _Items:
 
 def test_a_shard_without_the_shared_build_unit_starts_no_build(tmp_path, monkeypatch):
     """The real reader files of `rulecheck_corpus`, found by their declaration (all of them: the unit is read off the
-    collection), and an unsplit file of another shard."""
+    collection), and unsplit files of other shards, the run collecting the same files as the plan."""
+    times, count = json.loads(FILE_TIMES.read_text()), 3
+    weights = file_weights(class_rows(times, TRAIN), suite_files())
+    reading_files = sorted(map(str, ROOT.glob("tests/test_rulecheck_differential*.py")))
+    light = [str(ROOT / file) for file in sorted(weights) if 0 < weights[file] <= SPLIT_SECONDS
+             and str(ROOT / file) not in reading_files][:8]
+    files = [*reading_files, *light]
     found = _Items()
     monkeypatch.setenv("PYTEST_ADDOPTS", "")
     assert pytest.main(["--collect-only", "-q", "-p", "no:xdist", "-p", "no:cacheprovider", "--basetemp",
-                        str(tmp_path / "collect"), *map(str, ROOT.glob("tests/test_rulecheck_differential*.py"))],
-                       plugins=[found]) == pytest.ExitCode.OK
-    times, count = json.loads(FILE_TIMES.read_text()), 3
-    unit_of, shard_of, _ = shard_plan(found.items, times, count, release=False)
-    reading = readers(found.items)["rulecheck_corpus"]
-    (unit,) = {unit_of[nodeid] for nodeid in reading}
-    collected = {item.nodeid.split("::")[0] for item in found.items}    # the same collection, so the same plan
-    weights = shard_weights(times, suite_files(), release=False)
-    other = next(file for file in sorted(weights) if file not in collected and 0 < weights[file] <= SPLIT_SECONDS
-                 and shard_of[file] != shard_of[unit])
-    files = [*(str(ROOT / file) for file in sorted(collected)), str(ROOT / other), "--rootdir", str(ROOT)]
+                        str(tmp_path / "collect"), *files], plugins=[found]) == pytest.ExitCode.OK
+    unit_of, shard_of, _ = shard_plan(found.items, times, count, TRAIN)
+    (unit,) = {unit_of[nodeid] for nodeid in readers(found.items)["rulecheck_corpus"]}
+    others = [file for file in (Path(path).relative_to(ROOT).as_posix() for path in light)
+              if shard_of[file] != shard_of[unit]]
+    assert others, "every light file landed on the readers' shard"
+    other = others[0]
+    files += ["--rootdir", str(ROOT)]
     assert _started(tmp_path, monkeypatch, *files, "--shard", f"{shard_of[other] + 1}/{count}") is False
     assert _started(tmp_path, monkeypatch, *files, "--shard", f"{shard_of[unit] + 1}/{count}") is True
 
@@ -196,7 +201,7 @@ def test_a_release_shard_splits_a_per_machine_builds_readers_and_a_train_shard_d
         collected[release] = found.items
     replica = readers(collected[True])["replica_conformance"]
     assert len(replica) > 8 and not {item.nodeid for item in collected[False]} & set(replica)
-    unit_of, shard_of, _ = shard_plan(collected[True], json.loads(FILE_TIMES.read_text()), 8, release=True)
+    unit_of, shard_of, _ = shard_plan(collected[True], json.loads(FILE_TIMES.read_text()), 8, TIME_CLASSES)
     assert len({shard_of[unit_of[nodeid]] for nodeid in replica}) > 1
     assert len({unit_of[nodeid] for nodeid in readers(collected[True])["rulecheck_corpus"]}) == 1
 
