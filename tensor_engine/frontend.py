@@ -112,7 +112,7 @@ from .sde import B
 from .topk_dispatch import EXPERT_CHOICE, NOT_ROUTING, canonical_routes, off_members, routes_experts
 from . import setup_runtime
 from .setup_plan import Groups, Multipliers, SetupPlan, setup_plan
-from .setup_runtime import SETUP_HOOKS, Scale, original_parameter_name, parameters, unique
+from .setup_runtime import is_setup, original_parameter_name, parameters, unique
 from .torch_bridge import param_groups
 
 _MULTIPLIERS: dict[str, float] = {}
@@ -2540,7 +2540,7 @@ def _closure_copied(function, memo: dict):
 
 def _isolated(model: nn.Module) -> nn.Module:
     """A copy of ``model`` to trace and run without changing it: every tensor and attribute copied (a function's
-    closure too: deepcopy shares functions), setup's own multipliers (`Scale` parametrizations, `SETUP_HOOKS`)
+    closure too: deepcopy shares functions), setup's own multipliers (`setup_runtime.is_setup`)
     removed; any other parametrization is refused."""
     memo = {id(p): nn.Parameter(p.detach().clone(), requires_grad=p.requires_grad) for p in model.parameters()}
     memo.update((id(value), value.detach().clone()) for module in model.modules() for value in vars(module).values()
@@ -2551,7 +2551,7 @@ def _isolated(model: nn.Module) -> nn.Module:
         raise FrontendError(f"the target cannot be copied to trace it without changing it: {error}") from error
     for path, module in list(isolated.named_modules()):
         if parametrize.is_parametrized(module):
-            if not all(isinstance(step, Scale) for steps in module.parametrizations.values() for step in steps):
+            if not all(is_setup(step) for steps in module.parametrizations.values() for step in steps):
                 raise FrontendError(f"{path or 'model'}: torch parametrizations are not traced; check and set up a "
                                     "freshly built target")
             originals = {name: steps.original for name, steps in module.parametrizations.items()}
@@ -2560,7 +2560,7 @@ def _isolated(model: nn.Module) -> nn.Module:
             del module._modules["parametrizations"]
             for name, original in originals.items():
                 module.register_parameter(name, original)
-        for key in [key for key, hook in module._forward_hooks.items() if isinstance(hook, SETUP_HOOKS)]:
+        for key in [key for key, hook in module._forward_hooks.items() if is_setup(hook)]:
             del module._forward_hooks[key]
     return isolated
 
@@ -2585,11 +2585,11 @@ _MODULE_REGISTRIES = frozenset(vars(nn.Module())) - {"training", "_forward_hooks
 
 
 def _refuse_hooks(model: nn.Module) -> None:
-    """Hooks run code the trace does not see: refuse a target with any but setup's own (`SETUP_HOOKS`), on a module
+    """Hooks run code the trace does not see: refuse a target with any but setup's own (`setup_runtime.is_setup`), on a module
     or on a parameter's or buffer's tensor (a gradient hook can mask its gradient)."""
     hooks = ("_forward_hooks", "_forward_pre_hooks", "_backward_hooks", "_backward_pre_hooks")
     for path, module in model.named_modules():
-        if any(not isinstance(hook, SETUP_HOOKS) for name in hooks for hook in getattr(module, name).values()):
+        if any(not is_setup(hook) for name in hooks for hook in getattr(module, name).values()):
             raise FrontendError(f"{path or 'model'}: module hooks run code the trace does not see; register them "
                                 "after setup")
     for name, tensor in itertools.chain(model.named_parameters(remove_duplicate=False), model.named_buffers()):
@@ -2624,8 +2624,8 @@ def _state(model: nn.Module, contents: list | None, memo: dict | None = None) ->
             continue
         state = {key: value for key, value in vars(module).items() if key not in _MODULE_REGISTRIES}
         for hooks in ("_forward_hooks", "_forward_pre_hooks"):
-            state[hooks] = [hook for hook in state[hooks].values() if not isinstance(hook, SETUP_HOOKS)]
-        steps = {name: [encode(step) for step in steps if not isinstance(step, Scale)]
+            state[hooks] = [hook for hook in state[hooks].values() if not is_setup(hook)]
+        steps = {name: [encode(step) for step in steps if not is_setup(step)]
                  for name, steps in (module.parametrizations.items() if parametrize.is_parametrized(module) else ())}
         if any(steps.values()):     # setup's own `Scale` leaves the state as it was
             state["parametrizations"] = steps

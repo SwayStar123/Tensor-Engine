@@ -1,0 +1,215 @@
+"""Regressions of the setup path's review (Traced, check_forward, torch_bridge, codegen): each failed on master
+6879f9622."""
+import itertools
+from fractions import Fraction
+
+import pytest
+import torch
+from torch import nn
+
+from tensor_engine import ADAM, EngineOptimizer, derive_for, parameterize, trace
+from tensor_engine.calculus import SGD
+from tensor_engine.codegen import generate
+from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
+from tensor_engine.parameterization import PastCrossover, UnitInit, coefficient_premises, factor_branches
+from tests.setup_cases import CASES, rules_case, derived_case, traced_case
+
+BETAS = (0.9, 0.99)
+
+
+def _generated(name, rules, d, scale, **kwargs):
+    unit = {"derivation": d, "seq_len": 1} if next(iter(rules.values())).unit else {}
+    return generate(traced_case(name), CASES[name][0](scale), rules, scale, 1e-3, 1e-8, factors=d.factors,
+                    branches=factor_branches(d), premises=coefficient_premises(d), base_betas=BETAS,
+                    reference=traced_case(name).bases, **unit, **kwargs)
+
+
+class Base(nn.Module):
+    GAIN = 1.0
+
+    def __init__(self, width):
+        super().__init__()
+        self.inp, self.head = nn.Linear(8, width), nn.Linear(width, 8)
+
+    def forward(self, x):
+        return self.head(torch.relu(self.inp(x))) * type(self).GAIN
+
+
+class Sub(Base):
+    """Overrides its base's gain and forward: the subclass's own entries are what its forward reads."""
+    GAIN = 1.0
+
+    def forward(self, x):
+        return self.head(torch.relu(self.inp(x))) * type(self).GAIN
+
+
+@pytest.mark.parametrize("change", ["gain", "forward"])
+def test_a_subclass_override_changed_after_a_passing_setup_step_is_checked_again(monkeypatch, change):
+    """Bug 1: the method digest walked the MRO subclass-first, so the base's entries overwrote the subclass's: a
+    changed `Sub.GAIN` or `Sub.forward` kept the digest and hit the cached check."""
+    traced = trace(Sub, lambda _: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
+    d = derive_for(traced.graph, ADAM)
+    rules = parameterize(d, ADAM)
+    model, scale = Sub(64), {"width": 64}
+    traced.init_(model, rules, scale)
+    if change == "gain":
+        monkeypatch.setattr(Sub, "GAIN", 0.5)
+    else:
+        monkeypatch.setattr(Sub, "forward", lambda self, x: self.head(torch.relu(self.inp(x))) * 2)
+    with pytest.raises(FrontendError, match=r"mul: the target reads (0\.5|2\.0), where the trace predicts 1 "):
+        traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=BETAS, reference=traced.bases)
+
+
+@pytest.mark.parametrize("generated", [False, True])
+def test_a_second_apply_multipliers_is_refused_without_parameter_multipliers(generated):
+    """Bug 2: under MultiplierFree no parameter is parametrized, so the once-only guard never fired and a second call
+    stacked the free module's factor (out k^2)."""
+    rules, d = rules_case("free"), derived_case("free")
+    scale = CASES["free"][3]
+    model = CASES["free"][0](scale)
+    idx = CASES["free"][1](model)[0]
+    plain = model(idx)
+    engine = lambda: traced_case("free").apply_multipliers(model, rules, scale, d.factors,  # noqa: E731
+                                                           branches=factor_branches(d))
+    apply = _generated("free", rules, d, scale).load()["apply_multipliers"] if generated else lambda _: engine()
+    apply(model)
+    for again in (apply, lambda _: engine()):     # by either runtime: the generated file's classes are its own
+        with pytest.raises(ValueError, match="apply multipliers only once"):
+            again(model)
+    factor = d.factors["lm_head"].value(traced_case("free").ratios(scale))
+    torch.testing.assert_close(model(idx), plain * factor)
+
+
+def test_a_parent_weight_tied_to_a_child_keeps_its_name_and_init_draws_in_every_order():
+    """Bug 3: after `apply_multipliers` parametrized the parent's ``weight``, `named_parameters` yielded the child's
+    ``b.weight`` and dropped ``weight``: the generated init_ and param_groups raised KeyError, Traced named the group
+    and drew the init in another order."""
+    name, scale = "tied", CASES["tied"][3]
+    d = derived_case(name)
+    rules = parameterize(d, ADAM, gauge=UnitInit())
+    traced, build = traced_case(name), CASES[name][0]
+    runtime = _generated(name, rules, d, scale).load()
+    outcomes = []
+    for order in itertools.permutations(("init", "apply", "groups")):
+        for steps in ({"init": lambda m: traced.init_(m, rules, scale),
+                       "apply": lambda m: traced.apply_multipliers(m, rules, scale, derivation=d, seq_len=1),
+                       "groups": lambda m: traced.param_groups(m, rules, scale, 1e-3, 1e-8, base_betas=BETAS,
+                                                               reference=traced.bases)},
+                      {"init": runtime["init_"], "apply": runtime["apply_multipliers"],
+                       "groups": runtime["param_groups"]}):
+            model = build(scale)
+            torch.manual_seed(0)
+            groups = [steps[step](model) for step in order][order.index("groups")]
+            outcomes.append(([g["name"] for g in groups], [p.detach().clone() for p in model.parameters()]))
+    assert all(names == ["weight"] for names, _ in outcomes)
+    assert all(torch.equal(a, b) for _, values in outcomes for a, b in zip(values, outcomes[0][1]))
+
+
+def _two_steps(model, optimizer, x):
+    for _ in range(2):
+        optimizer.zero_grad()
+        model(x).square().mean().backward()
+        optimizer.step()
+    return [p.detach().clone() for p in model.parameters()]
+
+
+@pytest.mark.parametrize("optimizer, stock", [(SGD, torch.optim.SGD), (ADAM, torch.optim.AdamW)])
+def test_stock_groups_carry_their_class_s_own_settings(optimizer, stock):
+    """Bug 4: SGD's groups carried ``betas``, which torch.optim.SGD ignores, so it dropped the engine's heavy-ball
+    momentum. Two steps (one hides momentum) of the stock class equal EngineOptimizer's, weight decay included where
+    the class decouples it."""
+    name, scale = "mlp", CASES["mlp"][3]
+    d = derived_case(name, optimizer)
+    rules = parameterize(d, optimizer)
+    traced = traced_case(name)
+    decay = 0.1 if stock is torch.optim.AdamW else None
+    x = torch.randn(4, 32)
+    results = []
+    for engine in (True, False):
+        model = CASES[name][0](scale)
+        torch.manual_seed(0)
+        traced.init_(model, rules, scale)
+        groups = traced.param_groups(model, rules, scale, 1e-2, 1e-8, optimizer if engine else None, decay,
+                                     base_betas=BETAS, reference=traced.bases)
+        results.append((groups, _two_steps(model, EngineOptimizer(groups) if engine else stock(groups), x)))
+    for a, b in zip(results[0][1], results[1][1]):
+        torch.testing.assert_close(a, b, rtol=1e-6, atol=1e-7)
+    assert all(g["stock"] == stock.__name__ for g in results[1][0])
+
+
+def test_stock_sgd_with_decoupled_weight_decay_is_refused():
+    """torch.optim.SGD adds decay to the gradient before momentum; the engine derived decoupled decay."""
+    d = derived_case("mlp", SGD)
+    rules = parameterize(d, SGD)
+    traced, scale = traced_case("mlp"), CASES["mlp"][3]
+    with pytest.raises(UnsupportedMeasurementError, match="adds weight decay to the gradient before its momentum"):
+        traced.param_groups(CASES["mlp"][0](scale), rules, scale, 1e-2, None, None, 0.1, base_betas=BETAS,
+                            reference=traced.bases)
+
+
+def test_a_moved_numeric_constant_is_refused_by_traced_setup_and_rendered_by_codegen():
+    """Bug 5: Traced never surfaced `numeric_scales` (Sinkhorn's eps scaled with depth): at a depth where it moves,
+    every setup step refuses; at the traced depth they run; codegen renders the moved value for the module."""
+    name = "numeric"
+    rules, d = rules_case(name), derived_case(name)
+    traced = traced_case(name)
+    assert d.numeric_scales
+    deep = {"width": 32, "depth": 3}
+    model = CASES[name][0](deep)
+    for step in (lambda: traced.init_(model, rules, deep),
+                 lambda: traced.apply_multipliers(model, rules, deep, d.factors, branches=factor_branches(d)),
+                 lambda: traced.param_groups(model, rules, deep, 1e-3, 1e-8, base_betas=BETAS,
+                                             reference=traced.bases)):
+        with pytest.raises(FrontendError, match=r"sinkhorn\.eps = 3\.33333e-07 \(traced 1e-06, scale L\^-1"):
+            step()
+    assert not any(hasattr(module, "parametrizations") for module in model.modules())
+    shallow = CASES[name][3]
+    traced.init_(CASES[name][0](shallow), rules, shallow)
+    code = _generated(name, rules, d, deep)
+    assert code.numeric_constants["sinkhorn.eps"]["value"] == pytest.approx(1e-6 / 3)
+
+
+def test_setup_steps_keep_the_forward_state_and_reuse_the_check(monkeypatch):
+    """`_forward_state` is invariant across init_ and apply_multipliers, so the standard path checks the forward once
+    (it encoded setup's own parametrizations, a guaranteed miss)."""
+    name, scale = "mlp", CASES["mlp"][3]
+    d = derived_case(name)
+    rules = parameterize(d, ADAM, gauge=UnitInit())      # parameter multipliers: parametrizations registered
+    traced, model = traced_case(name), CASES[name][0](scale)
+    traced.init_(model, rules, scale)
+    checks = []
+    monkeypatch.setattr(type(traced), "_check_folds", lambda self, *args: checks.append(args))
+    traced.apply_multipliers(model, rules, scale, derivation=d, seq_len=1)
+    assert any(hasattr(module, "parametrizations") for module in model.modules())
+    traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=BETAS, reference=traced.bases)
+    assert checks == []
+
+
+def test_a_crossover_read_at_ratios_omitting_its_axis_is_refused():
+    """A reference that omits an axis the crossover moves on was read as ratio 1."""
+    crossover = PastCrossover(("lr",), "t", "width", "past", 4.0, "eps-free", Fraction(0),
+                              (("width", Fraction(1)), ("depth", Fraction(1))))
+    assert crossover.excludes({"width": 8, "depth": 1})
+    with pytest.raises(ValueError, match=r"omit axes \['depth'\] its crossover moves on"):
+        crossover.excludes({"width": 8})
+
+
+class Normed(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.inp, self.norm, self.head = nn.Linear(8, width), nn.LayerNorm(width), nn.Linear(width, 8)
+
+    def forward(self, x):
+        return self.head(self.norm(torch.relu(self.inp(x))))
+
+
+def test_a_setting_inherited_from_the_class_at_the_target_is_read_and_checked(monkeypatch):
+    """read_log read only instance attributes: a setting the base build holds on the instance and the target inherits
+    from its class raised a raw KeyError; now it is read and held to its law."""
+    traced = trace(Normed, lambda _: (torch.randn(4, 8),), (16, 32), {"x": "BF"})
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    model = Normed(64)
+    monkeypatch.setattr(nn.LayerNorm, "eps", 1e-2, raising=False)     # what the target's norm inherits
+    del model.norm.eps
+    with pytest.raises(FrontendError, match=r"norm\.eps: the target reads 0\.01, where the trace predicts 1e-05 "):
+        traced.init_(model, rules, {"width": 64})

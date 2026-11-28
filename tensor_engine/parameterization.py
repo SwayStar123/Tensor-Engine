@@ -101,11 +101,15 @@ class PastCrossover:
     premise: tuple[str, ...] = ()
 
     def excludes(self, ratios: Mapping[str, float], confirmed: frozenset[str] = frozenset()) -> bool:
-        """Whether a build at ``ratios`` (to the base build, where the branch is selected) may lie off the branch: the
-        ratio along ``axis`` moving the moment as far as ``ratios`` (positive) do, against the crossover, decided
-        exactly on the floats (`certified`); a premised location only where that build ``confirmed`` its premise."""
+        """Whether a build at ``ratios`` (to the base build, where the branch is selected; every axis the moment moves on
+        named, else refused) may lie off the branch: the ratio along ``axis`` moving the moment as far as ``ratios``
+        (positive) do, against the crossover, decided exactly on the floats (`certified`); a premised location only
+        where that build ``confirmed`` its premise."""
         own = dict(self.orders)[self.axis]
-        moved = [(Fraction(ratios.get(axis, 1)), order / own) for axis, order in self.orders]
+        if missing := sorted(axis for axis, _ in self.orders if axis not in ratios):
+            raise ValueError(f"{self.tensor}: the ratios {dict(ratios)} omit axes {missing} its crossover moves on: "
+                             "name every axis of the build")
+        moved = [(Fraction(ratios[axis]), order / own) for axis, order in self.orders]
         if certified.product_is_one(moved):
             return False        # the base build: the branch's own
         at = self.at if set(self.premise) <= confirmed else None

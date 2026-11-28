@@ -6,6 +6,7 @@ import torch
 
 class Scale(torch.nn.Module):
     """A parameter use's multiplier, registered as a torch parametrization (the stored tensor stays the leaf)."""
+    tensor_engine_setup = True      # setup's own, whichever copy of this module made it (`is_setup`)
 
     def __init__(self, value):
         super().__init__()
@@ -17,6 +18,7 @@ class Scale(torch.nn.Module):
 
 class FactorHook:
     """A free module's derived factor, applied to its output as a forward hook."""
+    tensor_engine_setup = True
 
     def __init__(self, value):
         self.value = value
@@ -28,12 +30,15 @@ class FactorHook:
 class Applied:
     """Marks a model whose setup multipliers are applied (a forward hook that changes nothing), so a second
     `apply_multipliers` is refused even where the plan has no multiplier to register."""
+    tensor_engine_setup = True
 
     def __call__(self, module, args, output):
         return None
 
 
-SETUP_HOOKS = (FactorHook, Applied)
+def is_setup(value):
+    """Whether ``value`` is a `Scale`, `FactorHook` or `Applied`, from the engine or a generated file's copy."""
+    return getattr(type(value), "tensor_engine_setup", False) is True
 
 
 def original_parameter_name(name):
@@ -123,7 +128,7 @@ def apply_multipliers(model, parameter_multipliers, factors):
 
     Parametrization renames state-dict keys from ``module.weight`` to ``module.parametrizations.weight.original``;
     save and load checkpoints in the same parametrization state."""
-    if any(isinstance(hook, SETUP_HOOKS) for module in model.modules() for hook in module._forward_hooks.values()):
+    if any(is_setup(hook) for module in model.modules() for hook in module._forward_hooks.values()):
         raise ValueError("setup multipliers are already applied to this model; apply multipliers only once")
     modules = dict(model.named_modules(remove_duplicate=False))
     paths = {name: (name.rsplit(".", 1) if "." in name else ("", name)) for name in parameter_multipliers}
