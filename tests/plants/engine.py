@@ -14,8 +14,7 @@ import torch
 from torch.utils.checkpoint import checkpoint
 
 from tensor_engine import (ADAM, MUON, Assumptions, BroadcastMean, Graph, Mono, derive_for, effective_positions,
-                           finite_width, parts, solve,
-                           structural)
+                           finite_width, parts, solve, structural)
 from tensor_engine.along import ALONG_ENTRIES, checked_entries
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked
 from tensor_engine.backward_scale import _refusal, _tall, _uncounted, weight_read
@@ -29,7 +28,7 @@ from tensor_engine.fixpoint import Unsolved, check_monotone
 from tensor_engine.graph import Reduction
 from tensor_engine.model_zoo.models import mlp, transformer
 from tensor_engine.onset import DegenerateInit, onset
-from tensor_engine.param_geometry import param_geometry
+from tensor_engine.param_geometry import Share, param_geometry
 from tensor_engine.primitives import (PRIMITIVES, check_forward_homogeneity, check_rule_sets,
                                       forward_homogeneity_theorem)
 from tensor_engine.primitives.base import per_entry_support
@@ -743,6 +742,16 @@ def _moving_w_down(width: int):
                                                "W_down.lr")
 
 
+def _counted(exposures: tuple) -> dict:
+    """The block's counted reads (`finite_width.counted`) with W_down's uses carrying ``exposures`` (None: its own)."""
+    d = _moe()
+    if exposures is not None:
+        result = d.params["W_down"]
+        routed = tuple(Share(None, Fraction(e)) for e in exposures)
+        d = replace(d, params={**d.params, "W_down": replace(result, geometry=replace(result.geometry, routed=routed))})
+    return finite_width.counted(d)
+
+
 def _unlocated(positions) -> str | None:
     """What a row across W_down's read's step-one sign crossover rests on, at ``positions`` declared."""
     d = finite_width.declare(_moe(), ADAM, positions, damping=0.0)
@@ -754,6 +763,8 @@ def _unlocated(positions) -> str | None:
 # W_down's lr envelope at the base build (every branch moves alike), then a width move with no P_eff declared
 FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_moving_w_down, (1,), [(2,)],
                                                                          OpenBranchConstants),
+                # fault: W_down's uses at two exposures (one read, one P_eff); clean: its own
+                "tensor_engine.finite_width:counted": guards(_counted, (None,), [(("1/2", "1/4"),)], DerivationError),
                 # fault: no read's P_eff declared, its crossover unlocated; clean: one P_eff declared for every read
                 "tensor_engine.finite_width:unlocated": Plant(
                     lambda: _unlocated({}),

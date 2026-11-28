@@ -1,15 +1,12 @@
 """The DeepSeek-V4.1 replica's width conformance (`tests/test_conformance_coverage_replica.py`): its derivation, and
 its `module_conformance` measured once per run and shared by the per-parameter coverage tests (`replica_conformance`)."""
 import hashlib
-import math
 import os
 import pickle
 
 import torch
 
 from tensor_engine import ADAM, derive_for, finite_width, parameterize
-from tensor_engine.claims import SIGN_UPDATE_COHERENCE
-from tensor_engine.effective_positions import routed
 from tensor_engine.frontend import trace
 from tensor_engine.validate import module_conformance
 from tests import cached
@@ -45,18 +42,11 @@ def derived():
 
 @cached.cache
 def declared():
-    """The replica's derivation with P_eff declared (`finite_width.declare`, damping 0: the sign limit) on each routed
-    member's reads whose lr envelope's branch it decides (`Rule.lr_crossovers`): the engine's routed count over the
-    example's positions at the member's exposure (`effective_positions.routed`)."""
-    _, derivation, rules = derived()
-    positions = math.prod(_example(None)[0].shape)
-    ops = [op for op in derivation.graph.ops
-           if op.param is not None and SIGN_UPDATE_COHERENCE.name in rules[op.param.name].lr_crossovers]
-    shares = {op.output.name: {share.constant for share in derivation.params[op.param.name].geometry.routed}
-              for op in ops}
-    assert all(len(found) == 1 for found in shares.values()), shares     # one exposure per read
-    reads = {name: routed(positions, float(next(iter(found)))) for name, found in shares.items()}
-    return finite_width.declare(derivation, ADAM, reads, damping=0.0)
+    """The replica's derivation with every sign read's P_eff declared (`finite_width.declare`, damping 0: the sign limit)
+    from its own counts (`finite_width.counted`: its uses per step at its member's exposure, 1 for a dense read), under
+    the routed law's stated premises (`effective_positions.routed`)."""
+    _, derivation, _ = derived()
+    return finite_width.declare(derivation, ADAM, finite_width.counted(derivation), damping=0.0)
 
 
 def build_conformance(capability: str) -> bytes:

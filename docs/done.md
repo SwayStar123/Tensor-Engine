@@ -2215,7 +2215,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   ratio executes the branch a declared P_eff decides (`finite_width.branch`), else its base value with the rows its
   first update reaches undetermined, not a crash; the DeepSeek-V4.1 replica's routed W_down lr along width (findings
   2026-11-26). Measured past its meeting at ratios conformance derives (`ModuleConformance.past`); a row across a read
-  whose P_eff is undeclared names it (`finite_width.unlocated`), as the replica's eight listed lr cells now read.
+  whose P_eff is undeclared names it (`finite_width.unlocated`); every sign read's P_eff is derived from its counts
+  (`finite_width.counted`), so the replica declares them all.
 - **κ runs collect only after a raise (2026-11-27).** `tp.kappa._run` ran a full `gc.collect()` before every
   replica, whose cost grows with the worker's heap: it set the Jacobian-rescale tests' 850–4300 s. `Slices.derived`
   (weak refs to its other operands) and a normaliser's radial callback (its nodes' values) no longer form cycles, so a

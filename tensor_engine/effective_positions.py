@@ -186,23 +186,29 @@ def declared(p_eff: float, law: str, *, bounded: bool = False) -> EffectivePosit
                               bounded=bounded)
 
 
-UNCORRELATED_ROUTED_INPUTS = Stated(
-    "uncorrelated routed inputs",
-    "a routed member's uses' inputs are uncorrelated across positions with equal variance (the input Gram S is the "
-    "identity over its uses: no shared mean, no repeated rows); a shared mean or repeats raise 1/P_eff")
+UNCORRELATED_INPUTS = Stated(
+    "uncorrelated inputs",
+    "a read's uses' inputs are uncorrelated across its uses with equal variance (the input Gram S is the identity over "
+    "them: no shared mean, no repeated rows); repeated token ids, a shared mean or mixing across positions (attention, "
+    "a shared input-dependent router) break it and raise 1/P_eff")
+INDEPENDENT_COTANGENTS = Stated(
+    "input-independent cotangents",
+    "a read's output cotangents are independent of its inputs at the first step, as the Gaussian sign response reads "
+    "them (`SIGN_LAW`); a cotangent that depends on the input through the forward breaks it")
 
 
 def routed(positions: int, exposure: float) -> EffectivePositions:
-    """P_eff of a routed member's read over ``positions`` uses per step, each selecting it with probability
-    ``exposure`` = k / N (`ParamGeometry.routed`): its uses number M = 1 + Binomial(positions - 1, exposure) seen from a
-    tested use (`BALANCED_EXPOSURE`), and with S = I over them z^2 / w averages to 1 / M at s = 1, so
-    1/P_eff = E[1 / M] = (1 - (1 - q)^positions) / (positions q) exactly; tokens per member, positions q, is it times
-    1 - (1 - q)^positions."""
+    """P_eff of a read over ``positions`` uses per step, each selecting its member with probability ``exposure``
+    = k / N (`ParamGeometry.routed`; 1: a dense read, every use): seen from a tested use its uses number
+    M = 1 + Binomial(positions - 1, exposure), each selected independently (`BALANCED_EXPOSURE`, stated where
+    exposure < 1), and with S = I over them (`UNCORRELATED_INPUTS`, `INDEPENDENT_COTANGENTS`) z^2 / w averages to 1 / M,
+    so 1/P_eff = E[1 / M] = (1 - (1 - q)^positions) / (positions q) exactly, 1 / positions for a dense read."""
     if not 0 < exposure <= 1 or positions < 1:
         raise ValueError(f"routed P_eff: needs 0 < exposure <= 1 and positions >= 1, got {positions}, {exposure}")
     q = float(exposure)
+    selection = (BALANCED_EXPOSURE,) if q < 1 else ()
     return EffectivePositions(-math.expm1(positions * math.log1p(-q)) / (positions * q) if q < 1 else 1 / positions,
-                              (BALANCED_EXPOSURE, UNCORRELATED_ROUTED_INPUTS, SIGN_LAW), bounded=True)
+                              (*selection, UNCORRELATED_INPUTS, INDEPENDENT_COTANGENTS, SIGN_LAW), bounded=True)
 
 
 def from_kernels(gram, cotangents, *, coordinates: int | None = None) -> EffectivePositions:

@@ -1,19 +1,22 @@
 """The DeepSeek-V4.1 replica's conformance coverage along width (`tensor_engine.coverage`), release tier: one test per
-parameter (its coverage reads take ~25 min), each on the run's one width conformance at 8 seeds (`replica_conformance`).
-With the first test they assert no failed cell but the listed ones (the seven mHC alpha lrs and the decoder router's),
-on the derivation with the routed down-projections' P_eff declared (`tests.coverage_replica.declared`): cells reading
-rows their open lr reaches are read from the run past its meeting, where it executes the asymptotic branch; undeclared,
-that lr is open (`test_a_declared_p_eff_decides_the_routed_down_projections_lr_branch`). A listed cell fails, or its
-miss's rows are undetermined across the dense reads' unlocated crossovers (no P_eff declared there: todo O21) and its
-status is `UNREAD`'s."""
-import re
+parameter (its coverage reads take ~25 min), each on the run's one width conformance at 8 seeds (`replica_conformance`),
+on the derivation with every sign read's P_eff declared (`tests.coverage_replica.declared`). With the first test they
+assert exactly the listed failed cells (the seven mHC alpha lrs and the decoder router's): an unlisted failure fails
+the gate, and so does a listed cell that no longer fails, naming the rows whose coverage was lost and the crossover
+they rest on (`_gate`; a planted miss shows the gate fires). Rows the routed down-projections' open lr reaches are read
+from the run past its meeting, where its derived P_eff decides the branch."""
+import dataclasses
+import math
 from fractions import Fraction
 
 import pytest
 
 from tensor_engine import ADAM, finite_width
+from tensor_engine.assumptions import BALANCED_EXPOSURE
 from tensor_engine.coverage import coverage
+from tensor_engine.effective_positions import INDEPENDENT_COTANGENTS, UNCORRELATED_INPUTS
 from tensor_engine.effective_positions import declared as declared_positions
+from tensor_engine.validate import DEFAULT_RATIOS, Check, _past_ratios
 from tensor_engine.verification import Outcome
 from tests.coverage_replica import DIGEST, conformance, declared, derived, digest
 from tests.known_misses import listed
@@ -23,21 +26,41 @@ PARAMETERS = 83         # the replica's parameters: one test each
 LISTED = set(listed("deepseek_v41 replica width coverage"))
 W_DOWN = ("enc.0.moe.body.w_down", "dec.0.moe.body.w_down")
 MISS_ROWS = ("own", "step", "delta")    # the quantities a listed lr miss's slope is read on
-# a row measured across a dense read's step-one crossover that no declared P_eff locates (`finite_width.unlocated`)
-UNLOCATED = re.compile(r"rests on \S+'s lr across its sign-coherence crossover, which is unlocated: P_eff undeclared")
-# a listed cell's status while its miss's rows are unlocated: the update row still identifies the lr at step one
-# (measured at 8 seeds; re-measured when todo O21 declares the dense reads' P_eff)
-UNREAD = {(name, "lr"): status for name, status in (
-    ("enc.0.attn.hc.alpha_pre", Outcome.UNDERPOWERED), ("enc.0.attn.hc.alpha_post", Outcome.ONSET),
-    ("enc.0.moe.hc.alpha_pre", Outcome.ONSET), ("enc.0.moe.hc.alpha_post", Outcome.ONSET),
-    ("dec.0.attn.hc.alpha_post", Outcome.ONSET), ("dec.0.moe.hc.alpha_pre", Outcome.UNDERPOWERED),
-    ("dec.0.moe.hc.alpha_post", Outcome.ONSET), ("dec.0.moe.body.router.weight", Outcome.ONSET))}
+MEMORY_CAP = "the 16 GB VM's memory (todo O21)"
+
+
+def _past_every_meeting(result) -> str:
+    """The width ratios that would sit past every sign read's declared meeting (`finite_width.report`), against the
+    run's, for a coverage-lost reason."""
+    traced, derivation, _ = derived()
+    at = max(r.crossover[1] for r in finite_width.report(derivation, ADAM, finite_width.counted(derivation), "width",
+                                                         DEFAULT_RATIOS, damping=0.0) if r.crossover is not None)
+    needed = _past_ratios(DEFAULT_RATIOS, traced.bases["width"], at)
+    measured = sorted({result.ratios["width"], *(r.ratios["width"] for r in result.past.values())})
+    return (f"the run measures width ratios {measured}; past every read's meeting (fan-in {at:.3g}x the base's) needs "
+            f"{needed}, beyond {MEMORY_CAP}")
+
+
+def _gate(name: str, cells, result) -> list[str]:
+    """Why ``name``'s width cells break the gate: an unlisted failure, or a listed cell that does not fail, with each
+    of its miss rows that lost coverage and the crossover it rests on."""
+    problems = []
+    for coefficient, by_axis in cells[name].items():
+        cell, listed_cell = by_axis["width"], (name, coefficient) in LISTED
+        if cell.status is Outcome.FAILED and not listed_cell:
+            problems.append(f"unlisted miss: {name} {coefficient}: {cell.reason}")
+        elif cell.status is not Outcome.FAILED and listed_cell:
+            lost = [check for check in cell.checks if check.split()[0] in MISS_ROWS and " UNDETERMINED " in check]
+            problems += [f"coverage lost: {check} rests on its crossover outside the measurable widths: "
+                         f"{_past_every_meeting(result)}" for check in lost] or [
+                f"listed miss {name} {coefficient} does not fail ({cell.status.name}): {cell.reason}"]
+    return problems
 
 
 def test_the_tests_cover_every_parameter_and_every_listed_cell():
     names = list(derived()[2])
     assert [names[index] for index in range(PARAMETERS)] == names
-    assert {name for name, _ in LISTED} <= set(names) and UNREAD.keys() == LISTED
+    assert {name for name, _ in LISTED} <= set(names)
 
 
 @pytest.mark.parametrize("index", range(PARAMETERS))
@@ -47,22 +70,30 @@ def test_a_parameter_fails_along_width_only_its_listed_cells(index, replica_conf
     _, _, rules = derived()
     name = list(rules)[index]
     cells = coverage(declared(), {name: rules[name]}, result, ("width",))
-    failed = {(name, coefficient) for coefficient, by_axis in cells[name].items()
-              if by_axis["width"].status is Outcome.FAILED}
-    listed_here = {cell for cell in LISTED if cell[0] == name}
-    assert failed <= listed_here
-    for cell in listed_here - failed:      # unread: undetermined rows across unlocated crossovers, every one named
-        found = cells[name][cell[1]]["width"]
-        assert found.status is UNREAD[cell], (found.status, found.reason)
-        rows = [check for check in found.checks if check.split()[0] in MISS_ROWS]
-        assert {check.split()[0] for check in rows} == set(MISS_ROWS)
-        # each row rests on an unlocated crossover (one suffices: none decides it), but an own row may instead not
-        # evaluate (`validate`: an unsettled own change)
-        assert all(" UNDETERMINED " in check and (UNLOCATED.search(check) or check.startswith("own") and
-                   "its own change's derived exponent does not evaluate" in check) for check in rows), rows
+    problems = _gate(name, cells, result)
+    assert not problems, "\n".join(problems)
     if name in W_DOWN:     # measured past its meeting, on the asymptotic branch its derived P_eff decides
         reason = cells[name]["lr"]["width"].reason
         assert "past its open lrs' meetings" in reason and "sit after" in reason, reason
+        (update,) = (c for c in result.past["width"]["width"] if isinstance(c, Check) and (c.quantity, c.name) ==
+                     ("update", name))
+        assert update.undetermined is None and math.isfinite(update.engine), update     # a decided numerical check
+        assert {BALANCED_EXPOSURE, UNCORRELATED_INPUTS, INDEPENDENT_COTANGENTS} <= set(update.stated), update.stated
+
+
+def test_the_gate_catches_a_planted_miss_on_an_unlisted_cell(replica_conformance):
+    """An unlisted parameter's decided update row moved a full exponent off its derivation fails its cell, and the gate
+    names it as an unlisted miss."""
+    result = conformance()
+    _, _, rules = derived()
+    opened = result.opened["width"]
+    target = next(c for c in result["width"] if isinstance(c, Check) and c.quantity == "update"
+                  and c.undetermined is None and math.isfinite(c.engine) and c.name in rules
+                  and (c.name, "lr") not in LISTED and ("update", c.name) not in opened)
+    result["width"] = [dataclasses.replace(c, measured=c.engine + 1.0) if c is target else c for c in result["width"]]
+    cells = coverage(declared(), {target.name: rules[target.name]}, result, ("width",))
+    assert cells[target.name]["lr"]["width"].status is Outcome.FAILED
+    assert any(p.startswith(f"unlisted miss: {target.name} lr") for p in _gate(target.name, cells, result))
 
 
 def test_a_declared_p_eff_decides_the_routed_down_projections_lr_branch():

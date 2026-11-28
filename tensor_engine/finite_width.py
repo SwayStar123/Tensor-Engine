@@ -25,7 +25,7 @@ from . import primitives, provenance
 from .assumptions import Stated
 from .claims import SIGN_UPDATE_COHERENCE
 from .crossover import BaseCount, Crossover
-from .effective_positions import EffectivePositions
+from .effective_positions import EffectivePositions, routed
 from .errors import DerivationError, OpenBranchConstants
 from .exponents import Scale, joint, mono_min
 
@@ -357,6 +357,27 @@ def _undetermined(c: Crossover, law, record: Stated, undeclared: bool = False) -
     first = replace(c, base=base, crossover=None, constant=None, unit=(), conservative=True,
                     under=under, regime="step one", span=(0.0, math.inf))
     return first, replace(c, regime="past step one")
+
+
+def counted(d) -> dict[str, EffectivePositions]:
+    """Every sign read's P_eff from its own counts (`effective_positions.routed`), for `declare`: over the uses per step
+    its hard crossover counts, at its member's exposure k / N (`ParamGeometry.routed`; a dense read's is 1). A read
+    whose count is unknown at the base build, or whose route recorded no exposure, is left out (`declare` then
+    records it as undeclared); one whose uses carry several exposures is refused."""
+    out = {}
+    for op in d.graph.ops:
+        if op.param is None or op.param.name not in d.params:
+            continue
+        counts = {b.base for cs in d.crossovers.values() for c in cs if c.tensor == op.output.name
+                  and _hard(c, SignAction) for b in c.base if b.input == SignAction.reads and b.base is not None}
+        shares = {1 if share is None else share.constant for share in d.params[op.param.name].geometry.routed} or {1}
+        if len(shares) > 1:
+            raise DerivationError(f"{op.output.name}: its uses carry exposures {sorted(map(str, shares))}: one read's "
+                                  "P_eff needs one")
+        if len(counts) == 1 and None not in shares:
+            (count,), (share,) = counts, shares
+            out[op.output.name] = routed(int(count), float(share))
+    return out
 
 
 def unlocated(c: Crossover, d) -> str | None:
