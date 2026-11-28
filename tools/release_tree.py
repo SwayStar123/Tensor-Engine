@@ -30,21 +30,25 @@ AWS_EXAMPLES = ("AKIAIOSFODNN7EXAMPLE", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKE
 VALUE = (r"\s*[:=]\s*(?:(?P<q>['\"])(?=[\w/+=-]*[0-9])(?=[\w/+=-]*[A-Za-z])[\w/+=-]{16,}(?P=q)|"
          r"(?!0x)(?=[A-Za-z0-9/+=-]*[0-9])(?=[A-Za-z0-9/+=-]*[A-Za-z])[A-Za-z0-9/+=-]{16,}(?![\w(.]))")
 TEX = r"(?!(?:Omega|Theta|Delta|Gamma|Lambda|Sigma|Phi|Psi|Pi|Xi|Upsilon|[RNZQC])\b)"  # capitalised TeX commands
+TEX_MAP = r"(?!(?:to|mapsto|[a-z]*arrow|times|ge|le|geq|leq|in|subset|mathbb|mathcal)\b)"  # a map's TeX
 # kind -> patterns, each led by a literal (one alternation would scan the tree an order of magnitude slower)
 GENERIC = {
-    # a Windows drive path (a capitalised directory or a system root, not a TeX command; `\\` escaped or not) or UNC
-    # share, a POSIX home, an MSYS drive (`/<drive letter>/<dir>/`)
+    # a Windows drive path (a capitalised directory or a system root, or two segments of 2+ characters, not TeX such
+    # as `f:\Omega\to` or an escape such as `E:\n`; `\\` escaped or not) or UNC share, a POSIX home, an MSYS drive
+    # (`/<drive letter>/<dir>/`)
     "local path": tuple(map(re.compile, (
         r":\\(?<=(?<![\w\\$,{(|?])[A-Za-z]:\\)\\?" + TEX +
         r"(?:[A-Z0-9][\w .-]*\\|(?i:users|documents|projects|data|program files|windows|temp)\b)",
+        r":\\(?<=(?<![\w\\{$])[A-Za-z]:\\)\\?" + TEX + TEX_MAP + r"[\w.-]{2,}\\\\?" + TEX_MAP + r"[\w.-]{2,}",
         r":/(?<=(?<![\w/])[A-Za-z]:/)[\w .-]+/",
         r"\\\\(?<=(?<![\w\\]\\\\))[A-Za-z][\w.-]*\\[\w$.-]+",
         r"/(?<![\w.]/)(?i:home|users)/[^/\s\"'`]+",
         r"/root(?<![\w.]/root)(?=/)",
         r"/(?<![\w./-]/)[A-Za-z]/[A-Za-z][\w.-]+/"))),
-    # an address other than a reserved example domain's (RFC 2606) or a no-reply one (not `\n@decorator`)
+    # an address other than a reserved domain's (RFC 2606 / 6761: example.com/.net/.org and the .example, .test,
+    # .invalid, .localhost top levels, with their subdomains) or a no-reply one (not `\n@decorator`)
     "email": (re.compile(r"@(?<=[\w.%+-]@)(?<!\\[a-z]@)(?<!noreply@)"
-                         r"(?!(?:[\w-]+\.)*(?:example|test|invalid|localhost)\b)(?!example\.(?:com|net|org)\b)"
+                         r"(?!(?:[\w-]+\.)*(?:example\.(?:com|net|org)|example|test|invalid|localhost)(?![\w-]|\.\w))"
                          r"[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}\b"),),
     # a known token format, or such a value assigned to a credential-named key
     "secret": tuple(map(re.compile, (

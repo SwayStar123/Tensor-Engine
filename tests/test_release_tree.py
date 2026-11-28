@@ -110,8 +110,14 @@ def test_the_export_has_no_secret_or_local_path(export):
     ("local path", 'ROOT = "c:' + '\\\\users\\\\someone"'),
     ("local path", 'see "D:' + '\\\\Lean\\\\elan"'),
     ("local path", "/HOME/" + "someone/repo"),
+    ("local path", "in D:" + "\\work\\repo"),
+    ("local path", "(c:" + "\\tmp\\x.log)"),
+    ("local path", 'p = "e:' + '\\\\work\\\\repo"'),
     ("email", "mail jane.doe@" + "gmail.com"),
     ("email", "<someone@" + "lab.university.edu>"),
+    ("email", "mail person@" + "example.ai"),
+    ("email", "mail person@" + "example.com.au."),
+    ("email", "mail person@" + "mytest.dev"),
 ])
 def test_each_generic_detector_fires(kind, text):
     assert release_tree.problems({"x.md": f"first\n{text}\n".encode()}, release_tree.GENERIC) == [f"x.md:2: {kind}"]
@@ -128,6 +134,9 @@ def test_each_generic_detector_fires(kind, text):
     "noreply@anthropic.com, http://user:pw@proxy.example:3128, a@b.example.com, x@example.org, me@host.test",
     "@pytest.mark.slow, 'import pytest\\n@pytest.mark.slow', x = a @ b, torch@2.4.0, pkg@1.2.3",
     "m/s/s, d/dx, (?i:\\bterm\\b), E:\\n    pass",
+    'except E:\\n    pass; raise ValueError("Error:\\nfoo"); print("C:\\n" + x); s = "a:\\tb:\\tc"',
+    r"$f:\to\mathbb R$, $\{k:\lambda_k\ge B\}$, X:\alpha\mapsto\beta, a:\\b, D:\x\y",
+    "x@example.org., a@sub.example.net, u@host.localhost, v@a.invalid, w@b.c.test, z@ex.example",
 ])
 def test_detectors_ignore_examples_placeholders_code_and_tex(text):
     assert release_tree.problems({"x.md": text.encode()}, release_tree.GENERIC) == []

@@ -2456,7 +2456,6 @@ formal/TensorEngine/Proofs/SinkhornSensitivity/UniformMain.lean
 formal/TensorEngine/Proofs/SoftmaxMeasurable.lean
 formal/TensorEngine/Proofs/Solver.lean
 formal/TensorEngine/Proofs/Solver/AdapterPinnedAdam.lean
-formal/TensorEngine/Proofs/Solver/AdapterPinnedAdam/FixedPoint.lean
 formal/TensorEngine/Proofs/Solver/AdapterPinnedAdam/Search3.lean
 formal/TensorEngine/Proofs/Solver/AdapterPinnedAdam/Solve0.lean
 formal/TensorEngine/Proofs/Solver/AdapterPinnedAdam/Solve1.lean
@@ -2595,7 +2594,6 @@ formal/TensorEngine/Proofs/Solver/PrenormTanhHalfSgd.lean
 formal/TensorEngine/Proofs/Solver/PrenormTanhHalfSgd/Search0.lean
 formal/TensorEngine/Proofs/Solver/PrenormTanhHalfSgd/Search1.lean
 formal/TensorEngine/Proofs/Solver/PrenormTanhHalfSgd/Search2.lean
-formal/TensorEngine/Proofs/Solver/PrenormTanhHalfSgd/Search3.lean
 formal/TensorEngine/Proofs/Solver/PrenormTanhHalfSgd/Solve0.lean
 formal/TensorEngine/Proofs/Solver/PrenormTanhHalfSgd/Solve1.lean
 formal/TensorEngine/Proofs/Solver/PrenormTanhHalfSgd/Solve2.lean

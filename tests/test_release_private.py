@@ -64,11 +64,17 @@ def test_the_export_names_no_private_line(export):
     ("internal process", "the lead's allowance"), ("internal process", "two Sonnet reviewers"),
     ("internal process", "choice pending the user"),
     ("internal process", "gpt-pro's answer"), ("internal process", "a GPT-pro proof"), ("internal process", "GPT-sol"),
-    ("internal process", "pro answer p16"), ("internal process", "a pro-answer claim"),
+    ("internal process", "the pro answers"), ("internal process", "a pro-answer claim"),
     ("internal process", "see results/pro_prompts/p8.md"), ("internal process", "PRO_ANSWER_CLAIMS = ()"),
     ("internal process", "decided by the CTO"), ("internal process", "fix lead 64ef9156 (depth)"),
     ("internal process", "undiagnosed (lead c412647d)"), ("local material", "(references/papers/mars/main.tex:418)"),
-    ("local material", "Modula (references/modula @ 3a0b776)"),
+    ("local material", "Modula (references/modula @ 3a0b776)"), ("local material", "./references/papers/local.tex"),
+    ("local material", "see references/modula.py"), ("local material", "from `references/a-b.tar.gz`"),
+    ("answer id", "P402"), ("answer id", "the bound (P40)"), ("answer id", "p15 (4.7)"),
+    ("answer id", "P51 Theorem 1A"), ("answer id", "(P47 6(f))"), ("answer id", "p36 (the P36 check)"),
+    ("answer id", "p8 Lemmas 6-9"), ("answer id", "p9 Thm 14"), ("answer id", "P7 item 2"), ("answer id", "p8 (1.5)"),
+    ("answer id", "p8 §3"), ("answer id", "p29–p35 triage"), ("answer id", "p19's closed form"),
+    ("answer id", "P135: η* = 1"), ("answer id", "c = P300 (8)"), ("answer id", "[P49](log.md#p49)"),
 ])
 def test_each_private_term_fires(kind, text):
     assert release_tree.problems({"x.md": text.encode()}, RULES.TERMS) == [f"x.md:1: {kind}"]
@@ -79,6 +85,13 @@ def test_each_private_term_fires(kind, text):
                                   "of the lead term at r", "magnum opus", "match the leads 1, 3/2, 1",
                                   "the leads −1/2 and 0", "a gpt-2 run", "the approach answers it",
                                   "a proper answer", "pro rata", "reprompt", "Doctor of medicine", "a lead deadbeef",
-                                  "tests/references.py", "the references/notes", "references/"])
+                                  "tests/references.py", "the references/notes", "references/",
+                                  "see the references/notes.", "lib/references/a.py", "a.references/b.py",
+                                  "p8 = 0.3", "L_p norms", "the P2 projection", "p1, p2 = f(x)", "a p-value",
+                                  "P(x) and P_2", "p < 0.05", "fp16 on sm_80", "todo P0.7.6 item 5", "todo P2.13",
+                                  "c512, p512 = runs[k]", "c = p84(k)", "simp only [aRow, p22, p32, l22]",
+                                  "have p32 : x = 1", "(ms a − P11)² + P12^2", "the preregistered P1/P2 fail",
+                                  "h^p1 (p1 < 1/2)", "mul_pos p1 (by linarith)", "test_p06_jupiter.py",
+                                  "TP4 Theorem 7.4", "p5(t)² peaks", "P3 fail 3/24", "x.p25 = 1"])
 def test_private_terms_ignore_ordinary_words(text):
     assert release_tree.problems({"x.md": text.encode()}, RULES.TERMS) == []

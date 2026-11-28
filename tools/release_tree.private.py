@@ -26,8 +26,13 @@ TERMS = {
         r"\bthe leads?(?:'s)?\b(?!\s+(?:\([^)]*\)\s+)?(?:axis|axes|dims?|entr(?:y|ies)|terms?|order|coefficient|"
         r"branch)\b|\s+[-−]?\d)",
         r"pending the user", r"(?-i:\b(?:Opus|Sonnet|Haiku)\b)")),
-    # a path into the gitignored dir of reference implementations and paper sources (a dir in it, or a repo @ commit)
-    "local material": (re.compile(r"(?<![\w./-])references/[\w.-]+(?:/| @)"),),
+    # a path into the gitignored dir of reference implementations and paper sources (a dir or file in it, or a repo @
+    # commit), at the root or behind `./`
+    "local material": (re.compile(r"(?<![\w.-])(?<![\w-]/)references/[\w-]+(?:\.\w+\b|/| @)"),),
+    # a pro answer's id: P10-P999 outside code (=, call, power, binder, id list), P1-P9 before a locator; not P0.7
+    "answer id": (re.compile(r"(?<![\w.\\/-])[pP](?:[1-9]\d{1,2}(?!\w|\.\d|[\[(]|\s*=(?!=)|\s+:|\)?\s*[²^]|"
+                             r",\s*[a-z]+\d)|[1-9](?=(?:'s)?\s+(?:§|Thms?\b|Theorems?\b|Lemmas?\b|Props?\b|"
+                             r"Corollary|Counterexample|item\b|\(\d+(?:\.\d+)*\))))"),),
     "private line": tuple(re.compile(term, re.I) for term in (
         r"\blr[-_ ]?free\b", r"learning[- ]rate[- ]free", r"few[- ]run scaling")),
 }
