@@ -193,7 +193,7 @@ class Deviation:
     Gated two-sided: ``offset`` (a known offset: within the allowance of engine + offset) or ``cap`` (the open side
     gated at the exponent -/+ cap). A cap set at a measured size, held-out seeds rounded up, is a regression
     tripwire, not a bound: nothing derives it. ``derived``: an offset the theory computes (a prediction, not a known
-    miss), known to within ``spread`` either way (the band widened by it); ``premises``: what it is derived under,
+    miss), placed within +- ``half_width`` of it (the band widened by that); ``premises``: what it is derived under,
     applied only in runs stating every one (`expect`) and checked by them, not by being seen (`stale`)."""
     quantity: str
     name: str
@@ -205,7 +205,7 @@ class Deviation:
     cap: float | None = None
     derived: bool = False       # its offset computed from the derivation: a prediction, else a known miss
     premises: tuple[Stated, ...] = ()   # a derived offset's premises: a run not stating one refuses it (`expect`)
-    spread: float = 0.0     # a derived offset's half-width: the theory places it within offset +- spread
+    half_width: float = 0.0     # a derived offset's: the theory places the slope within offset +- half_width
 
     def __post_init__(self) -> None:
         if self.side not in (UPPER, LOWER):
@@ -214,14 +214,17 @@ class Deviation:
             raise ValueError(f"deviation {self.quantity} {self.name}: derived, but no offset")
         if self.offset is not None and self.cap is not None:
             raise ValueError(f"deviation {self.quantity} {self.name}: an offset or a cap, not both")
-        if self.offset is not None and (self.offset == 0 or (self.offset < 0) != (self.side == UPPER)):
+        # a band (a half-width) may straddle 0: its side is not checked
+        if self.offset is not None and not self.half_width and (self.offset == 0
+                                                                or (self.offset < 0) != (self.side == UPPER)):
             raise ValueError(f"deviation {self.quantity} {self.name}: offset {self.offset} not on its {self.side} side")
         if self.cap is not None and self.cap <= 0:
             raise ValueError(f"deviation {self.quantity} {self.name}: cap {self.cap} not positive")
         if self.premises and not self.derived:
             raise ValueError(f"deviation {self.quantity} {self.name}: premises, but not derived")
-        if self.spread < 0 or (self.spread and not self.derived):
-            raise ValueError(f"deviation {self.quantity} {self.name}: spread {self.spread}, a derived offset's only")
+        if self.half_width < 0 or (self.half_width and not self.derived):
+            raise ValueError(f"deviation {self.quantity} {self.name}: half-width {self.half_width}, a derived offset's "
+                             "only")
 
     @property
     def bounded(self) -> bool:
@@ -267,12 +270,12 @@ class Check:
 
     def band(self, allowance: float) -> tuple[float, float]:
         """The error's (low, high) at a finite-size ``allowance``, before the margin: shifted by a deviation's offset
-        (widened by its spread), widened to its cap on its side, open on a one-sided gate's side, widened by a bound's
+        (widened by its half-width), widened to its cap on its side, open on a one-sided gate's side, widened by a bound's
         slack on its closed one."""
         self._require_calibrated()
         dev = self.expected
         if dev is not None and dev.offset is not None:
-            return dev.offset - dev.spread - allowance, dev.offset + dev.spread + allowance
+            return dev.offset - dev.half_width - allowance, dev.offset + dev.half_width + allowance
         if dev is not None and dev.cap is not None:
             if dev.cap < allowance:
                 raise ValueError(f"deviation {dev.quantity} {dev.name}: cap {dev.cap} below the allowance {allowance}")
@@ -376,7 +379,7 @@ class Check:
             return f"{self.quantity:7s} {self.name:16s} UNDETERMINED measured {self.measured:+.2f}: {self.undetermined}"
         dev, side = self.expected, ""
         if dev is not None:
-            size = (f", offset {dev.offset:+.2f}" + (f" +- {dev.spread:.2f}" if dev.spread else "")
+            size = (f", offset {dev.offset:+.2f}" + (f" +- {dev.half_width:.2f}" if dev.half_width else "")
                     if dev.offset is not None
                     else f", cap {dev.cap:.2f}" if dev.cap is not None else "")
             side = f" ({dev.side} deviation{size})"

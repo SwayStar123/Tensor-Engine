@@ -20,20 +20,25 @@ Confirmations:
 
 `sharpness_factors` gives the factors by quadrature over i.i.d. Gaussian logits at the predicted RMS:
 - the weights' RMS × N;
-- the change's ratio, for ds independent of p and for ds = p u. Which applies is not derived, so the change gets a band.
+- the change's ratio, for ds independent of p and for ds = p u.
+
+An uncorrelated mixture of the two puts each size's factor between the two readings, whatever the share carrying p.
+The least-squares slope's range over that box is the change's prediction, made only within the allowance.
 
 Predicted against measured (24 seeds):
 
 | ratios | row | predicted | Adam | Muon |
 | --- | --- | --- | --- | --- |
 | (1, 2, 4) | forward | -0.22 | -0.21 | -0.21 |
-| (1, 2, 4) | change | -0.41 ± 0.25 | -0.49 | -0.47 |
-| (16, 32, 64) | change | -0.05 ± 0.03 | -0.05 | -0.07 |
+| (1, 2, 4) | change | [-0.96, +0.15], too wide | -0.49 | -0.47 |
+| (16, 32, 64) | change | [-0.10, +0.01] | -0.05 | -0.07 |
+
+The near change rows stay listed: predicting them needs the carried share, which is not derived (todo O29).
 
 Elsewhere:
-- **The MoE case (N = 4) along width:** about 0, which is why it passes.
-- **The mixed ray:** -0.01 ± 0.09, so it does not explain O28's Muon miss.
-- **Along experts:** +0.26 ± 0.04, short of the listed Adam +0.48 / Muon +0.84; that entry stays listed.
+- **The MoE case (N = 4) along width:** the bracket is about 0, which is why it passes.
+- **The mixed ray:** [-0.94, +0.20], uninformative for O28.
+- **Along experts:** [+0.12, +0.90], which contains the listed Adam +0.48 / Muon +0.84.
 
 ## 2026-11-27 — A feature softmax's joint growth is a growing sum computing its logits, not a present dim
 

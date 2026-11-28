@@ -16,7 +16,8 @@ from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.primitives import of
 from tensor_engine.primitives.feature_softmax import (JOINT_RAY_READING, WEIGHTS_CHANGE, FeatureSoftmax,
-                                                     joint_growth, joint_ray, sharpness_deviations)
+                                                     joint_growth, joint_ray, sharpness_deviations,
+                                                     sharpness_factors)
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -546,16 +547,16 @@ def _joint_router_rows(optimizer, axis: str, ratios: tuple) -> tuple[str, list]:
     kwargs = {"ratios": ratios, "base": JOINT_BASE, "batch": 2, "seq": 16}
     checks = [c for c in conformance(graph, optimizer, axis, seeds=JOINT_RAY_SEEDS, gradient_scale="init", **kwargs)
               if (c.quantity, c.name) in SHARP_ROWS]
-    return axis, expect(checks, sharpness_deviations(graph, optimizer, "p", kwargs, axis), axis)
+    return axis, expect(checks, sharpness_deviations(graph, optimizer, "p", kwargs, axis, SMALL_SIZES), axis)
 
 
 @pytest.mark.parametrize("axis", ["ray", "width"])
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
 def test_the_joint_routers_weights_conform_or_are_a_listed_miss(optimizer, axis):
     """`joint_router`'s weights' forward and change, gated two-sided against their derived exponents on the mixed ray
-    (width and experts: -1, each axis's added) and along the width alone (0), offset by their derived
-    sharpness slopes: a listed miss xfails strictly, any other must pass. The ray's rows rest on `JOINT_RAY_READING`,
-    so they fail once the reading is no longer stated (todo O28)."""
+    (width and experts: -1, each axis's added) and along the width alone (0), with their derived sharpness deviations
+    where the theory gives one: a listed miss xfails strictly, any other must pass. The ray's rows rest on
+    `JOINT_RAY_READING`, so they fail once the reading is no longer stated (todo O28)."""
     if axis == "ray":
         assert JOINT_RAY_READING in derive_for(joint_router(), optimizer).stated, "the reading is fixed: drop its misses"
     _, checks = _joint_router_rows(optimizer, axis, (1, 2, 4))
@@ -568,24 +569,39 @@ def test_the_joint_routers_weights_conform_or_are_a_listed_miss(optimizer, axis)
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
-def test_the_routers_sharp_base_moves_its_weights_change_along_the_width(optimizer):
-    """At the base the logits' RMS is 1 over 32 members, beyond `SPREAD_MEMBERS`' 1 / sqrt(log N), and falls as
-    width^-1/2, so the factors the rules read at 1 move: over (1, 2, 4) the change's derived slope is -0.41 +- 0.25
-    (its readings independent of and carrying the weights), which the gate needs (without it the change fails at its
-    exponent 0). Past the sharp base, over (16, 32, 64), the band is within 0.08 of 0 and an exponent 1/2 off on
-    either side fails."""
+def test_the_routers_sharp_base_moves_its_weights_along_the_width(optimizer):
+    """The logits' RMS is 1 over 32 members at the base, beyond `SPREAD_MEMBERS`' 1 / sqrt(log N), and falls as
+    width^-1/2, so the factors the rules read at 1 move. Over (1, 2, 4) the forward's derived offset (-0.22) is
+    attached, while the change's bracket is wider than the allowance (no prediction: the listed miss). Over
+    (16, 32, 64) both are predicted within 0.06 of their offsets, conform, and an exponent 1/2 off fires."""
     _, near = _joint_router_rows(optimizer, "width", (1, 2, 4))
-    change = next(c for c in near if c.quantity == "delta")
-    assert -0.66 < change.expected.offset - change.expected.spread < change.expected.offset + change.expected.spread \
-        < -0.15, change
-    assert gate([replace(change, expected=None)], SMALL_SIZES)[0], change
+    assert {(c.quantity, c.expected is not None) for c in near} == {("forward", True), ("delta", False)}, near
     _, far = _joint_router_rows(optimizer, "width", (16, 32, 64))
+    assert all(c.expected is not None and c.expected.half_width < 0.06 for c in far), far
     failing, unresolved = gate(far, SMALL_SIZES)
     assert failing == unresolved == []
     for c in far:
-        assert abs(c.expected.offset) + c.expected.spread < 0.08, c
         for shift in (0.5, -0.5):
             assert gate([replace(c, engine=c.engine + shift)], SMALL_SIZES)[0], (c, shift)
+
+
+@pytest.mark.parametrize("n, rms", [(4, 1.0), (32, 1.0), (32, 1e-4)])
+def test_sharpness_factors_match_the_softmax_change_drawn_directly(n, rms):
+    """`sharpness_factors` against dp = p (ds - <p, ds>) drawn directly (another seed) under each reading's law,
+    ds i.i.d. and ds = p u, within 2%; each tends to sqrt(1 - 1/N) as the logits vanish."""
+    rng = np.random.default_rng(7)
+    z = rng.standard_normal((200_000, n)) * rms
+    p = torch.softmax(torch.from_numpy(z), -1).numpy()
+    u = rng.standard_normal(z.shape)
+    drawn = []
+    for ds in (u, p * u):
+        dp = p * (ds - (p * ds).sum(1, keepdims=True))
+        drawn.append(n * np.sqrt((dp ** 2).mean() / (ds ** 2).mean()))
+    forward, *change = sharpness_factors(n, rms)
+    assert forward == pytest.approx(n * np.sqrt((p ** 2).mean()), rel=0.02)
+    assert change == pytest.approx(drawn, rel=0.02)
+    if rms < 1e-3:
+        assert change == pytest.approx([math.sqrt(1 - 1 / n)] * 2, rel=1e-3)
 
 
 def test_a_normalised_one_hot_row_concentrates_the_softmax():

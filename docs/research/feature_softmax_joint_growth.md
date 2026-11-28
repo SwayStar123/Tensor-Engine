@@ -73,7 +73,9 @@ solver leaving such rays undetermined is todo O28.
 Along the width alone the same row measured -0.49 (Adam), -0.47 (Muon) against 0. N is fixed there, so no sum grows
 with it. The miss is P1 at the base: the logits' RMS is 1 over 32 members (P1 asks O(1 / sqrt(log N)), 0.54) and falls
 as width^-1/2, so the factors the rules read at 1 move along the width. P2 holds (the p-centred change is the whole
-change) and dp = p (ds - <p, ds>) is exact (findings 2026-11-28). `sharpness_deviations` derives the moving factors.
+change) and dp = p (ds - <p, ds>) is exact (findings 2026-11-28). `sharpness_deviations` derives the forward's moving
+factor (-0.22, measured -0.21). It brackets the change's to [-0.96, +0.15] whatever share of the change carries the
+weights: too wide, so the rows stay listed (todo O29). Past the sharp base (ratios 16..64) they conform.
 
 When some sum adds terms growing on N's axis, the logits' law, or its init/change balance, is a limit over that count:
 
