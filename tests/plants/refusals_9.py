@@ -38,7 +38,7 @@ from tensor_engine.primitives import sinkhorn as sinkhorn_module
 from tensor_engine.primitives.act import Act
 from tensor_engine.primitives.base import GatedStatistic, UndeclaredSums, UnsupportedFirstStepError, forward_accumulation
 from tensor_engine.primitives.contract import Contract
-from tensor_engine.primitives.feature_softmax import FeatureSoftmax, joint_growth
+from tensor_engine.primitives.feature_softmax import FeatureSoftmax, joint_growth, sharpness_bracket
 from tensor_engine.primitives.linear import Linear
 from tensor_engine.primitives.pool import Pool, pool
 from tensor_engine.primitives.route import moe_block
@@ -692,6 +692,10 @@ FEATURE_SOFTMAX = {
         Plant(lambda: sparse_logits(True), lambda: sparse_logits(False), raises=DerivationError)),
     "tensor_engine.primitives.feature_softmax:joint_growth": Plant(lambda: _joint_growth(True),
                                                                    lambda: _joint_growth(False)),
+    # one member's change is 0: no log-slope to bracket
+    "tensor_engine.primitives.feature_softmax:sharpness_bracket": guards(sharpness_bracket, ([2] * 3, [1.0] * 3, (1, 2, 4)),
+                                                                         [([1] * 3, [1.0] * 3, (1, 2, 4))],
+                                                                         DerivationError),
     # a softmax declares its denominator once and no other forward sum
     "tensor_engine.primitives.base:forward_accumulation": Plant(
         lambda: forward_accumulation(_feature_softmax().producer, "forward", ONE),
