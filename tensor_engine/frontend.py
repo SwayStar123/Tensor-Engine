@@ -2724,13 +2724,16 @@ def _encoded(value, memo: dict | None = None, contents: list | None = None, modu
         return "callable", qualified(value)
     if isinstance(value, functools.partial):
         return "partial", encode((value.func, value.args, value.keywords))
-    if hasattr(value, "__dict__"):      # its class's data too (a method reads it through ``self``); methods by name
-        kind = type(value)
-        attributes = {key: qualified(item) if inspect.isfunction(item) else item
+    kind = type(value)
+    slots = [name for cls in kind.__mro__ for names in [vars(cls).get("__slots__", ())]
+             for name in ((names,) if isinstance(names, str) else names) if name not in ("__dict__", "__weakref__")]
+    if hasattr(value, "__dict__") or slots:     # its class's data too (a method reads it through ``self``)
+        attributes = {key: qualified(item) if inspect.isfunction(item) else item      # methods by name
                       for cls in reversed(kind.__mro__[:-1]) for key, item in vars(cls).items()
-                      if not key.startswith("__")}
-        return qualified(kind), encode(attributes), encode(vars(value))
-    return qualified(type(value)), repr(value)
+                      if not key.startswith("__") and key not in slots}
+        own = {**{name: getattr(value, name, "<unset slot>") for name in slots}, **getattr(value, "__dict__", {})}
+        return qualified(kind), encode(attributes), encode(own)
+    return qualified(kind), repr(value)
 
 
 def _fetch(root, target: str):

@@ -88,6 +88,9 @@ CASES = {
 }
 
 
+SEQ = {"mlp": 1, "free": 8, "marker": 8, "tied": 1, "numeric": 4}       # a unit gauge's op constants' seq_len
+
+
 @cache
 def traced_case(name):
     build, example, kwargs, _ = CASES[name]

@@ -143,10 +143,13 @@ recorded run, so the check replays what the coefficients rest on; `Traced.reads`
 - Refused: module and tensor hooks, tensors on the meta device, a reading with no power law over the probes, a
   rounded extent the target holds differently at two places the probes read it (unrelated places can coincide at
   tiny probe widths, a false refusal: trace wider probes).
-- Premise, not checked: Python side effects the forward reaches transitively, state behind closures or a fingerprint
-  cannot encode (a slotted callback receiver's), writes to storage a class shares, branches on parameter values or on
-  input shapes other than the example's (the slotted receiver and class storage are strict-xfail plants in
-  `tests/test_forward_check.py`).
+- Premise, not checked: Python side effects the forward reaches transitively, state a fingerprint cannot encode,
+  writes to storage a class shares (a strict-xfail plant in `tests/test_forward_check.py`), branches on parameter
+  values or on input shapes other than the example's. A cached check is redone whenever a fresh one could differ
+  (`tests/test_forward_fuzz.py`).
+- Numeric op constants a derivation moves with the scale (`Derivation.numeric_scales`, e.g. Sinkhorn's eps ∝ 1/depth):
+  the forward holds the traced value, so setup refuses a target where one moves; `codegen` renders them
+  (`NUMERIC_CONSTANTS`).
 
 ### 1. Export the coefficients
 
@@ -265,10 +268,15 @@ once. PyTorch parametrization changes state-dict keys (for example, `fc.weight` 
 checkpoint parameter cannot receive a non-unit gauge multiplier. Unsupported operations and parameter applications
 fail explicitly with the operation or parameter name; there are no silent skips.
 
+Without `optimizer=`, `param_groups` returns a stock optimizer's groups: each names the `torch.optim` class that
+executes its update exactly (`group["stock"]`, `Rule.stock`: SGD's heavy ball as `SGD` with its own `momentum`, Adam's
+step as `AdamW`) and carries that class's settings; an update no class executes exactly (Muon, a sphere, Lion, SGD
+with decoupled decay, which `torch.optim.SGD` couples before its momentum) is refused: use `EngineOptimizer`.
 `tensor_engine.codegen.generate(traced, model, rules, ..., reference=..., base_betas=...,
-numeric_scales=derivation.numeric_scales, premises=coefficient_premises(derivation))` emits the same initialization,
-multipliers, numeric op constants, and parameter groups as standalone Python importing only torch, with each
-coefficient's premises (`QUALIFIED_BY`).
+premises=coefficient_premises(derivation))` renders the same setup plan (`setup_plan.SetupPlan`: initialization,
+multipliers, numeric op constants, parameter groups) with the runtime `Traced` runs (`setup_runtime`, copied) as
+standalone Python importing only torch, with `optimizer(model)` building the stock class and each coefficient's
+premises (`QUALIFIED_BY`).
 `validate.conformance` performs the corresponding checks on a
 hand-built `Graph` and `GraphModel`.
 
