@@ -726,18 +726,21 @@ def _read_changes(scan, control) -> list[Check]:
 
 def test_a_growing_memory_along_width():
     """A memory growing with a sequence tied to width (seq ~ n, n^1/2), no decay, against a decay-gated control (memory
-    fixed). All three conform in the forward and gradients (parameter gradients: `USE_MEAN`); the control's changes
-    miss (`TIED_SEQUENCE_CHANGES`, capped). The scans' changes are gated over the control's (the miss taken common and
-    additive): the plain sum conforms; the erasing scan's value change and its read change at seq ~ n fall below,
-    what `UNVALIDATED_ERASING_MEMORY` refuses."""
+    fixed). All three conform in the forward and gradients (parameter gradients, and the damped statistics eps is sized
+    on: `USE_MEAN`); the control's changes miss (`TIED_SEQUENCE_CHANGES`, capped). The scans' changes are gated over
+    the control's (the miss taken common and additive): the plain sum conforms; the erasing scan's value change and its
+    read change at seq ~ n fall below, what `UNVALIDATED_ERASING_MEMORY` refuses."""
     seen, runs = [], []
     for seq in (n(1), n(Fraction(1, 2))):
         cases = {name: _width_memory(seq, *flags) for name, flags in WIDTH_MEMORY_CASES.items()}
         use_mean = USE_MEAN_OFFSET * float(seq.get("width"))      # the 1 / sqrt(T), T ~ seq
         gated = []
-        for name, (_, checks, _, _) in cases.items():
+        for name, (_, checks, d, _) in cases.items():
             deviations = [Deviation("param", key[1], UPPER, USE_MEAN, offset=use_mean)
                           for key in checks if key[0] == "param"]
+            # eps is sized on that gradient: its damped quantity, of gradient degree p, is off by p times as much
+            deviations += [Deviation("damped", key[1], UPPER, USE_MEAN, offset=use_mean * ADAM.noise_powers(
+                d.params[key[1]].param, d.params[key[1]].geometry)[1]) for key in checks if key[0] == "damped"]
             changes = [Deviation("delta", key[1], UPPER, TIED_SEQUENCE_CHANGES,
                                  cap=TIED_SEQUENCE_CAPS.get(key[1], TIED_SEQUENCE_CAPS["*"]))
                        for key in checks if key[0] == "delta" and name == "fixed"]

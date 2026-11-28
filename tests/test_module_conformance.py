@@ -1558,7 +1558,8 @@ def _prenorm_case():
 def test_module_conformance_measures_a_pre_norm_stack_along_depth_from_two_blocks():
     traced, derivation, rules = _prenorm_case()
     checks = module_conformance(PreNormStack, PRENORM_EXAMPLE, traced, derivation, rules, ADAM,
-                                ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(10))    # a gain's damped row
+                                ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(15))    # the gain's damped row
+    # (15 needed at 13 seeds on seed sets 0, 1000; 14 on 2000)
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], MODULE_SIZES) == []
 
@@ -1588,10 +1589,10 @@ def test_module_conformance_measures_a_stack_at_the_model_root_along_depth():
                    objective=READOUT)
     assert traced.stacks == {"": "depth"} and stack_stream("") in traced.graph.tensors
     derivation = derive(traced.graph)
-    # 13 seeds needed: the first-step update and own rows add tests, so each test's share of the level shrinks and its
-    # margin grows; at 12 the input layer's gradient check is underpowered
+    # the power rule's need at 17 seeds: layer 0's damped gain and up rows (eps sized on the smallest layer's), 19 / 18
+    # on seed set 0, 33 / 23 and 31 / 25 on held-out sets 1000 and 2000: the largest
     checks = module_conformance(RootPreNormStack, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                                ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(13))
+                                ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(33))
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], MODULE_SIZES) == []
 
