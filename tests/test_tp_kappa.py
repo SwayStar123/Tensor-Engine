@@ -1697,3 +1697,20 @@ def test_a_raising_run_is_collected_once_before_the_next_run_is_built(monkeypatc
         gc.enable()
     assert all(isinstance(x, Undetermined) and "planted refusal" in x.reason for x in found.values()), found
     assert collected == [1] and alive[0] == 0 and (alive[1] == 0) == collects, (collected, alive)
+
+
+def test_the_executed_probe_folds_its_held_out_draw_to_every_input(monkeypatch):
+    """Token tables of 12 and 4 rows: the step and the held-out batches (drawn over 12 ids) both read the 4-row input
+    folded, so the held-out pass reaches the pilot rather than failing on an id above 3."""
+    g = Graph()
+    hidden, out = g.dim("hidden", width=1), g.dim("out")
+    h = g.add(g.linear(g.input("a", g.dim("va")), hidden, "W_a"), g.linear(g.input("b", g.dim("vb")), hidden, "W_b"),
+              "h")
+    g.loss(g.linear(g.act(h, "tanh"), out, "Z"), CROSS_ENTROPY)
+    model = _model(g, SGD, {"va": 12, "vb": 4, "hidden": 16, "out": 8})
+
+    def stop_at_pilot(change):
+        raise LimitRefusal("reached the pilot")
+    monkeypatch.setattr(kappa, "_pilot", stop_at_pilot)
+    with pytest.raises(UnsupportedMeasurementError, match="reached the pilot"):
+        executed(model, SGD, "Z", **{**PROBE, "data": DataLaw.zipf(8)}, seeds=range(1))

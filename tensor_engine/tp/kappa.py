@@ -1432,7 +1432,7 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
         def at(c: float) -> list[torch.Tensor]:
             for k, p in net.params.items():
                 p.copy_(before[k] + c * step[k])
-            return net(held_out[0], inputs=held_out[2] or None)[0]
+            return net(held_out[0], inputs=held_out[2] or None, fold=True)[0]
 
         def loss(c: float) -> float:
             return expected_loss(model.graph, at(c), law, batch, net.shape.ratios).item()

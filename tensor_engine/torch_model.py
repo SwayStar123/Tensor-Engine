@@ -237,6 +237,11 @@ class GraphModel(torch.nn.Module):
     def _init_op(self, op: Op) -> Op:
         return self.first_use[op.param.name]
 
+    def _collision(self, t, seq_len: int) -> float:
+        """Two uses of computed-ids input ``t`` holding one row, at its executed extent (its own, else ``seq_len``)."""
+        positions = (self.ctx.input_extents(t.name) or [seq_len])[0]
+        return float((ops.id_law(t, self._dim_size, positions=positions) ** 2).sum())
+
     def _dim_size(self, d) -> int:
         return self.shape.dim_size(self.graph, d)
 
@@ -359,7 +364,7 @@ class GraphModel(torch.nn.Module):
                 raise ValueError(f"input {t.name!r} is {t.encoding}: only a dense input has a stated mean square")
             state[t] = ((math.sqrt(stated.pop(t.name)), 0.0) if t.name in stated
                         else ops.ENCODINGS[t.encoding].moments(self.ctx.numel(t.dims), input_rho if t.ids is None else
-                                                               float((ops.id_law(t, self._dim_size) ** 2).sum())))
+                                                               self._collision(t, seq_len)))
         if stated:
             raise ValueError(f"no graph input named {sorted(stated)}")
         self._walk(run, state, own)

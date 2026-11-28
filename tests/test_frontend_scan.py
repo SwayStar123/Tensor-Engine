@@ -17,6 +17,7 @@ from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, format_table, para
 from tensor_engine.assumptions import SPREAD_IDS, WINDOW_IDS
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.errors import FrontendError
+from tensor_engine import frontend
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Dim
 from tensor_engine.index_maps import POSITION_WISE, position_map
@@ -576,6 +577,38 @@ class _TimeFirst(nn.Module):
 
     def forward(self, tokens):
         return self.out(self.direct(tokens) + self.embedding(self.ids(self, tokens)))
+
+
+def _builds(*axes, targets=()):
+    """A builder's view of its builds (`frontend._Builder`): ``axes`` (name, base, pair, third), then ``targets``."""
+    base = {name: b for name, b, *_ in axes}
+    return SimpleNamespace(
+        current_node="lookup", axes={name: (b, p, t) for name, b, p, t in axes},
+        probe_points=[base, *({**base, name: p} for name, _, p, _ in axes),
+                      *({**base, name: t} for name, _, p, t in axes if t != p)],
+        third_builds={name: 1 + len(axes) + k if t != p else 1 + k for k, (name, _, p, t) in enumerate(axes)},
+        targets=[(f"target {k}", point) for k, point in enumerate(targets)])
+
+
+def test_a_reach_falling_behind_at_a_target_build_is_refused():
+    """(N t + prev) % 1024 into N^2 rows: 64, 256, 1024 at N = 8, 16, 32 grow as the table, 1024 of 4096 at the checked
+    target N = 64 do not."""
+    builds = _builds(("rows", 8, 16, 32), targets=[{"rows": 64}])
+    assert not frontend._Builder.grows_as(builds, [64, 256, 1024, 1024], [64, 256, 1024, 4096])
+
+
+@pytest.mark.parametrize(("axes", "counts", "law"), [
+    ((("rows", 12, 18, 27),), [9, 6, 4], None),                           # t % (108 // N): a decay to nothing
+    ((("rows", 16, 32, 64), ("depth", 8, 8, 8)), [12, 10, 12, 9], (Mono(), 8)),     # a stationary axis
+    ((("rows", 96, 128, 171),), [95, 127, 170], (Mono.of(rows=1), -1))], ids=["pure_decay", "stationary", "offset"])
+def test_counts_are_fit_in_exact_arithmetic(axes, counts, law):
+    """b + a N^e in rationals at every build: a pure decay is refused, a stationary axis reads no growth, N - 1 is N's
+    growth with b = -1."""
+    if law is None:
+        with pytest.raises(FrontendError, match="no b \\+ a N\\^e exact"):
+            frontend._Builder.exact_count(_builds(*axes), counts)
+    else:
+        assert frontend._Builder.exact_count(_builds(*axes), counts) == law
 
 
 def test_a_lookahead_hash_of_time_first_tokens_spreads_over_its_table():

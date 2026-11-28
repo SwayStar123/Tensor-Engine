@@ -3274,6 +3274,16 @@ VIEW_READS = {*IDENTITY_METHODS, "unsqueeze", "expand", "double", "transpose", "
 _RATIONALS = sorted({Fraction(p, q) for q in range(1, EXPONENT_DENOMINATOR + 1) for p in range(-4 * q, 4 * q + 1) if p})
 
 
+def _power(r: Fraction, e: Fraction) -> Fraction | None:
+    """r^e, where it is a rational number (r a perfect power of e's denominator); else None."""
+    roots = [round(abs(x) ** (1 / e.denominator)) for x in (r.numerator, r.denominator)]
+    roots = [next((c for c in (root - 1, root, root + 1) if c >= 0 and c ** e.denominator == abs(x)), None)
+             for root, x in zip(roots, (r.numerator, r.denominator))]
+    if None in roots or r < 0:
+        return None
+    return Fraction(roots[0], roots[1]) ** e.numerator
+
+
 def _token_root(node):
     """The node whose entries ``node`` holds through casts and views (`_keeps_entries`)."""
     while _keeps_entries(node) and isinstance(node.args[0], fx.Node):
@@ -7383,49 +7393,60 @@ class _Builder:
         self.g.stated.extend(p for p in premises if p not in self.g.stated)
 
     def grows_as(self, counts, rows, bound: bool = False) -> bool:
-        """Whether ``counts`` grow as the table's ``rows`` along every scaling axis (Theta(table); an upper ``bound``:
-        at least as fast), at every traced build."""
-        builds = [(1 + k, along[1] / along[0]) for k, along in enumerate(self.axes.values())] + [
-            (self.third_builds[axis], along[2] / along[0]) for axis, along in self.axes.items() if along[2] != along[1]]
-        return all((_exponent_reading(counts[b] / counts[0], r) >= _exponent_reading(rows[b] / rows[0], r)) if bound
-                   else counts[b] * rows[0] == counts[0] * rows[b] or
-                   _exponent_reading(counts[b] / counts[0], r) == _exponent_reading(rows[b] / rows[0], r)
-                   for b, r in builds)
+        """Whether ``counts`` grow as the table's ``rows`` (Theta(table); an upper ``bound``: at least as fast) from the
+        base to every other build, probes and targets."""
+        points = [*self.probe_points, *(point for _, point in self.targets)]
+        for c, r, point in zip(counts[1:], rows[1:], points[1:]):
+            moved = [axis for axis in point if point[axis] != points[0][axis]]
+            ratio = math.prod(point[axis] / points[0][axis] for axis in moved)
+            if c * rows[0] == counts[0] * r or not moved:
+                continue
+            grow, table = (_exponent_reading(x / x0, ratio) for x, x0 in ((c, counts[0]), (r, rows[0])))
+            if grow < table or grow != table and not bound:
+                return False
+        return True
 
     def exact_count(self, counts: list[int]) -> tuple[Mono, int]:
-        """(the growth of the whole count, b) of integer ``counts`` (one per build) of the law b + a prod (x / x0)^e,
-        exact at every traced build at its actual coordinates: a term vanishing above a fixed b is Theta(1); anything
-        else is refused. True at the traced builds only (a count of the law there, another between them, is unseen)."""
+        """(the growth of the whole count, b) of integer ``counts`` (one per build) of the law b + a prod (x / x0)^e
+        with b an integer, exact in rational arithmetic at every traced build (probes and targets) at its actual sizes;
+        a term decaying above b > 0 is Theta(1), anything else is refused. True at the traced builds only."""
         points = [*self.probe_points, *(point for _, point in self.targets)]
-        base = points[0]
+        ratios = [{axis: Fraction(point[axis]) / Fraction(points[0][axis]) for axis in point} for point in points]
+        axes = list(self.axes)
 
-        def law(b, exps):
-            return [b + (counts[0] - b) * math.prod((p[a] / base[a]) ** float(e) for a, e in exps.items())
-                    for p in points]
-        offsets = {0.0}
-        for k, (axis, along) in enumerate(self.axes.items()):     # b from each axis's base, pair and third builds
+        def exponent(k, b):
+            """The exponent along axis ``k`` taking its pair from c0 - b to c1 - b; 0 along a stationary axis."""
+            r, change = ratios[1 + k][axes[k]], Fraction(counts[1 + k] - b, counts[0] - b)
+            if r == 1 or change == 1:
+                return Fraction(0)
+            return next((e for e in _RATIONALS if _power(r, e) == change), None)
+        offsets = {0}
+        for k, axis in enumerate(axes):             # b from an axis's base, pair and third: a (s - 1) = c1 - c0
             third = self.third_builds[axis]
-            for e in _RATIONALS if along[2] != along[1] else ():
-                a = (counts[1 + k] - counts[0]) / ((along[1] / along[0]) ** float(e) - 1)
-                if math.isclose(counts[0] - a + a * (along[2] / along[0]) ** float(e), counts[third], rel_tol=1e-12):
-                    offsets.add(counts[0] - a)
+            for e in _RATIONALS if ratios[third][axis] != ratios[1 + k][axis] else ():
+                s1, s2 = _power(ratios[1 + k][axis], e), _power(ratios[third][axis], e)
+                if s1 is not None and s2 is not None and s1 != 1:
+                    a = Fraction(counts[1 + k] - counts[0]) / (s1 - 1)
+                    if counts[0] - a + a * s2 == counts[third] and (counts[0] - a).denominator == 1:
+                        offsets.add(int(counts[0] - a))
         for b in sorted(offsets, key=abs):
-            if counts[0] - b <= 0 or any((counts[1 + k] - b) <= 0 for k in range(len(self.axes))):
+            if counts[0] - b <= 0:
                 continue
-            exps = {axis: _exponent_reading((counts[1 + k] - b) / (counts[0] - b), along[1] / along[0])
-                    for k, (axis, along) in enumerate(self.axes.items())}
-            if all(math.isclose(v, c, rel_tol=1e-12, abs_tol=1e-9) for v, c in zip(law(b, exps), counts)):
-                if any(e < 0 for e in exps.values()) and b <= 0:
-                    continue                                    # a vanishing count
-                return Mono.from_dict({a: e for a, e in exps.items() if e > 0}), round(b)
+            exps = [exponent(k, b) for k in range(len(axes))]
+            if None in exps or any(e < 0 for e in exps) and b <= 0:
+                continue                                    # no exact law, or a count decaying to nothing
+            powers = [math.prod(_power(r[a], e) or 0 for a, e in zip(axes, exps)) for r in ratios]
+            if all(b + (counts[0] - b) * p == c for p, c in zip(powers, counts)):
+                return Mono.from_dict({a: e for a, e in zip(axes, exps) if e > 0}), b
         raise FrontendError(f"{self.current_node}: reached row counts {counts} are no b + a N^e exact at every traced "
                             "build")
 
     def id_maps(self, node: str, source: str) -> list[fx.GraphModule] | None:
+        """Per build, the map from ``source`` to ``node`` (`_extracted`); None where ``source`` has axes other than a
+        batch and a position, or ``node`` reads a value other than ``source``, its shape and fixed scalars (one entry,
+        any shape), or a fresh draw or a module."""
         if sorted(axis.role for axis in self.values[source].axes) != ["batch", "pos"]:
-            return None                                     # token ids of other axes: not enumerated
-        """Per build, the map from ``source`` to ``node`` (`_extracted`); None where ``node`` reads a value other than
-        ``source``, its shape and fixed scalars (one entry, any shape), or a fresh draw or a module."""
+            return None
         maps = []
         for k in range(len(self.records)):
             graph, record = self.by_name[k], self.records[k]
