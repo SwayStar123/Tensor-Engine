@@ -117,6 +117,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_claims_adam_relu.py::test_relu_adam_t_steps_limit",
     "test_claims_blocks.py::test_attention_witness_matches_limit[4-0.7]",
     "test_claims_blocks.py::test_moe_topk_selection_frequency",
+    "test_claims_blocks.py::test_tp_limit_with_expansion_matches_finite_width[adam-0.02]",
     "test_claims_clt.py::test_layered_clt_variances_match_the_executed_engine_mlp",
     "test_claims_clt.py::test_layered_gram_clt_matches_the_executed_engine_mlp_on_two_inputs",
     "test_claims_clt.py::test_netsor_clt_matches_the_executed_residual_stack",
