@@ -734,4 +734,5 @@ def test_a_live_broadcast_bias_derives_on_every_ray():
     projected = g.along(rates)
     along = solve._along_assumptions(derived.assumptions, rates, g, projected)
     assert {t.name: dims for t, dims in along.init_coherent} == {"e": ("c",)}
-    assert "b" not in dict(along.broadcast_means) and "b" in dict(derived.assumptions.broadcast_means)
+    assert not projected.tensors["b"].producer.has_copies and g.tensors["b"].producer.has_copies
+    assert dict(along.broadcast_means)["b"] == dict(solve.broadcast_parameter_means(projected))["b"]
