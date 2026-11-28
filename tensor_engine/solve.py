@@ -739,12 +739,12 @@ def _proof(expr: Affine) -> bool:
         return False
 
 
-def rule_forward(op: Op, xs: list, p, ctx) -> list:
-    """`rules.forward`, logged where ``ctx`` is an LP context and a `row_log` is live."""
+def rule_forward(op: Op, xs: list, p, ctx, phase: str = "forward") -> list:
+    """`rules.forward`, logged under ``phase`` where ``ctx`` is an LP context and a `row_log` is live."""
     log = _row_log.get()
     if log is None or not isinstance(ctx, _LPContext):
         return rules.forward(op, xs, p, ctx)
-    return log.called(ctx, op, "forward", (xs, None, p), lambda: rules.forward(op, xs, p, ctx))
+    return log.called(ctx, op, phase, (xs, None, p), lambda: rules.forward(op, xs, p, ctx), "forward")
 
 
 def rule_delta(op: Op, xs: list, dxs: list, p, ctx) -> list:
@@ -759,6 +759,7 @@ class _LPContext(_Channels):
     def __init__(self, assumptions: Assumptions, known: dict[str, Mono]):
         self.assumptions = assumptions
         self.deviations = {}
+        self.deviation_parts = {}       # by (tensor, copy axis) its (init, trained) parts (`_deviation_var`)
         self.known = known   # exact forward scales from the previous solve, by tensor name
         self.exact: dict[str, Affine] = {}     # forward scales read positively as exact affine expressions (`sound`)
         # the exact affine forward scales so far (single-term rules on the whole path, witnessed): what a negative
@@ -1041,9 +1042,10 @@ def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: d
     return frozenset(name for name in divided if attained.get(name) != d.forward[name])
 
 
-# upper-bound variables (each <= 1 by its own row): forward, trained, stream change, copy deviation, and per channel
+# upper-bound variables (each <= 1 by its own row): forward, trained, stream change, copy deviation (and its init and
+# trained parts), and per channel
 # change, attained change and noise
-BOUND_KINDS = frozenset({"F", "T", "S", "Sprop", "V", *(k + c for k in "DAN" for c in Channel)})
+BOUND_KINDS = frozenset({"F", "T", "S", "Sprop", "V", "Vi", "Vt", *(k + c for k in "DAN" for c in Channel)})
 
 
 def _bound(v: Var) -> bool:
@@ -1721,6 +1723,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             noise[t], trained[t] = {c: None for c in noisy}, ONE
     for flow in flows:
         ctx.deviations.update({(t, flow.axis): trained[t] for t in copies.inputs(graph, flow)})
+        ctx.deviation_parts.update({(t, flow.axis): (fwd[t], None) for t in copies.inputs(graph, flow)})
 
     for op in graph.ops:
         out = op.output
@@ -1978,7 +1981,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             trained[out] = _bound_var(ctx, scales, Var("T", out.name), f"{out.name} is O(1) in training")
         for flow in flows:
             if out.name in flow.tensors:
-                ctx.deviations[(out, flow.axis)] = _deviation_var(graph, op, trained, live.get(name), ctx, flow)
+                ctx.deviations[(out, flow.axis)] = _deviation_var(graph, op, fwd, change, trained, live.get(name), ctx,
+                                                                  flow)
         if noisy:
             noise[out] = {}
             first = len(ctx.rows)
@@ -2148,29 +2152,49 @@ class _Recorded(dict):
         return super().get(name, default)
 
 
-def _deviation_var(graph: Graph, op: Op, trained: dict, p, ctx: _LPContext, flow):
-    """The LP's bound on op's output's trained deviation along the flow's axis (`copies`): None for exact copies, the
-    trained scale for a fully deviating tensor, else a variable above its deviation terms (a stream's one variable above
-    every stream op's terms)."""
+def _deviation_var(graph: Graph, op: Op, fwd: dict, change: dict, trained: dict, live, ctx: _LPContext, flow):
+    """The LP's bound on op's output's trained deviation along the flow's axis (`copies`): the trained scale for a fully
+    deviating tensor, else a variable above its init part (none where exact at init, `copies.init_terms`) and its
+    trained part (`copies.trained_terms`), kept in ``ctx.deviation_parts``; a stream's one variable of each above every
+    stream op's terms, registered at the first stream op visited where the stream can deviate (`Flow.streams`);
+    None for copies exact at init that nothing makes deviate. Uncapped: each bound's own O(1) row, no min with the
+    trained scale (a case split per tensor; `copies.COPY_DEVIATION`, docs/todo.md)."""
     out, axis = op.output, flow.axis
-    if out.name in flow.exact:
-        return None
+    moved = [v for v in change[out].values() if v is not None]
     if out.name not in flow.derived:
+        ctx.deviation_parts[(out, axis)] = (fwd[out], _bound_var(ctx, moved, Var("Vt", f"{out.name}@{axis}"),
+                                                                 f"{out.name}'s trained deviation is O(1)"))
         return trained[out]
+    operands = rules.operands(op)
+    parts = [ctx.deviation_parts.get((t, axis), (None, None)) for t in operands]
+    inits, trains = [part[0] for part in parts], [part[1] for part in parts]
+    xs = [trained[t] for t in operands]
     ctx.used_known = False
-    terms = copies.deviation_terms(op, [trained[t] for t in rules.operands(op)],
-                                   [ctx.deviations.get((t, axis)) for t in rules.operands(op)], p,
-                                   None if p is None else p.mu, ctx, flow)
+    channels = {c: [change[t][c] for t in operands] for c in CHANNELS}
+    init_terms = [] if out.name in flow.exact else copies.init_terms(op, xs, inits, live, ctx, flow)
+    trained_terms = copies.trained_terms(op, xs, inits, trains, channels, live, None if live is None else live.mu,
+                                         ctx, flow)
     ctx.frozen = ctx.used_known         # rows built from the previous solve's scales (`exact`)
+    if not init_terms and not trained_terms and not (_in_stream(op) and graph.stream_of(out).name in flow.streams):
+        ctx.frozen = False
+        return None
     try:
         if not _in_stream(op):
-            return _bound_var(ctx, terms, Var("V", f"{out.name}@{axis}"), f"{out.name}'s deviation is O(1)")
+            found = tuple(_bound_var(ctx, terms, Var(kind, f"{out.name}@{axis}"), f"{out.name}'s {what} is O(1)")
+                          for terms, kind, what in ((init_terms, "Vi", "init deviation"),
+                                                    (trained_terms, "Vt", "trained deviation")))
+            ctx.deviation_parts[(out, axis)] = found
+            return _bound_var(ctx, [v for v in found if v is not None], Var("V", f"{out.name}@{axis}"),
+                              f"{out.name}'s deviation is O(1)")
         stream = graph.stream_of(out).name
-        V = Affine.var(Var("V", f"{stream}@{axis}"))
-        for term in terms:
-            ctx.le(term - V, ONE, f"deviation of stream {stream}")
-        ctx.le(V, ONE, f"stream {stream}'s deviation is O(1)")
-        return V
+        found = tuple(Affine.var(Var(kind, f"{stream}@{axis}")) for kind in ("Vi", "Vt", "V"))
+        for terms, var, what in ((init_terms, found[0], "init deviation"), (trained_terms, found[1], "trained deviation"),
+                                 (found[:2], found[2], "deviation")):
+            for term in terms:
+                ctx.le(term - var, ONE, f"{what} of stream {stream}")
+            ctx.le(var, ONE, f"stream {stream}'s {what} is O(1)")
+        ctx.deviation_parts[(out, axis)] = found[:2]
+        return found[2]
     finally:
         ctx.frozen = False
 
@@ -2625,15 +2649,15 @@ class RowLog:
         if self.building:
             self.rows.append((self.op, self.phase, ctx, source))
 
-    def called(self, ctx: _LPContext, op: Op, phase: str, args: tuple, run: Callable):
-        """``run()``, a rule call of ``op`` in ``ctx``: recorded (once per equal record) unless its terms are dropped,
-        and the rows emitted meanwhile attributed to it; a top-level call's attribution stays for the rows of its
-        terms."""
+    def called(self, ctx: _LPContext, op: Op, phase: str, args: tuple, run: Callable, direction: str = "delta"):
+        """``run()``, a ``direction`` rule call of ``op`` in ``ctx`` logged under ``phase``: recorded (once per equal
+        record) unless its terms are dropped, and the rows emitted meanwhile attributed to it; a top-level call's
+        attribution stays for the rows of its terms."""
         if not self.building:
             return run()
         if not ctx.requirements_only:
             calls = self.calls.setdefault((id(op), phase), [])
-            made = self.call(op, "forward" if phase == "forward" else "delta", *args, ctx)
+            made = self.call(op, direction, *args, ctx)
             if made not in calls:
                 calls.append(made)
         outer = self.op, self.phase, self.nested
@@ -6515,6 +6539,7 @@ class _EvalContext(_Channels):
         self.graph = graph
         self.assumptions = assumptions
         self.deviations = {}
+        self.deviation_parts = {}       # by (tensor, copy axis) its (init, trained) parts (`_trained_deviations`)
         self.factors = factors
         if like is None:
             self.numeric_records = {
@@ -7327,17 +7352,18 @@ def _pass(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions
 
 def _trained_deviations(graph: Graph, flows, fwd: dict, change: dict, scales: dict[str, ParamScales], ctx,
                         sweeps: int | None = None, previous: dict | None = None) -> dict:
-    """By (tensor, copy axis) the trained deviation (`copies.deviations` at the trained scales within ``sweeps``, the
-    per-copy parameters' updates deviating fully); given ``previous`` (such a result), one sweep of it from there
-    (`copies.deviation_pass`)."""
-    trained = {t: _trained_scale(fwd[t], change[t]) for t in fwd}
-    out = {}
+    """By (tensor, copy axis) the trained deviation (`copies.deviations` at the init scales and changes within
+    ``sweeps``, the per-copy parameters' updates deviating fully); given ``previous`` (such a result's parts,
+    ``deviation_parts`` of the context it was found in), one sweep of it from there (`copies.deviation_pass`). The
+    parts are kept in ``ctx.deviation_parts``."""
+    out, ctx.deviation_parts = {}, {}
     for flow in flows:
         updates = {name: scales[name].mu for name in flow.per_copy}
-        found = (copies.deviations(graph, flow, trained, scales, updates, ctx, sweeps) if previous is None
-                 else copies.deviation_pass(graph, flow, trained, scales, updates, ctx,
+        found = (copies.deviations(graph, flow, fwd, change, scales, updates, ctx, sweeps) if previous is None
+                 else copies.deviation_pass(graph, flow, fwd, change, scales, updates, ctx,
                                             {t: v for (t, axis), v in previous.items() if axis == flow.axis}))
-        out.update({(t, flow.axis): v for t, v in found.items()})
+        ctx.deviation_parts.update({(t, flow.axis): v for t, v in found.items()})
+        out.update({(t, flow.axis): copies.total(v) for t, v in found.items()})
     return out
 
 
@@ -7578,6 +7604,11 @@ def _read_earliest(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     return layers, tensor_layers, tuple(evaluated.unsettled)
 
 
+def at_init(scales: dict[str, ParamScales]) -> dict[str, ParamScales]:
+    """The parameters as they are at init: no update read, a grown part only where pretrained (frozen, `rules.forward`)."""
+    return {name: ParamScales(s.sigma, None, None if s.mu is not None else s.grown) for name, s in scales.items()}
+
+
 def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str, ParamScales],
                    assumptions: Assumptions):
     """The copies' state the backward pass reads (`copies.Symmetry`), or None without copies: per copy axis the
@@ -7593,8 +7624,8 @@ def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str,
     for flow in flows:
         updates = {} if init else {name: scales[name].mu for name in flow.per_copy}
         if init:
-            found = copies.deviations(graph, flow, fwd, scales, updates, ctx)
-            deviations.update({(t, flow.axis): v for t, v in found.items()})
+            found = copies.deviations(graph, flow, fwd, {t: NO_CHANGE for t in fwd}, at_init(scales), updates, ctx)
+            deviations.update({(t, flow.axis): copies.total(v) for t, v in found.items()})
         else:
             deviations.update({key: v for key, v in ctx.deviations.items() if key[1] == flow.axis})
         for name, random in flow.per_copy.items():
@@ -8057,7 +8088,7 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
     """The stated assumptions of the graph (`Graph.stated`) and of its ops (`Primitive.stated`), each once, in graph
     order, then those the ops reading correlated operands as independent rest on (`provenance.correlated_operands`);
     ``required``: the requirements each rule applied and met (`_EvalContext.required`)."""
-    copied = (copies.COPY_DEVIATION,) if copies.flows(graph) else ()
+    copied = (copies.COPY_DEVIATION, copies.CENTERED_BUILT) if copies.flows(graph) else ()
     facts = measurable.analyse(graph)
     stated = [*graph.stated, *copied, *(s for op in graph.ops for s in measurable.stated(op, facts, assumptions)),
               *correlated_operands(graph)[1], *entrywise_cones.stated(summed_cones(graph, assumptions)[1]),
@@ -8448,7 +8479,8 @@ def _hop(along, state: tuple, like):
     graph, scales = along.graph, along.scales
     ctx, fwd, change, streams = _pass(graph, scales, along.assumptions, along.evaluated_factors, None, deviations,
                                       None, like, streams, (like.weak_params, like.unattained))
-    deviations = _trained_deviations(graph, copies.flows(graph), fwd, change, scales, ctx, previous=deviations)
+    deviations = _trained_deviations(graph, copies.flows(graph), fwd, change, scales, ctx,
+                                     previous=like.deviation_parts)
     return streams, deviations, ctx, _rows(fwd, change)
 
 
@@ -9160,7 +9192,7 @@ def _propagate_noise(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalCon
     """Every tensor's noise in each noise channel the graph injects into (`_noise_terms`), the residual streams'
     noise iterated to its fixed point as their changes are; "noise <= 1" checks go to ``ctx.issues``."""
     frozen = {name: ParamScales(s.sigma, None, s.grown) for name, s in scales.items()}
-    trained = {t: mono_max([fwd[t]] + [v for v in change[t].values() if v is not None]) for t in fwd}
+    trained = {t: _trained_scale(fwd[t], change[t]) for t in fwd}
     result = {}
     for c in _noise_channels(graph):
         streams: dict[str, Mono | None] = {}

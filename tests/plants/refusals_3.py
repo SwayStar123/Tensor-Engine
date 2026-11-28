@@ -466,6 +466,7 @@ def _start(unsettled: bool):
 def _undamped(model: str, sized: bool):
     """The undamped orders of an SGD derivation, sized at the peak the search starts from if ``sized``."""
     d = _derived(model, "SGD")
+    d.orders_memo.clear()       # the shared derivation's memo would skip the recurrence
     sgd = tensor_engine.SGD
     peak = {p: r.grad for p, r in d.params.items() if r.mu is not None and sgd.sized_by_peak(r.param, r.geometry)}
     return onset.orders(d, sgd, damping=False, **({"peak": peak} if sized else {}))

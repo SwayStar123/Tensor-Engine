@@ -1,22 +1,41 @@
 """Propagate deviations from copy symmetry and their centered gradients."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections import Counter
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
 
 from . import rules
-from .assumptions import EXACT_COPIES, Stated
+from .assumptions import EXACT_COPIES, Propagation, Stated
 from .exponents import Mono, message, mono_max
 from .errors import DerivationError
 from .graph import Graph, Op, Tensor
 from .primitives import differs_at_init, of
-from .rules import Channel, ParamScales
+from .rules import CHANGE_CHANNELS, Channel, ParamScales
+from .claims.core import claim_reads
+from .rulelang import (Absent, And, Cat, Change, Claim, Cond, Deviation, DeviatingAlong, Each, Expr, FixedSums, If,
+                       Item, Let, Not, OnCopies, Or, Ref, Scale, Str, StrIn, Sum, Times)
+from .rulelang.vocabulary import fixes_sums
 
 COPY_DEVIATION = Stated(
     "copy deviation",
-    "Copy-axis deviations propagate through primitive deviation rules; centered gradients use each primitive's "
-    "Jacobian rule, and an op without one bounds them by the whole gradient (sound, loose where the copies' symmetry "
-    "would make them smaller). Bounds are exact for affine and bilinear ops; activation-kink crossings assume bounded "
-    "input density at each kink.")
+    "A copy-axis deviation is the larger of an init part, through a primitive's forward rule where it is linear in the "
+    "deviating operand (read independent of the other operands across every sum: a covariance premise), its own "
+    "deviation rule where one holds, else its change rule (over-stating), and a trained part: every change read by the "
+    "change rule, its coherence tracked as outside copies (per-copy draws and init parts met by changes included), a "
+    "shared update on a non-linear op bounded by its action on the whole output (over-stating); a non-linear op's init "
+    "part met by its operands' changes keeps its init reading (second order). No deviation is capped at its tensor's "
+    "trained scale: an over-stated one can make a derivation falsely infeasible. Centered gradients use each "
+    "primitive's Jacobian rule (first order), else the whole gradient; activation-kink crossings assume bounded input "
+    "density at each kink.")
+
+
+CENTERED_BUILT = Stated(
+    "centered changes built through the transpose",
+    "the runs of a copy deviation's trained part on centered changes (the operands' trained parts, and their products "
+    "with the other operands' changes) read each contraction's input change as built entirely through the weight's "
+    "transpose (the operator-norm bound): the propagation analysis tracks the whole change's built share, which a "
+    "centered change need not share (over-states where the centered change is independent of the weight)")
 
 
 @dataclass(frozen=True)
@@ -27,6 +46,7 @@ class Flow:
     derived: frozenset[str]
     exact: frozenset[str]
     per_copy: dict[str, bool]
+    streams: frozenset[str]     # the streams (by start) a deviation reaches (`deviating_streams`)
 
 
 def shared(op: Op, zero: bool = False) -> bool:
@@ -63,10 +83,11 @@ def exact_copies(graph: Graph) -> tuple[Stated, ...]:
 
 
 def flows(graph: Graph) -> tuple[Flow, ...]:
-    """The flows of the graph's copy axes with a tensor off the exact copies (nothing to propagate otherwise). Keyed by
-    dim name, unlike the init copy sets (`exact_axes`): a mix with targets carries one stream's deviation from block
-    l's index space into block l+1's, so index spaces would split it; every axis of the name joins the flow
-    (docs/todo.md, task 99). Only equivariant ops derive a flow tensor (the deviation rules are theirs)."""
+    """The flows of the graph's copy axes with a tensor off the exact copies or a trainable per-copy parameter (whose
+    updates make exact copies deviate; nothing to propagate otherwise). Keyed by dim name, unlike the init copy sets
+    (`exact_axes`): a mix with targets carries one stream's deviation from block l's index space into block l+1's, so
+    index spaces would split it; every axis of the name joins the flow (docs/todo.md, task 99). Only equivariant ops
+    derive a flow tensor (the deviation rules are theirs)."""
     names = dict.fromkeys(op.output.dims[j].name for op in graph.ops for j in of(op).copy_axes(op))
     streams: dict[str, list[str]] = {}       # stream start -> its update ops' outputs (the typical layer carries them)
     for op in graph.ops:
@@ -92,9 +113,30 @@ def flows(graph: Graph) -> tuple[Flow, ...]:
         while broken := {name for name in exact if any(s not in exact for s in sources[name])
                          or ((p := graph.tensors[name].producer.param) is not None and per_copy.get(p.name, False))}:
             exact -= broken
-        if tensors - exact:
-            out.append(Flow(axis, tensors, frozenset(derived), frozenset(exact), per_copy))
+        if tensors - exact or any(graph.params[name].trainable for name in per_copy):
+            out.append(Flow(axis, tensors, frozenset(derived), frozenset(exact), per_copy,
+                            deviating_streams(graph, tensors, exact, per_copy)))
     return tuple(out)
+
+
+def deviating_streams(graph: Graph, tensors, exact, per_copy: dict) -> frozenset[str]:
+    """The streams (by start) a deviation reaches: from every op that deviates at init (on the axis, off its exact
+    copies) or updates a trainable per-copy parameter, through its consumers and each stream's feedback (one of its ops
+    deviating, its start does: later blocks read the earlier blocks' writes), to a fixed point."""
+    stream = {op.output.name: Graph.stream_of(op.output).name for op in graph.ops if of(op).stream_role is not None}
+    sources = {op.output.name for op in graph.ops
+               if (op.output.name in tensors and op.output.name not in exact)
+               or (op.param is not None and op.param.name in per_copy and graph.params[op.param.name].trainable)}
+    found: set[str] = set()
+    while True:
+        reached = set(sources)
+        for op in graph.ops:
+            if any(t.name in reached for t in op.inputs) or stream.get(op.output.name) in found:
+                reached.add(op.output.name)
+        more = {stream[name] for name in reached if name in stream}
+        if more <= found:
+            return frozenset(found)
+        found |= more
 
 
 def inputs(graph: Graph, flow: Flow) -> list[Tensor]:
@@ -135,30 +177,301 @@ def deviation_dependencies(graph: Graph, flow: Flow, name: str,
     return frozenset(values), frozenset(params)
 
 
-def deviation_terms(op: Op, xs: list, devs: list, p: ParamScales | None, update, ctx, flow: Flow) -> list:
-    """Return primitive deviation terms for one copy flow."""
+def _rule_run(op: Op, xs: list, ins: list, q: ParamScales | None, ctx, flow: Flow, base, noise=None) -> list:
+    """op's change rule run on the deviations ``ins`` (and q's ``mu``: a parameter deviation) along the flow's axis,
+    under the assumptions ``base`` or a noise channel's (`rules.noise_assumptions`)."""
     from .solve import rule_delta     # cycle: solve imports this module
-    per_copy = op.param is not None and op.param.name in flow.per_copy
-    none = [None] * len(devs)
-    # (the noise channel whose assumptions the part reads, or None for the context's own)
-    parts = [(None, devs, update if per_copy else None),
-             (Channel.NOISE, none, p.sigma if per_copy and flow.per_copy[op.param.name] else None)]
-    saved, terms = (ctx.assumptions, ctx.channel, ctx.deviation_axis, ctx.emitted), []
-    # the change rule run on the deviations: its requirements are op's change rule's, its claim readings kept apart and
-    # counted as that rule's (`solve._crossovers`)
+    ctx.assumptions = base if noise is None else rules.noise_assumptions(base, noise)
+    ctx.channel, ctx.deviation_axis = Channel.DEVIATION, flow.axis
+    ctx.emitted = {c: [] for c in Channel}
+    return rule_delta(op, xs, ins, q, ctx) + ctx.emitted[Channel.DEVIATION]
+
+
+@contextmanager
+def _deviation_rule(op: Op, ctx, flow: Flow):
+    """The deviation rules run: their claim readings kept apart and counted as op's change rule's
+    (`solve._crossovers`), ``ctx``'s channel state restored after. Yields ``ctx``'s assumptions."""
+    saved = (ctx.assumptions, ctx.channel, ctx.deviation_axis, ctx.emitted, ctx.checking)
     try:
         with ctx.rule(op, "delta", kept_as=deviation_row(flow.axis)):
-            for noise, ins, deviation in parts:
-                if deviation is None and all(d is None for d in ins):
-                    continue
-                assumptions = saved[0] if noise is None else rules.noise_assumptions(saved[0], noise)
-                ctx.assumptions, ctx.channel, ctx.deviation_axis = assumptions, Channel.DEVIATION, flow.axis
-                ctx.emitted = {c: [] for c in Channel}
-                q = None if p is None else ParamScales(p.sigma, deviation, p.grown)
-                terms += rule_delta(op, xs, ins, q, ctx) + ctx.emitted[Channel.DEVIATION]
+            yield saved[0]
     finally:
-        ctx.assumptions, ctx.channel, ctx.deviation_axis, ctx.emitted = saved
+        ctx.assumptions, ctx.channel, ctx.deviation_axis, ctx.emitted, ctx.checking = saved
+
+
+def deviation_rule(op: Op, axis: str) -> bool:
+    """Whether op's change rule, run on deviations along ``axis``, takes a branch of its own for them: an arm a
+    `DeviatingAlong` along it selects, its guards holding for op (e.g. a mixing whose weights fix their sums,
+    `FixedSums`), a reading its forward rule does not know (the copies' exact cancellation). Refused where that arm is
+    not monotone in its slots: the whole rule as the deviation run executes it, the guards op decides taken
+    (`_monotone`)."""
+    rs = of(op).rule_set
+    arms = [] if rs is None else _own_arms(rs.delta, op, axis)
+    decide = lambda c: _holds(c, op, axis, True)     # noqa: E731
+    if arms and (why := _monotone(rs.delta, _lets(rs.delta, decide), decide)) is not None:
+        raise DerivationError(f"{op.kind} {op.output.name}: its deviation rule along {axis} {why}, so its products "
+                              "cannot be told from its parts' terms (`copies.init_meets_own`)")
+    return bool(arms)
+
+
+def _lets(rule, decide=lambda cond: None) -> dict:
+    """``rule``'s `Let` values by name, every binding of each a run takes (`_executed`)."""
+    lets = {}
+    for n in _executed(rule, decide):
+        if isinstance(n, Let):
+            lets.setdefault(n.name, []).append(n.value)
+    return lets
+
+
+def _children(node) -> list:
+    return [c[1] if isinstance(c, tuple) else c for value in vars(node).values()
+            for c in (value if isinstance(value, tuple) else (value,))]
+
+
+def _own_arms(node, op: Op, axis: str) -> list:
+    """The arms of ``node`` a `DeviatingAlong` along ``axis`` selects for op (guards op cannot decide explore both)."""
+    if isinstance(node, If):
+        held = _holds(node.cond, op, axis, True)
+        arms = [node.then, node.orelse] if held is None else [node.then if held else node.orelse]
+        if held != _holds(node.cond, op, axis, False):
+            return arms
+        return [found for arm in arms for found in _own_arms(arm, op, axis)]
+    return [found for c in _children(node) if isinstance(c, Expr) for found in _own_arms(c, op, axis)]
+
+
+_TERMWISE = (Cat, Sum, Scale, Times, Claim, Each, Let, Ref, If)    # terms each a term of the run on more slots
+
+
+def _executed(node, decide):
+    """The nodes under ``node`` (as `walk`) a run takes: a branch whose condition ``decide`` settles (not None) is its
+    taken arm alone."""
+    if isinstance(node, If) and (held := decide(node.cond)) is not None:
+        yield from _executed(node.then if held else node.orelse, decide)
+        return
+    yield node
+    for child in _children(node):
+        if isinstance(child, (Expr, Cond, Str)):
+            yield from _executed(child, decide)
+
+
+def _monotone(arm, lets: dict, decide=lambda cond: None) -> str | None:
+    """Why ``arm``'s terms are not each a term of the arm run on more slots (None: they are): a node reading a slot
+    (`Change`, an `Item` of the changes; `Deviation` and `OnCopies` too, stricter than needed) other than those
+    combining terms termwise (`_TERMWISE`, a deliberately narrow allow-list; a max, prune, fallback or term pick
+    collapses them), or a branch that reads a slot other than by its absence or whose terms some slot's presence
+    drops. ``lets``: the rule's `Let` values by name (each binding), which a `Ref` reads; ``decide``: the conditions the
+    run settles (`_executed`)."""
+    def reached(node) -> list:
+        nodes, todo, seen = [], [node], set()
+        while todo:
+            for n in _executed(todo.pop(), decide):
+                nodes.append(n)
+                if isinstance(n, Ref) and n.name not in seen:
+                    seen.add(n.name)
+                    todo += lets.get(n.name, [])
+        return nodes
+
+    def reads(node) -> bool:
+        return any(isinstance(n, (Change, Deviation, OnCopies)) or (isinstance(n, Item) and n.what == "change")
+                   for n in reached(node))
+    for node in reached(arm):
+        if isinstance(node, Cond) or not reads(node) or isinstance(node, (Change, Deviation, Item)):
+            continue
+        if not isinstance(node, _TERMWISE):
+            return f"combines its slots' terms through {type(node).__name__}"
+        if isinstance(node, If) and reads(node.cond):
+            atoms = _atoms(node.cond)
+            slots = {repr(a) for a in atoms if isinstance(a, Absent) and reads(a.e)}
+            if any(reads(a) for a in atoms if repr(a) not in slots):
+                return "branches on its slots other than by their absence"
+            names = sorted({repr(a) for a in atoms})
+            taken = {}
+            for k in range(1 << len(names)):
+                held = frozenset(name for i, name in enumerate(names) if k >> i & 1)
+                taken[held] = node.then if _evaluate(node.cond, lambda a: repr(a) in held) else node.orelse
+            if any(taken[h] is not taken[h - {s}] and not (isinstance(taken[h], Cat) and not taken[h].parts)
+                   for h in taken for s in h & slots):
+                return "emits terms where a slot is absent that its presence drops"
+    return None
+
+
+def _atoms(cond) -> list:
+    """The conditions ``cond`` combines by `Not`, `And` and `Or`."""
+    if isinstance(cond, Not):
+        return _atoms(cond.c)
+    if isinstance(cond, (And, Or)):
+        return _atoms(cond.a) + _atoms(cond.b)
+    return [cond]
+
+
+def _evaluate(cond, atom) -> bool | None:
+    """``cond`` with each of its atoms read by ``atom`` (None: undecided), three-valued."""
+    if isinstance(cond, Not):
+        held = _evaluate(cond.c, atom)
+        return None if held is None else not held
+    if isinstance(cond, (And, Or)):
+        parts = (_evaluate(cond.a, atom), _evaluate(cond.b, atom))
+        decided = False if isinstance(cond, And) else True
+        return decided if decided in parts else None if None in parts else not decided
+    return atom(cond)
+
+
+def _holds(cond, op: Op, axis: str, deviating: bool) -> bool | None:
+    """``cond`` for op in its change rule's deviation run along ``axis``, a `DeviatingAlong` along it read as
+    ``deviating`` (None: not decided by op alone)."""
+    def atom(c) -> bool | None:
+        if isinstance(c, DeviatingAlong):
+            return deviating and op.attrs.get(c.axis) is not None and op.attrs[c.axis].name == axis
+        if isinstance(c, StrIn) and isinstance(c.s, Str) and c.s.name == "channel":
+            return str(Channel.DEVIATION) in c.values
+        if isinstance(c, FixedSums):
+            return fixes_sums(op, c.input, c.axis)
+        return None
+    return _evaluate(cond, atom)
+
+
+def linear_in(op: Op, axis: str) -> frozenset:
+    """The operands whose deviation along ``axis`` op's forward rule carries: those op is linear in, the rest fixed
+    (f(x_b) - f(x_bar) = f(x_b - x_bar)): `Primitive.linear_inputs`, and the one operand of a parameter-free op both
+    affine and homogeneous of degree one in it (so f(0) = 0); none where op's change rule has a `deviation_rule`."""
+    if deviation_rule(op, axis):
+        return frozenset()
+    single = (of(op).affine and op.param is None and len(rules.operands(op)) == 1
+              and 0 in of(op).rescaling(op).homogeneous)
+    return frozenset(of(op).linear_inputs(op)) | ({0} if single else set())
+
+
+def init_terms(op: Op, xs: list, inits: list, p: ParamScales | None, ctx, flow: Flow) -> list:
+    """Terms of the init part of op's output deviation (what the copies' init draws leave) at the operands' trained
+    scales ``xs``, from their init parts ``inits`` (None: none): a per-copy random parameter's draws, read as a noise,
+    and each operand's init part through op's forward rule where `linear_in`, its change rule elsewhere."""
+    from .solve import rule_forward   # cycle: solve imports this module
+    linear = linear_in(op, flow.axis)
+    frozen = None if p is None else ParamScales(p.sigma, None, p.grown)
+    terms = []
+    with _deviation_rule(op, ctx, flow) as base:
+        if op.param is not None and flow.per_copy.get(op.param.name, False):
+            terms += _rule_run(op, xs, [None] * len(xs), ParamScales(p.sigma, p.sigma, p.grown), ctx, flow, base,
+                               Channel.NOISE)
+        curved = [None if i in linear else d for i, d in enumerate(inits)]
+        if any(d is not None for d in curved):
+            terms += _rule_run(op, xs, curved, frozen, ctx, flow, base)
+        ctx.assumptions, ctx.channel, ctx.deviation_axis = base, Channel.DEVIATION, flow.axis
+        ctx.checking = False        # op's forward requirements are its own forward's, at the whole operands
+        # (a zero-init parameter carries nothing at init: its grown part meets the init part in `trained_terms`)
+        for i, d in enumerate(inits):
+            if d is not None and i in linear and (p is None or p.sigma is not None):
+                terms += rule_forward(op, [d if j == i else x for j, x in enumerate(xs)], p, ctx,
+                                      str(Channel.DEVIATION))
     return terms
+
+
+def trained_terms(op: Op, xs: list, inits: list, trains: list, changes: dict, p: ParamScales | None, update, ctx,
+                  flow: Flow) -> list:
+    """Terms of the trained part of op's output deviation, every read of a change by op's change rule (its coherence
+    tracked as outside copies): the operands' trained parts ``trains`` and a per-copy parameter's ``update``, then
+    `draws_meet_changes` and `init_meets_changes` (``changes``: the operands' changes by channel). A run on centered
+    changes (the trained parts) reads every part of them as built through each weight's transpose (`CENTERED_BUILT`):
+    the share `Assumptions.propagation` tracks is the whole change's."""
+    per_copy = op.param is not None and op.param.name in flow.per_copy
+    with _deviation_rule(op, ctx, flow) as base:
+        outer = ctx.checking, ctx.requirements_only
+        built = replace(base, propagation=Propagation())
+
+        def run(at: list, ins: list, q: ParamScales | None, discard: bool = False, centered: bool = False) -> list:
+            """The rule run; ``discard``: its terms only compared (no requirement, row or claim reading kept; an exact
+            minimum it reads still adds its true rows); ``centered``: on centered changes."""
+            assumptions = built if centered else base
+            if not discard:
+                return _rule_run(op, at, ins, q, ctx, flow, assumptions)
+            ctx.checking, ctx.requirements_only = False, True
+            try:
+                with claim_reads():
+                    return _rule_run(op, at, ins, q, ctx, flow, assumptions)
+            finally:
+                ctx.checking, ctx.requirements_only = outer
+        terms = []
+        if any(d is not None for d in trains) or (update is not None and per_copy):
+            terms += run(xs, trains, None if p is None else ParamScales(p.sigma, update if per_copy else None, p.grown),
+                         centered=True)
+        terms += draws_meet_changes(op, xs, changes, p, flow, run)
+        terms += init_meets_changes(op, xs, inits, trains, changes, p, flow, run)
+    return terms
+
+
+def draws_meet_changes(op: Op, xs: list, changes: dict, p: ParamScales | None, flow: Flow, run) -> list:
+    """A per-copy random parameter's draws met by the operands' changes, which backpropagation through those draws builds
+    coherent with them: read as the change rule reads an init weight on a change (`Assumptions.propagation`), in every
+    channel (over-stating one not built through the draws)."""
+    if op.param is None or not flow.per_copy.get(op.param.name, False):
+        return []
+    draws = ParamScales(p.sigma, None, None)
+    return [t for moved in changes.values() if any(dx is not None for dx in moved) for t in run(xs, moved, draws)]
+
+
+def init_meets_changes(op: Op, xs: list, inits: list, trains: list, changes: dict, p: ParamScales | None, flow: Flow,
+                       run) -> list:
+    """The operands' init parts met by the other operands' changes and the parameter's update (live in the shared
+    channel only): `init_meets_linear`, `init_meets_own`, `update_meets_curved`."""
+    return (init_meets_linear(op, xs, inits, changes, p, flow, run)
+            + init_meets_own(op, xs, inits, trains, changes, p, flow, run) + update_meets_curved(op, xs, inits, p, flow, run))
+
+
+def _live(c: Channel, p: ParamScales | None) -> ParamScales | None:
+    """The parameter as channel ``c`` reads it: its update live in the shared channel only."""
+    return p if p is None or c == Channel.SHARED else ParamScales(p.sigma, None, p.grown)
+
+
+def init_meets_linear(op: Op, xs: list, inits: list, changes: dict, p: ParamScales | None, flow: Flow, run) -> list:
+    """Where op is linear in an operand with an init part (`linear_in`): f at that init part with the others' changes and
+    the parameter's update (f(x_b) - f(x_bar) = f(x_b - x_bar) at the trained others)."""
+    linear = linear_in(op, flow.axis)
+    terms = []
+    for c, moved in changes.items():
+        q = _live(c, p)
+        for i, d in enumerate(inits):
+            if d is None or i not in linear:
+                continue
+            dxs = [None if j == i else change for j, change in enumerate(moved)]
+            if any(dx is not None for dx in dxs) or (q is not None and q.mu is not None):
+                terms += run([d if j == i else x for j, x in enumerate(xs)], dxs, q)
+    return terms
+
+
+def init_meets_own(op: Op, xs: list, inits: list, trains: list, changes: dict, p: ParamScales | None, flow: Flow,
+                   run) -> list:
+    """Where op has a `deviation_rule`: each operand's init part met through it by the others' trained parts (on the
+    flow: its reading cancels their shared change, a fixed-sum mixing's) and changes (off the flow: alike for every copy,
+    no copy sum cancels them), its products only: the joint run's terms less, as a multiset, the init part's own run's
+    and the others' (a product equal in value to an init term stays; the init part's own transport stays init)."""
+    if not deviation_rule(op, flow.axis):
+        return []
+    on = [t.name in flow.tensors for t in rules.operands(op)]
+    terms, seen = [], set()
+    for c, moved in changes.items():
+        q = _live(c, p)
+        met = [t if flowing else dx for t, dx, flowing in zip(trains, moved, on)]
+        for i, d in enumerate(inits):
+            others = [None if j == i else m for j, m in enumerate(met)]
+            if d is None or all(m is None for m in others) or (i, tuple(others), q) in seen:
+                continue
+            seen.add((i, tuple(others), q))
+            alone = [d if j == i else None for j in range(len(xs))]
+            products = Counter(run(xs, [d if j == i else m for j, m in enumerate(met)], q, centered=True))
+            products.subtract(run(xs, alone, q, discard=True, centered=True)
+                              + run(xs, others, q, discard=True, centered=True))
+            terms += [t for t, k in products.items() if k > 0 and t not in terms]
+    return terms
+
+
+def update_meets_curved(op: Op, xs: list, inits: list, p: ParamScales | None, flow: Flow, run) -> list:
+    """Where op is not linear in an operand with an init part: its shared parameter's update acting on op's whole output
+    bounds its action on that init part (|du_b - du_bar| <= 2 max_b |du_b|)."""
+    linear = linear_in(op, flow.axis)
+    if (p is None or p.mu is None or op.param.name in flow.per_copy
+            or all(d is None or i in linear for i, d in enumerate(inits))):
+        return []
+    return run(xs, [None] * len(xs), p)
 
 
 DEVIATION_ROW = "deviation@"
@@ -169,55 +482,61 @@ def deviation_row(axis: str) -> str:
     return DEVIATION_ROW + axis
 
 
-def deviation_of(op: Op, out_scale, xs: list, devs: list, p, update, ctx, flow: Flow):
-    """The deviation of op's output along the flow's axis (None: exact copies); a fully deviating tensor's is its own
-    ``out_scale``."""
-    # ``flow.exact`` describes initialization.  A deterministic parameter can
-    # subsequently acquire a per-copy update, and an init-exact downstream op
-    # can receive a deviation produced that way.
-    per_copy_update = op.param is not None and op.param.name in flow.per_copy and update is not None
-    if op.output.name in flow.exact and not per_copy_update and all(d is None for d in devs):
-        return None
-    if op.output.name not in flow.derived:
-        return out_scale
-    return mono_max(deviation_terms(op, xs, devs, p, update, ctx, flow))
+def deviation_of(op: Op, xs: list, parts: list, changes: dict, p, update, ctx, flow: Flow) -> tuple:
+    """The (init, trained) parts of op's output deviation along the flow's axis (None: none), from the operands' parts
+    and changes by channel (`trained_terms`)."""
+    inits, trains = [part[0] for part in parts], [part[1] for part in parts]
+    init = None if op.output.name in flow.exact else mono_max(init_terms(op, xs, inits, p, ctx, flow))
+    return init, mono_max(trained_terms(op, xs, inits, trains, changes, p, update, ctx, flow))
 
 
-def deviations(graph: Graph, flow: Flow, scale: dict, scales: dict, updates: dict, ctx,
+def total(parts: tuple):
+    """A deviation from its (init, trained) parts (None: exact)."""
+    return mono_max(part for part in parts if part is not None)
+
+
+def deviations(graph: Graph, flow: Flow, fwd: dict, change: dict, scales: dict, updates: dict, ctx,
                sweeps: int | None = None) -> dict:
-    """Return tensor deviations along one copy flow, iterated to their fixed point (a stream's deviation feeds its own
-    blocks) within ``sweeps`` (default `solve.MAX_STREAM_ITERATIONS`); one that does not settle unsettles ``ctx``."""
+    """Every flow tensor's deviation parts (`deviation_pass`), iterated to their fixed point (a stream's deviation feeds
+    its own blocks) within ``sweeps`` (default `solve.MAX_STREAM_ITERATIONS`); one that does not settle unsettles
+    ``ctx``."""
     from .solve import MAX_STREAM_ITERATIONS
     sweeps = MAX_STREAM_ITERATIONS if sweeps is None else sweeps
-    dev: dict[Tensor, Mono | None] = {}
+    parts: dict[Tensor, tuple] = {}
     for _ in range(sweeps):
-        previous = dev
-        dev = deviation_pass(graph, flow, scale, scales, updates, ctx, previous)
-        if dev == previous:
-            return dev
+        previous = parts
+        parts = deviation_pass(graph, flow, fwd, change, scales, updates, ctx, previous)
+        if parts == previous:
+            return parts
     with message():
         ctx.unsettle(f"copy deviations along {flow.axis} did not reach a fixed point within {sweeps} sweeps; last "
-                     f"state: {dev}")
-    return dev
+                     f"state: {parts}")
+    return parts
 
 
-def deviation_pass(graph: Graph, flow: Flow, scale: dict, scales: dict, updates: dict, ctx, previous: dict) -> dict:
-    """One sweep of `deviations`: each stream's deviation read at ``previous`` (the last sweep's)."""
-    starts: dict[str, list[Tensor]] = {}
+def deviation_pass(graph: Graph, flow: Flow, fwd: dict, change: dict, scales: dict, updates: dict, ctx,
+                   previous: dict) -> dict:
+    """One sweep of `deviations` at the init scales ``fwd`` and changes ``change`` (by tensor and channel): each
+    stream's parts read at ``previous`` (the last sweep's). A graph input deviates fully at init; a tensor no
+    equivariant op derived deviates fully, its init scale at init and its change in training."""
+    starts = stream_updates(graph)
+    trained = {t: mono_max([fwd[t], *(v for v in change[t].values() if v is not None)]) for t in fwd}
+    parts: dict[Tensor, tuple] = {t: (fwd[t], None) for t in inputs(graph, flow)}
     for op in graph.ops:
-        if of(op).stream_role == "update":
-            starts.setdefault(Graph.stream_of(op.output).name, []).append(op.output)
-    dev: dict[Tensor, Mono | None] = {t: scale[t] for t in inputs(graph, flow)}
-    for op in graph.ops:
-        if op.output.name not in flow.tensors:
+        out = op.output
+        if out.name not in flow.tensors:
             continue
-        p = scales.get(op.param.name) if op.param else None
         operands = rules.operands(op)
-        value = deviation_of(op, scale[op.output], [scale[t] for t in operands], [dev.get(t) for t in operands],
-                             p, updates.get(op.param.name) if op.param else None, ctx, flow)
-        values = [v for v in (value, *(previous.get(r) for r in starts.get(op.output.name, ()))) if v is not None]
-        dev[op.output] = mono_max(values) if values else None
-    return dev
+        if out.name not in flow.derived:
+            found = (fwd[out], mono_max(v for v in change[out].values() if v is not None))
+        else:
+            channels = {c: [change[t][c] for t in operands] for c in CHANGE_CHANNELS}
+            found = deviation_of(op, [trained[t] for t in operands], [parts.get(t, (None, None)) for t in operands],
+                                 channels, scales.get(op.param.name) if op.param else None,
+                                 updates.get(op.param.name) if op.param else None, ctx, flow)
+        joined = [found, *(previous[r] for r in starts.get(out.name, ()) if r in previous)]
+        parts[out] = tuple(mono_max(part[k] for part in joined if part[k] is not None) for k in range(2))
+    return parts
 
 
 # ----- gradients ----------------------------------------------------------------------------------------------------
