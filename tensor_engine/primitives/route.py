@@ -881,12 +881,13 @@ def support_stated(op: Op) -> tuple[Stated, ...]:
     return (BALANCED_EXPOSURE, ROUTED_SELECTION, *op.attrs["support_spreads"])
 
 
-def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:
+def selection_crossovers(op: Op, graph: Graph, moving: bool = False) -> tuple[Crossover, ...]:
     """Where the members a parameter use's output gradient carries a route's selection for (a member's matrix, the
     router's column) go unselected at some steps (`ROUTED_SELECTION`): along each axis c = P k / N shrinks along, a
     "below" crossover of its change at c = 1, of the coverage P(selected) = 1 - (1 - k / N)^P (each of its P positions
     selects it independently, `BALANCED_EXPOSURE`), terms 1 and c; none for an unrecorded exposure (its growth
-    unknown: stated only)."""
+    unknown: stated only). ``moving``: along every axis c moves on, unlocated (a statistic whose law in c is not
+    derived on either side, `eps_selections`)."""
     if op.param is None or "support_over" not in op.attrs:
         return ()
     uses, base = op.attrs.get("uses", ONE), graph.base_uses.get(op.output.name)
@@ -899,16 +900,16 @@ def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:
               BaseCount("positions", "positions per step (P)", uses, base))
     return tuple(Crossover(op.output.name, "delta", axis, ROUTED_SELECTION.name, "coverage", Fraction(0),
                            size.get(axis), counts,          # its power and constant are inert
-                           None if selected is None else certified.bound([(Fraction(selected), -1 / size.get(axis))],
-                                                                         False),
+                           None if moving or selected is None else
+                           certified.bound([(Fraction(selected), -1 / size.get(axis))], False),
                            1, Fraction(1), (), False, (ROUTED_SELECTION, BALANCED_EXPOSURE), "below")
-                 for axis in sorted(size.axes) if size.get(axis) < 0)
+                 for axis in sorted(size.axes) if size.get(axis) < 0 or moving and size.get(axis) != 0)
 
 
 def eps_selections(d, optimizer) -> dict[str, tuple[Crossover, ...]]:
-    """By parameter whose step has an eps (`solve.eps_params`), the selections its eps operand reads, at a location not
-    derived: the `selection_crossovers` of its uses a gradient reaches (`Derivation.trained_uses`), none where one of
-    them carries no selection (every unit live at every step). A damped row reads the limiting member
+    """By parameter whose step has an eps (`solve.eps_params`), the selections its eps operand reads, unlocated along
+    every axis P k / N moves on: the `selection_crossovers` of its uses a gradient reaches (`Derivation.trained_uses`),
+    none where one of them carries no selection (every unit live at every step). A damped row reads the limiting member
     (`validate.limiting_unit`), whose count, the least over N members of 1 + Binomial(P - 1, k / N), departs from P k / N
     near P k / N ~ log N, before the coverage does; a held statistic (an EMA, a reused one) reads each member's share of
     the steps held, and coupled L2's g + lambda W is live on every member: no law of these is derived."""
@@ -917,8 +918,8 @@ def eps_selections(d, optimizer) -> dict[str, tuple[Crossover, ...]]:
     for op in d.graph.ops:
         if op.param is not None and op.output.name in trained:
             uses.setdefault(op.param.name, []).append(op)
-    return {name: tuple(dataclasses.replace(c, quantity="eps", crossover=None)
-                        for op in uses[name] for c in selection_crossovers(op, d.graph))
+    return {name: tuple(dataclasses.replace(c, quantity="eps")
+                        for op in uses[name] for c in selection_crossovers(op, d.graph, moving=True))
             for name in eps_params(d, optimizer)
             if uses.get(name) and all("support_over" in op.attrs for op in uses[name])}
 

@@ -837,9 +837,9 @@ def _tied_router(cut: bool, top: int = 1) -> Graph:
 def test_an_eps_operand_crosses_at_its_trained_uses_selections_only():
     """`route.eps_selections`: an expert's eps operand reads the members its route selects, at a location not derived
     (its limiting member's count is a least over N members), so its eps rule is undetermined at any build moving
-    P k / N off the base (`Rule.past_crossover`), with coupled L2 too; a move along width keeps it. The tied router's
-    operand has none: at top 1 its routed use gets no gradient, at top 2 its dense use keeps every unit live; nor does
-    a step with no eps."""
+    P k / N off the base, either way (`Rule.past_crossover`), with coupled L2 too; a move along width keeps it. The
+    tied router's operand has none: at top 1 its routed use gets no gradient, at top 2 its dense use keeps every unit
+    live; nor does a step with no eps."""
     for top in (1, 2):
         graph = validate.at_measurement(_tied_router(cut=False, top=top), {"d": 16, "experts": 8, "top": top}, {},
                                         batch=1, seq=8)
@@ -847,15 +847,16 @@ def test_an_eps_operand_crosses_at_its_trained_uses_selections_only():
         routed, expert = (next(op for op in d.graph.ops if op.output.name == name) for name in ("router", "expert"))
         assert selection_crossovers(routed, d.graph) and ("router" in d.trained_uses) == (top == 2)
         selections = eps_selections(d, ADAM)
-        (change,) = selection_crossovers(expert, d.graph)
-        assert "router" not in selections and selections["expert"] == (replace(change, quantity="eps", crossover=None),)
-        assert selections["expert"][0].crossed_by(1.0, 1.0)
+        assert "router" not in selections and selections["expert"] == tuple(
+            replace(c, quantity="eps") for c in selection_crossovers(expert, d.graph, moving=True))
+        assert all(c.crossover is None and c.crossed_by(0.5, 2.0) for c in selections["expert"])
         assert eps_selections(d, Chain(Elementwise(), "adam_l2", gradient_coupled_l2=True)) == selections
         if top == 1:        # at top 2 the router's two exposures refuse its rule (`parameter_exposures`)
             rules = parameterize(d, ADAM)
             (past,) = rules["expert"].past_crossover
-            assert past.fields == ("eps",) and past.at is None and rules["router"].past_crossover == ()
-            assert not past.excludes({"experts": 1.0, "width": 4.0}) and past.excludes({"experts": 2.0})
+            assert (past.fields, past.side, past.at, rules["router"].past_crossover) == (("eps",), "off", None, ())
+            assert not past.excludes({"experts": 1.0, "width": 4.0})
+            assert past.excludes({"experts": 2.0}) and past.excludes({"experts": 0.5})
             ds = derive_for(graph, SGD)     # the operand still crosses; a step with no eps bounds nothing
             assert eps_selections(ds, SGD) == {} and "expert" not in eps_params(ds, SGD)
             sgd = parameterize(ds, SGD)

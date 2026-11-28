@@ -1169,6 +1169,9 @@ def test_a_tied_weight_is_drawn_and_derived_at_its_first_built_use(code, variant
     for graph in (g, d.graph):
         executed, band = _rms_band(_executed_squares(d, "Wt", graph=graph), 4)
         assert abs(executed - math.sqrt(code / 64)) <= band
+    shape, rules = Shape(_base_sizes(d, 1), {"width": 1.0}, {}), parameterize(d, ADAM)
+    unit = [GraphModel(graph, d, rules, shape, unit=True).multiplier("W") for graph in (g, d.graph)]
+    assert unit[0] == unit[1]       # the unit gauge's multiplier at W's first built use, kept outside the graph
 
 
 BAND_SEEDS = 16      # draws per executed RMS

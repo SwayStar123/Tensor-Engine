@@ -171,8 +171,10 @@ class GraphModel(torch.nn.Module):
         # unit scaling: each use's base gain, the base of its forward multiplier. Per use, not per parameter: the
         # uses of a shared (tied) weight differ (an embedding of one-hot ids: 1; a head reading the stream: CLT)
         self.base_multiplier: dict[Op, float] = {}
-        if unit:
-            self.base_multiplier = {op: of(op).base_gain(op, self.ctx) for op in graph.ops if op.param is not None}
+        if unit:        # an initialising use `Graph.reaching` pruned included (`Param.init_use`)
+            uses = [*(op for op in graph.ops if op.param is not None),
+                    *(p.init_use for p in graph.params.values() if p.init_use is not None)]
+            self.base_multiplier = {op: of(op).base_gain(op, self.ctx) for op in uses}
         # parameter name -> the use it is created (and initialised) at
         self.first_use = {name: p.init_use for name, p in graph.params.items() if p.init_use is not None}
         self.params = _Params()

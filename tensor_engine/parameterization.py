@@ -87,7 +87,7 @@ class PastCrossover:
     """A floored divisor's recorded crossover (`solve._eps_crossovers`), or a selection's its eps operand reads
     (`route.eps_selections`), whose far side holds sizes the branch its rule reads does not: ``fields`` of a rule
     resting on it are undetermined ``side`` it ("past": the branch ends there; "below": an onset the branch holds only
-    above), where ``branch`` holds. ``limit``: a divisor's output attenuation exponent in the scaling limit along
+    above; "off": a selection located on neither side, held at the base build only), where ``branch`` holds. ``limit``: a divisor's output attenuation exponent in the scaling limit along
     ``axis``, 1/2 min(a, 0) for its moment's order a (sqrt(min(1, m / eps))), a non-binding diagnostic (no solve reads
     it; None for a selection). ``orders``: the moment's (the selected count's) order along each axis it moves on, so a
     joint move is read as one along ``axis``. ``premise``: the floored norms upstream whose rows its location assumes
@@ -123,8 +123,9 @@ class PastCrossover:
         at = "an underived ratio" if self.at is None else f"~{self.at:.3g}x"
         under = f", located under rows of {', '.join(self.premise)} above eps" if self.premise else ""
         limit = "" if self.limit is None else f" (its limit attenuation exponent {self.limit}, a diagnostic)"
-        return (f"{', '.join(self.fields)} undetermined {self.side} crossover at {self.axis} {at}{under}: "
-                f"{self.branch} branch of {self.tensor}{limit}")
+        where = (f"off the base build along {self.axis}" if self.side == "off" else
+                 f"{self.side} crossover at {self.axis} {at}{under}")
+        return f"{', '.join(self.fields)} undetermined {where}: {self.branch} branch of {self.tensor}{limit}"
 
 
 def _downstream(d: Derivation, starts) -> set:
@@ -169,11 +170,11 @@ def past_crossovers(d: Derivation, name: str, uses: Sequence[Tensor],
     """The floored divisors' crossovers on whose far side parameter ``name``'s coefficients are undetermined: the
     forward rows its ``uses`` (their outputs) feed (the multiplier and init the solve reads off them, `rests_on`'s
     closure) and their change rows' and its own gradient row's (the step's coefficients); and ``selections``, those its
-    eps operand reads (`route.eps_selections`), at each location once."""
+    eps operand reads (`route.eps_selections`, unlocated: off its base build), each once."""
     rows = {("forward", t.name): ("multiplier", "init_std") for t in _downstream(d, uses)}
     return (_past(d, rows | {("delta", t.name): STEP_FIELDS for t in uses} | {("param", name): STEP_FIELDS})
             + tuple(dict.fromkeys(
-                PastCrossover(("eps",), c.tensor, c.axis, "past", c.crossover, "unselected members", None,
+                PastCrossover(("eps",), c.tensor, c.axis, "off", None, "unselected members", None,
                               tuple((axis, c.base[0].size.get(axis)) for axis in sorted(c.base[0].size.axes)))
                 for c in selections)))
 
@@ -504,7 +505,8 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                            qualified_by=premises[name],
                            role=roles[name], plain_step=plain and not coupled_l2, status=Status.STEPPED,
                            unit=gauge.unit, update=descriptors[name], step_share=share,
-                           past_crossover=past_crossovers(d, name, outputs[name], selections.get(name, ())), decay_reading=reading,
+                           past_crossover=past_crossovers(d, name, outputs[name], selections.get(name, ())),
+                           decay_reading=reading,
                            decay_readings=alternatives)
     return {name: rules[name] for name in d.source.params if name in rules}
 
