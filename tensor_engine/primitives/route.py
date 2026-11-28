@@ -1107,6 +1107,8 @@ def moe_block(router: str = "sigmoid", shared_act: str | None = "silu", normaliz
     at a fixed active parameter count); ``positions``: the graph's P_eff; ``fixed_top``: k fixed along granularity too
     (the active experts' k x ff rows narrow below their fan-in: the expert inputs are contractions); ``eps``: the
     normaliser's; ``every_member``: k = N at every size (k grows with N along experts too), every member selected."""
+    if every_member and fixed_top:
+        raise ValueError("every_member grows k with N along granularity too: it cannot hold k fixed there")
     g = Graph(positions=positions)
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     ff = g.dim("ff", width=1, granularity=-1)

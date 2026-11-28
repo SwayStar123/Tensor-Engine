@@ -401,7 +401,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     schedules = {} if training is None else parameter_schedules(
         d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()})
     descriptors = update_descriptors(optimizer, d.params)
-    damped = set(eps_params(d, optimizer))
+    with_eps = set(eps_params(d, optimizer))
     premises = coefficient_premises(d)
     shares = step_shares(d)
     unruled = [name for name in d.unstepped if name not in d.params]
@@ -499,7 +499,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                            qualified_by=premises[name],
                            role=roles[name], plain_step=plain and not coupled_l2, status=Status.STEPPED,
                            unit=gauge.unit, update=descriptors[name], step_share=share,
-                           past_crossover=past_crossovers(d, name, name in damped), decay_reading=reading,
+                           past_crossover=past_crossovers(d, name, name in with_eps), decay_reading=reading,
                            decay_readings=alternatives)
     return {name: rules[name] for name in d.source.params if name in rules}
 

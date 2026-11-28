@@ -853,7 +853,8 @@ def test_an_eps_operand_crosses_at_its_trained_uses_selections_only():
             (past,) = rules["expert"].past_crossover
             assert past.fields == ("eps",) and not past.excludes({"experts": 1.0}) and past.excludes({"experts": 2.0})
             assert rules["router"].past_crossover == ()
-            assert parameterize(d, SGD)["expert"].past_crossover == ()      # a step with no eps: nothing to bound
+            sgd = parameterize(derive_for(graph, SGD), SGD)     # a step with no eps: no eps bound
+            assert all("eps" not in past.fields for rule in sgd.values() for past in rule.past_crossover)
 
 
 @pytest.mark.parametrize("cut", [True, False], ids=["unstepped", "trained by its dense use only"])

@@ -407,13 +407,6 @@ class Graph:
     are the primitives' (`Primitive.builders`, installed at the end of this module); the graph's ``seq`` and
     ``positions`` and ``uses`` are only their defaults, which a builder's corresponding argument overrides per op."""
 
-    def __deepcopy__(self, memo) -> "Graph":
-        """Ops first, in order: a `Param.init_use` copied before its op would recurse back through every producer."""
-        out = memo[id(self)] = type(self).__new__(type(self))
-        for key in sorted(vars(self), key=lambda k: k != "ops"):
-            setattr(out, key, copy.deepcopy(getattr(self, key), memo))
-        return out
-
     def __init__(self, seq: Mono = ONE, positions: Mono = ONE, uses: Mono = ONE) -> None:
         """``seq``: how the number of key positions attention mixes over grows, e.g.
         ``Mono.of(seq=1)`` to study sequence-length scaling (default: fixed).
@@ -424,6 +417,8 @@ class Graph:
         power of B: a target mean shared across uses makes it fall with B toward that mean's limit
         (`effective_positions.collisions`).
         ``uses``: hard per-step use count for rank caps (default ONE; no correlation discount)."""
+        # first, so a copy or pickle reaches each op in order before a `Param.init_use` names it (no producer recursion)
+        self.ops: list[Op] = []
         self.seq = seq
         self.positions = positions
         self.uses = uses
@@ -431,7 +426,6 @@ class Graph:
         self.dims: dict[str, Dim] = {}
         self.params: dict[str, Param] = {}
         self.tensors: dict[str, Tensor] = {}
-        self.ops: list[Op] = []
         self.loss_inputs: list[Tensor] = []
         self.objectives: dict[Tensor, Objective] = {}  # loss input -> its objective (`loss`)
         self.return_inputs: list[Tensor] = []
@@ -521,9 +515,11 @@ class Graph:
             self.params[name].tied = self.params[name].depth_tied = True
 
     def point_init_uses(self) -> None:
-        """Each parameter's `Param.init_use` its first op, after a transform rebuilt or dropped ops."""
+        """Each parameter's `Param.init_use` kept where still an op of the graph, else its first op."""
+        live = {id(op) for op in self.ops}
         for p in self.params.values():
-            p.init_use = next((op for op in self.ops if op.param is p), None)
+            if id(p.init_use) not in live:
+                p.init_use = next((op for op in self.ops if op.param is p), None)
 
     @property
     def depth_tied(self) -> set[str]:
