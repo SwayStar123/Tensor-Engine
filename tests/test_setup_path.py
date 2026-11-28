@@ -301,3 +301,17 @@ def test_the_stock_class_follows_the_descriptor_and_a_target_is_named():
     with pytest.raises(ValueError, match="name the target"):
         traced.param_groups(CASES["mlp"][0](scale), rules, scale, 1e-3, 1e-8, base_betas=BETAS,
                             reference=traced.bases)
+
+
+def test_a_forward_law_other_than_the_derived_one_is_refused_even_where_the_derived_one_does_not_move():
+    """At depth 1 the derivation's L^-1 leaves eps at its traced value, but a forward computing eps ∝ 1/width moves
+    it at width 32: compared at the target, exactly, and refused; two settings written apart, and a constant the trace
+    read no law for, are refused too."""
+    from tests.plants.setup import _law, _written
+    with pytest.raises(FrontendError, match=r"the forward computes it as n\^-1 of the scale"):
+        _law("widthwise", 1)
+    with pytest.raises(FrontendError, match="the trace read no law for it"):
+        _law("derived", 3, lawless=True)
+    with pytest.raises(FrontendError, match="moves apart are read from one setting each"):
+        _written(2e-7)
+    _law("derived", 3)

@@ -66,14 +66,14 @@ class HeldBlock(Block):
 
 
 class MHC(nn.Module):
-    """An mHC stack; ``block``: its block class; ``eps``: each block's eps (a function of the depth computes it in
-    the build: the constant of the total depth the derivation asks for)."""
+    """An mHC stack; ``block``: its block class; ``eps(width, depth)``: each block's eps, computed in the build (the
+    constant of the total depth the derivation asks for, or another law)."""
 
-    def __init__(self, width, depth, n=STREAMS, block=Block, eps=lambda depth: 1e-6):
+    def __init__(self, width, depth, n=STREAMS, block=Block, eps=lambda width, depth: 1e-6):
         super().__init__()
         self.n = n
         self.embed = nn.Embedding(VOCAB, width)
-        self.blocks = nn.ModuleList(block(width, n, eps(depth)) for _ in range(depth))
+        self.blocks = nn.ModuleList(block(width, n, eps(width, depth)) for _ in range(depth))
         self.norm = nn.RMSNorm(width, elementwise_affine=False)
         self.pre = nn.Linear(n * width, n)
         self.ln_f = nn.RMSNorm(width, elementwise_affine=False)
@@ -102,14 +102,15 @@ CASES = {
     "held": (lambda s: MHC(s["width"], s["depth"], block=HeldBlock), lambda m: (torch.randint(0, VOCAB, (2, 4)),),
              dict(widths=None, layouts={"idx": "BT"}, axes={"width": (8, 16), "depth": (1, 2)}),
              {"width": 32, "depth": 3}),
-    "computed": (lambda s: MHC(s["width"], s["depth"], block=HeldBlock, eps=lambda depth: 1e-6 / depth),
+    "computed": (lambda s: MHC(s["width"], s["depth"], block=HeldBlock, eps=lambda width, depth: 1e-6 / depth),
                  lambda m: (torch.randint(0, VOCAB, (2, 4)),),
                  dict(widths=None, layouts={"idx": "BT"}, axes={"width": (8, 16), "depth": (1, 2)}),
                  {"width": 32, "depth": 3}),
 }
 
 
-SEQ = {"mlp": 1, "free": 8, "marker": 8, "tied": 1, "numeric": 4, "held": 4, "computed": 4}       # a unit gauge's op constants' seq_len
+# a unit gauge's op constants' seq_len
+SEQ = {"mlp": 1, "free": 8, "marker": 8, "tied": 1, "numeric": 4, "held": 4, "computed": 4}
 
 
 @cache

@@ -1298,6 +1298,10 @@ class Traced:
                     f"({confirmed or 'none'}): hold it in a float attribute of the module making the call, or "
                     "compute it in the forward from the scale")
             writes += [(path, confirmed[0], traced, value) for path, _ in calls]
+        if clash := sorted({(path, name) for path, name, _, value in writes
+                            for other_path, other, _, other_value in writes
+                            if (path, name) == (other_path, other) and value != other_value}):
+            raise FrontendError(f"numeric constants the derivation moves apart are read from one setting each: {clash}")
         return tuple(writes)
 
     def set_multipliers(self, factors: Mapping[str, Mono | Envelope], scale: Mapping[str, float], branches,

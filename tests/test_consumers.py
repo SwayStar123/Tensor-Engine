@@ -1,7 +1,7 @@
-"""The inventory of `Rule`'s and `Derivation`'s fields: each executable one names the behavioural tests that show its
-consumers (GraphModel, Traced, torch_bridge, codegen, export / load) applying or refusing it; every other is a record
-no consumer executes. A new field fails here until it is classified (the setup review's bugs 4 and 5 were fields a
-consumer ignored)."""
+"""The inventory of `Rule`'s and `Derivation`'s fields: each executable one names the behavioural tests (in modules
+naming the field) that show its consumers (GraphModel, Traced, torch_bridge, codegen, export / load) applying or
+refusing it; every other is a record no consumer executes. A new field fails here until it is classified (the setup
+review's bugs 4 and 5 were fields a consumer ignored)."""
 import ast
 import dataclasses
 from pathlib import Path
@@ -19,17 +19,19 @@ RENDERED = ORACLE + "test_the_rendered_coefficients_are_the_rules_exponents_at_t
 # field -> the behavioural tests of its consumption
 EXECUTABLE = {
     Rule: {
-        "multiplier": (STEPS,), "unit": (STEPS,),
+        "multiplier": (STEPS,),
+        "unit": ("tests/test_codegen.py::test_gauges_have_the_same_forward_and_first_update_in_frontend_and_codegen",),
         **{name: (RENDERED,) for name in ("init_std", "lr", "eps", "one_minus_beta1", "one_minus_beta2",
-                                         "verification")},
-        "weight_decay": (STEPS, SETUP + "test_stock_sgd_with_decoupled_weight_decay_is_refused"),
+                                         "verification", "weight_decay")},
         "gradient_coupled_l2": ("tests/test_batch_duration.py::test_gradient_coupled_l2_reaches_parameterized_rule_"
                                 "and_groups",),
         **{name: ("tests/test_decay_reading.py::test_the_runs_c_chooses_the_reading",)
-           for name in ("decided", "step_share", "decay_reading")},
+           for name in ("step_share", "decay_reading")},
+        "decided": ("tests/test_batch_duration.py::test_a_clock_bound_record_must_match_the_rendered_betas_and_eps",),
         "stock": (SETUP + "test_stock_groups_carry_their_class_s_own_settings",
                   SETUP + "test_a_loaded_rule_naming_another_stock_class_is_refused"),
-        "status": ("tests/test_frozen.py::test_graph_model_freezes_and_param_groups_skip_frozen",),
+        "status": ("tests/test_frontend.py::test_traced_module_with_an_unused_head_keeps_the_head_out_of_the_optimizer_"
+                   "and_the_multipliers",),
         "past_crossover": ("tests/test_norm_eps_dominance.py::test_a_joint_move_along_several_axes_is_read_as_one",),
         "refused": ("tests/test_refused_rules.py::test_param_groups", "tests/test_refused_rules.py::test_codegen"),
         "qualified_by": ("tests/test_codegen.py::test_every_premise_reaches_every_coefficient_s_consumers",),
@@ -66,6 +68,6 @@ def test_every_field_is_executable_with_its_behavioural_tests_or_a_record(kind):
     for name, tests in EXECUTABLE[kind].items():
         for test in tests:
             path, function = test.split("::")
-            defined = {n.name for n in ast.parse((ROOT / path).read_text(encoding="utf-8")).body
-                       if isinstance(n, ast.FunctionDef)}
-            assert function in defined, (name, test)
+            source = (ROOT / path).read_text(encoding="utf-8")
+            assert function in {n.name for n in ast.parse(source).body if isinstance(n, ast.FunctionDef)}, test
+            assert name in source, (name, test)

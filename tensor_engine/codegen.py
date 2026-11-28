@@ -84,11 +84,10 @@ def set_multipliers(store=None):
 
 @dataclass(frozen=True)
 class Generated:
-    """A model's engine-derived setup as plain values: its `setup_plan.SetupPlan`'s sections (``init``,
-    ``multipliers``, ``factors``, ``parameter_multipliers``, ``numeric_constants``, ``writes``, ``groups``,
-    ``qualified_by``,
-    ``stated``: the last not part of the generated file) and ``stock``, the `torch.optim` class that executes every
-    group's update (`Rule.stock`)."""
+    """A model's engine-derived setup as plain values: its `setup_plan.SetupPlan`'s sections (``init``, ``multipliers``,
+    ``factors``, ``parameter_multipliers``, ``numeric_constants``, ``writes``, ``groups``, ``qualified_by``, ``stated``:
+    the last not part of the generated file) and ``stock``, the `torch.optim` class that executes every group's update
+    (`Rule.stock`)."""
     init: tuple[tuple[str, str, float | tuple[float, int, int]], ...]
     stock: str | None
     multipliers: dict[str, float] = field(default_factory=dict)

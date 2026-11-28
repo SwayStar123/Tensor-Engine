@@ -50,14 +50,14 @@ class Groups:
 class SetupPlan:
     """``init``: (original parameter name, kind, value) per fresh parameter, in `setup_runtime.parameters` order; kind
     "zero", "const" (fill), "rescaled" (the module's tensor scaled to RMS value), "normal" or "uniform" (std) or
-    "orthogonal" ((std, members, rows), `setup_runtime.orthogonal_`). ``parameter_multipliers``: original parameter
-    name -> its use's non-unit multiplier. ``multipliers``: marker -> value (`frontend.multiplier`). ``factors``: free
-    module -> its output's derived factor. ``numeric_constants``: op attribute -> its value at the target, its derived
-    scale, the forward's own law (`Traced.numeric_laws`) and why (`Primitive.numeric_scales`); ``writes``: (module
-    path, attribute, traced value, value) of each one the forward holds at its traced value, which setup writes
-    (`Traced.numeric_writes`; one the forward computes off its scale is refused). ``groups``: one per optimised parameter,
-    naming it (`torch_bridge.param_groups`, without tensors). ``qualified_by``: coefficient owner -> its premises'
-    statements. ``stated``: what the plan rests on. A section not asked for is None."""
+    "orthogonal" ((std, members, rows), `setup_runtime.orthogonal_`). ``parameter_multipliers``: original parameter name
+    -> its use's non-unit multiplier. ``multipliers``: marker -> value (`frontend.multiplier`). ``factors``: free module
+    -> its output's derived factor. ``numeric_constants``: op attribute -> its value at the target, its derived scale,
+    the forward's own law (`Traced.numeric_laws`) and why (`Primitive.numeric_scales`); ``writes``: (module path,
+    attribute, traced value, value) of each one the forward holds at its traced value, which setup writes
+    (`Traced.numeric_writes`; one the forward computes off its scale is refused). ``groups``: one per optimised
+    parameter, naming it (`torch_bridge.param_groups`, without tensors). ``qualified_by``: coefficient owner -> its
+    premises' statements. ``stated``: what the plan rests on. A section not asked for is None."""
     numeric_constants: Mapping[str, Mapping]
     writes: tuple[tuple[str, str, float, float], ...] = ()
     init: tuple | None = None
@@ -84,13 +84,15 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
     for op in reached.ops:
         for attribute, (factor, reason) in of(op).numeric_scales(op, reached).items():
             key = f"{op.output.name}.{attribute}"
-            law = traced.numeric_laws[(op.output.name, attribute)]       # the forward's own, over the probes
-            moves = not certified.product_is_one([(Fraction(ratios[a]), e) for a, e in factor.powers])
+            if (law := traced.numeric_laws.get((op.output.name, attribute))) is None:
+                raise FrontendError(f"{key}: the derivation scales it, but the trace read no law for it: declare it in "
+                                    f"its primitive's `numeric_args`")
+            forward = Mono.from_dict(law)       # the forward's own, over the probes
             constants[key] = MappingProxyType({
                 "value": op.attrs[attribute] * moved(factor, ratios, key), "traced": op.attrs[attribute],
-                "scale": str(factor), "law": str(Mono.from_dict(law)), "reason": reason})
-            if law == dict(factor.powers) or not moves:
-                continue            # the forward applies it (or it holds its traced value here)
+                "scale": str(factor), "law": str(forward), "reason": reason})
+            if certified.product_is_one([(Fraction(ratios[a]), e) for a, e in (forward + -factor).powers]):
+                continue            # the forward holds the derived value here (exactly)
             if law:
                 raise FrontendError(f"{key}: the forward computes it as {Mono.from_dict(law)} of the scale, where the "
                                     f"derivation scales it as {factor} ({reason})")

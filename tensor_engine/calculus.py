@@ -562,7 +562,7 @@ class Transform:
     entrywise = False       # each entry's update depends on its own gradient history only (the duration rule)
     bias_corrected = False  # the executed first moment is divided by its filter's partial sum (`momentum_filter`)
     second_moment_bias_corrected = False    # every running second moment it keeps is divided by 1 - beta^t
-    # the param group's lr, eps, betas and weight decay fix the step (SGD, Adam, Lion: `Rule.plain_step`); not one with
+    # the param group's lr, eps, betas and weight decay fix the step (SGD, Adam, Lion: `stock_class`); not one with
     # settings or state of its own (AdEMAMix, MARS, Muon, ...)
     plain_step = False
     # the `torch.optim` class whose step on the param group's lr, momentum or betas, eps and weight decay is this one's

@@ -192,8 +192,9 @@ def test_the_rendered_coefficients_are_the_rules_exponents_at_the_target(name, o
     scale = CASES[name][3]
     ratios = {axis: scale[axis] / traced.bases[axis] for axis in scale}
     model = CASES[name][0](scale)
-    groups = traced.param_groups(model, rules, scale, LR, EPS, optimizer, base_betas=BETAS, reference=traced.bases,
-                                 stock=True)
+    decay = 0.1 if optimizer is ADAM else None      # SGD's decoupled decay has no torch class
+    groups = traced.param_groups(model, rules, scale, LR, EPS, optimizer, decay, base_betas=BETAS,
+                                 reference=traced.bases, stock=True)
     assert groups
     for group in groups:
         rule = rules[traced.engine_name(group["name"])]
@@ -204,6 +205,7 @@ def test_the_rendered_coefficients_are_the_rules_exponents_at_the_target(name, o
                                          if c not in ("multiplier", "init_std")}
         if group["stock"] == "AdamW":
             assert group["eps"] == pytest.approx(rule.eps.value(ratios, EPS), rel=1e-12)
+            assert group["weight_decay"] == pytest.approx(rule.weight_decay.value(ratios, decay), rel=1e-12)
             assert group["betas"][1] == pytest.approx(1 - rule.one_minus_beta2.value(ratios, 1 - BETAS[1]), rel=1e-12)
     drawn = [(n, value) for n, kind, value in traced.init_plan(model, rules, scale) if kind == "normal"]
     assert drawn
@@ -228,7 +230,8 @@ def test_moved_numeric_constants_are_written_verified_or_refused_alike_by_every_
     traced, d, rules, _ = _setup("held", ADAM, "mup")
     sinkhorn = next(op for op in traced.graph.ops if op.kind == "sinkhorn")
     value = traced.engine_model(deep, rules, d).numeric_constant(sinkhorn, "eps")
-    assert value == pytest.approx(1e-6 / 3, rel=1e-12)
+    scale, _ = d.numeric_scales[(sinkhorn.output.name, "eps")]
+    assert value == pytest.approx(sinkhorn.attrs["eps"] * scale.value(traced.ratios(deep)), rel=1e-12) != 1e-6
     code = generate(traced, CASES["held"][0](deep), rules, deep, LR, EPS, d.factors, branches=factor_branches(d),
                     premises=coefficient_premises(d), base_betas=BETAS, reference=traced.bases)
     assert [(path, name, written) for path, name, _, written in code.writes] == [
@@ -239,7 +242,7 @@ def test_moved_numeric_constants_are_written_verified_or_refused_alike_by_every_
     traced, d, rules, _ = _setup("computed", ADAM, "mup")
     model = CASES["computed"][0](deep)
     traced.apply_multipliers(model, rules, deep, d.factors, branches=factor_branches(d))
-    assert [block.eps for block in model.blocks] == [1e-6 / 3] * 3
+    assert [block.eps for block in model.blocks] == [pytest.approx(value, rel=1e-12)] * 3
     traced, d, rules, _ = _setup("numeric", ADAM, "mup")
     for consumer in (lambda: traced.init_(CASES["numeric"][0](deep), rules, deep),
                      lambda: generate(traced, CASES["numeric"][0](deep), rules, deep, LR, EPS, d.factors,

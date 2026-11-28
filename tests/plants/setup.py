@@ -81,24 +81,49 @@ class _RuntimeEps(HeldBlock):
 
 
 def _depth_eps(eps, block=HeldBlock):
-    """A trace of the mHC stack of ``block``s whose eps is ``eps(depth)`` (`setup_cases.MHC`)."""
+    """A trace of the mHC stack of ``block``s whose eps is ``eps(width, depth)`` (`setup_cases.MHC`)."""
     build, example, kwargs, _ = CASES["held"]
     return trace(lambda **s: MHC(s["width"], s["depth"], block=block, eps=eps), example, None,
                  kwargs["layouts"], axes=kwargs["axes"])
 
 
+LAWS = {"derived": lambda width, depth: 1e-6 / depth, "squared": lambda width, depth: 1e-6 / depth ** 2,
+        "widthwise": lambda width, depth: 1e-6 * 8 / width}
+
+
 @cache
-def _squared():
-    return _depth_eps(lambda depth: 1e-6 / depth ** 2)
+def _forward_law(law: str):
+    traced = _depth_eps(LAWS[law])
+    return traced, parameterize(derive_for(traced.graph, ADAM), ADAM)
 
 
-def _law(squared: bool):
-    """Setup at depth 3 of a forward computing eps as L^-2 (``squared``) or L^-1, where the derivation asks L^-1."""
-    traced = _squared() if squared else traced_case("computed")
-    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
-    scale = {"width": 32, "depth": 3}
-    eps = (lambda depth: 1e-6 / depth ** 2) if squared else (lambda depth: 1e-6 / depth)
-    return traced.init_(MHC(32, 3, block=HeldBlock, eps=eps), rules, scale)
+def _law(law: str, depth: int = 3, lawless: bool = False):
+    """Setup at ``depth`` (width 32) of a forward computing eps by ``LAWS[law]``, where the derivation asks L^-1 (at
+    depth 1 it does not move; a width law does); ``lawless``: a trace that read no law for it."""
+    traced, rules = _forward_law(law)
+    if lawless:
+        traced = replace(traced, numeric_laws={})
+    return traced.init_(MHC(32, depth, block=HeldBlock, eps=LAWS[law]), rules, {"width": 32, "depth": depth})
+
+
+class _Twice(HeldBlock):
+    """Two Sinkhorn mixings, both reading the block's ``eps``."""
+
+    def forward(self, X):
+        return super().forward(super().forward(X))
+
+
+@cache
+def _twice():
+    traced = _depth_eps(LAWS["derived"], _Twice)
+    return traced, MHC(32, 3, block=_Twice, eps=lambda width, depth: 1e-6)
+
+
+def _written(second: float):
+    """Where setup writes the twice-read eps, the second mixing's at ``second``."""
+    traced, model = _twice()
+    ops = [op.output.name for op in traced.graph.ops if op.kind == "sinkhorn"]
+    return traced.numeric_writes(model, {(ops[0], "eps"): 1e-7, (ops[1], "eps"): second})
 
 
 def _stock(optimizer, decay=None, edit=None, descriptor=None):
@@ -147,12 +172,14 @@ PLANTS = {
         Plant(lambda: _generated(premises=coefficient_premises(_marked()[1]) | {"wte.weight": (DECAY_EQUILIBRIUM,)}),
               _generated, raises=ValueError),
         Plant(lambda: _alias_generated((DECAY_EQUILIBRIUM,)), _alias_generated, raises=ValueError)),
-    "tensor_engine.frontend:Traced.numeric_writes": guards(_numeric, ("held",), [("numeric",)], raises=FrontendError),
-    "tensor_engine.setup_plan:setup_plan": guards(_law, (False,), [(True,)], raises=FrontendError),
+    "tensor_engine.setup_plan:setup_plan": guards(_law, ("derived",), [("squared",), ("widthwise", 1),
+                                                                       ("derived", 3, True)], raises=FrontendError),
+    "tensor_engine.frontend:Traced.numeric_writes": guards(_numeric, ("held",), [("numeric",)], raises=FrontendError)
+    + guards(_written, (1e-7,), [(2e-7,)], raises=FrontendError),
     "tensor_engine.frontend:_numeric_depths": guards(
-        _depth_eps, (lambda depth: 1e-6 / depth,),
-        [(lambda depth: 1e-6 * (1 + depth),), (lambda depth: 1e-6 * (2 - depth),),
-         (lambda depth: 1e-6, _RuntimeEps)], raises=FrontendError),
+        _depth_eps, (lambda width, depth: 1e-6 / depth,),
+        [(lambda width, depth: 1e-6 * (1 + depth),), (lambda width, depth: 1e-6 * (2 - depth),),
+         (lambda width, depth: 1e-6, _RuntimeEps)], raises=FrontendError),
     "tensor_engine.torch_bridge:_stock": guards(
         _stock, (ADAM, 0.1), {(LION,): UnsupportedMeasurementError, (SGD, 0.1): UnsupportedMeasurementError,
                               (ADAM, None, "Adam"): ValueError, (ADAM, None, "SGD", ADAM): ValueError,
