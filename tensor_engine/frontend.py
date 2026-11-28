@@ -2735,7 +2735,7 @@ def _encoded(value, memo: dict | None = None, contents: list | None = None, modu
     return qualified(kind), repr(value)
 
 
-_UNSET_SLOT = "<unset slot>"
+_UNSET_SLOT = object()      # a slot holding no value (one constant, so equal states encode alike)
 
 
 def _slots(kind: type) -> list[str]:

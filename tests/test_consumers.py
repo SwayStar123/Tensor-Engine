@@ -19,7 +19,6 @@ MODEL, FRONTEND, PLAN, BRIDGE, DATA, PARAMS = (
     "tensor_engine/torch_bridge.py::", "tensor_engine/rules_data.py::", "tensor_engine/parameterization.py::")
 SETUP = "tests/test_setup_path.py::"
 NO_STEP = "n/a: no optimizer setting"
-STOCKED = "n/a: `stock` decides which torch.optim class runs the step"
 DESCRIBED = "n/a: the optimizer descriptor is given to param_groups, not read off the rule"
 
 
@@ -44,7 +43,6 @@ EXECUTABLE = {
         "step_share": _step("_decay_range"), "decay_reading": _step("_decay_range"),
         "stock": {"GraphModel": DESCRIBED, "Traced": BRIDGE + "_stock", "torch_bridge": BRIDGE + "_stock",
                   "codegen": BRIDGE + "_stock", "rules_data": DATA + "load_rules"},
-        "plain_step": {consumer: STOCKED for consumer in CONSUMERS} | {"rules_data": DATA + "load_rules"},
         "status": {"GraphModel": "n/a: frozen parameters have no lr", "Traced": FRONTEND + "Traced.init_plan",
                    "torch_bridge": "n/a: the lr decides", "codegen": FRONTEND + "Traced.init_plan",
                    "rules_data": DATA + "load_rules"},
@@ -69,7 +67,8 @@ EXECUTABLE = {
             "Traced": "refuses: " + SETUP + "test_a_moved_numeric_constant_is_refused_by_traced_setup_and_"
                       "rendered_by_codegen",
             "torch_bridge": NO_STEP,
-            "codegen": PLAN + "setup_plan",       # rendered as NUMERIC_CONSTANTS for the module to apply
+            "codegen": "n/a: setup_plan computes the same constants from the graph (`Primitive.numeric_scales`); "
+                       "tests/test_setup_oracle.py holds them to GraphModel's",
             "rules_data": DATA + "load_rules"},
     },
 }
@@ -78,7 +77,8 @@ DERIVATION_RECORD = "solver state or a record that `parameterize` renders into t
 RECORDS = {
     Rule: {name: RULE_RECORD for name in (
         "param", "shape", "exposure", "assumes", "corrector_status", "offset_certificate_status", "biased_drift",
-        "augmented_state", "memory_class", "response_source", "capture", "role", "decay_readings")},
+        "augmented_state", "memory_class", "response_source", "capture", "role", "decay_readings")} | {
+        "plain_step": "an exported record of the transform's plain step; `stock` decides which class executes it"},
     Derivation: {name: DERIVATION_RECORD for name in (
         "graph", "assumptions", "params", "forward", "delta", "own", "grad", "attained_delta", "unattained_delta",
         "attained_own", "unattained_grads", "unattained_cuts", "issues", "unsound", "violations", "crossovers", "rises",
