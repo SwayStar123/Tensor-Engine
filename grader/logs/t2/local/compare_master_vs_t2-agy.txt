@@ -1,0 +1,218 @@
+tests 1139 vs 1139; recorded return values (base): 198531
+VALUES ('tests/test_tp_compare_conventions.py::test_a_cancelled_key_bias_is_held_at_its_init_and_the_limit_agrees[adam]', 'call') 452 vs 452 calls; first difference at call 114: compare.limit_rows
+VALUES ('tests/test_tp_compare_conventions.py::test_a_cancelled_key_bias_is_held_at_its_init_and_the_limit_agrees[sgd]', 'call') 436 vs 436 calls; first difference at call 114: compare.limit_rows
+VALUES ('tests/test_tp_compare_conventions.py::test_a_stack_read_through_a_final_norm_is_compared_under_normalised_steps[adam]', 'call') 301 vs 301 calls; first difference at call 130: compare.limit_rows
+VALUES ('tests/test_tp_compare_conventions.py::test_a_stack_read_through_a_final_norm_is_compared_under_normalised_steps[muon]', 'call') 313 vs 313 calls; first difference at call 142: compare.limit_rows
+VALUES ('tests/test_tp_compare_conventions.py::test_a_stack_read_through_a_final_norm_is_compared_under_normalised_steps[muon_hidden_adam_edges]', 'call') 309 vs 309 calls; first difference at call 138: compare.limit_rows
+VALUES ('tests/test_tp_compare_conventions.py::test_a_too_small_init_downstream_of_a_zero_init_bias_is_real', 'call') 190 vs 190 calls; first difference at call 49: compare.limit_rows
+VALUES ('tests/test_tp_compare_conventions.py::test_a_too_small_init_downstream_of_an_untrained_zero_bias_is_real[W_o]', 'call') 220 vs 220 calls; first difference at call 74: compare.limit_rows
+VALUES ('tests/test_tp_compare_conventions.py::test_a_too_small_init_downstream_of_an_untrained_zero_bias_is_real[head]', 'call') 283 vs 283 calls; first difference at call 74: compare.limit_rows
+VALUES ('tests/test_tp_compare_conventions.py::test_a_wrong_init_beside_a_zero_init_bias_stays_real[above-bound]', 'call') 117 vs 117 calls; first difference at call 49: compare.limit_rows
+VALUES ('tests/test_tp_compare_conventions.py::test_a_wrong_init_beside_a_zero_init_bias_stays_real[smaller]', 'call') 157 vs 157 calls; first difference at call 49: compare.limit_rows
+VALUES ('tests/test_tp_compare_conventions.py::test_a_zero_op_is_exactly_zero_at_init_as_the_engine_predicts', 'call') 239 vs 239 calls; first difference at call 66: compare.limit_rows
+VALUES ('tests/test_tp_compare_conventions.py::test_an_update_before_its_width_onset_is_onset[readout_into_stack-mid.up]', 'call') 578 vs 578 calls; first difference at call 139: compare.limit_rows
+VALUES ('tests/test_tp_compare_conventions.py::test_an_update_before_its_width_onset_is_onset[two_stage_stack-b.up]', 'call') 665 vs 665 calls; first difference at call 163: compare.limit_rows
+VALUES ('tests/test_tp_compare_conventions.py::test_forward_downstream_of_a_zero_init_bias_is_judged_at_init[adam]', 'call') 170 vs 170 calls; first difference at call 74: compare.limit_rows
+VALUES ('tests/test_tp_compare_conventions.py::test_forward_downstream_of_a_zero_init_bias_is_judged_at_init[sgd]', 'call') 193 vs 193 calls; first difference at call 74: compare.limit_rows
+VALUES ('tests/test_tp_compare_conventions.py::test_saturation_at_step_zero_is_a_real_row', 'call') 86 vs 86 calls; first difference at call 21: compare.limit_rows
+VALUES ('tests/test_tp_compare_conventions.py::test_step_orders_read_the_forward_at_that_step[adam]', 'call') 1209 vs 1209 calls; first difference at call 99: compare.limit_rows
+VALUES ('tests/test_tp_compare_conventions.py::test_step_orders_read_the_forward_at_that_step[sgd]', 'call') 1233 vs 1233 calls; first difference at call 99: compare.limit_rows
+OUTCOME ('tests/test_tp_exact_zeros.py::test_l2_clamp_threshold_series_follow_f_normalize_values_and_vjps[-1]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_exact_zeros.py::test_l2_clamp_threshold_series_follow_f_normalize_values_and_vjps[0]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_exact_zeros.py::test_l2_clamp_threshold_series_follow_f_normalize_values_and_vjps[1]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_exact_zeros.py::test_l2_clamp_tie_reads_products_below_the_series_window[-1]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_exact_zeros.py::test_l2_clamp_tie_reads_products_below_the_series_window[1]', 'call') passed -> failed
+VALUES ('tests/test_tp_limit.py::test_a_run_that_leaves_the_bounded_regime_is_reported_not_raised', 'call') 102 vs 102 calls; first difference at call 25: compare.limit_rows
+OUTCOME ('tests/test_tp_limit.py::test_batch_position_layer_norm_joint_covariance', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_clamp_threshold_tie_is_refused_even_off_by_rounding[exact]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_clamp_threshold_tie_is_refused_even_off_by_rounding[rounding]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_clamped_l2_limit_refuses_a_zero_divisor_and_rejects_a_negative_epsilon', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_clamped_l2_slices_with_different_leading_orders_match_f_normalize', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_clamped_l2_uses_the_true_growing_sum_for_values_and_vjps', 'call') passed -> failed
+VALUES ('tests/test_tp_limit.py::test_compare_reports_a_measured_zero_fill', 'call') 27 vs 27 calls; first difference at call 7: compare.limit_rows
+VALUES ('tests/test_tp_limit.py::test_compare_reports_the_runs_fill', 'call') 316 vs 316 calls; first difference at call 45: compare.limit_rows
+VALUES ('tests/test_tp_limit.py::test_engine_agrees_with_the_limit_on_mlps[adam]', 'call') 246 vs 246 calls; first difference at call 97: compare.limit_rows
+VALUES ('tests/test_tp_limit.py::test_engine_agrees_with_the_limit_on_mlps[sgd]', 'call') 254 vs 254 calls; first difference at call 97: compare.limit_rows
+OUTCOME ('tests/test_tp_limit.py::test_grouped_norm_limit_refuses_groups_that_do_not_divide_the_particle_width', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_grouped_norm_retained_series_match_executed_values_and_vjps[l2]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_grouped_norm_retained_series_match_executed_values_and_vjps[layer]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_grouped_norm_retained_series_match_executed_values_and_vjps[rms]', 'call') passed -> failed
+VALUES ('tests/test_tp_limit.py::test_limit_muon_spectrum_against_the_declared_structure[fixed]', 'call') 187 vs 187 calls; first difference at call 76: compare.limit_rows
+VALUES ('tests/test_tp_limit.py::test_limit_muon_spectrum_against_the_declared_structure[one]', 'call') 187 vs 187 calls; first difference at call 76: compare.limit_rows
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[dense-batch_positions-clamped]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[dense-batch_positions-l2]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[dense-batch_positions-layer]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[dense-batch_positions-rms]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[dense-channels_first-clamped]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[dense-channels_first-l2]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[dense-channels_first-layer]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[dense-channels_first-rms]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[dense-grouped-clamped]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[dense-grouped-l2]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[dense-grouped-layer]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[dense-grouped-rms]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[dense-nontrailing-clamped]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[dense-nontrailing-l2]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[dense-nontrailing-layer]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[dense-nontrailing-rms]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[zero_slice-batch_positions-clamped]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[zero_slice-batch_positions-l2]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[zero_slice-batch_positions-layer]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[zero_slice-batch_positions-rms]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[zero_slice-channels_first-clamped]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[zero_slice-channels_first-l2]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[zero_slice-channels_first-layer]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[zero_slice-channels_first-rms]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[zero_slice-grouped-clamped]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[zero_slice-grouped-l2]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[zero_slice-grouped-layer]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[zero_slice-grouped-rms]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[zero_slice-nontrailing-clamped]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[zero_slice-nontrailing-l2]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[zero_slice-nontrailing-layer]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_limit.py::test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps[zero_slice-nontrailing-rms]', 'call') passed -> failed
+VALUES ('tests/test_tp_limit.py::test_rows_read_from_the_transient_orders_name_their_assumption', 'call') 430 vs 430 calls; first difference at call 55: compare.limit_rows
+VALUES ('tests/test_tp_limit.py::test_shared_qk_scores_are_order_one_at_init', 'call') 293 vs 293 calls; first difference at call 85: compare.limit_rows
+VALUES ('tests/test_tp_limit.py::test_step_one_changes_are_never_below_the_limit[adam-1]', 'call') 292 vs 292 calls; first difference at call 85: compare.limit_rows
+VALUES ('tests/test_tp_limit.py::test_step_one_changes_are_never_below_the_limit[adam-2]', 'call') 531 vs 531 calls; first difference at call 145: compare.limit_rows
+VALUES ('tests/test_tp_limit.py::test_step_one_changes_are_never_below_the_limit[sgd-1]', 'call') 322 vs 322 calls; first difference at call 85: compare.limit_rows
+VALUES ('tests/test_tp_limit.py::test_step_one_changes_are_never_below_the_limit[sgd-2]', 'call') 575 vs 575 calls; first difference at call 145: compare.limit_rows
+VALUES ('tests/test_tp_limit.py::test_tied_head_logits_are_order_one_at_init', 'call') 334 vs 334 calls; first difference at call 97: compare.limit_rows
+VALUES ('tests/test_tp_limit.py::test_tied_head_through_a_projection_is_clt_at_init', 'call') 220 vs 220 calls; first difference at call 48: compare.limit_rows
+VALUES ('tests/test_tp_limit.py::test_unit_scaled_tied_head_is_stable', 'call') 332 vs 332 calls; first difference at call 97: compare.limit_rows
+VALUES ('tests/test_tp_limit.py::test_unit_scores_retained_gradient_changes_adam_damping_regime', 'call') 1797 vs 1797 calls; first difference at call 146: compare.limit_rows
+VALUES ('tests/test_tp_limit.py::test_update_null_tests_run_on_the_update_sums[adam]', 'call') 251 vs 251 calls; first difference at call 97: compare.limit_rows
+VALUES ('tests/test_tp_limit.py::test_update_null_tests_run_on_the_update_sums[sgd]', 'call') 255 vs 255 calls; first difference at call 97: compare.limit_rows
+VALUES ('tests/test_tp_limit.py::test_zero_init_readout_learns_features_from_step_two', 'call') 176 vs 176 calls; first difference at call 55: compare.limit_rows
+VALUES ('tests/test_tp_lora.py::test_engine_agrees_with_the_limit_on_a_lora_stack', 'call') 771 vs 771 calls; first difference at call 229: compare.limit_rows
+VALUES ('tests/test_tp_lora.py::test_sgd_stack_stays_at_its_saddle_deficit', 'call') 1245 vs 1245 calls; first difference at call 333: compare.limit_rows
+VALUES ('tests/test_tp_parity.py::test_a_refusal_opens_only_the_rows_reading_it[False]', 'call') 112 vs 112 calls; first difference at call 15: compare.lead_over_layers
+VALUES ('tests/test_tp_parity.py::test_a_refusal_opens_only_the_rows_reading_it[True]', 'call') 110 vs 110 calls; first difference at call 17: compare.lead_over_layers
+VALUES ('tests/test_tp_parity.py::test_an_exactly_zero_gradient_through_a_refused_factor_is_refused', 'call') 157 vs 157 calls; first difference at call 45: compare.limit_rows
+VALUES ('tests/test_tp_parity.py::test_an_untracked_selector_refuses_the_rows_reading_the_selection', 'call') 76 vs 76 calls; first difference at call 37: compare.limit_rows
+VALUES ('tests/test_tp_particle_noise.py::test_compare_keeps_uncalibrated_detector_calls_unresolved', 'call') 986 vs 986 calls; first difference at call 79: compare.limit_rows
+VALUES ('tests/test_tp_particle_noise.py::test_dropout_noise_orders_agree_with_the_engine', 'call') 183 vs 183 calls; first difference at call 79: compare.limit_rows
+VALUES ('tests/test_tp_particle_noise.py::test_the_particle_noise_test_fires_on_the_dropout_residue', 'call') 105152 vs 105152 calls; first difference at call 79: compare.limit_rows
+VALUES ('tests/test_tp_particle_noise.py::test_the_particle_noise_test_raises_no_false_alarm_on_real_seed_random_terms', 'call') 15729 vs 15729 calls; first difference at call 105: compare.limit_rows
+VALUES ('tests/test_tp_primitives.py::test_a_deviation_row_resting_on_the_trained_alignment_cites_it', 'call') 959 vs 959 calls; first difference at call 202: compare.limit_rows
+VALUES ('tests/test_tp_primitives.py::test_a_saturated_side_refuses_the_rows_it_feeds_and_no_other', 'call') 959 vs 959 calls; first difference at call 202: compare.limit_rows
+VALUES ('tests/test_tp_primitives.py::test_frozen_per_copy_parameter_has_no_update_readiness_dependency', 'call') 957 vs 957 calls; first difference at call 202: compare.limit_rows
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_map_rejects_conflicting_verified_storage', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_map_then_physical_reshape_preserves_executed_order[adaptive_avg]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_map_then_physical_reshape_preserves_executed_order[adaptive_max]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_map_then_physical_reshape_preserves_executed_order[avg]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_map_then_physical_reshape_preserves_executed_order[max]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_map_then_physical_reshape_preserves_executed_order[nearest]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_max_pool_nan_entry_is_not_decided', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_max_pool_rounding_level_difference_is_a_tie', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_max_pool_selection_keeps_nonlinear_source_metadata', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_max_pool_separated_winner_is_not_refused', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_max_pool_tie_through_every_kept_order_is_refused[one-order]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_max_pool_tie_through_every_kept_order_is_refused[two-orders]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_max_pool_tp_tied_leading_winner_matches_torch[adaptive_max]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_max_pool_tp_tied_leading_winner_matches_torch[max]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_max_pool_tp_unique_winner_forward_and_backward_oracle[adaptive_max]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_max_pool_tp_unique_winner_forward_and_backward_oracle[max]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_max_pool_untracked_noise_is_refused', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_pool_all_padding_window_is_explicitly_unsupported', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_pool_ignores_noise_below_a_separated_winner', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_pool_lexicographic_series_and_scatter[later-adaptive_max-config1]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_pool_lexicographic_series_and_scatter[later-max-config0]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_pool_lexicographic_series_and_scatter[persistent-adaptive_max-config1]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_pool_lexicographic_series_and_scatter[persistent-max-config0]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_pool_lexicographic_series_and_scatter[zero-adaptive_max-config1]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_pool_lexicographic_series_and_scatter[zero-max-config0]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_transform_tp_physical_layout_matches_torch[transform0]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_transform_tp_physical_layout_matches_torch[transform1]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_transform_tp_physical_layout_matches_torch[transform2]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_transform_tp_physical_layout_matches_torch[transform3]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_transform_with_unrecorded_layout_is_refused_by_name[transform0]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_spatial_transform_with_unrecorded_layout_is_refused_by_name[transform1]', 'call') passed -> failed
+VALUES ('tests/test_tp_primitives.py::test_the_cached_mhc_comparison_equals_a_fresh_one', 'call') 1918 vs 1918 calls; first difference at call 202: compare.limit_rows
+OUTCOME ('tests/test_tp_primitives.py::test_unfold_joint_covariance_preserves_overlapping_coordinates', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_unfold_limit_matches_torch[config0]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_unfold_limit_matches_torch[config1]', 'call') passed -> failed
+OUTCOME ('tests/test_tp_primitives.py::test_unfold_limit_matches_torch[config2]', 'call') passed -> failed
+VALUES ('tests/test_tp_rank_regime.py::test_rank_read_at_the_limits_counts_agrees_on_the_update_rows', 'call') 218 vs 218 calls; first difference at call 83: compare.limit_rows
+VALUES ('tests/test_tp_rank_regime.py::test_refusal_keeps_the_v5_rows_out', 'call') 207 vs 207 calls; first difference at call 84: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_a_change_built_through_a_fixed_size_tensor_is_independent_of_the_weight[adam]', 'call') 133 vs 133 calls; first difference at call 66: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_a_change_built_through_a_fixed_size_tensor_is_independent_of_the_weight[sgd]', 'call') 133 vs 133 calls; first difference at call 66: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row[adam]', 'call') 369 vs 369 calls; first difference at call 128: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row[sgd]', 'call') 401 vs 401 calls; first difference at call 128: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_a_diluted_tied_heads_own_fraction_agrees_with_the_limit[adam-default]', 'call') 143 vs 143 calls; first difference at call 59: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_a_diluted_tied_heads_own_fraction_agrees_with_the_limit[adam-stability]', 'call') 153 vs 153 calls; first difference at call 59: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_a_diluted_tied_heads_own_fraction_agrees_with_the_limit[sgd-default]', 'call') 147 vs 147 calls; first difference at call 59: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_a_diluted_tied_heads_own_fraction_agrees_with_the_limit[sgd-stability]', 'call') 153 vs 153 calls; first difference at call 59: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_a_full_rank_derivation_is_out_of_reach_and_the_limit_regime_one_runs', 'call') 176 vs 176 calls; first difference at call 21: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_a_norm_eps_crossover_is_carried_per_row_and_the_limit_judges_its_rows[1e-06]', 'call') 129 vs 129 calls; first difference at call 49: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_a_norm_eps_crossover_is_carried_per_row_and_the_limit_judges_its_rows[1e-12]', 'call') 129 vs 129 calls; first difference at call 49: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_a_parameter_that_does_not_reach_the_loss_is_left_out_of_the_limit', 'call') 75 vs 75 calls; first difference at call 34: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_a_planted_fault_on_either_side_of_the_held_eps_stays_real[W]', 'call') 57 vs 57 calls; first difference at call 16: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_a_planted_fault_on_either_side_of_the_held_eps_stays_real[embed]', 'call') 112 vs 112 calls; first difference at call 49: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_a_planted_lr_fault_at_the_mean_zero_order_stays_real_where_the_limit_resolves_the_mean', 'call') 696 vs 696 calls; first difference at call 118: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_a_planted_lr_fault_is_real_from_its_first_step', 'call') 428 vs 428 calls; first difference at call 90: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_a_refusal_of_a_replica_or_the_noisy_limit_reaches_only_the_rows_reading_it[noisy limit]', 'call') 270 vs 270 calls; first difference at call 52: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_a_refusal_of_a_replica_or_the_noisy_limit_reaches_only_the_rows_reading_it[replica]', 'call') 1533 vs 1533 calls; first difference at call 46: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_a_refusal_of_a_replica_or_the_noisy_limit_reaches_only_the_rows_reading_it[saturated noisy limit]', 'call') 255 vs 255 calls; first difference at call 52: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_a_rope_buffer_requires_a_provider_and_accepts_a_declared_family', 'call') 153 vs 153 calls; first difference at call 11: reference.limit_reference
+VALUES ('tests/test_tp_reference.py::test_completep_transformer_with_alibi_family_rows_are_compares[adam]', 'call') 870 vs 870 calls; first difference at call 169: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_completep_transformer_with_alibi_family_rows_are_compares[muon]', 'call') 895 vs 895 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_completep_transformer_with_alibi_family_rows_are_compares[sgd]', 'call') 896 vs 896 calls; first difference at call 169: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_executed_and_clamped_norm_reference_rows_are_compares[batch_positions]', 'call') 145 vs 145 calls; first difference at call 34: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_executed_and_clamped_norm_reference_rows_are_compares[clamped]', 'call') 145 vs 145 calls; first difference at call 34: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_executed_and_clamped_norm_reference_rows_are_compares[grouped]', 'call') 145 vs 145 calls; first difference at call 34: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_executed_and_clamped_norm_reference_rows_are_compares[zero_batch_positions]', 'call') 159 vs 159 calls; first difference at call 34: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_executed_and_clamped_norm_reference_rows_are_compares[zero_clamped]', 'call') 159 vs 159 calls; first difference at call 34: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_executed_and_clamped_norm_reference_rows_are_compares[zero_grouped]', 'call') 159 vs 159 calls; first difference at call 34: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_fixed_buffer_reference_rows_match_compare[offset]', 'call') 147 vs 147 calls; first difference at call 34: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_fixed_buffer_reference_rows_match_compare[rope]', 'call') 147 vs 147 calls; first difference at call 34: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_fixed_buffer_reference_rows_match_compare[scale]', 'call') 147 vs 147 calls; first difference at call 34: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_fixed_mono_routing_reference_matches_dim_routing[False]', 'call') 332 vs 332 calls; first difference at call 54: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_fixed_mono_routing_reference_matches_dim_routing[True]', 'call') 332 vs 332 calls; first difference at call 54: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_fixed_scan_rows_are_compares[adam]', 'call') 211 vs 211 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_fixed_scan_rows_are_compares[muon]', 'call') 217 vs 217 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_fixed_scan_rows_are_compares[sgd]', 'call') 211 vs 211 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_fixed_score_maps_reference_rows_are_compares[group_softmax]', 'call') 142 vs 142 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_fixed_score_maps_reference_rows_are_compares[masked_score_maps]', 'call') 429 vs 429 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_fixed_score_maps_reference_rows_are_compares[score_bias]', 'call') 337 vs 337 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_fixed_spatial_maps_reference_rows_are_compares[spatial_pool]', 'call') 261 vs 261 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_fixed_spatial_maps_reference_rows_are_compares[spatial_transform]', 'call') 257 vs 257 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_fixed_spatial_maps_reference_rows_are_compares[unfold]', 'call') 211 vs 211 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_inconsistent_merge_bases_are_refused_up_front_naming_the_dims', 'call') 212 vs 212 calls; first difference at call 85: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_live_unstepped_parameter_needs_no_transform_limit', 'call') 108 vs 108 calls; first difference at call 42: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_mlp_rows_are_compares[adam]', 'call') 2772 vs 2772 calls; first difference at call 121: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_mlp_rows_are_compares[sgd]', 'call') 2784 vs 2784 calls; first difference at call 121: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_mlp_rows_are_compares_at_a_small_limit[adam]', 'call') 274 vs 274 calls; first difference at call 59: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_mlp_rows_are_compares_at_a_small_limit[sgd]', 'call') 278 vs 278 calls; first difference at call 59: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_muon_reads_the_limits_rank_regime_of_a_growing_by_fixed_grid_linear', 'call') 147 vs 147 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_planted_init_fault_is_a_tp_larger_row', 'call') 1237 vs 1237 calls; first difference at call 59: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_planted_lr_faults_stay_real_downstream_of_a_stated_mean_and_off_it', 'call') 969 vs 969 calls; first difference at call 268: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_rows_at_the_fixed_point_on_the_training_alignment_cite_it_and_stay_real', 'call') 498 vs 498 calls; first difference at call 110: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_rows_downstream_of_a_copy_sum_read_its_mean_zero_through_the_built_shares', 'call') 2023 vs 2023 calls; first difference at call 268: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_saturation_is_a_real_row_unless_its_input_is_refused[False]', 'call') 176 vs 176 calls; first difference at call 46: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_saturation_is_a_real_row_unless_its_input_is_refused[True]', 'call') 176 vs 176 calls; first difference at call 46: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_spatial_pool_inside_a_depth_stack_reference_runs_through_training[avg-adam]', 'call') 373 vs 373 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_spatial_pool_inside_a_depth_stack_reference_runs_through_training[avg-sgd]', 'call') 389 vs 389 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_spatial_pool_inside_a_depth_stack_reference_runs_through_training[max-adam]', 'call') 373 vs 373 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_spatial_pool_inside_a_depth_stack_reference_runs_through_training[max-sgd]', 'call') 389 vs 389 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_spatial_unfold_inside_a_depth_stack_reference_runs_through_training[adam]', 'call') 396 vs 396 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_spatial_unfold_inside_a_depth_stack_reference_runs_through_training[sgd]', 'call') 412 vs 412 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_sweep_entry_preserves_reference_rows_through_the_disposable_worker', 'call') 146 vs 146 calls; first difference at call 59: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_the_callers_derivation_is_the_one_compared[adam]', 'call') 572 vs 572 calls; first difference at call 59: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_the_callers_derivation_is_the_one_compared[sgd]', 'call') 642 vs 642 calls; first difference at call 59: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_tied_spatial_maxima_reference_runs_through_training[adaptive_max-adam]', 'call') 234 vs 234 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_tied_spatial_maxima_reference_runs_through_training[adaptive_max-muon]', 'call') 240 vs 240 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_tied_spatial_maxima_reference_runs_through_training[adaptive_max-sgd]', 'call') 234 vs 234 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_tied_spatial_maxima_reference_runs_through_training[max-adam]', 'call') 234 vs 234 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_tied_spatial_maxima_reference_runs_through_training[max-muon]', 'call') 240 vs 240 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_tied_spatial_maxima_reference_runs_through_training[max-sgd]', 'call') 234 vs 234 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_transformer_rows_are_compares[adam]', 'call') 574 vs 574 calls; first difference at call 109: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_transformer_rows_are_compares[sgd]', 'call') 634 vs 634 calls; first difference at call 109: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_unstepped_parameter_under_every_base_optimizer[adam-plain]', 'call') 91 vs 91 calls; first difference at call 34: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_unstepped_parameter_under_every_base_optimizer[adam-shared-uses]', 'call') 104 vs 104 calls; first difference at call 39: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_unstepped_parameter_under_every_base_optimizer[muon-plain]', 'call') 97 vs 97 calls; first difference at call 38: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_unstepped_parameter_under_every_base_optimizer[muon-shared-uses]', 'call') 110 vs 110 calls; first difference at call 43: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_unstepped_parameter_under_every_base_optimizer[sgd-plain]', 'call') 91 vs 91 calls; first difference at call 34: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_unstepped_parameter_under_every_base_optimizer[sgd-shared-uses]', 'call') 104 vs 104 calls; first difference at call 39: compare.limit_rows
+OUTCOME ('tests/test_tp_review_regressions.py::test_a_cancellation_into_an_l2_clamp_refuses_its_branch_not_a_decided_clamp', 'call') passed -> failed
+216 differences
