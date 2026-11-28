@@ -154,8 +154,8 @@ class ModuleConformance(dict):
         self.unstepped: dict = {}       # the derivation's unstepped parameters (`Derivation.unstepped`): held fixed
         self.gradient_scale = GradientScale.INIT    # the reading the first-step gradients were compared with
         self.loss: str | None = None    # the loss the gradients and updates read (`_loss_read`)
-        # per axis, (class, coefficient) -> the branch of its open envelope executed (`finite_width.branch`)
-        self.branches: dict[str, dict[tuple[str, str], str]] = {}
+        # per axis, (class, coefficient) -> the branch of its open envelope executed (`finite_width.Branch`)
+        self.branches: dict[str, dict[tuple[str, str], finite_width.Branch]] = {}
         # per axis, the rows only open lrs with a past ratio reach, and the run past their meetings (`past`)
         self.opened: dict[str, frozenset[tuple[str, str]]] = {}
         self.past: dict[str, ModuleConformance] = {}
@@ -1056,21 +1056,29 @@ def first_step_reads_counts(optimizer, r) -> bool:
                                   or probe != optimizer.first_step_probe())
 
 
-def _open_at_base(opened: dict[tuple[str, str], str], decided: Callable, pasts: dict[str, float | None], d: Derivation,
-                  axis: str) -> Callable:
+def _open_at_base(opened: dict[tuple[str, str], str], decided: Callable, pasts: dict[tuple[str, str], float],
+                  d: Derivation, axis: str) -> Callable:
     """`torch_bridge.param_groups`' ``moving``: ``decided`` (`finite_width.moving`), except that a coefficient it
     leaves open executes at its base value, recorded in ``opened`` by (class, coefficient) so the rows it reaches are
-    unread, and an open lr's ``axis`` ratio its builds all pass its meeting from in ``pasts`` (`finite_width.past`)."""
+    unread, and an open lr's ``axis`` ratio its builds all pass its meeting from in ``pasts``, by the same key
+    (`finite_width.past`)."""
     def moving(value, ratios, what: str) -> Mono:
         try:
             return decided(value, ratios, what)
         except OpenBranchConstants as error:
-            name, coefficient = what.rsplit(".", 1)
-            opened.setdefault((name, coefficient), f"{name}'s {coefficient} is open: {error}")
-            if name not in pasts and (at := finite_width.past(d, name, value, ratios, axis, what)) is not None:
-                pasts[name] = at
+            key = tuple(what.rsplit(".", 1))
+            opened.setdefault(key, f"{key[0]}'s {key[1]} is open: {error}")
+            if key not in pasts and (at := finite_width.past(d, key[0], value, ratios, axis, what)) is not None:
+                pasts[key] = at
             return ONE
     return moving
+
+
+def _opened_rows(d: Derivation, opened: Mapping[tuple[str, str], str]) -> dict[tuple[str, str], str]:
+    """The rows each open (class, coefficient) executed at its base value reaches, with why: an open decay its class's
+    decay row, any other its class's first update's (`_rows_reached`)."""
+    return {**_rows_reached(d, {n: why for (n, c), why in opened.items() if c != "weight_decay"}, False),
+            **{("decay", n): why for (n, c), why in opened.items() if c == "weight_decay"}}
 
 
 def _unverified_rows(d: Derivation, unverified: Mapping[str, str]) -> dict[tuple[str, str], str]:
@@ -1779,11 +1787,13 @@ class Executed:
     stepped: Optimizer | None = None
     probed: Optimizer | None = None
     probed_first: Optimizer | None = None
-    # (class, coefficient) -> the branch of its open envelope a declared P_eff decided (`finite_width.branch`)
-    branches: Mapping[tuple[str, str], str] = field(default_factory=lambda: MappingProxyType({}))
-    # the rows only open lrs with a past ratio reach, and each such class's ratio (`_open_at_base`)
+    # (class, coefficient) -> the branch of its open envelope a declared P_eff decided (`finite_width.Branch`)
+    branches: Mapping[tuple[str, str], finite_width.Branch] = field(default_factory=lambda: MappingProxyType({}))
+    # the rows a decided branch's class's first update reaches, with that branch's premises (`Branch.premises`)
+    premised: Mapping[tuple[str, str], tuple[Stated, ...]] = field(default_factory=lambda: MappingProxyType({}))
+    # the rows only open lrs with a past ratio reach, and each such (class, coefficient)'s ratio (`_open_at_base`)
     opened: frozenset[tuple[str, str]] = frozenset()
-    pasts: Mapping[str, float | None] = field(default_factory=lambda: MappingProxyType({}))
+    pasts: Mapping[tuple[str, str], float] = field(default_factory=lambda: MappingProxyType({}))
 
 
 
@@ -2339,7 +2349,11 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     seed_count = len(next(iter(data[ratios[0]].values()), ()))
     checks += [Check(*key, math.nan, math.nan, math.nan, seed_count, undetermined=why)
                for key, why in executed.unread.items()]
-    return checks + _update_checks(derived, rules, axis, ratios, data, checks, grads, executed)
+    checks += _update_checks(derived, rules, axis, ratios, data, checks, grads, executed)
+    # a row a decided lr branch reached rests on that branch's premises (`finite_width.Branch.premises`)
+    return [replace(c, stated=tuple(dict.fromkeys(c.stated + premises)))
+            if isinstance(c, Check) and (premises := executed.premised.get((c.quantity, c.name))) else c
+            for c in checks]
 
 
 # How many powers of the axis below their derived steps the other classes' steps are put to read one class's own change
@@ -2393,18 +2407,20 @@ def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step, scales:
     return m, reduce(lambda a, b: _merged(("own", name), a, b), leading), crossings
 
 
-def first_update(d: Derivation, name: str, optimizer: Optimizer, alpha, gradient) -> Mono | Undetermined:
+def first_update(d: Derivation, name: str, optimizer: Optimizer, alpha, gradient,
+                 lr: Mono | None = None) -> Mono | Undetermined:
     """Parameter ``name``'s derived first-step effective entry change at the first gradient ``gradient`` (effective):
     U1 = mu - E(g_s) + E_1(g1) (`Optimizer.step_entry`, ``alpha`` the multiplier): the derivation's lr (the step it
     sizes at `Optimizer.step_gradient` to move mu) applied to the first step's entry, at the rank that step executes.
-    No emitted coefficient enters it."""
+    No emitted coefficient enters it, except ``lr``: the branch of an lr envelope executed in its place
+    (`finite_width.Branch`), which replaces mu - E(g_s) = lr + alpha (`Optimizer.lr`)."""
     r = d.params[name]
     sized = optimizer.step_entry(r, alpha, optimizer.step_gradient(r))
     first = optimizer.step_entry(r, alpha, gradient, first=True)
     for entry in (sized, first):
         if isinstance(entry, Undetermined):
             return entry
-    return r.mu - sized + first
+    return (r.mu - sized if lr is None else lr + alpha) + first
 
 
 def _first_gain(d: Derivation, name: str, optimizer: Optimizer, axis: str) -> Mono | Undetermined:
@@ -2807,8 +2823,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     boundary = d.graph.return_inputs[0]          # the first returned value (`frontend.trace`)
     row_blocks, keyed, units_unread = slice_rows(d), set(), {}
     opened: dict[tuple[str, str], str] = {}     # (class, coefficient) -> why it is open (`_open_at_base`)
-    branched: dict[tuple[str, str], str] = {}   # (class, coefficient) -> the branch a declared P_eff decides
-    pasts: dict[str, float | None] = {}        # open class -> the ratio its builds pass its meeting from
+    branched: dict[tuple[str, str], finite_width.Branch] = {}   # the branches a declared P_eff decides
+    pasts: dict[tuple[str, str], float] = {}    # open (class, lr) -> the ratio its builds pass its meeting from
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out, rows, signal, unmatched, retraction, alignment, literal_zeros = {}, set(), {}, set(), {}, {}, {}
     unverified = _unverified_rows(d, unverified)
@@ -3033,11 +3049,14 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     probed_first = optimizer if len(rows) == 1 else None
     first = probed_first if steps == 1 else None
     # rows resting on an unverified count or an open coefficient are undetermined (`Executed.unread`, as `measure`'s)
-    reached = {**_rows_reached(d, {n: why for (n, c), why in opened.items() if c != "weight_decay"}, False),
-               **{("decay", n): why for (n, c), why in opened.items() if c == "weight_decay"}}
+    reached = _opened_rows(d, opened)
     unverified = {**reached, **unverified}
-    # the rows only classes with a past ratio reach: the run past their meetings reads them decided
-    others = _rows_reached(d, {n: "" for (n, c) in opened if n not in pasts}, False)
+    # the rows only open coefficients with a past ratio reach: the run past their meetings may read them decided
+    others = _opened_rows(d, {key: why for key, why in opened.items() if key not in pasts})
+    premised = {}       # the rows a decided branch's class's first update reaches, with its premises
+    for (name, _), found in branched.items():
+        for key in _rows_reached(d, {name: ""}, False):
+            premised[key] = tuple(dict.fromkeys(premised.get(key, ()) + found.premises))
     unread = {key: why for key, why in unverified.items() if any(key in by_key for by_key in out.values())}
     unchecked.update({key: why for key, why in unverified.items() if key not in unread})
     # a class probe unread at some seed is unread at all (`_class_changes`)
@@ -3067,7 +3086,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                           on_branch=_floored(d.graph) - off - unread_divisors,
                           above_eps=_floored(d.graph) - below - unread_divisors, off_branch=frozenset(off),
                           class_off=MappingProxyType({k: frozenset(v) for k, v in class_off.items()}),
-                          branches=MappingProxyType(branched), opened=frozenset(reached.keys() - others.keys()),
+                          branches=MappingProxyType(branched), premised=MappingProxyType(premised),
+                          opened=frozenset(reached.keys() - others.keys()),
                           pasts=MappingProxyType(pasts)),
             unchecked, signal, unverified)
 
@@ -3334,7 +3354,8 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
             raise UnsupportedMeasurementError(f"update {name}: a seed's displacement is zero, so it has no log-slope: "
                                               f"{seeds} along {axis}")
         alpha, g1 = rule.multiplier, grads.params[name].grad
-        u = first_update(d, name, optimizer, alpha, g1)
+        executed_lr = executed.branches.get((name, "lr"))     # a decided branch executed in its envelope's place
+        u = first_update(d, name, optimizer, alpha, g1, None if executed_lr is None else executed_lr.value)
         transform = optimizer.transform_for(r.param, r.geometry)
         offset, why, bound, stated = -engine_slope(alpha, axis, ratios), [], None, d.stated
         if isinstance(u, Undetermined):
@@ -3451,8 +3472,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     error's targets). ``level``: the gate's, which the own rows' `FIRST_STEP_ALIGNMENT` verdicts read (`aligned_rows`;
     default: this call's tests' share, `ModuleConformance.level`). ``past``: where an open lr's builds straddle its
     declared meeting (`finite_width.past`), also measure the axis at ``ratios`` carried past it (`_past_ratios`; not a
-    stack's), at this run's level: `ModuleConformance.past`, read by `coverage` for cells on its rows. Its builds decide
-    the branch over their span, so its checks are sound for slopes, not absolute lr sizes.
+    stack's), at this run's level: `ModuleConformance.past`, read by `coverage` row by row (`_merged_rows`). Its builds
+    decide the branch over their span, so its checks are sound for slopes, not absolute lr sizes.
     """
     if steps < 1:
         raise ValueError("module conformance requires at least one optimizer step")
@@ -3504,7 +3525,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         result.ratios[axis] = executed_ratios
         result.branches[axis] = dict(executed.branches)
         result.opened[axis] = executed.opened
-        if past and executed.pasts and axis not in traced.stacks.values():
+        if past and executed.opened and axis not in traced.stacks.values():
             beyond[axis] = _past_ratios(executed_ratios, base_size, max(executed.pasts.values()))
         executions[axis] = executed
         # a class whose gradient is rounding residue has no slope to fit in what its gradient drives: where the outputs

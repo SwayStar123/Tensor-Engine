@@ -137,35 +137,36 @@ class _Shifts:
                 for direction in (1, -1)}
 
 
-def _cell(param: str, coefficient: str, keys, by_key: Mapping, level: float, why: Mapping, shifts: _Shifts) -> Cell:
-    """A coefficient's verdict from the checks reading it (``keys``): failed if any fails; passed or bounded on the
-    sides its powered identifying checks close (`identified`); else underpowered or undetermined if an identifying one
-    is; else consistent if a consistency or non-identifying check passes. The keys no check measures are named with
-    why (``why`` must hold every one: a missing reason raises)."""
-    found = [(k, by_key[k]) for k in keys if k in by_key]
-    missing = [k for k in keys if k not in by_key]
+def _cell(param: str, coefficient: str, keys, found: list, level: float, why: Mapping) -> Cell:
+    """A coefficient's verdict from the checks reading it (``found``: (key, check, the `_Shifts` at its ratios) for
+    ``keys``): failed if any fails; passed or bounded on the sides its powered identifying checks close
+    (`identified`); else underpowered or undetermined if an identifying one is; else consistent if a consistency or
+    non-identifying check passes. The keys no check measures are named with why (``why`` must hold every one: a
+    missing reason raises)."""
+    measured = {k for k, _, _ in found}
+    missing = [k for k in keys if k not in measured]
     if unexplained := [k for k in missing if k not in why]:
         raise ValueError(f"{param} {coefficient}: no recorded reason why {unexplained} are not measured")
     unmeasured = "; ".join(f"unmeasured {q} {n}: {why[(q, n)]}" for q, n in missing)
-    checks = tuple(str(c) for _, c in found)
+    checks = tuple(str(c) for _, c, _ in found)
     if not found:
         return Cell(Outcome.UNCHECKED, unmeasured or UNREAD.get(coefficient) or
                     f"no quantity reads its {coefficient} ({param} has no use the graph records)")
-    outcomes = {k: _outcome(c, level) for k, c in found}
-    if failed := [c for k, c in found if outcomes[k] is Outcome.FAILED]:
+    outcomes = [_outcome(c, level) for _, c, _ in found]
+    if failed := [c for (_, c, _), outcome in zip(found, outcomes) if outcome is Outcome.FAILED]:
         return Cell(Outcome.FAILED, "; ".join(f"fails: {c}" for c in failed), checks)
     closed, identifying, read = set(), [], []     # closed: the sides a powered identifying check closes
-    for k, c in found:
+    for (k, c, shifts), outcome in zip(found, outcomes):
         if k[0] in CONSISTENCY or k[0] == "signal":
             continue
         sides = identified(c, shifts.moved(param, coefficient, k[0], k[1]))
         if not sides:
-            why = shifts.unread.get((param, coefficient)) or shifts.unread.get((param, None))     # moved or not
-            read.append(f"{k[0]} {k[1]}: " + (f"its reading with it moved does not evaluate ({why})" if why
+            unread = shifts.unread.get((param, coefficient)) or shifts.unread.get((param, None))     # moved or not
+            read.append(f"{k[0]} {k[1]}: " + (f"its reading with it moved does not evaluate ({unread})" if unread
                                                 else f"does not separate at {ALTERNATIVE:g} in its exponent"))
             continue
-        identifying.append(outcomes[k])
-        if outcomes[k] in (Outcome.PASSED, Outcome.BOUNDED):
+        identifying.append(outcome)
+        if outcome in (Outcome.PASSED, Outcome.BOUNDED):
             closed |= sides
     notes = "; ".join(filter(None, (*read, unmeasured)))
     seen = "; ".join(f"a {side} {coefficient} by {ALTERNATIVE:g} in its exponent is detected at power {POWER:g}"
@@ -180,14 +181,35 @@ def _cell(param: str, coefficient: str, keys, by_key: Mapping, level: float, why
     for status in (Outcome.UNDERPOWERED, Outcome.UNDETERMINED):
         if status in identifying:
             return Cell(status, notes, checks)
-    consistent = [CONSISTENCY[k[0]] for k, c in found if k[0] in CONSISTENCY
-                  and outcomes[k] in (Outcome.PASSED, Outcome.BOUNDED)]
+    consistent = [CONSISTENCY[k[0]] for (k, _, _), outcome in zip(found, outcomes) if k[0] in CONSISTENCY
+                  and outcome in (Outcome.PASSED, Outcome.BOUNDED)]
     if consistent:
         return Cell(Outcome.CONSISTENT, "; ".join(filter(None, (*dict.fromkeys(consistent), notes))), checks)
     for status in (Outcome.UNDERPOWERED, Outcome.UNDETERMINED):
-        if status in outcomes.values():
+        if status in outcomes:
             return Cell(status, notes, checks)
     return Cell(Outcome.UNCHECKED, "; ".join(filter(None, ("no check identifies it", notes))), checks)
+
+
+def _merged_rows(keys, base: Mapping, shifts: _Shifts, past, opened: frozenset, level: float) -> tuple[list, list]:
+    """``keys``' checks from the base sweep (``base``, by key), row by row: a row only open lrs with a past ratio reach
+    (``opened``) that the run past their meetings (``past``: its checks by key and `_Shifts`, or None) decides,
+    unread or undetermined in the base sweep, read from that run; a failure there kept beside the base row. With the
+    rows read from it."""
+    later, beyond = past or ({}, None)
+    found, moved = [], []
+    for k in keys:
+        mine, theirs = base.get(k), later.get(k)
+        if (theirs is not None and theirs.undetermined is None and k in opened
+                and (mine is None or mine.undetermined is not None)):
+            found.append((k, theirs, beyond))
+            moved.append(k)
+            continue
+        if mine is not None:
+            found.append((k, mine, shifts))
+        if theirs is not None and _outcome(theirs, level) is Outcome.FAILED:
+            found.append((k, theirs, beyond))
+    return found, moved
 
 
 def _at_regime(cell: Cell, stepped: bool, training: bool) -> Cell:
@@ -218,9 +240,11 @@ def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes,
             structural["damped", op.param.name] = "its first step is identically zero (`onset`): eps damps nothing"
     shifts = {axis: _Shifts(derivation, rules, axis, result.ratios[axis]) for axis in axes
               if result is not None and axis in result}
-    # a cell reading a row an open coefficient's base value reached is read from the run past its meeting
-    past = {axis: (result.past[axis], _Shifts(derivation, rules, axis, result.past[axis].ratios[axis]))
-            for axis in shifts if axis in result.past}
+    base = {axis: {(c.quantity, c.name): c for c in result[axis]} for axis in shifts}
+    # a row an open coefficient's base value reached may be read from the run past its meeting (`_merged_rows`)
+    past = {axis: ({(c.quantity, c.name): c for c in result.past[axis][axis]},
+                   _Shifts(derivation, rules, axis, result.past[axis].ratios[axis])) for axis in shifts
+            if axis in result.past}
     out = {}
     for name, rule in rules.items():
         uses = [op.output.name for op in param_uses(graph, name)]
@@ -237,19 +261,19 @@ def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes,
                 elif result is None or axis not in result:
                     cells[axis] = Cell(Outcome.REFUSED, refused)
                 else:
-                    read, shift, note = result, shifts[axis], None
-                    if axis in past and set(keys) & result.opened[axis]:
-                        (read, shift), note = past[axis], (f"measured at {axis} ratios {past[axis][0].ratios[axis]}, "
-                                                           "past its open lrs' meetings")
-                    hidden = {(u.quantity, u.name): u.reason for u in read.unobservable if u.axis == axis}
-                    why = {**structural, **hidden, **read.unchecked.get(axis, {})}
-                    cell = _cell(name, coefficient, keys, {(c.quantity, c.name): c for c in read[axis]}, read.level,
-                                 why, shift)
-                    training = (read.gradient_scale is GradientScale.TRAINING
+                    found, moved = _merged_rows(keys, base[axis], shifts[axis], past.get(axis),
+                                                result.opened[axis], result.level)
+                    hidden = {(u.quantity, u.name): u.reason for u in result.unobservable if u.axis == axis}
+                    why = {**structural, **hidden, **result.unchecked.get(axis, {})}
+                    cell = _cell(name, coefficient, keys, found, result.level, why)
+                    training = (result.gradient_scale is GradientScale.TRAINING
                                 and GRADIENT_CHECKS & {q for q, _ in keys})
                     cell = _at_regime(cell, coefficient in STEP_COEFFICIENTS, training)
-                    executed = read.branches.get(axis, {}).get((name, coefficient))
-                    cell = replace(cell, reason="; ".join(filter(None, (note, executed, cell.reason))))
+                    runs = (result, result.past[axis]) if moved else (result,)
+                    executed = [b.why for run in runs if (b := run.branches.get(axis, {}).get((name, coefficient)))]
+                    note = (f"rows {', '.join(f'{q} {n}' for q, n in moved)} measured at {axis} ratios "
+                            f"{result.past[axis].ratios[axis]}, past its open lrs' meetings" if moved else "")
+                    cell = replace(cell, reason="; ".join(filter(None, (note, *executed, cell.reason))))
                     cells[axis] = cell if not rule.refused or cell.status is Outcome.FAILED else Cell(
                         Outcome.NOT_DERIVED, f"measured, not derived: {rule.refused[0]}", cell.checks, cell.regime)
     return out

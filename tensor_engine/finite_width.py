@@ -27,7 +27,7 @@ from .claims import SIGN_UPDATE_COHERENCE
 from .crossover import BaseCount, Crossover
 from .effective_positions import EffectivePositions
 from .errors import DerivationError, OpenBranchConstants
-from .exponents import Scale, joint, mono_min
+from .exponents import ONE, Mono, Scale, is_envelope, joint
 
 FIRST_STEP_SIGN_LAW = Stated(
     "first-step sign action law",
@@ -219,9 +219,14 @@ def _span(values) -> tuple[float, float]:
     return min(values), max(values)
 
 
+def _fan_in(op, graph) -> BaseCount | None:
+    """The fan-in count of a use whose primitive sums over one, its base known or not (None: none)."""
+    return next((c for c in primitives.of(op).base_counts(op, graph) if c.input == "fan_in"), None)
+
+
 def fan_in(op, graph) -> BaseCount | None:
     """The fan-in count of a use whose primitive sums over one (None: none, or its base unknown)."""
-    count = next((c for c in primitives.of(op).base_counts(op, graph) if c.input == "fan_in"), None)
+    count = _fan_in(op, graph)
     return None if count is None or count.base is None else count
 
 
@@ -439,10 +444,49 @@ def report(d, optimizer, declared: EffectivePositions | Mapping[str, EffectivePo
     return tuple(out)
 
 
+class Branch(NamedTuple):
+    """An open lr envelope's branch a declared P_eff decides (`branch`): the executed ``value``, the ``side`` of the
+    meeting its builds sit on, why, and the ``premises`` it rests on (its sign crossovers' `Crossover.under`)."""
+    value: Mono
+    side: str
+    why: str
+    premises: tuple[Stated, ...]
+
+
+def _sign_pair(value: Scale, sizes: Mapping[str, Mono]) -> tuple[Mono, Mono] | None:
+    """(coherent, incoherent): ``value`` as the min of exactly the lr branches of `SIGN_UPDATE_COHERENCE`'s two terms
+    at its arguments' ``sizes`` (lr ~ 1 / the term that holds): the coherent term's (the larger fan-in power) sits
+    below the incoherent one's by the terms' gap; else None."""
+    claim = SIGN_UPDATE_COHERENCE
+    names = sorted({n for term in claim.terms for n, _ in term})
+    if not is_envelope(value) or len(value.groups) != 1 or len(value.groups[0]) != 2 or set(names) - sizes.keys():
+        return None
+    incoherent, coherent = sorted(range(len(claim.terms)), key=lambda t: claim.coef(t, "fan_in"))
+    gap = sum((sizes[n] * (claim.coef(coherent, n) - claim.coef(incoherent, n)) for n in names), ONE)
+    first, second = value.groups[0]
+    return next(((c, i) for c, i in ((first, second), (second, first)) if i - c == gap), None)
+
+
+def sign_branches(d, name: str, value: Scale) -> tuple[Mono, Mono] | None:
+    """(coherent, incoherent): ``name``'s lr envelope ``value`` as the min of exactly the two sign-update branches of
+    its uses' step-one sign-coherence crossovers (`_sign_pair` on its one fan-in and each crossover's counts, at the
+    sizes the rule read: a bounded count's bound); else None."""
+    ops = [op for op in d.graph.ops if op.param is not None and op.param.name == name]
+    sizes = {None if (count := _fan_in(op, d.graph)) is None else count.size for op in ops}
+    signs = [c for cs in d.crossovers.values() for c in cs if c.tensor in {op.output.name for op in ops}
+             and c.applies(1) and c.claim == SIGN_UPDATE_COHERENCE.name]
+    if len(sizes) != 1 or None in sizes or not signs:
+        return None
+    (size,) = sizes
+    pairs = {_sign_pair(value, {"fan_in": size, **{b.input: b.size for b in c.base}}) for c in signs}
+    return pairs.pop() if len(pairs) == 1 else None
+
+
 def _meeting(d, name: str, value: Scale, ratios: Mapping[str, float], axis: str, what: str):
     """``name``'s lr envelope ``value`` read off its uses' step-one sign-coherence crossover along ``axis``: (the
     meeting's fan-ins over the base's, the fan-in's rate along ``axis``, the fan-in at an ``axis`` ratio (the others at
-    ``ratios``'), the crossovers), or why it is not."""
+    ``ratios``'), the crossovers, its (coherent, incoherent) branches, `sign_branches`, the coherent one binding as the
+    fan-in grows by the crossover's exponent gap), or why it is not."""
     if not what.endswith(".lr"):
         return f"its branches move apart at {dict(ratios)}; only an lr's are read off its sign-coherence crossover"
     ops = [op for op in d.graph.ops if op.param is not None and op.param.name == name]
@@ -456,13 +500,14 @@ def _meeting(d, name: str, value: Scale, ratios: Mapping[str, float], axis: str,
                 "declare P_eff (finite_width.declare) to decide the branch")
     counts = {fan_in(op, d.graph) for op in ops}
     rates = {None if c is None else c.size.at({axis: Fraction(1)}) for c in counts}
-    gaps = {c.leading - c.dropped for c in signs}
-    slopes = sorted({m.at({axis: Fraction(1)}) for g in value.groups for m in g})
-    if len(found) != len(signs) or len(counts) != 1 or None in rates or 0 in rates or len(gaps) != 1:
+    if len(found) != len(signs) or len(counts) != 1 or None in rates or 0 in rates:
         return f"its uses' crossovers along {axis} are not one sign-coherence meeting on one fan-in"
-    (rate,), (gap,), (count,) = rates, gaps, counts
-    if len(slopes) != 2 or slopes[1] - slopes[0] != abs(gap * rate):
-        return f"its branches along {axis} are not the two sides of its sign-coherence crossover"
+    (rate,), (count,) = rates, counts
+    pair = sign_branches(d, name, value)
+    gap = None if pair is None else (pair[1] - pair[0]).at({axis: Fraction(1 if rate > 0 else -1)})
+    if gap is None or gap <= 0 or {c.leading - c.dropped for c in signs} != {gap}:
+        return (f"it is not the min of its sign-coherence crossover's two branches along {axis}, the coherent one "
+                "binding as the fan-in grows")
     low, high = min(c.span[0] for c in signs), max(c.span[1] for c in signs)
     if math.isinf(high):
         return f"its step-one crossover along {axis} is undetermined at the declared input"
@@ -470,36 +515,38 @@ def _meeting(d, name: str, value: Scale, ratios: Mapping[str, float], axis: str,
     def fan(at: float | None) -> float:     # the fan-in over the base's, ``axis`` at ``at`` (None: ``ratios``')
         return math.prod((float(ratios[a]) if a != axis or at is None else at) ** float(count.size.at({a: Fraction(1)}))
                          for a in count.size.axes)
-    return tuple(sorted((low ** float(rate), high ** float(rate)))), float(rate), fan, signs
+    return tuple(sorted((low ** float(rate), high ** float(rate)))), float(rate), fan, signs, pair
+
+
+def _decided(d, name: str, value: Scale, ratios: Mapping[str, float], axis: str, what: str,
+             span: tuple[float, float] | None) -> Branch | str:
+    """``name``'s open lr envelope ``value`` at ``ratios`` (`exponents.joint`): the branch binding on the side of its
+    uses' step-one sign-coherence crossover (`declare`) that the builds compared all sit on, in fan-in (before it the
+    incoherent one, after it the coherent one, `sign_branches`); else why not. Compared: the base and the build, or
+    the measured builds over ``span`` (their ``axis`` ratios, the others at ``ratios``'): a slope across them reads
+    their factors' ratios only, so a constant from the base to the first cancels."""
+    found = _meeting(d, name, value, ratios, axis, what)
+    if isinstance(found, str):
+        return f"{what} = {value}: {found}"
+    meeting, _, fan, signs, (coherent, incoherent) = found
+    fans = (1.0, fan(None)) if span is None else tuple(map(fan, span))
+    if min(fans) < meeting[1] and max(fans) >= meeting[0]:
+        return (f"{what} = {value}: its builds (fan-in {_shown(_span(fans), 'g')}x the base's) straddle its step-one "
+                f"sign-coherence crossover (fan-in {_shown(meeting, '.4g')}x), a stated finite-width crossover "
+                "(`report`)")
+    side = AFTER if min(fans) >= meeting[1] else BEFORE
+    chosen = coherent if side == AFTER else incoherent
+    premises = tuple(dict.fromkeys(s for c in signs for s in c.under))
+    return Branch(chosen, side, f"{what} executed as {chosen}: the builds compared sit {side} its step-one "
+                                f"sign-coherence crossover (fan-in {_shown(meeting, '.4g')}x the base's), conditional "
+                                f"on {', '.join(s.name for s in premises)}", premises)
 
 
 def branch(d, name: str, value: Scale, ratios: Mapping[str, float], axis: str, what: str,
-           span: tuple[float, float] | None = None) -> tuple[Scale | None, str]:
-    """``name``'s open lr envelope ``value`` at ``ratios`` (`exponents.joint`): the branch binding on the side of its
-    uses' step-one sign-coherence crossover (`declare`) that the builds compared all sit on, in fan-in; else None.
-    With why, or the side and premises it rests on. Compared: the base and the build, or the measured builds over
-    ``span`` (their ``axis`` ratios, the others at ``ratios``'): a slope across them reads their factors' ratios
-    only, so a constant from the base to the first cancels."""
-    found = _meeting(d, name, value, ratios, axis, what)
-    if isinstance(found, str):
-        return None, f"{what} = {value}: {found}"
-    meeting, rate, fan, signs = found
-    fans = (1.0, fan(None)) if span is None else tuple(map(fan, span))
-    if min(fans) < meeting[1] and max(fans) >= meeting[0]:
-        return None, (f"{what} = {value}: its builds (fan-in {_shown(_span(fans), 'g')}x the base's) straddle its "
-                      f"step-one sign-coherence crossover (fan-in {_shown(meeting, '.4g')}x), a stated finite-width "
-                      "crossover (`report`)")
-    side = AFTER if min(fans) >= meeting[1] else BEFORE
-    grows = 1 if rate > 0 else -1
-    ray = {axis: Fraction(grows if side == AFTER else -grows)}
-    binding = mono_min(m for g in value.groups for m in g if m.at(ray) == value.at(ray))
-    try:
-        chosen = joint(binding, ratios, what)
-    except OpenBranchConstants as error:
-        return None, str(error)
-    premises = ", ".join(dict.fromkeys(s.name for c in signs for s in c.under))
-    return chosen, (f"{what} executed as {chosen}: the builds compared sit {side} its step-one sign-coherence "
-                    f"crossover (fan-in {_shown(meeting, '.4g')}x the base's), conditional on {premises}")
+           span: tuple[float, float] | None = None) -> tuple[Mono | None, str]:
+    """(the branch executed or None, why): `_decided`'s, as `moving` executes it."""
+    found = _decided(d, name, value, ratios, axis, what, span)
+    return (None, found) if isinstance(found, str) else (found.value, found.why)
 
 
 def past(d, name: str, value: Scale, ratios: Mapping[str, float], axis: str, what: str) -> float | None:
@@ -509,23 +556,22 @@ def past(d, name: str, value: Scale, ratios: Mapping[str, float], axis: str, wha
     found = _meeting(d, name, value, ratios, axis, what)
     if isinstance(found, str) or found[1] < 0:
         return None
-    meeting, rate, fan, _ = found
+    meeting, rate, fan, *_ = found
     return (meeting[1] / fan(1.0)) ** (1 / rate)
 
 
 def moving(d, axis: str, branched: dict, span: tuple[float, float] | None = None) -> Callable:
     """`torch_bridge.param_groups`' ``moving`` along ``axis``: `exponents.joint`, except that an envelope whose
     branches move apart executes the branch a declared P_eff decides over ``span`` (`branch`), recorded in
-    ``branched`` by (parameter, coefficient) with its side and premises; refused (`OpenBranchConstants`, saying why)
-    where none is."""
+    ``branched`` by (parameter, coefficient); refused (`OpenBranchConstants`, saying why) where none is."""
     def read(value, ratios, what: str) -> Scale:
         try:
             return joint(value, ratios, what)
         except OpenBranchConstants as error:
             name, coefficient = what.rsplit(".", 1)
-            chosen, why = branch(d, name, value, ratios, axis, what, span)
-            if chosen is None:
-                raise OpenBranchConstants(why) from error
-            branched.setdefault((name, coefficient), why)
-            return chosen
+            found = _decided(d, name, value, ratios, axis, what, span)
+            if isinstance(found, str):
+                raise OpenBranchConstants(found) from error
+            branched.setdefault((name, coefficient), found)
+            return found.value
     return read
