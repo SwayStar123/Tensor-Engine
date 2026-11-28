@@ -69,11 +69,11 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
                init_law: InitLaw | str = InitLaw.GAUSSIAN, confirmed: frozenset[str] = frozenset(), init: bool = False,
                multipliers: Multipliers | None = None, groups: Groups | None = None,
                premises: Mapping[str, tuple[Stated, ...]] | None = None) -> SetupPlan:
-    """The plan of ``model`` (a `Traced`'s module built at ``scale``) under ``rules``: the init (``init``), the
+    """The plan of ``model`` (a `Traced`'s module built at ``scale``, checked first) under ``rules``: the init (``init``), the
     multipliers (``multipliers``), the param groups (``groups``) and, always, the numeric constants. ``premises``: the
     derivation's `parameterization.coefficient_premises`, checked against the rules and read for ``qualified_by``.
     ``init_law``, ``confirmed``: as `Traced.init_` takes them."""
-    ratios = traced.ratios(scale, set())
+    _, ratios = traced._check_built_at(model, scale, frozenset())    # every section is for the traced model at scale
     reached = traced.reached
     constants = {}
     for op in reached.ops:

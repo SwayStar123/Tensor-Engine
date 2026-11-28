@@ -125,14 +125,17 @@ def apply_multipliers(model, parameter_multipliers, factors):
     save and load checkpoints in the same parametrization state."""
     if any(isinstance(hook, SETUP_HOOKS) for module in model.modules() for hook in module._forward_hooks.values()):
         raise ValueError("setup multipliers are already applied to this model; apply multipliers only once")
+    modules = dict(model.named_modules(remove_duplicate=False))
+    paths = {name: (name.rsplit(".", 1) if "." in name else ("", name)) for name in parameter_multipliers}
+    if unknown := [name for name, (path, _) in paths.items() if path not in modules] + \
+            [name for name in factors if name not in modules]:
+        raise ValueError(f"multipliers name no module of the model: {unknown}")
     registrations = []
-    for name, value in parameter_multipliers.items():
-        path, attribute = name.rsplit(".", 1) if "." in name else ("", name)
-        module = model.get_submodule(path)
-        if torch.nn.utils.parametrize.is_parametrized(module, attribute):
+    for name, (path, attribute) in paths.items():
+        if torch.nn.utils.parametrize.is_parametrized(modules[path], attribute):
             raise ValueError(f"{name}: a parametrization is already registered; set up a freshly built model")
-        registrations.append((module, attribute, value))
-    hooked = [(model.get_submodule(name), value) for name, value in factors.items()]
+        registrations.append((modules[path], attribute, parameter_multipliers[name]))
+    hooked = [(modules[name], value) for name, value in factors.items()]
     for module, attribute, value in registrations:
         torch.nn.utils.parametrize.register_parametrization(module, attribute, Scale(value))
     model.register_forward_hook(Applied())

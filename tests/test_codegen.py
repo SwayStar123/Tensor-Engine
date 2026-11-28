@@ -319,10 +319,13 @@ def test_generated_file_runs_without_the_engine(tmp_path):
 
 
 def test_plain_optimizers_are_accepted():
-    for optimizer in (ADAM, SGD, LION):
+    """An update a torch.optim class executes is emitted with that class (`Rule.stock`)."""
+    for optimizer, stock in ((ADAM, "AdamW"), (SGD, "SGD")):
         traced, d, rules = _mlp_setup(optimizer)
-        assert generate(traced, MLP(128), rules, {"width": 128}, 3e-3, 1e-8,
-                        premises=coefficient_premises(d), base_betas=(0.9, 0.99), reference=traced.bases).groups
+        code = generate(traced, MLP(128), rules, {"width": 128}, 3e-3, 1e-8,
+                        premises=coefficient_premises(d), base_betas=(0.9, 0.99), reference=traced.bases)
+        assert code.groups and code.stock == stock and all(group["stock"] == stock for group in code.groups)
+        assert type(code.load()["optimizer"](MLP(128))) is getattr(torch.optim, stock)
 
 
 def test_generated_groups_render_the_given_base_betas():
@@ -356,14 +359,15 @@ def test_generated_groups_state_no_decay_and_require_eps():
 
 
 @pytest.mark.parametrize("optimizer", [MUON, Sphere(ADAM), Sphere(MUON, edge=ADAM, exclude_input=True), HYPERP,
-                                       ADEMAMIX, MARS], ids=lambda o: o.name)
+                                       ADEMAMIX, MARS, LION], ids=lambda o: o.name)
 def test_codegen_refuses_what_it_cannot_express(optimizer):
-    """Rules of a sphere, a matrix transform or an entrywise transform with settings of its own (AdEMAMix's slow EMA,
-    MARS's correction: `Transform.plain_step`) are refused on the default path, not emitted as AdamW-style groups."""
+    """Rules of a sphere, a matrix transform, an entrywise transform with settings of its own (AdEMAMix's slow EMA,
+    MARS's correction: `Transform.plain_step`) or one torch has no class for (Lion) are refused (`Rule.stock`), not
+    emitted as AdamW-style groups."""
     traced = _mlp_trace()
     d = derive_for(traced.graph, optimizer)
     rules = parameterize(d, optimizer)
-    with pytest.raises(UnsupportedMeasurementError, match="plain per-group"):
+    with pytest.raises(UnsupportedMeasurementError, match="no class executes"):
         generate(traced, MLP(128), rules, {"width": 128}, 3e-3,
                  premises=coefficient_premises(d), base_betas=(0.9, 0.99), reference=traced.bases)
 
@@ -488,7 +492,7 @@ def test_codegen_accepts_an_already_parametrized_model_and_uses_original_names()
     runtime["param_groups"](model)
     runtime["init_"](model)
     expected = {original_parameter_name(name): parameter for name, parameter in model.named_parameters()}
-    assert runtime["_parameters_by_original_name"](model) == expected
+    assert runtime["parameters"](model) == expected
 
 
 class MappedGain(torch.nn.Module):
