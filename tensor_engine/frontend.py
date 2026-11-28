@@ -1097,8 +1097,8 @@ class Traced:
     def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
                   init_law: InitLaw | str = InitLaw.GAUSSIAN, confirmed: frozenset[str] = frozenset()
                   ) -> list[tuple[str, str, float | tuple[float, int, int]]]:
-        """Concrete ``(name, kind, value)`` initialization operations, shared with code generation: ``orthogonal``
-        ones carry (std, members, rows) (`setup_runtime.orthogonal_`), ``uniform`` ones the std (`setup_runtime.uniform_`),
+        """Concrete ``(name, kind, value)`` initialization operations, shared with code generation: ``orthogonal`` ones
+        carry (std, members, rows) (`setup_runtime.orthogonal_`), ``uniform`` ones the std (`setup_runtime.uniform_`),
         ``rescaled`` ones the RMS the module's own tensor is scaled to. Under a unit gauge's rules (`unit_rules`) every
         non-zero base init is unit, not the module's (unit scaling; `parameter_multipliers` carries the base gains).
         ``scale`` must be the one the model is built at; ``confirmed`` as `torch_bridge.param_groups` takes it."""
@@ -1263,9 +1263,9 @@ class Traced:
         if moved_constants := plan.moved_constants():
             shown = ", ".join(f"{name} = {c['value']:.6g} (traced {c['traced']:.6g}, scale {c['scale']}: {c['reason']})"
                               for name, c in moved_constants.items())
-            raise FrontendError(f"at {dict(scale)} the derivation moves numeric op constants the forward holds at their "
-                                f"traced values: {shown}; Traced setup can neither apply nor check them, so the target "
-                                "would train off its derivation: set it up at the traced values of these axes")
+            raise FrontendError(f"at {dict(scale)} the derivation moves numeric op constants the forward holds at "
+                                f"their traced values: {shown}; Traced setup can neither apply nor check them: set it "
+                                "up at the traced values of these axes")
         return plan
 
     def set_multipliers(self, factors: Mapping[str, Mono | Envelope], scale: Mapping[str, float], branches,
@@ -2585,8 +2585,8 @@ _MODULE_REGISTRIES = frozenset(vars(nn.Module())) - {"training", "_forward_hooks
 
 
 def _refuse_hooks(model: nn.Module) -> None:
-    """Hooks run code the trace does not see: refuse a target with any but setup's own (`setup_runtime.is_setup`), on a module
-    or on a parameter's or buffer's tensor (a gradient hook can mask its gradient)."""
+    """Hooks run code the trace does not see: refuse a target with any but setup's own (`setup_runtime.is_setup`), on a
+    module or on a parameter's or buffer's tensor (a gradient hook can mask its gradient)."""
     hooks = ("_forward_hooks", "_forward_pre_hooks", "_backward_hooks", "_backward_pre_hooks")
     for path, module in model.named_modules():
         if any(not is_setup(hook) for name in hooks for hook in getattr(module, name).values()):
@@ -2625,10 +2625,10 @@ def _state(model: nn.Module, contents: list | None, memo: dict | None = None) ->
         state = {key: value for key, value in vars(module).items() if key not in _MODULE_REGISTRIES}
         for hooks in ("_forward_hooks", "_forward_pre_hooks"):
             state[hooks] = [hook for hook in state[hooks].values() if not is_setup(hook)]
-        steps = {name: [encode(step) for step in steps if not is_setup(step)]
-                 for name, steps in (module.parametrizations.items() if parametrize.is_parametrized(module) else ())}
-        if any(steps.values()):     # setup's own `Scale` leaves the state as it was
-            state["parametrizations"] = steps
+        foreign = {name: [encode(step) for step in chain if not is_setup(step)]
+                   for name, chain in (module.parametrizations.items() if parametrize.is_parametrized(module) else ())}
+        if any(foreign.values()):     # setup's own `Scale` leaves the state as it was
+            state["parametrizations"] = foreign
         kind = parametrize.type_before_parametrizations(module)
         methods = {key: value for cls in reversed(kind.__mro__[:kind.__mro__.index(nn.Module)])
                    for key, value in vars(cls).items() if not key.startswith("__")}
@@ -2725,15 +2725,29 @@ def _encoded(value, memo: dict | None = None, contents: list | None = None, modu
     if isinstance(value, functools.partial):
         return "partial", encode((value.func, value.args, value.keywords))
     kind = type(value)
-    slots = [name for cls in kind.__mro__ for names in [vars(cls).get("__slots__", ())]
-             for name in ((names,) if isinstance(names, str) else names) if name not in ("__dict__", "__weakref__")]
+    slots = _slots(kind)
     if hasattr(value, "__dict__") or slots:     # its class's data too (a method reads it through ``self``)
         attributes = {key: qualified(item) if inspect.isfunction(item) else item      # methods by name
                       for cls in reversed(kind.__mro__[:-1]) for key, item in vars(cls).items()
                       if not key.startswith("__") and key not in slots}
-        own = {**{name: getattr(value, name, "<unset slot>") for name in slots}, **getattr(value, "__dict__", {})}
+        own = {**{name: getattr(value, name, _UNSET_SLOT) for name in slots}, **getattr(value, "__dict__", {})}
         return qualified(kind), encode(attributes), encode(own)
     return qualified(kind), repr(value)
+
+
+_UNSET_SLOT = "<unset slot>"
+
+
+def _slots(kind: type) -> list[str]:
+    """The attribute names ``kind``'s ``__slots__`` store values under (a private one mangled by its class)."""
+    found = []
+    for cls in kind.__mro__:
+        names = vars(cls).get("__slots__", ())
+        for name in (names,) if isinstance(names, str) else names:
+            if name not in ("__dict__", "__weakref__"):
+                private = name.startswith("__") and not name.endswith("__")
+                found.append(f"_{cls.__name__.lstrip('_')}{name}" if private else name)
+    return found
 
 
 def _fetch(root, target: str):

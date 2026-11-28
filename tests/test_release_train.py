@@ -1586,14 +1586,14 @@ def test_unit_gauge_trains_the_mup_gauge_at_its_own_base_constants(tmp_path, mon
         name: count for name, count in blind.items() if count}
 
 
-@pytest.mark.parametrize("tamper", ["not_plain", "ungrouped"])
+@pytest.mark.parametrize("tamper", ["not_adamw", "ungrouped"])
 def test_engine_arm_refuses_rules_adamw_would_drop(tmp_path, tamper):
     cfg, _ = _tiny_config(tmp_path, f"drop-{tamper}", "llama")
     model = construct(cfg)
     info = initialize(cfg, model)
     name = next(iter(info["rules"]))
-    if tamper == "not_plain":
-        info["rules"] = {**info["rules"], name: replace(info["rules"][name], plain_step=False)}
+    if tamper == "not_adamw":
+        info["rules"] = {**info["rules"], name: replace(info["rules"][name], stock=None)}
         expected = "cannot execute"
     else:
         info["rules"] = {**info["rules"], name: replace(info["rules"][name], lr=None)}

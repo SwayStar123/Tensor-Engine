@@ -1,19 +1,23 @@
-"""One model's setup at one scale as plain values (`SetupPlan`), computed by `setup_plan` from a trace, its rules and the
-target build. `frontend.Traced`'s setup steps and `codegen` both apply it with `setup_runtime`, so they cannot differ."""
+"""One model's setup at one scale as plain values (`SetupPlan`), computed by `setup_plan` from a trace, its rules and
+the target build. `frontend.Traced`'s setup steps and `codegen` both apply it with `setup_runtime`."""
 from __future__ import annotations
 
 from dataclasses import dataclass
+from fractions import Fraction
 from types import MappingProxyType
 from typing import Mapping
 
 import torch.nn as nn
 
+from . import certified
 from .assumptions import Stated
+from .calculus import Optimizer
 from .exponents import Envelope, Mono, moved
 from .init_law import InitLaw, plan_stated, stated
 from .parameterization import Rule, qualified_stated, require_factor_branch, rule_for, unit_stated, unreached_stated
 from .primitives import of
 from .setup_runtime import parameters
+from .solve import Derivation
 
 
 @dataclass(frozen=True)
@@ -22,8 +26,8 @@ class Multipliers:
     (`parameterization.factor_branches`), and for a unit gauge's rules the ``derivation`` and ``seq_len`` its op
     constants are computed at."""
     factors: Mapping[str, Mono | Envelope] = MappingProxyType({})
-    branches: object = None
-    derivation: object = None
+    branches: Mapping[str, tuple] | None = None
+    derivation: Derivation | None = None
     seq_len: int | None = None
 
 
@@ -34,7 +38,7 @@ class Groups:
     base_betas: tuple[float, float]
     reference: Mapping[str, float]
     base_eps: float | None = None
-    optimizer: object = None
+    optimizer: Optimizer | None = None
     base_weight_decay: float | None = None
     base_steps: float | None = None
     reference_confirmed: frozenset[str] = frozenset()
@@ -60,27 +64,28 @@ class SetupPlan:
     stated: tuple[Stated, ...] = ()
 
     def moved_constants(self) -> dict[str, Mapping]:
-        """The numeric constants whose target value is not the traced one: the forward must apply them."""
-        return {name: constant for name, constant in self.numeric_constants.items()
-                if constant["value"] != constant["traced"]}
+        """The numeric constants whose scale moves at the target (exactly): the forward must apply them."""
+        return {name: constant for name, constant in self.numeric_constants.items() if constant["moves"]}
 
 
 def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], *,
                init_law: InitLaw | str = InitLaw.GAUSSIAN, confirmed: frozenset[str] = frozenset(), init: bool = False,
                multipliers: Multipliers | None = None, groups: Groups | None = None,
                premises: Mapping[str, tuple[Stated, ...]] | None = None) -> SetupPlan:
-    """The plan of ``model`` (a `Traced`'s module built at ``scale``, checked first) under ``rules``: the init (``init``), the
-    multipliers (``multipliers``), the param groups (``groups``) and, always, the numeric constants. ``premises``: the
-    derivation's `parameterization.coefficient_premises`, checked against the rules and read for ``qualified_by``.
-    ``init_law``, ``confirmed``: as `Traced.init_` takes them."""
+    """The plan of ``model`` (a `Traced`'s module built at ``scale``, checked first) under ``rules``: the init
+    (``init``), the multipliers (``multipliers``), the param groups (``groups``) and, always, the numeric constants.
+    ``premises``: the derivation's `parameterization.coefficient_premises`, checked against the rules and read for
+    ``qualified_by``. ``init_law``, ``confirmed``: as `Traced.init_` takes them."""
     _, ratios = traced._check_built_at(model, scale, frozenset())    # every section is for the traced model at scale
     reached = traced.reached
     constants = {}
     for op in reached.ops:
         for attribute, (factor, reason) in of(op).numeric_scales(op, reached).items():
             key = f"{op.output.name}.{attribute}"
-            constants[key] = MappingProxyType({"value": op.attrs[attribute] * moved(factor, ratios, key),
-                                               "traced": op.attrs[attribute], "scale": str(factor), "reason": reason})
+            constants[key] = MappingProxyType({
+                "value": op.attrs[attribute] * moved(factor, ratios, key), "traced": op.attrs[attribute],
+                "moves": not certified.product_is_one([(Fraction(ratios[a]), e) for a, e in factor.powers]),
+                "scale": str(factor), "reason": reason})
     plan = {"numeric_constants": MappingProxyType(constants)}
     told = ()
     if init:
@@ -94,8 +99,9 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
                                for group in traced._groups(model, rules, scale, groups, confirmed))
     if premises is not None:
         owners = _owners(traced, model, rules, plan, premises)
-        plan["qualified_by"] = MappingProxyType({name: tuple(f"{item.name}: {item.statement}" for item in premises[owner])
-                                                 for name, owner in owners.items() if premises[owner]})
+        plan["qualified_by"] = MappingProxyType({
+            name: tuple(f"{item.name}: {item.statement}" for item in premises[owner])
+            for name, owner in owners.items() if premises[owner]})
         told += tuple(s for owner in owners.values() for s in premises[owner] if s not in told)
     return SetupPlan(**plan, stated=tuple(dict.fromkeys(told)))
 

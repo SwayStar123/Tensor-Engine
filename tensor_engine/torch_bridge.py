@@ -151,11 +151,14 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             if member_shapes and name in member_shapes:
                 group["member_shape"] = member_shapes[name]
         groups.append(group)
+    if len(stocks := {group["stock"] for group in groups if "stock" in group}) > 1:
+        raise UnsupportedMeasurementError(f"the groups need different torch.optim classes {sorted(stocks)}: one "
+                                          "optimizer cannot run them; use EngineOptimizer")
     return groups
 
 
 def _stock(name: str, rule: Rule, base_weight_decay: float | None) -> str:
-    """The `torch.optim` class that executes ``rule``'s update from its group (`Rule.stock`), refused where none does."""
+    """The `torch.optim` class executing ``rule``'s update from its group (`Rule.stock`), refused where none does."""
     if rule.stock is None:
         raise UnsupportedMeasurementError(f"{name}: no torch.optim class executes its update (`Rule.stock`; an engine "
                                           "transform, a sphere, Lion, coupled L2): pass optimizer= and use "

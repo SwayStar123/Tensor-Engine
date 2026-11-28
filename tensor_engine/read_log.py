@@ -1,7 +1,8 @@
 """What the trace's builder reads off the user's modules and FX graphs, in each build (`Reads`): every module it holds
-is a view logging each setting read off it (private ones and its classes' plain values too, torch's registries aside) and every FX node's arguments
-are containers logging each literal read from them; `_Builder.check_reads` holds a reading of the base build alone to
-every build. Tensor values come through each build's recorded run, which the replay compares itself.
+is a view logging each setting read off it (private ones and its classes' plain values too, torch's registries
+aside) and every FX node's arguments are containers logging each literal read from them; `_Builder.check_reads` holds a
+reading of the base build alone to every build. Tensor values come through each build's recorded run, which the
+replay compares itself.
 `tools/code_check.py` (frontend-direct-read) keeps builder code from reaching around the views and containers.
 """
 from __future__ import annotations
@@ -20,6 +21,7 @@ from .errors import FrontendError
 REGISTRIES = frozenset(vars(nn.Module())) - {"training"}     # torch's bookkeeping, not settings
 _LOGS: dict[int, tuple] = {}            # a live view's id -> (its Reads, build, path)
 _VIEW_CLASSES: dict[type, type] = {}
+_MISSING = object()
 
 
 def kind_of(module: nn.Module) -> type:
@@ -30,8 +32,8 @@ def kind_of(module: nn.Module) -> type:
 def _class_setting(kind: type, name: str) -> bool:
     """Whether ``name`` is a plain value on ``kind``'s classes (a setting read through ``self``), not a method or
     descriptor."""
-    value = inspect.getattr_static(kind, name, _view_class)
-    return value is not _view_class and not callable(value) and not hasattr(type(value), "__get__")
+    value = inspect.getattr_static(kind, name, _MISSING)
+    return value is not _MISSING and not callable(value) and not hasattr(type(value), "__get__")
 
 
 def _view_class(kind: type) -> type:

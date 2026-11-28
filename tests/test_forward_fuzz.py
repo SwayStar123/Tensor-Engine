@@ -38,6 +38,17 @@ class Slotted:
         self.k = k
 
 
+class Private:
+    """A receiver keeping its scale in a private slot (stored under its mangled name)."""
+    __slots__ = ("__k",)
+
+    def __init__(self, k):
+        self.__k = k
+
+    def value(self):
+        return self.__k
+
+
 def _closure(c):
     return lambda h: h * c
 
@@ -50,7 +61,7 @@ class BaseBlock(nn.Module):
         super().__init__()
         self.fc = nn.Linear(width, width)
         self.scale = 1.0
-        self.fn, self.bound, self.slotted = _closure(1.0), Helper(1.0).apply, Slotted(1.0)
+        self.fn, self.bound, self.slotted, self.private = _closure(1.0), Helper(1.0).apply, Slotted(1.0), Private(1.0)
 
     @property
     def prop(self):
@@ -69,7 +80,7 @@ class Block(BaseBlock):
         return 1.0
 
     def forward(self, x):
-        h = self.fc(torch.relu(x)) * type(self).GAIN * self.scale * self.prop * self.slotted.k
+        h = self.fc(torch.relu(x)) * type(self).GAIN * self.scale * self.prop * self.slotted.k * self.private.value()
         return x + self.fn(self.bound(h))
 
 
@@ -110,6 +121,7 @@ MUTATORS = {
     "base attribute shadowed": (None, lambda m, mp: mp.setattr(BaseBlock, "GAIN", 0.5)),
     "instance attribute deleted": (2, lambda b, mp: delattr(b, "scale")),
     "slotted receiver": (2, lambda b, mp: setattr(b.slotted, "k", 2.0)),
+    "private slot": (2, lambda b, mp: setattr(b.private, "_Private__k", 2.0)),
     "closure cell": (2, lambda b, mp: _set_cell(b)),
     "bound method receiver": (2, lambda b, mp: setattr(b.bound.__self__, "k", 2.0)),
     "buffer value": (None, lambda m, mp: m.mix.fill_(2.0)),
@@ -148,12 +160,10 @@ def test_the_cached_check_refuses_whatever_the_fresh_one_refuses(name, monkeypat
     assert warm == _verdict(traced, model)
 
 
-@pytest.mark.parametrize("name", ["subclass attribute", "subclass method", "subclass property",
-                                  "instance attribute deleted", "closure cell", "bound method receiver",
-                                  "buffer value", "tying", "requires_grad", "hook", "parametrization",
-                                  "block attribute"])
+@pytest.mark.parametrize("name", [n for n in MUTATORS if n not in ("buffer stride", "base attribute shadowed")])
 def test_the_fresh_check_refuses_the_mutations_that_change_the_forward(name, monkeypatch):
-    """Not vacuous: the fresh check refuses these (README's premises aside: slotted receivers)."""
+    """Not vacuous: the fresh check refuses every mutation that changes what the forward computes (a transposed
+    buffer keeps its values; the base's gain is shadowed by the subclass's, which the forward reads)."""
     traced, model = _mutated(name, monkeypatch)
     traced.checked.pop(model, None)
     assert _verdict(traced, model) is not None

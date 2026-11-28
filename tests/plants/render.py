@@ -256,6 +256,7 @@ PLANTS = {
         Plant(fault=lambda: _alias_generated((DECAY_EQUILIBRIUM,)), clean=_alias_generated, raises=ValueError)),
     "tensor_engine.torch_bridge:param_groups": (
         Plant(fault=lambda: _coupled(0.02), clean=lambda: _coupled(0.01), raises=ValueError),
+        Plant(fault=_mixed, clean=_generated, raises=UnsupportedMeasurementError),
         *(Plant(fault=lambda rule=rule, call=call: _clocked(rule, **call), clean=_clocked, raises=error)
           for rule, call, error in GROUP_FAULTS.values()),
         Plant(fault=lambda: _run_chosen(base_steps=None), clean=_run_chosen, raises=ValueError),

@@ -4277,7 +4277,8 @@ def test_orthogonal_init_follows_the_size_the_model_was_built_with(width):
     d = derive(t.graph)
     rules = parameterize(d, ADAM)
     generated = generate(t, FloorHidden(width), rules, {"width": width}, 1e-3, 1e-8,
-                         premises=coefficient_premises(d), init_law="orthogonal", base_betas=(0.9, 0.99), reference=t.bases).load()
+                         premises=coefficient_premises(d), init_law="orthogonal", base_betas=(0.9, 0.99),
+                         reference=t.bases).load()
     for init in (lambda m: t.init_(m, rules, {"width": width}, init_law="orthogonal"), generated["init_"]):
         model = FloorHidden(width)
         init(model)

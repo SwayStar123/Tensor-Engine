@@ -191,8 +191,8 @@ NETSOR_LAYERED_HAAR = Claim(
 
 HAAR_ORTHOGONAL_INIT = Claim(
     name="haar_orthogonal_init",
-    used_by=("the model of `setup_runtime.orthogonal_`'s draw (orthogonal, left and right invariant, an isometry at the engine's "
-             "scale) under `netsor_layered_haar`; not cited by `init_law.stated`"),
+    used_by=("the model of `setup_runtime.orthogonal_`'s draw (orthogonal, left and right invariant, an isometry at "
+             "the engine's scale) under `netsor_layered_haar`; not cited by `init_law.stated`"),
     statement=("The orthogonal init law (`Programs.Univ.Haar.haarLaw n`: the Q of Gram-Schmidt on the columns of an "
                "n x n matrix with i.i.d. N(0, 1) entries, torch's QR with the diag(R) > 0 sign fix) satisfies: "
                "(1) it is supported on the orthogonal group, almost surely; (2) it is left and right invariant, "

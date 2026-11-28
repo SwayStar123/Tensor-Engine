@@ -14,7 +14,8 @@ from tensor_engine.calculus import LION, SGD
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
 from tensor_engine.parameterization import PastCrossover, coefficient_premises
 from tensor_engine.read_log import Reads
-from tensor_engine.setup_runtime import apply_multipliers, init_, orthogonal_
+from tensor_engine.setup_runtime import apply_multipliers, init_, orthogonal_, parameters
+from tensor_engine.setup_runtime import param_groups as param_groups_of
 from tensor_engine.torch_bridge import param_groups
 from tests.plants import Plant, guards
 from tests.plants.render import _alias_generated, _generated, _marked
@@ -26,6 +27,23 @@ def _initialised(value: float):
     with torch.no_grad():
         model.weight.fill_(value)
     return init_(model, [("weight", "rescaled", 1.0)])
+
+
+class _Split(nn.Module):
+    """A parametrization with two originals (`right_inverse` returns two tensors)."""
+
+    def forward(self, a, b):
+        return a + b
+
+    def right_inverse(self, x):
+        return x / 2, x / 2
+
+
+def _listed(split: bool):
+    model = nn.Linear(2, 2)
+    if split:
+        parametrize.register_parametrization(model, "weight", _Split())
+    return parameters(model)
 
 
 def _applied(case: str):
@@ -68,6 +86,9 @@ def _read_back(module: nn.Module):
 
 PLANTS = {
     "tensor_engine.setup_runtime:init_": guards(_initialised, (1.0,), [(0.0,)]),
+    "tensor_engine.setup_runtime:parameters": guards(_listed, (False,), [(True,)]),
+    "tensor_engine.setup_runtime:_named": guards(lambda name: param_groups_of(nn.Linear(2, 2), [{"name": name}]),
+                                                 ("weight",), [("ghost",)]),
     "tensor_engine.setup_runtime:orthogonal_": guards(lambda members: orthogonal_(torch.zeros(3, 4), 1.0, members, 1),
                                                       (1,), [(5,)]),
     "tensor_engine.setup_runtime:apply_multipliers": guards(_applied, ("clean",), [("twice",), ("ghost",),

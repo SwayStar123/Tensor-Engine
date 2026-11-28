@@ -52,13 +52,18 @@ def original_parameter_name(name):
 def parameters(model):
     """Every parameter name of ``model`` as built (tied names too, parametrized ones by their original name) -> its
     leaf, in an order parametrization does not change: modules in registration order, each module's names sorted."""
+    inside = {id(m) for module in model.modules() if torch.nn.utils.parametrize.is_parametrized(module)
+              for m in module.parametrizations.modules()}       # parametrizations' own containers and steps
     found = {}
     for path, module in model.named_modules(remove_duplicate=False):
-        if "parametrizations" in path.split("."):
+        if id(module) in inside:
             continue
         own = {name: p for name, p in module._parameters.items() if p is not None}
         if torch.nn.utils.parametrize.is_parametrized(module):
-            own.update((name, steps.original) for name, steps in module.parametrizations.items())
+            for name, steps in module.parametrizations.items():
+                if not hasattr(steps, "original"):
+                    raise ValueError(f"{path}.{name}: a parametrization with several originals is not setup's")
+                own[name] = steps.original
         for name in sorted(own):
             found[f"{path}.{name}" if path else name] = own[name]
     return found
@@ -72,6 +77,14 @@ def unique(named):
             seen.add(id(p))
             out[name] = p
     return out
+
+
+def _named(model, names):
+    """`parameters`, refused unless it has every name of ``names`` (a plan made for another model)."""
+    params = parameters(model)
+    if missing := [name for name in names if name not in params]:
+        raise ValueError(f"the model has no parameters {missing}: the plan was made for another model")
+    return params
 
 
 def orthogonal_(p, std, members, rows):
@@ -94,8 +107,8 @@ def uniform_(p, std):
 
 @torch.no_grad()
 def init_(model, plan):
-    """Re-initialise ``model``'s parameters by ``plan``'s (name, kind, value) operations, in order (`SetupPlan.init`)."""
-    params = parameters(model)
+    """Re-initialise ``model``'s parameters by ``plan``'s (name, kind, value) operations in order (`SetupPlan.init`)."""
+    params = _named(model, [name for name, _, _ in plan])
     own = {name: float(params[name].double().pow(2).mean().sqrt()) for name, kind, _ in plan if kind == "rescaled"}
     zero = [name for name, rms in own.items() if rms == 0]
     if zero:        # checked before any change, so a refusal leaves the model as it was
@@ -118,7 +131,7 @@ def init_(model, plan):
 
 def param_groups(model, groups):
     """``groups`` (`SetupPlan.groups`: each names its parameter) with each one's tensor, for an optimizer."""
-    params = parameters(model)
+    params = _named(model, [group["name"] for group in groups])
     return [{"params": [params[group["name"]]], **group} for group in groups]
 
 

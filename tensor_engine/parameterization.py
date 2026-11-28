@@ -101,8 +101,8 @@ class PastCrossover:
     premise: tuple[str, ...] = ()
 
     def excludes(self, ratios: Mapping[str, float], confirmed: frozenset[str] = frozenset()) -> bool:
-        """Whether a build at ``ratios`` (to the base build, where the branch is selected; every axis the moment moves on
-        named, else refused) may lie off the branch: the ratio along ``axis`` moving the moment as far as ``ratios``
+        """Whether a build at ``ratios`` (to the base build, where the branch is selected; every axis the moment moves
+        on named, else refused) may lie off the branch: the ratio along ``axis`` moving the moment as far as ``ratios``
         (positive) do, against the crossover, decided exactly on the floats (`certified`); a premised location only
         where that build ``confirmed`` its premise."""
         own = dict(self.orders)[self.axis]
@@ -237,10 +237,9 @@ class Rule:
     # the premises (of ``assumes``) qualifying its `PRODUCT_COEFFICIENTS` (`coefficient_premises`); empty: none
     qualified_by: tuple[Stated, ...] = field(default=(), kw_only=True)
     role: ParamRole | None = field(kw_only=True)    # None: not derived (the multi-axis check graph)
-    # A plain per-parameter step (`Transform.plain_step`, no manifold): what a stock torch optimizer
-    # given these lr / eps / wd groups executes (codegen). Frozen parameters have no step.
+    # a plain per-parameter step (`Transform.plain_step`, no manifold or coupled L2): its group's scalars fix its step
     plain_step: bool = field(kw_only=True)
-    # the `torch.optim` class that executes its update from its group (`Transform.stock`); None: `EngineOptimizer` only
+    # the `torch.optim` class that executes that step (`Transform.stock`); None: `EngineOptimizer` only
     stock: str | None = field(kw_only=True)
     status: Status = field(kw_only=True)
     unit: bool = field(default=False, kw_only=True)     # rendered by a unit gauge (`Gauge.unit`)

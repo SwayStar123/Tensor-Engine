@@ -1235,7 +1235,7 @@ def frontend_direct_reads(project: Project, src: Source):
             yield v
 
 
-# ----- setup-path guards: the runtime's imports, axis defaults, MRO order, user module dicts ---------------------------
+# ----- setup-path guards: the runtime's imports, axis defaults, MRO order, user module dicts -------------------------
 RUNTIME = "tensor_engine/setup_runtime.py"
 AXIS_READERS = ("tensor_engine/parameterization.py", "tensor_engine/torch_bridge.py", "tensor_engine/codegen.py",
                 "tensor_engine/setup_plan.py")
@@ -1252,9 +1252,8 @@ def setup_guards(project: Project, src: Source):
                 and (src.path in AXIS_READERS or FRONTEND.fullmatch(src.path)) and defaulted(project, src, node) \
                 and AXIS_MAPPING.search(dotted(node.func.value).rsplit(".", 1)[-1]):
             yield src.at("ratio-default", node, normalised(node))
-        elif isinstance(node, ast.DictComp) and any(
-                "__mro__" in ast.unparse(g.iter) and not (isinstance(g.iter, ast.Call) and call_name(g.iter) == "reversed")
-                for g in node.generators[:1]):
+        elif isinstance(node, ast.DictComp) and "__mro__" in ast.unparse(node.generators[0].iter) and not (
+                isinstance(node.generators[0].iter, ast.Call) and call_name(node.generators[0].iter) == "reversed"):
             yield src.at("mro-unreversed", node, normalised(node))
         elif isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load) and isinstance(node.value, ast.Call) \
                 and "builtins.vars" in project.candidates(src, node.value.func):

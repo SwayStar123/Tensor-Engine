@@ -270,7 +270,8 @@ def test_gauges_have_the_same_forward_and_first_update_in_frontend_and_codegen(b
         torch.manual_seed(123)
         if generated:
             runtime = generate(traced, model, rules, {"width": width}, 2e-3, 1e-8,
-                               premises=coefficient_premises(derivation), base_betas=(0.9, 0.99), **unit, reference=traced.bases).load()
+                               premises=coefficient_premises(derivation), base_betas=(0.9, 0.99), **unit,
+                               reference=traced.bases).load()
             runtime["init_"](model)
             groups = runtime["param_groups"](model)
             runtime["apply_multipliers"](model)
@@ -367,7 +368,7 @@ def test_codegen_refuses_what_it_cannot_express(optimizer):
     traced = _mlp_trace()
     d = derive_for(traced.graph, optimizer)
     rules = parameterize(d, optimizer)
-    with pytest.raises(UnsupportedMeasurementError, match="no class executes"):
+    with pytest.raises(UnsupportedMeasurementError, match="no torch.optim class executes"):
         generate(traced, MLP(128), rules, {"width": 128}, 3e-3,
                  premises=coefficient_premises(d), base_betas=(0.9, 0.99), reference=traced.bases)
 
@@ -565,7 +566,8 @@ def test_unknown_factor_leaves_setup_atomic(generated):
     model = MappedGain(64)
     if generated:
         runtime = generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8,
-                           premises=coefficient_premises(derivation), base_betas=(0.9, 0.99), reference=traced.bases).load()
+                           premises=coefficient_premises(derivation), base_betas=(0.9, 0.99),
+                           reference=traced.bases).load()
         runtime["FACTORS"]["missing"] = 2.0
         apply = lambda: runtime["apply_multipliers"](model)
     else:
@@ -760,7 +762,8 @@ def test_an_envelope_factor_round_trips_through_export_load_and_codegen():
     rules = parameterize(d, ADAM)
     loaded = load_rules(json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes=traced.bases))))
     assert loaded.factors == d.factors and loaded.rules == rules and loaded.premises == coefficient_premises(d)
-    common = dict(factors=loaded.factors, premises=loaded.premises, base_betas=(0.9, 0.99), reference=traced.bases, branches=factor_branches(d), derivation=d)
+    common = dict(factors=loaded.factors, premises=loaded.premises, base_betas=(0.9, 0.99), reference=traced.bases,
+                  branches=factor_branches(d), derivation=d)
     code = generate(traced, _Grams(64, 64), loaded.rules, {"a": 64, "b": 64}, 1e-3, 1e-8, **common)
     assert code.multipliers == code.load()["MULTIPLIERS"] == {"mix": 64 / 16}
     with pytest.raises(OpenBranchConstants, match=r"mix = min\(a, b\)"):

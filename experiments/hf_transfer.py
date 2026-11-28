@@ -520,11 +520,10 @@ def derived_rules(derivation, optimizer) -> dict:
 
 
 def check_adamw_executable(rules: dict) -> None:
-    """Refuse a rule that has a step torch AdamW cannot execute (frozen parameters, `lr` None, are exempt)."""
-    unsupported = [name for name, rule in rules.items()
-                   if rule.lr is not None and not (rule.plain_step and not rule.gradient_coupled_l2)]
+    """Refuse a rule whose step torch AdamW does not execute (`Rule.stock`; frozen parameters, lr None, are exempt)."""
+    unsupported = [name for name, rule in rules.items() if rule.lr is not None and rule.stock != "AdamW"]
     if unsupported:
-        raise RuntimeError(f"engine rules torch AdamW cannot execute (plain_step / gradient_coupled_l2): {unsupported}")
+        raise RuntimeError(f"engine rules torch AdamW cannot execute (`Rule.stock`): {unsupported}")
 
 
 @cache

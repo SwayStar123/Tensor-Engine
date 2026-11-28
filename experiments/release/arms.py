@@ -139,14 +139,12 @@ def make_groups(cfg, model, info):
 
 
 def _require_adamw_executes_rules(rules, model, groups):
-    """Fail where torch's AdamW would silently drop a rule: an engine transform, sphere or gradient-coupled L2, a
+    """Fail where torch's AdamW would silently drop a rule: one whose update AdamW does not execute (`Rule.stock`), a
     parameter without a group (frozen engine rule) or a group missing an AdamW hyperparameter. A norm ball (max_norm)
-    is executed by the module's forward, not the optimizer. Here, not in `param_groups`: descriptor-less groups also
-    seed hand-built EngineOptimizer groups (calculus_transfer)."""
-    not_plain = sorted(name for name, rule in rules.items() if rule.lr is not None and not rule.plain_step)
-    if not_plain:
-        raise ValueError(f"AdamW cannot execute the engine rules of {not_plain} (transform, sphere or coupled L2): "
-                         "use EngineOptimizer")
+    is executed by the module's forward, not the optimizer."""
+    not_adamw = sorted(name for name, rule in rules.items() if rule.lr is not None and rule.stock != "AdamW")
+    if not_adamw:
+        raise ValueError(f"AdamW cannot execute the engine rules of {not_adamw} (`Rule.stock`): use EngineOptimizer")
     ungrouped = sorted({original_parameter_name(name) for name, p in model.named_parameters() if p.requires_grad}
                        - {group["name"] for group in groups})
     if ungrouped:
