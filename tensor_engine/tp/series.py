@@ -192,7 +192,9 @@ def _peak(c) -> float:
 def _sum(coefs: list):
     """``coefs`` summed in order. A run of views of disjoint slices of one init adds as the view of their union: each
     entry is one slice's, the rest add exact zeros (equal to the sequential sum up to the sign of a zero)."""
-    total, run, ids, seen = None, None, [], set()
+    if len(coefs) == 1 and not isinstance(coefs[0], SliceView):
+        return coefs[0]
+    total = run = ids = seen = None
 
     def flush(total):
         if run is None:
@@ -200,14 +202,16 @@ def _sum(coefs: list):
         view = SliceView(run, tuple(ids))
         return view if total is None else total + view.dense()
     for c in coefs:
-        if isinstance(c, SliceView) and c.slices is run and seen.isdisjoint(c.ids):
-            ids.extend(c.ids)
-            seen.update(c.ids)
-            continue
-        total, run, ids, seen = flush(total), None, [], set()
         if isinstance(c, SliceView):
+            if c.slices is run and seen.isdisjoint(c.ids):
+                ids.extend(c.ids)
+                seen.update(c.ids)
+                continue
+            total = flush(total)
             run, ids, seen = c.slices, list(c.ids), set(c.ids)
         else:
+            if run is not None:
+                total, run = flush(total), None
             total = c if total is None else dense(total) + c
     return flush(total)
 
@@ -216,7 +220,8 @@ def _merged(coefs: list):
     """`_sum` of parts a term joins, refused where it adds a row-held init's views to another part: its peak (a merge
     weight, `_peak`) would miss the slices the init does not hold."""
     total = _sum(coefs)
-    if not isinstance(total, SliceView) and any(isinstance(c, SliceView) and c.slices.held for c in coefs):
+    if len(coefs) > 1 and not isinstance(total, SliceView) and any(
+            isinstance(c, SliceView) and c.slices.held for c in coefs):
         raise LimitRefusal(HELD)
     return total
 
@@ -238,7 +243,9 @@ class Term:
     @property
     def dependencies(self) -> Families:
         """All Gaussian families on which any component depends."""
-        return Families().union(*(d for _, _, d in self.parts()))
+        if self.comps:
+            return Families().union(*(d for _, _, d in self.comps))
+        return self.component_dependencies
 
     def parts(self) -> list[tuple[torch.Tensor, Parity, Families]]:
         return list(self.comps) if self.comps else [(self.coef, self.parity, self.component_dependencies)]
@@ -246,6 +253,9 @@ class Term:
     @staticmethod
     def of(parts: list[tuple[torch.Tensor, dict, Families]], origin=Origin.ALGEBRAIC, bound: int = MAX_PARTS) -> "Term":
         """Build a term from coefficient, parity, and dependency parts, at most ``bound`` of them."""
+        if len(parts) == 1 and bound >= 1:
+            c, p, dependencies = parts[0]
+            return Term(dense(c), p, component_dependencies=dependencies, origin=origin)
         merged: dict = {}
         for c, p, dependencies in parts:
             merged.setdefault((Parity.of(p), Families.of(dependencies)), []).append(c)
@@ -337,6 +347,8 @@ def merged(*floors: Floor | None) -> Floor | None:
     given = [f for f in floors if f is not None]
     if not given:
         return None
+    if len(given) == 1:
+        return given[0]
     supports = [f.support for f in given]
     support = None if any(s is None for s in supports) else functools.reduce(torch.logical_or, supports)
     return Floor(max(f.order for f in given), functools.reduce(par_merge, (f.parity for f in given)), support)
@@ -353,6 +365,8 @@ def floor_of(terms: dict, support: torch.Tensor | None = None) -> Floor | None:
 def product_floor(*xs: "Series", shift=0) -> Floor | None:
     """The floor of a product of ``xs`` (orders add, plus ``shift``; parities multiply): each factor's floor times the
     others' tops and parities (`Series.parity`)."""
+    if all(x.floor is None for x in xs):
+        return None
     tops = [x.top for x in xs]
     if None in tops:
         return None
@@ -393,8 +407,10 @@ class Series:
     def lead(self) -> Fraction | None:
         """The decided leading order: the highest term above the floor, or nonzero off its support (None: exactly zero
         or `undetermined`)."""
-        above = [e for e, t in self.terms.items() if self.decided(e, t)]
-        return max(above) if above else None
+        top = max(self.terms, default=None)
+        if top is None or self.floor is None or top > self.floor.order:
+            return top
+        return max((e for e, t in self.terms.items() if self.decided(e, t)), default=None)
 
     def decided(self, e, t: Term) -> bool:
         """Whether the order ``e`` (term ``t``) is complete somewhere: above the floor, or nonzero off its support."""
@@ -439,14 +455,17 @@ class Series:
     def add_parts(self, e, parts: list, origin=Origin.ALGEBRAIC) -> None:
         """Add ``parts`` ((coef, parity, dependencies) each) to order ``e``; parts of equal parity and dependencies
         merge, the others stay apart."""
-        e = Fraction(e)
-        existing = self.terms[e].parts() if e in self.terms else []
-        if not existing and len(parts) == 1:
-            self.terms[e] = Term(parts[0][0], parts[0][1], component_dependencies=parts[0][2],
-                                 origin=origin)
+        if type(e) is not Fraction:
+            e = Fraction(e)
+        existing = self.terms.get(e)
+        if existing is None:
+            if len(parts) == 1:
+                c, p, dependencies = parts[0]
+                self.terms[e] = Term(c, p, component_dependencies=dependencies, origin=origin)
+            else:
+                self.terms[e] = Term.of(parts, origin)
         else:
-            combined = sum_origin(self.terms[e].origin, origin) if e in self.terms else origin
-            self.terms[e] = Term.of(existing + list(parts), combined)
+            self.terms[e] = Term.of([*existing.parts(), *parts], sum_origin(existing.origin, origin))
 
     def __add__(self, other: "Series") -> "Series":
         out = Series(self.terms, merged(self.floor, other.floor))
@@ -473,9 +492,12 @@ class Series:
 
     def map(self, fn) -> "Series":
         """Apply a linear map to every order (parity unchanged)."""
-        dtype = next((t.coef.dtype for t in self.terms.values()), torch.float64)
-        return Series({e: t.mapped(fn) for e, t in self.terms.items()},
-                      self.floor and self.floor.mapped(fn, [t.coef.shape for t in self.terms.values()], dtype)).prune()
+        terms = {e: t.mapped(fn) for e, t in self.terms.items()}
+        floor = self.floor
+        if floor is not None and floor.support is not None:
+            dtype = next((t.coef.dtype for t in self.terms.values()), torch.float64)
+            floor = floor.mapped(fn, [t.coef.shape for t in self.terms.values()], dtype)
+        return Series(terms, floor).prune()
 
     def floored(self, floor: Floor | None) -> "Series":
         """Merge ``floor`` into the floor; the orders at or below it stay (an incomplete coefficient's known part), unless
@@ -490,11 +512,14 @@ class Series:
         coordinate's own leading order, into the floor (an order stays only where some coordinate keeps it: disjoint
         rows can first appear at different orders); an undetermined series keeps no term (`floored`)."""
         window = kept_window() if window is None else window
-        self.terms = {e: self._live(t) for e, t in self.terms.items() if bool(t.coef.any())}
-        self.floored(None)
+        self.terms = {e: self._live(t) if t.comps else t for e, t in self.terms.items() if bool(t.coef.any())}
+        if self.floor is not None:
+            self.floored(None)
         terms = self.terms
+        if not terms or (len(terms) == 1 and window >= 0):
+            return self
         orders = sorted(terms, reverse=True)
-        if not orders or orders[0] - orders[-1] <= window:      # every coordinate's window reaches every order
+        if orders[0] - orders[-1] <= window:      # every coordinate's window reaches every order
             return self
         first = None
         for i, e in enumerate(orders):
@@ -508,8 +533,9 @@ class Series:
                 if orders[i] - e <= window:
                     keep = keep | (first == i)
             t = terms[e]
-            if bool(((t.coef != 0) & ~keep).any()):
-                cut[e], support = t, support | ((t.coef != 0) & ~keep)
+            removed = (t.coef != 0) & ~keep
+            if bool(removed.any()):
+                cut[e], support = t, support | removed
                 terms[e] = self._live(t.mapped(lambda c: torch.where(keep, c, torch.zeros_like(c))))
             if not bool(terms[e].coef.any()):
                 del terms[e]
@@ -518,8 +544,10 @@ class Series:
 
     @staticmethod
     def _live(t: "Term") -> "Term":
-        live = [(c, p, d) for c, p, d in t.comps or () if bool(c.any())]
-        return Term.of(live, t.origin) if live and len(live) < len(t.comps or ()) else t
+        if not t.comps:
+            return t
+        live = [part for part in t.comps if bool(part[0].any())]
+        return Term.of(live, t.origin) if live and len(live) < len(t.comps) else t
 
     def flush(self, reference: float, rtol: float = ROUNDING) -> "Series":
         """Drop the orders whose largest entry is at most ``rtol`` times ``reference`` (the leading order's scale of the
@@ -684,20 +712,20 @@ def base_points(xs: list[Series], degrees: list) -> list[tuple[Fraction, Term | 
     out = []
     for x, d in zip(xs, degrees):
         if d is None:
-            if x.lead is not None and x.lead > 0:
-                raise Saturated(f"input grows like r^{x.lead}")
+            lead = x.lead
+            if lead is not None and lead > 0:
+                raise Saturated(f"input grows like r^{lead}")
             b = Fraction(0)
         else:
-            b = x.top if x.top is not None else Fraction(0)
+            top = x.top
+            b = top if top is not None else Fraction(0)
         out.append((b, x.terms.get(b)))
     return out
 
 
-def smooth_order(xs: list[Series], degrees: list, shift=0) -> Fraction:
-    """The order a smooth map of ``xs`` expands at (`smooth`): ``shift`` plus each homogeneous input's degree times its
-    base point."""
-    return Fraction(shift) + sum((Fraction(d) * b for (b, _), d in zip(base_points(xs, degrees), degrees) if d is not None),
-                                 Fraction(0))
+def _smooth_order(bases: list[tuple[Fraction, Term | None]], degrees: list, shift=0) -> Fraction:
+    """The map's shift plus each homogeneous input's degree times its base order."""
+    return Fraction(shift) + sum((Fraction(d) * b for (b, _), d in zip(bases, degrees) if d is not None), Fraction(0))
 
 
 def smooth_parity(xs: list[Series], roles: list) -> Parity:
@@ -716,7 +744,8 @@ def linear_floor(floor: Floor | None, xs: list[Series], degrees: list, roles: li
     if floor is None:
         return None
     unknown = Series(floor=floor)
-    return Floor(smooth_order(xs + [unknown], degrees, shift), smooth_parity(xs + [unknown], roles))
+    inputs = xs + [unknown]
+    return Floor(_smooth_order(base_points(inputs, degrees), degrees, shift), smooth_parity(inputs, roles))
 
 
 def _second_order_omitted(corrections, roles, window) -> list:
@@ -840,7 +869,7 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
     bases = base_points(xs, degrees)
     like = like or [None] * len(xs)
     arrays = [t.coef.contiguous() if t is not None else torch.zeros_like(_shape_of(x, z)) for (b, t), x, z in zip(bases, xs, like)]
-    out_e = smooth_order(xs, degrees, shift)
+    out_e = _smooth_order(bases, degrees, shift)
     pars = [t.parity if t is not None else {} for _, t in bases]
     active = [True] * len(xs) if active is None else active
     base_dependencies = Families().union(
@@ -870,15 +899,20 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
             out = par_mul(out, factor)
         return out
 
+    lower = -window
     corrections = []          # (relative order, input index, tangent, parity, dependencies, provenance)
     floors = []               # where each input's pruned orders (its floor, its orders below the window) enter
     for i, (x, (b, _)) in enumerate(zip(xs, bases)):
         if roles[i] == "independent":
             continue
+        lost = None if x.floor is None else x.floor.order
         for e, t in x.terms.items():
-            if e < b and e - b >= -window:
-                corrections.extend((e - b, i, c, p, d, t.origin) for c, p, d in t.parts())
-        lost = highest(None if x.floor is None else x.floor.order, *(e for e in x.terms if e - b < -window))
+            delta = e - b
+            if delta < lower:
+                if lost is None or e > lost:
+                    lost = e
+            elif e < b and delta >= lower:
+                corrections.extend((delta, i, c, p, d, t.origin) for c, p, d in t.parts())
         if lost is not None:
             floors.append(out_e + lost - b)
     max_degree = None

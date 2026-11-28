@@ -814,6 +814,8 @@ class Tape:
         node = Node(out, axes, shape, name)
         node.set_noise(x.noise)
         node.refused = closes
+        if not self.recording:
+            return self.record(node, [x], None)
         inverse = tuple((after, before) for before, after in segments)
 
         def vjp(g: Series):
@@ -937,6 +939,8 @@ class Tape:
         shape = tuple(fn(a.zeros(self.dtype), b.zeros(self.dtype)).shape)
         node = Node(value, axes, shape, name)
         node.set_noise(lambda: self._bilinear_noise(a, b, moment, axes, name))
+        if not self.recording:
+            return self.record(node, [a, b], None)
         operands = (a, b)
 
         def pull(i: int, g: Series, other: Series | None = None) -> Series:
@@ -991,6 +995,8 @@ class Tape:
         for k, (x, y) in enumerate(((a, b), (b, a))):
             for s in {c.slices for t in x.value.terms.values() for c, _, _ in t.parts() if isinstance(c, SliceView)}:
                 unread[k, id(s)] = self._unread(fn if k == 0 else (lambda u, v: fn(v, u)), s, y)
+        if not unread:
+            return None
 
         def sliced(ca, cb, square):
             for k, (c, other) in enumerate(((ca, cb), (cb, ca))):
@@ -1220,6 +1226,8 @@ class Tape:
         node.set_noise(lambda: noises(inputs))
         if radial is not None and shift != 0:
             raise ValueError(f"{name}: a normaliser's radial identity is for an unshifted map")
+        if not self.recording:
+            return self.record(node, inputs, None)
         if radial is not None and inputs[0].value.lead == 0:
             return self.record(node, list(inputs), lambda out: self._radial(fn, inputs[0], out, *radial), exact=True)
         active = [True] * len(inputs) if active is None else active

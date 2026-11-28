@@ -116,7 +116,11 @@ class SliceView(torch.Tensor):
         if func._schema.is_mutable:         # would write into a temporary dense copy
             raise TypeError(f"{func} writes into a SliceView, which holds no storage")
         if func is torch.ops.aten.any.default:
-            return args[0].slices.live[list(args[0].ids)].any()
+            view = args[0]
+            live = view.slices.live
+            if len(view.ids) == 1:
+                return live[view.ids[0]].clone()
+            return live[list(view.ids)].any()
         if func is torch.ops.aten.sum.default and not (args[0].dtype.is_floating_point or args[0].dtype.is_complex):
             return args[0].slices.totals[list(args[0].ids)].sum()
         if func in PERMUTES:

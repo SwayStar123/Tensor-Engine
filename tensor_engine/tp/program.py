@@ -166,7 +166,8 @@ def with_init(init: Series, moves: Series) -> Series:
 def _with_init_parts(t0: Term, rest: list, origin) -> Term:
     """An order of a value holding its init's parts (each with its own parity) apart from ``rest``, whose own parts
     merge beyond `MAX_PARTS` (one rest part, as `mark_init`'s, never merges)."""
-    return Term.of([*t0.parts(), *rest], origin, bound=len(t0.parts()) + MAX_PARTS)
+    init = t0.parts()
+    return Term.of([*init, *rest], origin, bound=len(init) + MAX_PARTS)
 
 
 def symmetry(fn, shape: tuple, dtype) -> tuple[int | None, bool]:
@@ -993,7 +994,8 @@ class LimitModel:
 
     def _run(self, op: Op, values: dict, layer: int, block: str | None) -> None:
         primitive = of(op)
-        xs = [values[self._key(t, layer, block)] for t in op.inputs]
+        keys = [self._key(t, layer, block) for t in op.inputs]
+        xs = [values[key] for key in keys]
         for tensor, node in zip(op.inputs, xs):
             if tensor.physical_layout is not None:
                 self.validate_axes(node, tensor, op, f"{op.output.name}@{layer}")
@@ -1013,10 +1015,11 @@ class LimitModel:
             raise Saturated(f"{op.kind} {op.output.name} (layer {layer}): {e}", refused) from None
         out.refused = out.refused.union(self.tape.pending, *(x.refused for x in xs))   # it reads all its inputs
         self.tape.pending.clear()
-        expected_axes = self.act_axes(op.output)
-        if op.output.physical_layout is not None and out.axes != expected_axes:
-            raise ValueError(f"{op.kind} {op.output.name}@{layer}: TP axis order for output {op.output.name!r} is "
-                             f"{out.axes}, expected {expected_axes}")
+        if op.output.physical_layout is not None:
+            expected_axes = self.act_axes(op.output)
+            if out.axes != expected_axes:
+                raise ValueError(f"{op.kind} {op.output.name}@{layer}: TP axis order for output {op.output.name!r} is "
+                                 f"{out.axes}, expected {expected_axes}")
         key = (op.output.name, layer)
         if self._fluct_step == 0:
             self.init_values[key] = out.value
@@ -1024,7 +1027,7 @@ class LimitModel:
         elif self._on_init_batch():
             out.value = mark_init(out.value, self.init_values.get(key))
         values[key] = out
-        if primitive.noise_channel(op) is not None or any(self._key(t, layer, block) in self.drawn for t in op.inputs):
+        if primitive.noise_channel(op) is not None or any(k in self.drawn for k in keys):
             self.drawn.add(key)
 
     def _carry_fluctuation(self, op: Op, out: Node, layer: int) -> None:

@@ -180,21 +180,23 @@ def _matrices(limit: LimitModel):
         yield from p.members if isinstance(p, GroupedMatrix) else [p] if isinstance(p, GrownMatrix) else []
 
 
-def _logits(limit: LimitModel) -> list[torch.Tensor]:
+def _logits(limit: LimitModel, *, check_only: bool = False) -> list[torch.Tensor]:
     """The loss inputs' r^0 coefficients (0 where absent) of the last forward; refused where they read a refusal
     (`Node.refused`: one at init refuses every group; a step's gradient or input refusals reach them through the
-    stepped group's parameters) or grow."""
+    stepped group's parameters) or grow. With ``check_only``, validate the nodes without materialising logits."""
     out = []
     for t in limit.graph.loss_inputs:
         node = limit.values[(t.name, limit._final_layer(t))]
         if node.refused:
             raise LimitRefusal(f"the logits {t.name} {REFUSES}{'; '.join(sorted(node.refused))}")
-        if node.value.lead is not None and node.value.lead > 0:
-            raise LimitRefusal(f"its first step makes the logits {t.name} grow like r^{node.value.lead}")
+        lead = node.value.lead
+        if lead is not None and lead > 0:
+            raise LimitRefusal(f"its first step makes the logits {t.name} grow like r^{lead}")
         if node.axes != ("B", "P", *t.dims):
             raise LimitRefusal(f"loss input {t.name} has the layout {node.axes}: its loss is not read in the limit")
-        coef = node.value.coef(0)
-        out.append(torch.zeros(node.shape, dtype=limit.dtype) if coef is None else coef)
+        if not check_only:
+            coef = node.value.coef(0)
+            out.append(torch.zeros(node.shape, dtype=limit.dtype) if coef is None else coef)
     return out
 
 
@@ -452,7 +454,7 @@ class _Line:
             self.limit.forward(tokens, step=1, inputs=inputs, keep=self.keep)
         except Saturated as e:
             raise LimitRefusal(f"its first step saturates a bounded map: {e}") from None
-        _logits(self.limit)
+        _logits(self.limit, check_only=True)
         return self._halves(self.limit.params[self.readout.key].value)
 
     def running(self, c: float) -> float:
@@ -535,13 +537,16 @@ class _Line:
         r = self.readout
         return self.limit.values[self.limit._key(r.op.inputs[0], r.layer, None)]
 
-    def held_input(self) -> tuple[torch.Tensor, torch.Tensor]:
-        """The held-out rows of the readout's input z at the last forward (0 where z is) and their rounding estimate
-        (`KAPPA_ROUNDING_ESTIMATE`)."""
+    def held_input(self) -> torch.Tensor:
+        """The held-out rows of the readout's input z at the last forward (a scalar 0 if absent)."""
         coef = self._input().value.coef(0)
-        if coef is None:
-            return (torch.zeros((), dtype=self.limit.dtype),) * 2
-        z = coef[self.held:].clone()
+        return torch.zeros((), dtype=self.limit.dtype) if coef is None else coef[self.held:].clone()
+
+    def stencil_input(self) -> tuple[torch.Tensor, torch.Tensor]:
+        """The held-out input and its rounding estimate (`KAPPA_ROUNDING_ESTIMATE`)."""
+        z = self.held_input()
+        if z.ndim == 0:
+            return z, z
         return z, ROUNDING * z.abs().flatten(2).amax(2).reshape(*z.shape[:2], *[1] * (z.dim() - 2)).expand_as(z)
 
     def squared(self, x: torch.Tensor) -> float:
@@ -767,10 +772,11 @@ def _replica(line: _Line, step: float, radial: bool) -> _Replica:
     stencils, reach = [], 0.0
     for c in (step, step / 2):
         (plus, r_plus, e_plus, (z_plus, ez_plus)), (minus, r_minus, e_minus, (z_minus, ez_minus)) = [
-            (*_admissible(line, s), line.resolution(), line.held_input() if radial else (0.0, 0.0)) for s in (c, -c)]
+            (*_admissible(line, s), line.resolution(), line.stencil_input() if radial else (0.0, 0.0)) for s in (c, -c)]
+        change, z_change = plus - minus, z_plus - z_minus
         if c == step:
-            noise, noise_z = _noise(line, c, plus - minus, z_plus - z_minus if radial else None)
-        stencils.append((c, plus - minus, e_plus + e_minus, z_plus - z_minus, ez_plus + ez_minus))
+            noise, noise_z = _noise(line, c, change, z_change if radial else None)
+        stencils.append((c, change, e_plus + e_minus, z_change, ez_plus + ez_minus))
         reach = max(reach, r_plus, r_minus)
     noise = max(noise, line.running(step))
     row, rounding, radials, radial_rounding = [], [], [], []
@@ -806,10 +812,11 @@ def _noise(line: _Line, c: float, change: torch.Tensor, input_change: torch.Tens
     equal (one rounding cell holds the window: quantised output, ECnoise's blind spot) carry over `RESOLUTION` of the
     stencil ``change``."""
     logits, inputs = [], []
+    # Even at j = 0, the stencil's +c was read before -c advanced Gaussian conditioning and its RNG.
     for j in range(NOISE_ORDER + 1):
         logits.append(line.forward(c * (1 + j * NOISE_STEP)))
         if input_change is not None:
-            inputs.append(line.held_input()[0])
+            inputs.append(line.held_input())
 
     def level(values, change, what) -> float:
         d = torch.stack(values)
