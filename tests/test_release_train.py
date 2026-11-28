@@ -39,7 +39,7 @@ from experiments.release.train import Throughput, _eval_windows, _ema_update, _l
 from experiments.release.train import main as train_main
 from tensor_engine import ADAM, UnitInit, derive_for, lint, parameterize, solve, trace
 from tensor_engine.assumptions import NotMaximal
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.exponents import Mono
 from tensor_engine.onset import invariant_layers
 from tests.known_misses import listed
@@ -1592,13 +1592,13 @@ def test_engine_arm_refuses_rules_adamw_would_drop(tmp_path, tamper):
     model = construct(cfg)
     info = initialize(cfg, model)
     name = next(iter(info["rules"]))
-    if tamper == "not_adamw":
+    if tamper == "not_adamw":       # refused where its groups are rendered (`torch_bridge._stock`)
         info["rules"] = {**info["rules"], name: replace(info["rules"][name], stock=None)}
-        expected = "cannot execute"
+        expected, error = "no torch.optim class executes", UnsupportedMeasurementError
     else:
         info["rules"] = {**info["rules"], name: replace(info["rules"][name], lr=None)}
-        expected = "never be updated"
-    with pytest.raises(ValueError, match=expected):
+        expected, error = "never be updated", ValueError
+    with pytest.raises(error, match=expected):
         arms.make_groups(cfg, model, info)
 
 
