@@ -3284,6 +3284,17 @@ def _power(r: Fraction, e: Fraction) -> Fraction | None:
     return Fraction(roots[0], roots[1]) ** e.numerator
 
 
+def _monomial(factors: list[tuple[Fraction, Fraction]]) -> Fraction | None:
+    """prod r^e over ``factors`` where the product is rational (each factor need not be: sqrt(2) sqrt(2)); else None."""
+    root = math.lcm(*(e.denominator for _, e in factors))
+    return _power(math.prod((r ** int(e * root) for r, e in factors), start=Fraction(1)), Fraction(1, root))
+
+
+def _log(r: Fraction) -> float:
+    """log r of a positive rational of any size."""
+    return math.log(r.numerator) - math.log(r.denominator)
+
+
 def _token_root(node):
     """The node whose entries ``node`` holds through casts and views (`_keeps_entries`)."""
     while _keeps_entries(node) and isinstance(node.args[0], fx.Node):
@@ -7393,23 +7404,26 @@ class _Builder:
         self.g.stated.extend(p for p in premises if p not in self.g.stated)
 
     def grows_as(self, counts, rows, bound: bool = False) -> bool:
-        """Whether ``counts`` grow as the table's ``rows`` (Theta(table); an upper ``bound``: at least as fast) from the
-        base to every other build, probes and targets."""
-        points = [*self.probe_points, *(point for _, point in self.targets)]
-        for c, r, point in zip(counts[1:], rows[1:], points[1:]):
-            moved = [axis for axis in point if point[axis] != points[0][axis]]
-            ratio = math.prod(point[axis] / points[0][axis] for axis in moved)
-            if c * rows[0] == counts[0] * r or not moved:
-                continue
-            grow, table = (_exponent_reading(x / x0, ratio) for x, x0 in ((c, counts[0]), (r, rows[0])))
-            if grow < table or grow != table and not bound:
-                return False
-        return True
+        """Whether ``counts`` grow as the table's ``rows`` (Theta(table); an upper ``bound``: at least as fast along every
+        axis): both exact laws `count_law` at every build, probes and targets, with equal growth."""
+        grow, table = self.count_law(counts), self.count_law(rows)
+        if grow is None or table is None:
+            return False
+        axes = {a for a, _ in (*grow[0].powers, *table[0].powers)}
+        return all(grow[0].get(a) >= table[0].get(a) if bound else grow[0].get(a) == table[0].get(a) for a in axes)
 
     def exact_count(self, counts: list[int]) -> tuple[Mono, int]:
+        """`count_law`, refused where none holds."""
+        if (law := self.count_law(counts)) is None:
+            raise FrontendError(f"{self.current_node}: reached row counts {counts} are no b + a N^e exact at every "
+                                "traced build")
+        return law
+
+    def count_law(self, counts: list[int]) -> tuple[Mono, int] | None:
         """(the growth of the whole count, b) of integer ``counts`` (one per build) of the law b + a prod (x / x0)^e
         with b an integer, exact in rational arithmetic at every traced build (probes and targets) at its actual sizes;
-        a term decaying above b > 0 is Theta(1), anything else is refused. True at the traced builds only."""
+        a term decaying above b > 0 is Theta(1), anything else None. An offset b != 0 is searched with |e| <= 4. True at
+        the traced builds only."""
         points = [*self.probe_points, *(point for _, point in self.targets)]
         ratios = [{axis: Fraction(point[axis]) / Fraction(points[0][axis]) for axis in point} for point in points]
         axes = list(self.axes)
@@ -7419,7 +7433,10 @@ class _Builder:
             r, change = ratios[1 + k][axes[k]], Fraction(counts[1 + k] - b, counts[0] - b)
             if r == 1 or change == 1:
                 return Fraction(0)
-            return next((e for e in _RATIONALS if _power(r, e) == change), None)
+            if change <= 0:
+                return None
+            e = Fraction(_log(change) / _log(r)).limit_denominator(EXPONENT_DENOMINATOR)    # a candidate, checked exactly
+            return e if _power(r, e) == change else None
         offsets = {0}
         for k, axis in enumerate(axes):             # b from an axis's base, pair and third: a (s - 1) = c1 - c0
             third = self.third_builds[axis]
@@ -7435,11 +7452,10 @@ class _Builder:
             exps = [exponent(k, b) for k in range(len(axes))]
             if None in exps or any(e < 0 for e in exps) and b <= 0:
                 continue                                    # no exact law, or a count decaying to nothing
-            powers = [math.prod(_power(r[a], e) or 0 for a, e in zip(axes, exps)) for r in ratios]
-            if all(b + (counts[0] - b) * p == c for p, c in zip(powers, counts)):
+            powers = [_monomial([(r[a], e) for a, e in zip(axes, exps)]) for r in ratios]
+            if all(p is not None and b + (counts[0] - b) * p == c for p, c in zip(powers, counts)):
                 return Mono.from_dict({a: e for a, e in zip(axes, exps) if e > 0}), b
-        raise FrontendError(f"{self.current_node}: reached row counts {counts} are no b + a N^e exact at every traced "
-                            "build")
+        return None
 
     def id_maps(self, node: str, source: str) -> list[fx.GraphModule] | None:
         """Per build, the map from ``source`` to ``node`` (`_extracted`); None where ``source`` has axes other than a

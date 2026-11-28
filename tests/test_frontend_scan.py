@@ -4,6 +4,7 @@ permutation, a scan over a fixed extent and a lookup of window ids derive as the
 is refused."""
 import collections
 import math
+from fractions import Fraction
 from types import SimpleNamespace
 from dataclasses import replace
 
@@ -582,12 +583,14 @@ class _TimeFirst(nn.Module):
 def _builds(*axes, targets=()):
     """A builder's view of its builds (`frontend._Builder`): ``axes`` (name, base, pair, third), then ``targets``."""
     base = {name: b for name, b, *_ in axes}
-    return SimpleNamespace(
+    builds = SimpleNamespace(
         current_node="lookup", axes={name: (b, p, t) for name, b, p, t in axes},
         probe_points=[base, *({**base, name: p} for name, _, p, _ in axes),
                       *({**base, name: t} for name, _, p, t in axes if t != p)],
         third_builds={name: 1 + len(axes) + k if t != p else 1 + k for k, (name, _, p, t) in enumerate(axes)},
         targets=[(f"target {k}", point) for k, point in enumerate(targets)])
+    builds.count_law = lambda counts: frontend._Builder.count_law(builds, counts)
+    return builds
 
 
 def test_a_reach_falling_behind_at_a_target_build_is_refused():
@@ -597,18 +600,31 @@ def test_a_reach_falling_behind_at_a_target_build_is_refused():
     assert not frontend._Builder.grows_as(builds, [64, 256, 1024, 1024], [64, 256, 1024, 4096])
 
 
-@pytest.mark.parametrize(("axes", "counts", "law"), [
-    ((("rows", 12, 18, 27),), [9, 6, 4], None),                           # t % (108 // N): a decay to nothing
-    ((("rows", 16, 32, 64), ("depth", 8, 8, 8)), [12, 10, 12, 9], (Mono(), 8)),     # a stationary axis
-    ((("rows", 96, 128, 171),), [95, 127, 170], (Mono.of(rows=1), -1))], ids=["pure_decay", "stationary", "offset"])
-def test_counts_are_fit_in_exact_arithmetic(axes, counts, law):
+def test_a_reach_saturating_just_below_the_table_at_a_target_build_is_refused():
+    """(N t + prev) % 3840 into N^2 rows: 3840 of 4096 rows at N = 64 is no N^2 law, though its log exponent rounds
+    to 2."""
+    builds = _builds(("rows", 8, 16, 32), targets=[{"rows": 64}])
+    assert not frontend._Builder.grows_as(builds, [64, 256, 1024, 3840], [64, 256, 1024, 4096])
+
+
+@pytest.mark.parametrize(("axes", "targets", "counts", "law"), [
+    ((("rows", 12, 18, 27),), (), [9, 6, 4], None),                           # t % (108 // N): a decay to nothing
+    ((("rows", 16, 32, 64), ("depth", 8, 8, 8)), (), [12, 10, 12, 9], (Mono(), 8)),     # a stationary axis
+    ((("rows", 96, 128, 171),), (), [95, 127, 170], (Mono.of(rows=1), -1)),
+    ((("rows", 2, 4, 8),), (), [32, 1024, 32768], (Mono.of(rows=5), 0)),
+    ((("a", 4, 16, 64), ("b", 4, 16, 64)), ({"a": 8, "b": 8}, {"a": 16, "b": 16}), [4, 8, 8, 16, 16, 8, 16],
+     (Mono.of(a=Fraction(1, 2), b=Fraction(1, 2)), 0))],
+    ids=["pure_decay", "stationary", "offset", "fifth_power", "irrational_factors"])
+def test_counts_are_fit_in_exact_arithmetic(axes, targets, counts, law):
     """b + a N^e in rationals at every build: a pure decay is refused, a stationary axis reads no growth, N - 1 is N's
-    growth with b = -1."""
+    growth with b = -1, N^5 is past the offset search's exponents, sqrt(a b) is rational at (8, 8) and (16, 16) though
+    each axis's factor is not."""
+    builds = _builds(*axes, targets=targets)
     if law is None:
         with pytest.raises(FrontendError, match="no b \\+ a N\\^e exact"):
-            frontend._Builder.exact_count(_builds(*axes), counts)
+            frontend._Builder.exact_count(builds, counts)
     else:
-        assert frontend._Builder.exact_count(_builds(*axes), counts) == law
+        assert frontend._Builder.exact_count(builds, counts) == law
 
 
 def test_a_lookahead_hash_of_time_first_tokens_spreads_over_its_table():
