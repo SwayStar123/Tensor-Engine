@@ -1,13 +1,13 @@
-PART=experts  commit=70ab28fd052e08dda8ba35dd8f45a5271f28179d (run 2, with sys.path fix; run 1 was the ImportError at startup)
-RESULT: NOT COMPLETED, no pkl. Killed by the 7200000 ms (2 h) background time limit; no exit code, no EXIT line in run.log,
-time -v printed nothing. Not OOM: machine has 15 GB, peak RSS 5897536 kB (5.6 GB) at last sample.
-Wall time: ~2h00 (start ~09:12 UTC, killed ~11:13). Last mem log sample 11:13:22, rss=3780896 kB.
-Memory/time by frame (mem_experts.log): early RSS ~1.7-1.9 GB under validate.py probe/check_reference/run_reference
-(torch.fx interpreter). From ~10:13 RSS rose 2.8 -> 5.1 -> 5.9 GB peak under
-tensor_engine/_parametric_affine.py:211 _strict_witness_uncached -> lp.py:688 maximize -> lp.py:716 highs_status
-(HiGHS LP solves, repeated). RSS grew ~30 MB per 15 s there, with periodic drops (e.g. 4.58 -> 3.86 GB at 11:12)
-after fixpoint.py:525 walk / :569 jump. The run was still in that _strict_witness / fixpoint loop when killed.
+PART=experts  commit=6477bb22a4642ca00a49265558f4c0f08739a8e6 (cl-release-checks-v43; conformance code unchanged since 70ab28f per lead)
+RESULT: SUCCESS. Exit code 0. deepseek_v41__experts.pkl present.
+sha256: 5f268dfc45e9f794684af80bb222f2afe8f717b7d155b996f4d87497bfe50744
+Peak RSS: 9282228 kB (time -v); last mem log line: DONE rss=6496052 kB peak=9282228 kB
+Wall time: 16:25:44 (start 2026-11-27 11:17:08 UTC, end 2026-11-28 ~03:42 UTC)
+History: run 1 = ImportError at startup (script dir on sys.path); run 2 = killed at the 2 h harness limit; run 3 (this) = detached, completed.
+Time/RSS by frame: first ~1 h in validate.py probe/check_reference (fx interpreter), RSS 1.7-1.9 GB; the remaining ~15 h
+mostly in _parametric_affine._strict_witness_uncached -> lp.py maximize -> highs_status (HiGHS), plus fixpoint.py walk/jump and
+exponents.py; RSS cycles 4-9.3 GB with drops after fixpoint walks.
 nproc=4
                total        used        free      shared  buff/cache   available
-Mem:              15           0          13           0           1          15
+Mem:              15           0          14           0           0          15
 Swap:              0           0           0
