@@ -14,7 +14,7 @@ from .assumptions import (Assumptions, GradientScale, NotDerived, NotMaximal, St
                           with_held)
 from .calculus import ManifoldPer, RowBlocks
 from .exponents import ONE, Envelope, Mono, Scale, is_mono, mono_max
-from .graph import Graph, Op, Tensor
+from .graph import Graph, Op, Tensor, _OpRef
 from .newton_schulz import ROW_BLOCK_SATURATION
 from .primitives import of
 from .provenance import ReadRegimes, backward_regimes_at, init_provenance, scoped, zero_set
@@ -508,7 +508,7 @@ def split(graph: Graph, splittable: list[Sliced]) -> tuple[Graph, dict[str, Part
                     made[id(op), i] = _copy(g, op, previous, reader)
                     if op.param is not None:
                         new = made[id(op), i].param = replace(op.param, name=f"{op.param.name}@{reader}",
-                                                              init_use=made[id(op), i])
+                                                              init_ref=_OpRef(made[id(op), i]))
                         g.params[new.name] = new
                         parts[new.name] = Part(op.param.name, reader)
                         copies.params.setdefault(op.param.name, []).append(new.name)

@@ -704,7 +704,9 @@ class Linear(BaseValue, InitRows, MatrixUse):
         fresh = (sign_symmetric_draw(op) and fresh_use(op) and op.attrs.get("kernel") is None
                  and not op.value_mapped)
         found = Base(1.0, EXACT) if _selects(op) else bases[0]
-        init = op.param.init_use or op
+        init = op.param.init_use
+        if init is None:            # its graph gone: the use its entries are drawn at is unknown
+            return None
         plain = init.kind == op.kind and init.attrs.get("kernel") is None and not init.value_mapped
         gain = _gain(init) if plain else None
         drawn = init is op or gain is not None and gain == _gain(op)
