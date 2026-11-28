@@ -1106,9 +1106,7 @@ def moe_block(router: str = "sigmoid", shared_act: str | None = "silu", normaliz
     hidden), experts (N grows, k fixed), granularity (N and k grow, the expert hidden width shrinks: fine-grained experts
     at a fixed active parameter count); ``positions``: the graph's P_eff; ``fixed_top``: k fixed along granularity too
     (the active experts' k x ff rows narrow below their fan-in: the expert inputs are contractions); ``eps``: the
-    normaliser's; ``every_member``: k = N at every size (k grows with N along experts too), every member selected."""
-    if every_member and fixed_top:
-        raise ValueError("every_member grows k with N along granularity too: it cannot hold k fixed there")
+    normaliser's; ``every_member``: k = N at every size (k grows with N on every axis; overrides ``fixed_top``)."""
     g = Graph(positions=positions)
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     ff = g.dim("ff", width=1, granularity=-1)
@@ -1116,7 +1114,7 @@ def moe_block(router: str = "sigmoid", shared_act: str | None = "silu", normaliz
     # has a gradient there (`Route.issues`)
     experts = g.dim("experts", base_size=MOE_BASE["experts"], experts=1, granularity=1)
     top, every = (MOE_BASE["experts"], {"experts": 1}) if every_member else (MOE_BASE["topk"], {})
-    topk = g.dim("topk", base_size=top, **every, **({} if fixed_top else {"granularity": 1}))
+    topk = g.dim("topk", base_size=top, **every, **({} if fixed_top and not every_member else {"granularity": 1}))
     shared_ff = None if shared_act is None else g.dim("shared_ff", width=1)
     h = g.linear(g.input("tokens", vocab), d, "embed")
     x = g.norm(h, "ln")
