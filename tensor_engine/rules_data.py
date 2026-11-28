@@ -524,8 +524,9 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "plain_step": rule.plain_step,
             "unit": rule.unit,
             "gradient_coupled_l2": rule.gradient_coupled_l2,
-            "contract": None if rule.contract is None else {"optimizer": rule.contract.optimizer,
-                                                            "update": list(rule.contract.update)},
+            # the rendered contract: the rule's update (checked above), labelled by the exported optimizer
+            "contract": None if (contract := rendered[name].contract) is None else {
+                "optimizer": contract.optimizer, "update": list(contract.update)},
             "exposure": {"scale": _mono_data(rule.exposure.scale), "constant": _rational_data(rule.exposure.constant)},
             "role": {"key": list(rule.role.role_key), "gates": list(rule.role.gates)},
             "rests_on": [_stated(item) for item in rule.assumes],

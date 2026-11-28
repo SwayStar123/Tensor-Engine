@@ -219,7 +219,10 @@ class Generated:
         return namespace
 
 
-_PROBE_STEPS = 3      # enough for momentum, a second moment, bias correction and weight decay to act
+# past every step-count switch of a torch.optim class: RAdam runs its unrectified step lr * m_hat while rho_t <= 5,
+# through step 5 for beta2 >= 0.9 and step 9 for beta2 >= 0.7 (longer as beta2 nears 2/3)
+_PROBE_STEPS = 10
+_PROBE_SIDE = 8         # each probe dim capped: a plain step is entrywise, so only the ndim and size-1 dims matter
 
 
 def _probe_start(shape) -> torch.Tensor:
@@ -261,8 +264,10 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     ``numeric_scales`` must be the corresponding derivation's complete mapping; unsupported transforms are rejected.
     ``optimizer``, ``reference``, ``base_betas``: as `Traced.param_groups`'s (only its plain per-group values are
     rendered); ``torch_optimizer``: the stock torch optimizer class (one torch.optim exports) the generated
-    `param_groups` is bound to, refused unless, given each generated group, it moves a probe of the parameter's shape
-    as `EngineOptimizer` on the engine's group does over a few fixed-seed steps; ``init_law``: as `Traced.init_`'s.
+    `param_groups` is bound to, refused unless, given each generated group, it moves a probe of the parameter's ndim
+    (each dim capped at `_PROBE_SIDE`) as `EngineOptimizer` on the engine's group does over `_PROBE_STEPS` fixed-seed
+    steps; a finite probe certifies nothing beyond its horizon (a class switching its step later passes it);
+    ``init_law``: as `Traced.init_`'s.
     ``premises``: the derivation's `parameterization.coefficient_premises` (or `rules_data.LoadedRules.premises`), read
     for every coefficient rendered. ``branches``: ``factors``' derivation's `parameterization.factor_branches`, checked at ``scale``
     (`require_factor_branch`). ``derivation``, with ``seq_len``: for a unit gauge's rules, what its op constants are
@@ -306,19 +311,24 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
                                         confirmed=confirmed, reference_confirmed=reference_confirmed)
     groups = [{k: v for k, v in group.items() if k in _RENDERED_GROUP_KEYS} for group in engine_groups]
     for engine_group, group in zip(engine_groups, groups):     # each group's step, run both ways on a probe
-        shape = engine_group["params"][0].shape     # its own shape, so the group's stored layout applies as given
+        shape = tuple(min(size, _PROBE_SIDE) for size in engine_group["params"][0].shape)
+        # member_shape counts the full tensor's members and rows; group_ndim / out_ndim lay out the capped one alike
+        engine_probe = {k: v for k, v in engine_group.items() if k != "member_shape"}
         refusal = (f"{group['name']}: torch.optim.{torch_optimizer.__name__} given the generated group "
                    f"{ {k: v for k, v in group.items() if k != 'name'} } does not execute the step of engine optimizer "
                    f"{optimizer.name} (`EngineOptimizer` on its derived group)")
-        executed = _probe(EngineOptimizer, engine_group, shape)
+        executed = _probe(EngineOptimizer, engine_probe, shape)
         try:
             stock = _probe(torch_optimizer, group, shape)
         except Exception as error:      # e.g. a class needing a closure or sparse gradients
             raise ValueError(f"{refusal}: it fails on it ({error})") from error
-        # both are float64 runs of one step formula, apart only by rounding (~1e-16 per op, a few ops per step);
-        # 1e-12 of the moved magnitudes leaves that 4 orders of headroom, while another step differs by O(lr)
+        # both are float64 runs of one step formula, apart only by rounding: the parameter's two roundings a step (decay,
+        # subtract) in each run, <= 2 eps of its size a step (16: 8x headroom); the step's own few tens of ops,
+        # <= 1e2 eps of it (1e-12: 50x headroom), 1e9 below a 1e-3 relative difference of step formulas at any lr
         start = _probe_start(shape)
-        if not _largest(executed - stock) <= 1e-12 * max(_largest(start), _largest(executed - start)):
+        eps64 = torch.finfo(torch.float64).eps
+        bound = 16 * _PROBE_STEPS * eps64 * _largest(start) + 1e-12 * _largest(executed - start)
+        if not _largest(executed - stock) <= bound:
             raise ValueError(f"{refusal}: the generated groups would not run the derived update")
 
     note = f"scale {dict(scale)}"

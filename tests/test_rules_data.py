@@ -1018,14 +1018,15 @@ def test_export_never_serializes_a_rule_without_a_derived_role():
 @pytest.mark.parametrize("contract", [lambda c: None, lambda c: replace(c, update=c.update[1:])])
 def test_export_refuses_a_rule_whose_contract_is_not_the_rendered_one(contract):
     """`Rule.contract` is no part of a rule's equality, so the export compares its update items on their own; the
-    descriptor's name is a label for messages (`calculus.contract_mismatch` compares the same way)."""
+    descriptor's name is a label for messages (`calculus.contract_mismatch` compares the same way), exported as the
+    exported optimizer's."""
     d = derive_for(_hand_graph(), ADAM)
     rules = parameterize(d, ADAM)
     name = next(iter(rules))
     assert rules[name].contract is not None
     relabelled = {**rules, name: replace(rules[name], contract=replace(rules[name].contract, optimizer="LION"))}
     exported = export_rules(d, relabelled, optimizer=ADAM, base_sizes={"width": 32})["parameters"][name]["contract"]
-    assert exported == {"optimizer": "LION", "update": list(rules[name].contract.update)}
+    assert exported == {"optimizer": ADAM.name, "update": list(rules[name].contract.update)}
     rules = {**rules, name: replace(rules[name], contract=contract(rules[name].contract))}
     with pytest.raises(ValueError, match=rf"rules \['{name}'\]: their optimizer contract is not the rendered one"):
         export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32})

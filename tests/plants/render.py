@@ -117,9 +117,10 @@ def _generated(optimizer=ADAM, training=None, **change):
     if optimizer is not ADAM or training is not None:
         rules = parameterize(derive_for(traced.graph, optimizer), optimizer, training=training)
     call = {"factors": d.factors, "premises": coefficient_premises(d), "numeric_scales": d.numeric_scales,
-            "branches": factor_branches(d), "derivation": d, "torch_optimizer": torch.optim.AdamW} | change
+            "branches": factor_branches(d), "derivation": d, "torch_optimizer": torch.optim.AdamW,
+            "base_betas": (0.9, 0.99)} | change
     return generate(traced, MarkerGPT(32, n_layer=1, tied=True), rules, {"width": 32}, 1e-3, 1e-8,
-                    optimizer=optimizer, base_betas=(0.9, 0.99), reference=traced.bases, **call)
+                    optimizer=optimizer, reference=traced.bases, **call)
 
 
 def _factors(*names):
@@ -169,6 +170,8 @@ GENERATE_FAULTS = (
     (lambda: _generated(torch_optimizer=torch.optim.SGD), ValueError),
     (lambda: _generated(torch_optimizer=torch.optim.Adam, base_weight_decay=0.1), ValueError),
     (lambda: _generated(torch_optimizer=torch.optim.LBFGS), ValueError),
+    # RAdam's unrectified warmup step at beta1 0 is SGD's: refused once the probe runs past it
+    (lambda: _generated(SGD, torch_optimizer=torch.optim.RAdam, base_betas=(0.0, 0.99)), ValueError),
 )
 
 

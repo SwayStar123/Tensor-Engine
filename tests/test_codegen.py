@@ -18,6 +18,7 @@ from tensor_engine.calculus import MUON, SGD, Sphere
 from tensor_engine.exponents import Var
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches
+from tensor_engine import codegen
 from tensor_engine.codegen import generate
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.errors import FrontendError, OpenBranchConstants, UnsupportedMeasurementError
@@ -349,17 +350,19 @@ def test_generated_groups_are_bound_to_their_stock_optimizer(optimizer, beta1, s
         runtime["param_groups"](model, other)
 
 
-@pytest.mark.parametrize("optimizer, stock, base_weight_decay", [
-    (ADAM, torch.optim.SGD, None), (ADAM, torch.optim.Adagrad, None), (SGD, torch.optim.Adam, None),
-    (ADAM, torch.optim.Adam, 0.1),      # Adam's decay is an L2 term in the gradient, the engine's decoupled
-    (ADAM, torch.optim.LBFGS, None)])   # its step needs a closure: it fails on the probe
-def test_codegen_refuses_a_stock_optimizer_that_does_not_execute_the_engine_step(optimizer, stock, base_weight_decay):
+@pytest.mark.parametrize("optimizer, stock, base_weight_decay, base_lr", [
+    (ADAM, torch.optim.SGD, None, 3e-3), (ADAM, torch.optim.Adagrad, None, 3e-3), (SGD, torch.optim.Adam, None, 3e-3),
+    (ADAM, torch.optim.Adam, 0.1, 3e-3),      # Adam's decay is an L2 term in the gradient, the engine's decoupled
+    (ADAM, torch.optim.LBFGS, None, 3e-3),    # its step needs a closure: it fails on the probe
+    (ADAM, torch.optim.Adamax, None, 1e-12)])  # a step ~1e-11 against a start ~3: refused all the same
+def test_codegen_refuses_a_stock_optimizer_that_does_not_execute_the_engine_step(optimizer, stock, base_weight_decay,
+                                                                                 base_lr):
     """The stock class is checked on the generated groups by running them, not by name: a class whose step on them
     is not `EngineOptimizer`'s on the engine's groups is refused, and the same class passes where it does agree."""
     traced, d, rules = _mlp_setup(optimizer)
 
     def generated(torch_optimizer, decay=base_weight_decay):
-        return generate(traced, MLP(128), rules, {"width": 128}, 3e-3, 1e-8, base_weight_decay=decay,
+        return generate(traced, MLP(128), rules, {"width": 128}, base_lr, 1e-8, base_weight_decay=decay,
                         premises=coefficient_premises(d), numeric_scales={}, optimizer=optimizer,
                         torch_optimizer=torch_optimizer, base_betas=(0.9, 0.99), reference=traced.bases)
     with pytest.raises(ValueError, match=rf"torch\.optim\.{stock.__name__} given the generated group .* does not "
@@ -369,6 +372,21 @@ def test_codegen_refuses_a_stock_optimizer_that_does_not_execute_the_engine_step
         assert generated(torch.optim.AdamW).groups
     if base_weight_decay is not None:       # without decay, Adam's step is AdamW's
         assert generated(stock, None).groups
+
+
+def test_codegen_probes_past_radam_warmup(monkeypatch):
+    """RAdam's unrectified step at beta1 0 is SGD's (lr * g) until rho_t > 5 (step 6 at beta2 0.99): a probe ending
+    before then would accept it for engine SGD."""
+    traced, d, rules = _mlp_setup(SGD)
+
+    def generated():
+        return generate(traced, MLP(128), rules, {"width": 128}, 3e-3, 1e-8, premises=coefficient_premises(d),
+                        numeric_scales={}, optimizer=SGD, torch_optimizer=torch.optim.RAdam, base_betas=(0.0, 0.99),
+                        reference=traced.bases)
+    with pytest.raises(ValueError, match=r"torch\.optim\.RAdam given the generated group .* does not execute"):
+        generated()
+    monkeypatch.setattr(codegen, "_PROBE_STEPS", 5)
+    assert generated().groups
 
 
 @pytest.mark.parametrize("bound", [EngineOptimizer, type("Local", (torch.optim.AdamW,), {}), torch.nn.Linear,
