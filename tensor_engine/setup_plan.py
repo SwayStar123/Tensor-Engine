@@ -12,6 +12,7 @@ import torch.nn as nn
 from . import certified
 from .assumptions import Stated
 from .calculus import Optimizer
+from .errors import FrontendError
 from .exponents import Envelope, Mono, moved
 from .init_law import InitLaw, plan_stated, stated
 from .parameterization import Rule, qualified_stated, require_factor_branch, rule_for, unit_stated, unreached_stated
@@ -42,6 +43,7 @@ class Groups:
     base_weight_decay: float | None = None
     base_steps: float | None = None
     reference_confirmed: frozenset[str] = frozenset()
+    stock: bool = False         # a torch.optim class's groups (`torch_bridge.param_groups`)
 
 
 @dataclass(frozen=True)
@@ -50,11 +52,14 @@ class SetupPlan:
     "zero", "const" (fill), "rescaled" (the module's tensor scaled to RMS value), "normal" or "uniform" (std) or
     "orthogonal" ((std, members, rows), `setup_runtime.orthogonal_`). ``parameter_multipliers``: original parameter
     name -> its use's non-unit multiplier. ``multipliers``: marker -> value (`frontend.multiplier`). ``factors``: free
-    module -> its output's derived factor. ``numeric_constants``: op attribute -> its value at the target, its scale
-    and why (`Primitive.numeric_scales`), for the module's forward to apply. ``groups``: one per optimised parameter,
+    module -> its output's derived factor. ``numeric_constants``: op attribute -> its value at the target, its derived
+    scale, the forward's own law (`Traced.numeric_laws`) and why (`Primitive.numeric_scales`); ``writes``: (module
+    path, attribute, traced value, value) of each one the forward holds at its traced value, which setup writes
+    (`Traced.numeric_writes`; one the forward computes off its scale is refused). ``groups``: one per optimised parameter,
     naming it (`torch_bridge.param_groups`, without tensors). ``qualified_by``: coefficient owner -> its premises'
     statements. ``stated``: what the plan rests on. A section not asked for is None."""
     numeric_constants: Mapping[str, Mapping]
+    writes: tuple[tuple[str, str, float, float], ...] = ()
     init: tuple | None = None
     parameter_multipliers: Mapping[str, float] | None = None
     multipliers: Mapping[str, float] | None = None
@@ -63,9 +68,6 @@ class SetupPlan:
     qualified_by: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     stated: tuple[Stated, ...] = ()
 
-    def moved_constants(self) -> dict[str, Mapping]:
-        """The numeric constants whose scale moves at the target (exactly): the forward must apply them."""
-        return {name: constant for name, constant in self.numeric_constants.items() if constant["moves"]}
 
 
 def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], *,
@@ -78,15 +80,23 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
     ``qualified_by``. ``init_law``, ``confirmed``: as `Traced.init_` takes them."""
     _, ratios = traced._check_built_at(model, scale, frozenset())    # every section is for the traced model at scale
     reached = traced.reached
-    constants = {}
+    constants, written = {}, {}
     for op in reached.ops:
         for attribute, (factor, reason) in of(op).numeric_scales(op, reached).items():
             key = f"{op.output.name}.{attribute}"
+            law = traced.numeric_laws[(op.output.name, attribute)]       # the forward's own, over the probes
+            moves = not certified.product_is_one([(Fraction(ratios[a]), e) for a, e in factor.powers])
             constants[key] = MappingProxyType({
                 "value": op.attrs[attribute] * moved(factor, ratios, key), "traced": op.attrs[attribute],
-                "moves": not certified.product_is_one([(Fraction(ratios[a]), e) for a, e in factor.powers]),
-                "scale": str(factor), "reason": reason})
-    plan = {"numeric_constants": MappingProxyType(constants)}
+                "scale": str(factor), "law": str(Mono.from_dict(law)), "reason": reason})
+            if law == dict(factor.powers) or not moves:
+                continue            # the forward applies it (or it holds its traced value here)
+            if law:
+                raise FrontendError(f"{key}: the forward computes it as {Mono.from_dict(law)} of the scale, where the "
+                                    f"derivation scales it as {factor} ({reason})")
+            written[(op.output.name, attribute)] = constants[key]["value"]
+    plan = {"numeric_constants": MappingProxyType(constants),
+            "writes": traced.numeric_writes(model, written) if written else ()}
     told = ()
     if init:
         plan["init"] = tuple(traced.init_plan(model, rules, scale, init_law, confirmed))

@@ -46,9 +46,9 @@ def _undetermined():
     return parameterize(derive_for(mlp(biases=False), FIXED_MEMORY), FIXED_MEMORY, training=SKEWED)
 
 
-def _groups(rules):
+def _groups(rules, stock=True):
     return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, rules, {"width": 1, "batch": 1, "tokens": 1},
-                        1.0, 1e-8, base_betas=(0.9, 0.99))
+                        1.0, 1e-8, base_betas=(0.9, 0.99), stock=stock)
 
 
 RUN = DecayRun(1e-2, 0.1, 40)
@@ -59,7 +59,7 @@ def _run_chosen(reading=DecayReading.HORIZON, base_steps=RUN.steps):
     rule = replace(_adam()[1]["W_h1"], decided=(run_record(RUN),), decay_reading=reading)
     return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
                         {"width": 1, "batch": 1, "tokens": 1}, RUN.lr, 1e-8, base_betas=(0.9, 0.99),
-                        base_weight_decay=RUN.weight_decay, base_steps=base_steps)
+                        base_weight_decay=RUN.weight_decay, base_steps=base_steps, stock=True)
 
 
 @functools.cache
@@ -234,6 +234,7 @@ PLANTS = {
     "tensor_engine.torch_bridge:param_groups": (
         Plant(fault=lambda: _coupled(0.02), clean=lambda: _coupled(0.01), raises=ValueError),
         Plant(fault=_mixed, clean=_generated, raises=UnsupportedMeasurementError),
+        Plant(fault=lambda: _groups(_adam()[1], stock=False), clean=lambda: _groups(_adam()[1]), raises=ValueError),
         *(Plant(fault=lambda rule=rule, call=call: _clocked(rule, **call), clean=_clocked, raises=error)
           for rule, call, error in GROUP_FAULTS.values()),
         Plant(fault=lambda: _run_chosen(base_steps=None), clean=_run_chosen, raises=ValueError),

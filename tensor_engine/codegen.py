@@ -64,8 +64,9 @@ def optimizer(model):
 
 
 def apply_multipliers(model):
-    """Apply parameter and free-module multipliers once, in any order relative to init_/param_groups."""
-    return _apply(model, PARAMETER_MULTIPLIERS, FACTORS)
+    """Apply parameter and free-module multipliers and write the numeric constants, once, in any order relative to
+    init_/param_groups."""
+    return _apply(model, PARAMETER_MULTIPLIERS, FACTORS, NUMERIC_WRITES)
 
 
 def set_multipliers(store=None):
@@ -84,7 +85,8 @@ def set_multipliers(store=None):
 @dataclass(frozen=True)
 class Generated:
     """A model's engine-derived setup as plain values: its `setup_plan.SetupPlan`'s sections (``init``,
-    ``multipliers``, ``factors``, ``parameter_multipliers``, ``numeric_constants``, ``groups``, ``qualified_by``,
+    ``multipliers``, ``factors``, ``parameter_multipliers``, ``numeric_constants``, ``writes``, ``groups``,
+    ``qualified_by``,
     ``stated``: the last not part of the generated file) and ``stock``, the `torch.optim` class that executes every
     group's update (`Rule.stock`)."""
     init: tuple[tuple[str, str, float | tuple[float, int, int]], ...]
@@ -93,6 +95,7 @@ class Generated:
     factors: dict[str, float] = field(default_factory=dict)
     parameter_multipliers: dict[str, float] = field(default_factory=dict)
     numeric_constants: dict[str, dict] = field(default_factory=dict)
+    writes: tuple[tuple[str, str, float, float], ...] = ()
     groups: tuple[dict, ...] = ()
     qualified_by: dict[str, tuple[str, ...]] = field(default_factory=dict)
     note: str = ""
@@ -114,8 +117,10 @@ class Generated:
                 f"FACTORS = {dict(sorted(self.factors.items()))!r}\n\n"
                 "# torch parameter use -> gauge multiplier\n"
                 f"PARAMETER_MULTIPLIERS = {dict(sorted(self.parameter_multipliers.items()))!r}\n\n"
-                "# numeric op constants for the user module to apply\n"
+                "# numeric op constants: value at this scale, derived scale, the forward's own law\n"
                 f"NUMERIC_CONSTANTS = {dict(sorted(self.numeric_constants.items()))!r}\n\n"
+                "# (module path, attribute, traced value, value) of each constant apply_multipliers writes\n"
+                f"NUMERIC_WRITES = [\n{block(self.writes)}]\n\n"
                 "# the torch.optim class that executes the engine's update on GROUPS\n"
                 f"STOCK_OPTIMIZER = {self.stock!r}\n\n"
                 f"GROUPS = [\n{block(self.groups)}]\n\n"
@@ -143,21 +148,25 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
              init_law: InitLaw | str = InitLaw.GAUSSIAN,
              premises: Mapping[str, tuple[Stated, ...]], branches=None, derivation=None,
              seq_len: int | None = None, confirmed: frozenset[str] = frozenset(),
-             reference_confirmed: frozenset[str] = frozenset()) -> Generated:
+             reference_confirmed: frozenset[str] = frozenset(), optimizer=None) -> Generated:
     """Render a traced model's `setup_plan.SetupPlan` at one shape. ``reference``, ``base_betas``: as
     `Traced.param_groups`'s; ``init_law``: as `Traced.init_`'s. ``premises``: the derivation's
     `parameterization.coefficient_premises` (or `rules_data.LoadedRules.premises`), read for every coefficient
     rendered. ``branches``: ``factors``' derivation's `parameterization.factor_branches`, checked at ``scale``.
     ``derivation``, with ``seq_len``: for a unit gauge's rules, what its op constants are computed from
     (`Traced.parameter_multipliers`). ``confirmed``, ``reference_confirmed``: as `Traced.param_groups` reads them.
-    Numeric op constants are rendered for the module to apply, not applied (`SetupPlan.numeric_constants`)."""
+    ``optimizer``: the rules' engine descriptor, whose torch.optim class each rule's must be (`calculus.stock_class`);
+    without it, the rules' own (`Rule.stock`, validated where they are loaded).
+    The numeric op constants the forward holds at their traced values are written by the generated
+    ``apply_multipliers`` (`SetupPlan.writes`)."""
     plan = setup_plan(traced, model, rules, scale, init_law=init_law, confirmed=confirmed, init=True,
                       multipliers=Multipliers(dict(factors or {}), branches, derivation, seq_len),
-                      groups=Groups(base_lr, base_betas, reference, base_eps, None, base_weight_decay, base_steps,
-                                    reference_confirmed), premises=premises)
+                      groups=Groups(base_lr, base_betas, reference, base_eps, optimizer, base_weight_decay, base_steps,
+                                    reference_confirmed, stock=True), premises=premises)
     return Generated(init=plan.init, stock=plan.groups[0]["stock"] if plan.groups else None,
                      multipliers=dict(plan.multipliers), factors=dict(plan.factors),
                      parameter_multipliers=dict(plan.parameter_multipliers),
                      numeric_constants={name: dict(c) for name, c in plan.numeric_constants.items()},
+                     writes=plan.writes,
                      groups=tuple(dict(group) for group in plan.groups), qualified_by=dict(plan.qualified_by),
                      note=f"scale {dict(scale)}", stated=plan.stated)

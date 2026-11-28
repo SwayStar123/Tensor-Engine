@@ -69,7 +69,8 @@ def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=
 
     # param groups: the same groups, same order, same parameters, same scalars
     expected = traced.param_groups(model, rules, {"width": width, **depths}, base_lr, base_eps,
-                                   base_weight_decay=base_weight_decay, base_betas=(0.9, 0.99), reference=traced.bases)
+                                   base_weight_decay=base_weight_decay, base_betas=(0.9, 0.99),
+                                   reference=traced.bases, stock=True)
     got = generated["param_groups"](model)
     assert [g["name"] for g in got] == [g["name"] for g in expected]
     for e, g in zip(expected, got):
@@ -278,7 +279,7 @@ def test_gauges_have_the_same_forward_and_first_update_in_frontend_and_codegen(b
         else:
             traced.init_(model, rules, {"width": width})
             groups = traced.param_groups(model, rules, {"width": width}, 2e-3, 1e-8, base_betas=(0.9, 0.99),
-                                         reference=traced.bases)
+                                         reference=traced.bases, stock=True)
             traced.apply_multipliers(model, rules, {"width": width}, **unit)
         return model, torch.optim.Adam(groups)
 
@@ -340,7 +341,7 @@ def test_generated_groups_render_the_given_base_betas():
                      premises=coefficient_premises(d), base_betas=(0.8, 0.6), reference=traced.bases)
     assert [g["betas"] for g in other.groups] == [
         g["betas"] for g in traced.param_groups(MLP(128), rules, scale, 3e-3, 1e-8, base_betas=(0.8, 0.6),
-                                                reference=traced.bases)]
+                                                reference=traced.bases, stock=True)]
     assert [g["betas"] for g in other.groups] != [g["betas"] for g in default.groups]
 
 
@@ -388,7 +389,8 @@ def test_setup_operations_work_in_every_order_and_apply_only_once(generated):
                        "apply": lambda: runtime["apply_multipliers"](model)} if generated else
                       {"init": lambda: traced.init_(model, rules, {"width": 128}),
                        "groups": lambda: traced.param_groups(model, rules, {"width": 128}, 1e-3, 1e-8,
-                                                             base_betas=(0.9, 0.99), reference=traced.bases),
+                                                             base_betas=(0.9, 0.99), reference=traced.bases,
+                                                             stock=True),
                        "apply": lambda: traced.apply_multipliers(model, rules, {"width": 128}, derivation=d,
                                                                  seq_len=1)})
         for operation in order:

@@ -37,11 +37,12 @@ class TiedTop(nn.Module):
 
 
 class Block(nn.Module):
-    """An mHC block: n streams mixed by a Sinkhorn matrix whose eps the derivation scales with depth."""
+    """An mHC block: n streams mixed by a Sinkhorn matrix whose eps the derivation scales with depth (L^-1); this one
+    inlines its eps, a literal setup cannot reach."""
 
-    def __init__(self, d, n=STREAMS):
+    def __init__(self, d, n=STREAMS, eps=1e-6):
         super().__init__()
-        self.n = n
+        self.n, self.eps = n, eps
         self.norm = nn.RMSNorm(d, elementwise_affine=False)
         self.ln = nn.RMSNorm(d, elementwise_affine=False)
         self.pre, self.post, self.res = nn.Linear(n * d, n), nn.Linear(n * d, n), nn.Linear(n * d, n * n)
@@ -49,17 +50,30 @@ class Block(nn.Module):
 
     def forward(self, X):
         xh = self.norm(X).flatten(-2)
-        B = sinkhorn(self.res(xh).unflatten(-1, (self.n, self.n)), 20, 1e-6)
+        B = sinkhorn(self.res(xh).unflatten(-1, (self.n, self.n)), 20, self.mixing_eps())
         h = self.ln(mix(torch.sigmoid(self.pre(xh)), X))
         return hyper_residual(X, B, torch.sigmoid(self.post(xh)), self.down(torch.relu(self.up(h))))
 
+    def mixing_eps(self):
+        return 1e-6
+
+
+class HeldBlock(Block):
+    """Reads its Sinkhorn eps from its ``eps`` setting (as DeepSeek V4's hyper-connection), which setup writes."""
+
+    def mixing_eps(self):
+        return self.eps
+
 
 class MHC(nn.Module):
-    def __init__(self, width, depth, n=STREAMS):
+    """An mHC stack; ``block``: its block class; ``eps``: each block's eps (a function of the depth computes it in
+    the build: the constant of the total depth the derivation asks for)."""
+
+    def __init__(self, width, depth, n=STREAMS, block=Block, eps=lambda depth: 1e-6):
         super().__init__()
         self.n = n
         self.embed = nn.Embedding(VOCAB, width)
-        self.blocks = nn.ModuleList(Block(width, n) for _ in range(depth))
+        self.blocks = nn.ModuleList(block(width, n, eps(depth)) for _ in range(depth))
         self.norm = nn.RMSNorm(width, elementwise_affine=False)
         self.pre = nn.Linear(n * width, n)
         self.ln_f = nn.RMSNorm(width, elementwise_affine=False)
@@ -85,10 +99,17 @@ CASES = {
     "numeric": (lambda s: MHC(s["width"], s["depth"]), lambda m: (torch.randint(0, VOCAB, (2, 4)),),
                 dict(widths=None, layouts={"idx": "BT"}, axes={"width": (8, 16), "depth": (1, 2)}),
                 {"width": 32, "depth": 1}),
+    "held": (lambda s: MHC(s["width"], s["depth"], block=HeldBlock), lambda m: (torch.randint(0, VOCAB, (2, 4)),),
+             dict(widths=None, layouts={"idx": "BT"}, axes={"width": (8, 16), "depth": (1, 2)}),
+             {"width": 32, "depth": 3}),
+    "computed": (lambda s: MHC(s["width"], s["depth"], block=HeldBlock, eps=lambda depth: 1e-6 / depth),
+                 lambda m: (torch.randint(0, VOCAB, (2, 4)),),
+                 dict(widths=None, layouts={"idx": "BT"}, axes={"width": (8, 16), "depth": (1, 2)}),
+                 {"width": 32, "depth": 3}),
 }
 
 
-SEQ = {"mlp": 1, "free": 8, "marker": 8, "tied": 1, "numeric": 4}       # a unit gauge's op constants' seq_len
+SEQ = {"mlp": 1, "free": 8, "marker": 8, "tied": 1, "numeric": 4, "held": 4, "computed": 4}       # a unit gauge's op constants' seq_len
 
 
 @cache

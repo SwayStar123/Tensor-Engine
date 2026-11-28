@@ -61,7 +61,8 @@ def _routed():
 
 
 def _groups(traced, rules):
-    return traced.param_groups(MLP(128), rules, SCALE, 1e-3, 1e-8, reference=traced.bases, base_betas=(0.9, 0.95))
+    return traced.param_groups(MLP(128), rules, SCALE, 1e-3, 1e-8, reference=traced.bases, base_betas=(0.9, 0.95),
+                               stock=True)
 
 
 def _raises(name, reason, call):

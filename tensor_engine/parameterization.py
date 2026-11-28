@@ -23,7 +23,7 @@ from .capture import Capture
 from .claims.core import claims_computed
 from .crossover import FLOORED_DIVISOR, Crossover
 from .errors import DerivationError
-from .calculus import DecayRadius, Optimizer, update_descriptors
+from .calculus import DecayRadius, Optimizer, stock_class, update_descriptors
 from .decay_reading import DECAY_BOX, DECAY_HORIZON, DecayReading, DecayRun, Reading, readings, run_record, step_shares
 from .exponents import ONE, Envelope, Mono
 from .linear_filter import Filter
@@ -451,7 +451,6 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         decayed = wd is not None and not isinstance(wd, Undetermined) and not coupled_l2
         capture = d.capture.get(name)
         manifold = optimizer.manifold_for(r.param, r.geometry)
-        plain = manifold is None and transform.plain_step
         # Certificates are conditional on execution arithmetic and bound to their update descriptors.
         exchanges = tuple(EXCHANGE_EXECUTION_ARITHMETIC if c.descriptors == descriptors else c.stated
                           for c in d.exchange_certificates if name in c.params)
@@ -493,7 +492,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                            response_source=None if extra is None else extra.response_source,
                            gradient_coupled_l2=coupled_l2, capture=capture, exposure=exposures[name],
                            qualified_by=premises[name],
-                           role=roles[name], stock=transform.stock if plain and not coupled_l2 else None,
+                           role=roles[name], stock=stock_class(optimizer, r.param, r.geometry),
                            status=Status.STEPPED,
                            unit=gauge.unit, update=descriptors[name], step_share=share,
                            past_crossover=past_crossovers(d, name), decay_reading=reading,

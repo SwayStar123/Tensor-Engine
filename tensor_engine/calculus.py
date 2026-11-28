@@ -3869,6 +3869,19 @@ class Assignment(Optimizer):
         return optimizer.weight_decay(r, lr, radius) if manifold is None or not manifold.fixed_radius else None
 
 
+STOCK_CLASSES = ("SGD", "AdamW")     # the `torch.optim` classes a `Transform.stock` names
+
+
+def stock_class(optimizer: Optimizer, param, geometry: ParamGeometry) -> str | None:
+    """The `torch.optim` class executing ``optimizer``'s step of ``param`` from its group's scalars: its transform's
+    `Transform.stock` where the step is plain (no manifold, no gradient-coupled L2); None otherwise. Fixed betas only:
+    `EngineOptimizer` applies a beta schedule as the product of each step's betas, a torch class the current ones."""
+    transform = optimizer.transform_for(param, geometry)
+    plain = (transform.plain_step and optimizer.manifold_for(param, geometry) is None
+             and not optimizer.gradient_coupled_l2_for(param, geometry))
+    return transform.stock if plain else None
+
+
 def update_descriptor(optimizer: Optimizer, param, geometry: ParamGeometry) -> tuple:
     """One parameter's resolved optimizer data, recorded by `parameterize`."""
     return (optimizer.transform_for(param, geometry), optimizer.manifold_for(param, geometry),

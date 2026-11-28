@@ -2,24 +2,27 @@
 numeric constants, the stock optimizer class, a crossover's axes and a setting read back per build."""
 from __future__ import annotations
 
+from dataclasses import replace
 from fractions import Fraction
 
 import torch
 from torch import nn
 from torch.nn.utils import parametrize
 
-from tensor_engine import ADAM, derive_for, parameterize
+from tensor_engine import ADAM, Mono, derive_for, parameterize, trace
 from tensor_engine.assumptions import DECAY_EQUILIBRIUM
 from tensor_engine.calculus import LION, SGD
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
 from tensor_engine.parameterization import PastCrossover, coefficient_premises
 from tensor_engine.read_log import Reads
+from tensor_engine.rules_data import _load_stock
 from tensor_engine.setup_runtime import apply_multipliers, init_, orthogonal_, parameters
 from tensor_engine.setup_runtime import param_groups as param_groups_of
 from tensor_engine.torch_bridge import param_groups
 from tests.plants import Plant, guards
 from tests.plants.render import _alias_generated, _generated, _marked
-from tests.setup_cases import CASES, rules_case, traced_case
+from tests.cached import cache
+from tests.setup_cases import CASES, MHC, HeldBlock, rules_case, traced_case
 
 
 def _initialised(value: float):
@@ -48,27 +51,63 @@ def _listed(split: bool):
 
 def _applied(case: str):
     """``case``: "twice" (set up once already), "ghost" (a factor naming no module), "foreign" (a parametrization of
-    the user's own registered), or "clean"."""
+    the user's own registered), "conflict" (one attribute by two paths at two values), "stale" (a constant to write
+    no longer at its traced value), or "clean"."""
     model = nn.Sequential(nn.Linear(2, 2))
+    model.eps = 1.0
+    multipliers = {"0.weight": 2.0}
     if case == "twice":
-        apply_multipliers(model, {"0.weight": 2.0}, {})
+        apply_multipliers(model, multipliers, {})
     if case == "foreign":
         parametrize.register_parametrization(model[0], "weight", nn.Identity())
-    return apply_multipliers(model, {"0.weight": 2.0}, {"ghost": 2.0} if case == "ghost" else {})
+    if case == "conflict":
+        model.add_module("alias", model[0])
+        multipliers["alias.weight"] = 3.0
+    return apply_multipliers(model, multipliers, {"ghost": 2.0} if case == "ghost" else {},
+                             [("", "eps", 2.0 if case == "stale" else 1.0, 0.5)])
 
 
-def _numeric(depth: int):
-    """Traced setup of the mHC model at ``depth`` (its Sinkhorn eps moves with depth)."""
-    scale = {"width": 32, "depth": depth}
-    return traced_case("numeric").init_(CASES["numeric"][0](scale), rules_case("numeric"), scale)
+def _numeric(name: str):
+    """Traced setup of an mHC case at depth 3, where the derivation moves its Sinkhorn eps (`setup_cases`)."""
+    scale = {"width": 32, "depth": 3}
+    return traced_case(name).init_(CASES[name][0](scale), rules_case(name), scale)
 
 
-def _stock(optimizer, decay=None):
+def _depth_eps(eps):
+    """A trace of the held-eps mHC stack whose blocks' eps is ``eps(depth)`` (`setup_cases.MHC`)."""
+    build, example, kwargs, _ = CASES["held"]
+    return trace(lambda **s: MHC(s["width"], s["depth"], block=HeldBlock, eps=eps), example, None,
+                 kwargs["layouts"], axes=kwargs["axes"])
+
+
+@cache
+def _squared():
+    return _depth_eps(lambda depth: 1e-6 / depth ** 2)
+
+
+def _law(squared: bool):
+    """Setup at depth 3 of a forward computing eps as L^-2 (``squared``) or L^-1, where the derivation asks L^-1."""
+    traced = _squared() if squared else traced_case("computed")
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    scale = {"width": 32, "depth": 3}
+    eps = (lambda depth: 1e-6 / depth ** 2) if squared else (lambda depth: 1e-6 / depth)
+    return traced.init_(MHC(32, 3, block=HeldBlock, eps=eps), rules, scale)
+
+
+def _stock(optimizer, decay=None, edit=None, descriptor=None):
+    """Stock groups of the MLP under ``optimizer``'s rules, ``edit`` naming another class on each rule."""
     d = derive_for(traced_case("mlp").graph, optimizer)
     traced, scale = traced_case("mlp"), CASES["mlp"][3]
-    return param_groups(dict(CASES["mlp"][0](scale).named_parameters()), parameterize(d, optimizer),
-                        traced.ratios(scale), 1e-2, 1e-8, base_betas=(0.9, 0.99), base_weight_decay=decay,
-                        engine_name=traced.engine_name)
+    rules = {name: rule if edit is None else replace(rule, stock=edit)
+             for name, rule in parameterize(d, optimizer).items()}
+    return param_groups(dict(CASES["mlp"][0](scale).named_parameters()), rules, traced.ratios(scale), 1e-2, 1e-8,
+                        base_betas=(0.9, 0.99), base_weight_decay=decay, engine_name=traced.engine_name, stock=True,
+                        optimizer=descriptor, graph=traced.graph)
+
+
+def _loaded(stock):
+    """A loaded AdamW rule naming ``stock``."""
+    return _load_stock(stock, "w", False, Mono(), Mono())
 
 
 CROSSOVER = PastCrossover(("lr",), "t", "width", "past", 4.0, "eps-free", Fraction(0),
@@ -92,15 +131,22 @@ PLANTS = {
     "tensor_engine.setup_runtime:orthogonal_": guards(lambda members: orthogonal_(torch.zeros(3, 4), 1.0, members, 1),
                                                       (1,), [(5,)]),
     "tensor_engine.setup_runtime:apply_multipliers": guards(_applied, ("clean",), [("twice",), ("ghost",),
-                                                                                    ("foreign",)]),
+                                                                                    ("foreign",), ("conflict",),
+                                                                                    ("stale",)]),
     "tensor_engine.setup_plan:_owners": (
         Plant(lambda: _generated(premises={}), _generated, raises=ValueError),
         Plant(lambda: _generated(premises=coefficient_premises(_marked()[1]) | {"wte.weight": (DECAY_EQUILIBRIUM,)}),
               _generated, raises=ValueError),
         Plant(lambda: _alias_generated((DECAY_EQUILIBRIUM,)), _alias_generated, raises=ValueError)),
-    "tensor_engine.frontend:Traced._plan": guards(_numeric, (1,), [(3,)], raises=FrontendError),
-    "tensor_engine.torch_bridge:_stock": guards(_stock, (ADAM, 0.1), [(LION,), (SGD, 0.1)],
-                                                raises=UnsupportedMeasurementError),
+    "tensor_engine.frontend:Traced.numeric_writes": guards(_numeric, ("held",), [("numeric",)], raises=FrontendError),
+    "tensor_engine.setup_plan:setup_plan": guards(_law, (False,), [(True,)], raises=FrontendError),
+    "tensor_engine.frontend:_numeric_depths": guards(
+        _depth_eps, (lambda depth: 1e-6 / depth,),
+        [(lambda depth: 1e-6 * (1 + depth),), (lambda depth: 1e-6 * (2 - depth),)], raises=FrontendError),
+    "tensor_engine.torch_bridge:_stock": guards(
+        _stock, (ADAM, 0.1), {(LION,): UnsupportedMeasurementError, (SGD, 0.1): UnsupportedMeasurementError,
+                              (ADAM, None, "Adam"): ValueError, (ADAM, None, "SGD", ADAM): ValueError}),
+    "tensor_engine.rules_data:_load_stock": guards(_loaded, ("AdamW",), [("Adam",), ("SGD",)]),
     "tensor_engine.parameterization:PastCrossover.excludes": guards(CROSSOVER.excludes, ({"width": 8, "depth": 1},),
                                                                      [({"width": 8},)]),
     "tensor_engine.read_log:Reads.value": guards(_read_back, (nn.LayerNorm(4),), [(_Held(),)], raises=FrontendError),

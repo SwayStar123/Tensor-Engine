@@ -216,7 +216,7 @@ model = MLP(16)
 scale = {"width": 16}
 traced.init_(model, rules, scale)
 groups = traced.param_groups(model, rules, scale, base_lr=3e-3, base_eps=1e-8, base_betas=(0.9, 0.99),
-                             base_weight_decay=0.01, reference={"width": 8})
+                             base_weight_decay=0.01, reference={"width": 8}, stock=True)
 traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
 optimizer = torch.optim.AdamW(groups)
 verified = validate.verify(MLP, example, {"x": "BF"}, ADAM, {"width": (8, 16)})
@@ -268,10 +268,13 @@ once. PyTorch parametrization changes state-dict keys (for example, `fc.weight` 
 checkpoint parameter cannot receive a non-unit gauge multiplier. Unsupported operations and parameter applications
 fail explicitly with the operation or parameter name; there are no silent skips.
 
-Without `optimizer=`, `param_groups` returns a stock optimizer's groups: each names the `torch.optim` class that
-executes its update exactly (`group["stock"]`, `Rule.stock`: SGD's heavy ball as `SGD` with its own `momentum`, Adam's
-step as `AdamW`) and carries that class's settings; an update no class executes exactly (Muon, a sphere, Lion, SGD
-with decoupled decay, which `torch.optim.SGD` couples before its momentum) is refused: use `EngineOptimizer`.
+`param_groups` renders for the target named: `optimizer=` (an engine descriptor) gives `EngineOptimizer`'s groups;
+`stock=True` gives the groups of the `torch.optim` class that executes the update exactly (`group["stock"]`,
+`Rule.stock`: SGD's heavy ball as `SGD` with its own `momentum`, Adam's step as `AdamW`), taken from the descriptor
+where one is given (`calculus.stock_class`, which the rule's must match). An update no class executes exactly (Muon, a
+sphere, Lion, SGD with decoupled decay, which `torch.optim.SGD` couples before its momentum) is refused: use
+`EngineOptimizer`. The mapping is exact for fixed betas; under a beta schedule `EngineOptimizer` weights past gradients
+by the product of each step's betas, a torch class by the current ones.
 `tensor_engine.codegen.generate(traced, model, rules, ..., reference=..., base_betas=...,
 premises=coefficient_premises(derivation))` renders the same setup plan (`setup_plan.SetupPlan`: initialization,
 multipliers, numeric op constants, parameter groups) with the runtime `Traced` runs (`setup_runtime`, copied) as
@@ -311,7 +314,8 @@ def fit(width, base_lr):
     candidate = MLP(width)
     traced.init_(candidate, rules, {"width": width})
     groups = traced.param_groups(candidate, rules, {"width": width}, base_lr=base_lr, base_eps=1e-8,
-                                 base_betas=(0.9, 0.99), base_weight_decay=base_weight_decay, reference=proxy)
+                                 base_betas=(0.9, 0.99), base_weight_decay=base_weight_decay, reference=proxy,
+                                 stock=True)
     traced.apply_multipliers(candidate, rules, {"width": width}, factors=derivation.factors)
     candidate_optimizer = torch.optim.AdamW(groups)
     for _ in range(3):

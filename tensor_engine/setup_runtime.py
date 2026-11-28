@@ -30,8 +30,12 @@ class FactorHook:
 
 class Applied:
     """Marks a model whose setup multipliers are applied (a forward hook that changes nothing), so a second
-    `apply_multipliers` is refused even where the plan has no multiplier to register."""
+    `apply_multipliers` is refused even where the plan has no multiplier to register; ``writes``: the numeric
+    constants it wrote, (module path, attribute, traced value, value)."""
     tensor_engine_setup = True
+
+    def __init__(self, writes=()):
+        self.writes = tuple(writes)
 
     def __call__(self, module, args, output):
         return None
@@ -139,9 +143,10 @@ def param_groups(model, groups):
     return [{"params": [params[group["name"]]], **group} for group in groups]
 
 
-def apply_multipliers(model, parameter_multipliers, factors):
+def apply_multipliers(model, parameter_multipliers, factors, writes=()):
     """Register each parameter use's multiplier (a `Scale` parametrization, by original name) and each free module's
-    factor (a `FactorHook`), once: a model already set up is refused before any change. Returns the hooks' handles.
+    factor (a `FactorHook`), and write each numeric constant of ``writes`` ((module path, attribute, traced value,
+    value)), once: a model already set up is refused before any change. Returns the hooks' handles.
 
     Parametrization renames state-dict keys from ``module.weight`` to ``module.parametrizations.weight.original``;
     save and load checkpoints in the same parametrization state."""
@@ -150,7 +155,7 @@ def apply_multipliers(model, parameter_multipliers, factors):
     modules = dict(model.named_modules(remove_duplicate=False))
     paths = {name: (name.rsplit(".", 1) if "." in name else ("", name)) for name in parameter_multipliers}
     if unknown := [name for name, (path, _) in paths.items() if path not in modules] + \
-            [name for name in factors if name not in modules]:
+            [name for name in factors if name not in modules] + [path for path, *_ in writes if path not in modules]:
         raise ValueError(f"multipliers name no module of the model: {unknown}")
     registrations = {}      # one per physical attribute: a module reachable by two paths is parametrized once
     for name, (path, attribute) in paths.items():
@@ -163,7 +168,11 @@ def apply_multipliers(model, parameter_multipliers, factors):
         if known[3] != value:
             raise ValueError(f"{known[0]} and {name} are one attribute with multipliers {known[3]} and {value}")
     hooked = [(modules[name], value) for name, value in factors.items()]
+    if held := [(path, name) for path, name, traced, _ in writes if getattr(modules[path], name) != traced]:
+        raise ValueError(f"numeric constants {held} no longer hold their traced values: set up a freshly built model")
     for _, module, attribute, value, position in registrations.values():
         torch.nn.utils.parametrize.register_parametrization(module, attribute, Scale(value, position))
-    model.register_forward_hook(Applied())
+    for path, name, _, value in writes:
+        setattr(modules[path], name, value)
+    model.register_forward_hook(Applied(writes))
     return [module.register_forward_hook(FactorHook(value)) for module, value in hooked]

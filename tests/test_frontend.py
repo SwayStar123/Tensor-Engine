@@ -1811,7 +1811,7 @@ def test_learned_scalar_skip_uses_gain_and_preserves_parameter_storage(stored_sh
 
     rules = parameterize(derive(traced.graph), ADAM)
     group = next(group for group in traced.param_groups(model, rules, {"width": 4}, 1e-3, 1e-8, base_betas=(0.9, 0.99),
-                                                        reference=traced.bases)
+                                                        reference=traced.bases, stock=True)
                  if group["name"] == "alpha")
     assert group["params"][0] is model.alpha
     assert tuple(group["params"][0].shape) == stored_shape
@@ -2183,7 +2183,8 @@ def test_traced_module_with_an_unused_head_keeps_the_head_out_of_the_optimizer_a
     assert all(rules[name].status is Status.UNREACHED and UNREACHED_PARAMETER in rules[name].assumes
                and rules[name].lr is None for name in dead)
     before = {name: p.detach().clone() for name, p in model.named_parameters() if name.split(".")[0] in ("aux", "norm")}
-    groups = traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99), reference=traced.bases)
+    groups = traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99), reference=traced.bases,
+                                 stock=True)
     assert {g["name"] for g in groups} == {"fc.weight", "out.weight"}
     kept = traced.init_(model, rules, scale)
     assert UNREACHED_PARAMETER in kept
@@ -3797,7 +3798,7 @@ def test_param_groups_and_init_apply_to_a_real_model():
     model = GPT(128)
     t.init_(model, r, {"width": 128})
     groups = {g["name"]: g for g in t.param_groups(model, r, {"width": 128}, base_lr=1e-2, base_eps=1e-8,
-                                                   base_betas=(0.9, 0.99), reference=t.bases)}
+                                                   base_betas=(0.9, 0.99), reference=t.bases, stock=True)}
     assert abs(groups["h.0.c_fc.weight"]["lr"] - 1e-2 / 4) < 1e-12     # width 128 = 4x base 32
     assert groups["wte.weight"]["lr"] == 1e-2
     base_std = t.base_init["h.0.c_fc.weight"][1]
@@ -4009,7 +4010,7 @@ def test_param_groups_cover_every_block_of_a_deeper_model():
     t, _, r = gpt_stacks()
     model = GPT(32, n_layer=4)
     groups = {g["name"]: g for g in t.param_groups(model, r, {"width": 32, "depth": 4}, base_lr=1e-2, base_eps=1e-8,
-                                                   base_betas=(0.9, 0.99), reference=t.bases)}
+                                                   base_betas=(0.9, 0.99), reference=t.bases, stock=True)}
     assert abs(groups["h.3.c_proj.weight"]["lr"] - 1e-2 / 4) < 1e-12
     assert groups["h.3.c_fc.weight"]["lr"] == 1e-2
 
@@ -4029,7 +4030,8 @@ class MaybeUnused(nn.Module):
 SETUPS = {
     "init_": lambda t, model, rules, scale: t.init_(model, rules, scale),
     "param_groups": lambda t, model, rules, scale: t.param_groups(model, rules, scale, 1e-2, 1e-8,
-                                                                  base_betas=(0.9, 0.99), reference=t.bases),
+                                                                  base_betas=(0.9, 0.99), reference=t.bases,
+                                                                  stock=True),
     "apply_multipliers": lambda t, model, rules, scale: t.apply_multipliers(model, rules, scale),
 }
 

@@ -1723,9 +1723,9 @@ def test_training_a_graph_model_past_a_crossover_is_refused_and_only_measuring_b
         assert _measuring_param_groups(model, 1e-3, 1e-8, base_betas=(0.9, 0.95))
         if refused:
             with pytest.raises(DerivationError, match="undetermined past crossover"):
-                param_groups(model, 1e-3, 1e-8, base_betas=(0.9, 0.95))
+                param_groups(model, 1e-3, 1e-8, base_betas=(0.9, 0.95), stock=True)
         else:
-            assert param_groups(model, 1e-3, 1e-8, base_betas=(0.9, 0.95))
+            assert param_groups(model, 1e-3, 1e-8, base_betas=(0.9, 0.95), stock=True)
 
 
 def _clamped_l2(eps: float) -> Graph:

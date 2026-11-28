@@ -57,7 +57,7 @@ def test_a_subclass_override_changed_after_a_passing_setup_step_is_checked_again
     else:
         monkeypatch.setattr(Sub, "forward", lambda self, x: self.head(torch.relu(self.inp(x))) * 2)
     with pytest.raises(FrontendError, match=r"mul: the target reads (0\.5|2\.0), where the trace predicts 1 "):
-        traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=BETAS, reference=traced.bases)
+        traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=BETAS, reference=traced.bases, stock=True)
 
 
 @pytest.mark.parametrize("generated", [False, True])
@@ -94,7 +94,7 @@ def test_a_parent_weight_tied_to_a_child_keeps_its_name_and_init_draws_in_every_
         for steps in ({"init": lambda m: traced.init_(m, rules, scale),
                        "apply": lambda m: traced.apply_multipliers(m, rules, scale, derivation=d, seq_len=1),
                        "groups": lambda m: traced.param_groups(m, rules, scale, 1e-3, 1e-8, base_betas=BETAS,
-                                                               reference=traced.bases)},
+                                                               reference=traced.bases, stock=True)},
                       {"init": runtime["init_"], "apply": runtime["apply_multipliers"],
                        "groups": runtime["param_groups"]}):
             model = build(scale)
@@ -129,8 +129,8 @@ def test_stock_groups_carry_their_class_s_own_settings(optimizer, stock):
         model = CASES[name][0](scale)
         torch.manual_seed(0)
         traced.init_(model, rules, scale)
-        groups = traced.param_groups(model, rules, scale, 1e-2, 1e-8, optimizer if engine else None, decay,
-                                     base_betas=BETAS, reference=traced.bases)
+        groups = traced.param_groups(model, rules, scale, 1e-2, 1e-8, optimizer, decay, base_betas=BETAS,
+                                     reference=traced.bases, stock=not engine)
         results.append((groups, _two_steps(model, EngineOptimizer(groups) if engine else stock(groups), x)))
     for a, b in zip(results[0][1], results[1][1]):
         torch.testing.assert_close(a, b, rtol=1e-6, atol=1e-7)
@@ -143,8 +143,8 @@ def test_stock_sgd_with_decoupled_weight_decay_is_refused():
     rules = parameterize(d, SGD)
     traced, scale = traced_case("mlp"), CASES["mlp"][3]
     with pytest.raises(UnsupportedMeasurementError, match="adds weight decay to the gradient before its momentum"):
-        traced.param_groups(CASES["mlp"][0](scale), rules, scale, 1e-2, None, None, 0.1, base_betas=BETAS,
-                            reference=traced.bases)
+        traced.param_groups(CASES["mlp"][0](scale), rules, scale, 1e-2, None, SGD, 0.1, base_betas=BETAS,
+                            reference=traced.bases, stock=True)
 
 
 def test_a_moved_numeric_constant_is_refused_by_traced_setup_and_rendered_by_codegen():
@@ -159,7 +159,7 @@ def test_a_moved_numeric_constant_is_refused_by_traced_setup_and_rendered_by_cod
     for step in (lambda: traced.init_(model, rules, deep),
                  lambda: traced.apply_multipliers(model, rules, deep, d.factors, branches=factor_branches(d)),
                  lambda: traced.param_groups(model, rules, deep, 1e-3, 1e-8, base_betas=BETAS,
-                                             reference=traced.bases)):
+                                             reference=traced.bases, stock=True)):
         with pytest.raises(FrontendError, match=r"sinkhorn\.eps = 3\.33333e-07 \(traced 1e-06, scale L\^-1"):
             step()
     assert not any(hasattr(module, "parametrizations") for module in model.modules())
@@ -181,7 +181,7 @@ def test_setup_steps_keep_the_forward_state_and_reuse_the_check(monkeypatch):
     monkeypatch.setattr(type(traced), "_check_folds", lambda self, *args: checks.append(args))
     traced.apply_multipliers(model, rules, scale, derivation=d, seq_len=1)
     assert any(hasattr(module, "parametrizations") for module in model.modules())
-    traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=BETAS, reference=traced.bases)
+    traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=BETAS, reference=traced.bases, stock=True)
     assert checks == []
 
 
@@ -267,3 +267,38 @@ def test_a_parametrized_parameter_keeps_its_place_after_a_none_parameter():
     before = list(parameters(model))
     apply_multipliers(model, {"w": 2.0}, {})
     assert list(parameters(model)) == before == ["w", "z"]
+
+
+def _exported(optimizer=ADAM):
+    from tensor_engine import export_rules
+    d = derived_case("mlp", optimizer)
+    return export_rules(d, parameterize(d, optimizer), optimizer=optimizer, base_sizes=traced_case("mlp").bases)
+
+
+@pytest.mark.parametrize("stock, match", [("Adam", "unsupported torch.optim class 'Adam'"),
+                                          ("SGD", "torch.optim.SGD does not execute this rule")])
+def test_a_loaded_rule_naming_another_stock_class_is_refused(stock, match):
+    """A loaded AdamW rule edited to name torch.optim.Adam (which couples decay) or SGD (which adds no eps) is
+    refused at load, not dispatched."""
+    from tensor_engine import load_rules
+    data = _exported()
+    name = next(iter(data["parameters"]))
+    data["parameters"][name]["stock"] = stock
+    with pytest.raises(ValueError, match=match):
+        load_rules(data)
+
+
+def test_the_stock_class_follows_the_descriptor_and_a_target_is_named():
+    """With a descriptor, each group's class is the descriptor's (`calculus.stock_class`), which the rule's must be;
+    without a descriptor or ``stock``, no target is named."""
+    from dataclasses import replace
+    traced, scale = traced_case("mlp"), CASES["mlp"][3]
+    rules = rules_case("mlp")
+    name = next(iter(rules))
+    edited = {**rules, name: replace(rules[name], stock="SGD")}
+    with pytest.raises(ValueError, match="names torch.optim.SGD where the descriptor executes torch.optim.AdamW"):
+        traced.param_groups(CASES["mlp"][0](scale), edited, scale, 1e-3, 1e-8, ADAM, base_betas=BETAS,
+                            reference=traced.bases, stock=True)
+    with pytest.raises(ValueError, match="name the target"):
+        traced.param_groups(CASES["mlp"][0](scale), rules, scale, 1e-3, 1e-8, base_betas=BETAS,
+                            reference=traced.bases)

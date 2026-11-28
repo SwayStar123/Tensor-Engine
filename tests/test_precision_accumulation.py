@@ -1265,7 +1265,8 @@ def test_trained_readout_forward_gain():
                 model = model_at(width, seed)
                 x = torch.randn(16, 8, round(BASE["d_model"] * width), dtype=torch.float64)
                 target = torch.randn(16, 8, BASE["vocab"], dtype=torch.float64)
-                optimizer = torch.optim.Adam(param_groups(model, 1e-2, TORCH_ADAM_EPS, base_betas=TORCH_ADAM_BETAS))
+                optimizer = torch.optim.Adam(param_groups(model, 1e-2, TORCH_ADAM_EPS,
+                                                          base_betas=TORCH_ADAM_BETAS, stock=True))
                 for _ in range(steps):
                     optimizer.zero_grad()
                     (logits,), _ = model(None, inputs={"x": x})
@@ -1304,7 +1305,8 @@ def test_trained_depth_gain_is_an_upper_bound():
                 torch.manual_seed(100 + seed)
                 x = torch.randn(16, 8, 16, dtype=torch.float64)
                 target = torch.randn(16, 8, 8, dtype=torch.float64)
-                optimizer = torch.optim.Adam(param_groups(model, 1e-2, TORCH_ADAM_EPS, base_betas=TORCH_ADAM_BETAS))
+                optimizer = torch.optim.Adam(param_groups(model, 1e-2, TORCH_ADAM_EPS,
+                                                          base_betas=TORCH_ADAM_BETAS, stock=True))
                 for _ in range(steps):
                     optimizer.zero_grad()
                     (y,), _ = model(None, inputs={"x": x})

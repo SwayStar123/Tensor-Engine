@@ -12,6 +12,7 @@ from typing import Callable, Collection, Mapping
 import torch
 
 from . import certified
+from .calculus import STOCK_CLASSES, stock_class
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
 from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
@@ -30,14 +31,15 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                  base_steps: float | None = None, member_shapes: Mapping[str, tuple[int, int]] | None = None,
                  moving: Callable[[Scale, Mapping[str, float], str], Scale] = joint,
                  confirmed: frozenset[str] = frozenset(),
-                 branch_ratios: Mapping[str, float] | None = None) -> list[dict]:
+                 branch_ratios: Mapping[str, float] | None = None, stock: bool = False) -> list[dict]:
     """One optimizer param group per trainable parameter (frozen ones, requires_grad=False or a frozen engine
     parameter, `Param.trainable`, get none), with its engine-scaled lr (and eps, for Adam-like optimizers:
-    ``base_eps`` is required where the rule scales eps). With an engine ``optimizer`` descriptor, also how the
-    parameter is updated (`torch_optim.update_config`, plus ``out_ndim``), for `torch_optim.EngineOptimizer`; without
-    one, the groups are a stock optimizer's: each names the `torch.optim` class (``stock``, `Rule.stock`) that executes
-    its update and carries that class's own settings (SGD: ``momentum``, ``dampening``, ``nesterov``; AdamW:
-    ``betas``), and one no class executes exactly is refused.
+    ``base_eps`` is required where the rule scales eps). Two targets, one of them asked for: with an engine
+    ``optimizer`` descriptor, how the parameter is updated (`torch_optim.update_config`, plus ``out_ndim``), for
+    `torch_optim.EngineOptimizer`; with ``stock``, a `torch.optim` class's groups: each names the class (``stock``)
+    executing its update and carries that class's own settings (SGD: ``momentum``, ``dampening``, ``nesterov``; AdamW:
+    ``betas``). The class is the descriptor's (`calculus.stock_class`) where one is given, which `Rule.stock` must
+    match (a loaded rule's otherwise); an update no class executes exactly, or groups needing two, are refused.
 
     ``params``: name -> tensor (e.g. ``dict(model.named_parameters())``); each group is named by its key.
     ``engine_name`` maps a key to its engine parameter (default: the key itself; e.g. every block of a
@@ -57,6 +59,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     branches move apart). ``confirmed``: as `parameterization.require_branch` reads it at ``branch_ratios``, the
     build's sizes over the derivation's base build where each branch is selected (default ``ratios``).
     """
+    if optimizer is None and not stock:
+        raise ValueError("name the target: optimizer= (an engine descriptor, for EngineOptimizer) or stock=True (a "
+                         "torch.optim class)")
     if optimizer is not None and graph is None:
         raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides); pass graph=...")
     if len(base_betas) != 2:
@@ -116,9 +121,10 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if on_run_clock and any(step.exceeds(Fraction(1, 2)) for step in steps):    # `adam_horizon_bound`: c_i h <= 1/2
             raise DerivationError(f"{name}: its rule's moving-beta step bound ({clock[0].reason}) needs rendered betas "
                                   f">= 1/2, got {betas}")
-        if optimizer is None:
-            group["stock"] = _stock(name, rule, base_weight_decay)
-        if optimizer is None and group["stock"] == "SGD":     # its own heavy-ball setting: SGD reads no betas
+        if stock:
+            group["stock"] = _stock(name, rule, base_weight_decay, None if optimizer is None else stock_class(
+                optimizer, graph.params[name], geometry[name]))
+        if stock and group["stock"] == "SGD":     # its own heavy-ball setting: SGD reads no betas
             group.update(momentum=betas[0], dampening=0.0, nesterov=False)
         else:
             group["betas"] = betas
@@ -136,7 +142,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                                       f"(`decay_reading.holds_at`, run {chosen[0].reason})")
         if base_weight_decay is not None:
             group["gradient_coupled_l2"] = rule.gradient_coupled_l2
-        if optimizer is not None:
+        if optimizer is not None and not stock:
             declared = optimizer.coupled_l2_decay(graph.params[name], geometry[name])
             if declared is not None and declared != (base_weight_decay or 0.0):
                 raise ValueError(f"{name}: the descriptor declares coupled L2 lambda {declared}, the groups "
@@ -157,8 +163,14 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     return groups
 
 
-def _stock(name: str, rule: Rule, base_weight_decay: float | None) -> str:
-    """The `torch.optim` class executing ``rule``'s update from its group (`Rule.stock`), refused where none does."""
+def _stock(name: str, rule: Rule, base_weight_decay: float | None, expected: str | None) -> str:
+    """The `torch.optim` class executing ``rule``'s update from its group (`Rule.stock`), refused where none does or
+    where the descriptor's (``expected``, `calculus.stock_class`; None: no descriptor) is another."""
+    if expected is not None and rule.stock != expected:
+        raise ValueError(f"{name}: its rule names torch.optim.{rule.stock} where the descriptor executes "
+                         f"torch.optim.{expected}: render the rules for this descriptor")
+    if rule.stock not in (None, *STOCK_CLASSES):
+        raise ValueError(f"{name}: unsupported torch.optim class {rule.stock!r} (supported: {STOCK_CLASSES})")
     if rule.stock is None:
         raise UnsupportedMeasurementError(f"{name}: no torch.optim class executes its update (`Rule.stock`; an engine "
                                           "transform, a sphere, Lion, coupled L2): pass optimizer= and use "

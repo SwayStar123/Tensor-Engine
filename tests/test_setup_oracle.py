@@ -1,7 +1,9 @@
 """The setup path's four-way equivalence oracle: GraphModel ≡ (Traced + EngineOptimizer) ≡ (Traced + its stock
-torch.optim class) ≡ (codegen + that class), on outputs, gradients and weights over two steps (one step hides momentum
-and coupled decay), for models with free modules, multiplier markers, a parent / child tie and a numeric constant,
-under both gauges and every optimizer a stock class executes; and every order of the three setup steps."""
+torch.optim class) ≡ (codegen + that class), on both steps' outputs and gradients and the weights after them (one step
+hides momentum and coupled decay), for models with free modules, multiplier markers, a parent / child tie and numeric
+constants (held at their traced value, written by setup; computed by the forward), under both gauges and every
+optimizer a stock class executes; every order of the three setup steps; and the rendered coefficients against the
+rules' exponents evaluated directly, which a rendering error shared by every leg would not survive."""
 import itertools
 
 import pytest
@@ -11,6 +13,7 @@ from tensor_engine import ADAM, EngineOptimizer, Mono, derive_for, parameterize
 from tensor_engine.calculus import SGD
 from tensor_engine.codegen import generate
 from tensor_engine.errors import DerivationError, FrontendError, UnsupportedMeasurementError
+from tensor_engine.exponents import is_mono
 from tensor_engine.frontend import _engine_outputs, _isolated, _load_check_parameters, _record, _stack_layer, \
     _symbolic_trace
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches
@@ -25,7 +28,8 @@ BETAS, LR, EPS = (0.9, 0.99), 1e-2, 1e-8
 GAUGES = {"mup": MultiplierFree(), "unit": UnitInit()}
 # (case, gauge) every setup consumer refuses alike: unit scaling's op constants have no rule for the mHC streams'
 # correlated mix operands (`unit_factors` reads the derivation's init moments)
-REFUSED = {("numeric", "unit"): (DerivationError, "its init moment has no rule for correlated operands")}
+REFUSED = {(name, "unit"): (DerivationError, "its init moment has no rule for correlated operands")
+           for name in ("numeric", "held", "computed")}
 
 
 def _setup(name, optimizer, gauge):
@@ -42,44 +46,49 @@ def _model(name):
     return model, tuple(x.double() if x.is_floating_point() else x for x in inputs)
 
 
-def _steps(model, optimizer, forward):
-    """Two steps of loss = mean square of the first output: (first outputs, first gradients, weights after)."""
-    outputs = grads = None
-    for step in range(2):
+def _run(named, optimizer, forward):
+    """Two steps of loss = mean square of the first output: (each step's output, each step's gradients by name, the
+    weights after them)."""
+    outputs, grads = [], []
+    for _ in range(2):
         optimizer.zero_grad()
         out = forward()
         out.square().mean().backward()
-        if step == 0:
-            outputs, grads = out.detach().clone(), {k: p.grad.clone() for k, p in unique(parameters(model)).items()}
+        outputs.append(out.detach().clone())
+        grads.append({k: p.grad.clone() for k, p in named().items()})
         optimizer.step()
-    return outputs, grads, {k: p.detach().clone() for k, p in unique(parameters(model)).items()}
+    return outputs, grads, {k: p.detach().clone() for k, p in named().items()}
 
 
-def _traced_leg(name, optimizer, gauge, decay, stock, order=("init", "apply", "groups")):
+def _traced_leg(name, optimizer, gauge, decay, stock, order=("init", "apply", "groups"), stock_class=None):
+    """``stock_class``: a torch.optim class run in place of the groups' (a planted update)."""
     traced, d, rules, unit = _setup(name, optimizer, gauge)
     scale = CASES[name][3]
     model, inputs = _model(name)
     steps = {"init": lambda: traced.init_(model, rules, scale),
              "apply": lambda: traced.apply_multipliers(model, rules, scale, d.factors, branches=factor_branches(d),
                                                        **unit),
-             "groups": lambda: traced.param_groups(model, rules, scale, LR, EPS, None if stock else optimizer, decay,
-                                                   base_betas=BETAS, reference=traced.bases)}
+             "groups": lambda: traced.param_groups(model, rules, scale, LR, EPS, optimizer, decay, base_betas=BETAS,
+                                                   reference=traced.bases, stock=stock)}
     torch.manual_seed(0)
     done = {step: steps[step]() for step in order}
     with pytest.raises(ValueError, match="apply multipliers only once"):
         steps["apply"]()
     traced.set_multipliers(d.factors, scale, factor_branches(d))
     groups = done["groups"]
-    run = getattr(torch.optim, groups[0]["stock"])(groups) if stock else EngineOptimizer(groups)
-    return model, inputs, _steps(model, run, lambda: model(*inputs))
+    run = (stock_class or getattr(torch.optim, groups[0]["stock"]))(groups) if stock else EngineOptimizer(groups)
+    return model, inputs, _run(lambda: unique(parameters(model)), run, lambda: model(*inputs))
 
 
-def _generated_leg(name, optimizer, gauge, decay, order=("init", "apply", "groups")):
+def _generated_leg(name, optimizer, gauge, decay, order=("init", "apply", "groups"), plant=lambda runtime: None):
+    """``plant``: a change made to the generated module before it runs (a planted coefficient)."""
     traced, d, rules, unit = _setup(name, optimizer, gauge)
     scale = CASES[name][3]
     model, inputs = _model(name)
     runtime = generate(traced, model, rules, scale, LR, EPS, d.factors, decay, branches=factor_branches(d),
-                       premises=coefficient_premises(d), base_betas=BETAS, reference=traced.bases, **unit).load()
+                       optimizer=optimizer, premises=coefficient_premises(d), base_betas=BETAS,
+                       reference=traced.bases, **unit).load()
+    plant(runtime)
     steps = {"init": lambda: runtime["init_"](model), "apply": lambda: runtime["apply_multipliers"](model),
              "groups": lambda: runtime["param_groups"](model)}
     torch.manual_seed(0)
@@ -88,14 +97,15 @@ def _generated_leg(name, optimizer, gauge, decay, order=("init", "apply", "group
         steps["apply"]()
     runtime["set_multipliers"]()
     run = getattr(torch.optim, runtime["STOCK_OPTIMIZER"])(done["groups"])
-    return _steps(model, run, lambda: model(*inputs))
+    return _run(lambda: unique(parameters(model)), run, lambda: model(*inputs))
 
 
 def _graph_model_leg(name, optimizer, gauge, decay, model, inputs):
     """The engine model at the target, holding ``model``'s stored weights, run and stepped on the same loss."""
     traced, d, rules, unit = _setup(name, optimizer, gauge)
     engine = traced.engine_model(CASES[name][3], rules, d, seq_len=unit.get("seq_len"))
-    _load_check_parameters(traced, model, engine)
+    members = traced.checked[model][1]      # the target's blocks, in the order setup's check verified
+    _load_check_parameters(traced, model, engine, members)
     gm = _symbolic_trace(_isolated(model), inputs)
     recorded = _record(gm, inputs)
     run = EngineOptimizer(engine_groups(engine, LR, EPS, optimizer, decay, base_betas=BETAS))
@@ -103,26 +113,25 @@ def _graph_model_leg(name, optimizer, gauge, decay, model, inputs):
     for key in engine.params:
         engine_name, layer = key.rsplit("__", 1)
         names[key] = next(n for n in unique(parameters(model))
-                          if traced.engine_name(n) == engine_name and _stack_layer(traced, n) == int(layer))
-    outputs = grads = None
-    for step in range(2):
-        run.zero_grad()
-        out = _engine_outputs(traced, engine, inputs, gm, recorded)[0]
-        out.square().mean().backward()
-        if step == 0:
-            outputs, grads = out.detach().clone(), {names[k]: p.grad.clone() for k, p in engine.params.items()}
-        run.step()
-    return outputs, grads, {names[k]: p.detach().clone() for k, p in engine.params.items()}
+                          if traced.engine_name(n) == engine_name and _stack_layer(traced, n, members) == int(layer))
+    return _run(lambda: {names[k]: p for k, p in engine.params.items()}, run,
+                lambda: _engine_outputs(traced, engine, inputs, gm, recorded)[0])
 
 
-def _same(a, b, exact=False):
-    for got, expected in zip(a, b):
-        if isinstance(got, dict):
-            assert got.keys() == expected.keys()
-            for key in got:
-                (torch.equal if exact else torch.testing.assert_close)(got[key], expected[key])
+def _same(got, expected, exact=False):
+    """Every tensor of ``got`` equals ``expected``'s (bit for bit with ``exact``), structure included."""
+    if isinstance(got, torch.Tensor):
+        if exact:
+            assert torch.equal(got, expected), (got - expected).abs().max()
         else:
-            assert torch.equal(got, expected) if exact else torch.testing.assert_close(got, expected) is None
+            torch.testing.assert_close(got, expected)
+        return
+    assert type(got) is type(expected) and len(got) == len(expected)
+    if isinstance(got, dict):
+        assert got.keys() == expected.keys()
+        got, expected = list(got.values()), [expected[k] for k in got]
+    for a, b in zip(got, expected):
+        _same(a, b, exact)
 
 
 @pytest.mark.parametrize("gauge", GAUGES)
@@ -138,6 +147,20 @@ def test_graph_model_traced_stock_and_codegen_take_the_same_two_steps(name, opti
     _same(stock, generated, exact=True)         # one runtime, one plan, one torch class
     _same(engine, stock)                        # EngineOptimizer's step is the stock class's
     _same(_graph_model_leg(name, optimizer, gauge, decay, *_initialised(name, optimizer, gauge)), engine)
+
+
+def test_the_oracle_fails_on_a_planted_coefficient_and_a_planted_update():
+    """Not vacuous: a group's lr off by 0.1% in the generated module, or torch.optim.Adam (decay coupled into the
+    gradient) run in place of AdamW, each fails the comparison it would hide in."""
+    _, _, stock = _traced_leg("mlp", ADAM, "mup", 0.1, stock=True)
+    off = _generated_leg("mlp", ADAM, "mup", 0.1, plant=lambda runtime: runtime["GROUPS"][0].update(
+        lr=runtime["GROUPS"][0]["lr"] * 1.001))
+    with pytest.raises(AssertionError):
+        _same(stock, off, exact=True)
+    _, _, engine = _traced_leg("mlp", ADAM, "mup", 0.1, stock=False)
+    _, _, coupled = _traced_leg("mlp", ADAM, "mup", 0.1, stock=True, stock_class=torch.optim.Adam)
+    with pytest.raises(AssertionError):
+        _same(engine, coupled)
 
 
 def _refused_alike(name, optimizer, gauge, decay):
@@ -160,6 +183,35 @@ def _initialised(name, optimizer, gauge):
     return model, inputs
 
 
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=lambda o: o.name)
+@pytest.mark.parametrize("name", ["mlp", "free", "tied", "held"])
+def test_the_rendered_coefficients_are_the_rules_exponents_at_the_target(name, optimizer):
+    """Each group's lr, eps and betas and each drawn parameter's init std are the base value times its rule's monomial
+    at the target over the reference (the trace's bases), evaluated here (`Mono.value`), not by the setup path."""
+    traced, d, rules, _ = _setup(name, optimizer, "mup")
+    scale = CASES[name][3]
+    ratios = {axis: scale[axis] / traced.bases[axis] for axis in scale}
+    model = CASES[name][0](scale)
+    groups = traced.param_groups(model, rules, scale, LR, EPS, optimizer, base_betas=BETAS, reference=traced.bases,
+                                 stock=True)
+    assert groups
+    for group in groups:
+        rule = rules[traced.engine_name(group["name"])]
+        assert is_mono(rule.lr) and group["lr"] == pytest.approx(rule.lr.value(ratios, LR), rel=1e-12)
+        momentum = (group["momentum"],) if group["stock"] == "SGD" else group["betas"]
+        assert momentum[0] == pytest.approx(1 - rule.one_minus_beta1.value(ratios, 1 - BETAS[0]), rel=1e-12)
+        assert group["verification"] == {c: v.level.value for c, v in rule.verification.items()
+                                         if c not in ("multiplier", "init_std")}
+        if group["stock"] == "AdamW":
+            assert group["eps"] == pytest.approx(rule.eps.value(ratios, EPS), rel=1e-12)
+            assert group["betas"][1] == pytest.approx(1 - rule.one_minus_beta2.value(ratios, 1 - BETAS[1]), rel=1e-12)
+    drawn = [(n, value) for n, kind, value in traced.init_plan(model, rules, scale) if kind == "normal"]
+    assert drawn
+    for n, std in drawn:
+        engine = traced.engine_name(n)
+        assert std == pytest.approx(rules[engine].init_std.value(ratios, traced.base_init[engine][1]), rel=1e-12)
+
+
 def test_stock_sgd_refuses_decoupled_decay_that_the_engine_legs_take():
     """Under SGD with weight decay, Traced + EngineOptimizer and GraphModel agree, and no stock group is emitted."""
     _, _, engine = _traced_leg("mlp", SGD, "mup", 0.1, stock=False)
@@ -168,16 +220,33 @@ def test_stock_sgd_refuses_decoupled_decay_that_the_engine_legs_take():
         _traced_leg("mlp", SGD, "mup", 0.1, stock=True)
 
 
-def test_a_moved_numeric_constant_is_graph_model_s_and_codegen_s_value_and_refused_by_traced():
-    traced, d, rules, _ = _setup("numeric", ADAM, "mup")
+def test_moved_numeric_constants_are_written_verified_or_refused_alike_by_every_consumer():
+    """At depth 3 the derivation moves Sinkhorn's eps to 1e-6 / 3 (GraphModel's value). Held in a block setting
+    (``held``), Traced and the generated file write it into every block; computed by the forward (``computed``),
+    nothing is written; inlined (``numeric``), Traced and codegen refuse alike."""
     deep = {"width": 32, "depth": 3}
-    engine = traced.engine_model(deep, rules, d)
+    traced, d, rules, _ = _setup("held", ADAM, "mup")
     sinkhorn = next(op for op in traced.graph.ops if op.kind == "sinkhorn")
-    code = generate(traced, CASES["numeric"][0](deep), rules, deep, LR, EPS, d.factors, branches=factor_branches(d),
+    value = traced.engine_model(deep, rules, d).numeric_constant(sinkhorn, "eps")
+    assert value == pytest.approx(1e-6 / 3, rel=1e-12)
+    code = generate(traced, CASES["held"][0](deep), rules, deep, LR, EPS, d.factors, branches=factor_branches(d),
                     premises=coefficient_premises(d), base_betas=BETAS, reference=traced.bases)
-    assert code.numeric_constants["sinkhorn.eps"]["value"] == engine.numeric_constant(sinkhorn, "eps") != 1e-6
-    with pytest.raises(FrontendError, match="numeric op constants"):
-        traced.init_(CASES["numeric"][0](deep), rules, deep)
+    assert [(path, name, written) for path, name, _, written in code.writes] == [
+        (f"blocks.{k}", "eps", value) for k in range(3)]
+    model = CASES["held"][0](deep)
+    traced.apply_multipliers(model, rules, deep, d.factors, branches=factor_branches(d))
+    assert [block.eps for block in model.blocks] == [value] * 3
+    traced, d, rules, _ = _setup("computed", ADAM, "mup")
+    model = CASES["computed"][0](deep)
+    traced.apply_multipliers(model, rules, deep, d.factors, branches=factor_branches(d))
+    assert [block.eps for block in model.blocks] == [1e-6 / 3] * 3
+    traced, d, rules, _ = _setup("numeric", ADAM, "mup")
+    for consumer in (lambda: traced.init_(CASES["numeric"][0](deep), rules, deep),
+                     lambda: generate(traced, CASES["numeric"][0](deep), rules, deep, LR, EPS, d.factors,
+                                      branches=factor_branches(d), premises=coefficient_premises(d),
+                                      base_betas=BETAS, reference=traced.bases)):
+        with pytest.raises(FrontendError, match="finds no one module setting the call reads it from"):
+            consumer()
 
 
 @pytest.mark.parametrize("gauge", GAUGES)
@@ -207,7 +276,7 @@ def test_training_scaled_betas_step_alike_in_engine_optimizer_and_the_stock_clas
     for engine in (True, False):
         params = {name: torch.nn.Parameter(value.clone()) for name, value in start.items()}
         groups = bridge_groups(params, rules, ratios, LR, EPS, base_betas=BETAS, base_weight_decay=decay,
-                               optimizer=optimizer if engine else None, graph=graph)
+                               optimizer=optimizer, graph=graph, stock=not engine)
         moved = [g["betas"] if "betas" in g else (g["momentum"],) for g in groups]
         assert all(beta[0] != BETAS[0] for beta in moved), moved
         run = EngineOptimizer(groups) if engine else getattr(torch.optim, groups[0]["stock"])(groups)
@@ -216,4 +285,4 @@ def test_training_scaled_betas_step_alike_in_engine_optimizer_and_the_stock_clas
                 p.grad = grad[name].clone()
             run.step()
         runs.append({name: p.detach() for name, p in params.items()})
-    _same([runs[1]], [runs[0]])
+    _same(runs[1], runs[0])

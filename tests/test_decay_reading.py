@@ -144,7 +144,7 @@ def test_param_groups_render_a_chosen_reading_only_within_its_range():
 
     def groups(ratio, wd=run.weight_decay, steps=run.steps):
         return param_groups(params, {name: rule}, _ratios("depth", ratio), run.lr, 1e-8, base_betas=(0.9, 0.99),
-                            base_weight_decay=wd, base_steps=steps)
+                            base_weight_decay=wd, base_steps=steps, stock=True)
 
     assert groups(2.0)[0]["weight_decay"] == run.weight_decay * rule.weight_decay.value(_ratios("depth", 2.0))
     with pytest.raises(DerivationError, match="undetermined in c"):
@@ -214,7 +214,7 @@ def test_param_groups_refuse_an_infeasible_decay_step():
     name, rule = next(iter(_lazy(run).items()))
     with pytest.raises(DerivationError, match="lr \\* weight_decay"):
         param_groups({name: torch.zeros(2, requires_grad=True)}, {name: rule}, _ratios("depth", 1e-3), run.lr, 1e-8,
-                     base_betas=(0.9, 0.99), base_weight_decay=run.weight_decay, base_steps=run.steps)
+                     base_betas=(0.9, 0.99), base_weight_decay=run.weight_decay, base_steps=run.steps, stock=True)
 
 
 def test_the_range_reads_the_actual_share_and_recurrence():
