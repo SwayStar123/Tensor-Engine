@@ -2279,7 +2279,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         if crossings:
             checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share, undetermined=(
                 f"measured across a crossover of its derived exponent, so it has none over ratios {tuple(ratios)}: "
-                f"{'; '.join(f'{c} under {[s.name for s in c.under]}' if c.under else str(c) for c in crossings)}")))
+                f"{'; '.join(f'{c} under {[s.name for s in c.under]}' if c.under else str(c) for c in crossings)}"),
+                unmeasured=executed.unmeasured.get(name) if quantity == "damped" else None))
             continue
         if change_unread and (quantity == "delta" or quantity in CLASS_QUANTITIES):
             checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
