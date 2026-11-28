@@ -459,16 +459,13 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         return (x + ctx.factor(op) * w * (b - x)).pow(2).mean(tuple(range(-len(op.output.dims), 0))).sqrt()
 
     def run(self, op, xs, w, ctx):
-        import torch
         from .. import torch_ops
-        try:
-            fits = torch.broadcast_shapes(xs[0].shape, xs[1].shape) == xs[0].shape
-        except RuntimeError:
-            fits = False
-        if not fits:        # the output is the stream: a branch axis it lacks (a key axis kept) has no place in it
+        stream, branch = xs[0].shape, xs[1].shape
+        # the output is the stream: a branch axis it lacks (a key axis kept) has no place in it
+        if len(branch) > len(stream) or any(b not in (1, s) for b, s in zip(reversed(branch), reversed(stream))):
             raise UnsupportedMeasurementError(f"residual {op.output.name}: branch {op.inputs[1].name} "
-                                              f"{tuple(xs[1].shape)} does not broadcast into its stream "
-                                              f"{op.inputs[0].name} {tuple(xs[0].shape)}")
+                                              f"{tuple(branch)} does not broadcast into its stream "
+                                              f"{op.inputs[0].name} {tuple(stream)}")
         if _normalized(op):
             return torch_ops.normalized_residual(xs[0], xs[1], w, ctx.factor(op), n_over=len(op.output.dims))
         return torch_ops.residual(xs[0], xs[1], ctx.factor(op))
