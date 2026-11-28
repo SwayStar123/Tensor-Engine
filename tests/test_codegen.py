@@ -74,10 +74,13 @@ def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=
     assert [g["name"] for g in got] == [g["name"] for g in expected]
     for e, g in zip(expected, got):
         assert g["params"][0] is e["params"][0]
-        assert {"name", "lr", "betas", "weight_decay"} <= g.keys()
-        for key in g:
-            if key != "params":
-                assert g[key] == e[key], (e["name"], key)
+        # the stock optimizer's fields: whatever the engine's group holds of them, nothing more, nothing less
+        fields = {"params"} | e.keys() & {"name", "lr", "betas", "eps", "weight_decay", "gradient_coupled_l2",
+                                          "verification"}
+        assert {"name", "lr", "betas", "weight_decay"} <= fields
+        assert g.keys() == fields, e["name"]
+        for key in fields - {"params"}:
+            assert g[key] == e[key], (e["name"], key)
         if base_weight_decay is not None:
             wd = rules[traced.engine_name(g["name"])].weight_decay
             expected = 0.0 if wd is None else base_weight_decay * wd.value(

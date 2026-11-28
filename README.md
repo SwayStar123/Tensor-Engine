@@ -813,16 +813,16 @@ secrets and local paths out of the tree at every commit.
 1. Set the version in `tensor_engine/_version.py`.
 2. `python tools/release_tree.py <empty dir>`: fix every blocker it lists, commit, rerun until it writes the tree.
    It also refuses while a release model has a known conformance miss (`tests/known_misses.py`).
-3. In the exported tree (`git init`, one commit), on Linux: the full suite
-   (`pip install -r tests/requirements-corpus.txt`, then `python -m pytest -n auto --dist loadfile`), and the release
-   tier trains leave out over ~8 VMs, VM I of 8 running `python -m pytest --release -m release -n 3 --dist loadfile
-   --shard I/8 --junitxml=<file>` (`tools/shard_run.py` runs train tiers only), each building its own pinned ~70 min
-   replica measurement (~2-3 h in all); `python tools/replica_digests.py --machines 8 <every VM's JUnit>` must find
-   the same one on all of them,
-   `python tools/package_check.py` (builds the sdist and wheel twice, checks they reproduce, installs each into fresh
-   venvs with and without `[torch]` and runs this README's library workflow; it uses the active pip configuration and
-   never uploads), Lean with `python tools/lean_cache.py build --no-cache` plus `lake build TwoStepCert` in
-   `formal/`, and `python -m tools.formalization_map --check` (the published map is current).
+3. In the exported tree (`git init`, one commit), on Linux:
+   - the full suite: `pip install -r tests/requirements-corpus.txt`, then `python -m pytest -n auto --dist loadfile`;
+   - the release tier, left out of that run, over ~8 VMs (~2-3 h in all, each building its own pinned ~70 min replica
+     measurement): VM I of 8 runs `python -m pytest --release -m release -n 3 --dist loadfile --shard I/8
+     --junitxml=<file>` (`tools/shard_run.py` runs train tiers only);
+   - `python tools/replica_digests.py --machines 8 <every VM's JUnit>` must find the same replica digest on all VMs;
+   - `python tools/package_check.py`: builds the sdist and wheel twice, checks they reproduce, installs each into fresh
+     venvs with and without `[torch]` and runs this README's library workflow (active pip configuration; never uploads);
+   - Lean: `python tools/lean_cache.py build --no-cache`, then `lake build TwoStepCert` in `formal/`;
+   - `python -m tools.formalization_map --check` (the published map is current).
 4. On the Windows reference machine: `python -m pytest tests/test_behaviour_dump_execution.py` (the execution golden).
 5. Squash: the exported tree becomes the public repository's single commit, `Tensor Engine <version>`.
 

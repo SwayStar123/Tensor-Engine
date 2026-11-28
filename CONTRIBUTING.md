@@ -2,34 +2,10 @@
 
 ## Goal
 
-μP-family papers (μP, Depth-μP, CompleteP, Complete(d)P, u-μP, μnit Scaling, GQA-μP, Complete-μE, HyperP, Scion, ...)
-hand-derive per-parameter rules (init, multipliers, lr, Adam ε, weight decay, residual factors) for one architecture and
-one optimizer. This engine **derives them automatically** for any network built from supported primitives and any
-optimizer in its optimizer calculus, along width, depth, batch size, training duration (and heads / groups / experts).
-It is geometry-aware: tensors carry norm types, parameters manifolds, optimizers step geometries, so unit scaling and
-hypersphere training are native.
-
-The engine is a library. A user traces their model, gets correct coefficients plus the assumptions they rest on, tunes
-the O(1) base constants on a small model, and transfers. The engine's job ends at coefficients: no tuning helpers, no
-constant estimation. Formal work serves coefficient correctness and must be tied to the shipped engine.
-
-## The derivation recipe
-
-1. Every tensor gets a scale exponent per scaling axis.
-2. Stability at init: activations and gradients Θ(1); input-independent weights contract like √fan_in (CLT).
-3. Maximal update: each update moves its layer's output by Θ(1) (Θ(1/L) per residual block); updates correlated with
-   inputs contract like fan_in (LLN). Alignment is a stated assumption, not a hard-coded truth.
-4. Depth: residual multiplier L^-α (α ∈ [½, 1]) with matching lr / ε factors.
-5. Optimizer calculus: how the update scales with the gradient (SGD linear; Adam / sign / Lion / Muon scale-invariant)
-   sets the lr exponents, the abc-symmetry that applies, and where ε sits (ε tracks the quantity it is added to).
-6. Weight decay keeps decay the size of the update; on a fixed-radius sphere the radius replaces it.
-7. Batch / duration: SDE factors on top; beta1/beta2 clocks follow each group's declared slow/hybrid/fixed memory class,
-   per parameter data exposure (MoE experts see B·a/N). Complete(d)P's ε ∝ √(D/B) is a recorded disagreement
-   (`tests/references.py`).
-
-Geometry is three independent choices (`geometry.py`): stream (pre-norm or nGPT's normalised stream), weight manifold /
-optimizer (`Sphere(...)`, executed by `torch_optim.EngineOptimizer`), gauge (μP-style or unit scaling). Unit-scaling
-constants come from theory (closed form or quadrature over the assumed input law), never from fits.
+The engine derives per-parameter scaling rules (init, multipliers, lr, Adam ε, weight decay, residual factors) for any
+network built from supported primitives and any optimizer in its calculus; the README explains the derivation and the
+library workflow. The engine's job ends at coefficients: no tuning helpers, no constant estimation. Formal work serves
+coefficient correctness and must be tied to the shipped engine.
 
 ## Theory-only engine
 
