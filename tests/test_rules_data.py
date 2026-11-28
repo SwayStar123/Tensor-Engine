@@ -1015,6 +1015,19 @@ def test_export_never_serializes_a_rule_without_a_derived_role():
         export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32})
 
 
+@pytest.mark.parametrize("contract", [lambda c: None, lambda c: replace(c, optimizer="LION"),
+                                      lambda c: replace(c, update=c.update[1:])])
+def test_export_refuses_a_rule_whose_contract_is_not_the_rendered_one(contract):
+    """`Rule.contract` is no part of a rule's equality, so the export compares it on its own."""
+    d = derive_for(_hand_graph(), ADAM)
+    rules = parameterize(d, ADAM)
+    name = next(iter(rules))
+    assert rules[name].contract is not None
+    rules = {**rules, name: replace(rules[name], contract=contract(rules[name].contract))}
+    with pytest.raises(ValueError, match=rf"rules \['{name}'\]: their optimizer contract is not the rendered one"):
+        export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32})
+
+
 def test_an_infinite_crossover_survives_strict_json():
     """An infinite crossover exports as "inf" and survives a strict JSON round trip."""
     clean, rules = _head_crossover_case()

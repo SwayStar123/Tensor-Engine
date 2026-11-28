@@ -37,7 +37,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     parameter, `Param.trainable`, get none), with its engine-scaled lr (and eps, for Adam-like optimizers:
     ``base_eps`` is required where the rule scales eps). ``optimizer``: the engine descriptor the rules were derived
     for: a stepped rule without an optimizer contract (`Rule.contract`), or whose contract is not ``optimizer``'s, is
-    refused (`calculus.contract_mismatch`); each group carries a copy of it taken here (key "optimizer") and how the parameter is updated (`torch_optim.update_config`, plus ``out_ndim``), for
+    refused (`calculus.contract_mismatch`); each group carries a copy of it taken here (key "optimizer"), the rule's
+    contract as plain data (key "contract", `Contract.update`: `EngineOptimizer` holds a momentum override and a resumed
+    state to it) and how the parameter is updated (`torch_optim.update_config`, plus ``out_ndim``), for
     `torch_optim.EngineOptimizer`.
 
     ``params``: name -> tensor (e.g. ``dict(model.named_parameters())``); each group is named by its key.
@@ -137,6 +139,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if base_weight_decay is not None:
             group["gradient_coupled_l2"] = rule.gradient_coupled_l2
         group["optimizer"] = executed
+        group["contract"] = rule.contract.update
         declared = executed.coupled_l2_decay(graph.params[name], geometry[name])
         if declared is not None and declared != (base_weight_decay or 0.0):
             raise ValueError(f"{name}: the descriptor declares coupled L2 lambda {declared}, the groups "

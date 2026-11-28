@@ -11,15 +11,17 @@ import:
 
     from tensor_engine.codegen import generate
     code = generate(traced, model, rules, scale={"width": 1024}, base_lr=3e-3, base_eps=1e-8, base_betas=(0.9, 0.99),
-                    optimizer=ADAM, reference=traced.bases, factors=derivation.factors,
+                    optimizer=ADAM, torch_optimizer=torch.optim.AdamW, reference=traced.bases,
+                    factors=derivation.factors,
                     premises=coefficient_premises(derivation), numeric_scales=derivation.numeric_scales)
     code.write("mup_rules.py")
 
     # in the training script
     import mup_rules
     mup_rules.init_(model)                      # = traced.init_(model, rules, {"width": 1024})
-    groups = mup_rules.param_groups(model)       # = traced.param_groups(model, rules, {"width": 1024}, 3e-3, 1e-8,
-                                                 #   optimizer=ADAM, base_betas=(0.9, 0.99), reference=traced.bases)
+    # = traced.param_groups(model, rules, {"width": 1024}, 3e-3, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99),
+    #   reference=traced.bases); any class but AdamW is refused
+    groups = mup_rules.param_groups(model, torch.optim.AdamW)
     mup_rules.apply_multipliers(model)           # gauge multipliers and free-module factors
     opt = torch.optim.AdamW(groups)
 
@@ -35,6 +37,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Mapping
 
+import torch
 import torch.nn as nn
 
 from .assumptions import MAXIMALITY_UNCHECKED, Stated
@@ -81,8 +84,12 @@ def init_(model):
             p.normal_(0.0, value)
 
 
-def param_groups(model):
-    """One param group per trainable parameter, for a torch optimizer."""
+def param_groups(model, optimizer_class):
+    """One param group per trainable parameter, for ``optimizer_class``: the stock torch optimizer they were rendered
+    for (OPTIMIZER), any other refused."""
+    if optimizer_class is not getattr(torch.optim, OPTIMIZER["torch"].removeprefix("torch.optim.")):
+        raise ValueError(f"these groups were rendered for {OPTIMIZER['torch']} (engine optimizer "
+                         f"{OPTIMIZER['engine']}), not {optimizer_class!r}: pass {OPTIMIZER['torch']}")
     params = _parameters_by_original_name(model)
     return [{"params": [params[g["name"]]], **g} for g in GROUPS]
 
@@ -155,8 +162,10 @@ class Generated:
     ``multipliers``: marker name -> value (`frontend.multiplier`). ``factors``: free module
     name -> its derived multiplier (`frontend.trace(free=...)`), applied to the module's output.
     ``parameter_multipliers`` maps each torch parameter use to its gauge multiplier. ``groups`` has one dict per
-    param group (its torch parameter ``name`` and scalar hyperparameters). ``qualified_by``: torch parameter, marker or
-    free module name -> the premises qualifying its coefficients (`parameterization.coefficient_premises`).
+    param group (its torch parameter ``name`` and scalar hyperparameters). ``optimizer``: the engine descriptor's name
+    ("engine") and the stock torch optimizer class the groups are bound to ("torch"). ``qualified_by``: torch
+    parameter, marker or free module name -> the premises qualifying its coefficients
+    (`parameterization.coefficient_premises`).
     ``stated``: what the init law's limits, the init plan and the coefficients assume (`Traced.init_`'s, and every
     premise in ``qualified_by``; not part of the generated file)."""
     init: tuple[tuple[str, str, float | tuple[float, int, int]], ...]
@@ -165,6 +174,7 @@ class Generated:
     parameter_multipliers: dict[str, float] = field(default_factory=dict)
     numeric_constants: dict[str, dict] = field(default_factory=dict)
     groups: tuple[dict, ...] = ()
+    optimizer: dict[str, str] = field(default_factory=dict)
     qualified_by: dict[str, tuple[str, ...]] = field(default_factory=dict)
     note: str = ""
     stated: tuple[Stated, ...] = ()
@@ -187,6 +197,8 @@ class Generated:
                 f"PARAMETER_MULTIPLIERS = {dict(sorted(self.parameter_multipliers.items()))!r}\n\n"
                 "# numeric op constants for the user module to apply\n"
                 f"NUMERIC_CONSTANTS = {dict(sorted(self.numeric_constants.items()))!r}\n\n"
+                "# the engine optimizer descriptor and the stock torch optimizer class the groups are rendered for\n"
+                f"OPTIMIZER = {self.optimizer!r}\n\n"
                 f"GROUPS = [\n{block(self.groups)}]\n\n"
                 f"# torch parameter, marker or free module -> premises qualifying its coefficients above\n"
                 f"# ({MAXIMALITY_UNCHECKED})\n"
@@ -211,7 +223,7 @@ _RENDERED_GROUP_KEYS = ("name", "lr", "betas", "eps", "weight_decay", "gradient_
 def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
              base_eps: float | None = None,
              factors: Mapping[str, Mono | Envelope] | None = None, base_weight_decay: float | None = None,
-             *, optimizer, reference: Mapping[str, float], base_betas: tuple[float, float],
+             *, optimizer, torch_optimizer: type, reference: Mapping[str, float], base_betas: tuple[float, float],
              numeric_scales: Mapping[tuple[str, str], tuple[Mono, str]], base_steps: float | None = None,
              init_law: InitLaw | str = InitLaw.GAUSSIAN,
              premises: Mapping[str, tuple[Stated, ...]], branches=None, derivation=None,
@@ -221,7 +233,8 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
 
     ``numeric_scales`` must be the corresponding derivation's complete mapping; unsupported transforms are rejected.
     ``optimizer``, ``reference``, ``base_betas``: as `Traced.param_groups`'s (only its plain per-group values are
-    rendered); ``init_law``: as `Traced.init_`'s. ``premises``: the derivation's
+    rendered); ``torch_optimizer``: the stock torch optimizer class (one torch.optim exports) the generated
+    `param_groups` is bound to; ``init_law``: as `Traced.init_`'s. ``premises``: the derivation's
     `parameterization.coefficient_premises` (or `rules_data.LoadedRules.premises`), read for every coefficient
     rendered. ``branches``: ``factors``' derivation's `parameterization.factor_branches`, checked at ``scale``
     (`require_factor_branch`). ``derivation``, with ``seq_len``: for a unit gauge's rules, what its op constants are
@@ -233,6 +246,10 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
         raise UnsupportedMeasurementError("codegen supports only plain per-group lr/eps/weight_decay optimizers, but "
                                           f"{unsupported} are updated by an engine transform or sphere: use "
                                           "EngineOptimizer")
+    if not (isinstance(torch_optimizer, type) and issubclass(torch_optimizer, torch.optim.Optimizer)
+            and getattr(torch.optim, torch_optimizer.__name__, None) is torch_optimizer):
+        raise ValueError(f"torch_optimizer {torch_optimizer!r} is no stock torch optimizer class (one torch.optim "
+                         "exports): the generated groups are bound to one")
     factors = dict(factors or {})
     ratios = traced.ratios(scale, set())
     init = traced.init_plan(model, rules, scale, init_law, confirmed)
@@ -297,6 +314,7 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     return Generated(init=tuple(init), multipliers=multipliers, factors=free,
                      parameter_multipliers=parameter_multipliers, numeric_constants=numeric_constants,
                      groups=tuple(groups), qualified_by=qualified_by, note=note,
+                     optimizer={"engine": optimizer.name, "torch": f"torch.optim.{torch_optimizer.__name__}"},
                      stated=stated(init_law, traced.graph) + plan_stated(init) + unreached_stated(rules)
                      + unit_stated(rules)
                      + tuple(dict.fromkeys(s for owner in owners.values() for s in premises[owner])))

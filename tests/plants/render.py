@@ -117,7 +117,7 @@ def _generated(optimizer=ADAM, training=None, **change):
     if optimizer is not ADAM or training is not None:
         rules = parameterize(derive_for(traced.graph, optimizer), optimizer, training=training)
     call = {"factors": d.factors, "premises": coefficient_premises(d), "numeric_scales": d.numeric_scales,
-            "branches": factor_branches(d), "derivation": d} | change
+            "branches": factor_branches(d), "derivation": d, "torch_optimizer": torch.optim.AdamW} | change
     return generate(traced, MarkerGPT(32, n_layer=1, tied=True), rules, {"width": 32}, 1e-3, 1e-8,
                     optimizer=optimizer, base_betas=(0.9, 0.99), reference=traced.bases, **call)
 
@@ -146,7 +146,8 @@ def _alias_generated(factor_premises: tuple = ()):
     premises = coefficient_premises(d)
     premises["blocks.1.fc.weight"] += factor_premises
     return generate(traced, _AliasMarked(8, 2), rules, {"width": 8, "depth": 2}, 1e-3, 1e-8, factors=d.factors,
-                    premises=premises, numeric_scales=d.numeric_scales, optimizer=ADAM, base_betas=(0.9, 0.99),
+                    premises=premises, numeric_scales=d.numeric_scales,
+                    optimizer=ADAM, torch_optimizer=torch.optim.AdamW, base_betas=(0.9, 0.99),
                     reference=traced.bases, branches=factor_branches(d), derivation=d)
 
 
@@ -161,6 +162,9 @@ GENERATE_FAULTS = (
      ValueError),
     (lambda: _generated(numeric_scales={("logits", "scale"): (Mono(), "planted")}), ValueError),
     (lambda: _generated(branches=None), ValueError),
+    # the generated groups bound to no stock torch optimizer class: a subclass defined elsewhere, a torch module
+    (lambda: _generated(torch_optimizer=type("Local", (torch.optim.AdamW,), {})), ValueError),
+    (lambda: _generated(torch_optimizer=torch.nn.Linear), ValueError),
 )
 
 
@@ -181,6 +185,10 @@ EXPORT_FAULTS = (
     lambda: _exported(gauge=UnitInit()),
     # a miss applied to one rule only: the factors' verification is no longer one
     lambda: _exported(lambda rules: rules | failed({"W_h1": rules["W_h1"]}, ["planted miss"])),
+    # a contract dropped or substituted (`Rule.contract` is no part of a rule's equality)
+    lambda: _exported(lambda rules: _with(rules, "W_h1", contract=None)),
+    lambda: _exported(lambda rules: _with(rules, "W_h1", contract=replace(rules["W_h1"].contract, update=(
+        *rules["W_h1"].contract.update, "planted item")))),
 )
 
 

@@ -3912,6 +3912,7 @@ tests/test_conformance_se.py
 tests/test_conftest_hooks.py
 tests/test_constants.py
 tests/test_constraints.py
+tests/test_contract_execution.py
 tests/test_coord_check_axes.py
 tests/test_copies.py
 tests/test_copy_sum.py

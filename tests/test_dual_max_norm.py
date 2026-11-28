@@ -28,6 +28,7 @@ from tensor_engine.unit_ball import UnitBall, operator_norm
 from tensor_engine import validate
 from tensor_engine.validate import Check, Deviation, conformance, expect, expected_quantities, measured, off, stale
 
+STILL = DUAL.with_settings(momentum=0.0)      # a momentum-free step, derived for as run
 n = Mono.of(width=1)
 ONE = Mono()
 
@@ -400,14 +401,14 @@ def test_a_stacked_tied_parameter_steps_each_member_in_the_max_of_its_uses_norms
     norm = param_geometry(graph)["E"].norm
     assert graph.params["E"].group_dims and (norm.kind, norm.flipped) == ("spectral", True)
     assert [(use.kind, use.governs) for use in norm.uses] == [("columns", False), ("spectral", True)]
-    rules = parameterize(derive_for(graph, DUAL), DUAL)
+    rules = parameterize(derive_for(graph, STILL), STILL)
     members = _gradients(2, 5)
     table = torch.nn.Parameter(torch.zeros(3, 2, 5, dtype=torch.double))
-    (group,) = bridge_param_groups({"E": table}, rules, {"width": 1.0, "depth": 1.0}, 1.0, 1e-12, optimizer=DUAL,
+    (group,) = bridge_param_groups({"E": table}, rules, {"width": 1.0, "depth": 1.0}, 1.0, 1e-12, optimizer=STILL,
                                    graph=graph, base_betas=(0.9, 0.99))
     assert group["group_ndim"] == 1
     table.grad = torch.stack(members)
-    EngineOptimizer([group], momentum=0.0).step()
+    EngineOptimizer([group]).step()
     step = -table.detach() / group["lr"]
     own = Dual(kind="spectral", flipped=True)
     scales = []
@@ -505,7 +506,8 @@ def _tied_derivation(optimizer):
     return graph, d, parameterize(d, optimizer)
 
 
-@pytest.mark.parametrize("d_model, optimizer", [(4, DUAL), (4, SOLVE), (16, DUAL)], ids=["4", "4-solve", "16"])
+@pytest.mark.parametrize("d_model, optimizer", [(4, STILL), (4, SOLVE.with_settings(momentum=0.0)), (16, STILL)],
+                         ids=["4", "4-solve", "16"])
 def test_the_shipped_path_steps_a_tied_matrix_against_autograd(d_model, optimizer):
     """derive_for -> parameterize -> GraphModel -> param_groups -> EngineOptimizer on a tied transformer (vocab 64;
     d_model 4: C = 2, `solve` solves; 16: C = 1/2). The gradient the step dualises is autograd's, the sum of
@@ -537,7 +539,7 @@ def test_the_shipped_path_steps_a_tied_matrix_against_autograd(d_model, optimize
     assert all(part.abs().sum() > 0 for part in parts)
     torch.testing.assert_close(p.grad, sum(parts))
     before, grad = p.detach().clone(), p.grad.clone()
-    EngineOptimizer([group], momentum=0.0).step()
+    EngineOptimizer([group]).step()
     step = (before - p.detach()) / group["lr"]
     torch.testing.assert_close(step, group["transform"].direction(grad, group["eps"]))
     assert max(norm_value(use, 0, step) for use in param_geometry(graph)["embed"].norm.uses) <= 1 + 1e-12
@@ -554,17 +556,17 @@ def test_a_tied_matrix_stored_transposed_steps_transposed():
     """Stored (vocab, d) as nn.Embedding: every use's layout flips, so the step is the stored-orientation step
     transposed."""
     graph = M.deep_transformer(tied=True)
-    rules = parameterize(derive_for(graph, DUAL), DUAL)
+    rules = parameterize(derive_for(graph, STILL), STILL)
     torch.manual_seed(5)
     grad = torch.randn(8, 64, dtype=torch.double)
     steps = []
     for transposed in (False, True):
         table = torch.nn.Parameter(torch.zeros((64, 8) if transposed else (8, 64), dtype=torch.double))
         (group,) = bridge_param_groups({"embed": table}, rules, {"width": 1.0, "depth": 1.0}, 1.0, 1e-12,
-                                       optimizer=DUAL, graph=graph, transposed={"embed"} if transposed else (),
+                                       optimizer=STILL, graph=graph, transposed={"embed"} if transposed else (),
                                        base_betas=(0.9, 0.99))
         table.grad = grad.T.clone() if transposed else grad.clone()
-        EngineOptimizer([group], momentum=0.0).step()
+        EngineOptimizer([group]).step()
         steps.append(-table.detach() / group["lr"])
     torch.testing.assert_close(steps[1], steps[0].T)
 
@@ -593,14 +595,14 @@ def test_a_score_bias_table_shared_by_two_layers_steps_in_its_one_norm():
     graph = _shared_score_bias()
     norm = param_geometry(graph)["rel"].norm
     assert norm.kind == "columns" and norm.uses == () and all(f"biased{i}" in norm.reason for i in range(2))
-    d = derive_for(graph, DUAL)
+    d = derive_for(graph, STILL)
     assert d.lazy() == {}
     table = torch.nn.Parameter(torch.zeros(4, 8, dtype=torch.double))
-    (group,) = bridge_param_groups({"rel": table}, parameterize(d, DUAL), {"width": 1.0}, 1.0, 1e-12, optimizer=DUAL,
+    (group,) = bridge_param_groups({"rel": table}, parameterize(d, STILL), {"width": 1.0}, 1.0, 1e-12, optimizer=STILL,
                                    graph=graph, base_betas=(0.9, 0.99))
     torch.manual_seed(7)
     table.grad = torch.randn_like(table)
-    EngineOptimizer([group], momentum=0.0).step()
+    EngineOptimizer([group]).step()
     torch.testing.assert_close(-table.detach() / group["lr"], table.grad / table.grad.square().mean().sqrt())
 
 
@@ -628,16 +630,16 @@ def test_a_traced_packed_bias_derives_and_steps_each_slice_on_its_own():
                    objective=CROSS_ENTROPY)
     norm = param_geometry(traced.graph)["attn.in_proj_bias"].norm
     assert norm.kind == "columns" and [use.slice for use in norm.uses] == THIRDS
-    rules = parameterize(derive_for(traced.graph, DUAL), DUAL)
+    rules = parameterize(derive_for(traced.graph, STILL), STILL)
     model = _Attention(16).double()
-    (group,) = [g for g in traced.param_groups(model, rules, {"width": 16}, 1e-3, 1e-12, optimizer=DUAL,
+    (group,) = [g for g in traced.param_groups(model, rules, {"width": 16}, 1e-3, 1e-12, optimizer=STILL,
                                                base_betas=(0.9, 0.99), reference=traced.bases)
                 if g["name"] == "attn.in_proj_bias"]
     (bias,) = group["params"]
     torch.manual_seed(6)
     bias.grad = torch.randn_like(bias)
     before = bias.detach().clone()
-    EngineOptimizer([group], momentum=0.0).step()
+    EngineOptimizer([group]).step()
     step = (before - bias.detach()) / group["lr"]
     for g, d in zip(bias.grad.split(16), step.split(16)):
         torch.testing.assert_close(d, g * 4 / g.norm())

@@ -316,6 +316,14 @@ def _polar(m: torch.Tensor, steps: int | None = None) -> torch.Tensor:
         return torch_optim._polar(m)
 
 
+def _loaded(saved, contract):
+    """A one-group optimizer of ``contract`` loading its own state saved under the contract ``saved`` (None: none)."""
+    optimizer = _optimizer(contract=contract)
+    state = optimizer.state_dict()
+    state["param_groups"][0]["contract"] = saved
+    optimizer.load_state_dict(state)
+
+
 GAUSSIAN = torch.randn(3, 4, generator=torch.Generator().manual_seed(0))
 SHAMPOO_BLOCKS = Chain(Kronecker(block=4))      # blocked Shampoo: no torch execution
 TANGENT = {"step": "tangent", "sphere": True}
@@ -329,7 +337,11 @@ TORCH_OPTIM = {
         *guards(lambda kw: EngineOptimizer([_group(), _group(**kw)]), ({},), [
             ({"kind": "adam"},), ({"memory_class": "slow"},), ({"eps": None},), ({"optimizer": None},),
             ({"optimizer": SGD},)]),
-        Plant(lambda: _optimizer(transform=SHAMPOO_BLOCKS.transform), _optimizer, raises=UnsupportedMeasurementError)),
+        Plant(lambda: _optimizer(transform=SHAMPOO_BLOCKS.transform), _optimizer, raises=UnsupportedMeasurementError),
+        *guards(lambda momentum: _optimizer(transform=MUON.transform, contract=("muon",), momentum=momentum),
+                (MUON.transform.momentum,), [(0.5,)])),
+    "tensor_engine.torch_optim:EngineOptimizer.load_state_dict": guards(
+        _loaded, (("muon",), ("muon",)), [(("adam",), ("muon",)), (None, ("muon",)), (("muon",), None)]),
     "tensor_engine.torch_optim:EngineOptimizer._validate_tangent": guards(
         EngineOptimizer._validate_tangent, ({"step": "raw"},), [({"step": "raw", "tangent_gap": 1e-3},),
                                                                ({"step": "tangent", "sphere": False},),

@@ -481,6 +481,9 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     if unverified := sorted(name for name, rule in rules.items()
                             if not follows(rule.verification, rendered[name].verification)):
         raise ValueError(f"rules {unverified}: their verification is not the rendered one (`verification.failed`)")
+    if uncontracted := sorted(name for name, rule in rules.items() if rule.contract != rendered[name].contract):
+        raise ValueError(f"rules {uncontracted}: their optimizer contract is not the rendered one (`Rule.contract`, "
+                         "compared apart from the rule's value)")
     if gauge.unit and base_dims is None:
         raise ValueError("a unit gauge's base gains need base_dims, the base build's dim sizes")
     gains = base_gains(derivation.source, base_dims) if gauge.unit else {}

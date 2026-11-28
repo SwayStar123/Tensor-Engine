@@ -22,6 +22,8 @@ from tensor_engine.validate import Deviation, conformance, expect, off, stale
 from tests import references as ref
 from tests.known_misses import listed
 
+STILL = DUAL.with_settings(momentum=0.0)      # a momentum-free step, derived for as run
+
 n = Mono.of(width=1)
 ONE = Mono()
 
@@ -197,10 +199,10 @@ def test_the_shipped_path_lays_every_kind_out_and_steps_it():
     """`param_groups` + `EngineOptimizer` on a GraphModel: each parameter's update, per unit lr, is its kind's unit
     step (a 1-d bias is one column, a gain entrywise, the lookup per selected column, a matrix spectral)."""
     graph = M.deep_transformer(biases=True)
-    d = derive_for(graph, DUAL)
+    d = derive_for(graph, STILL)
     shape = Shape({"vocab": 64, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}, {"width": 2.0, "depth": 1.0}, {"stream": 1})
-    model = GraphModel(graph, d, parameterize(d, DUAL), shape).double()
-    groups = param_groups(model, 1e-3, 1e-12, optimizer=DUAL, base_betas=(0.9, 0.99))
+    model = GraphModel(graph, d, parameterize(d, STILL), shape).double()
+    groups = param_groups(model, 1e-3, 1e-12, optimizer=STILL, base_betas=(0.9, 0.99))
     torch.manual_seed(1)
     before = {}
     for group in groups:
@@ -209,7 +211,7 @@ def test_the_shipped_path_lays_every_kind_out_and_steps_it():
         if group["name"].startswith("embed"):
             p.grad[:, : p.shape[1] // 2] = 0          # tokens not in the batch
         before[group["name"]] = p.detach().clone()
-    EngineOptimizer(groups, momentum=0.0).step()
+    EngineOptimizer(groups).step()
     for group in groups:
         (p,) = group["params"]
         step = (before[group["name"]] - p.detach()) / group["lr"]
@@ -258,7 +260,7 @@ def _unit_step(groups):
         (p,) = group["params"]
         p.grad = torch.randn_like(p)
         before.append(p.detach().clone())
-    EngineOptimizer(groups, momentum=0.0).step()
+    EngineOptimizer(groups).step()
     return [(b - group["params"][0].detach()) / group["lr"] for b, group in zip(before, groups)]
 
 
@@ -266,17 +268,17 @@ def test_the_shipped_path_steps_rows_and_a_transposed_lookup():
     """A shortconv's taps (rows: per channel, norm 1 / sqrt(taps)) and an embedding stored (vocab, d) as nn.Embedding
     does (a flipped lookup: every token's row unit RMS)."""
     graph = conformance_cases()["shortconv"].graph()
-    d = derive_for(graph, DUAL)
-    model = GraphModel(graph, d, parameterize(d, DUAL), Shape({"d": 8, "in": 4, "out": 3, "kernel": 4},
+    d = derive_for(graph, STILL)
+    model = GraphModel(graph, d, parameterize(d, STILL), Shape({"d": 8, "in": 4, "out": 3, "kernel": 4},
                                                               {"width": 1.0}, {})).double()
-    groups = [g for g in param_groups(model, 1e-3, 1e-12, optimizer=DUAL,
+    groups = [g for g in param_groups(model, 1e-3, 1e-12, optimizer=STILL,
                                       base_betas=(0.9, 0.99)) if g["name"].startswith("conv")]
     (taps,) = _unit_step(groups)
     torch.testing.assert_close(taps.norm(dim=1) * taps.shape[1] ** 0.5, torch.ones(taps.shape[0], dtype=torch.double))
     graph = M.deep_transformer()
-    rules = parameterize(derive_for(graph, DUAL), DUAL)
+    rules = parameterize(derive_for(graph, STILL), STILL)
     table = torch.nn.Parameter(torch.randn(64, 16, dtype=torch.double))
-    groups = bridge_param_groups({"embed": table}, rules, {"width": 1.0, "depth": 1.0}, 1e-3, 1e-12, optimizer=DUAL,
+    groups = bridge_param_groups({"embed": table}, rules, {"width": 1.0, "depth": 1.0}, 1e-3, 1e-12, optimizer=STILL,
                                  graph=graph, transposed={"embed"}, base_betas=(0.9, 0.99))
     (rows,) = _unit_step(groups)
     torch.testing.assert_close(rows.square().mean(dim=1), torch.ones(64, dtype=torch.double))

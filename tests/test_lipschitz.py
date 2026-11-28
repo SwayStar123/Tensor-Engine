@@ -1851,8 +1851,9 @@ def test_weight_scales_read_a_flat_step_s_spectrum():
     0 for the square matrices), not the aligned rank-one bound entry + fan_in = 1/2; the tied head's (spectral, flat)
     change grows like its fan-in at fixed vocab."""
     graph = models.deep_transformer(tied=True)
-    d = derive_for(graph, DUAL)
-    rules = parameterize(d, DUAL)
+    still = DUAL.with_settings(momentum=0.0)       # one momentum-free step, derived for as run
+    d = derive_for(graph, still)
+    rules = parameterize(d, still)
     base = {"vocab": 32, "d_model": 8, "heads": 2, "head_dim": 4, "d_ff": 16}
     lr, ratios, runs = 1e-3, (1, 2, 4), []
     for seed in range(SETS):
@@ -1866,7 +1867,7 @@ def test_weight_scales_read_a_flat_step_s_spectrum():
                     for s, (_, op, layer) in certificate.weights.items()}
             tokens, targets = torch.randint(0, 32, (2, 4)), torch.randint(0, 32, (2, 4))
             loss_fn(model(tokens)[0], targets).backward()
-            EngineOptimizer(param_groups(model, lr, 1e-12, optimizer=DUAL, base_betas=(0.9, 0.99)), momentum=0.0).step()
+            EngineOptimizer(param_groups(model, lr, 1e-12, optimizer=still, base_betas=(0.9, 0.99))).step()
             changes.append({s: of(op).weight_norm(op, model.used_parameter(op, layer).detach() - w, model.ctx)
                             for s, (op, layer, w) in uses.items()})
         runs.append(changes)

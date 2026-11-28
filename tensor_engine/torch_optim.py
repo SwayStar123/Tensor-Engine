@@ -25,6 +25,7 @@ nonzero value raises.
 """
 from __future__ import annotations
 
+import itertools
 import math
 
 import torch
@@ -118,7 +119,12 @@ class EngineOptimizer(torch.optim.Optimizer):
 
     ``momentum`` (or a group's ``momentum``): sets the transforms' own momentum where they have one (Muon's Nesterov
     momentum; `calculus.with_settings`), a fixed, declared transform setting (`Muon.momentum_filter` reads it), not a
-    rendered coefficient; default None keeps each transform's setting.
+    rendered coefficient; default None keeps each transform's setting. A group derived from rules (carrying their
+    ``contract``, `torch_bridge.param_groups`) refuses one that changes its transform: its rules were derived for that
+    transform, so derive with ``optimizer.with_settings(momentum=...)`` instead.
+
+    ``load_state_dict`` resumes a group only from a saved group of the same ``contract``; hand-built groups (no
+    contract: no derived coefficients to check) load only into each other.
 
     ``score_clip``: a `score_clip.ScoreClip` (QK-Clip) applied after every step, from the score maxima the step's
     training forward recorded.
@@ -168,7 +174,13 @@ class EngineOptimizer(torch.optim.Optimizer):
         super().add_param_group(group)
         group = self.param_groups[-1]
         self._validate_constraint(group)
-        group["transform"] = with_settings(group_transform(group), momentum=group["momentum"])
+        declared = group_transform(group)
+        group["transform"] = with_settings(declared, momentum=group["momentum"])
+        if group.get("contract") is not None and group["transform"] != declared:
+            raise ValueError(f"param group {group.get('name', '')!r}: momentum {group['momentum']} changes the "
+                             f"transform its rules were derived for ({declared} -> {group['transform']}); derive "
+                             f"with optimizer.with_settings(momentum={group['momentum']}) and build the groups from "
+                             "those rules")
         if not group["transform"].executable:
             raise UnsupportedMeasurementError(f"param group {group.get('name', '')!r}: no torch execution for transform "
                              f"{group['transform']}")
@@ -236,9 +248,21 @@ class EngineOptimizer(torch.optim.Optimizer):
         return state
 
     def load_state_dict(self, state_dict: dict) -> None:
-        """torch's, refusing saved groups that put weight decay on a sphere; this optimizer's transforms are kept."""
-        for group in state_dict["param_groups"]:
-            self._validate_decay(group)
+        """torch's, refusing saved groups that put weight decay on a sphere or whose contract is not the destination
+        group's (a missing one included); this optimizer's transforms are kept."""
+        for index, (saved, group) in enumerate(zip(state_dict["param_groups"], self.param_groups)):
+            self._validate_decay(saved)
+            was, now = (None if g.get("contract") is None else tuple(g["contract"]) for g in (saved, group))
+            if was == now:
+                continue
+            if was is None or now is None:
+                why = f"{'the saved' if was is None else 'this'} group carries no contract (it was built by hand)"
+            else:
+                why = next(f"the saved group's {a} is this group's {b}"
+                           for a, b in itertools.zip_longest(was, now, fillvalue="no such item") if a != b)
+            raise ValueError(f"param group {group.get('name', index)!r}: {why}; a saved state resumes only groups of "
+                             "its own optimizer contract (its lr, betas, eps and geometry are that contract's "
+                             "coefficients)")
         objects = [{key: group[key] for key in ENGINE_OBJECT_KEYS if key in group} for group in self.param_groups]
         super().load_state_dict(state_dict)
         for group, kept in zip(self.param_groups, objects):

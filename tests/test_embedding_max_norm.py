@@ -125,7 +125,8 @@ def test_a_gauge_multiplier_on_a_balled_table_rejects_on_the_users_module(genera
                                                "binds along width"):
         if generated:
             generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8, premises=coefficient_premises(derivation),
-                     numeric_scales={}, optimizer=ADAM, base_betas=(0.9, 0.99), derivation=derivation,
+                     numeric_scales={},
+                     optimizer=ADAM, torch_optimizer=torch.optim.AdamW, base_betas=(0.9, 0.99), derivation=derivation,
                      seq_len=TOKENS.shape[1],
                      reference=traced.bases)
         else:
@@ -152,7 +153,8 @@ def test_a_multiplier_on_an_unrefused_balled_table_rejects_on_the_users_module(g
     with pytest.raises(FrontendError, match="embed.weight: a parameter with a norm ball .* requires a unit multiplier"):
         if generated:
             generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8, premises=coefficient_premises(derivation),
-                     numeric_scales={}, optimizer=ADAM, base_betas=(0.9, 0.99), derivation=derivation, seq_len=TOKENS.shape[1],
+                     numeric_scales={}, optimizer=ADAM, torch_optimizer=torch.optim.AdamW,
+                     base_betas=(0.9, 0.99), derivation=derivation, seq_len=TOKENS.shape[1],
                      reference=traced.bases)
         else:
             traced.apply_multipliers(model, rules, {"width": 64}, derivation=derivation, seq_len=TOKENS.shape[1])

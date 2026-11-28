@@ -1,0 +1,159 @@
+"""The optimizer contract held through execution: a derived group's momentum, an experiment's handoff from derived
+rules to the executed step, and a resumed state (`torch_optim.EngineOptimizer`, `torch_bridge.param_groups`)."""
+import io
+
+import pytest
+import torch
+
+from experiments import calculus_transfer, sde_post_filter, update_gain
+from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize
+from tensor_engine.calculus import update_contract, with_settings
+from tensor_engine.model_zoo import models as M
+from tensor_engine.param_geometry import param_geometry
+from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.torch_optim import EngineOptimizer
+
+SHAPE = Shape({"in": 8, "hidden": 16, "out": 4}, {"width": 1.0}, {})
+
+
+def _derived(optimizer, seed=0):
+    """A tiny mlp derived for ``optimizer``: (model, its rules, its param groups)."""
+    graph = M.mlp()
+    d = derive_for(graph, optimizer)
+    rules = parameterize(d, optimizer)
+    torch.manual_seed(seed)
+    model = GraphModel(graph, d, rules, SHAPE)
+    return model, rules, param_groups(model, 1e-2, 1e-8, optimizer=optimizer, base_betas=(0.9, 0.99))
+
+
+def _train(model, optimizer, steps, seed):
+    generator = torch.Generator().manual_seed(seed)
+    for _ in range(steps):
+        tokens = torch.randint(0, 8, (4, 3), generator=generator)
+        optimizer.zero_grad()
+        loss_fn(model(tokens)[0], tokens % 4).backward()
+        optimizer.step()
+
+
+def test_param_groups_carry_their_rules_contract():
+    _, rules, groups = _derived(MUON)
+    assert groups and all(g["contract"] == rules[g["name"].rsplit("__", 1)[0]].contract.update for g in groups)
+
+
+def test_a_momentum_that_changes_a_derived_transform_is_refused():
+    """Muon's rules were derived for its momentum 0.95: running 0.5 (the optimizer's or a group's) is refused, naming
+    the derivation to run instead; its own momentum is allowed and changes nothing."""
+    with pytest.raises(ValueError, match=r"derive with optimizer.with_settings\(momentum=0.5\)"):
+        EngineOptimizer(_derived(MUON)[2], momentum=0.5)
+    with pytest.raises(ValueError, match="changes the transform its rules were derived for"):
+        EngineOptimizer([{**g, "momentum": 0.5} for g in _derived(MUON)[2]])
+    groups = _derived(MUON)[2]
+    kept = EngineOptimizer(groups, momentum=MUON.transform.momentum)
+    assert [g["transform"] for g in kept.param_groups] == [g["transform"] for g in groups]
+
+
+def test_a_momentum_derived_for_runs_and_one_a_transform_lacks_is_allowed():
+    """Derived with ``with_settings(momentum=0.5)``, the groups run momentum 0.5; Adam has no momentum field, so a
+    momentum leaves its transform as derived."""
+    slow = MUON.with_settings(momentum=0.5)
+    _, _, groups = _derived(slow)
+    matrices = [g["transform"] for g in EngineOptimizer(groups).param_groups if g["params"][0].dim() > 1]
+    assert matrices and all(t == with_settings(MUON.transform, momentum=0.5) for t in matrices)
+    _, _, groups = _derived(ADAM)
+    adam = EngineOptimizer(groups, momentum=0.5)
+    assert [g["transform"] for g in adam.param_groups] == [g["transform"] for g in groups]
+
+
+def test_a_hand_built_group_still_takes_a_momentum():
+    """No contract, no derived coefficients: the momentum is the group's own setting."""
+    group = {"optimizer": MUON, "params": [torch.nn.Parameter(torch.randn(4, 6))], "transform": MUON.transform,
+             "betas": (0.9, 0.99), "lr": 0.01, "eps": 1e-8}
+    assert EngineOptimizer([group], momentum=0.5).param_groups[0]["transform"] == with_settings(MUON.transform,
+                                                                                                momentum=0.5)
+
+
+def test_a_state_saved_under_another_contract_is_refused():
+    """Saved under Adam-derived groups, loaded into SGD-derived groups of the same parameters: refused, the
+    destination unchanged."""
+    adam_model, _, adam_groups = _derived(ADAM)
+    adam = EngineOptimizer(adam_groups)
+    _train(adam_model, adam, 2, 0)
+    _, _, sgd_groups = _derived(SGD)
+    sgd = EngineOptimizer(sgd_groups)
+    before = [dict(g) for g in sgd.param_groups]
+    with pytest.raises(ValueError, match="resumes only groups of its own optimizer contract"):
+        sgd.load_state_dict(adam.state_dict())
+    assert sgd.param_groups == before and not sgd.state
+
+
+@pytest.mark.parametrize("saved_by_hand", [True, False], ids=["hand-built saved", "derived saved"])
+def test_a_state_with_a_contract_on_one_side_only_is_refused(saved_by_hand):
+    _, _, groups = _derived(ADAM)
+    hand = EngineOptimizer([{key: value for key, value in g.items() if key != "contract"} for g in groups])
+    derived = EngineOptimizer(groups)
+    source, destination = (hand, derived) if saved_by_hand else (derived, hand)
+    with pytest.raises(ValueError, match="carries no contract"):
+        destination.load_state_dict(source.state_dict())
+
+
+def test_a_state_saved_under_the_same_contract_resumes_exactly():
+    """Four steps uninterrupted == two, save (torch.save, weights_only load), a fresh model and optimizer, two more."""
+    whole_model, _, groups = _derived(ADAM)
+    whole = EngineOptimizer(groups)
+    _train(whole_model, whole, 2, 0)
+    _train(whole_model, whole, 2, 1)
+    first_model, _, groups = _derived(ADAM)
+    first = EngineOptimizer(groups)
+    _train(first_model, first, 2, 0)
+    buffer = io.BytesIO()
+    torch.save({"params": {k: p.detach() for k, p in first_model.params.items()}, "opt": first.state_dict()}, buffer)
+    saved = torch.load(io.BytesIO(buffer.getvalue()), weights_only=True)
+    resumed_model, _, groups = _derived(ADAM, seed=1)
+    with torch.no_grad():
+        for k, p in resumed_model.params.items():
+            p.copy_(saved["params"][k])
+    resumed = EngineOptimizer(groups)
+    resumed.load_state_dict(saved["opt"])
+    _train(resumed_model, resumed, 2, 1)
+    for k, p in whole_model.params.items():
+        assert torch.equal(p, resumed_model.params[k]), k
+
+
+def _executed_contracts(model, groups):
+    geometry = param_geometry(model.graph)
+    return [update_contract(g["optimizer"], model.graph.params[g["name"].rsplit("__", 1)[0]],
+                            geometry[g["name"].rsplit("__", 1)[0]]).update for g in groups]
+
+
+def test_calculus_transfer_derives_for_the_descriptor_it_runs():
+    """The experiment's groups are param_groups' of the descriptor it runs (`configured`): each carries the contract
+    of the update it executes."""
+    model, groups = calculus_transfer.build("shampoo", 0.25, 1e-3, 0, precondition_every=5, device="cpu")
+    executed = calculus_transfer.configured("shampoo", 5)
+    assert all(g["optimizer"] == executed for g in groups)
+    assert [g["contract"] for g in groups] == _executed_contracts(model, groups)
+    assert all(g["transform"] == executed.transform_for(model.graph.params[g["name"].rsplit("__", 1)[0]],
+                                                        param_geometry(model.graph)[g["name"].rsplit("__", 1)[0]])
+               for g in groups)
+
+
+def test_running_another_optimizers_rules_is_an_explicit_control():
+    """"soap@adam" (`update_gain.build` through `calculus_transfer.foreign_rules_groups`): SOAP runs with Adam's rules,
+    and its groups carry no contract (Adam's would misdescribe them)."""
+    model, optimizer, _ = update_gain.build("soap@adam", 0.25, 1e-3, 0, device="cpu")
+    soap = calculus_transfer.configured("soap")
+    matrices = [g for g in optimizer.param_groups if g["params"][0].dim() > 1]
+    assert matrices and all(g["transform"] == soap.transform for g in matrices)
+    assert all(g["optimizer"] == soap and "contract" not in g for g in optimizer.param_groups)
+    _, adam = calculus_transfer.build("adam", 0.25, 1e-3, 0, device="cpu")
+    assert [g["lr"] for g in optimizer.param_groups] == [g["lr"] for g in adam]
+
+
+def test_the_old_beta_rule_runs_as_an_explicit_control():
+    """sde_post_filter's derived condition runs the momentum it was derived for (its contract kept); the earlier beta1
+    rule is a named control running another momentum without one."""
+    derived = sde_post_filter._condition(16, sde_post_filter.BASE_TOKENS)
+    assert derived.group["contract"] and derived.group["transform"].momentum == derived.group["betas"][0]
+    control = sde_post_filter._condition(16, sde_post_filter.BASE_TOKENS, old_beta_rule=True)
+    assert "contract" not in control.group
+    assert control.group["transform"].momentum == control.group["betas"][0] != derived.group["betas"][0]
