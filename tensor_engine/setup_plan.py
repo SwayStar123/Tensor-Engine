@@ -2,7 +2,7 @@
 the target build. `frontend.Traced`'s setup steps and `codegen` both apply it with `setup_runtime`."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 from types import MappingProxyType
 from typing import Mapping
@@ -25,7 +25,7 @@ class Multipliers:
     """What the multipliers are read from: the derivation's ``factors`` and their ``branches``
     (`parameterization.factor_branches`), and for a unit gauge's rules the ``derivation`` and ``seq_len`` its op
     constants are computed at."""
-    factors: Mapping[str, Mono | Envelope] = MappingProxyType({})
+    factors: Mapping[str, Mono | Envelope] = field(default_factory=dict)
     branches: Mapping[str, tuple] | None = None
     derivation: Derivation | None = None
     seq_len: int | None = None
@@ -60,7 +60,7 @@ class SetupPlan:
     multipliers: Mapping[str, float] | None = None
     factors: Mapping[str, float] | None = None
     groups: tuple[Mapping, ...] | None = None
-    qualified_by: Mapping[str, tuple[str, ...]] = MappingProxyType({})
+    qualified_by: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     stated: tuple[Stated, ...] = ()
 
     def moved_constants(self) -> dict[str, Mapping]:
@@ -114,13 +114,13 @@ def _multipliers(traced, model, rules, scale, ratios, spec: Multipliers, init_la
     missing = [name for name in (*markers, *traced.free_modules) if name in reached and name not in factors]
     if missing:
         raise ValueError(f"the model has multiplier markers or free modules {missing}: pass the derivation's factors")
-    modules = dict(model.named_modules())
+    modules = dict(model.named_modules(remove_duplicate=False))
     if unknown := [name for name in factors if name not in traced.multiplier_names and name not in modules]:
         raise ValueError(f"derived factors {unknown} name no module of the model")
-    if moving := [name for name, factor in factors.items() if factor.axes]:     # a constant lies on every branch
+    if factors:     # a constant factor too: the row it feeds may cross a floor (`require_factor_branch`)
         if spec.branches is None:
             raise ValueError("derived factors are checked against their crossovers: pass branches=factor_branches(d)")
-        require_factor_branch(spec.branches, moving, ratios, confirmed)
+        require_factor_branch(spec.branches, list(factors), ratios, confirmed)
     return {"parameter_multipliers": MappingProxyType(traced.parameter_multipliers(
                 model, rules, ratios, spec.derivation, spec.seq_len, init_law, confirmed)),
             "multipliers": MappingProxyType({name: moved(factors[name], ratios, name) for name in markers}),

@@ -2630,8 +2630,8 @@ def _state(model: nn.Module, contents: list | None, memo: dict | None = None) ->
         if any(foreign.values()):     # setup's own `Scale` leaves the state as it was
             state["parametrizations"] = foreign
         kind = parametrize.type_before_parametrizations(module)
-        methods = {key: value for cls in reversed(kind.__mro__[:kind.__mro__.index(nn.Module)])
-                   for key, value in vars(cls).items() if not key.startswith("__")}
+        methods = [(qualified(cls), {key: value for key, value in vars(cls).items() if not key.startswith("__")})
+                   for cls in kind.__mro__[:kind.__mro__.index(nn.Module)]]     # each class's own: `super()` reads it
         digest.update(repr((path, qualified(kind), encode(methods), encode(state))).encode())
     digest.update(_state_digest(model, contents))
     return digest.digest()
@@ -2720,16 +2720,17 @@ def _encoded(value, memo: dict | None = None, contents: list | None = None, modu
                 encode(value.__kwdefaults__), encode([_cell(cell) for cell in value.__closure__ or ()]),
                 encode({name: value.__globals__[name] for name in sorted(_names(value.__code__))
                         if name in value.__globals__}))
-    if isinstance(value, type) or callable(value) and not hasattr(value, "__dict__"):
+    kind = type(value)
+    slots = [] if isinstance(value, type) else _slots(kind)     # before callables: a slotted one holds state too
+    if not slots and (isinstance(value, type) or callable(value) and not hasattr(value, "__dict__")):
         return "callable", qualified(value)
     if isinstance(value, functools.partial):
         return "partial", encode((value.func, value.args, value.keywords))
-    kind = type(value)
-    slots = _slots(kind)
-    if hasattr(value, "__dict__") or slots:     # its class's data too (a method reads it through ``self``)
-        attributes = {key: qualified(item) if inspect.isfunction(item) else item      # methods by name
-                      for cls in reversed(kind.__mro__[:-1]) for key, item in vars(cls).items()
-                      if not key.startswith("__") and key not in slots}
+    if hasattr(value, "__dict__") or slots:     # its classes' data too (a method reads it through ``self``)
+        attributes = [(qualified(cls), {key: qualified(item) if inspect.isfunction(item) else item  # methods by name
+                                        for key, item in vars(cls).items()
+                                        if not key.startswith("__") and key not in slots})
+                      for cls in kind.__mro__[:-1]]
         own = {**{name: getattr(value, name, _UNSET_SLOT) for name in slots}, **getattr(value, "__dict__", {})}
         return qualified(kind), encode(attributes), encode(own)
     return qualified(kind), repr(value)

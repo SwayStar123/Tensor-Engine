@@ -49,6 +49,17 @@ class Private:
         return self.__k
 
 
+class SlottedCall:
+    """A slotted callable: its state lives in a slot, its behaviour in ``__call__``."""
+    __slots__ = ("k",)
+
+    def __init__(self, k):
+        self.k = k
+
+    def __call__(self, h):
+        return h * self.k
+
+
 def _closure(c):
     return lambda h: h * c
 
@@ -62,9 +73,13 @@ class BaseBlock(nn.Module):
         self.fc = nn.Linear(width, width)
         self.scale = 1.0
         self.fn, self.bound, self.slotted, self.private = _closure(1.0), Helper(1.0).apply, Slotted(1.0), Private(1.0)
+        self.call = SlottedCall(1.0)
 
     @property
     def prop(self):
+        return 1.0
+
+    def gain(self):
         return 1.0
 
     def forward(self, x):
@@ -79,9 +94,12 @@ class Block(BaseBlock):
     def prop(self):
         return 1.0
 
+    def gain(self):
+        return super().gain()           # the base's definition, read through ``super()``
+
     def forward(self, x):
         h = self.fc(torch.relu(x)) * type(self).GAIN * self.scale * self.prop * self.slotted.k * self.private.value()
-        return x + self.fn(self.bound(h))
+        return x + self.call(self.fn(self.bound(h))) * self.gain()
 
 
 class Stack(nn.Module):
@@ -121,6 +139,8 @@ MUTATORS = {
     "base attribute shadowed": (None, lambda m, mp: mp.setattr(BaseBlock, "GAIN", 0.5)),
     "instance attribute deleted": (2, lambda b, mp: delattr(b, "scale")),
     "slotted receiver": (2, lambda b, mp: setattr(b.slotted, "k", 2.0)),
+    "slotted callable": (2, lambda b, mp: setattr(b.call, "k", 2.0)),
+    "base method read through super": (None, lambda m, mp: mp.setattr(BaseBlock, "gain", lambda self: 2.0)),
     "private slot": (2, lambda b, mp: setattr(b.private, "_Private__k", 2.0)),
     "closure cell": (2, lambda b, mp: _set_cell(b)),
     "bound method receiver": (2, lambda b, mp: setattr(b.bound.__self__, "k", 2.0)),

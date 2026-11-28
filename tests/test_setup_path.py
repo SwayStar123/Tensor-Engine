@@ -213,3 +213,57 @@ def test_a_setting_inherited_from_the_class_at_the_target_is_read_and_checked(mo
     del model.norm.eps
     with pytest.raises(FrontendError, match=r"norm\.eps: the target reads 0\.01, where the trace predicts 1e-05 "):
         traced.init_(model, rules, {"width": 64})
+
+
+def test_the_plan_s_dataclass_defaults_import_on_python_3_11():
+    """3.11 rejects an unhashable dataclass default (a `mappingproxy` is hashable only from 3.12): the plan's mappings
+    default through factories."""
+    import dataclasses
+    from types import MappingProxyType
+
+    from tensor_engine.setup_plan import Groups, Multipliers, SetupPlan
+    for kind in (Groups, Multipliers, SetupPlan):
+        for f in dataclasses.fields(kind):
+            assert not isinstance(f.default, (MappingProxyType, dict, list, set)), (kind.__name__, f.name)
+
+
+class _Aliased(nn.Module):
+    """One linear module reachable as ``a`` and ``b``."""
+
+    def __init__(self):
+        super().__init__()
+        self.a = nn.Linear(2, 2, bias=False)
+        self.b = self.a
+
+    def forward(self, x):
+        return self.a(x)
+
+
+def test_a_module_reachable_by_two_paths_is_multiplied_once_and_conflicts_are_refused():
+    """Equal entries for ``a.weight`` and ``b.weight`` are one physical attribute: one parametrization (k, not k^2);
+    unequal ones are refused before any change."""
+    from tensor_engine.setup_runtime import apply_multipliers
+    model, x = _Aliased(), torch.randn(3, 2)
+    plain = model(x)
+    apply_multipliers(model, {"a.weight": 2.0, "b.weight": 2.0}, {})
+    torch.testing.assert_close(model(x), plain * 2)
+    with pytest.raises(ValueError, match="one attribute with multipliers 2.0 and 3.0"):
+        apply_multipliers(_Aliased(), {"a.weight": 2.0, "b.weight": 3.0}, {})
+
+
+class _Holed(nn.Module):
+    """A module whose first registered parameter is None."""
+
+    def __init__(self):
+        super().__init__()
+        self.register_parameter("a", None)
+        self.w = nn.Parameter(torch.ones(2))
+        self.z = nn.Parameter(torch.ones(2))
+
+
+def test_a_parametrized_parameter_keeps_its_place_after_a_none_parameter():
+    from tensor_engine.setup_runtime import apply_multipliers, parameters
+    model = _Holed()
+    before = list(parameters(model))
+    apply_multipliers(model, {"w": 2.0}, {})
+    assert list(parameters(model)) == before == ["w", "z"]

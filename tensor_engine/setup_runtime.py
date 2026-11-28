@@ -152,14 +152,18 @@ def apply_multipliers(model, parameter_multipliers, factors):
     if unknown := [name for name, (path, _) in paths.items() if path not in modules] + \
             [name for name in factors if name not in modules]:
         raise ValueError(f"multipliers name no module of the model: {unknown}")
-    registrations = []
+    registrations = {}      # one per physical attribute: a module reachable by two paths is parametrized once
     for name, (path, attribute) in paths.items():
-        if torch.nn.utils.parametrize.is_parametrized(modules[path], attribute):
+        module, value = modules[path], parameter_multipliers[name]
+        if torch.nn.utils.parametrize.is_parametrized(module, attribute):
             raise ValueError(f"{name}: a parametrization is already registered; set up a freshly built model")
-        position = list(modules[path]._parameters).index(attribute)       # before any of its module's moves
-        registrations.append((modules[path], attribute, parameter_multipliers[name], position))
+        live = [key for key, p in module._parameters.items() if p is not None]
+        known = registrations.setdefault((id(module), attribute),
+                                         (name, module, attribute, value, live.index(attribute)))
+        if known[3] != value:
+            raise ValueError(f"{known[0]} and {name} are one attribute with multipliers {known[3]} and {value}")
     hooked = [(modules[name], value) for name, value in factors.items()]
-    for module, attribute, value, position in registrations:
+    for _, module, attribute, value, position in registrations.values():
         torch.nn.utils.parametrize.register_parametrization(module, attribute, Scale(value, position))
     model.register_forward_hook(Applied())
     return [module.register_forward_hook(FactorHook(value)) for module, value in hooked]

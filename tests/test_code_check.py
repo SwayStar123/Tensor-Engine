@@ -604,15 +604,21 @@ CASES = [
      "import torch\nimport re\nfrom .errors import FrontendError\n",
      "import torch\nimport torch.nn.functional as F\nfrom torch.nn.utils import parametrize\n"),
     ("ratio-default", "tensor_engine/parameterization.py",
-     "def f(ratios, axis, self):\n    return ratios.get(axis, 1), self.scale.get(axis) or 1\n",
-     "def f(ratios, axis, sizes):\n    return ratios[axis], sizes.get(axis, 1), ratios.get(axis) is None\n"),
+     "def f(ratios, axis, self):\n    return ratios.get(axis, 1), self.reference.get(axis) or 1\n",
+     "def f(ratios, axis, numeric_scales, key):\n"
+     "    if (found := ratios.get(axis, None)) is None:\n        raise ValueError(axis)\n"
+     "    return found, numeric_scales.get(key, ()), ratios[axis]\n"),
     ("mro-unreversed", "tensor_engine/a.py",
      "def f(kind):\n    return {k: v for cls in kind.__mro__[:-1] for k, v in vars(cls).items()}\n",
      "def f(kind):\n    return ({k: v for cls in reversed(kind.__mro__[:-1]) for k, v in vars(cls).items()},\n"
-     "            [cls for cls in kind.__mro__])\n"),
+     "            {k: v for cls in kind.__mro__[::-1] for k, v in vars(cls).items()},\n"
+     "            {cls: len(vars(cls)) for cls in kind.__mro__}, [cls for cls in kind.__mro__])\n"),
     ("user-vars-index", "tensor_engine/a.py",
      "def f(module, slot):\n    return vars(module)[slot]\n",
-     "def f(module, slot):\n    vars(module)[slot] = 1\n    return getattr(module, slot), slot in vars(module)\n"),
+     "def f(module, slot, kind):\n    vars(module)[slot] = 1\n"
+     "    held = vars(module)[slot] if slot in vars(module) else None\n"
+     "    own = [vars(cls)[slot] for cls in kind.__mro__ if slot in vars(cls)]\n"
+     "    return held, own, vars(type(module))[slot], getattr(module, slot)\n"),
     # the activation_module exception covers vars() used for its names only, never a value
     ("frontend-direct-read", "tensor_engine/frontend.py",
      "class _Builder:\n    def activation_module(self, mod):\n        names = sorted(vars(mod))\n"

@@ -145,7 +145,7 @@ RULES = {r.name: r for r in (
     Rule("dead-code", "CLAUDE.md: no dead code (a def no live resolved reference reaches)"),
     Rule("duplicate-function", "CLAUDE.md: no duplication (functions equal up to renaming)"),
     # the off-the-shelf layer: ruff, pinned in pyproject's dev extra, with the codes selected in [tool.ruff.lint]
-    Rule("runtime-imports", "setup_runtime is copied verbatim into generated files that import torch only (#bug 2-3)"),
+    Rule("runtime-imports", "setup_runtime is copied verbatim into generated files that import torch only"),
     Rule("ratio-default", "a `.get(axis, d)` on a ratio / scale / reference mapping reads a missing axis as d, not a "
                           "refusal (PastCrossover read an omitted axis as ratio 1)"),
     Rule("mro-unreversed", "a dict built over `__mro__` subclass-first lets base entries overwrite the subclass's "
@@ -1239,7 +1239,44 @@ def frontend_direct_reads(project: Project, src: Source):
 RUNTIME = "tensor_engine/setup_runtime.py"
 AXIS_READERS = ("tensor_engine/parameterization.py", "tensor_engine/torch_bridge.py", "tensor_engine/codegen.py",
                 "tensor_engine/setup_plan.py")
-AXIS_MAPPING = re.compile(r"(^|_)(ratios?|scales?|references?|tuned|bases|point)$")
+AXIS_MAPPING = re.compile(r"(^|_)(ratios|references?|tuned|bases|point)$")     # mappings keyed by scaling axis
+AXIS_KEY = re.compile(r"(^|_)ax(is|es)$")
+
+
+def _reversed(node) -> bool:
+    """``reversed(...)`` or ``x[::-1]``."""
+    if isinstance(node, ast.Call):
+        return call_name(node) == "reversed"
+    return isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Slice) and \
+        ast.unparse(node.slice.step or ast.Constant(None)) == "-1"
+
+
+def _guarded(src: Source, node, receiver: str) -> bool:
+    """``node`` runs only where ``... in vars(receiver)`` holds: an ``if``'s or conditional's true branch, or a
+    comprehension filtered by it."""
+    def tests(test) -> bool:
+        return any(isinstance(n, ast.Compare) and any(isinstance(op, ast.In) for op in n.ops)
+                   and any(ast.unparse(c) == f"vars({receiver})" for c in n.comparators) for n in ast.walk(test))
+    child, parent = node, src.parent.get(node)
+    while parent is not None:
+        if (isinstance(parent, ast.If) and child in parent.body or isinstance(parent, ast.IfExp)
+                and child is parent.body) and tests(parent.test):
+            return True
+        if isinstance(parent, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)) and any(
+                tests(condition) for generator in parent.generators for condition in generator.ifs):
+            return True
+        child, parent = parent, src.parent.get(parent)
+    return False
+
+
+def _a_class(src: Source, node) -> bool:
+    """``node`` names a class: ``type(...)``, or a target iterating an expression over ``__mro__``."""
+    if isinstance(node, ast.Call):
+        return call_name(node) == "type"
+    if not isinstance(node, ast.Name):
+        return False
+    return any(isinstance(n, (ast.comprehension, ast.For)) and isinstance(n.target, ast.Name)
+               and n.target.id == node.id and "__mro__" in ast.unparse(n.iter) for n in src.nodes)
 
 
 def setup_guards(project: Project, src: Source):
@@ -1250,13 +1287,17 @@ def setup_guards(project: Project, src: Source):
                 yield src.at("runtime-imports", node, f"{normalised(node)}: the runtime imports torch only")
         elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get" \
                 and (src.path in AXIS_READERS or FRONTEND.fullmatch(src.path)) and defaulted(project, src, node) \
-                and AXIS_MAPPING.search(dotted(node.func.value).rsplit(".", 1)[-1]):
+                and AXIS_MAPPING.search(dotted(node.func.value).rsplit(".", 1)[-1]) \
+                and AXIS_KEY.search(dotted(node.args[0]).rsplit(".", 1)[-1]) \
+                and not (len(node.args) == 2 and project.fold(src, node.args[1]) is None):    # None: then refused
             yield src.at("ratio-default", node, normalised(node))
-        elif isinstance(node, ast.DictComp) and "__mro__" in ast.unparse(node.generators[0].iter) and not (
-                isinstance(node.generators[0].iter, ast.Call) and call_name(node.generators[0].iter) == "reversed"):
+        elif isinstance(node, ast.DictComp) and "__mro__" in ast.unparse(first := node.generators[0].iter) \
+                and not _reversed(first) and ast.unparse(node.key) != ast.unparse(node.generators[0].target):
             yield src.at("mro-unreversed", node, normalised(node))
         elif isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load) and isinstance(node.value, ast.Call) \
-                and "builtins.vars" in project.candidates(src, node.value.func):
+                and "builtins.vars" in project.candidates(src, node.value.func) and node.value.args \
+                and not _a_class(src, node.value.args[0]) \
+                and not _guarded(src, node, ast.unparse(node.value.args[0])):
             yield src.at("user-vars-index", node, normalised(node))
 
 
