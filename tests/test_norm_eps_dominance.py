@@ -1154,9 +1154,10 @@ def test_a_fresh_tied_read_has_a_base_value_only_at_its_initialising_uses_gain(c
 @pytest.mark.parametrize("code", [4, 64])
 @pytest.mark.parametrize("variant", ["reordered", "pruned"])
 def test_a_tied_weight_is_drawn_and_derived_at_its_first_built_use(code, variant):
-    """W's entries are drawn at its first built read (`Param.init_use`) after a topological reorder putting the
-    transpose first, and after `Graph.reaching` drops that read from the derived graph: the source graph and the
-    derived one execute the transpose at the same RMS sqrt(code / 64), the one its base value is derived at."""
+    """W's entries are drawn at its first built read (`Param.init_use`) after `Graph.reaching` drops that read from the
+    derived graph: the source graph and the derived one execute the transpose at the same RMS sqrt(code / 64), the one
+    its base value is derived at. A topological reorder putting the transpose first (``reordered``, derived on the
+    graph itself) is the control."""
     g = _parallel_reads(code, reaching=variant == "reordered")
     if variant == "reordered":
         g.ops[:2] = g.ops[1::-1]

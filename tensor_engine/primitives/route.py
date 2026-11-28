@@ -906,34 +906,21 @@ def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:
 
 
 def eps_selections(d, optimizer) -> dict[str, tuple[Crossover, ...]]:
-    """By parameter whose step has an eps (`solve.eps_params`), where the operand its eps is added to reads members a
-    route selects: the `selection_crossovers` of its uses a gradient reaches (`Derivation.trained_uses`), none where
-    one of them carries no selection (every unit live at every step). The step works member by member
-    (`torch_optim.EngineOptimizer`), so the operand is zero on an unselected member, and its damped size, self-weighted
-    (`damped.Sizes`), reads the selected ones: the gradient's RMS / sqrt(p), p their coverage, whether a member's
-    contributions add independently or coherently (that moves the gradient's own row). At step one the size so departs
-    from the gradient row's exponent by half the coverage's slope (``power`` 2). Past it the operand holds earlier
-    steps' gradients (an EMA, a reused statistic), each member's from the share of those steps that selected it, a law
-    not derived: the exponent is claimed only where each step's coverage itself holds (``power`` 1), every member then
-    selected at every step held, as at step one. With coupled L2
-    (`Optimizer.gradient_coupled_l2_for`) the operand g + lambda W is live on every member, at a mix lambda sets: the
-    location is not derived."""
+    """By parameter whose step has an eps (`solve.eps_params`), the selections its eps operand reads, at a location not
+    derived: the `selection_crossovers` of its uses a gradient reaches (`Derivation.trained_uses`), none where one of
+    them carries no selection (every unit live at every step). A damped row reads the limiting member
+    (`validate.limiting_unit`), whose count, the least over N members of 1 + Binomial(P - 1, k / N), departs from P k / N
+    near P k / N ~ log N, before the coverage does; a held statistic (an EMA, a reused one) reads each member's share of
+    the steps held, and coupled L2's g + lambda W is live on every member: no law of these is derived."""
     from ..solve import eps_params
     trained, uses = d.trained_uses, {}
     for op in d.graph.ops:
         if op.param is not None and op.output.name in trained:
             uses.setdefault(op.param.name, []).append(op)
-    found = {}
-    for name in eps_params(d, optimizer):
-        ops, r = uses.get(name, []), d.params[name]
-        if not ops or any("support_over" not in op.attrs for op in ops):
-            continue
-        crossings = [dataclasses.replace(c, quantity="eps") for op in ops for c in selection_crossovers(op, d.graph)]
-        found[name] = (tuple(dataclasses.replace(c, crossover=None) for c in crossings)
-                       if optimizer.gradient_coupled_l2_for(r.param, r.geometry) else
-                       tuple(dataclasses.replace(c, power=2, regime="step one") for c in crossings)
-                       + tuple(dataclasses.replace(c, regime="past step one") for c in crossings))
-    return found
+    return {name: tuple(dataclasses.replace(c, quantity="eps", crossover=None)
+                        for op in uses[name] for c in selection_crossovers(op, d.graph))
+            for name in eps_params(d, optimizer)
+            if uses.get(name) and all("support_over" in op.attrs for op in uses[name])}
 
 
 def member_values(op: Op) -> bool:

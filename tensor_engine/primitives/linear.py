@@ -799,8 +799,9 @@ def _gain(op) -> float | None:
 def _same_gain(a, b) -> bool:
     """Whether two uses of one weight read it at one base gain: summed alike over the same dims (whatever their base
     sizes), or at equal declared gains."""
-    summed, gain = (sorted(d.name for d in summed_side(x)) for x in (a, b)), _gain(a)
-    return _selects(a) == _selects(b) and next(summed) == next(summed) or gain is not None and gain == _gain(b)
+    same = sorted(d.name for d in summed_side(a)) == sorted(d.name for d in summed_side(b))
+    gain = _gain(a)
+    return _selects(a) == _selects(b) and same or gain is not None and gain == _gain(b)
 
 
 def _selects(op) -> bool:
