@@ -91,22 +91,25 @@ def _no_stream_deviation(check, *args):
     return _without(copies, "deviating_streams", lambda *a: frozenset(), check, *args)
 
 
-def _deviating(op, tensors, exact, per_copy) -> bool:
-    return (op.output.name in tensors and op.output.name not in exact) or (op.param is not None
-                                                                           and op.param.name in per_copy)
+def _deviating(graph, op, tensors, exact, per_copy) -> bool:
+    return (op.output.name in tensors and op.output.name not in exact) or (
+        op.param is not None and op.param.name in per_copy and graph.params[op.param.name].trainable)
 
 
 def _stream_ops_only(graph, tensors, exact, per_copy) -> frozenset:
     """The streams one of whose own ops deviates at init or updates a per-copy parameter (the branch unread)."""
     return frozenset(graph.stream_of(o.output).name for o in graph.ops
-                     if solve._in_stream(o) and _deviating(o, tensors, exact, per_copy))
+                     if solve._in_stream(o) and _deviating(graph, o, tensors, exact, per_copy))
 
 
 def _upstream_only(graph, tensors, exact, per_copy) -> frozenset:
     """The streams an op their ops are computed from deviates at (no other stream's feedback followed)."""
-    streams = {graph.stream_of(o.output).name for o in graph.ops if solve._in_stream(o)}
-    return frozenset(s for s in streams if any(_deviating(o, tensors, exact, per_copy) for o in solve.upstream_ops(
-        [o.output for o in graph.ops if solve._in_stream(o) and graph.stream_of(o.output).name == s])))
+    ops = {}
+    for o in graph.ops:
+        if solve._in_stream(o):
+            ops.setdefault(graph.stream_of(o.output).name, []).append(o.output)
+    return frozenset(s for s, outs in ops.items()
+                     if any(_deviating(graph, o, tensors, exact, per_copy) for o in solve.upstream_ops(outs)))
 
 
 _MHC = conformance_graph(eps=0.0)

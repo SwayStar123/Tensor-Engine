@@ -315,9 +315,9 @@ def mixing_drops_stream_deviation(graph: Graph, stream: str, mixing: str) -> Fir
 
 def _parts(g: Graph, scales: dict, updates: dict, fwd: dict | None = None, change: dict | None = None,
            assumptions: Assumptions = Assumptions()):
-    """The deviation parts of ``g``'s copy flow along ``n`` (`copies.deviation_pass`) at unit init scales but ``fwd``'s,
+    """The deviation parts of ``g``'s one copy flow (`copies.deviation_pass`) at unit init scales but ``fwd``'s,
     no change but ``change``'s (by tensor, in the shared channel) and unit multipliers, and its evaluation context."""
-    (flow,) = [f for f in copies.flows(g) if f.axis == "n"]
+    (flow,) = copies.flows(g)
     ctx = solve._EvalContext(g, solve.resolve_assumptions(g, assumptions), {op.output.name: ONE for op in g.ops})
     ctx.emitted = {c: [] for c in Channel}
     changes = {t: dict(solve.NO_CHANGE) for t in g.tensors.values()}
@@ -381,23 +381,19 @@ def lookup_update_missed() -> Fired:
 
 
 def centered_readout_reading() -> Mono:
-    """The trained deviation the copy pass derives for a frozen readout r (entry scale width^-1/2) of copies of a shared
-    input moving Theta(1) plus zero-init per-copy biases whose updates are built through r^T (entry scale width^-1/2):
-    r's built share of the whole (input-dominated) change is width^-1/2, its share of the centered change (the biases'
-    alone) the whole."""
-    g = Graph()
-    d, n = g.dim("d", width=1), g.dim("n", base_size=COPIES)
-    shifted = g.bias(g.expand(g.input("x", (d,), encoding="dense"), (n, d), "copies", new=(0,)), "b")
-    readout = g.linear(shifted, g.dim("one"), "r", over=(d,))
-    g.loss(readout, CROSS_ENTROPY)
-    half = Mono.of(width=Fraction(-1, 2))
-    share = Assumptions(propagation=Propagation(shares=(("r", half),)))
-    parts, _ = _parts(g, {"b": ParamScales(None, half, half), "r": ParamScales(half, None, None)}, {"b": half},
-                      change={g.tensors["copies"]: ONE}, assumptions=share)
-    return parts[readout][1]
+    """The trained part the copy pass reads for `CENTERED`'s readout r at its derivation's scales (init, update, the
+    copied trunk's change), r's built share of the whole change stated as width^-1/2 (the trunk's change, not built
+    through r^T, dominating it): the centered change (the biases') is built through r^T whole."""
+    g = CENTERED.graph()
+    d = derive_for(g, ADAM)
+    share = Assumptions(propagation=Propagation(shares=(("r", Mono.of(width=Fraction(-1, 2))),)))
+    copied = g.tensors["r"].producer.inputs[0].producer.inputs[0]           # the trunk's copies, before the biases
+    parts, _ = _parts(g, d.scales, {name: s.mu for name, s in d.scales.items() if s.mu is not None},
+                      fwd={g.tensors[name]: scale for name, scale in d.forward.items()},
+                      change={copied: d.delta[copied.name]}, assumptions=share)
+    return parts[g.tensors["r"]][1]
 
 
 def centered_readout_understated() -> Fired:
-    """Whether `centered_readout_reading` lies outside the band of the executed step of `CENTERED` (the same centered
-    change through a frozen readout, under the derived rules)."""
+    """Whether `centered_readout_reading` lies outside the band of `CENTERED`'s executed step (derived rules)."""
     return not executed_slopes(CenteredReadout, TRAINED).within(float(centered_readout_reading().get("width")))

@@ -14,7 +14,7 @@ from .primitives import differs_at_init, of
 from .rules import CHANGE_CHANNELS, Channel, ParamScales
 from .claims.core import claim_reads
 from .rulelang import (Absent, And, Cat, Change, Claim, Cond, Deviation, DeviatingAlong, Each, Expr, FixedSums, If,
-                       Item, Let, Not, OnCopies, Or, Ref, Scale, Str, StrIn, Sum, Times, walk)
+                       Item, Let, Not, OnCopies, Or, Ref, Scale, Str, StrIn, Sum, Times)
 from .rulelang.vocabulary import fixes_sums
 
 COPY_DEVIATION = Stated(
@@ -46,7 +46,7 @@ class Flow:
     derived: frozenset[str]
     exact: frozenset[str]
     per_copy: dict[str, bool]
-    streams: frozenset[str]     # the streams (by start) that can deviate along the axis (`deviating_streams`)
+    streams: frozenset[str]     # `deviating_streams`
 
 
 def shared(op: Op, zero: bool = False) -> bool:
@@ -207,16 +207,17 @@ def deviation_rule(op: Op, axis: str) -> bool:
     (`_monotone`)."""
     rs = of(op).rule_set
     arms = [] if rs is None else _own_arms(rs.delta, op, axis)
-    if arms and (why := _monotone(rs.delta, _lets(rs.delta), lambda c: _holds(c, op, axis, True))) is not None:
+    decide = lambda c: _holds(c, op, axis, True)     # noqa: E731
+    if arms and (why := _monotone(rs.delta, _lets(rs.delta, decide), decide)) is not None:
         raise DerivationError(f"{op.kind} {op.output.name}: its deviation rule along {axis} {why}, so its products "
                               "cannot be told from its parts' terms (`copies.init_meets_own`)")
     return bool(arms)
 
 
-def _lets(rule) -> dict:
-    """``rule``'s `Let` values by name, every binding of each."""
+def _lets(rule, decide=lambda cond: None) -> dict:
+    """``rule``'s `Let` values by name, every binding of each a run takes (`_executed`)."""
     lets = {}
-    for n in walk(rule):
+    for n in _executed(rule, decide):
         if isinstance(n, Let):
             lets.setdefault(n.name, []).append(n.value)
     return lets
@@ -248,11 +249,9 @@ def _executed(node, decide):
         yield from _executed(node.then if held else node.orelse, decide)
         return
     yield node
-    for value in vars(node).values():
-        for child in (value if isinstance(value, tuple) else (value,)):
-            child = child[1] if isinstance(child, tuple) else child
-            if isinstance(child, (Expr, Cond, Str)):
-                yield from _executed(child, decide)
+    for child in _children(node):
+        if isinstance(child, (Expr, Cond, Str)):
+            yield from _executed(child, decide)
 
 
 def _monotone(arm, lets: dict, decide=lambda cond: None) -> str | None:
