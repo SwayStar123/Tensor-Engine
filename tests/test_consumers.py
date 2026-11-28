@@ -1,7 +1,7 @@
-"""The inventory of `Rule`'s and `Derivation`'s fields: each executable one names the behavioural tests (in modules
-naming the field) that show its consumers (GraphModel, Traced, torch_bridge, codegen, export / load) applying or
-refusing it; every other is a record no consumer executes. A new field fails here until it is classified (the setup
-review's bugs 4 and 5 were fields a consumer ignored)."""
+"""The inventory of `Rule`'s and `Derivation`'s fields: each executable one names the behavioural tests (whose call
+trees in their module name it) that show its consumers (GraphModel, Traced, torch_bridge, codegen, export / load)
+applying or refusing it; every other is a record no consumer executes. A new field fails here until it is classified
+(the setup review's bugs 4 and 5 were fields a consumer ignored)."""
 import ast
 import dataclasses
 from pathlib import Path
@@ -69,5 +69,16 @@ def test_every_field_is_executable_with_its_behavioural_tests_or_a_record(kind):
         for test in tests:
             path, function = test.split("::")
             source = (ROOT / path).read_text(encoding="utf-8")
-            assert function in {n.name for n in ast.parse(source).body if isinstance(n, ast.FunctionDef)}, test
-            assert name in source, (name, test)
+            body = {n.name: n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef)}
+            assert function in body, test
+            assert any(name in ast.get_source_segment(source, body[f]) for f in _calls(body, function)), (name, test)
+
+
+def _calls(body: dict, function: str) -> set[str]:
+    """``function`` and the module's functions it calls, transitively."""
+    seen, todo = set(), [function]
+    while todo:
+        if (f := todo.pop()) not in seen:
+            seen.add(f)
+            todo += [n.id for n in ast.walk(body[f]) if isinstance(n, ast.Name) and n.id in body]
+    return seen

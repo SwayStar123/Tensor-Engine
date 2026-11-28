@@ -1264,7 +1264,8 @@ class Traced:
         """Where setup writes each numeric constant the forward holds at its traced value, ``values``: (op,
         attribute) -> its value at the target: (module path, attribute, traced value, value) per call, in every block.
         The attribute is the one float setting of the module executing the call that the call reads: confirmed by
-        writing it on a copy and tracing again (an inlined literal has none, and is refused)."""
+        writing it on a copy and tracing again (an inlined literal has none, and is refused); with every write made,
+        each constant, written or not, must trace at its value."""
         def sites(target: nn.Module) -> dict[tuple, list]:
             with _fixed_rng(0), torch.inference_mode(False), torch.enable_grad():
                 gm = _symbolic_trace(target, self.forward.example(target), use_export=self.forward.use_export)
@@ -1298,10 +1299,16 @@ class Traced:
                     f"({confirmed or 'none'}): hold it in a float attribute of the module making the call, or "
                     "compute it in the forward from the scale")
             writes += [(path, confirmed[0], traced, value) for path, _ in calls]
-        if clash := sorted({(path, name) for path, name, _, value in writes
-                            for other_path, other, _, other_value in writes
-                            if (path, name) == (other_path, other) and value != other_value}):
-            raise FrontendError(f"numeric constants the derivation moves apart are read from one setting each: {clash}")
+        probe = _isolated(model)
+        for path, name, _, value in writes:
+            setattr(probe.get_submodule(path), name, value)
+        intended = {base[op_attribute]: value for op_attribute, value in values.items()}
+        names = {key: f"{op}.{attribute}" for (op, attribute), key in base.items()}
+        if wrong := sorted({names[key] for key, calls in sites(probe).items()
+                            for (_, found), (_, traced) in zip(calls, held[key])
+                            if found != intended.get(key, traced)}):
+            raise FrontendError(f"the writes leave {wrong} off their values (one setting read by numeric constants the "
+                                "derivation moves apart): hold each in a setting of its own")
         return tuple(writes)
 
     def set_multipliers(self, factors: Mapping[str, Mono | Envelope], scale: Mapping[str, float], branches,

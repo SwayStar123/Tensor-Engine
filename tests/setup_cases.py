@@ -49,8 +49,11 @@ class Block(nn.Module):
         self.up, self.down = nn.Linear(d, 2 * d, bias=False), nn.Linear(2 * d, d, bias=False)
 
     def forward(self, X):
+        return self.mixed(X, self.mixing_eps())
+
+    def mixed(self, X, eps):
         xh = self.norm(X).flatten(-2)
-        B = sinkhorn(self.res(xh).unflatten(-1, (self.n, self.n)), 20, self.mixing_eps())
+        B = sinkhorn(self.res(xh).unflatten(-1, (self.n, self.n)), 20, eps)
         h = self.ln(mix(torch.sigmoid(self.pre(xh)), X))
         return hyper_residual(X, B, torch.sigmoid(self.post(xh)), self.down(torch.relu(self.up(h))))
 

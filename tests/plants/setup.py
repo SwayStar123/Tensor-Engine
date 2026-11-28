@@ -113,17 +113,31 @@ class _Twice(HeldBlock):
         return super().forward(super().forward(X))
 
 
+class _Shared(HeldBlock):
+    """Two Sinkhorn mixings reading one ``eps`` setting: the first as it is, the second times ``share`` (1/L, the
+    derived law, so setup does not write it)."""
+
+    def __init__(self, d, n, eps):
+        super().__init__(d, n, eps[0])
+        self.share = eps[1]
+
+    def forward(self, X):
+        return self.mixed(self.mixed(X, self.eps), self.eps * self.share)
+
+
 @cache
-def _twice():
-    traced = _depth_eps(LAWS["derived"], _Twice)
-    return traced, MHC(32, 3, block=_Twice, eps=lambda width, depth: 1e-6)
+def _twice(block=_Twice):
+    eps = LAWS["derived"] if block is _Twice else lambda width, depth: (1e-6, 1 / depth)
+    traced = _depth_eps(eps, block)
+    return traced, MHC(32, 3, block=block, eps=lambda width, depth: (1e-6, 1 / 3) if block is _Shared else 1e-6)
 
 
-def _written(second: float):
-    """Where setup writes the twice-read eps, the second mixing's at ``second``."""
-    traced, model = _twice()
+def _written(second: float | None, block=_Twice):
+    """Where setup writes the twice-read eps, the first mixing's at 1e-7 and the second's at ``second`` (None: not
+    written)."""
+    traced, model = _twice(block)
     ops = [op.output.name for op in traced.graph.ops if op.kind == "sinkhorn"]
-    return traced.numeric_writes(model, {(ops[0], "eps"): 1e-7, (ops[1], "eps"): second})
+    return traced.numeric_writes(model, {(ops[0], "eps"): 1e-7} | ({} if second is None else {(ops[1], "eps"): second}))
 
 
 def _stock(optimizer, decay=None, edit=None, descriptor=None):
@@ -175,7 +189,7 @@ PLANTS = {
     "tensor_engine.setup_plan:setup_plan": guards(_law, ("derived",), [("squared",), ("widthwise", 1),
                                                                        ("derived", 3, True)], raises=FrontendError),
     "tensor_engine.frontend:Traced.numeric_writes": guards(_numeric, ("held",), [("numeric",)], raises=FrontendError)
-    + guards(_written, (1e-7,), [(2e-7,)], raises=FrontendError),
+    + guards(_written, (1e-7,), [(2e-7,), (None, _Shared)], raises=FrontendError),
     "tensor_engine.frontend:_numeric_depths": guards(
         _depth_eps, (lambda width, depth: 1e-6 / depth,),
         [(lambda width, depth: 1e-6 * (1 + depth),), (lambda width, depth: 1e-6 * (2 - depth),),
