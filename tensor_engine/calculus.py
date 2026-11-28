@@ -3983,7 +3983,8 @@ def _described(value, seen: frozenset = frozenset()) -> str:
                            if key not in ("name", "memory_clocks")
                            and not (engine and (isinstance(item, Transform) or key == "rules"
                                                 and isinstance(value, Assignment))))
-        return f"{_where(type(value))}({fields})"
+        # an engine descriptor's class adds nothing its methods (`_hooks`) do not record: `Sphere` is an `Assignment`
+        return f"{'descriptor' if engine else _where(type(value))}({fields})"
     if isinstance(value, Transform | Constraint) or dataclasses.is_dataclass(value) and not isinstance(value, type):
         items = ([(f.name, getattr(value, f.name)) for f in dataclasses.fields(value)] if dataclasses.is_dataclass(value)
                  else sorted(vars(value).items()))

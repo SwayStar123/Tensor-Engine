@@ -339,6 +339,7 @@ def _snapshot_changes(baseline, changed):
             *(f"groups.ln_f__0.{field}" for field in (
                 "params", "name", "lr", "eps", "betas", "weight_decay", "transform", "direction", "side",
                 "sphere", "per", "step", "group_ndim", "transposed", "out_ndim", "verification", "optimizer",
+                "contract",
             )),
         }),
         ("softplus", {"loss"}),
