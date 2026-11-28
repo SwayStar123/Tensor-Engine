@@ -2334,6 +2334,9 @@
  "tests/test_constraints.py": {
   "fast": 5.9
  },
+ "tests/test_contract_execution.py": {
+  "fast": 9.3
+ },
  "tests/test_coord_check_axes.py": {
   "fast": 5.0,
   "slow": 52.1

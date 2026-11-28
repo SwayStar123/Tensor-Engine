@@ -30,6 +30,7 @@ import hashlib
 import inspect
 import marshal
 import math
+import numbers
 import re
 import sys
 from dataclasses import dataclass, field
@@ -4015,9 +4016,9 @@ def _described(value, seen: frozenset = frozenset()) -> str:
                                for k, v in sorted(value.items(), key=lambda kv: repr(kv[0]))) + "}"
     if isinstance(value, set | frozenset):
         return "{" + ", ".join(sorted(_described(item, seen) for item in value)) + "}"
-    if isinstance(value, np.generic) or callable(getattr(value, "tolist", None)):     # numpy, torch: by value
+    if callable(getattr(value, "tolist", None)):     # numpy, torch values (scalars too): by value
         return f"{_where(type(value))}({value.tolist()!r})"
-    if value is None or isinstance(value, bool | int | float | str | Fraction | Enum) or type(value).__module__ == (
+    if value is None or isinstance(value, numbers.Number | str | Enum) or type(value).__module__ == (
             f"{__package__}.exponents"):        # an exponent's repr is canonical
         if _engine(type(value)):
             return repr(value) if not isinstance(value, Enum) else f"{_where(type(value))}.{value.name}"

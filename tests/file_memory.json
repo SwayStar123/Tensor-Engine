@@ -145,6 +145,7 @@
  "tests/test_conftest_hooks.py": 1.8,
  "tests/test_constants.py": 4.0,
  "tests/test_constraints.py": 1.6,
+ "tests/test_contract_execution.py": 1.7,
  "tests/test_coord_check_axes.py": 4.2,
  "tests/test_copies.py": 1.8,
  "tests/test_copy_sum.py": 3.1,

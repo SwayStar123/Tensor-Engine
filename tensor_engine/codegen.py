@@ -280,7 +280,7 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
                                           f"{unsupported} are updated by an engine transform or sphere: use "
                                           "EngineOptimizer")
     if not (isinstance(torch_optimizer, type) and issubclass(torch_optimizer, torch.optim.Optimizer)
-            and getattr(torch.optim, torch_optimizer.__name__, None) is torch_optimizer):
+            and torch_optimizer in vars(torch.optim).values()):
         raise ValueError(f"torch_optimizer {torch_optimizer!r} is no stock torch optimizer class (one torch.optim "
                          "exports): the generated groups are bound to one")
     factors = dict(factors or {})
