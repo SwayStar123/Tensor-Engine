@@ -460,6 +460,7 @@ def test_an_empty_mapping_leaves_every_sign_read_undetermined():
     assert all(x.law is None and x.undetermined == "crossover undetermined: no input law is declared for it"
                for x in reads)
     read = fw.declare(d, ADAM, {}, **SIGN)
+    assert read.orders_memo is not d.orders_memo        # its memo's keys do not read the crossovers it changes
     first = {c for found in read.crossovers.values() for c in found if c.span is not None}
     assert {c.tensor for c in first} == {"W1", "head"} and all(c.span == (0, math.inf) for c in first)
     (record,) = (s for s in read.stated if s.name == "undetermined finite-width reads")
