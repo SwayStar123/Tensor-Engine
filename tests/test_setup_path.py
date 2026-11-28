@@ -292,6 +292,27 @@ def test_a_loaded_rule_naming_another_stock_class_is_refused(optimizer, stock, m
         load_rules(data)
 
 
+def test_the_trace_form_compares_trace_constants_by_bytes_and_parameters_by_layout():
+    """A write is checked against the whole re-traced forward (`frontend._trace_form`): a trace constant (a lifted
+    tensor) by its bytes, NaN equal to itself; a parameter, which no setting reaches, by its layout only."""
+    import torch.fx as fx
+
+    from tensor_engine.frontend import _trace_form
+
+    def form(constant, weight):
+        root = nn.Module()
+        root.c, root.w = constant, nn.Parameter(weight)
+        graph = fx.Graph()
+        x = graph.placeholder("x")
+        graph.output(graph.call_function(torch.mul, (graph.call_function(torch.mul, (x, graph.get_attr("c"))),
+                                                     graph.get_attr("w"))))
+        return _trace_form(fx.GraphModule(root, graph), root, set())
+    base = form(torch.tensor([1.0, float("nan")]), torch.ones(2))
+    assert form(torch.tensor([1.0, float("nan")]), torch.full((2,), 3.0)) == base
+    assert form(torch.tensor([2.0, float("nan")]), torch.ones(2)) != base
+    assert form(torch.tensor([1.0, float("nan")]), torch.ones(3)) != base
+
+
 def test_a_loaded_crossover_on_an_axis_its_moment_does_not_move_on_is_refused_by_name():
     """A crossover edited to an axis absent from its orders is refused at load, not a KeyError when a build reads it."""
     import json
@@ -344,11 +365,16 @@ def test_a_forward_law_other_than_the_derived_one_is_refused_even_where_the_deri
 def test_a_numeric_write_changes_nothing_in_the_forward_but_the_moved_constants():
     """Setup writes a block's ``eps`` setting only when the re-traced forward is the built one but for the Sinkhorn eps
     it moves: refused where the setting is also an RMS norm's eps or a shift, or where the forward branches on it at
-    the written value; written once per block where blocks share a module."""
-    from tests.plants.setup import _Branching, _Normed, _Shifted, _Twice, _twice, _written
+    the written value; written where a second setting at its value is the one the probe moves (a gate), once per block
+    where blocks share a module."""
+    from tests.plants.setup import _Branching, _Gated, _Normed, _Shifted, _Twice, _twice, _written
     for block in (_Normed, _Shifted, _Branching):
         with pytest.raises(FrontendError, match="changes the forward beyond the numeric constants it moves"):
             _written(None, block)
+    traced, model = _twice(_Gated)
+    ops = [op.output.name for op in traced.graph.ops if op.kind == "sinkhorn"]
+    assert traced.numeric_writes(model, {(op, "eps"): 1e-7 for op in ops}) == tuple(
+        (f"blocks.{k}", "eps", 1e-6, 1e-7) for k in range(3))        # its gate, which the probe moves, is skipped
     traced, model = _twice(_Twice)
     shared = copy.deepcopy(model)
     shared.blocks[2] = shared.blocks[0]

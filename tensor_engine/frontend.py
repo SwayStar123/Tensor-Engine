@@ -1295,7 +1295,7 @@ class Traced:
                 for path, *_ in calls:
                     setattr(probe.get_submodule(path), name, 2 * traced)
                 found = traced_at(probe)[1].get(key, [])      # a setting the call does not read: not confirmed
-                if len(found) == len(calls) and all(value == 2 * traced for *_, value in found):
+                if len(found) == len(calls) and all(read == 2 * traced for *_, read in found):
                     confirmed.append(name)
             if len(confirmed) != 1:
                 raise FrontendError(
@@ -4138,11 +4138,12 @@ def _trace_form(gm: fx.GraphModule, model: nn.Module, masked: set[tuple[str, str
         value = functools.reduce(getattr, node.target.split("."), gm) if node.op == "get_attr" else None
         if isinstance(value, torch.Tensor):
             constant = node.target not in registered and value.device.type != "meta"
-            value = (value.dtype, tuple(value.shape), str(value.device),
+            value = ("tensor", value.dtype, tuple(value.shape), str(value.device),
                      value.detach().cpu().contiguous().reshape(-1).view(torch.uint8).numpy().tobytes()
                      if constant else None)
-        form.append((node.op, str(node.target), fx.node.map_arg((tuple(args), kwargs), lambda n: ("node", position[n])),
-                     settings, value if isinstance(value, tuple) else repr(value)))
+        target = node.target if isinstance(node.target, str) else fx.node._get_qualified_name(node.target)
+        form.append((node.op, target, fx.node.map_arg((tuple(args), kwargs), lambda n: ("node", position[n])),
+                     settings, value if isinstance(value, tuple) and value[:1] == ("tensor",) else repr(value)))
     return form
 
 

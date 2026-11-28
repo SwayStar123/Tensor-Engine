@@ -87,7 +87,7 @@ EXECUTABLE = {
                   "its rule names torch.optim.SGD"),
         "update": ("free", None, _rules(lambda r, d: replace(r, update=update_descriptor(
             LION, d.params[r.param].param, d.params[r.param].geometry))), ("stock", "codegen"),
-                   "where its update executes torch.optim.None"),
+                   "where its update executes no torch.optim class"),
         # only an unreached parameter's is executed: init leaves it as built (GraphModel inits from the graph)
         "status": ("free", None, _first(lambda r, d: replace(r, status=Status.UNREACHED)),
                    ("Traced", "stock", "codegen"), None),

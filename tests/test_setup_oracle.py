@@ -266,11 +266,11 @@ def test_moved_numeric_constants_are_written_verified_or_refused_alike_by_every_
 def test_setup_reads_the_numeric_scales_the_derivation_records(name):
     """Setup reads each op's numeric scales from its primitive on the traced graph (`setup_plan`), GraphModel from the
     derivation (`Derivation.numeric_scales`): one rule, the same scales."""
-    from tensor_engine.primitives import of
-    traced, d, _, _ = _setup(name, ADAM, "mup")
-    read = {(op.output.name, attribute): scale for op in traced.reached.ops
-            for attribute, scale in of(op).numeric_scales(op, traced.reached).items()}
-    assert read and read == d.numeric_scales
+    from tensor_engine.setup_plan import setup_plan
+    traced, d, rules, _ = _setup(name, ADAM, "mup")
+    plan = setup_plan(traced, CASES[name][0](CASES[name][3]), rules, CASES[name][3])
+    assert plan.numeric_constants and {key: constant["scale"] for key, constant in plan.numeric_constants.items()} == {
+        f"{op}.{attribute}": str(scale) for (op, attribute), (scale, _) in d.numeric_scales.items()}
 
 
 def test_a_moved_numeric_constant_is_its_exact_value_rounded_once_by_every_consumer():

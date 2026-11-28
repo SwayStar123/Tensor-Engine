@@ -134,6 +134,18 @@ class _Branching(HeldBlock):
         return self.mixed(mixed, self.eps) if self.eps < 1e-6 else mixed
 
 
+class _Gated(HeldBlock):
+    """A second float setting at eps's value, ``gate``, skips the mixing above 1.5e-6: setup's probe of it changes
+    the calls, so it is not the setting the eps is read from."""
+
+    def __init__(self, d, n, eps):
+        super().__init__(d, n, eps)
+        self.gate = eps
+
+    def forward(self, X):
+        return X if self.gate > 1.5e-6 else self.mixed(X, self.eps)
+
+
 class _Normed(HeldBlock):
     """Its ``eps`` setting is also the eps of the RMS norm before its MLP."""
 
@@ -149,7 +161,7 @@ class _Shifted(HeldBlock):
 
 
 TWICE = {_Twice: lambda width, depth: 1e-6, _Shared: lambda width, depth: (1e-6, 1 / depth),
-         _Branching: lambda width, depth: 1e-6, _Normed: lambda width, depth: 1e-6,
+         _Branching: lambda width, depth: 1e-6, _Gated: lambda width, depth: 1e-6, _Normed: lambda width, depth: 1e-6,
          _Shifted: lambda width, depth: 1e-6}
 
 

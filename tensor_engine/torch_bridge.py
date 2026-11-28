@@ -171,8 +171,9 @@ def _stock(name: str, rule: Rule, base_weight_decay: float | None, optimizer, pa
         raise ValueError(f"{name}: its rule names torch.optim.{rule.stock} where the descriptor executes "
                          f"torch.optim.{expected}: render the rules for this descriptor")
     if rule.update is not None and rule.stock != (own := stock_of(rule.update)):
-        raise ValueError(f"{name}: its rule names torch.optim.{rule.stock} where its update executes "
-                         f"torch.optim.{own}: render the rules again")
+        executes = "no torch.optim class" if own is None else f"torch.optim.{own}"
+        raise ValueError(f"{name}: its rule names torch.optim.{rule.stock} where its update executes {executes}: "
+                         "render the rules again")
     if rule.stock not in (None, *STOCK_CLASSES):
         raise ValueError(f"{name}: unsupported torch.optim class {rule.stock!r} (supported: {STOCK_CLASSES})")
     if rule.stock is None:
