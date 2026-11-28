@@ -123,16 +123,18 @@ def test_a_user_transform_runs_only_under_its_recorded_key(user_transforms):
         EngineOptimizer([{**g, "transform": user_transforms["Bare"]()} for g in groups])
 
 
-@pytest.mark.parametrize("edit", [{"sphere": True, "step": "raw"}, {"eps": None}, {"gradient_coupled_l2": True}],
+@pytest.mark.parametrize("edit, refusal", [({"sphere": True, "step": "raw"}, "executes manifold: "),
+                                           ({"eps": None}, "carries no eps"),
+                                           ({"gradient_coupled_l2": True}, "executes coupled l2: 'True'")],
                          ids=["manifold", "eps", "coupled l2"])
-def test_a_refused_added_group_is_not_added(edit):
+def test_a_refused_added_group_is_not_added(edit, refusal):
     """A group refused by add_param_group leaves the optimizer as it was: its parameter in no group, unmoved by
     step()."""
     model, _, groups = _derived(ADAM, base_weight_decay=0.1)
     added = next(g for g in groups if g["params"][0].dim() > 1)
     optimizer = EngineOptimizer([g for g in groups if g is not added])
     before = [dict(g) for g in optimizer.param_groups]
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=refusal):
         optimizer.add_param_group({**added, **edit})
     assert optimizer.param_groups == before
     weight = added["params"][0].detach().clone()

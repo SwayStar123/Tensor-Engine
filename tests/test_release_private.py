@@ -88,7 +88,7 @@ def test_each_private_term_fires(kind, text):
                                   "tests/references.py", "the references/notes", "references/",
                                   "see the references/notes.", "lib/references/a.py", "a.references/b.py",
                                   "p8 = 0.3", "L_p norms", "the P2 projection", "p1, p2 = f(x)", "a p-value",
-                                  "P(x) and P_2", "p < 0.05", "fp16 on sm_80", "todo P0.7.6 item 5", "todo P2.13",
+                                  "P(x) and P_2", "p < 0.05", "fp16 on sm_80", "p99 latency", "the p90 quantile", "P50 percentiles", "todo P0.7.6 item 5", "todo P2.13",
                                   "c512, p512 = runs[k]", "c = p84(k)", "simp only [aRow, p22, p32, l22]",
                                   "have p32 : x = 1", "(ms a − P11)² + P12^2", "the preregistered P1/P2 fail",
                                   "h^p1 (p1 < 1/2)", "mul_pos p1 (by linarith)", "test_p06_jupiter.py",

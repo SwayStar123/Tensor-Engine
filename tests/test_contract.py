@@ -23,7 +23,7 @@ from tensor_engine.sde import H
 
 GRAPH = mlp()
 GEOMETRY = param_geometry(GRAPH)
-DECLARE = 'declare its identity with a class attribute contract_key = "<name>@<version>"'
+DECLARE = 'declare its identity with contract_key = "<name>@<version>", a class attribute of its own class'
 
 
 def _contracts(optimizer) -> dict[str, tuple[str, ...]]:
@@ -136,6 +136,17 @@ class Shift(int):
 def test_state_outside_the_engine_without_a_declared_identity_is_refused(build):
     with pytest.raises(UndeclaredContract, match=f"cannot record a .*{DECLARE}"):
         derive_for(GRAPH, build())
+
+
+def test_a_value_containing_itself_is_refused_by_name():
+    """A cycle (a keyed object holding itself, a dict holding itself) is refused as undeclared state, not by recursion."""
+    keyed = type("Keyed", (UserChain,), {"contract_key": "k@1"})(ADAM.transform, "keyed")
+    keyed.me = keyed
+    loop = {}
+    loop["loop"] = loop
+    for value in (keyed, loop):
+        with pytest.raises(UndeclaredContract, match="contains itself"):
+            describe(value)
 
 
 def _keyed(key, read):

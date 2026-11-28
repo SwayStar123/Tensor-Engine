@@ -82,8 +82,8 @@ def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=
     assert [g["name"] for g in got] == [g["name"] for g in expected]
     for e, g in zip(expected, got):
         assert g["params"][0] is e["params"][0]
-        # AdamW's options: whatever the engine's group holds of them, nothing more, nothing less
-        fields = {"params", "name"} | e.keys() & options
+        # AdamW's options and the verification record: whatever the engine's group holds of them, nothing more
+        fields = {"params", "name"} | e.keys() & (options | {"verification"})
         assert {"lr", "betas", "eps", "weight_decay"} <= fields
         assert g.keys() == fields, e["name"]
         for key in fields - {"params"}:
@@ -350,8 +350,8 @@ def _moved(optimizer, model, steps=6):
 
 def _stock_runs_the_engine_step(traced, rules, build, scale, optimizer, stock, base_lr=3e-3, base_betas=(0.9, 0.99),
                                 base_weight_decay=None, premises=None):
-    """The generated `optimizer` is exactly torch.optim.``stock`` on groups holding only its own options, and its
-    steps move a float64 model as `EngineOptimizer` on the engine's groups moves a copy."""
+    """The generated `optimizer` is exactly torch.optim.``stock`` on groups holding only its own options (and the
+    verification record), and its steps move a float64 model as `EngineOptimizer` on the engine's groups moves a copy."""
     model = build().double()
     code = generate(traced, model, rules, scale, base_lr, 1e-8, base_weight_decay=base_weight_decay,
                     premises=premises, numeric_scales={}, optimizer=optimizer, base_betas=base_betas,
@@ -359,7 +359,7 @@ def _stock_runs_the_engine_step(traced, rules, build, scale, optimizer, stock, b
     runtime = code.load()
     assert code.stock == runtime["STOCK_OPTIMIZER"] == stock
     options = inspect.signature(vars(torch.optim)[stock]).parameters.keys()
-    assert all(group.keys() - {"params", "name"} <= options for group in runtime["param_groups"](model))
+    assert all(group.keys() - {"params", "name", "verification"} <= options for group in runtime["param_groups"](model))
     engine = copy.deepcopy(model)
     generated = runtime["optimizer"](model)
     assert type(generated) is vars(torch.optim)[stock]

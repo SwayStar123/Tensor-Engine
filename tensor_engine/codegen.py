@@ -23,9 +23,9 @@ import:
 
 The values are the engine's, computed once at generation. The generated file reproduces `Traced.init_` (the same
 torch RNG calls in the same order, so the same tensors) and `Traced.param_groups` (the same groups, in the same order)
-exactly, as the options of the `torch.optim` class that executes every group's update (`calculus.stock_class`: SGD's
-heavy ball, Adam's per-entry step as AdamW). Any other update (a sphere, Muon, Lion, a preconditioner) stays with
-`EngineOptimizer`.
+exactly, as the options of the `torch.optim` class that executes every group's update (`calculus.stock_class`: SGD at
+beta1 0 without decay, Adam's per-entry step as AdamW). Any other update (a sphere, Muon, Lion, a preconditioner)
+stays with `EngineOptimizer`.
 """
 from __future__ import annotations
 
@@ -84,14 +84,14 @@ def init_(model):
 
 
 def param_groups(model):
-    """One param group per trainable parameter, for torch.optim.STOCK_OPTIMIZER."""
+    """One param group per trainable parameter, for the torch.optim class named STOCK_OPTIMIZER."""
     params = _parameters_by_original_name(model)
     return [{"params": [params[g["name"]]], **g} for g in GROUPS]
 
 
 def optimizer(model):
-    """torch.optim.STOCK_OPTIMIZER on param_groups(model): the class that executes the engine's update. Keep the betas
-    fixed: torch bias-corrects with the current betas, the engine with the product of every step's."""
+    """The torch.optim class named STOCK_OPTIMIZER, which executes the engine's update, on param_groups(model). Keep
+    the betas fixed: torch bias-corrects with the current betas, the engine with the product of every step's."""
     if STOCK_OPTIMIZER is None:
         raise ValueError("no parameter is trained: there is no optimizer to build")
     return getattr(torch.optim, STOCK_OPTIMIZER)(param_groups(model))
@@ -223,8 +223,9 @@ class Generated:
 def _stock_groups(optimizer, traced, engine_groups: list[dict]) -> tuple[str | None, list[dict]]:
     """The `torch.optim` class executing every group's update (`calculus.stock_class` of the parameter under
     ``optimizer``), and each group as that class reads it: its ``name`` and the group's values of the class's own
-    options (its ``__init__`` parameters). Refused where no one class executes every group, or where an option means
-    another step to the class than to `EngineOptimizer`."""
+    options (its ``__init__`` parameters), plus ``verification`` (how each coefficient is verified; the class ignores
+    it). Refused where no one class executes every group, or where an option means another step to the class than to
+    `EngineOptimizer`."""
     geometry = param_geometry(traced.graph)
     classes: dict[str | None, list[str]] = {}
     for group in engine_groups:
@@ -251,7 +252,7 @@ def _stock_groups(optimizer, traced, engine_groups: list[dict]) -> tuple[str | N
                                               "its momentum, the engine decays the weight decoupled: use "
                                               "EngineOptimizer")
     options = inspect.signature(vars(torch.optim)[stock]).parameters.keys() - {"params"}
-    return stock, [{"name": group["name"], **{k: v for k, v in group.items() if k in options}}
+    return stock, [{k: v for k, v in group.items() if k in options | {"name", "verification"}}
                    for group in engine_groups]
 
 

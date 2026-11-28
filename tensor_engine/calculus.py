@@ -3880,11 +3880,6 @@ class Assignment(Optimizer):
         return optimizer.weight_decay(r, lr, radius) if manifold is None or not manifold.fixed_radius else None
 
 
-STOCK_TRANSFORMS = (Identity(), Elementwise())      # the transforms a `torch.optim` class executes (`Transform.stock`)
-STOCK_CLASSES = tuple(transform.stock for transform in STOCK_TRANSFORMS)
-STOCK_UPDATES = {transform.stock: transform.name for transform in STOCK_TRANSFORMS}   # class -> its transform's name
-
-
 def stock_class(optimizer: Optimizer, param, geometry: ParamGeometry) -> str | None:
     """The `torch.optim` class executing ``optimizer``'s step of ``param`` from its group's scalars: its transform's
     `Transform.stock` where the step is plain (no manifold, no gradient-coupled L2); None otherwise. Fixed betas only:

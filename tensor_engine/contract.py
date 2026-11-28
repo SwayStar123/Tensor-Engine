@@ -16,7 +16,8 @@ from .param_geometry import ParamGeometry
 SCHEMA = 1      # what a contract records and how: bumped on any change to either
 
 _PLAIN = (bool, int, float, str, Fraction)      # recorded by their repr: exactly these types, no subclass
-_DECLARE = 'a class attribute contract_key = "<name>@<version>" on its class (change it whenever its rule changes)'
+_DECLARE = ('contract_key = "<name>@<version>", a class attribute of its own class (on the instance for an engine '
+            'class), changed whenever its rule changes')
 
 
 @dataclass(frozen=True)
@@ -70,23 +71,26 @@ def _fields(value) -> list[tuple[str, object]]:
                                                             or k == "rules" and isinstance(value, Assignment))))
 
 
-def describe(value) -> str:
+def describe(value, _within: tuple = ()) -> str:
     """``value`` as contract text: plain numbers, strings, enum members, the engine's exponents, containers, and
     objects by their `_identity` and declared state (`_fields`; a keyed object's callables stand under its key).
-    Anything else is refused (`UndeclaredContract`)."""
+    Anything else, or a value containing itself, is refused (`UndeclaredContract`)."""
+    if any(value is outer for outer in _within):
+        raise UndeclaredContract(f"the optimizer contract cannot record a {_name(type(value))} that contains itself")
+    within = (*_within, value)
     if value is None or type(value) in _PLAIN or type(value).__module__ == f"{__package__}.exponents":
         return repr(value)      # an exponent's repr is canonical
     if isinstance(value, Enum):
         return f"{_name(type(value))}.{value.name}"
     if isinstance(value, tuple | list):
-        return f"({', '.join(describe(item) for item in value)})"
+        return f"({', '.join(describe(item, within) for item in value)})"
     if isinstance(value, frozenset | set):
-        return "{" + ", ".join(sorted(describe(item) for item in value)) + "}"
+        return "{" + ", ".join(sorted(describe(item, within) for item in value)) + "}"
     if isinstance(value, dict):
-        return "{" + ", ".join(sorted(f"{describe(k)}: {describe(v)}" for k, v in value.items())) + "}"
+        return "{" + ", ".join(sorted(f"{describe(k, within)}: {describe(v, within)}" for k, v in value.items())) + "}"
     if not _user_callable(value) and (dataclasses.is_dataclass(value) or hasattr(value, "__dict__")):
         kind, keyed = _identity(value)
-        fields = ", ".join(f"{k}={describe(v)}" for k, v in _fields(value) if not (keyed and _user_callable(v)))
+        fields = ", ".join(f"{k}={describe(v, within)}" for k, v in _fields(value) if not (keyed and _user_callable(v)))
         return f"{kind}({fields})"
     raise UndeclaredContract(f"the optimizer contract cannot record a {_name(type(value))}: give its owner plain "
                              f"data, or declare the owner's identity with {_DECLARE}")
@@ -123,7 +127,7 @@ def update_contract(optimizer: Optimizer, param, geometry: ParamGeometry) -> Con
         except (ValueError, DerivationError) as error:
             return f"{label}: refused ({type(error).__name__}: {error})"
     declared = (item("schema", SCHEMA), item("descriptor", _selected(optimizer, param, geometry)),
-                item("transform", transform), item("manifold", manifold), item("coupled l2", coupled))
+                item("transform", transform), item("manifold", manifold), item("coupled l2", bool(coupled)))
     return Contract(optimizer.name, declared + tuple(read(label, r) for label, r in reads.items()))
 
 
