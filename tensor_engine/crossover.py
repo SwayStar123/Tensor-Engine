@@ -61,7 +61,8 @@ class Crossover:
     "below": ``leading`` holds only below it: a min's (a lifted or shrinking rank reading's), a sum's whose leading
     term falls to the dropped one (a norm's eps, `solve._eps_crossovers`), or a coverage's (``kind`` "coverage":
     1 - (1 - q)^P, P draws each covering with chance q, terms 1 and P q, ``base`` the counts (P q, P),
-    `coverage_max_ratio`: its law is exact, so ``power`` is not read and ``constant`` is 1). ``crossover``: the ratio
+    `coverage_max_ratio`: its law is exact, ``constant`` 1 and ``power`` the root of p the quantity departs by: 1 for
+    the coverage itself, 2 for a size over the covered units alone, their RMS / sqrt(p)). ``crossover``: the ratio
     to the base build where they are equal (None: unknown; inf: saturated, past the largest float);
     ``kind``: `Claim.terms_kind` or "coverage"; ``constant``: the terms' constants' ratio there (the rank reading's:
     the lag lift L, `calculus.LAG_LIFT`; None: not derived, read as 1); ``unit``: the non-count arguments the terms
@@ -156,7 +157,7 @@ class Crossover:
         if self.kind == "alternatives" or self.crossover is None or tolerance is None:
             return self.crossover
         if self.kind == "coverage":
-            return coverage_max_ratio(self, tolerance)
+            return coverage_max_ratio(self, tolerance * self.power)
         if self.constant is None or self.unit:      # a sum's slope needs its constants: unit ones give no slope
             return self.crossover
         gap, tolerance = self.leading - self.dropped, Fraction(tolerance)

@@ -430,7 +430,7 @@ def null_blocks(graph: Graph, zero: Iterable[str] = ()) -> dict[tuple[str, str],
     found, inside = _block_invariances(graph, zero), roles.containing(graph)
     outside = {op.param.name for op in graph.ops if op.param is not None and id(op) not in inside}
     flags = {("param", p): tuple(f.null.get(p, False) for f in found)
-             for p in block_null(graph, zero) - outside - graph.depth_tied}
+             for p in block_null(graph, zero) - outside if not graph.params[p].depth_tied}
     return {key: null for key, null in flags.items() if not all(null)}
 
 

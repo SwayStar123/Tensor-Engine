@@ -252,7 +252,8 @@ class Param:
     init_law: str | None = None
     tied: bool = False              # read by more than one op, or depth-tied
     depth_tied: bool = False        # shared by every layer of its stream's block (`Graph.tie_depth`)
-    # the use its entries are drawn at (`base_std`): its first; read without the graph (`Linear.base_value`)
+    # the use its entries are drawn at (`base_std`): its first as built, kept through a reorder, a pruning (`reaching`,
+    # possibly then an op outside the graph) and a rebuild; read without the graph (`Linear.base_value`)
     init_use: "Op | None" = field(default=None, compare=False, repr=False)
 
     @property
@@ -514,11 +515,6 @@ class Graph:
         for name in names:
             self.params[name].tied = self.params[name].depth_tied = True
 
-    def point_init_uses(self) -> None:
-        """Each parameter's `Param.init_use` its first op, after a transform rebuilt or dropped ops."""
-        for p in self.params.values():
-            p.init_use = next((op for op in self.ops if op.param is p), None)
-
     @property
     def depth_tied(self) -> set[str]:
         """The parameters shared by every layer of their stream's block (`tie_depth`)."""
@@ -747,8 +743,7 @@ class Graph:
                 del g.tensors[op.output.name]
         g.ops = [op for original, op in zip(self.ops, g.ops) if id(original) in live]
         used = {op.param.name for op in g.ops if op.param is not None}
-        g.params = {name: p for name, p in g.params.items() if name in used}
-        g.point_init_uses()
+        g.params = {name: p for name, p in g.params.items() if name in used}     # each keeps its `init_use`
         g.unit_tensors = [t for t in g.unit_tensors if t.name in g.tensors]
         g.base_uses = {name: uses for name, uses in g.base_uses.items() if name in g.tensors}
         return g
@@ -835,6 +830,7 @@ class Graph:
                    if f.name != "name" and f.compare) for a, b in mapping.items()):
             return None
         image = {id(t): t for t in self.tensors.values() if t.producer is None}
+        matched: dict[int, Op] = {}
         free = list(self.ops)
         for op in self.ops:
             inputs = [image[id(t)] for t in op.inputs]
@@ -850,10 +846,14 @@ class Graph:
             if match is None:
                 return None
             free.remove(match)
+            matched[id(op)] = match
             image[id(op.output)] = match.output
         if not all(sorted(id(image[id(t)]) for t in ends) == sorted(id(t) for t in ends)
                    for ends in (self.loss_inputs, self.return_inputs, self.unit_tensors)):
             return None
+        if any(matched.get(id(p.init_use), p.init_use) is not self.params[mapping.get(name, name)].init_use
+               for name, p in self.params.items()):
+            return None         # a parameter's entries drawn at a use the map sends elsewhere (`Param.init_use`)
         names = {t.name: image.get(id(t), t).name for t in self.tensors.values()}
         if any(names.get(a, b) != b for a, b in mapping.items()):
             return None         # a tensor named as a parameter but renamed otherwise: no one map of names

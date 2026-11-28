@@ -5,20 +5,23 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-28 — A routed member's eps holds up to one selecting position; a tied use's base value is its draw's
 
-- **Eps past one selecting position.** A damped row reads a parameter's limiting live unit (#454). Past
-  c = P k / N = 1, a routed member (or the router's column) is live only at the steps selecting it, and then sums
-  M = 1 + Binomial(P - 1, k / N) positions, so its unit's statistic flattens to one position's (N^0) while the eps rule
-  reads the mean square's N^-1/2. On the route case along experts (c = 2 .. 1/4, 8 seeds) the members measure -0.20,
-  +0.12, -0.21 against -0.50. The eps operand reads the selections of the uses a gradient reaches, none where one is
-  always live (`route.eps_selections`); each use's one-step location is a lower bound (exact for one use at step
-  one: other uses' selections and an EMA's or reused statistic's earlier steps only add live units, P k h / N). The
-  damped rows cross there and, where the step has an eps, the rendered eps carries the limit (`Rule.past_crossover`),
-  so `param_groups` refuses a build past it: past the base wherever the positions per step are undeclared.
+- **Eps past one selecting position.** The step works member by member, so an unselected member's eps operand is
+  zero and its self-weighted damped size reads the selected members: their gradient RMS / sqrt(p), p = 1 - (1 - k /
+  N)^P, whether their contributions add independently or coherently (that moves the gradient row itself). At step
+  one a damped row so departs from the gradient row's exponent by half the coverage's log-slope (`route.eps_selections`).
+  Along experts at P = 2 (c = P k / N = 1 .. 1/4) the members measure -0.08, -0.09, -0.14 against that law's -0.08
+  (eps rule -0.50); at P = 128 their rows are derived and pass. Past step one a held statistic (an EMA, a reused one)
+  reads each member's share of the steps held, a law not derived: the exponent is claimed only where each step's
+  coverage holds. Coupled L2 (g + lambda W, live on every member) leaves the location underived. The rendered eps
+  carries the location (`Rule.past_crossover`), so `param_groups` refuses a build past it: past the base wherever the
+  positions per step are undeclared.
 - **Tied uses.** #427's `Linear.base_value` gave no base value for a tied parameter, so Gemma's first norm (the
   √d-scaled embedding) had no derived crossover and `init_` refused every width past the base. A tied use reads a
   fresh draw where no use of the parameter, and no stream (whose last layer a block's use computes), is upstream
-  (`base.fresh_use`), at its initialising use's gain (`Param.init_use`): the base value is gauge-free only where the
-  two gains are equal (a dense 64 -> 4 W's parallel transposed read executes at RMS 1/4, not 1). Gemma's crossover is
+  (`base.fresh_use`), at its initialising use's gain (`Param.init_use`, its first use as built, kept through a
+  reorder and `reaching`'s pruning, as `GraphModel` draws it): the base value is gauge-free only where the two gains
+  are equal, or the uses sum over the same dims (a dense 64 -> 4 W's parallel transposed read executes at RMS 1/4,
+  not 1). Gemma's crossover is
   now at ~8e6x the base width. A depth tie is the parameter's (`Param.depth_tied`), so rules read without the graph
   (`floor_bound`) see the same base.
 

@@ -35,6 +35,7 @@ backward sum over the members and their sign-update P_eff read.
 from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
+import dataclasses
 import functools
 import math
 import sys
@@ -904,17 +905,35 @@ def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:
                  for axis in sorted(size.axes) if size.get(axis) < 0)
 
 
-def eps_selections(d, name: str) -> tuple[Crossover, ...]:
-    """Where parameter ``name``'s eps operand reads members a route selects: the `selection_crossovers` of its uses a
-    gradient reaches (`Derivation.trained_uses`; a use none reaches adds nothing to the statistic), none where one of
-    them carries no selection (every unit live at every step). Each use's one-step location bounds the far side from
-    below: its live units are at least those it selects, whether other uses select more (their union) or the operand
-    holds earlier steps' (an EMA's, a reused statistic's: P k h / N for h steps held); exact for one use at step one."""
-    uses = [op for op in d.graph.ops if op.param is not None and op.param.name == name
-            and op.output.name in d.trained_uses]
-    if any("support_over" not in op.attrs for op in uses):
-        return ()
-    return tuple(c for op in uses for c in selection_crossovers(op, d.graph))
+def eps_selections(d, optimizer) -> dict[str, tuple[Crossover, ...]]:
+    """By parameter whose step has an eps (`solve.eps_params`), where the operand its eps is added to reads members a
+    route selects: the `selection_crossovers` of its uses a gradient reaches (`Derivation.trained_uses`), none where
+    one of them carries no selection (every unit live at every step). The step works member by member
+    (`torch_optim.EngineOptimizer`), so the operand is zero on an unselected member, and its damped size, self-weighted
+    (`damped.Sizes`), reads the selected ones: the gradient's RMS / sqrt(p), p their coverage, whether a member's
+    contributions add independently or coherently (that moves the gradient's own row). At step one the size so departs
+    from the gradient row's exponent by half the coverage's slope (``power`` 2). Past it the operand holds earlier
+    steps' gradients (an EMA, a reused statistic), each member's from the share of those steps that selected it, a law
+    not derived: the exponent is claimed only where each step's coverage itself holds (``power`` 1), every member then
+    selected at every step held, as at step one. With coupled L2
+    (`Optimizer.gradient_coupled_l2_for`) the operand g + lambda W is live on every member, at a mix lambda sets: the
+    location is not derived."""
+    from ..solve import eps_params
+    trained, uses = d.trained_uses, {}
+    for op in d.graph.ops:
+        if op.param is not None and op.output.name in trained:
+            uses.setdefault(op.param.name, []).append(op)
+    found = {}
+    for name in eps_params(d, optimizer):
+        ops, r = uses.get(name, []), d.params[name]
+        if not ops or any("support_over" not in op.attrs for op in ops):
+            continue
+        crossings = [dataclasses.replace(c, quantity="eps") for op in ops for c in selection_crossovers(op, d.graph)]
+        found[name] = (tuple(dataclasses.replace(c, crossover=None) for c in crossings)
+                       if optimizer.gradient_coupled_l2_for(r.param, r.geometry) else
+                       tuple(dataclasses.replace(c, power=2, regime="step one") for c in crossings)
+                       + tuple(dataclasses.replace(c, regime="past step one") for c in crossings))
+    return found
 
 
 def member_values(op: Op) -> bool:

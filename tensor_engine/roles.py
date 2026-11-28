@@ -211,8 +211,8 @@ def depth_tied_streams(graph: Graph) -> list[str]:
     at every layer by construction (not part of the block's ops)."""
     out = []
     for name, block in blocks(graph).items():
-        params = {op.param.name for op in block.ops if op.param is not None}
-        if params and params <= graph.depth_tied:
+        params = [op.param for op in block.ops if op.param is not None]
+        if params and all(p.depth_tied for p in params):
             out.append(name)
     return out
 
@@ -464,7 +464,8 @@ def _odd_input(graph: Graph, block: Block, x: Tensor, local: set[str], found) ->
             todo += op.inputs
     ops = [op for op in block.ops if id(op) in upstream]
     odd = {k for k in local if found.parity[x.name].get(k) == -1}
-    zeros = {op.param.name for op in ops if op.param is not None and op.param.name in found.zero - graph.depth_tied}
+    zeros = {op.param.name for op in ops if op.param is not None and op.param.name in found.zero
+             and not op.param.depth_tied}
     trained = {op.param.name for op in ops if op.param is not None and graph.params[op.param.name].trainable}
     if odd or zeros & trained:
         return ZERO_MEAN, frozenset(odd | zeros | trained)

@@ -80,8 +80,8 @@ from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine import solve
 from tensor_engine.solve import eps_params, evaluate, evaluate_resolved
-from tensor_engine.validate import (SMALL_SIZES, Check, Executed, _unrefused, compare, expected_quantities, gate,
-                                     held_reading, measure, measured, powered_seeds)
+from tensor_engine.validate import (SMALL_SIZES, Check, Executed, _unrefused, compare, conformance, expected_quantities,
+                                     gate, held_reading, measure, measured, powered_seeds)
 from tests import bands
 from tests import references as ref
 from tests import slope_null
@@ -835,29 +835,64 @@ def _tied_router(cut: bool, top: int = 1) -> Graph:
 
 
 def test_an_eps_operand_crosses_at_its_trained_uses_selections_only():
-    """`route.eps_selections`: an expert's eps operand reads the members its route selects, so its eps rule is
-    undetermined past one selecting position, where P k / N falls to 1 (`Rule.past_crossover`, its eps field); the
-    tied router's is not: at top 1 its routed use gets no gradient, at top 2 its dense use keeps every unit live; nor
-    is the rule of a step with no eps."""
+    """`route.eps_selections`: an expert's eps operand is zero on an unselected member, so its damped size reads the
+    selected ones (their RMS / sqrt(p)): at step one its slope departs by half the coverage's, so it crosses where the
+    change's coverage departs by twice the tolerance; past step one (a held statistic) only where the coverage holds;
+    with coupled L2 (g + lambda W live on every member) its location is not derived. The rule's eps is undetermined
+    past one selecting position (`Rule.past_crossover`, once per location). The tied router's operand has none: at
+    top 1 its routed use gets no gradient, at top 2 its dense use keeps every unit live; nor does a step with no eps."""
     for top in (1, 2):
         graph = validate.at_measurement(_tied_router(cut=False, top=top), {"d": 16, "experts": 8, "top": top}, {},
                                         batch=1, seq=8)
         d = derive_for(graph, ADAM)
-        routed = next(op for op in d.graph.ops if op.output.name == "router")
+        routed, expert = (next(op for op in d.graph.ops if op.output.name == name) for name in ("router", "expert"))
         assert selection_crossovers(routed, d.graph) and ("router" in d.trained_uses) == (top == 2)
-        assert eps_selections(d, "router") == ()
-        (c,) = eps_selections(d, "expert")
-        assert c.axis == "experts" and c.crossover == c.base[0].base      # P k / N at the base: its ratio to 1
+        selections = eps_selections(d, ADAM)
+        assert "router" not in selections
+        (change,) = selection_crossovers(expert, d.graph)
+        step, held = selections["expert"]
+        assert (step.regime, step.power, held.regime, held.power) == ("step one", 2, "past step one", 1)
+        assert step.crossover == held.crossover == change.crossover == change.base[0].base     # P k / N = 1
+        assert step.max_ratio(0.05) == change.max_ratio(0.1) > held.max_ratio(0.05) == change.max_ratio(0.05)
+        coupled = Chain(Elementwise(), "adam_l2", gradient_coupled_l2=True)
+        assert all(c.crossover is None and c.crossed_by(1.0, 1.0) for c in eps_selections(d, coupled)["expert"])
         if top == 1:        # at top 2 the router's two exposures refuse its rule (`parameter_exposures`)
             rules = parameterize(d, ADAM)
             (past,) = rules["expert"].past_crossover
             assert past.fields == ("eps",) and not past.excludes({"experts": 1.0}) and past.excludes({"experts": 2.0})
             assert rules["router"].past_crossover == ()
             ds = derive_for(graph, SGD)     # the operand still crosses; a step with no eps bounds nothing
-            assert eps_selections(ds, "expert") and "expert" not in eps_params(ds, SGD)
+            assert eps_selections(ds, SGD) == {} and "expert" not in eps_params(ds, SGD)
             sgd = parameterize(ds, SGD)
             assert "expert" in sgd and all("eps" not in past.fields for rule in sgd.values()
                                            for past in rule.past_crossover)
+
+
+@pytest.mark.parametrize("batch, seq", [(8, 16), (1, 2)], ids=["comparable", "crossed"])
+def test_an_experts_damped_size_reads_its_selected_members(batch, seq):
+    """The MoE block along experts (N grows, k fixed), Adam, at P = batch x seq positions per step. At 128 (P k / N
+    from 64 to 16) the members' coverage holds: their damped rows are derived and pass the gate. At 2 (from 1 to 1/4)
+    they are measured across their step-one selection crossover (`route.eps_selections`), so undetermined, and their
+    measured slope is the derived law's: the gradient row's exponent less half the coverage's log-slope, the size over
+    the selected members being their RMS / sqrt(p) (p = 1 - (1 - q)^P, q = k / N)."""
+    graph, ratios, seeds = moe_block("sqrt_softplus", shared_act="softplus"), (1, 2, 4), 16
+    checks = {c.name: c for c in conformance(graph, ADAM, "experts", ratios=ratios, base=MOE_BASE, batch=batch,
+                                              seq=seq, seeds=seeds) if c.quantity == "damped"}
+    rows = [checks[name] for name in ("W_gate", "W_up", "W_down")]
+    if batch * seq > 2:
+        assert all(c.undetermined is None for c in rows) and gate(rows, SMALL_SIZES) == ([], [])
+        return
+    d = derive_for(validate.at_measurement(graph, MOE_BASE, {}, batch=batch, seq=seq), ADAM)
+    rules_by_param, selections = parameterize(d, ADAM), eps_selections(d, ADAM)
+    for row in rows:
+        step = next(c for c in selections[row.name] if c.regime == "step one")
+        covered, draws = step.base
+        assert draws.size.get("experts") == 0 and step.crossed_by(1, max(ratios), SMALL_SIZES)
+        assert ROUTED_SELECTION.name in row.undetermined and "step one" in row.undetermined
+        q, P = covered.base / draws.base, draws.base
+        coverage = np.polyfit(np.log(ratios), np.log([1 - (1 - q / r) ** P for r in ratios]), 1)[0]
+        law = validate.engine_slope(rules_by_param[row.name].eps, "experts", ratios) - coverage / 2
+        assert abs(row.measured - law) <= float(stats.t.isf(LEVEL / 2, seeds - 1)) * row.se, (row, law)
 
 
 @pytest.mark.parametrize("cut", [True, False], ids=["unstepped", "trained by its dense use only"])
@@ -3523,6 +3558,7 @@ def test_granularity_conformance_muon_with_every_member_selected():
     shape = {"batch": GRANULARITY["batch"], "seq": GRANULARITY["seq"]}
     sparse = derive_for(validate.at_measurement(graph, MOE_BASE, {}, **shape), MUON, assumptions=INIT)
     unverified = first_step_unverified(sparse, MUON, graph)
+    assert unverified       # the rows this control measures: none would let the gate below pass vacuously
     d, _, checks = _measured(every, MUON, "granularity", seeds=MUON_GRANULARITY_SEEDS, **kwargs)
     assert not first_step_unverified(d, MUON, every)
     assert {key for key, c in checks.items() if c.undetermined is not None} == first_step_crossed(

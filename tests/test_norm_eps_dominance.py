@@ -1085,6 +1085,19 @@ def test_a_tied_use_reads_its_draw_afresh_unless_its_inputs_read_a_use_of_it():
     assert w_o.param.tied and not fresh_use(w_o)
 
 
+def test_a_tied_read_summed_over_its_draws_dims_has_its_base_value_with_their_base_size_undeclared():
+    """W read by two dense inputs over the same dim, whose base size is undeclared: the second read sums over the dims
+    its entries are drawn at (`Param.init_use`), so it reads them at that use's gain whatever the size: its base value
+    is the first read's. Read transposed, over the other dim, it has none."""
+    g = Graph()
+    a, b = g.dim("a", width=1), g.dim("b", base_size=8)
+    first, second = (g.linear(g.input(f"x{i}", a, encoding="dense"), b, name, shared=shared)
+                     for i, (name, shared) in enumerate((("W", None), ("W2", "W"))))
+    across = g.linear(g.input("y", b, encoding="dense"), a, "Wt", shared="W")
+    g.loss(g.add(g.add(first, second, "s"), g.linear(across, b, "R"), "logits"), CROSS_ENTROPY)
+    assert declared_base(second) == declared_base(first) is not None and declared_base(across) is None
+
+
 def _stream_and_outside(tied: bool) -> Graph:
     """W in a stream's block and, outside it, a read of the stream start: shared with W (``tied``) or its own."""
     g = Graph()
@@ -1107,13 +1120,15 @@ def test_a_tied_read_of_a_stream_is_not_fresh():
         assert (fresh_use(ops["Wo"]), fresh_use(ops["W"])) == (not tied, not tied)
 
 
-def _parallel_reads(code: int) -> Graph:
-    """A dense W (64 -> ``code``) and its transpose reading an independent dense input, RMS-normed at eps 0.25."""
+def _parallel_reads(code: int, reaching: bool = True) -> Graph:
+    """A dense W (64 -> ``code``) and its transpose reading an independent dense input, RMS-normed at eps 0.25; W's
+    own read added to the logits (``reaching``) or left off the loss path."""
     g = Graph()
     a, b = g.dim("a", base_size=64, width=1), g.dim("b", base_size=code)
     z = g.linear(g.input("x1", a, encoding="dense"), b, "W")
     zt = g.linear(g.input("x2", b, encoding="dense"), a, "Wt", shared="W")
-    g.loss(g.add(g.linear(g.norm(zt, "ln", kind="rms", eps=0.25, gain=False), b, "R"), z, "logits"), CROSS_ENTROPY)
+    out = g.linear(g.norm(zt, "ln", kind="rms", eps=0.25, gain=False), b, "R")
+    g.loss(g.add(out, z, "logits") if reaching else out, CROSS_ENTROPY)
     return g
 
 
@@ -1136,15 +1151,35 @@ def test_a_fresh_tied_read_has_a_base_value_only_at_its_initialising_uses_gain(c
         assert base is None and found[2] == UNIT and not above_floor(found) and not floor_bound(norm)
 
 
+@pytest.mark.parametrize("code", [4, 64])
+@pytest.mark.parametrize("variant", ["reordered", "pruned"])
+def test_a_tied_weight_is_drawn_and_derived_at_its_first_built_use(code, variant):
+    """W's entries are drawn at its first built read (`Param.init_use`) after a topological reorder putting the
+    transpose first, and after `Graph.reaching` drops that read from the derived graph: the source graph and the
+    derived one execute the transpose at the same RMS sqrt(code / 64), the one its base value is derived at."""
+    g = _parallel_reads(code, reaching=variant == "reordered")
+    if variant == "reordered":
+        g.ops[:2] = g.ops[1::-1]
+    d = derive_for(g, ADAM)
+    assert (d.graph is g) is (variant == "reordered") and d.graph.params["W"].init_use.output.name == "W"
+    t = next(op for op in d.graph.ops if op.output.name == "Wt")
+    base = declared_base(t.output, d.graph)
+    assert base == (Base(1.0, EXACT, centred=frozenset(t.output.dims)) if code == 64 else None)
+    for graph in (g, d.graph):
+        executed, band = _rms_band(_executed_squares(d, "Wt", graph=graph), 4)
+        assert abs(executed - math.sqrt(code / 64)) <= band
+
+
 BAND_SEEDS = 16      # draws per executed RMS
 
 
-def _executed_squares(d, name: str, base_depth=None) -> list[float]:
-    """Per seed, ``name``'s mean square in one float64 backward pass of the shipped base build (BAND_SEEDS draws)."""
+def _executed_squares(d, name: str, base_depth=None, graph=None) -> list[float]:
+    """Per seed, ``name``'s mean square in one float64 backward pass of the shipped base build of ``graph`` (default
+    the derived one; BAND_SEEDS draws)."""
     from tensor_engine.validate import _backward_pass
-    return [_rms(_rows(_backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
-                                     base_depth=base_depth or {}, data=None, derivation=d,
-                                     init_independent_of=())[-2][name])
+    return [_rms(_rows(_backward_pass(graph or d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4,
+                                      seed=seed, base_depth=base_depth or {}, data=None, derivation=d,
+                                      init_independent_of=())[-2][name])
                  .detach()) ** 2 for seed in range(BAND_SEEDS)]
 
 

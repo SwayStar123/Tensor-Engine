@@ -706,8 +706,7 @@ class Linear(BaseValue, InitRows, MatrixUse):
         found = Base(1.0, EXACT) if _selects(op) else bases[0]
         init = op.param.init_use or op
         plain = init.kind == op.kind and init.attrs.get("kernel") is None and not init.value_mapped
-        gain = _gain(init) if plain else None
-        drawn = init is op or gain is not None and gain == _gain(op)
+        drawn = init is op or plain and _same_gain(init, op)
         return found._replace(centred=frozenset(fan_dims(op)[1])) if fresh and drawn and found is not None else None
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
@@ -795,6 +794,13 @@ def _gain(op) -> float | None:
     """`Linear.base_gain` from its dims' declared base sizes (None: one not declared)."""
     sizes = [d.base_size for d in summed_side(op)]
     return 1.0 if _selects(op) else None if None in sizes else math.prod(sizes) ** -0.5
+
+
+def _same_gain(a, b) -> bool:
+    """Whether two uses of one weight read it at one base gain: summed alike over the same dims (whatever their base
+    sizes), or at equal declared gains."""
+    summed, gain = (sorted(d.name for d in summed_side(x)) for x in (a, b)), _gain(a)
+    return _selects(a) == _selects(b) and next(summed) == next(summed) or gain is not None and gain == _gain(b)
 
 
 def _selects(op) -> bool:
