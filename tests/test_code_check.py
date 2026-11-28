@@ -599,6 +599,20 @@ CASES = [
      "            dict(**op.attrs).get('kind', 1), {**d, **op.attrs}.get('kind', 2))\n",
      "def f(op, d):\n    return (op.attrs['kind'], ({'kind': 'rms'} | op.inputs).get('kind', 'rms'),\n"
      "            {**d}.get('kind', 2))\n"),
+    # setup-path guards
+    ("runtime-imports", "tensor_engine/setup_runtime.py",
+     "import torch\nimport re\nfrom .errors import FrontendError\n",
+     "import torch\nimport torch.nn.functional as F\nfrom torch.nn.utils import parametrize\n"),
+    ("ratio-default", "tensor_engine/parameterization.py",
+     "def f(ratios, axis, self):\n    return ratios.get(axis, 1), self.scale.get(axis) or 1\n",
+     "def f(ratios, axis, sizes):\n    return ratios[axis], sizes.get(axis, 1), ratios.get(axis) is None\n"),
+    ("mro-unreversed", "tensor_engine/a.py",
+     "def f(kind):\n    return {k: v for cls in kind.__mro__[:-1] for k, v in vars(cls).items()}\n",
+     "def f(kind):\n    return ({k: v for cls in reversed(kind.__mro__[:-1]) for k, v in vars(cls).items()},\n"
+     "            [cls for cls in kind.__mro__])\n"),
+    ("user-vars-index", "tensor_engine/a.py",
+     "def f(module, slot):\n    return vars(module)[slot]\n",
+     "def f(module, slot):\n    vars(module)[slot] = 1\n    return getattr(module, slot), slot in vars(module)\n"),
     # the activation_module exception covers vars() used for its names only, never a value
     ("frontend-direct-read", "tensor_engine/frontend.py",
      "class _Builder:\n    def activation_module(self, mod):\n        names = sorted(vars(mod))\n"

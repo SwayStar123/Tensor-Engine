@@ -145,6 +145,13 @@ RULES = {r.name: r for r in (
     Rule("dead-code", "CLAUDE.md: no dead code (a def no live resolved reference reaches)"),
     Rule("duplicate-function", "CLAUDE.md: no duplication (functions equal up to renaming)"),
     # the off-the-shelf layer: ruff, pinned in pyproject's dev extra, with the codes selected in [tool.ruff.lint]
+    Rule("runtime-imports", "setup_runtime is copied verbatim into generated files that import torch only (#bug 2-3)"),
+    Rule("ratio-default", "a `.get(axis, d)` on a ratio / scale / reference mapping reads a missing axis as d, not a "
+                          "refusal (PastCrossover read an omitted axis as ratio 1)"),
+    Rule("mro-unreversed", "a dict built over `__mro__` subclass-first lets base entries overwrite the subclass's "
+                           "overrides (the forward-state digest missed `Sub.GAIN`)"),
+    Rule("user-vars-index", "`vars(m)[k]` on a user module misses a setting its class holds and raises a raw KeyError "
+                            "(read_log)"),
     Rule("ruff-F401", "CLAUDE.md 'no dead code': an unused import"),
     Rule("ruff-F841", "CLAUDE.md 'no dead code': a local assigned and never read (often a forgotten check)"),
 )}
@@ -1228,6 +1235,32 @@ def frontend_direct_reads(project: Project, src: Source):
             yield v
 
 
+# ----- setup-path guards: the runtime's imports, axis defaults, MRO order, user module dicts ---------------------------
+RUNTIME = "tensor_engine/setup_runtime.py"
+AXIS_READERS = ("tensor_engine/parameterization.py", "tensor_engine/torch_bridge.py", "tensor_engine/codegen.py",
+                "tensor_engine/setup_plan.py")
+AXIS_MAPPING = re.compile(r"(^|_)(ratios?|scales?|references?|tuned|bases|point)$")
+
+
+def setup_guards(project: Project, src: Source):
+    for node in src.nodes:
+        if src.path == RUNTIME and isinstance(node, (ast.Import, ast.ImportFrom)):
+            names = [node.module or ""] if isinstance(node, ast.ImportFrom) else [a.name for a in node.names]
+            if getattr(node, "level", 0) or any(name.split(".")[0] != "torch" for name in names):
+                yield src.at("runtime-imports", node, f"{normalised(node)}: the runtime imports torch only")
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get" \
+                and (src.path in AXIS_READERS or FRONTEND.fullmatch(src.path)) and defaulted(project, src, node) \
+                and AXIS_MAPPING.search(dotted(node.func.value).rsplit(".", 1)[-1]):
+            yield src.at("ratio-default", node, normalised(node))
+        elif isinstance(node, ast.DictComp) and any(
+                "__mro__" in ast.unparse(g.iter) and not (isinstance(g.iter, ast.Call) and call_name(g.iter) == "reversed")
+                for g in node.generators[:1]):
+            yield src.at("mro-unreversed", node, normalised(node))
+        elif isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load) and isinstance(node.value, ast.Call) \
+                and "builtins.vars" in project.candidates(src, node.value.func):
+            yield src.at("user-vars-index", node, normalised(node))
+
+
 # ----- rule 5: no constant-default hooks -----------------------------------------------------------------------------
 # a docstring line (an attribute's comment) saying why the constant is top, or naming the probe refuting it
 # (tests/test_soundness.py checks the probe)
@@ -1859,7 +1892,7 @@ def check(sources: dict[str, Source]) -> list[Violation]:
     out: list[Violation] = []
     for src in engine:
         for rule in (float_equality, float_in_exact, mixed_boundaries, roles_from_names, frontend_direct_reads,
-                     constant_hooks, hidden_reads):
+                     constant_hooks, hidden_reads, setup_guards):
             out += rule(project, src)
         out += silent_fallbacks(project, src, required)
         out += layering(src, derivation)
