@@ -815,6 +815,23 @@ def test_a_convolution_is_not_executed():
         of(out.producer).run(out.producer, [torch.randn(2, 3, 4)], torch.randn(5, 4, 3), None)
 
 
+def _scores_into_stream() -> GraphModel:
+    """A residual adding fixed-position scores (their key axis kept) to a stream of positions."""
+    g = Graph()
+    f, d = g.dim("f"), g.dim("d", width=1)
+    s = g.stream(g.input("x", f, encoding="dense"), "s", depth=Mono.of(depth=1))
+    copies = g.expand(s, (f, d), "copies", new=(1,))
+    g.loss(g.residual(s, g.contract(copies, copies, d, "scores"), "res", scale=Mono()), CROSS_ENTROPY)
+    return GraphModel(g, None, {}, Shape({"f": 3, "d": 4}, {"width": 1.0, "depth": 1.0}, {"s": 1}))
+
+
+def test_a_fixed_position_contraction_added_to_a_residual_stream_is_refused():
+    """Scores keep their key axis, which the stream lacks: broadcasting would align the stream's positions with the keys
+    and its batch with the queries (a crash at batch 2, five positions), so the executor refuses the residual."""
+    with pytest.raises(UnsupportedMeasurementError, match=r"residual res: .*\{'s': 2, 'scores': 3\}"):
+        _scores_into_stream()(None, inputs={"x": torch.randn(2, 5, 3)})
+
+
 def test_a_gain_over_a_leading_feature_dim_is_not_taken_for_a_suffix():
     """A per-head gain on a (heads, features) tensor varies along the dim before the last: it is laid out by dim, not
     broadcast from the right (which silently multiplied the wrong axis, or failed when the sizes differ)."""

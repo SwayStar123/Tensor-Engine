@@ -295,7 +295,7 @@ MISUSES = ((ValueError, lambda: _misused(steps=0)), (ValueError, lambda: _misuse
 def _compared(edit=lambda data: data, measured=_mlp_measured, rules: bool = True) -> list:
     d, rendered, data, executed = measured()
     data = edit(data)
-    return compare(d.graph, d, "width", tuple(data), data, rendered if rules else None, executed=executed)
+    return compare(d, "width", tuple(data), data, rendered if rules else None, executed=executed)
 
 
 def _mlp_clean(checks) -> bool:

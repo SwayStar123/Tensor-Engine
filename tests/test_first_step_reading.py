@@ -199,7 +199,7 @@ def test_a_first_steps_unread_change_leaves_its_change_and_class_rows_undetermin
         raise DerivationError("planted")
     monkeypatch.setattr(validate, "first_step_reading", refuse)
     d = _fresh()
-    checks = validate._checks(d.graph, d, None, "width", (1, 2, 4), _rows(d), d.assumptions.gradient_scale,
+    checks = validate._checks(d, None, "width", (1, 2, 4), _rows(d), d.assumptions.gradient_scale,
                               validate.Executed(tuple(np.log([1, 2, 4])), first_step, True, stepped=SGD, probed=SGD,
                                                 probed_first=first_step),
                               step=1)

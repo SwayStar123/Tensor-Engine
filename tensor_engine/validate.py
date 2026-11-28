@@ -1895,7 +1895,7 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
     training has correlated those sums, which a measurement at init cannot confirm."""
     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step,
                                       gradient_scale=gradient_scale, **kwargs)
-    checks = _checks(d.graph, d, rules, axis, ratios, data, gradient_scale, executed, step=step)
+    checks = _checks(d, rules, axis, ratios, data, gradient_scale, executed, step=step)
     return aligned_rows(checks, executed, ERROR_RATE / max(n_tests(checks), 1), allowance)[0]     # `gate`'s level
 
 
@@ -2098,14 +2098,16 @@ def gradient_reading(d: Derivation, gradient_scale, first_pass: bool) -> tuple:
                                  d.evaluated_factors), regimes
 
 
-def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Executed, *, step: int) -> list[Check]:
+def _checks(d, rules, axis, ratios, data, gradient_scale, executed: Executed, *, step: int) -> list[Check]:
     """Fit measurements (``data``: {ratio: {key: per-seed values}}) and compare them with a derivation (shared by both
     torch executors), the first step's displacements too (`_update_checks`); each check carries the side on which the
     derivation's exponent is only a bound (`bounds`).
     ``step``: the last optimizer step the measured change covers (`Derivation.crossed_along`). The measured passes hold
     the measured step's top-k selections (`HeldSelection`), so the change rows are the derivation's `held_reading` (a
     first step's at its step-1 updates, `first_updates`; the class probes' at step 1 in every run); the gradient and
-    parameter rows read ``d`` itself (the steps before re-select freely, the gradient pass is the first draw)."""
+    parameter rows read ``d`` itself (the steps before re-select freely, the gradient pass is the first draw). The
+    graph is the one ``d`` steps (`Derivation.graph`: without its dead ops and unstepped parameters), as measured."""
+    graph = d.graph
     keys = set(data[ratios[0]])
     for ratio in ratios:
         if set(data[ratio]) != keys:
@@ -3454,7 +3456,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         unchecked |= dict.fromkeys(ignored, f"the loss ignores it under {result.loss}: live under another objective")
         dropped |= ignored | unverified.keys()
         data = {ratio: {key: v for key, v in by_key.items() if key not in dropped} for ratio, by_key in data.items()}
-        result[axis] = _checks(derivation.graph, derivation, rules, axis, executed_ratios, data, gradient_scale,
+        result[axis] = _checks(derivation, rules, axis, executed_ratios, data, gradient_scale,
                                executed, step=steps)
         eps, unchecked_eps = _eps_checks(derivation, rules, optimizer, axis, executed_ratios, result[axis],
                                          compared)
@@ -3594,7 +3596,7 @@ def measured(checks: list[Check]) -> set[tuple[str, str]]:
     return {(c.quantity, c.name) for c in checks if c.quantity != "damped"}
 
 
-def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, *,
+def compare(derivation: Derivation, axis: str, ratios, data, rules=None, *,
             executed: Executed | None = None) -> list[Check]:
     """`_checks` for another executor's forward / grad / delta RMS ({ratio: {(quantity, name): [value per seed]}}) of
     the change through optimizer step ``executed.steps``, and parameter gradients given the rendered ``rules``, against
@@ -3610,7 +3612,7 @@ def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, 
         earliest = earliest_on(gradient_reading(derivation, derivation.assumptions.gradient_scale, True)[0], axis,
                                ratios)
         executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), None, True, earliest=earliest)
-    return _checks(graph, derivation, rules, axis, ratios, data, derivation.assumptions.gradient_scale, executed,
+    return _checks(derivation, rules, axis, ratios, data, derivation.assumptions.gradient_scale, executed,
                    step=executed.steps)
 
 

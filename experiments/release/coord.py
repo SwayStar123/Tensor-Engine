@@ -1152,7 +1152,7 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
             comparable.append((quantity, name))
     data = {ratio: {key: rms[width][key] for key in comparable} for ratio, width in zip(ratios, widths)}
     checks = {(check.quantity, check.name): check
-              for check in compare(derivation.graph, derivation, "width", ratios, data, executed=Executed(
+              for check in compare(derivation, "width", ratios, data, executed=Executed(
                   tuple(np.log(np.array(ratios, dtype=float))), ADAM if steps == 1 else None,  # AdamW, as `measure` runs
                   True, steps=steps))     # the forward rows are read before any step (`measure`)     # width at a fixed depth: no pooled copy count varies
               } if comparable else {}

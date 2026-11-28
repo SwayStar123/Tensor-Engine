@@ -490,7 +490,7 @@ def test_compare_reads_the_damped_history_its_step_covers(monkeypatch):
         covered.append(args[4].steps)
         return bounds(*args)
     monkeypatch.setattr(validate, "damped_bounds", spied)
-    rows = validate.compare(d.graph, d, "width", kwargs["ratios"], data, rules, executed=executed)
+    rows = validate.compare(d, "width", kwargs["ratios"], data, rules, executed=executed)
     assert covered == [3] and executed.steps == 3
     direct = conformance(mlp(), ADAM, "width", step=3, **kwargs)
     assert [str(c) for c in _damped(rows)] == [str(c) for c in _damped(direct)] and _damped(rows)
@@ -504,7 +504,7 @@ def test_compare_keeps_the_units_its_measurement_left_unmeasured():
                   seq=1, seeds=4)
     d, rules, data, executed = validate.measure(models.topk_moe(True), ADAM, "width", base_depth={}, **kwargs)
     assert set(executed.unmeasured) == {"expert_up", "expert_down"}
-    rows = {c.name: c for c in _damped(validate.compare(d.graph, d, "width", kwargs["ratios"], data, rules,
+    rows = {c.name: c for c in _damped(validate.compare(d, "width", kwargs["ratios"], data, rules,
                                                         executed=executed))}
     direct = _damped(conformance(models.topk_moe(True), ADAM, "width", **kwargs))
     assert [str(c) for c in rows.values()] == [str(c) for c in direct]

@@ -120,7 +120,7 @@ def _fitted(edit=lambda data: data, measured=_mlp_measured, varying=frozenset(),
     `Executed` with ``executed_fields`` replaced."""
     d, rules, data, executed = measured()
     data = edit(data)
-    return _checks(d.graph, d, rules, "width", tuple(data), data, GradientScale.TRAINING,
+    return _checks(d, rules, "width", tuple(data), data, GradientScale.TRAINING,
                    replace(executed, varying=executed.varying | varying, **executed_fields), step=1)
 
 

@@ -418,6 +418,11 @@ def _tied_heads():
             _refusal(_tied_head(lambda g, h: g.act(h, "tanh", name="a")), _BASE)[1])
 
 
+def _pairwise_stream():
+    from tests.test_executor import _scores_into_stream
+    return _scores_into_stream()
+
+
 TOKENS = torch.zeros(2, 3, dtype=torch.long)
 
 TORCH_MODEL = {
@@ -430,6 +435,9 @@ TORCH_MODEL = {
     "tensor_engine.torch_model:GraphModel.forward": (
         Plant(lambda: _dense_mlp()(TOKENS), lambda: _mlp_model()(TOKENS), raises=ValueError),
         Plant(lambda: _mlp_model()(None), lambda: _mlp_model()(TOKENS), raises=ValueError)),
+    "tensor_engine.torch_model:GraphModel._run": Plant(
+        lambda: _pairwise_stream()(None, inputs={"x": torch.randn(2, 5, 3)}), lambda: _mlp_model()(TOKENS),
+        raises=UnsupportedMeasurementError),
     "tensor_engine.torch_model:GraphModel.predicted_rms": guards(
         lambda inputs: _mlp_model().predicted_rms(4, inputs=inputs), (None,), [({"x": 1.0},), ({"ghost": 1.0},)]),
     "tensor_engine.torch_model:GraphModel.predicted_rms.<locals>.run": (

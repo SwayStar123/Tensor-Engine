@@ -868,7 +868,7 @@ def test_a_tied_parameters_measured_change_matches_its_limit_rank(layers, tokens
                                            seq=tokens, seeds=2, seed_offset=2 * seed_set, derivation=d,
                                            edit_rules=edit)
         rows = {ratio: {("delta", "W"): row[("delta", "W")]} for ratio, row in data.items()}
-        (check,) = compare(d.graph, d, "width", ratios, rows, rules, executed=replace(executed, optimizer=None))
+        (check,) = compare(d, "width", ratios, rows, rules, executed=replace(executed, optimizer=None))
         return check.error
 
     assert fresh(lambda k: delta_error(seed_set=k), 0.0, None).conforms(0.0)         # the slope's seed-set band

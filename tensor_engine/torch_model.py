@@ -43,7 +43,7 @@ from .provenance import coherent_at_init, correlated_operands, init_provenance
 from .scalar_maps import ScalarMap, scalar_maps
 from .solve import Derivation, forward_scales
 from .torch_bridge import param_groups as bridge_param_groups
-from .errors import DerivationError
+from .errors import DerivationError, UnsupportedMeasurementError
 
 
 class MissingBaseDepth(KeyError):
@@ -581,6 +581,13 @@ class GraphModel(torch.nn.Module):
 
     def _run(self, op: Op, values, layer: int, recorded) -> None:
         xs = [values[t] for t in op.inputs]
+        leads = {t.name: x.dim() - len(t.dims) for t, x in zip(op.inputs, xs)}
+        if of(op).layout_preserving and len(set(leads.values())) > 1:
+            # torch aligns trailing axes: an operand lacking a lead axis (a key axis no op summed out, positions
+            # reduced away) would be broadcast along the wrong one
+            raise UnsupportedMeasurementError(
+                f"{op.kind} {op.output.name}: its operands, combined entry by entry, hold different numbers of lead "
+                f"(batch, position, key) axes {leads}: one holds an axis the others lack, which no op added or summed")
         if op.param is not None and applies_ball(op):
             renorm(op, xs, self.params[self._key(op, layer)], self.use_multiplier(op))
         out = self.execute(op, xs, layer)

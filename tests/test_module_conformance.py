@@ -1932,7 +1932,7 @@ def test_a_frozen_stream_start_is_its_one_block_rows_exact_zero_at_every_step(st
                                                                            steps)
     assert all(("delta", STREAM) not in by_key for by_key in data.values())
     assert "no stepped parameter computes it" in unchecked["delta", STREAM]
-    checks = _checks(derivation.graph, derivation, rules, "depth", (1, 2, 4), data, GradientScale.INIT, executed,
+    checks = _checks(derivation, rules, "depth", (1, 2, 4), data, GradientScale.INIT, executed,
                      step=steps)
     assert ("delta", STREAM) not in measured(checks)
     assert expected_quantities(derivation.graph) <= measured(checks)

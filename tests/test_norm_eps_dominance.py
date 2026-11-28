@@ -1624,7 +1624,7 @@ def test_a_run_off_its_branch_is_not_compared_wherever_the_crossover_lies(execut
     d.graph.tensors["scaled"].producer.attrs["base_factor"] = 1e-1 * executed_factor     # what executes, not read
     d, rules, data, executed = measure(graph, ADAM, "width", WIDTHS, base, {}, seeds=SEEDS, derivation=d)
     assert [c.crossover for c in d.crossovers["forward", "norm"]] == [pytest.approx(100.0)]
-    checks = {(c.quantity, c.name): c for c in _checks(d.graph, d, rules, "width", WIDTHS, data,
+    checks = {(c.quantity, c.name): c for c in _checks(d, rules, "width", WIDTHS, data,
                                                         d.assumptions.gradient_scale, executed, step=1)}
     off = executed_factor != 1.0
     for key in (("forward", "norm"), ("delta", "norm"), ("forward", "W_out")):
@@ -1644,7 +1644,7 @@ def test_the_evidence_reads_both_ends_of_the_update(lr, stays):
     d, rules, data, executed = measure(graph, ADAM, "width", (1, 2, 4), base, {}, seeds=2, base_lr=lr)
     assert floor_bound(_norm(derive_for(graph, ADAM), "norm"))
     assert ("norm" in executed.on_branch) is stays
-    delta = {(c.quantity, c.name): c for c in _checks(d.graph, d, rules, "width", (1, 2, 4), data,
+    delta = {(c.quantity, c.name): c for c in _checks(d, rules, "width", (1, 2, 4), data,
                                                        d.assumptions.gradient_scale, executed, step=1)}["delta", "norm"]
     assert (delta.undetermined is None) is stays
 
@@ -1808,8 +1808,8 @@ def test_a_class_row_off_its_own_probes_branch_is_not_derived():
             for r in ratios}
     floored = validate._floored(d.graph)
     executed = validate.Executed(tuple(np.log(ratios)), None, True, on_branch=floored, above_eps=floored)
-    plain = {c.quantity: c for c in validate.compare(d.graph, d, "width", ratios, data, executed=executed)}
-    probed = {c.quantity: c for c in validate.compare(d.graph, d, "width", ratios, data, executed=replace(
+    plain = {c.quantity: c for c in validate.compare(d, "width", ratios, data, executed=executed)}
+    probed = {c.quantity: c for c in validate.compare(d, "width", ratios, data, executed=replace(
         executed, class_off={("decay", "W_in"): frozenset({"norm"})}))}
     assert plain["decay"].undetermined is None and probed["step"].undetermined is None
     assert "left the floored divisor's branch" in probed["decay"].undetermined

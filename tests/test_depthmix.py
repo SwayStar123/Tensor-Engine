@@ -920,7 +920,7 @@ def test_both_executors_measure_the_layer_the_compared_reading_selects():
     assert graph_executed.earliest == selected != frozenset()
     assert not {(quantity, name) for name in selected for quantity in ("param", "update")} & graph_executed.varying
     with pytest.raises(ValueError, match="measured at the earliest layer"):
-        validate._checks(g.graph, g, rules_, "depth", ratios, measured, "init",
+        validate._checks(g, rules_, "depth", ratios, measured, "init",
                          replaced(graph_executed, earliest=frozenset()), step=1)
 
 

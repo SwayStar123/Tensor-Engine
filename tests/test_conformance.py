@@ -2238,7 +2238,7 @@ def test_an_in_block_reads_lower_bound_holds_only_on_a_measurement_pooling_its_c
     floored = validate._floored(d.graph)        # the synthetic rows stand for runs on every divisor's branch
     executed = validate.Executed(tuple(np.log(ratios)), None, True, varying=frozenset({key} if pooled else ()),
                                  on_branch=floored, above_eps=floored)
-    [check] = validate.compare(d.graph, d, "depth", ratios, data, executed=executed)
+    [check] = validate.compare(d, "depth", ratios, data, executed=executed)
     assert (check.side == LOWER) is pooled
     assert (check.failure(0.1, 0.05) is None) is pooled
 
@@ -2650,6 +2650,27 @@ def test_expected_quantities_follow_gradient_paths(detached):
     else:
         assert not measured(checks) & {("grad", "h"), ("grad", "W_in"), ("param", "W_in"),
                                        ("delta", "h"), ("delta", "W_in")}
+
+
+def test_dead_parameters_are_checked_against_the_graph_their_derivation_steps():
+    """A parameter no loss reaches (W_dead), one a stop-gradient cuts (W_cut) and a zero-init one it cuts (b_cut) are
+    not stepped: `measure` given the derivation of the user's graph, then `_checks` (the fuzzer's gate), checks the
+    quantities of the graph the derivation steps, none of their parameter rows."""
+    g = Graph()
+    d_in, width, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    x = g.input("x", d_in)
+    g.linear(x, width, "W_dead")
+    cut = g.stop_gradient(g.bias(g.linear(x, width, "W_cut"), "b_cut"), "cut")
+    h = g.add(g.act(g.linear(x, width, "W_in"), "relu", name="h"), cut, "h2")
+    g.loss(g.linear(h, d_out, "W_out"), CROSS_ENTROPY)
+    counted = validate.at_measurement(g, MLP["base"], {}, batch=MLP["batch"], seq=MLP["seq"])
+    d = derive_for(counted, ADAM)
+    assert {"W_dead", "W_cut", "b_cut"} <= d.unstepped.keys()
+    _, rules, data, executed = validate.measure(counted, ADAM, "width", MLP["ratios"], MLP["base"], {},
+                                                batch=MLP["batch"], seq=MLP["seq"], seeds=MLP["seeds"], derivation=d)
+    checks = validate._checks(d, rules, "width", MLP["ratios"], data, GradientScale.TRAINING, executed, step=1)
+    assert measured(checks) == expected_quantities(d.graph, first_step=True)
+    assert {name for quantity, name in measured(checks) if quantity in ("param", "update", "own")} == {"W_in", "W_out"}
 
 
 @pytest.mark.parametrize("quantity", ["forward", "grad", "delta", "param"])

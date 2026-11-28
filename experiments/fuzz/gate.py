@@ -199,13 +199,13 @@ def _measure_blocks(graph, d, reached, optimizer, axis, ratios, seeds: range, st
     for step, (_, rules, data, executed) in validate.measure(graph, optimizer, axis, ratios, **{
             **measure_kwargs, "seeds": len(seeds), "seed_offset": seeds.start, "step": tuple(steps), "derivation": d,
             "nulls": nulls}).items():
-        data, rejected = _clean(graph, {r: {k: v for k, v in by_key.items() if k[0] in QUANTITIES}
-                                        for r, by_key in data.items()})
-        checks = {(c.quantity, c.name): c for c in validate._checks(graph, d, rules, axis, ratios, data,
-                                                                     gradient_scale, executed, step=step)}
+        data, rejected = _clean(d.graph, {r: {k: v for k, v in by_key.items() if k[0] in QUANTITIES}
+                                          for r, by_key in data.items()})
+        checks = {(c.quantity, c.name): c for c in validate._checks(d, rules, axis, ratios, data,
+                                                              gradient_scale, executed, step=step)}
         compared = {key for key, c in checks.items() if c.undetermined is None}
         values = {key: tuple(zip(*(data[r][key] for r in ratios))) for key in compared}
-        skipped = {key: checks[key].undetermined if key in checks else _skipped(graph, key)
+        skipped = {key: checks[key].undetermined if key in checks else _skipped(d.graph, key)
                    for key in data[ratios[0]] if key not in compared}
         judged = {key: (checks[key].engine, checks[key].side, _shift(reached[step].get(key, ()), ratios, executed.x),
                         checks[key].floor) for key in compared}
