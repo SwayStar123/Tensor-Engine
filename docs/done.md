@@ -2220,3 +2220,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   eps reads both. This replaces `layer_spread`, `earliest_gradient` and `EARLY_READS` (findings 2026-11-26).
 - **Soundness stage 1 (2026-11-26).** Every constant `Primitive` default states why it is top (`Top:`) or names the
   probe refuting it (`Probed:`); new probes `eps_moment`, `added_table`, `local_along` positions (findings 2026-11-26).
+- **O1 engine defects (2026-11-28).** A tensor or parameter no gradient reaches has none, not an unattained bound
+  (`solve.unattained_paths`; `validate._checks` crashed on a stop_gradient-cut parameter). A residual refuses a branch
+  and stream of which only one holds (query, key) pairs (the executor crashed or misaligned). `Graph.along` keeps
+  `Op.has_copies`, so a broadcast parameter's derived init coherence holds on a ray its copies do not grow along (ops
+  seed 171 refused; seed 55 derives on master).

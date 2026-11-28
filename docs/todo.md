@@ -134,9 +134,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     -0.12 slope bias, findings 2026-11-24) has no crossover, so the held-out over rate sits at its ceiling (2 of 20).
     Next: a two-term claim for the route's selected weights (1/N and the order statistic times the logit scale), its
     Lean identity, rulelang and goldens, so the gates read its range. Muon's router change sits ~0.12 below its
-    derived range: a positions crossover for Muon's tested-use action (findings 2026-11-24). Engine defects hit:
-    `validate._checks` crashes on a dead parameter; a fixed-position `contract` into a `residual` crashes the executor;
-    a live broadcast bias refuses (ops seed 55).
+    derived range: a positions crossover for Muon's tested-use action (findings 2026-11-24). Engine defects open:
+    `GraphModel` aligns an elementwise op's non-pairwise operand with a pairwise one by trailing axes (an `add` of a
+    stream and scores crashes, or at batch = positions misaligns silently); `rules.summed_links` reads overlapping
+    axis links apart, so `init_coherent` may name a bias's or gain's own dims.
   - **O2 Derive, don't refuse.** mHC sigmoid-gated norm statistics (quadrature over the gate law); attention gating
     (the TP route); MoE at depth 4 (the share iteration's jump at its envelope limit, bounded on #251; the cap
     guards non-termination until O14); coupled atlases past `PARAMETRIC_REGION_BUDGET` (14 on master); the TP
