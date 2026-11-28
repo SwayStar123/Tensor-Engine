@@ -244,3 +244,48 @@ All rows `complete` at digest `b92220c0111bc31b` (L = 4: 448 new + 64 from test 
   Δk(32) = −1.30 / +1.22 / +1.01 at 1000 / 3000 / 9000 steps.
 - **8: neither refuted nor supported.** Depth helps at cells 6 and 7 and d6 holds there; at cell 5 depth does not
   resolve, so it is not tested. The premise was already contradicted on old rows (n = 256, 1000 steps).
+
+## Test 9: separation at depth (pre-registered 2026-11-28, before any of its rows)
+
+**Question:** does d6 beat Complete(d)P (the ρ = 0 end) at depth once the deep model is trained? Protocol of test 7
+(n = 64, 9000 steps, base lr 2^-7 at L0 = 4, not retuned; pinned corpus `b92220c0111bc31b`); all rows new.
+
+| cell | role | k grid | batch 1 seeds | batch 2 seeds |
+|---|---|---|---|---|
+| L = 4, 9000 | baseline | −4…3 | 32–127 | 128–191 |
+| L = 64, 9000 | primary | −1…4 | 0–23 | 24–47 |
+| L = 32, 9000 | replication of test 7 (fresh seeds) | −1…4 | 16–55 | 56–79 |
+
+- **Grids.** k*(4, 9000) = 0.14 sits four points above the L = 4 grid's low edge (test 7 already widened it to −4),
+  so it is kept. Forecast ρ_T*(64, 9000) = 0.041 (test 7's ρ_T*(32) = 0.063 × the 3000-step ratio
+  ρ_T*(64)/ρ_T*(32) ≈ 0.66; range 0.023–0.063), so d6's shift at L = 64 is +1.68 / +1.41 / +1.17 against the ρ = 0
+  end's +2.0 (gap 0.32 / 0.59 / 0.83). Predicted k*(64) is 1.1–2.5 under either law; −1…4 leaves two octaves below
+  and 1.5 above. L = 32: d6 +1.05, ρ = 0 end +1.5 at test 7's ρ_T*; k* ≈ 1.2–1.7. Test 7's k = −2 point (0.2 nats
+  above the minimum) is dropped.
+- **Power.** Per-seed SD of the vertex, measured: 0.75 (L = 4, 9000, 32 seeds), 0.62 (L = 32, 9000), 0.67 (L = 64,
+  3000); planned at 1.25× those. Batch 1's planned SEs: k*(4) 0.096, k*(32) 0.123, k*(64) 0.171, so SE_plan(shift) =
+  **0.196 at L = 64, 0.156 at L = 32**. Power to exclude the ρ = 0 end if d6 is true, at SE_plan: L = 64 0.85 at the
+  forecast gap 0.59 (0.37 / 0.98 at 0.32 / 0.83); L = 32 0.82 at gap 0.45. At the measured SDs: 0.96 and 0.94.
+- **Margin: a pre-declared second batch.** After batch 1 is complete, `interim` (seeds and standard errors only, no
+  location or verdict) is run once on its rows. A deep cell whose shift SE exceeds its SE_plan gets that depth's batch
+  2; L = 4 gets its batch 2 if its k* SE exceeds 0.096 and some deep cell was extended. Batch sizes are fixed; there is
+  no third batch and no other look. The final analysis uses every row of both batches.
+- **L = 128 at 9000 is not run.** A run takes ~3 h (2× L = 64), so a 6-point grid at 24 seeds is ~430 CPU-hours (the
+  whole of batch 1 again), and its only measured vertex SD (3000 steps, the k = 2…4 shoulder) is 0.54·√32 ≈ 3.1 per
+  seed: SE 0.2 would need ~240 seeds. Unaffordable and unpowered; revisit if L = 64 separates.
+
+**Statistic:** `separation --se-plan 32:0.156,64:0.196` on test 9's rows only (2000 draws, unpaired).
+
+**Decision rules** (per deep cell; point vertex at a grid edge → "undetermined (edge vertex)", grids not grown):
+- "d6 separated from ρ = 0": the residual (shift − d6) 95 % interval holds 0 and the shift's excludes ½ log2(L/4).
+- both intervals hold their value: "not separated" if the shift SE ≤ SE_plan, else "undetermined (underpowered)".
+- residual excludes 0, shift holds the ρ = 0 end: "not separated (d6 rejected, ρ = 0 end not)".
+- both excluded: "undetermined (d6 and ρ = 0 end both rejected)".
+- **ρ = 1 check:** "ρ = 1 end rejected" if the shift interval excludes 0.
+- **Primary verdict** is L = 64's. L = 32 "replicates test 7's separation" if its verdict is "separated".
+- **Undertraining diagnostic** (no rule): F*(L) − F*(4) and "depth helps" per cell, with the earlier horizons'.
+- Disclosed sensitivity, no rule: L = 32 on test 7's rows pooled with test 9's (L = 4 seeds 0–127, L = 32 0–55).
+
+Rows: `results/d6_makeup/sep_<slice>.jsonl` on branches `cl-d6-sep-<slice>`. A row present twice (helper VMs) keeps
+the copy from its assigned slice; the duplicates' |Δ val| is reported. Commands, `--corpus ROOT` on each:
+`run OUT --depths L --ks=GRID --seeds A:B --steps 9000 --log2-lr=-7`.

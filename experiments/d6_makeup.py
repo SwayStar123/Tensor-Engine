@@ -425,11 +425,12 @@ def vertex_loss(ks: np.ndarray, losses: np.ndarray, k: float) -> float:
     return float(np.polyval(np.polyfit(ks[i - 1:i + 2], losses[i - 1:i + 2], 2), k))
 
 
-def separation(rows: list[dict], draws: int = 2000) -> dict:
-    """Per horizon and depth L > L0: the shift k*(L) - k*(L0) against the rho = 0 end, its residual from d6 at each
-    draw's rho_T*, and F*(L) - F*(L0) (the optimum's loss: does depth help?). Each depth's seeds are resampled on their
-    own (unpaired), so depths may have different seeds. Verdicts read the point vertices; the draws' edge / concave
-    fractions are reported. A non-finite interval is "undetermined"."""
+def separation(rows: list[dict], draws: int = 2000, se_plan: dict[int, float] | None = None) -> dict:
+    """Per horizon and depth L > L0: the shift k*(L) - k*(L0) against the rho = 0 and rho = 1 ends, its residual from
+    d6 at each draw's rho_T*, and F*(L) - F*(L0) (the optimum's loss: does depth help?). Each depth's seeds are
+    resampled on their own (unpaired), so depths may have different seeds. Verdicts read the point vertices; the draws'
+    edge / concave fractions are reported. Both intervals holding their value is "undetermined (underpowered)" when the
+    shift's SE exceeds ``se_plan[L]``, else "not separated"."""
     for key in ("corpus", "width", "log2_lr"):
         if len({r.get(key) for r in rows}) != 1:
             raise ValueError(f"rows mix {key}: {sorted({str(r.get(key)) for r in rows})}")
@@ -466,25 +467,31 @@ def separation(rows: list[dict], draws: int = 2000) -> dict:
             excludes = not ci["shift"][0] <= rho0 <= ci["shift"][1]
             edge = "edge" in (own[0][1], base[0][1])
             finite = all(np.isfinite(v).all() for v in ci.values())
+            se = float(np.std(shift[1:]))
             out[f"T={steps} L={d}"] = {
                 "seeds (L0, L)": [draws_at[L0][0], n], "vertices": [base[0][1], own[0][1]],
+                "k* se (L0, L)": [float(np.std([f[0] for f in x[1:]])) for x in (base, own)],
                 "k*(L0), k*(L)": [base[0][0], own[0][0]], "rho_T* (L0, L)": [base[0][2], own[0][2]],
-                "shift": float(shift[0]), "shift se": float(np.std(shift[1:])), "shift ci95": ci["shift"],
+                "shift": float(shift[0]), "shift se": se, "shift ci95": ci["shift"],
+                "rho=1 end excluded": not ci["shift"][0] <= 0 <= ci["shift"][1],
                 "d6 shift": float(shift[0] - resid[0]), "rho=0 end": rho0,
                 "shift - d6": float(resid[0]), "shift - d6 se": float(np.std(resid[1:])), "shift - d6 ci95": ci["resid"],
                 "F*(L) - F*(L0)": float(helps[0]), "F* ci95": ci["helps"],
                 "depth helps": "yes" if ci["helps"][1] < 0 else "no" if ci["helps"][0] > 0 else "unresolved",
                 "draws edge / concave (L0, L)": [[float(np.mean([f[1] == how for f in x[1:]])) for how in ("edge", "concave")]
                                                  for x in (base, own)],
-                "verdict": "undetermined (non-finite interval)" if not finite else "unresolved (edge vertex)" if edge else
-                           ("d6 separated from rho=0" if excludes else "d6 not separated from rho=0") if d6_ok else
-                           ("d6 rejected, rho=0 end excluded too" if excludes else "d6 rejected, rho=0 end not")}
+                "verdict": "undetermined (non-finite interval)" if not finite else "undetermined (edge vertex)" if edge else
+                           "d6 separated from rho=0" if d6_ok and excludes else
+                           ("undetermined (underpowered)" if se_plan and se > se_plan[d] else "not separated") if d6_ok
+                           else "not separated (d6 rejected, rho=0 end not)" if not excludes else
+                           "undetermined (d6 and rho=0 end both rejected)"}
     return out
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=("run", "analyze", "hypergradient", "width", "separation", "corpus", "corpus-build"))
+    ap.add_argument("cmd", choices=("run", "analyze", "hypergradient", "width", "separation", "interim", "corpus",
+                                    "corpus-build"))
     ap.add_argument("out")
     ap.add_argument("--depths")
     ap.add_argument("--ks")
@@ -495,6 +502,7 @@ def main():
     ap.add_argument("--width", type=int, default=WIDTH)
     ap.add_argument("--by", choices=("width", "steps"), default="width", help="the width command's grouping")
     ap.add_argument("--pair", help="L_a:u:u+h,L_b:v-h:v")
+    ap.add_argument("--se-plan", help="L:SE,...: separation's planned shift SE per depth")
     ap.add_argument("--corpus", help="a corpus-build root (default: this Python's library directory)")
     a = ap.parse_args()
     if a.corpus:
@@ -514,9 +522,13 @@ def main():
                 if r["depth"] in (L0, 32) and r["seed"] < 8]
         print(json.dumps(width_test(rows, by=a.by), indent=1))
         return
-    if a.cmd == "separation":
+    if a.cmd in ("separation", "interim"):
         rows = [r for path in a.out.split(",") for r in map(json.loads, Path(path).read_text().splitlines())]
-        print(json.dumps(separation(rows), indent=1))
+        plan = {int(d): float(se) for d, se in (p.split(":") for p in a.se_plan.split(","))} if a.se_plan else None
+        out = separation(rows, se_plan=plan)
+        if a.cmd == "interim":           # the blinded look: seeds and standard errors only
+            out = {cell: {key: v[key] for key in ("seeds (L0, L)", "k* se (L0, L)", "shift se")} for cell, v in out.items()}
+        print(json.dumps(out, indent=1))
         return
     if a.cmd == "hypergradient":
         print(json.dumps(hypergradient([json.loads(line) for line in Path(a.out).read_text().splitlines()]),
