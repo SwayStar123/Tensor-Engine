@@ -826,8 +826,7 @@ def test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row(optimizer
     """At 32 particles the limit cannot tell the scalar gate's common part from zero (its mean is about 0.04 of the
     per-coordinate spread at width 16; the limit resolves it at 1024 particles and agrees, findings 2026-11-06): its
     gradient rows after the first step are nondegeneracy rows resting on the stated part, not real ones. SGD's step-2
-    sums are resolved at 32 since the one-hot input is gathered exactly (`LookupInput`), and agree (they do at 128
-    particles either way)."""
+    sums are resolved at 32 since the one-hot input is gathered exactly (`LookupInput`), and agree."""
     d = derive_for(scalar_gate(), optimizer)
     rows = reference_rows(d, GATE_BASE, steps=3, robust=0, virtual=32, sample=128)
     gate = ("scalar", "gate", "W_gate")

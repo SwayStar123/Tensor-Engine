@@ -520,7 +520,6 @@ def split(graph: Graph, splittable: list[Sliced]) -> tuple[Graph, dict[str, Part
                 del g.params[op.param.name]
             del g.tensors[op.output.name]
         g.ops = [new for op in g.ops for new in ([made[k] for k in made if k[0] == id(op)] if op in tree else [op])]
-    g.depth_tied |= {c for name in g.depth_tied for c in copies.params.get(name, ())}
     return g, parts, copies
 
 

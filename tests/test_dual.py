@@ -301,8 +301,9 @@ def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind, monkey
     """The rows, sign, columns and stacked kinds measured across widths on the shipped path (`Primitive.conformance_case`):
     every tensor's forward, gradient and per-step change has the engine's exponent under DUAL (the case's allowance and
     deviations, open on their side) and DUAL's own deviations (`CROSSOVER_CAPS`, within their caps), which must be
-    seen in its runs. The only rows without an exponent are the first-step rows whose first step crosses a crossover
-    inside the ratios (`first_step_crossed`) or rests on a count no one step shows (`first_step_unverified`)."""
+    seen in its runs. The only rows without an exponent are the displacements and own changes whose first step crosses
+    a crossover inside the ratios (`first_step_crossed`), and the first-step rows resting on a use count no one step
+    shows, with the changes downstream of that class's uses (`first_step_unverified`)."""
     case = conformance_cases()[kind]
     own = tuple(Deviation(quantity, name, UPPER, CROSSOVER, axis=axis, cap=cap)
                 for (listed_kind, axis, quantity, name), cap in CROSSOVER_CAPS.items() if listed_kind == kind)

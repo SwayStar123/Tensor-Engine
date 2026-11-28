@@ -251,6 +251,7 @@ class Param:
     # a traced module's base init ("const", "normal" or "rescaled": `init_law.base_law`); None: its primitive's `init`
     init_law: str | None = None
     tied: bool = False              # read by more than one op, or at every layer of its block (`Graph.tie_depth`)
+    depth_tied: bool = False        # shared by every layer of its stream's block (`Graph.tie_depth`)
 
     @property
     def is_matrix(self) -> bool:
@@ -426,7 +427,6 @@ class Graph:
         self.objectives: dict[Tensor, Objective] = {}  # loss input -> its objective (`loss`)
         self.return_inputs: list[Tensor] = []
         self.unit_tensors: list[Tensor] = []
-        self.depth_tied: set[str] = set()      # parameters shared by every layer of their stream's block (`tie_depth`)
         self.stated: list[Stated] = []
         # (graph input, axis) -> its traced base extent and how that extent scales (`torch_ops.Context.position_count`)
         self.position_extents: dict[tuple[str, int], tuple[int, Mono | None]] = {}
@@ -508,9 +508,13 @@ class Graph:
         unknown = [n for n in names if n not in self.params]
         if unknown:
             raise ValueError(f"unknown parameters {unknown}")
-        self.depth_tied |= set(names)
         for name in names:
-            self.params[name].tied = True
+            self.params[name].tied = self.params[name].depth_tied = True
+
+    @property
+    def depth_tied(self) -> set[str]:
+        """The parameters shared by every layer of their stream's block (`tie_depth`)."""
+        return {name for name, p in self.params.items() if p.depth_tied}
 
     def require_unit(self, t: Tensor) -> None:
         """Require ``t`` to be exactly unit scale at init, not merely O(1) or smaller: the
@@ -735,7 +739,6 @@ class Graph:
         used = {op.param.name for op in g.ops if op.param is not None}
         g.params = {name: p for name, p in g.params.items() if name in used}
         g.unit_tensors = [t for t in g.unit_tensors if t.name in g.tensors]
-        g.depth_tied &= set(g.params)
         g.base_uses = {name: uses for name, uses in g.base_uses.items() if name in g.tensors}
         return g
 
@@ -819,8 +822,6 @@ class Graph:
         from .primitives import of
         if any(any(getattr(self.params[a], f.name) != getattr(self.params[b], f.name) for f in fields(Param)
                    if f.name != "name") for a, b in mapping.items()):
-            return None
-        if {mapping.get(name, name) for name in self.depth_tied} != self.depth_tied:
             return None
         image = {id(t): t for t in self.tensors.values() if t.producer is None}
         free = list(self.ops)

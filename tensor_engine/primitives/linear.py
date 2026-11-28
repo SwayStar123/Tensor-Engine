@@ -699,7 +699,7 @@ class Linear(BaseValue, InitRows, MatrixUse):
         """Its input's, a selected column's 1 (`base_gain`): a fresh use (`fresh_use`) of a zero-mean draw at its base
         gain, summed without a kernel's padded edges; centred and uncorrelated over its output dims (independent
         zero-mean rows)."""
-        fresh = sign_symmetric_draw(op) and fresh_use(op, graph) and op.attrs.get("kernel") is None
+        fresh = sign_symmetric_draw(op) and fresh_use(op) and op.attrs.get("kernel") is None
         found = Base(1.0, EXACT) if _selects(op) else bases[0]
         return found._replace(centred=frozenset(op.param.out_dims)) if fresh and found is not None else None
 

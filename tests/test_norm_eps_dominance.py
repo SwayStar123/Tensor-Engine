@@ -23,11 +23,11 @@ from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.frontend import canonical_graph, trace
 from tensor_engine.graph import Graph
-from tensor_engine.model_zoo.models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer, tied_roundtrip
 from tensor_engine.primitives import PRIMITIVES, depth_read, of
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
-from tensor_engine.primitives.base import AT_LEAST, AT_MOST, EXACT, UNIT, declared_base, floor_bound
+from tensor_engine.primitives.base import AT_LEAST, AT_MOST, EXACT, UNIT, declared_base, floor_bound, fresh_use
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import ShippedModel, UserModule, CheckReading, _ModuleRecorder, norm_eps_dominance
 
@@ -1060,6 +1060,23 @@ def test_a_declared_base_value_is_the_executed_rms_or_not_derived(feed):
     if derived:
         assert base.side == (AT_MOST if feed == "floor_bound_norm" else EXACT)     # a floored norm's: Jensen's bound
         assert _within(base, _executed_squares(d, "mid"))      # a mean over draws: one has 32 features
+
+
+def test_a_tied_use_reads_its_draw_afresh_unless_its_inputs_read_a_use_of_it():
+    """`fresh_use`: a tied parameter's uses whose inputs no use of it computes (parallel uses, a tied embedding) read a
+    fresh draw, and a lookup's then has its base value; a use reading one (the tied unembedding, W on a detached W^T c)
+    or a depth-tied one (its later layers) does not."""
+    uses = {op.output.name: op for op in tied_roundtrip().ops if op.param is not None}
+    assert {name for name in ("W", "Wt", "Wf") if fresh_use(uses[name])} == {"W", "Wt"}
+    g = deep_transformer(tied=True)
+    ops = {op.output.name: op for op in g.ops if op.param is not None}
+    embed, unembed = ops["embed"], next(op for op in g.ops if op.param is ops["embed"].param and op is not ops["embed"])
+    assert fresh_use(embed) and not fresh_use(unembed)
+    assert declared_base(embed.output) is not None
+    w_o = next(op for op in g.ops if op.param is not None and op.param.name == "W_o")
+    assert fresh_use(w_o)
+    g.tie_depth("W_o")
+    assert w_o.param.tied and not fresh_use(w_o)
 
 
 BAND_SEEDS = 16      # draws per executed RMS
