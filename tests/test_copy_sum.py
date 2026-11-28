@@ -477,6 +477,23 @@ def test_a_parameter_shared_by_growing_separated_copies_states_their_gradients_u
         assert (UNCORRELATED_COPY_GRADIENTS in stated) is growing, scale
 
 
+def test_broadcast_bias_before_a_zero_init_map_derives_at_init_scale():
+    g = Graph()
+    n, h = g.dim("n", width=1, base_size=4), g.dim("h", width=Fraction(1, 2), base_size=4)
+    x = g.input("x", n, encoding="dense")
+    copies = g.expand(x, (n, n), "copies", new=(1,))
+    biased = g.bias(copies, "b", dims=(n,), zero_init=False)
+    hidden = g.linear(biased, h, "W_zero", over=(n,), zero_init=True)
+    g.loss(g.linear(hidden, g.dim("classes", base_size=4), "W_out"), CROSS_ENTROPY)
+
+    d = derive_for(g, ADAM, Assumptions(gradient_scale="training"))
+    rule = parameterize(d, ADAM)["b"]
+    assert rule.lr is not None and not rule.refused
+    init, _ = gradient_reading(d, "init", True)
+    assert init.params["W_zero"].grad is not None
+    assert init.params["b"].grad is None
+
+
 @pytest.mark.parametrize("shared", COPY_SHARED)
 def test_a_parameter_shared_by_identical_copies_sums_them_coherently(shared):
     """Nothing separates the copies: the parameter's gradient is their coherent sum at either gradient scale, nothing

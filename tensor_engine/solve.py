@@ -7433,6 +7433,10 @@ def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str,
             deviations.update({key: v for key, v in ctx.deviations.items() if key[1] == flow.axis})
         for name, random in flow.per_copy.items():
             s = scales[name]
+            if init and s.sigma is None and s.grown is not None and graph.params[name].is_matrix:
+                # The init-scale VJP reads the grown matrix, which bounds its own centered part.
+                relative[(name, flow.axis)] = ONE
+                continue
             parts = [v for v in (s.sigma if random else None, updates.get(name)) if v is not None]
             size = [v for v in (s.sigma, None if init else s.grown) if v is not None]
             relative[(name, flow.axis)] = mono_max(parts) - mono_max(size) if parts and size else None

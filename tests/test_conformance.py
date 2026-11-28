@@ -455,6 +455,32 @@ def _pairwise_mix(key_count=None):
     return g, {"d": 16, "heads": 2, "head_dim": 8, "merged": 16, "out": 8}
 
 
+def _fixed_position_residual(reduce_keys):
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    g = Graph()
+    heads, inner = g.dim("heads", base_size=4), g.dim("inner", base_size=2)
+    stream = g.stream(g.input("x", heads, encoding="dense"), "stream", ONE)
+    q = g.expand(stream, (heads, inner), "q", new=(1,))
+    scores = g.contract(q, q, inner, "scores", key_count=3)
+    branch = g.attend(g.softmax(scores, "weights", mask="none"), stream, "mixed") if reduce_keys else scores
+    g.loss(g.residual(stream, branch, "res", scale=ONE), CROSS_ENTROPY)
+    model = GraphModel(g, None, {}, Shape({"heads": 4, "inner": 2}, {}, {"stream": 2}))
+    x = torch.arange(24, dtype=torch.float32).reshape(2, 3, 4) / 24
+    return x, model(None, inputs={"x": x})[0][0]
+
+
+def test_fixed_position_scores_must_reduce_keys_before_a_residual_write():
+    with pytest.raises(UnsupportedMeasurementError, match=r"residual res: stream stream .* branch scores .*position axes"):
+        _fixed_position_residual(False)
+
+    expected, actual = _fixed_position_residual(True)
+    for _ in range(2):
+        scores = 2 * expected.unsqueeze(2) * expected.unsqueeze(1)
+        expected = expected + (scores.softmax(dim=2) * expected.unsqueeze(1)).sum(dim=2)
+    torch.testing.assert_close(actual, expected)
+
+
 def _pooled(keepdim):
     """Matrices after a position mean: no position axis left, or one of extent 1."""
     g = Graph()
@@ -2650,6 +2676,29 @@ def test_expected_quantities_follow_gradient_paths(detached):
     else:
         assert not measured(checks) & {("grad", "h"), ("grad", "W_in"), ("param", "W_in"),
                                        ("delta", "h"), ("delta", "W_in")}
+
+
+def _dead_parameter_comparison(reached, value=0.0):
+    g = Graph()
+    n, classes = g.dim("n", width=1), g.dim("classes")
+    x = g.input("x", n, encoding="dense")
+    dead = g.linear(x, n, "dead")
+    read = g.add(x, g.stop_gradient(dead, "detached"), "read") if reached else x
+    g.loss(g.linear(read, classes, "live"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM)
+    assert "dead" in d.unstepped and ("dead" in d.graph.params) is reached
+    rules, ratios = parameterize(d, ADAM), (1, 2, 4)
+    slope = validate.engine_slope(rules["live"].multiplier + d.params["live"].grad, "width", ratios)
+    data = {r: {("param", "live"): (r ** (2 * slope),) * 2, ("param", "dead"): (value,) * 2,
+                ("update", "dead"): (value,) * 2} for r in ratios}
+    return validate.compare(d.graph, d, "width", ratios, data, rules)
+
+
+@pytest.mark.parametrize("reached", [False, True], ids=["unreached", "gradient-cut"])
+def test_compare_skips_zero_gradient_and_displacement_of_unstepped_parameters(reached):
+    (check,) = _dead_parameter_comparison(reached)
+    assert (check.quantity, check.name) == ("param", "live")
+    assert check.undetermined is None and check.measured == pytest.approx(check.engine)
 
 
 @pytest.mark.parametrize("quantity", ["forward", "grad", "delta", "param"])

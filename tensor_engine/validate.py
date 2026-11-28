@@ -2158,7 +2158,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         raise ValueError(f"damped statistics measured for {sorted(damped)}, but the parameters whose step has an eps "
                          f"are {sorted(eps_params(d, optimizer))}")
     damped_rows = damped_bounds(d, optimizer, rules, damped, executed, axis, ratios) if damped else {}
-    in_stream = {op.param.name: stream for stream, block in roles.blocks(graph).items() for op in block.ops
+    in_stream = {op.param.name: stream for stream, block in roles.blocks(d.graph).items() for op in block.ops
                  if op.param is not None}
     eps_crossed = {name: [c for c in optimizer.eps_crossovers(d.params[name].param, d.params[name].geometry)
                           if c.axis == axis and c.applies(step) and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)]
@@ -2166,13 +2166,19 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
-        if quantity == "update":
+        unstepped = name in derived.unstepped and quantity in ("param", "update", "own", *CLASS_QUANTITIES)
+        if quantity == "update" and not unstepped:
             continue        # `_update_checks`
         seeds = [data[r][key] for r in ratios]
         if len({len(v) for v in seeds}) != 1:
             raise ValueError(f"{quantity} {name}: a different number of seeds at each ratio along {axis}")
         if not all(math.isfinite(y) and y >= 0 for v in seeds for y in v):
             raise UnsupportedMeasurementError(f"{quantity} {name}: non-finite or negative RMS {seeds} along {axis}")
+        if unstepped:
+            if any(y > 0 for v in seeds for y in v):
+                raise UnsupportedMeasurementError(f"{quantity} {name}: nonzero RMS {seeds} along {axis} for a parameter "
+                                                  "the derivation leaves unstepped")
+            continue
         ys = [float(np.mean(v)) for v in seeds]
         if any(y == 0 for y in ys):
             # only a zero the engine predicts (`onset`: zero-initialised parameters) is left out, and only if it is
@@ -2245,7 +2251,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             m = d.scales[name].sigma
         else:
             r = grads.params.get(name)
-            m = None if r is None else rules[name].multiplier + r.grad
+            m = None if r is None or r.grad is None else rules[name].multiplier + r.grad
         if m is None:
             raise ValueError(f"{quantity} {name}: the derivation has no exponent to compare with")
         # a class quantity is compared with the loss inputs' change: their rows decide its soundness and crossovers
@@ -3268,7 +3274,7 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
     outgrowing what it damps at the first gradient, or a retraction, only lowers the step (upper bounds; a Stiefel
     one's excess stated, `SMALL_POLAR_RETRACTION`). Undetermined where the first step's law is not derived."""
     optimizer, x = executed.first_step, np.array(executed.x)
-    rows = sorted({n for q, n in data[ratios[0]] if q == "update"})
+    rows = sorted(n for q, n in data[ratios[0]] if q == "update" and n not in d.unstepped)
     if rows and optimizer is None:
         raise ValueError(f"update rows {rows}: measured at no first step (`Executed.first_step`)")
     by_key = {(c.quantity, c.name): c for c in checks}

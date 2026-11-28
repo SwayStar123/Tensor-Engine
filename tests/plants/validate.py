@@ -33,7 +33,8 @@ from tensor_engine.verification import Level, Verification, _follows_one, failed
 from tests import test_gradient_checks as gradient, test_norm_eps_dominance as eps, test_uniform_ids as ids
 from tests.derivation_grid import BASE
 from tests.plants import Plant
-from tests.test_conformance import MLP, MLP_KWARGS, MLP_SIZES, _shifted_rule
+from tests.test_conformance import (MLP, MLP_KWARGS, MLP_SIZES, _dead_parameter_comparison, _fixed_position_residual,
+                                    _shifted_rule)
 from tests.test_module_conformance import MODULE_SIZES, SDPA_EXAMPLE, SharedHeadsAttention, _wrong_reference_on_check
 from tests.test_bounds_rank import _fed, _measured
 from tests.test_spread_attention_check import Replayed
@@ -349,7 +350,12 @@ PLANTS = {
         Plant(lambda: _case_measure(graph=_bare_loss), _case_measure, raises=ValueError)),
     "tensor_engine.validate:conformance": Plant(lambda: _mlp_conformance(True), lambda: _mlp_conformance(False),
                                                 fired=_mlp_fired, silent=MLP_CLEAN),
+    "tensor_engine.primitives.residual:Residual.run": Plant(
+        lambda: _fixed_position_residual(False), lambda: _fixed_position_residual(True),
+        raises=UnsupportedMeasurementError),
     "tensor_engine.validate:_checks": (
+        Plant(lambda: _dead_parameter_comparison(False, 1.0), lambda: _dead_parameter_comparison(False),
+              raises=UnsupportedMeasurementError),
         Plant(lambda: _fitted(STEEPER), _fitted, fired=_mlp_fired, silent=MLP_CLEAN),
         *(Plant(lambda edit=edit: _fitted(edit, _cheap), lambda: _fitted(measured=_cheap), raises=error)
           for edit, error in BROKEN),

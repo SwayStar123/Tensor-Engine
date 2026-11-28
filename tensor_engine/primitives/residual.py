@@ -230,7 +230,8 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     @staticmethod
     def residual(graph: Graph, stream: Tensor, branch: Tensor, name: str, scale: Mono | None = None,
                  free_axes: tuple[str, ...] | None = None, normalized: str | None = None) -> Tensor:
-        """``stream + scale * branch``, repeated in every block. ``scale=None`` lets the engine derive it.
+        """``stream + scale * branch``, repeated in every block. Both operands must have the same shape.
+        ``scale=None`` lets the engine derive it.
 
         ``normalized=<param name>``: the nGPT update ``Norm(stream + a * (branch - stream))`` with a
         learned per-channel step ``a`` ("eigen learning rate"; shared if the name is reused), for a
@@ -460,9 +461,16 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
 
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
+        stream, branch = xs
+        if stream.shape != branch.shape:
+            raise UnsupportedMeasurementError(
+                f"residual {op.output.name}: stream {op.inputs[0].name} has shape {tuple(stream.shape)}, "
+                f"branch {op.inputs[1].name} has shape {tuple(branch.shape)}. A residual write must match "
+                "its stream's shape, including position axes."
+            )
         if _normalized(op):
-            return torch_ops.normalized_residual(xs[0], xs[1], w, ctx.factor(op), n_over=len(op.output.dims))
-        return torch_ops.residual(xs[0], xs[1], ctx.factor(op))
+            return torch_ops.normalized_residual(stream, branch, w, ctx.factor(op), n_over=len(op.output.dims))
+        return torch_ops.residual(stream, branch, ctx.factor(op))
 
     def predict(self, op, xs, ctx):
         out = mix(xs[0], (ctx.factor(op) * xs[1][0], xs[1][1]))
