@@ -3,6 +3,23 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-28 — d6 separation test at depth: rejected at L = 64 / 9000, the ρ = 0 end held
+
+`experiments/d6_makeup.py`, test 9 (prereg `d6_makeup_preregistration.md`, before any row; power from measured SEs, a
+blinded SE-only interim, no batch 2 needed). n = 64, 9000 steps, base lr 2^-7 un-retuned, corpus `b92220c0111bc31b`,
+all rows new: L = 4 (96 seeds), L = 32 (40, fresh), L = 64 (24); every vertex interior; 0 of 1152 runs diverged.
+- **L = 64 (primary): "not separated (d6 rejected, ρ = 0 end not)".** Shift +2.15 [1.91, 2.53] against d6 +1.59
+  (ρ_T*(64) = 0.028) and the ρ = 0 end +2.0; residual +0.56 [0.33, 0.91]. SE 0.15 (plan 0.20).
+- **L = 32 (replication of test 7): same verdict, marginally.** +1.27 [1.08, 1.52] against d6 +1.07 and +1.5;
+  residual +0.19 [0.01, 0.44]. Test 7's separation does not replicate. Pooled with test 7's rows (no rule):
+  +1.20 [1.03, 1.40], d6 held and ρ = 0 excluded.
+- **ρ = 1 end** rejected at both. **Depth helps** at both: F*(L) − F*(4) = −0.108 (L = 32), −0.096 (L = 64).
+- **Direction reversed:** every earlier miss sat below d6; at 9000 steps the deep optimum sits above it, at the
+  Complete(d)P end. L = 64's shift grew +1.50 → +2.15 from 3000 to 9000 steps while d6's prediction stayed near +1.6.
+  d6's ρ_T-based correction to the ρ = 0 end is not supported at the longest horizon measured.
+- The 288 rows run twice by helper VMs agree bitwise. Rows: `cl-d6-sep-*`. L = 128 not run (cost, power). No
+  coefficient changes.
+
 ## 2026-11-27 — d6 at long horizons: holds wherever the deep model is past undertraining; not separated from ρ = 0
 
 `experiments/d6_makeup.py`, tests 5–8 (prereg `d6_makeup_preregistration.md`, theory `docs/research/d6_long_horizon.md`,

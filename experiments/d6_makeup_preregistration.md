@@ -298,3 +298,17 @@ Batch 1 complete: 1152 rows (L = 4 768, L = 32 240, L = 64 144), all `complete`,
 0.196), 0.111 at L = 32 (plan 0.156); k* SE 0.065 / 0.088 / 0.137 at L = 4 / 32 / 64. **No batch 2.**
 Disclosure: one earlier `interim` call ran on an incomplete merge (a fetch race dropped rows: 672 / 216 / 144); it
 printed SEs only (shift SE 0.138 / 0.162), all under plan, so it could not have changed the batch-2 decision.
+
+## Test 9 executed
+
+`separation --se-plan 32:0.156,64:0.196` on the 1152 batch-1 rows, every vertex interior:
+
+| cell | k*(4) / k*(L) | ρ_T* (4 / L) | shift [95 %] | d6 | ρ = 0 end | shift − d6 [95 %] | F*(L) − F*(4) [95 %] |
+|---|---|---|---|---|---|---|---|
+| L = 64 | 0.09 / 2.24 | 0.192 / 0.028 | +2.15 [1.91, 2.53] | +1.59 | +2.0 | +0.56 [0.33, 0.91] | −0.096 [−0.104, −0.090] |
+| L = 32 | 0.09 / 1.35 | 0.192 / 0.060 | +1.27 [1.08, 1.52] | +1.07 | +1.5 | +0.19 [0.01, 0.44] | −0.108 [−0.112, −0.104] |
+
+- **Primary (L = 64): "not separated (d6 rejected, ρ = 0 end not)".** **L = 32: the same**, so test 7's separation does
+  not replicate. ρ = 1 end rejected at both; depth helps at both.
+- Sensitivity (no rule), L = 32 pooled with test 7 (its k = −2 rows dropped to match the grid): +1.20 [1.03, 1.40]
+  against d6 +1.06, "d6 separated from ρ = 0".
