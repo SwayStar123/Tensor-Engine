@@ -1,15 +1,17 @@
 """The optimizer contract held through execution: a derived group's momentum, an experiment's handoff from derived
 rules to the executed step, and a resumed state (`torch_optim.EngineOptimizer`, `torch_bridge.param_groups`)."""
+import dataclasses
 import io
+from unittest import mock
 
 import pytest
 import torch
 
 from experiments import calculus_transfer, sde_post_filter, update_gain
-from tensor_engine import ADAM, MUON, SGD, Sphere, derive_for, parameterize
+from tensor_engine import ADAM, MUON, SGD, Sphere, calculus, derive_for, parameterize
 from tensor_engine.errors import UnsupportedMeasurementError
-from tensor_engine.calculus import with_settings
-from tensor_engine.contract import update_contract
+from tensor_engine.calculus import Chain, with_settings
+from tensor_engine.contract import UndeclaredContract, update_contract
 from tensor_engine.model_zoo import models as M
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
@@ -18,14 +20,15 @@ from tensor_engine.torch_optim import EngineOptimizer, layout_item
 SHAPE = Shape({"in": 8, "hidden": 16, "out": 4}, {"width": 1.0}, {})
 
 
-def _derived(optimizer, seed=0):
+def _derived(optimizer, seed=0, base_weight_decay=None):
     """A tiny mlp derived for ``optimizer``: (model, its rules, its param groups)."""
     graph = M.mlp()
     d = derive_for(graph, optimizer)
     rules = parameterize(d, optimizer)
     torch.manual_seed(seed)
     model = GraphModel(graph, d, rules, SHAPE)
-    return model, rules, param_groups(model, 1e-2, 1e-8, optimizer=optimizer, base_betas=(0.9, 0.99))
+    return model, rules, param_groups(model, 1e-2, 1e-8, base_weight_decay, optimizer=optimizer,
+                                      base_betas=(0.9, 0.99))
 
 
 def _train(model, optimizer, steps, seed):
@@ -89,6 +92,67 @@ def test_a_derived_group_stored_otherwise_is_refused(edit):
         EngineOptimizer([{**g, **edit} if g["params"][0].dim() > 1 else g for g in groups])
 
 
+def test_a_derived_group_coupling_its_decay_otherwise_is_refused():
+    """Adam's rules decay decoupled: a group with a decay whose gradient_coupled_l2 is flipped adds lambda W to the
+    gradient instead, another step than the contract's coupled l2: refused."""
+    groups = _derived(ADAM, base_weight_decay=0.1)[2]
+    EngineOptimizer(groups)
+    assert all(g["weight_decay"] > 0 and not g["gradient_coupled_l2"] for g in groups)
+    with pytest.raises(ValueError, match="executes coupled l2: 'True', its rules were derived for coupled l2: 'False'"):
+        EngineOptimizer([{**g, "gradient_coupled_l2": True} for g in groups])
+
+
+@pytest.fixture
+def user_transforms():
+    """Muon's transform subclassed outside the engine: keyed "mine@1", keyed "mine@2" and unkeyed (registered for
+    this test only)."""
+    orthogonal = type(MUON.transform)
+    with mock.patch.object(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS)):
+        yield {name: dataclasses.dataclass(frozen=True)(type(name, (orthogonal,), body)) for name, body in (
+            ("Mine", {"contract_key": "mine@1"}), ("Other", {"contract_key": "mine@2"}), ("Bare", {}))}
+
+
+def test_a_user_transform_runs_only_under_its_recorded_key(user_transforms):
+    """Rules derived for a keyed user transform run it; a transform of another key is refused naming both keys, and
+    an unkeyed one is refused as undeclared (`contract.UndeclaredContract`), not executed unchecked."""
+    groups = _derived(Chain(user_transforms["Mine"](), "mine"))[2]
+    EngineOptimizer(groups)
+    with pytest.raises(ValueError, match="executes transform: .*mine@2.*its rules were derived for transform: .*mine@1"):
+        EngineOptimizer([{**g, "transform": user_transforms["Other"]()} for g in groups])
+    with pytest.raises(UndeclaredContract, match="cannot record a .*Bare"):
+        EngineOptimizer([{**g, "transform": user_transforms["Bare"]()} for g in groups])
+
+
+@pytest.mark.parametrize("edit", [{"sphere": True, "step": "raw"}, {"eps": None}, {"gradient_coupled_l2": True}],
+                         ids=["manifold", "eps", "coupled l2"])
+def test_a_refused_added_group_is_not_added(edit):
+    """A group refused by add_param_group leaves the optimizer as it was: its parameter in no group, unmoved by
+    step()."""
+    model, _, groups = _derived(ADAM, base_weight_decay=0.1)
+    added = next(g for g in groups if g["params"][0].dim() > 1)
+    optimizer = EngineOptimizer([g for g in groups if g is not added])
+    before = [dict(g) for g in optimizer.param_groups]
+    with pytest.raises(ValueError):
+        optimizer.add_param_group({**added, **edit})
+    assert optimizer.param_groups == before
+    weight = added["params"][0].detach().clone()
+    _train(model, optimizer, 1, 0)
+    assert torch.equal(added["params"][0], weight) and added["params"][0] not in optimizer.state
+
+
+def test_a_refused_stiefel_group_leaves_its_parameter_unprojected():
+    """A stiefel group refused after its projection is computed (another of its parameters is zero) is not added and
+    projects none of its parameters."""
+    gaussian, zero = torch.nn.Parameter(torch.randn(4, 6)), torch.nn.Parameter(torch.zeros(4, 6))
+    kept = gaussian.detach().clone()
+    optimizer = EngineOptimizer([{"optimizer": MUON, "params": [torch.nn.Parameter(torch.randn(3))], "lr": 0.01,
+                                  "betas": (0.9, 0.99), "eps": 1e-8, "transform": ADAM.transform}])
+    with pytest.raises(UnsupportedMeasurementError, match="stiefel needs a nonzero init"):
+        optimizer.add_param_group({"optimizer": MUON, "params": [gaussian, zero], "transform": MUON.transform,
+                                   "betas": (0.9, 0.99), "eps": 1e-8, "lr": 0.01, "sphere": True, "constraint": "stiefel"})
+    assert len(optimizer.param_groups) == 1 and torch.equal(gaussian, kept)
+
+
 def test_a_constraint_with_no_torch_execution_is_refused():
     """Rules derived for a constraint the executor cannot run (one outside the engine) are refused as such."""
     groups = _derived(Sphere(MUON))[2]
@@ -140,6 +204,35 @@ def test_a_state_with_a_contract_on_one_side_only_is_refused(saved_by_hand):
     source, destination = (hand, derived) if saved_by_hand else (derived, hand)
     with pytest.raises(ValueError, match="carries no contract"):
         destination.load_state_dict(source.state_dict())
+
+
+@pytest.mark.parametrize("optimizer, edit", [
+    (Sphere(MUON), {"sphere": False, "step": "raw"}), (MUON, {"side": "out"}), (MUON, {"transposed": True}),
+    (MUON, {"out_ndim": 0}), (ADAM, {"gradient_coupled_l2": True})],
+    ids=["sphere", "side", "transposed", "out_ndim", "coupled l2"])
+def test_a_saved_state_tampered_under_its_contract_is_refused(optimizer, edit):
+    """A saved matrix group whose layout, constraint or coupling is edited, its contract kept, would execute another
+    step than its contract's once loaded: refused, the optimizer unchanged and stepping as an untouched twin."""
+    model, _, groups = _derived(optimizer, base_weight_decay=None if optimizer is not ADAM else 0.1)
+    live = EngineOptimizer(groups)
+    twin_model, _, twin_groups = _derived(optimizer, base_weight_decay=None if optimizer is not ADAM else 0.1)
+    twin = EngineOptimizer(twin_groups)
+    for m, o in ((model, live), (twin_model, twin)):
+        _train(m, o, 2, 0)
+    state = live.state_dict()
+    tampered = [i for i, g in enumerate(live.param_groups) if g["params"][0].dim() > 1]
+    for i in tampered:
+        state["param_groups"][i].update(edit)
+    before, moments = [dict(g) for g in live.param_groups], live.state_dict()["state"]
+    with pytest.raises(ValueError, match="executes .*its rules were derived for "):
+        live.load_state_dict(state)
+    assert live.param_groups == before
+    assert all(torch.equal(v, moments[k][n]) for k, s in live.state_dict()["state"].items() for n, v in s.items()
+               if isinstance(v, torch.Tensor))
+    for m, o in ((model, live), (twin_model, twin)):
+        _train(m, o, 1, 1)
+    for k, p in model.params.items():
+        assert torch.equal(p, twin_model.params[k]), k
 
 
 def test_a_state_saved_under_the_same_contract_resumes_exactly():

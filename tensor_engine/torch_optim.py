@@ -25,6 +25,7 @@ nonzero value raises.
 """
 from __future__ import annotations
 
+import copy
 import itertools
 import math
 
@@ -147,8 +148,9 @@ class EngineOptimizer(torch.optim.Optimizer):
     ``contract``, `torch_bridge.param_groups`) executes only the transform (after any momentum) and constraint the
     contract records (`_validate_contract`): derive for another update instead.
 
-    ``load_state_dict`` resumes a group only from a saved group of the same ``contract``; hand-built groups (no
-    contract: no derived coefficients to check) load only into each other.
+    ``load_state_dict`` resumes a group only from a saved group of the same ``contract`` whose saved settings pass the
+    same validation as an added group; hand-built groups (no contract: no derived coefficients to check) load only
+    into each other.
 
     ``score_clip``: a `score_clip.ScoreClip` (QK-Clip) applied after every step, from the score maxima the step's
     training forward recorded.
@@ -196,9 +198,20 @@ class EngineOptimizer(torch.optim.Optimizer):
         if "step" in group:
             group["step"] = ManifoldStep(group["step"]).value
         super().add_param_group(group)
-        group = self.param_groups[-1]
-        self._validate_constraint(group)
+        group = self.param_groups.pop()     # completed as torch completes it; appended only once valid
         group["transform"] = with_settings(group_transform(group), momentum=group["momentum"])
+        self._validate(group)
+        points = self._stiefel_points(group) if group["constraint"] == "stiefel" else None
+        self.param_groups.append(group)
+        if points is not None:
+            with torch.no_grad():
+                for p, point in zip(group["params"], points):
+                    p.copy_(point)
+
+    def _validate(self, group):
+        """A completed group (its ``transform`` set) runs: its constraint, contract, execution, eps, decay and tangent
+        settings (filling the tangent defaults)."""
+        self._validate_constraint(group)
         if group.get("contract") is not None:
             self._validate_contract(group)
         if not group["transform"].executable:
@@ -209,22 +222,23 @@ class EngineOptimizer(torch.optim.Optimizer):
                              "and the group carries no eps")
         self._validate_decay(group)
         self._validate_tangent(group)
-        if group["constraint"] == "stiefel":
-            self._project_stiefel(group)
 
     @staticmethod
     def _validate_contract(group):
-        """A derived group executes the transform, constraint and stored layout its contract records (``transform``,
-        ``manifold``: `contract.update_contract`; ``layout``: `stored_layout`, recorded by `torch_bridge.param_groups`);
-        stored transposed, its transform is the recorded one's `transposed`."""
+        """A derived group executes the transform, constraint, stored layout and (where its decay makes the step read
+        it) gradient-coupled L2 its contract records (``transform``, ``manifold``, ``coupled l2``:
+        `contract.update_contract`; ``layout``: `stored_layout`, recorded by `torch_bridge.param_groups`); stored
+        transposed, its transform is the recorded one's `transposed`."""
         transform = group["transform"].transposed() if group.get("transposed") else group["transform"]
         recorded = next((i for i in group["contract"] if i.startswith("manifold: ")), "")
         if not recorded.startswith(("manifold: 'None'", "manifold: 'tensor_engine.calculus.")):
             raise UnsupportedMeasurementError(f"param group {group.get('name', '')!r}: its rules were derived for "
                                               f"{recorded or 'no manifold item'}, a constraint with no torch execution")
-        for label, executed in (("transform", transform), ("manifold", _executed_constraint(group)),
-                                ("layout", stored_layout(group))):
-            if (why := describes(tuple(group["contract"]), label, executed)) is not None:
+        executed = [("transform", transform), ("manifold", _executed_constraint(group)), ("layout", stored_layout(group))]
+        if group["weight_decay"]:
+            executed.append(("coupled l2", bool(group["gradient_coupled_l2"])))
+        for label, value in executed:
+            if (why := describes(tuple(group["contract"]), label, value)) is not None:
                 raise ValueError(f"param group {group.get('name', '')!r} {why}; derive for the optimizer that executes "
                                  "(derive_for(graph, optimizer), optimizer.with_settings(momentum=...) for a momentum) "
                                  "and build the groups from those rules")
@@ -260,15 +274,19 @@ class EngineOptimizer(torch.optim.Optimizer):
             raise ValueError(f"param group {name!r}: spectral_ball needs sphere=False and step='raw'")
 
     @torch.no_grad()
-    def _project_stiefel(self, group):
-        """Put every member matrix on its manifold: the init is a Gaussian, not on it."""
+    def _stiefel_points(self, group) -> list[torch.Tensor]:
+        """Each parameter with every member matrix put on its manifold: the init is a Gaussian, not on it."""
+        points = []
         for p in group["params"]:
             members, rows = self._members(group, p)
-            for m in p.view(members, rows, -1):
+            point = p.detach().clone()
+            for m in point.view(members, rows, -1):
                 if not m.norm() > 0:
                     raise UnsupportedMeasurementError(f"param group {group.get('name', '')!r}: stiefel needs a nonzero "
                                                       "init")
                 self._retract(m, group, {"radius": m.norm().clone()})
+            points.append(point)
+        return points
 
     @staticmethod
     def _validate_decay(group):
@@ -285,25 +303,26 @@ class EngineOptimizer(torch.optim.Optimizer):
         return state
 
     def load_state_dict(self, state_dict: dict) -> None:
-        """torch's, refusing saved groups that put weight decay on a sphere or whose contract is not the destination
-        group's (a missing one included); this optimizer's transforms are kept."""
+        """torch's, refusing saved groups whose contract is not the destination group's (a missing one included) or
+        that, loaded with this optimizer's transforms kept, would not pass `_validate`; on a refusal nothing changes."""
+        loaded = []
         for index, (saved, group) in enumerate(zip(state_dict["param_groups"], self.param_groups)):
-            self._validate_decay(saved)
             was, now = (None if g.get("contract") is None else tuple(g["contract"]) for g in (saved, group))
-            if was == now:
-                continue
-            if was is None or now is None:
-                why = f"{'the saved' if was is None else 'this'} group carries no contract (it was built by hand)"
-            else:
-                why = next(f"the saved group's {a} is this group's {b}"
-                           for a, b in itertools.zip_longest(was, now, fillvalue="no such item") if a != b)
-            raise ValueError(f"param group {group.get('name', index)!r}: {why}; a saved state resumes only groups of "
-                             "its own optimizer contract (its lr, betas, eps and geometry are that contract's "
-                             "coefficients)")
-        objects = [{key: group[key] for key in ENGINE_OBJECT_KEYS if key in group} for group in self.param_groups]
+            if was != now:
+                if was is None or now is None:
+                    why = f"{'the saved' if was is None else 'this'} group carries no contract (it was built by hand)"
+                else:
+                    why = next(f"the saved group's {a} is this group's {b}"
+                               for a, b in itertools.zip_longest(was, now, fillvalue="no such item") if a != b)
+                raise ValueError(f"param group {group.get('name', index)!r}: {why}; a saved state resumes only groups "
+                                 "of its own optimizer contract (its lr, betas, eps and geometry are that contract's "
+                                 "coefficients)")
+            kept = {key: group[key] for key in ENGINE_OBJECT_KEYS if key in group}
+            loaded.append({**copy.deepcopy(saved), "params": group["params"], **kept})   # the group as loaded
+            self._validate(loaded[-1])
         super().load_state_dict(state_dict)
-        for group, kept in zip(self.param_groups, objects):
-            group.update(kept)
+        for group, valid in zip(self.param_groups, loaded):
+            group.update(valid)
 
     @staticmethod
     def _norms(m: torch.Tensor, per: str, side: str) -> torch.Tensor:

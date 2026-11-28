@@ -6,7 +6,7 @@ from __future__ import annotations
 import copy
 import math
 import sys
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from functools import cache
 from types import SimpleNamespace
@@ -18,7 +18,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, Sphere, derive_for, parameterize
-from tensor_engine import assumptions as A, rules, sde
+from tensor_engine import assumptions as A, calculus, rules, sde
 from tensor_engine.assumptions import Assumptions, Beta, BroadcastMean, DataLaw, Decided, Stated, Structure
 from tensor_engine.backward_scale import band
 from tensor_engine.buffers import AlibiSlopes, BufferFamily, RotaryFrequencies
@@ -328,14 +328,30 @@ def _derived(name: str) -> dict:
     return {**config, "contract": update_contract(optimizer, param, geometry).update + (layout_item(config),)}
 
 
-def _loaded(saved, derived):
+def _loaded(saved, derived, edit=None):
     """A one-group optimizer, derived for MUON or by hand (``derived`` False: no contract), loading its own state saved
-    under the contract of ``saved`` ("muon", "adam" or None: none)."""
+    under the contract of ``saved`` ("muon", "adam" or None: none), its saved group's other keys edited by ``edit``."""
     config = _derived("muon") if derived else {key: v for key, v in _derived("muon").items() if key != "contract"}
     optimizer = EngineOptimizer([_group(**config)])
     state = optimizer.state_dict()
     state["param_groups"][0]["contract"] = None if saved is None else _derived(saved)["contract"]
+    state["param_groups"][0].update(edit or {})
     optimizer.load_state_dict(state)
+
+
+def _keyed(key: str):
+    """Muon's transform subclassed outside the engine, declaring ``key`` (registered only while it is built)."""
+    with mock.patch.object(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS)):
+        return dataclass(frozen=True)(type("Keyed", (type(MUON.transform),), {"contract_key": key}))()
+
+
+def _run_keyed(key: str):
+    """A group derived for the keyed transform "mine@1" (refusals_4's hidden matrix) executing the one keyed ``key``."""
+    from tests.plants.refusals_4 import hidden
+    param, geometry, _ = hidden()
+    config = {**_derived("muon"), "transform": _keyed(key)}
+    contract = update_contract(Chain(_keyed("mine@1")), param, geometry).update + (layout_item(config),)
+    return EngineOptimizer([_group(**{**config, "contract": contract})])
 
 
 GAUSSIAN = torch.randn(3, 4, generator=torch.Generator().manual_seed(0))
@@ -349,8 +365,10 @@ TORCH_OPTIM = {
                                                                 raises=ValueError),
     "tensor_engine.torch_optim:EngineOptimizer.add_param_group": (
         *guards(lambda kw: EngineOptimizer([_group(), _group(**kw)]), ({},), [
-            ({"kind": "adam"},), ({"memory_class": "slow"},), ({"eps": None},), ({"optimizer": None},),
-            ({"optimizer": SGD},)]),
+            ({"kind": "adam"},), ({"memory_class": "slow"},), ({"optimizer": None},), ({"optimizer": SGD},)]),
+    ),
+    "tensor_engine.torch_optim:EngineOptimizer._validate": (
+        *guards(lambda kw: EngineOptimizer([_group(), _group(**kw)]), ({},), [({"eps": None},)]),
         Plant(lambda: _optimizer(transform=SHAMPOO_BLOCKS.transform), _optimizer, raises=UnsupportedMeasurementError),
     ),
     "tensor_engine.torch_optim:EngineOptimizer._validate_contract": guards(
@@ -361,7 +379,11 @@ TORCH_OPTIM = {
             (lambda g: {**{k: v for k, v in g.items() if k != "transform"}, "direction": "adam"},),
             (lambda g: {**g, "sphere": True},), (lambda g: {**g, "contract": _derived("adam")["contract"]},),
             (lambda g: {**g, "side": "out"},), (lambda g: {**g, "out_ndim": 0},), (lambda g: {**g, "group_ndim": 1},),
-            (lambda g: {**g, "transposed": True},)]) + (Plant(
+            (lambda g: {**g, "transposed": True},),
+            (lambda g: {**g, "weight_decay": 0.1, "gradient_coupled_l2": True},)]) + guards(
+        _run_keyed, ("mine@1",), [("mine@2",)]) + guards(
+        _loaded, ("muon", True), [("muon", True, {"side": "out"}), ("muon", True, {"sphere": True}),
+                                  ("muon", True, {"weight_decay": 0.1, "gradient_coupled_l2": True})]) + (Plant(
         lambda: EngineOptimizer([_group(**{**_derived("muon"), "contract": tuple(
             "manifold: 'user.Mine()'" if i.startswith("manifold: ") else i for i in _derived("muon")["contract"])})]),
         lambda: EngineOptimizer([_group(**_derived("muon"))]), raises=UnsupportedMeasurementError),),
@@ -379,7 +401,7 @@ TORCH_OPTIM = {
     "tensor_engine.torch_optim:EngineOptimizer._validate_decay": guards(
         EngineOptimizer._validate_decay, ({"sphere": False, "weight_decay": 0.1},), [({"sphere": True,
                                                                                       "weight_decay": 0.1},)]),
-    "tensor_engine.torch_optim:EngineOptimizer._project_stiefel": guards(
+    "tensor_engine.torch_optim:EngineOptimizer._stiefel_points": guards(
         lambda w: _optimizer(transform=MUON.transform, weight=w, sphere=True, constraint="stiefel"), (None,),
         [(torch.zeros(3, 4),)], UnsupportedMeasurementError),
     "tensor_engine.torch_optim:_polar": guards(_polar, (GAUSSIAN,), [
