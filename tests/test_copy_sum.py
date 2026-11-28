@@ -718,8 +718,8 @@ def test_a_reader_sending_no_gradient_does_not_read_an_unattained_one():
 
 def test_a_live_broadcast_bias_derives_on_every_ray():
     """A bias over d broadcast along identical copies c (width-growing) has its gradient's copy sum read coherent along
-    c. Along a depth-only ray c does not grow, so the projection has no such sum: its init coherence and broadcast mean
-    are mapped onto the ray without it (`solve._along_assumptions`; the depth ray refused the bias)."""
+    c. Along a depth-only ray c does not grow, so the projection has no such sum: its init coherence drops it and its
+    broadcast mean is the projection's own (`solve._along_assumptions`; the depth ray refused the bias)."""
     g = Graph()
     vocab, c, d = g.dim("vocab"), g.dim("c", width=1), g.dim("d", width=1)
     h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "s", depth=Mono.of(depth=1))
@@ -735,4 +735,5 @@ def test_a_live_broadcast_bias_derives_on_every_ray():
     along = solve._along_assumptions(derived.assumptions, rates, g, projected)
     assert {t.name: dims for t, dims in along.init_coherent} == {"e": ("c",)}
     assert not projected.tensors["b"].producer.has_copies and g.tensors["b"].producer.has_copies
-    assert dict(along.broadcast_means)["b"] == dict(solve.broadcast_parameter_means(projected))["b"]
+    assert dict(along.broadcast_means)["b"] != dict(derived.assumptions.broadcast_means)["b"]
+    solve._check_broadcast_means(projected, along)
