@@ -7395,12 +7395,13 @@ class _Builder:
     def exact_count(self, counts: list[int]) -> tuple[Mono, int]:
         """(the growth of the whole count, b) of integer ``counts`` (one per build) of the law b + a prod (x / x0)^e,
         exact at every traced build at its actual coordinates: a term vanishing above a fixed b is Theta(1); anything
-        else is refused. True at the traced builds only (a count of the law there and another between them is unseen)."""
+        else is refused. True at the traced builds only (a count of the law there, another between them, is unseen)."""
         points = [*self.probe_points, *(point for _, point in self.targets)]
         base = points[0]
 
         def law(b, exps):
-            return [b + (counts[0] - b) * math.prod((p[a] / base[a]) ** float(e) for a, e in exps.items()) for p in points]
+            return [b + (counts[0] - b) * math.prod((p[a] / base[a]) ** float(e) for a, e in exps.items())
+                    for p in points]
         offsets = {0.0}
         for k, (axis, along) in enumerate(self.axes.items()):     # b from each axis's base, pair and third builds
             third = self.third_builds[axis]
