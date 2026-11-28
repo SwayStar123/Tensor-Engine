@@ -265,7 +265,7 @@ All rows `complete` at digest `b92220c0111bc31b` (L = 4: 448 new + 64 from test 
 - **Power.** Per-seed SD of the vertex, measured: 0.75 (L = 4, 9000, 32 seeds), 0.62 (L = 32, 9000), 0.67 (L = 64,
   3000); planned at 1.25× those. Batch 1's planned SEs: k*(4) 0.096, k*(32) 0.123, k*(64) 0.171, so SE_plan(shift) =
   **0.196 at L = 64, 0.156 at L = 32**. Power to exclude the ρ = 0 end if d6 is true, at SE_plan: L = 64 0.85 at the
-  forecast gap 0.59 (0.37 / 0.98 at 0.32 / 0.83); L = 32 0.82 at gap 0.45. At the measured SDs: 0.96 and 0.94.
+  forecast gap 0.59 (0.37 / 0.99 at 0.32 / 0.83); L = 32 0.82 at gap 0.45. At the measured SDs: 0.96 and 0.95.
 - **Margin: a pre-declared second batch.** After batch 1 is complete, `interim` (seeds and standard errors only, no
   location or verdict) is run once on its rows. A deep cell whose shift SE exceeds its SE_plan gets that depth's batch
   2; L = 4 gets its batch 2 if its k* SE exceeds 0.096 and some deep cell was extended. Batch sizes are fixed; there is
@@ -276,13 +276,14 @@ All rows `complete` at digest `b92220c0111bc31b` (L = 4: 448 new + 64 from test 
 
 **Statistic:** `separation --se-plan 32:0.156,64:0.196` on test 9's rows only (2000 draws, unpaired).
 
-**Decision rules** (per deep cell; point vertex at a grid edge → "undetermined (edge vertex)", grids not grown):
+**Decision rules** (per deep cell; point vertex at a grid edge → "undetermined (edge vertex)", a non-finite interval →
+"undetermined (non-finite interval)"; grids not grown):
 - "d6 separated from ρ = 0": the residual (shift − d6) 95 % interval holds 0 and the shift's excludes ½ log2(L/4).
 - both intervals hold their value: "not separated" if the shift SE ≤ SE_plan, else "undetermined (underpowered)".
 - residual excludes 0, shift holds the ρ = 0 end: "not separated (d6 rejected, ρ = 0 end not)".
 - both excluded: "undetermined (d6 and ρ = 0 end both rejected)".
 - **ρ = 1 check:** "ρ = 1 end rejected" if the shift interval excludes 0.
-- **Primary verdict** is L = 64's. L = 32 "replicates test 7's separation" if its verdict is "separated".
+- **Primary verdict** is L = 64's. L = 32 "replicates test 7's separation" if its verdict is "d6 separated from rho=0".
 - **Undertraining diagnostic** (no rule): F*(L) − F*(4) and "depth helps" per cell, with the earlier horizons'.
 - Disclosed sensitivity, no rule: L = 32 on test 7's rows pooled with test 9's (L = 4 seeds 0–127, L = 32 0–55).
 

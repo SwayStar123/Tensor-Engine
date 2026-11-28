@@ -426,8 +426,8 @@ def vertex_loss(ks: np.ndarray, losses: np.ndarray, k: float) -> float:
 
 
 def separation(rows: list[dict], draws: int = 2000, se_plan: dict[int, float] | None = None) -> dict:
-    """Per horizon and depth L > L0: the shift k*(L) - k*(L0) against the rho = 0 and rho = 1 ends, its residual from
-    d6 at each draw's rho_T*, and F*(L) - F*(L0) (the optimum's loss: does depth help?). Each depth's seeds are
+    """Per horizon and depth L > L0: the shift k*(L) - k*(L0) against the rho = 0 end (and whether it excludes 0, the
+    rho = 1 end), its residual from d6 at each draw's rho_T*, and F*(L) - F*(L0) (the optimum's loss: does depth help?). Each depth's seeds are
     resampled on their own (unpaired), so depths may have different seeds. Verdicts read the point vertices; the draws'
     edge / concave fractions are reported. Both intervals holding their value is "undetermined (underpowered)" when the
     shift's SE exceeds ``se_plan[L]``, else "not separated"."""
@@ -480,10 +480,12 @@ def separation(rows: list[dict], draws: int = 2000, se_plan: dict[int, float] | 
                 "depth helps": "yes" if ci["helps"][1] < 0 else "no" if ci["helps"][0] > 0 else "unresolved",
                 "draws edge / concave (L0, L)": [[float(np.mean([f[1] == how for f in x[1:]])) for how in ("edge", "concave")]
                                                  for x in (base, own)],
-                "verdict": "undetermined (non-finite interval)" if not finite else "undetermined (edge vertex)" if edge else
+                "verdict": "undetermined (non-finite interval)" if not finite else
+                           "undetermined (edge vertex)" if edge else
                            "d6 separated from rho=0" if d6_ok and excludes else
-                           ("undetermined (underpowered)" if se_plan and se > se_plan[d] else "not separated") if d6_ok
-                           else "not separated (d6 rejected, rho=0 end not)" if not excludes else
+                           ("undetermined (underpowered)" if se_plan is not None and se > se_plan[d] else
+                            "not separated") if d6_ok else
+                           "not separated (d6 rejected, rho=0 end not)" if not excludes else
                            "undetermined (d6 and rho=0 end both rejected)"}
     return out
 
@@ -527,7 +529,8 @@ def main():
         plan = {int(d): float(se) for d, se in (p.split(":") for p in a.se_plan.split(","))} if a.se_plan else None
         out = separation(rows, se_plan=plan)
         if a.cmd == "interim":           # the blinded look: seeds and standard errors only
-            out = {cell: {key: v[key] for key in ("seeds (L0, L)", "k* se (L0, L)", "shift se")} for cell, v in out.items()}
+            keys = ("seeds (L0, L)", "k* se (L0, L)", "shift se")
+            out = {cell: {key: v[key] for key in keys} for cell, v in out.items()}
         print(json.dumps(out, indent=1))
         return
     if a.cmd == "hypergradient":
