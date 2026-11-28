@@ -10,7 +10,7 @@ import torch
 
 import experiments.prenorm_depth_alpha as experiment
 from tensor_engine import ADAM, Assumptions, Mono, derive_for, parameterize
-from tensor_engine.graph import Op, Tensor, _OpRef
+from tensor_engine.graph import Op, Tensor
 from tensor_engine.model_zoo.models import prenorm_mlp_stack
 from experiments.prenorm_depth_alpha import (
     BASE_EPS,
@@ -251,8 +251,6 @@ def _freeze(value, parameter_names=None, seen=None):
             None if value.param is None else _freeze(value.param),
             _freeze(value.attrs),
         )
-    if isinstance(value, _OpRef):       # a parameter's initialising op, by its output
-        return ("op", None if value() is None else value().output.name)
     if isinstance(value, Enum):
         return (type(value).__qualname__, value.value)
     if hasattr(value, "__dict__") and not vars(value):
@@ -263,8 +261,8 @@ def _freeze(value, parameter_names=None, seen=None):
     if is_dataclass(value):
         return (
             type(value).__qualname__,
-            tuple((field.name, _freeze(getattr(value, field.name), parameter_names, seen))
-                  for field in fields(value)),
+            tuple((field.name, ("op", item.output.name) if isinstance(item := getattr(value, field.name), Op)
+                   else _freeze(item, parameter_names, seen)) for field in fields(value)),
         )
     if isinstance(value, dict):
         return tuple(sorted((str(key), _freeze(item, parameter_names, seen))

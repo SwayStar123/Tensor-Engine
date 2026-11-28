@@ -253,11 +253,7 @@ class Param:
     tied: bool = False              # read by more than one op, or depth-tied
     depth_tied: bool = False        # shared by every layer of its stream's block (`Graph.tie_depth`)
     # the use its entries are drawn at (`base_std`): its first; read without the graph (`Linear.base_value`)
-    init_ref: "_OpRef | None" = field(default=None, compare=False, repr=False)
-
-    @property
-    def init_use(self) -> "Op | None":
-        return None if self.init_ref is None else self.init_ref()
+    init_use: "Op | None" = field(default=None, compare=False, repr=False)
 
     @property
     def is_matrix(self) -> bool:
@@ -280,24 +276,6 @@ class Param:
     @property
     def fan_in(self) -> Mono:
         return total_size(self.in_dims)
-
-
-class _OpRef:
-    """A weak reference to an op: a `Param` held past its graph does not keep the graph alive; a copy refers to the
-    copied op (a graph copies its ops first) and a pickle to the op itself."""
-
-    def __init__(self, op: "Op") -> None:
-        self.ref = weakref.ref(op)
-
-    def __call__(self) -> "Op | None":
-        return self.ref()
-
-    def __deepcopy__(self, memo) -> "_OpRef":
-        op = self.ref()
-        return self if op is None else _OpRef(memo.get(id(op), op))
-
-    def __reduce__(self):
-        return _OpRef, (self.ref(),)
 
 
 class _TensorSource:
@@ -439,7 +417,7 @@ class Graph:
         power of B: a target mean shared across uses makes it fall with B toward that mean's limit
         (`effective_positions.collisions`).
         ``uses``: hard per-step use count for rank caps (default ONE; no correlation discount)."""
-        # first, so a copy reaches each op in order before a `Param.init_ref` names it (no producer recursion)
+        # first, so a copy or pickle reaches each op in order before a `Param.init_use` names it (no producer recursion)
         self.ops: list[Op] = []
         self.seq = seq
         self.positions = positions
@@ -539,7 +517,7 @@ class Graph:
     def point_init_uses(self) -> None:
         """Each parameter's `Param.init_use` its first op, after a transform rebuilt or dropped ops."""
         for p in self.params.values():
-            p.init_ref = next((_OpRef(op) for op in self.ops if op.param is p), None)
+            p.init_use = next((op for op in self.ops if op.param is p), None)
 
     @property
     def depth_tied(self) -> set[str]:
@@ -664,7 +642,7 @@ class Graph:
             param.tied = True
         op = Op(kind, inputs, None, param, attrs)  # type: ignore[arg-type]
         if param is not None and param.init_use is None:
-            param.init_ref = _OpRef(op)
+            param.init_use = op
         op.output = self._tensor(name, dims, op)
         op.output.layout = of(op).output_layout(op)
         self.ops.append(op)
