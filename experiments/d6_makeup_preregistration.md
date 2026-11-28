@@ -414,3 +414,41 @@ L = 4, 32, 64. `tests/test_d6_trajectory.py` now also checks dz_T against float6
   cell), as dz ≈ (z(+¼) − z(−¼)) / ½.
 - `d6g` reports the jvp curve only where every seed's dz_T is finite. A diverged k = 0 or paired seed leaves its cell.
 - The dry run of `d6g` used seeds 296–299 only (L = 4, 8; 20 steps).
+
+## D6g executed
+
+**QA.** No row diverged and nothing was dropped.
+- Grid: 480 unique rows. Its 24 bitwise-identical duplicates (a doubled local launch) were removed, keeping the first.
+- k = 0 runs: 72; k = ±¼: 144; log2 lr ±¼: 144; T = 27000: 32 (coarse, not scored).
+- All rows at digest `b92220c0111bc31b`. The 64 k = 0 runs whose cell is on the grid equal the grid's k = 0 rows
+  bitwise (`state_sha`, `loss_sha`), across VMs and harness a2e5143 vs ecfbb4f.
+- Gate: the k-tangent fails at L = 4, 32 and 64 (L = 64 on 2 of 4 seeds at the look: NaN).
+
+`d6g` (2000 draws, 8 seeds per cell). The jvp curve is non-finite in every cell, so the primary is the ±¼ difference.
+Measured shift k*(L) − k*(4), with 95 % interval; then each estimator's Δk̂; ✓ = inside the measured interval;
+"sign" = whether the estimator's sign against ½ log2(L/4) matches the measured one:
+
+| T | L | measured [95 %] | ½log2(L/4) | primary (±¼) | P | P_ln | d6 @ ρ_W(k=0) | d6 @ H_eff |
+|---|---|---|---|---|---|---|---|---|
+| 1000 | 32 | −1.49 [−2.01, −0.97] | 1.5 | −1.26 ✓ | +0.60 | −0.43 | +0.84 | +0.42 |
+| 1000 | 64 | −1.52 [−2.03, −1.12] | 2.0 | −1.26 ✓ | +0.75 | −0.57 | +1.13 | +0.57 |
+| 3000 | 32 | +1.63 [0.72, 2.47] | 1.5 | +0.07 | +0.60 | −0.44 | +1.17 ✓ | +1.16 ✓ |
+| 3000 | 64 | +1.27 [0.93, 1.83] | 2.0 | +0.68 | +0.69 | −0.56 | +1.54 ✓ | +1.70 ✓ |
+| 9000 | 32 | +1.41 [1.06, 1.92] | 1.5 | +0.01 | +0.87 | −0.60 | +1.12 ✓ | +1.03 |
+| 9000 | 64 | +1.90 [1.48, 2.38] | 2.0 | +0.09 | +1.05 | −0.81 | +1.69 ✓ | +1.70 ✓ |
+
+- **(a) Containment.**
+  - Primary: 2 of 6 (T = 1000 only). At 3000 and 9000 it predicts 0.0–0.7 against measured +1.3–1.9.
+  - P, P_ln: 0 of 6.
+  - Comparators: d6 at ρ_W(k = 0) 4 of 6, d6 at H_eff 3 of 6. Both miss everywhere at T = 1000, where the measured
+    shift is negative.
+- **(b) Sign against ½ log2(L/4).** Every estimator gets 5 of 6. All fail at (3000, 32), the one cell where the measured
+  shift is above the ρ = 0 end. Every estimator sits below ½ log2(L/4) in every cell, so (b) does not discriminate.
+- Reported, no rule:
+  - Primary SE 0.01–0.03. The vertex is at an edge for L0 at T = 1000 and for L = 64 at T = 3000.
+  - ρ_W(k = 0) and ρ_eff fall with L in every cell.
+  - u*(L0) −0.07 to −0.08; u*(L) −0.20 to −0.33.
+- At L = 64 / 9000 on fresh seeds, d6 with ρ_W measured at k = 0 (+1.69) and the ρ = 0 end (+2.0) both lie inside the
+  measured interval (8 seeds). Not separated.
+- The affine synthetic CE extrapolates a ±¼-bit slope across a 5–7-bit grid. Its long-horizon miss is a miss of that
+  linearisation, not a measurement of the hypergradient's sign.

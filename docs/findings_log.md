@@ -3,6 +3,26 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-28 — D6g on fresh trajectory rows: the affine-tangent estimator holds at 1000 steps only; exact tangents overflow
+
+`experiments/d6_makeup.py`. Theory round D6g; estimators pre-registered in `d6_makeup_preregistration.md` before any
+fresh optimum was read. n = 64, base lr 2^-7, fresh seeds 200–207, corpus `b92220c0111bc31b`, the grids of tests 1/4/6/9,
+`run --traj` (`Trajectory`). The instrumentation is bitwise transparent: every k = 0 run equals its grid row's
+`state_sha`. Rows: `cl-d6-traj-*`.
+- **Forward-mode tangents through Adam overflow.**
+  - The k- and log2-lr tangents grow 0.05–0.1 decades per step: NaN by step ~400 at L = 32.
+  - Cause: Adam's ε = 1e-8 amplifies tangents by about lr/ε on entries with |g| ≈ ε.
+  - The jvp is exact (it matches float64 differences at δ = 1e-8), but the loss is rough in k below ~1e-4.
+  - The pre-registered gate fails at L = 4, 32 and 64, so the primary uses ±¼-bit central differences.
+- **Primary** (the affine synthetic CE from dz_T at k = 0): inside the measured 95 % interval at T = 1000 (−1.26 against
+  −1.49 / −1.52), outside at 3000 and 9000. There it predicts 0.0–0.7 against measured +1.3–1.9.
+- **P, P_ln:** 0 of 6. **d6 at ρ_W measured at k = 0:** 4 of 6, missing only at T = 1000. **At H_eff:** 3 of 6.
+- At L = 64 / 9000, d6 at ρ_W(k = 0) gives +1.69 against measured +1.90 [1.48, 2.38]. Test 9's rejection used ρ_T
+  read at the tuned vertex; with ρ measured at k = 0, d6 is not rejected here, but it is also not separated from the
+  ρ = 0 end.
+- No estimator explains the negative shift at T = 1000. The log2-lr diagnostic puts the global-lr optimum only
+  0.15–0.25 bits apart between depths. No coefficient changes.
+
 ## 2026-11-28 — d6 separation test at depth: rejected at L = 64 / 9000, the ρ = 0 end held
 
 `experiments/d6_makeup.py`, test 9 (prereg `d6_makeup_preregistration.md`, before any row; power from measured SEs, a

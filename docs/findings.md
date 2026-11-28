@@ -705,6 +705,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [D6g on fresh trajectory rows: the affine-tangent estimator holds at 1000 steps only; exact tangents overflow](findings_log.md#2026-11-28--d6g-on-fresh-trajectory-rows-the-affine-tangent-estimator-holds-at-1000-steps-only-exact-tangents-overflow)
 - [d6 separation test at depth: rejected at L = 64 / 9000, the ρ = 0 end held](findings_log.md#2026-11-28--d6-separation-test-at-depth-rejected-at-l--64--9000-the-ρ--0-end-held)
 - [d6 at long horizons: holds wherever the deep model is past undertraining; not separated from ρ = 0](findings_log.md#2026-11-27--d6-at-long-horizons-holds-wherever-the-deep-model-is-past-undertraining-not-separated-from-ρ--0)
 - [d6 on a pre-norm Adam GPT: rejected at 1000 steps at every width, matched at 3000 steps](findings_log.md#2026-11-27--d6-on-a-pre-norm-adam-gpt-rejected-at-1000-steps-at-every-width-matched-at-3000-steps)
