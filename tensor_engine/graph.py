@@ -407,6 +407,13 @@ class Graph:
     are the primitives' (`Primitive.builders`, installed at the end of this module); the graph's ``seq`` and
     ``positions`` and ``uses`` are only their defaults, which a builder's corresponding argument overrides per op."""
 
+    def __deepcopy__(self, memo) -> "Graph":
+        """Ops first, in order: a `Param.init_use` copied before its op would recurse back through every producer."""
+        out = memo[id(self)] = type(self).__new__(type(self))
+        for key in sorted(vars(self), key=lambda k: k != "ops"):
+            setattr(out, key, copy.deepcopy(getattr(self, key), memo))
+        return out
+
     def __init__(self, seq: Mono = ONE, positions: Mono = ONE, uses: Mono = ONE) -> None:
         """``seq``: how the number of key positions attention mixes over grows, e.g.
         ``Mono.of(seq=1)`` to study sequence-length scaling (default: fixed).

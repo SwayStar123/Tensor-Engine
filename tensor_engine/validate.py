@@ -2195,7 +2195,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         f = fit(x, seeds, _POWER.get(quantity, 1), varying=varying)
         unmeasured = executed.unmeasured.get(name) if quantity == "damped" else None   # a damped row's units unread
 
-        def undetermined(why: str, share: float = f.share) -> Check:
+        def undetermined(why: str, share: float = f.share):
             return Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=share, undetermined=why,
                          unmeasured=unmeasured)
         if quantity == "forward":
