@@ -12,7 +12,7 @@ from .assumptions import DESIDERATA, INPUT_TYPES, Assumptions, Beta, Decided, Pr
 from .capture import Capture, Law, Obligation, Outcome
 from .exponents import Envelope, Mono, is_mono, mono_max, mono_min
 from .graph import AVERAGED, Tensor
-from .calculus import STOCK_CLASSES, DecayRadius
+from .calculus import STOCK_CLASSES, STOCK_UPDATES, DecayRadius
 from .decay_reading import DecayReading, DecayRun, Reading
 from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, PastCrossover, Rule, Status,
                                coefficient_premises, parameterize, unit_rules)
@@ -513,11 +513,14 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                 entries[coefficient]["level"] = found.level.value
                 entries[coefficient]["conformance"] = [{"axis": axis, "outcome": outcome.value, "why": why}
                                                        for axis, outcome, why in found.conformance]
-        # Shape is display-only; stock names the torch.optim class that executes the update (`Rule.stock`).
+        # Shape is display-only; stock names the torch.optim class that executes the update (`Rule.stock`), checked
+        # at load against the update's transform and manifold (`Rule.update`).
         parameters[name] = {
             "shape": rule.shape,
             "status": rule.status.value,
             "stock": rule.stock,
+            "update": None if rule.update is None else {"transform": rule.update[0].name,
+                                                        "manifold": rule.update[1] is not None},
             "unit": rule.unit,
             "gradient_coupled_l2": rule.gradient_coupled_l2,
             "exposure": {"scale": _mono_data(rule.exposure.scale), "constant": _rational_data(rule.exposure.constant)},
@@ -596,13 +599,17 @@ def _load_conformance(notes, where: str) -> tuple:
         raise ValueError(f"{where}.conformance: unknown outcome in {notes}") from None
 
 
-def _load_stock(value, name: str, coupled_l2: bool, lr, eps):
-    """A rule's torch.optim class (`Rule.stock`): null, or a supported class consistent with the rule: a stepped,
-    decoupled update, with an eps where the class adds one (AdamW) and none where it does not (SGD)."""
+def _load_stock(value, name: str, coupled_l2: bool, lr, eps, update):
+    """A rule's torch.optim class (`Rule.stock`): null, or a supported class consistent with the rule: the transform
+    the class executes (`calculus.STOCK_UPDATES`) on no manifold, a stepped, decoupled update, with an eps where the
+    class adds one (AdamW) and none where it does not (SGD)."""
     if value is None:
         return None
     if value not in STOCK_CLASSES:
         raise ValueError(f"{name}.stock: unsupported torch.optim class {value!r} (supported: {STOCK_CLASSES})")
+    if update != {"transform": STOCK_UPDATES[value], "manifold": False}:
+        raise ValueError(f"{name}.stock: torch.optim.{value} executes the {STOCK_UPDATES[value]} update on no "
+                         f"manifold, where the rule's is {update}")
     if coupled_l2 or lr is None or (eps is None) != (value == "SGD"):
         raise ValueError(f"{name}.stock: torch.optim.{value} does not execute this rule (lr {lr}, eps {eps}, "
                          f"gradient-coupled L2 {coupled_l2})")
@@ -801,7 +808,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                             exposure=exposure,
                             role=role,
                             stock=_load_stock(parameter["stock"], name, parameter["gradient_coupled_l2"],
-                                              values["lr"], values["eps"]),
+                                              values["lr"], values["eps"], parameter["update"]),
                             qualified_by=kept,
                             status=rule_status, unit=unit,
                             verification=verification,

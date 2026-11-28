@@ -54,11 +54,14 @@ class Block(nn.Module):
     def mixed(self, X, eps):
         xh = self.norm(X).flatten(-2)
         B = sinkhorn(self.res(xh).unflatten(-1, (self.n, self.n)), 20, eps)
-        h = self.ln(mix(torch.sigmoid(self.pre(xh)), X))
+        h = self.normed(mix(torch.sigmoid(self.pre(xh)), X))
         return hyper_residual(X, B, torch.sigmoid(self.post(xh)), self.down(torch.relu(self.up(h))))
 
     def mixing_eps(self):
         return 1e-6
+
+    def normed(self, h):
+        return self.ln(h)
 
 
 class HeldBlock(Block):

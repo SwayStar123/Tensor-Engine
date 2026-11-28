@@ -1,5 +1,6 @@
 """Regressions of the setup path's review (Traced, check_forward, torch_bridge, codegen): each failed on master
 6879f9622."""
+import copy
 import itertools
 from fractions import Fraction
 
@@ -7,8 +8,8 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, EngineOptimizer, derive_for, parameterize, trace
-from tensor_engine.calculus import SGD
+from tensor_engine import ADAM, EngineOptimizer, Mono, derive_for, parameterize, trace
+from tensor_engine.calculus import LION, SGD
 from tensor_engine.codegen import generate
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
 from tensor_engine.parameterization import PastCrossover, UnitInit, coefficient_premises, factor_branches
@@ -274,16 +275,34 @@ def _exported(optimizer=ADAM):
     return export_rules(d, parameterize(d, optimizer), optimizer=optimizer, base_sizes=traced_case("mlp").bases)
 
 
-@pytest.mark.parametrize("stock, match", [("Adam", "unsupported torch.optim class 'Adam'"),
-                                          ("SGD", "torch.optim.SGD does not execute this rule")])
-def test_a_loaded_rule_naming_another_stock_class_is_refused(stock, match):
-    """A loaded AdamW rule edited to name torch.optim.Adam (which couples decay) or SGD (which adds no eps) is
-    refused at load, not dispatched."""
+@pytest.mark.parametrize("optimizer, stock, match", [
+    (ADAM, "Adam", "unsupported torch.optim class 'Adam'"),
+    (ADAM, "SGD", r"SGD executes the sgd update on no manifold, where the rule's is \{'transform': 'adam'"),
+    (LION, "SGD", r"SGD executes the sgd update on no manifold, where the rule's is \{'transform': 'lion'")],
+    ids=["adam-as-Adam", "adam-as-SGD", "lion-as-SGD"])
+def test_a_loaded_rule_naming_another_stock_class_is_refused(optimizer, stock, match):
+    """A loaded rule edited to name a class that does not execute its update is refused at load, not dispatched:
+    torch.optim.Adam (which couples decay), or SGD for an AdamW rule or for a Lion one (an lr, no eps, no coupled L2:
+    only the update's transform, in the file, tells them apart)."""
     from tensor_engine import load_rules
-    data = _exported()
-    name = next(iter(data["parameters"]))
+    data = _exported(optimizer)
+    name = next(n for n, p in data["parameters"].items() if p["update"] is not None)
     data["parameters"][name]["stock"] = stock
     with pytest.raises(ValueError, match=match):
+        load_rules(data)
+
+
+def test_a_loaded_crossover_on_an_axis_its_moment_does_not_move_on_is_refused_by_name():
+    """A crossover edited to an axis absent from its orders is refused at load, not a KeyError when a build reads it."""
+    import json
+
+    from tensor_engine import export_rules, load_rules
+    from tests.test_norm_eps_dominance import _scaled_mlp
+    d = derive_for(_scaled_mlp(Mono.of(width=-1), 1e-1), ADAM)
+    data = json.loads(json.dumps(export_rules(d, parameterize(d, ADAM), optimizer=ADAM, base_sizes={"width": 32})))
+    (crossover,) = data["parameters"]["W_out"]["past_crossover"]
+    crossover["axis"] = "batch"
+    with pytest.raises(ValueError, match="its crossover's axis 'batch' is no axis its moment moves on"):
         load_rules(data)
 
 
@@ -297,6 +316,9 @@ def test_the_stock_class_follows_the_descriptor_and_a_target_is_named():
     edited = {**rules, name: replace(rules[name], stock="SGD")}
     with pytest.raises(ValueError, match="names torch.optim.SGD where the descriptor executes torch.optim.AdamW"):
         traced.param_groups(CASES["mlp"][0](scale), edited, scale, 1e-3, 1e-8, ADAM, base_betas=BETAS,
+                            reference=traced.bases, stock=True)
+    with pytest.raises(ValueError, match="names torch.optim.SGD where its update executes torch.optim.AdamW"):
+        traced.param_groups(CASES["mlp"][0](scale), edited, scale, 1e-3, 1e-8, base_betas=BETAS,
                             reference=traced.bases, stock=True)
     with pytest.raises(ValueError, match="name the target"):
         traced.param_groups(CASES["mlp"][0](scale), rules, scale, 1e-3, 1e-8, base_betas=BETAS,
@@ -314,6 +336,25 @@ def test_a_forward_law_other_than_the_derived_one_is_refused_even_where_the_deri
         _law("derived", 3, lawless=True)
     with pytest.raises(FrontendError, match="off their values"):
         _written(2e-7)
-    with pytest.raises(FrontendError, match="off their values"):
+    with pytest.raises(FrontendError, match="changes the forward beyond the numeric constants it moves"):
         _written(None, _Shared)
     _law("derived", 3)
+
+
+def test_a_numeric_write_changes_nothing_in_the_forward_but_the_moved_constants():
+    """Setup writes a block's ``eps`` setting only when the re-traced forward is the built one but for the Sinkhorn eps
+    it moves: refused where the setting is also an RMS norm's eps or a shift, or where the forward branches on it (at
+    the written value, or at setup's probe of the setting); written once per physical block where blocks share a
+    module."""
+    from tests.plants.setup import _Branching, _BranchingUp, _Normed, _Shifted, _Twice, _twice, _written
+    for block in (_Normed, _Shifted, _Branching):
+        with pytest.raises(FrontendError, match="changes the forward beyond the numeric constants it moves"):
+            _written(None, block)
+    with pytest.raises(FrontendError, match="it branches on the setting, which setup cannot write"):
+        _written(None, _BranchingUp)
+    traced, model = _twice(_Twice)
+    shared = copy.deepcopy(model)
+    shared.blocks[2] = shared.blocks[0]
+    ops = [op.output.name for op in traced.graph.ops if op.kind == "sinkhorn"]
+    assert traced.numeric_writes(shared, {(ops[0], "eps"): 1e-7, (ops[1], "eps"): 1e-7}) == (
+        ("blocks.0", "eps", 1e-6, 1e-7), ("blocks.1", "eps", 1e-6, 1e-7))

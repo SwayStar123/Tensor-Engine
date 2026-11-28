@@ -12,7 +12,7 @@ from typing import Callable, Collection, Mapping
 import torch
 
 from . import certified
-from .calculus import STOCK_CLASSES, stock_class
+from .calculus import STOCK_CLASSES, stock_class, stock_of
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
 from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
@@ -165,16 +165,23 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
 
 def _stock(name: str, rule: Rule, base_weight_decay: float | None, optimizer, param, geometry) -> str:
     """The `torch.optim` class executing ``rule``'s update from its group (`Rule.stock`), refused where none does or
-    where ``optimizer``'s (the descriptor's, `calculus.stock_class`; None: no descriptor) is another."""
+    where ``optimizer``'s (the descriptor's, `calculus.stock_class`; None: no descriptor) or the rule's own update's
+    (`Rule.update`, rendered rules; a loaded one's is checked at load) is another."""
     if optimizer is not None and rule.stock != (expected := stock_class(optimizer, param, geometry)):
         raise ValueError(f"{name}: its rule names torch.optim.{rule.stock} where the descriptor executes "
                          f"torch.optim.{expected}: render the rules for this descriptor")
+    if rule.update is not None and rule.stock != (own := stock_of(rule.update)):
+        raise ValueError(f"{name}: its rule names torch.optim.{rule.stock} where its update executes "
+                         f"torch.optim.{own}: render the rules again")
     if rule.stock not in (None, *STOCK_CLASSES):
         raise ValueError(f"{name}: unsupported torch.optim class {rule.stock!r} (supported: {STOCK_CLASSES})")
     if rule.stock is None:
         raise UnsupportedMeasurementError(f"{name}: no torch.optim class executes its update (`Rule.stock`; an engine "
                                           "transform, a sphere, Lion, coupled L2): pass optimizer= and use "
                                           "EngineOptimizer")
+    if rule.gradient_coupled_l2:
+        raise ValueError(f"{name}: its rule adds L2 to the gradient, which torch.optim.{rule.stock} does not: render "
+                         "the rules again")
     if rule.stock == "SGD" and base_weight_decay and rule.weight_decay is not None:
         raise UnsupportedMeasurementError(f"{name}: torch.optim.SGD adds weight decay to the gradient before its "
                                           "momentum, where the engine derived decoupled decay: pass optimizer= and use "

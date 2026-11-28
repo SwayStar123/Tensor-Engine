@@ -1262,35 +1262,43 @@ class Traced:
 
     def numeric_writes(self, model: nn.Module, values: Mapping[tuple[str, str], float]) -> tuple[tuple, ...]:
         """Where setup writes each numeric constant the forward holds at its traced value, ``values``: (op,
-        attribute) -> its value at the target: (module path, attribute, traced value, value) per call, in every block.
+        attribute) -> its value at the target: (module path, attribute, traced value, value), once per physical module.
         The attribute is the one float setting of the module executing the call that the call reads: confirmed by
-        writing it on a copy and tracing again (an inlined literal has none, and is refused). With every write made,
-        each constant, written or not, must trace at its value."""
-        def sites(target: nn.Module) -> dict[tuple, list]:
+        writing it on a copy and tracing again (an inlined literal has none, and is refused). With every write made the
+        whole forward must trace as before (`_trace_form`) but for those constants, each at its value."""
+        def traced_at(target: nn.Module) -> tuple[fx.GraphModule, dict[tuple, list]]:
             with _fixed_rng(0), torch.inference_mode(False), torch.enable_grad():
                 gm = _symbolic_trace(target, self.forward.example(target), use_export=self.forward.use_export)
             found = {}
             for key, node, attribute, value in _numeric_sites(gm, lambda n: node_block(n, self.stack_outside)):
                 stack = list(node.meta.get("nn_module_stack", {}).values())
-                found.setdefault(key, []).append((stack[-1][0] if stack else "", value))
-            return found
+                found.setdefault(key, []).append((stack[-1][0] if stack else "", node, attribute, value))
+            return gm, found
 
         base = {(name, attribute): key for key, (name, attribute, _) in
                 _numeric_values(self.forward.probes.gms[0], lambda n: node_block(n, self.stack_outside)).items()}
+        names = {key: "/".join(f"{op}.{attribute}" for (op, attribute), k in base.items() if k == key)
+                 for key in set(base.values())}
         isolated = _isolated(model)
-        held = sites(isolated)
-        writes = []
+        gm, held = traced_at(isolated)
+        writes, physical = [], set()
         for (op, attribute), value in values.items():
-            calls = held[base[(op, attribute)]]      # each at its traced value (`check_forward` held it to its law)
+            key = base[(op, attribute)]
+            calls = held[key]      # each at its traced value (`check_forward` held it to its law)
             traced = self.graph.tensors[op].producer.attrs[attribute]
-            settings = {name for path, _ in calls for name, setting in vars(isolated.get_submodule(path)).items()
+            settings = {name for path, *_ in calls for name, setting in vars(isolated.get_submodule(path)).items()
                         if name not in REGISTRIES and type(setting) is float and setting == traced}
             confirmed = []
             for name in sorted(settings):
                 probe = _isolated(model)
-                for path, _ in calls:
+                for path, *_ in calls:
                     setattr(probe.get_submodule(path), name, 2 * traced)
-                if all(found == 2 * traced for _, found in sites(probe)[base[(op, attribute)]]):
+                found_calls = traced_at(probe)[1]
+                if {k: len(v) for k, v in found_calls.items()} != {k: len(v) for k, v in held.items()}:
+                    raise FrontendError(f"{op}.{attribute}: with its setting {name!r} changed the forward makes other "
+                                        "numeric calls than as built: it branches on the setting, which setup cannot "
+                                        "write")
+                if all(found == 2 * traced for *_, found in found_calls[key]):
                     confirmed.append(name)
             if len(confirmed) != 1:
                 raise FrontendError(
@@ -1298,20 +1306,21 @@ class Traced:
                     f"its traced {traced:.6g}, and setup finds no one module setting the call reads it from "
                     f"({confirmed or 'none'}): hold it in a float attribute of the module making the call, or "
                     "compute it in the forward from the scale")
-            writes += [w for w in dict.fromkeys((path, confirmed[0], traced, value) for path, _ in calls)
-                       if w not in writes]
+            for path, *_ in calls:
+                if (id(isolated.get_submodule(path)), confirmed[0]) not in physical:
+                    physical.add((id(isolated.get_submodule(path)), confirmed[0]))
+                    writes.append((path, confirmed[0], traced, value))
         probe = _isolated(model)
         for path, name, _, value in writes:
             setattr(probe.get_submodule(path), name, value)
+        probe_gm, written = traced_at(probe)
         intended = {base[op_attribute]: value for op_attribute, value in values.items()}
-        names = {key: "/".join(f"{op}.{attribute}" for (op, attribute), k in base.items() if k == key) for key in held}
-        written = sites(probe)
-        if written.keys() != held.keys() or any(len(written[key]) != len(held[key]) for key in held):
-            raise FrontendError("the writes change which numeric constants the forward computes")
-        # exact: each reading replays the same float operations on the same settings
-        if wrong := sorted({names[key] for key, calls in written.items()
-                            for (_, found), (_, traced) in zip(calls, held[key])
-                            if found != intended.get(key, traced)}):
+        targeted = {(node.name, attribute) for key in intended for _, node, attribute, _ in held[key]}
+        if _trace_form(gm, isolated, targeted) != _trace_form(probe_gm, probe, targeted):
+            raise FrontendError(f"writing {sorted({(path, name) for path, name, *_ in writes})} changes the forward "
+                                "beyond the numeric constants it moves (another call, literal or setting reads it): "
+                                "hold each moved constant in a setting nothing else reads")
+        if wrong := sorted({names[key] for key in intended for *_, found in written[key] if found != intended[key]}):
             raise FrontendError(f"the writes leave {wrong} off their values (one setting read by numeric constants the "
                                 "derivation moves apart): hold each in a setting of its own")
         return tuple(writes)
@@ -2784,7 +2793,7 @@ def _encoded(value, memo: dict | None = None, contents: list | None = None, modu
     if inspect.ismethod(value):
         return "method", encode(value.__func__), encode(value.__self__)
     if isinstance(value, CodeType):
-        return "code", value.co_code, encode(value.co_consts)
+        return "code", value.co_code, value.co_names, encode(value.co_consts)
     if inspect.isfunction(value):
         return ("function", qualified(value), encode(value.__code__), encode(value.__defaults__),
                 encode(value.__kwdefaults__), encode([_cell(cell) for cell in value.__closure__ or ()]),
@@ -2797,9 +2806,10 @@ def _encoded(value, memo: dict | None = None, contents: list | None = None, modu
     if isinstance(value, functools.partial):
         return "partial", encode((value.func, value.args, value.keywords))
     if hasattr(value, "__dict__") or slots:     # its classes' data too (a method reads it through ``self``)
-        attributes = [(qualified(cls), {key: qualified(item) if inspect.isfunction(item) else item  # methods by name
+        attributes = [(qualified(cls), {key: item.__code__ if inspect.isfunction(item) else item  # methods by code
                                         for key, item in vars(cls).items()
-                                        if not key.startswith("__") and key not in slots})
+                                        if (inspect.isfunction(item) or not key.startswith("__"))
+                                        and key not in slots})
                       for cls in kind.__mro__[:-1]]
         own = {**{name: getattr(value, name, _UNSET_SLOT) for name in slots}, **getattr(value, "__dict__", {})}
         return qualified(kind), encode(attributes), encode(own)
@@ -4110,6 +4120,30 @@ def _block_graph(gm: fx.GraphModule, path: str, nodes: list, buffers: set[str]) 
             kwargs = {key: value for key, value in kwargs.items() if key != "message"}
         result.append((node.op, target, *_marked(node, encode(args), encode(kwargs))))
     return tuple(result), tuple(names)
+
+
+def _trace_form(gm: fx.GraphModule, model: nn.Module, masked: set[tuple[str, str]]) -> list:
+    """``gm``'s whole forward as plain data: each node's op, target and arguments (literals as they are, nodes by
+    position), a fetched tensor's entries and a called module's scalar settings; the numeric constants ``masked``
+    ((node name, attribute)) left out."""
+    position = {node: k for k, node in enumerate(gm.graph.nodes)}
+    form = []
+    for node in gm.graph.nodes:
+        args, kwargs = list(node.args), dict(node.kwargs)
+        primitive = traced_functions().get(node.target) if node.op == "call_function" else None
+        for attribute, (index, key, _) in (primitive.numeric_args if primitive is not None else {}).items():
+            if (node.name, attribute) in masked:
+                kwargs.pop(key, None)
+                args[index:index + 1] = [None] * (len(args) > index)
+        fetched = model.get_submodule(node.target) if node.op == "call_module" else None
+        value = functools.reduce(getattr, node.target.split("."), gm) if node.op == "get_attr" else None
+        form.append((node.op, node.target if isinstance(node.target, str) else fx.node._get_qualified_name(node.target),
+                     fx.node.map_arg((tuple(args), kwargs), lambda n: ("node", position[n])),
+                     None if fetched is None else sorted((k, v) for k, v in vars(fetched).items()
+                                                         if isinstance(v, (bool, int, float, str, tuple, type(None)))),
+                     (value.dtype, tuple(value.shape), value.detach().cpu().flatten().tolist())
+                     if isinstance(value, torch.Tensor) else repr(value)))
+    return form
 
 
 def _numeric_sites(gm: fx.GraphModule, block_of: Callable) -> list[tuple[tuple, fx.Node, str, Any]]:

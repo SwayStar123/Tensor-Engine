@@ -619,6 +619,16 @@ CASES = [
      "    held = vars(module)[slot] if slot in vars(module) else None\n"
      "    own = [vars(cls)[slot] for cls in kind.__mro__ if slot in vars(cls)]\n"
      "    return held, own, vars(type(module))[slot], getattr(module, slot)\n"),
+    # the axis-keyed scale mapping too; the guard must test the indexed key; the class binding must enclose the read
+    ("ratio-default", "tensor_engine/setup_plan.py",
+     "def f(scale, axis):\n    return scale.get(axis, 1)\n",
+     "def f(numeric_scales, key, scale, axis):\n    return numeric_scales.get(key, ()), scale[axis]\n"),
+    ("user-vars-index", "tensor_engine/a.py",
+     "def f(module, slot):\n    return vars(module)[slot] if 'other' in vars(module) else None\n",
+     "def f(module, slot):\n    return vars(module)[slot] if slot in vars(module) else None\n"),
+    ("user-vars-index", "tensor_engine/a.py",
+     "def f(kind, cls, slot):\n    names = [cls for cls in kind.__mro__]\n    return names, vars(cls)[slot]\n",
+     "def f(kind, slot):\n    return [vars(cls)[slot] for cls in kind.__mro__]\n"),
     # the activation_module exception covers vars() used for its names only, never a value
     ("frontend-direct-read", "tensor_engine/frontend.py",
      "class _Builder:\n    def activation_module(self, mod):\n        names = sorted(vars(mod))\n"

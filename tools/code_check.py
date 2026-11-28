@@ -1239,7 +1239,7 @@ def frontend_direct_reads(project: Project, src: Source):
 RUNTIME = "tensor_engine/setup_runtime.py"
 AXIS_READERS = ("tensor_engine/parameterization.py", "tensor_engine/torch_bridge.py", "tensor_engine/codegen.py",
                 "tensor_engine/setup_plan.py")
-AXIS_MAPPING = re.compile(r"(^|_)(ratios|references?|tuned|bases|point)$")     # mappings keyed by scaling axis
+AXIS_MAPPING = re.compile(r"(^|_)(ratios|references?|tuned|bases|point|scale)$")       # keyed by scaling axis
 AXIS_KEY = re.compile(r"(^|_)ax(is|es)$")
 
 
@@ -1251,12 +1251,13 @@ def _reversed(node) -> bool:
         ast.unparse(node.slice.step or ast.Constant(None)) == "-1"
 
 
-def _guarded(src: Source, node, receiver: str) -> bool:
-    """``node`` runs only where ``... in vars(receiver)`` holds: an ``if``'s or conditional's true branch, or a
+def _guarded(src: Source, node, receiver: str, key: str) -> bool:
+    """``node`` runs only where ``key in vars(receiver)`` holds: an ``if``'s or conditional's true branch, or a
     comprehension filtered by it."""
     def tests(test) -> bool:
-        return any(isinstance(n, ast.Compare) and any(isinstance(op, ast.In) for op in n.ops)
-                   and any(ast.unparse(c) == f"vars({receiver})" for c in n.comparators) for n in ast.walk(test))
+        return any(isinstance(n, ast.Compare) and len(n.ops) == 1 and isinstance(n.ops[0], ast.In)
+                   and ast.unparse(n.left) == key and ast.unparse(n.comparators[0]) == f"vars({receiver})"
+                   for n in ast.walk(test))
     child, parent = node, src.parent.get(node)
     while parent is not None:
         if (isinstance(parent, ast.If) and child in parent.body or isinstance(parent, ast.IfExp)
@@ -1270,13 +1271,21 @@ def _guarded(src: Source, node, receiver: str) -> bool:
 
 
 def _a_class(src: Source, node) -> bool:
-    """``node`` names a class: ``type(...)``, or a target iterating an expression over ``__mro__``."""
+    """``node`` names a class: ``type(...)``, or the target of an enclosing comprehension or loop over ``__mro__``."""
     if isinstance(node, ast.Call):
         return call_name(node) == "type"
     if not isinstance(node, ast.Name):
         return False
-    return any(isinstance(n, (ast.comprehension, ast.For)) and isinstance(n.target, ast.Name)
-               and n.target.id == node.id and "__mro__" in ast.unparse(n.iter) for n in src.nodes)
+    child, parent = node, src.parent.get(node)
+    while parent is not None:
+        bindings = parent.generators if isinstance(parent, (ast.ListComp, ast.SetComp, ast.DictComp,
+                                                              ast.GeneratorExp)) else \
+            [parent] if isinstance(parent, ast.For) and child in parent.body else []
+        for binding in bindings:
+            if isinstance(binding.target, ast.Name) and binding.target.id == node.id:
+                return "__mro__" in ast.unparse(binding.iter)
+        child, parent = parent, src.parent.get(parent)
+    return False
 
 
 def setup_guards(project: Project, src: Source):
@@ -1297,7 +1306,7 @@ def setup_guards(project: Project, src: Source):
         elif isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load) and isinstance(node.value, ast.Call) \
                 and "builtins.vars" in project.candidates(src, node.value.func) and node.value.args \
                 and not _a_class(src, node.value.args[0]) \
-                and not _guarded(src, node, ast.unparse(node.value.args[0])):
+                and not _guarded(src, node, ast.unparse(node.value.args[0]), ast.unparse(node.slice)):
             yield src.at("user-vars-index", node, normalised(node))
 
 

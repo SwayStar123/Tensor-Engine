@@ -7,7 +7,8 @@ import:
 
     from tensor_engine.codegen import generate
     code = generate(traced, model, rules, scale={"width": 1024}, base_lr=3e-3, base_eps=1e-8, base_betas=(0.9, 0.99),
-                    reference=traced.bases, factors=derivation.factors, premises=coefficient_premises(derivation))
+                    reference=traced.bases, factors=derivation.factors, branches=factor_branches(derivation),
+                    premises=coefficient_premises(derivation), optimizer=ADAM)
     code.write("mup_rules.py")
 
     # in the training script

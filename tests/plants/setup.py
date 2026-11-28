@@ -6,6 +6,7 @@ from dataclasses import replace
 from fractions import Fraction
 
 import torch
+import torch.nn.functional as F
 from torch import nn
 from torch.nn.utils import parametrize
 
@@ -88,7 +89,7 @@ def _depth_eps(eps, block=HeldBlock):
 
 
 LAWS = {"derived": lambda width, depth: 1e-6 / depth, "squared": lambda width, depth: 1e-6 / depth ** 2,
-        "widthwise": lambda width, depth: 1e-6 * 8 / width}
+        "widthwise": lambda width, depth: 1e-6 * 8 / width, "rounded": lambda width, depth: 1e-6 * (1 / depth)}
 
 
 @cache
@@ -127,14 +128,35 @@ class _Shared(HeldBlock):
 
 class _Branching(HeldBlock):
     """Mixes a second time once its ``eps`` falls below 1e-6: a write changes which constants the forward computes."""
+    BELOW = True
 
     def forward(self, X):
         mixed = self.mixed(X, self.eps)
-        return self.mixed(mixed, self.eps) if self.eps < 1e-6 else mixed
+        return self.mixed(mixed, self.eps) if (self.eps < 1e-6) == self.BELOW and self.eps != 1e-6 else mixed
+
+
+class _BranchingUp(_Branching):
+    """Mixes a second time once its ``eps`` rises above 1e-6: setup's probe of the setting changes the calls."""
+    BELOW = False
+
+
+class _Normed(HeldBlock):
+    """Its ``eps`` setting is also the eps of the RMS norm before its MLP."""
+
+    def normed(self, h):
+        return F.rms_norm(h, (h.shape[-1],), eps=self.eps)
+
+
+class _Shifted(HeldBlock):
+    """Its ``eps`` setting is also added to its MLP's input."""
+
+    def normed(self, h):
+        return self.ln(h) + self.eps
 
 
 TWICE = {_Twice: lambda width, depth: 1e-6, _Shared: lambda width, depth: (1e-6, 1 / depth),
-         _Branching: lambda width, depth: 1e-6}
+         _Branching: lambda width, depth: 1e-6, _BranchingUp: lambda width, depth: 1e-6, _Normed: lambda width, depth: 1e-6,
+         _Shifted: lambda width, depth: 1e-6}
 
 
 @cache
@@ -150,20 +172,23 @@ def _written(second: float | None, block=_Twice):
     return traced.numeric_writes(model, {(ops[0], "eps"): 1e-7} | ({} if second is None else {(ops[1], "eps"): second}))
 
 
-def _stock(optimizer, decay=None, edit=None, descriptor=None):
-    """Stock groups of the MLP under ``optimizer``'s rules, ``edit`` naming another class on each rule."""
+def _stock(optimizer, decay=None, edit=None, descriptor=None, loaded=False, coupled=False):
+    """Stock groups of the MLP under ``optimizer``'s rules, ``edit`` naming another class on each rule; ``loaded``:
+    without their update data, as `rules_data.load_rules` gives them; ``coupled``: each marked as adding L2 to the
+    gradient."""
     d = derive_for(traced_case("mlp").graph, optimizer)
     traced, scale = traced_case("mlp"), CASES["mlp"][3]
-    rules = {name: rule if edit is None else replace(rule, stock=edit)
+    rules = {name: replace(rule, stock=rule.stock if edit is None else edit, update=None if loaded else rule.update,
+                           gradient_coupled_l2=coupled)
              for name, rule in parameterize(d, optimizer).items()}
     return param_groups(dict(CASES["mlp"][0](scale).named_parameters()), rules, traced.ratios(scale), 1e-2, 1e-8,
                         base_betas=(0.9, 0.99), base_weight_decay=decay, engine_name=traced.engine_name, stock=True,
                         optimizer=descriptor, graph=traced.graph)
 
 
-def _loaded(stock):
-    """A loaded AdamW rule naming ``stock``."""
-    return _load_stock(stock, "w", False, Mono(), Mono())
+def _loaded(stock, eps=Mono(), transform="adam"):
+    """A loaded rule naming ``stock``, its update ``transform``'s (on no manifold), with an lr and ``eps``."""
+    return _load_stock(stock, "w", False, Mono(), eps, {"transform": transform, "manifold": False})
 
 
 CROSSOVER = PastCrossover(("lr",), "t", "width", "past", 4.0, "eps-free", Fraction(0),
@@ -199,7 +224,9 @@ PLANTS = {
     "tensor_engine.setup_plan:setup_plan": guards(_law, ("derived",), [("squared",), ("widthwise", 1),
                                                                        ("derived", 3, True)], raises=FrontendError),
     "tensor_engine.frontend:Traced.numeric_writes": guards(_numeric, ("held",), [("numeric",)], raises=FrontendError)
-    + guards(_written, (1e-7,), [(2e-7,), (None, _Shared), (None, _Branching)], raises=FrontendError),
+    + guards(_written, (1e-7,), [(2e-7,), (None, _Shared), (None, _Branching),
+                                                 (None, _Normed), (None, _Shifted),
+                                                 (None, _BranchingUp)], raises=FrontendError),
     "tensor_engine.frontend:_numeric_depths": guards(
         _depth_eps, (lambda width, depth: 1e-6 / depth,),
         [(lambda width, depth: 1e-6 * (1 + depth),), (lambda width, depth: 1e-6 * (2 - depth),),
@@ -207,8 +234,14 @@ PLANTS = {
     "tensor_engine.torch_bridge:_stock": guards(
         _stock, (ADAM, 0.1), {(LION,): UnsupportedMeasurementError, (SGD, 0.1): UnsupportedMeasurementError,
                               (ADAM, None, "Adam"): ValueError, (ADAM, None, "SGD", ADAM): ValueError,
+                              (ADAM, None, "SGD"): ValueError, (ADAM, None, "Adam", None, True): ValueError,
+                              (ADAM, None, None, None, False, True): ValueError,
                               (LION, None, "AdamW", LION): ValueError}),
-    "tensor_engine.rules_data:_load_stock": guards(_loaded, ("AdamW",), [("Adam",), ("SGD",)]),
+    "tensor_engine.rules_data:_load_stock": guards(_loaded, ("AdamW",), [("Adam",), ("SGD",),
+                                                                                ("SGD", None, "lion"),
+                                                                                ("SGD", Mono(), "sgd")]),
+    "tensor_engine.parameterization:PastCrossover.__post_init__": guards(
+        lambda axis: replace(CROSSOVER, axis=axis), ("width",), [("batch",)]),
     "tensor_engine.parameterization:PastCrossover.excludes": guards(CROSSOVER.excludes, ({"width": 8, "depth": 1},),
                                                                      [({"width": 8},)]),
     "tensor_engine.read_log:Reads.value": guards(_read_back, (nn.LayerNorm(4),), [(_Held(),)], raises=FrontendError),

@@ -100,6 +100,11 @@ class PastCrossover:
     orders: tuple[tuple[str, Fraction], ...]
     premise: tuple[str, ...] = ()
 
+    def __post_init__(self):
+        if not dict(self.orders).get(self.axis):
+            raise ValueError(f"{self.tensor}: its crossover's axis {self.axis!r} is no axis its moment moves on "
+                             f"({dict(self.orders)})")
+
     def excludes(self, ratios: Mapping[str, float], confirmed: frozenset[str] = frozenset()) -> bool:
         """Whether a build at ``ratios`` (to the base build, where the branch is selected; every axis the moment moves
         on named, else refused) may lie off the branch: the ratio along ``axis`` moving the moment as far as ``ratios``

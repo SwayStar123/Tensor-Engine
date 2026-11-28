@@ -89,7 +89,7 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
                                     f"its primitive's `numeric_args`")
             forward = Mono.from_dict(law)       # the forward's own, over the probes
             constants[key] = MappingProxyType({
-                "value": op.attrs[attribute] * moved(factor, ratios, key), "traced": op.attrs[attribute],
+                "value": moved(factor, ratios, key, op.attrs[attribute]), "traced": op.attrs[attribute],
                 "scale": str(factor), "law": str(forward), "reason": reason})
             if certified.product_is_one([(Fraction(ratios[a]), e) for a, e in (forward + -factor).powers]):
                 continue            # the forward holds the derived value here (exactly)

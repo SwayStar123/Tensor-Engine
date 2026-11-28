@@ -140,6 +140,8 @@ MUTATORS = {
     "instance attribute deleted": (2, lambda b, mp: delattr(b, "scale")),
     "slotted receiver": (2, lambda b, mp: setattr(b.slotted, "k", 2.0)),
     "slotted callable": (2, lambda b, mp: setattr(b.call, "k", 2.0)),
+    "slotted callable implementation": (None, lambda m, mp: mp.setattr(SlottedCall, "__call__",
+                                                                       lambda self, h: h * self.k * 2)),
     "base method read through super": (None, lambda m, mp: mp.setattr(BaseBlock, "gain", lambda self: 2.0)),
     "private slot": (2, lambda b, mp: setattr(b.private, "_Private__k", 2.0)),
     "closure cell": (2, lambda b, mp: _set_cell(b)),
