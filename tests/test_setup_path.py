@@ -312,8 +312,8 @@ def test_a_forward_law_other_than_the_derived_one_is_refused_even_where_the_deri
         _law("widthwise", 1)
     with pytest.raises(FrontendError, match="the trace read no law for it"):
         _law("derived", 3, lawless=True)
-    with pytest.raises(FrontendError, match=r"leave \['sinkhorn.eps'\] off their values"):
+    with pytest.raises(FrontendError, match="off their values"):
         _written(2e-7)
-    with pytest.raises(FrontendError, match=r"leave \['sinkhorn_1.eps'\] off their values"):
+    with pytest.raises(FrontendError, match="off their values"):
         _written(None, _Shared)
     _law("derived", 3)

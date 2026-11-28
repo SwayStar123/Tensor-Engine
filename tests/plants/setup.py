@@ -125,11 +125,21 @@ class _Shared(HeldBlock):
         return self.mixed(self.mixed(X, self.eps), self.eps * self.share)
 
 
+class _Branching(HeldBlock):
+    """Mixes a second time once its ``eps`` falls below 1e-6: a write changes which constants the forward computes."""
+
+    def forward(self, X):
+        mixed = self.mixed(X, self.eps)
+        return self.mixed(mixed, self.eps) if self.eps < 1e-6 else mixed
+
+
+TWICE = {_Twice: lambda width, depth: 1e-6, _Shared: lambda width, depth: (1e-6, 1 / depth),
+         _Branching: lambda width, depth: 1e-6}
+
+
 @cache
 def _twice(block=_Twice):
-    eps = LAWS["derived"] if block is _Twice else lambda width, depth: (1e-6, 1 / depth)
-    traced = _depth_eps(eps, block)
-    return traced, MHC(32, 3, block=block, eps=lambda width, depth: (1e-6, 1 / 3) if block is _Shared else 1e-6)
+    return _depth_eps(TWICE[block], block), MHC(32, 3, block=block, eps=TWICE[block])
 
 
 def _written(second: float | None, block=_Twice):
@@ -189,7 +199,7 @@ PLANTS = {
     "tensor_engine.setup_plan:setup_plan": guards(_law, ("derived",), [("squared",), ("widthwise", 1),
                                                                        ("derived", 3, True)], raises=FrontendError),
     "tensor_engine.frontend:Traced.numeric_writes": guards(_numeric, ("held",), [("numeric",)], raises=FrontendError)
-    + guards(_written, (1e-7,), [(2e-7,), (None, _Shared)], raises=FrontendError),
+    + guards(_written, (1e-7,), [(2e-7,), (None, _Shared), (None, _Branching)], raises=FrontendError),
     "tensor_engine.frontend:_numeric_depths": guards(
         _depth_eps, (lambda width, depth: 1e-6 / depth,),
         [(lambda width, depth: 1e-6 * (1 + depth),), (lambda width, depth: 1e-6 * (2 - depth),),

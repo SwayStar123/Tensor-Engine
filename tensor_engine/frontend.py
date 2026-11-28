@@ -1264,7 +1264,7 @@ class Traced:
         """Where setup writes each numeric constant the forward holds at its traced value, ``values``: (op,
         attribute) -> its value at the target: (module path, attribute, traced value, value) per call, in every block.
         The attribute is the one float setting of the module executing the call that the call reads: confirmed by
-        writing it on a copy and tracing again (an inlined literal has none, and is refused); with every write made,
+        writing it on a copy and tracing again (an inlined literal has none, and is refused). With every write made,
         each constant, written or not, must trace at its value."""
         def sites(target: nn.Module) -> dict[tuple, list]:
             with _fixed_rng(0), torch.inference_mode(False), torch.enable_grad():
@@ -1298,13 +1298,18 @@ class Traced:
                     f"its traced {traced:.6g}, and setup finds no one module setting the call reads it from "
                     f"({confirmed or 'none'}): hold it in a float attribute of the module making the call, or "
                     "compute it in the forward from the scale")
-            writes += [(path, confirmed[0], traced, value) for path, _ in calls]
+            writes += [w for w in dict.fromkeys((path, confirmed[0], traced, value) for path, _ in calls)
+                       if w not in writes]
         probe = _isolated(model)
         for path, name, _, value in writes:
             setattr(probe.get_submodule(path), name, value)
         intended = {base[op_attribute]: value for op_attribute, value in values.items()}
-        names = {key: f"{op}.{attribute}" for (op, attribute), key in base.items()}
-        if wrong := sorted({names[key] for key, calls in sites(probe).items()
+        names = {key: "/".join(f"{op}.{attribute}" for (op, attribute), k in base.items() if k == key) for key in held}
+        written = sites(probe)
+        if written.keys() != held.keys() or any(len(written[key]) != len(held[key]) for key in held):
+            raise FrontendError("the writes change which numeric constants the forward computes")
+        # exact: each reading replays the same float operations on the same settings
+        if wrong := sorted({names[key] for key, calls in written.items()
                             for (_, found), (_, traced) in zip(calls, held[key])
                             if found != intended.get(key, traced)}):
             raise FrontendError(f"the writes leave {wrong} off their values (one setting read by numeric constants the "
