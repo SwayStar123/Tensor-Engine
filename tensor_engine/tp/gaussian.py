@@ -62,8 +62,9 @@ def sqrt_psd(g: torch.Tensor, tol: float = 0.0) -> torch.Tensor:
     return (v * torch.where(w > tol, w.sqrt(), torch.zeros_like(w))) @ v.T
 
 
-def _residual_tolerance(x: torch.Tensor, tol: float) -> float:
-    return tol * max(float(torch.diagonal(x.T @ x).max()) / x.shape[0], 1e-300)
+def _residual_tolerance(gram: torch.Tensor, n: int, tol: float) -> float:
+    """``tol`` times the largest diagonal moment of columns over n coordinates with Gram matrix ``gram``."""
+    return tol * max(float(torch.diagonal(gram).max()) / n, 1e-300)
 
 
 class _Growing:
@@ -147,13 +148,13 @@ class _Basis:
             return a
         return torch.linalg.solve_triangular(self.L.T, a, upper=True)
 
-    def extend(self, x: torch.Tensor, parity, a: torch.Tensor, residual: torch.Tensor, tol: float) -> torch.Tensor:
+    def extend(self, x: torch.Tensor, parity, a: torch.Tensor, residual: torch.Tensor, threshold: float) -> torch.Tensor:
         """Add the directions of the columns x (n x m; a = L^-1 G(basis, x), ``residual`` their Schur complement) whose
-        residual eigenvalue exceeds ``tol`` times the largest diagonal moment of x. Returns U_k (m x k), the combinations
-        of x's columns added (k may be 0)."""
+        residual eigenvalue exceeds ``threshold`` (`_residual_tolerance` of x). Returns U_k (m x k), the combinations of
+        x's columns added (k may be 0)."""
         self.offered += x.shape[1]
         w, v = torch.linalg.eigh((residual + residual.T) / 2)
-        keep = w > _residual_tolerance(x, tol)
+        keep = w > threshold
         room = self.cols.data.shape[0] - self.size            # a basis of n-dim vectors has at most n directions
         if int(keep.sum()) > room:                            # (the zeroed odd moments can leave spurious residuals)
             keep = keep & (w >= torch.sort(w, descending=True).values[max(room, 1) - 1]) if room > 0 else keep & False
@@ -294,11 +295,12 @@ class GaussianMatrix:
         noise = torch.randn(n_out, m, generator=self.gen, dtype=self.dtype)
         basis = same.basis
         a = basis.whiten(basis.gram_with(x, parity))
-        residual = x.T @ x / x.shape[0] - a.T @ a
+        gram = x.T @ x
+        residual = gram / x.shape[0] - a.T @ a
         repeated = next((leaf for previous, previous_parity, leaf in same.repeat_controls
                          if previous.shape == x.shape and previous_parity == parity and torch.equal(previous, x)), None)
-        residual_tol = var * _residual_tolerance(x, self.tol)
-        z_hat = (same.leaves.value @ basis.coefficients(a) + noise @ sqrt_psd(var * residual, residual_tol)
+        threshold = _residual_tolerance(gram, x.shape[0], self.tol)
+        z_hat = (same.leaves.value @ basis.coefficients(a) + noise @ sqrt_psd(var * residual, var * threshold)
                  if repeated is None else repeated)
         dependencies = Families.of(dependencies or ())
         family = self.family(direction == "transpose")
@@ -308,7 +310,7 @@ class GaussianMatrix:
             if zdot is not None:
                 dot = (s2 * zdot, zdot_par, dependencies | zdot_dependencies | {family})
         start = basis.size
-        added = basis.extend(x, parity, a, residual, self.tol)
+        added = basis.extend(x, parity, a, residual, threshold)
         if added.shape[1]:
             same.leaves.append(z_hat @ added)
             same.blocks.append((start, added.shape[1], parity, leaf_par, dependencies))
@@ -362,7 +364,9 @@ class GaussianMatrix:
             same.regression, same.fed = reg, _Growing(other.basis.cols.value.shape[0], self.dtype)
             if same.controls:
                 v = same.basis.cols.value[:, :same.controls]
-                kept = reg.extend(v, None, v.new_zeros(0, v.shape[1]), v.T @ v / v.shape[0], self.tol)
+                gram = v.T @ v
+                kept = reg.extend(v, None, v.new_zeros(0, v.shape[1]), gram / v.shape[0],
+                                  _residual_tolerance(gram, v.shape[0], self.tol))
                 same.fed.append(v.new_zeros(same.fed.data.shape[0], kept.shape[1]))
                 same.fed_dependencies.extend([Families()] * kept.shape[1])
                 same.pair_of = torch.full((kept.shape[1],), -1, dtype=torch.long)
@@ -371,7 +375,8 @@ class GaussianMatrix:
             start, size, in_par, leaf_par, dependencies = other.blocks[same.included]
             u = other.leaves.value[:, start:start + size]
             a = reg.whiten(reg.cols.value.T @ u / u.shape[0])
-            kept = reg.extend(u, leaf_par, a, u.T @ u / u.shape[0] - a.T @ a, self.tol)
+            gram = u.T @ u
+            kept = reg.extend(u, leaf_par, a, gram / u.shape[0] - a.T @ a, _residual_tolerance(gram, u.shape[0], self.tol))
             k = kept.shape[1]
             if k:
                 same.fed.append(other.basis.cols.value[:, start:start + size] @ kept)

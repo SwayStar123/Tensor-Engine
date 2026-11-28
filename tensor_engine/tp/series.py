@@ -235,10 +235,26 @@ class Term:
         self.parity = Parity.of(self.parity)
         self.component_dependencies = Families.of(self.component_dependencies)
 
-    @property
+    # cached: a term's coefficients and parts are never written in place
+    @functools.cached_property
     def dependencies(self) -> Families:
         """All Gaussian families on which any component depends."""
         return Families().union(*(d for _, _, d in self.parts()))
+
+    @functools.cached_property
+    def nonzero(self) -> bool:
+        return bool(self.coef.any())
+
+    @functools.cached_property
+    def partly_zero(self) -> bool:
+        """Whether some, but not all, of its parts are exactly zero."""
+        return 0 < sum(bool(c.any()) for c, _, _ in self.comps or ()) < len(self.comps or ())
+
+    def live(self) -> "Term":
+        """The term without its exactly zero parts (itself where none is, or all are)."""
+        if not self.partly_zero:
+            return self
+        return Term.of([(c, p, d) for c, p, d in self.comps if bool(c.any())], self.origin)
 
     def parts(self) -> list[tuple[torch.Tensor, Parity, Families]]:
         return list(self.comps) if self.comps else [(self.coef, self.parity, self.component_dependencies)]
@@ -335,8 +351,8 @@ def merged(*floors: Floor | None) -> Floor | None:
     """The union of unknown parts: the highest order, the merged parity (two parts' orders overlap below it), on the
     union of their supports."""
     given = [f for f in floors if f is not None]
-    if not given:
-        return None
+    if len(given) < 2:
+        return given[0] if given else None
     supports = [f.support for f in given]
     support = None if any(s is None for s in supports) else functools.reduce(torch.logical_or, supports)
     return Floor(max(f.order for f in given), functools.reduce(par_merge, (f.parity for f in given)), support)
@@ -393,8 +409,9 @@ class Series:
     def lead(self) -> Fraction | None:
         """The decided leading order: the highest term above the floor, or nonzero off its support (None: exactly zero
         or `undetermined`)."""
-        above = [e for e, t in self.terms.items() if self.decided(e, t)]
-        return max(above) if above else None
+        if self.floor is None:
+            return max(self.terms, default=None)
+        return next((e for e in sorted(self.terms, reverse=True) if self.decided(e, self.terms[e])), None)
 
     def decided(self, e, t: Term) -> bool:
         """Whether the order ``e`` (term ``t``) is complete somewhere: above the floor, or nonzero off its support."""
@@ -423,7 +440,10 @@ class Series:
     def undetermined(self) -> bool:
         """No decided lead above the floor: not a decided zero, nor (a floor on some coordinates above every decided
         order) a whole-series order; its decided coordinates still read alone (`map`)."""
-        return self.floor is not None and (self.lead is None or self.lead <= self.floor.order)
+        if self.floor is None:
+            return False
+        lead = self.lead
+        return lead is None or lead <= self.floor.order
 
     def coef(self, e) -> torch.Tensor | None:
         t = self.terms.get(Fraction(e))
@@ -481,7 +501,7 @@ class Series:
         """Merge ``floor`` into the floor; the orders at or below it stay (an incomplete coefficient's known part), unless
         no term is decided, when they merge into it."""
         self.floor = merged(self.floor, floor)
-        if self.floor is not None and self.lead is None and self.terms:
+        if self.floor is not None and self.terms and self.lead is None:
             self.floor, self.terms = merged(self.floor, floor_of(self.terms)), {}
         return self
 
@@ -490,36 +510,31 @@ class Series:
         coordinate's own leading order, into the floor (an order stays only where some coordinate keeps it: disjoint
         rows can first appear at different orders); an undetermined series keeps no term (`floored`)."""
         window = kept_window() if window is None else window
-        self.terms = {e: self._live(t) for e, t in self.terms.items() if bool(t.coef.any())}
+        self.terms = {e: t.live() for e, t in self.terms.items() if t.nonzero}
         self.floored(None)
         terms = self.terms
         orders = sorted(terms, reverse=True)
         if not orders or orders[0] - orders[-1] <= window:      # every coordinate's window reaches every order
             return self
+        nonzero = [terms[e].coef != 0 for e in orders]
         first = None
-        for i, e in enumerate(orders):
-            nonzero = terms[e].coef != 0
-            first = torch.where(nonzero, i, len(orders)) if first is None else torch.where(
-                (first == len(orders)) & nonzero, i, first)
+        for i, mask in enumerate(nonzero):
+            first = torch.where(mask, i, len(orders)) if first is None else torch.where(
+                (first == len(orders)) & mask, i, first)
         cut, support = {}, torch.zeros_like(first, dtype=torch.bool)
         for j, e in enumerate(orders):
-            keep = torch.zeros_like(first, dtype=torch.bool)
-            for i in range(j + 1):
-                if orders[i] - e <= window:
-                    keep = keep | (first == i)
+            # the leading orders whose window reaches e: from the first within it to e itself (orders decrease)
+            reach = next((i for i in range(j + 1) if orders[i] - e <= window), j + 1)
+            keep = (first >= reach) & (first <= j)
             t = terms[e]
-            if bool(((t.coef != 0) & ~keep).any()):
-                cut[e], support = t, support | ((t.coef != 0) & ~keep)
-                terms[e] = self._live(t.mapped(lambda c: torch.where(keep, c, torch.zeros_like(c))))
-            if not bool(terms[e].coef.any()):
+            drop = nonzero[j] & ~keep
+            if bool(drop.any()):
+                cut[e], support = t, support | drop
+                terms[e] = t.mapped(lambda c: torch.where(keep, c, torch.zeros_like(c))).live()
+            if not terms[e].nonzero:
                 del terms[e]
         self.terms = terms
         return self.floored(floor_of(cut, support))
-
-    @staticmethod
-    def _live(t: "Term") -> "Term":
-        live = [(c, p, d) for c, p, d in t.comps or () if bool(c.any())]
-        return Term.of(live, t.origin) if live and len(live) < len(t.comps or ()) else t
 
     def flush(self, reference: float, rtol: float = ROUNDING) -> "Series":
         """Drop the orders whose largest entry is at most ``rtol`` times ``reference`` (the leading order's scale of the
@@ -927,24 +942,29 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
                          dependencies=dependencies)
         return out.prune(window)
 
+    zeros: list = []        # per nesting level of JVPs, zero tangents shared by its calls (a JVP never writes them)
+
+    def along(level: int, i: int, tangent: torch.Tensor) -> tuple:
+        """The tangents of a JVP at nesting ``level``: ``tangent`` on input i, zero elsewhere."""
+        while len(zeros) <= level:
+            zeros.append([torch.zeros_like(a) for a in arrays])
+        tangents = list(zeros[level])
+        tangents[i] = tangent.contiguous()
+        return tuple(tangents)
+
     for delta, i, tan, par, dependencies, origin in corrections:
-        tangents = [torch.zeros_like(a) for a in arrays]
-        tangents[i] = tan.contiguous()
-        _, d1 = torch.func.jvp(fn, tuple(arrays), tuple(tangents))
+        _, d1 = torch.func.jvp(fn, tuple(arrays), along(0, i, tan))
         out.add_term(out_e + delta, d1, parity({i: [par]}), origin,
                      dependencies=base_dependencies | dependencies)
     for d_k, i, u, pu, du, prov_u in corrections:
         for d_l, j, v, pv, dv, prov_v in corrections:
             if d_k + d_l < -window or (i == j and roles[i] == "linear"):
                 continue
-            tu = [torch.zeros_like(a) for a in arrays]
-            tv = [torch.zeros_like(a) for a in arrays]
-            tu[i], tv[j] = u.contiguous(), v.contiguous()
 
-            def first(*args, _tu=tuple(tu)):
+            def first(*args, _tu=along(1, i, u)):
                 return torch.func.jvp(fn, args, _tu)[1]
 
-            _, d2 = torch.func.jvp(first, tuple(arrays), tuple(tv))
+            _, d2 = torch.func.jvp(first, tuple(arrays), along(0, j, v))
             out.add_term(out_e + d_k + d_l, 0.5 * d2,
                          parity({i: [pu, pv]} if i == j else {i: [pu], j: [pv]}), product_origin(prov_u, prov_v),
                          dependencies=base_dependencies | du | dv)
@@ -968,11 +988,9 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
                 tangent_parities = {}
                 selected_dependencies = base_dependencies
                 origin = Origin.ALGEBRAIC
-                for _, i, tangent, part, dependencies, tangent_origin in selected:
+                for level, (_, i, tangent, part, dependencies, tangent_origin) in enumerate(selected):
                     selected_dependencies |= dependencies
-                    directions = [torch.zeros_like(a) for a in arrays]
-                    directions[i] = tangent.contiguous()
-                    derivative = directional(derivative, tuple(directions))
+                    derivative = directional(derivative, along(level, i, tangent))
                     tangent_parities.setdefault(i, []).append(part)
                     origin = product_origin(origin, tangent_origin)
                 multiplicities = (chosen.count(k) for k in set(chosen))
