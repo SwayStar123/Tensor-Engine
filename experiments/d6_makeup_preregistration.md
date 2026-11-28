@@ -518,3 +518,23 @@ twice keeps the copy from its assigned slice; the duplicates' |Δ val| is report
 - Grids step by 1 in k. A "concave" point vertex (no quadratic minimum) is its grid point and is read as any other
   vertex, as in test 9; reported.
 - `separation` now refuses an `se_plan` missing a deep cell.
+
+**Platform amendment (owner, before any test-11 row was read).** The cloud-VM launch (c5c90d2, 16 helper VMs + 1) was
+stopped about 45 minutes in on the owner's hold. No row was pushed; any written are discarded unread.
+- **Platform: Vast.ai CPU, <cpu model, to be filled on rental>.** Every row of test 11 comes from it: CPU path, the
+  harness's dtypes, one core per line (`--workers 1`; `run` sets one torch thread). No CPU/CUDA or cross-platform mix.
+- **Setup per box** (Python 3.13): `pip install -r experiments/d6_test11_requirements.txt && pip install --no-deps -e .`;
+  corpus `git fetch origin cl-d6-corpus && git show FETCH_HEAD:d6corpus.tar.xz | tar -xJ` (→ `./d6corpus`, sha256
+  16af9f00…5ce6; `run` refuses any digest but `b92220c0111bc31b`). `corpus-build` would need this image's
+  python-build-standalone 3.13.18 (its `_sysconfigdata` is part of the corpus), so the tarball is the route.
+- **Gate per box**, before its lines: `run /tmp/gate.jsonl --depths 4 --ks=1 --seeds 200:201 --steps 1000 --log2-lr=-7
+  --workers 1 --corpus d6corpus`; its `state_sha` is recorded. A box whose sha differs from the other boxes' contributes
+  no rows. Agreement with the cloud VMs' `ac4df2f15a8c8c7e` is reported, no rule.
+- **Run lists** (supersede the slice table's file names): batch 1 `experiments/d6_test11_runs.txt` (1600 lines, one
+  (L, k, seed) run each), batch 2 `experiments/d6_test11_runs_batch2.txt` (60 lines, only on the interim trigger). Rows
+  `results/d6_makeup/t11_L*_T*_k*_s*.jsonl` on `cl-d6-t11-*`. A run present twice keeps the copy pushed first; the
+  duplicates' |Δ val| is reported.
+- **Cost per line** (one cloud-VM core, Xeon @ 2.1 GHz, 4 concurrent; medians of earlier rows; no k dependence beyond
+  noise; Vast.ai cores will differ): L = 4 / 9000 ≈ 275 s; L = 64 / 9000 ≈ 4900 s (p90 5700); L = 4 / 27000 ≈ 830 s
+  (3× the 9000 one, unmeasured); L = 64 / 27000 ≈ 14 500 s (p90 ~18 800). Peak per line (parent + worker) PSS ≈ 1.0 GB
+  at L = 4, 1.3 GB at L = 64 (summed RSS 1.35 / 1.56 GB): a 64-core box running 64 lines needs ~85 GB.

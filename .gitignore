@@ -31,3 +31,4 @@ formal/.lake/
 error.log
 
 .env
+/d6corpus
