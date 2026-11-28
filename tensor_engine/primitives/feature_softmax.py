@@ -333,8 +333,8 @@ def joint_growth(x: Tensor, over: Dim) -> str | None:
             axis = next((a for a, p in over.size.powers if p != 0 and any(m.get(a) > 0 for m in _terms(s.length))),
                         None)
             if axis is not None:
-                return (f"it grows along {axis} with a sum of {s.length} terms computing its logits ({op.kind} "
-                        f"{op.output.name}'s {s.what})")
+                return (f"a sum of {s.length} terms computing its logits ({op.kind} {op.output.name}'s {s.what}) "
+                        f"grows along {axis}, on which its size changes")
     return None
 
 

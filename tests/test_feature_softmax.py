@@ -190,7 +190,8 @@ def test_a_softmax_over_a_feature_axis_not_executed_last_is_rejected():
         trace(Heads, lambda m: (torch.randn(2, 3, m.proj.in_features),), (16, 32), {"x": "BTF"})
 
 
-JOINT = "a softmax over {} is not validated: it grows along {} with a sum of {} terms computing its logits ({}'s {})"
+JOINT = ("a softmax over {0} is not validated: a sum of {2} terms computing its logits ({3}'s {4}) grows along {1}, on "
+         "which its size changes")
 WIDE = JOINT.format("n16", "width", "n", "linear router.weight", "forward")        # a router over the width it reads
 
 
