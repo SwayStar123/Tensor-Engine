@@ -911,7 +911,7 @@ def _momentum_checks(chain, act, **kwargs):
     from tensor_engine.validate import at_measurement, conformance, expected_quantities, measured
     checks = conformance(zoo_mlp(act=act), chain, "width", ratios=MOMENTUM_RATIOS, base=MOMENTUM_BASE, batch=1, seq=1,
                          seeds=MOMENTUM_SEEDS, step=4, **kwargs)
-    assert measured(checks) == expected_quantities(zoo_mlp(act=act))
+    assert measured(checks) == expected_quantities(zoo_mlp(act=act), first_pass=False)     # measured past a step
     crossed = derive_for(at_measurement(zoo_mlp(act=act), MOMENTUM_BASE, {}, batch=1, seq=1), chain).crossed_along(
         "width", MOMENTUM_RATIOS, step=4)
     undetermined = [c for c in checks if c.undetermined is not None]

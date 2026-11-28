@@ -87,7 +87,7 @@ from tests import slope_null
 from tests.patching import patch_claim
 from tests.rulecheck_differential_shared import _Context, route_graph
 from tests.cached import cache, copied
-from tests.rank_counts import first_step_crossed
+from tests.rank_counts import first_step_crossed, first_step_unverified
 
 F_ = Fraction
 
@@ -2039,17 +2039,19 @@ def test_a_routed_members_selection_ends_where_p_k_over_n_falls_below_one():
 def test_a_routed_members_change_leaves_its_rule_past_one_selecting_position():
     """A7's measurement (the route case, Adam, along the experts across P k / N = 1): the members' and the router's
     changes fall with N there (each goes unselected at some steps), so those rows are undetermined and measured below
-    the allowance; every row the derivation still determines conforms."""
+    the allowance; so are their damped rows, which read a member's units only at the steps selecting it; every row the
+    derivation still determines conforms."""
     from tensor_engine import validate
     from tensor_engine.primitives import conformance_cases
     case = conformance_cases()["route"]
     selected = dict(case.kwargs)["batch"] * dict(case.kwargs)["seq"] * MOE_BASE["topk"] / MOE_BASE["experts"]
     ratios = tuple(int(selected * f) for f in (0.5, 1, 2, 4))
     checks = validate.conformance(case.graph(), ADAM, "experts", **dict(case.kwargs, ratios=ratios, seeds=8))
-    crossed = {c.name: c for c in checks if c.undetermined is not None}
-    assert {"W_router", "W_gate", "W_up", "W_down"} <= set(crossed)
+    crossed = {(c.quantity, c.name): c for c in checks if c.undetermined is not None}
+    routed = ("W_router", "W_gate", "W_up", "W_down")
+    assert {(quantity, name) for quantity in ("delta", "damped") for name in routed} <= set(crossed)
     assert all(ROUTED_SELECTION.name in c.undetermined for c in crossed.values())
-    assert all(crossed[name].measured < -case.allowance for name in ("W_router", "W_gate", "W_up", "W_down"))
+    assert all(crossed["delta", name].measured < -case.allowance for name in routed)
     assert validate.off([c for c in checks if c.undetermined is None], case.allowance) == []
 
 
@@ -3437,8 +3439,9 @@ def test_auto_muon_reads_the_router_on_its_selected_rows_at_16_fixed_positions()
     assert (reading.rank, reading.base) == (ExactRank(ONE), 16)
 
 
-# seeds giving every check of the Muon granularity run k se within the allowance (`validate.gate`'s power rule)
-MUON_GRANULARITY_SEEDS = powered_seeds(13)
+# seeds giving every check of the Muon granularity run k se within the allowance (`validate.gate`'s power rule): the
+# members' damped rows need ~26
+MUON_GRANULARITY_SEEDS = powered_seeds(26)
 
 
 def _crossover_bounded(checks, derivation, axis: str) -> list:
@@ -3468,8 +3471,10 @@ def test_granularity_conformance_muon():
     assert any("W_router" in i.params for i in d.issues if isinstance(i, NotDerived))   # measured though refused
     assert measured(list(checks.values())) == expected_quantities(graph, first_step=True)
     # the displacements and own changes whose first step's crossovers (`step_one_rank`: the routed share of the uses
-    # meets the read fan-in) the ratios cross
-    unread = first_step_crossed(d, MUON, "granularity", GRANULARITY["ratios"])
+    # meets the read fan-in) the ratios cross, and the members' first-step rows and the changes downstream of their
+    # uses, whose rank reads a routing share no one step shows (`first_step_unverified`)
+    unread = (first_step_crossed(d, MUON, "granularity", GRANULARITY["ratios"])
+              | first_step_unverified(d, MUON, graph))
     assert {key for key, c in checks.items() if c.undetermined is not None} == unread
     checks = {key: c for key, c in checks.items() if key not in unread}
     rising = [checks.pop(("delta", name)) for name in ("W_router", "scores")]

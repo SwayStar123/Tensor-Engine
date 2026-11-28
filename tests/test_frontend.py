@@ -3704,7 +3704,14 @@ class ClsViT(TableViT):
 def test_a_cls_token_is_an_embedding_of_one_constant_id():
     _, reference = vit_rules(TableViT)
     t, r = vit_rules(ClsViT)
-    same_rules(r, reference, [k for k in reference if k != "shift"])
+    patches = ("patch_embed.weight", "patch_embed.bias")
+    same_rules(r, reference, [k for k in reference if k != "shift" and k not in patches])
+    # the head reads no patch position: their gradient is the L blocks' branch reads, independent at init (findings
+    # 2026-11-25, N3), where the mean read's carries the stream's identity path
+    branch = r["blocks.0.proj.weight"].init_std.get("depth")
+    for k in patches:
+        assert (r[k].init_std, r[k].lr) == (reference[k].init_std, reference[k].lr)
+        assert r[k].eps == reference[k].eps + Mono.of(depth=Fraction(1, 2) + branch)
     (cat,) = [op for op in t.graph.ops if op.kind == "concat"]
     assert cat.attrs["along"] == "positions"
     (cls,) = [op for op in t.graph.ops if op.param is not None and op.param.name == "cls"]

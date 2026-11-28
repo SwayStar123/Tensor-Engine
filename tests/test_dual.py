@@ -18,9 +18,11 @@ from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.unit_ball import UnitBall
 from tensor_engine.bounds import UPPER
+from tensor_engine import validate
 from tensor_engine.validate import Deviation, conformance, expect, off, stale
 from tests import references as ref
 from tests.known_misses import listed
+from tests.rank_counts import first_step_crossed, first_step_unverified
 
 n = Mono.of(width=1)
 ONE = Mono()
@@ -295,18 +297,30 @@ SETTLED_SIZES = 0.1
 
 @pytest.mark.slow
 @pytest.mark.parametrize("kind", ["depth_read", "shortconv", "pool", "sink_softmax", "grouped"])
-def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind):
+def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind, monkeypatch):
     """The rows, sign, columns and stacked kinds measured across widths on the shipped path (`Primitive.conformance_case`):
     every tensor's forward, gradient and per-step change has the engine's exponent under DUAL (the case's allowance and
     deviations, open on their side) and DUAL's own deviations (`CROSSOVER_CAPS`, within their caps), which must be
-    seen in its runs."""
+    seen in its runs. The only rows without an exponent are the first-step rows whose first step crosses a crossover
+    inside the ratios (`first_step_crossed`) or rests on a count no one step shows (`first_step_unverified`)."""
     case = conformance_cases()[kind]
     own = tuple(Deviation(quantity, name, UPPER, CROSSOVER, axis=axis, cap=cap)
                 for (listed_kind, axis, quantity, name), cap in CROSSOVER_CAPS.items() if listed_kind == kind)
+    derived, derive = [], validate.derive_for
+
+    def record(*args, **kwargs):        # the run's own derivation
+        derived.append(derive(*args, **kwargs))
+        return derived[-1]
+    monkeypatch.setattr(validate, "derive_for", record)
     runs = []
     for axis in case.axes:
         runs.append(expect(conformance(case.graph(), DUAL, axis, **dict(case.kwargs)), case.deviations() + own, axis))
-        assert off(runs[-1], case.allowance) == []
+        (d,) = derived
+        ratios = dict(case.kwargs).get("ratios", validate.DEFAULT_RATIOS)
+        assert {(c.quantity, c.name) for c in runs[-1] if c.undetermined is not None} == \
+            first_step_crossed(d, DUAL, axis, ratios) | first_step_unverified(d, DUAL, case.graph())
+        derived.clear()
+        assert off([c for c in runs[-1] if c.undetermined is None], case.allowance) == []
     assert stale(runs, own, case.allowance) == []
 
 

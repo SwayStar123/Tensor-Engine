@@ -825,11 +825,15 @@ def test_a_broadcast_gains_floor_is_its_tape_sum_and_nothing_else():
 def test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row(optimizer):
     """At 32 particles the limit cannot tell the scalar gate's common part from zero (its mean is about 0.04 of the
     per-coordinate spread at width 16; the limit resolves it at 1024 particles and agrees, findings 2026-11-06): its
-    gradient rows after the first step are nondegeneracy rows resting on the stated part, not real ones."""
+    gradient rows after the first step are nondegeneracy rows resting on the stated part, not real ones. SGD's step-2
+    sums are resolved at 32 since the one-hot input is gathered exactly (`LookupInput`), and agree (they do at 128
+    particles either way)."""
     d = derive_for(scalar_gate(), optimizer)
     rows = reference_rows(d, GATE_BASE, steps=3, robust=0, virtual=32, sample=128)
-    found = {(r.quantity, r.name, r.step) for r in rows if r.kind == "nondegeneracy"}
-    assert {("grad", name, step) for name in ("scalar", "gate", "W_gate") for step in (1, 2)} <= found
+    gate = ("scalar", "gate", "W_gate")
+    found = {(r.name, r.step): r.kind for r in rows if r.quantity == "grad" and r.name in gate and r.step in (1, 2)}
+    assert found == {(name, step): "agree" if (step, optimizer) == (2, SGD) else "nondegeneracy"
+                     for name in gate for step in (1, 2)}
     assert all(f"open: rests on '{COPY_COMMON_PREFIX}gate_d'" in r.note for r in rows if r.kind == "nondegeneracy")
     assert not [r for r in rows if r.kind == "real" and r.quantity == "grad"]
 

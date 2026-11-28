@@ -1990,6 +1990,17 @@ def _upstream_params(t: Tensor) -> set[str]:
     return found
 
 
+def fresh_use(op: Op, graph=None) -> bool:
+    """Whether ``op``'s inputs are computed from no use of its parameter, so it reads the draw afresh: an untied one, or
+    a tied one's use upstream of its others (not one shared by every layer, whose later layers read it). Without
+    ``graph`` a tied one is not (its depth tie is the graph's)."""
+    p = op.param
+    if not p.tied:
+        return True
+    return (graph is not None and p.name not in graph.depth_tied
+            and not any(p.name in _upstream_params(x) for x in op.inputs))
+
+
 def centred_write(b: Tensor, x: Tensor) -> frozenset | None:
     """Where ``b`` is zero at init (`zero_write`) or odd in a fresh zero-mean draw used nowhere else
     (`sign_symmetric_draw`, untied) that ``x`` is not computed from, so E[x . b] = 0: the dims over which its entries

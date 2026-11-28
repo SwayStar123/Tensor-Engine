@@ -27,7 +27,7 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, An
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
                    InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
-                   gradient_formed, normalised_over, param_along, passes, per_entry_support, rescaled,
+                   fresh_use, gradient_formed, normalised_over, param_along, passes, per_entry_support, rescaled,
                    sign_symmetric_draw, stored_std, unknown_value, use_positions, weight_gradient, weight_std)
 from .route import support_stated
 from ..errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
@@ -696,9 +696,10 @@ class Linear(BaseValue, InitRows, MatrixUse):
         return measurable.weakest(read, concentrates)
 
     def base_value(self, op, bases, graph):
-        """Its input's, a selected column's 1 (`base_gain`): one use of a fresh zero-mean draw at its base gain, summed
-        without a kernel's padded edges; centred and uncorrelated over its output dims (independent zero-mean rows)."""
-        fresh = sign_symmetric_draw(op) and not op.param.tied and op.attrs.get("kernel") is None
+        """Its input's, a selected column's 1 (`base_gain`): a fresh use (`fresh_use`) of a zero-mean draw at its base
+        gain, summed without a kernel's padded edges; centred and uncorrelated over its output dims (independent
+        zero-mean rows)."""
+        fresh = sign_symmetric_draw(op) and fresh_use(op, graph) and op.attrs.get("kernel") is None
         found = Base(1.0, EXACT) if _selects(op) else bases[0]
         return found._replace(centred=frozenset(op.param.out_dims)) if fresh and found is not None else None
 

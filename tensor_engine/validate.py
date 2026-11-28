@@ -2269,9 +2269,13 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 "its eps is sized on a gradient the derivation only bounds above, so it may damp every step: "
                 + (f"it rests on the unattained {', '.join(f'`{r}`' for r in reasons)}" if reasons else above.why))))
             continue
+        # a damped row reads its live units only: a use's own coverage crossover (its units live at some steps) crosses
+        # it too
+        coverage = [c for op in param_uses(graph, name) for c in delta_crossed.get(("delta", op.output.name), ())
+                    if c.kind == "coverage" and c.tensor == op.output.name] if quantity == "damped" else []
         crossings = ([c for k in rows for c in (crossed | delta_crossed).get(k, ())]
                      + (own_crossed if quantity == "own" else [])
-                     + (eps_crossed[name] if quantity == "damped" else []))
+                     + (eps_crossed[name] + coverage if quantity == "damped" else []))
         if crossings:
             checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share, undetermined=(
                 f"measured across a crossover of its derived exponent, so it has none over ratios {tuple(ratios)}: "
