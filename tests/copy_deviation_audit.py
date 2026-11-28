@@ -14,7 +14,6 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, MSE, Assumptions, EngineOptimizer, Graph, copies, derive_for, parameterize, solve, trace
-from tensor_engine.assumptions import Propagation
 from tensor_engine.checks import Fired
 from tensor_engine.exponents import ONE, Mono, mono_max
 from tensor_engine.objectives import CROSS_ENTROPY
