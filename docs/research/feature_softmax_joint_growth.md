@@ -81,8 +81,8 @@ value under Muon (-0.57 against -0.74). Under Adam the two are within 1.5 se, so
 Muon. The order-statistic part above -1 is `SPREAD_MEMBERS`' stated deviation in every row.
 
 Two softmax-routed MoE blocks (`moe_block(layers=2, fixed_top=True)`, the shipped case's settings, Adam, 24
-seeds), along the experts. The second router sits behind the first block's route (raw weights, so no route normaliser), experts
-and softmax normaliser:
+seeds), along the experts. The second router sits behind the first block's route (raw weights, so no route
+normaliser), experts and softmax normaliser:
 
 | row | first router | second router |
 | --- | --- | --- |
