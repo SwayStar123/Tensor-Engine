@@ -173,10 +173,8 @@ class GraphModel(torch.nn.Module):
         self.base_multiplier: dict[Op, float] = {}
         if unit:
             self.base_multiplier = {op: of(op).base_gain(op, self.ctx) for op in graph.ops if op.param is not None}
-        self.first_use = {}                 # parameter name -> the op it is created (and initialised) at
-        for op in graph.ops:
-            if op.param is not None:
-                self.first_use.setdefault(op.param.name, op)
+        # parameter name -> the use it is created (and initialised) at
+        self.first_use = {name: p.init_use for name, p in graph.params.items() if p.init_use is not None}
         self.params = _Params()
         for key, value in self.initial_params().items():
             self.params[key] = value

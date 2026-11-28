@@ -904,6 +904,19 @@ def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:
                  for axis in sorted(size.axes) if size.get(axis) < 0)
 
 
+def eps_selections(d, name: str) -> tuple[Crossover, ...]:
+    """Where parameter ``name``'s eps operand reads members a route selects: the `selection_crossovers` of its uses a
+    gradient reaches (`Derivation.trained_uses`; a use none reaches adds nothing to the statistic), none where one of
+    them carries no selection (every unit live at every step). Exact at step one, whose live units those select; a
+    later step's operand holds at least its own step's (an EMA's, a reused one's earlier ones too: P k h / N for h
+    steps held), so the one-step location bounds the far side from below at every step."""
+    uses = [op for op in d.graph.ops if op.param is not None and op.param.name == name
+            and op.output.name in d.trained_uses]
+    if any("support_over" not in op.attrs for op in uses):
+        return ()
+    return tuple(c for op in uses for c in selection_crossovers(op, d.graph))
+
+
 def member_values(op: Op) -> bool:
     """Whether a route's values are a `private_rows` use carrying its selection (so its change splits,
     `primitives.linear.SPLIT_DELTA`): its local change is then uncorrelated across the members
@@ -1086,21 +1099,23 @@ def moe_deviations(graph, kwargs: dict):
 
 
 def moe_block(router: str = "sigmoid", shared_act: str | None = "silu", normalize: bool = True,
-              positions: Mono = ONE, fixed_top: bool = False, eps: float = 0.0):
+              positions: Mono = ONE, fixed_top: bool = False, eps: float = 0.0, top: int = MOE_BASE["topk"]):
     """A pre-norm MoE block on a token embedding: router linear -> ``router`` activation (or "softmax" over the experts,
     `Graph.feature_softmax`) -> top-k route over SwiGLU experts (`grouped`: gate and up broadcast, down batched), plus a
     shared expert (``shared_act``; None: none), into a residual add and an unembedding. Axes: width (d_model, expert
     hidden), experts (N grows, k fixed), granularity (N and k grow, the expert hidden width shrinks: fine-grained experts
     at a fixed active parameter count); ``positions``: the graph's P_eff; ``fixed_top``: k fixed along granularity too
     (the active experts' k x ff rows narrow below their fan-in: the expert inputs are contractions); ``eps``: the
-    normaliser's."""
+    normaliser's; ``top``: k at the reference point (N, ``MOE_BASE``'s: every member selected at every size, k growing
+    with N along experts too)."""
     g = Graph(positions=positions)
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     ff = g.dim("ff", width=1, granularity=-1)
     # the reference point is `MOE_BASE`'s: exposure constant k / N = 2 / 4, and k >= 2 so the renormalised router
     # has a gradient there (`Route.issues`)
     experts = g.dim("experts", base_size=MOE_BASE["experts"], experts=1, granularity=1)
-    topk = g.dim("topk", base_size=MOE_BASE["topk"], **({} if fixed_top else {"granularity": 1}))
+    every = {"experts": 1} if top == MOE_BASE["experts"] else {}
+    topk = g.dim("topk", base_size=top, **every, **({} if fixed_top else {"granularity": 1}))
     shared_ff = None if shared_act is None else g.dim("shared_ff", width=1)
     h = g.linear(g.input("tokens", vocab), d, "embed")
     x = g.norm(h, "ln")

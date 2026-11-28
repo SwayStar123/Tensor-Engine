@@ -487,7 +487,7 @@ def _alone_streams(graph: Graph) -> list[tuple[frozenset[str], frozenset[str]]]:
                     break
         else:
             out.append((frozenset(upstream), frozenset(p for p, streams in uses.items()
-                                                       if streams == {(name,)} and p not in graph.depth_tied)))
+                                                       if streams == {(name,)} and not graph.params[p].depth_tied)))
     return out
 
 

@@ -2220,6 +2220,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   eps reads both. This replaces `layer_spread`, `earliest_gradient` and `EARLY_READS` (findings 2026-11-26).
 - **Soundness stage 1 (2026-11-26).** Every constant `Primitive` default states why it is top (`Top:`) or names the
   probe refuting it (`Probed:`); new probes `eps_moment`, `added_table`, `local_along` positions (findings 2026-11-26).
-- **Release test failures (2026-11-28).** Gemma's tied head resolves again (`base.fresh_use`); a damped row crosses
-  at its uses' coverage crossovers; tests left behind by #442, #454, #476, #489 and the #486 lookup gather assert the
-  new truths (findings 2026-11-28).
+- **Release test failures (2026-11-28).** Gemma's tied head resolves again (`base.fresh_use`, `Param.init_use`); a
+  routed member's eps carries its one-selecting-position limit (`route.eps_selections`); tests left behind by #442,
+  #454, #476, #489 and the #486 lookup gather assert the new truths, with controls (findings 2026-11-28).

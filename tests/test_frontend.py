@@ -19,7 +19,7 @@ import torch.nn.utils.parametrize as parametrize
 from tensor_engine.parameterization import coefficient_premises
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine import ADAM, MUON, SGD, format_table, Mono, Sphere, derive, derive_for, lint, parameterize
-from tensor_engine import rule_memo
+from tensor_engine import roles, rule_memo, solve
 from tensor_engine.exponents import ONE, mono_min
 from tensor_engine import init_law
 from tensor_engine.activations import ACTIVATIONS, resolve, sqrt_softplus
@@ -3706,12 +3706,22 @@ def test_a_cls_token_is_an_embedding_of_one_constant_id():
     t, r = vit_rules(ClsViT)
     patches = ("patch_embed.weight", "patch_embed.bias")
     same_rules(r, reference, [k for k in reference if k != "shift" and k not in patches])
-    # the head reads no patch position: their gradient is the L blocks' branch reads, independent at init (findings
-    # 2026-11-25, N3), where the mean read's carries the stream's identity path
-    branch = r["blocks.0.proj.weight"].init_std.get("depth")
+    # the head reads no patch position through the stream (findings 2026-11-25, N3): there the gradient is the L
+    # blocks' branch reads (each the write's gain on the stream), summed at the depth sums' coherence per gradient
+    # scale; eps is sized on the smaller reading (`solve.eps_readings`), the mean read's on the identity path
+    d = derive(t.graph)
+    patch = next(op for op in d.graph.ops if op.param is not None and op.param.name == patches[0])
+    assert solve.position_reads(d.graph)[0][patch.output].must == frozenset()
+    (block,) = roles.blocks(d.graph).values()
+    stream, write = block.updates[0].inputs
+    gain = d.forward[write.name] - d.forward[stream.name]
+    sums = [term for scale in GradientScale for terms in solve._depth_sums(
+        d.graph, replace(d.assumptions, gradient_scale=scale), solve._branch_reads(d.graph)).values() for term in terms]
+    shift = mono_min([term + gain for term in sums])
+    assert shift.get("depth") < 0
     for k in patches:
         assert (r[k].init_std, r[k].lr) == (reference[k].init_std, reference[k].lr)
-        assert r[k].eps == reference[k].eps + Mono.of(depth=Fraction(1, 2) + branch)
+        assert r[k].eps == reference[k].eps + shift
     (cat,) = [op for op in t.graph.ops if op.kind == "concat"]
     assert cat.attrs["along"] == "positions"
     (cls,) = [op for op in t.graph.ops if op.param is not None and op.param.name == "cls"]

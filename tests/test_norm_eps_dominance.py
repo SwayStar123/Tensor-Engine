@@ -27,8 +27,8 @@ from tensor_engine.model_zoo.models import deep_transformer, tied_roundtrip
 from tensor_engine.primitives import PRIMITIVES, depth_read, of
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
-from tensor_engine.primitives.base import (AT_LEAST, AT_MOST, EXACT, UNIT, Base, declared_base, floor_bound,
-                                          fresh_use)
+from tensor_engine.primitives.base import (AT_LEAST, AT_MOST, EXACT, UNIT, Base, above_floor, declared_base,
+                                          floor_bound, fresh_use)
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import ShippedModel, UserModule, CheckReading, _ModuleRecorder, norm_eps_dominance
 
@@ -1069,28 +1069,82 @@ def test_a_tied_use_reads_its_draw_afresh_unless_its_inputs_read_a_use_of_it():
     or a depth-tied one (its later layers) does not."""
     uses = {op.output.name: op for op in tied_roundtrip().ops if op.param is not None}
     assert {name for name in ("W", "Wt", "Wf") if fresh_use(uses[name])} == {"W", "Wt"}
-    transposed = uses["Wt"]         # centred over its own outputs, the stored matrix's input side
-    assert transposed.attrs.get("transpose") and declared_base(transposed.output).centred == set(transposed.output.dims)
-    g = deep_transformer(tied=True)
+    assert declared_base(uses["Wt"].output) is None         # drawn at W's gain, its code side's base size undeclared
+    d = derive_for(deep_transformer(tied=True), ADAM)
+    g = d.graph
     ops = {op.output.name: op for op in g.ops if op.param is not None}
     embed, unembed = ops["embed"], next(op for op in g.ops if op.param is ops["embed"].param and op is not ops["embed"])
     assert fresh_use(embed) and not fresh_use(unembed)
-    assert declared_base(embed.output) == Base(abs(embed.attrs.get("base_factor", 1.0)), EXACT,
-                                               centred=frozenset(embed.output.dims))      # a selected column's 1
+    base = declared_base(embed.output, g)
+    assert base == Base(abs(embed.attrs.get("base_factor", 1.0)), EXACT, centred=frozenset(embed.output.dims))
+    assert _within(base, _executed_squares(d, "embed", {"stream": 2}))      # a selected column's 1, as executed
+    g = deep_transformer(tied=True)
     w_o = next(op for op in g.ops if op.param is not None and op.param.name == "W_o")
     assert fresh_use(w_o)
     g.tie_depth("W_o")
     assert w_o.param.tied and not fresh_use(w_o)
 
 
+def _stream_and_outside(tied: bool) -> Graph:
+    """W in a stream's block and, outside it, a read of the stream start: shared with W (``tied``) or its own."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.stream(g.linear(g.input("x", d_in, encoding="dense"), n, "U"), "stream", depth=Mono.of(depth=1))
+    r = g.residual(h, g.linear(g.norm(h, "ln", gain=False), n, "W"), "res", scale=Mono.of(depth=-1))
+    side = g.linear(h, n, "Wo", shared="W" if tied else None)
+    g.loss(g.linear(g.add(r, side, "sum"), d_out, "v"), CROSS_ENTROPY)
+    return g
+
+
+def test_a_tied_read_of_a_stream_is_not_fresh():
+    """The stream start a read outside the block takes holds the last layer's output, which the block's use of the
+    shared W computes (a back-edge no producer records): the read is not fresh, nor W's own in-block one; untied,
+    both are."""
+    for tied in (True, False):
+        g = _stream_and_outside(tied)
+        ops = {op.output.name: op for op in g.ops}
+        assert [op.output.name for op in roles.blocks(g)["stream"].ops if op.param is not None] == ["W"]
+        assert (fresh_use(ops["Wo"]), fresh_use(ops["W"])) == (not tied, not tied)
+
+
+def _parallel_reads(code: int) -> Graph:
+    """A dense W (64 -> ``code``) and its transpose reading an independent dense input, RMS-normed at eps 0.25."""
+    g = Graph()
+    a, b = g.dim("a", base_size=64, width=1), g.dim("b", base_size=code)
+    z = g.linear(g.input("x1", a, encoding="dense"), b, "W")
+    zt = g.linear(g.input("x2", b, encoding="dense"), a, "Wt", shared="W")
+    g.loss(g.add(g.linear(g.norm(zt, "ln", kind="rms", eps=0.25, gain=False), b, "R"), z, "logits"), CROSS_ENTROPY)
+    return g
+
+
+@pytest.mark.parametrize("code", [4, 64])
+def test_a_fresh_tied_read_has_a_base_value_only_at_its_initialising_uses_gain(code):
+    """W (64 -> code) is drawn at its first use's gain 1/8, so the parallel transposed read of unit-RMS data executes at
+    RMS sqrt(code / 64) under the default gauge (1 under a unit one): a base value 1 holds only for code = 64. At code
+    4 it is not derived, and the norm's eps (0.25 against a mean square 1/16) is not read as exceeded."""
+    d = derive_for(_parallel_reads(code), ADAM)
+    t = d.graph.ops[[op.output.name for op in d.graph.ops].index("Wt")]
+    norm = next(op for op in d.graph.ops if t.output in op.inputs)
+    base = declared_base(t.output, d.graph)
+    executed, band = _rms_band(_executed_squares(d, "Wt"), 2)
+    assert abs(executed - math.sqrt(code / 64)) <= band                     # the stored entries' gain, read through Wt
+    found = of(norm).eps_moment(norm, [ONE], [base])
+    if code == 64:
+        assert base == Base(1.0, EXACT, centred=frozenset(t.output.dims)) and _within(base, _executed_squares(d, "Wt"))
+        assert above_floor(found) and not floor_bound(norm)
+    else:
+        assert base is None and found[2] == UNIT and not above_floor(found) and not floor_bound(norm)
+
+
 BAND_SEEDS = 16      # draws per executed RMS
 
 
-def _executed_squares(d, name: str) -> list[float]:
+def _executed_squares(d, name: str, base_depth=None) -> list[float]:
     """Per seed, ``name``'s mean square in one float64 backward pass of the shipped base build (BAND_SEEDS draws)."""
     from tensor_engine.validate import _backward_pass
     return [_rms(_rows(_backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=seed,
-                                     base_depth={}, data=None, derivation=d, init_independent_of=())[-2][name])
+                                     base_depth=base_depth or {}, data=None, derivation=d,
+                                     init_independent_of=())[-2][name])
                  .detach()) ** 2 for seed in range(BAND_SEEDS)]
 
 

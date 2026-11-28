@@ -30,6 +30,7 @@ from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
+from .primitives.route import eps_selections
 from .solve import (QUALIFYING_KINDS, Derivation, ParamResult, eps_mismatch, eps_sized_for,
                     steps_grow_with_gradient)
 from .roles import ParamRole, parameter_roles
@@ -82,21 +83,22 @@ STEP_FIELDS = ("lr", "eps", "weight_decay")
 
 @dataclass(frozen=True)
 class PastCrossover:
-    """A floored divisor's recorded crossover (`solve._eps_crossovers`) whose far side holds sizes the branch its rule
-    reads does not: ``fields`` of a rule resting on it are undetermined ``side`` it ("past": the branch ends there;
-    "below": an onset the branch holds only above), where ``branch`` holds. ``limit``: the divisor's output
-    attenuation exponent in the scaling limit along ``axis``, 1/2 min(a, 0) for its moment's order a
-    (sqrt(min(1, m / eps))), a non-binding diagnostic (no solve reads it). ``orders``: the moment's order along each
-    axis it moves on, so a joint move is read as one along ``axis``. ``premise``: the floored norms upstream whose
-    rows its location assumes above eps (`assumptions.floor_rows_above_eps`); a build that has not confirmed them reads
-    the location as not derived."""
+    """A floored divisor's recorded crossover (`solve._eps_crossovers`), or a selection's its eps operand reads
+    (`route.eps_selections`), whose far side holds sizes the branch its rule reads does not: ``fields`` of a rule
+    resting on it are undetermined ``side`` it ("past": the branch ends there; "below": an onset the branch holds only
+    above), where ``branch`` holds. ``limit``: a divisor's output attenuation exponent in the scaling limit along
+    ``axis``, 1/2 min(a, 0) for its moment's order a (sqrt(min(1, m / eps))), a non-binding diagnostic (no solve reads
+    it; None for a selection). ``orders``: the moment's (the selected count's) order along each axis it moves on, so a
+    joint move is read as one along ``axis``. ``premise``: the floored norms upstream whose rows its location assumes
+    above eps (`assumptions.floor_rows_above_eps`); a build that has not confirmed them reads the location as not
+    derived."""
     fields: tuple[str, ...]
     tensor: str
     axis: str
     side: str
     at: float | None        # the crossover's ratio to the base build (None: not derived)
-    branch: str             # "eps-dominated" or "eps-free"
-    limit: Fraction
+    branch: str             # "eps-dominated" or "eps-free"; a selection's "unselected members"
+    limit: Fraction | None
     orders: tuple[tuple[str, Fraction], ...]
     premise: tuple[str, ...] = ()
 
@@ -119,8 +121,9 @@ class PastCrossover:
     def __str__(self) -> str:
         at = "an underived ratio" if self.at is None else f"~{self.at:.3g}x"
         under = f", located under rows of {', '.join(self.premise)} above eps" if self.premise else ""
+        limit = "" if self.limit is None else f" (its limit attenuation exponent {self.limit}, a diagnostic)"
         return (f"{', '.join(self.fields)} undetermined {self.side} crossover at {self.axis} {at}{under}: "
-                f"{self.branch} branch of {self.tensor} (its limit attenuation exponent {self.limit}, a diagnostic)")
+                f"{self.branch} branch of {self.tensor}{limit}")
 
 
 def _downstream(d: Derivation, starts) -> set:
@@ -166,7 +169,10 @@ def past_crossovers(d: Derivation, name: str) -> tuple[PastCrossover, ...]:
     change rows' and its own gradient row's (the step's coefficients)."""
     uses = [op.output for op in d.graph.ops if op.param is not None and op.param.name == name]
     rows = {("forward", t.name): ("multiplier", "init_std") for t in _downstream(d, uses)}
-    return _past(d, rows | {("delta", t.name): STEP_FIELDS for t in uses} | {("param", name): STEP_FIELDS})
+    return (_past(d, rows | {("delta", t.name): STEP_FIELDS for t in uses} | {("param", name): STEP_FIELDS})
+            + tuple(PastCrossover(("eps",), c.tensor, c.axis, "past", c.crossover, "unselected members", None,
+                                  tuple((axis, c.base[0].size.get(axis)) for axis in sorted(c.base[0].size.axes)))
+                    for c in eps_selections(d, name)))
 
 
 def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...]]:

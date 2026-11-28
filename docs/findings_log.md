@@ -3,20 +3,24 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-28 — A routed member's eps row crosses with its selection; a tied embedding's base value is derived
+## 2026-11-28 — A routed member's eps holds up to one selecting position; a tied use's base value is its draw's
 
-- **Damped rows past one selecting position.** A damped row reads a parameter's limiting live unit (#454). Past
+- **Eps past one selecting position.** A damped row reads a parameter's limiting live unit (#454). Past
   c = P k / N = 1, a routed member (or the router's column) is live only at the steps selecting it, and then sums
   M = 1 + Binomial(P - 1, k / N) positions, so its unit's statistic flattens to one position's (N^0) while the eps rule
   reads the mean square's N^-1/2. On the route case along experts (c = 2 .. 1/4, 8 seeds) the members measure -0.20,
-  +0.12, -0.21 against -0.50. The member's delta rows already crossed there (`route.selection_crossovers`); a damped
-  row now crosses at its uses' own coverage crossovers too (`validate._checks`). Open: the rendered eps itself
-  carries no mark past c = 1 (todo O28).
-- **Tied embedding.** #427's `Linear.base_value` gave no base value for a tied parameter, so Gemma's first norm (the
-  √d-scaled embedding) had no derived crossover and `init_` refused every width past the base. A tie changes nothing
-  where the use's inputs are computed from no use of the parameter (`base.fresh_use`). The crossover is now at ~8e6x
-  the base width. A depth tie is now the parameter's (`Param.depth_tied`), so rules read without the graph
-  (`floor_bound`) see the same base. No derivation golden moves.
+  +0.12, -0.21 against -0.50. The eps operand reads the selections of the uses a gradient reaches, none where one is
+  always live (`route.eps_selections`); exact at step one, and a lower bound at later ones (an EMA or a reused
+  statistic holds earlier selections too: P k h / N). The damped rows cross there and the rendered eps carries the
+  limit (`Rule.past_crossover` on its eps field), so `param_groups` refuses a build past it, and every build past the
+  base where the positions per step are undeclared.
+- **Tied uses.** #427's `Linear.base_value` gave no base value for a tied parameter, so Gemma's first norm (the
+  √d-scaled embedding) had no derived crossover and `init_` refused every width past the base. A tied use reads a
+  fresh draw where no use of the parameter, and no stream (whose last layer a block's use computes), is upstream
+  (`base.fresh_use`), at its initialising use's gain (`Param.init_use`): the base value is gauge-free only where the
+  two gains are equal (a dense 64 -> 4 W's parallel transposed read executes at RMS 1/4, not 1). Gemma's crossover is
+  now at ~8e6x the base width. A depth tie is the parameter's (`Param.depth_tied`), so rules read without the graph
+  (`floor_bound`) see the same base.
 
 ## 2026-11-26 — The earliest layer is evaluated, not shifted: the queries' eps on joint rays and under partial depth coherence
 

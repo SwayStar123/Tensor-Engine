@@ -252,6 +252,8 @@ class Param:
     init_law: str | None = None
     tied: bool = False              # read by more than one op, or depth-tied
     depth_tied: bool = False        # shared by every layer of its stream's block (`Graph.tie_depth`)
+    # the use its entries are drawn at (`base_std`): its first; read without the graph (`Linear.base_value`)
+    init_use: "Op | None" = field(default=None, compare=False, repr=False)
 
     @property
     def is_matrix(self) -> bool:
@@ -633,6 +635,8 @@ class Graph:
         if param is not None and any(o.param is param for o in self.ops):
             param.tied = True
         op = Op(kind, inputs, None, param, attrs)  # type: ignore[arg-type]
+        if param is not None and param.init_use is None:
+            param.init_use = op
         op.output = self._tensor(name, dims, op)
         op.output.layout = of(op).output_layout(op)
         self.ops.append(op)
@@ -738,6 +742,8 @@ class Graph:
         g.ops = [op for original, op in zip(self.ops, g.ops) if id(original) in live]
         used = {op.param.name for op in g.ops if op.param is not None}
         g.params = {name: p for name, p in g.params.items() if name in used}
+        for p in g.params.values():
+            p.init_use = next(op for op in g.ops if op.param is p)
         g.unit_tensors = [t for t in g.unit_tensors if t.name in g.tensors]
         g.base_uses = {name: uses for name, uses in g.base_uses.items() if name in g.tensors}
         return g
@@ -821,7 +827,7 @@ class Graph:
         beside the graph (the optimizer, given inits) is the caller's to check (`solve._order_choices`)."""
         from .primitives import of
         if any(any(getattr(self.params[a], f.name) != getattr(self.params[b], f.name) for f in fields(Param)
-                   if f.name != "name") for a, b in mapping.items()):
+                   if f.name != "name" and f.compare) for a, b in mapping.items()):
             return None
         image = {id(t): t for t in self.tensors.values() if t.producer is None}
         free = list(self.ops)

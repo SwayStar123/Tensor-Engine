@@ -68,8 +68,9 @@ from tensor_engine.model_zoo.models import topk_moe
 from tensor_engine import onset, validate
 from tensor_engine.onset import DegenerateInit
 from tensor_engine.primitives.linear import POSITIONS
-from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, row_keeping_use,
-                                            moe_block, rebase_routes, route, router_use_splits, support_stated)
+from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, eps_selections,
+                                            row_keeping_use, moe_block, rebase_routes, route, router_use_splits,
+                                            selection_crossovers, support_stated)
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import claims, crossover, nondegeneracy, torch_ops
 from tensor_engine.primitives.act import _lipschitz_claim
@@ -831,6 +832,26 @@ def _tied_router(cut: bool, top: int = 1) -> Graph:
     g.loss(g.add(routed, g.linear(g.stop_gradient(dense, "dense_cut") if cut else dense, d, "readout"), "out"),
            CROSS_ENTROPY)
     return g
+
+
+def test_an_eps_operand_crosses_at_its_trained_uses_selections_only():
+    """`route.eps_selections`: an expert's eps operand reads the members its route selects, so its eps rule is
+    undetermined past one selecting position, where P k / N falls to 1 (`Rule.past_crossover`, its eps field); the
+    tied router's is not: at top 1 its routed use gets no gradient, at top 2 its dense use keeps every unit live."""
+    for top in (1, 2):
+        graph = validate.at_measurement(_tied_router(cut=False, top=top), {"d": 16, "experts": 8, "top": top}, {},
+                                        batch=1, seq=8)
+        d = derive_for(graph, ADAM)
+        routed = next(op for op in d.graph.ops if op.output.name == "router")
+        assert selection_crossovers(routed, d.graph) and ("router" in d.trained_uses) == (top == 2)
+        assert eps_selections(d, "router") == ()
+        (c,) = eps_selections(d, "expert")
+        assert c.axis == "experts" and c.crossover == c.base[0].base      # P k / N at the base: its ratio to 1
+        if top == 1:        # at top 2 the router's two exposures refuse its rule (`parameter_exposures`)
+            rules = parameterize(d, ADAM)
+            (past,) = rules["expert"].past_crossover
+            assert past.fields == ("eps",) and not past.excludes({"experts": 1.0}) and past.excludes({"experts": 2.0})
+            assert rules["router"].past_crossover == ()
 
 
 @pytest.mark.parametrize("cut", [True, False], ids=["unstepped", "trained by its dense use only"])
@@ -3482,6 +3503,27 @@ def test_granularity_conformance_muon():
     ray = graph.along({"granularity": Fraction(1)}, axis="granularity")     # capture is read on one ray
     rise = _rise(derive_for(ray, MUON, INIT), "granularity", MOE_BASE, 2 * 16)
     assert all(_rising(c, rise, seeds) and c.error > _band(c, seeds, (1, 2, 4)) for c in rising), (rising, rise)
+
+
+def test_granularity_conformance_muon_with_every_member_selected():
+    """The control of `test_granularity_conformance_muon`'s unverified rows: with k = N every member is selected at
+    every step (`selects_every_member`), so its routing share is every use and one step shows its count. The members'
+    first-step rows and the changes downstream of their uses, unverified at k = N / 2, are then measured, and pass the
+    gate (open below where the crossovers lower them, `_crossover_bounded`)."""
+    graph = moe_block("sqrt_softplus", shared_act="softplus")
+    base = {**MOE_BASE, "topk": MOE_BASE["experts"]}
+    every = moe_block("sqrt_softplus", shared_act="softplus", top=base["topk"])
+    kwargs = {**GRANULARITY, "base": base}
+    shape = {"batch": GRANULARITY["batch"], "seq": GRANULARITY["seq"]}
+    sparse = derive_for(validate.at_measurement(graph, MOE_BASE, {}, **shape), MUON, assumptions=INIT)
+    unverified = first_step_unverified(sparse, MUON, graph)
+    d, _, checks = _measured(every, MUON, "granularity", seeds=MUON_GRANULARITY_SEEDS, **kwargs)
+    assert not first_step_unverified(d, MUON, every)
+    assert {key for key, c in checks.items() if c.undetermined is not None} == first_step_crossed(
+        d, MUON, "granularity", kwargs["ratios"])
+    rows = [c for key, c in checks.items() if key in unverified]
+    assert {(c.quantity, c.name) for c in rows} == unverified
+    assert gate(_crossover_bounded(rows, d, "granularity"), SMALL_SIZES) == ([], [])
 
 
 # ----- router-score activations -------------------------------------------------------------------------------------

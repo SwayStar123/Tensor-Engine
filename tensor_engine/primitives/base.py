@@ -1977,24 +1977,33 @@ def zero_write(b: Tensor) -> bool:
     return op is not None and op.param.zero_init and PARAM in of(op).linear_inputs(op)
 
 
-def _upstream_params(t: Tensor) -> set[str]:
-    found, seen, pending = set(), set(), [t]
+def _upstream_ops(t: Tensor) -> list[Op]:
+    found, seen, pending = [], set(), [t]
     while pending:
         x = pending.pop()
         if id(x) in seen or x.producer is None:
             continue
         seen.add(id(x))
-        if x.producer.param is not None:
-            found.add(x.producer.param.name)
+        found.append(x.producer)
         pending += x.producer.inputs
     return found
 
 
+def _upstream_params(t: Tensor) -> set[str]:
+    return {op.param.name for op in _upstream_ops(t) if op.param is not None}
+
+
 def fresh_use(op: Op) -> bool:
     """Whether ``op``'s inputs are computed from no use of its parameter, so it reads the draw afresh: an untied one,
-    or a tied one's use upstream of its others; a depth-tied one never (its later layers read it)."""
+    or a tied one's use upstream of its others; a depth-tied one never (its later layers read it), nor one reading a
+    stream (`Primitive.stream_role`): its value is the last layer's, which a use in the block may compute (the
+    back-edge no producer records)."""
+    from . import of
     p = op.param
-    return not p.tied or not p.depth_tied and not any(p.name in _upstream_params(x) for x in op.inputs)
+    if not p.tied:
+        return True
+    return not p.depth_tied and not any(o.param is not None and o.param.name == p.name or of(o).stream_role is not None
+                                        for x in op.inputs for o in _upstream_ops(x))
 
 
 def centred_write(b: Tensor, x: Tensor) -> frozenset | None:

@@ -441,7 +441,7 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None],
             depth_obligation = Obligation(
                 Outcome.UNDETERMINED, f"depth {depth[name]}: the first update is not the Newton-Schulz output up to a "
                                       f"left map, whose descent {CAPTURE_DESCENT.name} bounds")
-        elif name in graph.depth_tied:
+        elif graph.params[name].depth_tied:
             depth_obligation = Obligation(
                 Outcome.UNDETERMINED,
                 f"depth {depth[name]}: syntactic sharing gives one update from the sum of use-site gradients, but "

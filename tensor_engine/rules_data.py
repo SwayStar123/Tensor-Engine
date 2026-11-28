@@ -537,7 +537,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "capture": None if rule.capture is None else _capture(rule.capture),
             "past_crossover": [{"fields": list(c.fields), "tensor": c.tensor, "axis": c.axis, "side": c.side,
                                 "at": "inf" if c.at is not None and math.isinf(c.at) else c.at, "branch": c.branch,
-                                "limit": str(c.limit),
+                                "limit": None if c.limit is None else str(c.limit),
                                 "orders": {axis: str(order) for axis, order in c.orders}, "premise": list(c.premise),
                                 "text": str(c)}
                                for c in rule.past_crossover],
@@ -780,7 +780,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                             capture=_load_capture(parameter["capture"], name),
                             past_crossover=tuple(PastCrossover(tuple(c["fields"]), c["tensor"], c["axis"], c["side"],
                                                                math.inf if c["at"] == "inf" else c["at"], c["branch"],
-                                                               Fraction(c["limit"]),
+                                                               None if c["limit"] is None else Fraction(c["limit"]),
                                                                tuple((axis, Fraction(order))
                                                                      for axis, order in c["orders"].items()),
                                                                tuple(c["premise"]))

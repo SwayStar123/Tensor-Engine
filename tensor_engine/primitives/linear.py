@@ -698,10 +698,17 @@ class Linear(BaseValue, InitRows, MatrixUse):
     def base_value(self, op, bases, graph):
         """Its input's, a selected column's 1 (`base_gain`): a fresh use (`fresh_use`) of a zero-mean draw at its base
         gain, summed without a kernel's padded edges; centred and uncorrelated over its output dims (independent
-        zero-mean rows)."""
-        fresh = sign_symmetric_draw(op) and fresh_use(op) and op.attrs.get("kernel") is None
+        zero-mean rows); not through a value-changing map (`Op.value_mapped`). A tied use reads entries drawn at its
+        initialising use's gain (`Param.init_use`): under a unit gauge its multiplier restores its own, else the ratio
+        of the two scales it, so only an equal one is gauge-free (otherwise None, as for a convolutional one's)."""
+        fresh = (sign_symmetric_draw(op) and fresh_use(op) and op.attrs.get("kernel") is None
+                 and not op.value_mapped)
         found = Base(1.0, EXACT) if _selects(op) else bases[0]
-        return found._replace(centred=frozenset(fan_dims(op)[1])) if fresh and found is not None else None
+        init = op.param.init_use or op
+        plain = init.kind == op.kind and init.attrs.get("kernel") is None and not init.value_mapped
+        gain = _gain(init) if plain else None
+        drawn = init is op or gain is not None and gain == _gain(op)
+        return found._replace(centred=frozenset(fan_dims(op)[1])) if fresh and drawn and found is not None else None
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
@@ -782,6 +789,12 @@ class Linear(BaseValue, InitRows, MatrixUse):
 def drawn(p) -> bool:
     """Whether ``p``'s init is an i.i.d. zero-mean draw: not a constant or a module's kept tensor (`init_law.base_law`)."""
     return p.init_law in (None, "normal")
+
+
+def _gain(op) -> float | None:
+    """`Linear.base_gain` from its dims' declared base sizes (None: one not declared)."""
+    sizes = [d.base_size for d in summed_side(op)]
+    return 1.0 if _selects(op) else None if None in sizes else math.prod(sizes) ** -0.5
 
 
 def _selects(op) -> bool:

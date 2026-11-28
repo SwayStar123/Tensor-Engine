@@ -512,7 +512,7 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
             )
         base = graph.base_uses.get(op.output.name)
         bound = use_bound(op, distinct) if matrix and len(op.inputs) == 1 else None
-        if name in graph.depth_tied and (streams := held.get(id(op), ())):
+        if op.param.depth_tied and (streams := held.get(id(op), ())):
             varies = len(streams) == 1 and id(op) in layer_varying(graph, streams[0])
             count, base, bound = _tied_layers(graph, streams, varies, (count, base), bound)
         counts.setdefault(name, []).append((count, base))
