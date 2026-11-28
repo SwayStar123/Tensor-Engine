@@ -117,10 +117,10 @@ def _multipliers(traced, model, rules, scale, ratios, spec: Multipliers, init_la
     modules = dict(model.named_modules())
     if unknown := [name for name in factors if name not in traced.multiplier_names and name not in modules]:
         raise ValueError(f"derived factors {unknown} name no module of the model")
-    if factors:
+    if moving := [name for name, factor in factors.items() if factor.axes]:     # a constant lies on every branch
         if spec.branches is None:
             raise ValueError("derived factors are checked against their crossovers: pass branches=factor_branches(d)")
-        require_factor_branch(spec.branches, list(factors), ratios, confirmed)
+        require_factor_branch(spec.branches, moving, ratios, confirmed)
     return {"parameter_multipliers": MappingProxyType(traced.parameter_multipliers(
                 model, rules, ratios, spec.derivation, spec.seq_len, init_law, confirmed)),
             "multipliers": MappingProxyType({name: moved(factors[name], ratios, name) for name in markers}),

@@ -5,12 +5,13 @@ import torch
 
 
 class Scale(torch.nn.Module):
-    """A parameter use's multiplier, registered as a torch parametrization (the stored tensor stays the leaf)."""
+    """A parameter use's multiplier, registered as a torch parametrization (the stored tensor stays the leaf);
+    ``position``: the parameter's place among its module's own before it was parametrized (`parameters`)."""
     tensor_engine_setup = True      # setup's own, whichever copy of this module made it (`is_setup`)
 
-    def __init__(self, value):
+    def __init__(self, value, position):
         super().__init__()
-        self.value = value
+        self.value, self.position = value, position
 
     def forward(self, parameter):
         return parameter * self.value
@@ -51,21 +52,24 @@ def original_parameter_name(name):
 
 def parameters(model):
     """Every parameter name of ``model`` as built (tied names too, parametrized ones by their original name) -> its
-    leaf, in an order parametrization does not change: modules in registration order, each module's names sorted."""
+    leaf, in registration order whatever setup parametrized (each `Scale` keeps its parameter's place)."""
     inside = {id(m) for module in model.modules() if torch.nn.utils.parametrize.is_parametrized(module)
               for m in module.parametrizations.modules()}       # parametrizations' own containers and steps
     found = {}
     for path, module in model.named_modules(remove_duplicate=False):
         if id(module) in inside:
             continue
-        own = {name: p for name, p in module._parameters.items() if p is not None}
+        own = [(name, p) for name, p in module._parameters.items() if p is not None]
         if torch.nn.utils.parametrize.is_parametrized(module):
+            moved = []
             for name, steps in module.parametrizations.items():
                 if not hasattr(steps, "original"):
                     raise ValueError(f"{path}.{name}: a parametrization with several originals is not setup's")
-                own[name] = steps.original
-        for name in sorted(own):
-            found[f"{path}.{name}" if path else name] = own[name]
+                moved.append((steps[0].position if is_setup(steps[0]) else len(own) + len(moved), name, steps.original))
+            for position, name, original in sorted(moved, key=lambda item: item[0]):
+                own.insert(position, (name, original))
+        for name, p in own:
+            found[f"{path}.{name}" if path else name] = p
     return found
 
 
@@ -152,9 +156,10 @@ def apply_multipliers(model, parameter_multipliers, factors):
     for name, (path, attribute) in paths.items():
         if torch.nn.utils.parametrize.is_parametrized(modules[path], attribute):
             raise ValueError(f"{name}: a parametrization is already registered; set up a freshly built model")
-        registrations.append((modules[path], attribute, parameter_multipliers[name]))
+        position = list(modules[path]._parameters).index(attribute)       # before any of its module's moves
+        registrations.append((modules[path], attribute, parameter_multipliers[name], position))
     hooked = [(modules[name], value) for name, value in factors.items()]
-    for module, attribute, value in registrations:
-        torch.nn.utils.parametrize.register_parametrization(module, attribute, Scale(value))
+    for module, attribute, value, position in registrations:
+        torch.nn.utils.parametrize.register_parametrization(module, attribute, Scale(value, position))
     model.register_forward_hook(Applied())
     return [module.register_forward_hook(FactorHook(value)) for module, value in hooked]
