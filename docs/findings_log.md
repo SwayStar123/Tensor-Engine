@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-28 — Coefficients execute only under their recorded optimizer contract
+
+Round 2's checks compared live descriptors, so they passed a descriptor mutated after rendering, rules loaded from
+JSON (no descriptor) and a quintic-derived Muon rendered for exact-polar Muon (same four structure reads, different
+orthogonaliser proof and spectrum). Now `derive_for` records, per stepped parameter, a text of everything the rules read
+of the descriptor (`calculus.update_contract`; Adam's implicit clocks normalised to `MemoryClocks.default`);
+`parameterize` refuses a requested optimizer with another contract, `param_groups` compares each rule's recorded
+contract with the target's and refuses rules without one, `export_rules` / `load_rules` keep it, and groups run a copy
+of the descriptor. New-user trip-up: rules from `derive(graph)` (no optimizer read) render for display but no longer
+execute; the refusal names `derive_for`. Limits: a stock `torch.optim` class still cannot check the descriptor; the
+contract records the classes defining lr / eps / weight decay / step entry, not their bodies.
+
 ## 2026-11-26 — Quickstart trip-ups: groups and rules carry their optimizer; two limits stay
 
 A new-user audit of the library path (trace → `derive_for` → `parameterize` → `param_groups` → `EngineOptimizer`).

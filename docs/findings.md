@@ -707,6 +707,7 @@ before they are relied on.
 - [The earliest layer is evaluated, not shifted: the queries' eps on joint rays and under partial depth coherence](findings_log.md#2026-11-26--the-earliest-layer-is-evaluated-not-shifted-the-queries-eps-on-joint-rays-and-under-partial-depth-coherence)
 - [One index-map hook; attention's values read at the keys a row shows](findings_log.md#2026-11-25--one-index-map-hook-attentions-values-read-at-the-keys-a-row-shows)
 - [Read sets as a dataflow domain: a dropped feature part sends none; `zero` reads no input](findings_log.md#2026-11-25--read-sets-as-a-dataflow-domain-a-dropped-feature-part-sends-none-zero-reads-no-input)
+- [Coefficients execute only under their recorded optimizer contract](findings_log.md#2026-11-28--coefficients-execute-only-under-their-recorded-optimizer-contract)
 - [Quickstart trip-ups: groups and rules carry their optimizer; two limits stay](findings_log.md#2026-11-26--quickstart-trip-ups-groups-and-rules-carry-their-optimizer-two-limits-stay)
 - [Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses](findings_log.md#2026-11-25--archfuzzs-depth-and-stream-buckets-post-norm-gains-and-a-gainless-pre-norms-embedding-init-were-engine-misses)
 - [Conformance sees a planted ±½ lr on every optimizer family; the release Llama proxy's own rows miss at step 1](findings_log.md#2026-11-25--conformance-sees-a-planted--lr-on-every-optimizer-family-the-release-llama-proxys-own-rows-miss-at-step-1)

@@ -2218,6 +2218,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (`EngineOptimizer` refuses mixes); equal widths, a mis-ordered builder and a short `reference` refused; `__all__`
   cut by 32 names; public `CONTRIBUTING.md`; each `Rule` records its optimizer; `param_groups` refuses rules
   whose update data differ, `parameterize` a derivation that read other update structures.
+- **Release readiness R4, round 3 (2026-11-28).** Coefficients carry an immutable optimizer contract
+  (`calculus.update_contract`), recorded by `derive_for`, persisted by `export_rules`, required by `parameterize` and
+  `param_groups`; `derive()` rules no longer execute. The export is default-deny (`ALLOW`).
 - **κ runs collect only after a raise (2026-11-27).** `tp.kappa._run` ran a full `gc.collect()` before every
   replica, whose cost grows with the worker's heap: it set the Jacobian-rescale tests' 850–4300 s. `Slices.derived`
   (weak refs to its other operands) and a normaliser's radial callback (its nodes' values) no longer form cycles, so a
