@@ -19,6 +19,7 @@ from tensor_engine.primitives.feature_softmax import (JOINT_RAY_READING, WEIGHTS
                                                      joint_growth, joint_ray, sharpness_deviations,
                                                      sharpness_factors)
 from tensor_engine.primitives.route import MOE_BASE, moe_block
+from tensor_engine.primitives.softmax import SAMPLES
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.validate import (SMALL_SIZES, Deviation, _checks, conformance, expect, fired, gate, measure, off,
@@ -585,23 +586,28 @@ def test_the_routers_sharp_base_moves_its_weights_along_the_width(optimizer):
             assert gate([replace(c, engine=c.engine + shift)], SMALL_SIZES)[0], (c, shift)
 
 
-@pytest.mark.parametrize("n, rms", [(4, 1.0), (32, 1.0), (32, 1e-4)])
+@pytest.mark.parametrize("n, rms", [(4, 1.0), (32, 1.0)])
 def test_sharpness_factors_match_the_softmax_change_drawn_directly(n, rms):
-    """`sharpness_factors` against dp = p (ds - <p, ds>) drawn directly (another seed) under each reading's law,
-    ds i.i.d. and ds = p u, within 2%; each tends to sqrt(1 - 1/N) as the logits vanish."""
+    """`sharpness_factors` against the weights and dp = p (ds - <p, ds>) drawn directly under each reading's law (ds
+    i.i.d., ds = p u; another seed, as many rows as its quadrature): each squared factor, a ratio of row means, within
+    the Fieller band of the two independent estimates' difference."""
     rng = np.random.default_rng(7)
-    z = rng.standard_normal((200_000, n)) * rms
+    z = rng.standard_normal((SAMPLES, n)) * rms
     p = torch.softmax(torch.from_numpy(z), -1).numpy()
     u = rng.standard_normal(z.shape)
-    drawn = []
+    rows = [(n * (p ** 2).sum(1), np.ones(len(p)))]
     for ds in (u, p * u):
         dp = p * (ds - (p * ds).sum(1, keepdims=True))
-        drawn.append(n * np.sqrt((dp ** 2).mean() / (ds ** 2).mean()))
-    forward, *change = sharpness_factors(n, rms)
-    assert forward == pytest.approx(n * np.sqrt((p ** 2).mean()), rel=0.02)
-    assert change == pytest.approx(drawn, rel=0.02)
-    if rms < 1e-3:
-        assert change == pytest.approx([math.sqrt(1 - 1 / n)] * 2, rel=1e-3)
+        rows.append((n * n * (dp ** 2).sum(1), (ds ** 2).sum(1)))
+    for (num, den), factor in zip(rows, sharpness_factors(n, rms)):
+        band = math.sqrt(2) * bands.ratio(num, den, factor ** 2, tests=len(rows))
+        assert abs(num.mean() / den.mean() - factor ** 2) <= band, (num.mean() / den.mean(), factor ** 2, band)
+
+
+def test_sharpness_factors_tend_to_one_slot_each_as_the_logits_vanish():
+    """At vanishing logits every weight is 1/N: the forward factor is 1 and both change readings sqrt(1 - 1/N)."""
+    for n in (4, 32):
+        assert sharpness_factors(n, 1e-6) == pytest.approx((1.0, *[math.sqrt(1 - 1 / n)] * 2), rel=1e-6)
 
 
 def test_a_normalised_one_hot_row_concentrates_the_softmax():

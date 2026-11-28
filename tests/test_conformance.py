@@ -1513,18 +1513,23 @@ def test_a_bounded_deviation_is_gated_on_both_sides():
 
 def test_a_derived_offsets_half_width_widens_its_band_on_both_sides():
     """A derived offset placed within +- a half-width (`Deviation.half_width`) gates two-sided around engine + offset,
-    the allowance widened by the half-width on each side; only a derived offset takes one, and its band may straddle
-    0."""
+    the allowance widened by the half-width on each side; only a derived offset takes one; a band straddling 0 has no
+    side to check, one wholly on the wrong side of its side raises."""
     k = stats.t.ppf(1 - validate.ERROR_RATE / 2, 20)
     dev = Deviation("delta", "x", UPPER, "a derived band", offset=-0.4, derived=True, half_width=0.25)
     for edge, sign in ((-0.75, -1), (-0.05, 1)):
         assert off([_check(edge + sign * (k * 0.01 - 1e-3), expected=dev)], 0.1) == []
         assert off([_check(edge + sign * (k * 0.01 + 1e-3), expected=dev)], 0.1) != []
     assert "offset -0.40 +- 0.25" in str(_check(-0.4, expected=dev))
-    assert replace(dev, offset=0.0).half_width == 0.25
+    straddling = replace(dev, offset=0.0)
+    for edge, sign in ((-0.35, -1), (0.35, 1)):
+        assert off([_check(edge + sign * (k * 0.01 - 1e-3), expected=straddling)], 0.1) == []
+        assert off([_check(edge + sign * (k * 0.01 + 1e-3), expected=straddling)], 0.1) != []
     for bad in ({"half_width": 0.1}, {"half_width": -0.1, "derived": True}):
         with pytest.raises(ValueError, match="half-width"):
             Deviation("delta", "x", UPPER, "malformed", offset=-0.4, **bad)
+    with pytest.raises(ValueError, match="side"):
+        replace(dev, offset=0.4)
 
 
 @pytest.mark.parametrize("df", [1, 2, 7, 15, 39, 95, 200, 1000])

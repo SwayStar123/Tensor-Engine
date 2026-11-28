@@ -214,9 +214,10 @@ class Deviation:
             raise ValueError(f"deviation {self.quantity} {self.name}: derived, but no offset")
         if self.offset is not None and self.cap is not None:
             raise ValueError(f"deviation {self.quantity} {self.name}: an offset or a cap, not both")
-        # a band (a half-width) may straddle 0: its side is not checked
-        if self.offset is not None and not self.half_width and (self.offset == 0
-                                                                or (self.offset < 0) != (self.side == UPPER)):
+        # a band (a half-width) straddling 0 has no side to check
+        straddles = self.offset is not None and abs(self.offset) <= self.half_width
+        if self.offset is not None and not straddles and (self.offset == 0
+                                                          or (self.offset < 0) != (self.side == UPPER)):
             raise ValueError(f"deviation {self.quantity} {self.name}: offset {self.offset} not on its {self.side} side")
         if self.cap is not None and self.cap <= 0:
             raise ValueError(f"deviation {self.quantity} {self.name}: cap {self.cap} not positive")

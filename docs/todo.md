@@ -291,8 +291,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     softmax's change factor moves along an axis that shrinks the logits, by a slope that depends on the share of the
     logits' change carrying the weights (formed through the softmax's own backward: its self term against the other
     positions' and the fan-in's noise). `sharpness_deviations` brackets it whatever the share, too wide at
-    `joint_router`'s base (the listed width misses; findings 2026-11-28). Derive that share from the alignment
-    accounting (self term against positions x fan-in) and predict the slope.
+    `joint_router`'s base (the listed width misses; findings 2026-11-28). Derive that share, and the carried part's form
+    (p (g - <p, g>), normalised by the optimizer), from the alignment accounting and predict the slope.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion

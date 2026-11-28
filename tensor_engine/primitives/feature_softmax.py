@@ -432,8 +432,10 @@ def sharpness_factors(n: int, logit_rms: float) -> tuple[float, float, float]:
 
 
 SHARP_WEIGHTS = ("`SPREAD_MEMBERS`' factors at each measured size's N and predicted logits' RMS, the logits i.i.d. "
-                 "Gaussian (`sharpness_factors`): the forward's slope; the change's, whatever share of an "
-                 "uncorrelated change carries the weights, within the span of the slopes its sizes' two readings allow")
+                 "Gaussian (`sharpness_factors`): the forward's slope; the change's within the slopes its sizes' two "
+                 "readings allow for ds an uncorrelated sum of an i.i.d. part and a p u part, in any share (the "
+                 "self term through the softmax's backward is p (g - <p, g>), normalised by the optimizer: not exactly "
+                 "p u)")
 
 
 def sharpness_deviations(graph, optimizer, softmax: str, kwargs: dict, axis: str, allowance: float) -> tuple:
