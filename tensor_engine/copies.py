@@ -85,7 +85,8 @@ def flows(graph: Graph) -> tuple[Flow, ...]:
     """The flows of the graph's copy axes with a tensor off the exact copies or a trainable per-copy parameter (whose
     updates make exact copies deviate; nothing to propagate otherwise). Keyed by dim name, unlike the init copy sets
     (`exact_axes`): a mix with targets carries one stream's deviation from block l's index space into block l+1's, so
-    index spaces would split it; every axis of the name joins the flow (docs/todo.md, task 99). Only equivariant ops derive a flow tensor (the deviation rules are theirs)."""
+    index spaces would split it; every axis of the name joins the flow (docs/todo.md, task 99). Only equivariant ops
+    derive a flow tensor (the deviation rules are theirs)."""
     names = dict.fromkeys(op.output.dims[j].name for op in graph.ops for j in of(op).copy_axes(op))
     streams: dict[str, list[str]] = {}       # stream start -> its update ops' outputs (the typical layer carries them)
     for op in graph.ops:
@@ -223,7 +224,8 @@ def _monotone(arm, lets: dict) -> str | None:
     """Why ``arm``'s terms are not each a term of the arm run on more slots (None: they are): a node reading a slot
     (`Change`, an `Item` of the changes; `Deviation` and `OnCopies` too, stricter than needed) other than those
     combining terms termwise (`_TERMWISE`, a deliberately narrow allow-list; a max, prune, fallback or term pick
-    collapses them), or a branch that reads a slot other than by its absence or whose terms some slot's presence drops. ``lets``: the rule's `Let` values by name (each binding), which a `Ref` reads."""
+    collapses them), or a branch that reads a slot other than by its absence or whose terms some slot's presence
+    drops. ``lets``: the rule's `Let` values by name (each binding), which a `Ref` reads."""
     def reached(node) -> list:
         nodes, todo, seen = [], [node], set()
         while todo:

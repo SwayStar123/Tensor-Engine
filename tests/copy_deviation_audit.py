@@ -366,7 +366,7 @@ def centered_readout_understated() -> Fired:
 def executed_centered_readout() -> Mean:
     """The executed width slope of `centered_readout_reading`'s scenario: one SGD step (lr 1) of zero-init per-copy
     biases under a frozen readout r ~ N(0, 1/width) towards distinct per-copy targets (shared across widths); the spread
-    over copies of the readout's change (a shared input's change cancels in it: the share is the reading's alone)."""
+    over copies of the readout's change (a shared input change cancels in this spread, so none is executed)."""
     slopes = []
     for k in range(SETS):
         spreads = []

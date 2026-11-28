@@ -11,8 +11,8 @@ from types import SimpleNamespace
 from tensor_engine import copies, solve
 from tensor_engine.errors import DerivationError
 from tensor_engine.primitives.hyper_residual import DEVIATION_DELTA, conformance_graph
-from tensor_engine.rulelang import (NOTHING, Absent, And, Change, DeviatingAlong, Each, Else, If, Item, Le, MaxOf, Not, Or,
-                                    Ref, Var)
+from tensor_engine.rulelang import (NOTHING, Absent, And, Change, DeviatingAlong, Each, Else, If, Item, Le, MaxOf, Not,
+                                    Or, Ref, Var)
 from tensor_engine.primitives.base import PARAM
 from tests import copy_deviation_audit as audit
 from tests.plants import Plant
@@ -156,7 +156,7 @@ PLANTS = {
     "tensor_engine.copies:_monotone": tuple(
         Plant(lambda arm=arm, lets=lets: copies._monotone(arm, lets),
               lambda: (copies._monotone(_mixing_arm(), copies._lets(copies.of(_mixing()[0]).rule_set.delta))
-                       or copies._monotone(DEVIATION_DELTA, {})
+                       or copies._monotone(DEVIATION_DELTA, copies._lets(DEVIATION_DELTA))
                        # an absence that reads no slot is a free condition
                        or copies._monotone(If(Or(Absent(Var("mu")), Absent(Change(0))), NOTHING, Change(0)), {})))
         for arm, lets in ((MaxOf(Change(0)), {}),
