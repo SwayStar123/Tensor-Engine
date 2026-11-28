@@ -1,7 +1,8 @@
-"""The public release tree: the files of HEAD on an allowlist, for the squashed release commit, with each reference to
-a cited file (a paper's source) rewritten into its citation. `python tools/release_tree.py <empty dir>` writes it. It
-refuses while a shipped file holds a secret-shaped string, a local path, a mention of a dropped file or a private term,
-and while a release model has a known conformance miss (`tests/known_misses.py`).
+"""The public release tree: the files of HEAD on an allowlist (`ALLOW`; every other file is refused), for the squashed
+release commit, with each reference to a cited file (a paper's source) rewritten into its citation.
+`python tools/release_tree.py <empty dir>` writes it and lists the files neither allowlisted nor excluded. It refuses
+while a shipped file holds a secret-shaped string, a local path, a mention of a dropped file or a private term, and
+while a release model has a known conformance miss (`tests/known_misses.py`).
 The excluded paths, citations and private terms live beside this file, in its `.private.py` sibling."""
 from __future__ import annotations
 
@@ -18,8 +19,27 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))  # this checkout, not the editable install
-ROOT_FILES = {"LICENSE", "NOTICE", "README.md", "CONTRIBUTING.md", "pyproject.toml", "MANIFEST.in", ".gitignore", ".gitattributes"}
-DIRS = ("tensor_engine/", "tests/", "tools/", "formal/", "experiments/", "docs/")
+# the public files, as globs (`*` within a path segment, `**/` any dirs); everything else is refused
+ALLOW = (
+    # the repository's root files
+    "LICENSE", "NOTICE", "README.md", "CONTRIBUTING.md", "pyproject.toml", "MANIFEST.in", ".gitignore", ".gitattributes",
+    # the engine, its tests with their data and goldens, the tools
+    "tensor_engine/**/*.py", "tests/**/*.py", "tests/*.json", "tests/*.txt", "tests/golden/*.json",
+    "tests/golden/**/*.txt", "tools/**/*.py", "tools/*.lean", "tools/*.sh",
+    # the Lean project
+    "formal/**/*.lean", "formal/lakefile.toml", "formal/lake-manifest.json", "formal/lean-toolchain",
+    "formal/TensorEngine/BroadMathlibImports.txt",
+    # experiments: code, preregistrations, protocols and their inputs, the container and cluster scripts
+    "experiments/**/*.py", "experiments/*_preregistration.md", "experiments/*/PROTOCOL.md", "experiments/demos/*.json",
+    "experiments/demos/vast/Dockerfile", "experiments/demos/vast/README.md", "experiments/*/slurm/*.sh",
+    "experiments/*/slurm/*.sbatch", "experiments/release/slurm/release.def",
+    "experiments/release/slurm/requirements.txt",
+    # docs the README links: the findings and their log, the formal-verification guide and map, the probes guide
+    "docs/findings.md", "docs/findings_log.md", "docs/formalization.md", "docs/formalization_map.md", "docs/probes.md",
+)
+ALLOWED = re.compile("|".join(
+    "".join({"**/": "(?:[^/]+/)*", "*": "[^/]*"}.get(part, re.escape(part)) for part in re.split(r"(\*\*/|\*)", glob))
+    for glob in ALLOW))
 PRIVATE = Path(__file__).with_suffix(".private.py")  # never exported
 DROPPED = "names a dropped file"
 BINARY = "binary file (unscanned)"
@@ -63,7 +83,12 @@ def private():
 
 
 def public(path: str, exclude: tuple[str, ...]) -> bool:
-    return (path in ROOT_FILES or path.startswith(DIRS)) and not path.startswith(exclude)
+    return bool(ALLOWED.fullmatch(path)) and not path.startswith(exclude)
+
+
+def unreviewed(head: dict[str, tuple[int, bytes]], exclude: tuple[str, ...]) -> list[str]:
+    """The files of ``head`` neither allowlisted nor excluded: refused by default, to be classified."""
+    return sorted(path for path in head if not ALLOWED.fullmatch(path) and not path.startswith(exclude))
 
 
 def head_files(root: Path = ROOT) -> dict[str, tuple[int, bytes]]:
@@ -171,6 +196,10 @@ def main(out: Path) -> int:
     from tests.known_misses import release_blockers
     head = head_files()
     files = export(head, rules)
+    refused = unreviewed(head, rules.EXCLUDE)
+    if refused:
+        print("\n".join(f"{path}: refused (neither allowlisted nor excluded)" for path in refused))
+        print(f"{len(refused)} files refused by default; allowlist or exclude each")
     found = blockers(head, files, rules) + [f"{m.model} {m.group} {m.key!r}: known conformance miss"
                                             for m in release_blockers()]
     if found:

@@ -29,17 +29,19 @@ def export(head):
 
 
 @pytest.mark.parametrize("path, shipped", [
-    ("tensor_engine/graph.py", True), ("docs/todo.md", True), ("LICENSE", True), ("NOTICE", True),
-    ("README.md", True), ("CONTRIBUTING.md", True), ("README.md.bak", False), ("notes.txt", False), ("references/papers/tp5/main.tex", False),
+    ("tensor_engine/graph.py", True), ("tensor_engine/primitives/norm.py", True), ("docs/findings.md", True),
+    ("formal/TensorEngine/Proofs/A/B.lean", True), ("tools/bootstrap.sh", True), ("LICENSE", True), ("NOTICE", True),
+    ("README.md", True), ("CONTRIBUTING.md", True), ("README.md.bak", False), ("notes.txt", False),
+    ("references/papers/tp5/main.tex", False), ("docs/todo.md", False), ("docs/new_note.md", False),
+    ("tools/sub/x.sh", False), ("tensor_engine/graph.pyc", False), ("xtensor_engine/graph.py", False),
 ])
 def test_the_allowlist(path, shipped):
     assert release_tree.public(path, ()) is shipped
 
 
-def test_the_export_drops_only_the_excluded_paths(head, export):
-    dropped = set(head) - set(export)
+def test_every_file_of_head_is_allowlisted_or_excluded(head, export):
     assert {"LICENSE", "NOTICE", "README.md", "CONTRIBUTING.md", "pyproject.toml", "tools/release_tree.py"} <= set(export)
-    assert all(path.startswith(EXCLUDE) for path in dropped), sorted(dropped)
+    assert release_tree.unreviewed(head, EXCLUDE) == []
     ignored = subprocess.run(["git", "ls-files", "-ci", "--exclude-standard"], cwd=ROOT, capture_output=True,
                              text=True, check=True).stdout.split()
     assert not set(ignored) & set(export), "a tracked file the .gitignore ignores is exported"
@@ -163,6 +165,21 @@ def test_main_writes_the_cited_tree_only_without_blockers(readme, code, tmp_path
         assert (tmp_path / ".gitignore").read_bytes() == b"build/\nlib/\n"
     if code == 0 and os.name == "posix":  # Windows keeps no executable bit
         assert (tmp_path / "tools/run.sh").stat().st_mode & 0o777 == 0o755
+
+
+def test_private_material_under_a_public_dir_is_refused_by_default(tmp_path, monkeypatch, capsys):
+    files = {"README.md": (0o644, b"readme\n"), ".gitignore": (0o644, b"build/"), "tools/run.py": (0o644, b"x = 1\n"),
+             "tools/HANDOFF.md": (0o644, b"handoff\n"), "docs/research/TE-alpha.md": (0o644, b"plan\n")}
+    monkeypatch.setattr(release_tree, "private", lambda: Rules)
+    monkeypatch.setattr(release_tree, "head_files", lambda: files)
+    monkeypatch.setattr(known_misses, "MISSES", ())
+    assert set(release_tree.export(files, Rules)) == {"README.md", ".gitignore", "tools/run.py"}
+    assert release_tree.main(tmp_path) == 0
+    written = {path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*") if path.is_file()}
+    assert written == {"README.md", ".gitignore", "tools/run.py"}
+    assert capsys.readouterr().out.splitlines()[:3] == [
+        "docs/research/TE-alpha.md: refused (neither allowlisted nor excluded)",
+        "tools/HANDOFF.md: refused (neither allowlisted nor excluded)", "2 files refused by default; allowlist or exclude each"]
 
 
 def test_main_refuses_while_a_release_model_has_a_known_miss(tmp_path, monkeypatch):
