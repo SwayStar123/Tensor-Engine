@@ -522,6 +522,12 @@ class RuleSet:
         return all(isinstance(r, Each) and not r.first for r in roots) and not any(
             isinstance(n, (Input, Change)) or isinstance(n, Item) and n.slot for r in roots for n in walk(r))
 
+    def backward_of(self, i: int) -> Expr | None:
+        """Input ``i``'s backward rule; None where it has none (no gradient reaches that input)."""
+        if isinstance(self.backward, Each):
+            return self.backward.body
+        return self.backward[i] if i < len(self.backward) else None
+
     def roots(self) -> list[tuple[str, tuple]]:
         backward = (self.backward,) if isinstance(self.backward, Each) else self.backward
         return [("forward", (self.forward,)), ("delta", (self.delta,)), ("backward", backward),

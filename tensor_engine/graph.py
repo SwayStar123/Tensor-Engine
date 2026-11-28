@@ -325,9 +325,12 @@ class Op:
     @property
     def has_copies(self) -> bool:
         """A parameter use whose output is larger than the extent of the parameter it uses (a bias slice is only
-        part of it), so its gradient sums over broadcast copies."""
+        part of it), so its gradient sums over broadcast copies; on a `Graph.along` copy, the source graph's verdict
+        (recorded: along a ray its copies need not grow, but they are still summed)."""
         if self.param is None:
             return False
+        if "has_copies" in self.attrs:
+            return self.attrs["has_copies"]
         return self.output.size != total_size(self.attrs.get("bias_dims", self.param.out_dims))
 
     # The multiplier convention (the ``factor`` / ``free_axes`` attrs): an op has it only if its builder set
@@ -696,6 +699,9 @@ class Graph:
             return tuple(map(mapped_entry, entry)) if isinstance(entry, tuple) else entry
 
         g = copy.deepcopy(self)
+        for op in g.ops:
+            if op.param is not None:
+                op.attrs["has_copies"] = op.has_copies      # before the dims are mapped (`Op.has_copies`)
         g.seq, g.positions, g.uses, g.batch = mapped(g.seq), mapped(g.positions), mapped(g.uses), mapped(g.batch)
         g.position_extents = {key: (base, None if scale is None else mapped(scale))
                               for key, (base, scale) in g.position_extents.items()}

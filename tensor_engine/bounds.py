@@ -171,10 +171,17 @@ def _independence_reading(d, name: str, axis: str) -> bool:
     and reads it by unattained claims over counts (`_unattained_counts`) whose sums the gradient scale discounts along
     the axis (`rules.gradient_common`: sqrt(count) at init). That is the rule's stated independence reading, below
     the claim's bound (the full count), so two-sided; where no count is discounted the reading is the bound."""
-    readers = [(op, i) for op in d.graph.ops for i, t in enumerate(op.inputs) if t.name == name]
+    readers = [(op, i) for op in d.graph.ops for i, t in enumerate(op.inputs)
+               if t.name == name and _sends_gradient(op, i)]
     return bool(readers) and all(
         op.output.name not in d.unattained_grads[1] and (counts := _unattained_counts(d.graph, op, i))
         and all(gradient_common(count, d.assumptions).get(axis) != 0 for count in counts) for op, i in readers)
+
+
+def _sends_gradient(op, i: int) -> bool:
+    """Whether ``op``'s backward rule has a result for input ``i`` (an op without a rule set is assumed to)."""
+    rule_set = primitives.of(op).rule_set
+    return rule_set is None or rule_set.backward_of(i) is not None
 
 
 def _unattained_counts(graph, op, i: int) -> tuple[Mono, ...]:
@@ -184,7 +191,7 @@ def _unattained_counts(graph, op, i: int) -> tuple[Mono, ...]:
     if primitive.rule_set is None:
         return ()
     counts = []
-    for node in rulelang.walk(primitive.rule_set.backward[i]):
+    for node in rulelang.walk(primitive.rule_set.backward_of(i)):
         if not isinstance(node, rulelang.Claim):
             continue
         claim = getattr(claims, node.name)

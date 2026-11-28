@@ -1,4 +1,4 @@
-"""Planted faults of the wave-7 frontend rewrites' and the refused rules' refusals."""
+"""Planted faults of the wave-7 frontend rewrites', the refused rules' and the residual's layout refusals."""
 from __future__ import annotations
 
 import dataclasses
@@ -23,6 +23,7 @@ from tests.frontend_cases_split import Unpatchify, image_example
 from tests.frontend_cases_params import HEADDIM, Pair
 from tests.frontend_cases_params import tokens_example as params_example
 from tests.plants import Plant, calls, guards
+from tests.test_executor import _residual_write
 from tests.test_frontend_reach import _joined, _latent_rules, _scalar_written, _written, _Block, _halves
 from tests.test_fused_slices import Attention, derived
 
@@ -189,6 +190,8 @@ PLANTS = {
     "tensor_engine.liveness:executed.<locals>.axes": guards(
         lambda layout: executed(_layout_graph(), layouts={"x": layout}), ((0, 1),), [((0, 1, 2, 3),)], Unexecuted),
     "tensor_engine.parameterization:parameterize": guards(_named, (None,), [(NO_RULE,)], DerivationError),
+    "tensor_engine.primitives.residual:Residual.residual": guards(_residual_write, ("neither",),
+                                                                  [("branch",), ("stream",)]),
     "tensor_engine.primitives.route:executed_bias": guards(_bias, (False,), [(True,)]),
     "tensor_engine.rules_data:_load_refused": guards(_load_refused, (["why"], "W"), [
         ("why", "W"), ([""], "W"), ([1], "W")]),

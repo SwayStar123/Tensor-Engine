@@ -1216,7 +1216,7 @@ def unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[
 
 
 def unattained_paths(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
-    """(parameters and tensors no attained path reaches, the unattained edges (id(op), input index), the unattained uses
+    """(parameters and tensors a gradient reaches by no attained path, the unattained edges (id(op), input index), the unattained uses
     by output name, the edges a weight zero at init cuts, and what cuts each edge or use: its unattained claims' names
     or a coherent copy sum; a zero-init weight's grown-only edge names none). An edge (consumer, input) is unattained where the consumer's backward
     result for that input reads an unattained claim where it fails (`Primitive.unattained_inputs`) or a sum over copies
@@ -1236,6 +1236,7 @@ def unattained_paths(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
 
 def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
     attained: set[Tensor] = set(graph.loss_inputs)
+    reached: set[Tensor] = set(graph.loss_inputs)       # by any gradient: the rest's is identically zero, not a bound
     strong: set[str] = set()
     edges: set[tuple[int, int]] = set()
     zeroed: set[tuple[int, int]] = set()
@@ -1256,15 +1257,19 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
         copies = (f"a coherent copy sum at {op.output.name}",) if summed else ()
         cut = frozenset(claimed) | (frozenset(range(len(op.inputs))) if summed and p is None else frozenset())
         why |= {(id(op), i): claimed.get(i, ()) + (copies if p is None else ()) for i in cut}
+        grown_only = set()
         if p is not None and p.sigma is None:       # a weight zero at init passes a gradient only once grown
             # a deliberate second backward call (grown=ONE), outside `claims_used`: its claims are not attributed
             grown = rules.backward(op, ones, ONE, replace(p, grown=ONE), ONE if op.has_factor else None, a)
-            cut |= {i for i, (gx, gg) in enumerate(zip(gxs, grown)) if gx is None and gg is not None}
+            grown_only = {i for i, (gx, gg) in enumerate(zip(gxs, grown)) if gx is None and gg is not None}
+            cut |= grown_only
         edges |= {(id(op), i) for i in cut}
         if op.param is not None and op.param.name in zero:
             zeroed |= {(id(op), i) for i, gx in enumerate(gxs) if gx is None}
         attained.update(t for i, (t, gx) in enumerate(zip(op.inputs, gxs))
                         if op.output in attained and i not in cut and gx is not None)
+        reached.update(t for i, (t, gx) in enumerate(zip(op.inputs, gxs))
+                       if op.output in reached and (gx is not None or i in grown_only))
         if p is not None:
             with claims_used() as used:
                 rules.param_activation(op, ones, a, ONE)
@@ -1274,7 +1279,8 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
                 why[op.output.name] = tuple(dict.fromkeys(name for names in claimed.values() for name in names)) + copies
             elif op.output in attained:
                 strong.add(op.param.name)
-    return (frozenset(graph.params) - strong, frozenset(t for t in graph.tensors.values() if t not in attained),
+    live = {op.param.name for op in graph.ops if op.param is not None and op.output in reached}
+    return (frozenset(live - strong), frozenset(t for t in graph.tensors.values() if t in reached and t not in attained),
             frozenset(edges), frozenset(uses), frozenset(zeroed), why)
 
 

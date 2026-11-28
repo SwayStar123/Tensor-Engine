@@ -697,3 +697,39 @@ def test_measured_gradient_is_clt_at_init_and_coherent_after_training_iff_the_co
     for mean, e, c in zip(measured, expected, competing):
         assert mean.conforms(e), (case, steps, mean, e)
         assert mean.rejects(c, at=e), (case, steps, mean, c)
+
+
+def test_a_reader_sending_no_gradient_does_not_read_an_unattained_one():
+    """E's gradient is a bound (a coherent copy sum beside a lower-order readout); a stop_gradient also reads E, but
+    sends it no gradient, so the bound's independence reading (`bounds._independence_reading`) skips it (it crashed
+    reading the stop_gradient's backward rule for E)."""
+    g = Graph()
+    vocab, n = g.dim("vocab", base_size=8), g.dim("n", base_size=16)
+    e = g.linear(g.input("tok", vocab), n, "E")
+    g.loss(g.act(g.stop_gradient(e, "sg"), "tanh"), CROSS_ENTROPY)
+    x = g.expand(e, (g.dim("copies", width=1, base_size=2), n), "x_c", new=(0,))
+    g.loss(g.act(g.linear(x, g.dim("h", width=1, base_size=16), "W_c"), "tanh"), CROSS_ENTROPY)
+    g.loss(g.linear(e, g.dim("out", base_size=8), "W_d"))
+    d = derive_for(g, SGD, Assumptions(gradient_scale="init"))
+    assert "E" in d.unattained_grads[1]
+    assert {("grad", "E"), ("param", "E")} <= set(bounds(d, d, "width", None))
+
+
+def test_a_live_broadcast_bias_derives_on_every_ray():
+    """A bias over d broadcast along identical copies c (width-growing) sums its gradient over them coherently
+    (`provenance.copy_sums`). Along a depth-only ray c no longer grows, but the copies are still there
+    (`Op.has_copies`, recorded by `Graph.along`): the derived init coherence and broadcast mean stay valid there
+    (the depth ray refused the bias: init_coherent named c, a sum the projection had lost)."""
+    g = Graph()
+    vocab, c, d = g.dim("vocab"), g.dim("c", width=1), g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "s", depth=Mono.of(depth=1))
+    h = g.residual(h, g.linear(h, d, "W_res"), "res")
+    g.loss(g.linear(h, vocab, "head"), CROSS_ENTROPY)
+    b = g.bias(g.expand(h, (c, d), "e", new=(0,)), "b", dims=(d,), zero_init=False)
+    g.loss(g.act(b, "tanh", name="t"), CROSS_ENTROPY)
+    derived = derive_for(g, ADAM, init_independent_of=("depth",))
+    assert ("c",) in {dims for t, dims in derived.assumptions.init_coherent if t.name == "b"}
+    assert derived.params["b"].mu is not None
+    projected = g.along({"depth": Fraction(1)})
+    assert projected.tensors["b"].producer.has_copies
+    assert [s.site for s in provenance.copy_sums(projected)] == [s.site for s in provenance.copy_sums(g)]
