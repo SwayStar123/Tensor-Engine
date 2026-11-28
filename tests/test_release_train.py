@@ -1626,7 +1626,8 @@ def test_deepseek_refuses_its_width_targets_until_its_mhc_stream_moment_is_deriv
     base build refuses rather than apply a coefficient whose branch is not established there."""
     cfg, _ = _tiny_config(tmp_path, "deepseek-refusal", "deepseek", width=128)
     _, _, rules = arms.engine(cfg)
-    norms = {p.tensor for rule in rules.values() for p in rule.past_crossover if p.at is None}
+    norms = {p.tensor for rule in rules.values() for p in rule.past_crossover if p.at is None and p.side != "off"}
+    assert all(p.fields == ("eps",) for rule in rules.values() for p in rule.past_crossover if p.side == "off")
     assert norms == {"enc.0.attn.body.kv_norm.weight", "enc.0.attn.body.c_norm.weight", "kv_global_norm.weight",
                      "dec.0.attn.body.kv_norm.weight"}
     with pytest.raises(DerivationError, match="undetermined past crossover at width an underived ratio"):

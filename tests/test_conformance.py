@@ -33,6 +33,7 @@ from tensor_engine import primitives
 from tensor_engine.primitives import PRIMITIVES, forward_homogeneity_certificates, of
 from tensor_engine.primitives.act import range_claims
 from tensor_engine.primitives.depth_read import ATTNRES_KWARGS, ATTNRES_SIZES, HEAD_CHANGE, attnres_graph
+from tensor_engine.primitives.route import eps_selections
 from tensor_engine.validate import (Check, Deviation, conformance, expect, expected_quantities, gate, measured, off,
                                     powered_seeds, stale)
 from tensor_engine.frontend import trace
@@ -2270,7 +2271,11 @@ def test_routed_experts_run_in_the_fast_tier():
     crossed = first_step_crossed(d, _optimizer("muon"), "experts", dict(case.kwargs)["ratios"])
     unverified = first_step_unverified(d, _optimizer("muon"), case.graph())
     assert {("own", name) for name in ("W_gate", "W_up", "W_down")} <= unverified
-    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed | unverified
+    # the damped rows whose eps operand reads the route's selections, unlocated along experts (`route.eps_selections`)
+    selected = {("damped", name) for name, found in eps_selections(d, _optimizer("muon")).items()
+                if any(c.axis == "experts" for c in found)}
+    assert {("damped", name) for name in ("W_gate", "W_up", "W_down")} <= selected
+    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed | unverified | selected
     assert gate([c for c in checks if c.undetermined is None], case.allowance) == ([], [])
 
 
