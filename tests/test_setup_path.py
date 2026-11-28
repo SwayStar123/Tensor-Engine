@@ -305,13 +305,15 @@ def test_the_stock_class_follows_the_descriptor_and_a_target_is_named():
 
 def test_a_forward_law_other_than_the_derived_one_is_refused_even_where_the_derived_one_does_not_move():
     """At depth 1 the derivation's L^-1 leaves eps at its traced value, but a forward computing eps ∝ 1/width moves
-    it at width 32: compared at the target, exactly, and refused; two settings written apart, and a constant the trace
-    read no law for, are refused too."""
-    from tests.plants.setup import _law, _written
+    it at width 32: compared at the target, exactly, and refused; one setting written apart, a write moving a constant
+    setup does not write, and a constant the trace read no law for, are refused too."""
+    from tests.plants.setup import _Shared, _law, _written
     with pytest.raises(FrontendError, match=r"the forward computes it as n\^-1 of the scale"):
         _law("widthwise", 1)
     with pytest.raises(FrontendError, match="the trace read no law for it"):
         _law("derived", 3, lawless=True)
-    with pytest.raises(FrontendError, match="moves apart are read from one setting each"):
+    with pytest.raises(FrontendError, match=r"leave \['sinkhorn.eps'\] off their values"):
         _written(2e-7)
+    with pytest.raises(FrontendError, match=r"leave \['sinkhorn_1.eps'\] off their values"):
+        _written(None, _Shared)
     _law("derived", 3)
