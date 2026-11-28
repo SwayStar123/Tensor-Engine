@@ -452,3 +452,60 @@ Measured shift k*(L) − k*(4), with 95 % interval; then each estimator's Δk̂;
   measured interval (8 seeds). Not separated.
 - The affine synthetic CE extrapolates a ±¼-bit slope across a 5–7-bit grid. Its long-horizon miss is a miss of that
   linearisation, not a measurement of the hypergradient's sign.
+
+## Test 11: powered separation at ρ_W(k = 0) (pre-registered 2026-11-28, before any of its rows)
+
+**Question:** with d6's ρ read at k = 0 (no tuning information), is d6 separated from the ρ = 0 end at L = 64 once
+trained? Protocol of test 9 (n = 64, base lr 2^-7 at L0 = 4, not retuned; corpus `b92220c0111bc31b`); plain `run`
+rows (no `--traj`: a row's `rho` equals `traj_rho_W[-1]`, checked on D6g's rows); fresh seeds ≥ 300 (no earlier test
+used any). This environment reproduces D6g's (L = 4, k = 1, seed 200, 1000 steps) row bitwise.
+
+| cell | role | k grid | batch 1 seeds | batch 2 seeds |
+|---|---|---|---|---|
+| L = 4, 9000 | baseline | −2…2 | 300–523 (224) | — |
+| L = 64, 9000 | **primary** | 0…4 | 300–347 (48) | 348–359 (12) |
+| L = 4, 27000 | baseline | −3…2 | 600–631 (32) | — |
+| L = 64, 27000 | second registered verdict | −1…4 | 600–607 (8) | — |
+
+- **d6's prediction** per cell and draw: `predicted_shift` at the draw's seed-mean ρ (= ρ_W(T)) of its k = 0 rows, at L
+  and at L0 (each depth's own resampled seeds). `separation --rho-k 0` (new; the old reading interpolates ρ_T at the
+  vertex, test 9's leak).
+- **Grids** (≥ 1.5 bits beyond both predictions). 9000: k*(4) in test 9's 95 % interval [−0.04, 0.22]; d6 at D6g's
+  ρ_W(k = 0) +1.69, ρ = 0 end +2.0, so k*(64) ∈ [1.65, 2.22]: 0…4 leaves 1.65 / 1.78; L = 4's −2…2 leaves 1.96 / 1.78.
+  27000: k*(4) = 2.52 / 0.82 / 0.14 at 1000 / 3000 / 9000 (steps −1.70, −0.68) forecasts −0.13, range [−0.55, 0.3];
+  −3…2 leaves 2.45 / 1.7 (widened downward). d6's 27000 shift is 1.20–1.83 (below), so k*(64) ∈ [0.65, 2.3]; −1…4
+  leaves 1.65 / 1.7. Design reads disclosed: D6g's coarse 27000 rows (seeds 200–207, k = 0, 1.5, 3, 4.5) give
+  ρ_W(64, k = 0) = 0.067 and a seed-mean minimum between k = 1.5 and 3.
+- **Power** (per-seed vertex SDs measured on test 9: 0.62 at L = 4, 0.65 at L = 64, 128 / 24 seeds; the D6g 8-seed SE
+  0.23 implies ≈ 0.46, so test 9's are the conservative choice). One-sided power to exclude the ρ = 0 end if d6 is true,
+  Φ(gap / SE − 1.96):
+  - **Primary:** gap 0.31 (D6g, ρ_W(k = 0)). SE_plan = 0.31 / (1.96 + 1.036) = **0.1035** (power 0.85). Batch 1:
+    SE 0.1026, power 0.856; with batch 2 SE 0.094, power 0.90.
+  - **27000:** gap forecast conservatively 0.25 (ρ_W(64) on its 3000 → 9000 trend, ×0.78 per ×3: 0.018; ρ_W(4) 0.236:
+    d6 +1.83), 0.80 at the coarse rows' ρ_W(64) = 0.067. Planned SE 0.255: power 0.16 / 0.50 / 0.88 at gap 0.25 / 0.5
+    / 0.80. Underpowered unless the gap is near the coarse rows' value; reported as such, still a registered verdict.
+- **CPU-hours** (median plain-row times: 0.076 / 1.35 h at L = 4 / 64, 9000; 0.23 / 3.63 h at 27000): primary
+  324 + 85, 27000 175 + 44, batch 1 = **629 h**; batch 2 81 h; at most **710 h**. **L = 128 is not run**: ~2.7 h per
+  9000-step run, and at its 3000-step shoulder (per-seed SD 3.1) even a per-seed SD of 1.0 needs ~100 seeds × 6 points
+  ≈ 1600 h for SE 0.1. L = 64 / 27000 gets 8 seeds, not the ~100 its conservative gap would need.
+- **Second batch:** once primary batch 1 (L = 4 and L = 64 at 9000) is complete, `interim --se-plan 9000:64:0.1035`
+  is run once on it (seeds and SEs only). If the L = 64 / 9000 shift SE exceeds 0.1035, batch 2 runs; no other look,
+  no third batch; the final analysis uses every row.
+
+**Statistic:** `separation --rho-k 0 --se-plan 9000:64:0.1035,27000:64:0.255` (2000 draws, unpaired), on test 11's
+rows only.
+
+**Decision rules** (per deep cell; a point vertex at a grid edge → "undetermined (edge vertex)", a non-finite interval
+→ "undetermined (non-finite interval)"; grids not grown):
+- "d6 separated from ρ = 0": the residual (shift − d6) 95 % interval holds 0 and the shift's excludes ½ log2(L/4).
+- both hold their value: "not separated" if the shift SE ≤ SE_plan, else "undetermined (underpowered)".
+- residual excludes 0, shift holds ½ log2(L/4): "not separated (d6 rejected, ρ = 0 end not)" (= "d6 rejected").
+- both excluded: "undetermined (d6 and ρ = 0 end both rejected)" (= "both rejected").
+- **ρ = 1 check:** "ρ = 1 end rejected" if the shift interval excludes 0.
+- **Primary verdict:** L = 64 / 9000. **Second registered verdict:** L = 64 / 27000.
+- **Undertraining diagnostic** (no rule): dF = F*(L) − F*(4) and "depth helps" per cell.
+- Reported, no rule: the residual against d6 at the vertex-read ρ_T (test 9's reading), and k*(4) at 27000.
+
+Rows: `results/d6_makeup/t11_<slice>.jsonl` on branches `cl-d6-t11-<slice>`, one slice per helper VM. A row present
+twice keeps the copy from its assigned slice; the duplicates' |Δ val| is reported. Commands, `--corpus ROOT` on each:
+`run OUT --depths L --ks=GRID --seeds A:B --steps T --log2-lr=-7`.

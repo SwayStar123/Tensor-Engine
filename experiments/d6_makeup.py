@@ -693,12 +693,14 @@ def vertex_loss(ks: np.ndarray, losses: np.ndarray, k: float) -> float:
     return float(np.polyval(np.polyfit(ks[i - 1:i + 2], losses[i - 1:i + 2], 2), k))
 
 
-def separation(rows: list[dict], draws: int = 2000, se_plan: dict[int, float] | None = None) -> dict:
+def separation(rows: list[dict], draws: int = 2000, se_plan: dict[tuple[int, int], float] | None = None,
+               rho_k: float | None = None) -> dict:
     """Per horizon and depth L > L0: the shift k*(L) - k*(L0) against the rho = 0 end (and whether it excludes 0, the
-    rho = 1 end), its residual from d6 at each draw's rho_T*, and F*(L) - F*(L0) (the optimum's loss: does depth help?). Each depth's seeds are
-    resampled on their own (unpaired), so depths may have different seeds. Verdicts read the point vertices; the draws'
-    edge / concave fractions are reported. Both intervals holding their value is "undetermined (underpowered)" when the
-    shift's SE exceeds ``se_plan[L]``, else "not separated"."""
+    rho = 1 end), its residual from d6 at each draw's rho, and F*(L) - F*(L0) (the optimum's loss: does depth help?).
+    rho is rho_T interpolated at the draw's vertex, or with ``rho_k`` the draw's seed mean of rho at k = ``rho_k`` (no
+    tuning information). Each depth's seeds are resampled on their own (unpaired), so depths may have different seeds.
+    Verdicts read the point vertices; the draws' edge / concave fractions are reported. Both intervals holding their
+    value is "undetermined (underpowered)" when the shift's SE exceeds ``se_plan[steps, L]``, else "not separated"."""
     for key in ("corpus", "width", "log2_lr"):
         if len({r.get(key) for r in rows}) != 1:
             raise ValueError(f"rows mix {key}: {sorted({str(r.get(key)) for r in rows})}")
@@ -712,12 +714,15 @@ def separation(rows: list[dict], draws: int = 2000, se_plan: dict[int, float] | 
         for d in depths:
             seeds, c = cells([r for r in rows if (r["steps"], r["depth"]) == (steps, d)])
             ks = np.array(sorted(k for _, k in c))
+            if rho_k is not None and rho_k not in ks:
+                raise ValueError(f"T={steps} L={d}: no rows at k = {rho_k} to read rho from")
 
             def at(idx):
                 curve = np.array([c[d, x]["val"][idx].mean() for x in ks])
                 k, how = vertex(ks, curve)
-                return k, how, float(np.interp(k, ks, [np.nanmean(c[d, x]["rho"][idx]) for x in ks])), \
-                    vertex_loss(ks, curve, k)
+                rho = float(np.interp(k, ks, [np.nanmean(c[d, x]["rho"][idx]) for x in ks])) if rho_k is None \
+                    else float(np.nanmean(c[d, rho_k]["rho"][idx]))
+                return k, how, rho, vertex_loss(ks, curve, k)
             draws_at[d] = len(seeds), [at(np.arange(len(seeds)))] + [
                 at(rng.integers(0, len(seeds), len(seeds))) for _ in range(draws)]
         if L0 not in draws_at:
@@ -739,7 +744,8 @@ def separation(rows: list[dict], draws: int = 2000, se_plan: dict[int, float] | 
             out[f"T={steps} L={d}"] = {
                 "seeds (L0, L)": [draws_at[L0][0], n], "vertices": [base[0][1], own[0][1]],
                 "k* se (L0, L)": [float(np.std([f[0] for f in x[1:]])) for x in (base, own)],
-                "k*(L0), k*(L)": [base[0][0], own[0][0]], "rho_T* (L0, L)": [base[0][2], own[0][2]],
+                "k*(L0), k*(L)": [base[0][0], own[0][0]], "rho (L0, L)": [base[0][2], own[0][2]],
+                "rho read at": "vertex" if rho_k is None else f"k={rho_k:g}",
                 "shift": float(shift[0]), "shift se": se, "shift ci95": ci["shift"],
                 "rho=1 end excluded": not ci["shift"][0] <= 0 <= ci["shift"][1],
                 "d6 shift": float(shift[0] - resid[0]), "rho=0 end": rho0,
@@ -751,7 +757,7 @@ def separation(rows: list[dict], draws: int = 2000, se_plan: dict[int, float] | 
                 "verdict": "undetermined (non-finite interval)" if not finite else
                            "undetermined (edge vertex)" if edge else
                            "d6 separated from rho=0" if d6_ok and excludes else
-                           ("undetermined (underpowered)" if se_plan is not None and se > se_plan[d] else
+                           ("undetermined (underpowered)" if se_plan is not None and se > se_plan[steps, d] else
                             "not separated") if d6_ok else
                            "not separated (d6 rejected, rho=0 end not)" if not excludes else
                            "undetermined (d6 and rho=0 end both rejected)"}
@@ -891,7 +897,8 @@ def main():
     ap.add_argument("--width", type=int, default=WIDTH)
     ap.add_argument("--by", choices=("width", "steps"), default="width", help="the width command's grouping")
     ap.add_argument("--pair", help="L_a:u:u+h,L_b:v-h:v")
-    ap.add_argument("--se-plan", help="L:SE,...: separation's planned shift SE per depth")
+    ap.add_argument("--se-plan", help="T:L:SE,...: separation's planned shift SE per cell")
+    ap.add_argument("--rho-k", type=float, help="separation: read d6's rho at this k (seed mean), not at the vertex")
     ap.add_argument("--corpus", help="a corpus-build root (default: this Python's library directory)")
     ap.add_argument("--traj", type=Path, help="run: record each run's `Trajectory` into this directory")
     ap.add_argument("--tangent-threads", type=int, default=0, help="run (with --traj): carry the `Tangent` on N threads")
@@ -934,8 +941,9 @@ def main():
         return
     if a.cmd in ("separation", "interim"):
         rows = [r for path in a.out.split(",") for r in map(json.loads, Path(path).read_text().splitlines())]
-        plan = {int(d): float(se) for d, se in (p.split(":") for p in a.se_plan.split(","))} if a.se_plan else None
-        out = separation(rows, se_plan=plan)
+        plan = {(int(t), int(d)): float(se) for t, d, se in (p.split(":") for p in a.se_plan.split(","))} \
+            if a.se_plan else None
+        out = separation(rows, se_plan=plan, rho_k=a.rho_k)
         if a.cmd == "interim":           # the blinded look: seeds and standard errors only
             keys = ("seeds (L0, L)", "k* se (L0, L)", "shift se")
             out = {cell: {key: v[key] for key in keys} for cell, v in out.items()}
