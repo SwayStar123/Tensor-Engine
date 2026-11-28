@@ -278,7 +278,7 @@ def test_frontend_init_preserves_pretrained_but_initialises_fresh_frozen_paramet
     before = {name: value.detach().clone() for name, value in model.named_parameters()}
     generated = generate(pretrained, model, rules, {"width": 32}, base_lr=1e-3, base_eps=1e-8,
                          premises=coefficient_premises(derivation), numeric_scales=derivation.numeric_scales,
-                         optimizer=ADAM, torch_optimizer=torch.optim.AdamW,
+                         optimizer=ADAM,
                          base_betas=(0.9, 0.99), reference=pretrained.bases)
     assert not ({"fc1.weight", "fc1.bias", "fc2.bias"} & {name for name, _, _ in generated.init})
     pretrained.init_(model, rules, {"width": 32})

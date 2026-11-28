@@ -537,7 +537,7 @@ def test_tied_head_resolves_through_every_setup_entry(name):
         (parameter,) = group["params"]
         assert parameter is parameters[group["name"]]
     generated = codegen.generate(traced, model, rules, scale, 1e-3, 1e-8,
-                                 optimizer=ADAM, torch_optimizer=torch.optim.AdamW, base_betas=(0.9, 0.99),
+                                 optimizer=ADAM, base_betas=(0.9, 0.99),
                                  premises=coefficient_premises(derivation), numeric_scales=derivation.numeric_scales,
                                  reference=traced.bases)
     assert [group["name"] for group in generated.groups] == list(parameters)

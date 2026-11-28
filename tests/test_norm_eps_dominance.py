@@ -1840,7 +1840,7 @@ def test_a_transfer_from_a_reference_off_the_branch_is_refused(clamped_l2):
     with pytest.raises(DerivationError, match=OFF_BRANCH):
         generate(traced, _ClampedL2(64), rules, {"width": 64}, 1e-3, 1e-8, reference={"width": 16},
                  premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
-                 optimizer=ADAM, torch_optimizer=torch.optim.AdamW, base_betas=(0.9, 0.95))
+                 optimizer=ADAM, base_betas=(0.9, 0.95))
 
 
 def test_the_public_engine_model_refuses_a_build_off_the_branch(clamped_l2):

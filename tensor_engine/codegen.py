@@ -11,29 +11,25 @@ import:
 
     from tensor_engine.codegen import generate
     code = generate(traced, model, rules, scale={"width": 1024}, base_lr=3e-3, base_eps=1e-8, base_betas=(0.9, 0.99),
-                    optimizer=ADAM, torch_optimizer=torch.optim.AdamW, reference=traced.bases,
-                    factors=derivation.factors,
+                    optimizer=ADAM, reference=traced.bases, factors=derivation.factors,
                     premises=coefficient_premises(derivation), numeric_scales=derivation.numeric_scales)
     code.write("mup_rules.py")
 
     # in the training script
     import mup_rules
     mup_rules.init_(model)                      # = traced.init_(model, rules, {"width": 1024})
-    # = traced.param_groups(model, rules, {"width": 1024}, 3e-3, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99),
-    #   reference=traced.bases); any class but AdamW is refused
-    groups = mup_rules.param_groups(model, torch.optim.AdamW)
-    mup_rules.apply_multipliers(model)           # gauge multipliers and free-module factors
-    opt = torch.optim.AdamW(groups)
+    mup_rules.apply_multipliers(model)          # gauge multipliers and free-module factors
+    opt = mup_rules.optimizer(model)            # torch.optim.AdamW on param_groups(model)
 
 The values are the engine's, computed once at generation. The generated file reproduces `Traced.init_` (the same
 torch RNG calls in the same order, so the same tensors) and `Traced.param_groups` (the same groups, in the same order)
-exactly. Only plain torch optimizers' groups are emitted: parameters whose rule says its update is not a plain
-per-parameter step (`Rule.plain_step`: a sphere, Muon, a preconditioner) are refused, since their update config is an
-engine object (`EngineOptimizer`) and stays with the engine. The stock class is checked to execute each group's
-step: on a probe, it and `EngineOptimizer` on the engine's group must agree (`generate`).
+exactly, as the options of the `torch.optim` class that executes every group's update (`calculus.stock_class`: SGD's
+heavy ball, Adam's per-entry step as AdamW). Any other update (a sphere, Muon, Lion, a preconditioner) stays with
+`EngineOptimizer`.
 """
 from __future__ import annotations
 
+import inspect
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Mapping
@@ -42,12 +38,13 @@ import torch
 import torch.nn as nn
 
 from .assumptions import MAXIMALITY_UNCHECKED, Stated
+from .calculus import stock_class
 from .errors import UnsupportedMeasurementError
 from .exponents import Envelope, Mono, moved
 from .frontend import original_parameter_name
 from .init_law import InitLaw, plan_stated, stated
+from .param_geometry import param_geometry
 from .parameterization import Rule, require_factor_branch, rule_for, unit_stated, unreached_stated
-from .torch_optim import EngineOptimizer
 
 _HEADER = '''"""{title}.
 
@@ -86,14 +83,18 @@ def init_(model):
             p.normal_(0.0, value)
 
 
-def param_groups(model, optimizer_class):
-    """One param group per trainable parameter, for ``optimizer_class``: the stock torch optimizer they were rendered
-    for (OPTIMIZER), any other refused."""
-    if optimizer_class is not getattr(torch.optim, OPTIMIZER["torch"].removeprefix("torch.optim.")):
-        raise ValueError(f"these groups were rendered for {OPTIMIZER['torch']} (engine optimizer "
-                         f"{OPTIMIZER['engine']}), not {optimizer_class!r}: pass {OPTIMIZER['torch']}")
+def param_groups(model):
+    """One param group per trainable parameter, for torch.optim.STOCK_OPTIMIZER."""
     params = _parameters_by_original_name(model)
     return [{"params": [params[g["name"]]], **g} for g in GROUPS]
+
+
+def optimizer(model):
+    """torch.optim.STOCK_OPTIMIZER on param_groups(model): the class that executes the engine's update. Keep the betas
+    fixed: torch bias-corrects with the current betas, the engine with the product of every step's."""
+    if STOCK_OPTIMIZER is None:
+        raise ValueError("no parameter is trained: there is no optimizer to build")
+    return getattr(torch.optim, STOCK_OPTIMIZER)(param_groups(model))
 
 
 def _parameters_by_original_name(model):
@@ -163,20 +164,20 @@ class Generated:
     ((std, members, rows), `init_law.orthogonal_`).
     ``multipliers``: marker name -> value (`frontend.multiplier`). ``factors``: free module
     name -> its derived multiplier (`frontend.trace(free=...)`), applied to the module's output.
-    ``parameter_multipliers`` maps each torch parameter use to its gauge multiplier. ``groups`` has one dict per
-    param group (its torch parameter ``name`` and scalar hyperparameters). ``optimizer``: the engine descriptor's name
-    ("engine") and the stock torch optimizer class the groups are bound to ("torch"). ``qualified_by``: torch
+    ``parameter_multipliers`` maps each torch parameter use to its gauge multiplier. ``stock``: the `torch.optim` class
+    executing every group's update (None: no group); ``groups`` has one dict per param group (its torch parameter
+    ``name`` and the options of ``stock`` it sets). ``qualified_by``: torch
     parameter, marker or free module name -> the premises qualifying its coefficients
     (`parameterization.coefficient_premises`).
     ``stated``: what the init law's limits, the init plan and the coefficients assume (`Traced.init_`'s, and every
     premise in ``qualified_by``; not part of the generated file)."""
     init: tuple[tuple[str, str, float | tuple[float, int, int]], ...]
+    stock: str | None
     multipliers: dict[str, float] = field(default_factory=dict)
     factors: dict[str, float] = field(default_factory=dict)
     parameter_multipliers: dict[str, float] = field(default_factory=dict)
     numeric_constants: dict[str, dict] = field(default_factory=dict)
     groups: tuple[dict, ...] = ()
-    optimizer: dict[str, str] = field(default_factory=dict)
     qualified_by: dict[str, tuple[str, ...]] = field(default_factory=dict)
     note: str = ""
     stated: tuple[Stated, ...] = ()
@@ -199,8 +200,8 @@ class Generated:
                 f"PARAMETER_MULTIPLIERS = {dict(sorted(self.parameter_multipliers.items()))!r}\n\n"
                 "# numeric op constants for the user module to apply\n"
                 f"NUMERIC_CONSTANTS = {dict(sorted(self.numeric_constants.items()))!r}\n\n"
-                "# the engine optimizer descriptor and the stock torch optimizer class the groups are rendered for\n"
-                f"OPTIMIZER = {self.optimizer!r}\n\n"
+                "# the torch.optim class that executes the engine's update on GROUPS\n"
+                f"STOCK_OPTIMIZER = {self.stock!r}\n\n"
                 f"GROUPS = [\n{block(self.groups)}]\n\n"
                 f"# torch parameter, marker or free module -> premises qualifying its coefficients above\n"
                 f"# ({MAXIMALITY_UNCHECKED})\n"
@@ -219,41 +220,45 @@ class Generated:
         return namespace
 
 
-# past every step-count switch of a torch.optim class: RAdam runs its unrectified step lr * m_hat while rho_t <= 5,
-# through step 5 for beta2 >= 0.9 and step 9 for beta2 >= 0.7 (longer as beta2 nears 2/3)
-_PROBE_STEPS = 10
-_PROBE_SIDE = 8         # each probe dim capped: a plain step is entrywise, so only the ndim and size-1 dims matter
-
-
-def _probe_start(shape) -> torch.Tensor:
-    return torch.randn(shape, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
-
-
-def _largest(x: torch.Tensor) -> float:
-    return float(x.abs().max()) if x.numel() else 0.0
-
-
-def _probe(optimizer_class: type, group: dict, shape) -> torch.Tensor:
-    """A float64 probe of ``shape`` after `_PROBE_STEPS` steps of ``optimizer_class`` given ``group`` (its params
-    replaced), on fixed-seed gradients whose entries spread around the group's eps (so its damping acts) or 1."""
-    probe = torch.nn.Parameter(_probe_start(shape))
-    run = optimizer_class([{**group, "params": [probe]}])
-    draws = torch.Generator().manual_seed(1)
-    level = group.get("eps") or 1.0
-    for _ in range(_PROBE_STEPS):
-        spread = 10 ** (4 * torch.rand(shape, generator=draws, dtype=torch.float64) - 2)
-        probe.grad = level * spread * torch.randn(shape, generator=draws, dtype=torch.float64)
-        run.step()
-    return probe.detach()
-
-
-_RENDERED_GROUP_KEYS = ("name", "lr", "betas", "eps", "weight_decay", "gradient_coupled_l2", "verification")
+def _stock_groups(optimizer, traced, engine_groups: list[dict]) -> tuple[str | None, list[dict]]:
+    """The `torch.optim` class executing every group's update (`calculus.stock_class` of the parameter under
+    ``optimizer``), and each group as that class reads it: its ``name`` and the group's values of the class's own
+    options (its ``__init__`` parameters). Refused where no one class executes every group, or where an option means
+    another step to the class than to `EngineOptimizer`."""
+    geometry = param_geometry(traced.graph)
+    classes: dict[str | None, list[str]] = {}
+    for group in engine_groups:
+        engine = traced.engine_name(group["name"])
+        stock = stock_class(optimizer, traced.graph.params[engine], geometry[engine])
+        classes.setdefault(stock, []).append(group["name"])
+    if None in classes:
+        raise UnsupportedMeasurementError(f"{classes[None]}: no torch.optim class executes their update under "
+                                          f"{optimizer.name} (`calculus.stock_class`: a manifold, gradient-coupled L2 "
+                                          "or a transform with settings or state of its own): use EngineOptimizer")
+    if len(classes) > 1:
+        raise UnsupportedMeasurementError(f"the groups need different torch.optim classes {classes}: one generated "
+                                          "optimizer runs one class; use EngineOptimizer")
+    if not classes:
+        return None, []
+    (stock,) = classes
+    if stock == "SGD":
+        if momentum := [group["name"] for group in engine_groups if group["betas"][0]]:
+            raise UnsupportedMeasurementError(f"{momentum}: a heavy ball with beta1 != 0 is torch.optim.SGD's "
+                                              "`momentum`, which the generated groups do not carry yet: render beta1 "
+                                              "0 or use EngineOptimizer")
+        if decayed := [group["name"] for group in engine_groups if group["weight_decay"]]:
+            raise UnsupportedMeasurementError(f"{decayed}: torch.optim.SGD adds weight_decay to the gradient before "
+                                              "its momentum, the engine decays the weight decoupled: use "
+                                              "EngineOptimizer")
+    options = inspect.signature(vars(torch.optim)[stock]).parameters.keys() - {"params"}
+    return stock, [{"name": group["name"], **{k: v for k, v in group.items() if k in options}}
+                   for group in engine_groups]
 
 
 def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
              base_eps: float | None = None,
              factors: Mapping[str, Mono | Envelope] | None = None, base_weight_decay: float | None = None,
-             *, optimizer, torch_optimizer: type, reference: Mapping[str, float], base_betas: tuple[float, float],
+             *, optimizer, reference: Mapping[str, float], base_betas: tuple[float, float],
              numeric_scales: Mapping[tuple[str, str], tuple[Mono, str]], base_steps: float | None = None,
              init_law: InitLaw | str = InitLaw.GAUSSIAN,
              premises: Mapping[str, tuple[Stated, ...]], branches=None, derivation=None,
@@ -262,27 +267,14 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     """Render a traced model's initialization, multipliers, numeric constants, and optimizer groups at one shape.
 
     ``numeric_scales`` must be the corresponding derivation's complete mapping; unsupported transforms are rejected.
-    ``optimizer``, ``reference``, ``base_betas``: as `Traced.param_groups`'s (only its plain per-group values are
-    rendered); ``torch_optimizer``: the stock torch optimizer class (one torch.optim exports) the generated
-    `param_groups` is bound to, refused unless, given each generated group, it moves a probe of the parameter's ndim
-    (each dim capped at `_PROBE_SIDE`) as `EngineOptimizer` on the engine's group does over `_PROBE_STEPS` fixed-seed
-    steps; a finite probe certifies nothing beyond its horizon (a class switching its step later passes it);
-    ``init_law``: as `Traced.init_`'s.
+    ``optimizer``, ``reference``, ``base_betas``: as `Traced.param_groups`'s; the groups are rendered for the
+    `torch.optim` class executing them (`_stock_groups`). ``init_law``: as `Traced.init_`'s.
     ``premises``: the derivation's `parameterization.coefficient_premises` (or `rules_data.LoadedRules.premises`), read
     for every coefficient rendered. ``branches``: ``factors``' derivation's `parameterization.factor_branches`, checked at ``scale``
     (`require_factor_branch`). ``derivation``, with ``seq_len``: for a unit gauge's rules, what its op constants are
     computed from (`Traced.parameter_multipliers`). ``confirmed``, ``reference_confirmed``: as `Traced.param_groups`
     reads them at ``scale`` and ``reference``.
     """
-    unsupported = [name for name, rule in rules.items() if rule.lr is not None and not rule.plain_step]
-    if unsupported:
-        raise UnsupportedMeasurementError("codegen supports only plain per-group lr/eps/weight_decay optimizers, but "
-                                          f"{unsupported} are updated by an engine transform or sphere: use "
-                                          "EngineOptimizer")
-    if not (isinstance(torch_optimizer, type) and issubclass(torch_optimizer, torch.optim.Optimizer)
-            and torch_optimizer is not torch.optim.Optimizer and torch_optimizer in vars(torch.optim).values()):
-        raise ValueError(f"torch_optimizer {torch_optimizer!r} is no stock torch optimizer class (one torch.optim "
-                         "exports): the generated groups are bound to one")
     factors = dict(factors or {})
     ratios = traced.ratios(scale, set())
     init = traced.init_plan(model, rules, scale, init_law, confirmed)
@@ -309,27 +301,7 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
                                         base_weight_decay=base_weight_decay, reference=reference,
                                         base_betas=base_betas, base_steps=base_steps,
                                         confirmed=confirmed, reference_confirmed=reference_confirmed)
-    groups = [{k: v for k, v in group.items() if k in _RENDERED_GROUP_KEYS} for group in engine_groups]
-    for engine_group, group in zip(engine_groups, groups):     # each group's step, run both ways on a probe
-        shape = tuple(min(size, _PROBE_SIDE) for size in engine_group["params"][0].shape)
-        # member_shape counts the full tensor's members and rows; group_ndim / out_ndim lay out the capped one alike
-        engine_probe = {k: v for k, v in engine_group.items() if k != "member_shape"}
-        refusal = (f"{group['name']}: torch.optim.{torch_optimizer.__name__} given the generated group "
-                   f"{ {k: v for k, v in group.items() if k != 'name'} } does not execute the step of engine optimizer "
-                   f"{optimizer.name} (`EngineOptimizer` on its derived group)")
-        executed = _probe(EngineOptimizer, engine_probe, shape)
-        try:
-            stock = _probe(torch_optimizer, group, shape)
-        except Exception as error:      # e.g. a class needing a closure or sparse gradients
-            raise ValueError(f"{refusal}: it fails on it ({error})") from error
-        # both are float64 runs of one step formula, apart only by rounding: the parameter's two roundings a step (decay,
-        # subtract) in each run, <= 2 eps of its size a step (16: 8x headroom); the step's own few tens of ops,
-        # <= 1e2 eps of it (1e-12: 50x headroom), 1e9 below a 1e-3 relative difference of step formulas at any lr
-        start = _probe_start(shape)
-        eps64 = torch.finfo(torch.float64).eps
-        bound = 16 * _PROBE_STEPS * eps64 * _largest(start) + 1e-12 * _largest(executed - start)
-        if not _largest(executed - stock) <= bound:
-            raise ValueError(f"{refusal}: the generated groups would not run the derived update")
+    stock, groups = _stock_groups(optimizer, traced, engine_groups)
 
     note = f"scale {dict(scale)}"
     owners, trainable = {}, {}      # coefficient owner by torch parameter, marker or free module name
@@ -364,10 +336,9 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
             "scale": str(scale),
             "reason": reason,
         }
-    return Generated(init=tuple(init), multipliers=multipliers, factors=free,
+    return Generated(init=tuple(init), stock=stock, multipliers=multipliers, factors=free,
                      parameter_multipliers=parameter_multipliers, numeric_constants=numeric_constants,
                      groups=tuple(groups), qualified_by=qualified_by, note=note,
-                     optimizer={"engine": optimizer.name, "torch": f"torch.optim.{torch_optimizer.__name__}"},
                      stated=stated(init_law, traced.graph) + plan_stated(init) + unreached_stated(rules)
                      + unit_stated(rules)
                      + tuple(dict.fromkeys(s for owner in owners.values() for s in premises[owner])))

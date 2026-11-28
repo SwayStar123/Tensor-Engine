@@ -159,7 +159,7 @@ def test_generate_renders_groups_from_a_reference_off_the_trace():
     rules = parameterize(d, ADAM)
     code = generate(traced, Hourglass(64, 64), rules, {"width": 64}, 3e-3, 1e-8, reference={"width": 32},
                     premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
-                    optimizer=ADAM, torch_optimizer=torch.optim.AdamW, base_betas=BETAS,
+                    optimizer=ADAM, base_betas=BETAS,
                     factors=d.factors, branches=factor_branches(d), derivation=d)
     assert {g["name"]: g["lr"] for g in code.groups}["W_a.weight"] == pytest.approx(1.5e-3, rel=1e-12)
     init = {name: value for name, _, value in code.init}
@@ -172,7 +172,7 @@ def test_generate_renders_reference_relative_groups_and_refuses_what_setup_refus
     rules = parameterize(d, ADAM)
     model = Hourglass(**C)
     common = dict(premises=coefficient_premises(d), numeric_scales=d.numeric_scales, optimizer=ADAM,
-                  torch_optimizer=torch.optim.AdamW, base_betas=BETAS, factors=d.factors, branches=factor_branches(d), derivation=d)
+                  base_betas=BETAS, factors=d.factors, branches=factor_branches(d), derivation=d)
     code = generate(traced, model, rules, C, 1.0, 1.0, reference=A, **common)
     assert {g["name"]: g["eps"] for g in code.groups}["merge.weight"] == pytest.approx(1 / 16, rel=1e-12)
     with pytest.raises(OpenBranchConstants, match=r"merge\.weight\.eps"):

@@ -11,13 +11,14 @@ import torch
 from tensor_engine import ADAM, SGD, Mono, derive_for, export_rules, load_rules, parameterize
 from tensor_engine import solve
 from tensor_engine.assumptions import DECAY_EQUILIBRIUM
-from tensor_engine.calculus import MUON, Chain, Elementwise
+from tensor_engine.calculus import MUON, Assignment, Chain, Elementwise
 from tensor_engine.codegen import generate
 from tensor_engine.decay_reading import DecayReading, DecayRun, run_record
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.frontend import multiplier, trace
 from tensor_engine.model_zoo.models import mlp, slow_stream
 from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.param_geometry import is_vector
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches, refusal, unit_rules
 from tensor_engine.rules_data import LINKS, _load_verification, base_gains
 from tensor_engine.sde import TrainingScale, horizon_bound_record
@@ -117,8 +118,7 @@ def _generated(optimizer=ADAM, training=None, **change):
     if optimizer is not ADAM or training is not None:
         rules = parameterize(derive_for(traced.graph, optimizer), optimizer, training=training)
     call = {"factors": d.factors, "premises": coefficient_premises(d), "numeric_scales": d.numeric_scales,
-            "branches": factor_branches(d), "derivation": d, "torch_optimizer": torch.optim.AdamW,
-            "base_betas": (0.9, 0.99)} | change
+            "branches": factor_branches(d), "derivation": d, "base_betas": (0.9, 0.99)} | change
     return generate(traced, MarkerGPT(32, n_layer=1, tied=True), rules, {"width": 32}, 1e-3, 1e-8,
                     optimizer=optimizer, reference=traced.bases, **call)
 
@@ -148,13 +148,12 @@ def _alias_generated(factor_premises: tuple = ()):
     premises["blocks.1.fc.weight"] += factor_premises
     return generate(traced, _AliasMarked(8, 2), rules, {"width": 8, "depth": 2}, 1e-3, 1e-8, factors=d.factors,
                     premises=premises, numeric_scales=d.numeric_scales,
-                    optimizer=ADAM, torch_optimizer=torch.optim.AdamW, base_betas=(0.9, 0.99),
-                    reference=traced.bases, branches=factor_branches(d), derivation=d)
+                    optimizer=ADAM, base_betas=(0.9, 0.99), reference=traced.bases, branches=factor_branches(d),
+                    derivation=d)
 
 
 GENERATE_FAULTS = (
     (lambda: _generated(FIXED_MEMORY, SKEWED), DerivationError),
-    (lambda: _generated(MUON), UnsupportedMeasurementError),
     (lambda: _generated(factors=_factors("lm_head")), ValueError),
     (lambda: _generated(factors=_factors("logits")), ValueError),
     (lambda: _generated(factors=_factors("logits", "lm_head") | {"nowhere": Mono()}), ValueError),
@@ -163,16 +162,11 @@ GENERATE_FAULTS = (
      ValueError),
     (lambda: _generated(numeric_scales={("logits", "scale"): (Mono(), "planted")}), ValueError),
     (lambda: _generated(branches=None), ValueError),
-    # the generated groups bound to no stock torch optimizer class: a subclass defined elsewhere, a torch module
-    (lambda: _generated(torch_optimizer=type("Local", (torch.optim.AdamW,), {})), ValueError),
-    (lambda: _generated(torch_optimizer=torch.nn.Linear), ValueError),
-    # a stock class whose step on the generated groups is not the engine's, or that fails on them
-    (lambda: _generated(torch_optimizer=torch.optim.SGD), ValueError),
-    (lambda: _generated(torch_optimizer=torch.optim.Adam, base_weight_decay=0.1), ValueError),
-    (lambda: _generated(torch_optimizer=torch.optim.LBFGS), ValueError),
-    # RAdam's unrectified warmup step at beta1 0 is SGD's: refused once the probe runs past it
-    (lambda: _generated(SGD, torch_optimizer=torch.optim.RAdam, base_betas=(0.0, 0.99)), ValueError),
 )
+# vectors on SGD, matrices on Adam: two torch.optim classes
+SPLIT = Assignment([(is_vector, SGD, None), (lambda param, geometry: True, ADAM, None)], "sgd-vectors")
+# no torch.optim class; one per group, but not one for all; SGD's momentum and its L2 decay, not emitted as the engine's
+STOCK_FAULTS = ((MUON, {}), (SPLIT, {}), (SGD, {}), (SGD, {"base_betas": (0.0, 0.99), "base_weight_decay": 0.1}))
 
 
 def _exported(change=lambda rules: rules, gauge=MultiplierFree()):
@@ -259,10 +253,18 @@ def _verification(level: str, undetermined: bool = False, **found):
     return _load_verification(level, links, "fc1.weight", undetermined=undetermined)
 
 
+NOT_CHECKS = {"tensor_engine.calculus:stock_class": "the torch.optim class executing a step, or None: decides nothing",
+              "tensor_engine.calculus:stock_of": "`stock_class` of an update's data: decides nothing"}
+
+
 PLANTS = {
     "tensor_engine.codegen:generate": (
         *(Plant(fault=fault, clean=_generated, raises=error) for fault, error in GENERATE_FAULTS),
         Plant(fault=lambda: _alias_generated((DECAY_EQUILIBRIUM,)), clean=_alias_generated, raises=ValueError)),
+    "tensor_engine.codegen:_stock_groups": tuple(
+        Plant(fault=lambda optimizer=optimizer, change=change: _generated(optimizer, **change),
+              clean=lambda: _generated(SGD, base_betas=(0.0, 0.99)), raises=UnsupportedMeasurementError)
+        for optimizer, change in STOCK_FAULTS),
     "tensor_engine.torch_bridge:param_groups": (
         Plant(fault=lambda: _coupled(0.02), clean=lambda: _coupled(0.01), raises=ValueError),
         *(Plant(fault=lambda rule=rule, call=call: _clocked(rule, **call), clean=_clocked, raises=error)

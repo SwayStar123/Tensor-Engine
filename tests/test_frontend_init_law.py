@@ -88,7 +88,7 @@ def test_codegen_runtime_matches_init(setup):
     model = Tables(64)
     code = generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8, premises=coefficient_premises(derivation),
                     numeric_scales=derivation.numeric_scales,
-                    optimizer=ADAM, torch_optimizer=torch.optim.AdamW, base_betas=(0.9, 0.99), reference=traced.bases)
+                    optimizer=ADAM, base_betas=(0.9, 0.99), reference=traced.bases)
     assert {name for name, kind, _ in code.init if kind == "rescaled"} == set(KEPT)
     assert code.stated == traced.init_(Tables(64), rules, {"width": 64})
     engine, generated = Tables(64), Tables(64)
@@ -109,7 +109,7 @@ def test_kept_init_of_a_zero_tensor_is_refused(setup):
     before = {key: value.clone() for key, value in model.state_dict().items()}
     code = generate(traced, Tables(32), rules, {"width": 32}, 1e-3, 1e-8, premises=coefficient_premises(derivation),
                     numeric_scales=derivation.numeric_scales,
-                    optimizer=ADAM, torch_optimizer=torch.optim.AdamW, base_betas=(0.9, 0.99), reference=traced.bases)
+                    optimizer=ADAM, base_betas=(0.9, 0.99), reference=traced.bases)
     for init in (lambda: traced.init_(model, rules, {"width": 32}), lambda: code.load()["init_"](model)):
         with pytest.raises(ValueError, match="slopes"):
             init()
@@ -138,7 +138,7 @@ def test_kept_init_of_a_growing_fan_in_is_refused():
     with pytest.raises(FrontendError, match="lin.weight: a use sums over a growing fan-in"):
         generate(traced, Shifted(32), rules, {"width": 32}, 1e-3, 1e-8, premises=coefficient_premises(derivation),
                  numeric_scales=derivation.numeric_scales,
-                 optimizer=ADAM, torch_optimizer=torch.optim.AdamW, base_betas=(0.9, 0.99), reference=traced.bases)
+                 optimizer=ADAM, base_betas=(0.9, 0.99), reference=traced.bases)
 
 
 def test_a_build_that_names_parameters_differently_per_call_is_refused():

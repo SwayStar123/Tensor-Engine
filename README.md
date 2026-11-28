@@ -274,13 +274,12 @@ once. PyTorch parametrization changes state-dict keys (for example, `fc.weight` 
 checkpoint parameter cannot receive a non-unit gauge multiplier. Unsupported operations and parameter applications
 fail explicitly with the operation or parameter name; there are no silent skips.
 
-`tensor_engine.codegen.generate(traced, model, rules, ..., optimizer=..., torch_optimizer=torch.optim.AdamW,
-reference=..., base_betas=..., numeric_scales=derivation.numeric_scales, premises=coefficient_premises(derivation))`
-emits the same initialization, multipliers, numeric op constants, and parameter groups as standalone Python importing
-only torch, with each coefficient's premises (`QUALIFIED_BY`). The groups are bound to the stock torch optimizer class
-they were generated for, which `generate` accepts only if, on a probe of each group's parameter, its steps match
-`EngineOptimizer`'s on the engine's group (e.g. ADAM's on AdamW); the generated `param_groups(model,
-torch.optim.AdamW)` refuses any other class.
+`tensor_engine.codegen.generate(traced, model, rules, ..., optimizer=..., reference=..., base_betas=...,
+numeric_scales=derivation.numeric_scales, premises=coefficient_premises(derivation))` emits the same initialization,
+multipliers, numeric op constants, and parameter groups as standalone Python importing only torch, with each
+coefficient's premises (`QUALIFIED_BY`). The generated `optimizer(model)` builds the `torch.optim` class that executes
+the descriptor's update (`STOCK_OPTIMIZER`, from `calculus.stock_class`: ADAM's on AdamW, SGD's at beta1 0 on SGD) on
+`param_groups(model)`; any other update (a sphere, Muon, Lion, two classes) is refused and stays with `EngineOptimizer`.
 `validate.conformance` performs the corresponding checks on a
 hand-built `Graph` and `GraphModel`.
 
