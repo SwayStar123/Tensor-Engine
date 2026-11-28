@@ -837,7 +837,8 @@ def _tied_router(cut: bool, top: int = 1) -> Graph:
 def test_an_eps_operand_crosses_at_its_trained_uses_selections_only():
     """`route.eps_selections`: an expert's eps operand reads the members its route selects, so its eps rule is
     undetermined past one selecting position, where P k / N falls to 1 (`Rule.past_crossover`, its eps field); the
-    tied router's is not: at top 1 its routed use gets no gradient, at top 2 its dense use keeps every unit live."""
+    tied router's is not: at top 1 its routed use gets no gradient, at top 2 its dense use keeps every unit live; nor
+    is the rule of a step with no eps."""
     for top in (1, 2):
         graph = validate.at_measurement(_tied_router(cut=False, top=top), {"d": 16, "experts": 8, "top": top}, {},
                                         batch=1, seq=8)
@@ -852,6 +853,7 @@ def test_an_eps_operand_crosses_at_its_trained_uses_selections_only():
             (past,) = rules["expert"].past_crossover
             assert past.fields == ("eps",) and not past.excludes({"experts": 1.0}) and past.excludes({"experts": 2.0})
             assert rules["router"].past_crossover == ()
+            assert parameterize(d, SGD)["expert"].past_crossover == ()      # a step with no eps: nothing to bound
 
 
 @pytest.mark.parametrize("cut", [True, False], ids=["unstepped", "trained by its dense use only"])
@@ -3512,7 +3514,7 @@ def test_granularity_conformance_muon_with_every_member_selected():
     gate (open below where the crossovers lower them, `_crossover_bounded`)."""
     graph = moe_block("sqrt_softplus", shared_act="softplus")
     base = {**MOE_BASE, "topk": MOE_BASE["experts"]}
-    every = moe_block("sqrt_softplus", shared_act="softplus", top=base["topk"])
+    every = moe_block("sqrt_softplus", shared_act="softplus", every_member=True)
     kwargs = {**GRANULARITY, "base": base}
     shape = {"batch": GRANULARITY["batch"], "seq": GRANULARITY["seq"]}
     sparse = derive_for(validate.at_measurement(graph, MOE_BASE, {}, **shape), MUON, assumptions=INIT)

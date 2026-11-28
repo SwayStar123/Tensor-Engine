@@ -31,7 +31,7 @@ from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Ex
                   parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
 from .primitives.route import eps_selections
-from .solve import (QUALIFYING_KINDS, Derivation, ParamResult, eps_mismatch, eps_sized_for,
+from .solve import (QUALIFYING_KINDS, Derivation, ParamResult, eps_mismatch, eps_params, eps_sized_for,
                     steps_grow_with_gradient)
 from .roles import ParamRole, parameter_roles
 from .symbolic_betas import Gaps, as_gaps
@@ -163,16 +163,17 @@ def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tup
                  for c, fields in found.items())
 
 
-def past_crossovers(d: Derivation, name: str) -> tuple[PastCrossover, ...]:
+def past_crossovers(d: Derivation, name: str, eps: bool) -> tuple[PastCrossover, ...]:
     """The floored divisors' crossovers on whose far side parameter ``name``'s coefficients are undetermined: the
     forward rows its uses feed (the multiplier and init the solve reads off them, `rests_on`'s closure) and its uses'
-    change rows' and its own gradient row's (the step's coefficients)."""
+    change rows' and its own gradient row's (the step's coefficients); with ``eps`` (its step has one), the
+    selections its eps operand reads (`route.eps_selections`)."""
     uses = [op.output for op in d.graph.ops if op.param is not None and op.param.name == name]
     rows = {("forward", t.name): ("multiplier", "init_std") for t in _downstream(d, uses)}
     return (_past(d, rows | {("delta", t.name): STEP_FIELDS for t in uses} | {("param", name): STEP_FIELDS})
             + tuple(PastCrossover(("eps",), c.tensor, c.axis, "past", c.crossover, "unselected members", None,
                                   tuple((axis, c.base[0].size.get(axis)) for axis in sorted(c.base[0].size.axes)))
-                    for c in eps_selections(d, name)))
+                    for c in (eps_selections(d, name) if eps else ())))
 
 
 def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...]]:
@@ -400,6 +401,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     schedules = {} if training is None else parameter_schedules(
         d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()})
     descriptors = update_descriptors(optimizer, d.params)
+    damped = set(eps_params(d, optimizer))
     premises = coefficient_premises(d)
     shares = step_shares(d)
     unruled = [name for name in d.unstepped if name not in d.params]
@@ -415,7 +417,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         init = None if r.sigma is None else r.sigma - alpha
         if r.mu is None:                    # frozen, or not stepped (`Derivation.unstepped`): its init only
             status = Status.UNSTEPPED if name in d.unstepped else Status.FROZEN
-            past = tuple(replace(p, fields=fields) for p in past_crossovers(d, name)
+            past = tuple(replace(p, fields=fields) for p in past_crossovers(d, name, False)
                          if (fields := tuple(f for f in p.fields if f not in STEP_FIELDS)))
             rules[name] = Rule(name, _shape(r.param), alpha, init, None, None, None, None, None,
                                assumes=tuple(dict.fromkeys(d.unstepped.get(name, ()) + premises[name])),
@@ -497,7 +499,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                            qualified_by=premises[name],
                            role=roles[name], plain_step=plain and not coupled_l2, status=Status.STEPPED,
                            unit=gauge.unit, update=descriptors[name], step_share=share,
-                           past_crossover=past_crossovers(d, name), decay_reading=reading,
+                           past_crossover=past_crossovers(d, name, name in damped), decay_reading=reading,
                            decay_readings=alternatives)
     return {name: rules[name] for name in d.source.params if name in rules}
 

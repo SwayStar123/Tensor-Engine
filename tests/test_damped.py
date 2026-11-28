@@ -519,7 +519,8 @@ def test_compare_keeps_the_units_its_measurement_left_unmeasured():
 
 def test_compare_leaves_a_determined_row_with_an_unmeasured_unit_unresolved():
     """A determined damped row whose measurement left a unit unread (`Executed.unmeasured`, here marked on the MLP's
-    own run): `compare` keeps the flag and `gate` neither passes nor fails it, but leaves it unresolved."""
+    own run): `compare` keeps the flag and `gate` neither passes nor fails it, but leaves it unresolved. A guard of the
+    path the sparse case above no longer takes (its rows are crossed)."""
     d, rules, data, executed = validate.measure(mlp(), ADAM, "width", base_depth={}, **MLP)
     why = "unmeasured: unit 0 at roundoff at ratio 2"
     flagged = replace(executed, unmeasured={"W_in": why})

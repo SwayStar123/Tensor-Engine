@@ -165,6 +165,7 @@ def split(graph: Graph, base: dict) -> tuple[Graph, dict]:
     out.objectives = {tensors[t.name]: objective for t, objective in graph.objectives.items()}
     out.return_inputs = [tensors[t.name] for t in graph.return_inputs]
     out.unit_tensors = [tensors[t.name] for t in graph.unit_tensors]
+    out.point_init_uses()
     return out, base
 
 

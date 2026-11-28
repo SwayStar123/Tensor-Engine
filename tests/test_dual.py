@@ -296,11 +296,13 @@ SETTLED_SIZES = 0.1
 
 
 def _dual_run(graph, axis: str, kwargs: dict) -> tuple:
-    """The run's own derivation and its checks as `conformance` returns them (`aligned_rows` at the gate's level)."""
+    """The run's own derivation and its checks as `conformance` builds them (`_checks` at the requested gradient
+    scale, `aligned_rows` at the gate's level)."""
     kw = dict(kwargs)
     ratios, base = kw.pop("ratios", validate.DEFAULT_RATIOS), kw.pop("base", None)
+    scale = kw.setdefault("gradient_scale", validate.GradientScale.TRAINING)
     d, rules, data, executed = validate.measure(graph, DUAL, axis, ratios, base, kw.pop("base_depth", {}), **kw)
-    checks = validate.compare(d.graph, d, axis, ratios, data, rules, executed=executed)
+    checks = validate._checks(d.graph, d, rules, axis, ratios, data, scale, executed, step=1)
     level = validate.ERROR_RATE / max(validate.n_tests(checks), 1)
     return d, validate.aligned_rows(checks, executed, level, validate.SMALL_SIZES)[0]
 

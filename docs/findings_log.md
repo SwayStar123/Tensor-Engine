@@ -10,10 +10,10 @@ The full dated entries, newest first. The summary of current beliefs and the ind
   M = 1 + Binomial(P - 1, k / N) positions, so its unit's statistic flattens to one position's (N^0) while the eps rule
   reads the mean square's N^-1/2. On the route case along experts (c = 2 .. 1/4, 8 seeds) the members measure -0.20,
   +0.12, -0.21 against -0.50. The eps operand reads the selections of the uses a gradient reaches, none where one is
-  always live (`route.eps_selections`); exact at step one, and a lower bound at later ones (an EMA or a reused
-  statistic holds earlier selections too: P k h / N). The damped rows cross there and the rendered eps carries the
-  limit (`Rule.past_crossover` on its eps field), so `param_groups` refuses a build past it, and every build past the
-  base where the positions per step are undeclared.
+  always live (`route.eps_selections`); each use's one-step location is a lower bound (exact for one use at step
+  one: other uses' selections and an EMA's or reused statistic's earlier steps only add live units, P k h / N). The
+  damped rows cross there and, where the step has an eps, the rendered eps carries the limit (`Rule.past_crossover`),
+  so `param_groups` refuses a build past it: past the base wherever the positions per step are undeclared.
 - **Tied uses.** #427's `Linear.base_value` gave no base value for a tied parameter, so Gemma's first norm (the
   √d-scaled embedding) had no derived crossover and `init_` refused every width past the base. A tied use reads a
   fresh draw where no use of the parameter, and no stream (whose last layer a block's use computes), is upstream

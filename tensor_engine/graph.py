@@ -513,6 +513,11 @@ class Graph:
         for name in names:
             self.params[name].tied = self.params[name].depth_tied = True
 
+    def point_init_uses(self) -> None:
+        """Each parameter's `Param.init_use` its first op, after a transform rebuilt or dropped ops."""
+        for p in self.params.values():
+            p.init_use = next((op for op in self.ops if op.param is p), None)
+
     @property
     def depth_tied(self) -> set[str]:
         """The parameters shared by every layer of their stream's block (`tie_depth`)."""
@@ -742,8 +747,7 @@ class Graph:
         g.ops = [op for original, op in zip(self.ops, g.ops) if id(original) in live]
         used = {op.param.name for op in g.ops if op.param is not None}
         g.params = {name: p for name, p in g.params.items() if name in used}
-        for p in g.params.values():
-            p.init_use = next(op for op in g.ops if op.param is p)
+        g.point_init_uses()
         g.unit_tensors = [t for t in g.unit_tensors if t.name in g.tensors]
         g.base_uses = {name: uses for name, uses in g.base_uses.items() if name in g.tensors}
         return g

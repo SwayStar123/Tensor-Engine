@@ -247,6 +247,7 @@ def _reclassed(graph, readout: Op, classes: int) -> tuple:
     op = t.producer
     op.param = replace(op.param, out_dims=swap(op.param.out_dims), in_dims=swap(op.param.in_dims))
     g.params[op.param.name] = op.param
+    g.point_init_uses()
     t.dims = swap(t.dims)
     if t.layout is not None:
         t.layout = swap(t.layout)
