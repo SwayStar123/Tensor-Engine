@@ -41,6 +41,11 @@ def _states_after(init, model, seed):
     return {k: v.clone() for k, v in model.state_dict().items()}
 
 
+# Group fields the engine returns for its own optimizer step (objects and update layout): generated code targets plain torch
+ENGINE_ONLY_GROUP_KEYS = {"direction", "group_ndim", "optimizer", "out_ndim", "per", "side", "sphere", "step", "transform",
+                          "transposed"}
+
+
 def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=None, base_weight_decay=None,
            init_law="gaussian", *, premises, numeric_scales, derivation=None):
     model = build()
@@ -74,7 +79,7 @@ def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=
     assert [g["name"] for g in got] == [g["name"] for g in expected]
     for e, g in zip(expected, got):
         assert g["params"][0] is e["params"][0]
-        assert {"name", "lr", "betas", "weight_decay"} <= g.keys()
+        assert set(g) == set(e) - ENGINE_ONLY_GROUP_KEYS, e["name"]
         for key in g:
             if key != "params":
                 assert g[key] == e[key], (e["name"], key)

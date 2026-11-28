@@ -4,6 +4,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import torch
+
 from tools.package_check import readme_blocks
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -64,6 +66,7 @@ def test_readme_library_python_blocks_run(capsys):
     blocks = readme_blocks(README)
     assert blocks
     (hand_built,) = readme_blocks(README, torch=False)
+    torch.manual_seed(0)
     namespace = {"__name__": "__readme__"}
     output = {}
     for block in blocks:
@@ -71,6 +74,8 @@ def test_readme_library_python_blocks_run(capsys):
         output[block] = capsys.readouterr().out
     table = output[hand_built]
     assert any(line.split()[:1] == ["W_h"] for line in table.splitlines()), table
+    losses = namespace["losses"]
+    assert all(later < earlier for earlier, later in zip(losses, losses[1:])), losses
 
 
 def test_no_doc_copies_the_formalization_maps_claim_counts():
