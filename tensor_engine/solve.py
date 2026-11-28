@@ -8970,7 +8970,7 @@ def _propagate_noise(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalCon
     """Every tensor's noise in each noise channel the graph injects into (`_noise_terms`), the residual streams'
     noise iterated to its fixed point as their changes are; "noise <= 1" checks go to ``ctx.issues``."""
     frozen = {name: ParamScales(s.sigma, None, s.grown) for name, s in scales.items()}
-    trained = {t: mono_max([fwd[t]] + [v for v in change[t].values() if v is not None]) for t in fwd}
+    trained = {t: _trained_scale(fwd[t], change[t]) for t in fwd}
     result = {}
     for c in _noise_channels(graph):
         streams: dict[str, Mono | None] = {}
