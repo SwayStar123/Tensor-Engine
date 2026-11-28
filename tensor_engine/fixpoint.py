@@ -450,8 +450,6 @@ class _Cells:
         self._index: dict[Mono, tuple[int, int]] = {}       # `index` by form
         self._empty: dict[int, dict] = {}       # by key index: a trie of row names with no point (`_point`)
         self._trie: dict = {}       # the cells' signs, a cell's index under None at its end
-        self._by_value: dict = {}   # `jumps_at`'s tries: per value, its cells' signs as in ``_trie``
-        self._valued = 0            # the cells in ``_by_value``: the first ones
         # the parts still to split: (rows, the signs so far, a point in them), the next last; the barycentre is in all
         self._pending = [(simplex, (), tuple(Fraction(1, len(axes)) for _ in axes))]
 
@@ -542,8 +540,8 @@ class _Cells:
         mins = [next(m for m in g if all(self.sign(sign, m - o) <= 0 for o in g)) for g in _groups(x)]
         return next(m for m in mins if all(self.sign(sign, m - o) >= 0 for o in mins))
 
-    def _holding(self, sign: tuple[int, ...], faces: bool = False, trie: dict | None = None):
-        """The cells found (in order) holding ``sign`` as a face, or (``faces``) its faces; ``trie``: of those in it."""
+    def _holding(self, sign: tuple[int, ...], faces: bool = False):
+        """The cells found (in order) holding ``sign`` as a face, or (``faces``) its faces."""
         def walk(node: dict, depth: int):
             if depth == len(sign):
                 yield from (node[None],) if None in node else ()
@@ -552,7 +550,7 @@ class _Cells:
             for t in ((s, 0) if s < 0 else (0, s) if s > 0 else (0,)) if faces else (-1, 0, 1) if s == 0 else (s,):
                 if t in node:
                     yield from walk(node[t], depth + 1)
-        return walk(self._trie if trie is None else trie, 0)
+        return walk(self._trie, 0)
 
     def _differ(self, value: Mono, at_face: Mono, face: tuple[int, ...]) -> bool:
         """Whether a cell's ``value`` differs from its face ``face``'s value ``at_face`` on that face."""
@@ -582,21 +580,11 @@ class _Cells:
         return tuple((x > 0) - (x < 0) for key in self._keys for x in [key[i] * t + key[j] * (1 - t)])
 
     def jumps_at(self, values: list) -> bool:
-        """Whether the values (finite) of the cells found differ on a face held by the last found or one of its: walked
-        among the cells of each other value only (`_by_value`; ``values`` grows by the cells found, call by call)."""
-        for cell in range(self._valued, len(values)):
-            node = self._by_value.setdefault(values[cell], {})
-            for s in self.signs[cell]:
-                node = node.setdefault(s, {})
-            node[None] = cell
-        self._valued = len(values)
-        last = values[-1]
-        face = self.signs[-1]
-        others = [(value, trie) for value, trie in self._by_value.items() if value != last]
-        return (any(self.sign(face, value - last) and next(self._holding(face, trie=trie), None) is not None
-                    for value, trie in others)
-                or any(self.sign(self.signs[j], last - value) for value, trie in others
-                       for j in self._holding(face, True, trie)))
+        """Whether the values (finite) of the cells found differ on a face held by the last found or one of its."""
+        last = len(values) - 1
+        face = self.signs[last]
+        return (any(self._differ(values[i], values[last], face) for i in self._holding(face))
+                or any(self._differ(values[last], values[j], self.signs[j]) for j in self._holding(face, True)))
 
     def jump(self, values: list) -> tuple[int, int] | None:
         """The first (a cell, a face of it) on which the cells' ``values`` (finite) differ, or None: continuity."""

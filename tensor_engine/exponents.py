@@ -885,7 +885,7 @@ def _choose(options, rows: tuple[Mono, ...], ray) -> dict[str, Fraction] | None:
 # set of rows holding one has no ray either (exact; cleared past the cap, a memo only)
 _EMPTY_CONES: dict[Mono, list[frozenset[Mono]]] = {}
 _EMPTY_CONES_HELD = 0           # the sets held
-_EMPTY_CONES_CAP = 1 << 17
+_EMPTY_CONES_CAP = 1 << 16
 
 
 # a DeepSeek derivation makes 16k distinct keys; results are shared: callers must not mutate a ray
