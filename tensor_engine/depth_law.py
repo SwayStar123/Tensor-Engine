@@ -59,7 +59,8 @@ CONSTANT_MAKEUP_RATIO = Stated(
     "beyond it (two nonzero Gaussian matrices, T >= 2, attention). A property of the trained run: supplied, never "
     "derived. "
     "A user can check it by m-collapse (each depth's loss profile over m, m monotone in c, collapsing), a loss scan "
-    "the engine does not ship.")
+    "the engine does not ship. Executed on a pre-norm Adam GPT (findings 2026-11-28, test 9): rejected at L = 64, "
+    "9000 steps, the tuned factor at the rho = 0 end.")
 
 DENOMINATOR_FLOOR = Stated(
     "d6 denominator floor",

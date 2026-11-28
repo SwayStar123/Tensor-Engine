@@ -49,7 +49,8 @@ What the engine assumes (modelling choices are `Assumptions` fields; the stated 
    ρ_T (the accumulated writes' Gram ratio) the factor is d6, the data-dependent decorrelation-driven depth discount
    Q(L)^-½, Q(L) = L(1 + (L − 1)ρ_T), split by the derivation (`depth_factors`; it replaces the depth part of a
    transfer). It is exact iff the tuned optimum's makeup ratio m* = s*/d* = c*H^½ is the same at every compared depth
-   (G1), an unproved premise the graph cannot certify; without it the factor is undetermined.
+   (G1), an unproved premise the graph cannot certify; without it the factor is undetermined. On a pre-norm Adam GPT
+   it fails: at L = 64 / 9000 steps the tuned optimum sits at the ρ = 0 end, L^-½ (`docs/findings.md`).
    Each factor lists its premises, including what the graph's structure leaves open (an unnormed stream read, a
    scale-dependent step, a loss reading an intermediate stream state).
 5. **How a step's size follows the gradient belongs to the optimizer** (`calculus.py`): linear for SGD, scale-free
@@ -62,7 +63,8 @@ What they imply for the `model_zoo` graphs (derived, not looked up):
   rates scale as n^-1 and the input layer's as 1 (μP); under Muon with its own update structure
   (`derive_for(graph, MUON)`) the hidden rate is width-independent.
 - **Depth.** Each residual branch is multiplied by L^-1 (CompleteP's α = 1). Adam's block rates are then
-  depth-independent and its ε scales as L^-1.
+  depth-independent and its ε scales as L^-1. A tuned pre-norm Adam GPT rejects this end at every horizon measured;
+  at 9000 steps its optimum sits at L^-½ (Complete(d)P's end, `docs/findings.md`).
 - **Attention.** When the head dimension grows, the logits are scaled by 1/d_head, not 1/√d_head: training aligns
   queries with keys (`Assumptions.activation_alignment`; declaring them independent gives 1/√d_head). When only the
   number of heads grows, no factor is needed. The rules also assume spread attention (Θ(keys) effective keys); sharp
