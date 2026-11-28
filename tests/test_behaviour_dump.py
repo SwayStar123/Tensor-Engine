@@ -136,3 +136,35 @@ def test_graph_dump_uses_only_live_axis_attributes():
     from tensor_engine import Graph
 
     assert behaviour_dump.graph_lines(Graph())[0] == "  axes seq=1 positions=1"
+
+
+def test_execution_isolates_torch_global_state(monkeypatch):
+    import torch
+
+    seen = []
+
+    def record(*_args):
+        seen.append((torch.get_default_dtype(), torch.get_num_threads(), torch.is_grad_enabled()))
+        return []
+
+    monkeypatch.setattr(behaviour_dump, "_load_frozen", lambda: None)
+    monkeypatch.setattr(behaviour_dump, "traced_section", record)
+    monkeypatch.setattr(behaviour_dump, "model_section", record)
+    monkeypatch.setattr(behaviour_dump, "optimizer_section", record)
+    monkeypatch.setattr(behaviour_dump, "correlation_section", record)
+
+    previous_dtype = torch.get_default_dtype()
+    previous_threads = torch.get_num_threads()
+    try:
+        torch.set_default_dtype(torch.float64)
+        torch.set_num_threads(2)
+        with torch.no_grad():
+            behaviour_dump.execution()
+            assert not torch.is_grad_enabled()
+        assert torch.get_default_dtype() == torch.float64
+        assert torch.get_num_threads() == 2
+    finally:
+        torch.set_default_dtype(previous_dtype)
+        torch.set_num_threads(previous_threads)
+
+    assert seen == [(torch.float32, 1, True)] * 4

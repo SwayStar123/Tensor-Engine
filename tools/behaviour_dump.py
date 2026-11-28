@@ -341,7 +341,8 @@ def graph_lines(graph) -> list[str]:
     for op in graph.ops:
         attributes = dict(op.attrs)
         if "table_value" in attributes:
-            table = torch.tensor(attributes.pop("table_value"), dtype=getattr(torch, attributes.pop("table_dtype")))
+            table = torch.tensor(attributes.pop("table_value"), dtype=getattr(torch, attributes.pop("table_dtype")),
+                                 device="cpu")
             digest = hashlib.sha256(table.reshape(-1).view(torch.uint8).numpy().tobytes()).hexdigest()[:16]
             attributes["table_contents"] = f"{tuple(table.shape)}:{table.dtype}:{digest}"
         attrs = " ".join(f"{k}={_attr(v)}" for k, v in sorted(attributes.items()))
@@ -575,15 +576,19 @@ def correlation_section() -> list[str]:
 def execution() -> str:
     import torch
     threads = torch.get_num_threads()
+    dtype = torch.get_default_dtype()
     torch.set_num_threads(1)
+    torch.set_default_dtype(torch.float32)
     try:
-        frozen = _load_frozen()
-        lines = []
-        lines += traced_section()
-        lines += model_section(frozen)
-        lines += optimizer_section()
-        lines += correlation_section()
+        with torch.enable_grad():
+            frozen = _load_frozen()
+            lines = []
+            lines += traced_section()
+            lines += model_section(frozen)
+            lines += optimizer_section()
+            lines += correlation_section()
     finally:
+        torch.set_default_dtype(dtype)
         torch.set_num_threads(threads)
     return "\n".join(lines) + "\n"
 

@@ -79,10 +79,11 @@ class LlamaBlock(nn.Module):
         self.w1 = nn.Linear(width, 3 * width, bias=False)
         self.w3 = nn.Linear(width, 3 * width, bias=False)
         self.w2 = nn.Linear(3 * width, width, bias=False)
-        inv = 1.0 / (10000 ** (torch.arange(0, head_dim, 2).float() / head_dim))
-        angles = torch.outer(torch.arange(block_size).float(), inv)
-        self.register_buffer("cos", torch.cat((angles, angles), dim=-1).cos(), persistent=False)
-        self.register_buffer("sin", torch.cat((angles, angles), dim=-1).sin(), persistent=False)
+        inv = 1.0 / (10000.0 ** (torch.arange(0, head_dim, 2, dtype=torch.float64) / head_dim))
+        angles = torch.outer(torch.arange(block_size, dtype=torch.float64), inv)
+        angles = torch.cat((angles, angles), dim=-1)
+        self.register_buffer("cos", angles.cos().float(), persistent=False)
+        self.register_buffer("sin", angles.sin().float(), persistent=False)
 
     def rope(self, x):
         # tables cover the full block (inputs must be block_size long): torch.fx cannot slice a
