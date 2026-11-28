@@ -8,7 +8,9 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 #505's dim-presence walk refused every stack of softmax-routed MoE blocks at its second router. The refusal is now a
 declared forward sum on the logits' computation whose terms grow with N (`Primitive.forward_sums`, `sum_rule`'s one
 source; only a convex-weight normaliser exempt). Stacked routers along the experts derive and conform. Growing
-contractions measurably depart. Derivation, measurements and what stays open: docs/research/feature_softmax_joint_growth.md.
+contractions measurably depart. A ray mixing axes that grows a sum with N (a router's experts with its fan-in's
+width) is stated (`JOINT_RAY_READING`), not validated: under Muon the one-axis case departs. Derivation, measurements
+and what stays open: docs/research/feature_softmax_joint_growth.md.
 
 ## 2026-11-26 — The earliest layer is evaluated, not shifted: the queries' eps on joint rays and under partial depth coherence
 

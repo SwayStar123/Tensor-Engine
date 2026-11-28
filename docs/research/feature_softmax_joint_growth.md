@@ -22,12 +22,14 @@ constants. Only P2 and the law the exponents are read under remain.
 ## Sufficient condition: every sum computing the logits adds a fixed number of terms on the axes N grows on
 
 Every op declares the sums its forward adds per output entry, derivation-free (`Primitive.forward_sums`). That one
-declaration gives `sum_rule`'s forward lengths (checked: `test_every_forward_accumulation_is_a_declared_forward_sum`)
-and is what `joint_growth` reads. An op without a declaration is refused.
+declaration gives `sum_rule`'s forward lengths, exactly, but where a rule reads an effective horizon below the declared
+structural count (a normalised stream's memory, a scan's certified memory). The check is
+`test_every_forward_accumulation_is_a_declared_forward_sum`. It is also what `joint_growth` reads; an op without a
+declaration is refused.
 
-Suppose every declared sum on the logits' computation has a count fixed along every axis N's size changes on, either
-way, given it grows on one (a sum on such an axis grows with N on a ray mixing the two); a bounded normaliser aside.
-Then each entry s_e is a fixed-size computation from:
+Suppose every declared sum on the logits' computation has a count fixed along each axis N's size changes on (given it
+grows on one), a bounded normaliser aside. Then, on each axis N grows on alone, each entry s_e is a fixed-size
+computation from:
 
 - its own parameter row, i.i.d. over the members;
 - inputs whose law does not move along those axes.
@@ -45,14 +47,26 @@ What counts:
   statistic, the same log factor.
 - A stream's writes over its blocks: the stream start's (the stream at a typical layer), a residual's, a
   hyper-connection's, and a stream map's changes.
-- A scan's memory, where a gate's contraction gap certifies its horizon. Otherwise it counts every position, which a
-  decay at 1 keeps: the erasure's dk horizon is stated (`EFFECTIVE_MEMORY`), not certified.
+- A scan's memory, where the whole transition contracts: a gate with a contraction gap and, erasing, an erasure of
+  norm at most 1 (0 <= beta ||k||^2 <= 2: unit-L2 keys and a write strength within [0, 1], a margin for rounding).
+  Otherwise it counts every
+  position: a decay at 1 keeps it, and an erasure of unnormalised keys can amplify (one channel, alpha 1/2, beta 1,
+  k 2: the state is kept times -1.5 each step). The erasure's dk horizon is stated (`EFFECTIVE_MEMORY`), not certified.
 - A normaliser's statistic: a norm's mean square, which can raise one entry to sqrt(N).
 
 Only a normaliser whose outputs are convex weights is exempt (`ForwardSum.bounded`: a softmax's denominator). Its count
 sets the weights' 1/N, never an entry's range. Positivity alone gives no such control. A one-hot row joined to an equal
 zero row and RMS-normalised at eps 0 has one logit sqrt(N) and the rest 0, so the softmax over the joined N concentrates
 (RMS ~ N^-1/2, the rules' N^-1). It is refused at the norm. Sums whose count shrinks (exponent -1) are accepted.
+
+Rays. The derivation also reads rays mixing axes (`solve`'s sampled directions, `Graph.along`), even for one MoE
+block (experts with width). A sum growing on an axis N's size changes on, either way, is refused: the derivation reads
+each axis alone (a head dim on the width, shrinking with the heads, over a sum on the heads, is refused on the heads).
+Where only a ray mixing axes grows N with a sum (a router's experts with its fan-in's width), the softmax derives and
+states `JOINT_RAY_READING`. Its rules are read there as each axis's added. That reading is not validated and partly
+contradicted: projected to one axis the ray is the guard's refusal, and the direct router below, that case on one axis,
+departs beyond its N-alone value under Muon (Adam within noise). It is stated, not passed. The alternative, the solver
+leaving such rays undetermined, is open.
 
 When some sum adds terms growing on N's axis, the logits' law, or its init/change balance, is a limit over that count:
 

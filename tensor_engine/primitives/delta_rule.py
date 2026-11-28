@@ -415,6 +415,34 @@ def _held(tensor: Tensor) -> tuple[Tensor, tuple, bool] | None:
     return tensor, held, passes
 
 
+def _unit_key(k: Tensor) -> tuple[Stated, ...] | None:
+    """What a key's unit L2 norm over its last axis rests on (none: exactly); None unless that axis holds exactly a
+    unit-L2 root's normalised axes (`Primitive.unit_l2_over`, followed up exact maps)."""
+    from . import of
+    held = _held(k)
+    if held is None or held[0].producer is None:
+        return None
+    root, coords, _ = held
+    unit = of(root.producer).unit_l2_over(root.producer)
+    if unit is None:
+        return None
+    axes = range(len(root.dims) - len(unit[0]), len(root.dims))
+    return unit[1] if coordinates.covers(coords[-1], tuple(coordinates.Root(root.name, a) for a in axes)) else None
+
+
+def _erasure_contracts(op) -> bool:
+    """Whether every erasure step's I - beta k k^T has norm at most 1, 0 <= beta ||k||^2 <= 2: unit-L2 keys
+    (`_unit_key`; both executed l2 forms give ||k|| <= 1 at any eps, so its stated eps reading is not needed) and a write
+    strength within [0, 1] (`Primitive.value_bounds`; none: 1), leaving a margin for rounding of ||k||^2 above 1."""
+    slots = op.attrs["slots"]
+    if _unit_key(op.inputs[slots.index("k")]) is None:
+        return False
+    if "beta" not in slots:
+        return True
+    bounds = _upstream(op.inputs[slots.index("beta")], lambda primitive, producer: primitive.value_bounds(producer))
+    return bounds is not None and bounds[0] >= 0 and bounds[1] <= 1
+
+
 def _contraction_certificate(tensor: Tensor):
     """A rule upstream that establishes a uniform executed gap."""
     return _upstream(tensor, lambda primitive, op: primitive.contraction_certificate(op))
@@ -592,10 +620,12 @@ class DeltaRule(Primitive):
         return self._self_read_issues(op) + self._decay_issues(op)
 
     def forward_sums(self, op):
-        # the memory's positions where a gate's contraction gap certifies its horizon; else every position, which a
-        # decay at 1 keeps (the erasure's dk horizon is stated, `EFFECTIVE_MEMORY`, not certified)
+        # the memory's positions where the whole transition contracts: a gate with a contraction gap and, erasing, an
+        # erasure of norm at most 1 (`_erasure_contracts`); else every position, which a transition of norm 1 keeps (the
+        # erasure's dk horizon is stated, `EFFECTIVE_MEMORY`, not certified)
         slots, key = op.attrs["slots"], semantics.quantity(KEY_SIZE, op)
-        certified = "decay" in slots and _contraction_certificate(op.inputs[slots.index("decay")]) is not None
+        certified = ("decay" in slots and _contraction_certificate(op.inputs[slots.index("decay")]) is not None
+                     and (not op.attrs["erase"] or _erasure_contracts(op)))
         memory = op.attrs["memory" if certified else "span"]
         sums = (ForwardSum("memory", memory, False), ForwardSum("read", key, False))
         return sums + ((ForwardSum("erasure", key, False),) if op.attrs["erase"] else ())
@@ -606,16 +636,13 @@ class DeltaRule(Primitive):
         # (claims.DELTA_RULE_SELF_READ). The unit root's gradient is the maps' transpose of do/dq + do/dk, which is radial
         # (nonzero), so the normalisation's pullback annihilates it and the gradient into the norm's input is zero; only
         # if the gradient passes back along both paths: a cut one (a detached q or k) leaves the other's nonzero term
-        from . import of
         k = op.inputs[1]
         q_held, k_held = _held(op.inputs[0]), _held(k)
         if not (op.attrs["erase"] and "beta" not in op.attrs["slots"] and None not in (q_held, k_held)
                 and q_held[0] is k_held[0] and q_held[1] == k_held[1] and q_held[2] and k_held[2]):
             return ()
-        root, held, _ = k_held
-        unit, stated = (None if root.producer is None else of(root.producer).unit_l2_over(root.producer)) or ((), ())
-        axes = range(len(root.dims) - len(unit), len(root.dims))
-        if not unit or not coordinates.covers(held[-1], tuple(coordinates.Root(root.name, a) for a in axes)):
+        stated = _unit_key(k)
+        if stated is None:
             return ()
         rests = "".join(f" under `{s.name}`" for s in stated)
         return (f"{op.output.name}: delta_rule reads its unit key {k.name} as its query with no write strength: "
