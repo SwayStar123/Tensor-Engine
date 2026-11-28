@@ -393,13 +393,16 @@ def mapped_stream(axis: str):
     return g.feature_softmax(g.linear(h, members, "W_logits"), members, "p")
 
 
-def gated_scan(gate: str, erase: bool = False, unit_keys: bool = False, beta: str | None = None):
+def gated_scan(gate: str, erase: bool = False, unit_keys: bool = False, beta: str | None = None,
+               streamed: str | None = None):
     """Gated linear attention (a fixed key width) over positions growing with the width, its read routed over members
     growing with it too. A fixed memory is certified only where the whole transition contracts: a gate with a
     contraction gap ("bounded_decay") and, ``erase``, an erasure of norm at most 1 (unit-L2 keys if ``unit_keys``, a
     write strength ``beta`` within [0, 1]: "sigmoid", or none). A gate without one ("sigmoid") may sit at 1, and an
     erasure of unnormalised keys or of an unbounded write strength ("relu6") can amplify: the scan keeps every write
-    (`DeltaRule.forward_sums`)."""
+    (`DeltaRule.forward_sums`). ``streamed`` ("k" or "beta"): that input is a residual stream started from its
+    normalised or bounded value, which each block's write replaces (a one-channel key 1 -> 2 at beta 1, decay 1/2:
+    the state times -1.5 per step), so certifies nothing."""
     g = Graph(seq=Mono.of(width=1))
     d, heads, dk, dv, hv = g.dim("d"), g.dim("heads"), g.dim("dk"), g.dim("dv"), g.dim("hv")
     members = g.dim("members", width=1)
@@ -410,8 +413,42 @@ def gated_scan(gate: str, erase: bool = False, unit_keys: bool = False, beta: st
     if beta is not None:
         beta = g.act(g.linear(h, (heads,), "W_beta"), beta, "beta")
     decay = g.act(g.linear(h, (heads, dk), "W_decay"), gate, "decay")
-    o = g.reshape(g.delta_rule(q, k, v, decay, beta, "o", erase=erase), (hv,), "merge")
+    held = {"k": k, "beta": beta}
+    if streamed is not None:
+        held[streamed] = g.stream(held[streamed], "stream", depth=Mono.of(depth=1))
+    o = g.reshape(g.delta_rule(q, held["k"], v, decay, held["beta"], "o", erase=erase), (hv,), "merge")
+    if streamed is not None:
+        g.residual(held[streamed], g.linear(o, held[streamed].dims, "W_write"), "write")
     return g.feature_softmax(g.linear(o, members, "W_logits"), members, "p")
+
+
+@pytest.mark.parametrize(("dtype", "key", "forms"), [
+    (torch.float16, [2.0 ** -(13 + i) for i in range(8)], (False,)),            # every square underflows (added eps)
+    (torch.float32, [(1.49 * 2.0 ** -149) ** 0.5] + [(0.49 * 2.0 ** -149) ** 0.5] * 7, (False, True))],  # 1 up, 7 to 0
+    ids=["float16", "float32"])
+def test_a_key_norm_rounding_above_the_erasures_bound_is_refused_at_execution(dtype, key, forms):
+    """The executed L2 norm at eps 0 can round a key to ||k||^2 > 2 (the erasure then amplifies; ``forms``: added eps,
+    clamped), so the certified scan refuses it in that dtype (`_rounds_to_unit`), and keeps it at the dtype's default
+    eps."""
+    from tensor_engine import torch_ops
+    from tensor_engine.primitives.delta_rule import _rounds_to_unit
+    norm = _producer(gated_scan("bounded_decay", True, True, "sigmoid"), "k_unit")
+    x = torch.tensor(key, dtype=dtype)
+    for clamp in forms:
+        assert float((torch_ops.norm(x, (0,), eps=0.0, kind="l2", clamp=clamp).double() ** 2).sum()) > 2
+    assert not _rounds_to_unit(norm, len(key), dtype, 0.0)
+    assert _rounds_to_unit(norm, len(key), dtype, torch.finfo(dtype).eps)
+
+
+def _producer(t, name: str):
+    """The op producing the tensor ``name`` upstream of ``t``."""
+    found = [t.producer]
+    while found:
+        op = found.pop()
+        if op.output.name == name:
+            return op
+        found += [x.producer for x in op.inputs if x.producer is not None]
+    raise KeyError(name)
 
 
 def coupled_logits(coupled: bool) -> Graph:
@@ -458,6 +495,10 @@ def sparse_logits(normalised: bool):
      ("members", "width", "n", "delta_rule o", "memory")),
     (gated_scan, ("bounded_decay", True, True, "relu6"), ("bounded_decay", True, True, "sigmoid"),
      ("members", "width", "n", "delta_rule o", "memory")),
+    (gated_scan, ("bounded_decay", True, True, "sigmoid", "k"), ("bounded_decay", True, True, "sigmoid"),
+     ("members", "width", "n", "delta_rule o", "memory")),
+    (gated_scan, ("bounded_decay", True, True, "sigmoid", "beta"), ("bounded_decay", True, True, "sigmoid"),
+     ("members", "width", "n", "delta_rule o", "memory")),
     (coupled_logits, (True,), (False,), ("head_dim", "heads", "heads", "linear W_logits", "forward")),
     (grouped_logits, (True,), (False,), ("groups", "groups", "groups", "grouped W_conv", "forward")),
     (sparse_logits, (True,), (False,), ("joined", "width", "n", "norm norm", "mean square"))],
@@ -465,8 +506,9 @@ def sparse_logits(normalised: bool):
 def test_a_growing_sum_is_refused_where_it_computes_the_logits(build, refused, derived, sum_of):
     """Each growing sum is refused, naming it, and its control derives: the stream start's and a stream map's depth
     (beside a fixed count), a scan that may keep every write, erasing or not, or whose erasure's keys or write strength
-    are unbounded (beside a certified transition), a sum on an axis the softmax's size shrinks on (beside separate
-    axes), a grouped fan-in (beside groups growing alone), an RMS norm's statistic (beside the bare join)."""
+    are unbounded or bounded only at a stream's start (beside a certified transition), a sum on an axis the softmax's
+    size shrinks on (beside separate axes), a grouped fan-in (beside groups growing alone), an RMS norm's statistic
+    (beside the bare join)."""
     with pytest.raises(DerivationError) as error:
         build(*refused)
     assert str(error.value) == "feature_softmax p: " + JOINT.format(*sum_of)

@@ -392,8 +392,16 @@ def _upstream(tensor: Tensor, fact):
     found = fact(primitive, producer)
     if found is not None:
         return found
-    return next((found for index in primitive.value_preserving_inputs(producer)
+    return next((found for index in _kept(producer)
                  if (found := _upstream(producer.inputs[index], fact)) is not None), None)
+
+
+def _kept(op) -> tuple[int, ...]:
+    """The inputs whose values ``op`` holds at every layer: none for a stream op, which holds its input only at the
+    first (each block replaces the stream with its output, `GraphModel._walk`)."""
+    from . import of
+    primitive = of(op)
+    return () if primitive.stream_role is not None else primitive.value_preserving_inputs(op)
 
 
 def _held(tensor: Tensor) -> tuple[Tensor, tuple, bool] | None:
@@ -403,7 +411,7 @@ def _held(tensor: Tensor) -> tuple[Tensor, tuple, bool] | None:
     on the path has no exact map (not guessed)."""
     from . import of
     path = []
-    while tensor.producer is not None and (kept := of(tensor.producer).value_preserving_inputs(tensor.producer)):
+    while tensor.producer is not None and (kept := _kept(tensor.producer)):
         path.append((tensor.producer, kept[0]))
         tensor = tensor.producer.inputs[kept[0]]
     held, passes = coordinates.source(tensor.name, tensor.dims), True
@@ -432,8 +440,8 @@ def _unit_key(k: Tensor) -> tuple[Stated, ...] | None:
 
 def _erasure_contracts(op) -> bool:
     """Whether every erasure step's I - beta k k^T has norm at most 1, 0 <= beta ||k||^2 <= 2: unit-L2 keys
-    (`_unit_key`; both executed l2 forms give ||k|| <= 1 at any eps, so its stated eps reading is not needed) and a write
-    strength within [0, 1] (`Primitive.value_bounds`; none: 1), leaving a margin for rounding of ||k||^2 above 1."""
+    (`_unit_key`; in exact arithmetic both executed l2 forms give ||k|| <= 1 at any eps, their rounding is checked at
+    execution, `_rounds_to_unit`) and a write strength within [0, 1] (`Primitive.value_bounds`; none: 1)."""
     slots = op.attrs["slots"]
     if _unit_key(op.inputs[slots.index("k")]) is None:
         return False
@@ -441,6 +449,24 @@ def _erasure_contracts(op) -> bool:
         return True
     bounds = _upstream(op.inputs[slots.index("beta")], lambda primitive, producer: primitive.value_bounds(producer))
     return bounds is not None and bounds[0] >= 0 and bounds[1] <= 1
+
+
+def _short_memory(op) -> bool:
+    """Whether the whole transition contracts: a gate with a contraction gap and, erasing, an erasure of norm <= 1."""
+    slots = op.attrs["slots"]
+    return ("decay" in slots and _contraction_certificate(op.inputs[slots.index("decay")]) is not None
+            and (not op.attrs["erase"] or _erasure_contracts(op)))
+
+
+def _rounds_to_unit(norm, n: int, dtype, eps: float) -> bool:
+    """Whether the executed L2 ``norm`` of ``n`` entries keeps ||k||^2 <= 2 in ``dtype``: its sum of squares errs by at
+    most n u relatively (unit roundoff u; n u <= 1/8 gives 7/8) and n delta / 2 absolutely (delta the smallest
+    subnormal, each square's underflow), which an eps >= n delta (added) or eps^2 >= 2 n delta (clamped) dominates."""
+    import torch
+    info = torch.finfo(dtype)
+    delta = info.tiny * info.eps
+    floor = eps * eps / 2 if norm.attrs.get("clamp", False) else eps
+    return 16 * n * info.eps <= 1 and floor >= n * delta
 
 
 def _contraction_certificate(tensor: Tensor):
@@ -623,10 +649,8 @@ class DeltaRule(Primitive):
         # the memory's positions where the whole transition contracts: a gate with a contraction gap and, erasing, an
         # erasure of norm at most 1 (`_erasure_contracts`); else every position, which a transition of norm 1 keeps (the
         # erasure's dk horizon is stated, `EFFECTIVE_MEMORY`, not certified)
-        slots, key = op.attrs["slots"], semantics.quantity(KEY_SIZE, op)
-        certified = ("decay" in slots and _contraction_certificate(op.inputs[slots.index("decay")]) is not None
-                     and (not op.attrs["erase"] or _erasure_contracts(op)))
-        memory = op.attrs["memory" if certified else "span"]
+        key = semantics.quantity(KEY_SIZE, op)
+        memory = op.attrs["memory" if _short_memory(op) else "span"]
         sums = (ForwardSum("memory", memory, False), ForwardSum("read", key, False))
         return sums + ((ForwardSum("erasure", key, False),) if op.attrs["erase"] else ())
 
@@ -777,7 +801,15 @@ class DeltaRule(Primitive):
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         from ..torch_ops import delta_rule
+        from .norm import _eps
         s = dict(zip(op.attrs["slots"], xs))
+        if op.attrs["erase"] and _short_memory(op):
+            root = _held(op.inputs[op.attrs["slots"].index("k")])[0].producer
+            eps = _eps(root, ctx)
+            if not _rounds_to_unit(root, s["k"].shape[-1], ctx.dtype, eps):
+                raise DerivationError(f"{op.output.name}: delta_rule's short memory rests on unit keys, which "
+                                      f"{root.output.name} (eps {eps:g}, {s['k'].shape[-1]} entries) does not round to "
+                                      f"in {ctx.dtype}: the erasure may amplify")
         return delta_rule(s["q"], s["k"], s["v"], s.get("decay"), s.get("beta"), erase=op.attrs["erase"])
 
     def limit(self, op, model, xs, layer, name):

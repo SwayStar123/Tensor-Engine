@@ -48,8 +48,9 @@ What counts:
 - A stream's writes over its blocks: the stream start's (the stream at a typical layer), a residual's, a
   hyper-connection's, and a stream map's changes.
 - A scan's memory, where the whole transition contracts: a gate with a contraction gap and, erasing, an erasure of
-  norm at most 1 (0 <= beta ||k||^2 <= 2: unit-L2 keys and a write strength within [0, 1], a margin for rounding).
-  Otherwise it counts every
+  norm at most 1 (0 <= beta ||k||^2 <= 2: unit-L2 keys and a write strength within [0, 1]). Each is read off the
+  block's own value, never across a stream (each block replaces it), and the keys' rounding is checked in the
+  executed dtype (at eps 0 an L2 norm can round a key to ||k||^2 > 2, float32 included). Otherwise it counts every
   position: a decay at 1 keeps it, and an erasure of unnormalised keys can amplify (one channel, alpha 1/2, beta 1,
   k 2: the state is kept times -1.5 each step). The erasure's dk horizon is stated (`EFFECTIVE_MEMORY`), not certified.
 - A normaliser's statistic: a norm's mean square, which can raise one entry to sqrt(N).
