@@ -3,6 +3,8 @@ import copy
 import dataclasses
 import functools
 import json
+import sys
+import threading
 import types
 from unittest import mock
 from fractions import Fraction
@@ -408,8 +410,8 @@ def test_parameterize_refuses_a_derivation_for_another_optimizer():
 
 
 @pytest.mark.parametrize("other, was, now", [
-    (_muon("muon_polar", orthogonaliser="exact_polar"), "orthogonaliser='newton_schulz'", "orthogonaliser='exact_polar'"),
-    (_muon("muon_heavy", form="heavy_ball"), "form='nesterov'", "form='heavy_ball'"),
+    (_muon("muon_polar", orthogonaliser="exact_polar"), "orthogonaliser=.*NEWTON_SCHULZ", "orthogonaliser=.*EXACT_POLAR"),
+    (_muon("muon_heavy", form="heavy_ball"), "form=.*NESTEROV", "form=.*HEAVY_BALL"),
     (_muon("muon", momentum=0.9), "momentum=0.95", "momentum=0.9")], ids=["exact_polar", "heavy_ball", "same_name"])
 def test_parameterize_refuses_a_muon_variant(other, was, now):
     """Read alike by `structure_mismatch` (its four structure reads), a variant's capture data and premises differ: its
@@ -507,23 +509,100 @@ def test_a_rule_input_a_name_does_not_show_is_part_of_the_contract(build):
         parameterize(derive_for(graph, zero), one)
 
 
-@dataclasses.dataclass(frozen=True)
-class SlowManifold(calculus.Manifold):
-    """A sphere whose step entry an override shifts: another manifold rule under the same fields."""
-    def step_entry(self, r, alpha, inner):
-        return super().step_entry(r, alpha, inner) - Mono.of(width=1)
+def _shifted_manifold(shift: int):
+    """A sphere from one factory whose step entry an override shifts by a captured width power: fields and qualified
+    name alike for every shift, so only the manifold's methods tell them apart."""
+    @dataclasses.dataclass(frozen=True)
+    class Shifted(calculus.Manifold):
+        def step_entry(self, r, alpha, inner):
+            return super().step_entry(r, alpha, inner) - Mono.of(width=shift)
+    with mock.patch.object(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS)):
+        return calculus.Assignment([(lambda param, geometry: True, ADAM, Shifted("matrix", "normalized"))],
+                                   f"shifted{shift}")
 
 
 def test_a_manifolds_methods_are_part_of_the_contract():
-    sphere = Sphere(ADAM)
-    shifted = calculus.Assignment([(lambda param, geometry: True, ADAM, SlowManifold("matrix", "normalized"))],
-                                  "shifted")
-    plain = calculus.Assignment([(lambda param, geometry: True, ADAM, calculus.Manifold("matrix", "normalized"))],
-                                "plain")
-    d = derive_for(mlp(), plain)
-    assert sphere is not plain
-    with pytest.raises(ValueError, match="whose manifold: .*Manifold\\(.* is shifted's manifold: .*SlowManifold"):
-        parameterize(d, shifted)
+    zero, one = _shifted_manifold(0), _shifted_manifold(1)
+    d = derive_for(mlp(), zero)
+    r = d.params["W_h1"]
+    recorded, asked = (calculus.update_contract(o, r.param, r.geometry).update for o in (zero, one))
+    assert [a.split(":")[0] for a, b in zip(recorded, asked) if a != b] == ["manifold hooks"]
+    with pytest.raises(ValueError, match="whose manifold hooks: .* is shifted1's manifold hooks"):
+        parameterize(d, one)
+
+
+def _lambda_lr(shift):
+    """One factory class whose lr reads a captured function: lambdas of one qualified name, different bodies."""
+    class Reading(calculus.Chain):
+        def lr(self, r, alpha):
+            return super().lr(r, alpha) - Mono.of(width=shift())
+    return Reading(ADAM.transform, "lambda")
+
+
+class Config:
+    def __init__(self, shift):
+        self.value = shift
+
+    def shift(self):
+        return self.value
+
+
+def _bound_lr(shift):
+    """As `_lambda_lr`, the function a method bound to a config holding the shift."""
+    return _lambda_lr(Config(shift).shift)
+
+
+SHIFT = 0
+
+
+class Global(calculus.Chain):
+    """A descriptor whose lr reads a module global."""
+    def lr(self, r, alpha):
+        return super().lr(r, alpha) - Mono.of(width=SHIFT)
+
+
+class Holder:
+    shift = 0
+
+
+class OtherClass(calculus.Chain):
+    """A descriptor whose lr reads another class's attribute."""
+    def lr(self, r, alpha):
+        return super().lr(r, alpha) - Mono.of(width=Holder.shift)
+
+
+@pytest.mark.parametrize("kind", ["lambda", "bound", "global", "class"])
+def test_what_a_user_function_reads_is_part_of_the_contract(kind, monkeypatch):
+    """Lambdas of one qualified name (their code), a bound method (its object), a module global and another class's
+    attribute: each changes the derived lr, and each change is refused."""
+    graph = mlp()
+    if kind in ("lambda", "bound"):
+        zero, one = ((_lambda_lr(lambda: 0), _lambda_lr(lambda: 1)) if kind == "lambda"
+                     else (_bound_lr(0), _bound_lr(1)))
+        d_zero = derive_for(graph, zero)
+        lr_zero = parameterize(d_zero, zero)["W_h1"].lr
+    else:       # one descriptor; the global or class attribute changes after its derivation
+        zero = one = Global(ADAM.transform, "global") if kind == "global" else OtherClass(ADAM.transform, "class")
+        d_zero = derive_for(graph, zero)
+        lr_zero = parameterize(d_zero, zero)["W_h1"].lr
+        monkeypatch.setattr(*((sys.modules[__name__], "SHIFT") if kind == "global" else (Holder, "shift")), 1)
+    assert lr_zero != parameterize(derive_for(graph, one), one)["W_h1"].lr
+    with pytest.raises(ValueError, match="whose .* is .*'s "):
+        parameterize(d_zero, one)
+
+
+def test_an_auto_rank_is_no_rank_its_reading_happened_to_give():
+    """Muon with its rank read off the counts (rank="auto") and Muon pinned to the resolved value read differently
+    (`Optimizer.rank_reading`): the derivation's premises differ, so the contracts do."""
+    t = _mlp_trace()
+    auto = _muon("muon_auto", rank="auto")
+    d = derive_for(t.graph, auto)
+    name = next(n for n, r in d.params.items() if r.mu is not None and auto.rank_reading(r.param, r.geometry))
+    r = d.params[name]
+    pinned = _muon("muon_pinned", rank=auto.transform_for(r.param, r.geometry).rank)
+    assert pinned.rank_reading(r.param, r.geometry) != auto.rank_reading(r.param, r.geometry)
+    with pytest.raises(ValueError, match="whose rank reading: .* is muon_pinned's rank reading"):
+        parameterize(d, pinned)
 
 
 class BiaslessMLP(torch.nn.Module):
@@ -550,15 +629,10 @@ def test_a_vector_rule_no_parameter_runs_is_no_part_of_the_contract():
     assert {g["name"] for g in groups} == {"inp.weight", "out.weight"}
 
 
-class Opaque:
-    """State the contract cannot describe."""
-
-
 def test_descriptor_state_the_contract_cannot_record_is_refused():
     opaque = copy.deepcopy(ADAM)
-    opaque.extra = Opaque()
-    with pytest.raises(calculus.Unrecordable, match="cannot record a tests.test_param_groups.Opaque held by the "
-                                                    "descriptor"):
+    opaque.extra = threading.Lock()     # no fields, no repr of its state
+    with pytest.raises(calculus.Unrecordable, match="cannot record a _thread.lock held by the descriptor"):
         derive_for(mlp(), opaque)
 
 

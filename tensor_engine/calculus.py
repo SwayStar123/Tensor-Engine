@@ -26,9 +26,12 @@ from __future__ import annotations
 import copy
 import dataclasses
 import functools
+import hashlib
 import inspect
-import itertools
+import marshal
 import math
+import re
+import sys
 from dataclasses import dataclass, field
 from enum import Enum, StrEnum
 from fractions import Fraction
@@ -3885,7 +3888,13 @@ class Contract:
 
 def _where(function) -> str:
     """Where a function or class is defined: its module and qualified name."""
-    return f"{function.__module__}.{function.__qualname__}"
+    return f"{getattr(function, '__module__', None)}.{getattr(function, '__qualname__', type(function).__qualname__)}"
+
+
+def _engine(item) -> bool:
+    """Whether a class or function is defined in this package or Python's standard library."""
+    module = getattr(item, "__module__", None) or ""
+    return module.split(".")[0] in sys.stdlib_module_names or module.startswith(__package__ + ".")
 
 
 class Unrecordable(ValueError):
@@ -3894,25 +3903,69 @@ class Unrecordable(ValueError):
 
 
 def _engine_defined(owner) -> bool:
-    """Whether every method ``owner`` resolves is defined in this package: its rules then read only what the engine's
-    own code reads (a descriptor: the parameter's resolved transform, not its other transform fields)."""
-    for name in dir(owner):
-        found = inspect.getattr_static(owner, name)
-        found = getattr(found, "__func__", getattr(found, "fget", getattr(found, "func", found)))
-        if not name.startswith("__") and inspect.isroutine(found) and not found.__module__.startswith(__package__ + "."):
-            return False
-    return True
+    """Whether ``owner``'s class and every class it inherits are this package's and it holds no callable of its own:
+    its rules then read only what the engine's code reads (a descriptor: the parameter's resolved transform, not its
+    other transform fields)."""
+    return (all(_engine(cls) for cls in type(owner).__mro__)
+            and not any(callable(value) for value in getattr(owner, "__dict__", {}).values()))
+
+
+def _names(code) -> set[str]:
+    """The global names a code object and the code nested in it read."""
+    return set(code.co_names).union(*(_names(c) for c in code.co_consts if inspect.iscode(c)))
+
+
+def _digest(function) -> str:
+    """A function's code, as a digest."""
+    return hashlib.sha256(marshal.dumps(function.__code__)).hexdigest()[:16]
+
+
+def _global(value, seen: frozenset) -> str:
+    """A global a function outside this package reads, one level deep: a function or class there by where it is
+    defined (and its code), a module by its name, data as `_described`. Not followed: what such a function reads."""
+    if inspect.ismodule(value):
+        return f"module {value.__name__}"
+    if inspect.isroutine(value):
+        code = getattr(value, "__code__", None)
+        return _where(value) + (f"#{_digest(value)}" if code is not None and not _engine(value) else "")
+    if isinstance(value, type) and not _engine(value) and id(value) not in seen:     # its attributes, one level deep
+        own = {key: _global(item, seen | {id(value)}) for cls in value.__mro__ if not _engine(cls)
+               for key, item in vars(cls).items() if not key.startswith("__") and key != "_abc_impl"}
+        return f"{_where(value)}{own}"
+    return _described(value, seen)
+
+
+def _function(function, seen: frozenset) -> str:
+    """A function by where it is defined and what it captures (closure cells, defaults); one defined outside this
+    package also by its code (a digest) and the globals it reads, and a bound method by its ``self``."""
+    owner = getattr(function, "__self__", None)
+    function = getattr(function, "__func__", function)
+    cells = []
+    for cell in getattr(function, "__closure__", None) or ():
+        try:
+            cells.append(cell.cell_contents)
+        except ValueError:      # an empty cell
+            cells.append(None)
+    state = [*cells, getattr(function, "__defaults__", None), getattr(function, "__kwdefaults__", None)]
+    code = getattr(function, "__code__", None)
+    if code is not None and not _engine(function):
+        scope = getattr(function, "__globals__", {})
+        state += [_digest(function), {name: _global(scope[name], seen) for name in sorted(_names(code)) if name in scope}]
+    if owner is not None and not inspect.ismodule(owner):
+        state.append(owner)
+    captured = [item for item in state if item is not None]
+    return _where(function) + (f"[{_described(tuple(captured), seen)}]" if captured else "")
 
 
 def _described(value, seen: frozenset = frozenset()) -> str:
     """``value`` as contract text, everything a rule can read of it:
     - a descriptor by its fields but its name (no part of a contract) and declared clocks (read normalised), and where
-      all its methods are the engine's, but the transforms it holds (the parameter's is recorded on its own) and an
-      `Assignment`'s rules (the branch a parameter selects is described on its own, `_selected`);
+      it is the engine's own (`_engine_defined`), but the transforms it holds (the parameter's is recorded on its own)
+      and an `Assignment`'s rules (the branch a parameter selects is described on its own, `_selected`);
     - a transform, constraint or other dataclass by its class and fields;
-    - a function by where it is defined and what it captures (closure cells, defaults); a `functools.partial` by its
-      function, arguments and keywords;
-    - a container by its items; numbers, strings, enum values and the engine's exponents by their repr.
+    - a function by `_function`; a `functools.partial` by its function, arguments and keywords; a class defined outside
+      this package by its own attributes too; a module by its name;
+    - a container by its items; numbers (numpy's too), strings, enum values and the engine's exponents by their repr.
     Anything else is refused: the contract cannot record it."""
     if id(value) in seen:
         return "<cycle>"
@@ -3931,19 +3984,20 @@ def _described(value, seen: frozenset = frozenset()) -> str:
     if isinstance(value, functools.partial):
         return (f"partial({_described(value.func, seen)}, {_described(value.args, seen)}, "
                 f"{_described(value.keywords, seen)})")
+    if inspect.ismodule(value):
+        return f"module {value.__name__}"
     if isinstance(value, type):
-        return _where(value)
+        if _engine(value):
+            return _where(value)
+        fields = getattr(value, "__dataclass_fields__", {})     # an instance's, described on it
+        own = {key: item for cls in value.__mro__ if not _engine(cls) for key, item in vars(cls).items()
+               if key not in fields and key != "_abc_impl"     # ABC registry plumbing
+               and not (key.startswith("__") and key.endswith("__") and not inspect.isroutine(item))}
+        return f"{_where(value)}{_described(own, seen)}"
+    if isinstance(value, re.Pattern):
+        return f"re({value.pattern!r}, {value.flags})"
     if inspect.isroutine(value):
-        function = getattr(value, "__func__", value)
-        cells = []
-        for cell in getattr(function, "__closure__", None) or ():
-            try:
-                cells.append(cell.cell_contents)
-            except ValueError:      # an empty cell
-                cells.append(None)
-        state = [*cells, getattr(function, "__defaults__", None), getattr(function, "__kwdefaults__", None)]
-        captured = [item for item in state if item is not None]
-        return _where(function) + (f"[{_described(tuple(captured), seen)}]" if captured else "")
+        return _function(value, seen)
     if isinstance(value, list | tuple):
         return f"({', '.join(_described(item, seen) for item in value)})"
     if isinstance(value, dict):
@@ -3951,22 +4005,31 @@ def _described(value, seen: frozenset = frozenset()) -> str:
                                for k, v in sorted(value.items(), key=lambda kv: repr(kv[0]))) + "}"
     if isinstance(value, set | frozenset):
         return "{" + ", ".join(sorted(_described(item, seen) for item in value)) + "}"
+    if isinstance(value, np.generic) or callable(getattr(value, "tolist", None)):     # numpy, torch: by value
+        return f"{_where(type(value))}({value.tolist()!r})"
     if value is None or isinstance(value, bool | int | float | str | Fraction | Enum) or type(value).__module__ == (
             f"{__package__}.exponents"):        # an exponent's repr is canonical
-        return repr(value)
+        return repr(value) if not isinstance(value, Enum) else f"{_where(type(value))}.{value.name}"
+    if isinstance(value, staticmethod | classmethod | property | functools.cached_property):
+        return _described(getattr(value, "__func__", getattr(value, "fget", getattr(value, "func", None))), seen)
+    if not _engine(type(value)) and hasattr(value, "__dict__"):     # an object of a class outside this package
+        return f"{_described(type(value), seen)}{_described(vars(value), seen)}"
     raise Unrecordable(f"the optimizer contract cannot record a {_where(type(value))} held by the descriptor: give it "
                        "plain data (numbers, strings, enums, dataclasses, functions)")
 
 
 def _hooks(owner) -> tuple[str, ...]:
-    """Everything ``owner`` resolves but dunders and its own fields (`_described`), private helpers included: a method,
-    property, cached property (by its function, whatever it has cached) or a method set on the instance by where it is
-    defined and what it captures, a class-level value by its description. An override anywhere is another contract."""
+    """Everything ``owner`` resolves but its own fields (`_described`), private helpers included: a method, property,
+    cached property (by its function, whatever it has cached) or a method set on the instance by where it is defined
+    and what it captures, a class-level value by its description; a dunder only where a class outside this package
+    defines it. An override anywhere is another contract."""
     own = getattr(owner, "__dict__", {})
     items = []
     for name in dir(owner):
         static = inspect.getattr_static(type(owner), name, None)
-        if name.startswith("__") and name.endswith("__") or (
+        definer = next((cls for cls in type(owner).__mro__ if name in vars(cls)), None)
+        if name.startswith("__") and name.endswith("__") and (name in own or definer is None or _engine(definer)
+                                                              or not inspect.isroutine(static)) or (
                 name in own and not isinstance(static, functools.cached_property) and not callable(own[name])):
             continue
         found = static if isinstance(static, functools.cached_property) or name not in own else own[name]
@@ -4008,7 +4071,8 @@ def update_contract(optimizer: Optimizer, param, geometry: ParamGeometry) -> Con
              "coupled l2": optimizer.gradient_coupled_l2_for, "coupled l2 decay": optimizer.coupled_l2_decay,
              "memory class": optimizer.memory_class_for, "memory clocks": lambda *_: clocks(),
              "noise powers": optimizer.noise_powers, "structure": optimizer.structure_for, "rank": optimizer.rank_for,
-             "eps": optimizer.has_eps, "capture kept": optimizer.capture_kept, "damping kept": optimizer.keeps_damping,
+             "has eps": optimizer.has_eps, "capture kept": optimizer.capture_kept, "damping kept": optimizer.keeps_damping,
+             "rank reading": optimizer.rank_reading,
              "assumptions": lambda *at: tuple(s.name for s in optimizer.assumptions_for(*at))}
 
     def item(label: str, read) -> str:
@@ -4033,8 +4097,13 @@ def contract_mismatch(recorded: Contract | None, optimizer: Optimizer, param, ge
     asked = update_contract(optimizer, param, geometry)
     if asked.update == recorded.update:
         return None
-    was, now = next((a, b) for a, b in itertools.zip_longest(recorded.update, asked.update, fillvalue="no such item")
-                    if a != b)
+    labels = {item.split(":", 1)[0]: item for item in asked.update}
+    was = next((item for item in recorded.update if item not in asked.update), None)
+    if was is None:         # asked records more items than recorded: name the first it adds
+        now = next(item for item in asked.update if item not in recorded.update)
+        was = "no such item"
+    else:
+        now = labels.get(was.split(":", 1)[0], "no such item")
     same = " (another descriptor of that name, or one changed since)" if recorded.optimizer == optimizer.name else ""
     return f"derived for {recorded.optimizer}{same}, whose {was} is {optimizer.name}'s {now}: {derive}"
 
