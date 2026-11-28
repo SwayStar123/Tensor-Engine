@@ -1780,11 +1780,18 @@ def test_build_shares_each_norm_minimum_between_the_lp_and_exact_input_passes():
                    and any(v.kind == "M" and v.owner == m for v, _ in expr.coeffs)) == 2
 
 
-def test_plain_attention_under_independent_activations_is_non_lazy():
-    # through W_v's own change term, an upper bound: the open gap of docs/todo.md "A row's own change terms"
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="a non-lazy row's own change terms still witness while reading W_v's upper-only change, which "
+                          "derives W_v's seq^-1/4 and W_o's seq^1/4 (docs/todo.md: A row's own change terms)")
+def test_plain_attention_under_independent_activations_leaves_attn_open():
+    """Under independent activations and value independence 1/2 the attention output and its merge reach their natural
+    scale only through W_v's change, an upper bound (its gradient is): no witnessed term, so no non-lazy row. The
+    derived point keeps W_v and W_o at muP along seq and leaves attn and merge lazy, named unmet."""
     assumptions = Assumptions(activation_alignment="independent", value_independence="1/2")
     d = derive_for(attention_block(), ADAM, assumptions)
-    assert d.lazy() == {} and d.unmet() == {}
+    assert "W_v" in d.unattained_delta
+    assert {name: d.params[name].sigma.get("seq") for name in ("W_v", "W_o")} == {"W_v": 0, "W_o": 0}
+    assert {"attn", "merge"} <= set(d.lazy()) and "merge" in d.unmet()["non_lazy"]
 
 
 def _random_affine(rng, variables):

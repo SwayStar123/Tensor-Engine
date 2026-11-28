@@ -635,9 +635,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **Film's emb / conv choice.** The bound types drop the rows that fixed it: its reported witness is provisional
     (`test_frontend_cases_undet` film, strict xfail) until a solver step makes it exact.
   - **A row's own change terms.** A non-lazy row's SHARED / LOCAL terms still witness while reading an input whose
-    change has an unattained part (the PROP terms are filtered): W_v's upper-only change gives attn_plain its seq gauge
-    under value independence 1/2, and a kernel-1 conv1d and a linear differ. Filtering them like PROP is sound but moved
-    12 tests (certified-solve pivots, `NoAlternatives` at the engine's point) and stalled deepseek's derivation (b2f200f).
+    change has an unattained part (the PROP terms are filtered), so an upper bound serves as a lower-bound witness.
+    attn_plain's `indep_act_beta_half` coefficients rest on it (`tests/golden/derivation/attn_plain.txt`, every
+    optimizer): W_v's init seq^-1/4 and W_o's seq^1/4 come from W_v's upper-only change holding attn non-lazy
+    (`test_plain_attention_under_independent_activations_leaves_attn_open`, strict xfail); a kernel-1 conv1d and a
+    linear differ likewise (`test_archfuzz_fixtures`, strict xfail). Filtering them like PROP (b2f200f) drops those
+    powers and leaves attn / merge lazy, but moved 12 fast-tier tests (certified-solve pivots, `NoAlternatives` at the
+    engine's point, frozen reads, tp references) and took DeepSeek's derivation past 300 s.
   - **Passthrough rows.** Terms built from the inputs alone (source `passthrough`: residual / depth_push ties,
     unfold, scan `prod`, spatial_transform, lerp backward, zero, hyper_residual forward) are untyped: `typed_run` tags
     claim readings only. A stream's accumulation is typed (`solve._accumulation_checked`); the rest is open (#507).
