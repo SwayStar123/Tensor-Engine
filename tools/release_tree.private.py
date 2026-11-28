@@ -16,8 +16,8 @@ TERMS = {
     "internal process": tuple(re.compile(term, re.I) for term in (
         "cloud_leads", "cloud_tasks", "ccpool", "codex", r"CTO\.md", "pro_prompts", "pro_answers", "pro-answers",
         "staged/results", r"\bastra\b", r"\bclaude\b(?!\.md)", "MyStuff", r"\bgpt-\d+(?:\.\d+)?-(?:pro|sol|astra)\b",
-        r"(?<![\w-])cl-[a-z0-9]+-[\w-]+",
-        r"\b(?:train|task \d+|fix|the) lead\b", r"pending the user", r"(?-i:\b(?:Opus|Sonnet|Haiku)\b)")),
+        r"(?<![\w-])cl-[a-z0-9][\w-]*",
+        r"\b(?:train|task \d+|fix|the|[\w-]+-conformance) leads?\b", r"pending the user", r"(?-i:\b(?:Opus|Sonnet|Haiku)\b)")),
     "private line": tuple(re.compile(term, re.I) for term in (
         r"\blr[-_ ]?free\b", r"learning[- ]rate[- ]free", r"few[- ]run scaling")),
 }

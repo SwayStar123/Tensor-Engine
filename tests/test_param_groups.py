@@ -9,14 +9,12 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from tensor_engine import (ADAM, MUON, SGD, Sphere, TrainingScale, derive, derive_for, export_rules, load_rules,
-                           parameterize, solve)
-from tensor_engine import Mono, calculus
+from tensor_engine import (ADAM, MUON, SGD, Mono, Sphere, TrainingScale, calculus, derive, derive_for, export_rules,
+                           load_rules, parameterize, solve)
 from tensor_engine.calculus import MemoryClocks
-from tensor_engine.sde import B, D
 from tensor_engine.errors import DerivationError
 from tensor_engine.frontend import trace
-from tensor_engine.sde import Undetermined
+from tensor_engine.sde import B, D, Undetermined
 from tensor_engine.geometry import PRESETS
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.torch_bridge import param_groups, stream_sides
@@ -407,24 +405,42 @@ def test_parameterize_refuses_a_derivation_for_another_optimizer():
         parameterize(derive_for(mlp(), SGD), ADAM)
 
 
-@pytest.mark.parametrize("other", [_muon("muon_polar", orthogonaliser="exact_polar"), _muon("muon_heavy", form="heavy_ball"),
-                                   _muon("muon", momentum=0.9)], ids=["exact_polar", "heavy_ball", "same_name"])
-def test_parameterize_refuses_a_muon_variant(other):
+@pytest.mark.parametrize("other, was, now", [
+    (_muon("muon_polar", orthogonaliser="exact_polar"), "orthogonaliser='newton_schulz'", "orthogonaliser='exact_polar'"),
+    (_muon("muon_heavy", form="heavy_ball"), "form='nesterov'", "form='heavy_ball'"),
+    (_muon("muon", momentum=0.9), "momentum=0.95", "momentum=0.9")], ids=["exact_polar", "heavy_ball", "same_name"])
+def test_parameterize_refuses_a_muon_variant(other, was, now):
     """Read alike by `structure_mismatch` (its four structure reads), a variant's capture data and premises differ: its
     orthogonaliser's proof and spectrum (exact polar vs the quintic), its momentum form, or its momentum under the
     same name."""
     d = derive_for(mlp(), MUON)
     assert solve.structure_mismatch(d, other) is None
     same = " \\(another descriptor of that name, or one changed since\\)" if other.name == "muon" else ""
-    with pytest.raises(ValueError, match=f"the derivation was derived for muon{same}, whose transform: Orthogonal\\(.*\\) "
-                                         f"is {other.name}'s transform: Orthogonal\\(.*\\): derive again with "
+    with pytest.raises(ValueError, match=f"the derivation was derived for muon{same}, whose descriptor: .*{was}.* is "
+                                         f"{other.name}'s descriptor: .*{now}.*: derive again with "
                                          f"parameterize\\(derive_for\\(graph, {other.name}\\), {other.name}\\)"):
         parameterize(d, other)
 
 
-class Chain(calculus.Chain):    # the engine's class name, defined elsewhere
+class Chain(calculus.Chain):    # the engine's class name, defined elsewhere (no bare `Chain(` in this module means the engine's)
     def eps(self, r, alpha):
         return super().eps(r, alpha) - Mono.of(width=1)
+
+
+@dataclasses.dataclass(frozen=True)
+class Elementwise(calculus.Elementwise):    # the engine's transform name, defined elsewhere
+    def entry(self, g, fi, fo):
+        return super().entry(g, fi, fo) + Mono.of(width=1)
+
+
+class Shifted(calculus.Chain):
+    """A descriptor whose lr reads a field of its own."""
+    def __init__(self, shift: int):
+        super().__init__(ADAM.transform, "shifted")
+        self.shift = shift
+
+    def lr(self, r, alpha):
+        return super().lr(r, alpha) - Mono.of(width=self.shift)
 
 
 class PeakSized(calculus.Chain):
@@ -442,6 +458,24 @@ def test_parameterize_refuses_a_descriptor_whose_methods_are_defined_elsewhere(h
                                          f"whose {hook}: tensor_engine\\.calculus\\.\\w+\\.{hook} is adam's {hook}: "
                                          f"{__name__}\\.\\w+\\.{hook}"):
         parameterize(derive_for(mlp(), ADAM), hooked)
+
+
+def test_parameterize_refuses_a_transform_of_the_engines_name_defined_elsewhere():
+    with pytest.raises(ValueError, match="derived for adam \\(another descriptor of that name, or one changed since\\), "
+                                         "whose descriptor: .*tensor_engine\\.calculus\\.Elementwise\\(.* is adam's descriptor: "
+                                         f".*{__name__}\\.Elementwise\\("):
+        parameterize(derive_for(mlp(), ADAM), calculus.Chain(Elementwise(), "adam"))
+
+
+def test_param_groups_refuse_a_descriptor_field_changed_after_render():
+    """A field only an overridden hook reads (not the transform's) is part of the descriptor's contract."""
+    t = _mlp_trace()
+    shifted = Shifted(0)
+    rules = parameterize(derive_for(t.graph, shifted), shifted)
+    _groups(t, rules, shifted)
+    shifted.shift = 1
+    with pytest.raises(ValueError, match="whose descriptor: .*shift=0.* is shifted's descriptor: .*shift=1"):
+        _groups(t, rules, shifted)
 
 
 @pytest.mark.parametrize("equal", [_renamed(ADAM, "adam_copy"),
@@ -471,8 +505,8 @@ def _groups(t, rules, optimizer):
 def test_param_groups_refuse_rules_rendered_for_another_optimizer():
     t = _mlp_trace()
     rules = parameterize(derive_for(t.graph, SGD), SGD)
-    with pytest.raises(ValueError, match="derived for sgd, whose transform: Identity\\(.*\\) is adam's "
-                                         "transform: Elementwise\\(.*\\): derive again with "
+    with pytest.raises(ValueError, match="derived for sgd, whose descriptor: .*Identity\\(.* is adam's "
+                                         "descriptor: .*Elementwise\\(.*: derive again with "
                                          "parameterize\\(derive_for\\(graph, adam\\), adam\\)"):
         _groups(t, rules, ADAM)
 
@@ -485,7 +519,7 @@ def test_param_groups_refuse_a_descriptor_changed_after_render():
     _groups(t, rules, mutable)
     mutable.transform = MUON.transform
     with pytest.raises(ValueError, match="derived for mutable \\(another descriptor of that name, or one changed "
-                                         "since\\), whose transform: Elementwise.* is mutable's transform: Orthogonal"):
+                                         "since\\), whose descriptor: .*Elementwise.* is mutable's descriptor: .*Orthogonal"):
         _groups(t, rules, mutable)
 
 
@@ -522,7 +556,7 @@ def _loaded(t, optimizer, contract=True):
 def test_loaded_rules_execute_under_their_contract_only():
     t = _mlp_trace()
     assert _groups(t, _loaded(t, SGD), SGD) == _groups(t, parameterize(derive_for(t.graph, SGD), SGD), SGD)
-    with pytest.raises(ValueError, match="derived for sgd, whose transform: .* is adam's transform"):
+    with pytest.raises(ValueError, match="derived for sgd, whose descriptor: .* is adam's descriptor"):
         _groups(t, _loaded(t, SGD), ADAM)
     with pytest.raises(ValueError, match="records no optimizer contract"):
         _groups(t, _loaded(t, SGD, contract=False), SGD)

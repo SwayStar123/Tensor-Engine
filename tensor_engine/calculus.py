@@ -29,7 +29,7 @@ import functools
 import itertools
 import math
 from dataclasses import dataclass, field
-from enum import StrEnum
+from enum import Enum, StrEnum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Callable
 
@@ -896,6 +896,10 @@ def _inner(name: str) -> property:
 def _inner_hook(name: str) -> Callable:
     """A wrapper's hook answered by its inner transform."""
     return lambda self, *args, **kwargs: getattr(self.inner, name)(*args, **kwargs)
+
+
+# every method of a transform (`update_contract` records where each is defined)
+TRANSFORM_HOOKS = tuple(name for name, value in vars(Transform).items() if callable(value) and not name.startswith("_"))
 
 
 @dataclass(frozen=True)
@@ -3884,30 +3888,61 @@ class Contract:
     update: tuple[str, ...]
 
 
-def _hooks(optimizer: Optimizer, param, geometry: ParamGeometry) -> tuple[str, ...]:
-    """Where each of the descriptor's methods is defined, as the instance resolves it (an override on a subclass or on
-    the instance itself is another), through an `Assignment` to the descriptor it selects for this parameter."""
-    def defined(name: str) -> str:
-        method = getattr(optimizer, name)
-        function = getattr(method, "__func__", method)
-        return f"{name}: {function.__module__}.{function.__qualname__}"
-    own = tuple(defined(name) for name in OPTIMIZER_HOOKS)
+def _where(function) -> str:
+    """Where a function is defined: its module and qualified name (a bound method's function's; a callable object's
+    type's)."""
+    function = getattr(function, "__func__", function)
+    if not hasattr(function, "__qualname__"):
+        function = type(function)
+    return f"{function.__module__}.{function.__qualname__}"
+
+
+def _described(value) -> str:
+    """``value`` as contract text: a descriptor, transform or constraint by its class (module and qualified name) and
+    its fields, but its name (no part of a contract) and declared clocks (read normalised); a function by `_where`; a
+    container by its items; anything else by its repr."""
+    if isinstance(value, Optimizer | Transform | Constraint):
+        fields = (((f.name, getattr(value, f.name)) for f in dataclasses.fields(value)) if dataclasses.is_dataclass(value)
+                  else vars(value).items())
+        shown = ", ".join(f"{key}={_described(item)}" for key, item in sorted(fields, key=lambda kv: kv[0])
+                          if key not in ("name", "memory_clocks"))
+        return f"{_where(type(value))}({shown})"
+    if isinstance(value, list | tuple):
+        return f"({', '.join(map(_described, value))})"
+    if callable(value) and not isinstance(value, Mono | Enum):     # an enum value (an orthogonaliser) by its value
+        return _where(value)
+    return repr(value)
+
+
+def _hooks(owner, names: tuple[str, ...]) -> tuple[str, ...]:
+    """Where each of ``owner``'s methods ``names`` is defined, as the instance resolves it (an override on a subclass or
+    on the instance itself is another)."""
+    return tuple(f"{name}: {_where(getattr(owner, name))}" for name in names)
+
+
+def _selected(optimizer: Optimizer, param, geometry: ParamGeometry) -> tuple[Optimizer, ...]:
+    """The descriptors this parameter's update runs through: ``optimizer``, and through an `Assignment` the one it
+    selects."""
     if not isinstance(optimizer, Assignment):
-        return own
-    return own + tuple(f"selected {item}" for item in _hooks(optimizer._update(param, geometry)[0], param, geometry))
+        return (optimizer,)
+    return (optimizer, *_selected(optimizer._update(param, geometry)[0], param, geometry))
 
 
 def update_contract(optimizer: Optimizer, param, geometry: ParamGeometry) -> Contract:
     """Everything a rule reads of ``optimizer`` for one parameter, resolved and normalised: where its methods are
-    defined, its transform (with its orthogonaliser, whose proof and spectrum declarations `newton_schulz.RULES`
-    fixes), manifold, gradient-coupled L2 and its declared lambda, memory class and clocks (the class's own where none is
+    defined (through an `Assignment`, the selected descriptor's too), the descriptor itself (`_described`), its
+    transform with where the transform's methods are defined (with its orthogonaliser, whose proof and spectrum
+    declarations `newton_schulz.RULES` fixes), manifold, gradient-coupled L2 and its declared lambda, memory class and clocks (the class's own where none is
     declared, `MemoryClocks.default`), noise powers, update structure and rank cap, eps, whether a constraint keeps its
     capture and damping, and the assumptions its update states. A read the descriptor refuses (a grafted step's two
-    memory classes) is recorded as that refusal, which a rule reading it raises too. The name is not part of it."""
+    memory classes) is recorded as that refusal, which a rule reading it raises too. The name is not part of it. Not
+    in it: what a closure captures (a function is identified by where it is defined)."""
     def clocks():
         return optimizer.memory_clocks_for(param, geometry) or MemoryClocks.default(
             optimizer.memory_class_for(param, geometry))
-    reads = {"transform": optimizer.transform_for, "manifold": optimizer.manifold_for,
+    reads = {"descriptor": lambda *_: _described(optimizer), "transform": lambda *at: _described(optimizer.transform_for(*at)),
+             "transform hooks": lambda *at: _hooks(optimizer.transform_for(*at), TRANSFORM_HOOKS),
+             "manifold": lambda *at: _described(optimizer.manifold_for(*at)),
              "coupled l2": optimizer.gradient_coupled_l2_for, "coupled l2 decay": optimizer.coupled_l2_decay,
              "memory class": optimizer.memory_class_for, "memory clocks": lambda *_: clocks(),
              "noise powers": optimizer.noise_powers, "structure": optimizer.structure_for, "rank": optimizer.rank_for,
@@ -3919,8 +3954,9 @@ def update_contract(optimizer: Optimizer, param, geometry: ParamGeometry) -> Con
             return f"{label}: {read(param, geometry)!r}"
         except (ValueError, DerivationError) as error:
             return f"{label}: refused ({type(error).__name__}: {error})"
-    return Contract(optimizer.name, _hooks(optimizer, param, geometry)
-                    + tuple(item(label, read) for label, read in reads.items()))
+    hooks = tuple(f"{'selected ' * depth}{item}" for depth, chosen in enumerate(_selected(optimizer, param, geometry))
+                  for item in _hooks(chosen, OPTIMIZER_HOOKS))
+    return Contract(optimizer.name, hooks + tuple(item(label, read) for label, read in reads.items()))
 
 
 def contract_mismatch(recorded: Contract | None, optimizer: Optimizer, param, geometry: ParamGeometry) -> str | None:
@@ -3933,7 +3969,7 @@ def contract_mismatch(recorded: Contract | None, optimizer: Optimizer, param, ge
     asked = update_contract(optimizer, param, geometry)
     if asked.update == recorded.update:
         return None
-    was, now = next((a, b) for a, b in itertools.zip_longest(recorded.update, asked.update, fillvalue="nothing")
+    was, now = next((a, b) for a, b in itertools.zip_longest(recorded.update, asked.update, fillvalue="no such item")
                     if a != b)
     same = " (another descriptor of that name, or one changed since)" if recorded.optimizer == optimizer.name else ""
     return f"derived for {recorded.optimizer}{same}, whose {was} is {optimizer.name}'s {now}: {derive}"
@@ -3941,7 +3977,7 @@ def contract_mismatch(recorded: Contract | None, optimizer: Optimizer, param, ge
 
 def update_descriptor(optimizer: Optimizer, param, geometry: ParamGeometry) -> tuple:
     """One parameter's resolved transform, manifold, coupled L2 and declared clocks (`Rule.update`: what `cross_arch`
-    and `exchange` match on); the full record of what its rules read is `update_contract`."""
+    and `coverage` read); the full record of what its rules read is `update_contract`."""
     return (optimizer.transform_for(param, geometry), optimizer.manifold_for(param, geometry),
             optimizer.gradient_coupled_l2_for(param, geometry), optimizer.memory_clocks_for(param, geometry))
 

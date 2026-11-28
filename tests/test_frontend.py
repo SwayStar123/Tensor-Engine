@@ -16,15 +16,16 @@ import torch.nn.functional as F
 from torch import nn
 import torch.nn.utils.parametrize as parametrize
 
-from tensor_engine.parameterization import COEFFICIENTS, coefficient_premises
+from tensor_engine.parameterization import coefficient_premises
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine import ADAM, MUON, SGD, format_table, Mono, Sphere, derive, derive_for, lint, parameterize
 from tensor_engine import rule_memo
 from tensor_engine.exponents import ONE, mono_min
 from tensor_engine import init_law
 from tensor_engine.activations import ACTIVATIONS, resolve, sqrt_softplus
-from tensor_engine.assumptions import (UNREACHED_PARAMETER, Assumptions, ExactRank, GradientScale, bounded_data,
-                                       bounded_input_range, positive_input_floor, subgaussian_input)
+from tensor_engine.assumptions import (DENSE_GRADIENT_SUPPORT, DENSE_GRADIENT_SUPPORT_BEYOND_SAMPLE, UNREACHED_PARAMETER,
+                                       Assumptions, ExactRank, GradientScale, bounded_data, bounded_input_range,
+                                       positive_input_floor, subgaussian_input)
 from tensor_engine.parameterization import Status
 from tensor_engine.index_maps import extents
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
@@ -2607,11 +2608,14 @@ def test_linear_through_a_layout_view_traces_as_the_stored_transposed_weight(vie
     assert [(dim.size, dim.base_size) for dim in traced.graph.params["weight"].shape] == \
         [(dim.size, dim.base_size) for dim in direct.graph.params["weight"].shape]
 
-    # the traced derivations agree; under Adam's reads only the direct one states dense gradient support (findings
-    # 2026-11-28), so the executed rules agree on their coefficients
+    # the traced derivations agree; under Adam's reads only the direct one states dense gradient support (open,
+    # findings 2026-11-28): the executed rules agree but for those two statements
     assert parameterize(derive(traced.graph), ADAM)["weight"] == parameterize(derive(direct.graph), ADAM)["weight"]
     rules, direct_rules = (parameterize(derive_for(t.graph, ADAM), ADAM) for t in (traced, direct))
-    assert all(getattr(rules["weight"], f) == getattr(direct_rules["weight"], f) for f in COEFFICIENTS)
+    assert replace(rules["weight"], assumes=()) == replace(direct_rules["weight"], assumes=())
+    assert {s.name for s in set(direct_rules["weight"].assumes) - set(rules["weight"].assumes)} == {
+        DENSE_GRADIENT_SUPPORT.name, DENSE_GRADIENT_SUPPORT_BEYOND_SAMPLE.name}
+    assert set(rules["weight"].assumes) <= set(direct_rules["weight"].assumes)
     scale = {"width": 16}
     group = traced.param_groups(LayoutViewNet(16, view), rules, scale, 0.1, 1e-8, optimizer=ADAM,
                                 base_betas=(0.9, 0.99), reference=traced.bases)[0]
@@ -3975,7 +3979,7 @@ def test_llama_with_fixed_kv_heads_treats_k_and_v_like_readouts():
 def gpt_stacks():
     """The traced GPT with its stacks declared, its derivation and rules, built once."""
     t = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
-    d = derive(t.graph)
+    d = derive_for(t.graph, ADAM)
     return t, d, parameterize(d, ADAM)
 
 

@@ -10,9 +10,8 @@ flat reading, so the difference is the step's own: Balanced keeps the gradient's
 spanning the fan-in it is pre-asymptotic below the uses, as Adam's step is (n^0.63, n^0.59 per unit lr)."""
 from __future__ import annotations
 
-from dataclasses import replace
-
 from collections import namedtuple
+from dataclasses import replace
 
 import numpy as np
 import pytest
