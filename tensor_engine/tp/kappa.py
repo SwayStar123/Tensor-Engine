@@ -68,7 +68,7 @@ from ..solve import upstream_params
 from ..validate import expected_loss, mean_loss
 from .compare import ZERO_TOL
 from .program import GroupedMatrix, GrownMatrix, LimitModel, LogitsGrow, keyed, transform_of, with_init
-from .series import ROUNDING, Saturated, Series
+from .series import ROUNDING, Saturated, Series, kept_window
 from .slices import dense
 from .tape import Layout, Node
 from .updates import take_unreached
@@ -411,6 +411,48 @@ def _masks(node: Node, op: Op) -> tuple:
     return tuple((2.0 * (index % 2 == h)).to(torch.float64).reshape(shape) for h in (0, 1))
 
 
+def _same_floor(a, b) -> bool:
+    if a is b:
+        return True
+    if a is None or b is None or a != b:
+        return False
+    sa, sb = a.support, b.support
+    return sa is sb or sa is not None and sb is not None and sa.shape == sb.shape and torch.equal(sa, sb)
+
+
+def _same_terms(snap: tuple, terms: dict) -> bool:
+    if len(snap) != len(terms):
+        return False
+    for (e, coef, par, deps, orig), (te, t) in zip(snap, terms.items()):
+        if (e != te or t.parity != par or t.origin is not orig or t.dependencies != deps
+                or (t.coef is not coef and (t.coef.shape != coef.shape or not torch.equal(t.coef, coef)))):
+            return False
+    return True
+
+
+class _UpdateCache:
+    """One-entry cache of an update's side-effect-free `apply(y, transpose)` across a `_Line`'s forwards."""
+    __slots__ = ("update", "entry")
+
+    def __init__(self, update):
+        self.update = update
+        self.entry = None
+
+    def apply(self, y: Series, transpose: bool = False) -> Series:
+        if (getattr(self.update, "resolution", None) is not None
+                or not all(type(t.coef) is torch.Tensor for t in y.terms.values())):
+            return self.update.apply(y, transpose)
+        window = kept_window()
+        if self.entry is not None:
+            ct, cw, cf, cterms, result = self.entry
+            if ct == transpose and cw == window and _same_floor(cf, y.floor) and _same_terms(cterms, y.terms):
+                return result
+        result = self.update.apply(y, transpose)
+        snap = tuple((e, t.coef, t.parity, t.dependencies, t.origin) for e, t in y.terms.items())
+        self.entry = (transpose, window, y.floor, snap, result)
+        return result
+
+
 @dataclass(frozen=True)
 class _Scaled:
     """An update times c: its lr times c (every limit update is linear in its lr)."""
@@ -434,7 +476,7 @@ class _Line:
         limit.tape.clear()
         limit.tape.recording = False        # only forwards from here: nothing is differentiated
         self.explicit = explicit
-        self.grown = [(m, list(m.updates)) for m in _matrices(limit) if m.updates]
+        self.grown = [(m, [_UpdateCache(u) for u in m.updates]) for m in _matrices(limit) if m.updates]
         # what a pass is read for (`_logits`, `_input`): its other values are dropped as consumed
         self.keep = {limit._key(readout.op.inputs[0], readout.layer, None),
                      *((t.name, limit._final_layer(t)) for t in limit.graph.loss_inputs)}
@@ -526,9 +568,9 @@ class _Line:
         axis = next(i for i, d in enumerate(node.axes) if isinstance(d, Dim) and d.name.endswith(REDUCED))
         shape = [1] * len(node.shape)
         shape[axis] = len(rest)
-        delta = self.limit.moves[self.readout.key].map(lambda x: x * rest.reshape(shape))
+        delta = self.limit.moves[self.readout.key].map(lambda x: x * rest.reshape(shape), slice_uniform=True)
         return (self._halves(delta)[..., -1],
-                ROUNDING * self._halves(delta.map(torch.abs), absolute=True)[..., -1])
+                ROUNDING * self._halves(delta.map(torch.abs, slice_uniform=True), absolute=True)[..., -1])
 
     def _input(self) -> Node:
         """The readout's input z at the last forward."""
@@ -557,7 +599,8 @@ class _Line:
     def resolution(self) -> torch.Tensor:
         """Per half, held-out row and reduced class, the last forward's logits' rounding estimate
         (`KAPPA_ROUNDING_ESTIMATE`)."""
-        return ROUNDING * self._halves(self.limit.params[self.readout.key].value.map(torch.abs), absolute=True)
+        return ROUNDING * self._halves(self.limit.params[self.readout.key].value.map(torch.abs, slice_uniform=True),
+                                       absolute=True)
 
     def _halves(self, value, absolute: bool = False) -> torch.Tensor:
         """(half, held-out row, reduced class): the readout of the last forward's input (``absolute``: of its |z|) with
@@ -571,7 +614,7 @@ class _Line:
         kept, out = node.value, []
         try:
             for mask in r.masks:
-                node.value = value.map(lambda c, mask=mask: c * mask)
+                node.value = value.map(lambda c, mask=mask: c * mask, slice_uniform=True)
                 logits = of(r.op).limit(r.op, limit, [x], r.layer, f"{r.op.output.name}{REDUCED}")
                 coef = logits.value.coef(0)
                 rows = (logits.shape[0] - self.held) * logits.shape[1]
@@ -610,7 +653,7 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, see
     axis = next(i for i, d in enumerate(node.axes) if isinstance(d, Dim) and d.name == dim)
     shape = [1] * len(node.shape)
     shape[axis] = len(classes.scales)
-    node.value = node.value.map(lambda x: x * classes.scales.reshape(shape))
+    node.value = node.value.map(lambda x: x * classes.scales.reshape(shape), slice_uniform=True)
     limit.param_init[key] = node.value
     take_unreached()
     try:

@@ -124,19 +124,33 @@ class Parity(Mapping):
 
     def without(self, mask: int) -> "Parity":
         """The parity with the sources of ``mask`` dropped."""
+        if not ((self.odd | self.mixed) & mask):
+            return self
         return Parity(self.odd & ~mask, self.mixed & ~mask)
 
 
 def par_mul(p: Mapping, q: Mapping) -> Parity:
     """Parity of a product (0 absorbs)."""
-    p, q = Parity.of(p), Parity.of(q)
+    if type(p) is not Parity:
+        p = Parity.of(p)
+    if type(q) is not Parity:
+        q = Parity.of(q)
+    if not (q.odd | q.mixed):
+        return p
+    if not (p.odd | p.mixed):
+        return q
     mixed = p.mixed | q.mixed
     return Parity((p.odd ^ q.odd) & ~mixed, mixed)
 
 
 def par_merge(p: Mapping, q: Mapping) -> Parity:
     """Parity of a sum: the common parity per source, else mixed."""
-    p, q = Parity.of(p), Parity.of(q)
+    if type(p) is not Parity:
+        p = Parity.of(p)
+    if type(q) is not Parity:
+        q = Parity.of(q)
+    if p.odd == q.odd and p.mixed == q.mixed:
+        return p
     mixed = p.mixed | q.mixed | (p.odd ^ q.odd)
     return Parity(p.odd & q.odd & ~mixed, mixed)
 
@@ -144,18 +158,25 @@ def par_merge(p: Mapping, q: Mapping) -> Parity:
 def par_generic(*ps: Mapping) -> Parity:
     """Parity of a general nonlinear function of the arguments: even only where all are even."""
     mixed = 0
-    for p in map(Parity.of, ps):
+    for p in ps:
+        if type(p) is not Parity:
+            p = Parity.of(p)
         mixed |= p.odd | p.mixed
     return Parity(0, mixed)
 
 
 def par_even(p: Mapping) -> Parity:
     """Parity of f'(x) for an odd function f: odd sources become even, mixed stay mixed."""
-    return Parity(0, Parity.of(p).mixed)
+    if type(p) is not Parity:
+        p = Parity.of(p)
+    return Parity(0, p.mixed)
 
 
 def _odd_mask(p: Mapping, q: Mapping) -> int:
-    p, q = Parity.of(p), Parity.of(q)
+    if type(p) is not Parity:
+        p = Parity.of(p)
+    if type(q) is not Parity:
+        q = Parity.of(q)
     return (p.odd ^ q.odd) & ~(p.mixed | q.mixed)
 
 

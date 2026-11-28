@@ -25,11 +25,11 @@ from fractions import Fraction
 
 import torch
 
-from .series import (UNDETERMINED, Families, Floor, Origin, Saturated, Scalar, Series, Term,
+from .series import (MAX_PARTS, UNDETERMINED, Families, Floor, Origin, Saturated, Scalar, Series, Term,
                      bilinear as series_bilinear, derivation_origin, merged, moment_floor, par_mul, product_floor,
                      linear_floor, product_origin, smooth as series_smooth, sum_origin)
 from .nulltest import Resolution
-from .slices import Slices, SliceView, dense
+from .slices import HELD, Slices, SliceView, dense
 from .updates import REACH, UNREACHED, crossover
 from .claim_bridge import sum_power
 from ..errors import LimitRefusal
@@ -352,15 +352,17 @@ class Layout:
         names = self._names(growing)
         varying: set = set()
         summed_out = False
-        for key in Parity.of(self.along(parity, growing, kept)).odd_keys():
-            source_dims = self.dims(key)
-            if source_dims is None and len(growing) > 1:
-                raise LimitRefusal(f"odd source {key} of unknown dims in a sum over "
-                                   f"{sorted(d.name for d in growing)}: its CLT and LLN dims are not determined")
-            if source_dims is None or source_dims & names:
-                varying |= names if source_dims is None else source_dims
-            else:
-                summed_out = True
+        along_par = self.along(parity, growing, kept)
+        if along_par.odd:
+            for key in along_par.odd_keys():
+                source_dims = self.dims(key)
+                if source_dims is None and len(growing) > 1:
+                    raise LimitRefusal(f"odd source {key} of unknown dims in a sum over "
+                                       f"{sorted(d.name for d in growing)}: its CLT and LLN dims are not determined")
+                if source_dims is None or source_dims & names:
+                    varying |= names if source_dims is None else source_dims
+                else:
+                    summed_out = True
         coef, power = 1.0, Fraction(0)
         for d in growing:
             ratio = self.base[d.name] / self.vsize(d)
@@ -552,6 +554,7 @@ class Tape:
         self.refusals: list[str] = []       # what the limit could not determine, once each (`Trace.refusals`)
         self.pending: set[str] = set()      # refusals raised since the last `record` (or backward step)
         self.unread: frozenset = frozenset()    # the running backward pass's unread node ids (`backward`)
+        self._probes: dict = {}             # fixed-seed Gaussian probes by (shape, dtype) (`_probe`)
 
     def refuse(self, message: str) -> None:
         """Record something the limit could not determine: the value being computed (`record`) or the gradient being
@@ -740,7 +743,13 @@ class Tape:
         out = Series(floor=merged(a.value.floor, b.value.floor))
         for x in (a.value, b.value):
             for e, t in x.terms.items():
-                out.add_parts(e, [(c.expand(shape), p, d) for c, p, d in t.parts()], t.origin)
+                parts = t.comps or ((t.coef, t.parity, t.component_dependencies),)
+                same_shape = all(c.shape == shape for c, _, _ in parts)
+                if same_shape and e not in out.terms and (not t.comps or (len(t.comps) <= MAX_PARTS and t._unique_keys)):
+                    out.terms[e] = t
+                else:
+                    out.add_parts(e, list(parts) if same_shape else [(c.expand(shape), p, d) for c, p, d in parts],
+                                  t.origin)
         node = Node(out.prune(), axes, shape, name)
         if a.mask is not None or b.mask is not None:
             node.mask = torch.zeros(shape, dtype=torch.bool)
@@ -768,7 +777,8 @@ class Tape:
         return self.record(node, [x], vjp, exact=True, reads=False, pure=True)
 
     def linear_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = (), segments: tuple = (),
-                   data: tuple = (), selection: Series | None = None) -> Node:
+                   data: tuple = (), selection: Series | None = None, bijective: bool = False,
+                   slice_uniform: bool = False) -> Node:
         """A fixed linear map of the arrays (reshape, rope, ...). ``sums``: the dims whose coordinates the map copies x
         into (new axes of copies), which its gradient sums over (`_summed`). ``segments``: a regroup's (`regroup`): it
         maps its keys' dims forward and its gradient's back (`Layout.regrouped`). A map dropping growing dims must
@@ -805,7 +815,8 @@ class Tape:
                 out.terms[e] = Term.of([(c, par_mul(p, parity), d | dependencies) for c, p, d in term.parts()], term.origin)
             return out
 
-        out = selected(self._regrouped(x.value.map(fn), segments), forward=True)
+        mapped_series = x.value.view(fn, bijective=True) if bijective else x.value.map(fn, slice_uniform=slice_uniform)
+        out = selected(self._regrouped(mapped_series, segments), forward=True)
         mapped = next(iter(out.terms.values()), None)      # its shape, else a zero's (no full-size probe)
         shape = tuple((fn(x.zeros(self.dtype)) if mapped is None else mapped.coef).shape)
         for parity in [p for t in out.terms.values() for _, p, _ in t.parts()] + (
@@ -846,7 +857,9 @@ class Tape:
             return c.sum(summed, keepdim=keepdim) if summed else c
         value = self._summed_map(x.value, fn, over, axes, name, lambda p: self.layout.collapsed(p, axes), self.fluctuations,
                                  "forward")
-        node = Node(value, axes, tuple(fn(x.zeros(self.dtype)).shape), name)
+        shape = (tuple(1 if i in summed else n for i, n in enumerate(x.shape)) if keepdim
+                 else tuple(n for i, n in enumerate(x.shape) if i not in summed))
+        node = Node(value, axes, shape, name)
         if over:        # a sum over growing dims samples means
             node.set_noise(lambda: Unknown(name))
         else:
@@ -934,7 +947,12 @@ class Tape:
                                 fluctuations=self.fluctuations, collapse=lambda p: self.layout.collapsed(p, axes),
                                 nonzero=lambda total, second: self.resolution.nonzero(name, total, second, terms),
                                 dropped=lambda: self.dropped.add(name), sliced=self._sliced(fn, a, b, axes))
-        shape = tuple(fn(a.zeros(self.dtype), b.zeros(self.dtype)).shape)
+        if (value.terms
+                and all(c.shape == a.shape for t in a.value.terms.values() for c, _, _ in (t.comps or ((t.coef, None, None),)))
+                and all(c.shape == b.shape for t in b.value.terms.values() for c, _, _ in (t.comps or ((t.coef, None, None),)))):
+            shape = tuple(next(iter(value.terms.values())).coef.shape)
+        else:
+            shape = tuple(fn(a.zeros(self.dtype), b.zeros(self.dtype)).shape)
         node = Node(value, axes, shape, name)
         node.set_noise(lambda: self._bilinear_noise(a, b, moment, axes, name))
         operands = (a, b)
@@ -987,6 +1005,9 @@ class Tape:
     def _sliced(self, fn, a: Node, b: Node, axes: tuple):
         """`series.bilinear`'s ``sliced``: zero for the slices of an operand's init the other is zero on along their
         dims (`_unread`), else a view of one product at all slices where certified (`_split`)."""
+        if not any(type(c) is SliceView for x in (a, b) for t in x.value.terms.values()
+                   for c, _, _ in (t.comps or ((t.coef, None, None),))):
+            return None
         unread, split, blank = {}, ({}, {}), []     # id()-keyed (``split`` per side): per bilinear, while its operands are held
         for k, (x, y) in enumerate(((a, b), (b, a))):
             for s in {c.slices for t in x.value.terms.values() for c, _, _ in t.parts() if isinstance(c, SliceView)}:
@@ -1038,6 +1059,10 @@ class Tape:
         on that slice's coordinates there: then each slice's image is exactly its slice of that one (disjoint supports).
         Certified per bit of the slice index: a random probe on the slices with the bit set (clear) maps to exactly zero
         on the coordinates of those with it clear (set), almost surely only if no slice reaches another's; else None."""
+        if slices.held:
+            raise LimitRefusal(HELD)
+        if any(axes.count(d) != 1 for d in slices.dims):
+            return None
         probe, ids = self._probe(slices.value), torch.arange(slices.count)
         for bit in range(max(1, (slices.count - 1).bit_length())):
             side = (ids >> bit) & 1 == 1
@@ -1050,7 +1075,12 @@ class Tape:
 
     def _probe(self, like: torch.Tensor) -> torch.Tensor:
         """A standard Gaussian draw shaped like ``like``, independent of the run's inits (fixed seed)."""
-        return torch.randn(like.shape, generator=torch.Generator().manual_seed(0), dtype=self.dtype)
+        key = (tuple(like.shape), self.dtype)
+        probe = self._probes.get(key)
+        if probe is None:
+            probe = self._probes[key] = torch.randn(like.shape, generator=torch.Generator().manual_seed(0),
+                                                     dtype=self.dtype)
+        return probe
 
     def _bilinear_noise(self, a: Node, b: Node, moment: tuple, axes: tuple, name: str) -> Exact | Unknown:
         n = noises((a, b))
@@ -1207,7 +1237,7 @@ class Tape:
         """Expand a smooth map and its VJP; ``radial`` supplies a normaliser's closed-form radial identity and
         ``active`` (`series.smooth`) the inputs whose Gaussian families the result depends on."""
         self._keeps_axes(inputs, axes, name)
-        likes = [x.zeros(self.dtype) for x in inputs]
+        likes = [None if x.value.terms else x.zeros(self.dtype) for x in inputs]
         roles = [None] * len(inputs)
         if odd:
             roles[0] = "odd"
@@ -1215,7 +1245,11 @@ class Tape:
             roles[linear] = "linear"
         value = series_smooth(fn, [x.value for x in inputs], degrees, shift=shift, like=likes, roles=roles,
                               all_orders=all_orders or radial is not None, name=name, active=active)
-        shape = tuple(fn(*likes).shape)
+        if value.terms and all(not x.value.terms or all(t.coef.shape == x.shape for t in x.value.terms.values())
+                               for x in inputs):
+            shape = tuple(next(iter(value.terms.values())).coef.shape)
+        else:
+            shape = tuple(fn(*(x.zeros(self.dtype) if z is None else z for x, z in zip(inputs, likes))).shape)
         node = Node(value, axes, shape, name)
         node.set_noise(lambda: noises(inputs))
         if radial is not None and shift != 0:
@@ -1225,6 +1259,7 @@ class Tape:
         active = [True] * len(inputs) if active is None else active
 
         def vjp(g: Series):
+            vjp_likes = [x.zeros(self.dtype) if z is None else z for x, z in zip(inputs, likes)]
             outs = [Series() for _ in inputs]
             parts = [(e, c, p, d, t.origin) for e, t in g.terms.items() for c, p, d in t.parts()]
             values = [x.value for x in inputs]
@@ -1248,7 +1283,7 @@ class Tape:
                 stacked = Series.of(torch.stack([c for _, c, *_ in parts]))
                 batch = series_smooth(pull, values + [stacked], derivative_degrees + [1], shift=shift,
                                       roles=derivative_roles, all_orders=True,
-                                      like=likes + [stacked.terms[0].coef], name=f"{name} VJP input {i}",
+                                      like=vjp_likes + [stacked.terms[0].coef], name=f"{name} VJP input {i}",
                                       active=active + [True])
                 for k, (eg, _, pg, dg, source_origin) in enumerate(parts):
                     for e, term in batch.terms.items():

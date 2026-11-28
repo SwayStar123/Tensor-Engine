@@ -39,6 +39,7 @@ Scope and approximations (each one says where a mismatch with finite width could
 """
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import functools
 import hashlib
@@ -68,16 +69,17 @@ from ..parameterization import rule_for
 from ..physical_layout import expanded
 from ..primitives import of
 from ..primitives.base import Primitive, sign_symmetric_draw, weight_std
-from ..provenance import source
+from ..provenance import Parity, source
 from ..sde import Undetermined
 from ..torch_model import AxisRatios, Shape
 from . import BASE_EPS, MOVED_TOL
 from .claim_bridge import gaussian_weight_power, sum_power
 from .gaussian import GaussianMatrix
 from .nulltest import Resolution
-from .series import (MAX_PARTS, UNDETERMINED, WINDOW, Families, Origin, Saturated, Scalar, Series, Term, kept, merged,
-                     par_generic, par_merge, par_mul, smooth as series_smooth, sum_origin)
-from .slices import Slices
+from .series import (MAX_PARTS, UNDETERMINED, WINDOW, Families, Origin, Saturated, Scalar, Series, Term,
+                     _fast_zero_tangents, kept, merged, par_generic, par_merge, par_mul, smooth as series_smooth,
+                     sum_origin)
+from .slices import Slices, SliceView
 from .spaces import split
 from .tape import Exact, Layout, Node, Tape, Unknown, exact, regroup
 from .updates import Hyper, take_unreached
@@ -166,6 +168,25 @@ def with_init(init: Series, moves: Series) -> Series:
 def _with_init_parts(t0: Term, rest: list, origin) -> Term:
     """An order of a value holding its init's parts (each with its own parity) apart from ``rest``, whose own parts
     merge beyond `MAX_PARTS` (one rest part, as `mark_init`'s, never merges)."""
+    if len(rest) == 1 and t0.comps and t0._unique_keys and t0._live:
+        cr, pr, dr = rest[0]
+        if type(cr) is not SliceView and bool(cr.any()):
+            pr = pr if type(pr) is Parity else Parity.of(pr)
+            dr = dr if type(dr) is Families else Families.of(dr)
+            if len(t0.comps) > MAX_PARTS:
+                keys = t0._key_set
+                if keys is None:
+                    keys = t0._key_set = frozenset((p, d) for _, p, d in t0.comps)
+                collides = (pr, dr) in keys
+            else:
+                collides = any(p == pr and d == dr for _, p, d in t0.comps)
+            if not collides:
+                coef = t0.coef + cr
+                nt = Term(coef, par_merge(t0.parity, pr), (*t0.comps, (cr, pr, dr)), origin=origin)
+                nt._unique_keys = True
+                if bool(coef.any()):
+                    nt._live = True
+                return nt
     return Term.of([*t0.parts(), *rest], origin, bound=len(t0.parts()) + MAX_PARTS)
 
 
@@ -290,7 +311,8 @@ class GrownMatrix:
                         self.sampled |= part is parts.dot
                         regressed |= part is parts.dot
                         z, par, dependencies = part
-                        out.add_parts(e + self.scale.exp + shift, [(z * self.scale.coef, par, dependencies)], t.origin)
+                        z = z if self.scale.coef == 1.0 else z * self.scale.coef
+                        out.add_parts(e + self.scale.exp + shift, [(z, par, dependencies)], t.origin)
         for u in self.updates:
             applied = u.apply(x, transpose)
             self.sampled |= applied.prune().top is not None
@@ -511,6 +533,10 @@ class LimitModel:
         self.moves: dict[str, Series] = {}      # unpruned: initialization may cancel the leading updates
         self.noise_refused: dict = {}           # the last `noise`'s refusals per tensor
         self.update_refused: dict = {}          # the last `step`'s undetermined explicit updates' refusals
+        self._cached_schedule = self._schedule()
+        self._free_cache: tuple | None = None
+        self._act_axes_cache: dict[int, tuple] = {}
+        self._act_axes_cache = {id(t): self.act_axes(t) for t in graph.tensors.values()}
 
     # ----- setup ----------------------------------------------------------------------------
     def stream(self, name: str) -> torch.Generator:
@@ -594,7 +620,10 @@ class LimitModel:
         for i, view in enumerate(slices.views()):
             self.layout.add_source(f"{key}[{i}]", axes)
             parts.append((view, par_mul(source(key), source(f"{key}[{i}]")), Families()))
-        return Node.leaf(Series({Fraction(init.exp): Term.of(parts, bound=len(parts))}), axes, shape, key)
+        term = Term.of(parts, bound=len(parts))
+        if bool(value.any()) and bool(slices.live.all()):
+            term._live = True
+        return Node.leaf(Series({Fraction(init.exp): term}), axes, shape, key)
 
     def _slices(self, value: torch.Tensor, axes: tuple, held: tuple | None = None) -> Slices | None:
         """The slices of a random init along its fixed axes, each a parity source (`Layout.along`), if it has a growing
@@ -734,14 +763,23 @@ class LimitModel:
         if step == 0:
             self.init_batch = self._batch
         self._fluct_step = step
-        schedule = self._schedule()
-        free = {} if keep is None else self._last_uses(schedule, keep)
-        for i, (op, layer, block) in enumerate(schedule):
-            self._run(op, values, layer, block)
-            if keep is not None:    # resolved in producer order (its inputs' already are): no closure holds its operands
-                values[(op.output.name, layer)].noise()
-            for key in free.get(i, ()):
-                del values[key]
+        schedule = self._cached_schedule
+        if keep is None:
+            free = {}
+        else:
+            keep_key = frozenset(keep)
+            if self._free_cache is not None and self._free_cache[0] == keep_key:
+                free = self._free_cache[1]
+            else:
+                free = self._last_uses(schedule, keep)
+                self._free_cache = (keep_key, free)
+        with _fast_zero_tangents() if step != 0 else contextlib.nullcontext():
+            for i, (op, layer, block) in enumerate(schedule):
+                self._run(op, values, layer, block)
+                if keep is not None:    # resolved in producer order (its inputs' already are): no closure holds its operands
+                    values[(op.output.name, layer)].noise()
+                for key in free.get(i, ()):
+                    del values[key]
         return values
 
     def _schedule(self) -> list[tuple]:
@@ -878,7 +916,10 @@ class LimitModel:
         fn, name = parameter_map.apply, f"{key}.map"      # `compare._floor` reads the parameter off the key
         if not parameter_map.value_changing:        # a layout map (a view, reshape or index read): fixed and linear
             return self.tape.linear_map(value, fn, axes, name)
-        degree, odd = symmetry(fn, value.shape, self.dtype)
+        sym_key = (op, "param_map")
+        if sym_key not in self._symmetry:
+            self._symmetry[sym_key] = symmetry(fn, value.shape, self.dtype)
+        degree, odd = self._symmetry[sym_key]
         return self.tape.smooth(fn, [value], [degree], axes, odd=odd, name=name)
 
     @staticmethod
@@ -907,7 +948,9 @@ class LimitModel:
         """W x of a one-hot input held as its ids: a fixed linear map of W, its rows gathered (`torch_ops.lookup`; a
         row-held W's at each id's place in `rows`)."""
         n_out, ids = len(op.param.out_dims), self.held_ids(op.param.name, x.ids)
-        return self.tape.linear_map(w, lambda ww: ops.lookup(ids, ww, n_out, transpose=transpose), axes, name)
+        uniform = n_out == 1 and len(w.shape) == 2
+        return self.tape.linear_map(w, lambda ww: ops.lookup(ids, ww, n_out, transpose=transpose), axes, name,
+                                    slice_uniform=uniform)
 
     def held_ids(self, name: str, ids: torch.Tensor) -> torch.Tensor:
         """Token ``ids`` as rows of parameter ``name``'s table: their places in `rows` where it is row-held."""
@@ -929,6 +972,9 @@ class LimitModel:
     def act_axes(self, tensor_or_dims) -> tuple:
         """Tape axes in the tensor's verified physical order, or the canonical order for bare feature dims."""
         if isinstance(tensor_or_dims, Tensor):
+            cached = self._act_axes_cache.get(id(tensor_or_dims))
+            if cached is not None:
+                return cached
             layout = tensor_or_dims.physical_layout
             if layout is not None:
                 layout = expanded(layout)
@@ -950,11 +996,12 @@ class LimitModel:
             raise ValueError(f"{op.kind} {name}{parameter}: TP axis order for input {tensor.name!r} is "
                              f"{node.axes}, expected {expected}")
 
-    def linear_map(self, op: Op, x: Node, fn, name: str, sums: tuple = (), axes: tuple | None = None) -> Node:
+    def linear_map(self, op: Op, x: Node, fn, name: str, sums: tuple = (), axes: tuple | None = None,
+                   bijective: bool = False) -> Node:
         """Apply a fixed map after checking its traced input and carrying its traced output layout (a regroup's keys
         mapped onto its output dims, `tape.regroup`)."""
         axes = self.map_axes(op, x, name, axes)
-        return self.fixed_map(x, fn, axes, name, sums, segments=regroup(op, self.layout.base))
+        return self.fixed_map(x, fn, axes, name, sums, segments=regroup(op, self.layout.base), bijective=bijective)
 
     def map_axes(self, op: Op, x: Node, name: str, axes: tuple | None = None) -> tuple:
         """A fixed map's output axes (default its output's traced layout), after checking its traced input."""
@@ -965,13 +1012,14 @@ class LimitModel:
 
     def fixed_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = (),
                   expected_axes: tuple | None = None, what: str = "fixed map", segments: tuple = (),
-                  data: tuple = (), selection: Series | None = None) -> Node:
+                  data: tuple = (), selection: Series | None = None, bijective: bool = False) -> Node:
         """The single checked path for fixed maps, including maps of internal tape nodes (``data``, ``selection``:
         `Tape.linear_map`)."""
         expected = x.axes if expected_axes is None else expected_axes
         if x.axes != expected:
             raise ValueError(f"{what} is {x.axes}, expected {expected}")
-        return self.tape.linear_map(x, fn, axes, name, sums=sums, segments=segments, data=data, selection=selection)
+        return self.tape.linear_map(x, fn, axes, name, sums=sums, segments=segments, data=data, selection=selection,
+                                    bijective=bijective)
 
     def fn(self, op: Op):
         """The op's computation on arrays, as the executor runs it (`Primitive.run`), at factor 1:
@@ -1090,6 +1138,10 @@ class LimitModel:
         infinite: its deciding order is unknown."""
         if gap0.undetermined or gap.undetermined:
             return torch.full(shape, math.inf, dtype=torch.float64)
+        if (gap0.terms.keys() == gap.terms.keys()
+                and all(gap0.terms[e].coef.shape == gap.terms[e].coef.shape
+                        and torch.equal(gap0.terms[e].coef, gap.terms[e].coef) for e in gap0.terms)):
+            return torch.zeros(shape, dtype=torch.float64)
 
         def coef(s: Series, e):
             c = s.coef(e)
@@ -1173,11 +1225,11 @@ class LimitModel:
         prefix_rank = len(axes) - len(out_dims)
         prefix_shape = x.shape[:prefix_rank]
         m = math.prod(prefix_shape)
-        cols = x.value.map(lambda c: c.reshape(m, -1).T)
+        cols = x.value.view(lambda c: c.reshape(m, -1).T)
         out_shape = tuple(prefix_shape) + tuple(self.layout.vsize(d) for d in out_dims)
         if w.gauss is not None:
             w.applied[transpose] |= x.refused
-        value = w.act(cols, transpose).map(lambda c: c.T.reshape(out_shape))
+        value = w.act(cols, transpose).view(lambda c: c.T.reshape(out_shape))
         self._read(w)
         node = Node(value, axes, out_shape, name)
         if self.tape.recording:      # a use the backward reaches (`GrownMatrix.step`)
@@ -1185,13 +1237,13 @@ class LimitModel:
         node.set_noise(self._grown_noise(x, w.sampled, name))
 
         def vjp(g: Series):
-            g_cols = g.map(lambda c: c.reshape(m, -1).T)
+            g_cols = g.view(lambda c: c.reshape(m, -1).T)
             w.pairs.append((cols, g_cols) if transpose else (g_cols, cols))
             if w.gauss is not None:
                 w.applied[not transpose] |= node.grad_refused
             back = w.act(g_cols, not transpose)
             self._read(w)
-            return [back.map(lambda c: c.T.reshape(x.shape))]
+            return [back.view(lambda c: c.T.reshape(x.shape))]
         return self.tape.record(node, [x], vjp, reads=False)
 
     def _read(self, w: GrownMatrix) -> None:
@@ -1217,14 +1269,14 @@ class LimitModel:
 
         value, xs_cols, sampled = Series(), [], False
         for g, member in enumerate(w.members):
-            cols = x.value.map(lambda c, g=g: columns(c, g))
+            cols = x.value.view(lambda c, g=g: columns(c, g), bijective=not batched)
             xs_cols.append(cols)
             if member.gauss is not None:
                 member.applied[False] |= x.refused
-            value = value + member.act(cols, False).map(lambda c, g=g: slot(c, g, n_out))
+            value = value + member.act(cols, False).view(lambda c, g=g: slot(c, g, n_out), bijective=False)
             sampled |= member.sampled
             self._read(member)
-        node = Node(value.map(lambda c: c.reshape(out_shape)), axes, out_shape, name)
+        node = Node(value.view(lambda c: c.reshape(out_shape)), axes, out_shape, name)
         node.set_noise(self._grown_noise(x, sampled, name))
         if self.tape.recording:
             for member in w.members:
@@ -1233,13 +1285,14 @@ class LimitModel:
         def vjp(grad: Series):
             back = Series()
             for g, member in enumerate(w.members):
-                g_cols = grad.map(lambda c, g=g: c.reshape(m, members, n_out)[:, g].T)
+                g_cols = grad.view(lambda c, g=g: c.reshape(m, members, n_out)[:, g].T, bijective=False)
                 member.pairs.append((g_cols, xs_cols[g]))
                 if member.gauss is not None:
                     member.applied[True] |= node.grad_refused
                 n_in = math.prod(x.shape[2:]) // (members if batched else 1)
-                back = back + member.act(g_cols, True).map(
-                    lambda c, g=g, n_in=n_in: slot(c, g, n_in).reshape(x.shape) if batched else c.T.reshape(x.shape))
+                back = back + member.act(g_cols, True).view(
+                    lambda c, g=g, n_in=n_in: slot(c, g, n_in).reshape(x.shape) if batched else c.T.reshape(x.shape),
+                    bijective=not batched)
                 self._read(member)
             return [back]
         return self.tape.record(node, [x], vjp, reads=False)
@@ -1307,7 +1360,8 @@ class LimitModel:
         for entry in self.tape.entries:         # recorded in forward order: inputs before their consumers
             if entry.pure and id(entry.out) not in kept and all(x is None or id(x) in unread for x in entry.inputs):
                 unread.add(id(entry.out))
-        self.tape.backward(seeds, release, frozenset(unread))
+        with _fast_zero_tangents():
+            self.tape.backward(seeds, release, frozenset(unread))
 
     @staticmethod
     def _loss_rows(node: Node) -> tuple[int, int]:

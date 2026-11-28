@@ -976,8 +976,12 @@ def _reach(op, x, init, shape, coef, power, eps):
     e = init.lead
     if e is None or x.lead is not None and x.lead > e:
         return 0.0 if x.lead is None else math.inf
-    a0 = init.terms[e].coef.double().expand(shape)
-    change = _centred(op, (x.coef(e).double() if x.coef(e) is not None else torch.zeros_like(a0)) - a0)
+    a0_raw = init.terms[e].coef
+    xc = x.coef(e)
+    if xc is not None and xc.shape == a0_raw.shape and torch.equal(xc, a0_raw):
+        return torch.zeros((), dtype=torch.float64)
+    a0 = a0_raw.double().expand(shape)
+    change = _centred(op, (xc.double() if xc is not None else torch.zeros_like(a0)) - a0)
     largest = _per_statistic(op, a0.abs(), lambda t, ds: t.amax(ds, keepdim=True))
     change = torch.where(change.abs() > MOVED_TOL * largest, change, 0.0)
     s0, ds = _statistic(op, a0, coef), _statistic(op, change, coef, centred=change)

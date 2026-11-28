@@ -39,6 +39,7 @@ from enum import Enum
 from fractions import Fraction
 
 import torch
+from torch._C._functorch import is_functorch_wrapped_tensor
 
 WINDOW = Fraction(1)
 _WINDOW = contextvars.ContextVar("window", default=WINDOW)
@@ -74,7 +75,7 @@ class Families(Set):
 
     @classmethod
     def of(cls, families) -> "Families":
-        return families if isinstance(families, Families) else cls(_FAMILIES.mask(families))
+        return families if type(families) is Families else cls(_FAMILIES.mask(families))
 
     _from_iterable = of
 
@@ -99,15 +100,17 @@ class Families(Set):
         return Families.of, (frozenset(self),)
 
     def __or__(self, other) -> "Families":
-        return Families(self.mask | Families.of(other).mask)
+        other = other if type(other) is Families else Families.of(other)
+        mask = self.mask | other.mask
+        return self if mask == self.mask else other if mask == other.mask else Families(mask)
 
     __ror__ = __or__
 
     def union(self, *others) -> "Families":
         mask = self.mask
         for other in others:
-            mask |= Families.of(other).mask
-        return Families(mask)
+            mask |= other.mask if type(other) is Families else Families.of(other).mask
+        return self if mask == self.mask else Families(mask)
 
     def __repr__(self) -> str:
         return f"Families({sorted(self, key=repr)})"
@@ -182,9 +185,20 @@ def _bits(mask: int):
         mask ^= bit
 
 
+def _is_live(c) -> bool:
+    """Whether ``c`` has any nonzero entry, avoiding PyTorch dispatch on `SliceView`s."""
+    if type(c) is SliceView:
+        live = c.slices._live_list
+        ids = c.ids
+        return live[ids[0]] if len(ids) == 1 else any(live[i] for i in ids)
+    return bool(c.any())
+
+
 def _peak(c) -> float:
     """The largest |entry| of a part's coefficient (`Term.of`'s merge weight)."""
-    if isinstance(c, SliceView):
+    if type(c) is SliceView:
+        if len(c.ids) == 1:
+            return c.slices._peaks_list[c.ids[0]]
         return float(c.slices.peaks[list(c.ids)].max())
     return float(c.detach().abs().max())
 
@@ -192,6 +206,21 @@ def _peak(c) -> float:
 def _sum(coefs: list):
     """``coefs`` summed in order. A run of views of disjoint slices of one init adds as the view of their union: each
     entry is one slice's, the rest add exact zeros (equal to the sequential sum up to the sign of a zero)."""
+    if len(coefs) == 1:
+        return coefs[0]
+    if not any(type(c) is SliceView for c in coefs):
+        total = coefs[0] + coefs[1]
+        if len(coefs) == 2:
+            return total
+        can_inplace = not total.requires_grad and not is_functorch_wrapped_tensor(total)
+        for c in coefs[2:]:
+            if (can_inplace and total.shape == c.shape and total.dtype == c.dtype
+                    and not c.requires_grad and not is_functorch_wrapped_tensor(c)):
+                total.add_(c)
+            else:
+                total = total + c
+                can_inplace = not total.requires_grad and not is_functorch_wrapped_tensor(total)
+        return total
     total, run, ids, seen = None, None, [], set()
 
     def flush(total):
@@ -200,12 +229,20 @@ def _sum(coefs: list):
         view = SliceView(run, tuple(ids))
         return view if total is None else total + view.dense()
     for c in coefs:
-        if isinstance(c, SliceView) and c.slices is run and seen.isdisjoint(c.ids):
-            ids.extend(c.ids)
-            seen.update(c.ids)
-            continue
+        if type(c) is SliceView and c.slices is run:
+            c_ids = c.ids
+            if len(c_ids) == 1:
+                i = c_ids[0]
+                if i not in seen:
+                    seen.add(i)
+                    ids.append(i)
+                    continue
+            elif seen.isdisjoint(c_ids):
+                ids.extend(c_ids)
+                seen.update(c_ids)
+                continue
         total, run, ids, seen = flush(total), None, [], set()
-        if isinstance(c, SliceView):
+        if type(c) is SliceView:
             run, ids, seen = c.slices, list(c.ids), set(c.ids)
         else:
             total = c if total is None else dense(total) + c
@@ -215,13 +252,15 @@ def _sum(coefs: list):
 def _merged(coefs: list):
     """`_sum` of parts a term joins, refused where it adds a row-held init's views to another part: its peak (a merge
     weight, `_peak`) would miss the slices the init does not hold."""
+    if len(coefs) == 1:
+        return coefs[0]
     total = _sum(coefs)
-    if not isinstance(total, SliceView) and any(isinstance(c, SliceView) and c.slices.held for c in coefs):
+    if type(total) is not SliceView and any(type(c) is SliceView and c.slices.held for c in coefs):
         raise LimitRefusal(HELD)
     return total
 
 
-@dataclass
+@dataclass(slots=True)
 class Term:
     """One coefficient order, retaining distinct parity/dependency components for structural-zero checks; weak
     components are conservatively merged above ``MAX_PARTS``."""
@@ -230,15 +269,30 @@ class Term:
     comps: tuple | None = None
     component_dependencies: Families = Families()
     origin: Origin = Origin.ALGEBRAIC
+    _live: bool = field(default=False, init=False, repr=False, compare=False)
+    _unique_keys: bool = field(default=True, init=False, repr=False, compare=False)
+    _key_set: frozenset | None = field(default=None, init=False, repr=False, compare=False)
+    _deps_mask: int | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self):
-        self.parity = Parity.of(self.parity)
-        self.component_dependencies = Families.of(self.component_dependencies)
+        if type(self.parity) is not Parity:
+            self.parity = Parity.of(self.parity)
+        if type(self.component_dependencies) is not Families:
+            self.component_dependencies = Families.of(self.component_dependencies)
+        if self.comps is not None:
+            self._unique_keys = False
 
     @property
     def dependencies(self) -> Families:
         """All Gaussian families on which any component depends."""
-        return Families().union(*(d for _, _, d in self.parts()))
+        if not self.comps:
+            return self.component_dependencies
+        if self._deps_mask is None:
+            mask = 0
+            for _, _, d in self.comps:
+                mask |= d.mask
+            self._deps_mask = mask
+        return Families(self._deps_mask)
 
     def parts(self) -> list[tuple[torch.Tensor, Parity, Families]]:
         return list(self.comps) if self.comps else [(self.coef, self.parity, self.component_dependencies)]
@@ -246,13 +300,35 @@ class Term:
     @staticmethod
     def of(parts: list[tuple[torch.Tensor, dict, Families]], origin=Origin.ALGEBRAIC, bound: int = MAX_PARTS) -> "Term":
         """Build a term from coefficient, parity, and dependency parts, at most ``bound`` of them."""
+        if len(parts) == 1:
+            c, p, d = parts[0]
+            return Term(dense(c), p, component_dependencies=d, origin=origin)
+        if len(parts) == 2 and bound >= 2:
+            (c1, p1, d1), (c2, p2, d2) = parts
+            p1 = p1 if type(p1) is Parity else Parity.of(p1)
+            p2 = p2 if type(p2) is Parity else Parity.of(p2)
+            d1 = d1 if type(d1) is Families else Families.of(d1)
+            d2 = d2 if type(d2) is Families else Families.of(d2)
+            if p1 == p2 and d1 == d2:
+                return Term(dense(_merged([c1, c2])), p1, component_dependencies=d1, origin=origin)
+            term = Term(dense(_sum([c1, c2])), par_merge(p1, p2), ((c1, p1, d1), (c2, p2, d2)), origin=origin)
+            term._unique_keys = True
+            return term
         merged: dict = {}
         for c, p, dependencies in parts:
-            merged.setdefault((Parity.of(p), Families.of(dependencies)), []).append(c)
-        comps = [(_merged(cs), *key) for key, cs in merged.items()]     # one sum per key: a run of views adds once
+            key = (p if type(p) is Parity else Parity.of(p),
+                   dependencies if type(dependencies) is Families else Families.of(dependencies))
+            cs = merged.get(key)
+            if cs is None:
+                merged[key] = [c]
+            else:
+                cs.append(c)
+        comps = [(_merged(cs) if len(cs) > 1 else cs[0], *key) for key, cs in merged.items()]
+        merged_over_bound = False
         if len(comps) > bound:      # an exactly zero part's parity would only spoil the part it merged into
-            comps = [cp for cp in comps if bool(cp[0].any())] or comps[:1]
+            comps = [cp for cp in comps if _is_live(cp[0])] or comps[:1]
         if len(comps) > bound:      # merge the pair that loses the least provenance, then the weakest (`MAX_PARTS`)
+            merged_over_bound = True
             comps = _merge_uniform([(c, p, d, _peak(c)) for c, p, d in comps], bound)
             while len(comps) > bound:
                 shared: dict = {}
@@ -268,16 +344,60 @@ class Term:
             comps = [cp[:3] for cp in comps]
         if len(comps) == 1:
             return Term(dense(comps[0][0]), comps[0][1], component_dependencies=comps[0][2], origin=origin)
-        parity = comps[0][1]
+        odd = comps[0][1].odd
+        mixed = comps[0][1].mixed
         for _, p, _ in comps[1:]:
-            parity = par_merge(parity, p)
-        return Term(dense(_sum([c for c, _, _ in comps])), parity, tuple(comps), origin=origin)
+            mixed |= p.mixed | (odd ^ p.odd)
+            odd = odd & p.odd & ~mixed
+        term = Term(dense(_sum([c for c, _, _ in comps])), Parity(odd, mixed), tuple(comps), origin=origin)
+        term._unique_keys = not merged_over_bound or len({(p, d) for _, p, d in comps}) == len(comps)
+        return term
 
-    def mapped(self, fn) -> "Term":
-        """The term under a linear map of its coefficient (every component)."""
+    def mapped(self, fn, slice_uniform: bool = False) -> "Term":
+        """The term under a linear map of its coefficient (every component). ``slice_uniform``: ``fn`` acts uniformly
+        on every `SliceView` of one `Slices` (e.g. a gather or pointwise map), so one call per `Slices` suffices."""
         if not self.comps:
             return Term(fn(self.coef), self.parity, component_dependencies=self.component_dependencies,
                         origin=self.origin)
+        if slice_uniform:
+            drop_dead = len(self.comps) > MAX_PARTS and self._unique_keys
+            cache: dict[int, tuple] = {}
+            parts = []
+            first_part = None
+            for idx, (c, p, d) in enumerate(self.comps):
+                if type(c) is SliceView:
+                    entry = cache.get(id(c.slices))
+                    if entry is None:
+                        out_c = fn(c)
+                        if type(out_c) is SliceView and out_c.ids == c.ids:
+                            entry = cache[id(c.slices)] = (out_c.slices, out_c.slices._live_list if drop_dead else None)
+                        else:
+                            cache[id(c.slices)] = (None, None)
+                            if not drop_dead or _is_live(out_c):
+                                parts.append((out_c, p, d))
+                            elif idx == 0:
+                                first_part = (out_c, p, d)
+                            continue
+                    s_out, live = entry
+                    if s_out is None:
+                        out_c = fn(c)
+                        if not drop_dead or _is_live(out_c):
+                            parts.append((out_c, p, d))
+                        elif idx == 0:
+                            first_part = (out_c, p, d)
+                    else:
+                        ids = c.ids
+                        if not drop_dead or (live[ids[0]] if len(ids) == 1 else any(live[i] for i in ids)):
+                            parts.append((SliceView(s_out, ids), p, d))
+                        elif idx == 0:
+                            first_part = (SliceView(s_out, ids), p, d)
+                else:
+                    out_c = fn(c)
+                    if not drop_dead or _is_live(out_c):
+                        parts.append((out_c, p, d))
+                    elif idx == 0:
+                        first_part = (out_c, p, d)
+            return Term.of(parts or [first_part], self.origin)
         return Term.of([(fn(c), p, d) for c, p, d in self.comps], self.origin)
 
     def __repr__(self) -> str:
@@ -377,22 +497,28 @@ class Series:
     """``sum_e r^e coef_e`` with exact exponents e; a missing order above the ``floor`` (`Floor`, None: nothing was
     pruned), or off its support, is exactly zero."""
 
-    __slots__ = ("terms", "floor")
+    __slots__ = ("terms", "floor", "_pruned_window")
 
     def __init__(self, terms: dict | None = None, floor: Floor | None = None):
         self.terms: dict[Fraction, Term] = dict(terms or {})
         self.floor = floor
+        self._pruned_window: Fraction | None = None
 
     @staticmethod
     def of(coef: torch.Tensor, exp=0, parity: dict | None = None, origin=Origin.ALGEBRAIC, *,
            dependencies=Families()) -> "Series":
-        return Series({Fraction(exp): Term(coef, parity or {}, component_dependencies=dependencies,
-                                           origin=origin)})
+        return Series({exp if type(exp) is Fraction else Fraction(exp):
+                       Term(coef, Parity() if parity is None else parity, component_dependencies=dependencies,
+                            origin=origin)})
 
     @property
     def lead(self) -> Fraction | None:
         """The decided leading order: the highest term above the floor, or nonzero off its support (None: exactly zero
         or `undetermined`)."""
+        if not self.terms:
+            return None
+        if self.floor is None:
+            return max(self.terms)
         above = [e for e, t in self.terms.items() if self.decided(e, t)]
         return max(above) if above else None
 
@@ -405,7 +531,9 @@ class Series:
     @property
     def top(self) -> Fraction | None:
         """The highest order the series may hold (None: exactly zero)."""
-        return highest(self.lead, None if self.floor is None else self.floor.order)
+        if self.floor is None:
+            return max(self.terms) if self.terms else None
+        return highest(self.lead, self.floor.order)
 
     @property
     def parity(self) -> Parity:
@@ -417,7 +545,7 @@ class Series:
     @property
     def is_zero(self) -> bool:
         """No decided order: exactly zero unless `undetermined`."""
-        return self.lead is None
+        return not self.terms if self.floor is None else self.lead is None
 
     @property
     def undetermined(self) -> bool:
@@ -426,7 +554,7 @@ class Series:
         return self.floor is not None and (self.lead is None or self.lead <= self.floor.order)
 
     def coef(self, e) -> torch.Tensor | None:
-        t = self.terms.get(Fraction(e))
+        t = self.terms.get(e if type(e) in (Fraction, int) else Fraction(e))
         return None if t is None else t.coef
 
     def items(self):
@@ -439,50 +567,144 @@ class Series:
     def add_parts(self, e, parts: list, origin=Origin.ALGEBRAIC) -> None:
         """Add ``parts`` ((coef, parity, dependencies) each) to order ``e``; parts of equal parity and dependencies
         merge, the others stay apart."""
-        e = Fraction(e)
-        existing = self.terms[e].parts() if e in self.terms else []
-        if not existing and len(parts) == 1:
-            self.terms[e] = Term(parts[0][0], parts[0][1], component_dependencies=parts[0][2],
-                                 origin=origin)
-        else:
-            combined = sum_origin(self.terms[e].origin, origin) if e in self.terms else origin
-            self.terms[e] = Term.of(existing + list(parts), combined)
+        e = e if type(e) is Fraction else Fraction(e)
+        self._pruned_window = None
+        prev = self.terms.get(e)
+        if prev is None:
+            if len(parts) == 1:
+                c, p, d = parts[0]
+                self.terms[e] = Term(c, p, component_dependencies=d, origin=origin)
+            else:
+                self.terms[e] = Term.of(list(parts), origin)
+            return
+        combined = sum_origin(prev.origin, origin)
+        if len(parts) == 1:
+            c, p, d = parts[0]
+            p = p if type(p) is Parity else Parity.of(p)
+            d = d if type(d) is Families else Families.of(d)
+            if not prev.comps and type(c) is not SliceView and type(prev.coef) is not SliceView:
+                if p == prev.parity and d == prev.component_dependencies:
+                    self.terms[e] = Term(prev.coef + c, p, component_dependencies=d, origin=combined)
+                else:
+                    nt = Term(prev.coef + c, par_merge(prev.parity, p),
+                              ((prev.coef, prev.parity, prev.component_dependencies), (c, p, d)), origin=combined)
+                    nt._unique_keys = True
+                    self.terms[e] = nt
+                return
+            if (prev.comps and prev._unique_keys and len(prev.comps) < MAX_PARTS and type(c) is not SliceView
+                    and not any(type(pc) is SliceView for pc, _, _ in prev.comps)
+                    and not any(pp == p and pd == d for _, pp, pd in prev.comps)):
+                nt = Term(prev.coef + c, par_merge(prev.parity, p), (*prev.comps, (c, p, d)), origin=combined)
+                nt._unique_keys = True
+                self.terms[e] = nt
+                return
+        self.terms[e] = Term.of(prev.parts() + list(parts), combined)
 
     def __add__(self, other: "Series") -> "Series":
+        if not other.terms and other.floor is None:
+            out = Series(self.terms, self.floor)
+            out._pruned_window = self._pruned_window
+            return out.prune()
+        if (not self.terms and self.floor is None
+                and all(not t.comps or (len(t.comps) <= MAX_PARTS and t._unique_keys) for t in other.terms.values())):
+            out = Series(other.terms, other.floor)
+            out._pruned_window = other._pruned_window
+            return out.prune()
         out = Series(self.terms, merged(self.floor, other.floor))
         for e, t in other.terms.items():
-            out.add_parts(e, t.parts(), t.origin)
+            if e not in out.terms and (not t.comps or (len(t.comps) <= MAX_PARTS and t._unique_keys)):
+                out.terms[e] = t
+            else:
+                out.add_parts(e, t.parts(), t.origin)
         return out.prune()
 
     def __neg__(self) -> "Series":
-        return Series({e: t.mapped(lambda c: -c) for e, t in self.terms.items()}, self.floor)
+        terms = {}
+        for e, t in self.terms.items():
+            if not t.comps:
+                nt = Term(-t.coef, t.parity, component_dependencies=t.component_dependencies, origin=t.origin)
+                nt._live = t._live
+            else:
+                nt = t.mapped(lambda c: -c)
+            terms[e] = nt
+        out = Series(terms, self.floor)
+        out._pruned_window = self._pruned_window
+        return out
 
     def __sub__(self, other: "Series") -> "Series":
         return self + (-other)
 
     def scale(self, c: float, e=0) -> "Series":
         """Multiply by the deterministic scalar c * r^e."""
-        e = Fraction(e)
+        e = e if type(e) is Fraction else Fraction(e)
         if c == 0:
             return Series()
+        if (c == 1
+                and all((not t.comps and t.coef.is_floating_point())
+                        or (t.comps and len(t.comps) <= MAX_PARTS and t._unique_keys
+                            and all(x.is_floating_point() and not (type(x) is SliceView and x.slices.held)
+                                    for x, _, _ in t.comps))
+                        for t in self.terms.values())):
+            out = Series(self.terms if e == 0 else {k + e: t for k, t in self.terms.items()},
+                         None if self.floor is None else replace(self.floor, order=self.floor.order + e))
+            out._pruned_window = self._pruned_window
+            return out
         return Series({k + e: t.mapped(lambda x: x * c) for k, t in self.terms.items()},
                       None if self.floor is None else replace(self.floor, order=self.floor.order + e))
 
     def times(self, s: "Scalar") -> "Series":
         return self.scale(s.coef, s.exp)
 
-    def map(self, fn) -> "Series":
+    def map(self, fn, slice_uniform: bool = False) -> "Series":
         """Apply a linear map to every order (parity unchanged)."""
         dtype = next((t.coef.dtype for t in self.terms.values()), torch.float64)
-        return Series({e: t.mapped(fn) for e, t in self.terms.items()},
+        return Series({e: t.mapped(fn, slice_uniform=slice_uniform) for e, t in self.terms.items()},
                       self.floor and self.floor.mapped(fn, [t.coef.shape for t in self.terms.values()], dtype)).prune()
+
+    def view(self, fn, bijective: bool = True) -> "Series":
+        """Apply a coordinate-reindexing linear map ``fn`` (no arithmetic: reshape, transpose, permute, slice).
+        ``bijective``: every input coordinate appears once in the output (preserves liveness and pruning)."""
+        terms = {}
+        all_fast = bijective
+        for e, t in self.terms.items():
+            if not t.comps:
+                nt = Term(fn(t.coef), t.parity, component_dependencies=t.component_dependencies, origin=t.origin)
+                if bijective:
+                    nt._live = t._live
+            elif len(t.comps) <= MAX_PARTS and t._unique_keys and not any(type(c) is SliceView for c, _, _ in t.comps):
+                nt = Term(fn(t.coef), t.parity, tuple((fn(c), p, d) for c, p, d in t.comps), origin=t.origin)
+                nt._unique_keys = True
+                nt._deps_mask = t._deps_mask
+                if bijective:
+                    nt._live = t._live
+            else:
+                nt = t.mapped(fn)
+                all_fast = False
+            terms[e] = nt
+        floor = self.floor
+        if floor is not None and floor.support is not None:
+            if bijective:
+                shape = torch.broadcast_shapes(floor.support.shape, *(t.coef.shape for t in self.terms.values()))
+                support = fn(floor.support.expand(shape))
+                floor = replace(floor, support=support) if bool(support.any()) else None
+            else:
+                dtype = next((t.coef.dtype for t in self.terms.values()), torch.float64)
+                floor = floor.mapped(fn, [t.coef.shape for t in self.terms.values()], dtype)
+        out = Series(terms, floor)
+        if all_fast and self._pruned_window == kept_window():
+            out._pruned_window = self._pruned_window
+            return out
+        return out.prune()
 
     def floored(self, floor: Floor | None) -> "Series":
         """Merge ``floor`` into the floor; the orders at or below it stay (an incomplete coefficient's known part), unless
         no term is decided, when they merge into it."""
+        if floor is not None:
+            self._pruned_window = None
         self.floor = merged(self.floor, floor)
         if self.floor is not None and self.lead is None and self.terms:
             self.floor, self.terms = merged(self.floor, floor_of(self.terms)), {}
+            self._pruned_window = None
         return self
 
     def prune(self, window: Fraction | None = None) -> "Series":
@@ -490,42 +712,106 @@ class Series:
         coordinate's own leading order, into the floor (an order stays only where some coordinate keeps it: disjoint
         rows can first appear at different orders); an undetermined series keeps no term (`floored`)."""
         window = kept_window() if window is None else window
-        self.terms = {e: self._live(t) for e, t in self.terms.items() if bool(t.coef.any())}
-        self.floored(None)
-        terms = self.terms
-        orders = sorted(terms, reverse=True)
-        if not orders or orders[0] - orders[-1] <= window:      # every coordinate's window reaches every order
+        if self._pruned_window == window:
             return self
-        first = None
-        for i, e in enumerate(orders):
-            nonzero = terms[e].coef != 0
-            first = torch.where(nonzero, i, len(orders)) if first is None else torch.where(
-                (first == len(orders)) & nonzero, i, first)
-        cut, support = {}, torch.zeros_like(first, dtype=torch.bool)
+        live_terms = {}
+        for e, t in self.terms.items():
+            if t._live:
+                live_terms[e] = t
+            elif bool(t.coef.any()):
+                lt = self._live(t) if t.comps else t
+                lt._live = True
+                live_terms[e] = lt
+        self.terms = live_terms
+        if self.floor is not None:
+            self.floored(None)
+        terms = self.terms
+        if len(terms) <= 1:
+            self._pruned_window = window
+            return self
+        orders = sorted(terms, reverse=True)
+        if orders[0] - orders[-1] <= window:      # every coordinate's window reaches every order
+            self._pruned_window = window
+            return self
+        shape = torch.broadcast_shapes(*(terms[e].coef.shape for e in orders))
+        cut, support = {}, None
+        seen = seen_j = None
+        all_seen = False
+        p = q = 0
         for j, e in enumerate(orders):
-            keep = torch.zeros_like(first, dtype=torch.bool)
-            for i in range(j + 1):
-                if orders[i] - e <= window:
-                    keep = keep | (first == i)
+            if orders[0] - e <= window:
+                continue
+            while p < j and orders[p] - e > window:
+                if orders[p] in terms:
+                    nz_p = terms[orders[p]].coef != 0
+                    seen = nz_p if seen is None else (seen | nz_p)
+                p += 1
+                if not all_seen and seen is not None and bool(seen.all()):
+                    all_seen = True
             t = terms[e]
-            if bool(((t.coef != 0) & ~keep).any()):
-                cut[e], support = t, support | ((t.coef != 0) & ~keep)
-                terms[e] = self._live(t.mapped(lambda c: torch.where(keep, c, torch.zeros_like(c))))
-            if not bool(terms[e].coef.any()):
+            nz = t.coef != 0
+            has_held = bool(t.comps) and any(type(c) is SliceView and c.slices.held for c, _, _ in t.comps)
+            if all_seen and not has_held:
+                cut[e] = t
+                nz_full = nz.expand(shape) if nz.shape != shape else nz
+                support = nz_full if support is None else (support | nz_full)
                 del terms[e]
+                continue
+            cut_mask = nz if all_seen else (nz & seen)
+            if bool(cut_mask.any()):
+                cut[e] = t
+                cm_full = cut_mask.expand(shape) if cut_mask.shape != shape else cut_mask
+                support = cm_full if support is None else (support | cm_full)
+                if all_seen:
+                    keep = torch.zeros(shape, dtype=torch.bool, device=t.coef.device)
+                else:
+                    if seen_j is None:
+                        seen_j, q = seen, p
+                    elif p > q:
+                        seen_j, q = seen_j | seen, p
+                    while q < j:
+                        if orders[q] in terms:
+                            seen_j = seen_j | (terms[orders[q]].coef != 0)
+                        q += 1
+                    seen_j = seen_j | nz
+                    q = j + 1
+                    keep = ~seen & seen_j
+                    if keep.shape != shape:
+                        keep = keep.expand(shape)
+                if not has_held and not bool(keep.any()):
+                    del terms[e]
+                    continue
+                if has_held:
+                    nt = t.mapped(lambda c: torch.where(keep, c, torch.zeros_like(c)))
+                else:
+                    zero = torch.zeros((), dtype=t.coef.dtype, device=t.coef.device)
+                    nt = t.mapped(lambda c: torch.where(
+                        keep, c, zero if c.dtype == zero.dtype else torch.zeros((), dtype=c.dtype, device=c.device)))
+                if not bool(nt.coef.any()):
+                    del terms[e]
+                else:
+                    nt = self._live(nt) if nt.comps else nt
+                    nt._live = True
+                    terms[e] = nt
         self.terms = terms
-        return self.floored(floor_of(cut, support))
+        if cut:
+            self.floored(floor_of(cut, support))
+        self._pruned_window = window
+        return self
 
     @staticmethod
     def _live(t: "Term") -> "Term":
-        live = [(c, p, d) for c, p, d in t.comps or () if bool(c.any())]
-        return Term.of(live, t.origin) if live and len(live) < len(t.comps or ()) else t
+        if not t.comps:
+            return t
+        live = [(c, p, d) for c, p, d in t.comps if _is_live(c)]
+        return Term.of(live, t.origin) if live and len(live) < len(t.comps) else t
 
     def flush(self, reference: float, rtol: float = ROUNDING) -> "Series":
         """Drop the orders whose largest entry is at most ``rtol`` times ``reference`` (the leading order's scale of the
         series the result was computed from; lower orders can be orders of magnitude larger): what an exact cancellation (a
         derivative that annihilates its input, e.g. a Sinkhorn projection's on column-constant gradients) leaves as
         rounding error, which a sign-like update (Adam) would otherwise normalise to O(1). Not a pruning: the floor stays."""
+        self._pruned_window = None
         self.terms = {e: t for e, t in self.terms.items() if float(t.coef.abs().max()) > rtol * reference}
         return self
 
@@ -586,29 +872,46 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=Non
 
     ``sliced(ca, cb, square)``: fn(ca, cb) (fn(ca^2, cb^2) with ``square``) from a structure of a sliced operand
     (`tape.Tape._sliced`), or None to evaluate it."""
-    shift = Fraction(shift)
-    collapse = collapse or (lambda parity: {})
+    shift = shift if type(shift) is Fraction else Fraction(shift)
+    collapse = collapse or (lambda parity: Parity())
     floor = product_floor(a, b, shift=shift)
     out = Series(floor=floor if moment is None else moment_floor(floor, moment, collapse))
+    unit = rescale == 1.0
+    a_lead, b_lead = a.lead, b.lead
 
     def apply(ca, cb, square=False):
         known = None if sliced is None else sliced(ca, cb, square)
         if known is not None:
             return known
         return fn(ca * ca, cb * cb) if square else fn(ca, cb)
+
+    def scaled(x):
+        return x if unit and type(x) is not SliceView else x * rescale
+
+    def pair_origin(ea, ta, eb, tb):
+        if ea < a_lead:
+            return product_origin(ta.origin, tb.origin) if eb < b_lead else ta.origin
+        return tb.origin if eb < b_lead else product_origin(ta.origin, tb.origin)
+
     for ea, ta in a.terms.items():
         for eb, tb in b.terms.items():
             if moment is None:
-                origin = derivation_origin((ea, a, ta), (eb, b, tb))
+                origin = pair_origin(ea, ta, eb, tb)
                 if not ta.comps and not tb.comps:
-                    out.add_term(ea + eb + shift, fn(ta.coef, tb.coef) * rescale,
-                                 par_mul(ta.parity, tb.parity), origin, dependencies=ta.dependencies | tb.dependencies)
+                    out.add_term(ea + eb + shift, scaled(fn(ta.coef, tb.coef)),
+                                 par_mul(ta.parity, tb.parity), origin,
+                                 dependencies=ta.component_dependencies | tb.component_dependencies)
                 else:
-                    out.add_parts(ea + eb + shift, [(apply(ca, cb) * rescale, par_mul(pa, pb), da | db)
-                                                    for ca, pa, da in ta.parts() for cb, pb, db in tb.parts()], origin)
+                    a_parts = ta.comps or ((ta.coef, ta.parity, ta.component_dependencies),)
+                    b_parts = tb.comps or ((tb.coef, tb.parity, tb.component_dependencies),)
+                    out.add_parts(ea + eb + shift, [(scaled(apply(ca, cb)), par_mul(pa, pb), da | db)
+                                                    for ca, pa, da in a_parts for cb, pb, db in b_parts], origin)
                 continue
-            for ca, pa, da in ta.parts():
-                for cb, pb, db in tb.parts():
+            origin = None
+            a_parts = ta.comps or ((ta.coef, ta.parity, ta.component_dependencies),)
+            b_parts = tb.comps or ((tb.coef, tb.parity, tb.component_dependencies),)
+            for ca, pa, da in a_parts:
+                for cb, pb, db in b_parts:
                     parity = par_mul(pa, pb)
                     coef, power, clt = moment(parity)
                     if coef == 0:
@@ -616,16 +919,18 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=Non
                             out.floored(Floor(ea + eb + shift + power, Parity.of(collapse(parity)), nonzero_at))
                         continue
                     if not clt:
-                        out.add_term(ea + eb + shift + power, apply(ca, cb) * rescale * coef, parity,
-                                     derivation_origin((ea, a, ta), (eb, b, tb)), dependencies=da | db)
+                        if origin is None:
+                            origin = pair_origin(ea, ta, eb, tb)
+                        out.add_term(ea + eb + shift + power, scaled(apply(ca, cb)) * coef, parity,
+                                     origin, dependencies=da | db)
                         continue
                     total = apply(ca, cb)
                     if nonzero is not None:
                         total = total * nonzero(total, apply(ca, cb, square=True))
-                    if not bool(total.any()):
+                    if not _is_live(total):
                         continue
                     if fluctuations:
-                        out.add_term(ea + eb + shift + power, total * rescale * coef, collapse(parity), Origin.CLT,
+                        out.add_term(ea + eb + shift + power, scaled(total) * coef, collapse(parity), Origin.CLT,
                                      dependencies=da | db)
                     elif dropped is not None:
                         dropped()
@@ -826,7 +1131,6 @@ def _fast_zero_tangents():
                 _FAST_ZERO["library"] = None
 
 
-@_fast_zero_tangents()
 def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = None,
            window: Fraction | None = None, roles: list[str | None] | None = None, all_orders: bool = False,
            name: str | None = None, active: list[bool] | None = None) -> Series:
@@ -840,8 +1144,9 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
     bases = base_points(xs, degrees)
     like = like or [None] * len(xs)
     arrays = [t.coef.contiguous() if t is not None else torch.zeros_like(_shape_of(x, z)) for (b, t), x, z in zip(bases, xs, like)]
-    out_e = smooth_order(xs, degrees, shift)
-    pars = [t.parity if t is not None else {} for _, t in bases]
+    out_e = (shift if type(shift) is Fraction else Fraction(shift)) + sum(
+        (Fraction(d) * b for (b, _), d in zip(bases, degrees) if d is not None), Fraction(0))
+    pars = [t.parity if t is not None else Parity() for _, t in bases]
     active = [True] * len(xs) if active is None else active
     base_dependencies = Families().union(
         *(t.dependencies for (_, t), is_active in zip(bases, active) if t is not None and is_active))
@@ -849,24 +1154,25 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
     if len(roles) != len(xs) or any(role not in (None, "odd", "even", "linear", "independent") for role in roles):
         raise ValueError("roles must give one valid role per smooth-map input")
 
-    def parity(tangents: dict) -> dict:
+    def parity(tangents: dict) -> Parity:
         """Parity of fn's derivative at the base points along ``tangents`` (input -> its tangents' parities). A
         generic input (and an odd one beyond first order) is a generic function of its base point and its tangents."""
-        out = {}
+        out = Parity()
         for k, (p, role) in enumerate(zip(pars, roles)):
-            ts = tangents.get(k, [])
+            ts = tangents.get(k)
             if role == "linear":
                 factor = p if not ts else ts[0]
             elif role == "independent":
-                factor = {}
+                continue
             elif role == "even":
-                factor = par_even(p) if len(ts) % 2 == 0 else p
-                for t in ts:
-                    factor = par_mul(factor, t)
-            elif role == "odd" and len(ts) < 2:
+                factor = par_even(p) if not ts or len(ts) % 2 == 0 else p
+                if ts:
+                    for t in ts:
+                        factor = par_mul(factor, t)
+            elif role == "odd" and (not ts or len(ts) < 2):
                 factor = par_mul(ts[0], par_even(p)) if ts else p
             else:
-                factor = par_generic(p, *ts)
+                factor = par_generic(p, *(ts or ()))
             out = par_mul(out, factor)
         return out
 
@@ -881,9 +1187,15 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
         lost = highest(None if x.floor is None else x.floor.order, *(e for e in x.terms if e - b < -window))
         if lost is not None:
             floors.append(out_e + lost - b)
+    base_origin = product_origin(*(t.origin for _, t in bases if t is not None))
+    if not corrections:
+        out = Series(floor=Floor(max(floors), smooth_parity(xs, roles)) if floors else None)
+        out.add_term(out_e, fn(*arrays), parity({}), base_origin, dependencies=base_dependencies)
+        return out.prune(window)
+
     max_degree = None
     gap = None
-    if all_orders and corrections:
+    if all_orders:
         min_gap = min(-d for d, *_ in corrections)      # > 0: a correction is an order below its base point
         numerators = [int((-delta / min_gap).numerator) for delta, *_ in corrections]
         denominators = [int((-delta / min_gap).denominator) for delta, *_ in corrections]
@@ -901,84 +1213,100 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
             max_degree = min(max_degree, reach)
         if reach is None or reach > budget:     # the combinations beyond the window
             floors.append(out_e - (budget + 1) * gap)
-    elif corrections:
+    else:
         floors.extend(out_e + d for d in _second_order_omitted(corrections, roles, window))
     operation = name or getattr(fn, "__name__", "smooth map")
     out = Series(floor=Floor(max(floors), smooth_parity(xs, roles)) if floors else None)
-    base_origin = product_origin(*(t.origin for _, t in bases if t is not None))
     out.add_term(out_e, fn(*arrays), parity({}), base_origin, dependencies=base_dependencies)
-    if all_orders and corrections and max_degree > ENUMERATED_DEGREE:
-        if max_degree > DIRECTIONAL_JVP_DEGREE:
-            raise LimitRefusal(
-                f"{operation}: exact Taylor degree {max_degree} for window {window} and gap {gap} exceeds "
-                f"the directional-JVP budget degree {DIRECTIONAL_JVP_DEGREE} with {len(corrections)} corrections "
-                f"(cost is exponential in the degree)"
-            )
-        for degree, coefficient, degree_metadata in _directional_coefficients(
-                fn, arrays, corrections, powers, roles, max_degree, operation):
-            if not degree_metadata:
-                continue
-            parities = [parity({i: list(group) for i, group in enumerate(groups) if group})
-                        for groups, _, _ in degree_metadata]
-            combined_parity = functools.reduce(par_merge, parities)
-            origins = [origin for _, origin, _ in degree_metadata]
-            dependencies = base_dependencies.union(*(item[2] for item in degree_metadata))
-            out.add_term(out_e - degree * gap, coefficient, combined_parity, sum_origin(*origins),
-                         dependencies=dependencies)
-        return out.prune(window)
-
-    for delta, i, tan, par, dependencies, origin in corrections:
-        tangents = [torch.zeros_like(a) for a in arrays]
-        tangents[i] = tan.contiguous()
-        _, d1 = torch.func.jvp(fn, tuple(arrays), tuple(tangents))
-        out.add_term(out_e + delta, d1, parity({i: [par]}), origin,
-                     dependencies=base_dependencies | dependencies)
-    for d_k, i, u, pu, du, prov_u in corrections:
-        for d_l, j, v, pv, dv, prov_v in corrections:
-            if d_k + d_l < -window or (i == j and roles[i] == "linear"):
-                continue
-            tu = [torch.zeros_like(a) for a in arrays]
-            tv = [torch.zeros_like(a) for a in arrays]
-            tu[i], tv[j] = u.contiguous(), v.contiguous()
-
-            def first(*args, _tu=tuple(tu)):
-                return torch.func.jvp(fn, args, _tu)[1]
-
-            _, d2 = torch.func.jvp(first, tuple(arrays), tuple(tv))
-            out.add_term(out_e + d_k + d_l, 0.5 * d2,
-                         parity({i: [pu, pv]} if i == j else {i: [pu], j: [pv]}), product_origin(prov_u, prov_v),
-                         dependencies=base_dependencies | du | dv)
-    if all_orders and corrections:
-        def directional(function, directions):
-            def derivative(*args):
-                return torch.func.jvp(function, args, directions)[1]
-            return derivative
-
-        for degree in range(3, max_degree + 1):
-            for chosen in itertools.combinations_with_replacement(range(len(corrections)), degree):
-                power = sum(powers[k] for k in chosen)
-                if power > budget:
+    with _fast_zero_tangents():
+        if all_orders and max_degree > ENUMERATED_DEGREE:
+            if max_degree > DIRECTIONAL_JVP_DEGREE:
+                raise LimitRefusal(
+                    f"{operation}: exact Taylor degree {max_degree} for window {window} and gap {gap} exceeds "
+                    f"the directional-JVP budget degree {DIRECTIONAL_JVP_DEGREE} with {len(corrections)} corrections "
+                    f"(cost is exponential in the degree)"
+                )
+            for degree, coefficient, degree_metadata in _directional_coefficients(
+                    fn, arrays, corrections, powers, roles, max_degree, operation):
+                if not degree_metadata:
                     continue
-                selected = [corrections[k] for k in chosen]
-                delta = -power * gap
-                inputs = [i for _, i, *_ in selected]
-                if any(role == "linear" and inputs.count(i) > 1 for i, role in enumerate(roles)):
+                parities = [parity({i: list(group) for i, group in enumerate(groups) if group})
+                            for groups, _, _ in degree_metadata]
+                combined_parity = functools.reduce(par_merge, parities)
+                origins = [origin for _, origin, _ in degree_metadata]
+                dependencies = base_dependencies.union(*(item[2] for item in degree_metadata))
+                out.add_term(out_e - degree * gap, coefficient, combined_parity, sum_origin(*origins),
+                             dependencies=dependencies)
+            return out.prune(window)
+
+        arrays_t = tuple(arrays)
+        n_in = len(arrays)
+        zeros: list[torch.Tensor | None] = [None] * n_in
+
+        def tangents_for(idx: int, tan_c: torch.Tensor) -> tuple:
+            if n_in == 1:
+                return (tan_c,)
+            t = []
+            for k in range(n_in):
+                if k == idx:
+                    t.append(tan_c)
+                else:
+                    z = zeros[k]
+                    if z is None:
+                        z = zeros[k] = torch.zeros_like(arrays[k])
+                    t.append(z)
+            return tuple(t)
+
+        cont = [(delta, i, tan.contiguous(), par, dep, orig) for delta, i, tan, par, dep, orig in corrections]
+        for delta, i, tan_c, par, dependencies, origin in cont:
+            _, d1 = torch.func.jvp(fn, arrays_t, tangents_for(i, tan_c))
+            out.add_term(out_e + delta, d1, parity({i: [par]}), origin,
+                         dependencies=base_dependencies | dependencies)
+        for d_k, i, u_c, pu, du, prov_u in cont:
+            tu = None
+            for d_l, j, v_c, pv, dv, prov_v in cont:
+                if d_k + d_l < -window or (i == j and roles[i] == "linear"):
                     continue
-                derivative = fn
-                tangent_parities = {}
-                selected_dependencies = base_dependencies
-                origin = Origin.ALGEBRAIC
-                for _, i, tangent, part, dependencies, tangent_origin in selected:
-                    selected_dependencies |= dependencies
-                    directions = [torch.zeros_like(a) for a in arrays]
-                    directions[i] = tangent.contiguous()
-                    derivative = directional(derivative, tuple(directions))
-                    tangent_parities.setdefault(i, []).append(part)
-                    origin = product_origin(origin, tangent_origin)
-                multiplicities = (chosen.count(k) for k in set(chosen))
-                divisor = math.prod(math.factorial(n) for n in multiplicities)
-                out.add_term(out_e + delta, derivative(*arrays) / divisor, parity(tangent_parities),
-                             origin, dependencies=selected_dependencies)
+                if tu is None:
+                    tu = tangents_for(i, u_c)
+                tv = tangents_for(j, v_c)
+
+                def first(*args, _tu=tu):
+                    return torch.func.jvp(fn, args, _tu)[1]
+
+                _, d2 = torch.func.jvp(first, arrays_t, tv)
+                out.add_term(out_e + d_k + d_l, 0.5 * d2,
+                             parity({i: [pu, pv]} if i == j else {i: [pu], j: [pv]}), product_origin(prov_u, prov_v),
+                             dependencies=base_dependencies | du | dv)
+        if all_orders:
+            def directional(function, directions):
+                def derivative(*args):
+                    return torch.func.jvp(function, args, directions)[1]
+                return derivative
+
+            for degree in range(3, max_degree + 1):
+                for chosen in itertools.combinations_with_replacement(range(len(cont)), degree):
+                    power = sum(powers[k] for k in chosen)
+                    if power > budget:
+                        continue
+                    selected = [cont[k] for k in chosen]
+                    delta = -power * gap
+                    inputs = [i for _, i, *_ in selected]
+                    if any(role == "linear" and inputs.count(i) > 1 for i, role in enumerate(roles)):
+                        continue
+                    derivative = fn
+                    tangent_parities = {}
+                    selected_dependencies = base_dependencies
+                    origin = Origin.ALGEBRAIC
+                    for _, i, tan_c, part, dependencies, tangent_origin in selected:
+                        selected_dependencies |= dependencies
+                        derivative = directional(derivative, tangents_for(i, tan_c))
+                        tangent_parities.setdefault(i, []).append(part)
+                        origin = product_origin(origin, tangent_origin)
+                    multiplicities = (chosen.count(k) for k in set(chosen))
+                    divisor = math.prod(math.factorial(n) for n in multiplicities)
+                    out.add_term(out_e + delta, derivative(*arrays) / divisor, parity(tangent_parities),
+                                 origin, dependencies=selected_dependencies)
     return out.prune(window)
 
 

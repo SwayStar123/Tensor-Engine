@@ -118,21 +118,31 @@ class _Basis:
         self._masks = {}
         return len(self.parities) - 1
 
-    def odd(self, parity: dict) -> torch.Tensor:
-        """The columns whose product with a vector of ``parity`` is odd under a source (boolean, one per column)."""
-        parity = Parity.of(parity)
-        table = self._masks.get(parity)
-        if table is None:
+    def _odd_table(self, parity: dict) -> tuple[torch.Tensor, bool]:
+        parity = parity if type(parity) is Parity else Parity.of(parity)
+        entry = self._masks.get(parity)
+        if entry is None:
             table = torch.tensor([p is not None and odd_product(self.along(par_mul(p, parity)), {})
                                   for p in self.parities], dtype=torch.bool)
-            self._masks[parity] = table
-        return table[self.parity_of] if len(self.parities) else torch.zeros(0, dtype=torch.bool)
+            entry = self._masks[parity] = (table, bool(table.any()))
+        return entry
+
+    def odd(self, parity: dict) -> torch.Tensor:
+        """The columns whose product with a vector of ``parity`` is odd under a source (boolean, one per column)."""
+        if not self.parities:
+            return torch.zeros(0, dtype=torch.bool)
+        table, _ = self._odd_table(parity)
+        return table[self.parity_of]
 
     def gram_with(self, x: torch.Tensor, parity: dict) -> torch.Tensor:
         """The moments of the basis with x (s x m)."""
+        if self.size == 0:
+            return x.new_zeros(0, x.shape[1])
         g = self.cols.value.T @ x / x.shape[0]
-        if self.zero_odd and self.size:
-            g[self.odd(parity)] = 0
+        if self.zero_odd:
+            table, has_odd = self._odd_table(parity)
+            if has_odd:
+                g[table[self.parity_of]] = 0
         return g
 
     def whiten(self, g: torch.Tensor) -> torch.Tensor:
@@ -147,13 +157,14 @@ class _Basis:
             return a
         return torch.linalg.solve_triangular(self.L.T, a, upper=True)
 
-    def extend(self, x: torch.Tensor, parity, a: torch.Tensor, residual: torch.Tensor, tol: float) -> torch.Tensor:
+    def extend(self, x: torch.Tensor, parity, a: torch.Tensor, residual: torch.Tensor, tol: float, *,
+               res_tol: float | None = None, eig: tuple | None = None) -> torch.Tensor:
         """Add the directions of the columns x (n x m; a = L^-1 G(basis, x), ``residual`` their Schur complement) whose
         residual eigenvalue exceeds ``tol`` times the largest diagonal moment of x. Returns U_k (m x k), the combinations
         of x's columns added (k may be 0)."""
         self.offered += x.shape[1]
-        w, v = torch.linalg.eigh((residual + residual.T) / 2)
-        keep = w > _residual_tolerance(x, tol)
+        w, v = torch.linalg.eigh((residual + residual.T) / 2) if eig is None else eig
+        keep = w > (_residual_tolerance(x, tol) if res_tol is None else res_tol)
         room = self.cols.data.shape[0] - self.size            # a basis of n-dim vectors has at most n directions
         if int(keep.sum()) > room:                            # (the zeroed odd moments can leave spurious residuals)
             keep = keep & (w >= torch.sort(w, descending=True).values[max(room, 1) - 1]) if room > 0 else keep & False
@@ -287,33 +298,66 @@ class GaussianMatrix:
                     independent: bool, direction: str, dependencies):
         m = x.shape[1]
         var = var * hat_covariance()
-        parity = Parity.of(parity)
+        parity = parity if type(parity) is Parity else Parity.of(parity)
         # the exact flips of x's sources flip W-hat x too; their own-values flips (key~) do not: W-hat x is a leaf of
         # W's Gaussian family, whose law depends on its inputs only through deterministic Gram entries (provenance.source)
         leaf_par = par_mul(without_own(parity), source(self.source))
         noise = torch.randn(n_out, m, generator=self.gen, dtype=self.dtype)
         basis = same.basis
-        a = basis.whiten(basis.gram_with(x, parity))
-        residual = x.T @ x / x.shape[0] - a.T @ a
-        repeated = next((leaf for previous, previous_parity, leaf in same.repeat_controls
+        repeated = next(((leaf, end_size) for previous, previous_parity, leaf, end_size in same.repeat_controls
                          if previous.shape == x.shape and previous_parity == parity and torch.equal(previous, x)), None)
-        residual_tol = var * _residual_tolerance(x, self.tol)
-        z_hat = (same.leaves.value @ basis.coefficients(a) + noise @ sqrt_psd(var * residual, residual_tol)
-                 if repeated is None else repeated)
         dependencies = Families.of(dependencies or ())
         family = self.family(direction == "transpose")
+        if repeated is not None and repeated[1] == basis.size:
+            z_hat = repeated[0]
+            dot = None
+            if other and not independent:
+                zdot, zdot_par, zdot_dependencies = self._zdot(x, parity, same, other, direction, same.count)
+                if zdot is not None:
+                    dot = (s2 * zdot, zdot_par, dependencies | zdot_dependencies | {family})
+            basis.offered += m
+            if not other:
+                same.controls = basis.size
+            same.count += 1
+            return Parts((z_hat, leaf_par, dependencies | {family}), dot)
+        a = basis.whiten(basis.gram_with(x, parity))
+        xtx = x.T @ x
+        residual = xtx / x.shape[0] - a.T @ a if basis.size else xtx / x.shape[0]
+        base_tol = self.tol * max(float(torch.diagonal(xtx).max()) / x.shape[0], 1e-300)
+        residual_tol = var * base_tol
+        eig = None
+        if repeated is not None:
+            z_hat = repeated[0]
+        else:
+            if var == 1.0:
+                w, v = eig = torch.linalg.eigh((residual + residual.T) / 2)
+            else:
+                w, v = torch.linalg.eigh((var * residual + (var * residual).T) / 2)
+            keep = w > residual_tol
+            cond = same.leaves.value @ basis.coefficients(a) if basis.size else None
+            if bool(keep.any()):
+                fresh = noise @ ((v * torch.where(keep, w.sqrt(), torch.zeros_like(w))) @ v.T)
+                z_hat = fresh if cond is None else cond + fresh
+            else:
+                z_hat = torch.zeros(n_out, m, dtype=self.dtype) if cond is None else cond
         dot = None
         if other and not independent:
             zdot, zdot_par, zdot_dependencies = self._zdot(x, parity, same, other, direction, same.count)
             if zdot is not None:
                 dot = (s2 * zdot, zdot_par, dependencies | zdot_dependencies | {family})
         start = basis.size
-        added = basis.extend(x, parity, a, residual, self.tol)
+        added = basis.extend(x, parity, a, residual, self.tol, res_tol=base_tol, eig=eig)
         if added.shape[1]:
             same.leaves.append(z_hat @ added)
             same.blocks.append((start, added.shape[1], parity, leaf_par, dependencies))
             if not other:
-                same.repeat_controls.append((x, parity, z_hat))
+                w_check = eig[0] if eig is not None else torch.linalg.eigvalsh((residual + residual.T) / 2)
+                kept_mask = w_check > base_tol
+                full_span = False
+                if added.shape[1] == int(kept_mask.sum()) and bool((w_check[~kept_mask] < 1e-3 * base_tol).all()):
+                    cond_l = float(torch.linalg.cond(basis.L))
+                    full_span = cond_l < 1e2 and basis.size * m * cond_l * 2.5e-16 < 0.1 * self.tol
+                same.repeat_controls.append((x, parity, z_hat, basis.size if full_span else -1))
         if not other:
             same.controls = basis.size
         same.count += 1
@@ -362,7 +406,9 @@ class GaussianMatrix:
             same.regression, same.fed = reg, _Growing(other.basis.cols.value.shape[0], self.dtype)
             if same.controls:
                 v = same.basis.cols.value[:, :same.controls]
-                kept = reg.extend(v, None, v.new_zeros(0, v.shape[1]), v.T @ v / v.shape[0], self.tol)
+                vtv = v.T @ v
+                v_tol = self.tol * max(float(torch.diagonal(vtv).max()) / v.shape[0], 1e-300)
+                kept = reg.extend(v, None, v.new_zeros(0, v.shape[1]), vtv / v.shape[0], self.tol, res_tol=v_tol)
                 same.fed.append(v.new_zeros(same.fed.data.shape[0], kept.shape[1]))
                 same.fed_dependencies.extend([Families()] * kept.shape[1])
                 same.pair_of = torch.full((kept.shape[1],), -1, dtype=torch.long)
@@ -371,7 +417,9 @@ class GaussianMatrix:
             start, size, in_par, leaf_par, dependencies = other.blocks[same.included]
             u = other.leaves.value[:, start:start + size]
             a = reg.whiten(reg.cols.value.T @ u / u.shape[0])
-            kept = reg.extend(u, leaf_par, a, u.T @ u / u.shape[0] - a.T @ a, self.tol)
+            utu = u.T @ u
+            u_tol = self.tol * max(float(torch.diagonal(utu).max()) / u.shape[0], 1e-300)
+            kept = reg.extend(u, leaf_par, a, utu / u.shape[0] - a.T @ a, self.tol, res_tol=u_tol)
             k = kept.shape[1]
             if k:
                 same.fed.append(other.basis.cols.value[:, start:start + size] @ kept)

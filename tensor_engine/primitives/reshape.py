@@ -700,7 +700,8 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             if out.shape[:3 - len(removed)] != tuple(n for i, n in enumerate(xs[0].shape[:3]) if i not in removed):
                 raise LimitRefusal(f"{name}: a physical_shape must keep the leading (B, P, K) axes")
         else:
-            out = model.linear_map(op, xs[0], fn, name)
+            bijective = not any(k in op.attrs for k in ("physical_index", "select", "position_index", "slice"))
+            out = model.linear_map(op, xs[0], fn, name, bijective=bijective)
         if xs[0].mask is not None:
             out.mask = fn(xs[0].mask)
         return out

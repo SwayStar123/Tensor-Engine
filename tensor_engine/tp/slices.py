@@ -55,6 +55,14 @@ class Slices:
         """Each slice's sum of an integer ``value``."""
         return self.per_slice(self.value.long(), "sum")
 
+    @functools.cached_property
+    def _live_list(self) -> list[bool]:
+        return self.live.tolist()
+
+    @functools.cached_property
+    def _peaks_list(self) -> list[float]:
+        return self.peaks.tolist()
+
     def views(self) -> list["SliceView"]:
         return [SliceView(self, (i,)) for i in range(self.count)]
 
@@ -116,9 +124,13 @@ class SliceView(torch.Tensor):
         if func._schema.is_mutable:         # would write into a temporary dense copy
             raise TypeError(f"{func} writes into a SliceView, which holds no storage")
         if func is torch.ops.aten.any.default:
-            return args[0].slices.live[list(args[0].ids)].any()
+            ids = args[0].ids
+            live = args[0].slices.live
+            return live[ids[0]] if len(ids) == 1 else live[list(ids)].any()
         if func is torch.ops.aten.sum.default and not (args[0].dtype.is_floating_point or args[0].dtype.is_complex):
-            return args[0].slices.totals[list(args[0].ids)].sum()
+            ids = args[0].ids
+            totals = args[0].slices.totals
+            return totals[ids[0]] if len(ids) == 1 else totals[list(ids)].sum()
         if func in PERMUTES:
             return _permuted(func, args[0], args[1:])
         if func is torch.ops.aten.index.Tensor and isinstance(args[0], SliceView):
@@ -143,7 +155,8 @@ def _permuted(func, view: SliceView, dims: tuple) -> SliceView:
     if key not in slices.derived:
         index = slices.index if slices.index.ndim == 0 else func(slices.index, *dims)
         permuted = Slices(func(slices.value, *dims), index, slices.count, slices.dims)
-        permuted.__dict__.update({k: v for k, v in slices.__dict__.items() if k in ("peaks", "live", "totals", "held")})
+        permuted.__dict__.update({k: v for k, v in slices.__dict__.items()
+                                  if k in ("peaks", "live", "totals", "held", "_live_list", "_peaks_list")})
         slices.derived[key] = (permuted, [])
     return SliceView(slices.derived[key][0], view.ids)
 

@@ -89,7 +89,8 @@ def lookup(ids: torch.Tensor, w: torch.Tensor, n_out: int, factor: float = 1.0, 
     matrix = w.flatten(n_out).flatten(0, n_out - 1) if n_out > 1 else w.flatten(1)   # (out, in)
     kept = w.shape[n_out:] if transpose else w.shape[:n_out]
     y = (matrix if transpose else matrix.T)[ids]
-    return (y.unflatten(-1, kept) if len(kept) > 1 else y) * factor
+    y = y.unflatten(-1, kept) if len(kept) > 1 else y
+    return y if factor == 1.0 and y.is_floating_point() else y * factor
 
 
 def _pre_padded(x: torch.Tensor, padding, padding_mode: str, pre_padding) -> tuple[torch.Tensor, object]:
