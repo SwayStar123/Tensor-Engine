@@ -26,6 +26,7 @@ from tensor_engine.activations import ACTIVATIONS, resolve, sqrt_softplus
 from tensor_engine.assumptions import (UNREACHED_PARAMETER, Assumptions, ExactRank, GradientScale, bounded_data,
                                        bounded_input_range, positive_input_floor, subgaussian_input)
 from tensor_engine.parameterization import Status
+from tensor_engine.solve import position_reads
 from tensor_engine.index_maps import extents
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from tensor_engine.codegen import generate
@@ -3701,10 +3702,23 @@ class ClsViT(TableViT):
         return self.head(self.ln_f(x)[:, 0])
 
 
+def unread_params(graph) -> set[str]:
+    """The parameters the loss reads at no position through no stream branch (`solve.position_reads`)."""
+    edges = position_reads(graph)[1]
+    return {op.param.name for op in graph.ops if op.param is not None
+            and any(edges[(id(op), i)].unread for i in range(len(op.inputs)))}
+
+
 def test_a_cls_token_is_an_embedding_of_one_constant_id():
-    _, reference = vit_rules(TableViT)
+    """The CLS model has the mean-read table model's rules, except the patch embedding's eps: the head reads the CLS
+    position only, so the patches' init gradient is what the blocks' branches send (blind wave 7, N3)."""
+    reference_trace, reference = vit_rules(TableViT)
     t, r = vit_rules(ClsViT)
-    same_rules(r, reference, [k for k in reference if k != "shift"])
+    unread = unread_params(t.graph)
+    assert unread == {"patch_embed.weight", "patch_embed.bias"} and not unread_params(reference_trace.graph)
+    same_rules(r, reference, [k for k in reference if k != "shift" and k not in unread])
+    for k in unread:
+        assert (r[k].init_std, r[k].lr) == (reference[k].init_std, reference[k].lr) and r[k].eps != reference[k].eps, k
     (cat,) = [op for op in t.graph.ops if op.kind == "concat"]
     assert cat.attrs["along"] == "positions"
     (cls,) = [op for op in t.graph.ops if op.param is not None and op.param.name == "cls"]

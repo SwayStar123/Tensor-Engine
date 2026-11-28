@@ -1154,6 +1154,8 @@ def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, firs
             coincident = tied and len(streams) == 1 and id(op) in roles.init_coincident(graph, streams[0])
             total += counts[0] * distinct
             explained += counts[0] * (executions if first and coincident and distinct == 1 else distinct)
+        if total == 0:
+            continue        # no term executed: an exactly zero step, which its change rows' zero check judges
         cap = caps.get(name, total + declared)        # no cap: above both
         if min(total, cap) != min(declared, cap) and min(explained, cap) == min(declared, cap):
             uncounted.add(name)
@@ -2098,10 +2100,11 @@ def gradient_reading(d: Derivation, gradient_scale, first_pass: bool) -> tuple:
                                  d.evaluated_factors), regimes
 
 
-def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Executed, *, step: int) -> list[Check]:
+def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Executed, *, step: int,
+            left_out: frozenset = frozenset()) -> list[Check]:
     """Fit measurements (``data``: {ratio: {key: per-seed values}}) and compare them with a derivation (shared by both
     torch executors), the first step's displacements too (`_update_checks`); each check carries the side on which the
-    derivation's exponent is only a bound (`bounds`).
+    derivation's exponent is only a bound (`bounds`). ``left_out``: measured keys the caller judged and removed.
     ``step``: the last optimizer step the measured change covers (`Derivation.crossed_along`). The measured passes hold
     the measured step's top-k selections (`HeldSelection`), so the change rows are the derivation's `held_reading` (a
     first step's at its step-1 updates, `first_updates`; the class probes' at step 1 in every run); the gradient and
@@ -2152,10 +2155,11 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                if key[0] in kinds}
     one_sided = bounds(changes, grads, axis, executed.first_step, executed.varying, derived, executed.stepped)
     damped, optimizer = [name for quantity, name in keys if quantity == "damped"], executed.optimizer
-    if damped and optimizer is None:
-        raise ValueError(f"damped statistics {sorted(damped)} need the optimizer whose eps they check")
-    if optimizer is not None and set(damped) != set(eps_params(d, optimizer)):
-        raise ValueError(f"damped statistics measured for {sorted(damped)}, but the parameters whose step has an eps "
+    measured = {name for quantity, name in keys | left_out if quantity == "damped"}
+    if measured and optimizer is None:
+        raise ValueError(f"damped statistics {sorted(measured)} need the optimizer whose eps they check")
+    if optimizer is not None and measured != set(eps_params(d, optimizer)):
+        raise ValueError(f"damped statistics measured for {sorted(measured)}, but the parameters whose step has an eps "
                          f"are {sorted(eps_params(d, optimizer))}")
     damped_rows = damped_bounds(d, optimizer, rules, damped, executed, axis, ratios) if damped else {}
     in_stream = {op.param.name: stream for stream, block in roles.blocks(graph).items() for op in block.ops
