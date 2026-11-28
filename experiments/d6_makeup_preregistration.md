@@ -521,7 +521,7 @@ twice keeps the copy from its assigned slice; the duplicates' |Δ val| is report
 
 **Platform amendment (owner, before any test-11 row was read).** The cloud-VM launch (c5c90d2, 16 helper VMs + 1) was
 stopped about 45 minutes in on the owner's hold. No row was pushed; any written are discarded unread.
-- **Platform: Vast.ai CPU, <cpu model, to be filled on rental>.** Every row of test 11 comes from it: CPU path, the
+- **Platform: Vast.ai CPU, AMD EPYC 7742 64-Core Processor (one 256-thread box, instance 63057262), Python 3.13.18, torch 2.15.0+cpu.** Every row of test 11 comes from it: CPU path, the
   harness's dtypes, one core per line (`--workers 1`; `run` sets one torch thread). No CPU/CUDA or cross-platform mix.
 - **Setup per box** (Python 3.13): `pip install -r experiments/d6_test11_requirements.txt && pip install --no-deps -e .`;
   corpus `git fetch origin cl-d6-corpus && git show FETCH_HEAD:d6corpus.tar.xz | tar -xJ` (→ `./d6corpus`, sha256
@@ -538,3 +538,7 @@ stopped about 45 minutes in on the owner's hold. No row was pushed; any written 
   noise; Vast.ai cores will differ): L = 4 / 9000 ≈ 275 s; L = 64 / 9000 ≈ 4900 s (p90 5700); L = 4 / 27000 ≈ 830 s
   (3× the 9000 one, unmeasured); L = 64 / 27000 ≈ 14 500 s (p90 ~18 800). Peak per line (parent + worker) PSS ≈ 1.0 GB
   at L = 4, 1.3 GB at L = 64 (summed RSS 1.35 / 1.56 GB): a 64-core box running 64 lines needs ~85 GB.
+- **Gate executed (owner, before any row was read):** corpus digest `b92220c0111bc31b`; `state_sha` `6e2c42745d21cdf8`, not
+  the cloud VMs' `ac4df2f15a8c8c7e` (a different CPU's float paths; reported, no rule). Every row comes from this one box:
+  128 single-threaded lines at once (OMP/MKL = 1) in the file's order; the gate run took 41 s (≈ 1.35× a cloud-VM core).
+  Rows: `cl-d6-t11-batch1`.
