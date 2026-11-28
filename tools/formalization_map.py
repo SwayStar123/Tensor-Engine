@@ -516,6 +516,10 @@ ASSUMPTION_DISPOSITIONS = {
     "bounded sinkhorn logits": "conditional modelling assumption — bounded logits are a numerical regime, not a consequence of the graph",
     "clip_as_multiplier": "conditional modelling assumption — clipping is linear only while its data-dependent factor is treated as fixed; held by `score_clip.ScoreClip.assumes`, reported with every graph using it",
     "copy deviation": "conditional modelling assumption — the deviation from copies is read to first order, with copy axes matched by name",
+    "centered changes built through the transpose": (
+        "conditional modelling assumption — a copy deviation's centered change read at the whole change built (the "
+        "operator-norm bound): sound since every size is monotone in a share, over-stated where the centered change is "
+        "independent of the weight"),
     "coefficient-gradient independence": "conditional modelling assumption — learned mixing coefficients can correlate with their gradients; the regime of `claims.COEFFICIENT_GRADIENT` and of attend's probabilities', the route's score and a depth read's weight gradients, carried by the parameters upstream (`provenance.backward_regimes`)",
     "conditionally Gaussian update coherence": "conditional modelling assumption — covariance predicts a normalised update response only under the stated conditional input law",
     "coupled rules sampled": (
