@@ -656,6 +656,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   the selection is the score law's (1-f)-quantile threshold over N -> inf members. The limit has no such quantile
   (it holds a fixed member count; `tp.select.topk_mask` ranks finite virtual particles, error ~1/sqrt(virtual)), nor its
   r^-1/2 series (a threshold's expansion needs the score density) or the weights' mean over the selected tail.
+- **TP pruning at roundoff (2026-11-28).** mHC's `C@n` step-1 deviation order (`_mhc_compare`) is -1/2 or undecided
+  by one ulp of `W_up`'s unit gain (gain^2 fan_in = 1 +- 1 ulp, since #451's correctly rounded `base_gain`): the floor /
+  prune decision reads a rounding-scale cancellation. Decide it exactly or refuse it by name; until then
+  `test_ready_copy_deviation_orders_are_reported` leaves that one order unasserted.
 - TP limit, open after G1/G6/G14 (all refused): a score table over growing positions (the pairs per table row as a
   function of the length: the index table is a stated function of the length, `ScoreBias.score_bias`; the tape's
   positions are fixed), a grouped softmax over a growing axis (`group_softmax` takes fixed extents), a pairwise
