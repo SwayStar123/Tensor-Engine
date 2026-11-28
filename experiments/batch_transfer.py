@@ -21,7 +21,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
-from tensor_engine import ADAM, derive, parameterize
+from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.model_zoo.models import deep_transformer
 from experiments.tinystories import splits, windows
@@ -73,7 +73,7 @@ def main():
 
     data = splits((("train", 0.9), ("eval", 1.0)))
     graph = deep_transformer()
-    derivation = derive(graph, init_independent_of=("depth",))
+    derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
     rules = dict(parameterize(derivation, ADAM))   # width/depth only; the batch rule is applied in train()
     rules["_graph"], rules["_derivation"] = graph, derivation
 
