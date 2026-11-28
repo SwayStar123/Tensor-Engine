@@ -1,6 +1,7 @@
 """One param-group builder (`torch_bridge.param_groups`) for engine graphs and traced nn.Modules alike."""
 import copy
 import dataclasses
+import enum
 import functools
 import json
 import sys
@@ -589,6 +590,66 @@ def test_what_a_user_function_reads_is_part_of_the_contract(kind, monkeypatch):
     assert lr_zero != parameterize(derive_for(graph, one), one)["W_h1"].lr
     with pytest.raises(ValueError, match="whose .* is .*'s "):
         parameterize(d_zero, one)
+
+
+CONFIG = types.ModuleType("contract_config")     # a user module whose attribute a descriptor's lr reads
+CONFIG.SHIFT = 0
+
+
+def _inner_shift():
+    return SHIFT
+
+
+def _outer_shift():
+    return _inner_shift()       # the shift two globals deep
+
+
+@functools.lru_cache(maxsize=None)
+def _cached_shift(key):
+    return SHIFT + key - key
+
+
+class Step(enum.Enum):
+    ONE = 1
+
+    def shift(self):
+        return SHIFT
+
+
+class Reads(calculus.Chain):
+    """A descriptor whose lr reads ``read()``: a module attribute, a helper's global, a cached function, an enum's
+    method."""
+    read = None
+
+    def lr(self, r, alpha):
+        return super().lr(r, alpha) - Mono.of(width=type(self).read())
+
+
+@pytest.mark.parametrize("read, patch", [
+    (lambda: CONFIG.SHIFT, (CONFIG, "SHIFT")), (_outer_shift, None), (lambda: _cached_shift(0), None),
+    (lambda: Step.ONE.shift(), None)], ids=["module_attribute", "two_globals_deep", "lru_cache", "enum_method"])
+def test_what_a_user_function_reads_through_globals_is_part_of_the_contract(read, patch, monkeypatch):
+    """Each reading changes after the derivation (the shift a module attribute, else the global ``SHIFT``): the lr
+    the derivation renders moves, and executing its rules under the changed descriptor is refused."""
+    monkeypatch.setitem(sys.modules, "contract_config", CONFIG)
+    reads = type("Reads", (Reads,), {"read": staticmethod(read)})(ADAM.transform, "reads")
+    graph = mlp()
+    d = derive_for(graph, reads)
+    lr = parameterize(d, reads)["W_h1"].lr
+    _cached_shift.cache_clear()
+    monkeypatch.setattr(*(patch or (sys.modules[__name__], "SHIFT")), 1)
+    assert lr != parameterize(derive_for(graph, reads), reads)["W_h1"].lr
+    with pytest.raises(ValueError, match="whose .* is reads's "):
+        parameterize(d, reads)
+
+
+def test_a_user_functions_digest_ignores_where_its_code_sits():
+    """The same body compiled at another file and line digests alike; another body does not."""
+    first, moved, other = (types.FunctionType(compile(source, name, "exec").co_consts[0], {})
+                           for source, name in (("def f():\n    return 1\n", "a.py"),
+                                                ("\n\n\ndef f():\n    return 1\n", "b.py"),
+                                                ("def f():\n    return 2\n", "a.py")))
+    assert calculus._digest(first) == calculus._digest(moved) != calculus._digest(other)
 
 
 def test_an_auto_rank_is_no_rank_its_reading_happened_to_give():

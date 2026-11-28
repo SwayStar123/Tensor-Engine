@@ -13,7 +13,7 @@ from typing import Callable, Collection, Mapping
 import torch
 
 from . import certified
-from .calculus import contract_mismatch
+from .calculus import _described, contract_item, contract_mismatch
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
 from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
@@ -153,6 +153,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             group["group_ndim" if group["group_ndim"] else "out_ndim"] += extra
         if member_shapes and name in member_shapes:
             group["member_shape"] = member_shapes[name]
+        from .torch_optim import stored_layout     # (imports the claims package)
+        group["contract"] += (contract_item("layout", _described(stored_layout(group))),)     # checked on execution
         groups.append(group)
     return groups
 

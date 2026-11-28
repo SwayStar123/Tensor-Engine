@@ -22,7 +22,7 @@ from tensor_engine import assumptions as A, rules, sde
 from tensor_engine.assumptions import Assumptions, Beta, BroadcastMean, DataLaw, Decided, Stated, Structure
 from tensor_engine.backward_scale import band
 from tensor_engine.buffers import AlibiSlopes, BufferFamily, RotaryFrequencies
-from tensor_engine.calculus import (Chain, Elementwise, Kronecker, MemoryClocks, Orthogonal, transform_rule_data,
+from tensor_engine.calculus import (_described, contract_item, Chain, Elementwise, Kronecker, MemoryClocks, Orthogonal, transform_rule_data,
                                     update_contract, with_settings)
 from tensor_engine.claims import CLAIMS
 from tensor_engine.copies import OpSymmetry
@@ -46,7 +46,7 @@ from tensor_engine.step_correlation import decay_correlation_factor
 from tensor_engine.symbolic_betas import Gaps, NotEvaluated, NotRational, VanishingLead, ZeroGap, _pow, lead
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn
 from tensor_engine import torch_optim
-from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer, update_config
+from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer, stored_layout, update_config
 from tensor_engine.use_kernels import Uses, _variance
 from tests.plants import Plant, calls, guards
 from tests.plants.refusals_3 import context
@@ -323,8 +323,9 @@ def _derived(name: str) -> dict:
     from tests.plants.refusals_4 import hidden
     param, geometry, _ = hidden()
     optimizer = {"muon": MUON, "adam": ADAM}[name]
-    return {**update_config(optimizer, param, geometry), "optimizer": optimizer,
-            "contract": update_contract(optimizer, param, geometry).update}
+    config = {**update_config(optimizer, param, geometry), "optimizer": optimizer}
+    layout = contract_item("layout", _described(stored_layout(config)))
+    return {**config, "contract": update_contract(optimizer, param, geometry).update + (layout,)}
 
 
 def _loaded(saved, derived):
@@ -358,7 +359,12 @@ TORCH_OPTIM = {
             (lambda g: g, 0.5), (lambda g: {**g, "momentum": 0.5},),
             (lambda g: {**g, "transform": with_settings(g["transform"], momentum=0.5)},),
             (lambda g: {**{k: v for k, v in g.items() if k != "transform"}, "direction": "adam"},),
-            (lambda g: {**g, "sphere": True},), (lambda g: {**g, "contract": _derived("adam")["contract"]},)]),
+            (lambda g: {**g, "sphere": True},), (lambda g: {**g, "contract": _derived("adam")["contract"]},),
+            (lambda g: {**g, "side": "out"},), (lambda g: {**g, "out_ndim": 0},), (lambda g: {**g, "group_ndim": 1},),
+            (lambda g: {**g, "transposed": True},)]) + (Plant(
+        lambda: EngineOptimizer([_group(**{**_derived("muon"), "contract": tuple(
+            "manifold: 'user.Mine()'" if i.startswith("manifold: ") else i for i in _derived("muon")["contract"])})]),
+        lambda: EngineOptimizer([_group(**_derived("muon"))]), raises=UnsupportedMeasurementError),),
     "tensor_engine.torch_optim:EngineOptimizer.load_state_dict": guards(
         _loaded, ("muon", True), [("adam", True), (None, True), ("muon", False)]),
     "tensor_engine.torch_optim:EngineOptimizer._validate_tangent": guards(

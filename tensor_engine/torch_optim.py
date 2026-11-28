@@ -115,6 +115,14 @@ def _executed_constraint(group) -> Constraint | None:
     return Manifold(per=group["per"], step=group["step"]) if group["sphere"] else None
 
 
+def stored_layout(group) -> dict:
+    """How a group's parameter is stored for its step (`torch_bridge._stored_update_config`): which leading dims
+    stack members, which are the rows the step reads, the stream side, a stored transpose and a member shape."""
+    return {"group_ndim": group.get("group_ndim", 0), "out_ndim": group.get("out_ndim", 1),
+            "side": group.get("side", "in"), "transposed": group.get("transposed", False),
+            "member_shape": group.get("member_shape")}
+
+
 ENGINE_OBJECT_KEYS = ("transform", "optimizer")      # engine objects a group holds: kept out of the state dict
 
 
@@ -200,10 +208,16 @@ class EngineOptimizer(torch.optim.Optimizer):
 
     @staticmethod
     def _validate_contract(group):
-        """A derived group executes the transform and constraint its contract records (``transform``, ``manifold``:
-        `calculus.update_contract`); stored transposed, its transform is the recorded one's `transposed`."""
+        """A derived group executes the transform, constraint and stored layout its contract records (``transform``,
+        ``manifold``: `calculus.update_contract`; ``layout``: `stored_layout`, recorded by `torch_bridge.param_groups`);
+        stored transposed, its transform is the recorded one's `transposed`."""
         transform = group["transform"].transposed() if group.get("transposed") else group["transform"]
-        for label, executed in (("transform", transform), ("manifold", _executed_constraint(group))):
+        recorded = next((i for i in group["contract"] if i.startswith("manifold: ")), "")
+        if not recorded.startswith(("manifold: 'None'", "manifold: 'tensor_engine.calculus.")):
+            raise UnsupportedMeasurementError(f"param group {group.get('name', '')!r}: its rules were derived for "
+                                              f"{recorded or 'no manifold item'}, a constraint with no torch execution")
+        for label, executed in (("transform", transform), ("manifold", _executed_constraint(group)),
+                                ("layout", stored_layout(group))):
             if (why := contract_describes(tuple(group["contract"]), label, executed)) is not None:
                 raise ValueError(f"param group {group.get('name', '')!r} {why}; derive for the optimizer that executes "
                                  "(derive_for(graph, optimizer), optimizer.with_settings(momentum=...) for a momentum) "

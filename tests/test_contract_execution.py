@@ -7,11 +7,13 @@ import torch
 
 from experiments import calculus_transfer, sde_post_filter, update_gain
 from tensor_engine import ADAM, MUON, SGD, Sphere, derive_for, parameterize
+from tensor_engine import calculus
+from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.calculus import update_contract, with_settings
 from tensor_engine.model_zoo import models as M
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
-from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.torch_optim import EngineOptimizer, stored_layout
 
 SHAPE = Shape({"in": 8, "hidden": 16, "out": 4}, {"width": 1.0}, {})
 
@@ -37,7 +39,8 @@ def _train(model, optimizer, steps, seed):
 
 def test_param_groups_carry_their_rules_contract():
     _, rules, groups = _derived(MUON)
-    assert groups and all(g["contract"] == rules[g["name"].rsplit("__", 1)[0]].contract.update for g in groups)
+    assert groups and all(g["contract"] == rules[g["name"].rsplit("__", 1)[0]].contract.update + (_layout(g),)
+                          for g in groups)
 
 
 def test_a_momentum_that_changes_a_derived_transform_is_refused():
@@ -73,6 +76,26 @@ def test_a_derived_group_on_another_manifold_is_refused(sphere):
     EngineOptimizer(groups)
     with pytest.raises(ValueError, match="executes manifold: .*its rules were derived for manifold: "):
         EngineOptimizer([{**g, "sphere": not g["sphere"], "step": "raw"} for g in groups])
+
+
+@pytest.mark.parametrize("edit", [{"side": "out"}, {"out_ndim": 0}, {"group_ndim": 1}, {"transposed": True}],
+                         ids=["side", "out_ndim", "group_ndim", "transposed"])
+def test_a_derived_group_stored_otherwise_is_refused(edit):
+    """The stored layout (which dims are rows, members, the stream side, a transpose) changes the matrix Muon
+    orthogonalises or the vectors a sphere normalises: a group whose layout differs from the recorded one is refused."""
+    groups = _derived(MUON)[2]
+    EngineOptimizer(groups)
+    with pytest.raises(ValueError, match="executes layout: .*its rules were derived for layout: "):
+        EngineOptimizer([{**g, **edit} if g["params"][0].dim() > 1 else g for g in groups])
+
+
+def test_a_constraint_with_no_torch_execution_is_refused():
+    """Rules derived for a constraint the executor cannot run (one outside the engine) are refused as such."""
+    groups = _derived(Sphere(MUON))[2]
+    foreign = [{**g, "contract": tuple("manifold: 'user.Mine()'" if i.startswith("manifold: ") else i
+                                       for i in g["contract"])} for g in groups]
+    with pytest.raises(UnsupportedMeasurementError, match="a constraint with no torch execution"):
+        EngineOptimizer(foreign)
 
 
 def test_a_momentum_derived_for_runs_and_one_a_transform_lacks_is_allowed():
@@ -145,7 +168,12 @@ def test_a_state_saved_under_the_same_contract_resumes_exactly():
 def _executed_contracts(model, groups):
     geometry = param_geometry(model.graph)
     return [update_contract(g["optimizer"], model.graph.params[g["name"].rsplit("__", 1)[0]],
-                            geometry[g["name"].rsplit("__", 1)[0]]).update for g in groups]
+                            geometry[g["name"].rsplit("__", 1)[0]]).update + (_layout(g),) for g in groups]
+
+
+def _layout(group) -> str:
+    """The stored-layout item `param_groups` adds to a group's contract."""
+    return calculus.contract_item("layout", calculus._described(stored_layout(group)))
 
 
 def test_calculus_transfer_derives_for_the_descriptor_it_runs():

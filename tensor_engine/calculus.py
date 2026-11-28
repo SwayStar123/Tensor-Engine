@@ -3892,9 +3892,13 @@ def _where(function) -> str:
 
 
 def _engine(item) -> bool:
-    """Whether a class or function is defined in this package or Python's standard library."""
-    module = getattr(item, "__module__", None) or ""
-    return module.split(".")[0] in sys.stdlib_module_names or module.startswith(__package__ + ".")
+    """Whether a class, function or module is this package's or an installed library's (the standard library, site
+    packages): fixed code, identified by where it is defined. Anything else is the user's, recorded with its code."""
+    name = item.__name__ if inspect.ismodule(item) else getattr(item, "__module__", None) or ""
+    module = sys.modules.get(name)
+    path = str(getattr(module, "__file__", "") or "")
+    return (name.split(".")[0] in sys.stdlib_module_names or name.startswith(__package__ + ".")
+            or "site-packages" in path or "dist-packages" in path)
 
 
 class Unrecordable(ValueError):
@@ -3915,23 +3919,25 @@ def _names(code) -> set[str]:
     return set(code.co_names).union(*(_names(c) for c in code.co_consts if inspect.iscode(c)))
 
 
+def _bare(code):
+    """``code`` without its file and line positions (nested code too): moving or reflowing a file keeps its digest."""
+    consts = tuple(_bare(c) if inspect.iscode(c) else c for c in code.co_consts)
+    return code.replace(co_filename="", co_firstlineno=1, co_linetable=b"", co_consts=consts)
+
+
 def _digest(function) -> str:
-    """A function's code, as a digest."""
-    return hashlib.sha256(marshal.dumps(function.__code__)).hexdigest()[:16]
+    """A function's code, as a digest (of this Python version's bytecode)."""
+    return hashlib.sha256(marshal.dumps(_bare(function.__code__))).hexdigest()[:16]
 
 
-def _global(value, seen: frozenset) -> str:
-    """A global a function outside this package reads, one level deep: a function or class there by where it is
-    defined (and its code), a module by its name, data as `_described`. Not followed: what such a function reads."""
+def _global(value, names: set[str], seen: frozenset) -> str:
+    """A global a user function reads: a user module by those of ``names`` (the names its code reads) it holds, anything
+    else as `_described` (followed to what it reads in turn)."""
     if inspect.ismodule(value):
-        return f"module {value.__name__}"
-    if inspect.isroutine(value):
-        code = getattr(value, "__code__", None)
-        return _where(value) + (f"#{_digest(value)}" if code is not None and not _engine(value) else "")
-    if isinstance(value, type) and not _engine(value) and id(value) not in seen:     # its attributes, one level deep
-        own = {key: _global(item, seen | {id(value)}) for cls in value.__mro__ if not _engine(cls)
-               for key, item in vars(cls).items() if not key.startswith("__") and key != "_abc_impl"}
-        return f"{_where(value)}{own}"
+        if _engine(value):
+            return f"module {value.__name__}"
+        return f"module {value.__name__}" + _described({name: getattr(value, name) for name in sorted(names)
+                                                        if hasattr(value, name)}, seen)
     return _described(value, seen)
 
 
@@ -3950,7 +3956,8 @@ def _function(function, seen: frozenset) -> str:
     code = getattr(function, "__code__", None)
     if code is not None and not _engine(function):
         scope = getattr(function, "__globals__", {})
-        state += [_digest(function), {name: _global(scope[name], seen) for name in sorted(_names(code)) if name in scope}]
+        names = _names(code)
+        state += [_digest(function), {name: _global(scope[name], names, seen) for name in sorted(names) if name in scope}]
     if owner is not None and not inspect.ismodule(owner):
         state.append(owner)
     captured = [item for item in state if item is not None]
@@ -3996,6 +4003,8 @@ def _described(value, seen: frozenset = frozenset()) -> str:
         return f"{_where(value)}{_described(own, seen)}"
     if isinstance(value, re.Pattern):
         return f"re({value.pattern!r}, {value.flags})"
+    if callable(value) and hasattr(value, "__wrapped__"):     # a decorated function (functools.wraps, lru_cache)
+        return f"wrapped({_described(value.__wrapped__, seen)})"
     if inspect.isroutine(value):
         return _function(value, seen)
     if isinstance(value, list | tuple):
@@ -4009,7 +4018,9 @@ def _described(value, seen: frozenset = frozenset()) -> str:
         return f"{_where(type(value))}({value.tolist()!r})"
     if value is None or isinstance(value, bool | int | float | str | Fraction | Enum) or type(value).__module__ == (
             f"{__package__}.exponents"):        # an exponent's repr is canonical
-        return repr(value) if not isinstance(value, Enum) else f"{_where(type(value))}.{value.name}"
+        if _engine(type(value)):
+            return repr(value) if not isinstance(value, Enum) else f"{_where(type(value))}.{value.name}"
+        return f"{_described(type(value), seen)}.{value.name if isinstance(value, Enum) else repr(value)}"
     if isinstance(value, staticmethod | classmethod | property | functools.cached_property):
         return _described(getattr(value, "__func__", getattr(value, "fget", getattr(value, "func", None))), seen)
     if not _engine(type(value)) and hasattr(value, "__dict__"):     # an object of a class outside this package
