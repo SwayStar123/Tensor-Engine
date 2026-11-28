@@ -926,7 +926,6 @@ def test_an_expand_into_a_dim_growing_slower_than_its_source_is_refused():
         g.expand(g.input("x", d, encoding="dense"), (fixed,), "copies", new=())
 
 
-
 def _residual_write(batch: int, pairwise: bool):
     """A stream written by scores of its copies (their key axis kept, ``pairwise``) or by a map of itself, executed."""
     g = Graph()
@@ -935,8 +934,8 @@ def _residual_write(batch: int, pairwise: bool):
     copies = g.expand(s, (f, d), "copies", new=(1,))
     branch = g.contract(copies, copies, d, "scores") if pairwise else g.act(s, "tanh", name="branch")
     g.loss(g.residual(s, branch, "res", scale=Mono()), CROSS_ENTROPY)
-    model = GraphModel(g, None, {}, Shape({"f": 3, "d": 4}, {"width": 1.0, "depth": 1.0}, {"s": 1}))
-    return model(None, inputs={"x": torch.randn(batch, 5, 3)})[0][0]
+    model = GraphModel(g, None, {}, Shape({"f": 5, "d": 4}, {"width": 1.0, "depth": 1.0}, {"s": 1}))
+    return model(None, inputs={"x": torch.randn(batch, 5, 5)})[0][0]       # keys as many as features
 
 
 @pytest.mark.parametrize("batch", [2, 1, 5])
@@ -945,4 +944,4 @@ def test_a_residual_refuses_a_branch_axis_its_stream_lacks(batch):
     or at batch 1 or batch = positions aligned the stream's positions with the keys silently); a fitting write runs."""
     with pytest.raises(UnsupportedMeasurementError, match="does not broadcast into its stream"):
         _residual_write(batch, True)
-    assert _residual_write(batch, False).shape == (batch, 5, 3)
+    assert _residual_write(batch, False).shape == (batch, 5, 5)

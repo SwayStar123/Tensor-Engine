@@ -5310,15 +5310,15 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
 def _along_coherent(t: Tensor, dims: tuple[str, ...], source: dict, copies: dict) -> tuple[str, ...]:
     """An ``init_coherent`` entry of projected ``t``: the dims its producer still sums or averages over
     (`rules.coherence_dims`), and, where it named the source's sum over copies (``source``: their dims by site), that
-    sum as the projection forms it (``copies``; none where the copies do not grow along it: `Op.has_copies`)."""
+    sum as the projection forms it (``copies``; none where `provenance.copy_sums` has none there)."""
+    own = Counter(source.get(t.name, ()))
     left = Counter(d.name for d in rules.coherence_dims(t.producer))
     kept = []
-    for name in dims:
+    for name in (Counter(dims) - own).elements():
         if left[name]:
             left[name] -= 1
             kept.append(name)
-    named = any(name in source.get(t.name, ()) for name in dims)
-    return tuple(kept) + (copies.get(t.name, ()) if named else ())
+    return tuple(kept) + (copies.get(t.name, ()) if own & Counter(dims) else ())
 
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
