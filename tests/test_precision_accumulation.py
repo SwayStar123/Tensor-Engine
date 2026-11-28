@@ -694,10 +694,11 @@ def test_every_forward_accumulation_is_a_declared_forward_sum():
     """A forward sum's term count has one source, `Primitive.forward_sums`, which `feature_softmax.joint_growth` reads.
     In the setups' and hand cases' graphs (every declaring kind, `test_every_primitive_states_its_sums`) a declaring
     op's forward accumulations are exactly its declared forward sums, each of at most the declared length. The stream
-    start and the stream map execute no sum but declare their blocks' writes; undeclared sums raise."""
+    start and the stream map execute no sum but declare their blocks' writes; Sinkhorn, its precision sums undeclared,
+    declares its normalisations; undeclared sums raise."""
     declaring = {kind for kind, p in PRIMITIVES.items() if p.sums is Sums.DECLARED}
     overriding = {kind for kind, p in PRIMITIVES.items() if type(p).forward_sums is not Primitive.forward_sums}
-    assert declaring <= overriding and overriding - declaring == {"stream", "stream_map"}
+    assert declaring <= overriding and overriding - declaring == {"stream", "stream_map", "sinkhorn"}
     graphs = [_setup(name)[:2] for name in SETUPS] + [
         (g, _derived(g, scale)) for g, scale in ((graph(), scale) for _, graph, _, scale, _ in HAND.values())]
     checked = set()
@@ -714,9 +715,8 @@ def test_every_forward_accumulation_is_a_declared_forward_sum():
             assert all(length.le(declared[what]) for what, length in forward.items()), (op.output.name, forward)
             checked.add(op.kind)
     assert declaring <= checked
-    for primitive in (PRIMITIVES["sinkhorn"], type("Bare", (Primitive,), {"kind": "bare", "sums": Sums.DECLARED})()):
-        with pytest.raises(UndeclaredSums, match="not declared"):
-            primitive.forward_sums(None)
+    with pytest.raises(UndeclaredSums, match="not declared"):
+        type("Bare", (Primitive,), {"kind": "bare", "sums": Sums.DECLARED})().forward_sums(None)
 
 
 W, L, G, B, T = Mono.of(width=1), Mono.of(depth=1), Mono.of(granularity=1), Mono.of(batch=1), Mono.of(seq=1)

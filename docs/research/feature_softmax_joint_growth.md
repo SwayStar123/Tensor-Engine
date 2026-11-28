@@ -106,7 +106,7 @@ measured departure: whether a growing *selection* sum departs, as a growing cont
 - The `Tensor Programs` limit (width only) was not re-examined: no limit test covers a softmax over a width-growing N.
 - The bounded-normaliser exemption rests on the convex-weight argument and on the second router's measurement (it sits
   behind the first softmax's normaliser over N).
-- Unmeasured: the shipped route with `normalize=True` (its normaliser counts its k), and Sinkhorn, whose sums are
-  undeclared, so it is refused.
+- Unmeasured: the shipped route with `normalize=True` (its normaliser counts its k), and Sinkhorn, declared a bounded
+  normaliser (a doubly stochastic matrix) on the convex-weight argument alone.
 - The logits' other dims are separate rows. The router's weight gradient summed over them is its own rule's, not the
   softmax's.

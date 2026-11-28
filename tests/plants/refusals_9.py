@@ -23,7 +23,7 @@ from tensor_engine.calculus import (SHAMPOO2, Assignment, Chain, Grafted, Identi
 from tensor_engine.claims import solver_certificates as SC
 from tensor_engine.claims.lipschitz import _growth
 from tensor_engine.errors import DerivationError, FrontendError, LimitRefusal, UnsupportedMeasurementError
-from tensor_engine.exponents import Affine, Var
+from tensor_engine.exponents import ONE, Affine, Var
 from tensor_engine.frontend import trace
 from tensor_engine.graph import POSITION_INDEX, Graph
 from tensor_engine.latent import Latent
@@ -36,9 +36,9 @@ from tensor_engine.primitives import contract, softmax
 from tensor_engine.primitives import pool as pool_module
 from tensor_engine.primitives import sinkhorn as sinkhorn_module
 from tensor_engine.primitives.act import Act
-from tensor_engine.primitives.base import GatedStatistic, UnsupportedFirstStepError
+from tensor_engine.primitives.base import GatedStatistic, UndeclaredSums, UnsupportedFirstStepError, forward_accumulation
 from tensor_engine.primitives.contract import Contract
-from tensor_engine.primitives.feature_softmax import FeatureSoftmax
+from tensor_engine.primitives.feature_softmax import FeatureSoftmax, _coupled_axis, joint_growth
 from tensor_engine.primitives.linear import Linear
 from tensor_engine.primitives.pool import Pool, pool
 from tensor_engine.primitives.route import moe_block
@@ -631,6 +631,13 @@ def _feature_softmax(over: str = "b", layout: str = "ab", joint: bool = False):
     return g.feature_softmax(x, dims[over], "p")
 
 
+def _joint_growth(grows: bool):
+    """`joint_growth` of logits read from a source whose fan-in grows with the members (``grows``) or stays fixed."""
+    g = Graph()
+    members, source = g.dim("members", width=1), g.dim("source", **({"width": 1} if grows else {}))
+    return joint_growth(g.linear(g.input("x", source, encoding="dense"), members, "W"), members)
+
+
 def _stacked_routers(fixed_top: bool = True):
     """Two softmax-routed MoE blocks: the second router reads the first block's route, whose k is fixed (clean) or grows
     with the members (``fixed_top`` False: a sum growing with the second softmax)."""
@@ -676,6 +683,16 @@ FEATURE_SOFTMAX = {
         Plant(lambda: coupled_logits(True), lambda: coupled_logits(False), raises=DerivationError),
         Plant(lambda: grouped_logits(True), lambda: grouped_logits(False), raises=DerivationError),
         Plant(lambda: sparse_logits(True), lambda: sparse_logits(False), raises=DerivationError)),
+    "tensor_engine.primitives.feature_softmax:joint_growth": Plant(lambda: _joint_growth(True),
+                                                                   lambda: _joint_growth(False)),
+    # a size growing on width and shrinking on heads, a sum on heads (coupled) or on width against experts (separate)
+    "tensor_engine.primitives.feature_softmax:_coupled_axis": Plant(
+        lambda: _coupled_axis(Mono.of(width=1, heads=-1), Mono.of(heads=1)),
+        lambda: _coupled_axis(Mono.of(experts=1), Mono.of(width=1))),
+    # a softmax declares its denominator once and no other forward sum
+    "tensor_engine.primitives.base:forward_accumulation": Plant(
+        lambda: forward_accumulation(_feature_softmax().producer, "forward", ONE),
+        lambda: forward_accumulation(_feature_softmax().producer, "denominator", ONE), raises=UndeclaredSums),
     "tensor_engine.primitives.feature_softmax:FeatureSoftmax.group_softmax": guards(_group_graph, (), [(False,),
                                                                                                        (True, 2)]),
     "tensor_engine.primitives.feature_softmax:FeatureSoftmax.predict": Plant(
