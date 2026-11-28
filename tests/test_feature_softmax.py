@@ -16,7 +16,7 @@ from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.primitives import of
 from tensor_engine.primitives.feature_softmax import (JOINT_RAY_READING, WEIGHTS_CHANGE, FeatureSoftmax,
-                                                     joint_growth, joint_ray)
+                                                     joint_growth, joint_ray, sharpness_deviations)
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -530,31 +530,62 @@ def joint_router() -> Graph:
 
 JOINT_RAY_MISSES = listed("feature softmax joint ray")     # (optimizer, axis) -> None
 JOINT_RAY_SEEDS = 24
+JOINT_BASE = {"vocab": 64, "source": 32, "members": 32}
+SHARP_ROWS = (("forward", "p"), ("delta", "p"))
+
+
+@cache
+def _joint_router_rows(optimizer, axis: str, ratios: tuple) -> tuple[str, list]:
+    """`joint_router`'s weights' forward and change rows along ``axis`` ("ray": the mixed ray, as `solve` samples it,
+    fastest axis at 1) over ``ratios``, each with its derived `sharpness_deviations` attached: (axis run, checks)."""
+    graph = joint_router()
+    if axis == "ray":
+        op = graph.tensors["p"].producer
+        ray = joint_ray(op.inputs[0], op.attrs["over"])
+        graph, axis = graph.along({a: rate / max(ray.values()) for a, rate in ray.items()}), "t"
+    kwargs = {"ratios": ratios, "base": JOINT_BASE, "batch": 2, "seq": 16}
+    checks = [c for c in conformance(graph, optimizer, axis, seeds=JOINT_RAY_SEEDS, gradient_scale="init", **kwargs)
+              if (c.quantity, c.name) in SHARP_ROWS]
+    return axis, expect(checks, sharpness_deviations(graph, optimizer, "p", kwargs, axis), axis)
 
 
 @pytest.mark.parametrize("axis", ["ray", "width"])
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
-def test_the_joint_routers_weights_change_conforms_or_is_a_listed_miss(optimizer, axis):
-    """`joint_router`'s weights' change, gated two-sided against its derived exponent on the mixed ray (width and
-    experts, as `solve` samples it: -1, each axis's added) and along the width alone: a listed miss xfails strictly,
-    any other must pass. The ray's rows rest on `JOINT_RAY_READING`, so they fail once the reading is no longer stated
-    (todo O28)."""
-    graph = joint_router()
+def test_the_joint_routers_weights_conform_or_are_a_listed_miss(optimizer, axis):
+    """`joint_router`'s weights' forward and change, gated two-sided against their derived exponents on the mixed ray
+    (width and experts: -1, each axis's added) and along the width alone (0), offset by their derived
+    sharpness slopes: a listed miss xfails strictly, any other must pass. The ray's rows rest on `JOINT_RAY_READING`,
+    so they fail once the reading is no longer stated (todo O28)."""
     if axis == "ray":
-        assert JOINT_RAY_READING in derive_for(graph, optimizer).stated, "the reading is fixed: drop its known misses"
-        op = graph.tensors["p"].producer
-        ray = joint_ray(op.inputs[0], op.attrs["over"])
-        graph, axis = graph.along({a: rate / max(ray.values()) for a, rate in ray.items()}), "t"    # fastest at 1
-    checks = [c for c in conformance(graph, optimizer, axis, ratios=(1, 2, 4), base={"vocab": 64, "source": 32,
-                                     "members": 32}, batch=2, seq=16, seeds=JOINT_RAY_SEEDS, gradient_scale="init")
-              if (c.quantity, c.name) == ("delta", "p")]
-    assert len(checks) == 1 and checks[0].engine == (-1 if axis == "t" else 0), checks
+        assert JOINT_RAY_READING in derive_for(joint_router(), optimizer).stated, "the reading is fixed: drop its misses"
+    _, checks = _joint_router_rows(optimizer, axis, (1, 2, 4))
+    assert {(c.quantity, c.name): c.engine for c in checks} == dict.fromkeys(SHARP_ROWS, -1 if axis == "ray" else 0)
     failing, unresolved = gate(checks, SMALL_SIZES)
     assert unresolved == []
-    key = (optimizer.name, "ray" if axis == "t" else axis)
-    if key in JOINT_RAY_MISSES:
-        expected_miss(failing, f"listed miss {key}")
+    if (optimizer.name, axis) in JOINT_RAY_MISSES:
+        expected_miss(failing, f"listed miss {(optimizer.name, axis)}")
     assert failing == []
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
+def test_the_routers_sharp_base_moves_its_weights_change_along_the_width(optimizer):
+    """At the base the logits' RMS is 1 over 32 members, beyond `SPREAD_MEMBERS`' 1 / sqrt(log N), and falls as
+    width^-1/2, so the factors the rules read at 1 move: over (1, 2, 4) the change's derived slope is -0.41 +- 0.25
+    (its readings independent of and carrying the weights), which the gate needs (without it the change fails at its
+    exponent 0). Past the sharp base, over (16, 32, 64), the band is within 0.08 of 0 and an exponent 1/2 off on
+    either side fails."""
+    _, near = _joint_router_rows(optimizer, "width", (1, 2, 4))
+    change = next(c for c in near if c.quantity == "delta")
+    assert -0.66 < change.expected.offset - change.expected.spread < change.expected.offset + change.expected.spread \
+        < -0.15, change
+    assert gate([replace(change, expected=None)], SMALL_SIZES)[0], change
+    _, far = _joint_router_rows(optimizer, "width", (16, 32, 64))
+    failing, unresolved = gate(far, SMALL_SIZES)
+    assert failing == unresolved == []
+    for c in far:
+        assert abs(c.expected.offset) + c.expected.spread < 0.08, c
+        for shift in (0.5, -0.5):
+            assert gate([replace(c, engine=c.engine + shift)], SMALL_SIZES)[0], (c, shift)
 
 
 def test_a_normalised_one_hot_row_concentrates_the_softmax():

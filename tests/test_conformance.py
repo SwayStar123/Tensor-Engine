@@ -1511,6 +1511,20 @@ def test_a_bounded_deviation_is_gated_on_both_sides():
             Deviation("forward", "x", UPPER, "malformed", **bad)
 
 
+def test_a_derived_offsets_spread_widens_its_band_on_both_sides():
+    """A derived offset known within +- spread (`Deviation.spread`) gates two-sided around engine + offset, the
+    allowance widened by the spread on each side; only a derived offset takes one."""
+    k = stats.t.ppf(1 - validate.ERROR_RATE / 2, 20)
+    dev = Deviation("delta", "x", UPPER, "a derived band", offset=-0.4, derived=True, spread=0.25)
+    for edge, sign in ((-0.75, -1), (-0.05, 1)):
+        assert off([_check(edge + sign * (k * 0.01 - 1e-3), expected=dev)], 0.1) == []
+        assert off([_check(edge + sign * (k * 0.01 + 1e-3), expected=dev)], 0.1) != []
+    assert "offset -0.40 +- 0.25" in str(_check(-0.4, expected=dev))
+    for bad in ({"spread": 0.1}, {"spread": -0.1, "derived": True}):
+        with pytest.raises(ValueError, match="spread"):
+            Deviation("delta", "x", UPPER, "malformed", offset=-0.4, **bad)
+
+
 @pytest.mark.parametrize("df", [1, 2, 7, 15, 39, 95, 200, 1000])
 def test_slope_power_is_the_noncentral_t_tails(df):
     """`Mean.power` at the null is the band's error 1 - LEVEL, and at shifts of 1 and 3 standard errors it is the

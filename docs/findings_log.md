@@ -3,6 +3,38 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-28 — A sharp softmax base moves its weights' change along an axis that shrinks its logits
+
+`joint_router`'s softmax change missed along the width alone: Adam -0.49, Muon -0.47 against 0, with N fixed. The
+cause is premise P1 (`SPREAD_MEMBERS`) at the base build. The logits' predicted RMS is 1 over N = 32, against P1's
+O(1 / sqrt(log N)), and it falls as width^-1/2. The factors the rules read at 1 then fall toward 1 along the width.
+
+Ruled out (Adam, 16 seeds; Muon alike):
+- the centring (P2): the p-centred change carries all of ds;
+- the change rule's form: p (ds - <p, ds>) reproduces dp exactly.
+
+Confirmations:
+- **ds carries p:** corr(|ds|, p) = 0.43.
+- **Small logits remove the miss:** with the router's init times 0.1, dp slopes -0.18 against ds -0.17.
+- **A wider base does not:** σ is anchored at the base, so a base width of 512 gives ds -0.02, dp -0.47.
+
+`sharpness_factors` gives the factors by quadrature over i.i.d. Gaussian logits at the predicted RMS:
+- the weights' RMS × N;
+- the change's ratio, for ds independent of p and for ds = p u. Which applies is not derived, so the change gets a band.
+
+Predicted against measured (24 seeds):
+
+| ratios | row | predicted | Adam | Muon |
+| --- | --- | --- | --- | --- |
+| (1, 2, 4) | forward | -0.22 | -0.21 | -0.21 |
+| (1, 2, 4) | change | -0.41 ± 0.25 | -0.49 | -0.47 |
+| (16, 32, 64) | change | -0.05 ± 0.03 | -0.05 | -0.07 |
+
+Elsewhere:
+- **The MoE case (N = 4) along width:** about 0, which is why it passes.
+- **The mixed ray:** -0.01 ± 0.09, so it does not explain O28's Muon miss.
+- **Along experts:** +0.26 ± 0.04, short of the listed Adam +0.48 / Muon +0.84; that entry stays listed.
+
 ## 2026-11-27 — A feature softmax's joint growth is a growing sum computing its logits, not a present dim
 
 #505's dim-presence walk refused every stack of softmax-routed MoE blocks at its second router. The refusal is now a

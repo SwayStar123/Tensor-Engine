@@ -67,9 +67,13 @@ states `JOINT_RAY_READING`. Its rules are read there as each axis's added. That 
 contradicted: projected to one axis the ray is the guard's refusal, and the direct router below, that case on one axis,
 departs beyond its N-alone value under Muon. It is stated, not passed. On `joint_router` (96 seeds, the weights'
 change, derived -1 on the ray) Muon's ray gives -0.61 +- 0.014, beyond the allowance: a listed miss, a strict xfail in
-`test_feature_softmax`. Adam's -0.82 +- 0.009 conforms, though 0.054 +- 0.013 above its experts-alone slope. Along the
-width alone the same row misses too (-0.49 against 0, both optimizers, also listed). The solver leaving such rays
-undetermined is todo O28.
+`test_feature_softmax`. Adam's -0.82 +- 0.009 conforms, though 0.054 +- 0.013 above its experts-alone slope. The
+solver leaving such rays undetermined is todo O28.
+
+Along the width alone the same row measured -0.49 (Adam), -0.47 (Muon) against 0. N is fixed there, so no sum grows
+with it. The miss is P1 at the base: the logits' RMS is 1 over 32 members (P1 asks O(1 / sqrt(log N)), 0.54) and falls
+as width^-1/2, so the factors the rules read at 1 move along the width. P2 holds (the p-centred change is the whole
+change) and dp = p (ds - <p, ds>) is exact (findings 2026-11-28). `sharpness_deviations` derives the moving factors.
 
 When some sum adds terms growing on N's axis, the logits' law, or its init/change balance, is a limit over that count:
 

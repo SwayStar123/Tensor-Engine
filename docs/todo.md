@@ -286,8 +286,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     a sum computing its logits grows on (a softmax router's experts with its fan-in's width), the derivation reads the
     rules as each axis's added, `JOINT_RAY_READING`, refuted under Muon (`tests/known_misses.py`). Have `solve` leave
     such sampled rays undetermined instead, keeping the per-axis coefficients, and drop the stated reading
-    (docs/research/feature_softmax_joint_growth.md). Diagnose with it the same router's width-alone miss of the
-    softmax's change (listed beside it).
+    (docs/research/feature_softmax_joint_growth.md). The same router's width-alone miss was its sharp base
+    (findings 2026-11-28), which moves the ray by -0.01 +- 0.09 only.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion

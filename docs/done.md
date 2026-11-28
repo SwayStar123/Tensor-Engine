@@ -2220,3 +2220,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   eps reads both. This replaces `layer_spread`, `earliest_gradient` and `EARLY_READS` (findings 2026-11-26).
 - **Soundness stage 1 (2026-11-26).** Every constant `Primitive` default states why it is top (`Top:`) or names the
   probe refuting it (`Probed:`); new probes `eps_moment`, `added_table`, `local_along` positions (findings 2026-11-26).
+- **Feature softmax sharp base (2026-11-28).** `joint_router`'s width-alone change miss diagnosed as P1 at the base
+  (logits' RMS 1 over 32 members, falling as width^-1/2). `sharpness_deviations` derives the moving factors from the
+  predicted logits' RMS, a derived `Deviation` with a `spread`. Both width entries leave `tests/known_misses.py`
+  (findings 2026-11-28).

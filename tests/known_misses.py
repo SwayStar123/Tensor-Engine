@@ -245,10 +245,6 @@ MISSES: tuple[Miss, ...] = (
          "-0.61 ± 0.014 on the (width, experts) ray for the reading's -1 (96 seeds)",
          "`JOINT_RAY_READING` refuted: the ray sits 0.12 ± 0.020 above the experts alone (-0.73 ± 0.014, Muon has no "
          "law there; Adam +0.054 ± 0.013, within the band)", _JOINT),
-    *(Miss("feature softmax joint ray", (name, "width"), f"{slope} along the width alone for the engine's 0 (24 seeds)",
-           "undiagnosed: N is fixed and the logits' own change is -0.14, so the softmax's change sheds -0.35 more "
-           "than its rule (premise P2) reads; with it the measured axes do not add on the ray (residual +0.6)", _JOINT)
-      for name, slope in (("adam", "-0.49 ± 0.019"), ("muon", "-0.47 ± 0.027"))),
     Miss("primitive deviations", ("feature_softmax", "experts", "param", "W_router"),
          "0.13 above its law", "the logit gradient's law summed over positions: not derived", _SELECTED_TODO),
     Miss("primitive deviations", ("feature_softmax", "experts", "forward", "routed"),

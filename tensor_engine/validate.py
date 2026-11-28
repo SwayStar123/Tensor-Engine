@@ -193,8 +193,8 @@ class Deviation:
     Gated two-sided: ``offset`` (a known offset: within the allowance of engine + offset) or ``cap`` (the open side
     gated at the exponent -/+ cap). A cap set at a measured size, held-out seeds rounded up, is a regression
     tripwire, not a bound: nothing derives it. ``derived``: an offset the theory computes (a prediction, not a known
-    miss); ``premises``: what it is derived under, applied only in runs stating every one (`expect`) and checked by
-    them, not by being seen (`stale`)."""
+    miss), known to within ``spread`` either way (the band widened by it); ``premises``: what it is derived under,
+    applied only in runs stating every one (`expect`) and checked by them, not by being seen (`stale`)."""
     quantity: str
     name: str
     side: str
@@ -205,6 +205,7 @@ class Deviation:
     cap: float | None = None
     derived: bool = False       # its offset computed from the derivation: a prediction, else a known miss
     premises: tuple[Stated, ...] = ()   # a derived offset's premises: a run not stating one refuses it (`expect`)
+    spread: float = 0.0     # a derived offset's half-width: the theory places it within offset +- spread
 
     def __post_init__(self) -> None:
         if self.side not in (UPPER, LOWER):
@@ -219,6 +220,8 @@ class Deviation:
             raise ValueError(f"deviation {self.quantity} {self.name}: cap {self.cap} not positive")
         if self.premises and not self.derived:
             raise ValueError(f"deviation {self.quantity} {self.name}: premises, but not derived")
+        if self.spread < 0 or (self.spread and not self.derived):
+            raise ValueError(f"deviation {self.quantity} {self.name}: spread {self.spread}, a derived offset's only")
 
     @property
     def bounded(self) -> bool:
@@ -263,12 +266,13 @@ class Check:
             raise ValueError(f"{self.quantity} {self.name}: uncalibrated: {self.uncalibrated}; no gate")
 
     def band(self, allowance: float) -> tuple[float, float]:
-        """The error's (low, high) at a finite-size ``allowance``, before the margin: shifted by a deviation's offset,
-        widened to its cap on its side, open on a one-sided gate's side, widened by a bound's slack on its closed one."""
+        """The error's (low, high) at a finite-size ``allowance``, before the margin: shifted by a deviation's offset
+        (widened by its spread), widened to its cap on its side, open on a one-sided gate's side, widened by a bound's
+        slack on its closed one."""
         self._require_calibrated()
         dev = self.expected
         if dev is not None and dev.offset is not None:
-            return dev.offset - allowance, dev.offset + allowance
+            return dev.offset - dev.spread - allowance, dev.offset + dev.spread + allowance
         if dev is not None and dev.cap is not None:
             if dev.cap < allowance:
                 raise ValueError(f"deviation {dev.quantity} {dev.name}: cap {dev.cap} below the allowance {allowance}")
@@ -372,7 +376,8 @@ class Check:
             return f"{self.quantity:7s} {self.name:16s} UNDETERMINED measured {self.measured:+.2f}: {self.undetermined}"
         dev, side = self.expected, ""
         if dev is not None:
-            size = (f", offset {dev.offset:+.2f}" if dev.offset is not None
+            size = (f", offset {dev.offset:+.2f}" + (f" +- {dev.spread:.2f}" if dev.spread else "")
+                    if dev.offset is not None
                     else f", cap {dev.cap:.2f}" if dev.cap is not None else "")
             side = f" ({dev.side} deviation{size})"
         elif self.bound is not None:
