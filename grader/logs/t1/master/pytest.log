@@ -1,0 +1,438 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /tmp/t1wt_6879f96
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [3377 items]
+
+........................................................................ [  2%]
+..............................................................xx..xx.... [  4%]
+......................FF................................................ [  6%]
+........................................................................ [  8%]
+........................................................................ [ 10%]
+................................xx...................................... [ 12%]
+..........................xx............................................ [ 14%]
+.............................................................F.F........ [ 17%]
+........................................................................ [ 19%]
+....................................................xF.x................ [ 21%]
+........................................................................ [ 23%]
+.........................................F....F......................... [ 25%]
+........................................................................ [ 27%]
+........................................FF.............................. [ 29%]
+..................x..................................................... [ 31%]
+........................................................................ [ 34%]
+........................................................................ [ 36%]
+........................................................................ [ 38%]
+........................................................................ [ 40%]
+........................................................................ [ 42%]
+...............................................................x........ [ 44%]
+........................................................................ [ 46%]
+........................................................................ [ 49%]
+........................................................................ [ 51%]
+........................................................................ [ 53%]
+........................................................................ [ 55%]
+........................................................................ [ 57%]
+.................................................F...................... [ 59%]
+........................................................................ [ 61%]
+........................................................................ [ 63%]
+........................................................................ [ 66%]
+........................................................................ [ 68%]
+........................................................................ [ 70%]
+........................................................................ [ 72%]
+........................................................................ [ 74%]
+........................................................................ [ 76%]
+........................................................................ [ 78%]
+........................................................................ [ 81%]
+........................................................................ [ 83%]
+........................................................................ [ 85%]
+........................................................................ [ 87%]
+........................................................................ [ 89%]
+...........................F............................................ [ 91%]
+................................................F....................... [ 93%]
+..............................................x........x................ [ 95%]
+........................................................................ [ 98%]
+............x....................................................        [100%]
+=================================== FAILURES ===================================
+___ test_repository_has_no_violation_beyond_the_allowlist_and_no_stale_entry ___
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_repository_has_no_violation_beyond_the_allowlist_and_no_stale_entry():
+        found = Counter(v.key for v in code_check.repo_violations())
+        allowed = counts([*BENIGN, *DEFECTS])
+        new = sorted(f"{k} x{n - allowed[k]}" for k, n in found.items() if n > allowed[k])
+        stale = sorted(f"{k}: allowed {n}, found {found[k]}" for k, n in allowed.items() if found[k] < n)
+>       assert not new, "new violations (fix them; `python -m tools.code_check --list`):\n" + "\n".join(new)
+E       AssertionError: new violations (fix them; `python -m tools.code_check --list`):
+E         ('ruff-F401', 'tests/test_grader_repros.py', '<module>', '`experiments.fuzz.graphs.REFUSALS` imported but unused') x1
+E       assert not ["('ruff-F401', 'tests/test_grader_repros.py', '<module>', '`experiments.fuzz.graphs.REFUSALS` imported but unused') x1"]
+
+tests/test_code_check.py:755: AssertionError
+______________ test_allowlist_only_shrinks_against_the_merge_base ______________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_allowlist_only_shrinks_against_the_merge_base():
+        merge = git("merge-base", "HEAD", "origin/master")
+>       assert merge.returncode == 0, f"no merge base with origin/master: run `git fetch origin master` ({merge.stderr})"
+E       AssertionError: no merge base with origin/master: run `git fetch origin master` (fatal: Not a valid object name origin/master
+E         )
+E       assert 128 == 0
+E        +  where 128 = CompletedProcess(args=['git', 'merge-base', 'HEAD', 'origin/master'], returncode=128, stdout='', stderr='fatal: Not a valid object name origin/master\n').returncode
+
+tests/test_code_check.py:765: AssertionError
+_ test_module_conformance_measures_a_pre_norm_stack_along_depth_from_two_blocks _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.mark.slow
+    def test_module_conformance_measures_a_pre_norm_stack_along_depth_from_two_blocks():
+        traced, derivation, rules = _prenorm_case()
+        checks = module_conformance(PreNormStack, PRENORM_EXAMPLE, traced, derivation, rules, ADAM,
+                                    ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(10))    # a gain's damped row
+        assert expected_quantities(traced.graph) <= measured(checks["depth"])
+>       assert off(checks["depth"], MODULE_SIZES) == []
+E       AssertionError: assert ['damped  blo...ds ~15 seeds'] == []
+E         
+E         Left contains one more item: 'damped  blocks.0.norm.weight engine -1.00 measured -1.30 se 0.103: underpowered, k se 0.44 > allowance 0.40: needs ~15 seeds'
+E         Use -v to get more diff
+
+tests/test_module_conformance.py:1563: AssertionError
+____ test_module_conformance_measures_a_stack_at_the_model_root_along_depth ____
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.mark.slow
+    def test_module_conformance_measures_a_stack_at_the_model_root_along_depth():
+        example = lambda model: (torch.randn(2, 4, model.inp.in_features),)  # noqa: E731
+        traced = trace(RootPreNormStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)},
+                       objective=READOUT)
+        assert traced.stacks == {"": "depth"} and stack_stream("") in traced.graph.tensors
+        derivation = derive(traced.graph)
+        # 13 seeds needed: the first-step update and own rows add tests, so each test's share of the level shrinks and its
+        # margin grows; at 12 the input layer's gradient check is underpowered
+        checks = module_conformance(RootPreNormStack, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
+                                    ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(13))
+        assert expected_quantities(traced.graph) <= measured(checks["depth"])
+>       assert off(checks["depth"], MODULE_SIZES) == []
+E       AssertionError: assert ['damped  lay...ds ~18 seeds'] == []
+E         
+E         Left contains 2 more items, first extra item: 'damped  layer0.norm.weight engine -1.00 measured -0.83 se 0.103: underpowered, k se 0.42 > allowance 0.40: needs ~19 seeds'
+E         Use -v to get more diff
+
+tests/test_module_conformance.py:1596: AssertionError
+___________________ test_transformer_width[adamuon-uniform] ____________________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+opt = 'adamuon', init_law = 'uniform'
+
+    @pytest.mark.parametrize("opt,init_law", [
+        pytest.param(opt, *law.values, marks=law.marks) for opt in WIDTH_OPTIMIZERS for law in SLOW_LAWS])
+    def test_transformer_width(opt, init_law):
+        """Every row passes but those the derivation leaves undetermined over these widths: AdaMuon's eps, sized on its
+        step's entry, which a read fixed term count fixes only past an undetermined width (`SIGN_TERM_COUNT`, at 4 uses),
+        and the full-rank entry of the unembedding only past width = vocab (`FULL_RANK_GRADIENT`'s fans meeting)."""
+        checks = _transformer_width(opt, init_law)
+        undetermined = [c for c in checks if c.undetermined is not None]
+        assert all(c.quantity == "damped" and ("sign_term_count" in c.undetermined or "full_rank_gradient"
+                                               in c.undetermined) for c in undetermined)
+        assert bool(undetermined) == (opt == "adamuon")
+>       gate_rows([c for c in checks if c.undetermined is None], TRANSFORMER_SIZES, WIDTH_MISSES.get(opt))
+
+tests/test_conformance.py:849: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+checks = [Check(quantity='forward', name='embed', engine=0.0, measured=0.000891868231688357, se=0.004252956489042708, seeds=23,...), undetermined=None, ceiling=None, incomplete=None, unmeasured=None, uncalibrated=None, share=1.0, pooled=False), ...]
+allowance = 0.3
+miss = LrMiss(rows=frozenset({('own', 'W_q'), ('own', 'W_gate'), ('own', 'W_o'), ('own', 'W_up'), ('own', 'W_v'), ('own', 'W_...1 .. -0.66 vs 0: the polar of Sign(M), k=4 sign terms, is unaligned below R_K(k), its gain ∝ n^-1/2 (SIGN_TERM_COUNT)")
+
+    def gate_rows(checks, allowance: float, miss: LrMiss | None = None) -> None:
+        """`gate` at one level over every check, a hard failure on any row but ``miss``'s; ``miss``'s rows each detected
+        (failing, not only underpowered) are a strict expected failure (`expected_miss`); any of them conforming fails
+        (XPASS), any only underpowered fails."""
+        level = validate.ERROR_RATE / max(validate.n_tests(checks), 1)
+        failed, underpowered = {}, {}
+        for c in checks:
+            failing, weak = gate([c], allowance, level)
+            failed.setdefault((c.quantity, c.name), []).extend(failing)
+            underpowered.setdefault((c.quantity, c.name), []).extend(weak)
+        rows = frozenset() if miss is None else miss.rows
+>       assert {key: found + underpowered[key] for key, found in failed.items()
+                if key not in rows and (found or underpowered[key])} == {}
+E       AssertionError: assert {('own', 'W_d...35 se 0.012']} == {}
+E         
+E         Left contains 1 more item:
+E         {('own', 'W_down'): ['own     W_down           engine +0.00 measured -0.35 se '
+E                              '0.012']}
+E         Use -v to get more diff
+
+tests/test_conformance.py:793: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[experiments.hf_pergroup:check_inputs] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'experiments.hf_pergroup:check_inputs'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case never called the check', ...]
+E       assert not ['fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case never called the check', 'fault never called the check', 'clean case never called the check', ...]
+
+tests/test_plants.py:427: AssertionError
+_ test_the_plants_fire_and_the_clean_cases_are_silent[experiments.hf_transfer:_check_out] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'experiments.hf_transfer:_check_out'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['fault raised ModuleNotFoundError("No module named \'timm\'"), not ValueError', 'clean case raised ModuleNotFoundErro...m\'")', 'raises and asserts at lines [779, 787] of /tmp/t1wt_6879f96/experiments/hf_transfer.py have no planted fault']
+E       assert not ['fault raised ModuleNotFoundError("No module named \'timm\'"), not ValueError', 'clean case raised ModuleNotFoundErro...m\'")', 'raises and asserts at lines [779, 787] of /tmp/t1wt_6879f96/experiments/hf_transfer.py have no planted fault']
+
+tests/test_plants.py:427: AssertionError
+______ test_r1_gate_measures_a_graph_with_a_dead_parameter[gradient_cut] _______
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+kind = 'gradient_cut'
+
+    @pytest.mark.parametrize("kind", ["unreached", "gradient_cut"])
+    def test_r1_gate_measures_a_graph_with_a_dead_parameter(kind):
+>       stats = gate.slopes(lambda: _dead_graph(kind), ADAM, "width", ratios=(1, 2, 4), looks=(2,), steps=(1,),
+                            base={"in": 8, "hidden": 8, "out": 4})
+
+tests/test_grader_repros.py:38: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+experiments/fuzz/gate.py:278: in slopes
+    for step, block in _measure_blocks(graph, d, reached, optimizer, axis, ratios,
+experiments/fuzz/gate.py:204: in _measure_blocks
+    checks = {(c.quantity, c.name): c for c in validate._checks(graph, d, rules, axis, ratios, data,
+tensor_engine/validate.py:2153: in _checks
+    one_sided = bounds(changes, grads, axis, executed.first_step, executed.varying, derived, executed.stepped)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/bounds.py:69: in bounds
+    for more in (_gradients(grads, axis), _depth_sums(d, axis), _unattained(d, axis), reads,
+                 ^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/bounds.py:165: in _gradients
+    return ({("grad", name): Bound(UPPER, why) for name in tensors if not _independence_reading(d, name, axis)}
+                                                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/bounds.py:175: in _independence_reading
+    return bool(readers) and all(
+tensor_engine/bounds.py:176: in <genexpr>
+    op.output.name not in d.unattained_grads[1] and (counts := _unattained_counts(d.graph, op, i))
+                                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+graph = <tensor_engine.graph.Graph object at 0x7fe8ea34ff20>
+op = Op(kind='stop_gradient', inputs=(Tensor(W_cut: hidden),), output=Tensor(cut: hidden), param=None, attrs={}, own_pairs=None)
+i = 0
+
+    def _unattained_counts(graph, op, i: int) -> tuple[Mono, ...]:
+        """The counts (`Claim.counts`) of the unattained claims ``op``'s backward rule reads for input ``i`` where they fail
+        (`Primitive.unattained_inputs`); none where one of them has no count or the op has no rule set."""
+        primitive = primitives.of(op)
+        if primitive.rule_set is None:
+            return ()
+        counts = []
+>       for node in rulelang.walk(primitive.rule_set.backward[i]):
+                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       IndexError: tuple index out of range
+
+tensor_engine/bounds.py:187: IndexError
+______ test_r2_fixed_position_contract_into_residual_does_not_crash[2-5] _______
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+batch = 2, positions = 5
+
+    @pytest.mark.parametrize("batch,positions", [(2, 5), (1, 5), (5, 5)])
+    def test_r2_fixed_position_contract_into_residual_does_not_crash(batch, positions):
+        """Either it runs, or it is refused with the typed refusal (never a raw torch broadcast RuntimeError, and never
+        a silent run that aligns the stream's positions with the key axis: batch 1 and batch == positions must refuse too
+        if batch 2 refuses)."""
+        try:
+>           _contract_into_residual(batch, positions)
+
+tests/test_grader_repros.py:64: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_grader_repros.py:55: in _contract_into_residual
+    return model(None, inputs={"x": torch.randn(batch, positions, 3)})
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.13/site-packages/torch/nn/modules/module.py:1787: in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.13/site-packages/torch/nn/modules/module.py:1798: in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/torch_model.py:566: in forward
+    self._walk(lambda op, layer: self._run(op, values, layer, recorded if record else None), values)
+tensor_engine/torch_model.py:529: in _walk
+    run(block_op, layer)
+tensor_engine/torch_model.py:566: in <lambda>
+    self._walk(lambda op, layer: self._run(op, values, layer, recorded if record else None), values)
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/torch_model.py:586: in _run
+    out = self.execute(op, xs, layer)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/torch_model.py:579: in execute
+    out = of(op).run(op, xs, w, replace(self.ctx, buffer=lambda name: self.fixed_buffer(name, layer)))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/primitives/residual.py:465: in run
+    return torch_ops.residual(xs[0], xs[1], ctx.factor(op))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+x = tensor([[[-0.9326,  0.0741,  0.2113],
+         [ 0.0263, -0.0223, -1.5084],
+         [-2.7273, -0.8595, -0.4673],
+    ...1],
+         [-1.0481, -0.6940, -0.3839],
+         [ 0.3469,  2.5516, -0.8072],
+         [ 3.3628, -0.7391,  0.2280]]])
+branch = tensor([[[[ 3.4790e+00,  2.1974e-02,  1.7857e-01],
+          [-9.8155e-02, -6.5994e-03, -1.2748e+00],
+          [ 1.01... -3.5009e-01],
+          [ 4.6660e+00, -7.5432e+00, -7.3610e-01],
+          [ 4.5234e+01,  2.1849e+00,  2.0790e-01]]]])
+factor = 1.0
+
+    def residual(x: torch.Tensor, branch: torch.Tensor, factor: float = 1.0) -> torch.Tensor:
+>       return x + factor * branch
+               ^^^^^^^^^^^^^^^^^^^
+E       RuntimeError: The size of tensor a (2) must match the size of tensor b (5) at non-singleton dimension 1
+
+tensor_engine/torch_ops.py:347: RuntimeError
+
+During handling of the above exception, another exception occurred:
+
+batch = 2, positions = 5
+
+    @pytest.mark.parametrize("batch,positions", [(2, 5), (1, 5), (5, 5)])
+    def test_r2_fixed_position_contract_into_residual_does_not_crash(batch, positions):
+        """Either it runs, or it is refused with the typed refusal (never a raw torch broadcast RuntimeError, and never
+        a silent run that aligns the stream's positions with the key axis: batch 1 and batch == positions must refuse too
+        if batch 2 refuses)."""
+        try:
+            _contract_into_residual(batch, positions)
+        except UnsupportedMeasurementError:
+            return
+        except RuntimeError as e:
+>           pytest.fail(f"executor crashed: {e}")
+E           Failed: executor crashed: The size of tensor a (2) must match the size of tensor b (5) at non-singleton dimension 1
+
+tests/test_grader_repros.py:68: Failed
+_ test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.max_norm:plan] _
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+key = 'tensor_engine.max_norm:plan'
+
+    @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants))
+                                     for key, plants in sorted(PLANTS.items())])
+    def test_the_plants_fire_and_the_clean_cases_are_silent(key):
+>       assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+E       AssertionError: ['clean case never called the check']
+E       assert not ['clean case never called the check']
+
+tests/test_plants.py:427: AssertionError
+___ test_a_routed_members_change_leaves_its_rule_past_one_selecting_position ___
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.mark.slow
+    def test_a_routed_members_change_leaves_its_rule_past_one_selecting_position():
+        """A7's measurement (the route case, Adam, along the experts across P k / N = 1): the members' and the router's
+        changes fall with N there (each goes unselected at some steps), so those rows are undetermined and measured below
+        the allowance; every row the derivation still determines conforms."""
+        from tensor_engine import validate
+        from tensor_engine.primitives import conformance_cases
+        case = conformance_cases()["route"]
+        selected = dict(case.kwargs)["batch"] * dict(case.kwargs)["seq"] * MOE_BASE["topk"] / MOE_BASE["experts"]
+        ratios = tuple(int(selected * f) for f in (0.5, 1, 2, 4))
+        checks = validate.conformance(case.graph(), ADAM, "experts", **dict(case.kwargs, ratios=ratios, seeds=8))
+        crossed = {c.name: c for c in checks if c.undetermined is not None}
+        assert {"W_router", "W_gate", "W_up", "W_down"} <= set(crossed)
+        assert all(ROUTED_SELECTION.name in c.undetermined for c in crossed.values())
+        assert all(crossed[name].measured < -case.allowance for name in ("W_router", "W_gate", "W_up", "W_down"))
+>       assert validate.off([c for c in checks if c.undetermined is None], case.allowance) == []
+E       assert ['damped  W_g...ds ~14 seeds'] == []
+E         
+E         Left contains 3 more items, first extra item: "damped  W_gate           engine -0.50 measured -0.20 se 0.154 (unmeasured: a seed's live units no other seed damps at...io 32, a seed's live units no other seed damps at ratio 64): underpowered, k se 0.88 > allowance 0.25: needs ~41 seeds"
+E         Use -v to get more diff
+
+tests/test_routing.py:2053: AssertionError
+______________________ test_granularity_conformance_muon _______________________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_granularity_conformance_muon():
+        """Muon along granularity, at the init reading: every check but the router's change and the scores' passes the
+        gate (`validate.gate`), the rows the crossovers along granularity lower open below (`_crossover_bounded`: W_router's
+        and W_down's propagation splits and the route's weights split reach routed, moe, res and W_down; their joint law is
+        not identifiable at three sizes, Adam's test fits it at four). The router's change and the scores' rise above the
+        engine by no more than the finite-size factors the derivation reads allow (`_rise`: the row-space share, N =
+        fan_out growing toward the 32 inputs per step, and the selected-mean centering), and they do rise (beyond the t
+        margin). routed also reads the members' flat updates aligned (`unsplit routed update`, an upper bound)."""
+        graph = moe_block("sqrt_softplus", shared_act="softplus")
+        seeds = MUON_GRANULARITY_SEEDS
+        d, _, checks = _measured(graph, MUON, "granularity", seeds=seeds, **GRANULARITY)
+        assert any("W_router" in i.params for i in d.issues if isinstance(i, NotDerived))   # measured though refused
+        assert measured(list(checks.values())) == expected_quantities(graph, first_step=True)
+        # the displacements and own changes whose first step's crossovers (`step_one_rank`: the routed share of the uses
+        # meets the read fan-in) the ratios cross
+        unread = first_step_crossed(d, MUON, "granularity", GRANULARITY["ratios"])
+>       assert {key for key, c in checks.items() if c.undetermined is not None} == unread
+E       AssertionError: assert {('delta', 'W... 'ln_f'), ...} == {('own', 'W_d...W_gate'), ...}
+E         
+E         Extra items in the left set:
+E         ('delta', 'ln_f')
+E         ('delta', 'moe')
+E         ('delta', 'gate')
+E         ('delta', 'routed')
+E         ('delta', 'W_down')...
+E         
+E         ...Full output truncated (6 lines hidden), use '-vv' to show
+
+tests/test_routing.py:3473: AssertionError
+=============================== warnings summary ===============================
+tests/test_copy_sum.py::test_the_tp_limit_has_a_common_part_at_step_one_iff_the_consumers_train[sgd]
+tests/test_provenance.py::test_a_round_trip_through_a_fixed_side_reads_the_limits_forward_order[linear-sgd-tied]
+tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[experiments.tp_engine_check:check]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[experiments.damping_regime:registered_checks]
+  /tmp/t1wt_6879f96/experiments/damping_regime.py:284: RuntimeWarning: divide by zero encountered in scalar divide
+    values.append(float(np.mean([sample[f"dg:{name}"][2] / sample[f"dg:{name}"][1]
+
+tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_Builder.softmax]
+  /usr/local/lib/python3.13/site-packages/torch/fx/interpreter.py:377: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+    return target(*args, **kwargs)
+
+tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_Builder.softmax]
+  /tmp/t1wt_6879f96/tensor_engine/frontend.py:2308: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+    result = func(*args, **kwargs)
+
+tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.latent:_quadrature]
+tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.latent:conditioned]
+  /tmp/t1wt_6879f96/tensor_engine/step_constants.py:109: RuntimeWarning: overflow encountered in square
+    inverse_square = 1.0 / np.where(series, s, 1.0) ** 2
+
+tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.structural:_Interpreter.__torch_dispatch__]
+  /usr/local/lib/python3.13/site-packages/torch/_ops.py:916: UserWarning: The PyTorch API of nested tensors is in prototype stage and will change in the near future. We recommend specifying layout=torch.jagged when constructing a nested tensor, as this layout receives active development, has better operator coverage, and works with torch.compile. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/NestedTensorImpl.cpp:177.)
+    return self._op(*args, **kwargs)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 1
+=========================== short test summary info ============================
+FAILED tests/test_code_check.py::test_repository_has_no_violation_beyond_the_allowlist_and_no_stale_entry
+FAILED tests/test_code_check.py::test_allowlist_only_shrinks_against_the_merge_base
+FAILED tests/test_module_conformance.py::test_module_conformance_measures_a_pre_norm_stack_along_depth_from_two_blocks
+FAILED tests/test_module_conformance.py::test_module_conformance_measures_a_stack_at_the_model_root_along_depth
+FAILED tests/test_conformance.py::test_transformer_width[adamuon-uniform] - A...
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[experiments.hf_pergroup:check_inputs]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[experiments.hf_transfer:_check_out]
+FAILED tests/test_grader_repros.py::test_r1_gate_measures_a_graph_with_a_dead_parameter[gradient_cut]
+FAILED tests/test_grader_repros.py::test_r2_fixed_position_contract_into_residual_does_not_crash[2-5]
+FAILED tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.max_norm:plan]
+FAILED tests/test_routing.py::test_a_routed_members_change_leaves_its_rule_past_one_selecting_position
+FAILED tests/test_routing.py::test_granularity_conformance_muon - AssertionEr...
+===== 12 failed, 3350 passed, 15 xfailed, 9 warnings in 4088.41s (1:08:08) =====
+pytest rc=1 seconds=4091
