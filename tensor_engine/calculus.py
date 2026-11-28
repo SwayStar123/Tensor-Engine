@@ -3898,15 +3898,18 @@ def _where(function) -> str:
 
 
 def _described(value) -> str:
-    """``value`` as contract text: a descriptor, transform or constraint by its class (module and qualified name) and
-    its fields, but its name (no part of a contract) and declared clocks (read normalised); a function by `_where`; a
-    container by its items; anything else by its repr."""
-    if isinstance(value, Optimizer | Transform | Constraint):
-        fields = (((f.name, getattr(value, f.name)) for f in dataclasses.fields(value)) if dataclasses.is_dataclass(value)
-                  else vars(value).items())
-        shown = ", ".join(f"{key}={_described(item)}" for key, item in sorted(fields, key=lambda kv: kv[0])
-                          if key not in ("name", "memory_clocks"))
-        return f"{_where(type(value))}({shown})"
+    """``value`` as contract text: a transform or constraint by its class (module and qualified name) and fields; a
+    descriptor by its fields but its name (no part of a contract), declared clocks (read normalised) and an
+    `Assignment`'s rules (the branch a parameter selects is described on its own, `_selected`), its methods being
+    recorded where they are defined (`_hooks`); a function by `_where`; a container by its items; anything else by its
+    repr."""
+    if isinstance(value, Optimizer):
+        fields = ", ".join(f"{key}={_described(item)}" for key, item in sorted(vars(value).items())
+                           if key not in ("name", "memory_clocks", "rules"))
+        return f"descriptor({fields})"
+    if isinstance(value, Transform | Constraint):
+        fields = ", ".join(f"{f.name}={_described(getattr(value, f.name))}" for f in dataclasses.fields(value))
+        return f"{_where(type(value))}({fields})"
     if isinstance(value, list | tuple):
         return f"({', '.join(map(_described, value))})"
     if callable(value) and not isinstance(value, Enum):     # an enum value (a callable orthogonaliser) by its value
@@ -3940,7 +3943,7 @@ def update_contract(optimizer: Optimizer, param, geometry: ParamGeometry) -> Con
     def clocks():
         return optimizer.memory_clocks_for(param, geometry) or MemoryClocks.default(
             optimizer.memory_class_for(param, geometry))
-    reads = {"descriptor": lambda *_: _described(optimizer), "transform": lambda *at: _described(optimizer.transform_for(*at)),
+    reads = {"descriptor": lambda *at: _described(_selected(optimizer, *at)), "transform": lambda *at: _described(optimizer.transform_for(*at)),
              "transform hooks": lambda *at: _hooks(optimizer.transform_for(*at), TRANSFORM_HOOKS),
              "manifold": lambda *at: _described(optimizer.manifold_for(*at)),
              "coupled l2": optimizer.gradient_coupled_l2_for, "coupled l2 decay": optimizer.coupled_l2_decay,

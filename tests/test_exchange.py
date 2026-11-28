@@ -539,6 +539,6 @@ def test_a_certificate_holds_for_any_optimizer_with_its_update_data():
     shape = Shape(BASE, _ratios("width", 16), {})
     mid = losses(d, rules, same, shape)
     assert all(mid == losses(o, parameterize(o, same), same, shape) for o in others)
-    with pytest.raises(ValueError, match="whose descriptor: .*Elementwise\\(damped=True.* is undamped's descriptor: "
-                                         ".*Elementwise\\(damped=False"):
+    with pytest.raises(ValueError, match="whose descriptor: .*Elementwise\\(power=1, damped=True.* is undamped's "
+                                         "descriptor: .*Elementwise\\(power=1, damped=False"):
         parameterize(d, Chain(Elementwise(damped=False), "undamped"))

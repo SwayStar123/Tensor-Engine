@@ -3,6 +3,7 @@ import copy
 import dataclasses
 import json
 import types
+from unittest import mock
 from fractions import Fraction
 
 import pytest
@@ -427,12 +428,6 @@ class Chain(calculus.Chain):    # the engine's class name, defined elsewhere (no
         return super().eps(r, alpha) - Mono.of(width=1)
 
 
-@dataclasses.dataclass(frozen=True)
-class Elementwise(calculus.Elementwise):    # the engine's transform name, defined elsewhere
-    def entry(self, g, fi, fo):
-        return super().entry(g, fi, fo) + Mono.of(width=1)
-
-
 class Shifted(calculus.Chain):
     """A descriptor whose lr reads a field of its own."""
     def __init__(self, shift: int):
@@ -461,9 +456,14 @@ def test_parameterize_refuses_a_descriptor_whose_methods_are_defined_elsewhere(h
 
 
 def test_parameterize_refuses_a_transform_of_the_engines_name_defined_elsewhere():
+    with mock.patch.object(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS)):    # registered for this test only
+        @dataclasses.dataclass(frozen=True)
+        class Elementwise(calculus.Elementwise):    # the engine's transform name, defined elsewhere
+            def entry(self, g, fi, fo):
+                return super().entry(g, fi, fo) + Mono.of(width=1)
     with pytest.raises(ValueError, match="derived for adam \\(another descriptor of that name, or one changed since\\), "
                                          "whose descriptor: .*tensor_engine\\.calculus\\.Elementwise\\(.* is adam's descriptor: "
-                                         f".*{__name__}\\.Elementwise\\("):
+                                         f".*{__name__}\\..*Elementwise\\("):
         parameterize(derive_for(mlp(), ADAM), calculus.Chain(Elementwise(), "adam"))
 
 
