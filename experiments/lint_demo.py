@@ -207,9 +207,9 @@ CASES = {
                         token_batch, LM, DECODER),
     # sigmoid scores, weights normalised over the selected (the default) or raw
     "hf_glm4_moe_experts": Case(moe_experts("Glm4MoeConfig", "n_routed_experts", **GLM4_MOE), token_batch, LM,
-                                EXPERTS),
+                                EXPERTS, lint=TRAINED),
     "hf_glm4_moe_raw_experts": Case(moe_experts("Glm4MoeConfig", "n_routed_experts", norm_topk_prob=False,
-                                                **GLM4_MOE), token_batch, LM, EXPERTS),
+                                                **GLM4_MOE), token_batch, LM, EXPERTS, lint=TRAINED),
     "hf_vit": Case(hf_vit(growing), image_batch, PIXELS, ENCODER),
     "hf_vit_fixed_heads": Case(hf_vit(fixed), image_batch, PIXELS, ENCODER),
     "timm_vit": Case(timm_vit(growing), image_batch, PIXELS, DEPTH),
