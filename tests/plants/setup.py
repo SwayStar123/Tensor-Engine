@@ -155,7 +155,8 @@ PLANTS = {
          (lambda depth: 1e-6, _RuntimeEps)], raises=FrontendError),
     "tensor_engine.torch_bridge:_stock": guards(
         _stock, (ADAM, 0.1), {(LION,): UnsupportedMeasurementError, (SGD, 0.1): UnsupportedMeasurementError,
-                              (ADAM, None, "Adam"): ValueError, (ADAM, None, "SGD", ADAM): ValueError}),
+                              (ADAM, None, "Adam"): ValueError, (ADAM, None, "SGD", ADAM): ValueError,
+                              (LION, None, "AdamW", LION): ValueError}),
     "tensor_engine.rules_data:_load_stock": guards(_loaded, ("AdamW",), [("Adam",), ("SGD",)]),
     "tensor_engine.parameterization:PastCrossover.excludes": guards(CROSSOVER.excludes, ({"width": 8, "depth": 1},),
                                                                      [({"width": 8},)]),
