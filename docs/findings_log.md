@@ -13,8 +13,9 @@ of the descriptor (`calculus.update_contract`; Adam's implicit clocks normalised
 contract with the target's and refuses rules without one, `export_rules` / `load_rules` keep it, and groups run a copy
 of the descriptor. New-user trip-up: rules from `derive(graph)` (no optimizer read) render for display but no longer
 execute; the refusal names `derive_for`. Limits: a stock `torch.optim` class still cannot check the descriptor; the
-contract records where each descriptor and transform method is defined (module and qualified name, on the instance)
-and the descriptor's fields, not what a closure captures.
+contract records where each descriptor, transform and manifold attribute is defined, what a user function reads
+(code digest, closures, defaults, globals, bound objects) and each group's stored layout; state it cannot describe is
+refused (`Unrecordable`). Codegen's target class is checked by running it against `EngineOptimizer` (10 steps).
 Moving the frontend tests to `derive_for` showed a weight read through a layout view (`w.t()`, stored transposed)
 does not state Adam's dense gradient support (`DENSE_GRADIENT_SUPPORT` and `DENSE_GRADIENT_SUPPORT_BEYOND_SAMPLE`)
 while the same weight stored (out, in) does; both derive the same coefficients. Open: whether the view's support is derived or the statement dropped.
