@@ -79,7 +79,7 @@ from experiments.release.coord import fit_passes, law_fit, low_side, row_law, sl
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine import solve
-from tensor_engine.solve import evaluate, evaluate_resolved
+from tensor_engine.solve import eps_params, evaluate, evaluate_resolved
 from tensor_engine.validate import (SMALL_SIZES, Check, Executed, _unrefused, compare, expected_quantities, gate,
                                      held_reading, measure, measured, powered_seeds)
 from tests import bands
@@ -853,8 +853,11 @@ def test_an_eps_operand_crosses_at_its_trained_uses_selections_only():
             (past,) = rules["expert"].past_crossover
             assert past.fields == ("eps",) and not past.excludes({"experts": 1.0}) and past.excludes({"experts": 2.0})
             assert rules["router"].past_crossover == ()
-            sgd = parameterize(derive_for(graph, SGD), SGD)     # a step with no eps: no eps bound
-            assert all("eps" not in past.fields for rule in sgd.values() for past in rule.past_crossover)
+            ds = derive_for(graph, SGD)     # the operand still crosses; a step with no eps bounds nothing
+            assert eps_selections(ds, "expert") and "expert" not in eps_params(ds, SGD)
+            sgd = parameterize(ds, SGD)
+            assert "expert" in sgd and all("eps" not in past.fields for rule in sgd.values()
+                                           for past in rule.past_crossover)
 
 
 @pytest.mark.parametrize("cut", [True, False], ids=["unstepped", "trained by its dense use only"])

@@ -515,11 +515,9 @@ class Graph:
             self.params[name].tied = self.params[name].depth_tied = True
 
     def point_init_uses(self) -> None:
-        """Each parameter's `Param.init_use` kept where still an op of the graph, else its first op."""
-        live = {id(op) for op in self.ops}
+        """Each parameter's `Param.init_use` its first op, after a transform rebuilt or dropped ops."""
         for p in self.params.values():
-            if id(p.init_use) not in live:
-                p.init_use = next((op for op in self.ops if op.param is p), None)
+            p.init_use = next((op for op in self.ops if op.param is p), None)
 
     @property
     def depth_tied(self) -> set[str]:

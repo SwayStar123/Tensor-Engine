@@ -1113,8 +1113,9 @@ def moe_block(router: str = "sigmoid", shared_act: str | None = "silu", normaliz
     # the reference point is `MOE_BASE`'s: exposure constant k / N = 2 / 4, and k >= 2 so the renormalised router
     # has a gradient there (`Route.issues`)
     experts = g.dim("experts", base_size=MOE_BASE["experts"], experts=1, granularity=1)
-    top, every = (MOE_BASE["experts"], {"experts": 1}) if every_member else (MOE_BASE["topk"], {})
-    topk = g.dim("topk", base_size=top, **every, **({} if fixed_top and not every_member else {"granularity": 1}))
+    top, grows = ((MOE_BASE["experts"], {"experts": 1, "granularity": 1}) if every_member
+                  else (MOE_BASE["topk"], {} if fixed_top else {"granularity": 1}))
+    topk = g.dim("topk", base_size=top, **grows)
     shared_ff = None if shared_act is None else g.dim("shared_ff", width=1)
     h = g.linear(g.input("tokens", vocab), d, "embed")
     x = g.norm(h, "ln")
