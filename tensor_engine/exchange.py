@@ -10,7 +10,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .assumptions import EXCHANGE_EXECUTION_ARITHMETIC, Decision, Stated
-from .calculus import update_descriptors
 from .errors import DerivationError
 from .exponents import ONE, Mono, is_mono
 from .parameterization import COEFFICIENTS, parameterize, refusal
@@ -20,10 +19,9 @@ from .solve import Derivation, Exchange, decide, derive_uncertified, exchange_or
 
 @dataclass(frozen=True)
 class Certificate:
-    """The exchange of ``params`` certified for the updates ``descriptors`` (`update_descriptors`): rules rendered under
-    other updates state ``stated`` again (`parameterize`)."""
+    """The exchange of ``params`` certified for the derivation's optimizer contract (`Derivation.contract`, which
+    `parameterize` requires): ``stated``, the statement it drops."""
     params: tuple[str, ...]
-    descriptors: dict
     stated: Stated
 
 
@@ -67,8 +65,7 @@ def certify(d: Derivation, optimizer, assumptions, init_independent_of, init) ->
                    "midpoint moved by an exact loss rescaling its steps are covariant with over real arithmetic "
                    "(`exchange.certify`); trajectory equality in floating point keeps "
                    f"`{EXCHANGE_EXECUTION_ARITHMETIC.name}`")
-            d.exchange_certificates += (Certificate(exchange.params, update_descriptors(optimizer, d.params),
-                                                    exchange.stated),)
+            d.exchange_certificates += (Certificate(exchange.params, exchange.stated),)
         else:
             d.uncertified_exchanges[exchange.params] = why
 

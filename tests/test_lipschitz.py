@@ -967,7 +967,7 @@ def test_projected_norms_hold_through_training(constraint):
     manifold = {"stiefel": Stiefel(step="raw"), "spectral_ball": SpectralBall(), "sphere": Manifold(step="raw")}
     optimizer = Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, manifold[constraint])], constraint)
     graph = models.mlp(depth=3, act="tanh")
-    d = derive(graph)
+    d = derive_for(graph, optimizer)
     model = GraphModel(graph, d, parameterize(d, optimizer), Shape({n: 6 for n in graph.dims}, {"width": 1.0}, {}))
     model = model.double()
     opt = EngineOptimizer(param_groups(model, 0.05, 1e-8, optimizer=optimizer, base_betas=(0.9, 0.99)))
@@ -1001,7 +1001,7 @@ def _ball_table_model(p, tied, multiplier=1.0):
     hidden = g.act(table, "tanh", name="hidden")
     g.loss(g.linear(hidden, vocab, "head", shared="table", scale=None, free_axes=("width",)) if tied else
            g.linear(hidden, g.dim("classes", width=1), "head"), CROSS_ENTROPY)
-    derivation = derive(g)
+    derivation = derive_for(g, ADAM)
     assert not derivation.unresolved
     rules = parameterize(derivation, ADAM)
     rules["table"] = dataclasses.replace(rules["table"], multiplier=Mono.of(scale=1))
@@ -1118,7 +1118,9 @@ def test_projected_norms_read_the_max_norm_of_a_traced_nn_embedding_through_its_
     certificate, engine = L.certify_module(traced, TiedHead(16).double(), {"width": 16}, 5)
     (lookup,) = [n for n, (_, op, _) in certificate.weights.items() if "parameter_map" in op.attrs and op.param.ball]
     engine(tokens)
-    measured, projected = L.weight_norms(certificate, engine), L.projected_norms(certificate, engine, _adam(engine))
+    # the check model's unit rules are no coefficients to execute; the ball bounds the lookup whatever the optimizer
+    optimizer = torch.optim.Adam(engine.parameters())
+    measured, projected = L.weight_norms(certificate, engine), L.projected_norms(certificate, engine, optimizer)
     assert projected[lookup] == pytest.approx(BALL_RADIUS * 16 ** (-1 / 3), rel=1e-12)
     assert measured[lookup] < projected[lookup]
     assert {n for n in measured if projected[n] != measured[n]} == {lookup}

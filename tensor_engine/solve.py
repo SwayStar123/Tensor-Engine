@@ -462,8 +462,9 @@ class Derivation(DesiderataReport):
     # `onset.orders` results by what they read (held, so the identities in the keys stay theirs), shared by its copies
     orders_memo: dict = field(default_factory=dict, repr=False, compare=False)
     eps_sized: object | None = field(default=None, repr=False, compare=False)    # the optimizer `size_eps` sized for
-    # each stepped parameter's optimizer contract (`calculus.update_contract`), recorded by `derive_for` only: what
-    # `parameterize` renders and `param_groups` executes against; None: derived without an optimizer's update reads
+    # each stepped parameter's optimizer contract (`calculus.update_contract`), recorded by `derive_for` (and its order
+    # points, `exchange.order_point`) only: what `parameterize` renders and `param_groups` executes against; None:
+    # derived without an optimizer's update reads
     contract: Mapping[str, Contract] | None = field(default=None, repr=False, compare=False)
     # the inputs ops read against an O(1) scale of their own (`rules._regime`), which `regimes` checks, and (built on
     # first use, `desiderata`) the requirements beyond stability the final solve enforced where the order violated one
@@ -3273,8 +3274,6 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
             from .exchange import certify     # cycle: exchange re-derives through this module
             certify(d, optimizer, assumptions, init_independent_of, init)
     d.claims_read = frozenset(read)
-    d.contract = {name: update_contract(optimizer, r.param, r.geometry) for name, r in d.params.items()
-                  if r.mu is not None}
     return d
 
 
@@ -3822,6 +3821,8 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     d.param_stated = by_param
     d.rises = _rises(graph, d, optimizer, geometry)
     _decide_product_scales(d)
+    d.contract = {name: update_contract(optimizer, r.param, r.geometry) for name, r in d.params.items()
+                  if r.mu is not None}
     return d
 
 

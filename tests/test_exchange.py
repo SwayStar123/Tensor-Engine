@@ -508,25 +508,27 @@ def test_order_point_fixes_the_named_order():
 
 
 def test_a_certificate_holds_for_its_optimizer_only():
-    """Rendered under an optimizer reading the same update structures but other update data (Lion) the certified
-    exchange is stated again; one reading other structures (NorMuon) is refused (`solve.structure_mismatch`). Under
+    """The certificate holds for the derivation's optimizer contract: rendered under it the exchange stays dropped;
+    another contract (Lion: other update data, the same structures) or other structures (NorMuon) are refused. Under
     its own derivation the order points train apart:
     `test_a_step_whose_eps_damps_two_grades_keeps_the_statement_and_trains_apart`."""
     d, _ = points(qk(), ADAM)
     assert d.exchange_certificates
-    own, foreign = parameterize(d, ADAM), parameterize(d, LION)
+    own = parameterize(d, ADAM)
     traded = d.exchange_certificates[0]
     assert all(traded.stated not in own[name].assumes for name in traded.params)
-    assert all(traded.stated in foreign[name].assumes for name in traded.params)
+    assert solve.structure_mismatch(d, LION) is None
+    with pytest.raises(ValueError, match="the derivation was derived for adam, whose transform: .* is lion's transform"):
+        parameterize(d, LION)
     with pytest.raises(ValueError, match=f"derived for adam, which reads its structures, fraction_steps otherwise "
                                          f"than {NORMUON.name}"):
         parameterize(d, NORMUON)
 
 
 def test_a_certificate_holds_for_any_optimizer_with_its_update_data():
-    """The certificate records the updates it read, not an optimizer object: a separately built descriptor with equal
-    update data (another name) does not state the exchange again, and the order points train as the midpoint under it;
-    one whose data differ (an undamped step) does."""
+    """The certificate holds for a contract, not an optimizer object: a separately built descriptor with the same
+    contract (another name) does not state the exchange again, and the order points train as the midpoint under it;
+    one whose update differs (an undamped step) is refused."""
     d, others = points(qk(), ADAM)
     traded = d.exchange_certificates[0]
     same = Chain(Elementwise(), "adam_rebuilt")
@@ -537,5 +539,6 @@ def test_a_certificate_holds_for_any_optimizer_with_its_update_data():
     shape = Shape(BASE, _ratios("width", 16), {})
     mid = losses(d, rules, same, shape)
     assert all(mid == losses(o, parameterize(o, same), same, shape) for o in others)
-    differing = Chain(Elementwise(damped=False), "undamped")
-    assert all(traded.stated in parameterize(d, differing)[name].assumes for name in traded.params)
+    with pytest.raises(ValueError, match="whose transform: Elementwise\\(power=1, damped=True.* is undamped's transform: "
+                                         "Elementwise\\(power=1, damped=False"):
+        parameterize(d, Chain(Elementwise(damped=False), "undamped"))

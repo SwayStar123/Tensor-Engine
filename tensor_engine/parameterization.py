@@ -464,9 +464,8 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         capture = d.capture.get(name)
         manifold = optimizer.manifold_for(r.param, r.geometry)
         plain = manifold is None and transform.plain_step
-        # Certificates are conditional on execution arithmetic and bound to their update descriptors.
-        exchanges = tuple(EXCHANGE_EXECUTION_ARITHMETIC if c.descriptors == descriptors else c.stated
-                          for c in d.exchange_certificates if name in c.params)
+        # certificates hold for the derivation's contract, which `refusal` requires; they rest on execution arithmetic
+        exchanges = tuple(EXCHANGE_EXECUTION_ARITHMETIC for c in d.exchange_certificates if name in c.params)
         stated = d.param_stated.get(name, ()) + exchanges
         # a determined SDE lr factor is a trajectory match; transferring a tuned optimum with it is stated on top
         transfer = () if extra is None or isinstance(extra.lr, Undetermined) else (OPTIMUM_TRANSFER,)
