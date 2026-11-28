@@ -312,3 +312,24 @@ printed SEs only (shift SE 0.138 / 0.162), all under plan, so it could not have 
   not replicate. ρ = 1 end rejected at both; depth helps at both.
 - Sensitivity (no rule), L = 32 pooled with test 7 (its k = −2 rows dropped to match the grid): +1.20 [1.03, 1.40]
   against d6 +1.06, "d6 separated from ρ = 0".
+
+## Trajectory data (collected blind, 2026-11-28; no verdict here)
+
+Why ρ_T might be the wrong ρ: the lr acts on the blocks' write **changes**, and a constant factor's optimum is set by
+the whole **trajectory**. `run --traj DIR` (`Trajectory`) logs, at `checkpoints` (16 log-spaced ∪ 16 even, ~30), the
+Grams of W(t), W(t) − W(0), W(t) − W(t_prev) and the run's own one-step change U(t), U W^T, E·W, the schedule value,
+losses and per-block gradient norms. The run is bitwise unchanged (`state_sha`, `loss_sha`; `tests/test_d6_trajectory.py`).
+
+Protocol of test 9 (n = 64, base lr 2^-7 at L0 = 4, pinned corpus `b92220c0111bc31b`), **fresh seeds 200–207** (no
+earlier test used ≥ 200), every row instrumented:
+
+| steps | L = 4 | L = 32 | L = 64 |
+|---|---|---|---|
+| 1000 | 1…5 (stage A) | −1…5 (test 1 (b)) | −1…5 (new; test 1's L = 32 range) |
+| 3000 | −2…5 (tests 4, 4b) | −1…5 (test 4) | 0…5 (test 6) |
+| 9000 | −4…3 (test 9) | −1…4 (test 9) | −1…4 (test 9) |
+| 27000 | — | — | 0, 1.5, 3, 4.5 (coarse) |
+
+No optimum, vertex or d6 prediction is computed from these rows before the trajectory estimator is pre-registered
+against them. QA only: row counts, statuses, digests, fingerprints, instrumentation time. Rows:
+`results/d6_traj/<slice>.jsonl` and `results/d6_traj/<slice>/*.npz` on branches `cl-d6-traj-<slice>`.
