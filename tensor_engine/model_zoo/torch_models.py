@@ -66,6 +66,13 @@ def rotate_half(x):
     return torch.cat((-x2, x1), dim=-1)
 
 
+def rope_tables(angles):
+    """cos and sin of float32 ``angles``, computed in float64 and rounded once: their bytes do not depend on which
+    float32 kernel (MKL or SLEEF, vector width, threads) the machine would run (the execution golden hashes them)."""
+    wide = angles.double()
+    return wide.cos().float(), wide.sin().float()
+
+
 class LlamaBlock(nn.Module):
     def __init__(self, width: int, head_dim: int, n_kv_head: int, block_size: int):
         super().__init__()
@@ -79,10 +86,12 @@ class LlamaBlock(nn.Module):
         self.w1 = nn.Linear(width, 3 * width, bias=False)
         self.w3 = nn.Linear(width, 3 * width, bias=False)
         self.w2 = nn.Linear(3 * width, width, bias=False)
-        inv = 1.0 / (10000 ** (torch.arange(0, head_dim, 2).float() / head_dim))
+        exponents = torch.arange(0, head_dim, 2).float() / head_dim
+        inv = 1.0 / (10000 ** exponents.double()).float()           # the power rounded once from float64 too
         angles = torch.outer(torch.arange(block_size).float(), inv)
-        self.register_buffer("cos", torch.cat((angles, angles), dim=-1).cos(), persistent=False)
-        self.register_buffer("sin", torch.cat((angles, angles), dim=-1).sin(), persistent=False)
+        cos, sin = rope_tables(torch.cat((angles, angles), dim=-1))
+        self.register_buffer("cos", cos, persistent=False)
+        self.register_buffer("sin", sin, persistent=False)
 
     def rope(self, x):
         # tables cover the full block (inputs must be block_size long): torch.fx cannot slice a

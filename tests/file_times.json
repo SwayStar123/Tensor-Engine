@@ -5711,9 +5711,6 @@
   "fast": 105.1,
   "slow": 58.7
  },
- "tests/test_hdit_tables.py": {
-  "fast": 0.1
- },
  "tests/test_hdit_transfer.py": {
   "fast": 152.9,
   "slow": 48.2
@@ -9890,6 +9887,9 @@
  },
  "tests/test_reverse_audit.py": {
   "fast": 0.2
+ },
+ "tests/test_rope_tables.py": {
+  "fast": 0.1
  },
  "tests/test_roundoff.py": {
   "fast": 2.7

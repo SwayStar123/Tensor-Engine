@@ -2220,3 +2220,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   eps reads both. This replaces `layer_spread`, `earliest_gradient` and `EARLY_READS` (findings 2026-11-26).
 - **Soundness stage 1 (2026-11-26).** Every constant `Primitive` default states why it is top (`Top:`) or names the
   probe refuting it (`Probed:`); new probes `eps_moment`, `added_table`, `local_along` positions (findings 2026-11-26).
+- **O4 rope tables bit-reproducible (2026-11-28).** Llama's and HDiT's rope tables took their power, cos and sin from
+  torch's float32 kernels (MKL VML or SLEEF; code path set by CPU, vector width and threads), whose last bits the
+  execution golden hashes. `model_zoo.torch_models.rope_tables` computes them in float64 and rounds once;
+  `tests/test_rope_tables.py` checks every table against Python's libm under changed thread count and default dtype.
