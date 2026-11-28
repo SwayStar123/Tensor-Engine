@@ -36,12 +36,12 @@ from tensor_engine.primitives.position_reduce import _checked_table
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.provenance import broadcast_parameter_means
 from tensor_engine.relative import LAMB
-from tensor_engine import sde
+from tensor_engine import calculus, sde
 from tensor_engine.sde import (H, Innovations, MemoryClocks, Undetermined, _run_clock_carrier, schedule,
                                transform_rule_data)
 from tensor_engine.tangent import _checked
 from tensor_engine.update_norms import NORMUON, Clipped, PostSecondMoment, SecondMoment
-from tests.plants import Plant
+from tests.plants import Plant, guards
 from tests.plants.engine_rest import V, alternative
 from tests.test_backward_scale import _square, chain
 from tests.test_batch_duration import DRIFT, FIXED_ADAM, GAUSSIAN_SCALE, _memory_refusal, _probe, with_innovations
@@ -198,6 +198,13 @@ LEAST = {"s": {"a": Mono(), "b": Mono.of(width=-1)}}
 @cache
 def _adam_transformer():
     return derive_for(transformer(), ADAM)
+
+
+def _with_extra(extra):
+    """Adam's descriptor holding ``extra`` as a field of its own."""
+    out = copy.deepcopy(ADAM)
+    out.extra = extra
+    return out
 
 
 def _contract_mismatch(recorded: bool, optimizer):
@@ -436,6 +443,8 @@ PARTS = {
     "tensor_engine.parts:_spanned": Plant(
         lambda: _spanned(Chain(Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR))),
         lambda: _spanned(Chain(Orthogonal(branch="linear")))),
+    "tensor_engine.calculus:_described": guards(lambda extra: calculus._described(_with_extra(extra)), (1,),
+                                                [(object(),)], calculus.Unrecordable),
     "tensor_engine.calculus:contract_mismatch": (
         Plant(lambda: _contract_mismatch(True, MUON), lambda: _contract_mismatch(True, Chain(Elementwise(), "adam2"))),
         Plant(lambda: _contract_mismatch(False, ADAM), lambda: _contract_mismatch(True, ADAM))),

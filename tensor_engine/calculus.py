@@ -3884,39 +3884,84 @@ class Contract:
 
 
 def _where(function) -> str:
-    """Where a function is defined: its module and qualified name (a bound method's function's; a callable object's
-    type's)."""
-    function = getattr(function, "__func__", function)
-    if not hasattr(function, "__qualname__"):
-        function = type(function)
+    """Where a function or class is defined: its module and qualified name."""
     return f"{function.__module__}.{function.__qualname__}"
 
 
-def _described(value) -> str:
-    """``value`` as contract text: a transform or constraint by its class (module and qualified name) and fields; a
-    descriptor by its fields but its name (no part of a contract), declared clocks (read normalised) and an
-    `Assignment`'s rules (the branch a parameter selects is described on its own, `_selected`), its methods being
-    recorded where they are defined (`_hooks`); a function by `_where`; a container by its items; anything else by its
-    repr."""
+class Unrecordable(ValueError):
+    """Descriptor state the optimizer contract cannot record (`_described`): refused, never recorded as a read's
+    refusal."""
+
+
+def _engine_defined(owner) -> bool:
+    """Whether every method ``owner`` resolves is defined in this package: its rules then read only what the engine's
+    own code reads (a descriptor: the parameter's resolved transform, not its other transform fields)."""
+    for name in dir(owner):
+        found = inspect.getattr_static(owner, name)
+        found = getattr(found, "__func__", getattr(found, "fget", getattr(found, "func", found)))
+        if not name.startswith("__") and inspect.isroutine(found) and not found.__module__.startswith(__package__ + "."):
+            return False
+    return True
+
+
+def _described(value, seen: frozenset = frozenset()) -> str:
+    """``value`` as contract text, everything a rule can read of it:
+    - a descriptor by its fields but its name (no part of a contract) and declared clocks (read normalised), and where
+      all its methods are the engine's, but the transforms it holds (the parameter's is recorded on its own) and an
+      `Assignment`'s rules (the branch a parameter selects is described on its own, `_selected`);
+    - a transform, constraint or other dataclass by its class and fields;
+    - a function by where it is defined and what it captures (closure cells, defaults); a `functools.partial` by its
+      function, arguments and keywords;
+    - a container by its items; numbers, strings, enum values and the engine's exponents by their repr.
+    Anything else is refused: the contract cannot record it."""
+    if id(value) in seen:
+        return "<cycle>"
+    seen = seen | {id(value)}
     if isinstance(value, Optimizer):
-        fields = ", ".join(f"{key}={_described(item)}" for key, item in sorted(vars(value).items())
-                           if key not in ("name", "memory_clocks", "rules"))
-        return f"descriptor({fields})"
-    if isinstance(value, Transform | Constraint):     # a dataclass's fields, in order; another class's attributes
+        engine = _engine_defined(value)
+        fields = ", ".join(f"{key}={_described(item, seen)}" for key, item in sorted(vars(value).items())
+                           if key not in ("name", "memory_clocks")
+                           and not (engine and (isinstance(item, Transform) or key == "rules"
+                                                and isinstance(value, Assignment))))
+        return f"{_where(type(value))}({fields})"
+    if isinstance(value, Transform | Constraint) or dataclasses.is_dataclass(value) and not isinstance(value, type):
         items = ([(f.name, getattr(value, f.name)) for f in dataclasses.fields(value)] if dataclasses.is_dataclass(value)
                  else sorted(vars(value).items()))
-        return f"{_where(type(value))}({', '.join(f'{key}={_described(item)}' for key, item in items)})"
-    if isinstance(value, list | tuple):
-        return f"({', '.join(map(_described, value))})"
-    if callable(value) and not isinstance(value, Enum):     # an enum value (a callable orthogonaliser) by its value
+        return f"{_where(type(value))}({', '.join(f'{key}={_described(item, seen)}' for key, item in items)})"
+    if isinstance(value, functools.partial):
+        return (f"partial({_described(value.func, seen)}, {_described(value.args, seen)}, "
+                f"{_described(value.keywords, seen)})")
+    if isinstance(value, type):
         return _where(value)
-    return repr(value)
+    if inspect.isroutine(value):
+        function = getattr(value, "__func__", value)
+        cells = []
+        for cell in getattr(function, "__closure__", None) or ():
+            try:
+                cells.append(cell.cell_contents)
+            except ValueError:      # an empty cell
+                cells.append(None)
+        state = [*cells, getattr(function, "__defaults__", None), getattr(function, "__kwdefaults__", None)]
+        captured = [item for item in state if item is not None]
+        return _where(function) + (f"[{_described(tuple(captured), seen)}]" if captured else "")
+    if isinstance(value, list | tuple):
+        return f"({', '.join(_described(item, seen) for item in value)})"
+    if isinstance(value, dict):
+        return "{" + ", ".join(f"{_described(k, seen)}: {_described(v, seen)}"
+                               for k, v in sorted(value.items(), key=lambda kv: repr(kv[0]))) + "}"
+    if isinstance(value, set | frozenset):
+        return "{" + ", ".join(sorted(_described(item, seen) for item in value)) + "}"
+    if value is None or isinstance(value, bool | int | float | str | Fraction | Enum) or type(value).__module__ == (
+            f"{__package__}.exponents"):        # an exponent's repr is canonical
+        return repr(value)
+    raise Unrecordable(f"the optimizer contract cannot record a {_where(type(value))} held by the descriptor: give it "
+                       "plain data (numbers, strings, enums, dataclasses, functions)")
 
 
 def _hooks(owner) -> tuple[str, ...]:
     """Everything ``owner`` resolves but dunders and its own fields (`_described`), private helpers included: a method,
     property, cached property (by its function, whatever it has cached) or a method set on the instance by where it is
-    defined, a class-level value by its description. An override anywhere on a subclass is another contract."""
+    defined and what it captures, a class-level value by its description. An override anywhere is another contract."""
     own = getattr(owner, "__dict__", {})
     items = []
     for name in dir(owner):
@@ -3925,8 +3970,11 @@ def _hooks(owner) -> tuple[str, ...]:
                 name in own and not isinstance(static, functools.cached_property) and not callable(own[name])):
             continue
         found = static if isinstance(static, functools.cached_property) or name not in own else own[name]
-        found = getattr(found, "__func__", getattr(found, "fget", getattr(found, "func", found)))
-        items.append(f"{name}: {_where(found) if callable(found) else _described(found)}")
+        if isinstance(found, staticmethod | classmethod):
+            found = found.__func__
+        elif isinstance(found, property | functools.cached_property):
+            found = found.fget if isinstance(found, property) else found.func
+        items.append(f"{name}: {_described(found, frozenset({id(owner)}))}")
     return tuple(items)
 
 
@@ -3941,18 +3989,22 @@ def _selected(optimizer: Optimizer, param, geometry: ParamGeometry) -> tuple[Opt
 def update_contract(optimizer: Optimizer, param, geometry: ParamGeometry) -> Contract:
     """Everything a rule reads of ``optimizer`` for one parameter, resolved and normalised: where its methods are
     defined (through an `Assignment`, the selected descriptor's too), the descriptor itself (`_described`), its
-    transform with where the transform's methods are defined (with its orthogonaliser, whose proof and spectrum
-    declarations `newton_schulz.RULES` fixes), manifold, gradient-coupled L2 and its declared lambda, memory class and clocks (the class's own where none is
-    declared, `MemoryClocks.default`), noise powers, update structure and rank cap, eps, whether a constraint keeps its
+    transform and manifold with where their methods are defined (the orthogonaliser's proof and spectrum declarations
+    are `newton_schulz.RULES`'), gradient-coupled L2 and its declared lambda, memory class and clocks (the class's own
+    where none is declared, `MemoryClocks.default`), noise powers, update structure and rank cap, eps, whether a constraint keeps its
     capture and damping, and the assumptions its update states. A read the descriptor refuses (a grafted step's two
-    memory classes) is recorded as that refusal, which a rule reading it raises too. The name is not part of it. Not
-    in it: what a closure captures (a function is identified by where it is defined)."""
+    memory classes) is recorded as that refusal, which a rule reading it raises too; state `_described` cannot record
+    is refused. The name is not part of it."""
     def clocks():
         return optimizer.memory_clocks_for(param, geometry) or MemoryClocks.default(
             optimizer.memory_class_for(param, geometry))
-    reads = {"descriptor": lambda *at: _described(_selected(optimizer, *at)), "transform": lambda *at: _described(optimizer.transform_for(*at)),
+    def manifold_hooks(*at):
+        manifold = optimizer.manifold_for(*at)
+        return None if manifold is None else _hooks(manifold)
+    reads = {"descriptor": lambda *at: _described(_selected(optimizer, *at)),
+             "transform": lambda *at: _described(optimizer.transform_for(*at)),
              "transform hooks": lambda *at: _hooks(optimizer.transform_for(*at)),
-             "manifold": lambda *at: _described(optimizer.manifold_for(*at)),
+             "manifold": lambda *at: _described(optimizer.manifold_for(*at)), "manifold hooks": manifold_hooks,
              "coupled l2": optimizer.gradient_coupled_l2_for, "coupled l2 decay": optimizer.coupled_l2_decay,
              "memory class": optimizer.memory_class_for, "memory clocks": lambda *_: clocks(),
              "noise powers": optimizer.noise_powers, "structure": optimizer.structure_for, "rank": optimizer.rank_for,
@@ -3962,6 +4014,8 @@ def update_contract(optimizer: Optimizer, param, geometry: ParamGeometry) -> Con
     def item(label: str, read) -> str:
         try:
             return f"{label}: {read(param, geometry)!r}"
+        except Unrecordable:
+            raise
         except (ValueError, DerivationError) as error:
             return f"{label}: refused ({type(error).__name__}: {error})"
     hooks = tuple(f"{'selected ' * depth}{item}" for depth, chosen in enumerate(_selected(optimizer, param, geometry))

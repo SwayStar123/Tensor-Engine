@@ -518,7 +518,7 @@ def test_a_certificate_holds_for_its_optimizer_only():
     traded = d.exchange_certificates[0]
     assert all(traded.stated not in own[name].assumes for name in traded.params)
     assert solve.structure_mismatch(d, LION) is None
-    with pytest.raises(ValueError, match="the derivation was derived for adam, whose descriptor: .* is lion's descriptor"):
+    with pytest.raises(ValueError, match="the derivation was derived for adam, whose transform: .* is lion's transform"):
         parameterize(d, LION)
     with pytest.raises(ValueError, match=f"derived for adam, which reads its structures, fraction_steps otherwise "
                                          f"than {NORMUON.name}"):
@@ -539,6 +539,6 @@ def test_a_certificate_holds_for_any_optimizer_with_its_update_data():
     shape = Shape(BASE, _ratios("width", 16), {})
     mid = losses(d, rules, same, shape)
     assert all(mid == losses(o, parameterize(o, same), same, shape) for o in others)
-    with pytest.raises(ValueError, match="whose descriptor: .*Elementwise\\(power=1, damped=True.* is undamped's "
-                                         "descriptor: .*Elementwise\\(power=1, damped=False"):
+    with pytest.raises(ValueError, match="whose transform: .*Elementwise\\(power=1, damped=True.* is undamped's "
+                                         "transform: .*Elementwise\\(power=1, damped=False"):
         parameterize(d, Chain(Elementwise(damped=False), "undamped"))

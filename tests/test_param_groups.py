@@ -1,6 +1,7 @@
 """One param-group builder (`torch_bridge.param_groups`) for engine graphs and traced nn.Modules alike."""
 import copy
 import dataclasses
+import functools
 import json
 import types
 from unittest import mock
@@ -417,8 +418,8 @@ def test_parameterize_refuses_a_muon_variant(other, was, now):
     d = derive_for(mlp(), MUON)
     assert solve.structure_mismatch(d, other) is None
     same = " \\(another descriptor of that name, or one changed since\\)" if other.name == "muon" else ""
-    with pytest.raises(ValueError, match=f"the derivation was derived for muon{same}, whose descriptor: .*{was}.* is "
-                                         f"{other.name}'s descriptor: .*{now}.*: derive again with "
+    with pytest.raises(ValueError, match=f"the derivation was derived for muon{same}, whose transform: .*{was}.* is "
+                                         f"{other.name}'s transform: .*{now}.*: derive again with "
                                          f"parameterize\\(derive_for\\(graph, {other.name}\\), {other.name}\\)"):
         parameterize(d, other)
 
@@ -462,9 +463,103 @@ def test_parameterize_refuses_a_transform_of_the_engines_name_defined_elsewhere(
             def entry(self, g, fi, fo):
                 return super().entry(g, fi, fo) + Mono.of(width=1)
     with pytest.raises(ValueError, match="derived for adam \\(another descriptor of that name, or one changed since\\), "
-                                         "whose descriptor: .*tensor_engine\\.calculus\\.Elementwise\\(.* is adam's descriptor: "
+                                         "whose transform: .*tensor_engine\\.calculus\\.Elementwise\\(.* is adam's transform: "
                                          f".*{__name__}\\..*Elementwise\\("):
         parameterize(derive_for(mlp(), ADAM), calculus.Chain(Elementwise(), "adam"))
+
+
+def _factory_lr(shift: int):
+    """A descriptor class from one factory: its lr shifted by a width power it captures (one qualified name for all)."""
+    class Shifting(calculus.Chain):
+        def lr(self, r, alpha):
+            return super().lr(r, alpha) - Mono.of(width=shift)
+    return Shifting(ADAM.transform, "factory")
+
+
+def _partial_lr(shift: int):
+    """As `_factory_lr`, the shift a `functools.partial`'s argument."""
+    class Partial(calculus.Chain):
+        offset = staticmethod(functools.partial(Fraction, shift))
+
+        def lr(self, r, alpha):
+            return super().lr(r, alpha) - Mono.of(width=self.offset())
+    return Partial(ADAM.transform, "partial")
+
+
+class RulesField(calculus.Chain):
+    """A descriptor (not an `Assignment`) whose overridden lr reads its own field named ``rules``."""
+    def __init__(self, rules: int):
+        super().__init__(ADAM.transform, "rules")
+        self.rules = rules
+
+    def lr(self, r, alpha):
+        return super().lr(r, alpha) - Mono.of(width=self.rules)
+
+
+@pytest.mark.parametrize("build", [_factory_lr, _partial_lr, RulesField], ids=["closure", "partial", "rules_field"])
+def test_a_rule_input_a_name_does_not_show_is_part_of_the_contract(build):
+    """Callables of one qualified name differ by what they capture (a closure, a partial's arguments), and a field
+    named ``rules`` is skipped on an `Assignment` only: each shift changes the derived lr and is refused."""
+    graph = mlp()
+    zero, one = build(0), build(1)
+    assert parameterize(derive_for(graph, zero), zero)["W_h1"].lr != parameterize(derive_for(graph, one), one)["W_h1"].lr
+    with pytest.raises(ValueError, match="whose .* is .*'s "):
+        parameterize(derive_for(graph, zero), one)
+
+
+@dataclasses.dataclass(frozen=True)
+class SlowManifold(calculus.Manifold):
+    """A sphere whose step entry an override shifts: another manifold rule under the same fields."""
+    def step_entry(self, r, alpha, inner):
+        return super().step_entry(r, alpha, inner) - Mono.of(width=1)
+
+
+def test_a_manifolds_methods_are_part_of_the_contract():
+    sphere = Sphere(ADAM)
+    shifted = calculus.Assignment([(lambda param, geometry: True, ADAM, SlowManifold("matrix", "normalized"))],
+                                  "shifted")
+    plain = calculus.Assignment([(lambda param, geometry: True, ADAM, calculus.Manifold("matrix", "normalized"))],
+                                "plain")
+    d = derive_for(mlp(), plain)
+    assert sphere is not plain
+    with pytest.raises(ValueError, match="whose manifold: .*Manifold\\(.* is shifted's manifold: .*SlowManifold"):
+        parameterize(d, shifted)
+
+
+class BiaslessMLP(torch.nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.inp, self.out = torch.nn.Linear(32, width, bias=False), torch.nn.Linear(width, 10, bias=False)
+
+    def forward(self, x):
+        return self.out(torch.relu(self.inp(x)))
+
+
+def test_a_vector_rule_no_parameter_runs_is_no_part_of_the_contract():
+    """A biasless, matrix-only MLP: a descriptor changing only the vector rule renders and executes Adam's
+    derivation (the engine's own descriptor reads only each parameter's resolved transform)."""
+    t = trace(BiaslessMLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"})
+    assert all(p.is_matrix for p in t.graph.params.values())
+    vectors = copy.deepcopy(ADAM)
+    vectors.name, vectors.vectors = "adam_sgd_vectors", SGD.transform.vectors()
+    assert vectors.vectors != ADAM.vectors
+    d = derive_for(t.graph, ADAM)
+    assert parameterize(d, vectors) == parameterize(d, ADAM)
+    groups = t.param_groups(BiaslessMLP(64), parameterize(d, ADAM), {"width": 64}, 1e-2, 1e-8, optimizer=vectors,
+                            base_betas=(0.9, 0.99), reference=t.bases)
+    assert {g["name"] for g in groups} == {"inp.weight", "out.weight"}
+
+
+class Opaque:
+    """State the contract cannot describe."""
+
+
+def test_descriptor_state_the_contract_cannot_record_is_refused():
+    opaque = copy.deepcopy(ADAM)
+    opaque.extra = Opaque()
+    with pytest.raises(calculus.Unrecordable, match="cannot record a tests.test_param_groups.Opaque held by the "
+                                                    "descriptor"):
+        derive_for(mlp(), opaque)
 
 
 def test_param_groups_refuse_a_descriptor_field_changed_after_render():
@@ -505,8 +600,8 @@ def _groups(t, rules, optimizer):
 def test_param_groups_refuse_rules_rendered_for_another_optimizer():
     t = _mlp_trace()
     rules = parameterize(derive_for(t.graph, SGD), SGD)
-    with pytest.raises(ValueError, match="derived for sgd, whose descriptor: .*Identity\\(.* is adam's "
-                                         "descriptor: .*Elementwise\\(.*: derive again with "
+    with pytest.raises(ValueError, match="derived for sgd, whose transform: .*Identity\\(.* is adam's "
+                                         "transform: .*Elementwise\\(.*: derive again with "
                                          "parameterize\\(derive_for\\(graph, adam\\), adam\\)"):
         _groups(t, rules, ADAM)
 
@@ -519,7 +614,7 @@ def test_param_groups_refuse_a_descriptor_changed_after_render():
     _groups(t, rules, mutable)
     mutable.transform = MUON.transform
     with pytest.raises(ValueError, match="derived for mutable \\(another descriptor of that name, or one changed "
-                                         "since\\), whose descriptor: .*Elementwise.* is mutable's descriptor: .*Orthogonal"):
+                                         "since\\), whose transform: .*Elementwise.* is mutable's transform: .*Orthogonal"):
         _groups(t, rules, mutable)
 
 
@@ -556,7 +651,7 @@ def _loaded(t, optimizer, contract=True):
 def test_loaded_rules_execute_under_their_contract_only():
     t = _mlp_trace()
     assert _groups(t, _loaded(t, SGD), SGD) == _groups(t, parameterize(derive_for(t.graph, SGD), SGD), SGD)
-    with pytest.raises(ValueError, match="derived for sgd, whose descriptor: .* is adam's descriptor"):
+    with pytest.raises(ValueError, match="derived for sgd, whose transform: .* is adam's transform"):
         _groups(t, _loaded(t, SGD), ADAM)
     with pytest.raises(ValueError, match="records no optimizer contract"):
         _groups(t, _loaded(t, SGD, contract=False), SGD)
