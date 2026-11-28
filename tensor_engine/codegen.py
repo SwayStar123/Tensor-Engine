@@ -29,7 +29,8 @@ The values are the engine's, computed once at generation. The generated file rep
 torch RNG calls in the same order, so the same tensors) and `Traced.param_groups` (the same groups, in the same order)
 exactly. Only plain torch optimizers' groups are emitted: parameters whose rule says its update is not a plain
 per-parameter step (`Rule.plain_step`: a sphere, Muon, a preconditioner) are refused, since their update config is an
-engine object (`EngineOptimizer`) and stays with the engine.
+engine object (`EngineOptimizer`) and stays with the engine. The stock class is checked to execute each group's
+step: on a probe, it and `EngineOptimizer` on the engine's group must agree (`generate`).
 """
 from __future__ import annotations
 
@@ -46,6 +47,7 @@ from .exponents import Envelope, Mono, moved
 from .frontend import original_parameter_name
 from .init_law import InitLaw, plan_stated, stated
 from .parameterization import Rule, require_factor_branch, rule_for, unit_stated, unreached_stated
+from .torch_optim import EngineOptimizer
 
 _HEADER = '''"""{title}.
 
@@ -217,6 +219,31 @@ class Generated:
         return namespace
 
 
+_PROBE_STEPS = 3      # enough for momentum, a second moment, bias correction and weight decay to act
+
+
+def _probe_start(shape) -> torch.Tensor:
+    return torch.randn(shape, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+
+
+def _largest(x: torch.Tensor) -> float:
+    return float(x.abs().max()) if x.numel() else 0.0
+
+
+def _probe(optimizer_class: type, group: dict, shape) -> torch.Tensor:
+    """A float64 probe of ``shape`` after `_PROBE_STEPS` steps of ``optimizer_class`` given ``group`` (its params
+    replaced), on fixed-seed gradients whose entries spread around the group's eps (so its damping acts) or 1."""
+    probe = torch.nn.Parameter(_probe_start(shape))
+    run = optimizer_class([{**group, "params": [probe]}])
+    draws = torch.Generator().manual_seed(1)
+    level = group.get("eps") or 1.0
+    for _ in range(_PROBE_STEPS):
+        spread = 10 ** (4 * torch.rand(shape, generator=draws, dtype=torch.float64) - 2)
+        probe.grad = level * spread * torch.randn(shape, generator=draws, dtype=torch.float64)
+        run.step()
+    return probe.detach()
+
+
 _RENDERED_GROUP_KEYS = ("name", "lr", "betas", "eps", "weight_decay", "gradient_coupled_l2", "verification")
 
 
@@ -234,9 +261,10 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     ``numeric_scales`` must be the corresponding derivation's complete mapping; unsupported transforms are rejected.
     ``optimizer``, ``reference``, ``base_betas``: as `Traced.param_groups`'s (only its plain per-group values are
     rendered); ``torch_optimizer``: the stock torch optimizer class (one torch.optim exports) the generated
-    `param_groups` is bound to; ``init_law``: as `Traced.init_`'s. ``premises``: the derivation's
-    `parameterization.coefficient_premises` (or `rules_data.LoadedRules.premises`), read for every coefficient
-    rendered. ``branches``: ``factors``' derivation's `parameterization.factor_branches`, checked at ``scale``
+    `param_groups` is bound to, refused unless, given each generated group, it moves a probe of the parameter's shape
+    as `EngineOptimizer` on the engine's group does over a few fixed-seed steps; ``init_law``: as `Traced.init_`'s.
+    ``premises``: the derivation's `parameterization.coefficient_premises` (or `rules_data.LoadedRules.premises`), read
+    for every coefficient rendered. ``branches``: ``factors``' derivation's `parameterization.factor_branches`, checked at ``scale``
     (`require_factor_branch`). ``derivation``, with ``seq_len``: for a unit gauge's rules, what its op constants are
     computed from (`Traced.parameter_multipliers`). ``confirmed``, ``reference_confirmed``: as `Traced.param_groups`
     reads them at ``scale`` and ``reference``.
@@ -272,11 +300,26 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     multipliers = {name: moved(factors[name], ratios, name) for name in markers}
     free = {name: moved(factor, ratios, name) for name, factor in factors.items() if name not in markers}
 
-    groups = [{k: v for k, v in group.items() if k in _RENDERED_GROUP_KEYS}
-              for group in traced.param_groups(model, rules, scale, base_lr, base_eps, optimizer=optimizer,
-                                               base_weight_decay=base_weight_decay, reference=reference,
-                                               base_betas=base_betas, base_steps=base_steps,
-                                               confirmed=confirmed, reference_confirmed=reference_confirmed)]
+    engine_groups = traced.param_groups(model, rules, scale, base_lr, base_eps, optimizer=optimizer,
+                                        base_weight_decay=base_weight_decay, reference=reference,
+                                        base_betas=base_betas, base_steps=base_steps,
+                                        confirmed=confirmed, reference_confirmed=reference_confirmed)
+    groups = [{k: v for k, v in group.items() if k in _RENDERED_GROUP_KEYS} for group in engine_groups]
+    for engine_group, group in zip(engine_groups, groups):     # each group's step, run both ways on a probe
+        shape = engine_group["params"][0].shape     # its own shape, so the group's stored layout applies as given
+        refusal = (f"{group['name']}: torch.optim.{torch_optimizer.__name__} given the generated group "
+                   f"{ {k: v for k, v in group.items() if k != 'name'} } does not execute the step of engine optimizer "
+                   f"{optimizer.name} (`EngineOptimizer` on its derived group)")
+        executed = _probe(EngineOptimizer, engine_group, shape)
+        try:
+            stock = _probe(torch_optimizer, group, shape)
+        except Exception as error:      # e.g. a class needing a closure or sparse gradients
+            raise ValueError(f"{refusal}: it fails on it ({error})") from error
+        # both are float64 runs of one step formula, apart only by rounding (~1e-16 per op, a few ops per step);
+        # 1e-12 of the moved magnitudes leaves that 4 orders of headroom, while another step differs by O(lr)
+        start = _probe_start(shape)
+        if not _largest(executed - stock) <= 1e-12 * max(_largest(start), _largest(executed - start)):
+            raise ValueError(f"{refusal}: the generated groups would not run the derived update")
 
     note = f"scale {dict(scale)}"
     owners, trainable = {}, {}      # coefficient owner by torch parameter, marker or free module name

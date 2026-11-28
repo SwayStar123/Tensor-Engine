@@ -330,14 +330,15 @@ def test_generated_file_runs_without_the_engine(tmp_path):
     assert path.read_text(encoding="utf-8") == code.source()
 
 
-@pytest.mark.parametrize("optimizer, stock, other", [(ADAM, torch.optim.AdamW, torch.optim.Adam),
-                                                     (SGD, torch.optim.SGD, torch.optim.AdamW)])
-def test_generated_groups_are_bound_to_their_stock_optimizer(optimizer, stock, other):
+# SGD's heavy ball at beta1 0 is torch's momentum-free SGD (the groups carry no momentum key)
+@pytest.mark.parametrize("optimizer, beta1, stock, other", [(ADAM, 0.9, torch.optim.AdamW, torch.optim.Adam),
+                                                            (SGD, 0.0, torch.optim.SGD, torch.optim.AdamW)])
+def test_generated_groups_are_bound_to_their_stock_optimizer(optimizer, beta1, stock, other):
     """A plain optimizer's groups render, bound to the stock torch class they were generated for: the generated
     `param_groups` hands them to that class and refuses any other, naming the right one."""
     traced, d, rules = _mlp_setup(optimizer)
     code = generate(traced, MLP(128), rules, {"width": 128}, 3e-3, 1e-8, premises=coefficient_premises(d),
-                    numeric_scales={}, optimizer=optimizer, torch_optimizer=stock, base_betas=(0.9, 0.99),
+                    numeric_scales={}, optimizer=optimizer, torch_optimizer=stock, base_betas=(beta1, 0.99),
                     reference=traced.bases)
     runtime = code.load()
     assert code.optimizer == runtime["OPTIMIZER"] == {"engine": optimizer.name, "torch": f"torch.optim.{stock.__name__}"}
@@ -346,6 +347,28 @@ def test_generated_groups_are_bound_to_their_stock_optimizer(optimizer, stock, o
     assert [g["name"] for g in groups] == [g["name"] for g in code.groups] and stock(groups).param_groups
     with pytest.raises(ValueError, match=rf"rendered for torch\.optim\.{stock.__name__} .*pass torch\.optim\."):
         runtime["param_groups"](model, other)
+
+
+@pytest.mark.parametrize("optimizer, stock, base_weight_decay", [
+    (ADAM, torch.optim.SGD, None), (ADAM, torch.optim.Adagrad, None), (SGD, torch.optim.Adam, None),
+    (ADAM, torch.optim.Adam, 0.1),      # Adam's decay is an L2 term in the gradient, the engine's decoupled
+    (ADAM, torch.optim.LBFGS, None)])   # its step needs a closure: it fails on the probe
+def test_codegen_refuses_a_stock_optimizer_that_does_not_execute_the_engine_step(optimizer, stock, base_weight_decay):
+    """The stock class is checked on the generated groups by running them, not by name: a class whose step on them
+    is not `EngineOptimizer`'s on the engine's groups is refused, and the same class passes where it does agree."""
+    traced, d, rules = _mlp_setup(optimizer)
+
+    def generated(torch_optimizer, decay=base_weight_decay):
+        return generate(traced, MLP(128), rules, {"width": 128}, 3e-3, 1e-8, base_weight_decay=decay,
+                        premises=coefficient_premises(d), numeric_scales={}, optimizer=optimizer,
+                        torch_optimizer=torch_optimizer, base_betas=(0.9, 0.99), reference=traced.bases)
+    with pytest.raises(ValueError, match=rf"torch\.optim\.{stock.__name__} given the generated group .* does not "
+                                         rf"execute the step of engine optimizer {optimizer.name}"):
+        generated(stock)
+    if optimizer is ADAM:
+        assert generated(torch.optim.AdamW).groups
+    if base_weight_decay is not None:       # without decay, Adam's step is AdamW's
+        assert generated(stock, None).groups
 
 
 @pytest.mark.parametrize("bound", [EngineOptimizer, type("Local", (torch.optim.AdamW,), {}), torch.nn.Linear,

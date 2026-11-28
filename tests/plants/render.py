@@ -165,6 +165,10 @@ GENERATE_FAULTS = (
     # the generated groups bound to no stock torch optimizer class: a subclass defined elsewhere, a torch module
     (lambda: _generated(torch_optimizer=type("Local", (torch.optim.AdamW,), {})), ValueError),
     (lambda: _generated(torch_optimizer=torch.nn.Linear), ValueError),
+    # a stock class whose step on the generated groups is not the engine's, or that fails on them
+    (lambda: _generated(torch_optimizer=torch.optim.SGD), ValueError),
+    (lambda: _generated(torch_optimizer=torch.optim.Adam, base_weight_decay=0.1), ValueError),
+    (lambda: _generated(torch_optimizer=torch.optim.LBFGS), ValueError),
 )
 
 

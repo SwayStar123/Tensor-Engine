@@ -278,7 +278,9 @@ fail explicitly with the operation or parameter name; there are no silent skips.
 reference=..., base_betas=..., numeric_scales=derivation.numeric_scales, premises=coefficient_premises(derivation))`
 emits the same initialization, multipliers, numeric op constants, and parameter groups as standalone Python importing
 only torch, with each coefficient's premises (`QUALIFIED_BY`). The groups are bound to the stock torch optimizer class
-they were generated for: the generated `param_groups(model, torch.optim.AdamW)` refuses any other class.
+they were generated for, which `generate` accepts only if, on a probe of each group's parameter, its steps match
+`EngineOptimizer`'s on the engine's group (e.g. ADAM's on AdamW); the generated `param_groups(model,
+torch.optim.AdamW)` refuses any other class.
 `validate.conformance` performs the corresponding checks on a
 hand-built `Graph` and `GraphModel`.
 

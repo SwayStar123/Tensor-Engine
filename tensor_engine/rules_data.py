@@ -481,9 +481,10 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     if unverified := sorted(name for name, rule in rules.items()
                             if not follows(rule.verification, rendered[name].verification)):
         raise ValueError(f"rules {unverified}: their verification is not the rendered one (`verification.failed`)")
-    if uncontracted := sorted(name for name, rule in rules.items() if rule.contract != rendered[name].contract):
-        raise ValueError(f"rules {uncontracted}: their optimizer contract is not the rendered one (`Rule.contract`, "
-                         "compared apart from the rule's value)")
+    if uncontracted := sorted(name for name, rule in rules.items()
+                              if _update(rule.contract) != _update(rendered[name].contract)):
+        raise ValueError(f"rules {uncontracted}: their optimizer contract is not the rendered one (`Rule.contract`'s "
+                         "update, compared apart from the rule's value)")
     if gauge.unit and base_dims is None:
         raise ValueError("a unit gauge's base gains need base_dims, the base build's dim sizes")
     gains = base_gains(derivation.source, base_dims) if gauge.unit else {}
@@ -606,6 +607,11 @@ def _load_refused(value, name: str) -> tuple[str, ...]:
     if not isinstance(value, list) or not all(isinstance(item, str) and item for item in value):
         raise ValueError(f"{name}.refused: expected a list of nonempty strings, got {value!r}")
     return tuple(value)
+
+
+def _update(contract: Contract | None) -> tuple[str, ...] | None:
+    """What a contract compares by (`calculus.contract_mismatch`): its update items; its optimizer name is a label."""
+    return None if contract is None else contract.update
 
 
 def _load_contract(value, name: str) -> Contract | None:
