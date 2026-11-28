@@ -15,14 +15,16 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from .torch_models import rope_tables
+
 
 def float32_linspace(start: float, end: float, steps: int) -> torch.Tensor:
     """`torch.linspace` in float32 by the scalar kernel's arithmetic (the vectorised kernel rounds differently, so the
     rope tables' bytes would depend on the CPU)."""
-    first, last = torch.tensor(start, dtype=torch.float32), torch.tensor(end, dtype=torch.float32)
+    first, last = torch.tensor([start, end], dtype=torch.float32, device="cpu")
     if steps == 1:
         return first.reshape(1)
-    index = torch.arange(steps, dtype=torch.float32)
+    index = torch.arange(steps, dtype=torch.float32, device="cpu")
     step = (last - first) / (steps - 1)
     return torch.where(index < steps // 2, first + step * index, last - step * (steps - 1 - index))
 
@@ -60,9 +62,9 @@ class SelfAttentionBlock(nn.Module):
         pos = float32_linspace(-1, 1, grid)
         yy, xx = torch.meshgrid(pos, pos, indexing="ij")
         angles = torch.cat((yy.flatten()[:, None] * freqs[: rot // 4], xx.flatten()[:, None] * freqs[: rot // 4]), -1)
-        angles = torch.cat((angles, angles), dim=-1)
-        self.register_buffer("cos", angles.cos(), persistent=False)
-        self.register_buffer("sin", angles.sin(), persistent=False)
+        cos, sin = rope_tables(torch.cat((angles, angles), dim=-1), self.qkv_proj.weight.device)
+        self.register_buffer("cos", cos, persistent=False)
+        self.register_buffer("sin", sin, persistent=False)
 
     def rope(self, x):
         rot = self.cos.shape[-1]
