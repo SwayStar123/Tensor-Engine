@@ -56,7 +56,7 @@ def _traced(outer: int, inner: int, frozen: tuple[str, ...] = ()):
 
 def _groups(traced, rules, scale, reference, model=None, **kwargs) -> dict[str, dict]:
     groups = traced.param_groups(model or Hourglass(**scale), rules, scale, 1.0, 1.0, reference=reference,
-                                 base_betas=BETAS, **kwargs)
+                                 base_betas=BETAS, stock=True, **kwargs)
     return {group["name"]: group for group in groups}
 
 

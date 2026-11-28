@@ -147,26 +147,25 @@ def test_stock_sgd_with_decoupled_weight_decay_is_refused():
                             reference=traced.bases, stock=True)
 
 
-def test_a_moved_numeric_constant_is_refused_by_traced_setup_and_rendered_by_codegen():
-    """Bug 5: Traced never surfaced `numeric_scales` (Sinkhorn's eps scaled with depth): at a depth where it moves,
-    every setup step refuses; at the traced depth they run; codegen renders the moved value for the module."""
-    name = "numeric"
-    rules, d = rules_case(name), derived_case(name)
-    traced = traced_case(name)
-    assert d.numeric_scales
+def test_a_moved_numeric_constant_held_in_a_block_setting_is_written_into_every_block():
+    """Bug 5: setup never applied `numeric_scales` (Sinkhorn's eps ∝ 1/L): the forward kept 1e-6 at every depth. Held
+    in a block setting, ``apply_multipliers`` writes 1e-6 / 3 into each of the 3 blocks and the later steps' forward
+    checks see the traced value; inlined as a literal, every step refuses, naming the remedy."""
     deep = {"width": 32, "depth": 3}
-    model = CASES[name][0](deep)
+    rules, d, traced = rules_case("held"), derived_case("held"), traced_case("held")
+    model = CASES["held"][0](deep)
+    traced.init_(model, rules, deep)
+    traced.apply_multipliers(model, rules, deep, d.factors, branches=factor_branches(d))
+    traced.param_groups(model, rules, deep, 1e-3, 1e-8, base_betas=BETAS, reference=traced.bases, stock=True)
+    assert [block.eps for block in model.blocks] == [pytest.approx(1e-6 / 3, rel=1e-12)] * 3
+    rules, d, traced = rules_case("numeric"), derived_case("numeric"), traced_case("numeric")
+    model = CASES["numeric"][0](deep)
     for step in (lambda: traced.init_(model, rules, deep),
                  lambda: traced.apply_multipliers(model, rules, deep, d.factors, branches=factor_branches(d)),
                  lambda: traced.param_groups(model, rules, deep, 1e-3, 1e-8, base_betas=BETAS,
                                              reference=traced.bases, stock=True)):
-        with pytest.raises(FrontendError, match=r"sinkhorn\.eps = 3\.33333e-07 \(traced 1e-06, scale L\^-1"):
+        with pytest.raises(FrontendError, match="hold it in a float attribute of the module making the call"):
             step()
-    assert not any(hasattr(module, "parametrizations") for module in model.modules())
-    shallow = CASES[name][3]
-    traced.init_(CASES[name][0](shallow), rules, shallow)
-    code = _generated(name, rules, d, deep)
-    assert code.numeric_constants["sinkhorn.eps"]["value"] == pytest.approx(1e-6 / 3)
 
 
 def test_setup_steps_keep_the_forward_state_and_reuse_the_check(monkeypatch):

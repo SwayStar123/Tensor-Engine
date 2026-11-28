@@ -353,7 +353,8 @@ def test_a_vanishing_selected_mass_refuses_a_readout_of_input_scores_and_values(
     assert rules["W_out"].refused == loaded["W_out"].refused == (str(refused),)
     not_derived = re.escape(f"W_out: its coefficients are not derived: {refused}")
     with pytest.raises(DerivationError, match=not_derived):          # the optimizer's groups
-        param_groups({"W_out": torch.zeros(2, 4, requires_grad=True)}, loaded, {}, 1e-3, 1e-8, base_betas=(0.9, 0.95))
+        param_groups({"W_out": torch.zeros(2, 4, requires_grad=True)}, loaded, {}, 1e-3, 1e-8, base_betas=(0.9, 0.95),
+                     stock=True)
     shape = Shape({"members": 4, "hidden": 4, "classes": 2, "top": 2}, {"width": 1, "experts": 1}, {})
     with pytest.raises(DerivationError, match=not_derived):          # GraphModel's init and multipliers
         GraphModel(g, d, rules, shape)

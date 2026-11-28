@@ -121,7 +121,7 @@ def test_only_adam_and_lion_are_plain_torch_steps():
     for transform in plain + engine_only:
         opt = Chain(transform)
         rules = parameterize(derive_for(mlp(), opt), opt)
-        assert all(rule.plain_step is transform.plain_step for rule in rules.values()), transform
+        assert all(rule.stock == transform.stock for rule in rules.values()), transform
     with pytest.raises(LimitRefusal):
         Elementwise(power=2).limit_rule()
     names = [t.name for t in executed_transforms()]
