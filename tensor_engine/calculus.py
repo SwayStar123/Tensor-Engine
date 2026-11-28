@@ -3907,9 +3907,10 @@ def _described(value) -> str:
         fields = ", ".join(f"{key}={_described(item)}" for key, item in sorted(vars(value).items())
                            if key not in ("name", "memory_clocks", "rules"))
         return f"descriptor({fields})"
-    if isinstance(value, Transform | Constraint):
-        fields = ", ".join(f"{f.name}={_described(getattr(value, f.name))}" for f in dataclasses.fields(value))
-        return f"{_where(type(value))}({fields})"
+    if isinstance(value, Transform | Constraint):     # a dataclass's fields, in order; another class's attributes
+        items = ([(f.name, getattr(value, f.name)) for f in dataclasses.fields(value)] if dataclasses.is_dataclass(value)
+                 else sorted(vars(value).items()))
+        return f"{_where(type(value))}({', '.join(f'{key}={_described(item)}' for key, item in items)})"
     if isinstance(value, list | tuple):
         return f"({', '.join(map(_described, value))})"
     if callable(value) and not isinstance(value, Enum):     # an enum value (a callable orthogonaliser) by its value

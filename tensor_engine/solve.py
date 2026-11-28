@@ -3821,7 +3821,8 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     d.param_stated = by_param
     d.rises = _rises(graph, d, optimizer, geometry)
     _decide_product_scales(d)
-    d.contract = {name: update_contract(optimizer, r.param, r.geometry) for name, r in d.params.items()
+    source = param_geometry(d.source)       # the model's geometry, which `param_groups` reads (not the stepped copy's)
+    d.contract = {name: update_contract(optimizer, d.source.params[name], source[name]) for name, r in d.params.items()
                   if r.mu is not None}
     return d
 

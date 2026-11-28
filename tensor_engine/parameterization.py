@@ -27,6 +27,7 @@ from .calculus import Contract, DecayRadius, Optimizer, contract_mismatch, updat
 from .decay_reading import DECAY_BOX, DECAY_HORIZON, DecayReading, DecayRun, Reading, readings, run_record, step_shares
 from .exponents import ONE, Envelope, Mono
 from .linear_filter import Filter
+from .param_geometry import param_geometry
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
@@ -319,9 +320,9 @@ def refusal(d: Derivation, optimizer: Optimizer,
     if (why := row_steps_mismatch(d, optimizer) or eps_mismatch(d, optimizer)
             or structure_mismatch(d, optimizer)) is not None:
         return ValueError(f"{why}: derive it again with derive_for(graph, {optimizer.name})")
+    source = param_geometry(d.source) if d.contract else {}     # read as `derive_uncertified` recorded it
     for name, recorded in (d.contract or {}).items():   # its capture data and premises are the recorded optimizer's
-        r = d.params[name]
-        if (why := contract_mismatch(recorded, optimizer, r.param, r.geometry)) is not None:
+        if (why := contract_mismatch(recorded, optimizer, d.source.params[name], source[name])) is not None:
             return ValueError(f"{name}: the derivation was {why}")
     if not d.settled:
         return DerivationError("coefficients not derived: the derivation's fixed points did not settle ("
