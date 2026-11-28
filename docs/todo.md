@@ -258,6 +258,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     undetermined ("rests on <layer>'s lr across its sign-coherence crossover, which is unlocated: P_eff
     undeclared") and the release test accepts that per cell; follow-on: derive P_eff for every read (the hand-off on
     PR 501).
+  - **O28 Shared orders memo across changed copies (PR 501).** `Derivation.orders_memo` is shared by `replace`
+    copies, but `first_step_reading`'s and `bounds`' keys do not read crossovers or scales: a copy that changes them
+    reuses another's entry (it broke a conformance test only in the suite). `finite_width.declare` now starts a fresh
+    memo; `validate` still shares it at `_evidenced`, `_held_over`, `held_reading` and the floored-divisor `run`. Fix
+    in `Derivation` (a fresh memo on any change the keys do not read), not per site.
   - **O22 First-step change after a zero-init branch (archfuzz, owner: PR 489's lead).** A readout's first change
     reads its input at init (n^-1/2), not the grown branch's n^0 (measured -0.24); no first-step change reading is
     derived (`TRANSIENT_PROPAGATION` orders are not bounds); at the training gradient scale its first-pass gradient
