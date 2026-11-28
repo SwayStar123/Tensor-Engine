@@ -4,7 +4,6 @@ import math
 from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
-from unittest import mock
 
 import numpy as np
 import pytest
@@ -12,7 +11,6 @@ import torch
 
 from tensor_engine import Graph, copies, derive_for, solve
 from tensor_engine.along import Along
-from tensor_engine.assumptions import Propagation
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.calculus import ADAM
 from tensor_engine.exponents import Mono, ONE
@@ -865,12 +863,17 @@ def test_a_stream_whose_branch_alone_updates_per_copy_carries_its_deviation_from
     assert not audit.lp_misses_deviation(audit.branch_biased_stream())
 
 
+def test_a_stream_fed_by_another_streams_deviation_carries_it_to_its_early_mixing():
+    """A's branch reads B's start and only B's branch updates per copy: B's feedback reaches A, so A's early mixing
+    meets A's deviation (dM^T E_A) in the LP."""
+    graph = audit.cross_fed_streams()
+    assert {flow.axis: flow.streams for flow in copies.flows(graph)} == {"n": frozenset({"A", "B"})}
+    assert not audit.mixing_drops_stream_deviation(graph, "A", "M")
+
+
 def test_a_centered_change_through_a_frozen_readout_keeps_its_coherent_action():
     """Per-copy bias updates built through a frozen readout r: the centered change meets r coherently (||r||^2) whatever
-    share of the whole change r builds; the executed step conforms to the derived reading and rejects the reading at the
-    whole change's share."""
-    reading = float(audit.centered_readout_reading().get("width"))
-    with mock.patch.object(copies, "Propagation", lambda: Propagation(shares=(("r", Mono.of(width=Fraction(-1, 2))),))):
-        whole = float(audit.centered_readout_reading().get("width"))
-    assert audit.executed_centered_readout().conforms(reading)
-    assert audit.executed_centered_readout().rejects(whole, at=reading)
+    share of the whole change r builds; the executed step under the derived rules conforms to the derivation and to the
+    copy pass's reading at a stated width^-1/2 share."""
+    assert not audit.deviation_misses(audit.CENTERED)
+    assert not audit.centered_readout_understated()

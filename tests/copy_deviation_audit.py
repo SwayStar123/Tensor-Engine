@@ -100,6 +100,27 @@ class OuterGain(_NormalisedRows):
         return (F.rms_norm(self.rows(x), (self.g.shape[0],)) * self.g).mean(-1)
 
 
+class CenteredReadout(nn.Module):
+    """A frozen readout r (FEATURES outputs) shared by copies of a trainable trunk plus zero-init per-copy biases: the
+    biases' updates are built through r^T, the trunk's shared change cancels in the copies' spread."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.trunk = nn.Linear(FEATURES, width, bias=False)
+        self.b = nn.Parameter(torch.zeros(COPIES, width))
+        self.r = nn.Parameter(torch.randn(FEATURES, width) / width ** 0.5, requires_grad=False)
+
+    def forward(self, x):
+        return self.readout(x).flatten(-2)
+
+    def readout(self, x):
+        return F.linear(_copied(self.trunk(x)) + self.b, self.r)
+
+    def probe(self, x):
+        """The readout with its copies last (..., FEATURES, copies)."""
+        return self.readout(x).transpose(-1, -2)
+
+
 def fixed_sum_mix() -> Graph:
     """Exact copies X mixed by a zero-eps Sinkhorn of per-copy random logits: M X = x in every copy at init."""
     g = Graph()
@@ -143,6 +164,21 @@ def branch_biased_stream() -> Graph:
     return g
 
 
+def cross_fed_streams() -> Graph:
+    """Streams A and B from exact copies; A's branch reads B's start, and a zero-init per-copy bias in B's branch is the
+    one source of disagreement. A zero-eps Sinkhorn mix of A's start, read out with A, is visited before B's update."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=COPIES)
+    x = g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,))
+    A, B = (g.stream(x, name, depth=Mono.of(depth=1)) for name in ("A", "B"))
+    weights = g.sinkhorn(g.linear(g.norm(A, "ah", gain=False), (n, n), "W_res", zero_init=True), n, n, "M", eps=0)
+    mixed = g.mix(weights, A, n, "mixed")
+    A = g.residual(A, g.linear(g.norm(B, "bh", gain=False), d, "W_a", over=(d,)), "res_a")
+    g.residual(B, g.linear(g.bias(g.norm(B, "bb", gain=False), "b", dims=(n, d)), d, "W_b", over=(d,)), "res_b")
+    _read_out(g, g.add(mixed, A, "out"), n, vocab)
+    return g
+
+
 def _read_out(g: Graph, t, n, vocab) -> None:
     pre = g.act(g.linear(g.norm(t, "xf", gain=False), (n,), "W_pre"), "sigmoid", name="pre")
     g.loss(g.linear(g.norm(g.mix(pre, t, n, "collapse"), "ln_f"), vocab, "head"), CROSS_ENTROPY)
@@ -168,6 +204,7 @@ class Case:
 
 # each copy's normalised key against the shared normalised stream: gate variance 1, 3/4 centred over 4 copies
 GATE = Case(PerCopyKeyGate, "sum_1", INIT, Fraction(0))
+CENTERED = Case(CenteredReadout, "r", TRAINED, executed=True)
 
 
 @cache
@@ -192,8 +229,11 @@ def _spread(y: torch.Tensor) -> float:
 
 
 def _probed(model: nn.Module, x: torch.Tensor) -> torch.Tensor:
-    """The probe's per-copy values (..., copies): the gate's for `PerCopyKeyGate`, else the model's output."""
-    return model.gate(x)[2].squeeze(-1) if isinstance(model, PerCopyKeyGate) else model(x)
+    """The probe's per-copy values (..., copies): the gate's for `PerCopyKeyGate`, a model's own `probe`, else its
+    output."""
+    if isinstance(model, PerCopyKeyGate):
+        return model.gate(x)[2].squeeze(-1)
+    return model.probe(x) if hasattr(model, "probe") else model(x)
 
 
 @cache
@@ -358,25 +398,6 @@ def centered_readout_reading() -> Mono:
 
 
 def centered_readout_understated() -> Fired:
-    """Whether `centered_readout_reading` lies outside the executed step's band (`executed_centered_readout`)."""
-    return not executed_centered_readout().within(float(centered_readout_reading().get("width")))
-
-
-@cache
-def executed_centered_readout() -> Mean:
-    """The executed width slope of `centered_readout_reading`'s scenario: one SGD step (lr 1) of zero-init per-copy
-    biases under a frozen readout r ~ N(0, 1/width) towards distinct per-copy targets (shared across widths); the spread
-    over copies of the readout's change (a shared input change cancels in this spread, so none is executed)."""
-    slopes = []
-    for k in range(SETS):
-        spreads = []
-        targets = torch.randn(64, COPIES, generator=torch.Generator().manual_seed(k), dtype=torch.float64)
-        for width in WIDTHS:
-            generator = torch.Generator().manual_seed(1000 * k + width)
-            r = torch.randn(width, generator=generator, dtype=torch.float64) / width ** 0.5
-            x = torch.randn(64, width, generator=generator, dtype=torch.float64)
-            error = (x @ r).unsqueeze(-1) - targets                       # zero biases at init
-            step = -error.mean(0).unsqueeze(-1) * r                       # -d(loss)/d(b_c) = -mean(error_c) r
-            spreads.append(_spread(step @ r))                             # per copy
-        slopes.append(log_slope(WIDTHS, spreads))
-    return Mean.of(slopes)
+    """Whether `centered_readout_reading` lies outside the band of the executed step of `CENTERED` (the same centered
+    change through a frozen readout, under the derived rules)."""
+    return not executed_slopes(CenteredReadout, TRAINED).within(float(centered_readout_reading().get("width")))

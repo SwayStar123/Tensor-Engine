@@ -46,6 +46,7 @@ class Flow:
     derived: frozenset[str]
     exact: frozenset[str]
     per_copy: dict[str, bool]
+    streams: frozenset[str]     # the streams (by start) that can deviate along the axis (`deviating_streams`)
 
 
 def shared(op: Op, zero: bool = False) -> bool:
@@ -113,8 +114,29 @@ def flows(graph: Graph) -> tuple[Flow, ...]:
                          or ((p := graph.tensors[name].producer.param) is not None and per_copy.get(p.name, False))}:
             exact -= broken
         if tensors - exact or any(graph.params[name].trainable for name in per_copy):
-            out.append(Flow(axis, tensors, frozenset(derived), frozenset(exact), per_copy))
+            out.append(Flow(axis, tensors, frozenset(derived), frozenset(exact), per_copy,
+                            deviating_streams(graph, tensors, exact, per_copy)))
     return tuple(out)
+
+
+def deviating_streams(graph: Graph, tensors, exact, per_copy: dict) -> frozenset[str]:
+    """The streams (by start) a deviation reaches: from every op that deviates at init (on the axis, off its exact
+    copies) or updates a trainable per-copy parameter, through its consumers and each stream's feedback (one of its ops
+    deviating, its start does: later blocks read the earlier blocks' writes), to a fixed point."""
+    stream = {op.output.name: Graph.stream_of(op.output).name for op in graph.ops if of(op).stream_role is not None}
+    sources = {op.output.name for op in graph.ops
+               if (op.output.name in tensors and op.output.name not in exact)
+               or (op.param is not None and op.param.name in per_copy and graph.params[op.param.name].trainable)}
+    found: set[str] = set()
+    while True:
+        reached = set(sources)
+        for op in graph.ops:
+            if any(t.name in reached for t in op.inputs) or stream.get(op.output.name) in found:
+                reached.add(op.output.name)
+        more = {stream[name] for name in reached if name in stream}
+        if more <= found:
+            return frozenset(found)
+        found |= more
 
 
 def inputs(graph: Graph, flow: Flow) -> list[Tensor]:
@@ -181,14 +203,13 @@ def deviation_rule(op: Op, axis: str) -> bool:
     """Whether op's change rule, run on deviations along ``axis``, takes a branch of its own for them: an arm a
     `DeviatingAlong` along it selects, its guards holding for op (e.g. a mixing whose weights fix their sums,
     `FixedSums`), a reading its forward rule does not know (the copies' exact cancellation). Refused where that arm is
-    not monotone in its slots (`_monotone`)."""
+    not monotone in its slots: the whole rule as the deviation run executes it, the guards op decides taken
+    (`_monotone`)."""
     rs = of(op).rule_set
     arms = [] if rs is None else _own_arms(rs.delta, op, axis)
-    lets = {} if rs is None else _lets(rs.delta)
-    for arm in arms:
-        if (why := _monotone(arm, lets)) is not None:
-            raise DerivationError(f"{op.kind} {op.output.name}: its deviation rule along {axis} {why}, so its products "
-                                  "cannot be told from its parts' terms (`copies.init_meets_own`)")
+    if arms and (why := _monotone(rs.delta, _lets(rs.delta), lambda c: _holds(c, op, axis, True))) is not None:
+        raise DerivationError(f"{op.kind} {op.output.name}: its deviation rule along {axis} {why}, so its products "
+                              "cannot be told from its parts' terms (`copies.init_meets_own`)")
     return bool(arms)
 
 
@@ -220,16 +241,31 @@ def _own_arms(node, op: Op, axis: str) -> list:
 _TERMWISE = (Cat, Sum, Scale, Times, Claim, Each, Let, Ref, If)    # terms each a term of the run on more slots
 
 
-def _monotone(arm, lets: dict) -> str | None:
+def _executed(node, decide):
+    """The nodes under ``node`` (as `walk`) a run takes: a branch whose condition ``decide`` settles (not None) is its
+    taken arm alone."""
+    if isinstance(node, If) and (held := decide(node.cond)) is not None:
+        yield from _executed(node.then if held else node.orelse, decide)
+        return
+    yield node
+    for value in vars(node).values():
+        for child in (value if isinstance(value, tuple) else (value,)):
+            child = child[1] if isinstance(child, tuple) else child
+            if isinstance(child, (Expr, Cond, Str)):
+                yield from _executed(child, decide)
+
+
+def _monotone(arm, lets: dict, decide=lambda cond: None) -> str | None:
     """Why ``arm``'s terms are not each a term of the arm run on more slots (None: they are): a node reading a slot
     (`Change`, an `Item` of the changes; `Deviation` and `OnCopies` too, stricter than needed) other than those
     combining terms termwise (`_TERMWISE`, a deliberately narrow allow-list; a max, prune, fallback or term pick
     collapses them), or a branch that reads a slot other than by its absence or whose terms some slot's presence
-    drops. ``lets``: the rule's `Let` values by name (each binding), which a `Ref` reads."""
+    drops. ``lets``: the rule's `Let` values by name (each binding), which a `Ref` reads; ``decide``: the conditions the
+    run settles (`_executed`)."""
     def reached(node) -> list:
         nodes, todo, seen = [], [node], set()
         while todo:
-            for n in walk(todo.pop()):
+            for n in _executed(todo.pop(), decide):
                 nodes.append(n)
                 if isinstance(n, Ref) and n.name not in seen:
                     seen.add(n.name)

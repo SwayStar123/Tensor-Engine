@@ -11,8 +11,8 @@ from types import SimpleNamespace
 from tensor_engine import copies, solve
 from tensor_engine.errors import DerivationError
 from tensor_engine.primitives.hyper_residual import DEVIATION_DELTA, conformance_graph
-from tensor_engine.rulelang import (NOTHING, Absent, And, Change, DeviatingAlong, Each, Else, If, Item, Le, MaxOf, Not,
-                                    Or, Ref, Var)
+from tensor_engine.rulelang import (NOTHING, Absent, And, Cat, Change, DeviatingAlong, Each, Else, If, Item, Le, MaxOf,
+                                    Not, Or, Ref, Var)
 from tensor_engine.primitives.base import PARAM
 from tests import copy_deviation_audit as audit
 from tests.plants import Plant
@@ -52,10 +52,9 @@ def _mixing_arm():
     return arm
 
 
-def _max_over_slots(op, axis):
-    """`copies.deviation_rule` on a rule whose deviation arm takes a max over a slot's terms."""
-    rule = SimpleNamespace(rule_set=SimpleNamespace(delta=If(DeviatingAlong("copy_axis"), MaxOf(Change(0)), NOTHING)))
-    with mock.patch.object(copies, "of", lambda op: rule):
+def _deviation_rule_of(delta, op, axis):
+    """`copies.deviation_rule` on op with ``delta`` its change rule."""
+    with mock.patch.object(copies, "of", lambda op: SimpleNamespace(rule_set=SimpleNamespace(delta=delta))):
         return copies.deviation_rule(op, axis)
 
 
@@ -89,15 +88,25 @@ def _whole_share(check, *args):
 
 def _no_stream_deviation(check, *args):
     """``check(*args)`` with the LP registering no stream variable at an exact stream start (the old build)."""
-    return _without(solve, "_stream_deviates", lambda *a: False, check, *args)
+    return _without(copies, "deviating_streams", lambda *a: frozenset(), check, *args)
 
 
-def _stream_ops_only(graph, op, flow) -> bool:
-    """The stream deviates where one of its own ops deviates at init or updates a per-copy parameter (the branch
-    unread)."""
-    stream = graph.stream_of(op.output)
-    return any(o.output.name not in flow.exact or (o.param is not None and o.param.name in flow.per_copy)
-               for o in graph.ops if solve._in_stream(o) and graph.stream_of(o.output) is stream)
+def _deviating(op, tensors, exact, per_copy) -> bool:
+    return (op.output.name in tensors and op.output.name not in exact) or (op.param is not None
+                                                                           and op.param.name in per_copy)
+
+
+def _stream_ops_only(graph, tensors, exact, per_copy) -> frozenset:
+    """The streams one of whose own ops deviates at init or updates a per-copy parameter (the branch unread)."""
+    return frozenset(graph.stream_of(o.output).name for o in graph.ops
+                     if solve._in_stream(o) and _deviating(o, tensors, exact, per_copy))
+
+
+def _upstream_only(graph, tensors, exact, per_copy) -> frozenset:
+    """The streams an op their ops are computed from deviates at (no other stream's feedback followed)."""
+    streams = {graph.stream_of(o.output).name for o in graph.ops if solve._in_stream(o)}
+    return frozenset(s for s in streams if any(_deviating(o, tensors, exact, per_copy) for o in solve.upstream_ops(
+        [o.output for o in graph.ops if solve._in_stream(o) and graph.stream_of(o.output).name == s])))
 
 
 _MHC = conformance_graph(eps=0.0)
@@ -129,12 +138,16 @@ PLANTS = {
         Plant(lambda: _no_stream_deviation(audit.lp_misses_deviation, _MHC),
               lambda: audit.lp_misses_deviation(_MHC), slow=True),
         # a stream whose branch alone updates a per-copy parameter: the stream ops' own parameters do not tell it
-        Plant(lambda: _without(solve, "_stream_deviates", _stream_ops_only, audit.lp_misses_deviation,
+        Plant(lambda: _without(copies, "deviating_streams", _stream_ops_only, audit.lp_misses_deviation,
                                audit.branch_biased_stream()),
               lambda: audit.lp_misses_deviation(audit.branch_biased_stream()), slow=True)),
-    "tests.copy_deviation_audit:mixing_drops_stream_deviation": Plant(
-        lambda: _no_stream_deviation(audit.mixing_drops_stream_deviation, _MHC, "stream", "B"),
-        lambda: audit.mixing_drops_stream_deviation(_MHC, "stream", "B"), slow=True),
+    "tests.copy_deviation_audit:mixing_drops_stream_deviation": (
+        Plant(lambda: _no_stream_deviation(audit.mixing_drops_stream_deviation, _MHC, "stream", "B"),
+              lambda: audit.mixing_drops_stream_deviation(_MHC, "stream", "B"), slow=True),
+        # a stream deviating only through another stream's feedback: the upstream walk misses that stream's update
+        Plant(lambda: _without(copies, "deviating_streams", _upstream_only, audit.mixing_drops_stream_deviation,
+                               audit.cross_fed_streams(), "A", "M"),
+              lambda: audit.mixing_drops_stream_deviation(audit.cross_fed_streams(), "A", "M"), slow=True)),
     "tests.copy_deviation_audit:centered_readout_understated": Plant(
         lambda: _whole_share(audit.centered_readout_understated), audit.centered_readout_understated),
     "tests.copy_deviation_audit:surviving_product_missed": tuple(
@@ -151,8 +164,12 @@ PLANTS = {
     "tests.copy_deviation_audit:lookup_update_missed": Plant(
         lambda: _without(copies, "update_meets_curved", _linear_in_parameter_excluded, audit.lookup_update_missed),
         audit.lookup_update_missed),
-    "tensor_engine.copies:deviation_rule": Plant(lambda: _max_over_slots(*_mixing()),
-                                                lambda: copies.deviation_rule(*_mixing()), raises=DerivationError),
+    "tensor_engine.copies:deviation_rule": tuple(
+        Plant(lambda delta=delta: _deviation_rule_of(delta, *_mixing()), lambda: copies.deviation_rule(*_mixing()),
+              raises=DerivationError)
+        # a max inside the deviation arm; one around it, collapsing the arm's terms all the same
+        for delta in (If(DeviatingAlong("copy_axis"), MaxOf(Change(0)), NOTHING),
+                      MaxOf(If(DeviatingAlong("copy_axis"), Cat(Change(0), Change(1)), NOTHING)))),
     "tensor_engine.copies:_monotone": tuple(
         Plant(lambda arm=arm, lets=lets: copies._monotone(arm, lets),
               lambda: (copies._monotone(_mixing_arm(), copies._lets(copies.of(_mixing()[0]).rule_set.delta))
