@@ -4,6 +4,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from tools.package_check import readme_blocks
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -73,13 +75,14 @@ def test_readme_library_python_blocks_run(capsys):
     assert any(line.split()[:1] == ["W_h"] for line in table.splitlines()), table
 
 
-def test_readme_quickstart_training_learns():
+@pytest.mark.parametrize("seed", range(16))
+def test_readme_quickstart_training_learns(seed):
     """The quickstart's own training loop (its last statement) moves every parameter, keeps them finite and lowers the
-    loss on its data: its 3 steps take seeds 0-3 to 0.984-0.989 of the starting loss (0.995 leaves a margin)."""
+    loss on its data: its 100 steps take seeds 0-15 to 0.45-0.64 of the starting loss (0.8 leaves a margin)."""
     import ast
 
     import torch
-    torch.manual_seed(0)
+    torch.manual_seed(seed)
     *setup, loop = ast.parse(readme_blocks(README)[0]).body
     assert isinstance(loop, ast.For)
     namespace = {"__name__": "__readme__"}
@@ -94,7 +97,7 @@ def test_readme_quickstart_training_learns():
     exec(compile(ast.Module([loop], []), "README.md", "exec"), namespace)
     assert all(torch.isfinite(p).all() for p in model.parameters())
     assert all(not torch.equal(p, start[name]) for name, p in model.named_parameters())
-    assert loss() < 0.995 * first, (first, loss())
+    assert loss() < 0.8 * first, (first, loss())
 
 
 def test_no_doc_copies_the_formalization_maps_claim_counts():

@@ -107,7 +107,7 @@ traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
 optimizer = EngineOptimizer(traced.param_groups(model, rules, scale, base_lr=3e-3, base_eps=1e-8,
                                                 base_betas=(0.9, 0.99), optimizer=ADAM, reference={"width": 8}))
 x, y = torch.randn(32, 8), torch.randn(32, 2)
-for _ in range(3):
+for _ in range(100):
     optimizer.zero_grad()
     (model(x) - y).square().mean().backward()
     optimizer.step()
