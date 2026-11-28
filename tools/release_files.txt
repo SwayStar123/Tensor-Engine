@@ -627,6 +627,7 @@ formal/TensorEngine/OpsReal/Updates.lean
 formal/TensorEngine/Proofs/AbsInt.lean
 formal/TensorEngine/Proofs/ActLower.lean
 formal/TensorEngine/Proofs/ActLower/AbsMean.lean
+formal/TensorEngine/Proofs/ActLower/BoundedDecay.lean
 formal/TensorEngine/Proofs/ActLower/Brackets.lean
 formal/TensorEngine/Proofs/ActLower/CdfCheck.lean
 formal/TensorEngine/Proofs/ActLower/Check.lean
@@ -3308,6 +3309,7 @@ tensor_engine/along.py
 tensor_engine/assumptions.py
 tensor_engine/backward_scale.py
 tensor_engine/bitmask.py
+tensor_engine/bound_types.py
 tensor_engine/bounds.py
 tensor_engine/buffers.py
 tensor_engine/calculus.py
@@ -3636,6 +3638,7 @@ tests/cached.py
 tests/child_process.py
 tests/coherence.py
 tests/conftest.py
+tests/copy_deviation_audit.py
 tests/corpus_blocker.py
 tests/coverage_replica.py
 tests/cross_arch_gpt.py
@@ -3708,6 +3711,8 @@ tests/models_pretrained.py
 tests/normalized_stream_shared.py
 tests/patching.py
 tests/plants/__init__.py
+tests/plants/bound_types.py
+tests/plants/copies.py
 tests/plants/coverage.py
 tests/plants/damped.py
 tests/plants/engine.py
@@ -3797,6 +3802,7 @@ tests/test_batch_repeated.py
 tests/test_behaviour_dump.py
 tests/test_behaviour_dump_execution.py
 tests/test_beta_clocks.py
+tests/test_bound_types.py
 tests/test_bounds_rank.py
 tests/test_branch_coverage.py
 tests/test_cached.py
@@ -4364,6 +4370,8 @@ tests/test_unread_positions.py
 tests/test_update_norms.py
 tests/test_update_reading_bound.py
 tests/test_update_row.py
+tests/test_upper_attainment.py
+tests/test_upper_attainment_control.py
 tests/test_use_count_reach.py
 tests/test_use_sum_noncancellation.py
 tests/test_validate_dropout.py
@@ -4381,6 +4389,7 @@ tests/tp_models.py
 tests/vardim_stats.py
 tests/vitmoe_model.py
 tests/wave7_cases.py
+tests/witnessed_rows.py
 tools/absint_deps.lean
 tools/absint_queue.py
 tools/adam_uniform_constants.py
