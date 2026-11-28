@@ -20,7 +20,7 @@ from .sde import H, Undetermined, clock_bound_record, horizon_bound_record
 from .decay_reading import DECAY_BOX, DecayRun, holds_at, run_record
 from .param_geometry import ParamGeometry, param_geometry
 from .roles import stream_sides
-from .errors import DerivationError
+from .errors import DerivationError, UnsupportedMeasurementError
 
 
 def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], ratios: Mapping[str, float],
@@ -34,7 +34,10 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     """One optimizer param group per trainable parameter (frozen ones, requires_grad=False or a frozen engine
     parameter, `Param.trainable`, get none), with its engine-scaled lr (and eps, for Adam-like optimizers:
     ``base_eps`` is required where the rule scales eps). With an engine ``optimizer`` descriptor, also how the
-    parameter is updated (`torch_optim.update_config`, plus ``out_ndim``), for `torch_optim.EngineOptimizer`.
+    parameter is updated (`torch_optim.update_config`, plus ``out_ndim``), for `torch_optim.EngineOptimizer`; without
+    one, the groups are a stock optimizer's: each names the `torch.optim` class (``stock``, `Rule.stock`) that executes
+    its update and carries that class's own settings (SGD: ``momentum``, ``dampening``, ``nesterov``; AdamW:
+    ``betas``), and one no class executes exactly is refused.
 
     ``params``: name -> tensor (e.g. ``dict(model.named_parameters())``); each group is named by its key.
     ``engine_name`` maps a key to its engine parameter (default: the key itself; e.g. every block of a
@@ -113,7 +116,12 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if on_run_clock and any(step.exceeds(Fraction(1, 2)) for step in steps):    # `adam_horizon_bound`: c_i h <= 1/2
             raise DerivationError(f"{name}: its rule's moving-beta step bound ({clock[0].reason}) needs rendered betas "
                                   f">= 1/2, got {betas}")
-        group["betas"] = betas
+        if optimizer is None:
+            group["stock"] = _stock(name, rule, base_weight_decay)
+        if optimizer is None and group["stock"] == "SGD":     # its own heavy-ball setting: SGD reads no betas
+            group.update(momentum=betas[0], dampening=0.0, nesterov=False)
+        else:
+            group["betas"] = betas
         if rule.verification is not None:       # how the group's step coefficients are verified (`Rule.verification`)
             group["verification"] = {c: v.level.value for c, v in rule.verification.items()
                                      if c not in ("multiplier", "init_std")}
@@ -144,6 +152,19 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                 group["member_shape"] = member_shapes[name]
         groups.append(group)
     return groups
+
+
+def _stock(name: str, rule: Rule, base_weight_decay: float | None) -> str:
+    """The `torch.optim` class that executes ``rule``'s update from its group (`Rule.stock`), refused where none does."""
+    if rule.stock is None:
+        raise UnsupportedMeasurementError(f"{name}: no torch.optim class executes its update (`Rule.stock`; an engine "
+                                          "transform, a sphere, Lion, coupled L2): pass optimizer= and use "
+                                          "EngineOptimizer")
+    if rule.stock == "SGD" and base_weight_decay and rule.weight_decay is not None:
+        raise UnsupportedMeasurementError(f"{name}: torch.optim.SGD adds weight decay to the gradient before its "
+                                          "momentum, where the engine derived decoupled decay: pass optimizer= and use "
+                                          "EngineOptimizer")
+    return rule.stock
 
 
 class _Step:

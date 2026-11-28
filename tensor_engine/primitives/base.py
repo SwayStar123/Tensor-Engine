@@ -1948,7 +1948,8 @@ def draw(op: Op, shape, std: float, ctx):
     """Entries of RMS ``std`` drawn from ``ctx.init_law`` (`init_law`; each group member's out x in matrix is one
     orthogonal draw)."""
     import torch
-    from ..init_law import InitLaw, matrices, orthogonal_, uniform_
+    from ..init_law import InitLaw, matrices
+    from ..setup_runtime import orthogonal_, uniform_
     if ctx.init_law == InitLaw.ORTHOGONAL:
         return orthogonal_(torch.empty(shape), std, *matrices(op.param, ctx.numel, _stored_transposed(op)))
     if ctx.init_law == InitLaw.UNIFORM:

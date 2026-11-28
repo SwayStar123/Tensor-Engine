@@ -11,7 +11,7 @@ import torch
 from tensor_engine import ADAM, Mono, derive, derive_for, export_rules, load_rules, parameterize
 from tensor_engine import solve
 from tensor_engine.assumptions import DECAY_EQUILIBRIUM
-from tensor_engine.calculus import MUON, Chain, Elementwise
+from tensor_engine.calculus import LION, MUON, Chain, Elementwise
 from tensor_engine.codegen import generate
 from tensor_engine.decay_reading import DecayReading, DecayRun, run_record
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
@@ -114,8 +114,8 @@ def _generated(optimizer=ADAM, training=None, **change):
     traced, d, rules = _marked()
     if optimizer is not ADAM or training is not None:
         rules = parameterize(derive_for(traced.graph, optimizer), optimizer, training=training)
-    call = {"factors": d.factors, "premises": coefficient_premises(d), "numeric_scales": d.numeric_scales,
-            "branches": factor_branches(d), "derivation": d} | change
+    call = {"factors": d.factors, "premises": coefficient_premises(d), "branches": factor_branches(d),
+            "derivation": d} | change
     return generate(traced, MarkerGPT(32, n_layer=1, tied=True), rules, {"width": 32}, 1e-3, 1e-8,
                     base_betas=(0.9, 0.99), reference=traced.bases, **call)
 
@@ -144,7 +144,7 @@ def _alias_generated(factor_premises: tuple = ()):
     premises = coefficient_premises(d)
     premises["blocks.1.fc.weight"] += factor_premises
     return generate(traced, _AliasMarked(8, 2), rules, {"width": 8, "depth": 2}, 1e-3, 1e-8, factors=d.factors,
-                    premises=premises, numeric_scales=d.numeric_scales, base_betas=(0.9, 0.99), reference=traced.bases,
+                    premises=premises, base_betas=(0.9, 0.99), reference=traced.bases,
                     branches=factor_branches(d), derivation=d)
 
 
@@ -157,7 +157,7 @@ GENERATE_FAULTS = (
     (lambda: _generated(premises={}), ValueError),
     (lambda: _generated(premises=coefficient_premises(_marked()[1]) | {"wte.weight": (DECAY_EQUILIBRIUM,)}),
      ValueError),
-    (lambda: _generated(numeric_scales={("logits", "scale"): (Mono(), "planted")}), ValueError),
+    (lambda: _generated(LION), UnsupportedMeasurementError),
     (lambda: _generated(branches=None), ValueError),
 )
 

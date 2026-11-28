@@ -275,7 +275,7 @@ def _load_frozen():
     out = {}
     for key, entry in raw.items():
         rules = {n: Rule(n, r["shape"], role=ParamRole(tuple(r["role"]["key"]), tuple(r["role"]["gates"])),
-                         plain_step=r["plain_step"], **{f: _mono(r[f]) for f in RULE_FIELDS},
+                         plain_step=r["plain_step"], stock=None, **{f: _mono(r[f]) for f in RULE_FIELDS},
                          status=Status.STEPPED if r["lr"] is not None else Status.FROZEN)  # unrecorded; unread
                  for n, r in entry["rules"].items()}
         scales = {(op, attribute): (_mono(scale), reason) for op, attribute, scale, reason in entry["numeric_scales"]}

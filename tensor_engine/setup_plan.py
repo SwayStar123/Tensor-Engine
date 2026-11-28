@@ -1,0 +1,141 @@
+"""One model's setup at one scale as plain values (`SetupPlan`), computed by `setup_plan` from a trace, its rules and the
+target build. `frontend.Traced`'s setup steps and `codegen` both apply it with `setup_runtime`, so they cannot differ."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from types import MappingProxyType
+from typing import Mapping
+
+import torch.nn as nn
+
+from .assumptions import Stated
+from .exponents import Envelope, Mono, moved
+from .init_law import InitLaw, plan_stated, stated
+from .parameterization import Rule, qualified_stated, require_factor_branch, rule_for, unit_stated, unreached_stated
+from .primitives import of
+from .setup_runtime import parameters
+
+
+@dataclass(frozen=True)
+class Multipliers:
+    """What the multipliers are read from: the derivation's ``factors`` and their ``branches``
+    (`parameterization.factor_branches`), and for a unit gauge's rules the ``derivation`` and ``seq_len`` its op
+    constants are computed at."""
+    factors: Mapping[str, Mono | Envelope] = MappingProxyType({})
+    branches: object = None
+    derivation: object = None
+    seq_len: int | None = None
+
+
+@dataclass(frozen=True)
+class Groups:
+    """The base optimizer values the param groups are rendered from (`Traced.param_groups`)."""
+    base_lr: float
+    base_betas: tuple[float, float]
+    reference: Mapping[str, float]
+    base_eps: float | None = None
+    optimizer: object = None
+    base_weight_decay: float | None = None
+    base_steps: float | None = None
+    reference_confirmed: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
+class SetupPlan:
+    """``init``: (original parameter name, kind, value) per fresh parameter, in `setup_runtime.parameters` order; kind
+    "zero", "const" (fill), "rescaled" (the module's tensor scaled to RMS value), "normal" or "uniform" (std) or
+    "orthogonal" ((std, members, rows), `setup_runtime.orthogonal_`). ``parameter_multipliers``: original parameter
+    name -> its use's non-unit multiplier. ``multipliers``: marker -> value (`frontend.multiplier`). ``factors``: free
+    module -> its output's derived factor. ``numeric_constants``: op attribute -> its value at the target, its scale
+    and why (`Primitive.numeric_scales`), for the module's forward to apply. ``groups``: one per optimised parameter,
+    naming it (`torch_bridge.param_groups`, without tensors). ``qualified_by``: coefficient owner -> its premises'
+    statements. ``stated``: what the plan rests on. A section not asked for is None."""
+    numeric_constants: Mapping[str, Mapping]
+    init: tuple | None = None
+    parameter_multipliers: Mapping[str, float] | None = None
+    multipliers: Mapping[str, float] | None = None
+    factors: Mapping[str, float] | None = None
+    groups: tuple[Mapping, ...] | None = None
+    qualified_by: Mapping[str, tuple[str, ...]] = MappingProxyType({})
+    stated: tuple[Stated, ...] = ()
+
+    def moved_constants(self) -> dict[str, Mapping]:
+        """The numeric constants whose target value is not the traced one: the forward must apply them."""
+        return {name: constant for name, constant in self.numeric_constants.items()
+                if constant["value"] != constant["traced"]}
+
+
+def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], *,
+               init_law: InitLaw | str = InitLaw.GAUSSIAN, confirmed: frozenset[str] = frozenset(), init: bool = False,
+               multipliers: Multipliers | None = None, groups: Groups | None = None,
+               premises: Mapping[str, tuple[Stated, ...]] | None = None) -> SetupPlan:
+    """The plan of ``model`` (a `Traced`'s module built at ``scale``) under ``rules``: the init (``init``), the
+    multipliers (``multipliers``), the param groups (``groups``) and, always, the numeric constants. ``premises``: the
+    derivation's `parameterization.coefficient_premises`, checked against the rules and read for ``qualified_by``.
+    ``init_law``, ``confirmed``: as `Traced.init_` takes them."""
+    ratios = traced.ratios(scale, set())
+    reached = traced.reached
+    constants = {}
+    for op in reached.ops:
+        for attribute, (factor, reason) in of(op).numeric_scales(op, reached).items():
+            key = f"{op.output.name}.{attribute}"
+            constants[key] = MappingProxyType({"value": op.attrs[attribute] * moved(factor, ratios, key),
+                                               "traced": op.attrs[attribute], "scale": str(factor), "reason": reason})
+    plan = {"numeric_constants": MappingProxyType(constants)}
+    told = ()
+    if init:
+        plan["init"] = tuple(traced.init_plan(model, rules, scale, init_law, confirmed))
+        told = (stated(init_law, traced.graph) + plan_stated(plan["init"]) + unreached_stated(rules)
+                + qualified_stated(rules) + unit_stated(rules))
+    if multipliers is not None:
+        plan.update(_multipliers(traced, model, rules, scale, ratios, multipliers, init_law, confirmed))
+    if groups is not None:
+        plan["groups"] = tuple(MappingProxyType({k: v for k, v in group.items() if k != "params"})
+                               for group in traced._groups(model, rules, scale, groups, confirmed))
+    if premises is not None:
+        owners = _owners(traced, model, rules, plan, premises)
+        plan["qualified_by"] = MappingProxyType({name: tuple(f"{item.name}: {item.statement}" for item in premises[owner])
+                                                 for name, owner in owners.items() if premises[owner]})
+        told += tuple(s for owner in owners.values() for s in premises[owner] if s not in told)
+    return SetupPlan(**plan, stated=tuple(dict.fromkeys(told)))
+
+
+def _multipliers(traced, model, rules, scale, ratios, spec: Multipliers, init_law, confirmed) -> dict:
+    """The plan's multiplier sections, every factor checked before any is rendered."""
+    reached = traced.reached.tensors
+    factors = dict(spec.factors)
+    markers = [name for name in traced.multiplier_names if name in reached]
+    missing = [name for name in (*markers, *traced.free_modules) if name in reached and name not in factors]
+    if missing:
+        raise ValueError(f"the model has multiplier markers or free modules {missing}: pass the derivation's factors")
+    modules = dict(model.named_modules())
+    if unknown := [name for name in factors if name not in traced.multiplier_names and name not in modules]:
+        raise ValueError(f"derived factors {unknown} name no module of the model")
+    if factors:
+        if spec.branches is None:
+            raise ValueError("derived factors are checked against their crossovers: pass branches=factor_branches(d)")
+        require_factor_branch(spec.branches, list(factors), ratios, confirmed)
+    return {"parameter_multipliers": MappingProxyType(traced.parameter_multipliers(
+                model, rules, ratios, spec.derivation, spec.seq_len, init_law, confirmed)),
+            "multipliers": MappingProxyType({name: moved(factors[name], ratios, name) for name in markers}),
+            "factors": MappingProxyType({name: moved(factor, ratios, name) for name, factor in factors.items()
+                                         if name not in traced.multiplier_names})}
+
+
+def _owners(traced, model, rules, plan: dict, premises) -> dict[str, str]:
+    """Coefficient owner of each torch parameter (original name), marker and free module the plan renders, checked
+    against ``premises`` and the rules' own."""
+    owners, trainable = {}, {}
+    for name, p in parameters(model).items():
+        if (engine := traced.engine_name(name)) in traced.graph.params:   # else no coefficient (a frozen zero bias)
+            owners[name], trainable[engine] = engine, p.requires_grad
+    factored = {*(plan.get("multipliers") or {}), *(plan.get("factors") or {})}
+    if missing := sorted({*owners.values(), *factored} - premises.keys()):
+        raise ValueError(f"coefficients {missing} have no premises: pass the derivation's `coefficient_premises`")
+    if shared := sorted(name for name in owners.keys() & factored if premises[owners[name]] != premises[name]):
+        raise ValueError(f"factors {shared} are named as torch parameters with other premises")
+    if differ := [name for name, grad in trainable.items()
+                  if rule_for(rules, name, grad).qualified_by != premises[name]]:
+        raise ValueError(f"the rules of {differ} carry other premises than the given ones: pass the "
+                         "`coefficient_premises` of the derivation they render")
+    return owners | {name: name for name in factored}

@@ -169,7 +169,7 @@ NETSOR_LAYERED_HAAR = Claim(
                "matrices) with every φ_k pseudo-Lipschitz of any degree (relu and relu² included) on M independent "
                "Haar-orthogonal n x n matrices "
                "scaled by √n (`Programs.Univ.Haar.haarMats`: entries √n O, entry RMS 1, used with the factor "
-               "1/√n; `init_law.orthogonal_` at std s for a square matrix, s entering through σ_k, is exactly "
+               "1/√n; `setup_runtime.orthogonal_` at std s for a square matrix, s entering through σ_k, is exactly "
                "torch.nn.init.orthogonal_: torch multiplies Q by sign(diag R), which is Gram-Schmidt of a Gaussian "
                "matrix with diag(R) > 0). For ψ pseudo-Lipschitz of "
                "any degree p and every ε > 0, P(|(1/n) Σ_i ψ(g_i) - E ψ(Z)| ≥ ε) → 0, Z the Gaussian init's "
@@ -191,7 +191,7 @@ NETSOR_LAYERED_HAAR = Claim(
 
 HAAR_ORTHOGONAL_INIT = Claim(
     name="haar_orthogonal_init",
-    used_by=("the model of `init_law.orthogonal_`'s draw (orthogonal, left and right invariant, an isometry at the engine's "
+    used_by=("the model of `setup_runtime.orthogonal_`'s draw (orthogonal, left and right invariant, an isometry at the engine's "
              "scale) under `netsor_layered_haar`; not cited by `init_law.stated`"),
     statement=("The orthogonal init law (`Programs.Univ.Haar.haarLaw n`: the Q of Gram-Schmidt on the columns of an "
                "n x n matrix with i.i.d. N(0, 1) entries, torch's QR with the diag(R) > 0 sign fix) satisfies: "
@@ -257,7 +257,7 @@ OPERATOR_NORM_SUBGAUSSIAN = Claim(
 
 ENTRY_LAWS_STANDARDISED = Claim(
     name="entry_laws_standardised",
-    used_by=("`init_law.uniform_` for hidden matrices: its draw U(-√3 std, √3 std) at std 1 is a standardised "
+    used_by=("`setup_runtime.uniform_` for hidden matrices: its draw U(-√3 std, √3 std) at std 1 is a standardised "
              "sub-Gaussian law, so the theorems apply to it; vector-like parameters, which `uniform_` also draws, are "
              "not covered; not cited by `init_law.stated`"),
     statement=("(1) The uniform law on [-√3, √3] and the Rademacher law (±1, probability 1/2) are standardised "

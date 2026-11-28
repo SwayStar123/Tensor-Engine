@@ -517,7 +517,7 @@ def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth
     their extents (a trace's `Traced.buffers`); ``layouts``: a trace's `Traced.executed_layouts`, by which an input
     executed without its position axes gets none. Structure only: plain unit rules, multipliers 1."""
     rules = {name: Rule(name, "liveness", ONE, ONE, ONE if p.trainable else None, ONE if p.trainable else None,
-                        role=None, plain_step=True, status=Status.STEPPED if p.trainable else Status.FROZEN)
+                        role=None, plain_step=True, stock=None, status=Status.STEPPED if p.trainable else Status.FROZEN)
              for name, p in graph.params.items()}
     given = dict(sizes or {})
     derived: dict[str, int] = {}

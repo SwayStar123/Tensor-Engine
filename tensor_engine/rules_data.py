@@ -26,7 +26,7 @@ from .primitives import of
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 27
+SCHEMA_VERSION = 28
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -513,11 +513,12 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                 entries[coefficient]["level"] = found.level.value
                 entries[coefficient]["conformance"] = [{"axis": axis, "outcome": outcome.value, "why": why}
                                                        for axis, outcome, why in found.conformance]
-        # Shape is display-only; plain_step permits a stock Torch optimizer (`Transform.plain_step`).
+        # Shape is display-only; stock names the torch.optim class that executes the update (`Rule.stock`).
         parameters[name] = {
             "shape": rule.shape,
             "status": rule.status.value,
             "plain_step": rule.plain_step,
+            "stock": rule.stock,
             "unit": rule.unit,
             "gradient_coupled_l2": rule.gradient_coupled_l2,
             "exposure": {"scale": _mono_data(rule.exposure.scale), "constant": _rational_data(rule.exposure.constant)},
@@ -787,7 +788,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                                                  for c in parameter["past_crossover"]),
                             exposure=exposure,
                             role=role,
-                            plain_step=parameter["plain_step"],
+                            plain_step=parameter["plain_step"], stock=parameter["stock"],
                             qualified_by=kept,
                             status=rule_status, unit=unit,
                             verification=verification,

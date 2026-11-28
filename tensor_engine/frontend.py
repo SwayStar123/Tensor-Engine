@@ -97,12 +97,12 @@ from .fx_rewrites import (CLAMPS, AugmentedProxy, canonical_activations, canonic
                           slice_writes_as_cat, stacks_as_cat, summed_stacks_promote_nothing)
 from .objectives import REDUCTIONS, Objective
 from .graph import DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, Op, Param, Reduction, Tensor, count_value
-from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
+from .init_law import InitLaw, base_law, matrices
 from .norm_ball import NormBall
 from .param_geometry import contracted
 from . import roundoff
-from .parameterization import (STEP_FIELDS, Rule, Status, factor_branches, qualified_stated, require_branch,
-                               require_factor_branch, rule_for, unit_rules, unit_stated, unreached_stated)
+from .parameterization import (STEP_FIELDS, Rule, Status, factor_branches, require_branch,
+                               require_factor_branch, rule_for, unit_rules)
 from .primitives import PRIMITIVES, of
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
 from .primitives.offset import selected_table, slot_rows, table_axes
@@ -110,10 +110,12 @@ from .primitives.stop_gradient import StopGradient
 from .roles import maps_stream
 from .sde import B
 from .topk_dispatch import EXPERT_CHOICE, NOT_ROUTING, canonical_routes, off_members, routes_experts
+from . import setup_runtime
+from .setup_plan import Groups, Multipliers, SetupPlan, setup_plan
+from .setup_runtime import SETUP_HOOKS, Scale, original_parameter_name, parameters, unique
 from .torch_bridge import param_groups
 
 _MULTIPLIERS: dict[str, float] = {}
-_PARAMETRIZATION_NAME = re.compile(r"^(?:(.*)\.)?parametrizations\.([^.]+)\.original$")
 
 
 TRANSPOSED_CONVOLUTION_UNSUPPORTED = (
@@ -149,23 +151,6 @@ def _expression(value) -> str:
     if value.op == "call_method":
         return f"{args[0]}.{name}({', '.join(args[1:])})"
     return f"{name}({', '.join(args)})"
-
-
-def original_parameter_name(name: str) -> str:
-    """The model's parameter name before torch parametrization renamed its state-dict key."""
-    match = _PARAMETRIZATION_NAME.match(name)
-    if not match:
-        return name
-    return f"{match.group(1)}.{match.group(2)}" if match.group(1) else match.group(2)
-
-
-class _Scale(nn.Module):
-    def __init__(self, value: float):
-        super().__init__()
-        self.value = value
-
-    def forward(self, parameter):
-        return parameter * self.value
 
 
 def multiplier(x: torch.Tensor, name: str) -> torch.Tensor:
@@ -1028,6 +1013,15 @@ class Traced:
         they were tuned at: each group gets base x F(scale) / F(reference) (`exponents.moved`), so both builds must lie
         on the branch the rules rest on: the target checked with ``confirmed``, the reference with
         ``reference_confirmed`` (each build's own evidence, `parameterization.require_branch`)."""
+        plan = self._plan(model, rules, scale, confirmed=confirmed, groups=Groups(
+            base_lr, base_betas, reference, base_eps, optimizer, base_weight_decay, base_steps, reference_confirmed))
+        return setup_runtime.param_groups(model, plan.groups)
+
+    def _groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], spec: Groups,
+                confirmed: frozenset[str]) -> list[dict]:
+        """`param_groups`' groups (`setup_plan`'s section)."""
+        base_lr, base_eps, base_steps = spec.base_lr, spec.base_eps, spec.base_steps
+        reference, reference_confirmed = spec.reference, spec.reference_confirmed
         built, at = self._check_built_at(model, scale, frozenset())
         tuned = self.ratios(reference, set())
         for rule in rules.values():
@@ -1035,15 +1029,11 @@ class Traced:
         ratios = {axis: at[axis] / tuned[axis] for axis in at.keys() & tuned.keys()}
         member_shapes = {name: tuple(built[name][dim.name] for dim in dims)
                          for name, dims in self.storage_member_dims.items()}
-        params = dict(model.named_parameters())
-        groups = param_groups(params, rules, ratios, base_lr, base_eps,
-                              optimizer=optimizer, graph=self.graph, engine_name=self.engine_name,
-                              transposed=self.transposed, base_weight_decay=base_weight_decay,
-                              base_betas=base_betas, base_steps=base_steps,
-                              member_shapes=member_shapes, confirmed=confirmed, branch_ratios=at)
-        for group in groups:
-            group["name"] = original_parameter_name(group["name"])
-        return groups
+        return param_groups(unique(parameters(model)), rules, ratios, base_lr, base_eps,
+                            optimizer=spec.optimizer, graph=self.graph, engine_name=self.engine_name,
+                            transposed=self.transposed, base_weight_decay=spec.base_weight_decay,
+                            base_betas=spec.base_betas, base_steps=base_steps,
+                            member_shapes=member_shapes, confirmed=confirmed, branch_ratios=at)
 
     def kept_init(self) -> dict[str, str]:
         """Per parameter the module keeps at its own init, not the rules' zero-mean draw, why: a non-zero constant (zero
@@ -1100,34 +1090,15 @@ class Traced:
         unreached ones (`UNREACHED_PARAMETER`). Fresh frozen parameters are still initialised. ``confirmed``: as
         `torch_bridge.param_groups` takes it.
         """
-        params = {original_parameter_name(name): p for name, p in model.named_parameters()}
-        plan = self.init_plan(model, rules, scale, init_law, confirmed)
-        own = {name: rms(params[name]) for name, kind, _ in plan if kind == "rescaled"}
-        zero = [name for name, value in own.items() if value == 0]
-        if zero:        # checked before any change, so a refusal leaves the model as it was
-            raise ValueError(f"{', '.join(zero)}: base init kept and rescaled, but the module's tensor is zero")
-        for name, kind, value in plan:
-            p = params[name]
-            if kind == "zero":
-                p.zero_()
-            elif kind == "const":
-                p.fill_(value)
-            elif kind == "rescaled":
-                p.mul_(value / own[name])
-            elif kind == "orthogonal":
-                orthogonal_(p, *value)
-            elif kind == "uniform":
-                uniform_(p, value)
-            else:
-                p.normal_(0.0, value)
-        return (stated(init_law, self.graph) + plan_stated(plan) + unreached_stated(rules) + qualified_stated(rules)
-                + unit_stated(rules))
+        plan = self._plan(model, rules, scale, init_law=init_law, confirmed=confirmed, init=True)
+        setup_runtime.init_(model, plan.init)
+        return plan.stated
 
     def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
                   init_law: InitLaw | str = InitLaw.GAUSSIAN, confirmed: frozenset[str] = frozenset()
                   ) -> list[tuple[str, str, float | tuple[float, int, int]]]:
         """Concrete ``(name, kind, value)`` initialization operations, shared with code generation: ``orthogonal``
-        ones carry (std, members, rows) (`init_law.orthogonal_`), ``uniform`` ones the std (`init_law.uniform_`),
+        ones carry (std, members, rows) (`setup_runtime.orthogonal_`), ``uniform`` ones the std (`setup_runtime.uniform_`),
         ``rescaled`` ones the RMS the module's own tensor is scaled to. Under a unit gauge's rules (`unit_rules`) every
         non-zero base init is unit, not the module's (unit scaling; `parameter_multipliers` carries the base gains).
         ``scale`` must be the one the model is built at; ``confirmed`` as `torch_bridge.param_groups` takes it."""
@@ -1137,8 +1108,7 @@ class Traced:
         growing = {op.param.name for op in self.graph.ops if op.param is not None and contracted(op).axes}
 
         plan = []
-        for stored_name, p in model.named_parameters():
-            name = original_parameter_name(stored_name)
+        for name in unique(parameters(model)):
             engine = self.engine_name(name)
             graph_param = self.graph.params.get(engine)
             trainable = graph_param is None or graph_param.trainable
@@ -1281,39 +1251,22 @@ class Traced:
         checkpoints in the same parametrization state. The returned handles are the forward-hook handles for free
         module factors (parameterizations live with ``model``). ``confirmed``: as `torch_bridge.param_groups`.
         """
-        factors = dict(factors or {})
-        _, ratios = self._check_built_at(model, scale, frozenset())
+        plan = self._plan(model, rules, scale, init_law=init_law, confirmed=confirmed,
+                          multipliers=Multipliers(dict(factors or {}), branches, derivation, seq_len))
+        return setup_runtime.apply_multipliers(model, plan.parameter_multipliers, plan.factors)
 
-        registrations = []
-        for original, value in self.parameter_multipliers(model, rules, ratios, derivation, seq_len,
-                                                          init_law, confirmed).items():
-            path, attribute = original.rsplit(".", 1) if "." in original else ("", original)
-            module = model.get_submodule(path) if path else model
-            if parametrize.is_parametrized(module, attribute):
-                raise ValueError(f"{original}: a parameterization is already registered; apply multipliers only once, "
-                                 "to a freshly built model")
-            registrations.append((module, attribute, value))
-
-        reached = self.reached.tensors
-        missing = [name for name in self.free_modules if name in reached and name not in factors]
-        if missing:
-            raise ValueError(f"the model has free modules {missing}: pass the derivation's factors")
-        modules = dict(model.named_modules())
-        free_names = [name for name in factors if name not in self.multiplier_names]
-        unknown = [name for name in free_names if name not in modules]
-        if unknown:
-            raise ValueError(f"derived factors name no module of the model: {unknown}")
-        free = {name: moved(factors[name], ratios, name) for name in free_names}
-
-        if free_names:
-            if branches is None:
-                raise ValueError("derived factors are checked against their crossovers: pass "
-                                 "branches=factor_branches(d)")
-            require_factor_branch(branches, free_names, ratios, confirmed)
-        # Validation above is deliberately atomic: no bad late parameter or factor may leave a half-modified model.
-        for module, attribute, value in registrations:
-            parametrize.register_parametrization(module, attribute, _Scale(value))
-        return [modules[name].register_forward_hook(_FactorHook(value)) for name, value in free.items()]
+    def _plan(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], **sections) -> SetupPlan:
+        """The `setup_plan` a setup step applies, refused while a derived numeric constant moves at ``scale``: the
+        module's forward holds the traced constant (a block whose constant changed with depth would not be one repeated
+        block, so the trace cannot check one that applies it), and setup cannot reach inside the forward to set it."""
+        plan = setup_plan(self, model, rules, scale, **sections)
+        if moved_constants := plan.moved_constants():
+            shown = ", ".join(f"{name} = {c['value']:.6g} (traced {c['traced']:.6g}, scale {c['scale']}: {c['reason']})"
+                              for name, c in moved_constants.items())
+            raise FrontendError(f"at {dict(scale)} the derivation moves numeric op constants the forward holds at their "
+                                f"traced values: {shown}; Traced setup can neither apply nor check them, so the target "
+                                "would train off its derivation: set it up at the traced values of these axes")
+        return plan
 
     def set_multipliers(self, factors: Mapping[str, Mono | Envelope], scale: Mapping[str, float], branches,
                         confirmed: frozenset[str] = frozenset()) -> None:
@@ -1974,7 +1927,7 @@ def _build_check_graph(traced: Traced, model: nn.Module, ratios: Mapping[str, fl
 
     # Roles are not derived: the check graph is multi-axis and a projection's roles are not its roles.
     rules = {name: Rule(name, "check", ONE, ONE, ONE if param.trainable else None,
-                        ONE if param.trainable else None, role=None, plain_step=True,
+                        ONE if param.trainable else None, role=None, plain_step=True, stock=None,
                         status=Status.STEPPED if param.trainable else Status.FROZEN)
              for name, param in traced.graph.params.items()}
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
@@ -2526,16 +2479,6 @@ class Probes:
         return builder
 
 
-class _FactorHook:
-    """A free module's derived factor as `Traced.apply_multipliers` registers it (`_isolated` removes it)."""
-
-    def __init__(self, value: float):
-        self.value = value
-
-    def __call__(self, module, args, output):
-        return output * self.value
-
-
 def _placed(inputs: tuple, model: nn.Module, traced: torch.dtype | None) -> tuple:
     """The example ``inputs`` on ``model``'s device, those in the probes' parameter dtype ``traced`` in its own (one
     each, if it has; inputs stay as they are where the probes or the target have none or several)."""
@@ -2597,7 +2540,7 @@ def _closure_copied(function, memo: dict):
 
 def _isolated(model: nn.Module) -> nn.Module:
     """A copy of ``model`` to trace and run without changing it: every tensor and attribute copied (a function's
-    closure too: deepcopy shares functions), setup's own multipliers (`_Scale` parametrizations, `_FactorHook`s)
+    closure too: deepcopy shares functions), setup's own multipliers (`Scale` parametrizations, `SETUP_HOOKS`)
     removed; any other parametrization is refused."""
     memo = {id(p): nn.Parameter(p.detach().clone(), requires_grad=p.requires_grad) for p in model.parameters()}
     memo.update((id(value), value.detach().clone()) for module in model.modules() for value in vars(module).values()
@@ -2608,7 +2551,7 @@ def _isolated(model: nn.Module) -> nn.Module:
         raise FrontendError(f"the target cannot be copied to trace it without changing it: {error}") from error
     for path, module in list(isolated.named_modules()):
         if parametrize.is_parametrized(module):
-            if not all(isinstance(step, _Scale) for steps in module.parametrizations.values() for step in steps):
+            if not all(isinstance(step, Scale) for steps in module.parametrizations.values() for step in steps):
                 raise FrontendError(f"{path or 'model'}: torch parametrizations are not traced; check and set up a "
                                     "freshly built target")
             originals = {name: steps.original for name, steps in module.parametrizations.items()}
@@ -2617,7 +2560,7 @@ def _isolated(model: nn.Module) -> nn.Module:
             del module._modules["parametrizations"]
             for name, original in originals.items():
                 module.register_parameter(name, original)
-        for key in [key for key, hook in module._forward_hooks.items() if isinstance(hook, _FactorHook)]:
+        for key in [key for key, hook in module._forward_hooks.items() if isinstance(hook, SETUP_HOOKS)]:
             del module._forward_hooks[key]
     return isolated
 
@@ -2642,11 +2585,11 @@ _MODULE_REGISTRIES = frozenset(vars(nn.Module())) - {"training", "_forward_hooks
 
 
 def _refuse_hooks(model: nn.Module) -> None:
-    """Hooks run code the trace does not see: refuse a target with any but setup's own (`_FactorHook`), on a module
+    """Hooks run code the trace does not see: refuse a target with any but setup's own (`SETUP_HOOKS`), on a module
     or on a parameter's or buffer's tensor (a gradient hook can mask its gradient)."""
     hooks = ("_forward_hooks", "_forward_pre_hooks", "_backward_hooks", "_backward_pre_hooks")
     for path, module in model.named_modules():
-        if any(not isinstance(hook, _FactorHook) for name in hooks for hook in getattr(module, name).values()):
+        if any(not isinstance(hook, SETUP_HOOKS) for name in hooks for hook in getattr(module, name).values()):
             raise FrontendError(f"{path or 'model'}: module hooks run code the trace does not see; register them "
                                 "after setup")
     for name, tensor in itertools.chain(model.named_parameters(remove_duplicate=False), model.named_buffers()):
@@ -2681,13 +2624,13 @@ def _state(model: nn.Module, contents: list | None, memo: dict | None = None) ->
             continue
         state = {key: value for key, value in vars(module).items() if key not in _MODULE_REGISTRIES}
         for hooks in ("_forward_hooks", "_forward_pre_hooks"):
-            state[hooks] = [hook for hook in state[hooks].values() if not isinstance(hook, _FactorHook)]
-        if parametrize.is_parametrized(module):
-            state["parametrizations"] = {name: [encode(step) if not isinstance(step, _Scale)
-                                                else "scale" for step in steps]
-                                         for name, steps in module.parametrizations.items()}
+            state[hooks] = [hook for hook in state[hooks].values() if not isinstance(hook, SETUP_HOOKS)]
+        steps = {name: [encode(step) for step in steps if not isinstance(step, Scale)]
+                 for name, steps in (module.parametrizations.items() if parametrize.is_parametrized(module) else ())}
+        if any(steps.values()):     # setup's own `Scale` leaves the state as it was
+            state["parametrizations"] = steps
         kind = parametrize.type_before_parametrizations(module)
-        methods = {key: value for cls in kind.__mro__[:kind.__mro__.index(nn.Module)]
+        methods = {key: value for cls in reversed(kind.__mro__[:kind.__mro__.index(nn.Module)])
                    for key, value in vars(cls).items() if not key.startswith("__")}
         digest.update(repr((path, qualified(kind), encode(methods), encode(state))).encode())
     digest.update(_state_digest(model, contents))

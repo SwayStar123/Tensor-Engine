@@ -236,6 +236,8 @@ class Rule:
     # A plain per-parameter step (`Transform.plain_step`, no manifold): what a stock torch optimizer
     # given these lr / eps / wd groups executes (codegen). Frozen parameters have no step.
     plain_step: bool = field(kw_only=True)
+    # the `torch.optim` class that executes its update from its group (`Transform.stock`); None: `EngineOptimizer` only
+    stock: str | None = field(kw_only=True)
     status: Status = field(kw_only=True)
     unit: bool = field(default=False, kw_only=True)     # rendered by a unit gauge (`Gauge.unit`)
     update: tuple | None = field(default=None, kw_only=True, compare=False)  # rendered optimizer (`calculus.update_descriptor`)
@@ -403,7 +405,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         rules[name] = Rule(name, _shape(d.source.params[name]), ONE, None, None, None, None, None, None,
                            assumes=tuple(dict.fromkeys(d.unstepped[name] + premises[name])),
                            qualified_by=premises[name],
-                           role=source_roles[name], plain_step=False, status=status, unit=gauge.unit)
+                           role=source_roles[name], plain_step=False, stock=None, status=status, unit=gauge.unit)
     for name, r in d.params.items():
         alpha = gauge.multiplier(r)
         init = None if r.sigma is None else r.sigma - alpha
@@ -413,8 +415,8 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                          if (fields := tuple(f for f in p.fields if f not in STEP_FIELDS)))
             rules[name] = Rule(name, _shape(r.param), alpha, init, None, None, None, None, None,
                                assumes=tuple(dict.fromkeys(d.unstepped.get(name, ()) + premises[name])),
-                               qualified_by=premises[name], role=roles[name], plain_step=False, status=status,
-                               unit=gauge.unit, past_crossover=past)
+                               qualified_by=premises[name], role=roles[name], plain_step=False, stock=None,
+                               status=status, unit=gauge.unit, past_crossover=past)
             continue
         extra = schedules.get(name)
         coupled_l2 = name in coupled
@@ -489,7 +491,8 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                            response_source=None if extra is None else extra.response_source,
                            gradient_coupled_l2=coupled_l2, capture=capture, exposure=exposures[name],
                            qualified_by=premises[name],
-                           role=roles[name], plain_step=plain and not coupled_l2, status=Status.STEPPED,
+                           role=roles[name], plain_step=plain and not coupled_l2,
+                           stock=transform.stock if plain and not coupled_l2 else None, status=Status.STEPPED,
                            unit=gauge.unit, update=descriptors[name], step_share=share,
                            past_crossover=past_crossovers(d, name), decay_reading=reading,
                            decay_readings=alternatives)

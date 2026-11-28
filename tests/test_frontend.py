@@ -1851,7 +1851,7 @@ def test_scalar_lerp_executes_with_outputs_gradients_and_generated_group(stored_
     d = derive(traced.graph)
     rules = parameterize(d, ADAM)
     runtime = generate(traced, model, rules, {"width": 4}, 1e-3, 1e-8,
-                       premises=coefficient_premises(d), numeric_scales={}, base_betas=(0.9, 0.99),
+                       premises=coefficient_premises(d), base_betas=(0.9, 0.99),
                        reference=traced.bases).load()
     group = next(group for group in runtime["param_groups"](model) if group["name"] == "weight")
     assert group["params"][0] is model.weight
@@ -3821,8 +3821,7 @@ def test_init_is_reproducible_across_independent_traces():
         t.init_(model, r, {"width": 256})
         inits.append(model.state_dict())
         plans.append(generate(t, model, r, {"width": 256}, 1e-3, 1e-8,
-                              premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
-                              base_betas=(0.9, 0.99), reference=t.bases).init)
+                              premises=coefficient_premises(d), base_betas=(0.9, 0.99), reference=t.bases).init)
     assert inits[0].keys() == inits[1].keys()
     for name in inits[0]:
         assert torch.equal(inits[0][name], inits[1][name]), name
@@ -4262,12 +4261,10 @@ def test_codegen_accepts_a_hidden_width_the_builder_floors():
     d = derive(t.graph)
     rules = parameterize(d, ADAM)
     assert generate(t, FloorHidden(100), rules, {"width": 100}, 1e-3, 1e-8,
-                    premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
-                    base_betas=(0.9, 0.99), reference=t.bases).groups
+                    premises=coefficient_premises(d), base_betas=(0.9, 0.99), reference=t.bases).groups
     with pytest.raises(ValueError, match="is not its shape at scale"):
         generate(t, FloorHidden(104), rules, {"width": 100}, 1e-3, 1e-8,
-                 premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
-                 base_betas=(0.9, 0.99), reference=t.bases)
+                 premises=coefficient_premises(d), base_betas=(0.9, 0.99), reference=t.bases)
 
 
 @pytest.mark.parametrize("width", [64, 100, 130])
@@ -4280,8 +4277,7 @@ def test_orthogonal_init_follows_the_size_the_model_was_built_with(width):
     d = derive(t.graph)
     rules = parameterize(d, ADAM)
     generated = generate(t, FloorHidden(width), rules, {"width": width}, 1e-3, 1e-8,
-                         premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
-                         init_law="orthogonal", base_betas=(0.9, 0.99), reference=t.bases).load()
+                         premises=coefficient_premises(d), init_law="orthogonal", base_betas=(0.9, 0.99), reference=t.bases).load()
     for init in (lambda m: t.init_(m, rules, {"width": width}, init_law="orthogonal"), generated["init_"]):
         model = FloorHidden(width)
         init(model)

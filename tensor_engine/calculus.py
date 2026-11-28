@@ -565,6 +565,9 @@ class Transform:
     # a stock torch optimizer given the param group's lr, eps, betas and weight decay reproduces the step (SGD, Adam,
     # Lion: `Rule.plain_step`, codegen); not one with settings or state of its own (AdEMAMix, MARS, Muon, ...)
     plain_step = False
+    # the `torch.optim` class whose step on the param group's lr, momentum or betas, eps and weight decay is this one's
+    # (decay decoupled; `torch_bridge.param_groups`): SGD's heavy ball, Adam's per-entry step (AdamW); None: none is
+    stock = None
     normalises_after_filter = False  # the direction is normalised after its momentum filter
     weight_relative = False # the step is a multiple of the weight's own RMS: ``entry`` is per unit of it (`Chain.lr`)
     # the premise that its clip of the step's RMS stays inactive (`update_norms.Clipped`), refused where the RMS grows
@@ -1049,6 +1052,7 @@ class Identity(Transform):
     entrywise = True
     linear = True               # heavy ball: a fixed linear filter of the gradients
     plain_step = True
+    stock = "SGD"
     step_form = StepForm.SGD
     keeps_row_space = True      # U = M
     one_use_direction = OneUseDirection.GRADIENT
@@ -1452,6 +1456,10 @@ class Elementwise(Transform):
     @property
     def plain_step(self):
         return self.entrywise and self.power == 1     # torch's Adam (eps on sqrt(v)) or Lion
+
+    @property
+    def stock(self):
+        return "AdamW" if self.damped and self.plain_step else None     # torch has no Lion
 
     @property
     def step_form(self):

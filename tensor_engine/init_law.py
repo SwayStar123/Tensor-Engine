@@ -42,26 +42,6 @@ def matrices(param, numel: Callable, transposed: bool = False) -> tuple[int, int
     return 1, numel(param.in_dims)
 
 
-def orthogonal_(p, std: float, members: int, rows: int):
-    """Fill ``p`` in place: ``members`` stacked (rows x numel / (members rows)) matrices, each ``ORTHOGONAL``, drawn at
-    float32 or wider (torch's QR has no half-precision CPU kernel). `codegen._RUNTIME` repeats this loop."""
-    import torch
-
-    if p.numel() % (members * rows):
-        raise ValueError(f"a tensor of shape {tuple(p.shape)} is not {members} matrices of {rows} rows")
-    with torch.no_grad():
-        for member in p.view(members, rows, -1):
-            draw = torch.empty(member.shape, dtype=torch.promote_types(p.dtype, torch.float32), device=p.device)
-            member.copy_(torch.nn.init.orthogonal_(draw, gain=std * max(member.shape) ** 0.5))
-    return p
-
-
-def uniform_(p, std: float):
-    """Fill ``p`` in place, entries ``UNIFORM`` of RMS ``std``. `codegen._RUNTIME` repeats this bound."""
-    bound = 3 ** 0.5 * std
-    return p.uniform_(-bound, bound)
-
-
 def vector_like(graph) -> list[str]:
     """The randomly initialised parameters with a fan that does not grow along any scaling axis (tables, readouts, input
     maps, random biases): the limit depends on their entry law (not universal, Golikov-Yang Principle 2)."""
