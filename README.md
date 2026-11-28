@@ -148,8 +148,11 @@ recorded run, so the check replays what the coefficients rest on; `Traced.reads`
   values or on input shapes other than the example's. A cached check is redone whenever a fresh one could differ
   (`tests/test_forward_fuzz.py`).
 - Numeric op constants a derivation moves with the scale (`Derivation.numeric_scales`, e.g. Sinkhorn's eps ∝ 1/depth):
-  the forward holds the traced value, so setup refuses a target where one moves; `codegen` renders them
-  (`NUMERIC_CONSTANTS`).
+  the trace reads each one's law in the forward (over the width probes and the deeper build; a constant of the total
+  depth is the same in every block of one build). Where the forward computes it at the derived law, nothing is done;
+  where it holds it at the traced value in a module setting, `apply_multipliers` (and the generated file's) writes it
+  into every block, found by writing the setting on a copy and tracing again; an inlined literal, or a forward law
+  other than the derived one, is refused.
 
 ### 1. Export the coefficients
 

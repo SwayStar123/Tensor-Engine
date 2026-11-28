@@ -152,7 +152,7 @@ PLANTS = {
     "tensor_engine.frontend:_numeric_depths": guards(
         _depth_eps, (lambda depth: 1e-6 / depth,),
         [(lambda depth: 1e-6 * (1 + depth),), (lambda depth: 1e-6 * (2 - depth),),
-         (lambda depth: 1e-6 / depth, _RuntimeEps)], raises=FrontendError),
+         (lambda depth: 1e-6, _RuntimeEps)], raises=FrontendError),
     "tensor_engine.torch_bridge:_stock": guards(
         _stock, (ADAM, 0.1), {(LION,): UnsupportedMeasurementError, (SGD, 0.1): UnsupportedMeasurementError,
                               (ADAM, None, "Adam"): ValueError, (ADAM, None, "SGD", ADAM): ValueError}),
