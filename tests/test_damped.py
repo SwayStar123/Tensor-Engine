@@ -9,6 +9,7 @@ import torch
 import torch.nn as nn
 
 from tensor_engine import Graph, derive_for, parameterize, validate
+from tensor_engine.assumptions import ROUTED_SELECTION
 from tensor_engine.calculus import (ADAM, EIGENBASIS_DIAGONAL_GRADIENT, LION, MUON, SHAMPOO, SOAP, Elementwise,
                                     Grafted, Identity, Kronecker, Orthogonal, Rotated, executed_transforms)
 from tensor_engine.damped import REUSED, Recording, Sizes, consumed, recording
@@ -499,7 +500,8 @@ def test_compare_reads_the_damped_history_its_step_covers(monkeypatch):
 def test_compare_keeps_the_units_its_measurement_left_unmeasured():
     """A sparse top-1 sweep at one token per seed: each seed's live expert is one no other seed routes to, so the
     experts' damped rows are unmeasured (`limiting_unit`). `validate.compare` given `measure`'s `Executed` keeps that
-    flag, as `conformance` does, and `gate` passes neither row."""
+    flag, as `conformance` does, and `gate` passes neither row: one selecting position per expert puts them past their
+    selection crossover (`ROUTED_SELECTION`), so they are undetermined, and fail the gate on their NaN engine slope."""
     kwargs = dict(ratios=(2, 4, 8), base={"vocab": 16, "d_model": 16, "ff": 16, "experts": 1, "topk": 1}, batch=1,
                   seq=1, seeds=4)
     d, rules, data, executed = validate.measure(models.topk_moe(True), ADAM, "width", base_depth={}, **kwargs)
@@ -508,9 +510,10 @@ def test_compare_keeps_the_units_its_measurement_left_unmeasured():
                                                         executed=executed))}
     direct = _damped(conformance(models.topk_moe(True), ADAM, "width", **kwargs))
     assert [str(c) for c in rows.values()] == [str(c) for c in direct]
-    unresolved = validate.gate(list(rows.values()), SMALL_SIZES)[1]
+    failing = validate.gate(list(rows.values()), SMALL_SIZES)[0]
     for name, why in executed.unmeasured.items():
-        assert rows[name].unmeasured == why and any(line.startswith(str(rows[name])) for line in unresolved)
+        assert rows[name].unmeasured == why and ROUTED_SELECTION.name in rows[name].undetermined
+        assert f"{rows[name]}: NaN slope" in failing
 
 
 def test_an_undamped_optimizer_has_no_damped_rows():
