@@ -20,7 +20,6 @@ import tensor_engine
 from tensor_engine import lipschitz as L, lipschitz_growth as G, onset, primitives, rule_memo, solve, torch_ops
 from tensor_engine.assumptions import Propagation
 from tensor_engine.claims.step_constants import quintic_divided_difference
-from tensor_engine.desiderata import Desideratum
 from tensor_engine.dual import Dual
 from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal, ScaleTooComplex,
                                   UnsupportedMeasurementError)
@@ -57,6 +56,7 @@ from tests.test_scalar_temperature import clip
 from tests.test_tp_primitives import pairwise_scores
 from tests.test_tp_reference import _keys_joined_from_a_zero_part
 from tests.tp_checks import norm_on_tape
+from tests.witnessed_rows import witnessed
 
 n = Mono.of(width=1)
 
@@ -552,7 +552,7 @@ def _row(coefs: dict, bound) -> tuple:
 
 
 def _either(*alternatives, why="either"):
-    return Desideratum("non_lazy", tuple(_row(*a)[0] for a in alternatives), why)
+    return witnessed("non_lazy", tuple(_row(*a)[0] for a in alternatives), why)
 
 
 BOX = [_row({A: 1}, 1), _row({B: 1}, 1), _row({A: -1}, 0), _row({B: -1}, 0)]      # 0 <= a, b <= 1

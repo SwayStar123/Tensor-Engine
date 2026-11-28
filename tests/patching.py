@@ -74,3 +74,14 @@ def patch_depth_coherence(monkeypatch, **channels):
     from tensor_engine import rules
     monkeypatch.setattr(rules, "depth_coherence",
                         lambda channel, op, a: channels.get(channel, _stated_depth_coherence(channel, op, a)))
+
+
+def register_activation(monkeypatch, name: str, spec, like: str):
+    """Register ``spec`` as activation ``name`` for the test, its positivity.ATTAINS rows ``like``'s read upper_only (a
+    test activation proves no lower bound: `attainment.Unattained` raises on an unlisted read)."""
+    from tensor_engine.activations import ACTIVATIONS
+    from tensor_engine.claims import positivity
+    monkeypatch.setitem(ACTIVATIONS, name, spec)
+    for key in [key for key in positivity.ATTAINS if key[0] == "act" and key[4].startswith(f"{like}: ")]:
+        monkeypatch.setitem(positivity.ATTAINS, (*key[:4], f"{name}: {key[4].removeprefix(f'{like}: ')}"),
+                            f"upper_only: test activation {name}")

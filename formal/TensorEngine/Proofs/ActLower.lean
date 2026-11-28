@@ -4,14 +4,17 @@
    `sorry`. The analysis is in `Proofs/ActLower/*.lean`: pointwise inequalities (`Pointwise`), their Gaussian and
    moment-only integrals (`Gaussian`), the rational bracket checks and their soundness (`Check`, `Brackets`), the
    independence factorisation of the backward maps and the kernel positivity (`Compose`), the relu6 / gelu_tanh /
-   hardswish / sin moments (`Moments`). -/
+   hardswish / sin moments (`Moments`), bounded_decay's slope (`BoundedDecay`); the deterministic leaky ReLU bounds
+   are here. -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.ActLower
 import TensorEngine.Proofs.ActLower.AbsMean
+import TensorEngine.Proofs.ActLower.BoundedDecay
 import TensorEngine.Proofs.ActLower.Brackets
 import TensorEngine.Proofs.ActLower.Moments
 import TensorEngine.Proofs.Gelu.CdfSeries
+import TensorEngine.OpsReal.ElementwiseVjp
 
 open MeasureTheory ProbabilityTheory
 
@@ -125,6 +128,60 @@ theorem act_gelu_backward_lower_scaling_holds : act_gelu_backward_lower_scaling 
   have h := (Gelu.gauss_geluVjp_sq ((N ^ ξ) ^ 2).toNNReal).1
   have := mul_le_mul_of_nonneg_left h (sq_nonneg (N ^ γ))
   linarith
+
+/-! ### act_bounded_decay_backward_lower -/
+
+theorem act_bounded_decay_backward_lower_identity_holds : act_bounded_decay_backward_lower_identity :=
+  ⟨fun G X hG hX hGX => ActLower.boundedDecayVjp_sq_indep G X hG hX hGX,
+    fun X hX => ActLower.boundedDecayVjp_sq_lower_moments (μ := volume) X hX⟩
+
+theorem act_bounded_decay_backward_lower_scaling_holds : act_bounded_decay_backward_lower_scaling := by
+  intro N γ ξ hN hξ Ω _ _ X hX hm
+  rw [one_mul]
+  have hw1 := ActLower.rpow_sq_le_one hN hξ
+  have h := ActLower.boundedDecayVjp_sq_lower_moments (μ := volume) X hX
+  have hc : 75 * Real.exp (-10) / 484 ≤ ∫ ω, (Ops.boundedDecayVjp 1 (X ω)) ^ 2 := by
+    nlinarith [mul_le_mul_of_nonneg_left (hm.trans hw1) (Real.exp_pos (-10)).le]
+  have := mul_le_mul_of_nonneg_left hc (sq_nonneg (N ^ γ))
+  linarith
+
+/-! ### act_leaky_relu_backward_lower, act_leaky_relu_change_lower -/
+
+theorem act_leaky_relu_backward_lower_identity_holds : act_leaky_relu_backward_lower_identity :=
+  fun s h0 h1 _ dy x => mul_meanSquare_le _ dy _ fun i => by
+    rw [leakyReluVjp_real]
+    split_ifs
+    · exact mul_le_of_le_one_left (sq_nonneg _) (pow_le_one₀ h0 h1)
+    · exact le_of_eq (by ring)
+
+theorem act_leaky_relu_backward_lower_scaling_holds : act_leaky_relu_backward_lower_scaling := by
+  intro N γ s _ hs0 hs1 n dy x h
+  rw [one_mul, ← h]
+  exact act_leaky_relu_backward_lower_identity_holds s hs0.le hs1 n dy x
+
+/-- A change d moves leaky ReLU at a slope s in [0, 1] by at least s |d|. -/
+private lemma leakyRelu_change_ge {s : ℝ} (h0 : 0 ≤ s) (h1 : s ≤ 1) (x d : ℝ) :
+    s ^ 2 * d ^ 2 ≤ (Ops.leakyRelu s (x + d) - Ops.leakyRelu s x) ^ 2 := by
+  have key : ∀ a b : ℝ, a ≤ b → s * (b - a) ≤ Ops.leakyRelu s b - Ops.leakyRelu s a := fun a b hab => by
+    have := mul_nonneg h0 (sub_nonneg.2 hab)
+    have := mul_nonneg (sub_nonneg.2 h1) (sub_nonneg.2 hab)
+    simp only [leakyRelu_real]
+    split_ifs <;> nlinarith
+  rcases le_total 0 d with h | h
+  · have hk := key x (x + d) (by linarith)
+    have := mul_nonneg h0 h
+    nlinarith
+  · have hk := key (x + d) x (by linarith)
+    have := mul_nonneg h0 (neg_nonneg.2 h)
+    nlinarith
+
+theorem act_leaky_relu_change_lower_identity_holds : act_leaky_relu_change_lower_identity :=
+  fun _ h0 h1 _ x d => mul_meanSquare_le _ d _ fun i => leakyRelu_change_ge h0 h1 (x i) (d i)
+
+theorem act_leaky_relu_change_lower_scaling_holds : act_leaky_relu_change_lower_scaling := by
+  intro N δ s _ hs0 hs1 n x d h
+  rw [one_mul, ← h]
+  exact act_leaky_relu_change_lower_identity_holds s hs0.le hs1 n x d
 
 /-! ### act_relu6_lower, act_gelu_tanh_lower, act_hardswish_lower, act_sin_lower (`Proofs/ActLower/Moments.lean`) -/
 

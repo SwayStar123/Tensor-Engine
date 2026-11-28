@@ -1,4 +1,9 @@
 # Done
+- **Upper bounds are typed, not read as attained (2026-11-25).** A rule term carries exact / lower / upper from its
+  claim's `bounds` and ATTAINS row (`bound_types`); reachability, desiderata, divisors, reads and `bounds` take lower
+  bounds only through `bound_types.lower` (a lower witness or a scoped Stated). Tie rows are conditional on `change
+  terms not anticorrelated`; a gradient summed over consumers states `consumer-sum noncancellation` unless witnessed;
+  leaky ReLU's backward and change lower bounds proved (Lean). No release exponent moved; stated lists grew.
 - **Conformance sees a wrong lr (lr-conformance lead, 2026-11-25).** Per stepped class, an `update` row: the first
   step's stored displacement against the derivation's first-step update (`validate.first_update`,
   `Optimizer.step_entry`; the emitted lr never enters), on both executors; the `own` row (one class stepped alone) on

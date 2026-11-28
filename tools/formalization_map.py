@@ -856,6 +856,25 @@ ASSUMPTION_DISPOSITIONS = {
                                       "change reads it as a lower bound of the whole, whose unattained part is not "
                                       "shown strictly below it, assuming it does not cancel it "
                                       "(`solve._uncancelled_reads`)"),
+    "change terms not anticorrelated": ("conditional modelling assumption — the terms a sum's or product's change rule "
+                                        "adds are pairwise nonnegatively correlated, so a tie between them is "
+                                        "attained (`positivity.TIES_CONDITIONAL`)"),
+    "consumer-sum noncancellation": ("conditional modelling assumption — a gradient summed over several consumers "
+                                     "is read at the largest contribution where no witness (one consumer, strict "
+                                     "dominance, fresh weights at init) shows the sum attained "
+                                     "(`solve._state_consumer_sums`)"),
+    "attained score scale": ("conditional modelling assumption — attention's overlap read (attend_mean_plus_noise, "
+                             "attention_score_scale_moment) attains its upper bound: the softmax remainder stays "
+                             "below a fixed fraction of the linearised output's proved lower bound"),
+    "attained memory sum": ("conditional modelling assumption — the delta rule's readout and state bounds "
+                            "(delta_rule_readout_moment, delta_rule_state_bound) are attained up to a constant"),
+    "attained scan gradient": ("conditional modelling assumption — the delta rule's key, beta and decay gradient bounds "
+                               "(delta_rule_backward_*) are attained up to a constant"),
+    "attained gate change": ("conditional modelling assumption — a bounded decay gate's change attains its Lipschitz "
+                             "bound (act_lipschitz on bounded_decay)"),
+    "attained gate gradient": ("conditional modelling assumption — a bounded decay gate's backward (act_bounded_decay_"
+                               "backward_lower) is attained: its input's second moment is at most 1 and its incoming "
+                               "gradient is independent of the input"),
     "one-sided gradient coefficients": ("conditional modelling assumption — the coefficients read from a gradient "
                                         "no attained backward path reaches (an unattained claim or a zero-init "
                                         "weight, `solve.unattained_gradients`) are one-sided"),

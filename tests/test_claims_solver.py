@@ -9,6 +9,7 @@ current, every certificate verifies in exact arithmetic, the certified optima ar
 and the certifier catches rounding errors. The uniqueness data (order independence, trade-offs, face bounds) is
 checked in tests/test_uniqueness.py."""
 import dataclasses
+from dataclasses import replace
 from collections import Counter
 import re
 from fractions import Fraction
@@ -24,6 +25,7 @@ from tensor_engine.exponents import Affine, Envelope, Var
 from tensor_engine.lp import combination, search_check
 from tensor_engine.model_zoo.models import mlp
 from tests.cached import cache
+from tests.witnessed_rows import witnessed
 from tests.lean_runner import failure, lake, lean_file as check_lean_file, requires_lean
 from tools import solver_certificates as generator
 from tools.solver_certificates import CERTIFIED, certificates, derivations, uniqueness
@@ -322,8 +324,10 @@ example : pruningCheck pruningBaseRows selectedRowLp selectedRowTrace = false :=
 
 
 def test_pruning_renderer_rejects_a_broken_ordered_trace():
-    """Omitted, mispositioned, or genuinely retargeted generated rewrites cannot render a certificate."""
-    call = next(call for call in certificates("MlpSgd")[2] if call.pruning and call.pruning.steps)
+    """Omitted, mispositioned, or genuinely retargeted generated rewrites cannot render a certificate: the first pruned
+    solve of the certified derivations, and an alternative's rewrite in a two-stage stack (the certified ones prune
+    no alternative)."""
+    call = next(call for name in CERTIFIED for call in certificates(name)[2] if call.pruning and call.pruning.steps)
     pruning = call.pruning
     assert pruning is not None
     omitted = dataclasses.replace(pruning, steps=pruning.steps[:-1])
@@ -335,7 +339,9 @@ def test_pruning_renderer_rejects_a_broken_ordered_trace():
         sc._lean_pruning(0, dataclasses.replace(call, pruning=dataclasses.replace(
             pruning, steps=(misplaced, *pruning.steps[1:]))))
 
-    call = next(call for call in certificates("DeepTransformerAdam")[2]
+    from tensor_engine import ADAM, derive_for
+    from tests.derivation_grid import GRAPHS
+    call = next(call for call in sc.capture(lambda: derive_for(GRAPHS["moe"](), ADAM))
                 if call.pruning and any(step.kind == "alternative" for step in call.pruning.steps))
     pruning = call.pruning
     assert pruning is not None
@@ -358,8 +364,8 @@ def test_pruning_renderer_rejects_a_broken_ordered_trace():
 def test_equal_desiderata_render_distinct_positions_and_replay(tmp_path):
     """A value-equal witness is addressed at its other position, and Lean accepts the resulting indexed replay."""
     variable = Var("mu", "x")
-    first = solve.Desideratum("non_lazy", (Affine.var(variable),), "same")
-    second = solve.Desideratum("non_lazy", (Affine.var(variable),), "same")
+    first = witnessed("non_lazy", (Affine.var(variable),), "same")
+    second = witnessed("non_lazy", (Affine.var(variable),), "same")
     pruning = solve._pruned([first, second])
     assert first is not second and first == second
     assert pruning.steps[0].target is second
@@ -594,13 +600,14 @@ def _assert_formal_at_zero(system, built, call):
 @pytest.mark.parametrize("name", CERTIFIED)
 def test_fixed_point_certificates_are_greatests(name):
     """Where `frozen_reads.greatest` certified the final solve's frozen reads (the derivation then states no fixed
-    point), the emitted data is its formal build and final build, the checker Lean runs accepts it, the data is the
-    certified LP's rows and splits, the lowered minimums are no solve's variables, and the returned point is in the
-    formal system at t = 0."""
+    point; uncertified frozen reads are stated), the emitted data is its formal build and final build, the checker
+    Lean runs accepts it, the data is the certified LP's rows and splits, the lowered minimums are no solve's
+    variables, and the returned point is in the formal system at t = 0."""
     _, derivation, calls, _ = certificates(name)
-    assert not any(s.name == "previous-solve fixed point" for s in derivation.stated)
     found = _fixed_point(name)
     assert (found is not None) == (name in solver._WITH_FIXED_POINTS)
+    stated = any(s.name == "previous-solve fixed point" for s in derivation.stated)
+    assert not (stated and found is not None), name
     if found is None:
         return
     cert, system, built = found
@@ -631,7 +638,7 @@ def test_fixed_point_certificates_are_greatests(name):
         f"{name}/FixedPoint.lean"]
 
 
-@pytest.mark.parametrize("name", ["AttentionScaledAdam", "AdapterPinnedAdam"])
+@pytest.mark.parametrize("name", ["AttentionScaledAdam", "AttentionUnitScoresAdam"])
 def test_a_flipped_read_sign_is_rejected(name):
     """Negative controls: a piece that shrinks as its read falls fails `greatest`'s sign table and the checker Lean runs
     (Lean: `fixed_point_rejects_flipped`); so does a solved row pointed at the wrong formal row."""
@@ -644,7 +651,7 @@ def test_a_flipped_read_sign_is_rejected(name):
     assert frozen_reads._moves(flipped, axes) == [-e for e in frozen_reads._moves(p, axes)]
     touched = {**system.touched, m: tuple(flipped if q == p else q for q in pieces)}
     rows = [(flipped if e == p else e, why) for e, why in formal.rows]
-    splits = [solve.Desideratum(d.family, tuple(-flipped if a == -p else a for a in d.alternatives), d.why)
+    splits = [replace(d, alternatives=tuple(-flipped if a == -p else a for a in d.alternatives))
               for d in frozen_reads.splits(formal)]
     assert frozen_reads._monotone(formal.rows, frozen_reads.splits(formal), axes, system.touched)
     assert not frozen_reads._monotone(rows, splits, axes, touched)

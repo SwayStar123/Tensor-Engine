@@ -149,11 +149,10 @@ def _levels(call: LexSolve) -> list[Fraction]:
     fixed = {**{v: call.solution[v] for v in call.order if v in call.solution}, **call.pinned}
     for step, k in enumerate(order):
         slack = Var("slack", str(k))
-        held = [solve.Desideratum(d.family, tuple(alt + _shift(call, levels[j]) for alt in d.alternatives), d.why)
+        held = [d.mapped(lambda alt, shift=_shift(call, levels[j]): alt + shift, frozen=False)
                 for j in order[:step] for d in [call.desiderata[j]]]
         this = call.desiderata[k]
-        pending = held + [solve.Desideratum(this.family, tuple(alt + Affine.var(slack) for alt in this.alternatives),
-                                            this.why)]
+        pending = held + [this.mapped(lambda alt: alt + Affine.var(slack), frozen=False)]
         caps = [(Affine.var(slack), "the violation is nonnegative")]
         solution = solve._solve_axis(call.rows + caps, call.variables + [slack], [slack], call.axis, fixed,
                                      tuple(pending))
@@ -570,7 +569,20 @@ def _lean_cert(cert: Certificate, call: LexSolve | None = None) -> str:
     lines.append("  ]")
     if cert.infeasible:
         lines.append(f"  infeasible := {_form(cert.infeasible)}")
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines) + "\n\n" + _lean_columns(cert.label, cert.names)
+
+
+def _lean_columns(label: str, names: list[str]) -> str:
+    """Named column constants, so proofs never hard-code an LP index."""
+    if len(set(names)) < len(names) or any("»" in n for n in names):
+        raise ValueError(f"{label}: column names must be distinct and fit «»")
+    return "\n".join([f"namespace {label}.col", "",
+                      *(f"abbrev «{n}» : ℕ := {k}" for k, n in enumerate(names)), "",
+                      f"end {label}.col", "",
+                      "set_option maxRecDepth 100000 in",
+                      f"/-- Each `{label}.col` constant is its name's index in `{label}.names`. -/",
+                      f"theorem {label}.col_idxOf : [" + ", ".join(f"{label}.col.«{n}»" for n in names) + "] = ["
+                      + ", ".join(f'"{n}"' for n in names) + f"].map {label}.names.idxOf := by decide +kernel"]) + "\n"
 
 
 def _lean_pruning(k: int, call: LexSolve) -> str:

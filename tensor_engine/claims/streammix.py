@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
-from .positivity import COMMON_PART
+from .positivity import COMMON_PART, TIES_CONDITIONAL
 
 AREA = "StreamMix"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
@@ -42,6 +42,7 @@ WEIGHTED_SUM_COHERENT = Claim(
 
 WEIGHTED_SUM_ORTHOGONAL = Claim(
     name="weighted_sum_orthogonal",
+    bounds=Bounds.EXACT,
     used_by=("the mix primitive's forward when the sum is not coherent at init (the products w_i x_i are odd under "
              "some random source, so E[w_i x_i] = 0: `provenance`), and the multi-stream residual's branch gradient "
              "at init (CLT over the streams)"),
@@ -92,7 +93,7 @@ COEFFICIENT_GRADIENT = Claim(
                 "one constant, that sum over the stream count: orthogonal over blocks at init (L^-1/2 below the "
                 "exponent along depth, L^-1 in the last blocks; measured), coherent in training. Not a rule "
                 "(docs/todo.md). The bound is the full count: a reading discounted to sqrt(count) (init) is the "
-                "independence reading, no bound along an axis the count grows on (`bounds._independence_reading`). "
+                "independence reading, no bound along an axis the count grows on (`bound_types._independence_counts`). "
                 "Where a use fails is its primitive's `unattained_inputs`"),
     lean_identity=PROBABILITY + """
   (K : ℕ) (s σ : ℝ) (g μ : Fin K → ℝ) (ξ : Fin K → Ω → ℝ),
@@ -114,6 +115,7 @@ COEFFICIENT_GRADIENT = Claim(
 
 WEIGHTED_SUM_VJP = Claim(
     name="weighted_sum_vjp",
+    bounds=Bounds.EXACT,
     used_by=("the mix primitive's backward (the gradient to the values, s w_i g, and the weight gradient's formula, "
              "s sum_r g_r x_ir, whose moments are `coefficient_gradient`)"),
     statement=("The backward maps of y_r = s sum_i w_i x_ir: the derivative at t = 0 of t -> sum_r g_r y_r(x + t v) "
@@ -282,6 +284,7 @@ SINKHORN_EXECUTED = Claim(
 
 FIXED_SUM_ANNIHILATION = Claim(
     name="fixed_sum_annihilation",
+    bounds=Bounds.EXACT,
     used_by=("the change of a weighted sum (`mix`, the multi-stream residual's mixing) when the values are copies "
              "plus a deviation: the weights' change acts on the deviation, and on the mean only through its sums"),
     statement=("A change D of weights acting on values X splits exactly into its action on the values' deviation "
@@ -482,7 +485,7 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
        for role in ("dx_values+dx_weights+factor+gain", "dx_weights+factor+gain+x_values",
                     "dx_values+factor+gain+x_weights")},
     # the summand: the product's change (mul_delta) under the sum's gain
-    **{("mix", "delta", "mul_delta", term, role): "upper_only: " + ("second-order term; " if term == 2 else "") + _TIES
+    **{("mix", "delta", "mul_delta", term, role): TIES_CONDITIONAL
        for term, role in ((0, "dx_weights+factor+gain+x_values"), (1, "dx_values+factor+gain+x_weights"),
                           (2, "dx_values+dx_weights+factor+gain"))},
     # the common part's size (`rulelang.common_part`), a factor of the coefficient gradient's mean term
@@ -499,6 +502,10 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     ("sinkhorn", "forward", "sinkhorn_executed", 1, "1"): "lower: sinkhorn_executed",
     ("sinkhorn", "delta", "sinkhorn_step_derivative", 0, "dx0"): _SINKHORN,
     ("sinkhorn", "backward", "sinkhorn_step_derivative", 0, "in0: g"): _SINKHORN,
+    # the copy rule's source-constant part (`Sinkhorn.copy_backward`): the column defect's sensitivity times g
+    ("sinkhorn", "backward", "sinkhorn_executed", 0, "in0: g"):
+        ("upper_only: sinkhorn_executed bounds the column defect's change by eps / m^2 times the pre-final column "
+         "sums' change, not below (a logit change along a column's own scaling leaves the defect fixed)"),
     # ----- hyper_residual: X' = mix(M, X) + s c (x) b -----
     ("hyper_residual", "forward", "passthrough", 0, "x0"):
         ("upper_only: column-substochastic transport has no proved lower forward order (a column defect leaks the "
@@ -517,9 +524,9 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     **{("hyper_residual", "delta", "equicorrelated_sum", term, "emit prop_grown: " + role):
        (_DEPTH_COHERENT if term == 0 else _DEPTH_CLT)
        for term in (0, 1) for role in ("dx1+gain+gain+x0", "dx0+dx1+gain+gain")},
-    **{("hyper_residual", "delta", "mul_delta", term, role): "upper_only: " + _HYPER_DELTA[role] + _TIES
+    **{("hyper_residual", "delta", "mul_delta", term, role): TIES_CONDITIONAL
        for term, role in ((0, "dx2+factor+gain+x3"), (1, "dx3+factor+gain+x2"), (2, "dx2+dx3+factor+gain"))},
-    **{("hyper_residual", "delta", "mul_delta", term, role): "upper_only: " + _HYPER_DEVIATION[role] + _TIES
+    **{("hyper_residual", "delta", "mul_delta", term, role): TIES_CONDITIONAL
        for term, role in ((0, "dx2+factor+x3"), (1, "dx3+factor+x2"), (2, "dx2+dx3+factor"))},
     **{("hyper_residual", "delta", "fixed_sum_annihilation", 0, prefix + role):
        "upper_only: " + _HYPER_DEVIATION[role] + _TIES

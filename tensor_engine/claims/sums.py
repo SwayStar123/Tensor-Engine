@@ -6,7 +6,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Sums.lean`; proof
 uncorrelated terms that the Linear and Attention proofs use)."""
 from __future__ import annotations
 
-from .core import F, Claim, PROBABILITY, claim_exports
+from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 
 AREA = "Sums"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Moments.Basic",
@@ -42,6 +42,7 @@ SUM_OF_MEAN_PLUS_NOISE = Claim(
 
 EQUICORRELATED_SUM = Claim(
     name="equicorrelated_sum",
+    bounds=Bounds.EXACT,
     used_by=("rules.effective_sum_gains (every sum's gain: rules.sum_gains, and primitives.base.weight_gradient at "
              "its P_eff) and rules._effective_count (K_eff: aligned, independent or a fraction beta: K_eff = K^beta)"),
     statement=("Coherence model of a sum (the engine's K_eff): K terms X_j in L^2 (any joint law) with average second "
