@@ -1720,7 +1720,7 @@ def test_training_a_graph_model_past_a_crossover_is_refused_and_only_measuring_b
     for ratio, refused in ((2.0, False), (200.0, True)):
         model = GraphModel(graph, d, rules, Shape({n: dim.base_size for n, dim in graph.dims.items()},
                                                    {"width": ratio}, {}))
-        assert _measuring_param_groups(model, 1e-3, 1e-8, base_betas=(0.9, 0.95))
+        assert _measuring_param_groups(model, 1e-3, 1e-8, base_betas=(0.9, 0.95), stock=True)
         if refused:
             with pytest.raises(DerivationError, match="undetermined past crossover"):
                 param_groups(model, 1e-3, 1e-8, base_betas=(0.9, 0.95), stock=True)
