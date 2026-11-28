@@ -337,18 +337,18 @@ class Tangent:
         ln2 = math.log(2)
         dlr = {n: torch.stack([ln2 * lr[n] * is_branch(n), ln2 * lr[n]]) for n in theta}
         deps = {n: torch.stack([ln2 * eps[n] * is_branch(n), 0 * eps[n]]) for n in theta}
-        b1, b2 = BETAS
+        betas = {n: self.group[n]["betas"] for n in theta}
 
         def loss(params):
             return F.cross_entropy(functional_call(self.model, params, (x,)).flatten(0, 1), y.flatten())
 
         def adam(theta, m, v, lr, eps):
             g = grad(loss)(theta)
-            m2 = {n: b1 * m[n] + (1 - b1) * g[n] for n in theta}
-            v2 = {n: b2 * v[n] + (1 - b2) * g[n] * g[n] for n in theta}
+            m2 = {n: betas[n][0] * m[n] + (1 - betas[n][0]) * g[n] for n in theta}
+            v2 = {n: betas[n][1] * v[n] + (1 - betas[n][1]) * g[n] * g[n] for n in theta}
             root = {n: torch.where(v2[n] > 0, torch.where(v2[n] > 0, v2[n], 1.0).sqrt(), 0.0) for n in theta}
-            return ({n: theta[n] - lr[n] / (1 - b1 ** count) * m2[n] / (root[n] / math.sqrt(1 - b2 ** count) + eps[n])
-                     for n in theta}, m2, v2)
+            return ({n: theta[n] - lr[n] / (1 - betas[n][0] ** count) * m2[n]
+                     / (root[n] / math.sqrt(1 - betas[n][1] ** count) + eps[n]) for n in theta}, m2, v2)
         self.primals = theta, m, v, lr, eps
         self.dtheta, self.dm, self.dv = self._transform(adam, self.dtheta, self.dm, self.dv, dlr, deps)
 
@@ -373,7 +373,7 @@ class Tangent:
         if final:
             with torch.no_grad():
                 e, Wr, _ = writes(self.model, idx)
-            h = (e + Wr.sum(0)).float()
+            h = (e + Wr.sum(0)).to(self.model.lm_head.weight.dtype)
             names = ("ln_f.weight", "ln_f.bias", "lm_head.weight")
             head = tuple(self.params[n].detach() for n in names)
 
@@ -383,7 +383,7 @@ class Tangent:
             for j in range(2):
                 zero = tuple(torch.zeros_like(q) for q in head)
                 r = torch.stack([jvp(readout, (h, *head), (torch.zeros_like(h), *(self.dtheta[n][j] for n in names)))[1]]
-                                + [jvp(readout, (h, *head), (u.float(), *zero))[1]
+                                + [jvp(readout, (h, *head), (u.to(h.dtype), *zero))[1]
                                    for u in torch.cat([de[j][None], dW[j]])]).flatten(1)
                 grams.append(r.double() @ r.double().T)
             out |= {"dz": dz.detach(), "R": torch.stack(grams).detach()}
@@ -782,11 +782,13 @@ def d6g(grid: list[dict], k0: list[dict], fd: list[dict], npz: dict[str, Path], 
     """D6g (`d6_makeup_preregistration.md`): per horizon and L > L0 the predicted shifts k*(L) - k*(L0), primary
     (the affine synthetic CE from dz/dk: jvp and the +-1/4 central difference), secondary (P, P_ln) and comparators
     (d6 at rho_W(T) and at the schedule-weighted one-step Gram), scored against `separation` on the fresh ``grid``.
-    ``k0``: the k = 0 tangent rows; ``fd``: rows at k = +-1/4 (paired seeds); ``npz``: file name -> path."""
+    ``k0``: the complete k = 0 tangent rows; ``fd``: complete rows at k = +-1/4 (paired seeds); ``npz``: traj_sha ->
+    path."""
     measured = separation(grid, draws)
-    load = functools.cache(lambda name: dict(np.load(npz[name])))
+    load = functools.cache(lambda sha: dict(np.load(npz[sha])))
     cells = {}
     for r in k0:
+        assert r["k"] == 0 and r["status"] == "complete", r["traj_file"]
         cells.setdefault((r["steps"], r["depth"]), []).append(r)
     pairs = {(r["steps"], r["depth"], r["seed"], r["k"]): r for r in fd}
     rng = np.random.default_rng(0)
@@ -794,12 +796,14 @@ def d6g(grid: list[dict], k0: list[dict], fd: list[dict], npz: dict[str, Path], 
     for (T, L), rs in sorted(cells.items()):
         rs = sorted(rs, key=lambda r: r["seed"])
         ks = np.array(sorted({r["k"] for r in grid if (r["steps"], r["depth"]) == (T, L)}))
-        data = [load(r["traj_file"]) for r in rs]
+        data = [load(r["traj_sha"]) for r in rs]
         z, y = np.stack([d["z"] for d in data]).astype(np.float64), np.stack([d["y"] for d in data])
         curves = {"jvp": synthetic(z, np.stack([d["dz"][0] for d in data]).astype(np.float64), y, ks)}
-        if all((T, L, r["seed"], s) in pairs for r in rs for s in (0.25, -0.25)):
-            zp = [load(pairs[T, L, r["seed"], s]["traj_file"])["z"].astype(np.float64) for r in rs for s in (0.25, -0.25)]
-            curves["fd"] = synthetic(z, np.stack([(a - b) / 0.5 for a, b in zip(zp[::2], zp[1::2])]), y, ks)
+        missing = [(r["seed"], s) for r in rs for s in (0.25, -0.25) if (T, L, r["seed"], s) not in pairs]
+        if missing:
+            raise ValueError(f"T={T} L={L}: no +-1/4 rows for (seed, k) {missing}")
+        zp = [load(pairs[T, L, r["seed"], s]["traj_sha"])["z"].astype(np.float64) for r in rs for s in (0.25, -0.25)]
+        curves["fd"] = synthetic(z, np.stack([(a - b) / 0.5 for a, b in zip(zp[::2], zp[1::2])]), y, ks)
         boot = [np.arange(len(rs))] + [rng.integers(0, len(rs), len(rs)) for _ in range(draws)]
         us = np.arange(-2, 2.01, 0.5)
         lr_curve = synthetic(z, np.stack([d["dz"][1] for d in data]).astype(np.float64), y, us)
@@ -810,7 +814,7 @@ def d6g(grid: list[dict], k0: list[dict], fd: list[dict], npz: dict[str, Path], 
                      "P": float(np.mean([full(d["G_D0"][-1]).sum() for d in data])),
                      "P_ln": float(np.mean([d["P_ln"][-1] for d in data])),
                      "rho_W": float(np.mean([r["traj_rho_W"][-1] for r in rs])), "rho_eff": ratio(torch.from_numpy(heff)),
-                     "tangent growth": float(np.mean([np.log2(d["T_theta_total"][-1] / d["T_theta_total"][1])
+                     "tangent growth": float(np.mean([0.5 * np.log2(d["T_theta_total"][-1] / d["T_theta_total"][1])
                                                       for d in data], 0)[0])}
     out = {}
     for (T, L), e in est.items():
@@ -818,8 +822,7 @@ def d6g(grid: list[dict], k0: list[dict], fd: list[dict], npz: dict[str, Path], 
             continue
         b, half = est[T, L0], 0.5 * math.log2(L / L0)
         m = measured[f"T={T} L={L}"]
-        predicted = {how: [a[0] - c[0] for a, c in zip(e[f"k*({how})"], b[f"k*({how})"])]
-                     for how in ("jvp", "fd") if f"k*({how})" in e and f"k*({how})" in b}
+        predicted = {how: [a[0] - c[0] for a, c in zip(e[f"k*({how})"], b[f"k*({how})"])] for how in ("jvp", "fd")}
         point = {f"primary ({how})": v[0] for how, v in predicted.items()} | {
             "secondary P": 0.5 * math.log2(b["P"] / e["P"]), "secondary P_ln": 0.5 * math.log2(b["P_ln"] / e["P_ln"]),
             "d6 at rho_W(k=0)": predicted_shift(L, e["rho_W"], b["rho_W"])["d6"],
@@ -849,8 +852,9 @@ def weights(d: dict) -> np.ndarray:
 def gate(rows: list[dict]) -> dict:
     """Per (L, T, tangent, delta): the seed-paired central difference (F(+delta) - F(-delta)) / (2 delta) of the
     validation loss at k = 0, log2 lr = -7 against the k = 0 rows' jvp `dval`."""
-    base = {(r["depth"], r["steps"], r["seed"]): r for r in rows if "dval" in r}
-    plain = {(r["depth"], r["steps"], r["seed"], r["k"], r["log2_lr"]): r["val"] for r in rows if "dval" not in r}
+    base = {(r["depth"], r["steps"], r["seed"]): r for r in rows if "dval" in r and r["k"] == 0}
+    plain = {(r["depth"], r["steps"], r["seed"], r["k"], r["log2_lr"]): r["val"] for r in rows
+             if "dval" not in r and r["status"] == "complete"}
     out = {}
     for (L, T, seed), r in sorted(base.items()):
         for name, at in (("k", lambda d: (d, r["log2_lr"])), ("log2_lr", lambda d: (0.0, r["log2_lr"] + d))):
@@ -901,16 +905,24 @@ def main():
                 if r["depth"] in (L0, 32) and r["seed"] < 8]
         print(json.dumps(width_test(rows, by=a.by), indent=1))
         return
-    if a.cmd in ("d6g", "gate"):          # OUT: comma-separated row files; their npz files are found under --traj
-        rows = [r for path in a.out.split(",") for r in map(json.loads, Path(path).read_text().splitlines())]
+    if a.cmd in ("d6g", "gate"):   # OUT: comma-separated row files (role from the name: tan*, fd*, else grid)
+        files = {path: [json.loads(line) for line in Path(path).read_text().splitlines()] for path in a.out.split(",")}
         if a.cmd == "gate":
-            print(json.dumps(gate(rows), indent=1))
+            print(json.dumps(gate([r for rows in files.values() for r in rows]), indent=1))
             return
-        npz = {f.name: f for f in a.traj.rglob("*.npz")}
-        tangent = [r for r in rows if "dval" in r]
-        fd = [r for r in rows if "dval" not in r and r["k"] in (0.25, -0.25)]
-        grid = [r for r in rows if "dval" not in r and r["k"] not in (0.25, -0.25)]
-        print(json.dumps(d6g(grid, tangent, fd, npz), indent=1, default=lambda x: x.tolist()))
+        if a.traj is None:
+            sys.exit("d6g needs --traj ROOT (the npz files, found by traj_sha)")
+        npz = {hashlib.sha256(f.read_bytes()).hexdigest()[:16]: f for f in a.traj.rglob("*.npz")}
+        role = {path: "tan" if Path(path).name.startswith("tan") else "fd" if Path(path).name.startswith("fd") else "grid"
+                for path in files}
+        pick = {name: [r for path, rows in files.items() if role[path] == name for r in rows] for name in ("tan", "fd", "grid")}
+        dropped = [(r["depth"], r["steps"], r["k"], r["seed"]) for name in ("tan", "fd") for r in pick[name]
+                   if r["status"] != "complete"]       # a diverged tangent / +-1/4 seed leaves its cell's estimators
+        tan = [r for r in pick["tan"] if r["status"] == "complete" and (r["depth"], r["steps"], 0.25, r["seed"]) not in
+               {d[:4] for d in dropped} and (r["depth"], r["steps"], -0.25, r["seed"]) not in {d[:4] for d in dropped}]
+        fd = [r for r in pick["fd"] if r["status"] == "complete"]
+        out = d6g(pick["grid"], tan, fd, npz)
+        print(json.dumps({"dropped (L, T, k, seed)": dropped, **out}, indent=1, default=lambda x: x.tolist()))
         return
     if a.cmd in ("separation", "interim"):
         rows = [r for path in a.out.split(",") for r in map(json.loads, Path(path).read_text().splitlines())]

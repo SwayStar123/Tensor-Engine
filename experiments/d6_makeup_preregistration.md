@@ -389,3 +389,10 @@ Commands (`--corpus ROOT` on each):
 - Tangent: `run tan.jsonl --depths L --ks=0 --seeds 200:208 --steps T --log2-lr=-7 --traj DIR --tangent-threads N`.
 - ±¼: `run fd.jsonl --ks=0.25,-0.25 … --traj DIR`.
 - Analysis: `d6g GRID,TAN,FD --traj ROOT` and `gate GATE_ROWS`.
+
+**Amendment (review, before any D6g row is read).** `d6g` takes row roles from the file names (`tan*`, `fd*`, else
+grid) and resolves npz files by `traj_sha`: grid and tangent files share names at k = 0. A diverged tangent or ±¼ seed
+leaves its cell's D6g estimators and is listed. A missing ±¼ pair is an error. Grid divergences follow `separation`
+(val = ln 256). "Tangent growth" is of the norm, not its square. `Tangent` reads each group's betas, and the readout
+follows the model dtype. Both are identical on the running float32 rows, whose groups all have betas (0.9, 0.99) at
+L = 4, 32, 64. `tests/test_d6_trajectory.py` now also checks dz_T against float64 differences.

@@ -33,21 +33,22 @@ def test_instrumented_run_is_bitwise_identical(plain, traced):
 def test_tangent_parts_sum_to_the_logit_tangent(traced):
     row, data = traced
     dz = data["dz"].astype(np.float64).reshape(2, -1)
-    assert data["R"].shape == (2, CELL["depth"] + 2, CELL["depth"] + 2) and data["z"].shape == (d6.PROBE, d6.SEQ, 256)
+    assert data["R"].shape == (2, CELL["depth"] + 2, CELL["depth"] + 2) and data["z"].shape == data["dz"].shape[1:]
     assert np.allclose(data["R"].sum((1, 2)), (dz ** 2).sum(1), rtol=1e-4)
-    assert set(row["dval"]) == set(d6.TANGENTS) and data["T_G"].shape == (len(row["traj_t"]), 2, 4, 4)
+    assert set(row["dval"]) == set(d6.TANGENTS) and data["T_G"].shape == (len(row["traj_t"]), 2, CELL["depth"], CELL["depth"])
 
 
 def test_tangents_are_the_runs_derivatives():
-    """Against float64 central differences of the validation loss of a short double-precision run. delta = 1e-8:
+    """The validation loss's and the probe logits' tangents against float64 central differences of a short
+    double-precision run. delta = 1e-8:
     Adam's few |g| ~ eps entries make the loss rough in k on a ~1e-5 scale, so wider differences miss the derivative."""
     torch.set_num_threads(1)
     train, val = d6.CodeBytes("train"), d6.CodeBytes("val")
     batches = [val.batch(torch.Generator().manual_seed(9), d6.BATCH)]
+    probe = val.batch(torch.Generator().manual_seed(4242), 2)
 
     def final(k, log2_lr, tangent=False):
         model, opt = d6.model_and_optimizer(2, k, 290, log2_lr)
-        model.double()
         tan = d6.Tangent(model, opt, 1) if tangent else None
         gen = torch.Generator().manual_seed(10_290)
         for t in range(8):
@@ -62,17 +63,23 @@ def test_tangents_are_the_runs_derivatives():
             opt.step()
         with torch.no_grad():
             value = float(F.cross_entropy(model(batches[0][0]).flatten(0, 1), batches[0][1].flatten()))
-        return value, tan
+            _, W, z = d6.writes(model, probe[0])
+        dz = tan.probe(probe, d6.centred(W).flatten(1), final=True)["dz"] if tan else None
+        return value, z, tan, dz
     default = torch.get_default_dtype()
     torch.set_default_dtype(torch.float64)
     try:
-        jvp = final(1.0, -7, True)[1].val(batches)
+        _, _, tan, dz = final(1.0, -7, True)
+        jvp = tan.val(batches)
         delta = 1e-8
-        fd = [(final(1.0 + delta, -7)[0] - final(1.0 - delta, -7)[0]) / (2 * delta),
-              (final(1.0, -7 + delta)[0] - final(1.0, -7 - delta)[0]) / (2 * delta)]
+        ends = [(final(1.0 + delta, -7), final(1.0 - delta, -7)), (final(1.0, -7 + delta), final(1.0, -7 - delta))]
     finally:
         torch.set_default_dtype(default)
+    fd = [(up[0] - dn[0]) / (2 * delta) for up, dn in ends]
     assert jvp == pytest.approx(fd, rel=1e-4) and all(math.isfinite(v) and v != 0 for v in jvp)
+    for j, (up, dn) in enumerate(ends):
+        fd_z = (up[1] - dn[1]) / (2 * delta)
+        assert float((dz[j] - fd_z).norm() / fd_z.norm()) < 1e-4
 
 
 def test_quantities_sit_at_their_state_and_step(plain, traced):
