@@ -600,7 +600,7 @@ class Primitive:
 
     # attribute -> (position, keyword, default) of the traced call's argument holding a numeric constant
     # `numeric_scales` may move: the frontend reads it through a power law over the probes (`_Builder.numeric`)
-    numeric_args: dict[str, tuple[int, str, float]] = {}
+    numeric_args: dict[str, tuple[int, str, float]] = {}    # Top: an op without numeric constants moves none
 
     def numeric_scales(self, op: Op, graph) -> dict[str, tuple[Mono, str]]:
         """Derived scales of numeric attributes, keyed by attribute name.

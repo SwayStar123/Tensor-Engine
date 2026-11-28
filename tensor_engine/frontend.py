@@ -111,7 +111,7 @@ from .roles import maps_stream
 from .sde import B
 from .topk_dispatch import EXPERT_CHOICE, NOT_ROUTING, canonical_routes, off_members, routes_experts
 from . import setup_runtime
-from .setup_plan import Groups, Multipliers, SetupPlan, setup_plan
+from .setup_plan import Groups, Multipliers, setup_plan
 from .setup_runtime import is_setup, original_parameter_name, parameters, unique
 from .torch_bridge import param_groups
 
@@ -4652,9 +4652,9 @@ class _Builder:
         law (`Traced.numeric_laws`), which setup holds to the derived scale."""
         index, key, default = traced_functions()[n.target].numeric_args[attribute]
         values = self.literal(n, index, key, default)
-        depths = self.numeric_depths.get((n.name, attribute), {})      # base depth 1: each probe's own
-        points = [{}] * self.probe_count + [point for _, point in self.targets]
-        held = [value / math.prod(point.get(axis, 1) ** float(e) for axis, e in depths.items())
+        depths = self.numeric_depths.get((n.name, attribute), {})      # every probe at base depth 1
+        points = [dict.fromkeys(depths, 1)] * self.probe_count + [point for _, point in self.targets]
+        held = [value / math.prod(point[axis] ** float(e) for axis, e in depths.items())
                 for value, point in zip(values, points)]
         self.traced.numeric_laws[(n.name, attribute)] = {**self.law(held).exponents, **depths}
         return values[0]
