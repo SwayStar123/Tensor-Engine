@@ -45,6 +45,7 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.use_kernels import Uses
 from tensor_engine.working_precision import working_dtype
+from tests.setup_cases import CASES, derived_case, rules_case, traced_case
 from tests.plants import Plant, calls, guards
 from tests.plants.frontend import Branch
 from tests.step_constants_cases import ATTENTION_BASE, _attention_graph
@@ -769,12 +770,11 @@ def _unfactored():
     return traced.apply_multipliers(_TiedHead(64), parameterize(derive(traced.graph), ADAM), SCALE)
 
 
-def _underived():
-    """The tied head's derived multiplier applied with the derivation's factors but not the derivation."""
-    traced = trace(_TiedHead, MLP_INPUTS, (16, 32), {"x": "BF"}, free={"head": ("width",)}, check=False,
-                   objective=CROSS_ENTROPY)
-    d = derive(traced.graph)
-    return traced.apply_multipliers(_TiedHead(64), parameterize(d, ADAM), SCALE, d.factors)
+def _unbranched():
+    """A free module's factor moving with width (the tied GPT head's) applied without its crossover branches."""
+    scale = CASES["free"][3]
+    d = derived_case("free")
+    return traced_case("free").apply_multipliers(CASES["free"][0](scale), rules_case("free"), scale, d.factors)
 
 
 def _applied(factors=None, registered=False):
@@ -1161,7 +1161,7 @@ PLANTS = {
     "tensor_engine.frontend:Traced.init_plan": guards(_init_plan, ("bias",), [("head",)], raises=FrontendError),
     "tensor_engine.setup_plan:_multipliers": (
         *guards(_applied, (), [({"ghost": Mono()},)]), Plant(_unfactored, _applied, raises=ValueError),
-        Plant(_underived, _applied, raises=ValueError)),
+        Plant(_unbranched, _applied, raises=ValueError)),
     "tensor_engine.frontend:Traced.set_multipliers": guards(_set_multipliers, (False,), [(True,)]),
     "tensor_engine.frontend:Traced.unit_factors": (
         Plant(lambda: _unit_factors(derivation=False), _unit_factors, raises=ValueError),
