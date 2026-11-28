@@ -214,6 +214,13 @@ def _with_extra(extra):
     return out
 
 
+def _loop() -> dict:
+    """A dict containing itself."""
+    loop = {}
+    loop["loop"] = loop
+    return loop
+
+
 class _Undeclared(Chain):
     """A user descriptor not declaring its identity."""
 
@@ -481,7 +488,7 @@ PARTS = {
         lambda: _spanned(Chain(Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR))),
         lambda: _spanned(Chain(Orthogonal(branch="linear")))),
     "tensor_engine.contract:describe": guards(lambda extra: contract.describe(_with_extra(extra)), (1,),
-                                              [(1j,), (b"x",)], contract.UndeclaredContract),
+                                              [(1j,), (b"x",), (_loop(),)], contract.UndeclaredContract),
     "tensor_engine.contract:_identity": guards(
         contract.describe, (_Keyed(ADAM.transform),),
         [(_Undeclared(ADAM.transform),), (_with_extra(lambda: 1),), (_with_extra(torch.zeros(1)),)],
