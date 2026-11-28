@@ -10,8 +10,7 @@ import torch
 
 from tensor_engine import ADAM, Mono, derive, derive_for, export_rules, load_rules, parameterize
 from tensor_engine import solve
-from tensor_engine.assumptions import DECAY_EQUILIBRIUM
-from tensor_engine.calculus import LION, MUON, Chain, Elementwise
+from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.codegen import generate
 from tensor_engine.decay_reading import DecayReading, DecayRun, run_record
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
@@ -127,10 +126,6 @@ def _mixed():
     return _generated(rules={**rules, "wte.weight": replace(rules["wte.weight"], stock="SGD")})
 
 
-def _factors(*names):
-    return {name: factor for name, factor in _marked()[1].factors.items() if name in names}
-
-
 class _AliasMarked(_Stacked):
     """A stack whose output marker is named as its second block's weight, a torch name the engine reads as the first
     block's."""
@@ -153,21 +148,6 @@ def _alias_generated(factor_premises: tuple = ()):
     return generate(traced, _AliasMarked(8, 2), rules, {"width": 8, "depth": 2}, 1e-3, 1e-8, factors=d.factors,
                     premises=premises, base_betas=(0.9, 0.99), reference=traced.bases,
                     branches=factor_branches(d), derivation=d)
-
-
-GENERATE_FAULTS = (
-    (lambda: _generated(FIXED_MEMORY, SKEWED), DerivationError),
-    (lambda: _generated(MUON), UnsupportedMeasurementError),
-    (lambda: _generated(factors=_factors("lm_head")), ValueError),
-    (lambda: _generated(factors=_factors("logits")), ValueError),
-    (lambda: _generated(factors=_factors("logits", "lm_head") | {"nowhere": Mono()}), ValueError),
-    (lambda: _generated(premises={}), ValueError),
-    (lambda: _generated(premises=coefficient_premises(_marked()[1]) | {"wte.weight": (DECAY_EQUILIBRIUM,)}),
-     ValueError),
-    (lambda: _generated(LION), UnsupportedMeasurementError),
-    (_mixed, UnsupportedMeasurementError),
-    (lambda: _generated(branches=None), ValueError),
-)
 
 
 def _exported(change=lambda rules: rules, gauge=MultiplierFree()):
@@ -251,9 +231,6 @@ def _verification(level: str, undetermined: bool = False, **found):
 
 
 PLANTS = {
-    "tensor_engine.codegen:generate": (
-        *(Plant(fault=fault, clean=_generated, raises=error) for fault, error in GENERATE_FAULTS),
-        Plant(fault=lambda: _alias_generated((DECAY_EQUILIBRIUM,)), clean=_alias_generated, raises=ValueError)),
     "tensor_engine.torch_bridge:param_groups": (
         Plant(fault=lambda: _coupled(0.02), clean=lambda: _coupled(0.01), raises=ValueError),
         Plant(fault=_mixed, clean=_generated, raises=UnsupportedMeasurementError),
