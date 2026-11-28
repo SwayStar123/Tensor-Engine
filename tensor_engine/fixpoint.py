@@ -444,7 +444,7 @@ class _Cells:
         simplex += [(tuple(Fraction(1) for _ in axes), Fraction(1), False),
                     (tuple(Fraction(-1) for _ in axes), Fraction(-1), False)]
         self._simplex = simplex
-        self._split_rows: dict[tuple[int, int], list] = {}      # `_split`'s, by (key index, sign)
+        self._key_rows_made: dict[tuple[int, int], list] = {}      # `_key_rows`', by (key index, sign)
         self._integral = {id(row): _integral(row) for row in simplex}     # `_beyond`'s, of the rows made here
         self.signs: list[tuple[int, ...]] = []
         self._index: dict[Mono, tuple[int, int]] = {}       # `index` by form
@@ -489,19 +489,19 @@ class _Cells:
             found = {side: point}
             for s in ((0, -side) if side else (-1, 1)):
                 found[s] = ((side and s and _beyond(rows, point, found[0], self._integral))
-                            or self._point(sign + (s,), rows + self._split(k, s)))
+                            or self._point(sign + (s,), rows + self._key_rows(k, s)))
                 if found[s] is None and s == 0:
                     break       # convex, with no point on the key's hyperplane: none on its other side
-            self._pending += [(rows + self._split(k, s), sign + (s,), found[s]) for s in (1, 0, -1)
+            self._pending += [(rows + self._key_rows(k, s), sign + (s,), found[s]) for s in (1, 0, -1)
                               if found.get(s) is not None]
         return False
 
-    def _split(self, k: int, s: int) -> list:
+    def _key_rows(self, k: int, s: int) -> list:
         """Key ``k``'s rows with sign ``s`` (`_rows`), made once (their ids key ``_integral``: kept alive here)."""
-        if (k, s) not in self._split_rows:
-            self._split_rows[k, s] = rows = self._rows(self._keys[k], s)
+        if (k, s) not in self._key_rows_made:
+            self._key_rows_made[k, s] = rows = self._rows(self._keys[k], s)
             self._integral.update((id(row), _integral(row)) for row in rows)
-        return self._split_rows[k, s]
+        return self._key_rows_made[k, s]
 
     def _point(self, sign: tuple[int, ...], rows: list) -> tuple[Fraction, ...] | None:
         """`_strict_witness`'s point in ``rows`` (the simplex's, then each key's with its sign in ``sign``), None
@@ -583,7 +583,7 @@ class _Cells:
 
     def jumps_at(self, values: list) -> bool:
         """Whether the values (finite) of the cells found differ on a face held by the last found or one of its: walked
-        among the cells of each other value only (`_by_value`)."""
+        among the cells of each other value only (`_by_value`; ``values`` grows by the cells found, call by call)."""
         for cell in range(self._valued, len(values)):
             node = self._by_value.setdefault(values[cell], {})
             for s in self.signs[cell]:

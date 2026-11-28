@@ -2741,7 +2741,7 @@ def _built_size(traced, model, scale) -> Callable:
 
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str, ratios,
                     *, seeds: int, first_seed: int = 0, **options) -> tuple:
-    """`_module_measured`, its null blocks checked cancellations in float64 (`_cancellations`) once its pass has
+    """`_module_measured`, its null blocks checked to be cancellations in float64 (`_cancellations`) once its pass has
     returned: a float64 rerun beside the pass's last build would hold both."""
     (out, executed, *rest), residues = _module_measured(build, example, traced, d, rules, optimizer, axis, ratios,
                                                         seeds=seeds, first_seed=first_seed, **options)

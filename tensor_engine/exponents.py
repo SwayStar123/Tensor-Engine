@@ -884,6 +884,7 @@ def _choose(options, rows: tuple[Mono, ...], ray) -> dict[str, Fraction] | None:
 # Row sets with no positive ray, each the support of a Gordan certificate (`_positive_ray`), keyed by one of its rows: a
 # set of rows holding one has no ray either (exact; cleared past the cap, a memo only)
 _EMPTY_CONES: dict[Mono, list[frozenset[Mono]]] = {}
+_EMPTY_CONES_HELD = [0]         # the sets held
 _EMPTY_CONES_CAP = 1 << 17
 
 
@@ -930,14 +931,18 @@ def _positive_ray(rows: tuple[Mono, ...]) -> dict[str, Fraction] | None:
         divisor = pivot
         basis[leave] = enter
     duals = table[n][m:m + n]
-    if all(sum(c * x for c, x in zip(row, duals)) > 0 for row in ints):      # each row positive on the ray
-        return {a: Fraction(x, sum(duals)) for a, x in zip(axes, duals) if x}
+    w = {a: Fraction(x, sum(duals)) for a, x in zip(axes, duals) if x}
+    if all(r.at(w) > 0 for r in rows):
+        return w
     y = {basis[i]: table[i][-1] for i in range(n) if basis[i] < m}
     if not y or any(sum(ints[i][j] * v for i, v in y.items()) > 0 for j in range(n)):
         raise ArithmeticError(f"the ray search over {rows} found neither a ray nor a certificate")
-    if len(_EMPTY_CONES) >= _EMPTY_CONES_CAP:
+    support = [i for i, v in y.items() if v]
+    _EMPTY_CONES.setdefault(rows[max(support)], []).append(frozenset(rows[i] for i in support))
+    _EMPTY_CONES_HELD[0] += 1
+    if _EMPTY_CONES_HELD[0] > _EMPTY_CONES_CAP:
         _EMPTY_CONES.clear()
-    _EMPTY_CONES.setdefault(rows[max(y)], []).append(frozenset(rows[i] for i in y))
+        _EMPTY_CONES_HELD[0] = 0
     return None
 
 
