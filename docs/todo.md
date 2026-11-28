@@ -256,8 +256,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Blocked on the undeclared dense-layer P_eff: with only the routed reads' P_eff declared (`tests.coverage_replica
     .declared`), every dense sign read's step-one crossover is unlocated, so the rows carrying these misses are
     undetermined ("rests on <layer>'s lr across its sign-coherence crossover, which is unlocated: P_eff
-    undeclared") and the release test accepts that per cell; follow-on: derive P_eff for every read (PR 501's
-    hand-off).
+    undeclared") and the release test accepts that per cell; follow-on: derive P_eff for every read (the hand-off on
+    PR 501).
   - **O22 First-step change after a zero-init branch (archfuzz, owner: PR 489's lead).** A readout's first change
     reads its input at init (n^-1/2), not the grown branch's n^0 (measured -0.24); no first-step change reading is
     derived (`TRANSIENT_PROPAGATION` orders are not bounds); at the training gradient scale its first-pass gradient

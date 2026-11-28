@@ -307,12 +307,11 @@ def test_a_sign_read_without_an_applicable_law_is_undetermined_not_the_hard_coun
         first = {c for found in read.crossovers.values() for c in found if c.tensor == "W1" and c.applies(1)
                  and c.claim == SIGN_UPDATE_COHERENCE.name}
         assert first and all(c.span == (0, math.inf) for c in first)
-        # only an undeclared read's rows rest on an unlocated crossover by name (`unlocated`)
-        undeclared = why == "no input law is declared for it"
-        assert all((fw.UNDECLARED in c.under) == undeclared for c in first)
-        assert {fw.unlocated(c, read) for c in first} == {
-            "rests on W1's lr across its sign-coherence crossover, which is unlocated: P_eff undeclared"
-            if undeclared else None}
+        # only a read given no P_eff rests on an unlocated crossover by name (`unlocated`)
+        named = "rests on W1's lr across its sign-coherence crossover, which is unlocated: P_eff undeclared"
+        expected = named if isinstance(given, dict) else None
+        assert {fw.unlocated(c, read) for c in first} == {expected}
+        assert all((fw.UNDECLARED in c.under) == (expected is not None) for c in first)
         (record,) = (s for s in read.stated if s.name == "undetermined finite-width reads")
         assert f"W1: {w1.undetermined}" in record.statement
     d = derive_for(head(), muon)

@@ -830,10 +830,11 @@ def test_a_row_across_an_undeclared_reads_crossover_names_it():
     declared_d = finite_width.declare(d, ADAM, {down: declared(16.0, "a test's declared P_eff")}, damping=0.0)
     result = module_conformance(_Narrow, example, traced, declared_d, rules, ADAM, seeds=2, allow_unobservable=True,
                                 axes=("width",))
-    named = {name for c in result["width"] if isinstance(c, Check) and c.undetermined
-             for name in ("up.weight", "head.weight", "down.weight") if f"rests on {name}'s lr across its "
-             "sign-coherence crossover, which is unlocated: P_eff undeclared" in c.undetermined}
-    assert named and "down.weight" not in named
+    named = {name for c in result["width"] if isinstance(c, Check) and c.undetermined for name in rules
+             if f"rests on {name}'s lr across its sign-coherence crossover, which is unlocated: P_eff undeclared"
+             in c.undetermined}
+    unlocated = {c.tensor for cs in declared_d.crossovers.values() for c in cs if finite_width.UNDECLARED in c.under}
+    assert named == {op.param.name for op in d.graph.ops if op.output.name in unlocated} and down not in unlocated
 
 
 def test_a_straddled_crossover_is_measured_past_its_meeting():

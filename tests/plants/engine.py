@@ -744,9 +744,10 @@ def _moving_w_down(width: int):
 
 
 def _unlocated(positions) -> str | None:
-    """What a row across the block's first step-one sign crossover rests on, at ``positions`` declared."""
+    """What a row across W_down's read's step-one sign crossover rests on, at ``positions`` declared."""
     d = finite_width.declare(_moe(), ADAM, positions, damping=0.0)
-    first = min((c for cs in d.crossovers.values() for c in cs if c.span is not None), key=str)
+    (read,) = (op.output.name for op in d.graph.ops if op.param is not None and op.param.name == "W_down")
+    (first, *_) = (c for cs in d.crossovers.values() for c in cs if c.tensor == read and c.span is not None)
     return finite_width.unlocated(first, d)
 
 

@@ -26,6 +26,7 @@ MISS_ROWS = ("own", "step", "delta")    # the quantities a listed lr miss's slop
 # a row measured across a dense read's step-one crossover that no declared P_eff locates (`finite_width.unlocated`)
 UNLOCATED = re.compile(r"rests on \S+'s lr across its sign-coherence crossover, which is unlocated: P_eff undeclared")
 # a listed cell's status while its miss's rows are unlocated: the update row still identifies the lr at step one
+# (measured at 8 seeds; re-measured when todo O21 declares the dense reads' P_eff)
 UNREAD = {(name, "lr"): status for name, status in (
     ("enc.0.attn.hc.alpha_pre", Outcome.UNDERPOWERED), ("enc.0.attn.hc.alpha_post", Outcome.ONSET),
     ("enc.0.moe.hc.alpha_pre", Outcome.ONSET), ("enc.0.moe.hc.alpha_post", Outcome.ONSET),
@@ -55,9 +56,10 @@ def test_a_parameter_fails_along_width_only_its_listed_cells(index, replica_conf
         assert found.status is UNREAD[cell], (found.status, found.reason)
         rows = [check for check in found.checks if check.split()[0] in MISS_ROWS]
         assert {check.split()[0] for check in rows} == set(MISS_ROWS)
-        assert all(" UNDETERMINED " in check for check in rows), rows
-        assert all(UNLOCATED.search(check) for check in rows if "measured across a crossover" in check), rows
-        assert all(UNLOCATED.search(check) for check in rows if check.startswith("delta")), rows
+        # each row rests on an unlocated crossover (one suffices: none decides it), but an own row may instead not
+        # evaluate (`validate`: an unsettled own change)
+        assert all(" UNDETERMINED " in check and (UNLOCATED.search(check) or check.startswith("own") and
+                   "its own change's derived exponent does not evaluate" in check) for check in rows), rows
     if name in W_DOWN:     # measured past its meeting, on the asymptotic branch its derived P_eff decides
         reason = cells[name]["lr"]["width"].reason
         assert "past its open lrs' meetings" in reason and "sit after" in reason, reason
