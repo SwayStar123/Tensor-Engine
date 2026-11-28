@@ -82,18 +82,18 @@ def test_a_parameter_fails_along_width_only_its_listed_cells(index, replica_conf
 
 
 def test_the_gate_catches_a_planted_miss_on_an_unlisted_cell(replica_conformance):
-    """An unlisted parameter's decided update row moved a full exponent off its derivation fails its cell, and the gate
-    names it as an unlisted miss."""
+    """An unlisted parameter's decided update row moved a full exponent off its derivation fails a cell reading it, and
+    the gate names it as an unlisted miss."""
     result = conformance()
     _, _, rules = derived()
     opened = result.opened["width"]
     target = next(c for c in result["width"] if isinstance(c, Check) and c.quantity == "update"
                   and c.undetermined is None and math.isfinite(c.engine) and c.name in rules
-                  and (c.name, "lr") not in LISTED and ("update", c.name) not in opened)
+                  and c.name not in {name for name, _ in LISTED} and ("update", c.name) not in opened)
     result["width"] = [dataclasses.replace(c, measured=c.engine + 1.0) if c is target else c for c in result["width"]]
     cells = coverage(declared(), {target.name: rules[target.name]}, result, ("width",))
-    assert cells[target.name]["lr"]["width"].status is Outcome.FAILED
-    assert any(p.startswith(f"unlisted miss: {target.name} lr") for p in _gate(target.name, cells, result))
+    assert any(by_axis["width"].status is Outcome.FAILED for by_axis in cells[target.name].values())
+    assert any(p.startswith(f"unlisted miss: {target.name} ") for p in _gate(target.name, cells, result))
 
 
 def test_a_declared_p_eff_decides_the_routed_down_projections_lr_branch():
