@@ -697,15 +697,17 @@ def separation(rows: list[dict], draws: int = 2000, se_plan: dict[tuple[int, int
                rho_k: float | None = None) -> dict:
     """Per horizon and depth L > L0: the shift k*(L) - k*(L0) against the rho = 0 end (and whether it excludes 0, the
     rho = 1 end), its residual from d6 at each draw's rho, and F*(L) - F*(L0) (the optimum's loss: does depth help?).
-    rho is rho_T interpolated at the draw's vertex, or with ``rho_k`` the draw's seed mean of rho at k = ``rho_k`` (no
-    tuning information). Each depth's seeds are resampled on their own (unpaired), so depths may have different seeds.
-    Verdicts read the point vertices; the draws' edge / concave fractions are reported. Both intervals holding their
-    value is "undetermined (underpowered)" when the shift's SE exceeds ``se_plan[steps, L]``, else "not separated"."""
+    rho: rho_T at the draw's vertex, or with ``rho_k`` the draw's seed mean at k = ``rho_k``. Each depth's seeds are
+    resampled on their own (unpaired). Verdicts read the point vertices; both intervals holding their value is
+    "undetermined (underpowered)" when the shift's SE exceeds ``se_plan[steps, L]``."""
     for key in ("corpus", "width", "log2_lr"):
         if len({r.get(key) for r in rows}) != 1:
             raise ValueError(f"rows mix {key}: {sorted({str(r.get(key)) for r in rows})}")
     if rows[0]["corpus"] != PINNED:
         raise ValueError(f"rows are at corpus {rows[0]['corpus']}, not {PINNED}")
+    deep = {(r["steps"], r["depth"]) for r in rows if r["depth"] != L0}
+    if se_plan is not None and deep - se_plan.keys():
+        raise ValueError(f"no planned SE for (steps, depth) {sorted(deep - se_plan.keys())}")
     rng = np.random.default_rng(0)
     out = {}
     for steps in sorted({r["steps"] for r in rows}):

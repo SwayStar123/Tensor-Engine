@@ -42,5 +42,5 @@ def test_se_plan_is_per_cell():
     tight = d6.separation(noisy, draws=200, se_plan={(9000, 64): loose["shift se"] / 2}, rho_k=0.0)["T=9000 L=64"]
     assert loose["verdict"] == "not separated"
     assert tight["verdict"] == "undetermined (underpowered)"
-    with pytest.raises(KeyError):
+    with pytest.raises(ValueError, match=r"no planned SE for \(steps, depth\) \[\(9000, 64\)\]"):
         d6.separation(noisy, draws=10, se_plan={(3000, 64): 10.0}, rho_k=0.0)

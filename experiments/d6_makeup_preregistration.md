@@ -509,3 +509,12 @@ rows only.
 Rows: `results/d6_makeup/t11_<slice>.jsonl` on branches `cl-d6-t11-<slice>`, one slice per helper VM. A row present
 twice keeps the copy from its assigned slice; the duplicates' |Δ val| is reported. Commands, `--corpus ROOT` on each:
 `run OUT --depths L --ks=GRID --seeds A:B --steps T --log2-lr=-7`.
+
+**Amendment (review, before any test-11 row is read; rows already running are unchanged).**
+- The per-seed SDs above mixed in test 7's L = 4 rows. Test 9's batch 1 alone (interim k* SEs 0.065 / 0.137 at 96 / 24
+  seeds) gives **0.64 / 0.67**. Hence primary batch 1 SE 0.106, power **0.83**; with batch 2 SE 0.096, power 0.89 (so
+  batch 2 is likely). 27000: SE **0.263**, power 0.16 / 0.48 / 0.86 at gap 0.25 / 0.5 / 0.80. SE_plan stays 0.1035 at
+  9000; the 27000 one becomes 0.263: `--se-plan 9000:64:0.1035,27000:64:0.263`.
+- Grids step by 1 in k. A "concave" point vertex (no quadratic minimum) is its grid point and is read as any other
+  vertex, as in test 9; reported.
+- `separation` now refuses an `se_plan` missing a deep cell.
