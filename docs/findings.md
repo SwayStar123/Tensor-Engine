@@ -701,6 +701,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Every sign read's P_eff declared: the replica's dense meetings sit inside its widths](findings_log.md#2026-11-28--every-sign-reads-p_eff-declared-the-replicas-dense-meetings-sit-inside-its-widths)
 - [The replica's routed W_down lr is open along width until P_eff is declared](findings_log.md#2026-11-26--the-replicas-routed-w_down-lr-is-open-along-width-until-p_eff-is-declared)
 - [Read-set overclaims after the index-map default: one-slot pools, feature scans, RoPE, causal keys](findings_log.md#2026-11-27--read-set-overclaims-after-the-index-map-default-one-slot-pools-feature-scans-rope-causal-keys)
 - [Primitive defaults, review of #505: hidden tables, a default derivative order, attribute defaults](findings_log.md#2026-11-27--primitive-defaults-review-of-505-hidden-tables-a-default-derivative-order-attribute-defaults)

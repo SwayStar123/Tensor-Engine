@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-28 — Every sign read's P_eff declared: the replica's dense meetings sit inside its widths
+
+With every sign read's P_eff from its counts (`finite_width.counted`: uses per step at its exposure, a dense read's 1),
+the replica's dense sign-coherence meetings sit at width ratios 0.78-6.25 and the routed ones at 1.56-3.11. Rows past
+them are judged; the listed lr misses' rows rest on the 6.25x meetings, so measuring them needs ratios 8 .. 32, past
+the 16 GB VM (ratios 4 .. 16 peak at 12.2 GB), and the release gate reports their coverage lost. The dense meetings
+rest on stated premises the replica does not establish: uncorrelated inputs (its attention mixes positions, its token
+lookups repeat ids) and input-independent cotangents (false below the last layer). A read whose P_eff is left
+undeclared has an unlocated crossover that undetermines every row across it, which had hidden these rows before.
+
 ## 2026-11-26 — The replica's routed W_down lr is open along width until P_eff is declared
 
 The DeepSeek-V4.1 replica's conformance crash (`OpenBranchConstants`, `enc.0.moe.body.w_down.lr` at the width ratio)
