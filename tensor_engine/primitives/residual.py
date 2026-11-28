@@ -24,6 +24,7 @@ from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, CARRIES, EXACT, IDENTI
                    Primitive, Sums, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, equal,
                    floor_read, identical_share, mix, param_axes, passes, per_entry_support, rescaled, same_axes,
                    stream_depth_sums, suffix_axes, undeclared, unknown_value, use_positions, weight_gradient)
+from .base import ForwardSum, forward_accumulation
 
 
 def _floored_end(branch):
@@ -192,10 +193,11 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
             undeclared(self.kind, f"a normalised stream with interpolation weight {-inverse} over {depth} blocks, "
                                   f"its writes {gain} times smaller than it: no sum of comparable terms")
         stated = (UNCORRELATED_WRITES, NORMALIZED_STREAM_TRANSPORT)
-        sums = (Accumulation("depth", memory, gain, stated),
-                Accumulation("mean square", size, rules.aligned_gain(size, Coherence.ALIGNED)))
+        sums = (Accumulation("depth", memory, gain, stated, forward=True),     # its memory: at most the depth declared
+                forward_accumulation(op, "mean square", rules.aligned_gain(size, Coherence.ALIGNED)))
         if d.grad.get(op.output.name) is not None:
-            sums += (Accumulation("depth gradient", memory, gain, stated), backward_sum("radial gradient", size, d))
+            sums += (Accumulation("depth gradient", memory, gain, stated, forward=False),
+                     backward_sum("radial gradient", size, d))
         if op.param.trainable:
             sums += (weight_gradient(op, d, use_positions(op, d.graph)),)
         return sums
@@ -389,8 +391,10 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def carried(self, op):
         return op.inputs
 
-    def summed_terms(self, op):
-        return (op.attrs["depth"],)         # one write per block (a normalised stream's mean square is a normaliser)
+    def forward_sums(self, op):
+        # one write per block; a normalised stream's renormalisation (unbounded) over its features
+        depth = (ForwardSum("depth", op.attrs["depth"], False),)
+        return depth + ((ForwardSum("mean square", op.output.size, False),) if _normalized(op) else ())
 
     def dependence(self, op):
         # claims.RESIDUAL_FORWARD given the stream, `mix`, the first step's sum_kurtosis

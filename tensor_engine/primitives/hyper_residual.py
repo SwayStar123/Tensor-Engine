@@ -16,9 +16,10 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, 
                         Under, Var, activation_gain, claim, common_part, present, present_, str_eq)
 from ..rulelang import semantics
 from ..index_maps import position_wise
-from .base import (first_order, ALL, BUFFERS_DIFFER, IDENTICAL_PART, Accumulation, Dependence, DepthShare, OwnGains, Primitive,
+from .base import (first_order, ALL, BUFFERS_DIFFER, IDENTICAL_PART, Dependence, DepthShare, OwnGains, Primitive,
                    Sums, backward_sum, buffers_differ, gradient_formed, identical_share, mix, passes, rescaled,
                    stream_depth_sums, same_axes)
+from .base import ForwardSum, forward_accumulation
 
 FIXED_MIXING = Stated(
     "mixing independent of the writes",
@@ -210,7 +211,7 @@ class HyperResidual(Primitive):
         features (claims.COEFFICIENT_GRADIENT, `backward_coherence`)."""
         n, features = semantics.quantity(STREAMS, op), semantics.quantity(FEATURES, op)
         orthogonal = () if rules.stream_depth_tied(op, d.assumptions) else (FIXED_MIXING,)
-        sums = (Accumulation("streams", n, rules.aligned_gain(n, Coherence.ALIGNED)),)
+        sums = (forward_accumulation(op, "streams", rules.aligned_gain(n, Coherence.ALIGNED)),)
         sums += stream_depth_sums(op, d, op.inputs[3].name, orthogonal)
         gradients = (("stream gradient", n), ("mixing gradient", features), ("write gradient", features),
                      ("branch gradient", n))
@@ -315,8 +316,10 @@ class HyperResidual(Primitive):
     def carried(self, op):
         return (op.inputs[0], op.inputs[3])     # the stream's and the branch's feature coordinates
 
-    def summed_terms(self, op):
-        return semantics.quantity(STREAMS, op), op.attrs["depth"]      # the mixing over the streams, a write per block
+    def forward_sums(self, op):
+        # the mixing over the streams, and one write per block over the depth
+        streams = semantics.quantity(STREAMS, op)
+        return ForwardSum("streams", streams, False), ForwardSum("depth", op.attrs["depth"], False)
 
     def dependence(self, op):
         # stream and branch: a sum of independent parts (FIXED_MIXING covers the mixing's dependence on the stream and

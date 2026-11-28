@@ -26,11 +26,12 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
-                   UNIT, Accumulation, Base, BaseValue, Dependence, FloorRows, GatedStatistic, InitRows, OwnGains,
+                   UNIT, Base, BaseValue, Dependence, FloorRows, GatedStatistic, InitRows, OwnGains,
                    Primitive, RowMultiple, Sums, Tail, UnsupportedFirstStepError, backward_sum, bounding,
                    constant_start, couples_slots, floor_bound, floor_ratio, floor_read, gradient_formed,
                    mapped_parameter, param_axes, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
                    suffix_axes, unit_start, unknown_value, use_positions, weight_gradient)
+from .base import ForwardSum, forward_accumulation
 
 NORM_PROFILE_FLOOR = Stated(
     "normalisation's profile floor",
@@ -345,6 +346,12 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         return rescaled(op, {0: 0, PARAM: 1},
                         stated=None if self.exactly_scale_free(op) else {0: (NORM_EPS_NEGLIGIBLE,)})
 
+    def forward_sums(self, op):
+        # the statistics: normalisers that can raise one entry to the count's root (unbounded)
+        size = semantics.quantity(Var("over_size"), op)
+        mean = (ForwardSum("mean", size, False),) if op.attrs["norm_kind"] == "layer" else ()
+        return mean + (ForwardSum("mean square", size, False),)
+
     def sum_rule(self, op, d):
         """The statistics over ``over`` (`Reduction.size`: feature dims and BatchNorm's batch / position counts): a mean
         square of nonnegative terms (aligned), a LayerNorm's mean of uncorrelated features (`LAYER_NORM_UNCORRELATED`)
@@ -353,10 +360,10 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         sum; its init one is `weight_gradient`'s over batch entries); a gain's weight gradient."""
         size, layer = semantics.quantity(Var("over_size"), op), op.attrs["norm_kind"] == "layer"
         aligned = rules.aligned_gain(size, Coherence.ALIGNED)
-        mean = (Accumulation("mean", size, aligned, (SHARED_BATCH_MEAN,)) if couples_slots(op) else
-                Accumulation("mean", size, rules.init_gain(size), (LAYER_NORM_UNCORRELATED,)))
+        mean = (forward_accumulation(op, "mean", aligned, (SHARED_BATCH_MEAN,)) if couples_slots(op) else
+                forward_accumulation(op, "mean", rules.init_gain(size), (LAYER_NORM_UNCORRELATED,))) if layer else None
         sums = (mean,) if layer else ()
-        sums += (Accumulation("mean square", size, aligned),)
+        sums += (forward_accumulation(op, "mean square", aligned),)
         if gradient_formed(op, d, 0):
             gradient = (("mean gradient",) if layer else ()) + ("radial gradient",)
             sums += tuple(backward_sum(what, size, d) for what in gradient)

@@ -19,6 +19,7 @@ from ..index_maps import position_wise
 from .base import (first_order, NONNEGATIVE, NORMALISED, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive, Sums, Tail,
                    attr_axes, bounded, derived_factor, independent_along, passes, rescaled, restricted, scaled_tail,
                    feature_axis, grown_attr_axes)
+from .base import ForwardSum, forward_accumulation
 
 
 ALIGNED_CHANGES = Stated(
@@ -36,12 +37,12 @@ INIT_MEAN_READING = Stated(
     consequence=("equicorrelated_sum",))
 
 
-def reduction_sum(op, d, size, assumes: tuple[Stated, ...]) -> Accumulation:
-    """A linear reduction's sum over ``size`` terms (its gradient is broadcast: no backward sum), the gain read off the
-    derived scales, resting on the op's readings ``assumes`` and, once its input changes, a trained reading."""
+def reduction_sum(op, d, assumes: tuple[Stated, ...]) -> Accumulation:
+    """A linear reduction's declared sum (its gradient is broadcast: no backward sum), the gain read off the derived
+    scales, resting on the op's readings ``assumes`` and, once its input changes, a trained reading."""
     x, y = op.inputs[0].name, op.output.name
     trained = (TRAINED_GAIN_READING,) if d.delta.get(x) is not None else ()
-    return Accumulation("reduction", size, d.trained(y) - derived_factor(op, d) - d.trained(x), assumes + trained)
+    return forward_accumulation(op, "reduction", d.trained(y) - derived_factor(op, d) - d.trained(x), assumes + trained)
 
 
 SIZE = Var("over_size")
@@ -171,8 +172,11 @@ class FeatureReduce(Primitive):
             return kept
         return Tail(SUBGAUSSIAN, kept.along) if independent_along(tails[0], over) else None
 
+    def forward_sums(self, op):
+        return (ForwardSum("reduction", semantics.quantity(SIZE, op), False),)
+
     def sum_rule(self, op, d):
-        return (reduction_sum(op, d, semantics.quantity(SIZE, op), self.assumes),)
+        return (reduction_sum(op, d, self.assumes),)
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         from .. import copies, rules

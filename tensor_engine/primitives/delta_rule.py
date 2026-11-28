@@ -45,8 +45,8 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
                         activation_gain, aligned_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map
-from .base import (first_order, Accumulation, Dependence, Primitive, Sums, backward_coherence, backward_cuts, backward_sum,
-                   gradient_formed, rescaled)
+from .base import (first_order, Accumulation, Dependence, ForwardSum, Primitive, Sums, backward_coherence,
+                   backward_cuts, backward_sum, forward_accumulation, gradient_formed, rescaled)
 from ..errors import DerivationError, FirstStepRefused
 
 UNCORRELATED_SCORES = Stated(
@@ -514,10 +514,9 @@ class DeltaRule(Primitive):
         coherent = op.inputs[0] is op.inputs[1] or rules.init_coherent(op, d.assumptions)
         keys = Coherence.ALIGNED if coherent else Coherence.INDEPENDENT
         positions = rules.average_coherence(op, d.assumptions, Coherence.INDEPENDENT)
-        sums = (_read_sum("memory", memory, positions, op, d, (TRAINED_MEMORY,)),
-                _read_sum("read", key_size, keys, op, d))
+        sums = (_read_sum("memory", memory, positions, op, d, (TRAINED_MEMORY,)), _read_sum("read", None, keys, op, d))
         if erase:
-            sums += (_read_sum("erasure", key_size, keys, op, d),)
+            sums += (_read_sum("erasure", None, keys, op, d),)
         if not any(slots.values()):
             return sums
         scalar = "decay" in slots and not semantics.condition(CHANNEL_DECAY, op)
@@ -582,7 +581,8 @@ class DeltaRule(Primitive):
         if not memory.le(graph.seq):
             raise ValueError(f"delta_rule {name}: memory {memory} exceeds the sequence {graph.seq} on some ray: a "
                              "state cannot hold more positions than exist")
-        return graph._op(DeltaRule.kind, tuple(inputs), v.dims, name, memory=memory,
+        span = effective_memory(graph.seq, q.dims[-1].size, False, erase)     # the positions a decay at 1 keeps
+        return graph._op(DeltaRule.kind, tuple(inputs), v.dims, name, memory=memory, span=span,
                          erase=bool(erase), slots=tuple(slots), **per)
 
     # ----- theory --------------------------------------------------------------------------------------------------
@@ -591,6 +591,15 @@ class DeltaRule(Primitive):
 
     def issues(self, op, assumptions):
         return self._self_read_issues(op) + self._decay_issues(op)
+
+    def forward_sums(self, op):
+        # the memory's positions where its horizon is certified (no decay, or a gate with a contraction gap:
+        # `EFFECTIVE_MEMORY`); else every position the scan keeps at a decay of 1 (its span)
+        slots, key = op.attrs["slots"], semantics.quantity(KEY_SIZE, op)
+        certified = "decay" not in slots or _contraction_certificate(op.inputs[slots.index("decay")]) is not None
+        memory = op.attrs["memory" if certified else "span"]
+        sums = (ForwardSum("memory", memory, False), ForwardSum("read", key, False))
+        return sums + ((ForwardSum("erasure", key, False),) if op.attrs["erase"] else ())
 
     def _self_read_issues(self, op):
         # q and k hold one root's coordinates by equal exact maps, erasing, no write strength, and k's last axis holds
@@ -922,16 +931,19 @@ def conformance_graph() -> Graph:
     return g
 
 
-def _read_sum(what: str, length: Mono, init: Coherence, op, d, trained: tuple = ()) -> Accumulation:
-    """One of the read's sums at the forward rule's init coherence (`UNCORRELATED_SCORES`) and, once the output
+def _read_sum(what: str, length: Mono | None, init: Coherence, op, d, trained: tuple = ()) -> Accumulation:
+    """One of the read's sums (over ``length``, the memory the rules read; None: its declared length,
+    `DeltaRule.forward_sums`) at the forward rule's init coherence (`UNCORRELATED_SCORES`) and, once the output
     changes, the delta rule's (`activation_alignment`, `TRAINED_GAIN_READING`, ``trained`` where ``length`` grows):
     the output's scale difference gives only their product (key x memory), not each sum's gain."""
+    length = forward_accumulation(op, what, ONE).length if length is None else length
     gain = rules.aligned_gain(length, init)
     if d.delta.get(op.output.name) is None:
-        return Accumulation(what, length, gain, (UNCORRELATED_SCORES,))
+        return Accumulation(what, length, gain, (UNCORRELATED_SCORES,), forward=True)
     change = rules.aligned_gain(length, rules.activation_alignment(op, d.assumptions))
     aligned = (ACTIVATION_ALIGNMENT, *trained) if claim_registry.core.growing(length) else ()
-    return Accumulation(what, length, mono_max([gain, change]), (UNCORRELATED_SCORES, TRAINED_GAIN_READING, *aligned))
+    return Accumulation(what, length, mono_max([gain, change]), (UNCORRELATED_SCORES, TRAINED_GAIN_READING, *aligned),
+                        forward=True)
 
 
 # ----- the scan unrolled over source positions (`DeltaRule.limit`): arrays (B, S sources so far, *lead, dk), per-position

@@ -353,6 +353,17 @@ class Accumulation:
     length: Mono
     gain: Scale
     assumes: tuple[Stated, ...] = ()        # e.g. `TRAINED_GAIN_READING`
+    forward: bool = field(kw_only=True)     # a forward sum (its length declared: `Primitive.forward_sums`)
+
+
+@dataclass(frozen=True)
+class ForwardSum:
+    """A sum over ``length`` terms that an op's forward adds per output entry (a stream update's: its writes over the
+    blocks). ``bounded``: a normaliser whose outputs are convex weights (each in [0, 1]): its count sets their 1/N,
+    never an entry's range (`feature_softmax.joint_growth` exempts it)."""
+    what: str
+    length: Mono
+    bounded: bool
 
 
 class Sums(Enum):
@@ -985,18 +996,15 @@ class Primitive:
         averaged = self.dependence(op).averaged
         return () if averaged is None else (Dim(AVERAGED, averaged),)
 
-    def summed_terms(self, op: Op) -> tuple[Mono, ...]:
-        """How many terms each sum ``op``'s forward adds per output entry: by default the extent of each coordinate it
-        contracts (`rules.summed_links` whose axes reach the output through no other link: not a bias's or a gain's
-        parameter axis) and each count (`count_dims`); none for an op declaring no sum (`Sums.NONE`). A sum over a
-        stream's blocks or streams, which no link shows, its primitive declares. A normaliser's statistic (a norm's, a
-        softmax's) is not counted (docs/research/feature_softmax_joint_growth.md).
-        Top: a coordinate the op adds only some entries of is counted whole (a growth claimed where there may be none)."""
+    def forward_sums(self, op: Op) -> tuple[ForwardSum, ...]:
+        """The sums its forward adds per output entry, derivation-free: the one source of its forward accumulations'
+        lengths (`forward_accumulation`) and of `feature_softmax.joint_growth`'s refusals. None under ``Sums.NONE``;
+        undeclared sums raise; a declaring primitive states its own."""
+        if isinstance(self.sums, str):
+            undeclared(self.kind, self.sums)
         if self.sums is Sums.NONE:
             return ()
-        kept = {end for link in self.axis_links(op) if any(e[0] == "out" for e in link) for end in link}
-        return (tuple(rules.slot_dim(op, ends[0]).size for ends in rules.summed_links(op) if not kept & set(ends))
-                + tuple(d.size for d in self.count_dims(op)))
+        undeclared(self.kind, "its forward sums (`forward_sums`)")
 
     def law(self, op: Op, ins: list[str | None], sweep) -> str | None:
         """The output's law at init in the width limit given its inputs' (``sweep``: as for `lineage`): "gaussian" (a
@@ -1514,6 +1522,13 @@ def undeclared(kind: str, sums: str):
     raise UndeclaredSums(f"{kind}: accumulation of {sums} is not declared")
 
 
+def forward_accumulation(op: Op, what: str, gain: Scale, assumes: tuple[Stated, ...] = ()) -> Accumulation:
+    """The forward sum ``what`` the op declares (`Primitive.forward_sums`), at its declared length."""
+    from . import of
+    (declared,) = (s for s in of(op).forward_sums(op) if s.what == what)
+    return Accumulation(what, declared.length, gain, assumes, forward=True)
+
+
 def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE,
                     spans: Mono | None = None) -> Accumulation:
     """A weight gradient's sum over its hard per-step count, the batch times `sequence_uses`, times ``share`` (<= 1:
@@ -1541,7 +1556,7 @@ def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE,
     trained = independent != count
     from .route import support_stated        # cycle: route imports base
     return Accumulation("weight gradient", count, mono_max(rules.effective_sum_gains(count, independent)),
-                        ((TRAINED_GAIN_READING,) if trained else ()) + support_stated(op))
+                        ((TRAINED_GAIN_READING,) if trained else ()) + support_stated(op), forward=False)
 
 
 def backward_coherence(d: Derivation) -> tuple[Coherence, tuple[Stated, ...]]:
@@ -1555,16 +1570,15 @@ def backward_coherence(d: Derivation) -> tuple[Coherence, tuple[Stated, ...]]:
 def backward_sum(what: str, length: Mono, d: Derivation) -> Accumulation:
     """A backward sum over ``length`` terms at `backward_coherence`."""
     how, stated = backward_coherence(d)
-    return Accumulation(what, length, rules.aligned_gain(length, how), stated)
+    return Accumulation(what, length, rules.aligned_gain(length, how), stated, forward=False)
 
 
-def product_sum(what: str, length: Mono, term: Scale, op: Op, d: Derivation,
-                assumes: tuple[Stated, ...] = ()) -> Accumulation:
-    """A forward sum of ``length`` products of trained scale ``term`` (factor included): its gain is the output's
-    trained scale over a term's (as `Linear.sum_rule`), resting on the op's own readings ``assumes`` and, once the
-    output changes in training, on `TRAINED_GAIN_READING`."""
+def product_sum(what: str, term: Scale, op: Op, d: Derivation, assumes: tuple[Stated, ...] = ()) -> Accumulation:
+    """The declared forward sum ``what`` of products of trained scale ``term`` (factor included): its gain is the
+    output's trained scale over a term's (as `Linear.sum_rule`), resting on the op's own readings ``assumes`` and, once
+    the output changes in training, on `TRAINED_GAIN_READING`."""
     trained = (TRAINED_GAIN_READING,) if d.delta.get(op.output.name) is not None else ()
-    return Accumulation(what, length, d.trained(op.output.name) - term, assumes + trained)
+    return forward_accumulation(op, what, d.trained(op.output.name) - term, assumes + trained)
 
 
 # how an `eps_moment`'s base value bounds the quantity's: it is the value, the quantity is at most it, at least it;
@@ -1832,14 +1846,14 @@ def stream_depth_sums(op: Op, d: Derivation, branch: str,
     present = [(scale, how) for scale, how in parts if scale is not None]
     gain = (mono_max([scale + rules.aligned_gain(depth, how) for scale, how in present])
             - mono_max([scale for scale, _ in present]))
-    sums = (Accumulation("depth", depth, gain, assumes + ((TRAINED_GAIN_READING,) if len(present) > 1 else ())),)
+    sums = (forward_accumulation(op, "depth", gain, assumes + ((TRAINED_GAIN_READING,) if len(present) > 1 else ())),)
     if d.grad.get(op.output.name) is None:
         return sums
     # the transposed blocks' maps: init (untied blocks' Jacobians independent) or grown, as the forward reads them
     how, stated = backward_coherence(d)
     channel = rules.Channel.PROP if how == Coherence.INDEPENDENT else rules.Channel.PROP_GROWN
     how = rules.depth_coherence(channel, op, d.assumptions)
-    return sums + (Accumulation("depth gradient", depth, rules.aligned_gain(depth, how), stated),)
+    return sums + (Accumulation("depth gradient", depth, rules.aligned_gain(depth, how), stated, forward=False),)
 
 
 IDENTICAL_PART = ("the writes' part identical in every block coherently, the mean-zero rest a CLT sum "

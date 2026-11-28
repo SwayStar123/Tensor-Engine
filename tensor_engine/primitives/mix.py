@@ -41,6 +41,7 @@ from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ALL, SCALE, Dependence, OwnGains, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
                    backward_sum, derived_factor, gradient_formed, grown_attr_axes, passes, product_sum, rescaled,
                    shown_values, weights_logits)
+from .base import ForwardSum
 
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
@@ -270,6 +271,9 @@ class Mix(Primitive):
             return position_wise(op)
         return IndexMap((Map(keys="all"), shown_values(op.inputs[0])), None)
 
+    def forward_sums(self, op):
+        return (ForwardSum("forward", semantics.quantity(OVER, op), False),)
+
     def sum_rule(self, op, d):
         """sum_i w_i x_i over the summed dims (`product_sum`; orthogonal terms at init unless provenance finds them
         coherent); backward, the weights' sum_r g_r x_r over the values' other coordinates (and the keys) and the
@@ -279,7 +283,7 @@ class Mix(Primitive):
         size = semantics.quantity(OVER, op)
         coherent = rules.init_coherent(op, d.assumptions) and rules.coherent_size(op, d.assumptions) == size
         assumes = () if coherent else (ORTHOGONAL_TERMS,)     # unless coherent along every growing dim
-        sums = (product_sum("forward", size, term, op, d, assumes),)
+        sums = (product_sum("forward", term, op, d, assumes),)
         if gradient_formed(op, d, 0):
             sums += (backward_sum("weights gradient", semantics.quantity(SUMMED, op), d),)
         if op.attrs["targets"] and gradient_formed(op, d, 1):

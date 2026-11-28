@@ -21,8 +21,12 @@ constants. Only P2 and the law the exponents are read under remain.
 
 ## Sufficient condition: every sum computing the logits adds a fixed number of terms on the axes N grows on
 
-Suppose every sum the logits' computation adds (each op's `Primitive.summed_terms`) has a count fixed along the axes N
-grows on. Then each entry s_e is a fixed-size computation from:
+Every op declares the sums its forward adds per output entry, derivation-free (`Primitive.forward_sums`). That one
+declaration gives `sum_rule`'s forward lengths (checked: `test_every_forward_accumulation_is_a_declared_forward_sum`)
+and is what `joint_growth` reads. An op without a declaration is refused.
+
+Suppose every declared sum on the logits' computation has a count fixed along the axes N grows on, a bounded normaliser
+aside. Then each entry s_e is a fixed-size computation from:
 
 - its own parameter row, i.i.d. over the members;
 - inputs whose law does not move along those axes.
@@ -33,10 +37,20 @@ The row is N exchangeable draws from one law, which is the n-slot reading the cl
 - the row's common part <p, ds> is an average over i.i.d. rows, CLT-suppressed by N^-1/2 against each entry, so P2
   holds.
 
-Sums no axis link shows declare their counts: a stream's blocks and streams (`residual`, `hyper_residual`), a depth
-read's sources. A route over the N members adds k of them (`Route.summed_terms`). With k fixed, the routed output's law moves only by
-the selected weights' order statistic, the same log factor. A softmax's or a norm's normaliser is no summed term: it is
-an LLN mean of positive terms, whose limit the op's own rule reads.
+What counts:
+
+- A matrix's fan-in, per member for a grouped one (groups growing alone add none).
+- A route's k selected members. With k fixed, the routed output's law moves only by the selected weights' order
+  statistic, the same log factor.
+- A stream's writes over its blocks: a residual's, a hyper-connection's, and a stream map's changes.
+- A scan's memory, where its horizon is certified (no decay, or a gate with a contraction gap: `EFFECTIVE_MEMORY`).
+  Otherwise it counts every position the scan keeps at a decay of 1.
+- A normaliser's statistic: a norm's mean square, which can raise one entry to sqrt(N).
+
+Only a normaliser whose outputs are convex weights is exempt (`ForwardSum.bounded`: a softmax's denominator). Its count
+sets the weights' 1/N, never an entry's range. Positivity alone gives no such control. A one-hot row joined to an equal
+zero row and RMS-normalised at eps 0 has one logit sqrt(N) and the rest 0, so the softmax over the joined N concentrates
+(RMS ~ N^-1/2, the rules' N^-1). It is refused at the norm. Sums whose count shrinks (exponent -1) are accepted.
 
 When some sum adds terms growing on N's axis, the logits' law, or its init/change balance, is a limit over that count:
 
@@ -45,13 +59,9 @@ When some sum adds terms growing on N's axis, the logits' law, or its init/chang
 
 Neither is the n-slot reading, and nothing derives P2 there. The criterion refuses it.
 
-Mere presence of a growing dim is no such sum. Examples:
-
-- a route over growing members with k fixed;
-- the logits' other dims, which give separate rows.
-
-The dim-presence walk (#505) refused these. It refused the Qwen 3.8 Flash Next replica's second router (7 of 11
-tests on #504).
+Mere presence of a growing dim is no such sum: a route over growing members with k fixed, the logits' other dims
+(separate rows). The dim-presence walk (#505) refused these, and with them the Qwen 3.8 Flash Next replica's second
+router (7 of 11 tests on #504).
 
 ## Measured (`validate.conformance`, the check bypassed; batch 2 x 16 positions)
 
@@ -78,22 +88,23 @@ and softmax normaliser:
 | backward | -0.48 +- 0.031 | -0.50 +- 0.032 |
 | weights' change | -0.58 +- 0.021 | -0.80 +- 0.054 (derived as an upper bound) |
 
-The derived values are forward -1, backward -1/2 and weights' change -1. The second router conforms where the first
-does. Its change departs from its derived upper bound by less than the first's stated order-statistic deviation.
-`test_feature_softmax` gates every row. Since the second's change is only bounded, it is compared two-sided with the
-first's measured slope: an experiment-against-experiment guard, not a derivation. Under Muon (forward -0.89 / -0.89,
-backward -0.48 / -0.50) the second's change is undetermined: it rests on a routed member's use count, which one step
-does not verify.
+The derived values are forward -1, backward -1/2 and weights' change -1. The second's change is derived as an upper
+bound, which its slope exceeds by 0.20 +- 0.05, within the case's finite-size allowance (0.25). `test_feature_softmax`
+gates every row against its derived exponent, the second's change against that bound with no deviation. Under Muon
+(forward -0.89 / -0.89, backward -0.48 / -0.50) the second's change is undetermined: it rests on a routed member's use
+count, which one step does not verify.
 
 k growing with N (granularity): the first block's route adds k terms, so the second router is refused. Measured with
-the check bypassed (Adam, 12 seeds), its weights' change is -0.97 +- 0.03 under its derived upper bound -1. A fixed-k
-stack along granularity gives -1.10 +- 0.03. That refusal is the criterion's conservative side, not a measured
-departure: whether a growing *selection* sum departs, as a growing contraction does, is open.
+the check bypassed (Adam, 12 seeds), its weights' change is -0.97 +- 0.03, compatible with its derived upper bound -1.
+A fixed-k stack along granularity gives -1.10 +- 0.03. That refusal is the criterion's conservative side, not a
+measured departure: whether a growing *selection* sum departs, as a growing contraction does, is open.
 
 ## Scope
 
 - The `Tensor Programs` limit (width only) was not re-examined: no limit test covers a softmax over a width-growing N.
-- Normalisers are excluded on the LLN argument above and on the second router's measurement (it sits behind the first
-  softmax's normaliser over N). A norm's statistic or a route's normaliser over a growing count is not measured.
+- The bounded-normaliser exemption rests on the convex-weight argument and on the second router's measurement (it sits
+  behind the first softmax's normaliser over N).
+- Unmeasured: the shipped route with `normalize=True` (its normaliser counts its k), and Sinkhorn, whose sums are
+  undeclared, so it is refused.
 - The logits' other dims are separate rows. The router's weight gradient summed over them is its own rule's, not the
   softmax's.

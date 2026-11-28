@@ -61,6 +61,7 @@ from tests.step_constants_cases import SIGNAL_CASES, SKEWED_TARGETS, _attention_
 from tests.test_bounds_rank import POLAR_MOMENT, _one_use
 from tests.test_claims_solver import _one_variable_lp
 from tests.test_desiderata import A, _alt, _row
+from tests.test_feature_softmax import gated_scan, grouped_logits, mapped_stream, sparse_logits
 from tests.test_first_step_pool import BASE as POOL_BASE, BATCH, SEQ, pool_graph
 from tests.test_seeded import _copied_pair, _curved_pair, _linear_chain, _twice_used_pair
 from tests.test_streammix import _positive_eps_stream
@@ -666,7 +667,11 @@ FEATURE_SOFTMAX = {
         _feature_softmax, (lambda: _feature_softmax("a"), ValueError), (lambda: _feature_softmax(layout="ba"),
                                                                         DerivationError),
         (lambda: _feature_softmax(joint=True), DerivationError)) + (
-        Plant(lambda: _stacked_routers(fixed_top=False), _stacked_routers, raises=DerivationError),),
+        Plant(lambda: _stacked_routers(fixed_top=False), _stacked_routers, raises=DerivationError),
+        Plant(lambda: mapped_stream("depth"), lambda: mapped_stream("experts"), raises=DerivationError),
+        Plant(lambda: gated_scan("sigmoid"), lambda: gated_scan("bounded_decay"), raises=DerivationError),
+        Plant(lambda: grouped_logits(True), lambda: grouped_logits(False), raises=DerivationError),
+        Plant(lambda: sparse_logits(True), lambda: sparse_logits(False), raises=DerivationError)),
     "tensor_engine.primitives.feature_softmax:FeatureSoftmax.group_softmax": guards(_group_graph, (), [(False,),
                                                                                                        (True, 2)]),
     "tensor_engine.primitives.feature_softmax:FeatureSoftmax.predict": Plant(

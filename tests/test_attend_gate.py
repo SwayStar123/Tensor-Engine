@@ -211,7 +211,7 @@ def test_a_softmax_of_the_vanishing_draw_is_refused_before_the_gate():
     (`joint_growth`)."""
     with pytest.raises(DerivationError) as error:
         branch("softmax", "layer", False)
-    assert str(error.value) == "feature_softmax s: " + JOINT.format("d_model", "width", "n", "linear down")
+    assert str(error.value) == "feature_softmax s: " + JOINT.format("d_model", "width", "n", "linear down", "forward")
 
 
 def test_a_growing_key_count_at_order_one_scores_is_refused_before_the_gate():

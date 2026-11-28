@@ -1,6 +1,7 @@
 """A softmax over an explicit feature dim (`primitives.feature_softmax`): its rules are the n-slot softmax claims read
 with n the dim's size, the executed op and its predicted moments, the order-statistic deviation of a top-k selection of
 its weights (the conformance case's expected entries), and the frontend's rejection of an axis it cannot execute."""
+import math
 from dataclasses import replace
 from fractions import Fraction as F
 
@@ -188,9 +189,8 @@ def test_a_softmax_over_a_feature_axis_not_executed_last_is_rejected():
         trace(Heads, lambda m: (torch.randn(2, 3, m.proj.in_features),), (16, 32), {"x": "BTF"})
 
 
-JOINT = ("a softmax over {}, which grows along {} with a sum of {} terms computing its logits ({}), is not validated (its "
-         "weights' change departs from the rules)")
-WIDE = JOINT.format("n16", "width", "n", "linear router.weight")        # a router over the width it reads
+JOINT = "a softmax over {} is not validated: it grows along {} with a sum of {} terms computing its logits ({}'s {})"
+WIDE = JOINT.format("n16", "width", "n", "linear router.weight", "forward")        # a router over the width it reads
 
 
 def test_the_builder_refuses_a_dim_not_executed_last_or_growing_with_the_logits_source():
@@ -213,7 +213,7 @@ def test_the_builder_refuses_a_dim_not_executed_last_or_growing_with_the_logits_
             g.feature_softmax(logits, members, f"p_{members.name}")
         axis = next(axis for axis, _ in members.size.powers if source.size.get(axis))
         assert str(error.value) == (f"feature_softmax p_{members.name}: "
-                                    + JOINT.format(members, axis, source.size, f"linear W_{members.name}"))
+                                    + JOINT.format(members, axis, source.size, f"linear W_{members.name}", "forward"))
 
 
 def test_a_softmax_over_a_dim_growing_with_the_width_is_refused_by_the_frontend():
@@ -295,14 +295,12 @@ def test_a_logit_source_growing_with_n_two_maps_up_is_refused():
     with pytest.raises(DerivationError) as error:
         g.feature_softmax(g.linear(hidden, members, "W_logits"), members, "p")
     assert str(error.value) == "feature_softmax p: " + JOINT.format(members, "width_outer", outer.size,
-                                                                    "linear W_hidden")
+                                                                    "linear W_hidden", "forward")
 
 
 # ----- stacked routers: a dim present upstream is no joint growth (docs/research/feature_softmax_joint_growth.md) ------
 STACKED_SEEDS = 24
 STACKED_ROWS = {(q, name) for name in ("scores", "scores1") for q in ("forward", "grad", "delta")}
-
-
 # the rows the engine leaves undetermined, by optimizer: under Muon the second router's change rests on W_up1's use
 # count, which a routed member's step does not verify
 STACKED_UNDETERMINED = {"adam": set(), "muon": {("delta", "scores1")}}
@@ -310,11 +308,9 @@ STACKED_UNDETERMINED = {"adam": set(), "muon": {("delta", "scores1")}}
 
 @cache
 def _stacked_rows(optimizer):
-    """The two softmax routers' forward, backward and weights' change rows of two MoE blocks (k fixed) along the experts,
-    at the conformance case's settings, but the ones left undetermined. The first's change carries the case's deviation
-    (`WEIGHTS_CHANGE`). The second's change is derived only as an upper bound, which that deviation exceeds. It is read
-    two-sided against the first's measured slope: an experiment-against-experiment guard, not a derivation, catching
-    a second router that departs either way from the validated first."""
+    """The two softmax routers' forward, backward and weights' change rows of two MoE blocks (k fixed) along the experts
+    at the conformance case's settings, but the ones left undetermined, against their derived exponents: the first's
+    change carries the case's deviation (`WEIGHTS_CHANGE`), the second's is its derived upper bound, closed above."""
     case = FeatureSoftmax().conformance_case()
     graph = moe_block("softmax", shared_act="softplus", normalize=False, layers=2, fixed_top=True)
     checks = conformance(graph, optimizer, "experts", allowance=case.allowance,
@@ -324,10 +320,6 @@ def _stacked_rows(optimizer):
             if (c.quantity, c.name) in STACKED_ROWS}
     undetermined = {key for key, c in rows.items() if c.undetermined is not None}
     assert undetermined == STACKED_UNDETERMINED[optimizer.name], undetermined
-    if ("delta", "scores1") not in undetermined:
-        second = rows["delta", "scores1"]
-        assert second.bound is not None and second.bound.side == UPPER
-        rows["delta", "scores1"] = replace(second, engine=rows["delta", "scores"].measured, bound=None)
     return [c for key, c in rows.items() if key not in undetermined]
 
 
@@ -343,16 +335,19 @@ def _closed_above(check) -> bool:
 def test_a_second_softmax_router_conforms_along_the_experts_as_the_first(optimizer):
     """The second router reads the first block's route (k of the members), experts and softmax over the growing
     members, none a sum whose terms grow with them, so it derives (`joint_growth`), and every determined row of both
-    routers is closed on some side and passes the gate."""
+    routers is closed on some side and passes the gate against its derived exponent."""
     rows = _stacked_rows(optimizer)
     assert {(c.quantity, c.name) for c in rows} == STACKED_ROWS - STACKED_UNDETERMINED[optimizer.name]
+    second = [c for c in rows if (c.quantity, c.name) == ("delta", "scores1")]
+    assert all(c.bound is not None and c.bound.side == UPPER and c.expected is None for c in second)
     assert all(_closed_below(c) or _closed_above(c) for c in rows)
     assert gate(rows, FeatureSoftmax().conformance_case().allowance) == ([], [])
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
-def test_the_second_routers_gate_fires_on_an_exponent_half_off_its_measured_slope(optimizer):
-    """Planted fault: each row's exponent put 1/2 beyond its measured slope on each closed side fails the gate."""
+def test_the_second_routers_gate_fires_on_a_derived_exponent_half_off_its_measured_slope(optimizer):
+    """Planted fault: each row's derived exponent moved to 1/2 beyond its measured slope on each closed side (the
+    second router's change: its upper bound below the slope) fails the gate."""
     allowance = FeatureSoftmax().conformance_case().allowance
     for check in _stacked_rows(optimizer):
         for closed, shift in ((_closed_below, 0.5), (_closed_above, -0.5)):
@@ -362,8 +357,86 @@ def test_the_second_routers_gate_fires_on_an_exponent_half_off_its_measured_slop
 
 def test_a_second_router_reading_a_route_whose_k_grows_with_the_members_is_refused():
     """k growing with the members (granularity): the first block's route adds k terms, a sum growing with the second
-    router's softmax, which is refused (measured under its derived bound with the check bypassed: the research note)."""
+    router's softmax, which is refused (with the check bypassed its change is compatible with its derived bound: the
+    research note)."""
     with pytest.raises(DerivationError) as error:
         moe_block("softmax", shared_act="softplus", normalize=False, layers=2)
     assert str(error.value) == "feature_softmax scores1: " + JOINT.format("experts", "granularity", "granularity",
-                                                                          "route routed")
+                                                                          "route routed", "forward")
+
+
+# ----- sums no link shows, an uncertified horizon, a normaliser that concentrates, a grouped fan-in -------------------
+def mapped_stream(axis: str):
+    """A stream continued by its post-norm map (no residual), read by a softmax over members growing along ``axis``:
+    the map's writes' changes add over the blocks (`StreamMap.forward_sums`)."""
+    g = Graph()
+    d, members = g.dim("d_model", width=1), g.dim("members", **{axis: 1})
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_e"), "stream", depth=Mono.of(depth=1))
+    h = g.stream_map(h, g.norm(h, "post"), "map")
+    return g.feature_softmax(g.linear(h, members, "W_logits"), members, "p")
+
+
+def gated_scan(gate: str):
+    """Unnormalised gated linear attention (no erasure, a fixed key width) over positions growing with the width, its
+    read routed over members growing with it too. A gate with a contraction gap ("bounded_decay") certifies a fixed
+    memory; one without ("sigmoid") may sit at 1, where the scan keeps every write (`DeltaRule.forward_sums`)."""
+    g = Graph(seq=Mono.of(width=1))
+    d, heads, dk, dv, hv = g.dim("d"), g.dim("heads"), g.dim("dk"), g.dim("dv"), g.dim("hv")
+    members = g.dim("members", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in")
+    q, k, v = (g.linear(h, (heads, size), f"W_{c}") for c, size in (("q", dk), ("k", dk), ("v", dv)))
+    decay = g.act(g.linear(h, (heads, dk), "W_decay"), gate, "decay")
+    o = g.reshape(g.delta_rule(q, k, v, decay, None, "o", erase=False), (hv,), "merge")
+    return g.feature_softmax(g.linear(o, members, "W_logits"), members, "p")
+
+
+def grouped_logits(inp_grows: bool):
+    """A grouped convolution's one output per group, read by a softmax over the groups as they grow: its merged input
+    channels grow with them, each group's fan-in only if ``inp_grows``."""
+    g = Graph()
+    groups, out, kernel = g.dim("groups", groups=1), g.dim("out", base_size=1), g.dim("kernel")
+    inp = g.dim("inp", **({"groups": 1} if inp_grows else {}))
+    channels = g.dim("channels", groups=2 if inp_grows else 1)
+    y = g.grouped_conv(g.input("x", (channels,), encoding="dense"), groups, out, inp, kernel, "W_conv")
+    return g.feature_softmax(g.reshape(y, (groups,), "logits"), groups, "p")
+
+
+def sparse_logits(normalised: bool):
+    """A growing one-hot row joined to an equally wide zero row, gain-free RMS-normalised at eps 0 if ``normalised``:
+    the norm raises the one entry to sqrt(N), so the softmax over the joined N concentrates (its RMS ~ N^-1/2, not the
+    rules' N^-1); its statistic is an unbounded normaliser, a growing sum."""
+    g = Graph()
+    half, joined = g.dim("half", width=1), g.dim("joined", width=1)
+    x = g.input("ids", half, encoding="one_hot")
+    c = g.concat([x, g.zero(x, "pad")], (joined,), "c")
+    return g.feature_softmax(g.norm(c, "rms", gain=False, eps=0.0) if normalised else c, joined, "p")
+
+
+@pytest.mark.parametrize(("build", "refused", "derived", "sum_of"), [
+    (mapped_stream, "depth", "experts", ("depth", "L", "stream_map map", "depth")),
+    (gated_scan, "sigmoid", "bounded_decay", ("width", "n", "delta_rule o", "memory")),
+    (grouped_logits, True, False, ("groups", "groups", "grouped W_conv", "forward")),
+    (sparse_logits, True, False, ("width", "n", "norm rms", "mean square"))], ids=lambda v: getattr(v, "__name__", None))
+def test_a_growing_sum_is_refused_where_it_computes_the_logits(build, refused, derived, sum_of):
+    """Each growing sum is refused, naming it, and its control derives: a stream map's depth (beside a fixed
+    count), a scan that may keep every write (beside a certified horizon), a grouped fan-in (beside groups
+    growing alone), an RMS norm's statistic (beside the bare join)."""
+    with pytest.raises(DerivationError) as error:
+        build(refused)
+    over = {"depth": "members", "width": "members", "groups": "groups"}[sum_of[0]]
+    if build is sparse_logits:
+        over = "joined"
+    assert str(error.value) == "feature_softmax p: " + JOINT.format(over, *sum_of)
+    build(derived)
+
+
+def test_a_normalised_one_hot_row_concentrates_the_softmax():
+    """The refusal's ground (`sparse_logits`), on the executed ops: the RMS norm raises the one entry to sqrt(N), and
+    the softmax puts all but e^-sqrt(N) N of its mass there."""
+    for half in (32, 128, 512):
+        row = torch.zeros(2 * half, dtype=torch.float64)
+        row[0] = 1.0
+        logits = row / row.square().mean().sqrt()
+        assert logits[0] == math.sqrt(2 * half)
+        p = torch.softmax(logits, 0)
+        assert 1 - p[0] <= (2 * half) * math.exp(-math.sqrt(2 * half))

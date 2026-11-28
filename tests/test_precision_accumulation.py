@@ -680,6 +680,35 @@ def test_every_primitive_states_its_sums():
     with pytest.raises(TypeError, match="states no `Sums`"):       # an engine bug, not undeclared sums
         type("Bare", (Primitive,), {"kind": "bare", "sums": None})().accumulations(None, None)
 
+
+def _derived(graph, scale):
+    return derive(graph) if scale == "training" else derive_for(graph, ADAM, Assumptions(gradient_scale="init"))
+
+
+def test_every_forward_accumulation_is_a_declared_forward_sum():
+    """A forward sum's term count has one source, `Primitive.forward_sums`, which `feature_softmax.joint_growth` reads:
+    in the setups' and hand cases' graphs (every declaring kind, `test_every_primitive_states_its_sums`) each forward
+    accumulation is a declared forward sum of at most its length. Every declaring primitive states its own; of the
+    sum-free ones only the stream map declares one (its writes' changes over the blocks); undeclared sums raise."""
+    declaring = {kind for kind, p in PRIMITIVES.items() if p.sums is Sums.DECLARED}
+    overriding = {kind for kind, p in PRIMITIVES.items() if type(p).forward_sums is not Primitive.forward_sums}
+    assert declaring <= overriding and overriding - declaring == {"stream_map"}
+    graphs = [_setup(name)[:2] for name in SETUPS] + [
+        (g, _derived(g, scale)) for g, scale in ((graph(), scale) for _, graph, _, scale, _ in HAND.values())]
+    checked = set()
+    for graph, d in graphs:
+        for op in graph.ops:
+            if isinstance(of(op).sums, str):
+                continue
+            declared = {s.what: s.length for s in of(op).forward_sums(op)}
+            forward = [s for s in of(op).accumulations(op, d) if s.forward]
+            assert all(s.what in declared and s.length.le(declared[s.what]) for s in forward), (op.output.name, forward)
+            checked.add(op.kind)
+    assert declaring <= checked
+    for primitive in (PRIMITIVES["sinkhorn"], type("Bare", (Primitive,), {"kind": "bare", "sums": Sums.DECLARED})()):
+        with pytest.raises(UndeclaredSums, match="not declared"):
+            primitive.forward_sums(None)
+
     class Declaring(Primitive):
         kind, sums = "declaring", Sums.DECLARED
     with pytest.raises(TypeError, match="no sum rule"):
@@ -1450,6 +1479,6 @@ def test_cancellation_beyond_independent_is_rejected(monkeypatch):
     graph, d, *_ = _setup("block")
     op = graph.tensors["ln"].producer
     monkeypatch.setattr(type(of(op)), "accumulations",
-                        lambda self, op, d: (Accumulation("mean square", width, width / 4),))
+                        lambda self, op, d: (Accumulation("mean square", width, width / 4, forward=True),))
     with pytest.raises(ValueError, match="outside"):
         accumulation_errors(d, BF16, "nearest")

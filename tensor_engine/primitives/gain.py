@@ -60,6 +60,9 @@ class Gain(BaseValue, Primitive):
         return graph._op(Gain.kind, (x,), x.dims, name, param=p,
                          uses=graph._parameter_uses(x, dims, name=name))
 
+    def forward_sums(self, op):
+        return ()                           # its parameter's gradient sums; the forward multiplies
+
     def sum_rule(self, op, d):
         """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
         return (weight_gradient(op, d, use_positions(op, d.graph)),) if op.param.trainable else ()

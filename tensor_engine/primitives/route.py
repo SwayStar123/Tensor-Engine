@@ -61,8 +61,9 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, 
 from ..rulelang import semantics
 from ..sde import Exposure
 from ..index_maps import position_wise
-from .base import (first_order, ALL, LOCAL, NONNEGATIVE, PARAM, POSITIVE, SCALE, Accumulation, Dependence, Primitive, Sums,
+from .base import (first_order, ALL, LOCAL, NONNEGATIVE, PARAM, POSITIVE, SCALE, Dependence, Primitive, Sums,
                    backward_sum, derived_factor, entry_floor, gradient_formed, passes, product_sum, rescaled)
+from .base import ForwardSum, forward_accumulation
 
 SPREAD_ROUTING = Stated(
     "spread routing weights",
@@ -442,10 +443,10 @@ class Route(Primitive):
         selected members (`backward_sum`). The values' gradient c w_e g is no sum."""
         top, scores, values = semantics.quantity(TOP, op), op.inputs[0].name, op.inputs[1].name
         term = derived_factor(op, d) + semantics.quantity(WEIGHT, op, [d.trained(scores)]) + d.trained(values)
-        sums = (product_sum("forward", top, term, op, d, (UNCORRELATED_MEMBERS,)),)
+        sums = (product_sum("forward", term, op, d, (UNCORRELATED_MEMBERS,)),)
         if op.attrs["normalize"]:
             normaliser = semantics.quantity(NORMALIZER, op, [d.forward[scores]])
-            sums += (Accumulation("normaliser", top, normaliser - d.forward[scores], spreads(op)),)
+            sums += (forward_accumulation(op, "normaliser", normaliser - d.forward[scores], spreads(op)),)
         if gradient_formed(op, d, 0):
             sums += (backward_sum("score gradient", op.output.size, d),)
             if op.attrs["normalize"]:
@@ -635,8 +636,11 @@ class Route(Primitive):
         # attend's), averaged over the top k
         return Dependence(((0, 1),), averaged=op.attrs["top"], given_input=True)
 
-    def summed_terms(self, op):
-        return (op.attrs["top"],)           # sum_e w_e v_e and its normaliser add the k selected members of ``over``
+    def forward_sums(self, op):
+        # sum_e w_e v_e and a normalised weight's denominator add the k selected members of ``over``
+        top = semantics.quantity(TOP, op)
+        return (ForwardSum("forward", top, False),) + ((ForwardSum("normaliser", top, False),)
+                                                       if op.attrs["normalize"] else ())
 
     # ----- structural zeros: c sum w v; s / S is never zero, s and s / (S + eps) are where the scores are ----------
     # normalised weights at a zero divisor (S, or S + eps) are 0 / 0, NaN when executed: no zero is claimed there

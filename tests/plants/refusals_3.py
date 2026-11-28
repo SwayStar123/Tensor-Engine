@@ -238,7 +238,7 @@ DUAL = {
 
 # ---- small numeric guards ---------------------------------------------------------------------------------------
 def _accumulated(gain):
-    return _error("y", Accumulation("sum", n, gain), BF16, Rounding.NEAREST, None)
+    return _error("y", Accumulation("sum", n, gain, forward=True), BF16, Rounding.NEAREST, None)
 
 
 def _quintic(steps, s, t) -> float:

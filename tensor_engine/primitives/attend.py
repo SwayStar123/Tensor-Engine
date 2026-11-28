@@ -25,7 +25,8 @@ from . import softmax
 from ..index_maps import IndexMap, Map
 from .base import (first_order, MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Dependence, Primitive, RegimeRead, Sums,
                    UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, pairwise_contractions,
-                   rescaled, same_axes, shown_values, weights_logits)
+                   forward_accumulation, rescaled, same_axes, shown_values, weights_logits)
+from .base import ForwardSum
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
 
@@ -192,20 +193,22 @@ class Attend(Primitive):
     def linear_inputs(self, op):
         return (0, 1)  # sum_k p_k v_k: bilinear in the probabilities and values
 
+    def forward_sums(self, op):
+        return (ForwardSum("values", semantics.quantity(softmax.VISIBLE, op), False),)
+
     def sum_rule(self, op, d):
         """Trained readings: the values weighted over the keys each query sees; backward, a value's gradient over the
         queries that see it and the weights' gradient over the value dims."""
         probs, v = op.inputs
         out, trained = op.output.name, (TRAINED_GAIN_READING,)
-        sums = [Accumulation("values", semantics.quantity(softmax.VISIBLE, op),
-                             d.trained(out) - d.trained(probs.name) - d.trained(v.name), trained)]
+        sums = [forward_accumulation(op, "values", d.trained(out) - d.trained(probs.name) - d.trained(v.name), trained)]
         g = d.grad.get(out)
         if g is not None and d.grad.get(v.name) is not None:
             sums.append(Accumulation("value gradient", semantics.quantity(softmax.ATTENDING, op),
-                                     d.grad[v.name] - d.trained(probs.name) - g, trained))
+                                     d.grad[v.name] - d.trained(probs.name) - g, trained, forward=False))
         if g is not None and d.grad.get(probs.name) is not None:
             sums.append(Accumulation("probability gradient", v.size - probs.size,
-                                     d.grad[probs.name] - g - d.trained(v.name), trained))
+                                     d.grad[probs.name] - g - d.trained(v.name), trained, forward=False))
         return tuple(sums)
 
     def carried(self, op):

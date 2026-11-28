@@ -50,8 +50,9 @@ from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X
 from ..rulelang import semantics
 from . import linear
 from ..index_maps import position_wise
-from .base import (first_order, UNIT, Accumulation, Dependence, Primitive, Sums, backward_sum, floor_read,
+from .base import (first_order, UNIT, Dependence, Primitive, Sums, backward_sum, floor_read,
                    gradient_formed, product_sum, weight_gradient, same_axes, use_positions, declared_positions)
+from .base import ForwardSum, forward_accumulation
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
 
 RANDOM_QUERY = Stated(
@@ -204,8 +205,12 @@ class DepthRead(Primitive):
     def index_map(self, op):
         return position_wise(op)  # mixes one position's entries
 
-    def summed_terms(self, op):
-        return semantics.quantity(SOURCES, op), semantics.quantity(FEATURES, op)   # the mixture, the logits' w . v_s
+    def forward_sums(self, op):
+        # each key's RMS norm over its features (unbounded), its logit w . u over them, then over the sources the
+        # softmax's normaliser (convex weights) and the mixture
+        n, features = semantics.quantity(SOURCES, op), semantics.quantity(FEATURES, op)
+        return (ForwardSum("key mean square", features, False), ForwardSum("logits", features, False),
+                ForwardSum("denominator", n, True), ForwardSum("mixture", n, False))
 
     def sum_rule(self, op, d):
         """Per source the key's mean square over the features (aligned) and its logit w . u over them (a trainable
@@ -216,13 +221,13 @@ class DepthRead(Primitive):
         (`weight_gradient`). The stack's gradient over its later reads is `DepthPush`'s."""
         n, features = semantics.quantity(SOURCES, op), semantics.quantity(Var("output_size"), op)
         aligned = rules.aligned_gain(features, Coherence.ALIGNED)
-        logits = (Accumulation("logits", features, aligned, (TRAINED_GAIN_READING,)) if op.param.trainable else
-                  Accumulation("logits", features, rules.init_gain(features)))
+        logits = (forward_accumulation(op, "logits", aligned, (TRAINED_GAIN_READING,)) if op.param.trainable else
+                  forward_accumulation(op, "logits", rules.init_gain(features)))
         weight = semantics.quantity(WEIGHT, op)
         term = weight + mono_max([d.trained(t.name) for t in op.inputs])
-        sums = (Accumulation("key mean square", features, aligned), logits,
-                Accumulation("denominator", n, rules.aligned_gain(n, Coherence.ALIGNED)),
-                product_sum("mixture", n, term, op, d))
+        sums = (forward_accumulation(op, "key mean square", aligned), logits,
+                forward_accumulation(op, "denominator", rules.aligned_gain(n, Coherence.ALIGNED)),
+                product_sum("mixture", term, op, d))
         inputs = any(gradient_formed(op, d, i) for i in range(len(op.inputs)))
         if d.grad.get(op.output.name) is not None and (inputs or op.param.trainable):
             sums += (backward_sum("mixing-weight gradient", features, d), backward_sum("weighted gradient", n, d))

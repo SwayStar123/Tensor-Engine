@@ -24,15 +24,15 @@ import numpy as np
 from .. import provenance, rulelang
 from ..assumptions import Stated
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
-from ..exponents import Mono, is_mono
-from ..graph import Dim, Graph, Op, Tensor
+from ..exponents import is_mono
+from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
-from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums, attr_axes,
-                   coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
-from .softmax import SAMPLES, mean_sum_p2, softmax_draws, softmax_sums
+from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums,
+                   UndeclaredSums, attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
+from .softmax import SAMPLES, mean_sum_p2, softmax_draws, softmax_forward, softmax_sums
 
 SPREAD_MEMBERS = Stated(
     "spread feature softmax",
@@ -97,10 +97,7 @@ class FeatureSoftmax(Primitive):
             raise DerivationError(f"feature_softmax {name}: {x.name} is executed with {layout[-1]} last, not {over}")
         joint = joint_growth(x, over)
         if joint:
-            axis, op, terms = joint
-            raise DerivationError(f"feature_softmax {name}: a softmax over {over}, which grows along {axis} with a sum "
-                                  f"of {terms} terms computing its logits ({op.kind} {op.output.name}), is not "
-                                  "validated (its weights' change departs from the rules)")
+            raise DerivationError(f"feature_softmax {name}: a softmax over {over} is not validated: {joint}")
         return graph._op(FeatureSoftmax.kind, (x,), x.dims, name, over=over)
 
     @staticmethod
@@ -136,7 +133,10 @@ class FeatureSoftmax(Primitive):
         return dim == op.attrs["over"]          # e^x_e over one normaliser per position
 
     def sum_rule(self, op, d):
-        return softmax_sums(semantics.quantity(OVER, op), d, gradient_formed(op, d, 0))
+        return softmax_sums(op, d, gradient_formed(op, d, 0))
+
+    def forward_sums(self, op):
+        return softmax_forward(semantics.quantity(OVER, op))
 
     rule_set = rulelang.RuleSet(
         "feature_softmax",
@@ -303,16 +303,21 @@ def _in_groups(op, mask):
     return counts.movedim(-1, axis)
 
 
-def joint_growth(x: Tensor, over: Dim) -> tuple[str, Op, Mono] | None:
-    """(an axis, an op, its term count) where ``over`` grows along the axis together with the terms a sum adds that an
-    op computing the logits ``x`` runs (`Primitive.summed_terms`; docs/research/feature_softmax_joint_growth.md). A dim
-    merely carried is none (a route adds k of its members). The width-only Tensor Programs limit is not examined."""
+def joint_growth(x: Tensor, over: Dim) -> str | None:
+    """Why a softmax over ``over`` of the logits ``x`` is not validated, or None: an op computing them adds a sum
+    (`Primitive.forward_sums`) whose terms grow along an axis ``over`` grows on, a bounded normaliser aside, or
+    declares none (docs/research/feature_softmax_joint_growth.md). A dim merely carried is none."""
     from . import of
     for op in Graph.upstream_ops((x,)):
-        for terms in of(op).summed_terms(op):
-            axis = next((a for a, power in over.size.powers if power > 0 and terms.get(a) > 0), None)
-            if axis is not None:
-                return axis, op, terms
+        try:
+            sums = of(op).forward_sums(op)
+        except UndeclaredSums:
+            return f"{op.kind} {op.output.name} computes its logits and declares no forward sums"
+        for s in sums:
+            axis = next((a for a, power in over.size.powers if power > 0 and s.length.get(a) > 0), None)
+            if axis is not None and not s.bounded:
+                return (f"it grows along {axis} with a sum of {s.length} terms computing its logits ({op.kind} "
+                        f"{op.output.name}'s {s.what})")
     return None
 
 

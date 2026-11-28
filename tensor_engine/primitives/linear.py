@@ -29,6 +29,7 @@ from .base import (first_order, EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accum
                    InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
                    gradient_formed, normalised_over, param_along, passes, per_entry_support, rescaled,
                    sign_symmetric_draw, stored_std, unknown_value, use_positions, weight_gradient, weight_std)
+from .base import ForwardSum, forward_accumulation
 from .route import support_stated
 from ..errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
 
@@ -406,6 +407,10 @@ class MatrixUse(Primitive):
     def gradient_positions(self, op, graph):
         return semantics.quantity(POSITIONS, op)
 
+    def forward_sums(self, op):
+        # W x over the fan-in a use reads (a grouped use's per member); a one-hot input selects a column: none
+        return () if _selects(op) else (ForwardSum("forward", read_fans(op)[0], False),)
+
     def sum_rule(self, op, d):
         """W x over fan-in, W^T g over fan-out (and a broadcast grouped use's members, under `ALIGNED_MEMBERS`) and the
         weight gradient. A one-hot input selects a column: no forward sum, and its weight gradient is a row's
@@ -422,16 +427,16 @@ class MatrixUse(Primitive):
         over = op.attrs.get("support_over")
         share = ONE if over is None else op.attrs["support"] - over.size
         routed = support_stated(op)
-        sums = [Accumulation("forward", fi, d.trained(y) - factor - entry - d.trained(x), trained)]
+        sums = [forward_accumulation(op, "forward", d.trained(y) - factor - entry - d.trained(x), trained)]
         if gradient_formed(op, d, 0):
             g = d.grad[y]           # this use's output gradient (not the parameter's gradient)
             contribution, = self.backward(op, [d.trained(x)], g, s, factor, d.assumptions)
             members = () if op.attrs.get("batched") else op.param.group_dims     # dx = sum_g W_g^T dy_g
             summed = members + (op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims)
             active = share if over in summed else ONE
+            stated = trained + ((ALIGNED_MEMBERS,) if members else ()) + (routed if over in summed else ())
             sums.append(Accumulation("input gradient", fo + total_size(members) + active,
-                                     contribution - factor - entry - g + active / 2,
-                                     trained + ((ALIGNED_MEMBERS,) if members else ()) + (routed if over in summed else ())))
+                                     contribution - factor - entry - g + active / 2, stated, forward=False))
         if op.param.trainable:
             sums.append(weight_gradient(op, d, use_positions(op, d.graph)))
         return tuple(sums)
