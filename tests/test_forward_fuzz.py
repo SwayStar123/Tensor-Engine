@@ -49,15 +49,18 @@ class Private:
         return self.__k
 
 
+def _scaled_call(c):
+    """A ``__call__`` scaling by the slot's value times ``c``: one code object, a cell per ``c``."""
+    return lambda self, h: h * self.k * c
+
+
 class SlottedCall:
     """A slotted callable: its state lives in a slot, its behaviour in ``__call__``."""
     __slots__ = ("k",)
+    __call__ = _scaled_call(1.0)
 
     def __init__(self, k):
         self.k = k
-
-    def __call__(self, h):
-        return h * self.k
 
 
 def _closure(c):
@@ -142,6 +145,7 @@ MUTATORS = {
     "slotted callable": (2, lambda b, mp: setattr(b.call, "k", 2.0)),
     "slotted callable implementation": (None, lambda m, mp: mp.setattr(SlottedCall, "__call__",
                                                                        lambda self, h: h * self.k * 2)),
+    "slotted callable closure": (None, lambda m, mp: mp.setattr(SlottedCall, "__call__", _scaled_call(2.0))),
     "base method read through super": (None, lambda m, mp: mp.setattr(BaseBlock, "gain", lambda self: 2.0)),
     "private slot": (2, lambda b, mp: setattr(b.private, "_Private__k", 2.0)),
     "closure cell": (2, lambda b, mp: _set_cell(b)),

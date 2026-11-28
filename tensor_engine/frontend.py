@@ -1262,7 +1262,8 @@ class Traced:
 
     def numeric_writes(self, model: nn.Module, values: Mapping[tuple[str, str], float]) -> tuple[tuple, ...]:
         """Where setup writes each numeric constant the forward holds at its traced value, ``values``: (op,
-        attribute) -> its value at the target: (module path, attribute, traced value, value), once per physical module.
+        attribute) -> its value at the target: (module path, attribute, traced value, value), once per module (the
+        trace names a module shared by several paths by one).
         The attribute is the one float setting of the module executing the call that the call reads: confirmed by
         writing it on a copy and tracing again (an inlined literal has none, and is refused). With every write made the
         whole forward must trace as before (`_trace_form`) but for those constants, each at its value."""
@@ -1281,7 +1282,7 @@ class Traced:
                  for key in set(base.values())}
         isolated = _isolated(model)
         gm, held = traced_at(isolated)
-        writes, physical = [], set()
+        writes = []
         for (op, attribute), value in values.items():
             key = base[(op, attribute)]
             calls = held[key]      # each at its traced value (`check_forward` held it to its law)
@@ -1293,12 +1294,8 @@ class Traced:
                 probe = _isolated(model)
                 for path, *_ in calls:
                     setattr(probe.get_submodule(path), name, 2 * traced)
-                found_calls = traced_at(probe)[1]
-                if {k: len(v) for k, v in found_calls.items()} != {k: len(v) for k, v in held.items()}:
-                    raise FrontendError(f"{op}.{attribute}: with its setting {name!r} changed the forward makes other "
-                                        "numeric calls than as built: it branches on the setting, which setup cannot "
-                                        "write")
-                if all(found == 2 * traced for *_, found in found_calls[key]):
+                found = traced_at(probe)[1].get(key, [])      # a setting the call does not read: not confirmed
+                if len(found) == len(calls) and all(value == 2 * traced for *_, value in found):
                     confirmed.append(name)
             if len(confirmed) != 1:
                 raise FrontendError(
@@ -1306,10 +1303,8 @@ class Traced:
                     f"its traced {traced:.6g}, and setup finds no one module setting the call reads it from "
                     f"({confirmed or 'none'}): hold it in a float attribute of the module making the call, or "
                     "compute it in the forward from the scale")
-            for path, *_ in calls:
-                if (id(isolated.get_submodule(path)), confirmed[0]) not in physical:
-                    physical.add((id(isolated.get_submodule(path)), confirmed[0]))
-                    writes.append((path, confirmed[0], traced, value))
+            writes += [w for w in dict.fromkeys((path, confirmed[0], traced, value) for path, *_ in calls)
+                       if w not in writes]
         probe = _isolated(model)
         for path, name, _, value in writes:
             setattr(probe.get_submodule(path), name, value)
@@ -2806,8 +2801,7 @@ def _encoded(value, memo: dict | None = None, contents: list | None = None, modu
     if isinstance(value, functools.partial):
         return "partial", encode((value.func, value.args, value.keywords))
     if hasattr(value, "__dict__") or slots:     # its classes' data too (a method reads it through ``self``)
-        attributes = [(qualified(cls), {key: item.__code__ if inspect.isfunction(item) else item  # methods by code
-                                        for key, item in vars(cls).items()
+        attributes = [(qualified(cls), {key: item for key, item in vars(cls).items()   # methods as functions
                                         if (inspect.isfunction(item) or not key.startswith("__"))
                                         and key not in slots})
                       for cls in kind.__mro__[:-1]]
@@ -4124,8 +4118,11 @@ def _block_graph(gm: fx.GraphModule, path: str, nodes: list, buffers: set[str]) 
 
 def _trace_form(gm: fx.GraphModule, model: nn.Module, masked: set[tuple[str, str]]) -> list:
     """``gm``'s whole forward as plain data: each node's op, target and arguments (literals as they are, nodes by
-    position), a fetched tensor's entries and a called module's scalar settings; the numeric constants ``masked``
-    ((node name, attribute)) left out."""
+    position), a called module's scalar settings, a fetched tensor's layout and, for the trace's own constants (not
+    ``model``'s parameters and buffers, which no setting reaches), its bytes; the numeric constants ``masked`` ((node
+    name, attribute)) left out."""
+    registered = {name for name, _ in itertools.chain(model.named_parameters(remove_duplicate=False),
+                                                      model.named_buffers(remove_duplicate=False))}
     position = {node: k for k, node in enumerate(gm.graph.nodes)}
     form = []
     for node in gm.graph.nodes:
@@ -4135,14 +4132,17 @@ def _trace_form(gm: fx.GraphModule, model: nn.Module, masked: set[tuple[str, str
             if (node.name, attribute) in masked:
                 kwargs.pop(key, None)
                 args[index:index + 1] = [None] * (len(args) > index)
-        fetched = model.get_submodule(node.target) if node.op == "call_module" else None
+        settings = None if node.op != "call_module" else sorted(
+            (k, v) for k, v in vars(model.get_submodule(node.target)).items()
+            if isinstance(v, (bool, int, float, str, tuple, type(None))))
         value = functools.reduce(getattr, node.target.split("."), gm) if node.op == "get_attr" else None
-        form.append((node.op, node.target if isinstance(node.target, str) else fx.node._get_qualified_name(node.target),
-                     fx.node.map_arg((tuple(args), kwargs), lambda n: ("node", position[n])),
-                     None if fetched is None else sorted((k, v) for k, v in vars(fetched).items()
-                                                         if isinstance(v, (bool, int, float, str, tuple, type(None)))),
-                     (value.dtype, tuple(value.shape), value.detach().cpu().flatten().tolist())
-                     if isinstance(value, torch.Tensor) else repr(value)))
+        if isinstance(value, torch.Tensor):
+            constant = node.target not in registered and value.device.type != "meta"
+            value = (value.dtype, tuple(value.shape), str(value.device),
+                     value.detach().cpu().contiguous().reshape(-1).view(torch.uint8).numpy().tobytes()
+                     if constant else None)
+        form.append((node.op, str(node.target), fx.node.map_arg((tuple(args), kwargs), lambda n: ("node", position[n])),
+                     settings, value if isinstance(value, tuple) else repr(value)))
     return form
 
 

@@ -128,16 +128,10 @@ class _Shared(HeldBlock):
 
 class _Branching(HeldBlock):
     """Mixes a second time once its ``eps`` falls below 1e-6: a write changes which constants the forward computes."""
-    BELOW = True
 
     def forward(self, X):
         mixed = self.mixed(X, self.eps)
-        return self.mixed(mixed, self.eps) if (self.eps < 1e-6) == self.BELOW and self.eps != 1e-6 else mixed
-
-
-class _BranchingUp(_Branching):
-    """Mixes a second time once its ``eps`` rises above 1e-6: setup's probe of the setting changes the calls."""
-    BELOW = False
+        return self.mixed(mixed, self.eps) if self.eps < 1e-6 else mixed
 
 
 class _Normed(HeldBlock):
@@ -155,7 +149,7 @@ class _Shifted(HeldBlock):
 
 
 TWICE = {_Twice: lambda width, depth: 1e-6, _Shared: lambda width, depth: (1e-6, 1 / depth),
-         _Branching: lambda width, depth: 1e-6, _BranchingUp: lambda width, depth: 1e-6, _Normed: lambda width, depth: 1e-6,
+         _Branching: lambda width, depth: 1e-6, _Normed: lambda width, depth: 1e-6,
          _Shifted: lambda width, depth: 1e-6}
 
 
@@ -224,9 +218,8 @@ PLANTS = {
     "tensor_engine.setup_plan:setup_plan": guards(_law, ("derived",), [("squared",), ("widthwise", 1),
                                                                        ("derived", 3, True)], raises=FrontendError),
     "tensor_engine.frontend:Traced.numeric_writes": guards(_numeric, ("held",), [("numeric",)], raises=FrontendError)
-    + guards(_written, (1e-7,), [(2e-7,), (None, _Shared), (None, _Branching),
-                                                 (None, _Normed), (None, _Shifted),
-                                                 (None, _BranchingUp)], raises=FrontendError),
+    + guards(_written, (1e-7,), [(2e-7,), (None, _Shared), (None, _Branching), (None, _Normed), (None, _Shifted)],
+             raises=FrontendError),
     "tensor_engine.frontend:_numeric_depths": guards(
         _depth_eps, (lambda width, depth: 1e-6 / depth,),
         [(lambda width, depth: 1e-6 * (1 + depth),), (lambda width, depth: 1e-6 * (2 - depth),),
@@ -237,9 +230,8 @@ PLANTS = {
                               (ADAM, None, "SGD"): ValueError, (ADAM, None, "Adam", None, True): ValueError,
                               (ADAM, None, None, None, False, True): ValueError,
                               (LION, None, "AdamW", LION): ValueError}),
-    "tensor_engine.rules_data:_load_stock": guards(_loaded, ("AdamW",), [("Adam",), ("SGD",),
-                                                                                ("SGD", None, "lion"),
-                                                                                ("SGD", Mono(), "sgd")]),
+    "tensor_engine.rules_data:_load_stock": guards(
+        _loaded, ("AdamW",), [("Adam",), ("SGD",), ("SGD", None, "lion"), ("SGD", Mono(), "sgd")]),
     "tensor_engine.parameterization:PastCrossover.__post_init__": guards(
         lambda axis: replace(CROSSOVER, axis=axis), ("width",), [("batch",)]),
     "tensor_engine.parameterization:PastCrossover.excludes": guards(CROSSOVER.excludes, ({"width": 8, "depth": 1},),

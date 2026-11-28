@@ -3878,7 +3878,8 @@ def stock_class(optimizer: Optimizer, param, geometry: ParamGeometry) -> str | N
     """The `torch.optim` class executing ``optimizer``'s step of ``param`` from its group's scalars: its transform's
     `Transform.stock` where the step is plain (no manifold, no gradient-coupled L2); None otherwise. Fixed betas only:
     `EngineOptimizer` applies a beta schedule as the product of each step's betas, a torch class the current ones."""
-    return stock_of(update_descriptor(optimizer, param, geometry))
+    return stock_of((optimizer.transform_for(param, geometry), optimizer.manifold_for(param, geometry),
+                     optimizer.gradient_coupled_l2_for(param, geometry), None))
 
 
 def stock_of(update: tuple) -> str | None:

@@ -182,9 +182,9 @@ def _refused_alike(name, optimizer, gauge, decay):
             leg()
 
 
-def _initialised(name, optimizer, gauge, edit=None):
-    """The Traced leg's model after setup, before any step, and its inputs; ``edit``: `_setup`'s."""
-    traced, d, rules, unit = _setup(name, optimizer, gauge, edit)
+def _initialised(name, optimizer, gauge):
+    """The Traced leg's model after setup, before any step, and its inputs."""
+    traced, d, rules, unit = _setup(name, optimizer, gauge)
     scale = CASES[name][3]
     model, inputs = _model(name)
     torch.manual_seed(0)
@@ -260,6 +260,17 @@ def test_moved_numeric_constants_are_written_verified_or_refused_alike_by_every_
                                       base_betas=BETAS, reference=traced.bases)):
         with pytest.raises(FrontendError, match="finds no one module setting the call reads it from"):
             consumer()
+
+
+@pytest.mark.parametrize("name", ["numeric", "held", "computed"])
+def test_setup_reads_the_numeric_scales_the_derivation_records(name):
+    """Setup reads each op's numeric scales from its primitive on the traced graph (`setup_plan`), GraphModel from the
+    derivation (`Derivation.numeric_scales`): one rule, the same scales."""
+    from tensor_engine.primitives import of
+    traced, d, _, _ = _setup(name, ADAM, "mup")
+    read = {(op.output.name, attribute): scale for op in traced.reached.ops
+            for attribute, scale in of(op).numeric_scales(op, traced.reached).items()}
+    assert read and read == d.numeric_scales
 
 
 def test_a_moved_numeric_constant_is_its_exact_value_rounded_once_by_every_consumer():

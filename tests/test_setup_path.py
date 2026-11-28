@@ -343,15 +343,12 @@ def test_a_forward_law_other_than_the_derived_one_is_refused_even_where_the_deri
 
 def test_a_numeric_write_changes_nothing_in_the_forward_but_the_moved_constants():
     """Setup writes a block's ``eps`` setting only when the re-traced forward is the built one but for the Sinkhorn eps
-    it moves: refused where the setting is also an RMS norm's eps or a shift, or where the forward branches on it (at
-    the written value, or at setup's probe of the setting); written once per physical block where blocks share a
-    module."""
-    from tests.plants.setup import _Branching, _BranchingUp, _Normed, _Shifted, _Twice, _twice, _written
+    it moves: refused where the setting is also an RMS norm's eps or a shift, or where the forward branches on it at
+    the written value; written once per block where blocks share a module."""
+    from tests.plants.setup import _Branching, _Normed, _Shifted, _Twice, _twice, _written
     for block in (_Normed, _Shifted, _Branching):
         with pytest.raises(FrontendError, match="changes the forward beyond the numeric constants it moves"):
             _written(None, block)
-    with pytest.raises(FrontendError, match="it branches on the setting, which setup cannot write"):
-        _written(None, _BranchingUp)
     traced, model = _twice(_Twice)
     shared = copy.deepcopy(model)
     shared.blocks[2] = shared.blocks[0]

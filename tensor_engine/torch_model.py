@@ -513,7 +513,8 @@ class GraphModel(torch.nn.Module):
         (`exponents.moved`, as setup's)."""
         value = op.attrs[attribute]
         derived = self.numeric_scales.get((op.output.name, attribute))
-        return value if derived is None else moved(derived[0], self.shape.ratios, f"{op.output.name}.{attribute}", value)
+        what = f"{op.output.name}.{attribute}"
+        return value if derived is None else moved(derived[0], self.shape.ratios, what, value)
 
     # ----- execution ----------------------------------------------------------------------------
     def _walk(self, run, *values: dict) -> None:

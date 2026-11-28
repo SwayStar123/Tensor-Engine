@@ -1,8 +1,7 @@
 """Each executable field of `Rule` and `Derivation` is executed by every consumer listed for it: perturbed, each one's
-output changes or it refuses (GraphModel's own init, two steps and groups; Traced's two steps and groups under
-EngineOptimizer; Traced's stock groups and steps; the generated module's two steps and source; the setup oracle's own
-legs, `test_setup_oracle`); and export / load carries it (rendered sets where it is not its default round-trip it). A
-new field fails here until it is classified (the setup review's bugs 4 and 5 were fields a consumer ignored)."""
+output changes, or it refuses naming the field (GraphModel's own init, two steps and groups; Traced's under
+EngineOptimizer and under its stock class; the generated module's two steps and source: the setup oracle's legs); and
+export / load round-trips it on rendered sets where it is not its default. A new field fails until it is classified."""
 import dataclasses
 import json
 from dataclasses import replace
@@ -13,7 +12,8 @@ import torch
 from tensor_engine import ADAM, LION, Mono, derive_for, export_rules, load_rules, parameterize
 from tensor_engine.assumptions import Checked, Stated
 from tensor_engine.calculus import Chain, Elementwise, update_descriptor
-from tensor_engine.decay_reading import DECAY_BOX, DecayReading, DecayRun, run_record
+from tensor_engine.decay_reading import DecayReading, DecayRun, run_record
+from tensor_engine.errors import DerivationError, FrontendError, UnsupportedMeasurementError
 from tensor_engine.parameterization import COEFFICIENTS, PastCrossover, Rule, Status, UnitInit
 from tensor_engine.sde import Undetermined
 from tensor_engine.solve import Derivation
@@ -34,8 +34,10 @@ def _rules(edit, which=lambda name, rule: rule.lr is not None):
 
 def _first(edit):
     """``edit`` on the first stepped rule only."""
-    return lambda rules, d: (rules | {(n := next(k for k, r in rules.items() if r.lr is not None)): edit(rules[n], d)},
-                             d)
+    def edited(rules, d):
+        name = next(k for k, r in rules.items() if r.lr is not None)
+        return {**rules, name: edit(rules[name], d)}, d
+    return edited
 
 
 def _wider(coefficient):
@@ -59,43 +61,55 @@ def _then(*edits):
 CHOSEN = _rules(_run_chosen)
 PAST = PastCrossover(("lr",), "W", "width", "past", 1.0, "eps-free", 0, (("width", 1),))
 EVERY = CONSUMERS
-STEPPED_BY_ENGINE = ("GraphModel", "Traced", "codegen")
 
-# field -> (case, the edit both runs share (None: none), the perturbation, the consumers executing it)
+# field -> (case, the edit both runs share (None: none), the perturbation, the consumers executing it, what a
+# consumer's refusal of it must say (None: none refuses))
 EXECUTABLE = {
     Rule: {
-        "multiplier": ("free", None, _wider("multiplier"), EVERY),
-        "unit": ("free", None, _rules(lambda r, d: replace(r, unit=True), lambda n, r: True), EVERY),
-        "init_std": ("free", None, _wider("init_std"), EVERY),
-        **{name: ("free", None, _wider(name), EVERY)
+        "multiplier": ("free", None, _wider("multiplier"), EVERY, None),
+        "unit": ("free", None, _rules(lambda r, d: replace(r, unit=True), lambda n, r: True), EVERY,
+                 "a unit gauge's rules execute as unit scaling"),
+        "init_std": ("free", None, _wider("init_std"), EVERY, None),
+        **{name: ("free", None, _wider(name), EVERY, None)
            for name in ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")},
         "verification": ("free", None, _rules(lambda r, d: replace(r, verification={
             c: replace(v, level=Level.STATED if v.level is not Level.STATED else Level.DERIVED)
-            for c, v in r.verification.items()})), EVERY),
-        "gradient_coupled_l2": ("free", None, _rules(lambda r, d: replace(r, gradient_coupled_l2=True)), EVERY),
-        "step_share": ("free", CHOSEN, _rules(lambda r, d: replace(r, step_share=Undetermined("planted"))), EVERY),
-        "decay_reading": ("free", CHOSEN, _rules(lambda r, d: replace(r, decay_reading=None)), EVERY),
-        "decided": ("free", None, _rules(lambda r, d: replace(r, decided=(*r.decided, RUN))), EVERY),
-        "stock": ("free", None, _rules(lambda r, d: replace(r, stock="SGD")), ("stock", "codegen")),
+            for c, v in r.verification.items()})), EVERY, None),
+        "gradient_coupled_l2": ("free", None, _rules(lambda r, d: replace(r, gradient_coupled_l2=True)), EVERY,
+                                "adds L2 to the gradient, which torch.optim.AdamW does not"),
+        "step_share": ("free", CHOSEN, _rules(lambda r, d: replace(r, step_share=Undetermined("planted"))), EVERY,
+                       "its step share is not derived"),
+        "decay_reading": ("free", CHOSEN, _rules(lambda r, d: replace(r, decay_reading=None)), EVERY,
+                          "no decay reading was chosen"),
+        "decided": ("free", None, _rules(lambda r, d: replace(r, decided=(*r.decided, RUN))), EVERY,
+                    "its decay reading was chosen for a run"),
+        "stock": ("free", None, _rules(lambda r, d: replace(r, stock="SGD")), ("stock", "codegen"),
+                  "its rule names torch.optim.SGD"),
         "update": ("free", None, _rules(lambda r, d: replace(r, update=update_descriptor(
-            LION, d.params[r.param].param, d.params[r.param].geometry))), ("stock", "codegen")),
+            LION, d.params[r.param].param, d.params[r.param].geometry))), ("stock", "codegen"),
+                   "where its update executes torch.optim.None"),
         # only an unreached parameter's is executed: init leaves it as built (GraphModel inits from the graph)
         "status": ("free", None, _first(lambda r, d: replace(r, status=Status.UNREACHED)),
-                   ("Traced", "stock", "codegen")),
-        "past_crossover": ("free", None, _first(lambda r, d: replace(r, past_crossover=(PAST,))), EVERY),
-        "refused": ("free", None, _first(lambda r, d: replace(r, refused=("planted",))), EVERY),
+                   ("Traced", "stock", "codegen"), None),
+        "past_crossover": ("free", None, _first(lambda r, d: replace(r, past_crossover=(PAST,))), EVERY,
+                           "lr undetermined past crossover"),
+        "refused": ("free", None, _first(lambda r, d: replace(r, refused=("planted",))), EVERY,
+                    "its coefficients are not derived: planted"),
         "qualified_by": ("free", None, _first(lambda r, d: replace(r, qualified_by=(
-            Stated(Checked.KEPT.value, "a planted premise"),))), ("codegen",)),
+            Stated(Checked.KEPT.value, "a planted premise"),))), ("codegen",),
+                         "carry other premises than the given ones"),
     },
     Derivation: {
         "factors": ("free", None, lambda rules, d: (rules, replace(d, factors={
-            name: factor + WIDE for name, factor in d.factors.items()})), EVERY),
-        # setup reads each op's from its primitive on the traced graph (`setup_plan`), where the derivation read it
+            name: factor + WIDE for name, factor in d.factors.items()})), EVERY, None),
+        # setup reads each op's from its primitive on the traced graph (`setup_plan`, the same rule: tested in
+        # `test_setup_oracle`), where the derivation records it
         "numeric_scales": ("held", None, lambda rules, d: (rules, replace(d, numeric_scales={
             key: (scale + Mono.of(depth=-1), why) for key, (scale, why) in d.numeric_scales.items()})),
-                           ("GraphModel",)),
+                           ("GraphModel",), None),
     },
 }
+REFUSALS = (ValueError, FrontendError, DerivationError, UnsupportedMeasurementError)
 RECORDS = {
     Rule: {"param", "shape", "exposure", "assumes", "corrector_status", "offset_certificate_status", "biased_drift",
            "augmented_state", "memory_class", "response_source", "capture", "role", "decay_readings"},
@@ -124,7 +138,7 @@ def test_every_field_is_executable_or_a_record(kind):
 def _outcome(run):
     try:
         return run()
-    except Exception as error:      # a refusal is an output: the field changed what the consumer does
+    except REFUSALS as error:       # the engine's refusals only: any other exception is a failure of its own
         return "refused", type(error).__name__, str(error)
 
 
@@ -152,16 +166,34 @@ def _equal(a, b) -> bool:
     return a == b
 
 
+def _refused(output) -> bool:
+    return isinstance(output, tuple) and len(output) == 3 and output[0] == "refused"
+
+
+RUNS = sorted({(row[0], row[1]) for rows in EXECUTABLE.values() for row in rows.values()},
+              key=lambda run: (run[0], run[1] is not None))
+
+
+@pytest.mark.parametrize("name, shared", RUNS, ids=[f"{n}-{'chosen' if s else 'plain'}" for n, s in RUNS])
+def test_the_unperturbed_consumers_run_alike_twice(name, shared):
+    """The null: without a perturbation every consumer runs, and runs identically, so a changed output is the
+    field's."""
+    steps = STEPS if shared is not None else None
+    first, second = _outputs(name, shared, steps), _outputs(name, shared, steps)
+    assert not [c for c in CONSUMERS if _refused(first[c])], first
+    assert all(_equal(first[c], second[c]) for c in CONSUMERS)
+
+
 @pytest.mark.parametrize("kind, field", [(k, f) for k, fields in EXECUTABLE.items() for f in fields],
                          ids=lambda x: x if isinstance(x, str) else x.__name__)
 def test_a_perturbed_field_changes_every_consumer_executing_it(kind, field):
-    name, shared, perturbation, consumers = EXECUTABLE[kind][field]
+    name, shared, perturbation, consumers, refusal = EXECUTABLE[kind][field]
     steps = STEPS if shared is not None else None
     base = _outputs(name, shared, steps)
     perturbed = _outputs(name, perturbation if shared is None else _then(shared, perturbation), steps)
-    assert all(base[c][0] != "refused" for c in consumers), base     # the shared runs execute it
-    assert not [c for c in consumers if _equal(base[c], perturbed[c])], [c for c in consumers
-                                                                          if _equal(base[c], perturbed[c])]
+    assert not [c for c in consumers if _equal(base[c], perturbed[c])], perturbed
+    assert not [c for c in consumers if _refused(perturbed[c]) and (refusal is None or refusal not in
+                                                                     perturbed[c][2])], perturbed
 
 
 def _qualified():
@@ -191,7 +223,9 @@ def _fixtures():
 
 
 def test_export_and_load_carry_every_executable_field():
-    defaults = {f.name: f.default for f in dataclasses.fields(Rule) if f.default is not dataclasses.MISSING}
+    fields = dataclasses.fields(Rule)
+    defaults = {f.name: f.default for f in fields if f.default is not dataclasses.MISSING}
+    required = {f.name for f in fields if f.default is f.default_factory is dataclasses.MISSING}
     shown = set()
     for d, optimizer, options in _fixtures():
         rules = parameterize(d, optimizer, **{k: v for k, v in options.items() if k != "base_dims"})
@@ -215,6 +249,6 @@ def test_export_and_load_carry_every_executable_field():
                     shown.add(field)
         assert (loaded.factors, loaded.numeric_scales) == (d.factors, d.numeric_scales)
         shown |= {field for field in EXECUTABLE[Derivation] if getattr(d, field)}
-    assert shown >= EXECUTABLE[Rule].keys() - {"update", "stock", "verification", "init_std", "lr", "eps",
-                                                "weight_decay", "one_minus_beta1", "one_minus_beta2"} \
-        | EXECUTABLE[Derivation].keys(), sorted((EXECUTABLE[Rule].keys() | EXECUTABLE[Derivation].keys()) - shown)
+    # a field without a default shows it unless its non-default is named above (status, multiplier)
+    expected = (EXECUTABLE[Rule].keys() - (required - {"status", "multiplier"})) | EXECUTABLE[Derivation].keys()
+    assert shown >= expected, sorted(expected - shown)
