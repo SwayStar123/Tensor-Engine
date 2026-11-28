@@ -538,7 +538,7 @@ class GraphModel(torch.nn.Module):
                 run(op, 0)
 
     def forward(self, tokens: torch.Tensor | None, record: bool = False, retain_grad: bool = False,
-                inputs: Mapping[str, torch.Tensor] | None = None):
+                inputs: Mapping[str, torch.Tensor] | None = None, fold: bool = False):
         """Returns logits for each loss input and, if ``record``, every tensor (block tensors per layer).
 
         Graph inputs are built by their encoding (`Graph.input`): one-hot inputs from ``tokens`` (batch,
@@ -562,7 +562,7 @@ class GraphModel(torch.nn.Module):
                                  f"{inp.name!r}: tensor}})")
             if tokens is None:
                 raise ValueError(f"input {inp.name!r} is built from token ids, but tokens is None")
-            value = build(ops.input_ids(inp, tokens, self._dim_size), self._dim_size(inp.dims[0]))
+            value = build(ops.input_ids(inp, tokens, self._dim_size, fold), self._dim_size(inp.dims[0]))
             dtype = next(self.parameters(), value).dtype
             value = value.to(dtype) if value.is_floating_point() else value
             values[inp] = value

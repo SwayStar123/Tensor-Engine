@@ -950,7 +950,7 @@ class StepContext:
         corr = self.pair_correlation(delta)         # the signals of two random uses
         if tensor.ids is not None:      # computed ids: their map's rows, grouped by law and fixed reads; the rest none
             from .torch_ops import id_reads
-            law, pads = id_reads(tensor, lambda d: self.ctx.numel((d,)), self.token_probs)
+            law, pads = id_reads(tensor, lambda d: self.ctx.numel((d,)), self.token_probs, round(uses / self.batch))
             steady = int(round(uses)) - self.batch * sum(pads.values())    # the uses at a token's position
             groups = collections.Counter((float(p), self.batch * pads.get(row, 0)) for row, p in enumerate(law.tolist())
                                          if p > 0 or row in pads)

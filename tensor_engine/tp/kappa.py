@@ -57,7 +57,7 @@ from ..objectives import law as objective_law
 from ..objectives import seed as objective_seed
 from ..parameterization import Status
 from ..sde import Undetermined
-from ..torch_ops import ENCODINGS, token_range
+from ..torch_ops import ENCODINGS, shared_range, token_range
 from ..torch_optim import DEFAULT_EPS
 from ..param_geometry import param_geometry
 from ..primitives import of
@@ -143,7 +143,7 @@ def _sizes(graph, base: dict) -> tuple[int, int]:
     """(token ids, target classes) of a probe: below the largest id-encoded input's token range (each input reads them
     folded to its own, `torch_ops.input_ids`), over the smallest loss input's classes."""
     inputs = [t for t in graph.tensors.values() if t.producer is None]
-    return (max((token_range(t, lambda d: base[d.name]) for t in inputs if ENCODINGS[t.encoding].from_ids), default=1),
+    return (shared_range([token_range(t, lambda d: base[d.name]) for t in inputs if ENCODINGS[t.encoding].from_ids]),
             min(base[t.dims[-1].name] for t in graph.loss_inputs if t.dims))
 
 
@@ -1420,7 +1420,8 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
         batches = [probe(model.graph, model.shape.base, batch, seq_len, data, gen) for _ in range(2)]
         (tokens, targets, inputs), held_out = batches
         controls.append(_controls(model.graph, model.shape.base, data, batches))
-        mean_loss(model.graph, net(tokens, inputs=inputs or None)[0], targets, batch, net.shape.ratios).backward()
+        mean_loss(model.graph, net(tokens, inputs=inputs or None, fold=True)[0], targets, batch,
+                  net.shape.ratios).backward()
         before = {k: p.detach().clone() for k, p in net.params.items()}
         EngineOptimizer([g for g in _measuring_param_groups(net, 1.0, DEFAULT_EPS, optimizer=optimizer,
                                                             base_betas=betas)

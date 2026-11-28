@@ -501,17 +501,31 @@ def token_range(t, size_of: Callable) -> int:
     return size_of(t.dims[0] if t.ids is None else t.ids.domain)
 
 
-def token_grid(domain: int, shape: tuple, dtype, span: int = 0):
-    """Chunks of token ids below ``domain`` in ``dtype``: each id at every position of ``shape`` (past the batch), or
-    (``span``) every tuple of ``span`` consecutive positions; the one grid trace enumeration and the runtime law
-    replay a map on."""
-    if span:
-        grid, shape = torch.cartesian_prod(*[torch.arange(domain)] * span).reshape(-1, span), (span,)
-    else:
-        grid = torch.arange(domain).reshape(-1, *[1] * len(shape)).expand(domain, *shape)
-    chunk = max(1, 2 ** 22 // max(1, math.prod(shape)))
+def shared_range(ranges: list[int]) -> int:
+    """The range one token draw covers for inputs of these token ``ranges``: the largest, each read folded to its own
+    (`input_ids`), uniform only where every range divides it (else refused)."""
+    largest = max(ranges, default=1)
+    if any(largest % r for r in ranges):
+        raise ValueError(f"one token draw over {largest} ids folds unevenly to the ranges {sorted(set(ranges))}")
+    return largest
+
+
+def token_grid(domain: int, positions: int, dtype, span: int = 0, time_first: bool = False):
+    """Chunks of (batch, positions) token ids below ``domain`` in ``dtype`` (``time_first``: as (positions, batch)):
+    each id at every one of ``positions``, or (``span``) every tuple over ``span`` positions; the one grid trace
+    enumeration and the runtime law replay a map on."""
+    grid = (torch.cartesian_prod(*[torch.arange(domain)] * span).reshape(-1, span) if span else
+            torch.arange(domain)[:, None].expand(domain, positions))
+    chunk = max(1, 2 ** 22 // grid.shape[1])
     for start in range(0, len(grid), chunk):
-        yield grid[start:start + chunk].to(dtype).contiguous()
+        part = grid[start:start + chunk].to(dtype)
+        yield (part.T if time_first else part).contiguous()
+
+
+def replayed(m, tokens: torch.Tensor, time_first: bool) -> torch.Tensor:
+    """Map ``m`` on a `token_grid` chunk, its output as (batch, positions)."""
+    out = m(tokens)
+    return out.T if time_first else out
 
 
 _REPLAYED: dict = {}        # (map, domain, table) -> the count a map replayed at an untraced size reaches
@@ -525,7 +539,7 @@ def _map(t, size_of: Callable):
     if (below, rows) in ids.traced or (found, below, rows) in _REPLAYED:
         return found
     reached = set()
-    for tokens in token_grid(below, ids.shape, ids.dtype):
+    for tokens in token_grid(below, ids.positions, ids.dtype, time_first=ids.time_first):
         reached.update(found(tokens).unique().tolist())
     ratio = {axis: Fraction(e) / Fraction(ids.domain.size.get(axis)) for axis, e in ids.count.powers}
     if any(not ids.domain.size.get(axis) for axis, _ in ids.count.powers) or len(set(ratio.values())) > 1 or \
@@ -554,10 +568,10 @@ def input_ids(t, tokens: torch.Tensor, size_of: Callable, fold: bool = False) ->
     return found
 
 
-def id_reads(t, size_of: Callable, probs=None) -> tuple[torch.Tensor, dict[int, int]]:
+def id_reads(t, size_of: Callable, probs=None, positions: int | None = None) -> tuple[torch.Tensor, dict[int, int]]:
     """(the probability of each of lookup input ``t``'s rows at a position its map reads a token at: its tokens uniform
-    or by ``probs``; {row: the positions per sequence reading it whatever the tokens (a pad id)}), over its traced
-    shape."""
+    or by ``probs``; {row: the positions per sequence reading it whatever the tokens (a pad id)}), at ``positions`` per
+    sequence (default: its traced length)."""
     below, rows = token_range(t, size_of), size_of(t.dims[0])
     weights = torch.full((below,), 1.0 / below, dtype=torch.float64) if probs is None else \
         torch.as_tensor(probs, dtype=torch.float64)
@@ -566,8 +580,9 @@ def id_reads(t, size_of: Callable, probs=None) -> tuple[torch.Tensor, dict[int, 
     if t.ids is None:
         return weights, {}
     def outs():
-        for tokens in token_grid(below, t.ids.shape, t.ids.dtype):
-            yield input_ids(t, tokens, size_of).reshape(len(tokens), -1)
+        for tokens in token_grid(below, positions or t.ids.positions, t.ids.dtype, time_first=t.ids.time_first):
+            found = input_ids(t, tokens, size_of)
+            yield found.T if t.ids.time_first else found
     low = high = None                                               # pass 1: a position read alike by every token
     for out in outs():
         low = out.min(0).values if low is None else torch.minimum(low, out.min(0).values)
@@ -584,11 +599,11 @@ def id_reads(t, size_of: Callable, probs=None) -> tuple[torch.Tensor, dict[int, 
 
 def id_law(t, size_of: Callable, probs=None, positions: int | None = None) -> torch.Tensor:
     """The probability of each of lookup input ``t``'s rows at a random one of ``positions`` (default: its traced
-    shape's) positions: `id_reads`' law at the token positions, a fixed read at its share."""
-    law, pads = id_reads(t, size_of, probs)
+    length) positions: `id_reads`' law at the token positions, a fixed read at its share."""
+    law, pads = id_reads(t, size_of, probs, positions)
     if t.ids is None:
         return law
-    total = positions or math.prod(t.ids.shape)
+    total = positions or t.ids.positions
     fixed = sum(pads.values())
     out = law * (total - fixed)
     for row, count in pads.items():

@@ -21,7 +21,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.graph import Dim
 from tensor_engine.index_maps import POSITION_WISE, position_map
 from tensor_engine.torch_model import Shape
-from tensor_engine.torch_ops import id_law
+from tensor_engine.torch_ops import id_law, id_reads
 from tensor_engine.tp.kappa import _sizes
 from tensor_engine.tp.reference import limit_data
 from tensor_engine.validate import _inputs
@@ -328,7 +328,7 @@ class _Growing(nn.Module):
 
 def _growing_rules(ids, table, optimizer, rows=(16, 64)):
     """The rules of a `_Growing` lookup (its shape column dropped) traced at ``rows``, tokens below the least table."""
-    least = table(rows[0]) if table else rows[0]
+    least = min(rows[0], table(rows[0])) if table else rows[0]
     traced = trace(lambda rows: _Growing(rows, ids, table), lambda m: (torch.randint(0, least, (2, m.rows)),), None,
                    {"tokens": "BT"}, axes={"rows": rows}, objective=CROSS_ENTROPY)
     rules = parameterize(derive_for(traced.graph, optimizer), optimizer)
@@ -530,12 +530,79 @@ def test_a_pad_row_is_counted_and_read_at_its_share_of_the_positions():
     assert float(id_law(computed, lambda d: d.base_size)[11]) == pytest.approx(1 / 5)
 
 
-def test_probe_tokens_cover_the_largest_range_and_each_input_reads_its_own():
-    """Tokens of an 11-row table beside a 4-row hash of them: the TP and kappa probes draw over the 11 token ids, the
-    hash's input reading them folded to its own 4."""
-    traced = _mapped(lambda self, t: (t * 7 + F.pad(t, (1, 0))[:, :-1] * 3) % 4, table=4)
+class _Directs(nn.Module):
+    """Tokens looked up directly in tables of ``a`` and ``b`` rows."""
+
+    def __init__(self, width, a, b):
+        super().__init__()
+        self.first, self.second, self.out = nn.Embedding(a, width), nn.Embedding(b, width), nn.Linear(width, 4)
+
+    def forward(self, tokens):
+        return self.out(self.first(tokens) + self.second(tokens))
+
+
+@pytest.mark.parametrize(("a", "b", "even"), [(12, 4, True), (11, 4, False)], ids=["dividing", "uneven"])
+def test_probe_tokens_fold_evenly_to_every_input_or_are_refused(a, b, even):
+    """Direct tables of 12 and 4 rows read one draw over 12 ids, folded evenly; of 11 and 4 the fold is uneven, so the
+    TP and kappa probes refuse it."""
+    traced = trace(lambda width: _Directs(width, a, b), lambda m: (torch.randint(0, b, (2, 5)),), (8, 16),
+                   {"tokens": "BT"})
     base = {d.name: d.base_size for d in traced.graph.dims.values()}
-    assert _sizes(traced.graph, base)[0] == 11 and int(limit_data(traced.graph, base)[0].max()) >= 4
+    if even:
+        assert _sizes(traced.graph, base)[0] == a
+    else:
+        with pytest.raises(ValueError, match="folds unevenly"):
+            limit_data(traced.graph, base)
+
+
+def test_reads_follow_the_executed_length():
+    """A two-position shift padded with 11: at 5 positions two pad reads and the tokens' rows; at one position the pad
+    alone, no token read (none subtracted below zero)."""
+    computed = _computed(_mapped(lambda self, t: F.pad(t, (2, 0), value=11)[:, :-2], table=12))
+    law, pads = id_reads(computed, lambda d: d.base_size)
+    assert pads == {11: 2} and float(law.sum()) == pytest.approx(1.0)
+    law, pads = id_reads(computed, lambda d: d.base_size, positions=1)
+    assert pads == {11: 1} and float(law.sum()) == 0.0
+
+
+class _TimeFirst(nn.Module):
+    """``ids(tokens)`` of (positions, batch) token ids into an N^2-row table beside the tokens' own N rows."""
+
+    def __init__(self, rows, ids):
+        super().__init__()
+        self.rows, self.ids = rows, ids
+        self.direct, self.embedding = nn.Embedding(rows, 8), nn.Embedding(rows * rows, 8)
+        self.out = nn.Linear(8, 11)
+
+    def forward(self, tokens):
+        return self.out(self.direct(tokens) + self.embedding(self.ids(self, tokens)))
+
+
+def test_a_lookahead_hash_of_time_first_tokens_spreads_over_its_table():
+    """N t + the next token along positions held first: every pair, all N^2 rows (the trace's reading; the graph check
+    is not this test's)."""
+    traced = trace(lambda rows: _TimeFirst(rows, lambda self, t: self.rows * t + F.pad(t, (0, 0, 0, 1))[1:]),
+                   lambda m: (torch.randint(0, 8, (6, 2)),), None, {"tokens": "TB"}, axes={"rows": (8, 16)},
+                   objective=CROSS_ENTROPY, check=False)
+    assert SPREAD_IDS in traced.graph.stated
+
+
+def test_a_reach_saturating_at_the_third_build_is_refused():
+    """(N t + the previous token) % 256 into N^2 rows reaches 64, 256, 256 at N = 8, 16, 32: not the table's growth."""
+    with pytest.raises(FrontendError, match="growing slower than the table's"):
+        _growing_rules(lambda self, t: (self.rows * t + F.pad(t, (1, 0))[:, :-1]) % 256, lambda rows: rows * rows,
+                       ADAM, rows=(8, 16))
+
+
+@pytest.mark.parametrize(("ids", "rows", "fixed"), [
+    (lambda self, t: t % (8 + 64 // self.rows), (16, 32), True),           # 12, 10, 9 rows: Theta(1)
+    (lambda self, t: t.clamp_min(1), (96, 128), False)], ids=["decaying_term", "rounded_third"])
+def test_a_count_is_fit_at_the_builds_actual_sizes(ids, rows, fixed):
+    """8 + 64 / N rows is Theta(1) (its term vanishes above 8); N - 1 at N = 96, 128, 171 (the third build rounded) is
+    N's growth."""
+    computed = _computed(trace(lambda rows: _Growing(rows, ids), lambda m: (torch.randint(0, 8, (2, 6)),), None,
+                               {"tokens": "BT"}, axes={"rows": rows}, objective=CROSS_ENTROPY))
+    assert computed.ids.count == (Mono() if fixed else computed.size)
 
 
 @pytest.mark.parametrize("big", [torch.tensor([[3_000_000_007]]), torch.tensor(1_000_000_007, dtype=torch.int32)],

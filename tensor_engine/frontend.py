@@ -3271,6 +3271,9 @@ def _rotate_half_sign(node, source, shape) -> tuple[int, set] | None:
 VIEW_READS = {*IDENTITY_METHODS, "unsqueeze", "expand", "double", "transpose", "permute"}
 
 
+_RATIONALS = sorted({Fraction(p, q) for q in range(1, EXPONENT_DENOMINATOR + 1) for p in range(-4 * q, 4 * q + 1) if p})
+
+
 def _token_root(node):
     """The node whose entries ``node`` holds through casts and views (`_keeps_entries`)."""
     while _keeps_entries(node) and isinstance(node.args[0], fx.Node):
@@ -7370,9 +7373,10 @@ class _Builder:
             keys = list(zip(domains[0][0], rows))            # a key two builds' differing maps share is none's
             keyed = ((None, maps[0]),) if all(_same_map(m, maps[0]) for m in maps) else tuple(
                 (key, m) for key, m in zip(keys, maps) if all(_same_map(m, o) for k, o in zip(keys, maps) if k == key))
+            first = self.time_first(source)
             encoded.ids = IdMap(domains[0][1], *self.exact_count([len(f) for f in reached]), len(reached[0]),
-                                tuple(self.records[0][source].shape[1:]), self.records[0][source].dtype,
-                                tuple(keys), keyed)
+                                self.records[0][source].shape[0 if first else 1], first,
+                                self.records[0][source].dtype, tuple(keys), keyed)
             self.state(WINDOW_IDS)
 
     def state(self, *premises: Stated) -> None:
@@ -7380,36 +7384,45 @@ class _Builder:
 
     def grows_as(self, counts, rows, bound: bool = False) -> bool:
         """Whether ``counts`` grow as the table's ``rows`` along every scaling axis (Theta(table); an upper ``bound``:
-        at least as fast), read at its pair."""
-        def growth(values, k, along):
-            return _exponent_reading(values[1 + k] / values[0], along[1] / along[0])
-        return all(growth(counts, k, along) >= growth(rows, k, along) if bound else
-                   growth(counts, k, along) == growth(rows, k, along) for k, along in enumerate(self.axes.values()))
+        at least as fast), at every traced build."""
+        builds = [(1 + k, along[1] / along[0]) for k, along in enumerate(self.axes.values())] + [
+            (self.third_builds[axis], along[2] / along[0]) for axis, along in self.axes.items() if along[2] != along[1]]
+        return all((_exponent_reading(counts[b] / counts[0], r) >= _exponent_reading(rows[b] / rows[0], r)) if bound
+                   else counts[b] * rows[0] == counts[0] * rows[b] or
+                   _exponent_reading(counts[b] / counts[0], r) == _exponent_reading(rows[b] / rows[0], r)
+                   for b, r in builds)
 
     def exact_count(self, counts: list[int]) -> tuple[Mono, int]:
-        """(N^e, b) of integer ``counts`` (one per build): a N^e + b with b fixed (e.g. a row kept for padding), exact
-        at every traced build only (a count of that law there and another between them is not seen)."""
+        """(the growth of the whole count, b) of integer ``counts`` (one per build) of the law b + a prod (x / x0)^e,
+        exact at every traced build at its actual coordinates: a term vanishing above a fixed b is Theta(1); anything
+        else is refused. True at the traced builds only (a count of the law there and another between them is unseen)."""
         points = [*self.probe_points, *(point for _, point in self.targets)]
-        offsets = {0}
-        for k, axis in enumerate(self.axes):        # (c1 - b)^2 = (c0 - b)(c2 - b) at base, pair, third
-            c0, c1, c2 = counts[0], counts[1 + k], counts[self.third_builds[axis]]
-            if 2 * c1 != c0 + c2:
-                offsets.add(Fraction(c1 * c1 - c0 * c2, 2 * c1 - c0 - c2))
-        for b in sorted(map(Fraction, offsets), key=abs):
-            shifted = [int(c - b) for c in counts]
-            if b.denominator != 1 or min(shifted) <= 0:
+        base = points[0]
+
+        def law(b, exps):
+            return [b + (counts[0] - b) * math.prod((p[a] / base[a]) ** float(e) for a, e in exps.items()) for p in points]
+        offsets = {0.0}
+        for k, (axis, along) in enumerate(self.axes.items()):     # b from each axis's base, pair and third builds
+            third = self.third_builds[axis]
+            for e in _RATIONALS if along[2] != along[1] else ():
+                a = (counts[1 + k] - counts[0]) / ((along[1] / along[0]) ** float(e) - 1)
+                if math.isclose(counts[0] - a + a * (along[2] / along[0]) ** float(e), counts[third], rel_tol=1e-12):
+                    offsets.add(counts[0] - a)
+        for b in sorted(offsets, key=abs):
+            if counts[0] - b <= 0 or any((counts[1 + k] - b) <= 0 for k in range(len(self.axes))):
                 continue
-            try:
-                law = self.law(shifted)
-            except FrontendError:
-                continue
-            if not law.rounded and all(math.isclose(shifted[0] * law.scale(point, points[0]), c, rel_tol=1e-12)
-                                       for point, c in zip(points, shifted)):
-                return Mono.from_dict(dict(law.exponents)), int(b)
-        raise FrontendError(f"{self.current_node}: reached row counts {counts} are not exactly a N^e + b at the traced "
-                            "builds")
+            exps = {axis: _exponent_reading((counts[1 + k] - b) / (counts[0] - b), along[1] / along[0])
+                    for k, (axis, along) in enumerate(self.axes.items())}
+            if all(math.isclose(v, c, rel_tol=1e-12, abs_tol=1e-9) for v, c in zip(law(b, exps), counts)):
+                if any(e < 0 for e in exps.values()) and b <= 0:
+                    continue                                    # a vanishing count
+                return Mono.from_dict({a: e for a, e in exps.items() if e > 0}), round(b)
+        raise FrontendError(f"{self.current_node}: reached row counts {counts} are no b + a N^e exact at every traced "
+                            "build")
 
     def id_maps(self, node: str, source: str) -> list[fx.GraphModule] | None:
+        if sorted(axis.role for axis in self.values[source].axes) != ["batch", "pos"]:
+            return None                                     # token ids of other axes: not enumerated
         """Per build, the map from ``source`` to ``node`` (`_extracted`); None where ``node`` reads a value other than
         ``source``, its shape and fixed scalars (one entry, any shape), or a fresh draw or a module."""
         maps = []
@@ -7442,22 +7455,26 @@ class _Builder:
 
     def reached(self, maps: list, source: str, domain: tuple[int, ...], offsets=None) -> list[tuple[int, ...]]:
         """Per build, the sorted distinct values of its map over every token id below ``domain`` (`token_grid`): each id
-        at every position of the source's traced shape, or for ids reading the tokens ``offsets`` back, every tuple
+        at every position of the source's traced length, or for ids reading the tokens ``offsets`` back, every tuple
         over their span, at the position reading them all."""
-        found = []
+        found, first = [], self.time_first(source)
         for m, size, record in zip(maps, domain, self.records):
             low, high = (0, 0) if offsets is None else (min(offsets[0], 0), max(offsets[-1], 0))
             values = set()
-            for tokens in ops.token_grid(size, tuple(record[source].shape[1:]), record[source].dtype,
-                                         high - low + 1 if offsets else 0):
+            for tokens in ops.token_grid(size, record[source].shape[0 if first else 1], record[source].dtype,
+                                         high - low + 1 if offsets else 0, first):
                 try:
-                    out = m(tokens)
+                    out = ops.replayed(m, tokens, first)
                 except Exception as exc:
                     raise FrontendError(f"{self.current_node}: the map from token ids {source} to the looked-up ids "
                                         f"does not run on the token range: {exc}") from exc
                 values.update((out if offsets is None else out[:, high]).unique().tolist())
             found.append(tuple(sorted(values)))
         return found
+
+    def time_first(self, source: str) -> bool:
+        """Whether token ids ``source`` (batch and position axes) hold their positions first."""
+        return [axis.role for axis in self.values[source].axes] == ["pos", "batch"]
 
     @staticmethod
     def along(n, x: Value, dim: int, what: str) -> int:

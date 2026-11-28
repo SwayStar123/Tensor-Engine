@@ -18,7 +18,7 @@ from ..param_geometry import param_geometry
 from ..parameterization import parameterize, rule_for
 from ..primitives import PRIMITIVES, Primitive
 from ..solve import derive_for
-from ..torch_ops import ENCODINGS, token_range
+from ..torch_ops import ENCODINGS, shared_range, token_range
 from ..validate import at_measurement
 from . import BASE_EPS
 from .compare import OPEN_KINDS, Row, check_robust, compare, rank_regime_mismatches
@@ -117,7 +117,7 @@ def limit_data(graph, base: dict):
     gen = torch.Generator().manual_seed(0)
     inputs = [t for t in graph.tensors.values() if t.producer is None]
     ids = [token_range(t, lambda d: base[d.name]) for t in inputs if ENCODINGS[t.encoding].from_ids]
-    tokens = torch.randint(0, max(ids, default=1), (BATCH, POSITIONS), generator=gen)
+    tokens = torch.randint(0, shared_range(ids), (BATCH, POSITIONS), generator=gen)
     dense = {t.name: torch.randn(BATCH, POSITIONS, *(base[d.name] for d in t.dims), generator=gen)
              for t in inputs if ENCODINGS[t.encoding].build is None}
     classes = min(base[t.dims[-1].name] for t in graph.loss_inputs if t.dims)

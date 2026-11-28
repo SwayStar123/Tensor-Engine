@@ -31,7 +31,7 @@ def finite_trace(graph, derivation, rules, optimizer, base: dict, ratios: dict, 
     opt = EngineOptimizer(groups, momentum=momentum)
     values, grads, params = [], [], []
     for t in range(steps + 1):
-        logits, rec = model(tokens, record=True, retain_grad=t < steps, inputs=inputs)
+        logits, rec = model(tokens, record=True, retain_grad=t < steps, inputs=inputs, fold=True)
         values.append({(name, i): x.detach().clone() for name, xs in rec.items() for i, x in enumerate(xs)})
         params.append({k: p.detach().clone() for k, p in model.params.items()})
         if t == steps:
