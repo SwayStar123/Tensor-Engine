@@ -396,3 +396,21 @@ leaves its cell's D6g estimators and is listed. A missing ±¼ pair is an error.
 (val = ln 256). "Tangent growth" is of the norm, not its square. `Tangent` reads each group's betas, and the readout
 follows the model dtype. Both are identical on the running float32 rows, whose groups all have betas (0.9, 0.99) at
 L = 4, 32, 64. `tests/test_d6_trajectory.py` now also checks dz_T against float64 differences.
+
+**Gate executed; amendment (before any fresh optimum, vertex or shift is read).** `gate` on seeds 290–293 at T = 1000:
+- The k-tangent's parameter norm grows about 0.05–0.1 decades per step. At L = 32 it overflows (NaN) by step ~400.
+  At L = 4 it reaches 1e11–1e15 by T, levelling off only as the cosine lr decays.
+- The validation tangents are −5e10 (L = 4) and NaN (L = 32), against central differences of −0.04 to −0.08
+  (L = 4, δ = ¼, 1/16).
+- The log2-lr tangent behaves the same way.
+- Cause: Adam's ε = 1e-8 amplifies tangents by about lr/ε on the entries with |g| ≈ ε. The exact derivative is valid
+  only within ~1e-12 in k.
+- The k-tangent fails in the L = 4 and L = 32 cells, so **the primary uses the ±¼ central difference** (the rule);
+  L = 64's gate is still reported.
+- The tangent runs carry no finite tangent, so they were stopped.
+- The k = 0 cells' z_T and Trajectory now come from plain `--traj` runs (`tan0-*`). Their primal is bitwise the
+  tangent runs' (`state_sha`).
+- The log2-lr diagnostic u* uses paired log2 lr = −7 ± ¼ runs at k = 0 (`fdlr-*`, `--traj`, seeds 200–207, every
+  cell), as dz ≈ (z(+¼) − z(−¼)) / ½.
+- `d6g` reports the jvp curve only where every seed's dz_T is finite. A diverged k = 0 or paired seed leaves its cell.
+- The dry run of `d6g` used seeds 296–299 only (L = 4, 8; 20 steps).

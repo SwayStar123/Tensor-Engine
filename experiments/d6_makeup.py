@@ -778,12 +778,14 @@ def synthetic(z: np.ndarray, dz: np.ndarray, y: np.ndarray, ks: np.ndarray) -> n
     return out
 
 
-def d6g(grid: list[dict], k0: list[dict], fd: list[dict], npz: dict[str, Path], draws: int = 2000) -> dict:
+def d6g(grid: list[dict], k0: list[dict], fd: list[dict], fdlr: list[dict], npz: dict[str, Path],
+        draws: int = 2000) -> dict:
     """D6g (`d6_makeup_preregistration.md`): per horizon and L > L0 the predicted shifts k*(L) - k*(L0), primary
     (the affine synthetic CE from dz/dk: jvp and the +-1/4 central difference), secondary (P, P_ln) and comparators
     (d6 at rho_W(T) and at the schedule-weighted one-step Gram), scored against `separation` on the fresh ``grid``.
-    ``k0``: the complete k = 0 tangent rows; ``fd``: complete rows at k = +-1/4 (paired seeds); ``npz``: traj_sha ->
-    path."""
+    ``k0``: the complete k = 0 rows (with or without a tangent); ``fd`` / ``fdlr``: complete rows at k = +-1/4 / at
+    log2 lr = -7 +- 1/4 (paired seeds); ``npz``: traj_sha -> path. The jvp curve is reported only where every seed's
+    dz_T is finite."""
     measured = separation(grid, draws)
     load = functools.cache(lambda sha: dict(np.load(npz[sha])))
     cells = {}
@@ -791,6 +793,7 @@ def d6g(grid: list[dict], k0: list[dict], fd: list[dict], npz: dict[str, Path], 
         assert r["k"] == 0 and r["status"] == "complete", r["traj_file"]
         cells.setdefault((r["steps"], r["depth"]), []).append(r)
     pairs = {(r["steps"], r["depth"], r["seed"], r["k"]): r for r in fd}
+    lr_pairs = {(r["steps"], r["depth"], r["seed"], r["log2_lr"]): r for r in fdlr}
     rng = np.random.default_rng(0)
     est = {}
     for (T, L), rs in sorted(cells.items()):
@@ -798,15 +801,20 @@ def d6g(grid: list[dict], k0: list[dict], fd: list[dict], npz: dict[str, Path], 
         ks = np.array(sorted({r["k"] for r in grid if (r["steps"], r["depth"]) == (T, L)}))
         data = [load(r["traj_sha"]) for r in rs]
         z, y = np.stack([d["z"] for d in data]).astype(np.float64), np.stack([d["y"] for d in data])
-        curves = {"jvp": synthetic(z, np.stack([d["dz"][0] for d in data]).astype(np.float64), y, ks)}
-        missing = [(r["seed"], s) for r in rs for s in (0.25, -0.25) if (T, L, r["seed"], s) not in pairs]
-        if missing:
-            raise ValueError(f"T={T} L={L}: no +-1/4 rows for (seed, k) {missing}")
-        zp = [load(pairs[T, L, r["seed"], s]["traj_sha"])["z"].astype(np.float64) for r in rs for s in (0.25, -0.25)]
-        curves["fd"] = synthetic(z, np.stack([(a - b) / 0.5 for a, b in zip(zp[::2], zp[1::2])]), y, ks)
+        jvp_ok = all("dz" in d and np.isfinite(d["dz"]).all() for d in data)
+        curves = {"jvp": synthetic(z, np.stack([d["dz"][0] for d in data]).astype(np.float64), y, ks)} if jvp_ok else {}
+
+        def central(table, key, shift):
+            missing = [(r["seed"], s) for r in rs for s in (key + shift, key - shift) if (T, L, r["seed"], s) not in table]
+            if missing:
+                raise ValueError(f"T={T} L={L}: no paired rows for (seed, value) {missing}")
+            zs = [load(table[T, L, r["seed"], s]["traj_sha"])["z"].astype(np.float64)
+                  for r in rs for s in (key + shift, key - shift)]
+            return np.stack([(a - b) / (2 * shift) for a, b in zip(zs[::2], zs[1::2])])
+        curves["fd"] = synthetic(z, central(pairs, 0.0, 0.25), y, ks)
         boot = [np.arange(len(rs))] + [rng.integers(0, len(rs), len(rs)) for _ in range(draws)]
         us = np.arange(-2, 2.01, 0.5)
-        lr_curve = synthetic(z, np.stack([d["dz"][1] for d in data]).astype(np.float64), y, us)
+        lr_curve = synthetic(z, central(lr_pairs, rs[0]["log2_lr"], 0.25), y, us)
         heff = sum(sum(w * g for w, g in zip(weights(d), full(d["G_U"])[:-1])) for d in data)
         est[T, L] = {"seeds": [r["seed"] for r in rs], "ks": ks,
                      **{f"k*({how})": [vertex(ks, c[b].mean(0)) for b in boot] for how, c in curves.items()},
@@ -814,15 +822,15 @@ def d6g(grid: list[dict], k0: list[dict], fd: list[dict], npz: dict[str, Path], 
                      "P": float(np.mean([full(d["G_D0"][-1]).sum() for d in data])),
                      "P_ln": float(np.mean([d["P_ln"][-1] for d in data])),
                      "rho_W": float(np.mean([r["traj_rho_W"][-1] for r in rs])), "rho_eff": ratio(torch.from_numpy(heff)),
-                     "tangent growth": float(np.mean([0.5 * np.log2(d["T_theta_total"][-1] / d["T_theta_total"][1])
-                                                      for d in data], 0)[0])}
+                     "jvp": "finite" if jvp_ok else "dz_T absent or non-finite"}
     out = {}
     for (T, L), e in est.items():
         if L == L0 or (T, L0) not in est:
             continue
         b, half = est[T, L0], 0.5 * math.log2(L / L0)
         m = measured[f"T={T} L={L}"]
-        predicted = {how: [a[0] - c[0] for a, c in zip(e[f"k*({how})"], b[f"k*({how})"])] for how in ("jvp", "fd")}
+        predicted = {how: [a[0] - c[0] for a, c in zip(e[f"k*({how})"], b[f"k*({how})"])] for how in ("jvp", "fd")
+                     if f"k*({how})" in e and f"k*({how})" in b}
         point = {f"primary ({how})": v[0] for how, v in predicted.items()} | {
             "secondary P": 0.5 * math.log2(b["P"] / e["P"]), "secondary P_ln": 0.5 * math.log2(b["P_ln"] / e["P_ln"]),
             "d6 at rho_W(k=0)": predicted_shift(L, e["rho_W"], b["rho_W"])["d6"],
@@ -838,7 +846,7 @@ def d6g(grid: list[dict], k0: list[dict], fd: list[dict], npz: dict[str, Path], 
             "primary vertices (L0, L)": {how: [b[f"k*({how})"][0][1], e[f"k*({how})"][0][1]] for how in predicted},
             "lr diagnostic u* (L0, L)": [b["u*"], e["u*"]],
             "rho_W, rho_eff (L0, L)": [[b["rho_W"], e["rho_W"]], [b["rho_eff"], e["rho_eff"]]],
-            "log2 tangent growth (L0, L)": [b["tangent growth"], e["tangent growth"]]}
+            "jvp (L0, L)": [b["jvp"], e["jvp"]]}
     return out
 
 
@@ -905,7 +913,7 @@ def main():
                 if r["depth"] in (L0, 32) and r["seed"] < 8]
         print(json.dumps(width_test(rows, by=a.by), indent=1))
         return
-    if a.cmd in ("d6g", "gate"):   # OUT: comma-separated row files (role from the name: tan*, fd*, else grid)
+    if a.cmd in ("d6g", "gate"):   # OUT: comma-separated row files (role from the name: tan*, fdlr*, fd*, else grid)
         files = {path: [json.loads(line) for line in Path(path).read_text().splitlines()] for path in a.out.split(",")}
         if a.cmd == "gate":
             print(json.dumps(gate([r for rows in files.values() for r in rows]), indent=1))
@@ -913,16 +921,16 @@ def main():
         if a.traj is None:
             sys.exit("d6g needs --traj ROOT (the npz files, found by traj_sha)")
         npz = {hashlib.sha256(f.read_bytes()).hexdigest()[:16]: f for f in a.traj.rglob("*.npz")}
-        role = {path: "tan" if Path(path).name.startswith("tan") else "fd" if Path(path).name.startswith("fd") else "grid"
+        role = {path: next((name for name in ("tan", "fdlr", "fd") if Path(path).name.startswith(name)), "grid")
                 for path in files}
-        pick = {name: [r for path, rows in files.items() if role[path] == name for r in rows] for name in ("tan", "fd", "grid")}
-        dropped = [(r["depth"], r["steps"], r["k"], r["seed"]) for name in ("tan", "fd") for r in pick[name]
-                   if r["status"] != "complete"]       # a diverged tangent / +-1/4 seed leaves its cell's estimators
-        tan = [r for r in pick["tan"] if r["status"] == "complete" and (r["depth"], r["steps"], 0.25, r["seed"]) not in
-               {d[:4] for d in dropped} and (r["depth"], r["steps"], -0.25, r["seed"]) not in {d[:4] for d in dropped}]
-        fd = [r for r in pick["fd"] if r["status"] == "complete"]
-        out = d6g(pick["grid"], tan, fd, npz)
-        print(json.dumps({"dropped (L, T, k, seed)": dropped, **out}, indent=1, default=lambda x: x.tolist()))
+        pick = {name: [r for path, rows in files.items() if role[path] == name for r in rows]
+                for name in ("tan", "fdlr", "fd", "grid")}
+        dropped = {(r["depth"], r["steps"], r["seed"]) for name in ("tan", "fdlr", "fd") for r in pick[name]
+                   if r["status"] != "complete"}       # a diverged k = 0 or paired seed leaves its cell's estimators
+        keep = {name: [r for r in pick[name] if (r["depth"], r["steps"], r["seed"]) not in dropped]
+                for name in ("tan", "fdlr", "fd")}
+        out = d6g(pick["grid"], keep["tan"], keep["fd"], keep["fdlr"], npz)
+        print(json.dumps({"dropped (L, T, seed)": sorted(dropped), **out}, indent=1, default=lambda x: x.tolist()))
         return
     if a.cmd in ("separation", "interim"):
         rows = [r for path in a.out.split(",") for r in map(json.loads, Path(path).read_text().splitlines())]
