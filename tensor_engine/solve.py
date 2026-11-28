@@ -456,8 +456,9 @@ class Derivation(DesiderataReport):
     # `provenance.derive_propagation` re-evaluates
     scales: dict[str, ParamScales] = field(default_factory=dict)
     evaluated_factors: dict[str, Mono] = field(default_factory=dict)
-    # `onset.orders` results by what they read (held, so the identities in the keys stay theirs), shared by its copies
-    orders_memo: dict = field(default_factory=dict, repr=False, compare=False)
+    # `onset.orders` and readings memoised on this derivation; every copy (`dataclasses.replace`) starts its own, since
+    # the keys do not read every field a copy may change
+    orders_memo: dict = field(default_factory=dict, init=False, repr=False, compare=False)
     eps_sized: object | None = field(default=None, repr=False, compare=False)    # the optimizer `size_eps` sized for
     # the inputs ops read against an O(1) scale of their own (`rules._regime`), which `regimes` checks, and (built on
     # first use, `desiderata`) the requirements beyond stability the final solve enforced where the order violated one

@@ -460,7 +460,6 @@ def test_an_empty_mapping_leaves_every_sign_read_undetermined():
     assert all(x.law is None and x.undetermined == "crossover undetermined: no input law is declared for it"
                for x in reads)
     read = fw.declare(d, ADAM, {}, **SIGN)
-    assert read.orders_memo is not d.orders_memo        # its memo's keys do not read the crossovers it changes
     first = {c for found in read.crossovers.values() for c in found if c.span is not None}
     assert {c.tensor for c in first} == {"W1", "head"} and all(c.span == (0, math.inf) for c in first)
     (record,) = (s for s in read.stated if s.name == "undetermined finite-width reads")
@@ -689,3 +688,17 @@ def test_a_tied_read_is_undetermined_when_the_law_misses_its_other_use():
                                             **SIGN)}
     assert "2 uses" in reads["W"].undetermined and not reads["W"].widths
     assert "not an odd map" in reads["W2"].undetermined
+
+
+def test_a_declared_copy_reads_its_own_crossovers_at_the_first_step():
+    """A copy's first-step reading (`validate.first_step_reading`, memoised on the derivation) carries its own
+    crossovers: declared and undeclared copies of one derivation never share a memoised reading."""
+    from tensor_engine.validate import first_step_reading
+    d = derive_for(head(), ADAM)
+    located = fw.declare(d, ADAM, declared(40.0, "a test's declared P_eff"), **SIGN)
+    unlocated = fw.declare(d, ADAM, {}, **SIGN)
+
+    def spans(copy):
+        return {c.span for cs in first_step_reading(copy, ADAM)[1].crossovers.values() for c in cs if c.span}
+    assert (0.0, math.inf) not in spans(located)
+    assert spans(unlocated) == {(0.0, math.inf)}
