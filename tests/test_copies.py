@@ -873,7 +873,7 @@ def test_a_stream_fed_by_another_streams_deviation_carries_it_to_its_early_mixin
 
 def test_a_centered_change_through_a_frozen_readout_keeps_its_coherent_action():
     """Per-copy bias updates built through a frozen readout r: the executed step under the derived rules conforms to the
-    derivation, and to the copy pass's reading of the centered change with r's share of the whole change stated as
-    width^-1/2 (the centered change meets r coherently, ||r||^2)."""
+    derivation, and to the copy pass's reading of the centered change at a share of the whole change stated below the
+    derived one (the centered change meets r coherently, ||r||^2, whatever that share)."""
     assert not audit.deviation_misses(audit.CENTERED)
     assert not audit.centered_readout_understated()

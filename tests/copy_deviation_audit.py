@@ -381,14 +381,19 @@ def lookup_update_missed() -> Fired:
 
 
 def centered_readout_reading() -> Mono:
-    """The trained part the copy pass reads for `CENTERED`'s readout r at its derivation's scales (init, update, the
-    copied trunk's change), r's built share of the whole change stated as width^-1/2 (the trunk's change, not built
-    through r^T, dominating it): the centered change (the biases') is built through r^T whole."""
+    """The trained part the copy pass reads for `CENTERED`'s readout r at its derivation's scales, assumptions and the
+    copied trunk's change, but r's built share of the whole change stated as width^-1/2: below the derived one (0, the
+    trunk's update is built through r^T too), so a reading at the whole change's share differs, while the centered
+    change (the per-copy biases' updates, built through r^T whole) must not depend on it. The biases' and r's own
+    changes are not passed: r is shared and the copies exact at init, so no init part meets them."""
     g = CENTERED.graph()
     d = derive_for(g, ADAM)
-    share = Assumptions(propagation=Propagation(shares=(("r", Mono.of(width=Fraction(-1, 2))),)))
+    (flow,) = copies.flows(g)
+    held = d.assumptions.propagation
+    share = replace(d.assumptions, propagation=replace(held, shares=(*held.shares,
+                                                                      ("r", Mono.of(width=Fraction(-1, 2))))))
     copied = g.tensors["r"].producer.inputs[0].producer.inputs[0]           # the trunk's copies, before the biases
-    parts, _ = _parts(g, d.scales, {name: s.mu for name, s in d.scales.items() if s.mu is not None},
+    parts, _ = _parts(g, d.scales, {name: d.scales[name].mu for name in flow.per_copy},
                       fwd={g.tensors[name]: scale for name, scale in d.forward.items()},
                       change={copied: d.delta[copied.name]}, assumptions=share)
     return parts[g.tensors["r"]][1]

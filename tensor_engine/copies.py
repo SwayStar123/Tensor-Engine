@@ -46,7 +46,7 @@ class Flow:
     derived: frozenset[str]
     exact: frozenset[str]
     per_copy: dict[str, bool]
-    streams: frozenset[str]     # `deviating_streams`
+    streams: frozenset[str]     # the streams (by start) a deviation reaches (`deviating_streams`)
 
 
 def shared(op: Op, zero: bool = False) -> bool:
