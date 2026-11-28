@@ -1,0 +1,51 @@
+bringing up nodes...
+bringing up nodes...
+
+.......F................................                                 [100%]
+=================================== FAILURES ===================================
+______ test_traced_rope_table_hashes_are_independent_of_order_and_threads ______
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_traced_rope_table_hashes_are_independent_of_order_and_threads():
+        """Tracing Llama and HDiT in either order or under different thread counts yields identical table hashes."""
+        def trace_llama():
+            return trace(Llama, lambda _: (torch.randint(0, 64, (2, 32)),), (32, 64), {"idx": "BT"}, check=False).graph
+    
+        def trace_hdit():
+            return trace(HDiT, lambda _: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)), (32, 64),
+                         {"x": "BCHW", "c_noise": "BF"}, check=False).graph
+    
+        previous_threads = torch.get_num_threads()
+        try:
+            torch.set_num_threads(1)
+            llama_first = _table_lines(trace_llama())
+            hdit_second = _table_lines(trace_hdit())
+    
+            torch.set_num_threads(2)
+            hdit_first = _table_lines(trace_hdit())
+            llama_second = _table_lines(trace_llama())
+        finally:
+            torch.set_num_threads(previous_threads)
+    
+        assert llama_first == llama_second and llama_first
+        assert hdit_first == hdit_second and hdit_first
+    
+        llama_cos, llama_sin = _llama_tables(16, 32)
+        hdit_outer_cos, hdit_outer_sin = _hdit_tables(16, 16)
+        hdit_mid_cos, hdit_mid_sin = _hdit_tables(16, 8)
+>       assert _digests(llama_first) == {_digest(llama_cos), _digest(llama_sin)}
+E       AssertionError: assert {'table_contents=(1,'} == {'1f914e58953...fe5d52f45271'}
+E         
+E         Extra items in the left set:
+E         'table_contents=(1,'
+E         Extra items in the right set:
+E         '1f914e5895373d2c'
+E         '1febfe5d52f45271'
+E         Use -v to get more diff
+
+tests/test_hdit_tables.py:116: AssertionError
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+=========================== short test summary info ============================
+FAILED tests/test_hdit_tables.py::test_traced_rope_table_hashes_are_independent_of_order_and_threads
+1 failed, 39 passed in 511.57s (0:08:31)

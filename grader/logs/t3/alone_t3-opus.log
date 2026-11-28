@@ -1,0 +1,112 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+___________________ test_execution_behaviour_matches_golden ____________________
+
+    def test_execution_behaviour_matches_golden():
+        [(path, dump)] = behaviour_dump.golden_files("execution").items()
+>       assert_matches_golden(path, dump)
+
+tests/test_behaviour_dump_execution.py:8: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+path = PosixPath('/home/user/wt/t3-opus/tests/golden/execution.txt')
+dump = <function execution at 0x7fb7ee2e4b80>
+
+    def assert_matches_golden(path, dump):
+        update = "execution --update" if path.parent == behaviour_dump.GOLDEN else f"derivation --update --only {path.stem}"
+        golden = path.read_text(encoding="utf-8") if path.exists() else ""
+        now = dump()
+        assert not re.findall(r"^.*\bERROR\b.*$", now, re.M), f"{path.name} dump records a failure"
+        if now != golden:
+            diff = list(difflib.unified_diff(golden.splitlines(), now.splitlines(), "golden", "now", lineterm="", n=1))
+            changed = sum(1 for line in diff if line.startswith(("+", "-")) and not line.startswith(("+++", "---")))
+>           pytest.fail(f"{path.name} dump differs from its golden ({changed} lines); regenerate with "
+                        f"`python tools/behaviour_dump.py {update}` if intended:\n"
+                        + "\n".join(line[:300] for line in diff[:80]))
+E           Failed: execution.txt dump differs from its golden (6562 lines); regenerate with `python tools/behaviour_dump.py execution --update` if intended:
+E           --- golden
+E           +++ now
+E           @@ -454,3 +454,3 @@
+E              op reshape (blocks.0.wv.weight) -> view_2[n1,f16] param=None 
+E           -  op scale (view) -> mul[n2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:5c4a1cc1e80cd29c
+E           +  op scale (view) -> mul[n2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:37c072926c9f0db1
+E              op reshape (view) -> getitem_4[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
+E           @@ -459,5 +459,5 @@
+E              op concat (neg, getitem_4) -> cat[n2,f16] param=None along=features axis=f16 joined=1
+E           -  op scale (cat) -> mul_1[n2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:de11d2592c36f3d4
+E           +  op scale (cat) -> mul_1[n2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:50ad43c99267abc2
+E              op add (mul, mul_1) -> add[n2,f16] param=None 
+E           -  op scale (view_1) -> mul_2[n1,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:5c4a1cc1e80cd29c
+E           +  op scale (view_1) -> mul_2[n1,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:37c072926c9f0db1
+E              op reshape (view_1) -> getitem_8[n1,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
+E           @@ -466,3 +466,3 @@
+E              op concat (neg_1, getitem_8) -> cat_1[n1,f16] param=None along=features axis=f16 joined=1
+E           -  op scale (cat_1) -> mul_3[n1,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:de11d2592c36f3d4
+E           +  op scale (cat_1) -> mul_3[n1,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:50ad43c99267abc2
+E              op add (mul_2, mul_3) -> add_1[n1,f16] param=None 
+E           @@ -490,3 +490,3 @@
+E              op reshape (blocks.1.wv.weight) -> view_6[n1,f16] param=None 
+E           -  op scale (view_4) -> mul_5[n2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:5c4a1cc1e80cd29c
+E           +  op scale (view_4) -> mul_5[n2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:37c072926c9f0db1
+E              op reshape (view_4) -> getitem_15[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
+E           @@ -495,5 +495,5 @@
+E              op concat (neg_2, getitem_15) -> cat_2[n2,f16] param=None along=features axis=f16 joined=1
+E           -  op scale (cat_2) -> mul_6[n2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:de11d2592c36f3d4
+E           +  op scale (cat_2) -> mul_6[n2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:50ad43c99267abc2
+E              op add (mul_5, mul_6) -> add_4[n2,f16] param=None 
+E           -  op scale (view_5) -> mul_7[n1,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:5c4a1cc1e80cd29c
+E           +  op scale (view_5) -> mul_7[n1,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:37c072926c9f0db1
+E              op reshape (view_5) -> getitem_19[n1,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
+E           @@ -502,3 +502,3 @@
+E              op concat (neg_3, getitem_19) -> cat_3[n1,f16] param=None along=features axis=f16 joined=1
+E           -  op scale (cat_3) -> mul_8[n1,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:de11d2592c36f3d4
+E           +  op scale (cat_3) -> mul_8[n1,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:50ad43c99267abc2
+E              op add (mul_7, mul_8) -> add_5[n1,f16] param=None 
+E           @@ -586,3 +586,3 @@
+E              op reshape (blocks.0.wv.weight) -> view_2[f2,f16] param=None 
+E           -  op scale (view) -> mul[n2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:5c4a1cc1e80cd29c
+E           +  op scale (view) -> mul[n2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:37c072926c9f0db1
+E              op reshape (view) -> getitem_4[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
+E           @@ -591,5 +591,5 @@
+E              op concat (neg, getitem_4) -> cat[n2,f16] param=None along=features axis=f16 joined=1
+E           -  op scale (cat) -> mul_1[n2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:de11d2592c36f3d4
+E           +  op scale (cat) -> mul_1[n2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:50ad43c99267abc2
+E              op add (mul, mul_1) -> add[n2,f16] param=None 
+E           -  op scale (view_1) -> mul_2[f2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:5c4a1cc1e80cd29c
+E           +  op scale (view_1) -> mul_2[f2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:37c072926c9f0db1
+E              op reshape (view_1) -> getitem_8[f2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
+E           @@ -598,3 +598,3 @@
+E              op concat (neg_1, getitem_8) -> cat_1[f2,f16] param=None along=features axis=f16 joined=1
+E           -  op scale (cat_1) -> mul_3[f2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:de11d2592c36f3d4
+E           +  op scale (cat_1) -> mul_3[f2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:50ad43c99267abc2
+E              op add (mul_2, mul_3) -> add_1[f2,f16] param=None 
+E           @@ -622,3 +622,3 @@
+E              op reshape (blocks.1.wv.weight) -> view_6[f2,f16] param=None 
+E           -  op scale (view_4) -> mul_5[n2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:5c4a1cc1e80cd29c
+E           +  op scale (view_4) -> mul_5[n2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:37c072926c9f0db1
+E              op reshape (view_4) -> getitem_15[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
+E           @@ -627,5 +627,5 @@
+E              op concat (neg_2, getitem_15) -> cat_2[n2,f16] param=None along=features axis=f16 joined=1
+E           -  op scale (cat_2) -> mul_6[n2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:de11d2592c36f3d4
+E           +  op scale (cat_2) -> mul_6[n2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:50ad43c99267abc2
+E              op add (mul_5, mul_6) -> add_4[n2,f16] param=None 
+E           -  op scale (view_5) -> mul_7[f2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:5c4a1cc1e80cd29c
+E           +  op scale (view_5) -> mul_7[f2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:37c072926c9f0db1
+E              op reshape (view_5) -> getitem_19[f2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
+E           @@ -634,3 +634,3 @@
+E              op concat (neg_3, getitem_19) -> cat_3[f2,f16] param=None along=features axis=f16 joined=1
+E           -  op scale (cat_3) -> mul_8[f2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:de11d2592c36f3d4
+E           +  op scale (cat_3) -> mul_8[f2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:50ad43c99267abc2
+E              op add (mul_7, mul_8) -> add_5[f2,f16] param=None 
+E           @@ -769,3 +769,3 @@
+E              op reshape (mul_7) -> getitem_16[n2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
+E           -  op scale (getitem_15) -> mul_8[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:72b4cb4ed9b3396b
+E           +  op scale (getitem_15) -> mul_8[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:f9ffe41ba4beb570
+E              op reshape (getitem_15) -> getitem_18[n2,f4] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
+E           @@ -774,3 +774,3 @@
+
+tests/test_behaviour_dump.py:28: Failed
+lean skips: 0
+=========================== short test summary info ============================
+FAILED tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden
+1 failed in 12.29s

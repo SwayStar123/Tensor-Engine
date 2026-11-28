@@ -1,0 +1,33 @@
+tests 1139 vs 1139; recorded return values (base): 198531
+VALUES ('tests/test_tp_rank_regime.py::test_rank_read_at_the_limits_counts_agrees_on_the_update_rows', 'call') 218 vs 218 calls; first difference at call 206: compare.scalar_exp
+VALUES ('tests/test_tp_reference.py::test_a_full_rank_derivation_is_out_of_reach_and_the_limit_regime_one_runs', 'call') 176 vs 176 calls; first difference at call 21: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_a_rope_buffer_requires_a_provider_and_accepts_a_declared_family', 'call') 153 vs 153 calls; first difference at call 11: reference.limit_reference
+VALUES ('tests/test_tp_reference.py::test_completep_transformer_with_alibi_family_rows_are_compares[adam]', 'call') 870 vs 870 calls; first difference at call 169: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_completep_transformer_with_alibi_family_rows_are_compares[muon]', 'call') 895 vs 895 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_completep_transformer_with_alibi_family_rows_are_compares[sgd]', 'call') 896 vs 896 calls; first difference at call 169: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_fixed_buffer_reference_rows_match_compare[offset]', 'call') 147 vs 147 calls; first difference at call 34: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_fixed_buffer_reference_rows_match_compare[rope]', 'call') 147 vs 147 calls; first difference at call 34: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_fixed_buffer_reference_rows_match_compare[scale]', 'call') 147 vs 147 calls; first difference at call 34: compare.limit_rows
+VALUES ('tests/test_tp_reference.py::test_fixed_scan_rows_are_compares[adam]', 'call') 211 vs 211 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_fixed_scan_rows_are_compares[muon]', 'call') 217 vs 217 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_fixed_scan_rows_are_compares[sgd]', 'call') 211 vs 211 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_fixed_score_maps_reference_rows_are_compares[group_softmax]', 'call') 142 vs 142 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_fixed_score_maps_reference_rows_are_compares[masked_score_maps]', 'call') 429 vs 429 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_fixed_score_maps_reference_rows_are_compares[score_bias]', 'call') 337 vs 337 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_fixed_spatial_maps_reference_rows_are_compares[spatial_pool]', 'call') 261 vs 261 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_fixed_spatial_maps_reference_rows_are_compares[spatial_transform]', 'call') 257 vs 257 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_fixed_spatial_maps_reference_rows_are_compares[unfold]', 'call') 211 vs 211 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_muon_reads_the_limits_rank_regime_of_a_growing_by_fixed_grid_linear', 'call') 147 vs 147 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_spatial_pool_inside_a_depth_stack_reference_runs_through_training[avg-adam]', 'call') 373 vs 373 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_spatial_pool_inside_a_depth_stack_reference_runs_through_training[avg-sgd]', 'call') 389 vs 389 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_spatial_pool_inside_a_depth_stack_reference_runs_through_training[max-adam]', 'call') 373 vs 373 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_spatial_pool_inside_a_depth_stack_reference_runs_through_training[max-sgd]', 'call') 389 vs 389 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_spatial_unfold_inside_a_depth_stack_reference_runs_through_training[adam]', 'call') 396 vs 396 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_spatial_unfold_inside_a_depth_stack_reference_runs_through_training[sgd]', 'call') 412 vs 412 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_tied_spatial_maxima_reference_runs_through_training[adaptive_max-adam]', 'call') 234 vs 234 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_tied_spatial_maxima_reference_runs_through_training[adaptive_max-muon]', 'call') 240 vs 240 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_tied_spatial_maxima_reference_runs_through_training[adaptive_max-sgd]', 'call') 234 vs 234 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_tied_spatial_maxima_reference_runs_through_training[max-adam]', 'call') 234 vs 234 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_tied_spatial_maxima_reference_runs_through_training[max-muon]', 'call') 240 vs 240 calls; first difference at call 0: reference.derive_in_limit_regime
+VALUES ('tests/test_tp_reference.py::test_tied_spatial_maxima_reference_runs_through_training[max-sgd]', 'call') 234 vs 234 calls; first difference at call 0: reference.derive_in_limit_regime
+31 differences

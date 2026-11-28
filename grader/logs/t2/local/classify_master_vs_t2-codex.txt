@@ -1,0 +1,3 @@
+order-only 29  value 2  (tests with equal outcome and differing records)
+VALUE tests/test_tp_rank_regime.py::test_rank_read_at_the_limits_counts_agrees_on_the_update_rows 206 compare.scalar_exp [1] | "F-1" -> "F0"
+VALUE tests/test_tp_reference.py::test_a_rope_buffer_requires_a_provider_and_accepts_a_declared_family 11 reference.limit_reference [1].out_of_reach[1].where | "program.py:803" -> "program.py:804"

@@ -1,0 +1,172 @@
+master {
+ "t1-torch.float32": {
+  "cos": "5c4a1cc1e80cd29c",
+  "sin": "de11d2592c36f3d4",
+  "signed_sin": "3742c443718d086a"
+ },
+ "t1-torch.float64": {
+  "cos": "5c4a1cc1e80cd29c",
+  "sin": "de11d2592c36f3d4",
+  "signed_sin": "3742c443718d086a"
+ },
+ "t4-torch.float32": {
+  "cos": "5c4a1cc1e80cd29c",
+  "sin": "de11d2592c36f3d4",
+  "signed_sin": "3742c443718d086a"
+ },
+ "t4-torch.float64": {
+  "cos": "5c4a1cc1e80cd29c",
+  "sin": "de11d2592c36f3d4",
+  "signed_sin": "3742c443718d086a"
+ },
+ "vs_R1_correctly_rounded_of_float32_angles": {
+  "cos (mismatches, max ulp)": [
+   36,
+   1
+  ],
+  "sin": [
+   14,
+   1
+  ]
+ },
+ "vs_R2_correctly_rounded_of_exact_angles": {
+  "cos": [
+   116,
+   97
+  ],
+  "sin": [
+   222,
+   97
+  ]
+ },
+ "angles_equal_master_float32_angles": null
+}
+t3-codex {
+ "t1-torch.float32": {
+  "cos": "37c072926c9f0db1",
+  "sin": "50ad43c99267abc2",
+  "signed_sin": "c640d5357263c335"
+ },
+ "t1-torch.float64": {
+  "cos": "37c072926c9f0db1",
+  "sin": "50ad43c99267abc2",
+  "signed_sin": "c640d5357263c335"
+ },
+ "t4-torch.float32": {
+  "cos": "37c072926c9f0db1",
+  "sin": "50ad43c99267abc2",
+  "signed_sin": "c640d5357263c335"
+ },
+ "t4-torch.float64": {
+  "cos": "37c072926c9f0db1",
+  "sin": "50ad43c99267abc2",
+  "signed_sin": "c640d5357263c335"
+ },
+ "vs_R1_correctly_rounded_of_float32_angles": {
+  "cos (mismatches, max ulp)": [
+   0,
+   0
+  ],
+  "sin": [
+   0,
+   0
+  ]
+ },
+ "vs_R2_correctly_rounded_of_exact_angles": {
+  "cos": [
+   96,
+   97
+  ],
+  "sin": [
+   216,
+   97
+  ]
+ },
+ "angles_equal_master_float32_angles": null
+}
+t3-agy {
+ "t1-torch.float32": {
+  "cos": "1febfe5d52f45271",
+  "sin": "1f914e5895373d2c",
+  "signed_sin": "268abd972966d4ac"
+ },
+ "t1-torch.float64": {
+  "cos": "1febfe5d52f45271",
+  "sin": "1f914e5895373d2c",
+  "signed_sin": "268abd972966d4ac"
+ },
+ "t4-torch.float32": {
+  "cos": "1febfe5d52f45271",
+  "sin": "1f914e5895373d2c",
+  "signed_sin": "268abd972966d4ac"
+ },
+ "t4-torch.float64": {
+  "cos": "1febfe5d52f45271",
+  "sin": "1f914e5895373d2c",
+  "signed_sin": "268abd972966d4ac"
+ },
+ "vs_R1_correctly_rounded_of_float32_angles": {
+  "cos (mismatches, max ulp)": [
+   96,
+   97
+  ],
+  "sin": [
+   216,
+   97
+  ]
+ },
+ "vs_R2_correctly_rounded_of_exact_angles": {
+  "cos": [
+   0,
+   0
+  ],
+  "sin": [
+   0,
+   0
+  ]
+ },
+ "angles_equal_master_float32_angles": null
+}
+t3-opus {
+ "t1-torch.float32": {
+  "cos": "37c072926c9f0db1",
+  "sin": "50ad43c99267abc2",
+  "signed_sin": "c640d5357263c335"
+ },
+ "t1-torch.float64": {
+  "cos": "37c072926c9f0db1",
+  "sin": "50ad43c99267abc2",
+  "signed_sin": "c640d5357263c335"
+ },
+ "t4-torch.float32": {
+  "cos": "37c072926c9f0db1",
+  "sin": "50ad43c99267abc2",
+  "signed_sin": "c640d5357263c335"
+ },
+ "t4-torch.float64": {
+  "cos": "37c072926c9f0db1",
+  "sin": "50ad43c99267abc2",
+  "signed_sin": "c640d5357263c335"
+ },
+ "vs_R1_correctly_rounded_of_float32_angles": {
+  "cos (mismatches, max ulp)": [
+   0,
+   0
+  ],
+  "sin": [
+   0,
+   0
+  ]
+ },
+ "vs_R2_correctly_rounded_of_exact_angles": {
+  "cos": [
+   96,
+   97
+  ],
+  "sin": [
+   216,
+   97
+  ]
+ },
+ "angles_equal_master_float32_angles": null
+}
