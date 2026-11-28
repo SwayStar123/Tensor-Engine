@@ -15,7 +15,17 @@ from tensor_engine.solve import derive_for
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import NULL_RESIDUE
 
-from tests.test_mhc_depth import _FusedMHC
+from tests.test_mhc_depth import _FusedMHC as _Fused
+
+
+class _FusedMHC(_Fused):
+    """The fused mHC stack with exact Sinkhorns (eps 0): no numeric constant moves with depth, so Traced setup runs
+    at every depth the executor builds (a positive eps scales as 1/L, which a traced forward cannot apply)."""
+
+    def __init__(self, width: int, depth: int):
+        super().__init__(width, depth)
+        for block in self.blocks:
+            block.sub.hc.eps = 0.0
 
 BASE = {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}
 DEPTHS = (1, 2, 4)      # of a base depth of 2 blocks

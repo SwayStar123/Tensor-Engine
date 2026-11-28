@@ -1684,8 +1684,8 @@ def test_a_joint_move_along_several_axes_is_read_as_one():
     g.loss(g.linear(g.norm(h, "norm", eps=1e-1), d_out, "W_out"), CROSS_ENTROPY)
     rule = parameterize(derive_for(g, ADAM), ADAM)["W_out"]
     assert [dict(p.orders) for p in rule.past_crossover] == [{"batch": -2, "width": -2}] * 2
-    require_branch(rule, {"width": 2}, STEP_FIELDS)
-    require_branch(rule, {"batch": 2}, STEP_FIELDS)
+    require_branch(rule, {"width": 2, "batch": 1}, STEP_FIELDS)
+    require_branch(rule, {"width": 1, "batch": 2}, STEP_FIELDS)
     with pytest.raises(DerivationError):
         require_branch(rule, {"width": 2, "batch": 2}, STEP_FIELDS)
 
