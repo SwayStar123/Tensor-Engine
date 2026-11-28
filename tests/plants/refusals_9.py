@@ -692,10 +692,11 @@ FEATURE_SOFTMAX = {
         Plant(lambda: sparse_logits(True), lambda: sparse_logits(False), raises=DerivationError)),
     "tensor_engine.primitives.feature_softmax:joint_growth": Plant(lambda: _joint_growth(True),
                                                                    lambda: _joint_growth(False)),
-    # one member's change is 0: no log-slope to bracket
-    "tensor_engine.primitives.feature_softmax:sharpness_bracket": guards(sharpness_bracket, ([2] * 3, [1.0] * 3, (1, 2, 4)),
-                                                                         [([1] * 3, [1.0] * 3, (1, 2, 4))],
-                                                                         DerivationError),
+    # a slope needs one size and RMS per ratio, two distinct ratios and a nonzero change (more than one member)
+    "tensor_engine.primitives.feature_softmax:sharpness_bracket": guards(
+        sharpness_bracket, ([2] * 3, [1.0] * 3, (1, 2, 4)),
+        [([1] * 3, [1.0] * 3, (1, 2, 4)), ([2] * 2, [1.0] * 3, (1, 2, 4)), ([2] * 3, [1.0] * 3, (1, 1, 1))],
+        DerivationError),
     # a softmax declares its denominator once and no other forward sum
     "tensor_engine.primitives.base:forward_accumulation": Plant(
         lambda: forward_accumulation(_feature_softmax().producer, "forward", ONE),

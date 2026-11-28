@@ -72,8 +72,9 @@ solver leaving such rays undetermined is todo O28.
 
 Along the width alone the same row measured -0.49 (Adam), -0.47 (Muon) against 0. N is fixed there, so no sum grows
 with it. The miss is P1 at the base: the logits' RMS is 1 over 32 members and falls as width^-1/2, so the factors the
-rules read at 1 move along the width. P2 holds and dp = p (ds - <p, ds>) is exact. The forward's factor is predicted
-(`sharpness_deviation`); the change's is not (todo O29; findings 2026-11-28).
+rules read at 1 move along the width. P2 holds, and dp = p (ds - <p, ds>), a differential identity, reproduces the
+measured finite step to 4 digits. The forward's factor is predicted (`sharpness_deviation`); the change's is not
+(todo O29; findings 2026-11-28).
 
 When some sum adds terms growing on N's axis, the logits' law, or its init/change balance, is a limit over that count:
 

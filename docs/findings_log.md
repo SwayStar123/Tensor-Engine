@@ -12,7 +12,8 @@ the rules read at 1 fall toward 1 along the width.
 
 Ruled out (Adam, 16 seeds; Muon alike):
 - the centring (P2): the p-centred change carries all of ds;
-- the change rule's form: p (ds - <p, ds>) reproduces dp exactly.
+- the change rule's form: dp = p (ds - <p, ds>) is a differential identity, and on the measured finite step it
+  reproduces dp to 4 digits.
 
 Confirmations:
 - **ds carries p:** corr(|ds|, p) = 0.43.
@@ -30,10 +31,11 @@ Confirmations:
 
 **The change is not predicted.** Its factor's slope depends on the logits' change's law against p.
 
-Conditional diagnostic (`sharpness_bracket`): suppose ds is an uncorrelated sum of an i.i.d. part and a p u part, in any
-share. Then the factor's least-squares slope over (1, 2, 4) lies within [-0.96, +0.15]. The measured excess over the
-logits' change is -0.35 (Adam) and -0.34 (Muon), which lies inside. The actual self term J_p g lies outside that model:
-at uniform p its factor is 1, against both readings' sqrt(1 - 1/N).
+Conditional diagnostic (`sharpness_bracket`): suppose ds is a sum of an i.i.d. part and a p u part, in any share, with
+cross terms vanishing in both |ds|^2 and |J_p ds|^2. Then the factor's least-squares slope over (1, 2, 4) lies within
+[-0.96, +0.15]. Empirically (not a test: the router is outside the model) the measured excess over the logits' change
+is -0.35 (Adam) and -0.34 (Muon). The actual self term J_p g lies outside that model: at uniform p its factor is 1,
+against both readings' sqrt(1 - 1/N).
 
 Past the sharp base (ratios 16 .. 64) the change conforms to 0 (-0.05, -0.07). The near rows stay listed (todo O29).
 The MoE case (N = 4) passes along width because its factors barely move there.
