@@ -680,6 +680,11 @@ def test_every_primitive_states_its_sums():
     with pytest.raises(TypeError, match="states no `Sums`"):       # an engine bug, not undeclared sums
         type("Bare", (Primitive,), {"kind": "bare", "sums": None})().accumulations(None, None)
 
+    class Declaring(Primitive):
+        kind, sums = "declaring", Sums.DECLARED
+    with pytest.raises(TypeError, match="no sum rule"):
+        Declaring().accumulations(None, None)
+
 
 def _derived(graph, scale):
     return derive(graph) if scale == "training" else derive_for(graph, ADAM, Assumptions(gradient_scale="init"))

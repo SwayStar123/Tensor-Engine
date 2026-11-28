@@ -25,8 +25,9 @@ Every op declares the sums its forward adds per output entry, derivation-free (`
 declaration gives `sum_rule`'s forward lengths (checked: `test_every_forward_accumulation_is_a_declared_forward_sum`)
 and is what `joint_growth` reads. An op without a declaration is refused.
 
-Suppose every declared sum on the logits' computation has a count fixed along every axis N's size changes on (either
-way, given it grows on one: a sum on such an axis grows with N on a ray mixing the two), a bounded normaliser aside. Then each entry s_e is a fixed-size computation from:
+Suppose every declared sum on the logits' computation has a count fixed along every axis N's size changes on, either
+way, given it grows on one (a sum on such an axis grows with N on a ray mixing the two); a bounded normaliser aside.
+Then each entry s_e is a fixed-size computation from:
 
 - its own parameter row, i.i.d. over the members;
 - inputs whose law does not move along those axes.
@@ -79,8 +80,8 @@ The two-maps-up row departs by -0.57 only when its upstream sum grows. The direc
 value under Muon (-0.57 against -0.74). Under Adam the two are within 1.5 se, so the direct map's refusal rests on
 Muon. The order-statistic part above -1 is `SPREAD_MEMBERS`' stated deviation in every row.
 
-Two softmax-routed MoE blocks (`moe_block(layers=2, fixed_top=True)`, the shipped case's settings, Adam, 24 seeds), along
-the experts. The second router sits behind the first block's route (raw weights, so no route normaliser), experts
+Two softmax-routed MoE blocks (`moe_block(layers=2, fixed_top=True)`, the shipped case's settings, Adam, 24
+seeds), along the experts. The second router sits behind the first block's route (raw weights, so no route normaliser), experts
 and softmax normaliser:
 
 | row | first router | second router |
