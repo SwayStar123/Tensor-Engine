@@ -19,11 +19,15 @@ from tensor_engine.primitives.feature_softmax import (JOINT_RAY_READING, WEIGHTS
                                                      joint_growth, joint_ray)
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.validate import Deviation, _checks, conformance, expect, fired, gate, measure, off, seed_mean
+from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.validate import (SMALL_SIZES, Deviation, _checks, conformance, expect, fired, gate, measure, off,
+                                  seed_mean)
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.bounds import LOWER, UPPER
 from tests import bands
 from tests.cached import cache
+from tests.known_misses import listed
+from tests.slope_null import expected_miss
 
 from .slope_checks import slope_check
 
@@ -512,6 +516,45 @@ def test_the_derivation_states_the_joint_ray_it_reads(monkeypatch):
     assert JOINT_RAY_READING in derive_for(stacked_routers(), ADAM).stated
     assert any(rates.get("width", 0) > 0 and rates.get("experts", 0) > 0 for rates in read)
     assert JOINT_RAY_READING not in derive_for(fixed_router("experts"), ADAM).stated
+
+
+def joint_router() -> Graph:
+    """A router whose fan-in grows with the width and members with the experts, read by a vocab readout: its softmax
+    derives on the mixed ray only by `JOINT_RAY_READING`."""
+    g = Graph()
+    vocab, members = g.dim("vocab"), g.dim("members", experts=1)
+    x = g.norm(g.linear(g.input("tokens", vocab), g.dim("source", width=1), "embed"), "ln")
+    g.loss(g.linear(g.feature_softmax(g.linear(x, members, "W_logits"), members, "p"), vocab, "unembed"), CROSS_ENTROPY)
+    return g
+
+
+JOINT_RAY_MISSES = listed("feature softmax joint ray")     # (optimizer, axis) -> None
+JOINT_RAY_SEEDS = 24
+
+
+@pytest.mark.parametrize("axis", ["ray", "width"])
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
+def test_the_joint_routers_weights_change_conforms_or_is_a_listed_miss(optimizer, axis):
+    """`joint_router`'s weights' change, gated two-sided against its derived exponent on the mixed ray (width and
+    experts, as `solve` samples it: -1, each axis's added) and along the width alone: a listed miss xfails strictly,
+    any other must pass. The ray's rows rest on `JOINT_RAY_READING`, so they fail once the reading is no longer stated
+    (todo O28)."""
+    graph = joint_router()
+    if axis == "ray":
+        assert JOINT_RAY_READING in derive_for(graph, optimizer).stated, "the reading is fixed: drop its known misses"
+        op = graph.tensors["p"].producer
+        ray = joint_ray(op.inputs[0], op.attrs["over"])
+        graph, axis = graph.along({a: rate / max(ray.values()) for a, rate in ray.items()}), "t"    # fastest at 1
+    checks = [c for c in conformance(graph, optimizer, axis, ratios=(1, 2, 4), base={"vocab": 64, "source": 32,
+                                     "members": 32}, batch=2, seq=16, seeds=JOINT_RAY_SEEDS, gradient_scale="init")
+              if (c.quantity, c.name) == ("delta", "p")]
+    assert len(checks) == 1 and checks[0].engine == (-1 if axis == "t" else 0), checks
+    failing, unresolved = gate(checks, SMALL_SIZES)
+    assert unresolved == []
+    key = (optimizer.name, "ray" if axis == "t" else axis)
+    if key in JOINT_RAY_MISSES:
+        expected_miss(failing, f"listed miss {key}")
+    assert failing == []
 
 
 def test_a_normalised_one_hot_row_concentrates_the_softmax():

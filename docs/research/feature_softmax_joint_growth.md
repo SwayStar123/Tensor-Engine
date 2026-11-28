@@ -65,8 +65,11 @@ each axis alone (a head dim on the width, shrinking with the heads, over a sum o
 Where only a ray mixing axes grows N with a sum (a router's experts with its fan-in's width), the softmax derives and
 states `JOINT_RAY_READING`. Its rules are read there as each axis's added. That reading is not validated and partly
 contradicted: projected to one axis the ray is the guard's refusal, and the direct router below, that case on one axis,
-departs beyond its N-alone value under Muon (Adam within noise). It is stated, not passed. The alternative, the solver
-leaving such rays undetermined, is open.
+departs beyond its N-alone value under Muon. It is stated, not passed. On `joint_router` (96 seeds, the weights'
+change, derived -1 on the ray) Muon's ray gives -0.61 +- 0.014, beyond the allowance: a listed miss, a strict xfail in
+`test_feature_softmax`. Adam's -0.82 +- 0.009 conforms, though 0.054 +- 0.013 above its experts-alone slope. Along the
+width alone the same row misses too (-0.49 against 0, both optimizers, also listed). The solver leaving such rays
+undetermined is todo O28.
 
 When some sum adds terms growing on N's axis, the logits' law, or its init/change balance, is a limit over that count:
 

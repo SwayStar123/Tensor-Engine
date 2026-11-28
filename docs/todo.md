@@ -282,6 +282,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     eps 1e-6 an unrecorded crossover, forward -0.78 vs 0); a normalised residual with b = -x (+ small u) breaks
     `UNCORRELATED_WRITES` (h = 0; forward -0.46 vs 0). Both are stated, neither checked: derive the centred share
     through an offset and the writes' correlation from lineage, or check them.
+  - **O28 A feature softmax's mixed rays undetermined (CTO, 2026-11-28).** On a ray mixing an axis N grows on with one
+    a sum computing its logits grows on (a softmax router's experts with its fan-in's width), the derivation reads the
+    rules as each axis's added, `JOINT_RAY_READING`, refuted under Muon (`tests/known_misses.py`). Have `solve` leave
+    such sampled rays undetermined instead, keeping the per-axis coefficients, and drop the stated reading
+    (docs/research/feature_softmax_joint_growth.md). Diagnose with it the same router's width-alone miss of the
+    softmax's change (listed beside it).
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
