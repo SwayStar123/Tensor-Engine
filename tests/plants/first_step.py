@@ -58,6 +58,11 @@ ZERO_SEED = _update_edit(lambda i, r, v: (0.0, *v[1:]))                         
 SAME = _update_edit(lambda i, r, v: v)
 
 
+def _ghost_update(data):
+    """Data with a nonzero update row for an unknown/unstepped parameter."""
+    return {r: {**found, ("update", "ghost"): found[("update", "W_h1")]} for r, found in data.items()}
+
+
 def _aligned(slope: float) -> tuple:
     """`aligned_rows` of an own row whose seeds' overlaps scale as ratio^(2 slope) in 1 + nu."""
     executed = Executed(tuple(np.log(RATIOS)), None, True, alignment={"W": _nus(slope, 0.01)})
@@ -95,6 +100,7 @@ PLANTS = {
         Plant(lambda: _updated(STEEPER_UPDATE), _updated, fired=lambda out: bool(V.fired(out, MLP_SIZES)),
               silent=lambda out: bool(out) and gate(out, MLP_SIZES) == ([], [])),
         *guards(_updated, (SAME, _cheap), {(SAME, _cheap, True): ValueError, (ZERO_SEED, _cheap): U,
+                                           (_ghost_update, _cheap): ValueError,
                                            (SAME, _cheap, False, True): ValueError})),
     "tensor_engine.validate:aligned_rows": Plant(lambda: _aligned(0.5), lambda: _aligned(0.0),
                                                  fired=lambda out: bool(out[1].refuted and out[0][0].undetermined),

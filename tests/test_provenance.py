@@ -2168,3 +2168,55 @@ def test_a_read_of_copies_records_their_correlation_unless_the_axis_has_one_entr
     gate = g.act(g.linear(g.norm(x, "xh", gain=False), (n,), "W_pre"), "sigmoid", name="A")
     g.loss(g.linear(g.mix(gate, x, n, "read"), vocab, "head"))
     assert any(c.op == "read" for c in provenance.correlated_operands(g)[0]) == recorded
+
+
+def test_live_broadcast_bias_has_no_summed_forward_dims_and_projects_along_other_axes():
+    """A broadcast bias adds along its own output dims rather than summing over them (`rules.summed_links` must union
+    `same_axes` with `suffix_axes`): its `out_dims` are not summed dims, a supplied `init_coherent` naming them is
+    refused, and projecting a width-broadcast bias onto a depth-only ray keeps its resolved assumptions valid."""
+    def project_and_evaluate(graph, derivation, rates):
+        projected = graph.along(rates)
+        projected_a = solve._along_assumptions(derivation.assumptions, rates, graph, projected)
+        projected_scales = {
+            name: rules.ParamScales(
+                None if s.sigma is None else solve.along_scale(s.sigma, rates),
+                None if s.mu is None else solve.along_scale(s.mu, rates),
+                None if s.grown is None else solve.along_scale(s.grown, rates),
+            )
+            for name, s in derivation.scales.items()
+        }
+        projected_factors = {name: solve.along_scale(m, rates) for name, m in derivation.evaluated_factors.items()}
+        return solve.evaluate(projected, projected_scales, projected_a, projected_factors)
+
+    g = Graph()
+    vocab, c, d = g.dim("vocab"), g.dim("c", width=1), g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("tokens", vocab), (c, d), "embed"), "s", depth=n(depth=1))
+    b = g.bias(g.linear(h, (c, d), "W_branch"), "b", dims=(d,), zero_init=False)
+    h = g.residual(h, b, "res")
+    g.loss(g.linear(h, vocab, "head"), CROSS_ENTROPY)
+
+    assert rules.summed_links(b.producer) == ()
+    assert rules.summed_dims(b.producer) == ()
+    assert rules.coherence_dims(b.producer) == ()
+
+    with pytest.raises(DerivationError, match="does not sum or average over"):
+        derive_for(g, ADAM, Assumptions(init_coherent=((b, ("d",)),)))
+
+    d_full = derive_for(g, ADAM, init_independent_of=("depth",))
+    assert "b" not in d_full.unstepped and d_full.params["b"].grad is not None
+    d_depth = project_and_evaluate(g, d_full, {"depth": Fraction(1)})
+    assert "b" in d_depth.params and d_depth.params["b"].grad is not None
+
+    # Identical-copies live broadcast bias (present in resolved init_coherent) projected to a depth-only ray.
+    g_ident = Graph()
+    vocab2, c2, d2 = g_ident.dim("vocab"), g_ident.dim("c", width=1), g_ident.dim("d", width=1)
+    h2 = g_ident.stream(g_ident.linear(g_ident.input("tokens", vocab2), d2, "embed"), "s", depth=n(depth=1))
+    h2 = g_ident.residual(h2, g_ident.linear(h2, d2, "W_res"), "res")
+    g_ident.loss(g_ident.linear(h2, vocab2, "head"), CROSS_ENTROPY)
+    b2 = g_ident.bias(g_ident.expand(h2, (c2, d2), "e", new=(0,)), "b", dims=(d2,), zero_init=False)
+    g_ident.loss(g_ident.act(b2, "tanh", "t"), CROSS_ENTROPY)
+
+    d_ident = derive_for(g_ident, ADAM, init_independent_of=("depth",))
+    assert "b" in {t.name for t, _ in d_ident.assumptions.init_coherent}
+    d_ident_depth = project_and_evaluate(g_ident, d_ident, {"depth": Fraction(1)})
+    assert "b" in d_ident_depth.params and d_ident_depth.params["b"].grad is not None

@@ -5285,16 +5285,27 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
                    if not isinstance(t, Tensor) or t.source not in outputs]
         if missing:
             raise DerivationError(f"init_coherent {missing[0]!r}: tensor does not belong to the projected graph")
-        coherent = tuple((outputs[t.source], dims) for t, dims in coherent)
+        coherent = tuple(
+            (out, dims) for t, dims in coherent
+            if (out := outputs[t.source]).producer is None or out.producer.param is None
+            or out.producer.has_copies or rules.coherence_dims(out.producer))
+    means = assumptions.broadcast_means
+    if means is not None:
+        def along_mean(name: str, m):
+            if m.exponent is None:
+                return m
+            op = projected.tensors[name].producer if name in projected.tensors else None
+            if op is not None and not op.has_copies:
+                return replace(m, exponent=ONE, statistic=None, training_only=True, bound=False)
+            return replace(m, exponent=along_scale(m.exponent, rates))
+        means = tuple((name, along_mean(name, m)) for name, m in means)
     return replace(assumptions, propagation=prop, init_coherent=coherent,
                    update_ranks=tuple((name, ExactRank(along_scale(m.r, rates)) if isinstance(m, ExactRank)
                                       else along_scale(m, rates)) for name, m in assumptions.update_ranks),
                    sinkhorn_defect_decay=along_scale(assumptions.sinkhorn_defect_decay, rates),
                    across_overlaps=None if assumptions.across_overlaps is None else tuple(
                        (name, along_scale(m, rates)) for name, m in assumptions.across_overlaps),
-                   broadcast_means=None if assumptions.broadcast_means is None else tuple(
-                       (name, m if m.exponent is None else replace(m, exponent=along_scale(m.exponent, rates)))
-                       for name, m in assumptions.broadcast_means))
+                   broadcast_means=means)
 
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,

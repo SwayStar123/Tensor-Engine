@@ -162,16 +162,26 @@ def coherent_average_names(assumptions: Assumptions) -> tuple[str, ...]:
 
 def summed_links(op: Op) -> tuple[tuple, ...]:
     """The input and parameter axes (``("in", input, axis)``, ``("param", side, axis)``) of each coordinate ``op`` sums
-    over: each axis link (`Primitive.axis_links`) of them that joins no output axis, and each such axis no link names
-    (a convolution's kernel window) alone."""
+    over: each connected component of axis links (`Primitive.axis_links`) of them that joins no output axis, and each
+    unlinked input or parameter ``in_dims`` axis (a convolution's kernel window) alone."""
+    from .primitives.base import linked_slots
     sides = ("out_dims", "in_dims") if op.param else ()
     slots = ([("in", i, k) for i, t in enumerate(op.inputs) for k in range(len(t.dims))]
              + [("param", side, k) for side in sides for k in range(len(getattr(op.param, side)))])
-    links = primitives.of(op).axis_links(op)
-    inner = [tuple(end for end in link if end[0] in ("in", "param")) for link in links]
-    linked = {end for ends in inner for end in ends}
-    summed = tuple(ends for ends, link in zip(inner, links) if ends and all(end[0] != "out" for end in link))
-    return summed + tuple((slot,) for slot in slots if slot not in linked)
+    linked = linked_slots(op, primitives.of(op).axis_links(op))
+    seen, summed = set(), []
+    for slot in slots:
+        if slot in seen:
+            continue
+        if slot not in linked:
+            if slot[0] == "in" or slot[1] == "in_dims":
+                summed.append((slot,))
+            continue
+        group = linked[slot]
+        seen.update(group)
+        if all(end[0] != "out" for end in group):
+            summed.append(tuple(end for end in group if end[0] in ("in", "param")))
+    return tuple(summed)
 
 
 def slot_dim(op: Op, end: tuple):

@@ -1689,8 +1689,10 @@ def earliest_on(grads: Derivation, axis: str, ratios) -> frozenset[str]:
     copy, every other one over its copies."""
     found = [*grads.tensor_layers.items(), *((name, r.layer_grads) for name, r in grads.params.items())]
     # no representative gradient: the earliest layer's is the one
-    return frozenset(name for name, layers in found if layers and (layers[0] is None or any(
-        engine_slope(g, axis, ratios) > engine_slope(layers[0], axis, ratios) + 1e-9 for g in layers[1:])))
+    return frozenset(name for name, layers in found if layers and any(g is not None for g in layers[1:]) and (
+        layers[0] is None or any(
+            g is not None and engine_slope(g, axis, ratios) > engine_slope(layers[0], axis, ratios) + 1e-9
+            for g in layers[1:])))
 
 
 def unfed_first_layer(graph) -> frozenset[str]:
@@ -2126,7 +2128,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     derived = _evidenced(d, executed)
     d = held_reading(derived)
     x = np.array(executed.x)
-    structural_zero = _structural_zeros(graph)
+    source = d.source or graph
+    structural_zero = _structural_zeros(source)
     ray = {axis: Fraction(1)}
 
     def read(optimizer, through: int) -> tuple:
@@ -2158,7 +2161,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         raise ValueError(f"damped statistics measured for {sorted(damped)}, but the parameters whose step has an eps "
                          f"are {sorted(eps_params(d, optimizer))}")
     damped_rows = damped_bounds(d, optimizer, rules, damped, executed, axis, ratios) if damped else {}
-    in_stream = {op.param.name: stream for stream, block in roles.blocks(graph).items() for op in block.ops
+    in_stream = {op.param.name: stream for stream, block in roles.blocks(d.graph).items() for op in block.ops
                  if op.param is not None}
     eps_crossed = {name: [c for c in optimizer.eps_crossovers(d.params[name].param, d.params[name].geometry)
                           if c.axis == axis and c.applies(step) and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)]
@@ -2193,7 +2196,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                                               f"jackknife leaving it out has no log-slope: {seeds} along {axis}")
         f = fit(x, seeds, _POWER.get(quantity, 1), varying=varying)
         if quantity == "forward":
-            if not executed.first_pass and _zero_init_use(graph, name):
+            if not executed.first_pass and _zero_init_use(source, name):
                 continue        # not expected after a step (`expected_quantities`): no exponent of its own
             m = first.forward.get(name)
         elif quantity == "grad":
@@ -2215,42 +2218,49 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 continue
         elif quantity in CLASS_QUANTITIES:
             probes = readings[True][0]
-            m = mono_max([probes.delta[t.name] for t in graph.loss_inputs if probes.delta.get(t.name) is not None])
+            m = mono_max([probes.delta[t.name] for t in d.graph.loss_inputs if probes.delta.get(t.name) is not None])
         elif quantity == "own":
-            first_step, own_stated = executed.probed_first, ()      # a class probe reads step 1 in every run
-            gain = Mono() if first_step is None else _first_gain(derived, name, first_step, axis)
-            scales = gain if isinstance(gain, Undetermined) else None if first_step is None else first_scales(
-                derived, name, first_step, rules[name].multiplier, grads.params[name].grad, gain)
-            if gain != Mono() and not isinstance(gain, Undetermined):
-                own_stated = (FIRST_STEP_ROW_SPACE,)
-            if name in executed.alignment:      # its verdict at the gate's level: `aligned_rows`
-                own_stated += (FIRST_STEP_ALIGNMENT,)
-            try:
-                unread = f"its first update is {scales}" if isinstance(scales, Undetermined) else None
-                if unread is None:
-                    # no first step: the first step's rank, rank one included, is in its scales (`_first_gain`); the
-                    # use counts the lifts rest on are checked for every class in `measure` (`rank_one_lifts`)
-                    m, own_bound, own_crossed = own_bounded(derived, name, axis, ratios, None, scales, step=step,
-                                                             executed=executed)
-                    if first_step is not None:
-                        own_crossed += first_step_crossings(derived, name, first_step, axis, ratios)
-            except UNSOLVED as error:
-                unread = (f"its own change's derived exponent does not evaluate, or is bounded on both sides: "
-                          f"{type(error).__name__}: {error}")
-            if unread is not None:
-                checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
-                                    undetermined=unread))
-                continue
+            r, rule = grads.params.get(name), rules.get(name)
+            if (name not in derived.params or derived.params[name].mu is None
+                    or r is None or r.grad is None or rule is None or rule.multiplier is None):
+                m = None
+            else:
+                first_step, own_stated = executed.probed_first, ()      # a class probe reads step 1 in every run
+                gain = Mono() if first_step is None else _first_gain(derived, name, first_step, axis)
+                scales = gain if isinstance(gain, Undetermined) else None if first_step is None else first_scales(
+                    derived, name, first_step, rule.multiplier, r.grad, gain)
+                if gain != Mono() and not isinstance(gain, Undetermined):
+                    own_stated = (FIRST_STEP_ROW_SPACE,)
+                if name in executed.alignment:      # its verdict at the gate's level: `aligned_rows`
+                    own_stated += (FIRST_STEP_ALIGNMENT,)
+                try:
+                    unread = f"its first update is {scales}" if isinstance(scales, Undetermined) else None
+                    if unread is None:
+                        # no first step: the first step's rank, rank one included, is in its scales (`_first_gain`); the
+                        # use counts the lifts rest on are checked for every class in `measure` (`rank_one_lifts`)
+                        m, own_bound, own_crossed = own_bounded(derived, name, axis, ratios, None, scales, step=step,
+                                                                 executed=executed)
+                        if first_step is not None:
+                            own_crossed += first_step_crossings(derived, name, first_step, axis, ratios)
+                except UNSOLVED as error:
+                    unread = (f"its own change's derived exponent does not evaluate, or is bounded on both sides: "
+                              f"{type(error).__name__}: {error}")
+                if unread is not None:
+                    checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
+                                        undetermined=unread))
+                    continue
         elif quantity == "init":
-            m = d.scales[name].sigma
+            s = d.scales.get(name)
+            m = None if s is None else s.sigma
         else:
-            r = grads.params.get(name)
-            m = None if r is None else rules[name].multiplier + r.grad
+            r, rule = grads.params.get(name), rules.get(name)
+            m = None if r is None or r.grad is None or rule is None or rule.multiplier is None else (
+                rule.multiplier + r.grad)
         if m is None:
             raise ValueError(f"{quantity} {name}: the derivation has no exponent to compare with")
         # a class quantity is compared with the loss inputs' change: their rows decide its soundness and crossovers
-        rows = ([("delta", t.name) for t in graph.loss_inputs] if quantity in CLASS_QUANTITIES
-                else [("delta", op.output.name) for op in param_uses(graph, name)] if quantity == "own" else [key])
+        rows = ([("delta", t.name) for t in d.graph.loss_inputs] if quantity in CLASS_QUANTITIES
+                else [("delta", op.output.name) for op in param_uses(d.graph, name)] if quantity == "own" else [key])
         _, delta_unsound, delta_crossed, change_unread = readings[quantity in STEP_QUANTITIES]
         if violated := [v.issue for k in rows for v in (unsound | delta_unsound).get(k, ())]:
             checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share, undetermined=(
@@ -3110,7 +3120,7 @@ STEP_QUANTITIES = ("param", "own", "update", "signal", *CLASS_QUANTITIES, "eps")
 def _unstepped_reasons(d: Derivation, rules) -> dict:
     """Why a parameter's gradient and step quantities (`STEP_QUANTITIES`) are not measured, where it takes no step or
     its first update is structurally zero."""
-    zero = _structural_zeros(d.graph)
+    zero = _structural_zeros(d.source or d.graph)
     reasons = {}
     for name, rule in rules.items():
         why = ("it takes no step (no lr)" if rule.lr is None else
@@ -3272,21 +3282,24 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
     if rows and optimizer is None:
         raise ValueError(f"update rows {rows}: measured at no first step (`Executed.first_step`)")
     by_key = {(c.quantity, c.name): c for c in checks}
-    zero = _structural_zeros(d.graph)
+    zero = _structural_zeros(d.source or d.graph)
     weights = (x - x.mean()) / ((x - x.mean()) ** 2).sum()      # a least-squares slope's weight on each ratio
     out = []
     for name in rows:
-        key, r, rule = ("update", name), d.params[name], rules[name]
+        key = ("update", name)
         seeds = [data[ratio][key] for ratio in ratios]
         if not any(y > 0 for v in seeds for y in v):
             if not zero(*key):
                 out.append(Finding(*key, f"zero displacement {seeds} along {axis}", "onset predicts a first step"))
             continue
+        r, rule, grad = d.params.get(name), rules.get(name), grads.params.get(name)
+        if r is None or r.mu is None or rule is None or rule.multiplier is None or grad is None or grad.grad is None:
+            raise ValueError(f"update {name}: the derivation has no first step to compare with")
         varying = key in executed.varying
         if not varying and any(y == 0 for v in seeds for y in v):
             raise UnsupportedMeasurementError(f"update {name}: a seed's displacement is zero, so it has no log-slope: "
                                               f"{seeds} along {axis}")
-        alpha, g1 = rule.multiplier, grads.params[name].grad
+        alpha, g1 = rule.multiplier, grad.grad
         u = first_update(d, name, optimizer, alpha, g1)
         transform = optimizer.transform_for(r.param, r.geometry)
         offset, why, bound, stated = -engine_slope(alpha, axis, ratios), [], None, d.stated
@@ -3631,13 +3644,15 @@ def _structural_zeros(graph) -> Callable[[str, str], bool]:
 
     def moves_uses(n: str) -> bool:
         return any(op.output.name in changed(n) for op in param_uses(graph, n))
-    first = {"forward": lambda n: o.nonzero[n] != 0, "grad": lambda n: o.grad[n] != 1,
-             "delta": lambda n: o.change[literal.get(n, n)] != 1, "param": lambda n: o.update[n] != 1,
-             "update": lambda n: o.update[n] != 1,      # its weight does not move where its update is zero
-             "damped": lambda n: o.update[n] != 1,
-             "step": lambda n: o.update[n] != 1 or not moves_loss(n),
-             "own": lambda n: o.update[n] != 1 or not moves_uses(n),
-             "decay": lambda n: not moves_loss(n),     # a zero weight's is not measured (`_class_changes`)
+    first = {"forward": lambda n: n in o.nonzero and o.nonzero[n] != 0,
+             "grad": lambda n: n in o.grad and o.grad[n] != 1,
+             "delta": lambda n: (t := literal.get(n, n)) in o.change and o.change[t] != 1,
+             "param": lambda n: n in o.update and o.update[n] != 1,
+             "update": lambda n: n in o.update and o.update[n] != 1,      # its weight does not move where its update is zero
+             "damped": lambda n: n in o.update and o.update[n] != 1,
+             "step": lambda n: n in o.update and (o.update[n] != 1 or not moves_loss(n)),
+             "own": lambda n: n in o.update and (o.update[n] != 1 or not moves_uses(n)),
+             "decay": lambda n: n in o.update and not moves_loss(n),     # a zero weight's is not measured (`_class_changes`)
              "init": lambda n: False}   # a zero init is not measured (`_module_measure`)
     return lambda quantity, name: first[quantity](name)
 

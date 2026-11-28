@@ -177,3 +177,42 @@ def test_compare_refuses_a_parameter_row_without_the_rules():
     data = {ratio: {("param", "W1"): [float(ratio)]} for ratio in (1, 2, 4)}
     with pytest.raises(ValueError, match="need the rules' multipliers"):
         compare(g, d, "width", (1, 2, 4), data)
+
+
+def test_checks_handle_dead_parameters_without_crashing():
+    """Dead trainable parameters (unreached by the loss, or with a structurally zero gradient behind stop_gradient):
+    zero measurements skip via onset on the source graph, and nonzero measurements refuse with ValueError instead of
+    crashing with KeyError or TypeError."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    x = g.input("tokens", vocab)
+    h = g.linear(x, d, "W_live")
+    g.linear(h, d, "W_unreached")                          # dropped from d.graph (does not reach loss)
+    cut = g.stop_gradient(g.linear(x, d, "W_cut"), "sg")   # kept as trainable=False with grad=None
+    g.loss(g.linear(g.add(h, cut, "sum"), vocab, "head"))
+
+    derivation = derive_for(g, ADAM)
+    rules = parameterize(derivation, ADAM)
+    assert {"W_unreached", "W_cut"} <= set(derivation.unstepped)
+    assert "W_unreached" not in derivation.graph.params and derivation.params["W_cut"].grad is None
+
+    ratios = (1, 2, 4)
+    earliest = earliest_on(gradient_reading(derivation, derivation.assumptions.gradient_scale, True)[0],
+                           "width", ratios)
+    executed = Executed(tuple(np.log([1.0, 2.0, 4.0])), ADAM, True, earliest=earliest)
+    zeros = {ratio: {("param", "W_unreached"): [0.0, 0.0], ("param", "W_cut"): [0.0, 0.0],
+                     ("update", "W_unreached"): [0.0, 0.0], ("update", "W_cut"): [0.0, 0.0]} for ratio in ratios}
+    for graph_arg in (derivation.graph, g):
+        assert _checks(graph_arg, derivation, rules, "width", ratios, zeros,
+                       derivation.assumptions.gradient_scale, executed, step=1) == []
+
+    for key in (("param", "W_cut"), ("param", "W_unreached"), ("init", "W_unreached"), ("own", "W_cut")):
+        nonzero = {ratio: {key: [1.0, 1.0]} for ratio in ratios}
+        with pytest.raises(ValueError, match="no exponent to compare with"):
+            _checks(derivation.graph, derivation, rules, "width", ratios, nonzero,
+                    derivation.assumptions.gradient_scale, executed, step=1)
+    for name in ("W_cut", "W_unreached"):
+        nonzero = {ratio: {("update", name): [1.0, 1.0]} for ratio in ratios}
+        with pytest.raises(ValueError, match="no first step to compare with"):
+            _checks(derivation.graph, derivation, rules, "width", ratios, nonzero,
+                    derivation.assumptions.gradient_scale, executed, step=1)

@@ -924,3 +924,42 @@ def test_an_expand_into_a_dim_growing_slower_than_its_source_is_refused():
     d, fixed = g.dim("d", width=1), g.dim("fixed", base_size=4)
     with pytest.raises(ValueError, match="grows slower than its source d"):
         g.expand(g.input("x", d, encoding="dense"), (fixed,), "copies", new=())
+
+
+@pytest.mark.parametrize("batch, seq", [(2, 3), (3, 3)])
+def test_a_fixed_position_contract_feeding_a_residual_is_refused_by_the_executor(batch, seq):
+    """A pairwise contraction adds a key axis (B, T, T, *free) that cannot add into a (B, T, *dims) residual stream:
+    refused cleanly with UnsupportedMeasurementError rather than crashing with RuntimeError (B != T) or silently
+    broadcasting and corrupting the stream rank (B == T)."""
+    g = Graph()
+    vocab, h, d = g.dim("vocab"), g.dim("h", base_size=2), g.dim("d", width=1)
+    stream = g.stream(g.linear(g.input("tokens", vocab), (h, d), "embed"), "s", depth=Mono.of(depth=1))
+    q = g.linear(stream, (h, d), "W_q")
+    k = g.linear(stream, (h, d), "W_k")
+    scores = g.contract(q, k, over=(d,), name="scores")
+    branch = g.linear(scores, (h, d), "W_out_branch")
+    out = g.residual(stream, branch, "res")
+    g.loss(g.linear(out, vocab, "head"), CROSS_ENTROPY)
+
+    derivation = derive_for(g, ADAM, init_independent_of=("depth",))
+    model = GraphModel(g, derivation, parameterize(derivation, ADAM),
+                       Shape({"vocab": 4, "h": 2, "d": 4}, {"width": 1.0, "depth": 1.0}, {"s": 2}))
+    tokens = torch.zeros(batch, seq, dtype=torch.long)
+    with pytest.raises(UnsupportedMeasurementError, match=r"res: residual branch shape .* does not match stream shape"):
+        model(tokens)
+
+
+def test_a_position_reduced_keepdim_branch_still_adds_to_a_residual_stream():
+    """A (B, 1, *dims) branch from position_reduce(keepdim=True) broadcasts cleanly into a (B, T, *dims) stream."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    stream = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "s", depth=Mono.of(depth=1))
+    branch = g.position_reduce(g.linear(stream, d, "W"), "mean", keepdim=True)
+    out = g.residual(stream, branch, "res")
+    g.loss(g.linear(out, vocab, "head"), CROSS_ENTROPY)
+
+    derivation = derive_for(g, ADAM, init_independent_of=("depth",))
+    model = GraphModel(g, derivation, parameterize(derivation, ADAM),
+                       Shape({"vocab": 4, "d": 4}, {"width": 1.0, "depth": 1.0}, {"s": 2}))
+    (logits,), _ = model(torch.zeros(2, 3, dtype=torch.long))
+    assert logits.shape == (2, 3, 4)

@@ -103,6 +103,12 @@ def _eps_statistic(step):
     return Residual().eps_statistic(normalized, xs, step, SimpleNamespace(factor=lambda op: 0.5))
 
 
+def _residual_run(branch):
+    normalized, _ = stack_ops()
+    return Residual().run(normalized, [torch.zeros(2, 3, 4), branch], torch.tensor(0.1),
+                          SimpleNamespace(factor=lambda op: 0.5))
+
+
 @cache
 def _residual_step():
     """A plain residual's first-step arguments, as `step_constants_cases`' attention block's first step reads them."""
@@ -699,6 +705,9 @@ PLANTS = {
         lambda: _eps_statistic(None), lambda: _eps_statistic(torch.tensor(0.1)), raises=UnsupportedMeasurementError),
     "tensor_engine.primitives.residual:Residual.first_step": Plant(
         lambda: _residual_first_step(True), lambda: _residual_first_step(False), raises=FirstStepRefused),
+    "tensor_engine.primitives.residual:Residual.run": Plant(
+        lambda: _residual_run(torch.zeros(2, 3, 3, 4)), lambda: _residual_run(torch.zeros(2, 3, 4)),
+        raises=UnsupportedMeasurementError),
     "tensor_engine.relative:Relative.__post_init__": tuple(
         Plant(lambda edit=edit: edit(LARS.transform), lambda: replace(LARS.transform, floor=0.5), raises=ValueError)
         for edit in (lambda lars: replace(lars, floor=2.0, ceiling=1.0),
