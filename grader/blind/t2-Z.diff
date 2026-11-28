@@ -1,0 +1,282 @@
+diff --git a/tensor_engine/tp/gaussian.py b/tensor_engine/tp/gaussian.py
+index 77f8194d1..aba102b96 100644
+--- a/tensor_engine/tp/gaussian.py
++++ b/tensor_engine/tp/gaussian.py
+@@ -62,8 +62,9 @@ def sqrt_psd(g: torch.Tensor, tol: float = 0.0) -> torch.Tensor:
+     return (v * torch.where(w > tol, w.sqrt(), torch.zeros_like(w))) @ v.T
+ 
+ 
+-def _residual_tolerance(x: torch.Tensor, tol: float) -> float:
+-    return tol * max(float(torch.diagonal(x.T @ x).max()) / x.shape[0], 1e-300)
++def _residual_tolerance(gram: torch.Tensor, n: int, tol: float) -> float:
++    """``tol`` times the largest diagonal moment of columns over n coordinates with Gram matrix ``gram``."""
++    return tol * max(float(torch.diagonal(gram).max()) / n, 1e-300)
+ 
+ 
+ class _Growing:
+@@ -147,13 +148,13 @@ class _Basis:
+             return a
+         return torch.linalg.solve_triangular(self.L.T, a, upper=True)
+ 
+-    def extend(self, x: torch.Tensor, parity, a: torch.Tensor, residual: torch.Tensor, tol: float) -> torch.Tensor:
++    def extend(self, x: torch.Tensor, parity, a: torch.Tensor, residual: torch.Tensor, threshold: float) -> torch.Tensor:
+         """Add the directions of the columns x (n x m; a = L^-1 G(basis, x), ``residual`` their Schur complement) whose
+-        residual eigenvalue exceeds ``tol`` times the largest diagonal moment of x. Returns U_k (m x k), the combinations
+-        of x's columns added (k may be 0)."""
++        residual eigenvalue exceeds ``threshold`` (`_residual_tolerance` of x). Returns U_k (m x k), the combinations of
++        x's columns added (k may be 0)."""
+         self.offered += x.shape[1]
+         w, v = torch.linalg.eigh((residual + residual.T) / 2)
+-        keep = w > _residual_tolerance(x, tol)
++        keep = w > threshold
+         room = self.cols.data.shape[0] - self.size            # a basis of n-dim vectors has at most n directions
+         if int(keep.sum()) > room:                            # (the zeroed odd moments can leave spurious residuals)
+             keep = keep & (w >= torch.sort(w, descending=True).values[max(room, 1) - 1]) if room > 0 else keep & False
+@@ -294,11 +295,12 @@ class GaussianMatrix:
+         noise = torch.randn(n_out, m, generator=self.gen, dtype=self.dtype)
+         basis = same.basis
+         a = basis.whiten(basis.gram_with(x, parity))
+-        residual = x.T @ x / x.shape[0] - a.T @ a
++        gram = x.T @ x
++        residual = gram / x.shape[0] - a.T @ a
+         repeated = next((leaf for previous, previous_parity, leaf in same.repeat_controls
+                          if previous.shape == x.shape and previous_parity == parity and torch.equal(previous, x)), None)
+-        residual_tol = var * _residual_tolerance(x, self.tol)
+-        z_hat = (same.leaves.value @ basis.coefficients(a) + noise @ sqrt_psd(var * residual, residual_tol)
++        threshold = _residual_tolerance(gram, x.shape[0], self.tol)
++        z_hat = (same.leaves.value @ basis.coefficients(a) + noise @ sqrt_psd(var * residual, var * threshold)
+                  if repeated is None else repeated)
+         dependencies = Families.of(dependencies or ())
+         family = self.family(direction == "transpose")
+@@ -308,7 +310,7 @@ class GaussianMatrix:
+             if zdot is not None:
+                 dot = (s2 * zdot, zdot_par, dependencies | zdot_dependencies | {family})
+         start = basis.size
+-        added = basis.extend(x, parity, a, residual, self.tol)
++        added = basis.extend(x, parity, a, residual, threshold)
+         if added.shape[1]:
+             same.leaves.append(z_hat @ added)
+             same.blocks.append((start, added.shape[1], parity, leaf_par, dependencies))
+@@ -362,7 +364,9 @@ class GaussianMatrix:
+             same.regression, same.fed = reg, _Growing(other.basis.cols.value.shape[0], self.dtype)
+             if same.controls:
+                 v = same.basis.cols.value[:, :same.controls]
+-                kept = reg.extend(v, None, v.new_zeros(0, v.shape[1]), v.T @ v / v.shape[0], self.tol)
++                gram = v.T @ v
++                kept = reg.extend(v, None, v.new_zeros(0, v.shape[1]), gram / v.shape[0],
++                                  _residual_tolerance(gram, v.shape[0], self.tol))
+                 same.fed.append(v.new_zeros(same.fed.data.shape[0], kept.shape[1]))
+                 same.fed_dependencies.extend([Families()] * kept.shape[1])
+                 same.pair_of = torch.full((kept.shape[1],), -1, dtype=torch.long)
+@@ -371,7 +375,8 @@ class GaussianMatrix:
+             start, size, in_par, leaf_par, dependencies = other.blocks[same.included]
+             u = other.leaves.value[:, start:start + size]
+             a = reg.whiten(reg.cols.value.T @ u / u.shape[0])
+-            kept = reg.extend(u, leaf_par, a, u.T @ u / u.shape[0] - a.T @ a, self.tol)
++            gram = u.T @ u
++            kept = reg.extend(u, leaf_par, a, gram / u.shape[0] - a.T @ a, _residual_tolerance(gram, u.shape[0], self.tol))
+             k = kept.shape[1]
+             if k:
+                 same.fed.append(other.basis.cols.value[:, start:start + size] @ kept)
+diff --git a/tensor_engine/tp/series.py b/tensor_engine/tp/series.py
+index b1f506e8e..a870efe20 100644
+--- a/tensor_engine/tp/series.py
++++ b/tensor_engine/tp/series.py
+@@ -235,11 +235,27 @@ class Term:
+         self.parity = Parity.of(self.parity)
+         self.component_dependencies = Families.of(self.component_dependencies)
+ 
+-    @property
++    # cached: a term's coefficients and parts are never written in place
++    @functools.cached_property
+     def dependencies(self) -> Families:
+         """All Gaussian families on which any component depends."""
+         return Families().union(*(d for _, _, d in self.parts()))
+ 
++    @functools.cached_property
++    def nonzero(self) -> bool:
++        return bool(self.coef.any())
++
++    @functools.cached_property
++    def partly_zero(self) -> bool:
++        """Whether some, but not all, of its parts are exactly zero."""
++        return 0 < sum(bool(c.any()) for c, _, _ in self.comps or ()) < len(self.comps or ())
++
++    def live(self) -> "Term":
++        """The term without its exactly zero parts (itself where none is, or all are)."""
++        if not self.partly_zero:
++            return self
++        return Term.of([(c, p, d) for c, p, d in self.comps if bool(c.any())], self.origin)
++
+     def parts(self) -> list[tuple[torch.Tensor, Parity, Families]]:
+         return list(self.comps) if self.comps else [(self.coef, self.parity, self.component_dependencies)]
+ 
+@@ -335,8 +351,8 @@ def merged(*floors: Floor | None) -> Floor | None:
+     """The union of unknown parts: the highest order, the merged parity (two parts' orders overlap below it), on the
+     union of their supports."""
+     given = [f for f in floors if f is not None]
+-    if not given:
+-        return None
++    if len(given) < 2:
++        return given[0] if given else None
+     supports = [f.support for f in given]
+     support = None if any(s is None for s in supports) else functools.reduce(torch.logical_or, supports)
+     return Floor(max(f.order for f in given), functools.reduce(par_merge, (f.parity for f in given)), support)
+@@ -393,8 +409,9 @@ class Series:
+     def lead(self) -> Fraction | None:
+         """The decided leading order: the highest term above the floor, or nonzero off its support (None: exactly zero
+         or `undetermined`)."""
+-        above = [e for e, t in self.terms.items() if self.decided(e, t)]
+-        return max(above) if above else None
++        if self.floor is None:
++            return max(self.terms, default=None)
++        return next((e for e in sorted(self.terms, reverse=True) if self.decided(e, self.terms[e])), None)
+ 
+     def decided(self, e, t: Term) -> bool:
+         """Whether the order ``e`` (term ``t``) is complete somewhere: above the floor, or nonzero off its support."""
+@@ -423,7 +440,10 @@ class Series:
+     def undetermined(self) -> bool:
+         """No decided lead above the floor: not a decided zero, nor (a floor on some coordinates above every decided
+         order) a whole-series order; its decided coordinates still read alone (`map`)."""
+-        return self.floor is not None and (self.lead is None or self.lead <= self.floor.order)
++        if self.floor is None:
++            return False
++        lead = self.lead
++        return lead is None or lead <= self.floor.order
+ 
+     def coef(self, e) -> torch.Tensor | None:
+         t = self.terms.get(Fraction(e))
+@@ -481,7 +501,7 @@ class Series:
+         """Merge ``floor`` into the floor; the orders at or below it stay (an incomplete coefficient's known part), unless
+         no term is decided, when they merge into it."""
+         self.floor = merged(self.floor, floor)
+-        if self.floor is not None and self.lead is None and self.terms:
++        if self.floor is not None and self.terms and self.lead is None:
+             self.floor, self.terms = merged(self.floor, floor_of(self.terms)), {}
+         return self
+ 
+@@ -490,37 +510,32 @@ class Series:
+         coordinate's own leading order, into the floor (an order stays only where some coordinate keeps it: disjoint
+         rows can first appear at different orders); an undetermined series keeps no term (`floored`)."""
+         window = kept_window() if window is None else window
+-        self.terms = {e: self._live(t) for e, t in self.terms.items() if bool(t.coef.any())}
++        self.terms = {e: t.live() for e, t in self.terms.items() if t.nonzero}
+         self.floored(None)
+         terms = self.terms
+         orders = sorted(terms, reverse=True)
+         if not orders or orders[0] - orders[-1] <= window:      # every coordinate's window reaches every order
+             return self
++        nonzero = [terms[e].coef != 0 for e in orders]
+         first = None
+-        for i, e in enumerate(orders):
+-            nonzero = terms[e].coef != 0
+-            first = torch.where(nonzero, i, len(orders)) if first is None else torch.where(
+-                (first == len(orders)) & nonzero, i, first)
++        for i, mask in enumerate(nonzero):
++            first = torch.where(mask, i, len(orders)) if first is None else torch.where(
++                (first == len(orders)) & mask, i, first)
+         cut, support = {}, torch.zeros_like(first, dtype=torch.bool)
+         for j, e in enumerate(orders):
+-            keep = torch.zeros_like(first, dtype=torch.bool)
+-            for i in range(j + 1):
+-                if orders[i] - e <= window:
+-                    keep = keep | (first == i)
++            # the leading orders whose window reaches e: from the first within it to e itself (orders decrease)
++            reach = next((i for i in range(j + 1) if orders[i] - e <= window), j + 1)
++            keep = (first >= reach) & (first <= j)
+             t = terms[e]
+-            if bool(((t.coef != 0) & ~keep).any()):
+-                cut[e], support = t, support | ((t.coef != 0) & ~keep)
+-                terms[e] = self._live(t.mapped(lambda c: torch.where(keep, c, torch.zeros_like(c))))
+-            if not bool(terms[e].coef.any()):
++            drop = nonzero[j] & ~keep
++            if bool(drop.any()):
++                cut[e], support = t, support | drop
++                terms[e] = t.mapped(lambda c: torch.where(keep, c, torch.zeros_like(c))).live()
++            if not terms[e].nonzero:
+                 del terms[e]
+         self.terms = terms
+         return self.floored(floor_of(cut, support))
+ 
+-    @staticmethod
+-    def _live(t: "Term") -> "Term":
+-        live = [(c, p, d) for c, p, d in t.comps or () if bool(c.any())]
+-        return Term.of(live, t.origin) if live and len(live) < len(t.comps or ()) else t
+-
+     def flush(self, reference: float, rtol: float = ROUNDING) -> "Series":
+         """Drop the orders whose largest entry is at most ``rtol`` times ``reference`` (the leading order's scale of the
+         series the result was computed from; lower orders can be orders of magnitude larger): what an exact cancellation (a
+@@ -927,24 +942,29 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
+                          dependencies=dependencies)
+         return out.prune(window)
+ 
++    zeros: list = []        # per nesting level of JVPs, zero tangents shared by its calls (a JVP never writes them)
++
++    def along(level: int, i: int, tangent: torch.Tensor) -> tuple:
++        """The tangents of a JVP at nesting ``level``: ``tangent`` on input i, zero elsewhere."""
++        while len(zeros) <= level:
++            zeros.append([torch.zeros_like(a) for a in arrays])
++        tangents = list(zeros[level])
++        tangents[i] = tangent.contiguous()
++        return tuple(tangents)
++
+     for delta, i, tan, par, dependencies, origin in corrections:
+-        tangents = [torch.zeros_like(a) for a in arrays]
+-        tangents[i] = tan.contiguous()
+-        _, d1 = torch.func.jvp(fn, tuple(arrays), tuple(tangents))
++        _, d1 = torch.func.jvp(fn, tuple(arrays), along(0, i, tan))
+         out.add_term(out_e + delta, d1, parity({i: [par]}), origin,
+                      dependencies=base_dependencies | dependencies)
+     for d_k, i, u, pu, du, prov_u in corrections:
+         for d_l, j, v, pv, dv, prov_v in corrections:
+             if d_k + d_l < -window or (i == j and roles[i] == "linear"):
+                 continue
+-            tu = [torch.zeros_like(a) for a in arrays]
+-            tv = [torch.zeros_like(a) for a in arrays]
+-            tu[i], tv[j] = u.contiguous(), v.contiguous()
+ 
+-            def first(*args, _tu=tuple(tu)):
++            def first(*args, _tu=along(1, i, u)):
+                 return torch.func.jvp(fn, args, _tu)[1]
+ 
+-            _, d2 = torch.func.jvp(first, tuple(arrays), tuple(tv))
++            _, d2 = torch.func.jvp(first, tuple(arrays), along(0, j, v))
+             out.add_term(out_e + d_k + d_l, 0.5 * d2,
+                          parity({i: [pu, pv]} if i == j else {i: [pu], j: [pv]}), product_origin(prov_u, prov_v),
+                          dependencies=base_dependencies | du | dv)
+@@ -968,11 +988,9 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
+                 tangent_parities = {}
+                 selected_dependencies = base_dependencies
+                 origin = Origin.ALGEBRAIC
+-                for _, i, tangent, part, dependencies, tangent_origin in selected:
++                for level, (_, i, tangent, part, dependencies, tangent_origin) in enumerate(selected):
+                     selected_dependencies |= dependencies
+-                    directions = [torch.zeros_like(a) for a in arrays]
+-                    directions[i] = tangent.contiguous()
+-                    derivative = directional(derivative, tuple(directions))
++                    derivative = directional(derivative, along(level, i, tangent))
+                     tangent_parities.setdefault(i, []).append(part)
+                     origin = product_origin(origin, tangent_origin)
+                 multiplicities = (chosen.count(k) for k in set(chosen))
+diff --git a/tests/test_provenance.py b/tests/test_provenance.py
+index 9fe7beff1..5ba3bfe97 100644
+--- a/tests/test_provenance.py
++++ b/tests/test_provenance.py
+@@ -796,7 +796,7 @@ def test_a_gaussian_basis_reads_a_column_and_its_view_as_one_draw():
+     b's coordinates: one draw squared, so their moment is not a parity zero; `along` reads their product, not each
+     side (on the column alone it drops the source, which does not vary along b). An independent source of b is."""
+     import torch
+-    from tensor_engine.tp.gaussian import _Basis
++    from tensor_engine.tp.gaussian import _Basis, _residual_tolerance
+ 
+     g = Graph()
+     a, b = g.dim("a", width=1), g.dim("b", width=1)
+@@ -806,7 +806,7 @@ def test_a_gaussian_basis_reads_a_column_and_its_view_as_one_draw():
+     view = layout.regrouped({"S": -1}, ((frozenset("a"), frozenset("b")),))
+     basis = _Basis(8, torch.float64, zero_odd=True, along=lambda parity: layout.along(parity, [b], ()))
+     x = torch.randn(8, 1, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+-    basis.extend(x, {"S": -1}, basis.gram_with(x, {"S": -1}), x.T @ x / 8, 1e-9)
++    basis.extend(x, {"S": -1}, basis.gram_with(x, {"S": -1}), x.T @ x / 8, _residual_tolerance(x.T @ x, 8, 1e-9))
+     assert basis.odd(view).tolist() == [False]
+     assert basis.odd({"T": -1}).tolist() == [True]
+ 

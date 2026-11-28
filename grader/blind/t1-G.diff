@@ -1,0 +1,485 @@
+diff --git a/tensor_engine/primitives/residual.py b/tensor_engine/primitives/residual.py
+index 142b3b2a8..9b00799b6 100644
+--- a/tensor_engine/primitives/residual.py
++++ b/tensor_engine/primitives/residual.py
+@@ -460,9 +460,14 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
+ 
+     def run(self, op, xs, w, ctx):
+         from .. import torch_ops
++        x, branch = xs
++        if branch.dim() != x.dim() or any(b not in (1, s) for s, b in zip(x.shape, branch.shape)):
++            raise UnsupportedMeasurementError(
++                f"{op.output.name}: residual branch shape {tuple(branch.shape)} does not match stream shape "
++                f"{tuple(x.shape)}")
+         if _normalized(op):
+-            return torch_ops.normalized_residual(xs[0], xs[1], w, ctx.factor(op), n_over=len(op.output.dims))
+-        return torch_ops.residual(xs[0], xs[1], ctx.factor(op))
++            return torch_ops.normalized_residual(x, branch, w, ctx.factor(op), n_over=len(op.output.dims))
++        return torch_ops.residual(x, branch, ctx.factor(op))
+ 
+     def predict(self, op, xs, ctx):
+         out = mix(xs[0], (ctx.factor(op) * xs[1][0], xs[1][1]))
+diff --git a/tensor_engine/rules.py b/tensor_engine/rules.py
+index 2439c822f..2326df376 100644
+--- a/tensor_engine/rules.py
++++ b/tensor_engine/rules.py
+@@ -162,16 +162,26 @@ def coherent_average_names(assumptions: Assumptions) -> tuple[str, ...]:
+ 
+ def summed_links(op: Op) -> tuple[tuple, ...]:
+     """The input and parameter axes (``("in", input, axis)``, ``("param", side, axis)``) of each coordinate ``op`` sums
+-    over: each axis link (`Primitive.axis_links`) of them that joins no output axis, and each such axis no link names
+-    (a convolution's kernel window) alone."""
++    over: each connected component of axis links (`Primitive.axis_links`) of them that joins no output axis, and each
++    unlinked input or parameter ``in_dims`` axis (a convolution's kernel window) alone."""
++    from .primitives.base import linked_slots
+     sides = ("out_dims", "in_dims") if op.param else ()
+     slots = ([("in", i, k) for i, t in enumerate(op.inputs) for k in range(len(t.dims))]
+              + [("param", side, k) for side in sides for k in range(len(getattr(op.param, side)))])
+-    links = primitives.of(op).axis_links(op)
+-    inner = [tuple(end for end in link if end[0] in ("in", "param")) for link in links]
+-    linked = {end for ends in inner for end in ends}
+-    summed = tuple(ends for ends, link in zip(inner, links) if ends and all(end[0] != "out" for end in link))
+-    return summed + tuple((slot,) for slot in slots if slot not in linked)
++    linked = linked_slots(op, primitives.of(op).axis_links(op))
++    seen, summed = set(), []
++    for slot in slots:
++        if slot in seen:
++            continue
++        if slot not in linked:
++            if slot[0] == "in" or slot[1] == "in_dims":
++                summed.append((slot,))
++            continue
++        group = linked[slot]
++        seen.update(group)
++        if all(end[0] != "out" for end in group):
++            summed.append(tuple(end for end in group if end[0] in ("in", "param")))
++    return tuple(summed)
+ 
+ 
+ def slot_dim(op: Op, end: tuple):
+diff --git a/tensor_engine/solve.py b/tensor_engine/solve.py
+index 52ef88b9b..a04765c43 100644
+--- a/tensor_engine/solve.py
++++ b/tensor_engine/solve.py
+@@ -5285,16 +5285,27 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
+                    if not isinstance(t, Tensor) or t.source not in outputs]
+         if missing:
+             raise DerivationError(f"init_coherent {missing[0]!r}: tensor does not belong to the projected graph")
+-        coherent = tuple((outputs[t.source], dims) for t, dims in coherent)
++        coherent = tuple(
++            (out, dims) for t, dims in coherent
++            if (out := outputs[t.source]).producer is None or out.producer.param is None
++            or out.producer.has_copies or rules.coherence_dims(out.producer))
++    means = assumptions.broadcast_means
++    if means is not None:
++        def along_mean(name: str, m):
++            if m.exponent is None:
++                return m
++            op = projected.tensors[name].producer if name in projected.tensors else None
++            if op is not None and not op.has_copies:
++                return replace(m, exponent=ONE, statistic=None, training_only=True, bound=False)
++            return replace(m, exponent=along_scale(m.exponent, rates))
++        means = tuple((name, along_mean(name, m)) for name, m in means)
+     return replace(assumptions, propagation=prop, init_coherent=coherent,
+                    update_ranks=tuple((name, ExactRank(along_scale(m.r, rates)) if isinstance(m, ExactRank)
+                                       else along_scale(m, rates)) for name, m in assumptions.update_ranks),
+                    sinkhorn_defect_decay=along_scale(assumptions.sinkhorn_defect_decay, rates),
+                    across_overlaps=None if assumptions.across_overlaps is None else tuple(
+                        (name, along_scale(m, rates)) for name, m in assumptions.across_overlaps),
+-                   broadcast_means=None if assumptions.broadcast_means is None else tuple(
+-                       (name, m if m.exponent is None else replace(m, exponent=along_scale(m.exponent, rates)))
+-                       for name, m in assumptions.broadcast_means))
++                   broadcast_means=means)
+ 
+ 
+ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
+diff --git a/tensor_engine/validate.py b/tensor_engine/validate.py
+index d89fd2589..b81e6242e 100644
+--- a/tensor_engine/validate.py
++++ b/tensor_engine/validate.py
+@@ -1689,8 +1689,10 @@ def earliest_on(grads: Derivation, axis: str, ratios) -> frozenset[str]:
+     copy, every other one over its copies."""
+     found = [*grads.tensor_layers.items(), *((name, r.layer_grads) for name, r in grads.params.items())]
+     # no representative gradient: the earliest layer's is the one
+-    return frozenset(name for name, layers in found if layers and (layers[0] is None or any(
+-        engine_slope(g, axis, ratios) > engine_slope(layers[0], axis, ratios) + 1e-9 for g in layers[1:])))
++    return frozenset(name for name, layers in found if layers and any(g is not None for g in layers[1:]) and (
++        layers[0] is None or any(
++            g is not None and engine_slope(g, axis, ratios) > engine_slope(layers[0], axis, ratios) + 1e-9
++            for g in layers[1:])))
+ 
+ 
+ def unfed_first_layer(graph) -> frozenset[str]:
+@@ -2126,7 +2128,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
+     derived = _evidenced(d, executed)
+     d = held_reading(derived)
+     x = np.array(executed.x)
+-    structural_zero = _structural_zeros(graph)
++    source = d.source or graph
++    structural_zero = _structural_zeros(source)
+     ray = {axis: Fraction(1)}
+ 
+     def read(optimizer, through: int) -> tuple:
+@@ -2158,7 +2161,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
+         raise ValueError(f"damped statistics measured for {sorted(damped)}, but the parameters whose step has an eps "
+                          f"are {sorted(eps_params(d, optimizer))}")
+     damped_rows = damped_bounds(d, optimizer, rules, damped, executed, axis, ratios) if damped else {}
+-    in_stream = {op.param.name: stream for stream, block in roles.blocks(graph).items() for op in block.ops
++    in_stream = {op.param.name: stream for stream, block in roles.blocks(d.graph).items() for op in block.ops
+                  if op.param is not None}
+     eps_crossed = {name: [c for c in optimizer.eps_crossovers(d.params[name].param, d.params[name].geometry)
+                           if c.axis == axis and c.applies(step) and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)]
+@@ -2193,7 +2196,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
+                                               f"jackknife leaving it out has no log-slope: {seeds} along {axis}")
+         f = fit(x, seeds, _POWER.get(quantity, 1), varying=varying)
+         if quantity == "forward":
+-            if not executed.first_pass and _zero_init_use(graph, name):
++            if not executed.first_pass and _zero_init_use(source, name):
+                 continue        # not expected after a step (`expected_quantities`): no exponent of its own
+             m = first.forward.get(name)
+         elif quantity == "grad":
+@@ -2215,42 +2218,49 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
+                 continue
+         elif quantity in CLASS_QUANTITIES:
+             probes = readings[True][0]
+-            m = mono_max([probes.delta[t.name] for t in graph.loss_inputs if probes.delta.get(t.name) is not None])
++            m = mono_max([probes.delta[t.name] for t in d.graph.loss_inputs if probes.delta.get(t.name) is not None])
+         elif quantity == "own":
+-            first_step, own_stated = executed.probed_first, ()      # a class probe reads step 1 in every run
+-            gain = Mono() if first_step is None else _first_gain(derived, name, first_step, axis)
+-            scales = gain if isinstance(gain, Undetermined) else None if first_step is None else first_scales(
+-                derived, name, first_step, rules[name].multiplier, grads.params[name].grad, gain)
+-            if gain != Mono() and not isinstance(gain, Undetermined):
+-                own_stated = (FIRST_STEP_ROW_SPACE,)
+-            if name in executed.alignment:      # its verdict at the gate's level: `aligned_rows`
+-                own_stated += (FIRST_STEP_ALIGNMENT,)
+-            try:
+-                unread = f"its first update is {scales}" if isinstance(scales, Undetermined) else None
+-                if unread is None:
+-                    # no first step: the first step's rank, rank one included, is in its scales (`_first_gain`); the
+-                    # use counts the lifts rest on are checked for every class in `measure` (`rank_one_lifts`)
+-                    m, own_bound, own_crossed = own_bounded(derived, name, axis, ratios, None, scales, step=step,
+-                                                             executed=executed)
+-                    if first_step is not None:
+-                        own_crossed += first_step_crossings(derived, name, first_step, axis, ratios)
+-            except UNSOLVED as error:
+-                unread = (f"its own change's derived exponent does not evaluate, or is bounded on both sides: "
+-                          f"{type(error).__name__}: {error}")
+-            if unread is not None:
+-                checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
+-                                    undetermined=unread))
+-                continue
++            r, rule = grads.params.get(name), rules.get(name)
++            if (name not in derived.params or derived.params[name].mu is None
++                    or r is None or r.grad is None or rule is None or rule.multiplier is None):
++                m = None
++            else:
++                first_step, own_stated = executed.probed_first, ()      # a class probe reads step 1 in every run
++                gain = Mono() if first_step is None else _first_gain(derived, name, first_step, axis)
++                scales = gain if isinstance(gain, Undetermined) else None if first_step is None else first_scales(
++                    derived, name, first_step, rule.multiplier, r.grad, gain)
++                if gain != Mono() and not isinstance(gain, Undetermined):
++                    own_stated = (FIRST_STEP_ROW_SPACE,)
++                if name in executed.alignment:      # its verdict at the gate's level: `aligned_rows`
++                    own_stated += (FIRST_STEP_ALIGNMENT,)
++                try:
++                    unread = f"its first update is {scales}" if isinstance(scales, Undetermined) else None
++                    if unread is None:
++                        # no first step: the first step's rank, rank one included, is in its scales (`_first_gain`); the
++                        # use counts the lifts rest on are checked for every class in `measure` (`rank_one_lifts`)
++                        m, own_bound, own_crossed = own_bounded(derived, name, axis, ratios, None, scales, step=step,
++                                                                 executed=executed)
++                        if first_step is not None:
++                            own_crossed += first_step_crossings(derived, name, first_step, axis, ratios)
++                except UNSOLVED as error:
++                    unread = (f"its own change's derived exponent does not evaluate, or is bounded on both sides: "
++                              f"{type(error).__name__}: {error}")
++                if unread is not None:
++                    checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
++                                        undetermined=unread))
++                    continue
+         elif quantity == "init":
+-            m = d.scales[name].sigma
++            s = d.scales.get(name)
++            m = None if s is None else s.sigma
+         else:
+-            r = grads.params.get(name)
+-            m = None if r is None else rules[name].multiplier + r.grad
++            r, rule = grads.params.get(name), rules.get(name)
++            m = None if r is None or r.grad is None or rule is None or rule.multiplier is None else (
++                rule.multiplier + r.grad)
+         if m is None:
+             raise ValueError(f"{quantity} {name}: the derivation has no exponent to compare with")
+         # a class quantity is compared with the loss inputs' change: their rows decide its soundness and crossovers
+-        rows = ([("delta", t.name) for t in graph.loss_inputs] if quantity in CLASS_QUANTITIES
+-                else [("delta", op.output.name) for op in param_uses(graph, name)] if quantity == "own" else [key])
++        rows = ([("delta", t.name) for t in d.graph.loss_inputs] if quantity in CLASS_QUANTITIES
++                else [("delta", op.output.name) for op in param_uses(d.graph, name)] if quantity == "own" else [key])
+         _, delta_unsound, delta_crossed, change_unread = readings[quantity in STEP_QUANTITIES]
+         if violated := [v.issue for k in rows for v in (unsound | delta_unsound).get(k, ())]:
+             checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share, undetermined=(
+@@ -3110,7 +3120,7 @@ STEP_QUANTITIES = ("param", "own", "update", "signal", *CLASS_QUANTITIES, "eps")
+ def _unstepped_reasons(d: Derivation, rules) -> dict:
+     """Why a parameter's gradient and step quantities (`STEP_QUANTITIES`) are not measured, where it takes no step or
+     its first update is structurally zero."""
+-    zero = _structural_zeros(d.graph)
++    zero = _structural_zeros(d.source or d.graph)
+     reasons = {}
+     for name, rule in rules.items():
+         why = ("it takes no step (no lr)" if rule.lr is None else
+@@ -3272,21 +3282,24 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
+     if rows and optimizer is None:
+         raise ValueError(f"update rows {rows}: measured at no first step (`Executed.first_step`)")
+     by_key = {(c.quantity, c.name): c for c in checks}
+-    zero = _structural_zeros(d.graph)
++    zero = _structural_zeros(d.source or d.graph)
+     weights = (x - x.mean()) / ((x - x.mean()) ** 2).sum()      # a least-squares slope's weight on each ratio
+     out = []
+     for name in rows:
+-        key, r, rule = ("update", name), d.params[name], rules[name]
++        key = ("update", name)
+         seeds = [data[ratio][key] for ratio in ratios]
+         if not any(y > 0 for v in seeds for y in v):
+             if not zero(*key):
+                 out.append(Finding(*key, f"zero displacement {seeds} along {axis}", "onset predicts a first step"))
+             continue
++        r, rule, grad = d.params.get(name), rules.get(name), grads.params.get(name)
++        if r is None or r.mu is None or rule is None or rule.multiplier is None or grad is None or grad.grad is None:
++            raise ValueError(f"update {name}: the derivation has no first step to compare with")
+         varying = key in executed.varying
+         if not varying and any(y == 0 for v in seeds for y in v):
+             raise UnsupportedMeasurementError(f"update {name}: a seed's displacement is zero, so it has no log-slope: "
+                                               f"{seeds} along {axis}")
+-        alpha, g1 = rule.multiplier, grads.params[name].grad
++        alpha, g1 = rule.multiplier, grad.grad
+         u = first_update(d, name, optimizer, alpha, g1)
+         transform = optimizer.transform_for(r.param, r.geometry)
+         offset, why, bound, stated = -engine_slope(alpha, axis, ratios), [], None, d.stated
+@@ -3631,13 +3644,15 @@ def _structural_zeros(graph) -> Callable[[str, str], bool]:
+ 
+     def moves_uses(n: str) -> bool:
+         return any(op.output.name in changed(n) for op in param_uses(graph, n))
+-    first = {"forward": lambda n: o.nonzero[n] != 0, "grad": lambda n: o.grad[n] != 1,
+-             "delta": lambda n: o.change[literal.get(n, n)] != 1, "param": lambda n: o.update[n] != 1,
+-             "update": lambda n: o.update[n] != 1,      # its weight does not move where its update is zero
+-             "damped": lambda n: o.update[n] != 1,
+-             "step": lambda n: o.update[n] != 1 or not moves_loss(n),
+-             "own": lambda n: o.update[n] != 1 or not moves_uses(n),
+-             "decay": lambda n: not moves_loss(n),     # a zero weight's is not measured (`_class_changes`)
++    first = {"forward": lambda n: n in o.nonzero and o.nonzero[n] != 0,
++             "grad": lambda n: n in o.grad and o.grad[n] != 1,
++             "delta": lambda n: (t := literal.get(n, n)) in o.change and o.change[t] != 1,
++             "param": lambda n: n in o.update and o.update[n] != 1,
++             "update": lambda n: n in o.update and o.update[n] != 1,      # its weight does not move where its update is zero
++             "damped": lambda n: n in o.update and o.update[n] != 1,
++             "step": lambda n: n in o.update and (o.update[n] != 1 or not moves_loss(n)),
++             "own": lambda n: n in o.update and (o.update[n] != 1 or not moves_uses(n)),
++             "decay": lambda n: n in o.update and not moves_loss(n),     # a zero weight's is not measured (`_class_changes`)
+              "init": lambda n: False}   # a zero init is not measured (`_module_measure`)
+     return lambda quantity, name: first[quantity](name)
+ 
+diff --git a/tests/plants/first_step.py b/tests/plants/first_step.py
+index a7c2b3f12..a64f45aaf 100644
+--- a/tests/plants/first_step.py
++++ b/tests/plants/first_step.py
+@@ -58,6 +58,11 @@ ZERO_SEED = _update_edit(lambda i, r, v: (0.0, *v[1:]))
+ SAME = _update_edit(lambda i, r, v: v)
+ 
+ 
++def _ghost_update(data):
++    """Data with a nonzero update row for an unknown/unstepped parameter."""
++    return {r: {**found, ("update", "ghost"): found[("update", "W_h1")]} for r, found in data.items()}
++
++
+ def _aligned(slope: float) -> tuple:
+     """`aligned_rows` of an own row whose seeds' overlaps scale as ratio^(2 slope) in 1 + nu."""
+     executed = Executed(tuple(np.log(RATIOS)), None, True, alignment={"W": _nus(slope, 0.01)})
+@@ -95,6 +100,7 @@ PLANTS = {
+         Plant(lambda: _updated(STEEPER_UPDATE), _updated, fired=lambda out: bool(V.fired(out, MLP_SIZES)),
+               silent=lambda out: bool(out) and gate(out, MLP_SIZES) == ([], [])),
+         *guards(_updated, (SAME, _cheap), {(SAME, _cheap, True): ValueError, (ZERO_SEED, _cheap): U,
++                                           (_ghost_update, _cheap): ValueError,
+                                            (SAME, _cheap, False, True): ValueError})),
+     "tensor_engine.validate:aligned_rows": Plant(lambda: _aligned(0.5), lambda: _aligned(0.0),
+                                                  fired=lambda out: bool(out[1].refuted and out[0][0].undetermined),
+diff --git a/tests/plants/refusals_2.py b/tests/plants/refusals_2.py
+index 02af00286..d57d45421 100644
+--- a/tests/plants/refusals_2.py
++++ b/tests/plants/refusals_2.py
+@@ -103,6 +103,12 @@ def _eps_statistic(step):
+     return Residual().eps_statistic(normalized, xs, step, SimpleNamespace(factor=lambda op: 0.5))
+ 
+ 
++def _residual_run(branch):
++    normalized, _ = stack_ops()
++    return Residual().run(normalized, [torch.zeros(2, 3, 4), branch], torch.tensor(0.1),
++                          SimpleNamespace(factor=lambda op: 0.5))
++
++
+ @cache
+ def _residual_step():
+     """A plain residual's first-step arguments, as `step_constants_cases`' attention block's first step reads them."""
+@@ -699,6 +705,9 @@ PLANTS = {
+         lambda: _eps_statistic(None), lambda: _eps_statistic(torch.tensor(0.1)), raises=UnsupportedMeasurementError),
+     "tensor_engine.primitives.residual:Residual.first_step": Plant(
+         lambda: _residual_first_step(True), lambda: _residual_first_step(False), raises=FirstStepRefused),
++    "tensor_engine.primitives.residual:Residual.run": Plant(
++        lambda: _residual_run(torch.zeros(2, 3, 3, 4)), lambda: _residual_run(torch.zeros(2, 3, 4)),
++        raises=UnsupportedMeasurementError),
+     "tensor_engine.relative:Relative.__post_init__": tuple(
+         Plant(lambda edit=edit: edit(LARS.transform), lambda: replace(LARS.transform, floor=0.5), raises=ValueError)
+         for edit in (lambda lars: replace(lars, floor=2.0, ceiling=1.0),
+diff --git a/tests/test_executor.py b/tests/test_executor.py
+index 046f8ea61..d28f34752 100644
+--- a/tests/test_executor.py
++++ b/tests/test_executor.py
+@@ -924,3 +924,42 @@ def test_an_expand_into_a_dim_growing_slower_than_its_source_is_refused():
+     d, fixed = g.dim("d", width=1), g.dim("fixed", base_size=4)
+     with pytest.raises(ValueError, match="grows slower than its source d"):
+         g.expand(g.input("x", d, encoding="dense"), (fixed,), "copies", new=())
++
++
++@pytest.mark.parametrize("batch, seq", [(2, 3), (3, 3)])
++def test_a_fixed_position_contract_feeding_a_residual_is_refused_by_the_executor(batch, seq):
++    """A pairwise contraction adds a key axis (B, T, T, *free) that cannot add into a (B, T, *dims) residual stream:
++    refused cleanly with UnsupportedMeasurementError rather than crashing with RuntimeError (B != T) or silently
++    broadcasting and corrupting the stream rank (B == T)."""
++    g = Graph()
++    vocab, h, d = g.dim("vocab"), g.dim("h", base_size=2), g.dim("d", width=1)
++    stream = g.stream(g.linear(g.input("tokens", vocab), (h, d), "embed"), "s", depth=Mono.of(depth=1))
++    q = g.linear(stream, (h, d), "W_q")
++    k = g.linear(stream, (h, d), "W_k")
++    scores = g.contract(q, k, over=(d,), name="scores")
++    branch = g.linear(scores, (h, d), "W_out_branch")
++    out = g.residual(stream, branch, "res")
++    g.loss(g.linear(out, vocab, "head"), CROSS_ENTROPY)
++
++    derivation = derive_for(g, ADAM, init_independent_of=("depth",))
++    model = GraphModel(g, derivation, parameterize(derivation, ADAM),
++                       Shape({"vocab": 4, "h": 2, "d": 4}, {"width": 1.0, "depth": 1.0}, {"s": 2}))
++    tokens = torch.zeros(batch, seq, dtype=torch.long)
++    with pytest.raises(UnsupportedMeasurementError, match=r"res: residual branch shape .* does not match stream shape"):
++        model(tokens)
++
++
++def test_a_position_reduced_keepdim_branch_still_adds_to_a_residual_stream():
++    """A (B, 1, *dims) branch from position_reduce(keepdim=True) broadcasts cleanly into a (B, T, *dims) stream."""
++    g = Graph()
++    vocab, d = g.dim("vocab"), g.dim("d", width=1)
++    stream = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "s", depth=Mono.of(depth=1))
++    branch = g.position_reduce(g.linear(stream, d, "W"), "mean", keepdim=True)
++    out = g.residual(stream, branch, "res")
++    g.loss(g.linear(out, vocab, "head"), CROSS_ENTROPY)
++
++    derivation = derive_for(g, ADAM, init_independent_of=("depth",))
++    model = GraphModel(g, derivation, parameterize(derivation, ADAM),
++                       Shape({"vocab": 4, "d": 4}, {"width": 1.0, "depth": 1.0}, {"s": 2}))
++    (logits,), _ = model(torch.zeros(2, 3, dtype=torch.long))
++    assert logits.shape == (2, 3, 4)
+diff --git a/tests/test_provenance.py b/tests/test_provenance.py
+index 9fe7beff1..a819480df 100644
+--- a/tests/test_provenance.py
++++ b/tests/test_provenance.py
+@@ -2168,3 +2168,55 @@ def test_a_read_of_copies_records_their_correlation_unless_the_axis_has_one_entr
+     gate = g.act(g.linear(g.norm(x, "xh", gain=False), (n,), "W_pre"), "sigmoid", name="A")
+     g.loss(g.linear(g.mix(gate, x, n, "read"), vocab, "head"))
+     assert any(c.op == "read" for c in provenance.correlated_operands(g)[0]) == recorded
++
++
++def test_live_broadcast_bias_has_no_summed_forward_dims_and_projects_along_other_axes():
++    """A broadcast bias adds along its own output dims rather than summing over them (`rules.summed_links` must union
++    `same_axes` with `suffix_axes`): its `out_dims` are not summed dims, a supplied `init_coherent` naming them is
++    refused, and projecting a width-broadcast bias onto a depth-only ray keeps its resolved assumptions valid."""
++    def project_and_evaluate(graph, derivation, rates):
++        projected = graph.along(rates)
++        projected_a = solve._along_assumptions(derivation.assumptions, rates, graph, projected)
++        projected_scales = {
++            name: rules.ParamScales(
++                None if s.sigma is None else solve.along_scale(s.sigma, rates),
++                None if s.mu is None else solve.along_scale(s.mu, rates),
++                None if s.grown is None else solve.along_scale(s.grown, rates),
++            )
++            for name, s in derivation.scales.items()
++        }
++        projected_factors = {name: solve.along_scale(m, rates) for name, m in derivation.evaluated_factors.items()}
++        return solve.evaluate(projected, projected_scales, projected_a, projected_factors)
++
++    g = Graph()
++    vocab, c, d = g.dim("vocab"), g.dim("c", width=1), g.dim("d", width=1)
++    h = g.stream(g.linear(g.input("tokens", vocab), (c, d), "embed"), "s", depth=n(depth=1))
++    b = g.bias(g.linear(h, (c, d), "W_branch"), "b", dims=(d,), zero_init=False)
++    h = g.residual(h, b, "res")
++    g.loss(g.linear(h, vocab, "head"), CROSS_ENTROPY)
++
++    assert rules.summed_links(b.producer) == ()
++    assert rules.summed_dims(b.producer) == ()
++    assert rules.coherence_dims(b.producer) == ()
++
++    with pytest.raises(DerivationError, match="does not sum or average over"):
++        derive_for(g, ADAM, Assumptions(init_coherent=((b, ("d",)),)))
++
++    d_full = derive_for(g, ADAM, init_independent_of=("depth",))
++    assert "b" not in d_full.unstepped and d_full.params["b"].grad is not None
++    d_depth = project_and_evaluate(g, d_full, {"depth": Fraction(1)})
++    assert "b" in d_depth.params and d_depth.params["b"].grad is not None
++
++    # Identical-copies live broadcast bias (present in resolved init_coherent) projected to a depth-only ray.
++    g_ident = Graph()
++    vocab2, c2, d2 = g_ident.dim("vocab"), g_ident.dim("c", width=1), g_ident.dim("d", width=1)
++    h2 = g_ident.stream(g_ident.linear(g_ident.input("tokens", vocab2), d2, "embed"), "s", depth=n(depth=1))
++    h2 = g_ident.residual(h2, g_ident.linear(h2, d2, "W_res"), "res")
++    g_ident.loss(g_ident.linear(h2, vocab2, "head"), CROSS_ENTROPY)
++    b2 = g_ident.bias(g_ident.expand(h2, (c2, d2), "e", new=(0,)), "b", dims=(d2,), zero_init=False)
++    g_ident.loss(g_ident.act(b2, "tanh", "t"), CROSS_ENTROPY)
++
++    d_ident = derive_for(g_ident, ADAM, init_independent_of=("depth",))
++    assert "b" in {t.name for t, _ in d_ident.assumptions.init_coherent}
++    d_ident_depth = project_and_evaluate(g_ident, d_ident, {"depth": Fraction(1)})
++    assert "b" in d_ident_depth.params and d_ident_depth.params["b"].grad is not None
+diff --git a/tests/test_violations.py b/tests/test_violations.py
+index 828514e76..bd3b1bf76 100644
+--- a/tests/test_violations.py
++++ b/tests/test_violations.py
+@@ -177,3 +177,42 @@ def test_compare_refuses_a_parameter_row_without_the_rules():
+     data = {ratio: {("param", "W1"): [float(ratio)]} for ratio in (1, 2, 4)}
+     with pytest.raises(ValueError, match="need the rules' multipliers"):
+         compare(g, d, "width", (1, 2, 4), data)
++
++
++def test_checks_handle_dead_parameters_without_crashing():
++    """Dead trainable parameters (unreached by the loss, or with a structurally zero gradient behind stop_gradient):
++    zero measurements skip via onset on the source graph, and nonzero measurements refuse with ValueError instead of
++    crashing with KeyError or TypeError."""
++    g = Graph()
++    vocab, d = g.dim("vocab"), g.dim("d", width=1)
++    x = g.input("tokens", vocab)
++    h = g.linear(x, d, "W_live")
++    g.linear(h, d, "W_unreached")                          # dropped from d.graph (does not reach loss)
++    cut = g.stop_gradient(g.linear(x, d, "W_cut"), "sg")   # kept as trainable=False with grad=None
++    g.loss(g.linear(g.add(h, cut, "sum"), vocab, "head"))
++
++    derivation = derive_for(g, ADAM)
++    rules = parameterize(derivation, ADAM)
++    assert {"W_unreached", "W_cut"} <= set(derivation.unstepped)
++    assert "W_unreached" not in derivation.graph.params and derivation.params["W_cut"].grad is None
++
++    ratios = (1, 2, 4)
++    earliest = earliest_on(gradient_reading(derivation, derivation.assumptions.gradient_scale, True)[0],
++                           "width", ratios)
++    executed = Executed(tuple(np.log([1.0, 2.0, 4.0])), ADAM, True, earliest=earliest)
++    zeros = {ratio: {("param", "W_unreached"): [0.0, 0.0], ("param", "W_cut"): [0.0, 0.0],
++                     ("update", "W_unreached"): [0.0, 0.0], ("update", "W_cut"): [0.0, 0.0]} for ratio in ratios}
++    for graph_arg in (derivation.graph, g):
++        assert _checks(graph_arg, derivation, rules, "width", ratios, zeros,
++                       derivation.assumptions.gradient_scale, executed, step=1) == []
++
++    for key in (("param", "W_cut"), ("param", "W_unreached"), ("init", "W_unreached"), ("own", "W_cut")):
++        nonzero = {ratio: {key: [1.0, 1.0]} for ratio in ratios}
++        with pytest.raises(ValueError, match="no exponent to compare with"):
++            _checks(derivation.graph, derivation, rules, "width", ratios, nonzero,
++                    derivation.assumptions.gradient_scale, executed, step=1)
++    for name in ("W_cut", "W_unreached"):
++        nonzero = {ratio: {("update", name): [1.0, 1.0]} for ratio in ratios}
++        with pytest.raises(ValueError, match="no first step to compare with"):
++            _checks(derivation.graph, derivation, rules, "width", ratios, nonzero,
++                    derivation.assumptions.gradient_scale, executed, step=1)

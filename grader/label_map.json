@@ -1,0 +1,11 @@
+{
+ "t1-E": "eval/t1-codex",
+ "t1-D": "eval/t1-opus",
+ "t1-G": "eval/t1-agy",
+ "t2-B": "eval/t2-agy",
+ "t2-N": "eval/t2-codex",
+ "t2-Z": "eval/t2-opus",
+ "t3-P": "eval/t3-codex",
+ "t3-C": "eval/t3-opus",
+ "t3-X": "eval/t3-agy"
+}

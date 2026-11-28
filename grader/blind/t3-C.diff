@@ -1,0 +1,229 @@
+diff --git a/docs/done.md b/docs/done.md
+index 5ff352bf3..488a31789 100644
+--- a/docs/done.md
++++ b/docs/done.md
+@@ -2220,3 +2220,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
+   eps reads both. This replaces `layer_spread`, `earliest_gradient` and `EARLY_READS` (findings 2026-11-26).
+ - **Soundness stage 1 (2026-11-26).** Every constant `Primitive` default states why it is top (`Top:`) or names the
+   probe refuting it (`Probed:`); new probes `eps_moment`, `added_table`, `local_along` positions (findings 2026-11-26).
++- **O4 rope tables bit-reproducible (2026-11-28).** Llama's and HDiT's rope tables took their power, cos and sin from
++  torch's float32 kernels (MKL VML or SLEEF; code path set by CPU, vector width and threads), whose last bits the
++  execution golden hashes. `model_zoo.torch_models.rope_tables` computes them in float64 and rounds once;
++  `tests/test_rope_tables.py` checks every table against Python's libm under changed thread count and default dtype.
+diff --git a/tensor_engine/model_zoo/hdit.py b/tensor_engine/model_zoo/hdit.py
+index 040511c37..a216402ee 100644
+--- a/tensor_engine/model_zoo/hdit.py
++++ b/tensor_engine/model_zoo/hdit.py
+@@ -15,6 +15,8 @@ import torch
+ import torch.nn as nn
+ import torch.nn.functional as F
+ 
++from .torch_models import rope_tables
++
+ 
+ def float32_linspace(start: float, end: float, steps: int) -> torch.Tensor:
+     """`torch.linspace` in float32 by the scalar kernel's arithmetic (the vectorised kernel rounds differently, so the
+@@ -60,9 +62,9 @@ class SelfAttentionBlock(nn.Module):
+         pos = float32_linspace(-1, 1, grid)
+         yy, xx = torch.meshgrid(pos, pos, indexing="ij")
+         angles = torch.cat((yy.flatten()[:, None] * freqs[: rot // 4], xx.flatten()[:, None] * freqs[: rot // 4]), -1)
+-        angles = torch.cat((angles, angles), dim=-1)
+-        self.register_buffer("cos", angles.cos(), persistent=False)
+-        self.register_buffer("sin", angles.sin(), persistent=False)
++        cos, sin = rope_tables(torch.cat((angles, angles), dim=-1))
++        self.register_buffer("cos", cos, persistent=False)
++        self.register_buffer("sin", sin, persistent=False)
+ 
+     def rope(self, x):
+         rot = self.cos.shape[-1]
+diff --git a/tensor_engine/model_zoo/torch_models.py b/tensor_engine/model_zoo/torch_models.py
+index e2535bbaf..97565e3e0 100644
+--- a/tensor_engine/model_zoo/torch_models.py
++++ b/tensor_engine/model_zoo/torch_models.py
+@@ -66,6 +66,13 @@ def rotate_half(x):
+     return torch.cat((-x2, x1), dim=-1)
+ 
+ 
++def rope_tables(angles):
++    """cos and sin of float32 ``angles``, computed in float64 and rounded once: their bytes do not depend on which
++    float32 kernel (MKL or SLEEF, vector width, threads) the machine would run (the execution golden hashes them)."""
++    wide = angles.double()
++    return wide.cos().float(), wide.sin().float()
++
++
+ class LlamaBlock(nn.Module):
+     def __init__(self, width: int, head_dim: int, n_kv_head: int, block_size: int):
+         super().__init__()
+@@ -79,10 +86,12 @@ class LlamaBlock(nn.Module):
+         self.w1 = nn.Linear(width, 3 * width, bias=False)
+         self.w3 = nn.Linear(width, 3 * width, bias=False)
+         self.w2 = nn.Linear(3 * width, width, bias=False)
+-        inv = 1.0 / (10000 ** (torch.arange(0, head_dim, 2).float() / head_dim))
++        exponents = torch.arange(0, head_dim, 2).float() / head_dim
++        inv = 1.0 / (10000 ** exponents.double()).float()           # the power rounded once from float64 too
+         angles = torch.outer(torch.arange(block_size).float(), inv)
+-        self.register_buffer("cos", torch.cat((angles, angles), dim=-1).cos(), persistent=False)
+-        self.register_buffer("sin", torch.cat((angles, angles), dim=-1).sin(), persistent=False)
++        cos, sin = rope_tables(torch.cat((angles, angles), dim=-1))
++        self.register_buffer("cos", cos, persistent=False)
++        self.register_buffer("sin", sin, persistent=False)
+ 
+     def rope(self, x):
+         # tables cover the full block (inputs must be block_size long): torch.fx cannot slice a
+diff --git a/tests/file_memory.json b/tests/file_memory.json
+index ad1b65afd..3d76f9668 100644
+--- a/tests/file_memory.json
++++ b/tests/file_memory.json
+@@ -304,7 +304,6 @@
+  "tests/test_hdepth_adversary.py": 1.8,
+  "tests/test_hdit.py": 1.7,
+  "tests/test_hdit_jupiter.py": 4.7,
+- "tests/test_hdit_tables.py": 2.4,
+  "tests/test_hdit_transfer.py": 3.4,
+  "tests/test_head_score_tails.py": 2.0,
+  "tests/test_held_init_certificates.py": 2.0,
+@@ -484,6 +483,7 @@
+  "tests/test_replica_digests.py": 1.5,
+  "tests/test_require_lean.py": 2.0,
+  "tests/test_reverse_audit.py": 1.6,
++ "tests/test_rope_tables.py": 2.4,
+  "tests/test_roundoff.py": 1.5,
+  "tests/test_route_flips.py": 1.6,
+  "tests/test_routed_product_rho.py": 1.9,
+diff --git a/tests/file_times.json b/tests/file_times.json
+index c9c4c8ff5..43094fb21 100644
+--- a/tests/file_times.json
++++ b/tests/file_times.json
+@@ -5711,9 +5711,6 @@
+   "fast": 105.1,
+   "slow": 58.7
+  },
+- "tests/test_hdit_tables.py": {
+-  "fast": 0.1
+- },
+  "tests/test_hdit_transfer.py": {
+   "fast": 152.9,
+   "slow": 48.2
+@@ -9891,6 +9888,9 @@
+  "tests/test_reverse_audit.py": {
+   "fast": 0.2
+  },
++ "tests/test_rope_tables.py": {
++  "fast": 0.1
++ },
+  "tests/test_roundoff.py": {
+   "fast": 2.7
+  },
+diff --git a/tests/test_hdit_tables.py b/tests/test_hdit_tables.py
+deleted file mode 100644
+index 9efa704c1..000000000
+--- a/tests/test_hdit_tables.py
++++ /dev/null
+@@ -1,22 +0,0 @@
+-"""HDiT's rope tables are built the same on every CPU (the execution golden hashes their bytes)."""
+-import numpy as np
+-import torch
+-
+-from tensor_engine.model_zoo.hdit import float32_linspace
+-
+-
+-def scalar_linspace(start, end, steps):
+-    """torch's scalar float32 linspace kernel, element by element."""
+-    first, last = np.float32(start), np.float32(end)
+-    if steps == 1:
+-        return np.array([first])
+-    step = (last - first) / np.float32(steps - 1)
+-    return np.array([first + step * np.float32(i) if i < steps // 2 else last - step * np.float32(steps - 1 - i)
+-                     for i in range(steps)], dtype=np.float32)
+-
+-
+-def test_float32_linspace_is_bit_identical_to_the_scalar_kernel():
+-    for start, end, steps in ((-1, 1, 16), (-1, 1, 2), (1.0, 10.0, 4), (0.0, 0.1, 24), (0.3, 7.3, 101), (1.0, 10.0, 1)):
+-        ours = float32_linspace(start, end, steps)
+-        assert ours.dtype == torch.float32
+-        assert ours.numpy().tobytes() == scalar_linspace(start, end, steps).tobytes(), (start, end, steps)
+diff --git a/tests/test_rope_tables.py b/tests/test_rope_tables.py
+new file mode 100644
+index 000000000..231e737b7
+--- /dev/null
++++ b/tests/test_rope_tables.py
+@@ -0,0 +1,79 @@
++"""The model zoo's rope tables are built the same on every CPU and whatever ran before (the execution golden hashes
++their bytes): positions and frequencies by exact float32 arithmetic, each power, cos and sin rounded once from float64."""
++import math
++from contextlib import contextmanager, nullcontext
++from functools import partial
++
++import numpy as np
++import pytest
++import torch
++
++from experiments._context import default_dtype
++from tensor_engine.model_zoo.hdit import SelfAttentionBlock, float32_linspace
++from tensor_engine.model_zoo.torch_models import LlamaBlock
++
++
++def scalar_linspace(start, end, steps):
++    """torch's scalar float32 linspace kernel, element by element."""
++    first, last = np.float32(start), np.float32(end)
++    if steps == 1:
++        return np.array([first])
++    step = (last - first) / np.float32(steps - 1)
++    return np.array([first + step * np.float32(i) if i < steps // 2 else last - step * np.float32(steps - 1 - i)
++                     for i in range(steps)], dtype=np.float32)
++
++
++def test_float32_linspace_is_bit_identical_to_the_scalar_kernel():
++    for start, end, steps in ((-1, 1, 16), (-1, 1, 2), (1.0, 10.0, 4), (0.0, 0.1, 24), (0.3, 7.3, 101), (1.0, 10.0, 1)):
++        ours = float32_linspace(start, end, steps)
++        assert ours.dtype == torch.float32
++        assert ours.numpy().tobytes() == scalar_linspace(start, end, steps).tobytes(), (start, end, steps)
++
++
++def rounded(fn, values):
++    """``fn`` of each entry in Python's float64, rounded once to float32."""
++    return np.array([fn(float(v)) for v in values.flat]).astype(np.float32).reshape(values.shape)
++
++
++def llama_angles(head_dim, block_size):
++    inv = np.float32(1) / rounded(lambda e: 10000.0 ** e, np.arange(0, head_dim, 2, dtype=np.float32) / head_dim)
++    angles = np.arange(block_size, dtype=np.float32)[:, None] * inv
++    return np.concatenate((angles, angles), -1)
++
++
++def hdit_angles(d_head, grid):
++    quarter = d_head // 8
++    freqs = (np.float32(math.pi) * scalar_linspace(1.0, 10.0, d_head // 4))[:quarter]
++    yy, xx = np.meshgrid(scalar_linspace(-1, 1, grid), scalar_linspace(-1, 1, grid), indexing="ij")
++    angles = np.concatenate((yy.reshape(-1, 1) * freqs, xx.reshape(-1, 1) * freqs), -1)
++    return np.concatenate((angles, angles), -1)
++
++
++@contextmanager
++def another_thread_count():
++    threads = torch.get_num_threads()
++    torch.set_num_threads(threads + 1)
++    try:
++        yield
++    finally:
++        torch.set_num_threads(threads)
++
++
++STATES = {"as left": nullcontext, "another thread count": another_thread_count,
++          "float64 default": partial(default_dtype, torch.float64)}
++# the execution golden's tables (Llama head 16 over 32 positions, HDiT's 16x16 and 8x8 grids) and an inexact exponent
++BLOCKS = {"llama head 16": (lambda: LlamaBlock(32, 16, 2, 32), lambda: llama_angles(16, 32)),
++          "llama head 24": (lambda: LlamaBlock(48, 24, 2, 20), lambda: llama_angles(24, 20)),
++          "hdit grid 16": (lambda: SelfAttentionBlock(32, 16, 8, 16), lambda: hdit_angles(16, 16)),
++          "hdit grid 8": (lambda: SelfAttentionBlock(64, 16, 8, 8), lambda: hdit_angles(16, 8))}
++
++
++@pytest.mark.parametrize("state", STATES)
++@pytest.mark.parametrize("block", BLOCKS)
++def test_rope_tables_are_cos_and_sin_rounded_once_from_float64_whatever_the_state(block, state):
++    build, angles = BLOCKS[block]
++    with STATES[state]():
++        built = build()
++    for table, fn in ((built.cos, math.cos), (built.sin, math.sin)):
++        assert table.dtype == torch.float32
++        assert table.numpy().tobytes() == rounded(fn, angles()).tobytes(), (block, state, fn.__name__)

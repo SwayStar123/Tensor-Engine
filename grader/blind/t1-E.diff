@@ -1,0 +1,222 @@
+diff --git a/tensor_engine/primitives/residual.py b/tensor_engine/primitives/residual.py
+index 142b3b2a8..daf58017d 100644
+--- a/tensor_engine/primitives/residual.py
++++ b/tensor_engine/primitives/residual.py
+@@ -230,7 +230,8 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
+     @staticmethod
+     def residual(graph: Graph, stream: Tensor, branch: Tensor, name: str, scale: Mono | None = None,
+                  free_axes: tuple[str, ...] | None = None, normalized: str | None = None) -> Tensor:
+-        """``stream + scale * branch``, repeated in every block. ``scale=None`` lets the engine derive it.
++        """``stream + scale * branch``, repeated in every block. Both operands must have the same shape.
++        ``scale=None`` lets the engine derive it.
+ 
+         ``normalized=<param name>``: the nGPT update ``Norm(stream + a * (branch - stream))`` with a
+         learned per-channel step ``a`` ("eigen learning rate"; shared if the name is reused), for a
+@@ -460,9 +461,16 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
+ 
+     def run(self, op, xs, w, ctx):
+         from .. import torch_ops
++        stream, branch = xs
++        if stream.shape != branch.shape:
++            raise UnsupportedMeasurementError(
++                f"residual {op.output.name}: stream {op.inputs[0].name} has shape {tuple(stream.shape)}, "
++                f"branch {op.inputs[1].name} has shape {tuple(branch.shape)}. A residual write must match "
++                "its stream's shape, including position axes."
++            )
+         if _normalized(op):
+-            return torch_ops.normalized_residual(xs[0], xs[1], w, ctx.factor(op), n_over=len(op.output.dims))
+-        return torch_ops.residual(xs[0], xs[1], ctx.factor(op))
++            return torch_ops.normalized_residual(stream, branch, w, ctx.factor(op), n_over=len(op.output.dims))
++        return torch_ops.residual(stream, branch, ctx.factor(op))
+ 
+     def predict(self, op, xs, ctx):
+         out = mix(xs[0], (ctx.factor(op) * xs[1][0], xs[1][1]))
+diff --git a/tensor_engine/solve.py b/tensor_engine/solve.py
+index 52ef88b9b..5c75ff8e2 100644
+--- a/tensor_engine/solve.py
++++ b/tensor_engine/solve.py
+@@ -7433,6 +7433,10 @@ def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str,
+             deviations.update({key: v for key, v in ctx.deviations.items() if key[1] == flow.axis})
+         for name, random in flow.per_copy.items():
+             s = scales[name]
++            if init and s.sigma is None and s.grown is not None and graph.params[name].is_matrix:
++                # The init-scale VJP reads the grown matrix, which bounds its own centered part.
++                relative[(name, flow.axis)] = ONE
++                continue
+             parts = [v for v in (s.sigma if random else None, updates.get(name)) if v is not None]
+             size = [v for v in (s.sigma, None if init else s.grown) if v is not None]
+             relative[(name, flow.axis)] = mono_max(parts) - mono_max(size) if parts and size else None
+diff --git a/tensor_engine/validate.py b/tensor_engine/validate.py
+index d89fd2589..0bbe276f9 100644
+--- a/tensor_engine/validate.py
++++ b/tensor_engine/validate.py
+@@ -2158,7 +2158,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
+         raise ValueError(f"damped statistics measured for {sorted(damped)}, but the parameters whose step has an eps "
+                          f"are {sorted(eps_params(d, optimizer))}")
+     damped_rows = damped_bounds(d, optimizer, rules, damped, executed, axis, ratios) if damped else {}
+-    in_stream = {op.param.name: stream for stream, block in roles.blocks(graph).items() for op in block.ops
++    in_stream = {op.param.name: stream for stream, block in roles.blocks(d.graph).items() for op in block.ops
+                  if op.param is not None}
+     eps_crossed = {name: [c for c in optimizer.eps_crossovers(d.params[name].param, d.params[name].geometry)
+                           if c.axis == axis and c.applies(step) and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)]
+@@ -2166,13 +2166,19 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
+     checks = []
+     for key in data[ratios[0]]:
+         quantity, name = key
+-        if quantity == "update":
++        unstepped = name in derived.unstepped and quantity in ("param", "update", "own", *CLASS_QUANTITIES)
++        if quantity == "update" and not unstepped:
+             continue        # `_update_checks`
+         seeds = [data[r][key] for r in ratios]
+         if len({len(v) for v in seeds}) != 1:
+             raise ValueError(f"{quantity} {name}: a different number of seeds at each ratio along {axis}")
+         if not all(math.isfinite(y) and y >= 0 for v in seeds for y in v):
+             raise UnsupportedMeasurementError(f"{quantity} {name}: non-finite or negative RMS {seeds} along {axis}")
++        if unstepped:
++            if any(y > 0 for v in seeds for y in v):
++                raise UnsupportedMeasurementError(f"{quantity} {name}: nonzero RMS {seeds} along {axis} for a parameter "
++                                                  "the derivation leaves unstepped")
++            continue
+         ys = [float(np.mean(v)) for v in seeds]
+         if any(y == 0 for y in ys):
+             # only a zero the engine predicts (`onset`: zero-initialised parameters) is left out, and only if it is
+@@ -2245,7 +2251,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
+             m = d.scales[name].sigma
+         else:
+             r = grads.params.get(name)
+-            m = None if r is None else rules[name].multiplier + r.grad
++            m = None if r is None or r.grad is None else rules[name].multiplier + r.grad
+         if m is None:
+             raise ValueError(f"{quantity} {name}: the derivation has no exponent to compare with")
+         # a class quantity is compared with the loss inputs' change: their rows decide its soundness and crossovers
+@@ -3268,7 +3274,7 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
+     outgrowing what it damps at the first gradient, or a retraction, only lowers the step (upper bounds; a Stiefel
+     one's excess stated, `SMALL_POLAR_RETRACTION`). Undetermined where the first step's law is not derived."""
+     optimizer, x = executed.first_step, np.array(executed.x)
+-    rows = sorted({n for q, n in data[ratios[0]] if q == "update"})
++    rows = sorted(n for q, n in data[ratios[0]] if q == "update" and n not in d.unstepped)
+     if rows and optimizer is None:
+         raise ValueError(f"update rows {rows}: measured at no first step (`Executed.first_step`)")
+     by_key = {(c.quantity, c.name): c for c in checks}
+diff --git a/tests/plants/validate.py b/tests/plants/validate.py
+index 3433509ba..34e486706 100644
+--- a/tests/plants/validate.py
++++ b/tests/plants/validate.py
+@@ -33,7 +33,8 @@ from tensor_engine.verification import Level, Verification, _follows_one, failed
+ from tests import test_gradient_checks as gradient, test_norm_eps_dominance as eps, test_uniform_ids as ids
+ from tests.derivation_grid import BASE
+ from tests.plants import Plant
+-from tests.test_conformance import MLP, MLP_KWARGS, MLP_SIZES, _shifted_rule
++from tests.test_conformance import (MLP, MLP_KWARGS, MLP_SIZES, _dead_parameter_comparison, _fixed_position_residual,
++                                    _shifted_rule)
+ from tests.test_module_conformance import MODULE_SIZES, SDPA_EXAMPLE, SharedHeadsAttention, _wrong_reference_on_check
+ from tests.test_bounds_rank import _fed, _measured
+ from tests.test_spread_attention_check import Replayed
+@@ -349,7 +350,12 @@ PLANTS = {
+         Plant(lambda: _case_measure(graph=_bare_loss), _case_measure, raises=ValueError)),
+     "tensor_engine.validate:conformance": Plant(lambda: _mlp_conformance(True), lambda: _mlp_conformance(False),
+                                                 fired=_mlp_fired, silent=MLP_CLEAN),
++    "tensor_engine.primitives.residual:Residual.run": Plant(
++        lambda: _fixed_position_residual(False), lambda: _fixed_position_residual(True),
++        raises=UnsupportedMeasurementError),
+     "tensor_engine.validate:_checks": (
++        Plant(lambda: _dead_parameter_comparison(False, 1.0), lambda: _dead_parameter_comparison(False),
++              raises=UnsupportedMeasurementError),
+         Plant(lambda: _fitted(STEEPER), _fitted, fired=_mlp_fired, silent=MLP_CLEAN),
+         *(Plant(lambda edit=edit: _fitted(edit, _cheap), lambda: _fitted(measured=_cheap), raises=error)
+           for edit, error in BROKEN),
+diff --git a/tests/test_conformance.py b/tests/test_conformance.py
+index b33dcfa14..c5bad1464 100644
+--- a/tests/test_conformance.py
++++ b/tests/test_conformance.py
+@@ -455,6 +455,32 @@ def _pairwise_mix(key_count=None):
+     return g, {"d": 16, "heads": 2, "head_dim": 8, "merged": 16, "out": 8}
+ 
+ 
++def _fixed_position_residual(reduce_keys):
++    from tensor_engine.torch_model import GraphModel, Shape
++
++    g = Graph()
++    heads, inner = g.dim("heads", base_size=4), g.dim("inner", base_size=2)
++    stream = g.stream(g.input("x", heads, encoding="dense"), "stream", ONE)
++    q = g.expand(stream, (heads, inner), "q", new=(1,))
++    scores = g.contract(q, q, inner, "scores", key_count=3)
++    branch = g.attend(g.softmax(scores, "weights", mask="none"), stream, "mixed") if reduce_keys else scores
++    g.loss(g.residual(stream, branch, "res", scale=ONE), CROSS_ENTROPY)
++    model = GraphModel(g, None, {}, Shape({"heads": 4, "inner": 2}, {}, {"stream": 2}))
++    x = torch.arange(24, dtype=torch.float32).reshape(2, 3, 4) / 24
++    return x, model(None, inputs={"x": x})[0][0]
++
++
++def test_fixed_position_scores_must_reduce_keys_before_a_residual_write():
++    with pytest.raises(UnsupportedMeasurementError, match=r"residual res: stream stream .* branch scores .*position axes"):
++        _fixed_position_residual(False)
++
++    expected, actual = _fixed_position_residual(True)
++    for _ in range(2):
++        scores = 2 * expected.unsqueeze(2) * expected.unsqueeze(1)
++        expected = expected + (scores.softmax(dim=2) * expected.unsqueeze(1)).sum(dim=2)
++    torch.testing.assert_close(actual, expected)
++
++
+ def _pooled(keepdim):
+     """Matrices after a position mean: no position axis left, or one of extent 1."""
+     g = Graph()
+@@ -2652,6 +2678,29 @@ def test_expected_quantities_follow_gradient_paths(detached):
+                                        ("delta", "h"), ("delta", "W_in")}
+ 
+ 
++def _dead_parameter_comparison(reached, value=0.0):
++    g = Graph()
++    n, classes = g.dim("n", width=1), g.dim("classes")
++    x = g.input("x", n, encoding="dense")
++    dead = g.linear(x, n, "dead")
++    read = g.add(x, g.stop_gradient(dead, "detached"), "read") if reached else x
++    g.loss(g.linear(read, classes, "live"), CROSS_ENTROPY)
++    d = derive_for(g, ADAM)
++    assert "dead" in d.unstepped and ("dead" in d.graph.params) is reached
++    rules, ratios = parameterize(d, ADAM), (1, 2, 4)
++    slope = validate.engine_slope(rules["live"].multiplier + d.params["live"].grad, "width", ratios)
++    data = {r: {("param", "live"): (r ** (2 * slope),) * 2, ("param", "dead"): (value,) * 2,
++                ("update", "dead"): (value,) * 2} for r in ratios}
++    return validate.compare(d.graph, d, "width", ratios, data, rules)
++
++
++@pytest.mark.parametrize("reached", [False, True], ids=["unreached", "gradient-cut"])
++def test_compare_skips_zero_gradient_and_displacement_of_unstepped_parameters(reached):
++    (check,) = _dead_parameter_comparison(reached)
++    assert (check.quantity, check.name) == ("param", "live")
++    assert check.undetermined is None and check.measured == pytest.approx(check.engine)
++
++
+ @pytest.mark.parametrize("quantity", ["forward", "grad", "delta", "param"])
+ def test_unknown_structural_zero_name_raises(quantity):
+     with pytest.raises(KeyError, match="unknown"):
+diff --git a/tests/test_copy_sum.py b/tests/test_copy_sum.py
+index 9ac238c0e..59a1e8d13 100644
+--- a/tests/test_copy_sum.py
++++ b/tests/test_copy_sum.py
+@@ -477,6 +477,23 @@ def test_a_parameter_shared_by_growing_separated_copies_states_their_gradients_u
+         assert (UNCORRELATED_COPY_GRADIENTS in stated) is growing, scale
+ 
+ 
++def test_broadcast_bias_before_a_zero_init_map_derives_at_init_scale():
++    g = Graph()
++    n, h = g.dim("n", width=1, base_size=4), g.dim("h", width=Fraction(1, 2), base_size=4)
++    x = g.input("x", n, encoding="dense")
++    copies = g.expand(x, (n, n), "copies", new=(1,))
++    biased = g.bias(copies, "b", dims=(n,), zero_init=False)
++    hidden = g.linear(biased, h, "W_zero", over=(n,), zero_init=True)
++    g.loss(g.linear(hidden, g.dim("classes", base_size=4), "W_out"), CROSS_ENTROPY)
++
++    d = derive_for(g, ADAM, Assumptions(gradient_scale="training"))
++    rule = parameterize(d, ADAM)["b"]
++    assert rule.lr is not None and not rule.refused
++    init, _ = gradient_reading(d, "init", True)
++    assert init.params["W_zero"].grad is not None
++    assert init.params["b"].grad is None
++
++
+ @pytest.mark.parametrize("shared", COPY_SHARED)
+ def test_a_parameter_shared_by_identical_copies_sums_them_coherently(shared):
+     """Nothing separates the copies: the parameter's gradient is their coherent sum at either gradient scale, nothing

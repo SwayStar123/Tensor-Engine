@@ -1,0 +1,278 @@
+diff --git a/tensor_engine/model_zoo/hdit.py b/tensor_engine/model_zoo/hdit.py
+index 040511c37..4b23a14fe 100644
+--- a/tensor_engine/model_zoo/hdit.py
++++ b/tensor_engine/model_zoo/hdit.py
+@@ -16,17 +16,6 @@ import torch.nn as nn
+ import torch.nn.functional as F
+ 
+ 
+-def float32_linspace(start: float, end: float, steps: int) -> torch.Tensor:
+-    """`torch.linspace` in float32 by the scalar kernel's arithmetic (the vectorised kernel rounds differently, so the
+-    rope tables' bytes would depend on the CPU)."""
+-    first, last = torch.tensor(start, dtype=torch.float32), torch.tensor(end, dtype=torch.float32)
+-    if steps == 1:
+-        return first.reshape(1)
+-    index = torch.arange(steps, dtype=torch.float32)
+-    step = (last - first) / (steps - 1)
+-    return torch.where(index < steps // 2, first + step * index, last - step * (steps - 1 - index))
+-
+-
+ def zero_init(layer):
+     nn.init.zeros_(layer.weight)
+     return layer
+@@ -56,13 +45,13 @@ class SelfAttentionBlock(nn.Module):
+         self.scale = nn.Parameter(torch.full([self.n_heads], 10.0))
+         self.out_proj = zero_init(nn.Linear(d_model, d_model, bias=False))
+         rot = d_head // 2                                            # rotary on half of each head
+-        freqs = math.pi * float32_linspace(1.0, 10.0, rot // 2)
+-        pos = float32_linspace(-1, 1, grid)
++        freqs = math.pi * torch.linspace(1.0, 10.0, rot // 2, dtype=torch.float64)
++        pos = torch.linspace(-1.0, 1.0, grid, dtype=torch.float64)
+         yy, xx = torch.meshgrid(pos, pos, indexing="ij")
+         angles = torch.cat((yy.flatten()[:, None] * freqs[: rot // 4], xx.flatten()[:, None] * freqs[: rot // 4]), -1)
+         angles = torch.cat((angles, angles), dim=-1)
+-        self.register_buffer("cos", angles.cos(), persistent=False)
+-        self.register_buffer("sin", angles.sin(), persistent=False)
++        self.register_buffer("cos", angles.cos().float(), persistent=False)
++        self.register_buffer("sin", angles.sin().float(), persistent=False)
+ 
+     def rope(self, x):
+         rot = self.cos.shape[-1]
+diff --git a/tensor_engine/model_zoo/torch_models.py b/tensor_engine/model_zoo/torch_models.py
+index e2535bbaf..ce9120cb1 100644
+--- a/tensor_engine/model_zoo/torch_models.py
++++ b/tensor_engine/model_zoo/torch_models.py
+@@ -79,10 +79,11 @@ class LlamaBlock(nn.Module):
+         self.w1 = nn.Linear(width, 3 * width, bias=False)
+         self.w3 = nn.Linear(width, 3 * width, bias=False)
+         self.w2 = nn.Linear(3 * width, width, bias=False)
+-        inv = 1.0 / (10000 ** (torch.arange(0, head_dim, 2).float() / head_dim))
+-        angles = torch.outer(torch.arange(block_size).float(), inv)
+-        self.register_buffer("cos", torch.cat((angles, angles), dim=-1).cos(), persistent=False)
+-        self.register_buffer("sin", torch.cat((angles, angles), dim=-1).sin(), persistent=False)
++        inv = 1.0 / (10000.0 ** (torch.arange(0, head_dim, 2, dtype=torch.float64) / head_dim))
++        angles = torch.outer(torch.arange(block_size, dtype=torch.float64), inv)
++        angles = torch.cat((angles, angles), dim=-1)
++        self.register_buffer("cos", angles.cos().float(), persistent=False)
++        self.register_buffer("sin", angles.sin().float(), persistent=False)
+ 
+     def rope(self, x):
+         # tables cover the full block (inputs must be block_size long): torch.fx cannot slice a
+diff --git a/tests/test_behaviour_dump.py b/tests/test_behaviour_dump.py
+index 9f48cc2a4..d75dd8ed1 100644
+--- a/tests/test_behaviour_dump.py
++++ b/tests/test_behaviour_dump.py
+@@ -136,3 +136,35 @@ def test_graph_dump_uses_only_live_axis_attributes():
+     from tensor_engine import Graph
+ 
+     assert behaviour_dump.graph_lines(Graph())[0] == "  axes seq=1 positions=1"
++
++
++def test_execution_isolates_torch_global_state(monkeypatch):
++    import torch
++
++    seen = []
++
++    def record(*_args):
++        seen.append((torch.get_default_dtype(), torch.get_num_threads(), torch.is_grad_enabled()))
++        return []
++
++    monkeypatch.setattr(behaviour_dump, "_load_frozen", lambda: None)
++    monkeypatch.setattr(behaviour_dump, "traced_section", record)
++    monkeypatch.setattr(behaviour_dump, "model_section", record)
++    monkeypatch.setattr(behaviour_dump, "optimizer_section", record)
++    monkeypatch.setattr(behaviour_dump, "correlation_section", record)
++
++    previous_dtype = torch.get_default_dtype()
++    previous_threads = torch.get_num_threads()
++    try:
++        torch.set_default_dtype(torch.float64)
++        torch.set_num_threads(2)
++        with torch.no_grad():
++            behaviour_dump.execution()
++            assert not torch.is_grad_enabled()
++        assert torch.get_default_dtype() == torch.float64
++        assert torch.get_num_threads() == 2
++    finally:
++        torch.set_default_dtype(previous_dtype)
++        torch.set_num_threads(previous_threads)
++
++    assert seen == [(torch.float32, 1, True)] * 4
+diff --git a/tests/test_hdit_tables.py b/tests/test_hdit_tables.py
+index 9efa704c1..66c20f909 100644
+--- a/tests/test_hdit_tables.py
++++ b/tests/test_hdit_tables.py
+@@ -1,22 +1,118 @@
+-"""HDiT's rope tables are built the same on every CPU (the execution golden hashes their bytes)."""
++"""RoPE tables in HDiT and Llama are rounded once from float64, independent of CPU kernels and prior torch state."""
++import hashlib
++import math
++
+ import numpy as np
+ import torch
+ 
+-from tensor_engine.model_zoo.hdit import float32_linspace
++from tensor_engine.frontend import trace
++from tensor_engine.model_zoo.hdit import HDiT, SelfAttentionBlock
++from tensor_engine.model_zoo.torch_models import Llama, LlamaBlock
++from tools import behaviour_dump
++
++
++def _hdit_tables(d_head: int, grid: int) -> tuple[np.ndarray, np.ndarray]:
++    """Independent float64 reference for `SelfAttentionBlock`'s cos / sin tables, rounded once to float32."""
++    rot = d_head // 2
++    freqs = [math.pi * (1.0 + 9.0 * i / (rot // 2 - 1)) for i in range(rot // 4)]
++    pos = [-1.0 + 2.0 * i / (grid - 1) for i in range(grid)]
++    angles = [([y * f for f in freqs] + [x * f for f in freqs]) * 2 for y in pos for x in pos]
++    return (np.array([[math.cos(a) for a in row] for row in angles], dtype=np.float32),
++            np.array([[math.sin(a) for a in row] for row in angles], dtype=np.float32))
++
++
++def _llama_tables(head_dim: int, block_size: int) -> tuple[np.ndarray, np.ndarray]:
++    """Independent float64 reference for `LlamaBlock`'s cos / sin tables, rounded once to float32."""
++    inv = [1.0 / (10000.0 ** (i / head_dim)) for i in range(0, head_dim, 2)]
++    angles = [[t * f for f in inv] * 2 for t in range(block_size)]
++    return (np.array([[math.cos(a) for a in row] for row in angles], dtype=np.float32),
++            np.array([[math.sin(a) for a in row] for row in angles], dtype=np.float32))
++
++
++def _digest(table: np.ndarray) -> str:
++    return hashlib.sha256(table.tobytes()).hexdigest()[:16]
++
++
++def _table_lines(graph) -> list[str]:
++    return [line for line in behaviour_dump.graph_lines(graph) if "table_contents=" in line]
++
++
++def _digests(lines: list[str]) -> set[str]:
++    return {part.rsplit(":", 1)[-1] for line in lines for part in line.split() if part.startswith("table_contents=")}
++
++
++def test_rope_tables_match_float64_reference_bit_for_bit():
++    for grid in (16, 8, 2):
++        block = SelfAttentionBlock(32, 16, 32, grid)
++        cos_ref, sin_ref = _hdit_tables(16, grid)
++        assert block.cos.dtype == torch.float32 and block.sin.dtype == torch.float32
++        assert block.cos.numpy().tobytes() == cos_ref.tobytes(), ("hdit cos", grid)
++        assert block.sin.numpy().tobytes() == sin_ref.tobytes(), ("hdit sin", grid)
++
++    for head_dim, block_size in ((16, 32), (8, 16)):
++        block = LlamaBlock(32, head_dim, 2, block_size)
++        cos_ref, sin_ref = _llama_tables(head_dim, block_size)
++        assert block.cos.dtype == torch.float32 and block.sin.dtype == torch.float32
++        assert block.cos.numpy().tobytes() == cos_ref.tobytes(), ("llama cos", head_dim, block_size)
++        assert block.sin.numpy().tobytes() == sin_ref.tobytes(), ("llama sin", head_dim, block_size)
++
++
++def test_rope_tables_are_independent_of_torch_global_state():
++    """Default dtype, thread count, grad mode and RNG state must not alter HDiT or Llama rope tables."""
++    hdit_ref = SelfAttentionBlock(32, 16, 32, 16)
++    llama_ref = LlamaBlock(32, 16, 2, 32)
++    expected = (hdit_ref.cos.numpy().tobytes(), hdit_ref.sin.numpy().tobytes(),
++                llama_ref.cos.numpy().tobytes(), llama_ref.sin.numpy().tobytes())
++
++    previous_dtype = torch.get_default_dtype()
++    previous_threads = torch.get_num_threads()
++    try:
++        for dtype in (torch.float32, torch.float64):
++            for threads in (1, 2):
++                torch.set_default_dtype(dtype)
++                torch.set_num_threads(threads)
++                with torch.random.fork_rng():
++                    torch.manual_seed(999)
++                    with torch.no_grad():
++                        hdit = SelfAttentionBlock(32, 16, 32, 16)
++                        llama = LlamaBlock(32, 16, 2, 32)
++                assert hdit.cos.dtype == torch.float32 and hdit.sin.dtype == torch.float32
++                assert llama.cos.dtype == torch.float32 and llama.sin.dtype == torch.float32
++                got = (hdit.cos.numpy().tobytes(), hdit.sin.numpy().tobytes(),
++                       llama.cos.numpy().tobytes(), llama.sin.numpy().tobytes())
++                assert got == expected, (dtype, threads)
++    finally:
++        torch.set_default_dtype(previous_dtype)
++        torch.set_num_threads(previous_threads)
++
++
++def test_traced_rope_table_hashes_are_independent_of_order_and_threads():
++    """Tracing Llama and HDiT in either order or under different thread counts yields identical table hashes."""
++    def trace_llama():
++        return trace(Llama, lambda _: (torch.randint(0, 64, (2, 32)),), (32, 64), {"idx": "BT"}, check=False).graph
++
++    def trace_hdit():
++        return trace(HDiT, lambda _: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)), (32, 64),
++                     {"x": "BCHW", "c_noise": "BF"}, check=False).graph
+ 
++    previous_threads = torch.get_num_threads()
++    try:
++        torch.set_num_threads(1)
++        llama_first = _table_lines(trace_llama())
++        hdit_second = _table_lines(trace_hdit())
+ 
+-def scalar_linspace(start, end, steps):
+-    """torch's scalar float32 linspace kernel, element by element."""
+-    first, last = np.float32(start), np.float32(end)
+-    if steps == 1:
+-        return np.array([first])
+-    step = (last - first) / np.float32(steps - 1)
+-    return np.array([first + step * np.float32(i) if i < steps // 2 else last - step * np.float32(steps - 1 - i)
+-                     for i in range(steps)], dtype=np.float32)
++        torch.set_num_threads(2)
++        hdit_first = _table_lines(trace_hdit())
++        llama_second = _table_lines(trace_llama())
++    finally:
++        torch.set_num_threads(previous_threads)
+ 
++    assert llama_first == llama_second and llama_first
++    assert hdit_first == hdit_second and hdit_first
+ 
+-def test_float32_linspace_is_bit_identical_to_the_scalar_kernel():
+-    for start, end, steps in ((-1, 1, 16), (-1, 1, 2), (1.0, 10.0, 4), (0.0, 0.1, 24), (0.3, 7.3, 101), (1.0, 10.0, 1)):
+-        ours = float32_linspace(start, end, steps)
+-        assert ours.dtype == torch.float32
+-        assert ours.numpy().tobytes() == scalar_linspace(start, end, steps).tobytes(), (start, end, steps)
++    llama_cos, llama_sin = _llama_tables(16, 32)
++    hdit_outer_cos, hdit_outer_sin = _hdit_tables(16, 16)
++    hdit_mid_cos, hdit_mid_sin = _hdit_tables(16, 8)
++    assert _digests(llama_first) == {_digest(llama_cos), _digest(llama_sin)}
++    assert _digests(hdit_first) == {_digest(hdit_outer_cos), _digest(hdit_outer_sin),
++                                    _digest(hdit_mid_cos), _digest(hdit_mid_sin)}
+diff --git a/tools/behaviour_dump.py b/tools/behaviour_dump.py
+index c14cdde50..9d69c9883 100644
+--- a/tools/behaviour_dump.py
++++ b/tools/behaviour_dump.py
+@@ -341,7 +341,8 @@ def graph_lines(graph) -> list[str]:
+     for op in graph.ops:
+         attributes = dict(op.attrs)
+         if "table_value" in attributes:
+-            table = torch.tensor(attributes.pop("table_value"), dtype=getattr(torch, attributes.pop("table_dtype")))
++            table = torch.tensor(attributes.pop("table_value"), dtype=getattr(torch, attributes.pop("table_dtype")),
++                                 device="cpu")
+             digest = hashlib.sha256(table.reshape(-1).view(torch.uint8).numpy().tobytes()).hexdigest()[:16]
+             attributes["table_contents"] = f"{tuple(table.shape)}:{table.dtype}:{digest}"
+         attrs = " ".join(f"{k}={_attr(v)}" for k, v in sorted(attributes.items()))
+@@ -575,15 +576,19 @@ def correlation_section() -> list[str]:
+ def execution() -> str:
+     import torch
+     threads = torch.get_num_threads()
++    dtype = torch.get_default_dtype()
+     torch.set_num_threads(1)
++    torch.set_default_dtype(torch.float32)
+     try:
+-        frozen = _load_frozen()
+-        lines = []
+-        lines += traced_section()
+-        lines += model_section(frozen)
+-        lines += optimizer_section()
+-        lines += correlation_section()
++        with torch.enable_grad():
++            frozen = _load_frozen()
++            lines = []
++            lines += traced_section()
++            lines += model_section(frozen)
++            lines += optimizer_section()
++            lines += correlation_section()
+     finally:
++        torch.set_default_dtype(dtype)
+         torch.set_num_threads(threads)
+     return "\n".join(lines) + "\n"
+ 

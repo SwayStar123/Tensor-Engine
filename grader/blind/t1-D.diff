@@ -1,0 +1,474 @@
+diff --git a/experiments/fuzz/gate.py b/experiments/fuzz/gate.py
+index bf05bd83c..dd10c5d97 100644
+--- a/experiments/fuzz/gate.py
++++ b/experiments/fuzz/gate.py
+@@ -199,13 +199,13 @@ def _measure_blocks(graph, d, reached, optimizer, axis, ratios, seeds: range, st
+     for step, (_, rules, data, executed) in validate.measure(graph, optimizer, axis, ratios, **{
+             **measure_kwargs, "seeds": len(seeds), "seed_offset": seeds.start, "step": tuple(steps), "derivation": d,
+             "nulls": nulls}).items():
+-        data, rejected = _clean(graph, {r: {k: v for k, v in by_key.items() if k[0] in QUANTITIES}
+-                                        for r, by_key in data.items()})
+-        checks = {(c.quantity, c.name): c for c in validate._checks(graph, d, rules, axis, ratios, data,
+-                                                                     gradient_scale, executed, step=step)}
++        data, rejected = _clean(d.graph, {r: {k: v for k, v in by_key.items() if k[0] in QUANTITIES}
++                                          for r, by_key in data.items()})
++        checks = {(c.quantity, c.name): c for c in validate._checks(d, rules, axis, ratios, data,
++                                                              gradient_scale, executed, step=step)}
+         compared = {key for key, c in checks.items() if c.undetermined is None}
+         values = {key: tuple(zip(*(data[r][key] for r in ratios))) for key in compared}
+-        skipped = {key: checks[key].undetermined if key in checks else _skipped(graph, key)
++        skipped = {key: checks[key].undetermined if key in checks else _skipped(d.graph, key)
+                    for key in data[ratios[0]] if key not in compared}
+         judged = {key: (checks[key].engine, checks[key].side, _shift(reached[step].get(key, ()), ratios, executed.x),
+                         checks[key].floor) for key in compared}
+diff --git a/experiments/release/coord.py b/experiments/release/coord.py
+index 5cd471f42..6888191fc 100644
+--- a/experiments/release/coord.py
++++ b/experiments/release/coord.py
+@@ -1152,7 +1152,7 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
+             comparable.append((quantity, name))
+     data = {ratio: {key: rms[width][key] for key in comparable} for ratio, width in zip(ratios, widths)}
+     checks = {(check.quantity, check.name): check
+-              for check in compare(derivation.graph, derivation, "width", ratios, data, executed=Executed(
++              for check in compare(derivation, "width", ratios, data, executed=Executed(
+                   tuple(np.log(np.array(ratios, dtype=float))), ADAM if steps == 1 else None,  # AdamW, as `measure` runs
+                   True, steps=steps))     # the forward rows are read before any step (`measure`)     # width at a fixed depth: no pooled copy count varies
+               } if comparable else {}
+diff --git a/tensor_engine/torch_model.py b/tensor_engine/torch_model.py
+index 41c792ece..99167a0f4 100644
+--- a/tensor_engine/torch_model.py
++++ b/tensor_engine/torch_model.py
+@@ -43,7 +43,7 @@ from .provenance import coherent_at_init, correlated_operands, init_provenance
+ from .scalar_maps import ScalarMap, scalar_maps
+ from .solve import Derivation, forward_scales
+ from .torch_bridge import param_groups as bridge_param_groups
+-from .errors import DerivationError
++from .errors import DerivationError, UnsupportedMeasurementError
+ 
+ 
+ class MissingBaseDepth(KeyError):
+@@ -581,6 +581,13 @@ class GraphModel(torch.nn.Module):
+ 
+     def _run(self, op: Op, values, layer: int, recorded) -> None:
+         xs = [values[t] for t in op.inputs]
++        leads = {t.name: x.dim() - len(t.dims) for t, x in zip(op.inputs, xs)}
++        if of(op).layout_preserving and len(set(leads.values())) > 1:
++            # torch aligns trailing axes: an operand lacking a lead axis (a key axis no op summed out, positions
++            # reduced away) would be broadcast along the wrong one
++            raise UnsupportedMeasurementError(
++                f"{op.kind} {op.output.name}: its operands, combined entry by entry, hold different numbers of lead "
++                f"(batch, position, key) axes {leads}: one holds an axis the others lack, which no op added or summed")
+         if op.param is not None and applies_ball(op):
+             renorm(op, xs, self.params[self._key(op, layer)], self.use_multiplier(op))
+         out = self.execute(op, xs, layer)
+diff --git a/tensor_engine/validate.py b/tensor_engine/validate.py
+index d89fd2589..a41ff4b35 100644
+--- a/tensor_engine/validate.py
++++ b/tensor_engine/validate.py
+@@ -1895,7 +1895,7 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
+     training has correlated those sums, which a measurement at init cannot confirm."""
+     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step,
+                                       gradient_scale=gradient_scale, **kwargs)
+-    checks = _checks(d.graph, d, rules, axis, ratios, data, gradient_scale, executed, step=step)
++    checks = _checks(d, rules, axis, ratios, data, gradient_scale, executed, step=step)
+     return aligned_rows(checks, executed, ERROR_RATE / max(n_tests(checks), 1), allowance)[0]     # `gate`'s level
+ 
+ 
+@@ -2098,14 +2098,16 @@ def gradient_reading(d: Derivation, gradient_scale, first_pass: bool) -> tuple:
+                                  d.evaluated_factors), regimes
+ 
+ 
+-def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Executed, *, step: int) -> list[Check]:
++def _checks(d, rules, axis, ratios, data, gradient_scale, executed: Executed, *, step: int) -> list[Check]:
+     """Fit measurements (``data``: {ratio: {key: per-seed values}}) and compare them with a derivation (shared by both
+     torch executors), the first step's displacements too (`_update_checks`); each check carries the side on which the
+     derivation's exponent is only a bound (`bounds`).
+     ``step``: the last optimizer step the measured change covers (`Derivation.crossed_along`). The measured passes hold
+     the measured step's top-k selections (`HeldSelection`), so the change rows are the derivation's `held_reading` (a
+     first step's at its step-1 updates, `first_updates`; the class probes' at step 1 in every run); the gradient and
+-    parameter rows read ``d`` itself (the steps before re-select freely, the gradient pass is the first draw)."""
++    parameter rows read ``d`` itself (the steps before re-select freely, the gradient pass is the first draw). The
++    graph is the one ``d`` steps (`Derivation.graph`: without its dead ops and unstepped parameters), as measured."""
++    graph = d.graph
+     keys = set(data[ratios[0]])
+     for ratio in ratios:
+         if set(data[ratio]) != keys:
+@@ -3454,7 +3456,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
+         unchecked |= dict.fromkeys(ignored, f"the loss ignores it under {result.loss}: live under another objective")
+         dropped |= ignored | unverified.keys()
+         data = {ratio: {key: v for key, v in by_key.items() if key not in dropped} for ratio, by_key in data.items()}
+-        result[axis] = _checks(derivation.graph, derivation, rules, axis, executed_ratios, data, gradient_scale,
++        result[axis] = _checks(derivation, rules, axis, executed_ratios, data, gradient_scale,
+                                executed, step=steps)
+         eps, unchecked_eps = _eps_checks(derivation, rules, optimizer, axis, executed_ratios, result[axis],
+                                          compared)
+@@ -3594,7 +3596,7 @@ def measured(checks: list[Check]) -> set[tuple[str, str]]:
+     return {(c.quantity, c.name) for c in checks if c.quantity != "damped"}
+ 
+ 
+-def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, *,
++def compare(derivation: Derivation, axis: str, ratios, data, rules=None, *,
+             executed: Executed | None = None) -> list[Check]:
+     """`_checks` for another executor's forward / grad / delta RMS ({ratio: {(quantity, name): [value per seed]}}) of
+     the change through optimizer step ``executed.steps``, and parameter gradients given the rendered ``rules``, against
+@@ -3610,7 +3612,7 @@ def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None,
+         earliest = earliest_on(gradient_reading(derivation, derivation.assumptions.gradient_scale, True)[0], axis,
+                                ratios)
+         executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), None, True, earliest=earliest)
+-    return _checks(graph, derivation, rules, axis, ratios, data, derivation.assumptions.gradient_scale, executed,
++    return _checks(derivation, rules, axis, ratios, data, derivation.assumptions.gradient_scale, executed,
+                    step=executed.steps)
+ 
+ 
+diff --git a/tests/plants/refusals_6.py b/tests/plants/refusals_6.py
+index 772bb5fc0..f42a61263 100644
+--- a/tests/plants/refusals_6.py
++++ b/tests/plants/refusals_6.py
+@@ -418,6 +418,11 @@ def _tied_heads():
+             _refusal(_tied_head(lambda g, h: g.act(h, "tanh", name="a")), _BASE)[1])
+ 
+ 
++def _pairwise_stream():
++    from tests.test_executor import _scores_into_stream
++    return _scores_into_stream()
++
++
+ TOKENS = torch.zeros(2, 3, dtype=torch.long)
+ 
+ TORCH_MODEL = {
+@@ -430,6 +435,9 @@ TORCH_MODEL = {
+     "tensor_engine.torch_model:GraphModel.forward": (
+         Plant(lambda: _dense_mlp()(TOKENS), lambda: _mlp_model()(TOKENS), raises=ValueError),
+         Plant(lambda: _mlp_model()(None), lambda: _mlp_model()(TOKENS), raises=ValueError)),
++    "tensor_engine.torch_model:GraphModel._run": Plant(
++        lambda: _pairwise_stream()(None, inputs={"x": torch.randn(2, 5, 3)}), lambda: _mlp_model()(TOKENS),
++        raises=UnsupportedMeasurementError),
+     "tensor_engine.torch_model:GraphModel.predicted_rms": guards(
+         lambda inputs: _mlp_model().predicted_rms(4, inputs=inputs), (None,), [({"x": 1.0},), ({"ghost": 1.0},)]),
+     "tensor_engine.torch_model:GraphModel.predicted_rms.<locals>.run": (
+diff --git a/tests/plants/validate.py b/tests/plants/validate.py
+index 3433509ba..a2de5b72d 100644
+--- a/tests/plants/validate.py
++++ b/tests/plants/validate.py
+@@ -120,7 +120,7 @@ def _fitted(edit=lambda data: data, measured=_mlp_measured, varying=frozenset(),
+     `Executed` with ``executed_fields`` replaced."""
+     d, rules, data, executed = measured()
+     data = edit(data)
+-    return _checks(d.graph, d, rules, "width", tuple(data), data, GradientScale.TRAINING,
++    return _checks(d, rules, "width", tuple(data), data, GradientScale.TRAINING,
+                    replace(executed, varying=executed.varying | varying, **executed_fields), step=1)
+ 
+ 
+diff --git a/tests/plants/validate_objectives.py b/tests/plants/validate_objectives.py
+index 0d61dc816..03bbc9209 100644
+--- a/tests/plants/validate_objectives.py
++++ b/tests/plants/validate_objectives.py
+@@ -295,7 +295,7 @@ MISUSES = ((ValueError, lambda: _misused(steps=0)), (ValueError, lambda: _misuse
+ def _compared(edit=lambda data: data, measured=_mlp_measured, rules: bool = True) -> list:
+     d, rendered, data, executed = measured()
+     data = edit(data)
+-    return compare(d.graph, d, "width", tuple(data), data, rendered if rules else None, executed=executed)
++    return compare(d, "width", tuple(data), data, rendered if rules else None, executed=executed)
+ 
+ 
+ def _mlp_clean(checks) -> bool:
+diff --git a/tests/test_bounds_rank.py b/tests/test_bounds_rank.py
+index 9a83b7ea4..c3f594e0e 100644
+--- a/tests/test_bounds_rank.py
++++ b/tests/test_bounds_rank.py
+@@ -868,7 +868,7 @@ def test_a_tied_parameters_measured_change_matches_its_limit_rank(layers, tokens
+                                            seq=tokens, seeds=2, seed_offset=2 * seed_set, derivation=d,
+                                            edit_rules=edit)
+         rows = {ratio: {("delta", "W"): row[("delta", "W")]} for ratio, row in data.items()}
+-        (check,) = compare(d.graph, d, "width", ratios, rows, rules, executed=replace(executed, optimizer=None))
++        (check,) = compare(d, "width", ratios, rows, rules, executed=replace(executed, optimizer=None))
+         return check.error
+ 
+     assert fresh(lambda k: delta_error(seed_set=k), 0.0, None).conforms(0.0)         # the slope's seed-set band
+diff --git a/tests/test_conformance.py b/tests/test_conformance.py
+index b33dcfa14..99681dc6a 100644
+--- a/tests/test_conformance.py
++++ b/tests/test_conformance.py
+@@ -2238,7 +2238,7 @@ def test_an_in_block_reads_lower_bound_holds_only_on_a_measurement_pooling_its_c
+     floored = validate._floored(d.graph)        # the synthetic rows stand for runs on every divisor's branch
+     executed = validate.Executed(tuple(np.log(ratios)), None, True, varying=frozenset({key} if pooled else ()),
+                                  on_branch=floored, above_eps=floored)
+-    [check] = validate.compare(d.graph, d, "depth", ratios, data, executed=executed)
++    [check] = validate.compare(d, "depth", ratios, data, executed=executed)
+     assert (check.side == LOWER) is pooled
+     assert (check.failure(0.1, 0.05) is None) is pooled
+ 
+@@ -2652,6 +2652,27 @@ def test_expected_quantities_follow_gradient_paths(detached):
+                                        ("delta", "h"), ("delta", "W_in")}
+ 
+ 
++def test_dead_parameters_are_checked_against_the_graph_their_derivation_steps():
++    """A parameter no loss reaches (W_dead), one a stop-gradient cuts (W_cut) and a zero-init one it cuts (b_cut) are
++    not stepped: `measure` given the derivation of the user's graph, then `_checks` (the fuzzer's gate), checks the
++    quantities of the graph the derivation steps, none of their parameter rows."""
++    g = Graph()
++    d_in, width, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
++    x = g.input("x", d_in)
++    g.linear(x, width, "W_dead")
++    cut = g.stop_gradient(g.bias(g.linear(x, width, "W_cut"), "b_cut"), "cut")
++    h = g.add(g.act(g.linear(x, width, "W_in"), "relu", name="h"), cut, "h2")
++    g.loss(g.linear(h, d_out, "W_out"), CROSS_ENTROPY)
++    counted = validate.at_measurement(g, MLP["base"], {}, batch=MLP["batch"], seq=MLP["seq"])
++    d = derive_for(counted, ADAM)
++    assert {"W_dead", "W_cut", "b_cut"} <= d.unstepped.keys()
++    _, rules, data, executed = validate.measure(counted, ADAM, "width", MLP["ratios"], MLP["base"], {},
++                                                batch=MLP["batch"], seq=MLP["seq"], seeds=MLP["seeds"], derivation=d)
++    checks = validate._checks(d, rules, "width", MLP["ratios"], data, GradientScale.TRAINING, executed, step=1)
++    assert measured(checks) == expected_quantities(d.graph, first_step=True)
++    assert {name for quantity, name in measured(checks) if quantity in ("param", "update", "own")} == {"W_in", "W_out"}
++
++
+ @pytest.mark.parametrize("quantity", ["forward", "grad", "delta", "param"])
+ def test_unknown_structural_zero_name_raises(quantity):
+     with pytest.raises(KeyError, match="unknown"):
+diff --git a/tests/test_damped.py b/tests/test_damped.py
+index 72e7c3214..4763064de 100644
+--- a/tests/test_damped.py
++++ b/tests/test_damped.py
+@@ -490,7 +490,7 @@ def test_compare_reads_the_damped_history_its_step_covers(monkeypatch):
+         covered.append(args[4].steps)
+         return bounds(*args)
+     monkeypatch.setattr(validate, "damped_bounds", spied)
+-    rows = validate.compare(d.graph, d, "width", kwargs["ratios"], data, rules, executed=executed)
++    rows = validate.compare(d, "width", kwargs["ratios"], data, rules, executed=executed)
+     assert covered == [3] and executed.steps == 3
+     direct = conformance(mlp(), ADAM, "width", step=3, **kwargs)
+     assert [str(c) for c in _damped(rows)] == [str(c) for c in _damped(direct)] and _damped(rows)
+@@ -504,7 +504,7 @@ def test_compare_keeps_the_units_its_measurement_left_unmeasured():
+                   seq=1, seeds=4)
+     d, rules, data, executed = validate.measure(models.topk_moe(True), ADAM, "width", base_depth={}, **kwargs)
+     assert set(executed.unmeasured) == {"expert_up", "expert_down"}
+-    rows = {c.name: c for c in _damped(validate.compare(d.graph, d, "width", kwargs["ratios"], data, rules,
++    rows = {c.name: c for c in _damped(validate.compare(d, "width", kwargs["ratios"], data, rules,
+                                                         executed=executed))}
+     direct = _damped(conformance(models.topk_moe(True), ADAM, "width", **kwargs))
+     assert [str(c) for c in rows.values()] == [str(c) for c in direct]
+diff --git a/tests/test_depthmix.py b/tests/test_depthmix.py
+index 01ad7346b..0985324ce 100644
+--- a/tests/test_depthmix.py
++++ b/tests/test_depthmix.py
+@@ -920,7 +920,7 @@ def test_both_executors_measure_the_layer_the_compared_reading_selects():
+     assert graph_executed.earliest == selected != frozenset()
+     assert not {(quantity, name) for name in selected for quantity in ("param", "update")} & graph_executed.varying
+     with pytest.raises(ValueError, match="measured at the earliest layer"):
+-        validate._checks(g.graph, g, rules_, "depth", ratios, measured, "init",
++        validate._checks(g, rules_, "depth", ratios, measured, "init",
+                          replaced(graph_executed, earliest=frozenset()), step=1)
+ 
+ 
+diff --git a/tests/test_executor.py b/tests/test_executor.py
+index 046f8ea61..57d2824b7 100644
+--- a/tests/test_executor.py
++++ b/tests/test_executor.py
+@@ -815,6 +815,23 @@ def test_a_convolution_is_not_executed():
+         of(out.producer).run(out.producer, [torch.randn(2, 3, 4)], torch.randn(5, 4, 3), None)
+ 
+ 
++def _scores_into_stream() -> GraphModel:
++    """A residual adding fixed-position scores (their key axis kept) to a stream of positions."""
++    g = Graph()
++    f, d = g.dim("f"), g.dim("d", width=1)
++    s = g.stream(g.input("x", f, encoding="dense"), "s", depth=Mono.of(depth=1))
++    copies = g.expand(s, (f, d), "copies", new=(1,))
++    g.loss(g.residual(s, g.contract(copies, copies, d, "scores"), "res", scale=Mono()), CROSS_ENTROPY)
++    return GraphModel(g, None, {}, Shape({"f": 3, "d": 4}, {"width": 1.0, "depth": 1.0}, {"s": 1}))
++
++
++def test_a_fixed_position_contraction_added_to_a_residual_stream_is_refused():
++    """Scores keep their key axis, which the stream lacks: broadcasting would align the stream's positions with the keys
++    and its batch with the queries (a crash at batch 2, five positions), so the executor refuses the residual."""
++    with pytest.raises(UnsupportedMeasurementError, match=r"residual res: .*\{'s': 2, 'scores': 3\}"):
++        _scores_into_stream()(None, inputs={"x": torch.randn(2, 5, 3)})
++
++
+ def test_a_gain_over_a_leading_feature_dim_is_not_taken_for_a_suffix():
+     """A per-head gain on a (heads, features) tensor varies along the dim before the last: it is laid out by dim, not
+     broadcast from the right (which silently multiplied the wrong axis, or failed when the sizes differ)."""
+diff --git a/tests/test_feature_softmax.py b/tests/test_feature_softmax.py
+index d97771fed..aebeb76fb 100644
+--- a/tests/test_feature_softmax.py
++++ b/tests/test_feature_softmax.py
+@@ -116,7 +116,7 @@ def raw_router():
+     with its reading (`validate.seed_slopes`)."""
+     graph = moe_block("softmax", shared_act="softplus", normalize=False)
+     d, rules_, data, executed = measure(graph, ADAM, "experts", RATIOS, MOE_BASE, {}, seq=64, batch=4, seeds=RAW_SEEDS)
+-    checks = {(c.quantity, c.name): c for c in _checks(d.graph, d, rules_, "experts", RATIOS, data,
++    checks = {(c.quantity, c.name): c for c in _checks(d, rules_, "experts", RATIOS, data,
+                                                        GradientScale.TRAINING, executed, step=1)}
+     sigma = seed_mean("forward", data[1][("forward", "W_router")])
+     over = [[param ** 0.5 / grad for param, grad in zip(data[r][("param", "W_router")], data[r][("grad", "W_router")])]
+diff --git a/tests/test_first_step_reading.py b/tests/test_first_step_reading.py
+index 6d35e5aef..d691b2f64 100644
+--- a/tests/test_first_step_reading.py
++++ b/tests/test_first_step_reading.py
+@@ -199,7 +199,7 @@ def test_a_first_steps_unread_change_leaves_its_change_and_class_rows_undetermin
+         raise DerivationError("planted")
+     monkeypatch.setattr(validate, "first_step_reading", refuse)
+     d = _fresh()
+-    checks = validate._checks(d.graph, d, None, "width", (1, 2, 4), _rows(d), d.assumptions.gradient_scale,
++    checks = validate._checks(d, None, "width", (1, 2, 4), _rows(d), d.assumptions.gradient_scale,
+                               validate.Executed(tuple(np.log([1, 2, 4])), first_step, True, stepped=SGD, probed=SGD,
+                                                 probed_first=first_step),
+                               step=1)
+diff --git a/tests/test_module_conformance.py b/tests/test_module_conformance.py
+index 18290f4c9..1472aeb06 100644
+--- a/tests/test_module_conformance.py
++++ b/tests/test_module_conformance.py
+@@ -1932,7 +1932,7 @@ def test_a_frozen_stream_start_is_its_one_block_rows_exact_zero_at_every_step(st
+                                                                            steps)
+     assert all(("delta", STREAM) not in by_key for by_key in data.values())
+     assert "no stepped parameter computes it" in unchecked["delta", STREAM]
+-    checks = _checks(derivation.graph, derivation, rules, "depth", (1, 2, 4), data, GradientScale.INIT, executed,
++    checks = _checks(derivation, rules, "depth", (1, 2, 4), data, GradientScale.INIT, executed,
+                      step=steps)
+     assert ("delta", STREAM) not in measured(checks)
+     assert expected_quantities(derivation.graph) <= measured(checks)
+diff --git a/tests/test_norm_eps_dominance.py b/tests/test_norm_eps_dominance.py
+index 1c9708103..c16dacf1a 100644
+--- a/tests/test_norm_eps_dominance.py
++++ b/tests/test_norm_eps_dominance.py
+@@ -1624,7 +1624,7 @@ def test_a_run_off_its_branch_is_not_compared_wherever_the_crossover_lies(execut
+     d.graph.tensors["scaled"].producer.attrs["base_factor"] = 1e-1 * executed_factor     # what executes, not read
+     d, rules, data, executed = measure(graph, ADAM, "width", WIDTHS, base, {}, seeds=SEEDS, derivation=d)
+     assert [c.crossover for c in d.crossovers["forward", "norm"]] == [pytest.approx(100.0)]
+-    checks = {(c.quantity, c.name): c for c in _checks(d.graph, d, rules, "width", WIDTHS, data,
++    checks = {(c.quantity, c.name): c for c in _checks(d, rules, "width", WIDTHS, data,
+                                                         d.assumptions.gradient_scale, executed, step=1)}
+     off = executed_factor != 1.0
+     for key in (("forward", "norm"), ("delta", "norm"), ("forward", "W_out")):
+@@ -1644,7 +1644,7 @@ def test_the_evidence_reads_both_ends_of_the_update(lr, stays):
+     d, rules, data, executed = measure(graph, ADAM, "width", (1, 2, 4), base, {}, seeds=2, base_lr=lr)
+     assert floor_bound(_norm(derive_for(graph, ADAM), "norm"))
+     assert ("norm" in executed.on_branch) is stays
+-    delta = {(c.quantity, c.name): c for c in _checks(d.graph, d, rules, "width", (1, 2, 4), data,
++    delta = {(c.quantity, c.name): c for c in _checks(d, rules, "width", (1, 2, 4), data,
+                                                        d.assumptions.gradient_scale, executed, step=1)}["delta", "norm"]
+     assert (delta.undetermined is None) is stays
+ 
+@@ -1808,8 +1808,8 @@ def test_a_class_row_off_its_own_probes_branch_is_not_derived():
+             for r in ratios}
+     floored = validate._floored(d.graph)
+     executed = validate.Executed(tuple(np.log(ratios)), None, True, on_branch=floored, above_eps=floored)
+-    plain = {c.quantity: c for c in validate.compare(d.graph, d, "width", ratios, data, executed=executed)}
+-    probed = {c.quantity: c for c in validate.compare(d.graph, d, "width", ratios, data, executed=replace(
++    plain = {c.quantity: c for c in validate.compare(d, "width", ratios, data, executed=executed)}
++    probed = {c.quantity: c for c in validate.compare(d, "width", ratios, data, executed=replace(
+         executed, class_off={("decay", "W_in"): frozenset({"norm"})}))}
+     assert plain["decay"].undetermined is None and probed["step"].undetermined is None
+     assert "left the floored divisor's branch" in probed["decay"].undetermined
+diff --git a/tests/test_routing.py b/tests/test_routing.py
+index 4b6f690e2..7e855a500 100644
+--- a/tests/test_routing.py
++++ b/tests/test_routing.py
+@@ -2577,7 +2577,7 @@ def _measured(graph, optimizer, axis: str, ratios, base: dict, *, seeds: int, ba
+     [seeds]}})."""
+     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, {}, batch=batch, seq=seq, seeds=seeds,
+                                        assumptions=assumptions)
+-    checks = compare(d.graph, d, axis, ratios, data, rules, executed=executed)
++    checks = compare(d, axis, ratios, data, rules, executed=executed)
+     return d, _Measured(data, executed), {(c.quantity, c.name): c for c in checks}
+ 
+ 
+@@ -2589,10 +2589,10 @@ class _Measured(dict):
+         self.executed = executed
+ 
+ 
+-def _row(graph, derivation, axis: str, ratios, data, key):
++def _row(derivation, axis: str, ratios, data, key):
+     """``key``'s check against another derivation of the same graph, on the same measurement (every one here runs
+     batch x positions > 1 uses: not a first one-use step; one layer, so no pooled copies vary: the paired reading)."""
+-    (check,) = compare(graph, derivation, axis, ratios, {r: {key: data[r][key]} for r in ratios},
++    (check,) = compare(derivation, axis, ratios, {r: {key: data[r][key]} for r in ratios},
+                        executed=Executed(tuple(np.log(np.array(ratios, dtype=float))), None, True,
+                                          on_branch=data.executed.on_branch, above_eps=data.executed.above_eps,
+                                          off_branch=data.executed.off_branch))
+@@ -2704,7 +2704,7 @@ def test_granularity_conformance():
+     with _aligned_members():
+         aligned = derive_for(moe_block("sqrt_softplus", shared_act="softplus"), ADAM, INIT)
+     for key in TWO_GAP:
+-        for derivation, check in ((d, checks[key]), (aligned, _row(graph, aligned, "granularity", ratios, data, key))):
++        for derivation, check in ((d, checks[key]), (aligned, _row(aligned, "granularity", ratios, data, key))):
+             undetermined, slope, fit = _judged(check, derivation, "granularity", ratios, data)
+             assert "several gaps" in undetermined and slope and fit is None, (key, undetermined)
+     routed = checks["delta", "routed"]
+@@ -2729,7 +2729,7 @@ def test_granularity_conformance_scores_frozen():
+                                                                                     data)] == []
+     with _aligned_members():
+         aligned = derive_for(_scores_frozen(moe_block("sqrt_softplus", shared_act="softplus")), ADAM, INIT)
+-    assert not _holds(_row(graph, aligned, "granularity", ratios, data, ("delta", "routed")), aligned, "granularity",
++    assert not _holds(_row(aligned, "granularity", ratios, data, ("delta", "routed")), aligned, "granularity",
+                       ratios, data)
+ 
+ 
+@@ -3071,12 +3071,12 @@ def test_granularity_conformance_member_input(inputs, experts):
+         assert _holds(routed, d, "granularity", ratios, data), routed
+         with _aligned_members():
+             aligned = derive_for(copy.deepcopy(d.graph), ADAM, INIT)
+-        assert not _holds(_row(graph, aligned, "granularity", ratios, data, key), aligned, "granularity", ratios, data)
++        assert not _holds(_row(aligned, "granularity", ratios, data, key), aligned, "granularity", ratios, data)
+         return
+     assert routed.measured <= routed.engine + band, routed
+     with _private_inputs():
+         private = derive_for(copy.deepcopy(d.graph), ADAM, INIT)
+-    mutant = _row(graph, private, "granularity", ratios, data, key)
++    mutant = _row(private, "granularity", ratios, data, key)
+     assert mutant.measured > mutant.engine + band, mutant
+ 
+ 
+@@ -3093,7 +3093,7 @@ def test_routed_weights_change_along_width_and_granularity(normalize):
+     d, data, checks = _router_only_measured(ADAM, normalize, seeds=12)
+     routed = checks["delta", "routed"]
+     training = _router_only_training(ADAM, normalize)
+-    aligned = _row(_router_only(normalize), training, "t", ratios, data, ("delta", "routed"))
++    aligned = _row(training, "t", ratios, data, ("delta", "routed"))
+     assert _holds(routed, d, "t", ratios, data), routed
+     assert (aligned.engine != routed.engine) == normalize, aligned
+     if normalize:
+@@ -3173,7 +3173,7 @@ def test_routed_change_conforms_past_its_finite_size_factors(optimizer, seeds):
+     rise = _rise(d, "t", PAST_FACTORS_BASE, 4)
+     for key in (("delta", "routed"), ("delta", "scores")):
+         assert _rising(checks[key], rise, seeds), (checks[key], rise)
+-    aligned = _row(_router_only(True), _router_only_training(optimizer, True), "t", (1, 2, 4), data, ("delta", "routed"))
++    aligned = _row(_router_only_training(optimizer, True), "t", (1, 2, 4), data, ("delta", "routed"))
+     assert not _rising(aligned, rise, seeds), aligned
+     stated = {normalize: {r.stated for r in derive_for(_router_only(normalize), optimizer, INIT).rises}
+               for normalize in (True, False)}
+diff --git a/tests/test_violations.py b/tests/test_violations.py
+index 828514e76..c12aaced5 100644
+--- a/tests/test_violations.py
++++ b/tests/test_violations.py
+@@ -136,12 +136,12 @@ def test_conformance_reports_an_exponent_unsound_along_its_axis_undetermined(key
+     g, scales = outgrown_stream()
+     d = evaluate(g, scales)
+     data = {ratio: {key: [float(ratio)]} for ratio in (1, 2, 4)}    # one seed each
+-    (check,) = compare(g, d, "depth", (1, 2, 4), data)    # one seed
++    (check,) = compare(d, "depth", (1, 2, 4), data)    # one seed
+     assert (check.quantity, check.name) == key and math.isnan(check.engine)
+     assert check.undetermined.startswith("its derived exponent rests on rule requirements violated along depth, so "
+                                          "bounds nothing")
+     # the violation holds along depth only
+-    (check,) = compare(g, d, "width", (1, 2, 4), data)
++    (check,) = compare(d, "width", (1, 2, 4), data)
+     assert (check.quantity, check.name) == key and check.undetermined is None
+ 
+ 
+@@ -151,7 +151,7 @@ def test_conformance_reports_a_parameter_row_resting_on_a_violation_undetermined
+     data = {ratio: {("param", "W1"): [float(ratio)]} for ratio in (1, 2, 4)}
+     earliest = earliest_on(gradient_reading(d, d.assumptions.gradient_scale, True)[0], "depth", (1, 2, 4))
+     executed = Executed(tuple(np.log([1.0, 2.0, 4.0])), None, True, earliest=earliest)
+-    (check,) = _checks(g, d, parameterize(derive_for(g, ADAM), ADAM), "depth", (1, 2, 4), data,
++    (check,) = _checks(d, parameterize(derive_for(g, ADAM), ADAM), "depth", (1, 2, 4), data,
+                        d.assumptions.gradient_scale, executed, step=1)
+     assert check.name == "W1" and check.undetermined.startswith("its derived exponent rests on rule requirements "
+                                                                 "violated along depth")
+@@ -176,4 +176,4 @@ def test_compare_refuses_a_parameter_row_without_the_rules():
+     d = evaluate(g, scales)
+     data = {ratio: {("param", "W1"): [float(ratio)]} for ratio in (1, 2, 4)}
+     with pytest.raises(ValueError, match="need the rules' multipliers"):
+-        compare(g, d, "width", (1, 2, 4), data)
++        compare(d, "width", (1, 2, 4), data)

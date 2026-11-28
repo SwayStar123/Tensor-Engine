@@ -1,0 +1,554 @@
+diff --git a/tensor_engine/tp/gaussian.py b/tensor_engine/tp/gaussian.py
+index 77f8194d1..c330a6df9 100644
+--- a/tensor_engine/tp/gaussian.py
++++ b/tensor_engine/tp/gaussian.py
+@@ -57,13 +57,12 @@ class RawMomentSEM:
+     standard_errors: torch.Tensor | None
+ 
+ 
+-def sqrt_psd(g: torch.Tensor, tol: float = 0.0) -> torch.Tensor:
+-    w, v = torch.linalg.eigh((g + g.T) / 2)
+-    return (v * torch.where(w > tol, w.sqrt(), torch.zeros_like(w))) @ v.T
++def _symmetric_eigh(g: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
++    return torch.linalg.eigh((g + g.T) / 2)
+ 
+ 
+-def _residual_tolerance(x: torch.Tensor, tol: float) -> float:
+-    return tol * max(float(torch.diagonal(x.T @ x).max()) / x.shape[0], 1e-300)
++def _residual_tolerance(gram: torch.Tensor, rows: int, tol: float) -> float:
++    return tol * max(float(torch.diagonal(gram).max()) / rows, 1e-300)
+ 
+ 
+ class _Growing:
+@@ -147,13 +146,17 @@ class _Basis:
+             return a
+         return torch.linalg.solve_triangular(self.L.T, a, upper=True)
+ 
+-    def extend(self, x: torch.Tensor, parity, a: torch.Tensor, residual: torch.Tensor, tol: float) -> torch.Tensor:
++    def extend(self, x: torch.Tensor, parity, a: torch.Tensor, residual: torch.Tensor, tol: float, *,
++               threshold: float | None = None,
++               spectrum: tuple[torch.Tensor, torch.Tensor] | None = None) -> torch.Tensor:
+         """Add the directions of the columns x (n x m; a = L^-1 G(basis, x), ``residual`` their Schur complement) whose
+         residual eigenvalue exceeds ``tol`` times the largest diagonal moment of x. Returns U_k (m x k), the combinations
+         of x's columns added (k may be 0)."""
+         self.offered += x.shape[1]
+-        w, v = torch.linalg.eigh((residual + residual.T) / 2)
+-        keep = w > _residual_tolerance(x, tol)
++        w, v = _symmetric_eigh(residual) if spectrum is None else spectrum
++        if threshold is None:
++            threshold = _residual_tolerance(x.T @ x, x.shape[0], tol)
++        keep = w > threshold
+         room = self.cols.data.shape[0] - self.size            # a basis of n-dim vectors has at most n directions
+         if int(keep.sum()) > room:                            # (the zeroed odd moments can leave spurious residuals)
+             keep = keep & (w >= torch.sort(w, descending=True).values[max(room, 1) - 1]) if room > 0 else keep & False
+@@ -294,12 +297,20 @@ class GaussianMatrix:
+         noise = torch.randn(n_out, m, generator=self.gen, dtype=self.dtype)
+         basis = same.basis
+         a = basis.whiten(basis.gram_with(x, parity))
+-        residual = x.T @ x / x.shape[0] - a.T @ a
++        gram = x.T @ x
++        residual = gram / x.shape[0] - a.T @ a
+         repeated = next((leaf for previous, previous_parity, leaf in same.repeat_controls
+                          if previous.shape == x.shape and previous_parity == parity and torch.equal(previous, x)), None)
+-        residual_tol = var * _residual_tolerance(x, self.tol)
+-        z_hat = (same.leaves.value @ basis.coefficients(a) + noise @ sqrt_psd(var * residual, residual_tol)
+-                 if repeated is None else repeated)
++        threshold = _residual_tolerance(gram, x.shape[0], self.tol)
++        spectrum = None
++        if repeated is None:
++            z_hat = same.leaves.value @ basis.coefficients(a)
++            w, v = _symmetric_eigh(var * residual)
++            z_hat = z_hat + noise @ ((v * torch.where(w > var * threshold, w.sqrt(), torch.zeros_like(w))) @ v.T)
++            if var == 1.0:     # the basis uses the same eigensystem of the unscaled residual
++                spectrum = w, v
++        else:
++            z_hat = repeated
+         dependencies = Families.of(dependencies or ())
+         family = self.family(direction == "transpose")
+         dot = None
+@@ -308,7 +319,7 @@ class GaussianMatrix:
+             if zdot is not None:
+                 dot = (s2 * zdot, zdot_par, dependencies | zdot_dependencies | {family})
+         start = basis.size
+-        added = basis.extend(x, parity, a, residual, self.tol)
++        added = basis.extend(x, parity, a, residual, self.tol, threshold=threshold, spectrum=spectrum)
+         if added.shape[1]:
+             same.leaves.append(z_hat @ added)
+             same.blocks.append((start, added.shape[1], parity, leaf_par, dependencies))
+@@ -362,7 +373,9 @@ class GaussianMatrix:
+             same.regression, same.fed = reg, _Growing(other.basis.cols.value.shape[0], self.dtype)
+             if same.controls:
+                 v = same.basis.cols.value[:, :same.controls]
+-                kept = reg.extend(v, None, v.new_zeros(0, v.shape[1]), v.T @ v / v.shape[0], self.tol)
++                gram = v.T @ v
++                kept = reg.extend(v, None, v.new_zeros(0, v.shape[1]), gram / v.shape[0], self.tol,
++                                  threshold=_residual_tolerance(gram, v.shape[0], self.tol))
+                 same.fed.append(v.new_zeros(same.fed.data.shape[0], kept.shape[1]))
+                 same.fed_dependencies.extend([Families()] * kept.shape[1])
+                 same.pair_of = torch.full((kept.shape[1],), -1, dtype=torch.long)
+@@ -371,7 +384,9 @@ class GaussianMatrix:
+             start, size, in_par, leaf_par, dependencies = other.blocks[same.included]
+             u = other.leaves.value[:, start:start + size]
+             a = reg.whiten(reg.cols.value.T @ u / u.shape[0])
+-            kept = reg.extend(u, leaf_par, a, u.T @ u / u.shape[0] - a.T @ a, self.tol)
++            gram = u.T @ u
++            kept = reg.extend(u, leaf_par, a, gram / u.shape[0] - a.T @ a, self.tol,
++                              threshold=_residual_tolerance(gram, u.shape[0], self.tol))
+             k = kept.shape[1]
+             if k:
+                 same.fed.append(other.basis.cols.value[:, start:start + size] @ kept)
+diff --git a/tensor_engine/tp/kappa.py b/tensor_engine/tp/kappa.py
+index 6cc3e14d9..41a8636b5 100644
+--- a/tensor_engine/tp/kappa.py
++++ b/tensor_engine/tp/kappa.py
+@@ -180,21 +180,23 @@ def _matrices(limit: LimitModel):
+         yield from p.members if isinstance(p, GroupedMatrix) else [p] if isinstance(p, GrownMatrix) else []
+ 
+ 
+-def _logits(limit: LimitModel) -> list[torch.Tensor]:
++def _logits(limit: LimitModel, *, check_only: bool = False) -> list[torch.Tensor]:
+     """The loss inputs' r^0 coefficients (0 where absent) of the last forward; refused where they read a refusal
+     (`Node.refused`: one at init refuses every group; a step's gradient or input refusals reach them through the
+-    stepped group's parameters) or grow."""
++    stepped group's parameters) or grow. With ``check_only``, validate the nodes without materialising logits."""
+     out = []
+     for t in limit.graph.loss_inputs:
+         node = limit.values[(t.name, limit._final_layer(t))]
+         if node.refused:
+             raise LimitRefusal(f"the logits {t.name} {REFUSES}{'; '.join(sorted(node.refused))}")
+-        if node.value.lead is not None and node.value.lead > 0:
+-            raise LimitRefusal(f"its first step makes the logits {t.name} grow like r^{node.value.lead}")
++        lead = node.value.lead
++        if lead is not None and lead > 0:
++            raise LimitRefusal(f"its first step makes the logits {t.name} grow like r^{lead}")
+         if node.axes != ("B", "P", *t.dims):
+             raise LimitRefusal(f"loss input {t.name} has the layout {node.axes}: its loss is not read in the limit")
+-        coef = node.value.coef(0)
+-        out.append(torch.zeros(node.shape, dtype=limit.dtype) if coef is None else coef)
++        if not check_only:
++            coef = node.value.coef(0)
++            out.append(torch.zeros(node.shape, dtype=limit.dtype) if coef is None else coef)
+     return out
+ 
+ 
+@@ -452,7 +454,7 @@ class _Line:
+             self.limit.forward(tokens, step=1, inputs=inputs, keep=self.keep)
+         except Saturated as e:
+             raise LimitRefusal(f"its first step saturates a bounded map: {e}") from None
+-        _logits(self.limit)
++        _logits(self.limit, check_only=True)
+         return self._halves(self.limit.params[self.readout.key].value)
+ 
+     def running(self, c: float) -> float:
+@@ -535,13 +537,16 @@ class _Line:
+         r = self.readout
+         return self.limit.values[self.limit._key(r.op.inputs[0], r.layer, None)]
+ 
+-    def held_input(self) -> tuple[torch.Tensor, torch.Tensor]:
+-        """The held-out rows of the readout's input z at the last forward (0 where z is) and their rounding estimate
+-        (`KAPPA_ROUNDING_ESTIMATE`)."""
++    def held_input(self) -> torch.Tensor:
++        """The held-out rows of the readout's input z at the last forward (a scalar 0 if absent)."""
+         coef = self._input().value.coef(0)
+-        if coef is None:
+-            return (torch.zeros((), dtype=self.limit.dtype),) * 2
+-        z = coef[self.held:].clone()
++        return torch.zeros((), dtype=self.limit.dtype) if coef is None else coef[self.held:].clone()
++
++    def stencil_input(self) -> tuple[torch.Tensor, torch.Tensor]:
++        """The held-out input and its rounding estimate (`KAPPA_ROUNDING_ESTIMATE`)."""
++        z = self.held_input()
++        if z.ndim == 0:
++            return z, z
+         return z, ROUNDING * z.abs().flatten(2).amax(2).reshape(*z.shape[:2], *[1] * (z.dim() - 2)).expand_as(z)
+ 
+     def squared(self, x: torch.Tensor) -> float:
+@@ -767,10 +772,11 @@ def _replica(line: _Line, step: float, radial: bool) -> _Replica:
+     stencils, reach = [], 0.0
+     for c in (step, step / 2):
+         (plus, r_plus, e_plus, (z_plus, ez_plus)), (minus, r_minus, e_minus, (z_minus, ez_minus)) = [
+-            (*_admissible(line, s), line.resolution(), line.held_input() if radial else (0.0, 0.0)) for s in (c, -c)]
++            (*_admissible(line, s), line.resolution(), line.stencil_input() if radial else (0.0, 0.0)) for s in (c, -c)]
++        change, z_change = plus - minus, z_plus - z_minus
+         if c == step:
+-            noise, noise_z = _noise(line, c, plus - minus, z_plus - z_minus if radial else None)
+-        stencils.append((c, plus - minus, e_plus + e_minus, z_plus - z_minus, ez_plus + ez_minus))
++            noise, noise_z = _noise(line, c, change, z_change if radial else None)
++        stencils.append((c, change, e_plus + e_minus, z_change, ez_plus + ez_minus))
+         reach = max(reach, r_plus, r_minus)
+     noise = max(noise, line.running(step))
+     row, rounding, radials, radial_rounding = [], [], [], []
+@@ -806,10 +812,11 @@ def _noise(line: _Line, c: float, change: torch.Tensor, input_change: torch.Tens
+     equal (one rounding cell holds the window: quantised output, ECnoise's blind spot) carry over `RESOLUTION` of the
+     stencil ``change``."""
+     logits, inputs = [], []
++    # Even at j = 0, the stencil's +c was read before -c advanced Gaussian conditioning and its RNG.
+     for j in range(NOISE_ORDER + 1):
+         logits.append(line.forward(c * (1 + j * NOISE_STEP)))
+         if input_change is not None:
+-            inputs.append(line.held_input()[0])
++            inputs.append(line.held_input())
+ 
+     def level(values, change, what) -> float:
+         d = torch.stack(values)
+diff --git a/tensor_engine/tp/program.py b/tensor_engine/tp/program.py
+index 405b1b743..136566c11 100644
+--- a/tensor_engine/tp/program.py
++++ b/tensor_engine/tp/program.py
+@@ -166,7 +166,8 @@ def with_init(init: Series, moves: Series) -> Series:
+ def _with_init_parts(t0: Term, rest: list, origin) -> Term:
+     """An order of a value holding its init's parts (each with its own parity) apart from ``rest``, whose own parts
+     merge beyond `MAX_PARTS` (one rest part, as `mark_init`'s, never merges)."""
+-    return Term.of([*t0.parts(), *rest], origin, bound=len(t0.parts()) + MAX_PARTS)
++    init = t0.parts()
++    return Term.of([*init, *rest], origin, bound=len(init) + MAX_PARTS)
+ 
+ 
+ def symmetry(fn, shape: tuple, dtype) -> tuple[int | None, bool]:
+@@ -993,7 +994,8 @@ class LimitModel:
+ 
+     def _run(self, op: Op, values: dict, layer: int, block: str | None) -> None:
+         primitive = of(op)
+-        xs = [values[self._key(t, layer, block)] for t in op.inputs]
++        keys = [self._key(t, layer, block) for t in op.inputs]
++        xs = [values[key] for key in keys]
+         for tensor, node in zip(op.inputs, xs):
+             if tensor.physical_layout is not None:
+                 self.validate_axes(node, tensor, op, f"{op.output.name}@{layer}")
+@@ -1013,10 +1015,11 @@ class LimitModel:
+             raise Saturated(f"{op.kind} {op.output.name} (layer {layer}): {e}", refused) from None
+         out.refused = out.refused.union(self.tape.pending, *(x.refused for x in xs))   # it reads all its inputs
+         self.tape.pending.clear()
+-        expected_axes = self.act_axes(op.output)
+-        if op.output.physical_layout is not None and out.axes != expected_axes:
+-            raise ValueError(f"{op.kind} {op.output.name}@{layer}: TP axis order for output {op.output.name!r} is "
+-                             f"{out.axes}, expected {expected_axes}")
++        if op.output.physical_layout is not None:
++            expected_axes = self.act_axes(op.output)
++            if out.axes != expected_axes:
++                raise ValueError(f"{op.kind} {op.output.name}@{layer}: TP axis order for output {op.output.name!r} is "
++                                 f"{out.axes}, expected {expected_axes}")
+         key = (op.output.name, layer)
+         if self._fluct_step == 0:
+             self.init_values[key] = out.value
+@@ -1024,7 +1027,7 @@ class LimitModel:
+         elif self._on_init_batch():
+             out.value = mark_init(out.value, self.init_values.get(key))
+         values[key] = out
+-        if primitive.noise_channel(op) is not None or any(self._key(t, layer, block) in self.drawn for t in op.inputs):
++        if primitive.noise_channel(op) is not None or any(k in self.drawn for k in keys):
+             self.drawn.add(key)
+ 
+     def _carry_fluctuation(self, op: Op, out: Node, layer: int) -> None:
+diff --git a/tensor_engine/tp/series.py b/tensor_engine/tp/series.py
+index b1f506e8e..a8a43037c 100644
+--- a/tensor_engine/tp/series.py
++++ b/tensor_engine/tp/series.py
+@@ -192,7 +192,9 @@ def _peak(c) -> float:
+ def _sum(coefs: list):
+     """``coefs`` summed in order. A run of views of disjoint slices of one init adds as the view of their union: each
+     entry is one slice's, the rest add exact zeros (equal to the sequential sum up to the sign of a zero)."""
+-    total, run, ids, seen = None, None, [], set()
++    if len(coefs) == 1 and not isinstance(coefs[0], SliceView):
++        return coefs[0]
++    total = run = ids = seen = None
+ 
+     def flush(total):
+         if run is None:
+@@ -200,14 +202,16 @@ def _sum(coefs: list):
+         view = SliceView(run, tuple(ids))
+         return view if total is None else total + view.dense()
+     for c in coefs:
+-        if isinstance(c, SliceView) and c.slices is run and seen.isdisjoint(c.ids):
+-            ids.extend(c.ids)
+-            seen.update(c.ids)
+-            continue
+-        total, run, ids, seen = flush(total), None, [], set()
+         if isinstance(c, SliceView):
++            if c.slices is run and seen.isdisjoint(c.ids):
++                ids.extend(c.ids)
++                seen.update(c.ids)
++                continue
++            total = flush(total)
+             run, ids, seen = c.slices, list(c.ids), set(c.ids)
+         else:
++            if run is not None:
++                total, run = flush(total), None
+             total = c if total is None else dense(total) + c
+     return flush(total)
+ 
+@@ -216,7 +220,8 @@ def _merged(coefs: list):
+     """`_sum` of parts a term joins, refused where it adds a row-held init's views to another part: its peak (a merge
+     weight, `_peak`) would miss the slices the init does not hold."""
+     total = _sum(coefs)
+-    if not isinstance(total, SliceView) and any(isinstance(c, SliceView) and c.slices.held for c in coefs):
++    if len(coefs) > 1 and not isinstance(total, SliceView) and any(
++            isinstance(c, SliceView) and c.slices.held for c in coefs):
+         raise LimitRefusal(HELD)
+     return total
+ 
+@@ -238,7 +243,9 @@ class Term:
+     @property
+     def dependencies(self) -> Families:
+         """All Gaussian families on which any component depends."""
+-        return Families().union(*(d for _, _, d in self.parts()))
++        if self.comps:
++            return Families().union(*(d for _, _, d in self.comps))
++        return self.component_dependencies
+ 
+     def parts(self) -> list[tuple[torch.Tensor, Parity, Families]]:
+         return list(self.comps) if self.comps else [(self.coef, self.parity, self.component_dependencies)]
+@@ -246,6 +253,9 @@ class Term:
+     @staticmethod
+     def of(parts: list[tuple[torch.Tensor, dict, Families]], origin=Origin.ALGEBRAIC, bound: int = MAX_PARTS) -> "Term":
+         """Build a term from coefficient, parity, and dependency parts, at most ``bound`` of them."""
++        if len(parts) == 1 and bound >= 1:
++            c, p, dependencies = parts[0]
++            return Term(dense(c), p, component_dependencies=dependencies, origin=origin)
+         merged: dict = {}
+         for c, p, dependencies in parts:
+             merged.setdefault((Parity.of(p), Families.of(dependencies)), []).append(c)
+@@ -337,6 +347,8 @@ def merged(*floors: Floor | None) -> Floor | None:
+     given = [f for f in floors if f is not None]
+     if not given:
+         return None
++    if len(given) == 1:
++        return given[0]
+     supports = [f.support for f in given]
+     support = None if any(s is None for s in supports) else functools.reduce(torch.logical_or, supports)
+     return Floor(max(f.order for f in given), functools.reduce(par_merge, (f.parity for f in given)), support)
+@@ -353,6 +365,8 @@ def floor_of(terms: dict, support: torch.Tensor | None = None) -> Floor | None:
+ def product_floor(*xs: "Series", shift=0) -> Floor | None:
+     """The floor of a product of ``xs`` (orders add, plus ``shift``; parities multiply): each factor's floor times the
+     others' tops and parities (`Series.parity`)."""
++    if all(x.floor is None for x in xs):
++        return None
+     tops = [x.top for x in xs]
+     if None in tops:
+         return None
+@@ -393,8 +407,10 @@ class Series:
+     def lead(self) -> Fraction | None:
+         """The decided leading order: the highest term above the floor, or nonzero off its support (None: exactly zero
+         or `undetermined`)."""
+-        above = [e for e, t in self.terms.items() if self.decided(e, t)]
+-        return max(above) if above else None
++        top = max(self.terms, default=None)
++        if top is None or self.floor is None or top > self.floor.order:
++            return top
++        return max((e for e, t in self.terms.items() if self.decided(e, t)), default=None)
+ 
+     def decided(self, e, t: Term) -> bool:
+         """Whether the order ``e`` (term ``t``) is complete somewhere: above the floor, or nonzero off its support."""
+@@ -439,14 +455,17 @@ class Series:
+     def add_parts(self, e, parts: list, origin=Origin.ALGEBRAIC) -> None:
+         """Add ``parts`` ((coef, parity, dependencies) each) to order ``e``; parts of equal parity and dependencies
+         merge, the others stay apart."""
+-        e = Fraction(e)
+-        existing = self.terms[e].parts() if e in self.terms else []
+-        if not existing and len(parts) == 1:
+-            self.terms[e] = Term(parts[0][0], parts[0][1], component_dependencies=parts[0][2],
+-                                 origin=origin)
++        if type(e) is not Fraction:
++            e = Fraction(e)
++        existing = self.terms.get(e)
++        if existing is None:
++            if len(parts) == 1:
++                c, p, dependencies = parts[0]
++                self.terms[e] = Term(c, p, component_dependencies=dependencies, origin=origin)
++            else:
++                self.terms[e] = Term.of(parts, origin)
+         else:
+-            combined = sum_origin(self.terms[e].origin, origin) if e in self.terms else origin
+-            self.terms[e] = Term.of(existing + list(parts), combined)
++            self.terms[e] = Term.of([*existing.parts(), *parts], sum_origin(existing.origin, origin))
+ 
+     def __add__(self, other: "Series") -> "Series":
+         out = Series(self.terms, merged(self.floor, other.floor))
+@@ -473,9 +492,12 @@ class Series:
+ 
+     def map(self, fn) -> "Series":
+         """Apply a linear map to every order (parity unchanged)."""
+-        dtype = next((t.coef.dtype for t in self.terms.values()), torch.float64)
+-        return Series({e: t.mapped(fn) for e, t in self.terms.items()},
+-                      self.floor and self.floor.mapped(fn, [t.coef.shape for t in self.terms.values()], dtype)).prune()
++        terms = {e: t.mapped(fn) for e, t in self.terms.items()}
++        floor = self.floor
++        if floor is not None and floor.support is not None:
++            dtype = next((t.coef.dtype for t in self.terms.values()), torch.float64)
++            floor = floor.mapped(fn, [t.coef.shape for t in self.terms.values()], dtype)
++        return Series(terms, floor).prune()
+ 
+     def floored(self, floor: Floor | None) -> "Series":
+         """Merge ``floor`` into the floor; the orders at or below it stay (an incomplete coefficient's known part), unless
+@@ -490,11 +512,14 @@ class Series:
+         coordinate's own leading order, into the floor (an order stays only where some coordinate keeps it: disjoint
+         rows can first appear at different orders); an undetermined series keeps no term (`floored`)."""
+         window = kept_window() if window is None else window
+-        self.terms = {e: self._live(t) for e, t in self.terms.items() if bool(t.coef.any())}
+-        self.floored(None)
++        self.terms = {e: self._live(t) if t.comps else t for e, t in self.terms.items() if bool(t.coef.any())}
++        if self.floor is not None:
++            self.floored(None)
+         terms = self.terms
++        if not terms or (len(terms) == 1 and window >= 0):
++            return self
+         orders = sorted(terms, reverse=True)
+-        if not orders or orders[0] - orders[-1] <= window:      # every coordinate's window reaches every order
++        if orders[0] - orders[-1] <= window:      # every coordinate's window reaches every order
+             return self
+         first = None
+         for i, e in enumerate(orders):
+@@ -508,8 +533,9 @@ class Series:
+                 if orders[i] - e <= window:
+                     keep = keep | (first == i)
+             t = terms[e]
+-            if bool(((t.coef != 0) & ~keep).any()):
+-                cut[e], support = t, support | ((t.coef != 0) & ~keep)
++            removed = (t.coef != 0) & ~keep
++            if bool(removed.any()):
++                cut[e], support = t, support | removed
+                 terms[e] = self._live(t.mapped(lambda c: torch.where(keep, c, torch.zeros_like(c))))
+             if not bool(terms[e].coef.any()):
+                 del terms[e]
+@@ -518,8 +544,10 @@ class Series:
+ 
+     @staticmethod
+     def _live(t: "Term") -> "Term":
+-        live = [(c, p, d) for c, p, d in t.comps or () if bool(c.any())]
+-        return Term.of(live, t.origin) if live and len(live) < len(t.comps or ()) else t
++        if not t.comps:
++            return t
++        live = [part for part in t.comps if bool(part[0].any())]
++        return Term.of(live, t.origin) if live and len(live) < len(t.comps) else t
+ 
+     def flush(self, reference: float, rtol: float = ROUNDING) -> "Series":
+         """Drop the orders whose largest entry is at most ``rtol`` times ``reference`` (the leading order's scale of the
+@@ -684,20 +712,20 @@ def base_points(xs: list[Series], degrees: list) -> list[tuple[Fraction, Term |
+     out = []
+     for x, d in zip(xs, degrees):
+         if d is None:
+-            if x.lead is not None and x.lead > 0:
+-                raise Saturated(f"input grows like r^{x.lead}")
++            lead = x.lead
++            if lead is not None and lead > 0:
++                raise Saturated(f"input grows like r^{lead}")
+             b = Fraction(0)
+         else:
+-            b = x.top if x.top is not None else Fraction(0)
++            top = x.top
++            b = top if top is not None else Fraction(0)
+         out.append((b, x.terms.get(b)))
+     return out
+ 
+ 
+-def smooth_order(xs: list[Series], degrees: list, shift=0) -> Fraction:
+-    """The order a smooth map of ``xs`` expands at (`smooth`): ``shift`` plus each homogeneous input's degree times its
+-    base point."""
+-    return Fraction(shift) + sum((Fraction(d) * b for (b, _), d in zip(base_points(xs, degrees), degrees) if d is not None),
+-                                 Fraction(0))
++def _smooth_order(bases: list[tuple[Fraction, Term | None]], degrees: list, shift=0) -> Fraction:
++    """The map's shift plus each homogeneous input's degree times its base order."""
++    return Fraction(shift) + sum((Fraction(d) * b for (b, _), d in zip(bases, degrees) if d is not None), Fraction(0))
+ 
+ 
+ def smooth_parity(xs: list[Series], roles: list) -> Parity:
+@@ -716,7 +744,8 @@ def linear_floor(floor: Floor | None, xs: list[Series], degrees: list, roles: li
+     if floor is None:
+         return None
+     unknown = Series(floor=floor)
+-    return Floor(smooth_order(xs + [unknown], degrees, shift), smooth_parity(xs + [unknown], roles))
++    inputs = xs + [unknown]
++    return Floor(_smooth_order(base_points(inputs, degrees), degrees, shift), smooth_parity(inputs, roles))
+ 
+ 
+ def _second_order_omitted(corrections, roles, window) -> list:
+@@ -840,7 +869,7 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
+     bases = base_points(xs, degrees)
+     like = like or [None] * len(xs)
+     arrays = [t.coef.contiguous() if t is not None else torch.zeros_like(_shape_of(x, z)) for (b, t), x, z in zip(bases, xs, like)]
+-    out_e = smooth_order(xs, degrees, shift)
++    out_e = _smooth_order(bases, degrees, shift)
+     pars = [t.parity if t is not None else {} for _, t in bases]
+     active = [True] * len(xs) if active is None else active
+     base_dependencies = Families().union(
+@@ -870,15 +899,20 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
+             out = par_mul(out, factor)
+         return out
+ 
++    lower = -window
+     corrections = []          # (relative order, input index, tangent, parity, dependencies, provenance)
+     floors = []               # where each input's pruned orders (its floor, its orders below the window) enter
+     for i, (x, (b, _)) in enumerate(zip(xs, bases)):
+         if roles[i] == "independent":
+             continue
++        lost = None if x.floor is None else x.floor.order
+         for e, t in x.terms.items():
+-            if e < b and e - b >= -window:
+-                corrections.extend((e - b, i, c, p, d, t.origin) for c, p, d in t.parts())
+-        lost = highest(None if x.floor is None else x.floor.order, *(e for e in x.terms if e - b < -window))
++            delta = e - b
++            if delta < lower:
++                if lost is None or e > lost:
++                    lost = e
++            elif e < b and delta >= lower:
++                corrections.extend((delta, i, c, p, d, t.origin) for c, p, d in t.parts())
+         if lost is not None:
+             floors.append(out_e + lost - b)
+     max_degree = None
+diff --git a/tensor_engine/tp/slices.py b/tensor_engine/tp/slices.py
+index e2605d0f8..d64d9db6b 100644
+--- a/tensor_engine/tp/slices.py
++++ b/tensor_engine/tp/slices.py
+@@ -116,7 +116,11 @@ class SliceView(torch.Tensor):
+         if func._schema.is_mutable:         # would write into a temporary dense copy
+             raise TypeError(f"{func} writes into a SliceView, which holds no storage")
+         if func is torch.ops.aten.any.default:
+-            return args[0].slices.live[list(args[0].ids)].any()
++            view = args[0]
++            live = view.slices.live
++            if len(view.ids) == 1:
++                return live[view.ids[0]].clone()
++            return live[list(view.ids)].any()
+         if func is torch.ops.aten.sum.default and not (args[0].dtype.is_floating_point or args[0].dtype.is_complex):
+             return args[0].slices.totals[list(args[0].ids)].sum()
+         if func in PERMUTES:
+diff --git a/tensor_engine/tp/tape.py b/tensor_engine/tp/tape.py
+index e5a153d5d..f0070270e 100644
+--- a/tensor_engine/tp/tape.py
++++ b/tensor_engine/tp/tape.py
+@@ -814,6 +814,8 @@ class Tape:
+         node = Node(out, axes, shape, name)
+         node.set_noise(x.noise)
+         node.refused = closes
++        if not self.recording:
++            return self.record(node, [x], None)
+         inverse = tuple((after, before) for before, after in segments)
+ 
+         def vjp(g: Series):
+@@ -937,6 +939,8 @@ class Tape:
+         shape = tuple(fn(a.zeros(self.dtype), b.zeros(self.dtype)).shape)
+         node = Node(value, axes, shape, name)
+         node.set_noise(lambda: self._bilinear_noise(a, b, moment, axes, name))
++        if not self.recording:
++            return self.record(node, [a, b], None)
+         operands = (a, b)
+ 
+         def pull(i: int, g: Series, other: Series | None = None) -> Series:
+@@ -991,6 +995,8 @@ class Tape:
+         for k, (x, y) in enumerate(((a, b), (b, a))):
+             for s in {c.slices for t in x.value.terms.values() for c, _, _ in t.parts() if isinstance(c, SliceView)}:
+                 unread[k, id(s)] = self._unread(fn if k == 0 else (lambda u, v: fn(v, u)), s, y)
++        if not unread:
++            return None
+ 
+         def sliced(ca, cb, square):
+             for k, (c, other) in enumerate(((ca, cb), (cb, ca))):
+@@ -1220,6 +1226,8 @@ class Tape:
+         node.set_noise(lambda: noises(inputs))
+         if radial is not None and shift != 0:
+             raise ValueError(f"{name}: a normaliser's radial identity is for an unshifted map")
++        if not self.recording:
++            return self.record(node, inputs, None)
+         if radial is not None and inputs[0].value.lead == 0:
+             return self.record(node, list(inputs), lambda out: self._radial(fn, inputs[0], out, *radial), exact=True)
+         active = [True] * len(inputs) if active is None else active

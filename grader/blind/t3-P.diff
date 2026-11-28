@@ -1,0 +1,129 @@
+diff --git a/tensor_engine/model_zoo/hdit.py b/tensor_engine/model_zoo/hdit.py
+index 040511c37..0fedaed37 100644
+--- a/tensor_engine/model_zoo/hdit.py
++++ b/tensor_engine/model_zoo/hdit.py
+@@ -15,14 +15,16 @@ import torch
+ import torch.nn as nn
+ import torch.nn.functional as F
+ 
++from .torch_models import rope_tables
++
+ 
+ def float32_linspace(start: float, end: float, steps: int) -> torch.Tensor:
+     """`torch.linspace` in float32 by the scalar kernel's arithmetic (the vectorised kernel rounds differently, so the
+     rope tables' bytes would depend on the CPU)."""
+-    first, last = torch.tensor(start, dtype=torch.float32), torch.tensor(end, dtype=torch.float32)
++    first, last = torch.tensor([start, end], dtype=torch.float32, device="cpu")
+     if steps == 1:
+         return first.reshape(1)
+-    index = torch.arange(steps, dtype=torch.float32)
++    index = torch.arange(steps, dtype=torch.float32, device="cpu")
+     step = (last - first) / (steps - 1)
+     return torch.where(index < steps // 2, first + step * index, last - step * (steps - 1 - index))
+ 
+@@ -60,9 +62,9 @@ class SelfAttentionBlock(nn.Module):
+         pos = float32_linspace(-1, 1, grid)
+         yy, xx = torch.meshgrid(pos, pos, indexing="ij")
+         angles = torch.cat((yy.flatten()[:, None] * freqs[: rot // 4], xx.flatten()[:, None] * freqs[: rot // 4]), -1)
+-        angles = torch.cat((angles, angles), dim=-1)
+-        self.register_buffer("cos", angles.cos(), persistent=False)
+-        self.register_buffer("sin", angles.sin(), persistent=False)
++        cos, sin = rope_tables(torch.cat((angles, angles), dim=-1), self.qkv_proj.weight.device)
++        self.register_buffer("cos", cos, persistent=False)
++        self.register_buffer("sin", sin, persistent=False)
+ 
+     def rope(self, x):
+         rot = self.cos.shape[-1]
+diff --git a/tensor_engine/model_zoo/torch_models.py b/tensor_engine/model_zoo/torch_models.py
+index e2535bbaf..943a12585 100644
+--- a/tensor_engine/model_zoo/torch_models.py
++++ b/tensor_engine/model_zoo/torch_models.py
+@@ -66,6 +66,12 @@ def rotate_half(x):
+     return torch.cat((-x2, x1), dim=-1)
+ 
+ 
++def rope_tables(angles, device):
++    """Round CPU float64 trig to float32 to avoid last-bit differences between float32 kernels."""
++    wide = angles.double()
++    return wide.cos().float().to(device), wide.sin().float().to(device)
++
++
+ class LlamaBlock(nn.Module):
+     def __init__(self, width: int, head_dim: int, n_kv_head: int, block_size: int):
+         super().__init__()
+@@ -79,10 +85,13 @@ class LlamaBlock(nn.Module):
+         self.w1 = nn.Linear(width, 3 * width, bias=False)
+         self.w3 = nn.Linear(width, 3 * width, bias=False)
+         self.w2 = nn.Linear(3 * width, width, bias=False)
+-        inv = 1.0 / (10000 ** (torch.arange(0, head_dim, 2).float() / head_dim))
+-        angles = torch.outer(torch.arange(block_size).float(), inv)
+-        self.register_buffer("cos", torch.cat((angles, angles), dim=-1).cos(), persistent=False)
+-        self.register_buffer("sin", torch.cat((angles, angles), dim=-1).sin(), persistent=False)
++        exponents = torch.arange(0, head_dim, 2, dtype=torch.float32, device="cpu") / head_dim
++        inv = 1.0 / (10000 ** exponents.double()).float()
++        positions = torch.arange(block_size, dtype=torch.float32, device="cpu")
++        angles = torch.outer(positions, inv)
++        cos, sin = rope_tables(torch.cat((angles, angles), dim=-1), self.wq.weight.device)
++        self.register_buffer("cos", cos, persistent=False)
++        self.register_buffer("sin", sin, persistent=False)
+ 
+     def rope(self, x):
+         # tables cover the full block (inputs must be block_size long): torch.fx cannot slice a
+diff --git a/tests/test_hdit_tables.py b/tests/test_hdit_tables.py
+index 9efa704c1..3dbf5b3e1 100644
+--- a/tests/test_hdit_tables.py
++++ b/tests/test_hdit_tables.py
+@@ -1,8 +1,14 @@
+-"""HDiT's rope tables are built the same on every CPU (the execution golden hashes their bytes)."""
++"""The execution golden hashes the model zoo's RoPE tables byte for byte."""
++import math
++
+ import numpy as np
++import pytest
+ import torch
+ 
+-from tensor_engine.model_zoo.hdit import float32_linspace
++from experiments._context import default_dtype
++from tensor_engine.model_zoo.hdit import SelfAttentionBlock, float32_linspace
++from tensor_engine.model_zoo.torch_models import LlamaBlock
++from tests.conftest import torch_threads
+ 
+ 
+ def scalar_linspace(start, end, steps):
+@@ -20,3 +26,36 @@ def test_float32_linspace_is_bit_identical_to_the_scalar_kernel():
+         ours = float32_linspace(start, end, steps)
+         assert ours.dtype == torch.float32
+         assert ours.numpy().tobytes() == scalar_linspace(start, end, steps).tobytes(), (start, end, steps)
++
++
++def assert_rope_tables(build, angles):
++    angles = np.concatenate((angles, angles), axis=-1)
++    expected = [
++        np.array([fn(float(angle)) for angle in angles.flat], dtype=np.float32).reshape(angles.shape)
++        for fn in (math.cos, math.sin)
++    ]
++    with torch.random.fork_rng(devices=[]):
++        for threads, dtype in ((1, torch.float32), (2, torch.float64), (1, torch.float32)):
++            with torch_threads(threads), default_dtype(dtype):
++                block = build()
++            for table, reference in zip((block.cos, block.sin), expected):
++                assert table.dtype == torch.float32
++                np.testing.assert_array_equal(table.numpy().view(np.uint32), reference.view(np.uint32))
++
++
++@pytest.mark.parametrize("head_dim,positions", [(16, 32), (24, 160)])
++def test_llama_rope_table_bytes_after_changing_torch_settings(head_dim, positions):
++    exponents = np.arange(0, head_dim, 2, dtype=np.float32) / np.float32(head_dim)
++    powers = np.array([10000 ** float(e) for e in exponents], dtype=np.float32)
++    inv = np.float32(1) / powers
++    angles = np.arange(positions, dtype=np.float32)[:, None] * inv
++    assert_rope_tables(lambda: LlamaBlock(2 * head_dim, head_dim, 2, positions), angles)
++
++
++@pytest.mark.parametrize("grid", [8, 16, 18])
++def test_hdit_rope_table_bytes_after_changing_torch_settings(grid):
++    pos = scalar_linspace(-1, 1, grid)
++    freqs = np.float32(math.pi) * scalar_linspace(1.0, 10.0, 4)[:2]
++    yy, xx = np.meshgrid(pos, pos, indexing="ij")
++    angles = np.concatenate((yy.reshape(-1, 1) * freqs, xx.reshape(-1, 1) * freqs), axis=-1)
++    assert_rope_tables(lambda: SelfAttentionBlock(32, 16, 8, grid), angles)
