@@ -259,8 +259,13 @@ Under a unit gauge's rules (`PRESETS["unit"].gauge`) these execute unit scaling,
 unit stored entries, and multipliers carrying each use's base gain and the op constants, which need
 `apply_multipliers(..., derivation=derivation, seq_len=T)` (refused where a constant cannot move exactly into a
 multiplier). The per-group base ratios this fixes are stated (`UNIT_BASE_RATIOS`), not derived.
-Each group carries the descriptor it was derived for. A stock `torch.optim` class runs the groups correctly only for
-the optimizer they were derived for (Adam groups with `AdamW`); for any other descriptor use `EngineOptimizer`, which
+Rules execute only under the optimizer contract their derivation recorded: `derive_for(graph, optimizer)` records,
+per parameter, everything the coefficients read of the descriptor (transform, manifold, coupled L2, memory clocks,
+orthogonaliser, stated premises), `export_rules` / `load_rules` keep it, and `parameterize` and `param_groups` refuse
+another contract (a descriptor under another name with the same contract passes; one changed since does not). Rules
+from `derive(graph)`, which reads no optimizer, render for display but `param_groups` refuses them. Each group carries a
+copy of the descriptor taken when it is built. A stock `torch.optim` class runs the groups correctly only for the
+optimizer they were derived for (Adam groups with `AdamW`); for any other descriptor use `EngineOptimizer`, which
 refuses groups derived for different optimizers.
 
 `init_`, `param_groups`, and `apply_multipliers` may be called in any order, but multipliers may be applied only

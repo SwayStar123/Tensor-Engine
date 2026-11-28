@@ -23,7 +23,7 @@ from .capture import Capture
 from .claims.core import claims_computed
 from .crossover import FLOORED_DIVISOR, Crossover
 from .errors import DerivationError
-from .calculus import DecayRadius, Optimizer, update_descriptors
+from .calculus import Contract, DecayRadius, Optimizer, contract_mismatch, update_descriptors
 from .decay_reading import DECAY_BOX, DECAY_HORIZON, DecayReading, DecayRun, Reading, readings, run_record, step_shares
 from .exponents import ONE, Envelope, Mono
 from .linear_filter import Filter
@@ -244,8 +244,9 @@ class Rule:
     update: tuple | None = field(default=None, kw_only=True, compare=False)  # rendered optimizer (`calculus.update_descriptor`)
     # the floored divisors' crossovers past which its fields are undetermined (`past_crossovers`)
     past_crossover: tuple[PastCrossover, ...] = field(default=(), kw_only=True, compare=False)
-    # the descriptor `parameterize` rendered it for; None: not rendered by it (built by hand, or loaded from data)
-    optimizer: Optimizer | None = field(default=None, kw_only=True, compare=False)
+    # the optimizer contract its coefficients were derived under (`Derivation.contract`), which `param_groups` executes
+    # against; None: no contract (rendered from a derivation without one, built by hand, or loaded without one)
+    contract: Contract | None = field(default=None, kw_only=True, compare=False)
     # by coefficient with a value, how it is verified (`verification.statuses`); None: not rendered by `parameterize`
     verification: Mapping[str, Verification] | None = field(default=None, kw_only=True, compare=False)
     # the derivation's refusals naming it (`NotDerived`): its coefficients are not derived, so `rule_for` refuses it
@@ -318,6 +319,10 @@ def refusal(d: Derivation, optimizer: Optimizer,
     if (why := row_steps_mismatch(d, optimizer) or eps_mismatch(d, optimizer)
             or structure_mismatch(d, optimizer)) is not None:
         return ValueError(f"{why}: derive it again with derive_for(graph, {optimizer.name})")
+    for name, recorded in (d.contract or {}).items():   # its capture data and premises are the recorded optimizer's
+        r = d.params[name]
+        if (why := contract_mismatch(recorded, optimizer, r.param, r.geometry)) is not None:
+            return ValueError(f"{name}: the derivation was {why}")
     if not d.settled:
         return DerivationError("coefficients not derived: the derivation's fixed points did not settle ("
                                + "; ".join(d.unsettled) + ")")
@@ -373,8 +378,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         rules = _rendered(d, optimizer, gauge, training, decay_radius, run)
     for name, found in statuses(d, rules, read).items():
         rules[name].verification = found
-    for rule in rules.values():
-        rule.optimizer = optimizer
+    for name, rule in rules.items():
+        rule.contract = (d.contract or {}).get(name)
     for issue in d.issues:
         for name in issue.params if isinstance(issue, NotDerived) else ():
             if name not in rules:

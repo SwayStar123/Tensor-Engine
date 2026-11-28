@@ -1067,8 +1067,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     data = _rule_data(transform)
     name = data.transform.name         # reasons name it: a repr's fields would churn them
     memory = data.memory_class
-    default_clocks = MemoryClocks(H if memory is MemoryClass.SLOW else Mono(),
-                                  Mono() if memory is MemoryClass.FIXED else H)
+    default_clocks = MemoryClocks.default(memory)
     clocks = data.memory_clocks or default_clocks
     custom_clocks = clocks != default_clocks
     declared_response = scale.stationary_mean_response is not None or scale.integrated_covariance is not None

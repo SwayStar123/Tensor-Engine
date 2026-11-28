@@ -6,13 +6,14 @@ with ratios such as ``{"width": width / base_width}``.
 """
 from __future__ import annotations
 
+import copy
 from fractions import Fraction
 from typing import Callable, Collection, Mapping
 
 import torch
 
 from . import certified
-from .calculus import derived_for_another, update_descriptor
+from .calculus import contract_mismatch
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
 from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
@@ -65,18 +66,17 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     engine_name = engine_name or (lambda key: key)
     sides = stream_sides(graph)
     geometry = param_geometry(graph)
+    executed = copy.deepcopy(optimizer)     # what the groups run: a later change to ``optimizer`` reaches none of them
     groups = []
     for key, p in params.items():
         if not p.requires_grad:
             continue        # frozen in torch (e.g. a LoRA base weight): not optimised, so no group
         name = engine_name(key)
         rule = rule_for(rules, name, True)
-        param = graph.params[name]
-        if rule.optimizer is not None and (update_descriptor(rule.optimizer, param, geometry[name])
-                                           != update_descriptor(optimizer, param, geometry[name])):
-            raise ValueError(f"{name}: rules {derived_for_another(rule.optimizer, optimizer)}")
         if rule.lr is None:
             continue        # a frozen engine parameter, or one the loss ignores: no lr
+        if (why := contract_mismatch(rule.contract, executed, graph.params[name], geometry[name])) is not None:
+            raise ValueError(f"{name}: {why}")
 
         def read(coefficient: str) -> Scale:
             value = getattr(rule, coefficient)
@@ -136,12 +136,12 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                                       f"(`decay_reading.holds_at`, run {chosen[0].reason})")
         if base_weight_decay is not None:
             group["gradient_coupled_l2"] = rule.gradient_coupled_l2
-        group["optimizer"] = optimizer
-        declared = optimizer.coupled_l2_decay(graph.params[name], geometry[name])
+        group["optimizer"] = executed
+        declared = executed.coupled_l2_decay(graph.params[name], geometry[name])
         if declared is not None and declared != (base_weight_decay or 0.0):
             raise ValueError(f"{name}: the descriptor declares coupled L2 lambda {declared}, the groups "
                              f"base_weight_decay {base_weight_decay}")
-        group.update(_stored_update_config(optimizer, graph.params[name], geometry[name], sides.get(name, "in"),
+        group.update(_stored_update_config(executed, graph.params[name], geometry[name], sides.get(name, "in"),
                                            name in transposed))
         # stored with extra leading size-1 dims (e.g. a (1, positions, d) table): they carry no
         # coordinates, so the rows the optimizer sees start after them (a stack of matrices: before its members)

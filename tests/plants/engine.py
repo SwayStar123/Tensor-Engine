@@ -19,7 +19,7 @@ from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked
 from tensor_engine.backward_scale import _refusal, _tall, _uncounted, weight_read
 from tensor_engine.bounds import _damping_change
 from tensor_engine.calculus import (SHAMPOO2, SOAP, Chain, Elementwise, Identity, Orthogonal, Orthogonaliser, Sphere,
-                                    _check_spectral_cap, _checked_rank, check_rank_one, clip_binds)
+                                    _check_spectral_cap, _checked_rank, check_rank_one, clip_binds, contract_mismatch)
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import CertificateValidationError, DerivationError
 from tensor_engine.exponents import ONE
@@ -198,6 +198,14 @@ LEAST = {"s": {"a": Mono(), "b": Mono.of(width=-1)}}
 @cache
 def _adam_transformer():
     return derive_for(transformer(), ADAM)
+
+
+def _contract_mismatch(recorded: bool, optimizer):
+    """`calculus.contract_mismatch` on one of Adam's transformer parameters: its recorded contract, or none."""
+    d = _adam_transformer()
+    name, contract = next(iter(d.contract.items()))
+    r = d.params[name]
+    return contract_mismatch(contract if recorded else None, optimizer, r.param, r.geometry)
 
 
 def _onset_claimed():
@@ -428,6 +436,9 @@ PARTS = {
     "tensor_engine.parts:_spanned": Plant(
         lambda: _spanned(Chain(Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR))),
         lambda: _spanned(Chain(Orthogonal(branch="linear")))),
+    "tensor_engine.calculus:contract_mismatch": (
+        Plant(lambda: _contract_mismatch(True, MUON), lambda: _contract_mismatch(True, Chain(Elementwise(), "adam2"))),
+        Plant(lambda: _contract_mismatch(False, ADAM), lambda: _contract_mismatch(True, ADAM))),
     "tensor_engine.solve:structure_mismatch": Plant(
         lambda: solve.structure_mismatch(_adam_transformer(), MUON),
         lambda: solve.structure_mismatch(_adam_transformer(), Chain(Elementwise(), "adam_rebuilt"))),
