@@ -1,5 +1,4 @@
 """Each parameter's derived norm (`param_geometry.ParamNorm`) and steepest descent in it (`dual.Dual`, `DUAL`)."""
-from fractions import Fraction
 
 import pytest
 import torch
@@ -12,7 +11,7 @@ from tensor_engine.model_zoo import models as M
 from tensor_engine.newton_schulz import orthogonalise
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import conformance_cases
-from tensor_engine.sde import TrainingScale, _filter_gain, schedule
+from tensor_engine.sde import TrainingScale, _filter_gain
 from tensor_engine.torch_bridge import param_groups as bridge_param_groups
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
