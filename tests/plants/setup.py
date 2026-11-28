@@ -210,7 +210,8 @@ def _read_back(module: nn.Module):
     return Reads().value("setting", "m", "eps", 0, [{"m": module}])
 
 
-NOT_CHECKS = {"tensor_engine.calculus:stock_class": "the torch.optim class executing a step, or None: decides nothing"}
+NOT_CHECKS = {"tensor_engine.calculus:stock_class": "the torch.optim class executing a step, or None: decides nothing",
+              "tensor_engine.calculus:stock_of": "`stock_class` of an update's data: decides nothing"}
 
 PLANTS = {
     "tensor_engine.setup_runtime:init_": guards(_initialised, (1.0,), [(0.0,)]),

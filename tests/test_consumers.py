@@ -18,7 +18,7 @@ from tensor_engine.parameterization import COEFFICIENTS, PastCrossover, Rule, St
 from tensor_engine.sde import Undetermined
 from tensor_engine.solve import Derivation
 from tensor_engine.verification import Level
-from tests.setup_cases import CASES, derived_case, traced_case
+from tests.setup_cases import CASES, derived_case
 from tests.test_setup_oracle import LR, _graph_model_leg, _generated_leg, _initialised, _setup, _traced_leg
 
 DECAY, STEPS = 0.1, 10
