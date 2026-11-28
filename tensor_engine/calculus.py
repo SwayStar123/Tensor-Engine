@@ -3902,19 +3902,25 @@ def update_contract(optimizer: Optimizer, param, geometry: ParamGeometry) -> Con
     defined, its transform (with its orthogonaliser, whose proof and spectrum declarations `newton_schulz.RULES`
     fixes), manifold, gradient-coupled L2 and its declared lambda, memory class and clocks (the class's own where none is
     declared, `MemoryClocks.default`), noise powers, update structure and rank cap, eps, whether a constraint keeps its
-    capture and damping, and the assumptions its update states. The name is not part of it."""
-    memory = optimizer.memory_class_for(param, geometry)
-    read = {"transform": optimizer.transform_for(param, geometry), "manifold": optimizer.manifold_for(param, geometry),
-            "coupled l2": optimizer.gradient_coupled_l2_for(param, geometry),
-            "coupled l2 decay": optimizer.coupled_l2_decay(param, geometry), "memory class": memory,
-            "memory clocks": optimizer.memory_clocks_for(param, geometry) or MemoryClocks.default(memory),
-            "noise powers": optimizer.noise_powers(param, geometry),
-            "structure": optimizer.structure_for(param, geometry), "rank": optimizer.rank_for(param, geometry),
-            "eps": optimizer.has_eps(param, geometry), "capture kept": optimizer.capture_kept(param, geometry),
-            "damping kept": optimizer.keeps_damping(param, geometry),
-            "assumptions": tuple(s.name for s in optimizer.assumptions_for(param, geometry))}
+    capture and damping, and the assumptions its update states. A read the descriptor refuses (a grafted step's two
+    memory classes) is recorded as that refusal, which a rule reading it raises too. The name is not part of it."""
+    def clocks():
+        return optimizer.memory_clocks_for(param, geometry) or MemoryClocks.default(
+            optimizer.memory_class_for(param, geometry))
+    reads = {"transform": optimizer.transform_for, "manifold": optimizer.manifold_for,
+             "coupled l2": optimizer.gradient_coupled_l2_for, "coupled l2 decay": optimizer.coupled_l2_decay,
+             "memory class": optimizer.memory_class_for, "memory clocks": lambda *_: clocks(),
+             "noise powers": optimizer.noise_powers, "structure": optimizer.structure_for, "rank": optimizer.rank_for,
+             "eps": optimizer.has_eps, "capture kept": optimizer.capture_kept, "damping kept": optimizer.keeps_damping,
+             "assumptions": lambda *at: tuple(s.name for s in optimizer.assumptions_for(*at))}
+
+    def item(label: str, read) -> str:
+        try:
+            return f"{label}: {read(param, geometry)!r}"
+        except (ValueError, DerivationError) as error:
+            return f"{label}: refused ({type(error).__name__}: {error})"
     return Contract(optimizer.name, _hooks(optimizer, param, geometry)
-                    + tuple(f"{label}: {value!r}" for label, value in read.items()))
+                    + tuple(item(label, read) for label, read in reads.items()))
 
 
 def contract_mismatch(recorded: Contract | None, optimizer: Optimizer, param, geometry: ParamGeometry) -> str | None:
