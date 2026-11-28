@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from tensor_engine import copies, solve
 from tensor_engine.errors import DerivationError
 from tensor_engine.primitives.hyper_residual import conformance_graph
-from tensor_engine.rulelang import NOTHING, Absent, And, Change, DeviatingAlong, If, MaxOf, Not, Or, Ref
+from tensor_engine.rulelang import NOTHING, Absent, And, Change, DeviatingAlong, Each, Else, If, Item, Le, MaxOf, Not, Ref
 from tensor_engine.primitives.base import PARAM
 from tests import copy_deviation_audit as audit
 from tests.plants import Plant
@@ -152,14 +152,19 @@ PLANTS = {
     "tensor_engine.copies:deviation_rule": Plant(lambda: _max_over_slots(*_mixing()),
                                                 lambda: copies.deviation_rule(*_mixing()), raises=DerivationError),
     "tensor_engine.copies:_monotone": tuple(
-        Plant(lambda arm=arm, lets=lets: copies._monotone(arm, lets), lambda: copies._monotone(_mixing_arm(), {}))
+        Plant(lambda arm=arm, lets=lets: copies._monotone(arm, lets),
+              lambda: copies._monotone(_mixing_arm(), copies._lets(copies.of(_mixing()[0]).rule_set.delta)))
         for arm, lets in ((MaxOf(Change(0)), {}),
                           # a slot read hidden behind a Let
                           (MaxOf(Ref("slot")), {"slot": [Change(0)]}),
+                          # the slots read as a list
+                          (MaxOf(Each(Item("change"))), {}),
+                          # a fallback: the second slot's terms dropped where the first is present
+                          (Else(Change(0), Change(1)), {}),
                           # terms emitted under a negated absence
                           (If(Not(Absent(Change(0))), NOTHING, Change(1)), {}),
-                          # an absence the shape check cannot decide
-                          (If(Or(Absent(Change(0)), DeviatingAlong("copy_axis")), NOTHING, Change(1)), {}),
+                          # a branch on a slot's value
+                          (If(Le(Change(0), Change(1)), Change(0), Change(1)), {}),
                           # terms emitted while one slot is absent and another present
                           (If(And(Absent(Change(0)), Not(Absent(Change(1)))), Change(2), NOTHING), {}),
                           # the absence's own arm, which presence swaps out

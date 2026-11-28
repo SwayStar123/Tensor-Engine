@@ -4,6 +4,7 @@ import math
 from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
+from unittest import mock
 
 import numpy as np
 import pytest
@@ -11,6 +12,7 @@ import torch
 
 from tensor_engine import Graph, copies, derive_for, solve
 from tensor_engine.along import Along
+from tensor_engine.assumptions import Propagation
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.calculus import ADAM
 from tensor_engine.exponents import Mono, ONE
@@ -22,7 +24,6 @@ from tensor_engine.primitives.lerp import Lerp
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.rules import Channel, ParamScales
-from tensor_engine.rulelang import NOTHING, Absent, And, Change, DeviatingAlong, If, MaxOf, Not, Or, Ref
 from tensor_engine.step_constants import Stat, StepContext
 from tensor_engine.torch_ops import sinkhorn
 
@@ -865,20 +866,11 @@ def test_a_stream_whose_branch_alone_updates_per_copy_carries_its_deviation_from
 
 
 def test_a_centered_change_through_a_frozen_readout_keeps_its_coherent_action():
-    """Per-copy bias updates built through a frozen readout r: the centered change meets r coherently (||r||^2), exponent
-    0 whatever share of the whole change r builds; the executed step conforms to 0 and is told apart from -1/2."""
-    assert not audit.centered_readout_understated()
-    assert audit.executed_centered_readout().conforms(0.0)
-    assert audit.executed_centered_readout().rejects(-0.5, at=0.0)
-
-
-@pytest.mark.parametrize("arm,lets", [
-    (MaxOf(Ref("slot")), {"slot": [Change(0)]}),
-    (If(Not(Absent(Change(0))), NOTHING, Change(1)), {}),
-    (If(Or(Absent(Change(0)), DeviatingAlong("copy_axis")), NOTHING, Change(1)), {}),
-    (If(And(Absent(Change(0)), Not(Absent(Change(1)))), Change(2), NOTHING), {}),
-    (If(Absent(Change(0)), Change(2), Change(1)), {})])
-def test_the_shape_check_sees_through_lets_and_negated_absences(arm, lets):
-    """A max over a slot read behind a Let, terms under a negated absence, terms one slot's presence drops while another's
-    is absent, an absence's own arm swapped out by presence, and an absence it cannot decide are refused."""
-    assert copies._monotone(arm, lets) is not None
+    """Per-copy bias updates built through a frozen readout r: the centered change meets r coherently (||r||^2) whatever
+    share of the whole change r builds; the executed step conforms to the derived reading and rejects the reading at the
+    whole change's share."""
+    reading = float(audit.centered_readout_reading().get("width"))
+    with mock.patch.object(copies, "Propagation", lambda: Propagation(shares=(("r", Mono.of(width=Fraction(-1, 2))),))):
+        whole = float(audit.centered_readout_reading().get("width"))
+    assert audit.executed_centered_readout().conforms(reading)
+    assert audit.executed_centered_readout().rejects(whole, at=reading)

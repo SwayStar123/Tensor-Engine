@@ -244,13 +244,13 @@ def deviation_misses(case: Case) -> Fired:
 
 
 def _lp_deviations(graph: Graph) -> tuple[dict, list]:
-    """The LP's deviation as `solve._deviation_var` returned it when the build visited each op (by output name) and the
-    build's rows."""
+    """The LP's deviation as `solve._deviation_var` returned it when the build visited each op (by output name and
+    axis) and the build's rows."""
     returned, real = {}, solve._deviation_var
 
     def recorded(g, op, *args):
-        returned[op.output.name] = real(g, op, *args)
-        return returned[op.output.name]
+        returned[(op.output.name, args[-1].axis)] = real(g, op, *args)
+        return returned[(op.output.name, args[-1].axis)]
     with mock.patch.object(solve, "_deviation_var", recorded):
         built = solve.build(graph, solve.resolve_assumptions(graph, Assumptions()), {}, set(), {})
     return returned, [row for row, _ in built.rows]
@@ -261,7 +261,7 @@ def lp_misses_deviation(graph: Graph) -> Fired:
     while the evaluation finds it deviating: its consumers then read it exact."""
     returned, _ = _lp_deviations(graph)
     d = derive_for(graph, ADAM)
-    return any(value is not None and name in flow.derived and returned.get(name, ...) is None
+    return any(value is not None and name in flow.derived and returned.get((name, axis), ...) is None
                for flow in copies.flows(graph) for (name, axis), value in d.deviation.items() if axis == flow.axis)
 
 
@@ -340,12 +340,11 @@ def lookup_update_missed() -> Fired:
     return parts[looked][1] != mono_max(update)
 
 
-def centered_readout_understated() -> Fired:
-    """Whether a frozen readout r (entry scale width^-1/2) of copies' centered change misses its coherent action: copies
-    of a shared trunk moving Theta(1) plus zero-init per-copy biases whose centered updates are built through r^T (entry
-    scale width^-1/2), the propagation analysis tracking r's built share as width^-1/2 of the whole (trunk-dominated)
-    change. sum_i r_i dB_ci centred is ||r||^2 = Theta(1) times the copies' error spread: exponent 0 exactly; the whole
-    change's share applied again gives width^-1/2."""
+def centered_readout_reading() -> Mono:
+    """The trained deviation the copy pass derives for a frozen readout r (entry scale width^-1/2) of copies of a shared
+    input moving Theta(1) plus zero-init per-copy biases whose updates are built through r^T (entry scale width^-1/2):
+    r's built share of the whole (input-dominated) change is width^-1/2, its share of the centered change (the biases'
+    alone) the whole."""
     g = Graph()
     d, n = g.dim("d", width=1), g.dim("n", base_size=COPIES)
     shifted = g.bias(g.expand(g.input("x", (d,), encoding="dense"), (n, d), "copies", new=(0,)), "b")
@@ -355,13 +354,19 @@ def centered_readout_understated() -> Fired:
     share = Assumptions(propagation=Propagation(shares=(("r", half),)))
     parts, _ = _parts(g, {"b": ParamScales(None, half, half), "r": ParamScales(half, None, None)}, {"b": half},
                       change={g.tensors["copies"]: ONE}, assumptions=share)
-    return parts[readout][1] != ONE
+    return parts[readout][1]
+
+
+def centered_readout_understated() -> Fired:
+    """Whether `centered_readout_reading` lies outside the executed step's band (`executed_centered_readout`)."""
+    return not executed_centered_readout().within(float(centered_readout_reading().get("width")))
 
 
 @cache
 def executed_centered_readout() -> Mean:
-    """The executed width slope of the centered readout change: one SGD step of zero-init per-copy biases under a frozen
-    readout r ~ N(0, 1/width) towards distinct per-copy targets (shared across widths), the shared trunk's change cancelling in the centring."""
+    """The executed width slope of `centered_readout_reading`'s scenario: one SGD step (lr 1) of zero-init per-copy
+    biases under a frozen readout r ~ N(0, 1/width) towards distinct per-copy targets (shared across widths), while the
+    shared input moves by an independent Theta(1) change; the spread over copies of the readout's change per sample."""
     slopes = []
     for k in range(SETS):
         spreads = []
@@ -369,10 +374,9 @@ def executed_centered_readout() -> Mean:
         for width in WIDTHS:
             generator = torch.Generator().manual_seed(1000 * k + width)
             r = torch.randn(width, generator=generator, dtype=torch.float64) / width ** 0.5
-            trunk = torch.randn(64, width, generator=generator, dtype=torch.float64)
-            error = (trunk @ r).unsqueeze(-1) - targets                   # zero biases at init
-            step = -error.mean(0).unsqueeze(-1) * r                       # -d(loss)/d(b_c) = -mean(error_c) r, lr 1
-            change = step @ r                                             # the readout's change per copy
-            spreads.append(_spread(change))
+            x, moved = (torch.randn(64, width, generator=generator, dtype=torch.float64) for _ in range(2))
+            error = (x @ r).unsqueeze(-1) - targets                       # zero biases at init
+            step = -error.mean(0).unsqueeze(-1) * r                       # -d(loss)/d(b_c) = -mean(error_c) r
+            spreads.append(_spread((moved.unsqueeze(1) + step) @ r))      # (samples, copies)
         slopes.append(log_slope(WIDTHS, spreads))
     return Mean.of(slopes)

@@ -2055,9 +2055,9 @@ def _deviation_var(graph: Graph, op: Op, fwd: dict, change: dict, trained: dict,
     """The LP's bound on op's output's trained deviation along the flow's axis (`copies`): the trained scale for a fully
     deviating tensor, else a variable above its init part (none where exact at init, `copies.init_terms`) and its
     trained part (`copies.trained_terms`), kept in ``ctx.deviation_parts``; a stream's one variable of each above every
-    stream op's terms, registered at its first op where the stream can deviate (`_stream_deviates`); None for copies
-    exact at init that nothing makes deviate. Uncapped: each bound's own O(1) row,
-    no min with the trained scale (a case split per tensor; `copies.COPY_DEVIATION`, docs/todo.md)."""
+    stream op's terms, registered at the first stream op visited where the stream can deviate (`_stream_deviates`);
+    None for copies exact at init that nothing makes deviate. Uncapped: each bound's own O(1) row, no min with the
+    trained scale (a case split per tensor; `copies.COPY_DEVIATION`, docs/todo.md)."""
     out, axis = op.output, flow.axis
     moved = [v for v in change[out].values() if v is not None]
     if out.name not in flow.derived:

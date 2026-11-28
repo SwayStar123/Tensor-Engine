@@ -13,8 +13,8 @@ from .graph import Graph, Op, Tensor
 from .primitives import differs_at_init, of
 from .rules import CHANGE_CHANNELS, Channel, ParamScales
 from .claims.core import claim_reads
-from .rulelang import (Absent, And, Cat, Change, Deviation, DeviatingAlong, Expr, FixedSums, If, Let, MaxOf, Not,
-                       Or, Prune, Ref, Str, StrIn, walk)
+from .rulelang import (Absent, And, Cat, Change, Claim, Cond, Deviation, DeviatingAlong, Each, Expr, FixedSums, If,
+                       Item, Let, Not, OnCopies, Or, Ref, Scale, Str, StrIn, Sum, Times, walk)
 from .rulelang.vocabulary import fixes_sums
 
 COPY_DEVIATION = Stated(
@@ -32,9 +32,10 @@ COPY_DEVIATION = Stated(
 
 CENTERED_BUILT = Stated(
     "centered changes built through the transpose",
-    "a copy deviation's trained part (a centered change) is read as built entirely through each weight's transpose "
-    "(the operator-norm bound): the built share the propagation analysis tracks is the whole change's, which a centered "
-    "change need not share (over-states where the centered change is independent of the weight)")
+    "the runs of a copy deviation's trained part on centered changes (the operands' trained parts, and their products "
+    "with the other operands' changes) read each contraction's input change as built entirely through the weight's "
+    "transpose (the operator-norm bound): the propagation analysis tracks the whole change's built share, which a "
+    "centered change need not share (over-states where the centered change is independent of the weight)")
 
 
 @dataclass(frozen=True)
@@ -82,8 +83,7 @@ def exact_copies(graph: Graph) -> tuple[Stated, ...]:
 
 def flows(graph: Graph) -> tuple[Flow, ...]:
     """The flows of the graph's copy axes with a tensor off the exact copies or a trainable per-copy parameter (whose
-    updates make exact copies deviate; nothing to propagate otherwise). Keyed by
-    dim name, unlike the init copy sets (`exact_axes`): a mix with targets carries one stream's deviation from block
+    updates make exact copies deviate; nothing to propagate otherwise). Keyed by dim name, unlike the init copy sets (`exact_axes`): a mix with targets carries one stream's deviation from block
     l's index space into block l+1's, so index spaces would split it; every axis of the name joins the flow
     (docs/todo.md, task 99). Only equivariant ops derive a flow tensor (the deviation rules are theirs)."""
     names = dict.fromkeys(op.output.dims[j].name for op in graph.ops for j in of(op).copy_axes(op))
@@ -183,15 +183,21 @@ def deviation_rule(op: Op, axis: str) -> bool:
     not monotone in its slots (`_monotone`)."""
     rs = of(op).rule_set
     arms = [] if rs is None else _own_arms(rs.delta, op, axis)
-    lets = {}
-    for n in ([] if rs is None else walk(rs.delta)):
-        if isinstance(n, Let):
-            lets.setdefault(n.name, []).append(n.value)
+    lets = {} if rs is None else _lets(rs.delta)
     for arm in arms:
         if (why := _monotone(arm, lets)) is not None:
             raise DerivationError(f"{op.kind} {op.output.name}: its deviation rule along {axis} {why}, so its products "
                                   "cannot be told from its parts' terms (`copies.init_meets_own`)")
     return bool(arms)
+
+
+def _lets(rule) -> dict:
+    """``rule``'s `Let` values by name, every binding of each."""
+    lets = {}
+    for n in walk(rule):
+        if isinstance(n, Let):
+            lets.setdefault(n.name, []).append(n.value)
+    return lets
 
 
 def _children(node) -> list:
@@ -210,10 +216,14 @@ def _own_arms(node, op: Op, axis: str) -> list:
     return [found for c in _children(node) if isinstance(c, Expr) for found in _own_arms(c, op, axis)]
 
 
+_TERMWISE = (Cat, Sum, Scale, Times, Claim, Each, Let, Ref, If)    # terms each a term of the run on more slots
+
+
 def _monotone(arm, lets: dict) -> str | None:
-    """Why ``arm``'s terms are not each a term of the arm run on more slots (None: they are): a max or prune over terms
-    reading a slot collapses them; a branch on slots' absence whose terms some slot's presence drops, or whose
-    condition reads more than absences. ``lets``: the rule's `Let` values by name (each binding), which a `Ref` reads."""
+    """Why ``arm``'s terms are not each a term of the arm run on more slots (None: they are): a node reading a slot
+    (`Change`, `Deviation`, an `Item` of the changes) other than those combining terms termwise (`_TERMWISE`; a max,
+    prune, fallback or term pick collapses them), or a branch that reads a slot other than by its absence or whose terms
+    some slot's presence drops. ``lets``: the rule's `Let` values by name (each binding), which a `Ref` reads."""
     def reached(node) -> list:
         nodes, todo, seen = [], [node], set()
         while todo:
@@ -223,57 +233,64 @@ def _monotone(arm, lets: dict) -> str | None:
                     seen.add(n.name)
                     todo += lets.get(n.name, [])
         return nodes
+
+    def reads(node) -> bool:
+        return any(isinstance(n, (Change, Deviation, OnCopies)) or (isinstance(n, Item) and n.what == "change")
+                   for n in reached(node))
     for node in reached(arm):
-        if isinstance(node, (MaxOf, Prune)) and any(isinstance(n, (Change, Deviation)) for n in reached(node)):
-            return "takes a max over terms reading its slots"
-        if isinstance(node, If) and any(isinstance(n, Absent) for n in walk(node.cond)):
-            slots = sorted({repr(n.e) for n in walk(node.cond) if isinstance(n, Absent)})
+        if isinstance(node, Cond) or not reads(node) or isinstance(node, (Change, Deviation, Item)):
+            continue
+        if not isinstance(node, _TERMWISE):
+            return f"combines its slots' terms through {type(node).__name__}"
+        if isinstance(node, If) and reads(node.cond):
+            atoms = _atoms(node.cond)
+            if any(reads(a.e if isinstance(a, Absent) else a) != isinstance(a, Absent) for a in atoms):
+                return "branches on its slots other than by their absence"
+            slots = {repr(a) for a in atoms if isinstance(a, Absent)}
+            names = sorted({repr(a) for a in atoms})
             taken = {}
-            for k in range(1 << len(slots)):
-                absent = {s for i, s in enumerate(slots) if k >> i & 1}
-                held = _absent_holds(node.cond, absent)
-                if held is None:
-                    return "branches on a condition besides its slots' absence"
-                taken[frozenset(absent)] = node.then if held else node.orelse
-            if any(taken[a] is not taken[a - {s}] and not (isinstance(taken[a], Cat) and not taken[a].parts)
-                   for a in taken for s in a):
+            for k in range(1 << len(names)):
+                held = frozenset(name for i, name in enumerate(names) if k >> i & 1)
+                taken[held] = node.then if _evaluate(node.cond, lambda a: repr(a) in held) else node.orelse
+            if any(taken[h] is not taken[h - {s}] and not (isinstance(taken[h], Cat) and not taken[h].parts)
+                   for h in taken for s in h & slots):
                 return "emits terms where a slot is absent that its presence drops"
     return None
 
 
-def _absent_holds(cond, absent: set) -> bool | None:
-    """``cond`` with the slots in ``absent`` (by repr) absent and the others present (None: it reads another
-    condition)."""
-    if isinstance(cond, Absent):
-        return repr(cond.e) in absent
+def _atoms(cond) -> list:
+    """The conditions ``cond`` combines by `Not`, `And` and `Or`."""
     if isinstance(cond, Not):
-        held = _absent_holds(cond.c, absent)
+        return _atoms(cond.c)
+    if isinstance(cond, (And, Or)):
+        return _atoms(cond.a) + _atoms(cond.b)
+    return [cond]
+
+
+def _evaluate(cond, atom) -> bool | None:
+    """``cond`` with each of its atoms read by ``atom`` (None: undecided), three-valued."""
+    if isinstance(cond, Not):
+        held = _evaluate(cond.c, atom)
         return None if held is None else not held
     if isinstance(cond, (And, Or)):
-        parts = (_absent_holds(cond.a, absent), _absent_holds(cond.b, absent))
-        if None in parts:
-            return None
-        return all(parts) if isinstance(cond, And) else any(parts)
-    return None
+        parts = (_evaluate(cond.a, atom), _evaluate(cond.b, atom))
+        decided = False if isinstance(cond, And) else True
+        return decided if decided in parts else None if None in parts else not decided
+    return atom(cond)
 
 
 def _holds(cond, op: Op, axis: str, deviating: bool) -> bool | None:
     """``cond`` for op in its change rule's deviation run along ``axis``, a `DeviatingAlong` along it read as
     ``deviating`` (None: not decided by op alone)."""
-    if isinstance(cond, DeviatingAlong):
-        return deviating and op.attrs.get(cond.axis) is not None and op.attrs[cond.axis].name == axis
-    if isinstance(cond, StrIn) and isinstance(cond.s, Str) and cond.s.name == "channel":
-        return str(Channel.DEVIATION) in cond.values
-    if isinstance(cond, FixedSums):
-        return fixes_sums(op, cond.input, cond.axis)
-    if isinstance(cond, Not):
-        held = _holds(cond.c, op, axis, deviating)
-        return None if held is None else not held
-    if isinstance(cond, (And, Or)):
-        parts = (_holds(cond.a, op, axis, deviating), _holds(cond.b, op, axis, deviating))
-        decided = False if isinstance(cond, And) else True
-        return decided if decided in parts else None if None in parts else not decided
-    return None
+    def atom(c) -> bool | None:
+        if isinstance(c, DeviatingAlong):
+            return deviating and op.attrs.get(c.axis) is not None and op.attrs[c.axis].name == axis
+        if isinstance(c, StrIn) and isinstance(c.s, Str) and c.s.name == "channel":
+            return str(Channel.DEVIATION) in c.values
+        if isinstance(c, FixedSums):
+            return fixes_sums(op, c.input, c.axis)
+        return None
+    return _evaluate(cond, atom)
 
 
 def linear_in(op: Op, axis: str) -> frozenset:
