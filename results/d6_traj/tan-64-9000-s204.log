@@ -1,0 +1,4 @@
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/usr/local/lib/python3.13/multiprocessing/resource_tracker.py:479: UserWarning: resource_tracker: There appear to be 5 leaked semaphore objects to clean up at shutdown: {'/mp-70p_bfcv', '/mp-mbocs6p4', '/mp-_kpas7s3', '/mp-o2uav4to', '/mp-09ltjlah'}
+  warnings.warn(
