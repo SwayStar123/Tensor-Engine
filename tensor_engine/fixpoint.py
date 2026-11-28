@@ -444,7 +444,7 @@ class _Cells:
         simplex += [(tuple(Fraction(1) for _ in axes), Fraction(1), False),
                     (tuple(Fraction(-1) for _ in axes), Fraction(-1), False)]
         self._simplex = simplex
-        self._key_rows_made: dict[tuple[int, int], list] = {}      # `_key_rows`', by (key index, sign)
+        self._key_rows_made: dict[tuple[int, int], list] = {}      # `_key_rows`, by (key index, sign)
         self._integral = {id(row): _integral(row) for row in simplex}     # `_beyond`'s, of the rows made here
         self.signs: list[tuple[int, ...]] = []
         self._index: dict[Mono, tuple[int, int]] = {}       # `index` by form
