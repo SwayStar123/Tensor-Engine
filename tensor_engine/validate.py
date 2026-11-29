@@ -55,7 +55,7 @@ from .calculus import TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declare
 from .checks import Fired, Passed
 from .errors import REFUSALS, DerivationError, FrontendError, UnsupportedMeasurementError
 from .crossover import FLOORED_DIVISOR
-from .exponents import ONE, Mono, is_mono, mono_max, mono_min
+from .exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from .graph import Graph, Op
 from .objectives import law as objective_law
 from .objectives import batch_scale, seed as objective_seed
@@ -3220,9 +3220,10 @@ def _effective_parameters(model, traced) -> dict[str, list]:
 
 def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, compared: Mapping) -> tuple[list, dict]:
     """Each stepped parameter's emitted eps against ``optimizer``'s eps law (`calculus.Optimizer.eps`) read at the
-    gradient this pass measured (its "param" check, compared with ``compared``'s reading: `gradient_reading`): a wrong
-    emitted eps or gradient fires it, the law itself is not executed. An eps sized at a gradient scaling otherwise
-    along the axis (`ParamResult.eps_gradient`) is only bounded by it. Then the eps left unchecked, with why."""
+    gradient this pass measured (its "param" check, compared with ``compared``'s reading: `gradient_reading`), times
+    its batch / duration factor at the parameter's data exposure (`_exposed`): a wrong emitted eps or gradient fires
+    it, the law itself is not executed. An eps sized at a gradient scaling otherwise along the axis
+    (`ParamResult.eps_gradient`) is only bounded by it. Then the eps left unchecked, with why."""
     out, skipped = [], {}
     for c in checks:
         rule = rules.get(c.name)
@@ -3235,9 +3236,11 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, comp
             skipped["eps", c.name] = f"its gradient has no exponent over the range: {c.undetermined}"
             continue
         r, first = d.params[c.name], compared[c.name].grad
+        exposed = _exposed(rule, optimizer.eps(r, rule.multiplier))
 
-        def law(gradient) -> float:      # the eps law's slope along the axis at a gradient
-            return engine_slope(optimizer.eps(replace(r, eps_gradient=gradient), rule.multiplier), axis, ratios)
+        def law(gradient) -> float:      # the eps law's slope along the axis at a gradient, at the rule's exposure
+            return engine_slope(optimizer.eps(replace(r, eps_gradient=gradient), rule.multiplier) + exposed, axis,
+                                ratios)
         tracking = law(first)
         rate = law(first + Mono.from_dict({axis: 1})) - tracking
         if abs(rate) < SLOPE_ROUNDING:
@@ -3258,6 +3261,12 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, comp
         out.append(Check("eps", c.name, engine_slope(rule.eps, axis, ratios), tracking + rate * c.error,
                          abs(rate) * c.se, c.seeds, bound, stated=c.stated, share=c.share, pooled=c.pooled))
     return out, skipped
+
+
+def _exposed(rule, unscheduled: Scale) -> Mono:
+    """The exposure part of ``rule``'s eps: its batch / duration factor (the emitted eps over the ``unscheduled`` law)
+    reads batch and tokens at B E and D E (`sde.schedule`), E the parameter's data exposure (`Rule.exposure`)."""
+    return rule.exposure.scale * sum(rule.eps.get(a) - unscheduled.get(a) for a in ("batch", "tokens"))
 
 
 def first_step_crossings(d: Derivation, name: str, optimizer: Optimizer, axis: str, ratios) -> list:
