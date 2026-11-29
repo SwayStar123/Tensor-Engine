@@ -102,6 +102,12 @@ def _features(t, layout: tuple) -> dict[int, int]:
     return {i: k for k, i in enumerate(at)}
 
 
+def _selected(op) -> tuple:
+    """A position selection's (axis, index); (None, None) for none, or a slice of every axis."""
+    selected = op.attrs.get("position_index")
+    return selected if isinstance(selected, tuple) and len(selected) == 2 else (None, None)
+
+
 def _keeps_positions(op) -> bool:
     """Whether the output at each position regroups the input's entries at that position only."""
     x, attrs = op.inputs[0], op.attrs
@@ -207,6 +213,16 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
 
     sums = Sums.NONE  # regroups entries
 
+    def key_inputs(self, op):
+        # a selection along the queries (axis 1) or a slice of the keys (axis 2) keeps the key axis (`key_axis`)
+        axis, index = _selected(op)
+        kept = axis == 1 or axis == 2 and not isinstance(index, Integral)
+        return (0,) if kept else super().key_inputs(op)
+
+    def key_consumed(self, op):
+        axis, index = _selected(op)
+        return (0,) if axis == 2 and isinstance(index, Integral) else ()   # one key picked
+
     def index_map(self, op):
         # a selection on the position axis (1): an integer removes the axis, a slice keeps the positions it picks; on
         # another lead axis, an unbind or an axis order over a known layout (its slot axes stay the input's slot axes):
@@ -214,7 +230,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         # select reads each selected dim's kept fraction
         attrs, x = op.attrs, op.inputs[0]
         selected = attrs.get("position_index")      # (axis, index), or a slice of every axis
-        axis, index = selected if isinstance(selected, tuple) and len(selected) == 2 else (None, None)
+        axis, index = _selected(op)
         ordered = "order" in attrs and x.physical_layout is not None and len(attrs["order"]) == len(x.physical_layout)
         if axis == 1:       # an integer picks one, a slice keeps the positions it picks, a list gathers
             relation = Map(("pick", index) if isinstance(index, Integral) else ("slice", index)

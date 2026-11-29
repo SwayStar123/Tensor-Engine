@@ -929,16 +929,21 @@ def test_an_expand_into_a_dim_growing_slower_than_its_source_is_refused():
 
 def _residual_layout(stream_from: str, branch_from: str):
     """A stream of ``stream_from`` (scores keeping their key axis, x, an attention's output, or the scores permuted),
-    written by a linear map of ``branch_from`` (the stream, the stream permuted, the scores permuted, or one of
-    those)."""
+    written by a linear map of ``branch_from`` (the stream, the stream permuted, the scores permuted, one query of
+    cross-attention scores, of distinct query and key inputs, or of the permuted scores, or one of those)."""
     g = Graph()
     f, d = g.dim("f"), g.dim("d", width=1)
     x = g.input("x", f, encoding="dense")
     copies = g.expand(x, (f, d), "copies", new=(1,))
     scores = g.contract(copies, copies, d, "scores")
     attended = g.attend(g.softmax(scores, "probs"), g.linear(x, f, "V"), "attended")
-    sources = {"scores": scores, "x": x, "attended": attended,
-               "permuted scores": g.reshape(scores, scores.dims, "perm_scores", order=(0, 2, 1, 3))}
+    permuted = g.reshape(scores, scores.dims, "perm_scores", order=(0, 2, 1, 3))
+    sources = {"scores": scores, "x": x, "attended": attended, "permuted scores": permuted}
+    if branch_from == "query of cross scores":
+        keys = g.expand(g.input("x_keys", f, encoding="dense"), (f, d), "keys", new=(1,))
+        sources[branch_from] = g.slice(g.contract(copies, keys, d, "cross"), (f,), "query", position_index=(1, 0))
+    if branch_from == "query of permuted scores":
+        sources[branch_from] = g.slice(permuted, (f,), "query", position_index=(1, 0))
     s = g.stream(sources[stream_from], "s", depth=Mono.of(depth=1))
     sources |= {"stream": s} | ({"permuted": g.reshape(s, s.dims, "perm", order=(0, 2, 1, 3))}
                                 if branch_from == "permuted" else {})
@@ -947,13 +952,15 @@ def _residual_layout(stream_from: str, branch_from: str):
 
 @pytest.mark.parametrize("stream_from, branch_from, fits", [
     ("scores", "stream", True), ("x", "stream", True), ("scores", "permuted", True), ("x", "permuted scores", True),
-    ("x", "scores", False), ("scores", "x", False), ("attended", "scores", False)])
+    ("x", "query of permuted scores", True), ("x", "scores", False), ("scores", "x", False),
+    ("attended", "scores", False), ("x", "query of cross scores", False)])
 def test_a_residual_refuses_operands_one_holding_pairs_the_other_lacks(stream_from, branch_from, fits):
     """A residual's stream and branch share one layout: a key axis kept through a linear map counts and an attention
     consumes its weights' (`key_axis`), so a map of a pairwise stream writes into it; scores into a stream of
     positions (also past an attention), or a stream of pairs written per position, are refused at build (torch's
-    broadcast crashed, or aligned the stream's positions with the keys silently). A permute's key axis is not
-    determined: not refused there (its execution checks it)."""
+    broadcast crashed, or aligned the stream's positions with the keys silently): one query of cross-attention scores
+    keeps their key axis (`Reshape.key_inputs`), refused at equal rank too. A permute's key axis is not determined:
+    not refused there (its execution checks it)."""
     if fits:
         _residual_layout(stream_from, branch_from)
     else:
@@ -976,11 +983,13 @@ def _residual_run(branch_shape: tuple[int, ...], stream_shape: tuple[int, ...] =
 def test_a_residual_write_aligns_axis_by_axis():
     """Executed, a branch of another layout is refused, also where torch's trailing broadcast runs silently (a
     per-query branch (2, 2, 5) into a pairwise stream at batch = queries = keys: its batch read as queries, its queries
-    as keys), and where either side's key axis is not determined (permuted scores) or the branch has more axes; one of
+    as keys), and where either side's key axis is not determined (permuted scores, also at equal rank: one query of
+    them, its keys read as queries at queries = keys) or the branch has more axes; one of
     the stream's layout runs, and where neither has a key axis (past an attention) torch's broadcast is the model's."""
     assert torch.broadcast_shapes((2, 2, 2, 5), (2, 2, 5)) == (2, 2, 2, 5)
     refused = [((2, 2, 5), (2, 2, 2, 5), "scores", "stream"), ((2, 2, 5), (2, 2, 2, 5), "permuted scores", "stream"),
-               ((2, 2, 2, 5), (2, 2, 5), "x", "permuted scores")]
+               ((2, 2, 2, 5), (2, 2, 5), "x", "permuted scores"),
+               ((2, 2, 5), (2, 2, 5), "x", "query of permuted scores")]
     for branch, stream, stream_from, branch_from in refused:
         with pytest.raises(UnsupportedMeasurementError, match="is not laid out as its stream"):
             _residual_run(branch, stream, stream_from, branch_from)
