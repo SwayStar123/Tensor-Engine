@@ -712,6 +712,7 @@ def _within(thirds=False):
 
 
 def _planned(governs=True):
+    max_norm.plan.cache_clear()         # an earlier caller's equal uses would answer from the cache, never running it
     return max_norm.plan(tuple(replace(use, governs=use.governs and governs) for use in _tied_norm().uses), 2, 5)
 
 
