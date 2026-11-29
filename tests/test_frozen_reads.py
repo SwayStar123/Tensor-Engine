@@ -157,10 +157,11 @@ def test_negative_control_a_refused_desideratum_is_met_from_a_lower_read(monkeyp
     """Executed negative control, shipped ops: `_frozen_attention` (ADAM, independent activations). Started at res's
     read 1, ln_f's non-lazy lower bound asks res's change seq^-1/4 to reach that read: stability refuses the
     desiderata on seq, the order's point is kept (W_v at n^-1/2, res at 1, self-consistent). Started at res =
-    seq^-1/4, every desideratum holds: W_v at seq^-1/4 n^-1/2, res's own scale the read, another fixed point. The rows
-    alone pass `holds`, but the refused conflict reads ln_f's saturated change, which loosens as the read falls
-    (`stays_refused`): stated. Executed with the same draws, merge's forward under the second rules is the first's
-    times r^-1/4 along seq (their one difference, W_v's init), to float32 roundoff."""
+    seq^-1/4, every desideratum holds at another fixed point: attn's non-lazy row reads its attained change seq^-1/2,
+    so W_v at seq^-1/2 n^-1/2 and res at seq^-1/2. The rows alone pass `holds`, but the refused conflict reads ln_f's
+    saturated change, which loosens as the read falls (`stays_refused`): stated. Executed with the same draws, merge's
+    forward under the second rules is the first's times r^-1/2 along seq (their one difference, W_v's init), to float32
+    roundoff."""
     d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, _frozen_attention(), ADAM, INDEPENDENT, (), HELD)
     assert known["res"] == d.forward["res"] == Mono() and not d.enforced
     core = d.desiderata_conflicts["seq=1"].conflict
@@ -170,8 +171,7 @@ def test_negative_control_a_refused_desideratum_is_met_from_a_lower_read(monkeyp
     assert not frozen_reads.stays_refused(graph, assumptions, known, zero, grown, built, d.desiderata_conflicts,
                                           frozenset(d.given_inits))
     assert _stated(d)
-    low = Mono.of(seq="-1/4")
-    other = _started(monkeypatch, low)
+    other, low = _started(monkeypatch, Mono.of(seq="-1/4")), Mono.of(seq="-1/2")
     assert other.forward["res"] == low and other.enforced == {"non_lazy": ("seq",)} and not other.unmet()
     assert (d.params["W_v"].sigma, other.params["W_v"].sigma) == (Mono.of(width="-1/2"), low + Mono.of(width="-1/2"))
     assert {**_rules(other), "W_v": None} == {**_rules(d), "W_v": None}
@@ -181,7 +181,7 @@ def test_negative_control_a_refused_desideratum_is_met_from_a_lower_read(monkeyp
                                 derivation=derivation, positions=Mono.of(seq=1))
         return {r: data[r]["forward", "merge"][0] for r in data}
     top, lowered = merge(d), merge(other)
-    assert all(lowered[r] / top[r] == pytest.approx(r ** -0.25, rel=1e-6) for r in top)
+    assert all(lowered[r] / top[r] == pytest.approx(r ** -0.5, rel=1e-6) for r in top)
 
 
 def _saturated_system(read: Mono):

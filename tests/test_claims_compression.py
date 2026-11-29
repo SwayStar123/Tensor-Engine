@@ -108,6 +108,7 @@ def test_block_softmax_derivative_by_finite_differences():
     dz = p * (v - D)
     assert abs(float(dz.sum())) < 1e-12
     assert float((dz ** 2).sum()) <= float(p.max()) ** 2 * float((v ** 2).sum()) + 1e-15
+    assert float((dz ** 2).sum()) >= float(p.min()) ** 2 * float(((v - v.mean()) ** 2).sum()) - 1e-15
     u = torch.full((n,), 1 / n, dtype=DT)
     assert torch.allclose(u * (v - (u * v).sum()), (v - v.mean()) / n)
 

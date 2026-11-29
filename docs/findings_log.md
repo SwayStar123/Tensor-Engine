@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-29 — #484's exemption left residual writes lazy; its witnessed-only desiderata report unproven conflicts
+
+- An op whose change rule read any upper-only claim (a linear's W·dx, `propagation_split`) was exempt from the non-lazy
+  desideratum, though its own update's action is attained: a plain pre-norm stack's write init went L^-1 n^-1/2 →
+  L^-1/2 n^-1/2 (lazy). Restored by witnessing such ops through their attained terms. attn_plain under
+  `indep_act_beta_half`: W_v's init seq^-1/4 → seq^-1/2 (attn's non-lazy row reads its attained change, seq^-1/2).
+- A desideratum read through witnessed terms only is infeasible where an upper-only term may meet it, and lint calls
+  that a stability conflict: MoE routers (fixed by the softmax derivative's lower bound), DeepSeek's mHC compressor gate
+  and a squashed toy MoE (open: todo).
+
 ## 2026-11-29 — vitmoe along depth: patch and moe.up rows contradict the derivation
 
 `test_vitmoe_misses_three_classes_own_steps_along_depth` (slow) finds rows beyond its listed misses, at 0.06 standard

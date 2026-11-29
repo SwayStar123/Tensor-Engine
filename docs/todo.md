@@ -638,28 +638,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 - **`test_eps_gated` fac along width is underpowered** since #469's derived bands (band 0.686 > 0.25 at 8 seed sets,
   ~60 needed): size its seed sets by the power rule (a strict xfail until then).
-- **#484's slow-tier fallout, failing on master 33432264b (found by the slow-tier repair, 2026-11-29).** Adjudicate
-  each against #484 (a regression or a real change), then fix the engine or the expectation:
-  - lint finds a desiderata conflict on every MoE router (Theta(1) in training against its pre-norm's own change):
-    `test_community_model_corpus[hf_mixtral_batched_mm, hf_qwen3_moe_batched_mm]`, `test_lint_demo` (Mixtral,
-    Qwen3-MoE, OLMoE and their four experts cases), DeepSeek's compressor gate in
-    `test_engine_arm_executes_every_lint_fix[deepseek]`;
-  - `test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent`: the marked stack's proj init is
-    L^-1 n^-1/2 against the plain stack's L^-1/2 n^-1/2;
-  - `test_every_witness_row_reads_an_attains_role`: contract / linear rows of role `Vt` have no ATTAINS entry.
 - **Bound types, remaining (2026-11-25, `bound_types.py`).** Every rule term is typed exact / lower / upper from its
   claim's `bounds` and ATTAINS row; lower-needing consumers take lower bounds only from `bound_types.lower`. Open:
   - **Damped rows over upper-only gradients.** A gradient through an upper_only claim leaves its damped row
-    undetermined: W_z's (`block_softmax_derivative`, `test_damped`'s coherent-reading check) and the AttnRes queries'
-    (`propagation_split`, `test_attnres_query_eps_holds_from_eight_blocks`) are strict xfails until those readings
-    have a lower bound or a conditional premise (the noise-fires control stays).
+    undetermined: the AttnRes queries' (`propagation_split`, `test_attnres_query_eps_holds_from_eight_blocks`) is a
+    strict xfail until that reading has a lower bound or a conditional premise (the noise-fires control stays).
   - **Film's emb / conv choice.** The bound types drop the rows that fixed it: its reported witness is provisional
     (`test_frontend_cases_undet` film, strict xfail) until a solver step makes it exact.
   - **A row's own change terms.** A non-lazy row's SHARED / LOCAL terms still witness while reading an input whose
     change has an unattained part (the PROP terms are filtered), so an upper bound serves as a lower-bound witness.
     attn_plain's `indep_act_beta_half` coefficients rest on it (`tests/golden/derivation/attn_plain.txt`, every
-    optimizer): W_v's init seq^-1/4 and W_o's seq^1/4 come from W_v's upper-only change holding attn non-lazy
-    (`test_plain_attention_under_independent_activations_leaves_attn_open`, strict xfail); a kernel-1 conv1d and a
+    optimizer): since attn's non-lazy row reads its attained change (seq^-1/2), W_v's init is seq^-1/2 (seq^-1/4
+    before, from W_v's upper-only change); the strict xfail
+    `test_plain_attention_under_independent_activations_leaves_attn_open` expects muP along seq; a kernel-1 conv1d and a
     linear differ likewise (`test_archfuzz_fixtures`, strict xfail). Filtering them like PROP (b2f200f) drops those
     powers and leaves attn / merge lazy, but moved 12 fast-tier tests (certified-solve pivots, `NoAlternatives` at the
     engine's point, frozen reads, tp references) and took DeepSeek's derivation past 300 s.
@@ -683,6 +674,20 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Activation changes (`act_lipschitz`) have a lower theorem only for leaky_relu (bounded_decay's is stated:
     `attained gate change`); relu / silu / gelu / tanh need a change-law statement. Split `act_backward_lower` per
     function (drops `_PAIRED_FUNCTIONS`).
+  - **Attention's softmax rows.** `softmax_derivative` (EXACT, so not yet typed) proves the same pmin^2 lower bound as
+    `block_softmax_derivative`, whose rows are `conditional ... given bounded slot-mean share`; its ATTAINS rows say
+    upper_only. Make them conditional on the same premise when the bounds filter goes (step 3 above).
+  - **Hyper-connection backward rows.** `hyper_residual`'s transport (`column_substochastic_transport`), stream sum
+    (`weighted_sum_coherent`) and coefficient mean terms (`coefficient_gradient`, though `coefficient-gradient
+    independence` names multi-stream entries), `sinkhorn_step_derivative` and `act_softplus_backward` are upper_only,
+    so every gradient upstream of an mHC is one-sided. DeepSeek's compressor gate (`wgate_c`, output-like, read by a
+    pool) then has only its init to witness its Theta(1) read: lint reports a desiderata conflict
+    (`test_engine_arm_executes_every_lint_fix[deepseek]`, the last of #484's slow fallout); with those five rows
+    attained it is gone. Derive each row's lower bound or premise.
+  - **A desideratum read through its witnessed terms only** reports a stability conflict where an upper-only term may
+    meet it (the mHC gate above; `_stacked_moe(squashed=True)`'s second tanh past silu's Lipschitz change,
+    `test_routing`). Dropping such desiderata from the proof loses real conflicts (half-depth attention's tradeoff);
+    a proof needs their upper-only alternatives read as attained.
   - `attained score scale`, `attained memory sum`, `attained scan gradient` are charged per op kind (`attained score
     scale` on every attention model, read or not) and have no `check=` (asymptotic constants, not base statistics).
   - Fan-in witness 2: #442's entrywise cones (merged) are not yet a consumer-sum witness: the sweep replaces a

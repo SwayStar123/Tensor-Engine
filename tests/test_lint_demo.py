@@ -76,6 +76,18 @@ MOE_GAUGES = [
 QK_NORM_GAUGES = [       # Qwen3-MoE and OLMoE normalise q and k: each projection's scale cancels in its norm
     ("gauge", tuple(MOE_LAYER + f"self_attn.{p}_norm.weight" for p in "kq")),
     *(("gauge", (MOE_LAYER + f"self_attn.{p}_proj.weight",)) for p in "kq")]
+# Qwen3-MoE's q and k norms are per head: each gain's gradient sums over the growing head count, and its coherent part
+# (`gain_param_gradient`, upper-only since #484) outgrows the attained noise part, so their eps are one-sided
+QK_NORM_ONE_SIDED = ("one_sided", tuple(MOE_LAYER + f"self_attn.{p}_norm.weight" for p in "kq"),
+                     "the attained paths are of lower order than the bounded ones")
+
+
+def qk_one_sided(found: list) -> list:
+    """``found`` with `QK_NORM_ONE_SIDED` ranked before the held router."""
+    i = found.index(HELD_ROUTER)
+    return [*found[:i], QK_NORM_ONE_SIDED, *found[i:]]
+
+
 # OLMoE's padding row (pad_token_id 1) is read but gets no gradient: nn.Embedding's padding_idx
 OLMOE_PADDING = ("dead", (MOE + "embed_tokens.weight",), "reads n8 [1] of its parameter and passes them no gradient")
 # the key third of GPT-2's fused c_attn.bias (n24: queries, keys, values of width 8), in each of the two layers
@@ -179,10 +191,10 @@ EXPECTED = {
     "hf_mixtral": [MARGIN, MOE_GAUGES[0], ("gauge", (MOE + "embed_tokens.weight", *(MOE_LAYER + p for p in (
         "input_layernorm.weight", "mlp.experts.down_proj",
         *(f"self_attn.{p}_proj.weight" for p in "koqv"))))), ROUTE_PLACEMENT, MOE_GAUGES[2]],
-    "hf_qwen3_moe": [MARGIN, *ROUTED_GAUGES, *QK_NORM_GAUGES],
+    "hf_qwen3_moe": [MARGIN, QK_NORM_ONE_SIDED, *ROUTED_GAUGES, *QK_NORM_GAUGES],
     "hf_olmoe": [OLMOE_PADDING, MARGIN, *ROUTED_GAUGES, *QK_NORM_GAUGES],
-    "hf_qwen3_moe_experts": RAW_EXPERTS,
-    "hf_qwen3_moe_normalized_experts": NORMALIZED_EXPERTS,
+    "hf_qwen3_moe_experts": qk_one_sided(RAW_EXPERTS),
+    "hf_qwen3_moe_normalized_experts": qk_one_sided(NORMALIZED_EXPERTS),
     "hf_olmoe_experts": [OLMOE_PADDING, *RAW_EXPERTS],
     "hf_olmoe_normalized_experts": [OLMOE_PADDING, *NORMALIZED_EXPERTS],
     # MLA: the latent's norm gain against kv_b_proj, the shared rotary key part with kv_b_proj against q_proj

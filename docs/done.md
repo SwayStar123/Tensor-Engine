@@ -2236,3 +2236,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   GQA's repeated keys keep a key bias dead; first-step rows an eps damping moves and damped rows past their step's
   crossovers are undetermined; nondegeneracy offers both branches of a sign-resolved re-run. Guard: a fast-tier
   `shard_run collect --write-times` needs a passing full-tier run within 30 first-parent commits (`tests/full_tier.json`).
+- **#484's slow-tier fallout (2026-11-29).** 11 of its 12 slow failures fixed: `block_softmax_derivative` proves
+  pmin^2 times the centred part (Lean), its pool / sink / feature-softmax rows conditional on `bounded slot-mean share`
+  (MoE routers' gradients attained: no lint conflict); an op reading an upper-only claim keeps the non-lazy desideratum
+  through its attained terms (a plain depth stack's write init L^-1 n^-1/2 again); a fully deviating tensor's own-change
+  `Vt` rows are definitions; Qwen3-MoE's per-head q / k norm gains one-sided. Left: DeepSeek's mHC gate (todo).

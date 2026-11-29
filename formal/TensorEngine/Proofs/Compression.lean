@@ -141,7 +141,7 @@ theorem block_softmax_weights_scaling_holds : block_softmax_weights_scaling := b
 /-! ### block_softmax_derivative -/
 
 theorem block_softmax_derivative_identity_holds : block_softmax_derivative_identity := by
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro n z v k
     have h := wsum_hasDerivAt z v 0 le_rfl k
     simp only [add_zero] at h
@@ -201,6 +201,29 @@ theorem block_softmax_derivative_identity_holds : block_softmax_derivative_ident
           mul_le_mul_of_nonneg_left
             (Finset.sum_le_sum fun k _ => mul_le_mul_of_nonneg_right (hp k) (sq_nonneg _)) hpm
       _ = pmax ^ 2 * ∑ k, v k ^ 2 := by rw [← Finset.mul_sum]; ring
+  · intro n z v pmin h0 hmin
+    set S := ∑ i, Real.exp (z i)
+    set D := ∑ j, Real.exp (z j) / S * v j
+    -- the arithmetic mean minimises the squared deviation: Σ (v - D)² = Σ (v - mean)² + n (mean - D)²
+    have hdev : ∑ k, (v k - (∑ j, v j) / n) ^ 2 ≤ ∑ k, (v k - D) ^ 2 := by
+      rcases Nat.eq_zero_or_pos n with rfl | hn
+      · simp
+      have hn' : (n : ℝ) ≠ 0 := by exact_mod_cast hn.ne'
+      have hsplit : ∀ k, (v k - D) ^ 2 = (v k - (∑ j, v j) / n) ^ 2
+          + 2 * ((∑ j, v j) / n - D) * (v k - (∑ j, v j) / n) + ((∑ j, v j) / n - D) ^ 2 := fun k => by ring
+      have hcentre : ∑ k, (v k - (∑ j, v j) / n) = 0 := by
+        rw [Finset.sum_sub_distrib, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+        field_simp
+        ring
+      rw [Finset.sum_congr rfl fun k _ => hsplit k, Finset.sum_add_distrib, Finset.sum_add_distrib,
+        ← Finset.mul_sum, hcentre, mul_zero, add_zero]
+      exact le_add_of_nonneg_right (Finset.sum_nonneg fun _ _ => sq_nonneg _)
+    calc pmin ^ 2 * ∑ k, (v k - (∑ j, v j) / n) ^ 2
+        ≤ pmin ^ 2 * ∑ k, (v k - D) ^ 2 := mul_le_mul_of_nonneg_left hdev (sq_nonneg _)
+      _ = ∑ k, pmin ^ 2 * (v k - D) ^ 2 := Finset.mul_sum _ _ _
+      _ ≤ ∑ k, (Real.exp (z k) / S * (v k - D)) ^ 2 := Finset.sum_le_sum fun k _ => by
+          rw [mul_pow]
+          exact mul_le_mul_of_nonneg_right (pow_le_pow_left₀ h0 (hmin k) 2) (sq_nonneg _)
 
 theorem block_softmax_derivative_scaling_holds : block_softmax_derivative_scaling := by
   intro N γ t hN

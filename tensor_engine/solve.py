@@ -464,7 +464,8 @@ class Derivation(DesiderataReport):
     # the inputs ops read against an O(1) scale of their own (`rules._regime`), which `regimes` checks, and (built on
     # first use, `desiderata`) the requirements beyond stability the final solve enforced where the order violated one
     reads: tuple[Read, ...] | None = None
-    exempt: tuple[str, ...] | None = None    # outputs of ops whose bounds are not attained: no desideratum applies
+    # outputs of ops with no attained change term or an unattained forward reading: no desideratum applies
+    exempt: tuple[str, ...] | None = None
     # by desideratum, the axes and joint rays where it bound: on one whose enforced solution was kept, the rule
     # variables dropping it moves (`_bound_by`); on an axis at the order's point, those it moved in an order choice's
     # probe (`_solve_rows`' ``probe``)
@@ -617,18 +618,24 @@ class Derivation(DesiderataReport):
         return [name for name in self._unattained_non_lazy() if not self._attained_non_lazy(name)]
 
     def exempt_non_lazy(self) -> list[str]:
-        """The `exempt` tensors `lazy` does not find lazy: their change reads an unattained claim, so no desideratum is
-        enforced on them and their non-laziness rests on that bound alone."""
+        """The `exempt` tensors `lazy` does not find lazy: their change has no attained term (or their forward an
+        unattained reading), so no desideratum is enforced on them and their non-laziness rests on its bound alone."""
         lazy, learning = self.lazy(), {t.name for t in self._learning()}
         return [name for name in self.exempt if name not in lazy and self.delta[name] is not None
                 and name in learning]
 
     def uncancelled_non_lazy(self) -> list[str]:
-        """The tensors of `_unattained_non_lazy` whose attained parts (total and own) reach the natural scale: non-lazy
-        assuming the unattained part does not cancel them (`attained_change_uncancelled`). It is never shown smaller
-        (`unattained_below`): `_propagate` narrows the unattained bound below the whole change only for an op reading an
-        unattained claim, whose output is `exempt`."""
-        return [name for name in self._unattained_non_lazy() if self._attained_non_lazy(name)]
+        """The tensors of `_unattained_non_lazy` whose attained parts (total and own) reach the natural scale and whose
+        unattained part is not shown below both (`unattained_below`): non-lazy assuming that part does not cancel them
+        (`attained_change_uncancelled`)."""
+        return [name for name in self._unattained_non_lazy()
+                if self._attained_non_lazy(name) and not self._unattained_below_own(name)]
+
+    def _unattained_below_own(self, name: str) -> bool:
+        """`unattained_below` for the total and, where `lazy` reads its own channels, for their attained part."""
+        rest, own = self.unattained_delta.get(name), self.attained_own.get(name)
+        return unattained_below(self, name) and (self.own[name] is None or rest is None
+                                                 or own is not None and _strictly_below(rest, own))
 
     def _unattained_non_lazy(self) -> list[str]:
         """The tensors the non-lazy desideratum covers (not `exempt`) that `lazy` finds non-lazy through a change with
@@ -1819,12 +1826,10 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             operand_xs = [fwd[t] for t in rules.operands(op)]
             terms = _delta_terms(op, operand_xs, change, live.get(name), frozen.get(name), ctx)
             ctx.frozen = ctx.used_known
-        # The desiderata are lower bounds: none rests on a claim reading that is not attained (`attainment.Unattained`).
-        # A part an op may absorb (`_blurred`) leaves its verdicts open (`evaluate`), not its rows.
+        # The desiderata are lower bounds: none rests on a claim reading that is not attained (`attainment.Unattained`);
+        # a change rule reading one is witnessed by its attained terms alone (below). A part an op may absorb
+        # (`_blurred`) leaves its verdicts open (`evaluate`), not its rows.
         claims_ok = not readings.inputs(op, used[delta_before:], "delta")
-        attained = claims_ok and not readings.inputs(op, used[:delta_before], "forward")
-        if not attained:
-            exempt.append(out.name)
         carries = claims_ok and name not in weak_params and not any(t in partial and t not in streamed
                                                                     for t in rules.operands(op))
         whole = (claims_ok and name not in weak_params and not any(t in partial for t in rules.operands(op))
@@ -1894,6 +1899,16 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 at_exact = _delta_terms(op, operand_xs, change, live.get(name), frozen.get(name), scratch)
                 assert len(ctx.minimums) == count, "the exact-scale terms introduced a minimum of their own"
             at_exact = at_exact if with_desiderata else None
+        if not _in_stream(op):
+            own_terms = terms if at_exact is None else at_exact
+            attained_terms_of[out] = own_terms if whole else _attained_change(
+                readings, op, operand_xs, change, live, frozen, partial, _carries_attained(op, unattained),
+                name not in weak_params, claims_ok, a, known, ctx,
+                exact if (with_desiderata or out in seeds) and None not in exact_inputs else None)
+        witnessed = at_exact if claims_ok else attained_terms_of.get(out, {})
+        attained = (claims_ok or any(witnessed.values())) and not readings.inputs(op, used[:delta_before], "forward")
+        if not attained:
+            exempt.append(out.name)
         learns = non_lazy and not _in_stream(op) and attained
         has_change = any(terms.values())       # (an op that never changes carries none)
         if learns and carries and op.param is None and id(op) not in maps and has_change:
@@ -1910,11 +1925,12 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             # noncancellation stated); with none, the tensor is left open
             unwitnessed = {v for t in rules.operands(op) if t in partial for x in change[t].values() if x is not None
                            for v, _ in x.coeffs}
-            inherited = [t for t in at_exact[Channel.PROP] + at_exact[Channel.PROP_GROWN]
+            witnessed = {c: witnessed.get(c, []) for c in CHANNELS}
+            inherited = [t for t in witnessed[Channel.PROP] + witnessed[Channel.PROP_GROWN]
                          if not ctx.read_vars(t) & unwitnessed] + start_terms
-            own = lower(typed(at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] or inherited, False, weak_updates),
+            own = lower(typed(witnessed[Channel.SHARED] + witnessed[Channel.LOCAL] or inherited, False, weak_updates),
                         why)
-            if own is None and at_exact[Channel.PROP] + at_exact[Channel.PROP_GROWN]:
+            if own is None and witnessed[Channel.PROP] + witnessed[Channel.PROP_GROWN]:
                 exempt.append(out.name)
             if start_terms and not at_exact[Channel.SHARED] + at_exact[Channel.LOCAL]:
                 carried_reads[out.name] = ", ".join(s.removeprefix("stream ") for s in carried.sources
@@ -1958,12 +1974,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             attained_terms_of[out] = {Channel.PROP: [prop], Channel.PROP_GROWN: [grown]} if whole else {}
         else:
             # (without desiderata only the presence of an alternative is read: the upper-bound terms, not the exact ones)
-            own_terms = terms if at_exact is None else at_exact
             change_terms_of[out] = [term for c in CHANNELS for term in own_terms[c]]
-            attained_terms_of[out] = own_terms if whole else _attained_change(
-                readings, op, operand_xs, change, live, frozen, partial, _carries_attained(op, unattained),
-                name not in weak_params, claims_ok, a, known, ctx,
-                exact if (with_desiderata or out in seeds) and None not in exact_inputs else None)
             if out in seeds and op.param is not None and name not in weak_params and None not in nonzero.values():
                 # its own update's witnessed change alone (`_attained_change`'s, whatever else its rule reads): what
                 # its inputs' changes build reads their bounds

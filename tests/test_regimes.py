@@ -274,7 +274,7 @@ def _softmax_graph() -> Graph:
     ("norm", lambda: _norm_on(ONE), (("input", False, True, False),)),
     ("softmax", _softmax_graph, (("input", True, True, True),)),
     ("pool", lambda: PRIMITIVES["pool"].conformance_case().graph(),
-     (("logits", True, True, True), ("positional bias", True, False, False))),
+     (("logits", True, True, True), ("positional bias", True, True, True))),
     ("sink_softmax", lambda: PRIMITIVES["sink_softmax"].conformance_case().graph(),
      (("input", True, True, True), ("sink logit", True, True, True))),
     ("delta_rule", lambda: PRIMITIVES["delta_rule"].conformance_case().graph(),
@@ -282,13 +282,11 @@ def _softmax_graph() -> Graph:
     ("sinkhorn", lambda: PRIMITIVES["sinkhorn"].conformance_case().graph(), (("input", True, True, True),)),
 ])
 def test_every_regime_primitive_declares_its_reads(kind, graph, reads):
-    """A zero-init parameter read (a pool's positional bias, a sink logit) is read at its update, unattained where its
-    gradient is an upper bound (`Derivation.unattained_grads`: it passes an upper_only backward row,
-    `_PARAMETER_READ_CUTS`); a sink logit's gradient passes a conditional row (`_parameter_read_cut`): attained."""
+    """A zero-init parameter read (a pool's positional bias, a sink logit) is read at its update: attained, its gradient
+    passing a conditional row (`_PARAMETER_READ_ROWS`)."""
     d = derive_for(graph(), ADAM)
     found = [r for r in d.reads if r.kind == kind]
     assert {(r.what, r.saturates, r.attained, r.enforced) for r in found} == set(reads)
-    assert all(r.tensor in d.unattained_grads[0] for r in found if r.parameter and not r.attained)
 
 
 def test_regime_declarations_drive_the_runtime_reads():
@@ -307,34 +305,29 @@ def test_regime_declarations_drive_the_runtime_reads():
             assert actual == expected, op.kind
 
 
-# the backward row each zero-init parameter read's gradient passes: upper_only (its update is not attained) or
-# conditional (attained, its reading stated: the attention probabilities' mean term, `positivity.READINGS`)
-_PARAMETER_READ_CUTS = {"pool": ("pool", "backward", "block_softmax_derivative", 0, "in1: g+x0"),
+# the conditional backward row each zero-init parameter read's gradient passes (attained, its reading stated,
+# `positivity.READINGS`): the pooling weights' logit gradient, the attention probabilities' mean term
+_PARAMETER_READ_ROWS = {"pool": ("pool", "backward", "block_softmax_derivative", 0, "in1: g+x0"),
                         "sink_softmax": ("attend", "backward", "attend_backward_probs", 0, "in0: g+x1")}
 
 
-def _parameter_read_cut(kind, d) -> bool:
-    """Whether kind's read row is upper_only; a conditional row's reading is stated by ``d``."""
-    how = attains_table()[_PARAMETER_READ_CUTS[kind]][0]
-    assert how in ("upper_only", "conditional")
-    if how == "conditional":
-        assert READINGS[_PARAMETER_READ_CUTS[kind]] in d.stated
-    return how == "upper_only"
+def _assert_read_row_stated(kind, d) -> None:
+    key = _PARAMETER_READ_ROWS[kind]
+    assert attains_table()[key][0] == "conditional" and READINGS[key] in d.stated
 
 
 @pytest.mark.parametrize("kind, what", [("pool", "positional bias"), ("sink_softmax", "sink logit")])
 @pytest.mark.parametrize("sigma", [None, "random"])
 def test_a_parameter_read_is_reported_where_it_vanishes_and_unknown_where_it_is_theta_1(kind, what, sigma):
     """The op's own parameter (a pool's positional bias, a sink logit) is read against an O(1) scale: scaled to vanish
-    with width in init and update it is reported. At Theta(1) a pool's is unknown, not reported: the graph declares it
-    zero init (a sigma is ignored), and its update's gradient passes an upper_only backward row, so the update is only
-    an upper bound. A sink logit's passes a conditional row: its Theta(1) read is met."""
+    with width in init and update it is reported. At Theta(1) it is met: its update's gradient passes a conditional
+    backward row (`_PARAMETER_READ_ROWS`), whatever its sigma (the graph declares it zero init)."""
     g = PRIMITIVES[kind].conformance_case().graph()
     d = derive_for(g, ADAM)
-    cut = _parameter_read_cut(kind, d)
+    _assert_read_row_stated(kind, d)
     (read,) = [r for r in d.reads if r.what == what][:1]
     name = read.tensor
-    assert (name in d.unattained_grads[0]) == cut
+    assert name not in d.unattained_grads[0]
 
     def regimes(scale):
         scales = dict(d.scales)
@@ -345,25 +338,24 @@ def test_a_parameter_read_is_reported_where_it_vanishes_and_unknown_where_it_is_
     assert ray == {"width": 1}
     assert any(f"reads its {what} {name} below" in issue for issue in e.degenerate_issues())
     ray, e = regimes(ONE)
-    assert ray == ("unknown" if cut else None) and not any(name in issue for issue in e.degenerate_issues())
+    assert ray is None and not any(name in issue for issue in e.degenerate_issues())
 
 
 @pytest.mark.parametrize("kind, what", [("pool", "positional bias"), ("sink_softmax", "sink logit")])
 def test_a_pretrained_zero_init_parameter_is_read_at_its_grown_size(kind, what):
     """A zero-init parameter trained, then frozen as pretrained, has no init and no update but a grown part: that is its
-    read, attained iff its pretraining updates were. A pool's gradient passes an upper_only backward row, so the
-    read is an upper bound: unknown, not enforced; a sink logit's a conditional one: its read is its grown part,
-    enforced and met."""
+    read, attained iff its pretraining updates were: its gradient passes a conditional backward row, so the read is its
+    grown part, enforced and met."""
     g = PRIMITIVES[kind].conformance_case().graph()
     name = next(r.tensor for r in derive_for(g, ADAM).reads if r.what == what)
     g.freeze(name, pretrained=True)
     d = derive_for(g, ADAM)
-    cut = _parameter_read_cut(kind, d)
+    _assert_read_row_stated(kind, d)
     (read,) = [r for r in d.reads if r.what == what and r.tensor == name]
     assert d.scales[name].sigma is None and d.scales[name].mu is None and d.scales[name].grown is not None
-    assert (name in d.unattained_grads[0]) == cut
-    assert (read.forward is not None, read.change is not None, read.enforced) == (not cut, False, not cut)
-    assert d.regimes()[read] == ("unknown" if cut else None)
+    assert name not in d.unattained_grads[0]
+    assert (read.forward is not None, read.change is not None, read.enforced) == (True, False, True)
+    assert d.regimes()[read] is None
     assert d.unmet() == {}
 
 

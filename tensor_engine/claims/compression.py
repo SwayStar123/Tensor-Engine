@@ -24,6 +24,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Compression.lean`
 mask / sink ops are torch functions of their primitive modules)."""
 from __future__ import annotations
 
+from ..assumptions import BOUNDED_SLOT_MEAN_SHARE
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 from .positivity import COMMON_PART, VALUE_CHANGE_READING
 
@@ -71,11 +72,13 @@ BLOCK_SOFTMAX_DERIVATIVE = Claim(
                "derivative p_k (v_k - sum_j p_j v_j) in z_k (a softmax-weighted sum's logit gradient; with v = e_m "
                "this is the weights' Jacobian p_k (delta_km - p_m), so the same map sends a logit change to the "
                "weights' change) and derivative p_k in v_k (the values' gradient is the weight times the output "
-               "gradient). The logit gradient sums to 0 over k; at constant logits it is (v_k - mean v)/n; and if "
+               "gradient). The logit gradient sums to 0 over k; at constant logits it is (v_k - mean v)/n; if "
                "every weight is at most pmax, sum_k (p_k (v_k - sum_j p_j v_j))^2 <= pmax^2 sum_k v_k^2 (weighted "
-               "variance <= weighted second moment). Exponent reading with n = N^size slots, v = N^v and spread "
-               "weights (pmax = e^{2M}/n, `block_softmax_weights`): v - size (an upper bound; attained at constant "
-               "logits only under the stated premise that v is not concentrated on its mean)."),
+               "variance <= weighted second moment); and if every weight is at least pmin >= 0, it is at least "
+               "pmin^2 sum_k (v_k - mean v)^2 (the arithmetic mean minimises the squared deviation). Exponent "
+               "reading with n = N^size slots, v = N^v and spread weights (e^{-2M}/n <= p_k <= e^{2M}/n, "
+               "`block_softmax_weights`): v - size, an upper bound, attained where v's share on its mean stays "
+               "below a constant (stated: `bounded slot-mean share`)."),
     terms=((("v", F(1)), ("size", F(-1))),),
     lean_identity=f"""
 (∀ (n : ℕ) (z v : Fin n → ℝ) (k : Fin n),
@@ -89,8 +92,10 @@ BLOCK_SOFTMAX_DERIVATIVE = Claim(
   (∀ (n : ℕ) (c : ℝ) (v : Fin n → ℝ) (k : Fin n),
     Real.exp c / (∑ _i : Fin n, Real.exp c) * (v k - ∑ j, Real.exp c / (∑ _i : Fin n, Real.exp c) * v j)
       = (v k - (∑ j, v j) / n) / n) ∧
-  ∀ (n : ℕ) (z v : Fin n → ℝ) (pmax : ℝ), (∀ k, {_P} ≤ pmax) →
-    ∑ k, ({_P} * {_D}) ^ 2 ≤ pmax ^ 2 * ∑ k, v k ^ 2
+  (∀ (n : ℕ) (z v : Fin n → ℝ) (pmax : ℝ), (∀ k, {_P} ≤ pmax) →
+    ∑ k, ({_P} * {_D}) ^ 2 ≤ pmax ^ 2 * ∑ k, v k ^ 2) ∧
+  ∀ (n : ℕ) (z v : Fin n → ℝ) (pmin : ℝ), 0 ≤ pmin → (∀ k, pmin ≤ {_P}) →
+    pmin ^ 2 * ∑ k, (v k - (∑ j, v j) / n) ^ 2 ≤ ∑ k, ({_P} * {_D}) ^ 2
 """,
     lean_scaling="""
 ∀ (N γ t : ℝ), 0 < N →
@@ -262,9 +267,8 @@ CLAIMS = (BLOCK_SOFTMAX_WEIGHTS, BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOIS
 # ----- attainment of the terms the primitives' rules return (`positivity.ATTAINS`) -----------------------------------
 
 _TIES = "a sum of terms can cancel at ties (equal exponents with opposite signs); attained generically"
-_SPREAD = ("read with spread weights (each ~ 1/size, the rules' assumption); attained at uniform weights for values not "
-           "concentrated on their mean (stated in SPREAD_POOLING / SPREAD_ATTENTION_BEYOND_SAMPLE), smaller for a sharp "
-           "softmax")
+# the softmax derivative's lower bound (pmin^2 times the centred part), attained under the stated share
+_SLOT_MEAN = f"conditional: block_softmax_derivative given {BOUNDED_SLOT_MEAN_SHARE.name}"
 _ALIGNED = "assumed alignment (activation_alignment aligned): the weights' and values' changes act coherently"
 _POOL_VALUES = ("the values' gradient p_j g, its weight read spread (SPREAD_POOLING); exactly g / n at uniform "
                 "weights, larger for a sharp pooling")
@@ -276,12 +280,10 @@ ATTAINS_ENTRIES = {
         'upper_only: the common part rests on value_independence beta (an assumption)',
     ('pool', 'forward', 'convex_mean_plus_noise', 1, 'x0'): 'lower: convex_mean_plus_noise',   # sum w^2 >= 1/n
     ('pool', 'backward', 'block_softmax_weights', 0, 'in0: g'): 'lower: block_softmax_weights',
-    ('pool', 'backward', 'block_softmax_derivative', 0, 'in1: g+x0'): "upper_only: the logits' gradient " + _SPREAD,
-    ('pool', 'param_activation', 'block_softmax_derivative', 0, 'x0'):
-        "upper_only: the bias gradient is the logits' " + _SPREAD,
+    ('pool', 'backward', 'block_softmax_derivative', 0, 'in1: g+x0'): _SLOT_MEAN,
+    ('pool', 'param_activation', 'block_softmax_derivative', 0, 'x0'): _SLOT_MEAN,   # the logits' gradient
     # the weights' change through the softmax derivative (a factor of the change terms), and the weights themselves
-    **{('pool', 'delta', 'block_softmax_derivative', 0, role):
-       "upper_only: the weights' change through the softmax derivative, " + _SPREAD
+    **{('pool', 'delta', 'block_softmax_derivative', 0, role): _SLOT_MEAN
        for role in ('dx0+dx1+gain', 'dx0+gain+mu', 'dx1+gain+x0', 'gain+mu+x0')},
     ('pool', 'delta', 'block_softmax_weights', 0, 'dx0+gain'): 'lower: block_softmax_weights',
     ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+dx1+gain'): 'upper_only: ' + _ALIGNED,
@@ -307,19 +309,25 @@ ATTAINS_ENTRIES = {
     ('keymask', 'backward', 'keymask_restriction', 0, 'in0: g'): 'exact',
     # ----- sink_softmax -----
     ('sink_softmax', 'forward', 'sink_softmax_normalisation', 0, '1'): 'lower: sink_softmax_normalisation',
-    ('sink_softmax', 'delta', 'block_softmax_derivative', 0, 'dx0'): "upper_only: the weights' change " + _SPREAD,
+    ('sink_softmax', 'delta', 'block_softmax_derivative', 0, 'dx0'): _SLOT_MEAN,
     ('sink_softmax', 'delta', 'sink_softmax_normalisation', 0, 'mu'):
         ("upper_only: the sink's own update moves each weight by -p_k p_sink db, read with spread weights; a training "
          "statement (one step's update)"),
-    ('sink_softmax', 'backward', 'block_softmax_derivative', 0, 'in0: g'): "upper_only: the scores' gradient " + _SPREAD,
+    ('sink_softmax', 'backward', 'block_softmax_derivative', 0, 'in0: g'): _SLOT_MEAN,
     ('sink_softmax', 'param_activation', 'convex_mean_plus_noise', 0, '1'):
         "upper_only: the weighted mean of the weights' gradient is coherent only once training aligns it",
     ('sink_softmax', 'param_activation', 'convex_mean_plus_noise', 1, '1'): 'lower: convex_mean_plus_noise',
     ('sink_softmax', 'param_activation', 'sink_softmax_normalisation', 0, '1'): 'lower: sink_softmax_normalisation',
+    # ----- feature_softmax -----
+    ('feature_softmax', 'delta', 'block_softmax_derivative', 0, 'dx0'): _SLOT_MEAN,
+    ('feature_softmax', 'backward', 'block_softmax_derivative', 0, 'in0: g'): _SLOT_MEAN,
     # ----- stop_gradient: the identity forward -----
     ('stop_gradient', 'forward', 'passthrough', 0, 'x0'): 'exact',
     ('stop_gradient', 'delta', 'passthrough', 0, 'dx0'): 'exact',
 }
+
+# what the conditional rows rest on (`positivity.READINGS`)
+READINGS = {key: BOUNDED_SLOT_MEAN_SHARE for key, how in ATTAINS_ENTRIES.items() if how == _SLOT_MEAN}
 
 # further Lean theorems whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = ()

@@ -363,8 +363,10 @@ SD3_PLACED = (_moves(tuple(f"model.transformer_blocks.0.attn.{p}.{s}" for p in (
 # per layer, the output-like router (experts fixed in width) reads its selection margin, its logits' init, below their
 # trained scale (a diagnostic); gauges in two unstacked layers: the final norm against the head, the stream's writers,
 # per layer the router and gate_up_proj against post_attention_layernorm; Qwen3-MoE's q / k norms also cancel each
-# projection's scale and trade their gains; no fixed multiplier: no placement
-MIXTRAL_LINT, QWEN3_MOE_LINT = ("vanishing",) * 2 + ("gauge",) * 4, ("vanishing",) * 2 + ("gauge",) * 10
+# projection's scale and trade their gains; no fixed multiplier: no placement. One-sided (#484): Qwen3-MoE's per-head
+# q / k norm gains, whose gradients sum over the growing heads with an upper-only coherent part
+MIXTRAL_LINT = ("vanishing",) * 2 + ("gauge",) * 4
+QWEN3_MOE_LINT = ("vanishing",) * 2 + ("one_sided",) + ("gauge",) * 10
 
 # expected: None when the model traces, else the exact rejection
 CASES = (

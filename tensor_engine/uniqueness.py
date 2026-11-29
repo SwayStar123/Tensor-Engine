@@ -612,8 +612,8 @@ def effects_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> dic
 def exact_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> bool | None:
     """Whether ``point`` (values of some of the solve's variables, the rest the engine's) is an exact solution, not only a
     point of S: `solve.evaluate` there reports no stability issue, and it violates no desideratum the engine's own point
-    does not (S is a relaxation of the exact requirements: a witness is exact only if the exact check passes). None if
-    it does not evaluate."""
+    does not (S is a relaxation of the exact requirements: a witness is exact only if the exact check passes), the
+    non-lazy rows read at a change's attained part (`unattained_non_lazy`) included. None if it does not evaluate."""
     _, _, evaluate = _along(derivation, call)
     try:
         base, _, _ = evaluate(call.solution)
@@ -621,6 +621,7 @@ def exact_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> bool 
     except (solve.DerivationError, KeyError):
         return None
     worse = {family: set(bad) - set(base.unmet().get(family, {})) for family, bad in moved.unmet().items()}
+    worse["attained"] = set(moved.unattained_non_lazy()) - set(base.unattained_non_lazy())
     return not moved.issues and not any(worse.values())
 
 

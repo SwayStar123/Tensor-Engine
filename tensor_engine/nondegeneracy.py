@@ -154,6 +154,15 @@ def _vars(term: Affine) -> list[Var]:
     return [v for v, _ in term.coeffs]
 
 
+def _own_change(term: Affine, tensor: str) -> bool:
+    """Whether ``term`` is exactly one of ``tensor``'s own change variables: a trained deviation a fully deviating
+    tensor defines as the max of its own channels (`solve._deviation_var`), like a trained scale (T) or deviation (V)."""
+    if len(term.coeffs) != 1 or term.const != Mono():
+        return False
+    (v, c), = term.coeffs
+    return c == 1 and v.kind in _CHANGE_KINDS and v.owner == tensor
+
+
 def _classify(source: solve.RowSource | None, term: Affine | None,
               op: Op | None) -> tuple[str, str | None, str | None, str | None]:
     """(class, channel, owner, structural assumption) of a row, from what it bounds and its term's variables."""
@@ -163,7 +172,7 @@ def _classify(source: solve.RowSource | None, term: Affine | None,
             channel = "D" + channel[1:]
         kinds = {v.kind for v in _vars(term)}
         changes = kinds & _CHANGE_KINDS
-        if channel in ("T", "V"):                    # a trained scale, a deviation: the max of its own parts
+        if channel in ("T", "V") or channel == "Vt" and _own_change(term, owner.rsplit("@", 1)[0]):
             return "definition", channel, owner, None
         if channel == "F":
             return ("grown" if "mu" in kinds else "init"), channel, owner, None

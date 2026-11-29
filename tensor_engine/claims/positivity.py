@@ -1279,12 +1279,6 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('feature_reduce', 'backward', 'passthrough', 0, 'in0: factor+g'): 'exact',
     # ----- feature softmax -----
     ('feature_softmax', 'forward', 'block_softmax_weights', 0, '1'): 'lower: block_softmax_weights',
-    ('feature_softmax', 'delta', 'block_softmax_derivative', 0, 'dx0'):
-        ('upper_only: attained at constant logits for a change not concentrated on its mean, and for spread weights, '
-         'but a sharp softmax gives dp -> 0 (and a change constant along the dim cancels)'),
-    ('feature_softmax', 'backward', 'block_softmax_derivative', 0, 'in0: g'):
-        ('upper_only: attained at constant logits for a gradient not concentrated on its mean, and for spread '
-         'weights, but a sharp softmax gives a vanishing logit gradient'),
     # ----- residual -----
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): 'lower: normalized_residual_forward_lower',
     ('residual', 'forward', 'residual_forward', 0, 'x0'): 'exact',

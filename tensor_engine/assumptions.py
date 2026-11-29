@@ -2097,6 +2097,16 @@ BOUNDED_CENTRED_SHARE = Stated(
     "exponent); a consumer summing or averaging the output over the "
     "centred entries, or reading its magnitude (a loss on it), breaks this: over-estimate, stable")
 
+BOUNDED_SLOT_MEAN_SHARE = Stated(
+    "bounded slot-mean share",
+    "a softmax's cotangent over its slots (its weights' gradient, or its logits' change) keeps its share on the "
+    "constant over the slots below a constant c < 1 (the softmax derivative annihilates the constant exactly), so the "
+    "logits' gradient (the weights' change) is at least the smallest weight times its centred part: with every weight "
+    "at least e^{-2M} / n (the op's spread weights) exact in exponent, squared constant (1 - c) e^{-4M} "
+    "(claims.BLOCK_SOFTMAX_DERIVATIVE; a sink's discarded slot, of zero cotangent, holds a 1/n share of it); slots "
+    "whose values agree (identical experts, a consumer summing the weights) break this: over-estimate, stable",
+    consequence=("block_softmax_derivative",))
+
 SHARED_BATCH_MEAN = Stated(
     "shared batch mean",
     "a batch-statistics norm's input entries of one feature share a nonzero mean across examples and positions (what "

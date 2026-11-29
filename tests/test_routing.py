@@ -36,8 +36,9 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, EngineOptimizer, Exposure, Graph, Mono, Propagation,
                            copies, derive_for, export_rules, primitives, provenance, rules, trace)
 from tensor_engine.activations import ACTIVATIONS, bounded_decay, sqrt_softplus
-from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, EXACT_CANCELLATION,
-                                       FIXED_COUNT_ROUTER_UPDATE, LOSS_INVARIANT_PARAMETER, POLAR_ROUTER_ROWS,
+from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, BOUNDED_SLOT_MEAN_SHARE,
+                                       EXACT_CANCELLATION, FIXED_COUNT_ROUTER_UPDATE, LOSS_INVARIANT_PARAMETER,
+                                       POLAR_ROUTER_ROWS,
                                        ROUTED_SELECTION, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
                                        TWO_SCALE_SELECTION, UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE,
                                        Decision, ExactRank, GradientScale, NotDerived)
@@ -1520,7 +1521,6 @@ def _stacked_moe(squashed: bool = False) -> Graph:
 
 
 SILU_CHANGE = ("act", "delta", "act_lipschitz", 0, "silu: dx0")       # silu's change: its Lipschitz bound
-ROUTER_GRADIENT = ("feature_softmax", "backward", "block_softmax_derivative", 0, "in0: g")  # a sharp softmax kills it
 
 
 def _exempt(monkeypatch, *keys):
@@ -1533,54 +1533,61 @@ def _exempt(monkeypatch, *keys):
 def test_an_unattained_flip_term_keeps_the_attained_change_below_it(monkeypatch):
     """The first route's flip term is only an upper bound (`route margin`), so the changes downstream of it are partly
     unattained; their attained part still reaches the second block: the reshape of its expert map keeps the map's
-    attained update, so its silu read is nondegenerate. The second route's own change has no attained part here: its
-    experts' silu change is a Lipschitz bound (`SILU_CHANGE`) and its router's gradient an upper bound
-    (`ROUTER_GRADIENT`), whose read then rests on its init alone and conflicts with stability; with those rows
-    attained, that change keeps its attained part and nothing conflicts. The first router's change keeps the
-    witnessed part of its typed split (its map on the embedding's attained change), so its read is met uncancelled."""
+    attained update, so its silu read is nondegenerate. The routers' gradients are attained under `bounded slot-mean
+    share` (`block_softmax_derivative`'s lower bound), so each router's read is met through its own update, uncancelled,
+    and nothing conflicts. The second route's own change keeps the part its router's update attains, n^-1/2 below the
+    whole: its experts' silu change is a Lipschitz bound (`SILU_CHANGE`); with that row attained, all of it."""
     d = derive_for(_stacked_moe(), ADAM)
-    assert "route margin" in {s.name for s in d.stated}
-    assert d.attained_delta.get("routed1") is None
-    assert d.attained_delta["view1"] == d.delta["view1"] == Mono()
-    (read,) = [r for r in d.reads if r.tensor == "view1"]
-    assert read.attained_scale(d) == Mono()
-    assert {"router0", "router1"} <= d.unattained_grads[0]
-    conflicts = {item.why for c in d.desiderata_conflicts.values() for item in c.conflict.desiderata}
-    assert "router1 is Theta(1) in training (read by scores1)" in conflicts
-    assert "router0 is Theta(1) in training (read by scores0)" not in conflicts
-    assert ("scores0", "router0") in {(r.op, r.tensor) for r in solve._uncancelled_reads(d)}
-    _exempt(monkeypatch, SILU_CHANGE, ROUTER_GRADIENT)
-    d = derive_for(_stacked_moe(), ADAM)
-    # the second route's own change, partly unattained below the first flip, keeps its attained part (master: none)
-    assert d.attained_delta["routed1"] == Mono()
+    assert {"route margin", BOUNDED_SLOT_MEAN_SHARE.name} <= {s.name for s in d.stated}
+    assert not {"router0", "router1"} & d.unattained_grads[0]
+    assert d.attained_delta["routed1"] == Mono.of(width=Fraction(-1, 2)) and d.delta["routed1"] == Mono()
     assert d.attained_delta["view1"] == d.delta["view1"] == Mono()
     (read,) = [r for r in d.reads if r.tensor == "view1"]
     assert read.attained_scale(d) == Mono()
     assert not d.desiderata_conflicts
+    assert {("scores0", "router0"), ("scores1", "router1")} <= {(r.op, r.tensor) for r in solve._uncancelled_reads(d)}
+    _exempt(monkeypatch, SILU_CHANGE)
+    d = derive_for(_stacked_moe(), ADAM)
+    assert d.attained_delta["routed1"] == Mono()
 
 
-def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_that_part_is_smaller():
+def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_that_part_is_smaller(monkeypatch):
     """A read met only through the attained part of a change rests on that part not being cancelled by the unattained
     rest: decided where the rest is strictly smaller, stated otherwise (the experts' maps below the first flip, where
-    the unattained part is bounded only by the whole change). The routes' own changes have no attained part here (their
-    routers' gradients are upper bounds, `ROUTER_GRADIENT`, and their experts' silu changes Lipschitz bounds,
-    `SILU_CHANGE`) but the first route's experts' own change through its weights (`route_forward`'s members' term),
-    which its typed split witnesses; neither tanh read is met through it, so neither is decided nor stated. The first
-    router's read is met through its map on the embedding's attained change: stated."""
+    the unattained part is bounded only by the whole change). Each route's own change is witnessed through its
+    weights' and its members' changes (`route_forward`'s terms; the routers' gradients attained under `bounded slot-mean
+    share`), at the routed init scale n^-1/2 below the whole change: their experts' silu changes are Lipschitz bounds
+    (`SILU_CHANGE`). Neither tanh read is met through them, so neither is decided nor stated; the routers' reads are met
+    through their own updates: stated. With `SILU_CHANGE` attained nothing conflicts (the control of
+    `test_a_read_past_an_upper_only_change_conflicts_with_nothing`)."""
     d = derive_for(_stacked_moe(squashed=True), ADAM)
     first, second = ([r for r in d.reads if r.tensor == name] for name in ("routed0", "routed1"))
-    assert {"router0", "router1"} <= d.unattained_grads[0]
-    assert {str(t) for t in first[0].change.terms} == {f"A{c}[down0] + F[scores0]" for c in ("shared", "local")}
-    assert not Mono().le(d.forward["routed0"] + first[0].gain) and d.regimes()[first[0]] == "unknown"
-    assert second[0].change is None and d.regimes()[second[0]] == "unknown"
-    assert d.attained_delta.get("routed1") is None and d.attained_delta["routed0"] == d.forward["routed0"]
+    assert not {"router0", "router1"} & d.unattained_grads[0]
+    for i, (read,) in enumerate((first, second)):
+        assert {str(t) for t in read.change.terms} == {
+            f"Ashared[scores{i}] + F[down{i}]", f"Ashared[down{i}] + Ashared[scores{i}]",
+            *(f"A{c}[down{i}] + F[scores{i}]" for c in ("shared", "local"))}
+        assert not Mono().le(d.forward[f"routed{i}"] + read.gain) and d.regimes()[read] == "unknown"
+        assert d.attained_delta[f"routed{i}"] == d.forward[f"routed{i}"] == Mono.of(width=Fraction(-1, 2))
     uncancelled = solve._uncancelled_reads(d)
     assert {(r.op, r.tensor) for r in uncancelled} == {("hidden0", "view0"), ("hidden1", "view1"),
-                                                       ("scores0", "router0")}
+                                                       ("scores0", "router0"), ("scores1", "router1")}
     (stated,) = [s for s in d.stated if s.name == "attained change not cancelled"]
     assert stated == attained_change_uncancelled([f"{r.tensor} (read by {r.op})" for r in uncancelled]
                                                  + [f"{name} (non-lazy)" for name in d.uncancelled_non_lazy()])
     assert all(stated in d.param_stated[name] for name in ("up0", "up1"))
+    _exempt(monkeypatch, SILU_CHANGE)
+    assert not derive_for(_stacked_moe(squashed=True), ADAM).desiderata_conflicts
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="read through its witnessed terms only, the second tanh's desideratum conflicts with "
+                          "stability; silu's upper-only change may meet it (docs/todo.md: A desideratum read through "
+                          "its witnessed terms only)")
+def test_a_read_past_an_upper_only_change_conflicts_with_nothing():
+    """The squashed second route's tanh read is met only past its experts' silu change, a Lipschitz bound: no proof of
+    a conflict, so none is reported."""
+    assert not derive_for(_stacked_moe(squashed=True), ADAM).desiderata_conflicts
 
 
 def test_a_vanishing_init_margin_is_a_diagnostic_on_its_ray():
