@@ -611,3 +611,6 @@ peak PSS 1.3 / 1.0 GB. Stage 1: 305 core-hours (~4 h on 128 cores); stage 2: 330
   consistent: a threshold or power difference; or (b) shifts inconsistent: an estimator disagreement (argmin on a grid
   against a local quadratic with a measured cubic term; candidates named: curvature beyond third order, the linear
   k*(4) correction, the box). Neither test overrides the other; both stand in the findings log.
+- **Platform (owner, before any test-12 row was read):** Vast.ai CPU, AMD EPYC 7K62 (one 192-core box, instance
+  63140930), Python 3.13.18, torch 2.15.0+cpu; gate `state_sha` `6e2c42745d21cdf8` (test 11's box gives the same),
+  corpus `b92220c0111bc31b`. Stage 1: all 528 lines at once in file order; rows on `cl-d6-t12-stage1`.
