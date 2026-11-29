@@ -4,7 +4,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import MUON, Mono, Sphere, derive_for, parameterize
+from tensor_engine import MUON, Mono, Sphere, derive_for, parameterize, validate
 from tensor_engine.calculus import Momentum, Orthogonal, executed_transforms, transform_rule_data
 from tensor_engine.dual import DUAL, Dual
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
@@ -18,9 +18,10 @@ from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.unit_ball import UnitBall
 from tensor_engine.bounds import UPPER
-from tensor_engine.validate import Deviation, conformance, expect, off, stale
+from tensor_engine.validate import DEFAULT_RATIOS, Deviation, conformance, expect, off, stale
 from tests import references as ref
 from tests.known_misses import listed
+from tests.rank_counts import first_step_crossed
 
 n = Mono.of(width=1)
 ONE = Mono()
@@ -295,17 +296,27 @@ SETTLED_SIZES = 0.1
 
 @pytest.mark.slow
 @pytest.mark.parametrize("kind", ["depth_read", "shortconv", "pool", "sink_softmax", "grouped"])
-def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind):
+def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind, monkeypatch):
     """The rows, sign, columns and stacked kinds measured across widths on the shipped path (`Primitive.conformance_case`):
     every tensor's forward, gradient and per-step change has the engine's exponent under DUAL (the case's allowance and
     deviations, open on their side) and DUAL's own deviations (`CROSSOVER_CAPS`, within their caps), which must be
-    seen in its runs."""
+    seen in its runs. The only rows without an exponent are the update and own rows whose first step crosses a
+    crossover inside the ratios (`first_step_crossed`)."""
     case = conformance_cases()[kind]
     own = tuple(Deviation(quantity, name, UPPER, CROSSOVER, axis=axis, cap=cap)
                 for (listed_kind, axis, quantity, name), cap in CROSSOVER_CAPS.items() if listed_kind == kind)
+    derived, derive = [], validate.derive_for
+
+    def record(*args, **kwargs):        # the derivation each run compares with
+        derived.append(derive(*args, **kwargs))
+        return derived[-1]
+    monkeypatch.setattr(validate, "derive_for", record)
     runs = []
     for axis in case.axes:
-        runs.append(expect(conformance(case.graph(), DUAL, axis, **dict(case.kwargs)), case.deviations() + own, axis))
+        checks = expect(conformance(case.graph(), DUAL, axis, **dict(case.kwargs)), case.deviations() + own, axis)
+        crossed = first_step_crossed(derived[-1], DUAL, axis, dict(case.kwargs).get("ratios", DEFAULT_RATIOS))
+        assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed
+        runs.append([c for c in checks if c.undetermined is None])
         assert off(runs[-1], case.allowance) == []
     assert stale(runs, own, case.allowance) == []
 
