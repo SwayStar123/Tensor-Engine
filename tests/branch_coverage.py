@@ -279,6 +279,15 @@ class BranchRecorder:
         finally:
             self._depth -= 1
 
+    @contextlib.contextmanager
+    def outside(self) -> Iterator[None]:
+        """Branches (and entered functions) do not count while inside, even within a window."""
+        saved, self._depth = self._depth, 0
+        try:
+            yield
+        finally:
+            self._depth = saved
+
     # ----- reporting ----------------------------------------------------------------------------------------------
     def _position(self, code: types.CodeType, offset: int) -> tuple:
         table = self._positions.get(code)
@@ -369,4 +378,14 @@ def window() -> Iterator[None]:
         yield
     else:
         with _current.window():
+            yield
+
+
+@contextlib.contextmanager
+def outside() -> Iterator[None]:
+    """The branches run inside do not count for the active recorder (`BranchRecorder.outside`); nothing if none."""
+    if _current is None:
+        yield
+    else:
+        with _current.outside():
             yield

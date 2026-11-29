@@ -18,9 +18,10 @@ def _fired(build, example, layouts, axes, axis, ratios, seeds=8, first_seed=0):
 
 
 def test_the_zoo_llama_misses_its_grouped_query_score_change_along_width():
+    # 11 seeds decide wo's first-step alignment premise (8 leave it undecided, its own row undetermined)
     found = _fired(lambda width: zoo.Llama(width, n_layer=1, block_size=8),
                    lambda model: (torch.randint(0, 64, (2, 8)),), {"idx": "BT"}, {"width": (32, 64)}, "width",
-                   (1, 2, 4))
+                   (1, 2, 4), seeds=11)
     assert found == set(listed("zoo llama score width"))
 
 
