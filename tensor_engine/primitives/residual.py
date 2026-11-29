@@ -465,9 +465,9 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
         stream, branch = xs[0].shape, xs[1].shape
-        # axis by axis (`residual`'s check): a trailing broadcast may align a key axis with positions
+        # axis by axis (`residual`'s check) where either has a key axis: a trailing broadcast aligns it with positions
         if (any(b not in (1, s) for b, s in zip(branch, stream)) if len(branch) == len(stream)
-                else key_axis(op.inputs[0]) is not False or key_axis(op.inputs[1]) is not False):
+                else key_axis(op.inputs[0]) or key_axis(op.inputs[1])):
             raise UnsupportedMeasurementError(f"residual {op.output.name}: branch {op.inputs[1].name} "
                                               f"{tuple(branch)} is not laid out as its stream "
                                               f"{op.inputs[0].name} {tuple(stream)}")

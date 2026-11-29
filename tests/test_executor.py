@@ -928,8 +928,8 @@ def test_an_expand_into_a_dim_growing_slower_than_its_source_is_refused():
 
 
 def _residual_layout(stream_pairs: bool, branch_from: str):
-    """A stream of scores (``stream_pairs``: their key axis kept) or of x, written by a linear map of the stream (or of
-    it permuted: ``permuted``), of the scores or of x."""
+    """A stream of scores (``stream_pairs``: their key axis kept) or of x, written by a linear map of ``branch_from``:
+    the stream, the stream permuted (``"permuted"``), the scores or x."""
     g = Graph()
     f, d = g.dim("f"), g.dim("d", width=1)
     x = g.input("x", f, encoding="dense")
@@ -976,6 +976,24 @@ def test_a_residual_write_aligns_axis_by_axis():
         _residual_run((2, 2, 5))
     assert _residual_run((2, 2, 2, 5)).shape == (2, 2, 2, 5)
     assert _residual_run((2, 5), (2, 2, 5)).shape == (2, 2, 5)      # no key axis: torch's broadcast, the model's own
+
+
+def test_a_write_after_attention_broadcasts_as_the_model_does():
+    """Past an attention its output's key axis is not determined (`key_axis` None: the attend may drop it): a branch
+    of fewer axes is not refused, torch's broadcast runs as on master."""
+    g = Graph()
+    f, d = g.dim("f"), g.dim("d", width=1)
+    x = g.input("x", f, encoding="dense")
+    copies = g.expand(x, (f, d), "copies", new=(1,))
+    attended = g.attend(g.softmax(g.contract(copies, copies, d, "scores"), "probs"), g.linear(x, f, "V"), "attended")
+    s = g.stream(attended, "s", depth=Mono.of(depth=1))
+    op = g.residual(s, g.act(s, "tanh", name="branch"), "res", scale=Mono()).producer
+    assert key_axis(s) is None
+
+    class Factor:
+        def factor(self, op):
+            return 1.0
+    assert of(op).run(op, [torch.zeros(2, 3, 5), torch.ones(3, 5)], None, Factor()).shape == (2, 3, 5)
 
 
 def test_a_readout_of_scores_is_live():

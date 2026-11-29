@@ -73,7 +73,7 @@ from . import (absorption, backward_scale, certified, coordinates, copies, cross
                primitives, rule_memo, rules)
 from .crossover import Crossover, Rise
 from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, floored_sources,
-                              loss_key_count, pairwise_contractions,
+                              backward_cuts, loss_key_count, pairwise_contractions,
                               positions_stated, unknown_value, use_positions)
 from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
@@ -1315,10 +1315,11 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> Unatta
         uncounted |= {(id(op), i) for i, gx in enumerate(gxs) if i in other or gx is None}
         if op.param is not None and op.param.name in zero:
             zeroed |= {(id(op), i) for i, gx in enumerate(gxs) if gx is None}
+        sends = [op.output.name in gradients and not stopped for stopped in backward_cuts(op)[0]]
         attained.update(t for i, (t, gx) in enumerate(zip(op.inputs, gxs))
-                        if op.output in attained and i not in cut and gx is not None)
+                        if op.output in attained and sends[i] and i not in cut and gx is not None)
         reached.update(t for i, (t, gx) in enumerate(zip(op.inputs, gxs))
-                       if op.output in reached and i not in passing and gx is not None)
+                       if op.output in reached and sends[i] and i not in passing and gx is not None)
         if p is not None:
             with claims_used() as used:
                 rules.param_activation(op, ones, a, ONE)
@@ -5514,7 +5515,8 @@ def _coherent_overlaps(graph: Graph, init_coherent) -> tuple:
 def _along_coherent(name: str, dims: tuple[str, ...], source: dict, copies: dict) -> tuple[str, ...]:
     """An overriding ``init_coherent`` entry of tensor ``name`` on the projection: its dims, its sum over copies
     (``source``: their dims by site) where it names all of it replaced by that sum as the projection forms it
-    (``copies``; none where `provenance.copy_sums` has none there). Its summed dims are structural: the same there."""
+    (``copies``; none where `provenance.copy_sums` has none there; one named in part is kept, and refused there where
+    the projection forms no such sum). Its summed dims are structural: the same there."""
     named, own = Counter(dims), Counter(source.get(name, ()))
     summed = own if own and not own - named else Counter()
     return tuple((named - summed).elements()) + (copies.get(name, ()) if summed else ())
