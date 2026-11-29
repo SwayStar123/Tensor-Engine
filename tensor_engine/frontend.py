@@ -2760,9 +2760,8 @@ def _state(model: nn.Module, contents: list | None, memo: dict | None = None) ->
         if any(foreign.values()):     # setup's own `Scale` leaves the state as it was
             state["parametrizations"] = foreign
         kind = parametrize.type_before_parametrizations(module)
-        methods = [(qualified(cls), {key: value for key, value in vars(cls).items() if not key.startswith("__")})
-                   for cls in kind.__mro__[:kind.__mro__.index(nn.Module)]     # each class's own: `super()` reads it
-                   if not _library(cls)]
+        methods = [(qualified(cls), _class_members(cls))       # each class's own: `super()` reads it
+                   for cls in kind.__mro__[:kind.__mro__.index(nn.Module)]]
         digest.update(repr((path, qualified(kind), encode(methods), encode(state))).encode())
     digest.update(_state_digest(model, contents))
     return digest.digest()
@@ -2846,7 +2845,10 @@ def _encoded(value, memo: dict | None = None, contents: list | None = None, modu
         return "method", encode(value.__func__), encode(value.__self__)
     if isinstance(value, CodeType):
         return "code", value.co_code, value.co_names, encode(value.co_consts)
-    if (inspect.isfunction(value) or isinstance(value, type)) and _library(value):
+    if inspect.isfunction(value) and _library(value):     # its state, not its code (`_library`)
+        return ("library function", qualified(value), encode(value.__defaults__), encode(value.__kwdefaults__),
+                encode([_cell(cell) for cell in value.__closure__ or ()]))
+    if isinstance(value, type) and _library(value):
         return "library", qualified(value)
     if inspect.isfunction(value):
         return ("function", qualified(value), encode(value.__code__), encode(value.__defaults__),
@@ -2854,48 +2856,62 @@ def _encoded(value, memo: dict | None = None, contents: list | None = None, modu
                 encode({name: value.__globals__[name] for name in sorted(_names(value.__code__))
                         if name in value.__globals__}))
     kind = type(value)
-    if not isinstance(value, type) and not _library(kind) and _hidden_bytes(kind):
-        raise FrontendError(f"the forward reads a {qualified(kind)}, which holds {_hidden_bytes(kind)} bytes outside "
-                            "its attributes and slots (a C-implemented base), so a change to them cannot be told from "
-                            "none; hold its settings in plain attributes")
     slots = [] if isinstance(value, type) else _slots(kind)     # before callables: a slotted one holds state too
     if not slots and (isinstance(value, type) or callable(value) and not hasattr(value, "__dict__")):
         return "callable", qualified(value)
     if isinstance(value, functools.partial):
         return "partial", encode((value.func, value.args, value.keywords))
+    hidden = 0 if _library(kind) else _hidden_bytes(kind)
+    if hidden and kind.__repr__ is object.__repr__:
+        raise FrontendError(f"the forward reads a {qualified(kind)}, which holds {hidden} bytes outside its attributes "
+                            "and slots (a C-implemented base) and no repr shows them, so a change to them cannot be "
+                            "told from none; hold its settings in plain attributes")
     if hasattr(value, "__dict__") or slots:     # its classes' data too (a method reads it through ``self``)
-        attributes = [(qualified(cls), {key: item for key, item in vars(cls).items()   # methods as functions
-                                        if (inspect.isfunction(item) or not key.startswith("__"))
-                                        and key not in slots})
-                      for cls in kind.__mro__[:-1] if not _library(cls)]
+        attributes = [(qualified(cls), _class_members(cls, slots)) for cls in kind.__mro__[:-1]]
         own = {**{name: getattr(value, name, _UNSET_SLOT) for name in slots}, **getattr(value, "__dict__", {})}
-        return qualified(kind), encode(attributes), encode(own)
+        return qualified(kind), encode(attributes), encode(own), repr(value) if hidden else None
     return qualified(kind), repr(value)
 
 
-# library code, fixed while a process runs, so encoded by name and not walked: Python's own, the engine's and installed
-# distributions' (torch, numpy, transformers, ...)
-_INSTALLED = tuple({sysconfig.get_paths()[key] for key in ("purelib", "platlib")})
+def _class_members(cls: type, slots=()) -> dict:
+    """What ``cls``'s own body holds that a method reads through ``self``: its functions and, for user code, its data;
+    a library class's data is fixed, its functions' identities are not (a patched method)."""
+    library = _library(cls)
+    return {key: item for key, item in vars(cls).items() if key not in slots
+            and (inspect.isfunction(item) or isinstance(item, (staticmethod, classmethod, property))
+                 or not library and not key.startswith("__"))}
 
 
-@functools.cache
-def _library_module(name: str) -> bool:
-    top = name.partition(".")[0]
-    if top in sys.stdlib_module_names or top in sys.builtin_module_names or top == __name__.partition(".")[0]:
-        return True
-    file = getattr(sys.modules.get(name), "__file__", None)
-    return file is not None and os.path.abspath(file).startswith(_INSTALLED)
+# library code (Python's own, the engine's, installed distributions': torch, numpy, transformers, ...), fixed while a
+# process runs unless patched: its functions are encoded by name and state, never by code or globals, and its classes
+# by their members' identities (`_class_members`). Library objects' C-level state is not read (a torch Generator's).
+_LIBRARY_DIRS = tuple({os.path.normcase(os.path.realpath(path)) for path in (
+    *(sysconfig.get_paths()[key] for key in ("stdlib", "platstdlib", "purelib", "platlib")),
+    os.path.dirname(os.path.abspath(__file__)))})
+
+
+def _library_file(file: str | None) -> bool:
+    if file is None:
+        return False
+    file = os.path.normcase(os.path.realpath(file))
+    return any(os.path.commonpath((file, root)) == root for root in _LIBRARY_DIRS if os.path.splitdrive(file)[0]
+               == os.path.splitdrive(root)[0])
 
 
 def _library(value) -> bool:
-    """Whether ``value`` (a function or class) is library code (`_INSTALLED`)."""
+    """Whether ``value`` (a function or class) is library code: a function by its code's file (a `functools.wraps`
+    wrapper is its own code's), a class by its module's (a builtin module is)."""
+    if inspect.isfunction(value):
+        return _library_file(value.__code__.co_filename)
     module = getattr(value, "__module__", None)
-    return isinstance(module, str) and _library_module(module)
+    if not isinstance(module, str):
+        return False
+    return module in sys.builtin_module_names or _library_file(getattr(sys.modules.get(module), "__file__", None))
 
 
 def _hidden_bytes(kind: type) -> int:
     """The bytes of ``kind``'s instance layout beyond `object`'s, its slots and its dict and weakref pointers: state a
-    C-implemented base keeps where no attribute reads it (CPython's layout)."""
+    C-implemented base keeps where no attribute reads it (CPython 3.12+'s layout: a managed dict and weakref)."""
     pointer = struct.calcsize("P")
     return (kind.__basicsize__ - object.__basicsize__ - pointer * len(_slots(kind))
             - pointer * ((kind.__dictoffset__ > 0) + (kind.__weakrefoffset__ > 0)))

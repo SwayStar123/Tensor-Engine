@@ -7,6 +7,8 @@ on the model or at block k >= 2) and three oracles:
   * fold dedup: the fresh check's verdict is the same with `_check_folds`' dedup on and off.
 The subclass-override mutators are the review's bug 1 (the method digest's MRO order)."""
 import ctypes
+import functools
+import random
 
 import pytest
 import torch
@@ -245,5 +247,37 @@ def test_state_outside_attributes_and_slots_is_refused():
     model = Stack(*SCALE.values())
     model.blocks[2].opaque = _Buffered(1.0)
     with pytest.raises(FrontendError, match="tests.test_forward_fuzz._Buffered, which holds .* bytes outside its "
-                                            "attributes and slots"):
+                                            "attributes and slots .* no repr shows them"):
         frontend._forward_state(model)
+
+
+class _Partial(functools.partial):
+    pass
+
+
+class _Seeded(random.Random):
+    """Its generator's state lives in C, and its repr shows none of it."""
+
+
+class _Failure(Exception):
+    """C-level state its repr shows (the args)."""
+
+
+def test_c_level_state_a_repr_shows_or_a_partial_holds_is_read_and_a_hidden_one_refused():
+    model = Stack(*SCALE.values())
+    model.blocks[2].call, model.blocks[2].failure = _Partial(torch.mul, 2.0), _Failure(1.0)
+    before = frontend._forward_state(model)
+    model.blocks[2].call, model.blocks[2].failure = _Partial(torch.mul, 3.0), _Failure(2.0)
+    assert frontend._forward_state(model) != before
+    model.blocks[2].failure = _Failure(1.0)
+    assert frontend._forward_state(model) != before         # the partial's argument alone
+    model.blocks[2].rng = _Seeded(0)
+    with pytest.raises(FrontendError, match="_Seeded, which holds .* no repr shows them"):
+        frontend._forward_state(model)
+
+
+def test_a_patched_library_method_moves_the_digest(monkeypatch):
+    model = Stack(*SCALE.values())
+    before = frontend._forward_state(model)
+    monkeypatch.setattr(nn.Linear, "forward", lambda self, x: 2 * x)
+    assert frontend._forward_state(model) != before

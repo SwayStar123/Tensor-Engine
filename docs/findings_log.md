@@ -5,17 +5,14 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-29 — The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it
 
-`tests/test_qwen_flash_next.py` expected the replica's n-gram gate (k . RMSNorm(R)) / sqrt(d) over per-branch random
-keys to be infeasible ("sum_1's deviation is O(1)" under the pinned norm gains). That test was written before #509.
-- The infeasibility was the change rule's aligned reading of the per-copy init draws (an LLN sum, width^1/2). #509 reads
-  the init part through the forward rule: a CLT sum of independent draws, exponent 0 (`copies.init_terms`; its audit
-  `test_a_per_copy_random_key_gate_deviates_at_its_init_clt_scale`). #504 removes no row; the replica derives every
-  parameter with sum_1's deviation exactly Theta(1).
-- Executed through the shipped setup (`init_`, `apply_multipliers`, `param_groups`, `EngineOptimizer`; widths 128, 256,
-  512; 8 seed sets): the gate's spread over the 4 branches is 0.87 at init, sqrt(3/4) for unit-variance per-branch
-  gates, slope -0.003 +- 0.008; one Adam step's change spreads at slope -0.61 +- 0.02, under its O(1) bound.
-- The measurement found a #504 crash: setup's forward check read the n-gram's reached-row law along the target's stack
-  axes too, which no probe varies (`KeyError: 'depth'`); fixed, and the test now sets up a depth-2 target.
+The Qwen replica's n-gram gate (k . RMSNorm(R)) / sqrt(d), per-branch random keys, was expected infeasible ("sum_1's
+deviation is O(1)" under the pinned norm gains), a test written before #509 (copy deviations' init and trained parts).
+- That verdict came from the change rule's aligned reading of the per-copy init draws (width^1/2). #509's init part
+  sums them as independent draws (`copies.init_terms`; audit `test_a_per_copy_random_key_gate_deviates_at_its_init_clt_
+  scale`): exponent 0, within the O(1) row, so the pinned gains no longer bind and every parameter derives.
+- Executed (`experiments/ngram_gate_spread.py`, widths 128-512, 8 seed sets): the spread over the 4 branches is 0.87
+  at init (sqrt(3/4) for unit-variance gates), slope -0.003 +- 0.008; one Adam step's change: slope -0.61 +- 0.02.
+- Measuring it found a #504 crash: setup's check read the n-gram rows' law along a target's stack axes too.
 
 ## 2026-11-26 — GPT's residual-branch biases start at their own step, L^-1, in both written forms
 

@@ -334,7 +334,8 @@ def _stacked_rows(optimizer):
 
 
 def _closed_below(check) -> bool:
-    """Whether the gate closes ``check`` below: on the side it reads (`Check.side`, a deviation's before a bound's)."""
+    """Whether the gate tests ``check`` from below: unless its one-sided reading (`Check.side`, a deviation's before a
+    bound's) is upper. The first router's change is gated on its deviation, not its bound."""
     return check.side != UPPER
 
 

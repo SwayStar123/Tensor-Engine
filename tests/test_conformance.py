@@ -46,7 +46,7 @@ from tensor_engine.solve import evaluate, evaluate_resolved
 
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
 from tensor_engine.rules import Assumptions
-from tensor_engine.solve import derive_for
+from tensor_engine.solve import derive_for, unattained_reasons
 from tests import bands
 from tests.cached import cache, copied
 from tests.diagnosed import DiagnosedMiss, expect_departure
@@ -763,8 +763,10 @@ def test_mlp_width_exp_of_a_nonpositive_input(opt):
     checks = conformance(graph, opt, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(graph, first_step=True)
     undetermined = {(c.quantity, c.name): c.undetermined for c in checks if c.undetermined is not None}
-    below = {name for i in range(2) for name in (f"W{i}", f"b{i}")} if opt is ADAM else set()
-    assert set(undetermined) == {("damped", name) for name in below}, undetermined
+    d = derive_for(graph, opt)
+    below = {name for name in graph.params if unattained_reasons(d, name) == ("act_softplus_backward",)}
+    assert below == {name for i in range(2) for name in (f"W{i}", f"b{i}")}
+    assert set(undetermined) == {("damped", name) for name in below if opt is ADAM}, undetermined
     assert all(why.endswith("rests on the unattained `act_softplus_backward`") for why in undetermined.values())
     assert off([c for c in checks if c.undetermined is None], MLP_SIZES) == []
 

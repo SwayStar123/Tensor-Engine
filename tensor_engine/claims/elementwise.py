@@ -414,9 +414,10 @@ ACT_EXP_NONPOSITIVE_BACKWARD = Claim(
     bounds=Bounds.EXACT,
     used_by="rules.backward (act, exp on a nonpositive input: the input's gradient has the output gradient's scale)",
     statement=("exp's executed backward `Ops.expVjp` (torch's dy * exp(x)) is dy exp x, and 0 < exp x <= 1 on "
-               "x <= 0, so ms(expVjp(dy, x)) <= ms(dy) for every input of nonpositive entries (deterministic). Lower, "
-               "in expectation per entry, on an output gradient g independent of a nonpositive input x with "
-               "E x^2 <= M (the bounded-input requirement): E[expVjp(g, x)^2] = E g^2 E[exp(x)^2], and "
+               "x <= 0, so ms(expVjp(dy, x)) <= ms(dy) for every input of nonpositive entries (deterministic, over a "
+               "vector). Lower, in expectation for every entry (a random variable, not a vector): an output gradient "
+               "entry g independent of a nonpositive input entry x with E x^2 <= M (the bounded-input requirement, "
+               "read per entry): E[expVjp(g, x)^2] = E g^2 E[exp(x)^2], and "
                "exp(x)^2 >= e^(-2 sqrt(2M + 1)) (1 - x^2 / (2M + 1)) pointwise (the right side is <= 0 past "
                "|x| = sqrt(2M + 1)), so E[exp(x)^2] >= e^(-2 sqrt(2M + 1)) (M + 1) / (2M + 1) >= "
                "e^(-2 sqrt(2M + 1)) / 2: the gradient's exponent, attained for M = O(1). The independence is the "
