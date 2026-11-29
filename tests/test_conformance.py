@@ -1549,7 +1549,8 @@ def test_a_bounded_deviation_is_gated_on_both_sides():
             assert off([_check(edge + sign * (k * 0.01 + 1e-3), expected=dev)], 0.1) != []
     assert stale([[_check(-0.5, expected=offset)]], [offset], 0.1) == []
     assert "offset -0.50" in str(_check(-0.5, expected=offset)) and "cap 0.55" in str(_check(0.5, expected=cap))
-    for bad in ({"offset": 0.5}, {"offset": -0.5, "cap": 0.5}, {"cap": 0.0}):
+    for bad in ({"offset": 0.5}, {"offset": -0.5, "cap": 0.5}, {"cap": 0.0}, {"offset": 0.0}, {"offset": math.nan},
+                {"offset": -math.inf}, {"cap": math.nan}, {"cap": math.inf}):
         with pytest.raises(ValueError):
             Deviation("forward", "x", UPPER, "malformed", **bad)
 

@@ -213,10 +213,11 @@ class Deviation:
             raise ValueError(f"deviation {self.quantity} {self.name}: derived, but no offset")
         if self.offset is not None and self.cap is not None:
             raise ValueError(f"deviation {self.quantity} {self.name}: an offset or a cap, not both")
-        if self.offset is not None and (self.offset == 0 or (self.offset < 0) != (self.side == UPPER)):
+        if self.offset is not None and (not math.isfinite(self.offset) or self.offset == 0
+                                        or (self.offset < 0) != (self.side == UPPER)):
             raise ValueError(f"deviation {self.quantity} {self.name}: offset {self.offset} not on its {self.side} side")
-        if self.cap is not None and self.cap <= 0:
-            raise ValueError(f"deviation {self.quantity} {self.name}: cap {self.cap} not positive")
+        if self.cap is not None and not 0 < self.cap < math.inf:
+            raise ValueError(f"deviation {self.quantity} {self.name}: cap {self.cap} not positive and finite")
         if self.premises and not self.derived:
             raise ValueError(f"deviation {self.quantity} {self.name}: premises, but not derived")
 

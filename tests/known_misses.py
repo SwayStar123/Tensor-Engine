@@ -55,6 +55,7 @@ _ALPHA = ("mHC crossover: hypothesis, amplitudes not derived (a small alpha_0 = 
           "lead)")
 _ROUTER = "router: derived crossover gives -0.30, measured -0.43 (the remaining -0.13 is not derived)"
 _JOINT = "todo O29 'A feature softmax's mixed rays undetermined'"
+_SHARP = "todo O30 'A sharp softmax's carried change share'"
 _REPLICA_TODO = "todo O21 'The replica's lr misses along width'"
 
 MISSES: tuple[Miss, ...] = (
@@ -246,8 +247,8 @@ MISSES: tuple[Miss, ...] = (
          "`JOINT_RAY_READING` refuted: the ray sits 0.12 ± 0.020 above the experts alone (-0.73 ± 0.014, Muon has no "
          "law there; Adam +0.054 ± 0.013, within the band)", _JOINT),
     *(Miss("feature softmax joint ray", (name, "width"), f"{slope} along the width alone for the engine's 0 (24 seeds)",
-           "undiagnosed: N is fixed and the logits' own change is -0.14, so the softmax's change sheds -0.35 more "
-           "than its rule (premise P2) reads; with it the measured axes do not add on the ray (residual +0.6)", _JOINT)
+           "sharp base (`SPREAD_MEMBERS`, logits' RMS 1 over 32 members, falling as width^-1/2): the change's "
+           "factor moves; its slope is not derived (findings 2026-11-28)", _SHARP)
       for name, slope in (("adam", "-0.49 ± 0.019"), ("muon", "-0.47 ± 0.027"))),
     Miss("primitive deviations", ("feature_softmax", "experts", "param", "W_router"),
          "0.13 above its law", "the logit gradient's law summed over positions: not derived", _SELECTED_TODO),

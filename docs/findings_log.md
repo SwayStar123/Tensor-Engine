@@ -58,6 +58,43 @@ upper_only read as attained by reachability, desiderata and the attained change:
   width). Not an engine change. Open: whether AdamW on them changes their transfer (compare both at two widths).
 - The source states no width or depth exponent (one init std 0.02, a global lr from a fitted law): nothing to contradict.
 - QSA, GDN's decay, token-id arithmetic and feature splits after GR's branch mean refuse (docs/todo.md P0.10.3).
+## 2026-11-28 — A sharp softmax base moves its weights' change along an axis that shrinks its logits
+
+`joint_router`'s softmax change missed along the width alone: Adam -0.49, Muon -0.47 against 0, with N fixed. The
+cause is premise P1 (`SPREAD_MEMBERS`) at the base. The logits' predicted RMS is 1 over N = 32, large beside the
+reference scale 1 / sqrt(ln 32) = 0.54 (a scale, not a cutoff the O() implies). It falls as width^-1/2, so the factors
+the rules read at 1 fall toward 1 along the width.
+
+Ruled out (Adam, 16 seeds; Muon alike):
+- the centring (P2): the p-centred change carries all of ds;
+- the change rule's form: dp = p (ds - <p, ds>) is a differential identity, and on the measured finite step it
+  reproduces dp to 4 digits.
+
+Confirmations:
+- **ds carries p:** corr(|ds|, p) = 0.43.
+- **Small logits remove the miss:** with the router's init times 0.1, dp slopes -0.18 against ds -0.17.
+- **A wider base does not:** σ is anchored at the base, so a base width of 512 gives ds -0.02, dp -0.47.
+
+**The forward is predicted** by the engine's predicted weights' RMS (`sharpness_deviation`), gated in
+`test_feature_softmax` (24 seeds):
+
+| row | predicted | measured |
+| --- | --- | --- |
+| width, ratios (1, 2, 4) | -0.22 | -0.21 |
+| ray | +0.04 | +0.05 |
+| width, ratios (16, 32, 64) | -0.02 | -0.02 |
+
+**The change is not predicted.** Its factor's slope depends on the logits' change's law against p.
+
+Conditional diagnostic (`sharpness_bracket`): suppose ds is a sum of an i.i.d. part and a p u part, in any share, with
+cross terms vanishing in both |ds|^2 and |J_p ds|^2. Then the factor's least-squares slope over (1, 2, 4) lies within
+[-0.96, +0.15]. Empirically (not a test: the router is outside the model) the measured excess over the logits' change
+is -0.35 (Adam) and -0.34 (Muon). The actual self term J_p g lies outside that model: at uniform p its factor is 1,
+against both readings' sqrt(1 - 1/N).
+
+Past the sharp base (ratios 16 .. 64) the change conforms to 0 (-0.05, -0.07). The near rows stay listed (todo O30).
+The MoE case (N = 4) passes along width because its factors barely move there.
+
 ## 2026-11-27 — A feature softmax's joint growth is a growing sum computing its logits, not a present dim
 
 #505's dim-presence walk refused every stack of softmax-routed MoE blocks at its second router. The refusal is now a
