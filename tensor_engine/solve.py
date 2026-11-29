@@ -5466,9 +5466,10 @@ def along_graph(graph: Graph, rates: dict[str, Fraction]) -> Graph:
 def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
                        graph: Graph, projected: Graph) -> Assumptions:
     """The derivation's resolved assumptions along a sampled direction, so the ray re-runs the derivation (`_reach`):
-    exponents mapped as `Graph.along` maps the graph's scales, its broadcast means carried (`BroadcastMean.carried`),
-    and the entries naming a sum over copies the projection no longer forms mapped onto it (`_along_coherent`; a use
-    left without copies reads no mean, `_check_broadcast_means`: the projection's own)."""
+    exponents mapped as `Graph.along` maps the graph's scales; a broadcast mean carried (`BroadcastMean.carried`)
+    where the derivation's rule reads it (the projection forms the use's copies, or they are not coherent at init),
+    the projection's own elsewhere; the entries naming a sum over copies the projection no longer forms mapped onto
+    it (`_along_coherent`)."""
     prop = assumptions.propagation
     if prop is not None:
         def along(m):
@@ -5488,7 +5489,7 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
     if means is not None:
         inferred = dict(broadcast_parameter_means(projected))
 
-        def read(name):         # the derivation's rule reads the use's mean: its copies there not coherent at init
+        def read(name):         # the derivation's rule reads the mean: copies kept, or not coherent at init
             return projected.tensors[name].producer.has_copies or not rules.init_coherent(
                 graph.tensors[name].producer, assumptions)
         means = tuple((name, replace(m, carried=True, exponent=None if m.exponent is None else along_scale(
