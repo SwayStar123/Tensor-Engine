@@ -190,7 +190,7 @@ def _gates(output):
 def _fresh_root(root):
     """Create ``root`` empty; a non-empty one is cleared only when an earlier dry run marked it as its own."""
     if root.exists() and any(root.iterdir()):
-        if not (root / sweep.DRYRUN).is_file():
+        if not sweep.is_dry(root):
             raise ValueError(f"dry-run root {root} is not empty and was not created by a dry run: "
                              "pass a new or empty directory (nothing is deleted from it)")
         for child in root.iterdir():
@@ -199,7 +199,7 @@ def _fresh_root(root):
             else:
                 child.unlink()
     root.mkdir(parents=True, exist_ok=True)
-    (root / sweep.DRYRUN).touch()
+    sweep.mark_dry(root)
 
 
 def run(root):

@@ -158,6 +158,22 @@ def diagnostic_phase(root, phase):
 
 
 DRYRUN = ".dryrun-root"    # marks a dry-run root (`experiments.release.dryrun`): its Stage 1a runs are shrunk (`at_root`)
+
+
+def mark_dry(root) -> None:
+    """Mark ``root`` a dry-run root: the marker holds the root's own resolved path (`is_dry`)."""
+    (Path(root) / DRYRUN).write_text(str(Path(root).resolve()))
+
+
+def is_dry(root) -> bool:
+    """Whether ``root`` is a dry-run root (`mark_dry`); a marker naming another root (a copied directory) or none (a
+    stray file) raises, never shrinking a real root's runs."""
+    marker = Path(root) / DRYRUN
+    if not marker.is_file():
+        return False
+    if marker.read_text() != str(Path(root).resolve()):
+        raise ValueError(f"{marker} was not written by a dry run of {Path(root).resolve()}: remove it")
+    return True
 DRY_STEPS = 12    # DeepSeek takes ~1 s per smoke step on one CPU thread; the smoke phase plans 60
 # tiny keeps no width: DeepSeek past the smoke trace's base is refused (an underived crossover), its own trace OOMs a CPU
 DRY_KEEP = {"smoke": (), "tiny": ("depth", "log2_lr"), "gpuresume": ("deterministic", "stop_at_step")}
@@ -168,7 +184,7 @@ def at_root(root, variant, phase, configs):
     """``phase``'s ``configs`` as the release ``root`` registers them. At a dry-run root (`DRYRUN`) a Stage 1a phase's
     run is its arch and arm's smallest smoke shape for `DRY_STEPS` steps, keeping the fields the phase varies
     (`DRY_KEEP`; a stop at the same fraction of the run), and each smoke run has a twin with `DRY_TIMER`."""
-    if phase not in DIAGNOSTIC_PHASES["smoke"] or not (Path(root) / DRYRUN).is_file():
+    if phase not in DIAGNOSTIC_PHASES["smoke"] or not is_dry(root):
         return configs
     smoke = phase_configs(variant, "smoke", "smoke", [])
     shrunk = {}
