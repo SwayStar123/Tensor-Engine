@@ -23,9 +23,9 @@ from tensor_engine import rule_memo
 from tensor_engine.exponents import ONE, mono_min
 from tensor_engine import init_law
 from tensor_engine.activations import ACTIVATIONS, bounded_decay, resolve, sqrt_softplus
-from tensor_engine.assumptions import (UNREACHED_PARAMETER, Assumptions, ExactRank, GradientScale, bounded_data,
-                                       bounded_input_range, nonpositive_input, positive_input_floor,
-                                       subgaussian_input)
+from tensor_engine.assumptions import (DENSE_GRADIENT_SUPPORT, DENSE_GRADIENT_SUPPORT_BEYOND_SAMPLE, UNREACHED_PARAMETER,
+                                       Assumptions, ExactRank, GradientScale, bounded_data, bounded_input_range,
+                                       nonpositive_input, positive_input_floor, subgaussian_input)
 from tensor_engine.parameterization import Status
 from tensor_engine.index_maps import extents
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal

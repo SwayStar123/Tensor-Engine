@@ -154,11 +154,13 @@ experiments/models/frontier.py
 experiments/models/kimi.py
 experiments/models/llama.py
 experiments/models/lora.py
+experiments/models/qwen.py
 experiments/models/resnet.py
 experiments/models/vit.py
 experiments/muon_capture.py
 experiments/muon_susceptibility.py
 experiments/nested_init.py
+experiments/ngram_gate_spread.py
 experiments/normalized_stream_attention.py
 experiments/normalized_stream_common.py
 experiments/normalized_stream_constants.py
@@ -2358,6 +2360,7 @@ formal/TensorEngine/Proofs/RuleCheck/LinkBundlesRuleClaims.lean
 formal/TensorEngine/Proofs/RuleCheck/LinkContract.lean
 formal/TensorEngine/Proofs/RuleCheck/LinkContractBasic.lean
 formal/TensorEngine/Proofs/RuleCheck/LinkDropout.lean
+formal/TensorEngine/Proofs/RuleCheck/LinkExpNonpositive.lean
 formal/TensorEngine/Proofs/RuleCheck/LinkExpSubgaussian.lean
 formal/TensorEngine/Proofs/RuleCheck/LinkMlp2.lean
 formal/TensorEngine/Proofs/RuleCheck/LinkMlp2Basic.lean
@@ -3113,6 +3116,9 @@ formal/TensorEngine/Rules/Claims/ActBoundedForward.lean
 formal/TensorEngine/Rules/Claims/ActExpBackward.lean
 formal/TensorEngine/Rules/Claims/ActExpForward.lean
 formal/TensorEngine/Rules/Claims/ActExpLipschitz.lean
+formal/TensorEngine/Rules/Claims/ActExpNonpositiveBackward.lean
+formal/TensorEngine/Rules/Claims/ActExpNonpositiveChange.lean
+formal/TensorEngine/Rules/Claims/ActExpNonpositiveForward.lean
 formal/TensorEngine/Rules/Claims/ActExpSubgaussianBackward.lean
 formal/TensorEngine/Rules/Claims/ActExpSubgaussianChange.lean
 formal/TensorEngine/Rules/Claims/ActExpSubgaussianForward.lean
@@ -3588,6 +3594,8 @@ tensor_engine/scalar_maps.py
 tensor_engine/score_clip.py
 tensor_engine/sde.py
 tensor_engine/seeded.py
+tensor_engine/setup_plan.py
+tensor_engine/setup_runtime.py
 tensor_engine/solve.py
 tensor_engine/soundness.py
 tensor_engine/step_constants.py
@@ -3744,6 +3752,7 @@ tests/plants/refusals_8.py
 tests/plants/refusals_9.py
 tests/plants/render.py
 tests/plants/scripts.py
+tests/plants/setup.py
 tests/plants/streams.py
 tests/plants/tp_rows.py
 tests/plants/validate.py
@@ -3764,6 +3773,7 @@ tests/relu_sign_recursion.py
 tests/requirements-corpus.txt
 tests/rule_quantities.py
 tests/rulecheck_differential_shared.py
+tests/setup_cases.py
 tests/slope_checks.py
 tests/slope_null.py
 tests/step_constants_cases.py
@@ -3917,6 +3927,7 @@ tests/test_conformance_se.py
 tests/test_conftest_hooks.py
 tests/test_constants.py
 tests/test_constraints.py
+tests/test_consumers.py
 tests/test_contract.py
 tests/test_contract_execution.py
 tests/test_coord_check_axes.py
@@ -4007,6 +4018,7 @@ tests/test_float_decisions_lp.py
 tests/test_float_decisions_numeric.py
 tests/test_formalization_map.py
 tests/test_forward_check.py
+tests/test_forward_fuzz.py
 tests/test_frontend.py
 tests/test_frontend_cases.py
 tests/test_frontend_cases_broadcast.py
@@ -4221,6 +4233,7 @@ tests/test_propagation_measured.py
 tests/test_propagation_prereg.py
 tests/test_provenance.py
 tests/test_quickstart_errors.py
+tests/test_qwen_flash_next.py
 tests/test_rank_reading.py
 tests/test_rank_regime_measured.py
 tests/test_read_capture.py
@@ -4290,6 +4303,8 @@ tests/test_sde_refutations.py
 tests/test_second_moment.py
 tests/test_seeded.py
 tests/test_sequence.py
+tests/test_setup_oracle.py
+tests/test_setup_path.py
 tests/test_sgd_adapter_onset.py
 tests/test_shard.py
 tests/test_shard_run.py

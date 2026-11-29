@@ -12,6 +12,7 @@ import torch
 from tensor_engine import ADAM, LION, Mono, derive_for, export_rules, load_rules, parameterize
 from tensor_engine.assumptions import Checked, Stated
 from tensor_engine.calculus import Chain, Elementwise, update_descriptor
+from tensor_engine.contract import Contract
 from tensor_engine.decay_reading import DecayReading, DecayRun, run_record
 from tensor_engine.errors import DerivationError, FrontendError, UnsupportedMeasurementError
 from tensor_engine.parameterization import COEFFICIENTS, PastCrossover, Rule, Status, UnitInit
@@ -63,7 +64,7 @@ PAST = PastCrossover(("lr",), "W", "width", "past", 1.0, "eps-free", 0, (("width
 EVERY = CONSUMERS
 
 # field -> (case, the edit both runs share (None: none), the perturbation, the consumers executing it, what a
-# consumer's refusal of it must say (None: none refuses))
+# consumer's refusal of it must say (None: none refuses; a dict: per consumer))
 EXECUTABLE = {
     Rule: {
         "multiplier": ("free", None, _wider("multiplier"), EVERY, None),
@@ -75,8 +76,14 @@ EXECUTABLE = {
         "verification": ("free", None, _rules(lambda r, d: replace(r, verification={
             c: replace(v, level=Level.STATED if v.level is not Level.STATED else Level.DERIVED)
             for c, v in r.verification.items()})), EVERY, None),
+        # the engine's step checks it against the rule's contract; the stock class against what AdamW executes
         "gradient_coupled_l2": ("free", None, _rules(lambda r, d: replace(r, gradient_coupled_l2=True)), EVERY,
-                                "adds L2 to the gradient, which torch.optim.AdamW does not"),
+                                {**dict.fromkeys(("GraphModel", "Traced"), "executes coupled l2: 'True', its rules were "
+                                                 "derived for coupled l2: 'False'"),
+                                 **dict.fromkeys(("stock", "codegen"), "adds L2 to the gradient, which "
+                                                 "torch.optim.AdamW does not")}),
+        "contract": ("free", None, _rules(lambda r, d: replace(r, contract=Contract(
+            r.contract.optimizer, (*r.contract.update, "planted: 'item'")))), EVERY, "whose planted: 'item' is adam's"),
         "step_share": ("free", CHOSEN, _rules(lambda r, d: replace(r, step_share=Undetermined("planted"))), EVERY,
                        "its step share is not derived"),
         "decay_reading": ("free", CHOSEN, _rules(lambda r, d: replace(r, decay_reading=None)), EVERY,
@@ -126,7 +133,8 @@ RECORDS = {
         "orders_memo", "eps_sized", "reads", "exempt", "enforced", "bound", "ray_binding", "coupled_unmet",
         "desiderata_conflicts", "desiderata_builder", "desiderata_built", "pruning", "uniqueness_report",
         "certificates", "certification", "unsettled", "row_steps", "proof_forms_capped", "reach", "exchanges",
-        "exchange_certificates", "uncertified_exchanges", "carried_reads", "met"},
+        "exchange_certificates", "uncertified_exchanges", "carried_reads", "met",
+        "contract"},     # read by parameterize into each `Rule.contract`, which the consumers execute
 }
 
 
@@ -194,7 +202,8 @@ def test_a_perturbed_field_changes_every_consumer_executing_it(kind, field):
     base = _outputs(name, shared, steps)
     perturbed = _outputs(name, perturbation if shared is None else _then(shared, perturbation), steps)
     assert not [c for c in consumers if _equal(base[c], perturbed[c])], perturbed
-    assert not [c for c in consumers if _refused(perturbed[c]) and (refusal is None or refusal not in
+    said = {c: refusal[c] if isinstance(refusal, dict) else refusal for c in consumers}
+    assert not [c for c in consumers if _refused(perturbed[c]) and (said[c] is None or said[c] not in
                                                                      perturbed[c][2])], perturbed
 
 
