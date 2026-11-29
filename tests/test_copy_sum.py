@@ -758,8 +758,9 @@ def test_a_ray_reruns_its_derivation(deep, mid):
 @pytest.mark.parametrize("aux_reads", ["b", "embed"])
 @pytest.mark.parametrize("scale", [GradientScale.TRAINING, GradientScale.INIT])
 def test_a_supplied_mean_on_a_ray_without_copies_reruns_its_derivation(aux_reads, scale):
-    """A bias over width-growing copies, a loss on an output growing along depth, and a supplied mean growing along
-    depth: the depth ray forms no copies, so the use reads its own mean there (`solve._along_assumptions`); its
+    """A bias over identical width-growing copies (an expand: coherent at init, where the derivation's rule reads no
+    mean), a loss on an output growing along depth, and a supplied mean growing along depth: the depth ray forms no
+    copies, so the use reads its own mean there (`solve._along_assumptions`); its
     gradient read through `solve.evaluate` is the derivation's row along depth (carrying the supplied mean would read
     its growth again: t^2 against t where the depth loss reads the bias)."""
     g = Graph()
@@ -773,6 +774,27 @@ def test_a_supplied_mean_on_a_ray_without_copies_reruns_its_derivation(aux_reads
                                    derived.evaluated_factors)
     ray = provenance.along_ray(derived, {"depth": Fraction(1)})
     assert not ray.graph.tensors["b"].producer.has_copies
+    on_ray = solve.evaluate(ray.graph, ray.scales, replace(ray.assumptions, gradient_scale=scale),
+                            ray.evaluated_factors)
+    assert on_ray.params["b"].grad == Mono.of(t=full.params["b"].grad.at({"depth": Fraction(1)}))
+
+
+@pytest.mark.parametrize("scale", [GradientScale.TRAINING, GradientScale.INIT])
+def test_a_supplied_mean_over_distinct_copies_is_carried_onto_a_ray_without_them(scale):
+    """A bias over a dense input's width-growing copies, distinct in the forward (read apart, not coherent at init),
+    read out to classes growing along depth, and a supplied mean growing along depth: the derivation's rule reads it
+    (`rulelang.broadcast_pick`'s non-coherent branch), so the depth ray, forming no copies, carries it
+    (`BroadcastMean.carried`, past `solve._check_broadcast_means`) and its gradient read through `solve.evaluate` is
+    the derivation's row along depth (its own mean there dropped a factor t)."""
+    g = Graph()
+    c, d = g.dim("c", width=1), g.dim("d", width=1)
+    b = g.bias(g.input("x", (c, d), encoding="dense"), "b", dims=(d,), zero_init=False)
+    g.loss(g.linear(b, g.dim("classes", depth=1), "head"), CROSS_ENTROPY)
+    derived = derive_for(g, SGD, Assumptions(broadcast_means=(("b", BroadcastMean(Mono.of(depth=1))),)))
+    full = solve.evaluate_resolved(derived.graph, derived.scales, replace(derived.assumptions, gradient_scale=scale),
+                                   derived.evaluated_factors)
+    ray = provenance.along_ray(derived, {"depth": Fraction(1)})
+    assert not ray.graph.tensors["b"].producer.has_copies and dict(ray.assumptions.broadcast_means)["b"].carried
     on_ray = solve.evaluate(ray.graph, ray.scales, replace(ray.assumptions, gradient_scale=scale),
                             ray.evaluated_factors)
     assert on_ray.params["b"].grad == Mono.of(t=full.params["b"].grad.at({"depth": Fraction(1)}))

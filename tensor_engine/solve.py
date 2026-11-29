@@ -5321,12 +5321,14 @@ def _check_admitted(graph: Graph, zero: frozenset[str]) -> None:
 
 
 def _check_broadcast_means(graph: Graph, assumptions: Assumptions) -> None:
-    """Reject a supplied mean on a use without copies (the user's graph only: a resolved default re-enters equal)."""
+    """Reject a supplied mean on a use without copies (the user's graph only: a resolved default, or a ray's carried
+    one, `BroadcastMean.carried`, re-enters)."""
     inferred = dict(broadcast_parameter_means(graph))
     supplied = dict(assumptions.broadcast_means or ())
     for op in graph.ops:
         name = op.output.name
-        if name in supplied and name in inferred and not op.has_copies and supplied[name] != inferred[name]:
+        if (name in supplied and name in inferred and not op.has_copies and supplied[name] != inferred[name]
+                and not supplied[name].carried):
             raise ValueError(f"broadcast_means at {name}: the use has no broadcast copies, so there is "
                              "no sum for a mean to enter")
 
@@ -5485,9 +5487,12 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
     means = assumptions.broadcast_means
     if means is not None:
         inferred = dict(broadcast_parameter_means(projected))
+
+        def read(name):         # the derivation's rule reads the use's mean: its copies there not coherent at init
+            return projected.tensors[name].producer.has_copies or not rules.init_coherent(
+                graph.tensors[name].producer, assumptions)
         means = tuple((name, replace(m, carried=True, exponent=None if m.exponent is None else along_scale(
-            m.exponent, rates)) if projected.tensors[name].producer.has_copies else inferred[name])
-                      for name, m in means)
+            m.exponent, rates)) if read(name) else inferred[name]) for name, m in means)
     return replace(assumptions, propagation=prop, init_coherent=coherent,
                    update_ranks=tuple((name, ExactRank(along_scale(m.r, rates)) if isinstance(m, ExactRank)
                                       else along_scale(m, rates)) for name, m in assumptions.update_ranks),
