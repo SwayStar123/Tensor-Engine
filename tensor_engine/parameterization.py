@@ -31,7 +31,7 @@ from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
-from .primitives.route import eps_selections
+from .primitives.route import SelectionTail, eps_selections
 from .solve import (QUALIFYING_KINDS, Derivation, ParamResult, eps_mismatch, eps_sized_for,
                     steps_grow_with_gradient)
 from .roles import ParamRole, parameter_roles
@@ -84,15 +84,15 @@ STEP_FIELDS = ("lr", "eps", "weight_decay")
 
 @dataclass(frozen=True)
 class PastCrossover:
-    """A floored divisor's recorded crossover (`solve._eps_crossovers`), or a selection's its eps operand reads
-    (`route.eps_selections`), whose far side holds sizes the branch its rule reads does not: ``fields`` of a rule
-    resting on it are undetermined ``side`` it ("past": the branch ends there; "below": an onset the branch holds only
-    above; "off": a selection located on neither side, held at the base build only), where ``branch`` holds. ``limit``: a divisor's output attenuation exponent in the scaling limit along
-    ``axis``, 1/2 min(a, 0) for its moment's order a (sqrt(min(1, m / eps))), a non-binding diagnostic (no solve reads
-    it; None for a selection). ``orders``: the moment's (the selected count's) order along each axis it moves on, so a
-    joint move is read as one along ``axis``. ``premise``: the floored norms upstream whose rows its location assumes
-    above eps (`assumptions.floor_rows_above_eps`); a build that has not confirmed them reads the location as not
-    derived."""
+    """A floored divisor's recorded crossover (`solve._eps_crossovers`), or a selection's region its eps operand reads
+    its base regime in (`route.eps_selections`), whose far side holds sizes the branch its rule reads does not:
+    ``fields`` of a rule resting on it are undetermined ``side`` it ("past": the branch ends there; "below": an onset
+    the branch holds only above; "selection": outside ``tail``), where ``branch`` holds. ``limit``: a divisor's output
+    attenuation exponent in the scaling limit along ``axis``, 1/2 min(a, 0) for its moment's order a
+    (sqrt(min(1, m / eps))), a non-binding diagnostic (no solve reads it; None for a selection). ``orders``: the
+    moment's (the selected count's) order along each axis it moves on, so a joint move is read as one along ``axis``.
+    ``premise``: the floored norms upstream whose rows its location assumes above eps
+    (`assumptions.floor_rows_above_eps`); a build that has not confirmed them reads the location as not derived."""
     fields: tuple[str, ...]
     tensor: str
     axis: str
@@ -102,11 +102,17 @@ class PastCrossover:
     limit: Fraction | None
     orders: tuple[tuple[str, Fraction], ...]
     premise: tuple[str, ...] = ()
+    tail: SelectionTail | None = None
 
-    def excludes(self, ratios: Mapping[str, float], confirmed: frozenset[str] = frozenset()) -> bool:
+    def excludes(self, ratios: Mapping[str, float], confirmed: frozenset[str] = frozenset(),
+                 reference: Mapping[str, float] | None = None) -> bool:
         """Whether a build at ``ratios`` (to the base build, where the branch is selected) may lie off the branch: the
         ratio along ``axis`` moving the moment as far as ``ratios`` (positive) do, against the crossover, decided
-        exactly on the floats (`certified`); a premised location only where that build ``confirmed`` its premise."""
+        exactly on the floats (`certified`); a premised location only where that build ``confirmed`` its premise. A
+        selection's, a transfer to it from ``reference``, the build the base values hold at (None: the base build), that
+        its tail does not admit (`SelectionTail.admits`)."""
+        if self.tail is not None:
+            return not self.tail.admits(reference or {}, ratios)
         own = dict(self.orders)[self.axis]
         moved = [(Fraction(ratios.get(axis, 1)), order / own) for axis, order in self.orders]
         if certified.product_is_one(moved):
@@ -120,12 +126,13 @@ class PastCrossover:
         return beyond >= 0 if self.side == "past" else beyond < 0
 
     def __str__(self) -> str:
+        if self.tail is not None:
+            return f"{', '.join(self.fields)} undetermined outside {self.tail}"
         at = "an underived ratio" if self.at is None else f"~{self.at:.3g}x"
         under = f", located under rows of {', '.join(self.premise)} above eps" if self.premise else ""
         limit = "" if self.limit is None else f" (its limit attenuation exponent {self.limit}, a diagnostic)"
-        where = (f"off the base build along {self.axis}" if self.side == "off" else
-                 f"{self.side} crossover at {self.axis} {at}{under}")
-        return f"{', '.join(self.fields)} undetermined {where}: {self.branch} branch of {self.tensor}{limit}"
+        return (f"{', '.join(self.fields)} undetermined {self.side} crossover at {self.axis} {at}{under}: "
+                f"{self.branch} branch of {self.tensor}{limit}")
 
 
 def _downstream(d: Derivation, starts) -> set:
@@ -166,17 +173,16 @@ def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tup
 
 
 def past_crossovers(d: Derivation, name: str, uses: Sequence[Tensor],
-                    selections: Sequence[Crossover] = ()) -> tuple[PastCrossover, ...]:
+                    selections: Sequence[SelectionTail] = ()) -> tuple[PastCrossover, ...]:
     """The floored divisors' crossovers on whose far side parameter ``name``'s coefficients are undetermined: the
     forward rows its ``uses`` (their outputs) feed (the multiplier and init the solve reads off them, `rests_on`'s
-    closure) and their change rows' and its own gradient row's (the step's coefficients); and ``selections``, those its
-    eps operand reads (`route.eps_selections`, unlocated: off its base build), each once."""
+    closure) and their change rows' and its own gradient row's (the step's coefficients); and its eps operand's
+    ``selections`` (`route.eps_selections`), each once."""
     rows = {("forward", t.name): ("multiplier", "init_std") for t in _downstream(d, uses)}
     return (_past(d, rows | {("delta", t.name): STEP_FIELDS for t in uses} | {("param", name): STEP_FIELDS})
-            + tuple(dict.fromkeys(
-                PastCrossover(("eps",), c.tensor, c.axis, "off", None, "unselected members", None,
-                              tuple((axis, c.base[0].size.get(axis)) for axis in sorted(c.base[0].size.axes)))
-                for c in selections)))
+            + tuple(PastCrossover(("eps",), tail.tensor, ", ".join(tail.axes), "selection", None, "unselected members",
+                                  None, tail.selected[1], tail=tail)
+                    for tail in dict.fromkeys(selections)))
 
 
 def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...]]:
@@ -199,12 +205,14 @@ def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...]], nam
 
 
 def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, ...],
-                   confirmed: frozenset[str] = frozenset()) -> None:
+                   confirmed: frozenset[str] = frozenset(), reference: Mapping[str, float] | None = None) -> None:
     """Refuse applying ``rule``'s ``fields`` at ``ratios`` where a build there may lie off the branch they rest on.
     ``confirmed``: the floored norms whose rows a build at ``ratios`` was shown above eps (`CheckReading.held` of
     `validate.upstream_floor_rows` on that build; the caller's obligation: a reading of another build confirms nothing
-    here): only these confirm a premised location (`PastCrossover.premise`)."""
-    off = [str(p) for p in rule.past_crossover if p.excludes(ratios, confirmed) and set(p.fields) & set(fields)]
+    here): only these confirm a premised location (`PastCrossover.premise`). ``reference``: the build the base values
+    hold at (`PastCrossover.excludes`)."""
+    off = [str(p) for p in rule.past_crossover
+           if p.excludes(ratios, confirmed, reference) and set(p.fields) & set(fields)]
     if off:
         raise DerivationError(f"{rule.param} at ratios {dict(ratios)}: {'; '.join(off)}")
 
@@ -465,7 +473,8 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         # Certificates are conditional on execution arithmetic and bound to their update descriptors.
         exchanges = tuple(EXCHANGE_EXECUTION_ARITHMETIC if c.descriptors == descriptors else c.stated
                           for c in d.exchange_certificates if name in c.params)
-        stated = d.param_stated.get(name, ()) + exchanges
+        stated = (d.param_stated.get(name, ()) + exchanges
+                  + tuple(s for tail in selections.get(name, ()) for s in tail.under))
         # a determined SDE lr factor is a trajectory match; transferring a tuned optimum with it is stated on top
         transfer = () if extra is None or isinstance(extra.lr, Undetermined) else (OPTIMUM_TRANSFER,)
         # an eps at an onset reading below the trained gradient, scaled by the training noise's batch law

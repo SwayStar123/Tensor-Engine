@@ -2161,10 +2161,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     in_stream = {op.param.name: stream for stream, block in roles.blocks(graph).items() for op in block.ops
                  if op.param is not None}
     selections = eps_selections(d, optimizer) if damped else {}
-    eps_crossed = {name: [c for c in dict.fromkeys((*optimizer.eps_crossovers(d.params[name].param,
-                                                                              d.params[name].geometry),
-                                                    *selections.get(name, ())))
+    eps_crossed = {name: [c for c in optimizer.eps_crossovers(d.params[name].param, d.params[name].geometry)
                           if c.axis == axis and c.applies(step) and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)]
+                   + [tail for tail in selections.get(name, ()) if tail.crossed_by(axis, ratios)]
                    for name in damped}
     checks = []
     for key in data[ratios[0]]:

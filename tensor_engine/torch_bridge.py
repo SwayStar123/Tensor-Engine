@@ -30,7 +30,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                  base_steps: float | None = None, member_shapes: Mapping[str, tuple[int, int]] | None = None,
                  moving: Callable[[Scale, Mapping[str, float], str], Scale] = joint,
                  confirmed: frozenset[str] = frozenset(),
-                 branch_ratios: Mapping[str, float] | None = None) -> list[dict]:
+                 branch_ratios: Mapping[str, float] | None = None,
+                 branch_reference: Mapping[str, float] | None = None) -> list[dict]:
     """One optimizer param group per trainable parameter (frozen ones, requires_grad=False or a frozen engine
     parameter, `Param.trainable`, get none), with its engine-scaled lr (and eps, for Adam-like optimizers:
     ``base_eps`` is required where the rule scales eps). With an engine ``optimizer`` descriptor, also how the
@@ -52,7 +53,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     ``1 - beta``, by its rule. ``ratios``: each axis's size over the one the base values hold at; each coefficient the
     groups read is rendered from ``moving``'s scale (`exponents.joint`: one branch, refused where an envelope's
     branches move apart). ``confirmed``: as `parameterization.require_branch` reads it at ``branch_ratios``, the
-    build's sizes over the derivation's base build where each branch is selected (default ``ratios``).
+    build's sizes over the derivation's base build where each branch is selected (default ``ratios``);
+    ``branch_reference``: the base values' build over it (default: the base build itself).
     """
     if optimizer is not None and graph is None:
         raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides); pass graph=...")
@@ -78,7 +80,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
 
         # a build off the branch the step fields rest on is refused first; then an undetermined lr, eps or decay,
         # before any base value is asked for
-        require_branch(rule, ratios if branch_ratios is None else branch_ratios, STEP_FIELDS, confirmed)
+        require_branch(rule, ratios if branch_ratios is None else branch_ratios, STEP_FIELDS, confirmed,
+                       branch_reference)
         lr = read("lr")
         eps = None if rule.eps is None else read("eps")
         if isinstance(rule.weight_decay, Undetermined):     # refused even unread; a determined one renders when read

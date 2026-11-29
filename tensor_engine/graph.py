@@ -424,6 +424,10 @@ class Graph:
         self.positions = positions
         self.uses = uses
         self.batch = Mono.of(batch=1)       # the batch's scale in the graph's axes (`along` maps it)
+        # the training step's batch over the traced example's at the base build (`frontend.trace`'s ``scale_bases``
+        # batch; 1: the example is the step): a use's per-step count is its traced one times it
+        # (`param_geometry.step_uses`)
+        self.step_batch = Fraction(1)
         self.dims: dict[str, Dim] = {}
         self.params: dict[str, Param] = {}
         self.tensors: dict[str, Tensor] = {}

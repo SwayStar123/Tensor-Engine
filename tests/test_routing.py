@@ -37,7 +37,8 @@ from tensor_engine import (ADAM, MUON, SGD, Assumptions, EngineOptimizer, Exposu
                            copies, derive_for, export_rules, primitives, provenance, rules, trace)
 from tensor_engine.activations import ACTIVATIONS, bounded_decay, sqrt_softplus
 from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, EXACT_CANCELLATION,
-                                       FIXED_COUNT_ROUTER_UPDATE, LOSS_INVARIANT_PARAMETER, POLAR_ROUTER_ROWS,
+                                       FIXED_COUNT_ROUTER_UPDATE, LIMITING_MEMBER_TAIL, LOSS_INVARIANT_PARAMETER,
+                                       POLAR_ROUTER_ROWS, TAIL_CHANCE, TAIL_SHORTFALL,
                                        ROUTED_SELECTION, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
                                        TWO_SCALE_SELECTION, UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE,
                                        Decision, ExactRank, GradientScale, NotDerived)
@@ -834,29 +835,47 @@ def _tied_router(cut: bool, top: int = 1) -> Graph:
     return g
 
 
-def test_an_eps_operand_crosses_at_its_trained_uses_selections_only():
-    """`route.eps_selections`: an expert's eps operand reads the members its route selects, at a location not derived
-    (its limiting member's count is a least over N members), so its eps rule is undetermined at any build moving
-    P k / N off the base, either way (`Rule.past_crossover`), with coupled L2 too; a move along width keeps it. The
-    tied router's operand has none: at top 1 its routed use gets no gradient, at top 2 its dense use keeps every unit
-    live; nor does a step with no eps."""
+def test_an_eps_operand_transfers_where_its_limiting_member_holds():
+    """`route.eps_selections`: an expert's eps operand reads its route's limiting member, within the tail bound
+    c - k / N >= (2 / delta^2) ln(N / eta) of the mean c = P k / N (`LIMITING_MEMBER_TAIL`). Its eps transfers between
+    two builds of the same counts (along width) or two in the region, which starts at the least whole batch the bound
+    gives, and is refused otherwise: along the experts either way at the base, or out of the region along the batch
+    (`Rule.past_crossover`, kept through a rules export). Coupled L2's operand is unlocated: it moves along neither.
+    The tied router's operand has none: at top 1 its routed use gets no gradient, at top 2 its dense use keeps every
+    unit live; nor does a step with no eps."""
+    coupled = Chain(Elementwise(), "adam_l2", gradient_coupled_l2=True)
     for top in (1, 2):
         graph = validate.at_measurement(_tied_router(cut=False, top=top), {"d": 16, "experts": 8, "top": top}, {},
                                         batch=1, seq=8)
         d = derive_for(graph, ADAM)
-        routed, expert = (next(op for op in d.graph.ops if op.output.name == name) for name in ("router", "expert"))
+        routed = next(op for op in d.graph.ops if op.output.name == "router")
         assert selection_crossovers(routed, d.graph) and ("router" in d.trained_uses) == (top == 2)
         selections = eps_selections(d, ADAM)
-        assert "router" not in selections and selections["expert"] == tuple(
-            replace(c, quantity="eps") for c in selection_crossovers(expert, d.graph, moving=True))
-        assert all(c.crossover is None and c.crossed_by(0.5, 2.0) for c in selections["expert"])
-        assert eps_selections(d, Chain(Elementwise(), "adam_l2", gradient_coupled_l2=True)) == selections
+        (tail,) = selections["expert"]
+        assert "router" not in selections and tail.under == (BALANCED_EXPOSURE, LIMITING_MEMBER_TAIL)
+        assert (tail.positions[0], tail.selected[0], tail.members[0]) == (8, top, 8)
+        # the least batch ratio b with top b - top / 8 >= (2 / delta^2) ln(8 / eta)
+        least = math.ceil(Fraction(1, 8) + 2 / TAIL_SHORTFALL ** 2 * math.log(8 / TAIL_CHANCE) / top)
+        assert tail.admits({}, {"width": 4}) and not tail.admits({}, {"experts": 2})
+        assert not tail.admits({}, {"experts": 0.5})
+        assert tail.admits({"batch": 2 * least}, {"batch": least})
+        assert not tail.admits({"batch": 2 * least}, {"batch": least - 1})
+        assert tail.admits({"batch": 4 * least}, {"batch": 4 * least, "experts": 2})
+        assert not tail.admits({"batch": 4 * least}, {"batch": 4 * least, "experts": 64})
+        (held,) = eps_selections(d, coupled)["expert"]
+        assert held.why is not None and held.admits({}, {"width": 4})
+        assert not held.admits({"batch": 4 * least}, {"batch": 2 * least})
         if top == 1:        # at top 2 the router's two exposures refuse its rule (`parameter_exposures`)
             rules = parameterize(d, ADAM)
             (past,) = rules["expert"].past_crossover
-            assert (past.fields, past.side, past.at, rules["router"].past_crossover) == (("eps",), "off", None, ())
-            assert not past.excludes({"experts": 1.0, "width": 4.0})
-            assert past.excludes({"experts": 2.0}) and past.excludes({"experts": 0.5})
+            assert (past.fields, past.side, past.tail, rules["router"].past_crossover) == (("eps",), "selection", tail,
+                                                                                          ())
+            assert LIMITING_MEMBER_TAIL in rules["expert"].assumes
+            assert not past.excludes({"width": 4}) and past.excludes({"experts": 2})
+            assert not past.excludes({"batch": least}, reference={"batch": 2 * least})
+            sizes = {"width": 16, "experts": 8}
+            data = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes=sizes)))
+            assert load_rules(data).rules["expert"].past_crossover == (past,)
             ds = derive_for(graph, SGD)     # the operand still crosses; a step with no eps bounds nothing
             assert eps_selections(ds, SGD) == {} and "expert" not in eps_params(ds, SGD)
             sgd = parameterize(ds, SGD)
@@ -864,21 +883,51 @@ def test_an_eps_operand_crosses_at_its_trained_uses_selections_only():
                                            for past in rule.past_crossover)
 
 
-@pytest.mark.parametrize("axis, batch, seq", [("width", 8, 16), ("experts", 1, 2)], ids=["comparable", "crossed"])
+def test_a_route_selecting_every_member_carries_no_selection():
+    """k = N selects every member at every step (`selects_every_member`): its uses carry no coverage crossover and its
+    eps operand no tail, however the per-step positions move (a batch of 1 and 2 positions); k = N / 2 carries both."""
+    for top, carried in ((MOE_BASE["experts"], False), (MOE_BASE["experts"] // 2, True)):
+        graph = moe_block("sqrt_softplus", shared_act="softplus", every_member=not carried)
+        d = derive_for(validate.at_measurement(graph, {**MOE_BASE, "topk": top}, {}, batch=1, seq=2), ADAM)
+        routed = [op for op in d.graph.ops if "support_over" in op.attrs]
+        assert routed and any(selection_crossovers(op, d.graph) for op in routed) == carried
+        assert bool(eps_selections(d, ADAM)) == carried
+        assert any(p.tail for rule in parameterize(d, ADAM).values() for p in rule.past_crossover) == carried
+
+
+def test_a_traced_routes_positions_per_step_are_the_effective_batchs():
+    """A trace at 2 sequences of 16 with an effective batch of 8 (`trace`'s ``scale_bases``): the routed members'
+    positions per step are 8 x 16 (`Graph.step_batch`), and a batch-only move crosses the tail bound: from batch 8
+    (c = P k / N = 64, in the region) to 16 its eps transfers, to 1 (c = 8) it is refused."""
+    t = trace(lambda width, experts: MoE(width, experts, 2), lambda m: (torch.randint(0, 64, (2, 16)),), None,
+              {"idx": "BT"}, axes={"width": (32, 64), "experts": (4, 8)}, scale_bases={"batch": 8})
+    assert t.graph.step_batch == 4
+    rules_ = parameterize(derive_for(t.graph, ADAM), ADAM)
+    (past,) = (p for p in rules_["w_gate"].past_crossover if p.tail is not None)
+    assert (past.tail.positions[0], past.tail.selected[0]) == (8 * 16, 8 * 16 * 2 / 4)
+    reference = t.ratios({"batch": 8}, set())
+    assert not past.excludes(t.ratios({"batch": 16}, set()), reference=reference)
+    assert past.excludes(t.ratios({"batch": 1}, set()), reference=reference)
+
+
+@pytest.mark.parametrize("axis, batch, seq", [("width", 8, 16), ("experts", 2, 256), ("experts", 1, 2)],
+                         ids=["same counts", "in the region", "crossed"])
 def test_an_experts_damped_row_is_compared_only_where_its_selection_holds(axis, batch, seq):
-    """The MoE block, Adam, W_gate's damped row. Along width P k / N holds (64 at 128 positions per step): the row is
-    derived and passes the gate. Along experts at 2 positions it falls from 1 to 1/4: the row crosses the members'
-    selection (`route.eps_selections`), undetermined, and its measured slope does depart from the eps rule's exponent
-    (a member then sums about one position, whatever N)."""
+    """The MoE block, Adam, W_gate's damped row (`route.eps_selections`). Along width the counts do not move; along the
+    experts at 512 positions per step c = P k / N falls from 256 to 64, every build in the tail bound's region: both
+    rows are derived and pass the gate. Along the experts at 2 positions it falls from 1 to 1/4, out of the region: the
+    row is undetermined, and its measured slope does depart from the eps rule's exponent (a member then sums about one
+    position, whatever N)."""
     graph, ratios, seeds = moe_block("sqrt_softplus", shared_act="softplus"), (1, 2, 4), 32
     (row,) = (c for c in conformance(graph, ADAM, axis, ratios=ratios, base=MOE_BASE, batch=batch, seq=seq,
                                      seeds=seeds) if c.quantity == "damped" and c.name == "W_gate")
-    if axis == "width":
+    d = derive_for(validate.at_measurement(graph, MOE_BASE, {}, batch=batch, seq=seq), ADAM)
+    (tail,) = eps_selections(d, ADAM)["W_gate"]
+    if tail.admits({axis: ratios[0]}, {axis: ratios[-1]}):
         assert row.undetermined is None and gate([row], SMALL_SIZES) == ([], [])
         return
-    d = derive_for(validate.at_measurement(graph, MOE_BASE, {}, batch=batch, seq=seq), ADAM)
     engine = validate.engine_slope(parameterize(d, ADAM)["W_gate"].eps, axis, ratios)
-    assert ROUTED_SELECTION.name in row.undetermined
+    assert LIMITING_MEMBER_TAIL.name in row.undetermined
     assert abs(row.measured - engine) > float(stats.t.isf(LEVEL / 2, seeds - 1)) * row.se, (row, engine)
 
 
@@ -2099,7 +2148,8 @@ def test_a_routed_members_change_leaves_its_rule_past_one_selecting_position():
     crossed = {(c.quantity, c.name): c for c in checks if c.undetermined is not None}
     routed = ("W_router", "W_gate", "W_up", "W_down")
     assert {(quantity, name) for quantity in ("delta", "damped") for name in routed} <= set(crossed)
-    assert all(ROUTED_SELECTION.name in c.undetermined for c in crossed.values())
+    assert all((LIMITING_MEMBER_TAIL if quantity == "damped" else ROUTED_SELECTION).name in c.undetermined
+               for (quantity, _), c in crossed.items())
     assert all(crossed["delta", name].measured < -case.allowance for name in routed)
     assert validate.off([c for c in checks if c.undetermined is None], case.allowance) == []
 
@@ -3506,6 +3556,12 @@ def _crossover_bounded(checks, derivation, axis: str) -> list:
     return out
 
 
+def tail_crossed(d, optimizer, axis: str, ratios) -> set[tuple[str, str]]:
+    """The damped rows whose eps operand's selection tail a measurement along ``axis`` crosses (`SelectionTail`)."""
+    return {("damped", name) for name, tails in eps_selections(d, optimizer).items()
+            if any(tail.crossed_by(axis, ratios) for tail in tails)}
+
+
 def test_granularity_conformance_muon():
     """Muon along granularity, at the init reading: every check but the router's change and the scores' passes the
     gate (`validate.gate`), the rows the crossovers along granularity lower open below (`_crossover_bounded`: W_router's
@@ -3523,7 +3579,7 @@ def test_granularity_conformance_muon():
     # meets the read fan-in) the ratios cross, and the members' first-step rows and the changes downstream of their
     # uses, whose rank reads a routing share no one step shows (`first_step_unverified`)
     unread = (first_step_crossed(d, MUON, "granularity", GRANULARITY["ratios"])
-              | first_step_unverified(d, MUON, graph))
+              | first_step_unverified(d, MUON, graph) | tail_crossed(d, MUON, "granularity", GRANULARITY["ratios"]))
     assert {key for key, c in checks.items() if c.undetermined is not None} == unread
     checks = {key: c for key, c in checks.items() if key not in unread}
     rising = [checks.pop(("delta", name)) for name in ("W_router", "scores")]

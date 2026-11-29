@@ -2271,9 +2271,11 @@ def test_routed_experts_run_in_the_fast_tier():
     crossed = first_step_crossed(d, _optimizer("muon"), "experts", dict(case.kwargs)["ratios"])
     unverified = first_step_unverified(d, _optimizer("muon"), case.graph())
     assert {("own", name) for name in ("W_gate", "W_up", "W_down")} <= unverified
-    # the damped rows whose eps operand reads the route's selections, unlocated along experts (`route.eps_selections`)
-    selected = {("damped", name) for name, found in eps_selections(d, _optimizer("muon")).items()
-                if any(c.axis == "experts" for c in found)}
+    # the damped rows whose eps operand's selection tail its experts' ratios cross: at P k / N = 16 the bound admits no
+    # expert move (`route.SelectionTail`)
+    ratios = dict(case.kwargs)["ratios"]
+    selected = {("damped", name) for name, tails in eps_selections(d, _optimizer("muon")).items()
+                if any(tail.crossed_by("experts", ratios) for tail in tails)}
     assert {("damped", name) for name in ("W_gate", "W_up", "W_down")} <= selected
     assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed | unverified | selected
     assert gate([c for c in checks if c.undetermined is None], case.allowance) == ([], [])

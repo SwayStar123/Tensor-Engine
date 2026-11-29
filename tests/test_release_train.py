@@ -1620,14 +1620,47 @@ def test_the_trainer_waits_as_long_as_the_probe_for_the_slowest_rank_to_trace(mo
     assert seen == {"backend": "gloo", "timeout": timedelta(minutes=60)}
 
 
+def test_deepseek_traced_at_four_experts_transfers_its_routed_eps_from_an_eight_expert_reference(tmp_path):
+    """DeepSeek-V4.1 traced at 4 and 8 experts (base 4) with its reference at 8, as the release sweep's is: each routed
+    eps rests on its selection's tail (`route.SelectionTail`), which the reference (P k / N = 128) and a 4-expert
+    target (256) both lie in, so it admits the expert-count transfer. At the width target the routed rules are refused
+    only by the mHC norms' underived ends (the refusal test below); at the reference's width their eps groups render as
+    the rule moves them; at 64 experts (P k / N = 32) the target leaves the region and is refused."""
+    from tensor_engine.exponents import joint
+    from tensor_engine.torch_bridge import param_groups
+    cfg, _ = _tiny_config(tmp_path, "deepseek-experts", "deepseek", width=128,
+                          reference={"width": 64, "depth": 1, "experts": 8, "batch_seqs": 4, "tokens": 256})
+    traced, _, rules = arms.engine(cfg)
+    tuned, at = (traced.ratios(scale, set()) for scale in (arms.tuned_scale(cfg), arms.target_scale(cfg)))
+    assert (tuned["experts"], at["experts"]) == (2, 1)
+    routed = {name: rule for name, rule in rules.items() if any(p.tail is not None for p in rule.past_crossover)}
+    assert len(routed) == 8
+    mhc = {"enc.0.attn.body.kv_norm.weight", "enc.0.attn.body.c_norm.weight", "kv_global_norm.weight",
+           "dec.0.attn.body.kv_norm.weight"}
+    assert all({p.tensor for p in rule.past_crossover if p.excludes(at, reference=tuned)} == mhc
+               for rule in routed.values())
+    params = {name: torch.zeros(1, requires_grad=True) for name in routed}
+
+    def groups(target):
+        ratios = {axis: target[axis] / tuned[axis] for axis in target.keys() & tuned.keys()}
+        found = param_groups(params, routed, ratios, 1e-3, cfg.eps, base_betas=tuple(cfg.betas), branch_ratios=target,
+                             branch_reference=tuned)
+        return ratios, {g["name"]: g["eps"] for g in found}
+    same_width = {**at, "width": tuned["width"]}
+    ratios, rendered = groups(same_width)
+    assert rendered == {name: joint(rule.eps, ratios, name).value(ratios, cfg.eps) for name, rule in routed.items()}
+    with pytest.raises(DerivationError, match="its limiting member within"):
+        groups({**same_width, "experts": 16})
+
+
 def test_deepseek_refuses_its_width_targets_until_its_mhc_stream_moment_is_derived(tmp_path):
     """DeepSeek-V4.1's kv, c and global kv norms read the mHC stream, whose base value needs the hyper-residual
     updates' moments (`keeps_stream_moment`, todo O26): their eps-free ends are underived, so a width target past the
     base build refuses rather than apply a coefficient whose branch is not established there."""
     cfg, _ = _tiny_config(tmp_path, "deepseek-refusal", "deepseek", width=128)
     _, _, rules = arms.engine(cfg)
-    norms = {p.tensor for rule in rules.values() for p in rule.past_crossover if p.at is None and p.side != "off"}
-    assert all(p.fields == ("eps",) for rule in rules.values() for p in rule.past_crossover if p.side == "off")
+    norms = {p.tensor for rule in rules.values() for p in rule.past_crossover if p.at is None and p.tail is None}
+    assert all(p.fields == ("eps",) for rule in rules.values() for p in rule.past_crossover if p.tail is not None)
     assert norms == {"enc.0.attn.body.kv_norm.weight", "enc.0.attn.body.c_norm.weight", "kv_global_norm.weight",
                      "dec.0.attn.body.kv_norm.weight"}
     with pytest.raises(DerivationError, match="undetermined past crossover at width an underived ratio"):

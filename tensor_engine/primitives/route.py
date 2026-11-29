@@ -43,7 +43,8 @@ from collections.abc import Iterator
 from fractions import Fraction
 
 from .. import certified, provenance, rulelang, rules
-from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
+from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBER_TAIL, TAIL_CHANCE,
+                           TAIL_SHORTFALL, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
                            JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
                            ROUTE_MARGIN, ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
                            FIXED_COUNT_ROUTER_UPDATE, RESCALED_ROUTED_UPDATE, TWO_SCALE_SELECTION,
@@ -55,7 +56,7 @@ from ..errors import DerivationError, LimitRefusal
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
-from ..param_geometry import op_share, routed_share, use_terms
+from ..param_geometry import op_share, routed_share, step_uses, use_terms
 from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, And, Attr, Cat, Change, Flag, If, Input,
                         Need, Not, Or, Saturate, Str, Sub, Sum, SumGains, Times, Under, Var, activation_gain, claim,
                         present, present_, str_eq)
@@ -791,7 +792,9 @@ class Route(Primitive):
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase, powered_seeds
         kwargs = (("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", powered_seeds(56)),
-                  ("gradient_scale", "init"))   # 56 seeds needed: the experts' damped rows under Muon
+                  ("gradient_scale", "init"))
+        # 56 seeds: sized for the experts' damped rows under Muon, which at P k / N = 16 the tail bound leaves
+        # undetermined (`SelectionTail`; tests/test_routing.py measures them at 512 positions per step)
 
         def graph():
             return moe_block("sqrt_softplus", shared_act="softplus")
@@ -869,8 +872,8 @@ def refresh_routed_support(graph: Graph) -> None:
 
 def selects_every_member(op: Op) -> bool:
     """Whether a routed parameter use's route selects every member at every size (exposure exactly one): the routing
-    is constant, so the use's output gradient is the unrouted one."""
-    return op.attrs["exposure_scale"] == ONE and op.attrs["exposure_constant"] == 1
+    is constant, so the use's output gradient is the unrouted one; not where no exposure is recorded."""
+    return op.attrs.get("exposure_scale") == ONE and op.attrs.get("exposure_constant") == 1
 
 
 def support_stated(op: Op) -> tuple[Stated, ...]:
@@ -881,16 +884,15 @@ def support_stated(op: Op) -> tuple[Stated, ...]:
     return (BALANCED_EXPOSURE, ROUTED_SELECTION, *op.attrs["support_spreads"])
 
 
-def selection_crossovers(op: Op, graph: Graph, moving: bool = False) -> tuple[Crossover, ...]:
+def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:
     """Where the members a parameter use's output gradient carries a route's selection for (a member's matrix, the
-    router's column) go unselected at some steps (`ROUTED_SELECTION`): along each axis c = P k / N shrinks along, a
-    "below" crossover of its change at c = 1, of the coverage P(selected) = 1 - (1 - k / N)^P (each of its P positions
-    selects it independently, `BALANCED_EXPOSURE`), terms 1 and c; none for an unrecorded exposure (its growth
-    unknown: stated only). ``moving``: along every axis c moves on, unlocated (a statistic whose law in c is not
-    derived on either side, `eps_selections`)."""
-    if op.param is None or "support_over" not in op.attrs:
+    router's column) go unselected at some steps (`ROUTED_SELECTION`): along each axis c = P k / N shrinks along (P
+    the use's per-step count, `step_uses`), a "below" crossover of its change at c = 1, of the coverage
+    P(selected) = 1 - (1 - k / N)^P (each of its P positions selects it independently, `BALANCED_EXPOSURE`), terms 1
+    and c; none for an unrecorded exposure (its growth unknown: stated only) or a route selecting every member."""
+    if op.param is None or "support_over" not in op.attrs or selects_every_member(op):
         return ()
-    uses, base = op.attrs.get("uses", ONE), graph.base_uses.get(op.output.name)
+    uses, base = step_uses(op, graph)
     terms = use_terms(uses, base, op_share(op))
     if terms is None:
         return ()
@@ -900,28 +902,116 @@ def selection_crossovers(op: Op, graph: Graph, moving: bool = False) -> tuple[Cr
               BaseCount("positions", "positions per step (P)", uses, base))
     return tuple(Crossover(op.output.name, "delta", axis, ROUTED_SELECTION.name, "coverage", Fraction(0),
                            size.get(axis), counts,          # its power and constant are inert
-                           None if moving or selected is None else
-                           certified.bound([(Fraction(selected), -1 / size.get(axis))], False),
+                           None if selected is None else certified.bound([(Fraction(selected), -1 / size.get(axis))],
+                                                                         False),
                            1, Fraction(1), (), False, (ROUTED_SELECTION, BALANCED_EXPOSURE), "below")
-                 for axis in sorted(size.axes) if size.get(axis) < 0 or moving and size.get(axis) != 0)
+                 for axis in sorted(size.axes) if size.get(axis) < 0)
 
 
-def eps_selections(d, optimizer) -> dict[str, tuple[Crossover, ...]]:
-    """By parameter whose step has an eps (`solve.eps_params`), the selections its eps operand reads, unlocated along
-    every axis P k / N moves on: the `selection_crossovers` of its uses a gradient reaches (`Derivation.trained_uses`),
-    none where one of them carries no selection (every unit live at every step). A damped row reads the limiting member
-    (`validate.limiting_unit`), whose count, the least over N members of 1 + Binomial(P - 1, k / N), departs from P k / N
-    near P k / N ~ log N, before the coverage does; a held statistic (an EMA, a reused one) reads each member's share of
-    the steps held, and coupled L2's g + lambda W is live on every member: no law of these is derived."""
+Count = tuple[Fraction | None, tuple[tuple[str, Fraction], ...]]    # a count's base value and its orders by axis
+
+
+def _count(size: Mono, base) -> Count:
+    return None if base is None else Fraction(base), tuple((axis, size.get(axis)) for axis in sorted(size.axes))
+
+
+@dataclasses.dataclass(frozen=True)
+class SelectionTail:
+    """The builds where routed use ``tensor``'s eps operand reads its base regime (`LIMITING_MEMBER_TAIL`): those where
+    c - k / N >= (2 / delta^2) ln(N / eta), from the base values and orders of ``selected`` (c = P k / N),
+    ``positions`` (P) and ``members`` (N); its eps transfers between two of them (`admits`). ``why``: what leaves it
+    unlocated, transferring only between builds of the same counts."""
+    tensor: str
+    selected: Count
+    positions: Count
+    members: Count
+    why: str | None = None
+
+    @property
+    def axes(self) -> tuple[str, ...]:
+        """The axes a count moves along."""
+        return tuple(sorted({axis for _, orders in (self.selected, self.positions, self.members)
+                             for axis, order in orders if order}))
+
+    @property
+    def under(self) -> tuple[Stated, ...]:
+        return (BALANCED_EXPOSURE,) + ((LIMITING_MEMBER_TAIL,) if self.why is None else ())
+
+    def _inside(self, ratios) -> bool:
+        """Whether a build at ``ratios`` (to the base build) lies in the region, decided on certified intervals
+        (`certified.sign`; on its boundary, which it holds, where undecided)."""
+        def count(c: Count):
+            return certified.enclosure([(c[0], Fraction(1)), *((Fraction(ratios.get(axis, 1)), order)
+                                                               for axis, order in c[1])])
+        selected, positions = count(self.selected), count(self.positions)
+        members = certified.log_enclosure([(self.members[0], Fraction(1)), (TAIL_CHANCE, Fraction(-1)),
+                                           *((Fraction(ratios.get(axis, 1)), order)
+                                             for axis, order in self.members[1])])
+        gain = 2 / TAIL_SHORTFALL ** 2
+
+        def margin(a):
+            c = selected(a)
+            return a.sub(a.sub(c, a.div(c, positions(a))), a.mul(a.value(gain), members(a)))
+        try:
+            return certified.sign(margin) > 0
+        except ValueError as error:
+            if str(error) != certified.UNDECIDED:
+                raise
+            return True
+
+    def admits(self, reference, target) -> bool:
+        """Whether its eps transfers from a build at ``reference`` to one at ``target`` (ratios to the base build):
+        where they read the same counts (no selection law moves between them), or, located, where both lie in the
+        region."""
+        same = all(certified.product_is_one([(Fraction(target.get(axis, 1)), order),
+                                             (Fraction(reference.get(axis, 1)), -order)])
+                   for _, orders in (self.selected, self.positions, self.members) for axis, order in orders)
+        return same or self.why is None and self._inside(reference) and self._inside(target)
+
+    def crossed_by(self, axis: str, ratios) -> bool:
+        """Whether a measurement along ``axis`` at ``ratios`` (to its base build) compares builds it does not admit."""
+        return not all(self.admits({axis: ratios[0]}, {axis: r}) for r in ratios)
+
+    def __str__(self) -> str:
+        def base(count: Count) -> str:
+            return "unknown" if count[0] is None else format(float(count[0]), ".6g")
+        counts = (f"c = P k / N = {base(self.selected)}, P = {base(self.positions)}, N = {base(self.members)} at the "
+                  "base build")
+        if self.why is not None:
+            return f"{self.tensor}'s selection, unlocated ({self.why}; {counts})"
+        return (f"{self.tensor}'s selection, its limiting member within c - k / N >= "
+                f"{2 / TAIL_SHORTFALL ** 2} ln(N / {float(TAIL_CHANCE):g}) ({counts})")
+
+
+def eps_selections(d, optimizer) -> dict[str, tuple[SelectionTail, ...]]:
+    """By parameter whose step has an eps (`solve.eps_params`), where its eps operand reads its base regime: a
+    `SelectionTail` per use a gradient reaches (`Derivation.trained_uses`), none where one of them carries no route's
+    selection or one selecting every member (every unit live at every step). A damped row reads the limiting member
+    (`validate.limiting_unit`); unlocated where a base count is unrecorded, or for coupled L2's operand."""
     from ..solve import eps_params
     trained, uses = d.trained_uses, {}
     for op in d.graph.ops:
         if op.param is not None and op.output.name in trained:
             uses.setdefault(op.param.name, []).append(op)
-    return {name: tuple(dataclasses.replace(c, quantity="eps")
-                        for op in uses[name] for c in selection_crossovers(op, d.graph, moving=True))
-            for name in eps_params(d, optimizer)
-            if uses.get(name) and all("support_over" in op.attrs for op in uses[name])}
+    found = {}
+    for name in eps_params(d, optimizer):
+        ops = uses.get(name, [])
+        if ops and all("support_over" in op.attrs and not selects_every_member(op) for op in ops):
+            r = d.params[name]
+            coupled = optimizer.gradient_coupled_l2_for(r.param, r.geometry)
+            found[name] = tuple(dict.fromkeys(_tail(op, d.graph, coupled) for op in ops))
+    return found
+
+
+def _tail(op: Op, graph: Graph, coupled: bool) -> SelectionTail:
+    """``op``'s `SelectionTail`; unlocated under coupled L2 or where its exposure or a base count is unrecorded."""
+    over, (uses, base), share = op.attrs["support_over"], step_uses(op, graph), op_share(op)
+    terms = use_terms(uses, base, share)
+    size, selected = (uses, None) if terms is None else terms
+    counts = _count(size, selected), _count(uses, base), _count(over.size, over.base_size)
+    why = ("coupled L2's operand g + lambda W" if coupled else
+           "its counts' base values are not recorded" if None in (c[0] for c in counts) else None)
+    return SelectionTail(op.output.name, *counts, why)
 
 
 def member_values(op: Op) -> bool:

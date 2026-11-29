@@ -23,10 +23,11 @@ from .provenance import across_overlaps, averages, coherent_at_init, memoized
 from .crossover import BaseCount, Crossover
 from .param_geometry import param_geometry
 from .primitives import of
+from .primitives.route import SelectionTail
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 27
+SCHEMA_VERSION = 28
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -57,6 +58,21 @@ def _mono_data(value: Mono) -> dict:
     return {"kind": "mono", "exponents": {
         axis: str(power) for axis, power in value.powers
     }}
+
+
+def _tail(tail: SelectionTail) -> dict:
+    return {"tensor": tail.tensor, "why": tail.why, **{
+        what: {"base": None if base is None else str(base), "orders": {axis: str(order) for axis, order in orders}}
+        for what, (base, orders) in (("selected", tail.selected), ("positions", tail.positions),
+                                     ("members", tail.members))}}
+
+
+def _load_tail(data: dict) -> SelectionTail:
+    def count(item: dict):
+        return (None if item["base"] is None else Fraction(item["base"]),
+                tuple((axis, Fraction(order)) for axis, order in item["orders"].items()))
+    return SelectionTail(data["tensor"], *(count(data[what]) for what in ("selected", "positions", "members")),
+                         data["why"])
 
 
 def _expression(value: Mono | Envelope) -> dict:
@@ -539,7 +555,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                                 "at": "inf" if c.at is not None and math.isinf(c.at) else c.at, "branch": c.branch,
                                 "limit": None if c.limit is None else str(c.limit),
                                 "orders": {axis: str(order) for axis, order in c.orders}, "premise": list(c.premise),
-                                "text": str(c)}
+                                "tail": None if c.tail is None else _tail(c.tail), "text": str(c)}
                                for c in rule.past_crossover],
             "step_share": _share_data(rule.step_share),
             "decay_reading": None if rule.decay_reading is None else rule.decay_reading.value,
@@ -783,7 +799,8 @@ def load_rules(data: Mapping) -> LoadedRules:
                                                                None if c["limit"] is None else Fraction(c["limit"]),
                                                                tuple((axis, Fraction(order))
                                                                      for axis, order in c["orders"].items()),
-                                                               tuple(c["premise"]))
+                                                               tuple(c["premise"]),
+                                                               None if c["tail"] is None else _load_tail(c["tail"]))
                                                  for c in parameter["past_crossover"]),
                             exposure=exposure,
                             role=role,
