@@ -15,7 +15,8 @@ from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, solve, valid
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.exponents import (ONE, Affine, Envelope, Var, _groups, _positive_ray, _violation, free, mono_max,
                                         mono_min, witness)
-from tensor_engine.bounds import LOWER, UPPER
+from tensor_engine.bound_types import lower
+from tensor_engine.bounds import LOWER, UPPER, bounds
 from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.graph import along_scale
 from tensor_engine.model_zoo.models import (dropout_stack, hourglass, mlp_with_positions, readout_into_stack,
@@ -215,12 +216,13 @@ def test_a_saturation_in_the_lp_is_x_where_provable_else_the_exact_minimum():
 def test_a_divisor_with_an_exact_scale_is_read_exactly():
     """A forward scale read negatively takes its exact affine form where every rule on its path is single-term."""
     ctx = _LPContext(Assumptions(), {"x": -N})
-    ctx.divisors["x"] = Affine.var(Var("sigma", "W")) + N * Fraction(1, 2)
+    exact = Affine.var(Var("sigma", "W")) + N * Fraction(1, 2)
+    ctx.divisors["x"] = lower([exact], "divisor x")
     change, x = Affine.var(Var("Dshared", "x")), Affine.var(Var("F", "x"))
-    assert ctx.sound(change - x) == change - ctx.divisors["x"] and not ctx.used_known
+    assert ctx.sound(change - x) == change - exact and not ctx.used_known
     op, gain = SimpleNamespace(output=SimpleNamespace(name="y")), Affine.var(Var("sigma", "g"))
     m = ctx.saturate(op, gain + change - x, gain)             # x <= cap is not provable: the exact minimum
-    relative = gain + change - ctx.divisors["x"]
+    relative = gain + change - exact
     assert {expr for expr, _ in ctx.rows} == {m - relative, m - gain} and not ctx.used_known
     assert not any(isinstance(why, solve.Frozen) for _, why in ctx.rows)
 
@@ -610,8 +612,8 @@ def test_dividing_by_an_unattained_forward_scale_is_stated(monkeypatch):
 
 
 def test_dividing_by_an_exact_unattained_scale_is_stated(monkeypatch):
-    """A divisor read at its exact affine form (one forward term) is stated as attained just like one read at the
-    previous solve's value: the gain's output divides the second norm."""
+    """An exact affine form (one forward term) resting on an upper-only reading is no divisor (`bound_types.Divisors`
+    holds witnessed ones only): the read falls back as one with no exact form does, and is stated attained."""
     from dataclasses import replace
     from tensor_engine import claims
     from tests.patching import patch_everywhere
@@ -631,7 +633,7 @@ def test_dividing_by_an_exact_unattained_scale_is_stated(monkeypatch):
         return real(self, expr, hold)
     monkeypatch.setattr(_LPContext, "_known_reads", spy)
     divided = solve.build(graph(), solve.resolve_assumptions(graph(), Assumptions()), {}, set(), {}).divided
-    assert exact_reads and all(exact_reads) and "n1" in divided
+    assert exact_reads and not any(exact_reads) and "n1" in divided
     (stated,) = [s for s in derive_for(graph(), ADAM).stated if s.name == "attained divisors"]
     assert "n1" in stated.statement
 
@@ -864,6 +866,7 @@ def _stack_gate(graph, optimizer, base, base_depth=None):
         assert validate.off(checks, STACK_SIZES) == []
         return checks
 
+    gate.derivation = d
     return gate
 
 
@@ -885,16 +888,20 @@ def test_a_transformer_whose_ffn_grows_on_its_own_axis_solves_its_mlp_inits_join
     """d_ff on its own axis ``ffn``: W_up and W_down are crossed fans, their inits the joint min(fan_in^-1/2,
     fan_out^1/2 / fan_in). Executed (Adam): along ``ffn`` every forward and change conforms; along width the crossed
     projections' forwards conform but their changes fall (slopes -0.4 to -0.55 at widths 32-256), as HDiT's merge
-    does (its open crossover, docs/todo.md)."""
+    does (its open crossover, docs/todo.md); the derivation marks some of those changes upper bounds itself (they rest on
+    upper_only terms), and only the others are declared."""
     d = derive_for(transformer(n_layers=1, ff_axis=True), ADAM)
     assert d.params["W_up0"].sigma == Mono.min(Mono.of(width=-1, ffn="1/2"), Mono.of(width="-1/2"))
     assert d.params["W_down0"].sigma == Mono.min(Mono.of(width="1/2", ffn=-1), Mono.of(ffn="-1/2"))
     assert {"sigma[W_up0]", "sigma[W_down0]"} <= set(d.coupled) and d.unresolved == []
     gate = _stack_gate(transformer(n_layers=1, ff_axis=True), ADAM, TRANSFORMER)
     names = ("W_up0", "act0", "W_down0")
+    marked = {name for (quantity, name), bound in bounds(gate.derivation, gate.derivation, "width", None).items()
+              if quantity == "delta" and bound.side == UPPER}
     crossed = tuple(validate.Deviation("delta", name, UPPER, "the crossed projections' changes fall below the "
                                        "engine's (an open crossover, docs/todo.md)", cap=CROSSOVER_CAPS[names])
-                    for name in names)
+                    for name in names if name not in marked)
+    assert crossed
     gate("ffn")
     assert validate.stale([gate("width", deviations=crossed)], crossed, STACK_SIZES) == []
 

@@ -264,7 +264,8 @@ class Check:
 
     def band(self, allowance: float) -> tuple[float, float]:
         """The error's (low, high) at a finite-size ``allowance``, before the margin: shifted by a deviation's offset,
-        widened to its cap on its side, open on a one-sided gate's side, widened by a bound's slack on its closed one."""
+        widened to its cap on its side, open on a one-sided gate's side, widened by a bound's slack on its closed one (an
+        upper bound's also raised by its raising lift, `bounds._merged`)."""
         self._require_calibrated()
         dev = self.expected
         if dev is not None and dev.offset is not None:
@@ -273,9 +274,10 @@ class Check:
             if dev.cap < allowance:
                 raise ValueError(f"deviation {dev.quantity} {dev.name}: cap {dev.cap} below the allowance {allowance}")
             return (-dev.cap, allowance) if dev.side == UPPER else (-allowance, dev.cap)
+        raised = max(self.bound.lift or 0, 0) if self.side == UPPER and self.bound is not None else 0
         slack = self.bound.slack if dev is None and self.bound is not None else 0.0
         return (-math.inf if self.side == UPPER else -allowance - slack,
-                math.inf if self.side == LOWER else allowance + slack)
+                math.inf if self.side == LOWER else allowance + raised + slack)
 
     def margin(self, level: float, seeds: int | None = None) -> float:
         """k se at ``seeds`` (default: the check's), k the Student-t quantile at ``level`` with share n - 1 degrees of
@@ -456,10 +458,10 @@ def fired(checks: Sequence[Check], allowance: float) -> list[str]:
 def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str) -> list[Check]:
     """New checks: ``checks`` with each `Deviation` that applies along ``axis`` (and to the check's derivation:
     `Deviation.rests_on`) attached; one naming no check raises (a misspelt expectation; a damped one of a parameter
-    measured without eps does not apply), as does one on a derived bound's side (the derivation already allows it) and a
-    derived offset whose premises the run does not state. An open side of a parameter's gradient row opens its damped
-    row's too: eps is sized on that gradient (`solve.eps_readings`; an offset or cap scales with the damped quantity's
-    degree, so a case states those itself)."""
+    measured without eps does not apply), as does one on a derived bound's side (the derivation already allows it)
+    unless `Deviation.derived` (a two-sided prediction refining it), and a derived offset whose premises the run does
+    not state. An open side of a parameter's gradient row opens its damped row's too: eps is sized on that gradient
+    (`solve.eps_readings`; an offset or cap scales with the damped quantity's degree, so a case states those itself)."""
     by_key = {(c.quantity, c.name): c for c in checks}
     for dev in deviations:
         if dev.axis not in (None, axis):
@@ -471,7 +473,7 @@ def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str) 
             raise ValueError(f"deviation {dev.quantity} {dev.name}: no such check along {axis}")
         if dev.rests_on is not None and dev.rests_on not in check.stated:
             continue
-        if check.bound is not None and check.bound.side == dev.side:
+        if check.bound is not None and check.bound.side == dev.side and not dev.derived:
             raise ValueError(f"deviation {dev.quantity} {dev.name}: the derivation marks it ({check.bound.why})")
         if missing := [p.name for p in dev.premises if p not in check.stated]:
             raise ValueError(f"deviation {dev.quantity} {dev.name}: its offset is derived under {missing}, which "
@@ -2295,7 +2297,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         if bound is not None and bound.floor is not None:
             floor = engine_slope(bound.floor, axis, ratios)
             if (bound.floor.get(axis) >= m.get(axis) if is_mono(bound.floor) and is_mono(m) else floor >= engine):
-                bound, floor = None, None       # its attained part leads over these ratios: two-sided here
+                # its attained part leads over these ratios: two-sided here, but for a raising lift
+                bound, floor = None if bound.lift is None else replace(bound, side=LOWER, floor=None), None
         stated = d.stated + (gradient_regimes if quantity in ("grad", "param") else ()) + (
             own_stated if quantity == "own" else ())
         checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor,

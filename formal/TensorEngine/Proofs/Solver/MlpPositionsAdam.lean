@@ -25,13 +25,13 @@ theorem pruning_checks : ∀ p ∈ prunings, PruningEquivalent p.1 p.2.2.before 
 def env0 : EnvelopeRule where
   isMin := true
   pieces := [[(1/2), (-1)], [0, (-1/2)]]
-  samples := [(0, 13, [1, 0]), (1, 13, [0, 1]), (2, 13, [1, 1])]
+  samples := [(0, 15, [1, 0]), (1, 15, [0, 1]), (2, 15, [1, 1])]
 
 /-- mu[W_out] = min(positions^(1/2) n^-1, n^(-1/2)); axes [positions, width]. -/
 def env1 : EnvelopeRule where
   isMin := true
   pieces := [[(1/2), (-1)], [0, (-1/2)]]
-  samples := [(0, 15, [1, 0]), (1, 15, [0, 1]), (2, 15, [1, 1])]
+  samples := [(0, 17, [1, 0]), (1, 17, [0, 1]), (2, 17, [1, 1])]
 
 def envelopes : List EnvelopeRule := [env0, env1]
 
@@ -44,7 +44,7 @@ def uniqueness : List Uniqueness := [u0, u1, u2]
 theorem unique_checks : uniqueness.all uniqueOk = true := by
   simp [uniqueness, unique0_check, unique1_check, unique2_check]
 
-def uniquenessCertificates : List Certificate := [u0_lp, u1_lp, u2_lp]
+def uniquenessCertificates : List Certificate := [lp0, lp1, lp2]
 
 theorem uniqueness_envelopes_check : envelopes.all (envelopeOk uniquenessCertificates) = true := by decide +kernel
 

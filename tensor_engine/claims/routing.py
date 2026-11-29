@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from ..assumptions import ALIGNED_MEMBERS, ROUTER_OWN_DESCENT, SOFTPLUS_RARE_STRADDLE
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
+from .positivity import TIES_CONDITIONAL
 
 AREA = "Routing"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.OpsReal.Gates")
@@ -26,6 +27,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 ROUTE_NORMALIZER = Claim(
     name="route_normalizer",
+    bounds=Bounds.EXACT,
     used_by=("the route primitive (normalize=True): the normaliser S = sum of the selected scores, whose scale the "
              "rules read as top + score, and the weights w_e = s_e / S, read as score - S = -top"),
     statement=("k selected scores s_j in [a, b] with 0 < a (positive router scores, e.g. a sigmoid or "
@@ -48,6 +50,7 @@ ROUTE_NORMALIZER = Claim(
 
 ROUTE_FORWARD = Claim(
     name="route_forward",
+    bounds=Bounds.EXACT,
     used_by=("the route primitive's forward (the routed sum at init) and its change in the local channel (the members' "
              "own changes; that they meet the hypotheses, conditionally uncorrelated with mean zero, is stated, "
              "`route.UNCORRELATED_MEMBERS`, `route.UNCORRELATED_OWN_CHANGES`, not derived)"),
@@ -76,6 +79,7 @@ ROUTE_FORWARD = Claim(
 
 ROUTE_BACKWARD_VALUES = Claim(
     name="route_backward_values",
+    bounds=Bounds.EXACT,
     used_by=("the route primitive's backward to the members' outputs: the gradient is c w_e g for the k selected "
              "members and exactly 0 for the others, so its RMS over the members carries their exposure k / N"),
     statement=("out_d = c sum_{e in T} w_e v_{e,d} over a selected set T of the n members is linear in the values, "
@@ -102,6 +106,7 @@ ROUTE_BACKWARD_VALUES = Claim(
 
 ROUTE_WEIGHT_CHANGE = Claim(
     name="route_weight_change",
+    bounds=Bounds.EXACT,
     used_by=("the route primitive (normalize=True): the change of the weights' contribution over a step (delta) and "
              "the gradient w.r.t. a selected score (backward)"),
     statement=("Normalised weights over a fixed selected set, w_j = s_j / S (S = sum_j s_j > 0), new scores s' "
@@ -125,6 +130,7 @@ ROUTE_WEIGHT_CHANGE = Claim(
 
 ROUTE_WEIGHTS_SPLIT = Claim(
     name="route_weights_split",
+    bounds=Bounds.EXACT,
     used_by=("the route primitive's change at the init reading on member-private values: the weights' part "
              "sum_e dw_e (v_e - u) split along the output gradient and off it"),
     statement=("k vectors x_e in R^D (a selected member's weights' term dw_e (v_e - u)) and a unit vector g^ (the "
@@ -184,6 +190,7 @@ ROUTE_WEIGHTS_SPLIT = Claim(
 
 SPARSE_RMS = Claim(
     name="sparse_rms",
+    bounds=Bounds.EXACT,
     used_by=("the route primitive's backward to the scores (nonzero for the k selected of the N members) and the "
              "grouped primitive's broadcast backward (the RMS over the active members of a gradient that vanishes on "
              "the others)"),
@@ -224,6 +231,7 @@ SELECTED_RMS = Claim(
 
 SPARSE_ALIGNED_SUM = Claim(
     name="sparse_aligned_sum",
+    bounds=Bounds.UPPER,
     used_by=("the grouped primitive's broadcast backward: dx = sum_g W_g^T dy_g over the members, of which only the "
              "active ones carry a gradient, and the linear map's grown part on a routed output (its row blocks); the "
              "blocks' grown parts act along the shared input's directions, so their contributions are aligned"),
@@ -249,6 +257,7 @@ SPARSE_ALIGNED_SUM = Claim(
 
 ROUTED_EFFECTIVE_POSITIONS = Claim(
     name="routed_effective_positions",
+    bounds=Bounds.EXACT,
     used_by=("the linear and grouped primitives' sign-update gains (`rules.update_gains`, P_eff) for a parameter whose "
              "output gradient a route supports on its selected positions (`route.refresh_routed_support`); a top-k key "
              "mask's queries per selected key (`Graph.keymask`)"),
@@ -326,6 +335,7 @@ ACT_SOFTPLUS_FORWARD = Claim(
 
 ACT_SOFTPLUS_LIPSCHITZ = Claim(
     name="act_softplus_lipschitz",
+    bounds=Bounds.UPPER,
     used_by=("rules.delta (act: softplus, sqrt_softplus: the output's change is bounded by the input's while threshold "
              "straddles are rare, `assumptions.SOFTPLUS_RARE_STRADDLE`)"),
     statement=("softplus and sqrt_softplus as executed (`Ops.softplus`, `Ops.sqrtSoftplus`: torch's threshold 20) are "
@@ -475,7 +485,7 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # the summands: the product's change (mul_delta: the weights' change on the values, the weights on the values'
     # change, both changes), the weights' change itself an upper bound (route_weight_change: the deviation v - u is at
     # most the values' scale)
-    **{("route", "delta", "mul_delta", term, role): _TIES for term, roles in (
+    **{("route", "delta", "mul_delta", term, role): TIES_CONDITIONAL for term, roles in (
         (0, ("dx0+factor+gain-x0+x1", "dx0+factor+gain+x1")), (1, ("dx1+factor+gain", "dx1+factor+gain+x0")),
         (2, ("dx0+dx1+factor+gain-x0", "dx0+dx1+factor+gain"))) for role in roles},
     **{("route", "delta", "route_weight_change", 0, role):
@@ -488,7 +498,7 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
         ("delta", "dx1+factor"), ("delta", "dx1+factor+gain"))},
     ("route", "backward", "route_weight_change", 0, "in0: factor+g+gain-x0+x1"):
         "upper_only: the score gradient c <g, v_e - u> / S: |v_e - u| is at most the values' scale, not below",
-    **{("route", "delta", "mul_delta", 0, role): _TIES for role in ("dx0+factor+x1", "dx0+factor-x0+x1")},
+    **{("route", "delta", "mul_delta", 0, role): TIES_CONDITIONAL for role in ("dx0+factor+x1", "dx0+factor-x0+x1")},
     ("route", "delta", "route_weight_change", 0, "dx0+factor-x0+x1"):
         "upper_only: the weights' change times the members' deviation from the mean, at most the values' scale",
     # unnormalised weights (the score itself): the same terms without the normaliser's -x0
@@ -526,6 +536,12 @@ def _grouped_entries() -> dict:
                                                      ("propagation_split", 1))]
     emitted = {("grouped", "delta", c, i, role): ATTAINS[("linear", "delta", c, i, role.split(": ", 1)[1])]
                for role, terms in GROUPED_EMITTED.items() for c, i in terms}
+    # a member table read by a one-hot input (a lookup; no gradient reaches the ids); its shared emission as a member's
+    keys += [key[1:] for key in ATTAINS if key[0] == "linear" and key[2] in ("linear_lookup", "linear_lookup_rows")
+             and key[1] != "backward"]
+    emitted |= {("grouped", "delta", "linear_lookup", 0, f"emit shared: {role}"):
+                ATTAINS[("linear", "delta", "linear_lookup", 0, role)]
+                for role in ("dx0+factor+gain+sigma", "dx0+factor+gain+grown")}
     return {("grouped", *key): ATTAINS[("linear", *key)] for key in keys} | emitted
 
 

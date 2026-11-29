@@ -1017,9 +1017,14 @@ class Primitive:
 
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose (query, key) pairs a read of the output reads entry by entry (`read_pairs`): every input of
-        an elementwise op or one keeping each pair's entries (`hidden_after` of zero weights `KEPT`); none: the op
-        reads them itself."""
-        return tuple(range(len(op.inputs))) if self.elementwise or self.hidden_after(op, ZERO) == KEPT else ()
+        an elementwise op or one keeping each pair's entries (`hidden_after` of zero weights `KEPT`), else those it reads
+        at the output's own position and key (`index_map`: a linear map over features); none: the op reads them
+        itself (a contraction forms its pairs)."""
+        if self.elementwise or self.hidden_after(op, ZERO) == KEPT:
+            return tuple(range(len(op.inputs)))
+        if self.contracts_pairs:
+            return ()
+        return tuple(i for i, m in enumerate(self.index_map(op).inputs) if m.kind == "identity" and m.keys == "identity")
 
     def pair_restriction(self, op: Op) -> KeyRestriction | None:
         """The pairs the op itself restricts a read of its output to (a key mask's), None: it restricts none."""

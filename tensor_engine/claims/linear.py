@@ -104,6 +104,7 @@ LINEAR_INIT_COHERENT = Claim(
 
 LINEAR_LOOKUP = Claim(
     name="linear_lookup",
+    bounds=Bounds.EXACT,
     used_by=("primitives.linear.read_fans (linear whose input is a one-hot graph input, `param_geometry.is_lookup_input`: a "
              "column lookup, e.g. an embedding or a position table): its sum over fan-in has ONE nonzero term, so every "
              "rule that sums over the fan-in (init, update, grown part) reads it at fan-in 1; a whole-matrix reading (the "
@@ -130,7 +131,6 @@ LINEAR_LOOKUP = Claim(
                "and so is not the per-column step the calculus reads."),
     terms=(),
     constants=(("fan_in", F(0)),),
-    bounds=Bounds.EXACT,
     lean_identity="""
 ∀ (m n : ℕ) (k : ℝ) (W dW : Fin m → Fin n → ℝ) (a : Fin m → ℝ) (J : Fin n) (i : Fin m),
   Ops.linear k W (Pi.single J (1 : ℝ)) i = k * W i J ∧
@@ -151,6 +151,7 @@ LINEAR_LOOKUP = Claim(
 
 LINEAR_LOOKUP_ROWS = Claim(
     name="linear_lookup_rows",
+    bounds=Bounds.UPPER,
     used_by=("rulelang.vocabulary.read_share (a lookup row's mean-loss gradient over one use's: the `read_share` the "
              "lookup's `PARAM_ACTIVATION` adds)"),
     statement=("The executed weight VJP (`Ops.linearWeightVjp`) of a lookup read by U uses of one example, use u "
@@ -211,6 +212,7 @@ LINEAR_BACKWARD_ADJOINT = Claim(
 
 LINEAR_BACKWARD_RANDOM = Claim(
     name="linear_backward_random",
+    bounds=Bounds.EXACT,
     used_by="rules.backward (linear, random part: CLT over fan_out)",
     statement=("The gradient w.r.t. the input of a random linear map (`Ops.linearT`: (linearT k W g)_j = "
                "(sum_i g_i W_ij) * k, the executed backward). Hypotheses (exactly what the proof uses): column "
@@ -245,6 +247,7 @@ LINEAR_BACKWARD_RANDOM = Claim(
 
 LINEAR_BACKWARD_ALIGNED = Claim(
     name="linear_backward_aligned",
+    bounds=Bounds.EXACT,
     used_by="rules.backward (linear, grown part with aligned update structure: acts on g like an update on x)",
     statement=("The gradient through the accumulated (grown) part of a weight, modelled as the rank-one "
                "'aligned' matrix W_ij = a_i x_j built from an input direction x and an output direction a "
@@ -272,6 +275,7 @@ LINEAR_BACKWARD_ALIGNED = Claim(
 
 LINEAR_ZERO_INIT_GROWN = Claim(
     name="linear_zero_init_grown",
+    bounds=Bounds.EXACT,
     conditional_on=("the accumulated update has one update's structure and a stated size",),
     used_by=("rules.forward (linear, zero init: the grown weight acts on the input like an update, "
              "p.grown + update gain + x + factor)"),

@@ -165,7 +165,7 @@ def _classify(source: solve.RowSource | None, term: Affine | None,
             channel = "D" + channel[1:]
         kinds = {v.kind for v in _vars(term)}
         changes = kinds & _CHANGE_KINDS
-        if channel == "T":                           # a tensor's trained scale: the max of its own F and D terms
+        if channel in ("T", "V"):                    # a trained scale, a deviation: the max of its own parts
             return "definition", channel, owner, None
         if channel == "F":
             return ("grown" if "mu" in kinds else "init"), channel, owner, None
@@ -191,8 +191,8 @@ def _targets(channel: str | None) -> list[str]:
         return [channel[1:]]
     if channel is not None and channel.startswith("N"):
         return [channel[1:]]                     # the noise channel's own delta rule (the op's noise terms)
-    if channel == "V":
-        return [str(solve.Channel.DEVIATION)]   # the change rule run on the deviations (`copies.deviation_terms`)
+    if channel in ("Vi", "Vt"):
+        return [str(solve.Channel.DEVIATION)]   # the deviation's rule runs (`copies.init_terms`, `trained_terms`)
     if channel == "Sprop":
         return [str(solve.Channel.PROP)]
     if channel == "S":

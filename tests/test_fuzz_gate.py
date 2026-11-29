@@ -20,6 +20,7 @@ from tensor_engine import Graph, derive_for, validate
 from tensor_engine.bounds import LOWER, UPPER
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.crossover import LOWERS
+from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo.models import mlp, readout_into_stack
 from tensor_engine.objectives import CROSS_ENTROPY
 
@@ -275,11 +276,22 @@ def mlp_baseline():
     return mutants.baseline(mutants.config("mlp", "adam"), CALIBRATED)
 
 
+# the act's change rows are upper bounds (`act_lipschitz`): raised, the measurement stays below them
+HIDDEN = {"act.delta+1/2@width"}
+
+
 @pytest.mark.parametrize("mutant", [mutants.Mutant(k, r, o) for k, r in NAMED for o in (mutants.HALF, -mutants.HALF)],
                          ids=str)
 def test_a_planted_mutant_is_recovered_at_the_mutated_op(mutant, mlp_baseline):
-    recovery = mutants.recover(mutant, mutants.config("mlp", "adam"), CALIBRATED, mlp_baseline)
-    assert recovery.outcome == "recovered" and recovery.at_op, recovery
+    """Recovered, and at a mutated op unless the shift moves every row of the mutated rule there onto its derived
+    bound's open side (an upper bound raised: the measurement may fall below it)."""
+    run = mutants.config("mlp", "adam")
+    recovery = mutants.recover(mutant, run, CALIBRATED, mlp_baseline)
+    quantity = {"forward": "forward", "delta": "delta", "backward": "grad"}[mutant.rule]
+    mutated = mutants.at_op(run.graph(), mutant)
+    rows = [s for s in recovery.stats if s.quantity == quantity and s.name in mutated]
+    hidden = bool(rows) and all(s.side == (UPPER if mutant.offset > 0 else LOWER) for s in rows)
+    assert recovery.outcome == "recovered" and recovery.at_op != hidden == (str(mutant) in HIDDEN), recovery
 
 
 @pytest.mark.slow
@@ -373,15 +385,20 @@ def _dead_parameter(kind: str):
 
 
 @pytest.mark.parametrize("kind", ["unreached", "gradient_cut"])
-def test_a_dead_parameter_has_no_gradient_and_no_judged_row(kind):
-    """A parameter no gradient reaches has none (not an unattained one, a bound: `solve.unattained_paths`) and no
-    step, so no gradient or step row of it is judged; its forward rows and the rest are (`validate._checks` crashed
-    reading a stop_gradient's backward rule for it)."""
-    graph = _dead_parameter(kind)
-    d = derive_for(graph, ADAM)
+def test_a_dead_parameter_has_no_gradient_and_only_its_forward_rows_judged(kind):
+    """A parameter no gradient reaches has none (not an unattained one, a bound: `solve.unattained_paths`): unreached,
+    it gets no rule; cut, an init-only rule (no lr), and of its rows only the forward one is judged (`validate._checks`
+    crashed reading a stop_gradient's backward rule for it)."""
+    d = derive_for(_dead_parameter(kind), ADAM)
     assert not ({"W_dead"} & d.unattained_grads[0] or {"W_dead", "x"} & d.unattained_grads[1]), d.unattained_grads
     stats = gate.slopes(lambda: _dead_parameter(kind), ADAM, "width", ratios=(1, 2, 4), looks=(2,), steps=(1,),
                         base={"in": 8, "hidden": 8, "out": 4})
-    assert {"W_in", "W_out"} <= {s.name for s in stats}
-    judged = [(s.quantity, s.name) for s in stats if s.name == "W_dead"]
-    assert not [key for key in judged if key[0] in ("param", "update", "own", "grad")], judged
+    judged = {(s.quantity, s.name) for s in stats if s.reason is None}
+    assert {("param", "W_in"), ("param", "W_out"), ("grad", "h")} <= judged
+    if kind == "unreached":
+        assert "W_dead" not in d.params and [s.name for s in d.unstepped["W_dead"]] == ["unreached parameter"]
+        assert not {key for key in judged if key[1] == "W_dead"}
+    else:
+        r = d.params["W_dead"]
+        assert (r.sigma, r.mu, r.grad, r.param.trainable) == (ONE, None, None, False)
+        assert {key for key in judged if key[1] in ("W_dead", "cut")} == {("forward", "W_dead"), ("forward", "cut")}

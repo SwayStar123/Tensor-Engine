@@ -700,22 +700,6 @@ def test_measured_gradient_is_clt_at_init_and_coherent_after_training_iff_the_co
         assert mean.rejects(c, at=e), (case, steps, mean, c)
 
 
-def test_a_reader_sending_no_gradient_does_not_read_an_unattained_one():
-    """E's gradient is a bound (a coherent copy sum beside a lower-order readout); a stop_gradient also reads E, but
-    sends it no gradient, so the bound's independence reading (`bounds._independence_reading`) skips it (it crashed
-    reading the stop_gradient's backward rule for E)."""
-    g = Graph()
-    vocab, n = g.dim("vocab", base_size=8), g.dim("n", base_size=16)
-    e = g.linear(g.input("tok", vocab), n, "E")
-    g.loss(g.act(g.stop_gradient(e, "sg"), "tanh"), CROSS_ENTROPY)
-    x = g.expand(e, (g.dim("copies", width=1, base_size=2), n), "x_c", new=(0,))
-    g.loss(g.act(g.linear(x, g.dim("h", width=1, base_size=16), "W_c"), "tanh"), CROSS_ENTROPY)
-    g.loss(g.linear(e, g.dim("out", base_size=8), "W_d"))
-    d = derive_for(g, SGD, Assumptions(gradient_scale="init"))
-    assert "E" in d.unattained_grads[1]
-    assert {("grad", "E"), ("param", "E")} <= set(bounds(d, d, "width", None))
-
-
 def test_a_live_broadcast_bias_derives_on_every_ray():
     """A bias over d broadcast along identical copies c (width-growing) has its gradient's copy sum read coherent along
     c. Along a depth-only ray c does not grow, so the projection has no such sum: its init coherence drops it and its

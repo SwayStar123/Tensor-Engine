@@ -84,7 +84,5 @@ namespace TensorEngine
 #print axioms Solver.AttentionScaledAdam.fixed_point_rejects_flipped
 #print axioms Solver.AttentionUnitScoresAdam.fixed_point_greatest
 #print axioms Solver.AttentionUnitScoresAdam.fixed_point_rejects_flipped
-#print axioms Solver.AdapterPinnedAdam.fixed_point_greatest
-#print axioms Solver.AdapterPinnedAdam.fixed_point_rejects_flipped
 
 end TensorEngine
