@@ -2230,8 +2230,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Soundness stage 1 (2026-11-26).** Every constant `Primitive` default states why it is top (`Top:`) or names the
   probe refuting it (`Probed:`); new probes `eps_moment`, `added_table`, `local_along` positions (findings 2026-11-26).
 - **O1 engine defects (2026-11-28).** A tensor or parameter no gradient reaches (`onset.gradient_reach`: structural
-  cuts, loss-ignored tensors, detached uses) has none, not an unattained bound, and a reader sending none leaves an
-  independence reading two-sided (`validate._checks` crashed on a stop_gradient-cut parameter). A residual refuses
-  operands one of which has a key axis the other lacks (`primitives.base.holds_keys`, through a linear map too), at
-  build and executed axis by axis (a key axis crashed or silently misaligned the executor). A ray re-derives its structural assumptions and maps overrides (`solve._along_assumptions`: ops seed 171
-  refused on the depth ray; seed 55 derives on master).
+  cuts, loss-ignored tensors, detached and null uses) has none, not an unattained bound, and a reader sending none
+  leaves an independence reading two-sided (`validate._checks` crashed on a stop_gradient-cut parameter). A residual
+  refuses operands one of which has a key axis the other lacks (`primitives.base.key_axis`, through a linear map too;
+  not determined: not refused), at build, and executed axis by axis (a key axis crashed or silently misaligned the
+  executor). A ray re-derives its structural assumptions and maps overrides (`solve._along_assumptions`: a live
+  broadcast bias, ops seed 171, refused on the depth ray; seed 55, the todo's, derives on master).

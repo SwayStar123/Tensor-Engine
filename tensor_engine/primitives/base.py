@@ -1022,7 +1022,7 @@ class Primitive:
         return tuple(range(len(op.inputs))) if self.elementwise or self.hidden_after(op, ZERO) == KEPT else ()
 
     def key_inputs(self, op: Op) -> tuple[int, ...]:
-        """The inputs whose key axis the output's layout keeps (`holds_keys`): those passing pairs (`pair_inputs`) and
+        """The inputs whose key axis the output's layout keeps (`key_axis`): those passing pairs (`pair_inputs`) and
         those each output entry reads at its own position and key (`index_map`, a position-wise op's)."""
         same = (i for i, m in enumerate(self.index_map(op).inputs) if m.kind == "identity" and m.keys == "identity")
         return tuple(sorted({*self.pair_inputs(op), *same}))
@@ -2391,20 +2391,33 @@ def pairwise_contractions(t) -> tuple:
     return tuple(dict.fromkeys(op for op, _ in _reached(t, gradient=False)))
 
 
-def holds_keys(t) -> bool:
+def key_axis(t) -> bool | None:
     """Whether ``t``'s layout has a key axis: a contraction formed it and the ops since kept it
-    (`Primitive.key_inputs`)."""
+    (`Primitive.key_inputs`); None where that is not determined (an op whose other inputs may have one: it may keep or
+    drop it; a graph input whose recorded layout is not (batch, positions, *dims))."""
     from . import of
-    seen, stack = set(), [t]
+    found: dict = {}
+    stack = [t]
     while stack:
-        op = stack.pop().producer
-        if op is None or id(op) in seen:
+        x = stack[-1]
+        op = x.producer
+        if x in found:
+            pass
+        elif op is None:
+            layout = x.physical_layout
+            found[x] = False if layout is None or len(layout) == 2 + len(x.dims) else None
+        elif of(op).contracts_pairs:
+            found[x] = True
+        elif pending := [y for y in op.inputs if y not in found]:
+            stack.extend(pending)
             continue
-        seen.add(id(op))
-        if of(op).contracts_pairs:
-            return True
-        stack.extend(op.inputs[i] for i in of(op).key_inputs(op))
-    return False
+        else:
+            kept = of(op).key_inputs(op)
+            ins = [found[y] for y in op.inputs]
+            found[x] = (True if any(ins[i] for i in kept) else
+                        None if any(v is not False for v in ins) else False)
+        stack.pop()
+    return found[t]
 
 
 def contracted_pairs(t) -> PairCounts | None:

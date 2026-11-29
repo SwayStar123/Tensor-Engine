@@ -1248,7 +1248,8 @@ class UnattainedPaths(NamedTuple):
 
 
 def unattained_paths(graph: Graph, a: Assumptions, zero: set[str]) -> UnattainedPaths:
-    """Where a gradient reaches (`onset.gradient_reach`), but no attained path does (`UnattainedPaths`). An edge
+    """Where no attained path reaches (`UnattainedPaths`; its parameter and tensor sets only where a gradient does,
+    `onset.gradient_reach`). An edge
     (consumer, input) is unattained where the consumer's backward result for that input reads an unattained claim
     (`attainment.Unattained.inputs`) or a sum over copies read coherent as a bound (`provenance.coherent_copy_sums`: an
     expand's input); a use where its `param_activation` reads either (a broadcast parameter's own gradient). A gradient
@@ -5485,10 +5486,10 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
     overlaps = assumptions.across_overlaps
     if overlaps is not None:        # of the averages read coherent: on the ray, those its init coherence reads
         default = dict(_coherent_overlaps(graph, assumptions.init_coherent))
-        derived = _coherent_overlaps(projected, coherent)
-        kept = {name for name, _ in derived}
-        overlaps = tuple((name, m) for name, m in derived if dict(overlaps).get(name) == default.get(name)) + tuple(
-            (name, along_scale(m, rates)) for name, m in overlaps if m != default.get(name) and name in kept)
+        averages = set(rules.coherent_average_names(Assumptions(init_coherent=coherent)))
+        overlaps = tuple((name, m) for name, m in _coherent_overlaps(projected, coherent)
+                         if dict(overlaps).get(name) == default.get(name)) + tuple(
+            (name, along_scale(m, rates)) for name, m in overlaps if m != default.get(name) and name in averages)
     means = assumptions.broadcast_means
     if means is not None:
         default, inferred = dict(broadcast_parameter_means(graph)), dict(broadcast_parameter_means(projected))

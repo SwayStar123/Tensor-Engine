@@ -22,7 +22,7 @@ from ..index_maps import position_wise
 from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, CARRIES, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
                    Base, BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment, OwnGains,
                    Primitive, Sums, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, equal,
-                   floor_read, holds_keys, identical_share, mix, param_axes, passes, per_entry_support, rescaled,
+                   floor_read, identical_share, key_axis, mix, param_axes, passes, per_entry_support, rescaled,
                    same_axes, stream_depth_sums, suffix_axes, undeclared, unknown_value, use_positions, weight_gradient)
 
 
@@ -239,9 +239,10 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         """
         from . import of
         graph._same(stream, branch)
-        if holds_keys(stream) != holds_keys(branch):
-            held, lacking = (stream, branch) if holds_keys(stream) else (branch, stream)
-            raise ValueError(f"residual {name}: {held.name} has a key axis (`holds_keys`) {lacking.name} lacks")
+        keys = key_axis(stream), key_axis(branch)
+        if None not in keys and keys[0] != keys[1]:
+            held, lacking = (stream, branch) if keys[0] else (branch, stream)
+            raise ValueError(f"residual {name}: {held.name} has a key axis (`key_axis`) {lacking.name} lacks")
         start = graph.stream_of(stream)
         param = None
         if normalized is not None:
@@ -464,8 +465,9 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
         stream, branch = xs[0].shape, xs[1].shape
-        # one layout, axis by axis (`residual`'s check): a trailing broadcast would align a key axis with positions
-        if len(branch) != len(stream) or any(b not in (1, s) for b, s in zip(branch, stream)):
+        # axis by axis (`residual`'s check): a trailing broadcast may align a key axis with positions
+        if (any(b not in (1, s) for b, s in zip(branch, stream)) if len(branch) == len(stream)
+                else key_axis(op.inputs[0]) is not False or key_axis(op.inputs[1]) is not False):
             raise UnsupportedMeasurementError(f"residual {op.output.name}: branch {op.inputs[1].name} "
                                               f"{tuple(branch)} is not laid out as its stream "
                                               f"{op.inputs[0].name} {tuple(stream)}")

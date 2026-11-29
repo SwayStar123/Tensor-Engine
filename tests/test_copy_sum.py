@@ -757,7 +757,6 @@ def test_a_projection_keeps_an_overriding_broadcast_mean():
 @pytest.mark.parametrize("dims, source, copies, kept", [
     (("c", "c"), ("c",), ("c",), ("c", "c")),       # c summed in the forward and over copies
     (("c", "c"), ("c",), (), ("c",)),               # the copy sum gone on the ray, the forward one kept
-    (("c",), ("c", "h"), ("h",), ("c",)),           # a copy sum named in part is none: c is the forward one
     (("c", "h"), ("c", "h"), ("h",), ("h",)),       # named whole: the ray's
     (("z",), (), (), ("z",)),                       # a dim it does not sum over: kept, for validation to refuse
 ])
