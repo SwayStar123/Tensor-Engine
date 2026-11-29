@@ -36,7 +36,7 @@ from fractions import Fraction
 from contextlib import contextmanager
 from functools import cache, cached_property, partial, reduce
 from types import MappingProxyType
-from typing import Callable, Iterator, Mapping, NamedTuple, Sequence
+from typing import Callable, Collection, Iterator, Mapping, NamedTuple, Sequence
 
 import numpy as np
 import torch
@@ -1065,6 +1065,20 @@ def _unverified_rows(d: Derivation, unverified: Mapping[str, str]) -> dict[tuple
         if any(t in reached for t in d.graph.loss_inputs):
             rows.update({(q, cls): reason for cls in d.params if cls not in d.unstepped for q in ("step", "decay")})
     return rows
+
+
+def _unrecorded_uses(graph, counted: Mapping[str, ParamGeometry], recorded: Collection[str]) -> dict[str, str]:
+    """The counted parameters a use of which reads or writes a tensor no execution record holds (``recorded``: the
+    names one does), so its executed terms cannot be counted (`_verify_use_counts`), each with why."""
+    from .input_set import use_terms
+
+    out = {}
+    for name in counted:
+        for op in param_uses(graph, name):
+            missing = [t.name for t in (use_terms(op)[0], op.output) if t.name not in recorded]
+            if missing and not op.attrs.get("parameter_detached"):
+                out[name] = f"no traced FX node records {missing[0]}, so its use's executed terms are not counted"
+    return out
 
 
 def _expected_uses(counted: dict[str, ParamGeometry], ratios: Mapping[str, float]) -> dict[str, int]:
@@ -2808,6 +2822,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
     # the class probes read step 1 in every run, so its rank-one lifts' use counts are checked at any step count
     counted, unverified, capped = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer), first=True)
+    unrecorded = _unrecorded_uses(d.graph, counted, set(positions) | set(traced.integer_inputs))
+    counted, unverified = {n: g for n, g in counted.items() if n not in unrecorded}, {**unverified, **unrecorded}
     boundary = d.graph.return_inputs[0]          # the first returned value (`frontend.trace`)
     row_blocks, keyed, units_unread = slice_rows(d), set(), {}
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)

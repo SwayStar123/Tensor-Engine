@@ -12,6 +12,27 @@ errors since #475's module loss cotangent (about 0.15 before, where the same gap
 - grad / param / eps of `moe.up`, grad `gelu_1`: −0.17 ± 0.064 against −1; own `moe.up` +0.86 against 0.
 Its listed `step attn.k` and `step moe.down` no longer fire. Open: theory first (possibly N3's position-read sweep);
 the test is a strict xfail until then.
+## 2026-11-29 — GQA's repeated keys kept the key bias live; a later first step lost its grown part; the fuzz referee judged unnulled rows
+
+Archfuzz's fixed-seed subset on master 6879f9622:
+- Engine, fixed: a key bias before grouped-query attention's `repeat_interleave` (`expand`) has an exactly zero
+  gradient (the key softmax cancels q . b_k), but `expand` passed only a feature-constant shift, so the engine stepped
+  it (seed 182: float64 / float32 gradient RMS 2.1e-9, a failed `signal` finding). An expand copies within a position,
+  so it passes position and key shifts too (`Expand.invariance`); the liveness tests' GQA graph (`gqa_biases`) agrees
+  with autograd at seeds 0, 1, 2 and fails without the rule. A zero-RMS crash hid it at #464; exposed since #475.
+- Engine, fixed: since #475 a first-step reading gives a parameter whose first update comes later no step (`mu` None);
+  the evaluation's normalisation (`solve._scales`) then dropped its grown part, which `first_updates` keeps, so a
+  zero-init bias's forward rule read nothing (seeds 112, 195: `KeyError: 'grown'`).
+- Measurement: Muon's use-count check (#476) refused the run where a use's tensor has no FX record (the packed
+  in_proj of `nn.MultiheadAttention`, seed 80); that count is now unverified, the rows resting on it undetermined
+  (`validate._unrecorded_uses`), as a routed member's.
+- Referee: the gate judged every row, but its null (master 36fae2e) measured forward, grad, delta and param rows only.
+  The damped (#454) and update (#476) rows, near-copies of a parameter's own rows, split the level until the 12
+  confirmation seeds were underpowered (seeds 6, 13, 80, 112, 173, 195, 210). It now judges the quantities its null
+  covers (`gate.CALIBRATED_QUANTITIES`); a null over the others is open.
+- Open: seed 76 stays underpowered under every optimizer on a calibrated row, the depth slope of its norm gain's
+  gradient (engine 0, +0.25 ± 0.093 at 12 seeds, three tests), a suspect since #475's module-loss cotangent; the fixed
+  12 confirmation seeds cannot power it, and the gate has no power-sized look.
 
 ## 2026-11-29 — Slow-tier rot: metamorphic gaps (c), (e) closed, `sum([a, b])` lost its stream, replica routers' margins vanish
 

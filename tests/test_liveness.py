@@ -426,6 +426,8 @@ GRAPHS = {      # name -> (graph builder, generic_model kwargs)
     "transformer": (models.transformer, {"sizes": {"d_model": 16}}),
     "transformer_qk_norm": (lambda: models.transformer(qk_norm=True), {"sizes": {"d_model": 16}}),
     "gpt": (models.gpt, {"sizes": {"ctx": SEQ, "d_model": 16}}),
+    "gqa_biases": (lambda: models.deep_transformer(qk_norm=False, biases=True, kv_groups=True),
+                   {"sizes": {"d_model": 16}}),
     "completep_transformer": (models.completep_transformer, {"sizes": {"d_model": 16}}),
     "attention_block": (models.attention_block, {"sizes": {"d_model": 16}}),
     "dropout_attention": (models.dropout_attention, {"sizes": {"d_model": 16}}),
