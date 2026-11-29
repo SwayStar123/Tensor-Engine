@@ -871,8 +871,8 @@ def _moved(optimizer, model, steps=6):
 @pytest.mark.parametrize("groups, multiplier", [(2, 2), ("depthwise", 1), ("depthwise", 2)])
 def test_grouped_convolution_generates_the_engine_step(groups, multiplier):
     """A stack of member matrices (`member_shape` in the engine's group, which a torch.optim class does not read): the
-    generated `optimizer` is torch.optim.AdamW on groups holding only its own options (and the verification record),
-    and its steps move a float64 model as `EngineOptimizer` on the engine's groups moves a copy."""
+    generated `optimizer` is torch.optim.AdamW on groups holding only its own options (and records it ignores), and
+    its steps move a float64 model as `EngineOptimizer` on the engine's groups moves a copy."""
     traced = trace(lambda width: GroupedCNN(width, groups, multiplier),
                    lambda m: (torch.randn(1, m.conv.in_channels, 8, 8),), (8, 16), {"x": "BCHW"},
                    objective=CROSS_ENTROPY)
@@ -884,7 +884,7 @@ def test_grouped_convolution_generates_the_engine_step(groups, multiplier):
     runtime = code.load()
     assert code.stock == runtime["STOCK_OPTIMIZER"] == "AdamW"
     options = inspect.signature(torch.optim.AdamW).parameters.keys()
-    assert all(group.keys() - {"params", "name", "stock", "verification"} <= options
+    assert all(group.keys() - {"params", "name", "stock", "verification", "gradient_coupled_l2"} <= options
                for group in runtime["param_groups"](model))
     engine = copy.deepcopy(model)
     generated = runtime["optimizer"](model)

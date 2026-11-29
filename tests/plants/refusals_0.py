@@ -1097,7 +1097,7 @@ PLANTS = {
             raises=(TypeError, ValueError, TypeError, FrontendError)),
         Plant(lambda: trace(lambda d_in: MLP(8, d_in), MLP_INPUTS, (32, 64), {"x": "BF"}, check=False),
               lambda: trace(MLP, MLP_INPUTS, (16, 32), {"x": "BF"}, check=False), raises=FrontendError)),
-    "tensor_engine.frontend:Traced.param_groups": guards(_stack_groups, ({"width": 16, "depth": 1},),
+    "tensor_engine.frontend:Traced._groups": guards(_stack_groups, ({"width": 16, "depth": 1},),
                                                          [({"width": 16},)]),
     "tensor_engine.frontend:_rotary_candidates": _faults(
         (lambda: _built(lambda width: _Rotary(width, tables=(torch.cos, lambda e: torch.sin(2 * e)))),),

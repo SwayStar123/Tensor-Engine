@@ -121,7 +121,7 @@ def _generated(optimizer=ADAM, training=None, rules=None, **change):
     call = {"factors": d.factors, "premises": coefficient_premises(d), "branches": factor_branches(d),
             "derivation": d} | change
     return generate(traced, MarkerGPT(32, n_layer=1, tied=True), rules, {"width": 32}, 1e-3, 1e-8,
-                    base_betas=(0.9, 0.99), optimizer=optimizer, reference=traced.bases, **call)
+                    base_betas=(0.9, 0.99), reference=traced.bases, **call)
 
 
 def _mixed():
