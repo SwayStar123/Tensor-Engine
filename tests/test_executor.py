@@ -944,6 +944,9 @@ def _residual_layout(stream_from: str, branch_from: str):
         sources[branch_from] = g.slice(g.contract(copies, keys, d, "cross"), (f,), "query", position_index=(1, 0))
     if branch_from == "query of permuted scores":
         sources[branch_from] = g.slice(permuted, (f,), "query", position_index=(1, 0))
+    if branch_from == "pair of scores":     # a second selection: its axes no longer (batch, queries, keys)
+        query = g.slice(scores, (f,), "query", position_index=(1, 0))
+        sources[branch_from] = g.slice(query, (f,), "pair", position_index=(1, 0))
     s = g.stream(sources[stream_from], "s", depth=Mono.of(depth=1))
     sources |= {"stream": s} | ({"permuted": g.reshape(s, s.dims, "perm", order=(0, 2, 1, 3))}
                                 if branch_from == "permuted" else {})
@@ -952,15 +955,17 @@ def _residual_layout(stream_from: str, branch_from: str):
 
 @pytest.mark.parametrize("stream_from, branch_from, fits", [
     ("scores", "stream", True), ("x", "stream", True), ("scores", "permuted", True), ("x", "permuted scores", True),
-    ("x", "query of permuted scores", True), ("x", "scores", False), ("scores", "x", False),
+    ("x", "query of permuted scores", True), ("x", "pair of scores", True), ("x", "scores", False),
+    ("scores", "x", False),
     ("attended", "scores", False), ("x", "query of cross scores", False)])
 def test_a_residual_refuses_operands_one_holding_pairs_the_other_lacks(stream_from, branch_from, fits):
     """A residual's stream and branch share one layout: a key axis kept through a linear map counts and an attention
     consumes its weights' (`key_axis`), so a map of a pairwise stream writes into it; scores into a stream of
     positions (also past an attention), or a stream of pairs written per position, are refused at build (torch's
     broadcast crashed, or aligned the stream's positions with the keys silently): one query of cross-attention scores
-    keeps their key axis (`Reshape.key_inputs`), refused at equal rank too. A permute's key axis is not determined:
-    not refused there (its execution checks it)."""
+    keeps their key axis (`Reshape.key_inputs`), refused at equal rank too. A permute's key axis, or a selection's of
+    scores no longer laid out (batch, queries, keys), is not determined: not refused there (its execution checks
+    it)."""
     if fits:
         _residual_layout(stream_from, branch_from)
     else:
@@ -983,8 +988,8 @@ def _residual_run(branch_shape: tuple[int, ...], stream_shape: tuple[int, ...] =
 def test_a_residual_write_aligns_axis_by_axis():
     """Executed, a branch of another layout is refused, also where torch's trailing broadcast runs silently (a
     per-query branch (2, 2, 5) into a pairwise stream at batch = queries = keys: its batch read as queries, its queries
-    as keys), and where either side's key axis is not determined (permuted scores, also at equal rank: one query of
-    them, its keys read as queries at queries = keys) or the branch has more axes; one of
+    as keys), where one side's key axis is not determined and the other's is (permuted scores; also at equal rank, a
+    position of them, whose axes it cannot tell) or the branch has more axes; one of
     the stream's layout runs, and where neither has a key axis (past an attention) torch's broadcast is the model's."""
     assert torch.broadcast_shapes((2, 2, 2, 5), (2, 2, 5)) == (2, 2, 2, 5)
     refused = [((2, 2, 5), (2, 2, 2, 5), "scores", "stream"), ((2, 2, 5), (2, 2, 2, 5), "permuted scores", "stream"),
@@ -994,6 +999,8 @@ def test_a_residual_write_aligns_axis_by_axis():
         with pytest.raises(UnsupportedMeasurementError, match="is not laid out as its stream"):
             _residual_run(branch, stream, stream_from, branch_from)
     assert _residual_run((2, 2, 2, 5)).shape == (2, 2, 2, 5)
+    # neither side's key axis determined, alike (as a traced image model's every write): torch's write, as on master
+    assert _residual_run((2, 2, 2, 5), (2, 2, 2, 5), "permuted scores", "stream").shape == (2, 2, 2, 5)
     for stream_from in ("x", "attended"):
         assert key_axis(_residual_layout(stream_from, "stream").producer.inputs[0]) is False
         assert _residual_run((3, 5), (2, 3, 5), stream_from).shape == (2, 3, 5)

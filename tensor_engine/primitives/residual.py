@@ -473,9 +473,9 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         if op.output not in _KEY_AXES:
             _KEY_AXES[op.output] = key_axis(op.inputs[0]), key_axis(op.inputs[1])
         keys = _KEY_AXES[op.output]
-        # axis by axis, both key axes known alike (a key axis read as positions otherwise, also at equal rank); a
-        # trailing broadcast only where neither has one
-        if (any(b not in (1, s) for b, s in zip(branch, stream)) or None in keys or keys[0] != keys[1]
+        # refused: at equal rank, a misfit or key axes that differ (one side's unknown included); else a longer branch
+        # or a trailing broadcast where either may have a key axis
+        if (any(b not in (1, s) for b, s in zip(branch, stream)) or keys[0] != keys[1]
                 if len(branch) == len(stream) else len(branch) > len(stream) or keys != (False, False)):
             raise UnsupportedMeasurementError(f"residual {op.output.name}: branch {op.inputs[1].name} "
                                               f"{tuple(branch)} is not laid out as its stream "

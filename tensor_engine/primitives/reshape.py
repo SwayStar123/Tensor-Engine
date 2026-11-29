@@ -21,7 +21,7 @@ from ..physical_layout import PhysicalLayout, expanded, factors
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
 from ..index_maps import IndexMap, Map
 from .base import (first_order, KEPT, MAPS, MOVES_COORDINATES, NORMALISED, POSITION, BaseValue, Dependence, InitRows,
-                   Primitive, Sums, Tail, UnsupportedFirstStepError, own_first, passes, rescaled)
+                   Primitive, Sums, Tail, UnsupportedFirstStepError, own_first, pairwise_contractions, passes, rescaled)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -214,14 +214,15 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
     sums = Sums.NONE  # regroups entries
 
     def key_inputs(self, op):
-        # a selection along the queries (axis 1) or a slice of the keys (axis 2) keeps the key axis (`key_axis`)
+        # of scores laid out (batch, queries, keys, ...) (`pairwise_contractions`: their pairs passed on unchanged), a
+        # selection along the queries (axis 1) or a slice of the keys (axis 2) keeps the key axis (`key_axis`)
         axis, index = _selected(op)
         kept = axis == 1 or axis == 2 and not isinstance(index, Integral)
-        return (0,) if kept else super().key_inputs(op)
+        return (0,) if kept and pairwise_contractions(op.inputs[0]) else super().key_inputs(op)
 
     def key_consumed(self, op):
-        axis, index = _selected(op)
-        return (0,) if axis == 2 and isinstance(index, Integral) else ()   # one key picked
+        axis, index = _selected(op)      # one key picked of such scores
+        return (0,) if axis == 2 and isinstance(index, Integral) and pairwise_contractions(op.inputs[0]) else ()
 
     def index_map(self, op):
         # a selection on the position axis (1): an integer removes the axis, a slice keeps the positions it picks; on
@@ -229,7 +230,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         # each output slot holds entries of one input slot; any other regroup keeps every entry somewhere; a feature
         # select reads each selected dim's kept fraction
         attrs, x = op.attrs, op.inputs[0]
-        selected = attrs.get("position_index")      # (axis, index), or a slice of every axis
         axis, index = _selected(op)
         ordered = "order" in attrs and x.physical_layout is not None and len(attrs["order"]) == len(x.physical_layout)
         if axis == 1:       # an integer picks one, a slice keeps the positions it picks, a list gathers
@@ -239,7 +239,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             relation = Map()
         elif isinstance(axis, int) and axis >= 2:
             relation = Map(keys="gather")
-        elif selected is not None:
+        elif "position_index" in attrs:
             relation = Map("gather", "gather")
         elif "physical_index" in attrs or ordered:      # a feature unbind, an axis order
             relation = Map("regroup", "gather")
