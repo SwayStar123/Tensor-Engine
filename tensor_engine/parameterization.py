@@ -127,7 +127,7 @@ class PastCrossover:
 
     def __str__(self) -> str:
         if self.tail is not None:
-            return f"{', '.join(self.fields)} undetermined outside {self.tail}"
+            return f"{', '.join(self.fields)} undetermined {self.tail}"
         at = "an underived ratio" if self.at is None else f"~{self.at:.3g}x"
         under = f", located under rows of {', '.join(self.premise)} above eps" if self.premise else ""
         limit = "" if self.limit is None else f" (its limit attenuation exponent {self.limit}, a diagnostic)"

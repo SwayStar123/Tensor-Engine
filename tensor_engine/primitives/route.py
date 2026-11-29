@@ -978,8 +978,8 @@ class SelectionTail:
         counts = (f"c = P k / N = {base(self.selected)}, P = {base(self.positions)}, N = {base(self.members)} at the "
                   "base build")
         if self.why is not None:
-            return f"{self.tensor}'s selection, unlocated ({self.why}; {counts})"
-        return (f"{self.tensor}'s selection, its limiting member within c - k / N >= "
+            return f"where {self.tensor}'s selection counts move, unlocated ({self.why}; {counts})"
+        return (f"outside {self.tensor}'s selection tail, its limiting member within c - k / N >= "
                 f"{2 / TAIL_SHORTFALL ** 2} ln(N / {float(TAIL_CHANCE):g}) ({counts})")
 
 
