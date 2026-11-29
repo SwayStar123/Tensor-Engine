@@ -26,6 +26,8 @@ PARAMETERS = 83         # the replica's parameters: one test each
 LISTED = set(listed("deepseek_v41 replica width coverage"))
 W_DOWN = ("enc.0.moe.body.w_down", "dec.0.moe.body.w_down")
 ACROSS = "measured across a crossover of its derived exponent"      # `validate`'s reason for a straddled row
+# `validate`'s reasons for a row measured but not read: across a crossover, or across units dropped at roundoff
+LOST = (ACROSS, "measured across its first step's crossover", "measures no single quantity")
 # the measured cost of the widest run (todo O21): ratios 4 .. 16 peak at 12.2 GB RSS of the 16 GB VM
 MEMORY_CAP = "the 16 GB VM's memory (ratios 4 .. 16 peak at 12.2 GB; todo O21)"
 # what the dense reads' meetings rest on (`finite_width.counted`), which the replica's attention, token lookups and depth
@@ -48,15 +50,16 @@ def _past_every_meeting(result) -> str:
 
 
 def _gate(name: str, cells, result) -> list[str]:
-    """Why ``name``'s width cells break the gate: a listed cell missing or not failing, an unlisted failure, or any
-    cell with a row measured across a crossover (its coverage lost: no crossover may hide a row). A status the
-    derivation sets (unchecked, refused, a coefficient the theory leaves open) or an underpowered row passes."""
+    """Why ``name``'s width cells break the gate: a listed cell missing or not failing, an unlisted failure, or a cell
+    not failing as listed with a row measured but not read (`LOST`: its coverage lost, so no crossover or roundoff drop
+    hides a row). A status the derivation sets (unchecked, refused, a coefficient the theory leaves open or a rule it
+    does not derive for the run) or an underpowered row passes."""
     problems = [f"listed cell {name} {coefficient} is not covered" for n, coefficient in sorted(LISTED)
                 if n == name and coefficient not in cells[name]]
     for coefficient, by_axis in cells[name].items():
         cell, listed_cell = by_axis["width"], (name, coefficient) in LISTED
         lost = [f"coverage lost: {check} rests on its crossover outside the measurable widths: "
-                f"{_past_every_meeting(result)}" for check in cell.checks if ACROSS in check]
+                f"{_past_every_meeting(result)}" for check in cell.checks if any(why in check for why in LOST)]
         if cell.status is Outcome.FAILED:
             problems += [] if listed_cell else [f"unlisted miss: {name} {coefficient}: {cell.reason}", *lost]
         else:
@@ -66,8 +69,8 @@ def _gate(name: str, cells, result) -> list[str]:
 
 
 def test_the_gate_fails_a_missing_listed_cell_and_an_unlisted_row_lost_across_a_crossover():
-    """A listed cell absent from coverage fails the gate, as does an unlisted passing cell with a row measured across
-    a crossover; an unlisted cell the derivation leaves unchecked passes."""
+    """The gate fails a listed cell absent or not failing, an unlisted failure, and an unlisted cell with a row measured
+    across a crossover or across roundoff drops; unchecked, underpowered and refused cells pass."""
     from types import SimpleNamespace
     from tensor_engine.coverage import Cell
     run = SimpleNamespace(ratios={"width": DEFAULT_RATIOS}, past={})
@@ -77,8 +80,16 @@ def test_the_gate_fails_a_missing_listed_cell_and_an_unlisted_row_lost_across_a_
     across = f"own     {unlisted} UNDETERMINED measured -0.10: {ACROSS}, so it has none over ratios (1, 2, 4)"
     lost = {unlisted: {"lr": {"width": Cell(Outcome.ONSET, "", (across,))}}}
     assert [p.split(":")[0] for p in _gate(unlisted, lost, run)] == ["coverage lost"]
-    unchecked = {unlisted: {"one_minus_beta1": {"width": Cell(Outcome.UNCHECKED, "no check reads the clocks")}}}
-    assert _gate(unlisted, unchecked, run) == []
+    dropped = f"damped  {unlisted} UNDETERMINED measured +5.00: ... measures no single quantity"
+    assert [p.split(":")[0] for p in _gate(unlisted, {unlisted: {"eps": {"width": Cell(Outcome.UNDETERMINED, "",
+                                                                                        (dropped,))}}}, run)] == [
+        "coverage lost"]
+    assert _gate(unlisted, {unlisted: {"lr": {"width": Cell(Outcome.FAILED, "fails")}}}, run) == [
+        f"unlisted miss: {unlisted} lr: fails"]
+    assert _gate(listed_name, {listed_name: {listed_coefficient: {"width": Cell(Outcome.ONSET, "")}}}, run) == [
+        f"listed miss {listed_name} {listed_coefficient} does not fail (ONSET): "]
+    passing = {"one_minus_beta1": Outcome.UNCHECKED, "lr": Outcome.UNDERPOWERED, "eps": Outcome.REFUSED}
+    assert _gate(unlisted, {unlisted: {c: {"width": Cell(status, "why")} for c, status in passing.items()}}, run) == []
 
 
 def test_the_tests_cover_every_parameter_and_every_listed_cell():
