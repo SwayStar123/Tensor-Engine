@@ -154,7 +154,34 @@ def diagnostic_phase(root, phase):
     content (`stamped`)."""
     if phase == "bench":
         return bench_configs(root)
-    return [stamped(c, root) for c in phase_configs("small", "smoke", phase, [])]
+    return [stamped(c, root) for c in at_root(root, "small", phase, phase_configs("small", "smoke", phase, []))]
+
+
+DRYRUN = ".dryrun-root"    # marks a dry-run root (`experiments.release.dryrun`): its Stage 1a runs are shrunk (`at_root`)
+DRY_STEPS = 12    # DeepSeek takes ~1 s per smoke step on one CPU thread; the smoke phase plans 60
+# tiny keeps no width: DeepSeek past the smoke trace's base is refused (an underived crossover), its own trace OOMs a CPU
+DRY_KEEP = {"smoke": (), "tiny": ("depth", "log2_lr"), "gpuresume": ("deterministic", "stop_at_step")}
+DRY_TIMER = 1e-9    # `ckpt_minutes` of a dry run's hard-kill twin: a timer checkpoint every step
+
+
+def at_root(root, variant, phase, configs):
+    """``phase``'s ``configs`` as the release ``root`` registers them. At a dry-run root (`DRYRUN`) a Stage 1a phase's
+    run is its arch and arm's smallest smoke shape for `DRY_STEPS` steps, keeping the fields the phase varies
+    (`DRY_KEEP`; a stop at the same fraction of the run), and each smoke run has a twin with `DRY_TIMER`."""
+    if phase not in DIAGNOSTIC_PHASES["smoke"] or not (Path(root) / DRYRUN).is_file():
+        return configs
+    smoke = phase_configs(variant, "smoke", "smoke", [])
+    shrunk = {}
+    for config in configs:
+        base = min((c for c in smoke if c["arch"] == config["arch"] and c["arm"] == config["arm"]),
+                   key=lambda c: c["width"])
+        run = {**base, **{key: config[key] for key in DRY_KEEP[phase]},
+               "tokens": DRY_STEPS * base["batch_seqs"] * base["seq"]}
+        if run.get("stop_at_step"):
+            run["stop_at_step"] = run["stop_at_step"] * DRY_STEPS * config["batch_seqs"] * config["seq"] // config["tokens"]
+        for twin in ([run, {**run, "ckpt_minutes": DRY_TIMER}] if phase == "smoke" else [run]):
+            shrunk[json.dumps(twin, sort_keys=True)] = twin    # a phase's widths shrink to one run
+    return list(shrunk.values())
 
 
 def inputs_hash(root, names):
@@ -954,12 +981,12 @@ PHASES = ("tiny", "gpuresume", "grid", "extend", "seeds", *(f"w-seeds-{look}" fo
 
 
 def generate(variant, stage, phase, results):
-    """The configs ``phase`` registers now (`phase_configs` of ``variant``'s current runs in ``results``), calibrated
-    from the release root ``results`` lives in (`calibration`), stamped with their data's identity and recipe, and
-    named by their content (`run_name`)."""
+    """The configs ``phase`` registers now (`phase_configs` of ``variant``'s current runs in ``results``, `at_root`),
+    calibrated from the release root ``results`` lives in (`calibration`), stamped with their data's identity and recipe,
+    and named by their content (`run_name`)."""
     root = Path(results).parent
-    configs = phase_configs(variant, stage, phase, [row for row in current(_results(results), root)
-                                                    if in_variant(variant, row)])
+    rows = [row for row in current(_results(results), root) if in_variant(variant, row)]
+    configs = at_root(root, variant, phase, phase_configs(variant, stage, phase, rows))
     if any(c["stage"] in CALIBRATED_STAGES for c in configs):
         calibration_path, shapes = calibration(root)
         if shapes is None and calibration_path.exists():    # absent: the estimates (no launch takes them)
