@@ -242,13 +242,18 @@ def act_exp_nonpositive_change_identity : Prop :=
 def act_exp_nonpositive_change_scaling : Prop :=
   ∀ (N δ : ℝ), 0 < N → (N ^ δ) ^ 2 = (N ^ ((1 : ℝ) * δ)) ^ 2
 
-/-- exp's executed backward `Ops.expVjp` (torch's dy * exp(x)) is dy exp x, and 0 < exp x <= 1 on x <= 0, so ms(expVjp(dy, x)) <= ms(dy) for every input of nonpositive entries. Deterministic; no lower bound (a gradient may sit on entries where exp x -> 0), so the rule's [g] is an upper bound here.
-    Used by: rules.backward (act, exp on a nonpositive input: the input's gradient is at most the output's).
+/-- exp's executed backward `Ops.expVjp` (torch's dy * exp(x)) is dy exp x, and 0 < exp x <= 1 on x <= 0, so ms(expVjp(dy, x)) <= ms(dy) for every input of nonpositive entries (deterministic). Lower, in expectation per entry, on an output gradient g independent of a nonpositive input x with E x^2 <= M (the bounded-input requirement): E[expVjp(g, x)^2] = E g^2 E[exp(x)^2], and exp(x)^2 >= e^(-2 sqrt(2M + 1)) (1 - x^2 / (2M + 1)) pointwise (the right side is <= 0 past |x| = sqrt(2M + 1)), so E[exp(x)^2] >= e^(-2 sqrt(2M + 1)) (M + 1) / (2M + 1) >= e^(-2 sqrt(2M + 1)) / 2: the gradient's exponent, attained for M = O(1). The independence is the premise act_backward_lower and act_exp_subgaussian_backward read.
+    Used by: rules.backward (act, exp on a nonpositive input: the input's gradient has the output gradient's scale).
     Read by (generated): primitives.act.Act.rule_set.backward. -/
 def act_exp_nonpositive_backward_identity : Prop :=
   (∀ dy z : ℝ, Ops.expVjp dy z = dy * Real.exp z) ∧
-    ∀ (n : ℕ) (dy x : Fin n → ℝ), (∀ i, x i ≤ 0) →
-      Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i)) ≤ Ops.meanSquare n dy
+    (∀ (n : ℕ) (dy x : Fin n → ℝ), (∀ i, x i ≤ 0) →
+      Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i)) ≤ Ops.meanSquare n dy) ∧
+    ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P] (g x : Ω → ℝ) (M : ℝ),
+      IndepFun g x P → MemLp g 2 P → AEMeasurable x P → (∀ ω, x ω ≤ 0) →
+      Integrable (fun ω => x ω ^ 2) P → ∫ ω, x ω ^ 2 ∂P ≤ M →
+        ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P = (∫ ω, g ω ^ 2 ∂P) * ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧
+        Real.exp (-Real.sqrt (2 * M + 1)) ^ 2 / 2 * ∫ ω, g ω ^ 2 ∂P ≤ ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P
 
 /-- Exponent reading of `act_exp_nonpositive_backward_identity` (coefficients generated from the engine). -/
 def act_exp_nonpositive_backward_scaling : Prop :=

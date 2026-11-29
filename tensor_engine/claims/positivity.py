@@ -835,8 +835,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # e^(2 E x) E g^2 <= E expVjp(g, x)^2 with E x >= -v (the MGF bound at -2)
     ('act', 'backward', 'act_exp_subgaussian_backward', 0, 'exp (subgaussian): in0: g'):
         'lower: act_exp_subgaussian_backward',
+    # E expVjp(g, x)^2 = E g^2 E exp(x)^2 >= e^(-2 sqrt(2M + 1)) E g^2 / 2 for g independent of x, E x^2 <= M
     ('act', 'backward', 'act_exp_nonpositive_backward', 0, 'exp (nonpositive): in0: g'):
-        "upper_only: exp <= 1 on (-inf, 0]; no positive floor there (a gradient may sit where exp x -> 0)",
+        'lower: act_exp_nonpositive_backward',
     ('act', 'backward', 'act_sqrt_backward', 0, 'sqrt: in0: g'):
         "upper_only: 1 / (2 sqrt x) <= 1 / (2 sqrt m) on the floor; bounded below only on a bounded range, not derived",
     # ----- add -----

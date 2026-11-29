@@ -473,11 +473,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - depth-tied parameters (shared across a stack's blocks; refused today): then restore the module path's step-0
     use-count skip for inputs coinciding at init (`roles.init_coincident`, as `validate.measure`'s).
   - Qwen3.8-Flash-Next, open (`tests/test_qwen_flash_next.py`, `papers/qwen38_flash_next.md` 9b): the released HF
-    model refuses at the indexer's per-query Python loop, then at mRoPE's position ids (an ids `expand` to 4); the n-gram
-    gate (k . RMSNorm(R)) / sqrt(d) is infeasible (both gains pinned: adjudicate); n-gram stand-ins: the EOS reset
-    (cummax), the signed square root (`clamp_min`), the dilated conv's layout; `avg_pool1d`; Lean link theorems for
-    claims.ACT_EXP_NONPOSITIVE_*.
+    model refuses at the indexer's per-query Python loop, then at mRoPE's position ids (an ids `expand` to 4);
+    n-gram stand-ins: the EOS reset (cummax), the signed square root (`clamp_min`), the dilated conv's layout;
+    `avg_pool1d`; Lean link theorems for claims.ACT_EXP_NONPOSITIVE_*.
 - **eps classes.** hyper_residual's `W_res`, `S_res`: derive the mixing's gradient (now only bounded above), then size their eps.
+  softplus' backward (`act_softplus_backward`) is only an upper bound, so every parameter below a softplus has an
+  undetermined damped row under Adam: prove its lower bound as exp's nonpositive one (sigmoid(z)^2 >=
+  sigmoid(-s)^2 (1 - z^2 / s^2), s^2 = 2M + 1, for E z^2 <= M; the gradient independent of the input).
 - **eps at a merged gradient's noise.** `solve.merged_counts` leaves every merged mean open (the pool's maps, bias and readout: one-sided). Derive the symmetry argument that proves one zero (a zero-sum local backward over the group, exchangeable slots from position-wise ops with no per-position table) to size eps at the noise.
 - **P0.10.2 Conformance on the user's module.** DeepSeek's misses fixed at their roots (task 38), not by gate changes.
   → `research/library.md` "P0.10.2"

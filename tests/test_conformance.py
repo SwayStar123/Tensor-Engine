@@ -754,14 +754,19 @@ def _nonpositive_exp(depth: int = 2) -> Graph:
 def test_mlp_width_exp_of_a_nonpositive_input(opt):
     """exp of a negated softplus reads its claims on (-inf, 0] (`assumptions.nonpositive_input`, stated at each exp in
     place of a range or sub-Gaussian premise, with no data premise) and is measured as derived (forward 0, change dx,
-    gradient g)."""
+    gradient g, exp's attained). Under Adam the eps of each parameter below a softplus is sized on a gradient softplus'
+    backward only bounds above (`act_softplus_backward`), so those damped rows are undetermined, under that name."""
     graph = _nonpositive_exp()
     premises = {s for s in derive(graph).stated
                 if s.name.startswith(("nonpositive input", "bounded input range", "sub-Gaussian input", "bounded data"))}
     assert premises == {nonpositive_input(f"e{i}", "exp", nonpositive_claims("exp")) for i in range(2)}
     checks = conformance(graph, opt, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(graph, first_step=True)
-    assert off(checks, MLP_SIZES) == []
+    undetermined = {(c.quantity, c.name): c.undetermined for c in checks if c.undetermined is not None}
+    below = {name for i in range(2) for name in (f"W{i}", f"b{i}")} if opt is ADAM else set()
+    assert set(undetermined) == {("damped", name) for name in below}, undetermined
+    assert all(why.endswith("rests on the unattained `act_softplus_backward`") for why in undetermined.values())
+    assert off([c for c in checks if c.undetermined is None], MLP_SIZES) == []
 
 
 def test_mlp_width_exp_of_a_sub_gaussian_input():
@@ -1661,8 +1666,10 @@ def test_an_underpowered_check_beyond_its_margin_still_fails():
     assert len(failing) == 1 and underpowered == []
 
 
-def test_a_nan_slope_fails_and_fewer_than_two_seeds_refuse():
+def test_a_nan_slope_fails_an_undetermined_row_under_its_status_and_fewer_than_two_seeds_refuse():
     assert "NaN slope" in off([_check(float("nan"))], 0.15)[0]
+    undetermined = replace(_check(0.5), engine=float("nan"), undetermined="a test reason")
+    assert off([undetermined], 0.15) == ["forward x                UNDETERMINED measured +0.50: a test reason"]
     with pytest.raises(ValueError, match="fewer than two seeds"):
         off(conformance(mlp(), ADAM, "width", **{**MLP, "seeds": 1}), MLP_SIZES)
 

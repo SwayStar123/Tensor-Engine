@@ -1303,8 +1303,11 @@ def nonpositive_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         "(`primitives.base.entry_ceiling`, derived in Python, not formalised in Lean: e.g. -exp(w) softplus(z), a "
         "nonpositive parameter map times a nonnegative activation), with O(1) mean square (the bounded-input "
         f"requirement) but no derived range below. Its rules cite {', '.join(claims)}: the forward is Theta(1) "
-        "from the mean square alone, the change and gradient are bounded above by the input's (exp <= 1 and "
-        "1-Lipschitz there); their lower bounds are not derived (entries can sink toward -inf).",
+        "from the mean square alone, and so is the gradient's ratio to the output's, per entry in expectation, "
+        "each entry of the output gradient independent of the input's (as act_backward_lower reads; exact only "
+        "where no product with a function of the same entry or softmax-like normalisation reaches the gradient); "
+        "the change is bounded above by the input's (exp is 1-Lipschitz there), its lower bound not derived "
+        "(entries can sink toward -inf).",
         consequence=claims)
 
 

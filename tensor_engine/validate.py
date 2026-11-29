@@ -349,8 +349,11 @@ class Check:
 
     def failure(self, allowance: float, level: float) -> str | None:
         """Why the check fails at a finite-size ``allowance`` plus its margin (`margin`) on a closed side; None if it
-        passes. A NaN slope fails; an upper bound's floor is gated from below the same way, whatever else is open."""
+        passes. An undetermined row fails as its named status, any other NaN slope as one; an upper bound's floor is
+        gated from below the same way, whatever else is open."""
         margin = self.margin(level)       # fewer than two seeds raise: no gate
+        if self.undetermined is not None:
+            return str(self)
         if math.isnan(self.error) or math.isnan(self.se):
             return f"{self}: NaN slope"
         low, high = self.band(allowance)
