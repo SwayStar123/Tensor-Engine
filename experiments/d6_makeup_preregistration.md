@@ -614,3 +614,20 @@ peak PSS 1.3 / 1.0 GB. Stage 1: 305 core-hours (~4 h on 128 cores); stage 2: 330
 - **Platform (owner, before any test-12 row was read):** Vast.ai CPU, AMD EPYC 7K62 (one 192-core box, instance
   63140930), Python 3.13.18, torch 2.15.0+cpu; gate `state_sha` `6e2c42745d21cdf8` (test 11's box gives the same),
   corpus `b92220c0111bc31b`. Stage 1: all 528 lines at once in file order; rows on `cl-d6-t12-stage1`.
+
+## Test 12 stage 1 executed
+
+Rows `cl-d6-t12-stage1` (7a326dc): 528 of 528 lines, all `complete`, corpus `b92220c0111bc31b`, no duplicates; seeds
+L = 64 3200–3223 (24), L = 4 3200–3295 (96). `slope … --z 2.829 --n-final 50 --z-final 1.976`:
+
+| reading | S_d6 [95 %] (z) | S_ρ0 [95 %] (z) | shift [95 %] | b_L / b_L0 | c_L / c_L0 |
+|---|---|---|---|---|---|
+| corrected | −0.0002 [−0.0077, 0.0069] (−0.05) | −0.0011 [−0.0112, 0.0082] (−0.23) | +1.88 [1.48, 2.53] | −0.0017 / −0.0005 | 0.0169 / 0.0086 |
+| uncorrected | −0.0009 [−0.0071, 0.0048] (−0.30) | −0.0018 [−0.0107, 0.0063] (−0.42) | +1.93 [1.60, 2.48] | 0 / 0 | same |
+
+- Signs (0, 0): **"not separated"**. **Futility fires** (projected z = 0.0169 · 0.31 / (0.0050 · √(24/50)) = 1.51 < 1.976):
+  test 12 stops as **"underpowered"**; stage 2 is not run. d6 (+1.69) and the ρ = 0 end (+2.0) both lie inside the
+  shift interval.
+- Why: c_L = 0.017 sits at test 9's curvature (the 0.015 scenario, planned power 0.57–0.72 before futility), not D6g's
+  0.028; c_L0 = 0.0086 (planned 0.0135) doubles the L = 4 term's weight; the per-seed R_1 SD at p_ρ0 is 0.019 (planned
+  0.012; 0.012 at p_d6) and the two L = 64 slopes correlate 0.35 (the noise model's shared slope implied more).

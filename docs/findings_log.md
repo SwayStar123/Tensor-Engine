@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-29 — Test 12 (paired local slopes at L = 64 / 9000): stopped for futility at stage 1; d6 and ρ = 0 not separated
+
+`experiments/d6_makeup.py slope`, prereg `d6_makeup_preregistration.md` (test 12, before any row). n = 64, base lr
+2^-7, corpus `b92220c0111bc31b`, fresh seeds 3200–3295 (L = 4, 96) and 3200–3223 (L = 64, 24); points frozen from D6g;
+±1 secant slopes with an in-test cubic term; one box (Vast EPYC 7K62). Rows: `cl-d6-t12-stage1`.
+- S_d6 = −0.0002 [−0.0077, 0.0069], S_ρ0 = −0.0011 [−0.0112, 0.0082]: both hold 0, **"not separated"**.
+- Shift estimate +1.88 [1.48, 2.53] (uncorrected +1.93 [1.60, 2.48]): d6 (+1.69) and the ρ = 0 end (+2.0) both inside.
+- **Futility fired** (projected z 1.51 < 1.976): stage 2 not run, verdict "underpowered". The curvature came out at
+  test 9's value (c = 0.017, not D6g's 0.028), L = 4's curvature at 0.0086 (planned 0.0135), and the slope noise at
+  p_ρ0 at 1.6× plan.
+- A replication with an independent estimator, not a cheaper test (its prereg). Its comparison with test 11 waits for
+  test 11's final. No coefficient changes.
+
 ## 2026-11-29 — Paired loss differences across the branch factor barely shrink with spacing: local slopes gain nothing from pairing
 
 Existing d6 harness rows (n = 64, base lr 2^-7, corpus `b92220c0111bc31b`); σ_D = per-seed SD of F(k + δ) − F(k − δ),
