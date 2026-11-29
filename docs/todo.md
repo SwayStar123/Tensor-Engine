@@ -295,7 +295,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O30 A sharp softmax's change factor (2026-11-28).** At a sharp base the softmax's change factor moves along an
     axis that shrinks its logits, by a slope set by the logits' change's law against p: its self term J_p g through the
     softmax's backward, normalised by the optimizer, beside cross-position and fan-in parts. Derive that law and predict
-    the slope (`joint_router`'s listed width misses; findings 2026-11-28).
+    the slope (`joint_router` along the width; its change row is an upper bound since #484, which the measured slope
+    meets; findings 2026-11-28).
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion

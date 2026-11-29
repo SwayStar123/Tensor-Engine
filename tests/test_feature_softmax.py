@@ -620,16 +620,17 @@ def test_the_joint_routers_weights_conform_or_their_change_is_a_listed_miss(opti
 def test_the_routers_sharp_base_moves_its_weights_along_the_width(optimizer):
     """The logits' RMS is 1 over 32 members at the base (`SPREAD_MEMBERS` reads them spread; 1 / sqrt(ln 32) = 0.54
     for scale) and falls as width^-1/2, so the factors the rules read at 1 move: over (1, 2, 4) the forward's derived
-    offset is -0.22 (the change: the listed miss). Over (16, 32, 64) both rows conform to their exponents, the forward
-    with its derived offset attached, and an exponent 1/2 off fires on either."""
+    offset is -0.22. Over (16, 32, 64) both rows conform to their exponents, the forward with its derived offset
+    attached, and an exponent 1/2 off fires on either toward a row's closed side (the change is an upper bound)."""
     near = _joint_router_rows(optimizer, "width", (1, 2, 4))
     assert near["forward", "p"].expected.offset == pytest.approx(-0.22, abs=0.005), near
     far = _joint_router_rows(optimizer, "width", (16, 32, 64))
     rows = [far["forward", "p"], far["delta", "p"]]
     assert rows[0].expected is not None and rows[0].expected.derived, rows
     assert gate(rows, SMALL_SIZES) == ([], []), rows
+    assert rows[1].side == UPPER, rows
     for c in rows:
-        for shift in (0.5, -0.5):
+        for shift in (0.5, -0.5) if c.side is None else (-0.5,) if c.side == UPPER else (0.5,):
             assert gate([replace(c, engine=c.engine + shift)], SMALL_SIZES)[0], (c, shift)
 
 
