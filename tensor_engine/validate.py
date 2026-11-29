@@ -2064,10 +2064,9 @@ def first_step_eps_crossed(d: Derivation, optimizer, axis: str, ratios) -> dict[
            "where a step-1 gradient meets the eps the rules render rests on the base constants (`EPS_DAMPED_ONSET`), "
            "which the theory does not locate")
 
-    def differs(t: str) -> bool:
-        a, b = (None if x.delta.get(t) is None else engine_slope(x.delta[t], axis, ratios) for x in (damped, free))
-        return (a is None) != (b is None) or (a is not None and not math.isclose(a, b, abs_tol=1e-9))
-    return {("delta", t): why for t in damped.delta.keys() | free.delta.keys() if differs(t)}
+    def slope(reading: Derivation, t: str) -> float | None:      # to 1e-9: an exact ratio's slope, float rounding cut
+        return None if reading.delta.get(t) is None else round(engine_slope(reading.delta[t], axis, ratios), 9)
+    return {("delta", t): why for t in damped.delta.keys() | free.delta.keys() if slope(damped, t) != slope(free, t)}
 
 
 def _reading_label(reading: EpsReading) -> str:
