@@ -43,7 +43,7 @@ def no_inherited_options(monkeypatch):
 def full_record(tmp_path, monkeypatch):
     """A full-tier run recorded at HEAD, so a fast-tier `--write-times` may write (`full_tier_refusal`)."""
     monkeypatch.setattr(shard_run, "FULL_RECORD", tmp_path / "full_tier.json")
-    shard_run.FULL_RECORD.write_text(json.dumps({"sha": head(), "invocation": "f", "failures": []}))
+    shard_run.FULL_RECORD.write_text(json.dumps({"sha": head(), "invocation": "f", "failures": {}}))
     return shard_run.FULL_RECORD
 
 
@@ -314,8 +314,8 @@ def test_prompts_mint_an_invocation_and_name_it_the_sha_the_shard_and_the_tier_s
 def test_fast_train_prompts_are_refused_before_any_vm_without_a_recent_passing_full_run(capsys, full_record):
     def prompts(tier, ref):
         return shard_run.main(["prompts", "--shards", "1", "--tier", tier, "--ref", ref, "--sha", head()])
-    full_record.write_text(json.dumps({"sha": head(), "invocation": "f", "failures": ["t.py::b"]}))
-    with pytest.raises(SystemExit, match="refused before any VM: the full-tier run .* failed 1 tests"):
+    full_record.write_text(json.dumps({"sha": head(), "invocation": "f", "failures": {"t.py::b": "passes on base"}}))
+    with pytest.raises(SystemExit, match="refused before any VM: the full-tier run .* has 1 failures neither"):
         prompts("fast", "cl-train-v1")
     full_record.unlink()
     with pytest.raises(SystemExit, match="no full-tier run is recorded"):
@@ -747,17 +747,17 @@ def test_a_fast_write_times_needs_a_recent_full_tier_run(tmp_path, monkeypatch, 
     monkeypatch.setattr(shard_run, "merge_tables", merged.append)
     parent = subprocess.run(["git", "rev-parse", "HEAD~1"], cwd=shard_run.ROOT, capture_output=True, text=True,
                             check=True).stdout.strip()
-    full_record.write_text(json.dumps({"sha": parent, "invocation": "f", "failures": []}))
+    full_record.write_text(json.dumps({"sha": parent, "invocation": "f", "failures": {}}))
     monkeypatch.setattr(shard_run, "FULL_EVERY", 0)
     assert shard_run.main(collect_args(tmp_path, sha, 1, "--write-times")) == 1
     assert f"refused: the last full-tier run {parent} is 1 first-parent commits back" in capsys.readouterr().out
     monkeypatch.setattr(shard_run, "FULL_EVERY", 1)
     assert shard_run.main(collect_args(tmp_path, sha, 1, "--write-times")) == 0
     assert len(merged) == 1
-    full_record.write_text(json.dumps({"sha": parent, "invocation": "f", "failures": ["t.py::b"]}))
+    full_record.write_text(json.dumps({"sha": parent, "invocation": "f", "failures": {"t.py::b": "unclassified"}}))
     assert shard_run.main(collect_args(tmp_path, sha, 1, "--write-times")) == 1
-    assert f"refused: the full-tier run {parent} failed 1 tests" in capsys.readouterr().out
-    full_record.write_text(json.dumps({"sha": "0" * 40, "invocation": "f", "failures": []}))
+    assert f"refused: the full-tier run {parent} has 1 failures neither" in capsys.readouterr().out
+    full_record.write_text(json.dumps({"sha": "0" * 40, "invocation": "f", "failures": {}}))
     assert shard_run.main(collect_args(tmp_path, sha, 1, "--write-times")) == 1
     assert "git cannot compare the recorded full-tier run" in capsys.readouterr().out
     full_record.unlink()
@@ -798,7 +798,43 @@ def test_a_full_write_times_records_its_run_and_failures_without_a_prior_record(
     full_record.unlink()
     assert shard_run.main(["collect", "--sha", sha, "--ref", "cl-train-v1", "--tier", "full", "--shards", "1",
                            "--store", str(tmp_path / "store"), "--invocation", INV, "--write-times"]) == 1  # it failed
-    assert json.loads(full_record.read_text()) == {"sha": sha, "invocation": INV, "failures": ["t.py::b"]}
+    assert json.loads(full_record.read_text()) == {"sha": sha, "invocation": INV,
+                                                   "failures": {"t.py::b": "unclassified"}}
+
+
+def test_a_full_record_passes_when_every_failure_is_same_on_base_or_passed_on_rerun_and_refuses_a_new_one(full_record):
+    record = {"sha": head(), "invocation": "f", "failures": {A: "same on base", B: "passed on rerun"}}
+    full_record.write_text(json.dumps(record))
+    assert shard_run.full_tier_refusal(head()) == ""
+    for new in ("passes on base", "differs on base", "base not run", "unclassified"):
+        full_record.write_text(json.dumps({**record, "failures": {**record["failures"], C: new}}))
+        assert f"1 failures neither same on base nor passed on rerun (first: {C}: {new})" in \
+            shard_run.full_tier_refusal(head())
+
+
+def test_a_full_collect_records_its_base_classes_and_a_rerun_upgrades_them_without_downgrading(
+        tmp_path, monkeypatch, skips, full_record):
+    sha, store = head(), DirStore(tmp_path / "store")
+    one = fake_result(sha, 1, 1, [A, B, C], [failure(A, "boom", "tests/test_a.py:8: AssertionError"), (B, "y"),
+                                             (C, "z")], tier="full")
+    one["tables_written"] = True
+    store_results(store, sha, 1, [one], tier="full")
+    base = fake_result("base", 1, 1, [A, B, C], [failure(A, "boom", "tests/test_a.py:8: AssertionError")], tier="full",
+                       invocation="b")
+    store_results(store, "base", 1, [base], tier="full", invocation="b")
+    monkeypatch.setattr(shard_run, "collected_ids", lambda tier, **kw: [A, B, C])
+    monkeypatch.setattr(shard_run, "merge_tables", lambda results: None)
+    assert shard_run.main(["collect", "--sha", sha, "--ref", "cl-train-v1", "--tier", "full", "--shards", "1",
+                           "--store", str(tmp_path / "store"), "--invocation", INV, "--base", "base", "b",
+                           "--write-times"]) == 1
+    assert json.loads(full_record.read_text())["failures"] == {A: "same on base", B: "passes on base",
+                                                               C: "passes on base"}
+    fake_rerun(monkeypatch, {A: [failure(A, "boom", "tests/test_a.py:8: AssertionError")], B: PASSED,
+                             C: [failure(C, "z")]}, 1)
+    shard_run.main(rerun_args(tmp_path, sha, tier="full"))
+    assert json.loads(full_record.read_text())["failures"] == {A: "same on base", B: "passed on rerun",
+                                                               C: "passes on base"}
+    assert "1 failures neither" in shard_run.full_tier_refusal(sha)
 
 
 def test_changed_rows_keep_new_and_changed_rows_only():
