@@ -1,5 +1,6 @@
 """Module conformance's class checks (a class's own step, its decay, its eps against the measured gradient) and the
 coverage map of every emitted coefficient (`tensor_engine.coverage`, `verification.conformed`)."""
+import math
 from copy import copy
 from dataclasses import replace
 from fractions import Fraction
@@ -13,7 +14,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, Mono, derive_for, parameterize
-from tensor_engine import calculus, finite_width
+from tensor_engine import calculus, finite_width, validate
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import SOAP
 from tensor_engine.claims import SIGN_UPDATE_COHERENCE
@@ -1004,6 +1005,49 @@ def test_a_shifted_branched_lr_fails_its_update_row_and_lr_cell():
     assert update.undetermined is None and update.failure(SMALL_SIZES, result.level) is not None, update
     cell = coverage(declared_d, shifted, result, ("width",))["w.weight"]["lr"]["width"]
     assert cell.status is Outcome.FAILED, cell
+
+
+def test_an_executed_branch_over_a_derived_power_law_is_judged_against_it(monkeypatch):
+    """The emitted lr a sign pair the meeting decides (its coherent branch executes), the derived lr a plain power law,
+    its incoherent branch: the update row predicts the derived lr, not the executed branch, and fails with its cell."""
+    example, traced, _, rules, _, declared_d = _dense(2, 8)
+    _, incoherent = finite_width.sign_branches(declared_d, "w.weight", rules["w.weight"].lr)
+    derived = type(ADAM).lr
+    monkeypatch.setattr(type(ADAM), "lr", lambda self, r, alpha: incoherent if r.param.name == "w.weight"
+                        else derived(self, r, alpha))
+    result = module_conformance(_Dense, example, traced, declared_d, rules, ADAM, seeds=3, allow_unobservable=True,
+                                axes=("width",))
+    assert result.branches["width"][("w.weight", "lr")].side == finite_width.AFTER
+    update = {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}["update", "w.weight"]
+    assert update.engine == float((incoherent + rules["w.weight"].multiplier).get("width"))
+    assert update.undetermined is None and update.failure(SMALL_SIZES, result.level) is not None, update
+    assert coverage(declared_d, rules, result, ("width",))["w.weight"]["lr"]["width"].status is Outcome.FAILED
+
+
+def test_a_modules_damped_row_dropping_different_units_at_roundoff_is_undetermined(monkeypatch):
+    """`module_conformance`, each damped parameter given a second unit at roundoff (unread: a user module has no float64
+    rebuild) at the first width ratio only: its limiting unit would switch between the ratios, so every damped row is
+    undetermined, naming the units dropped per ratio and seed."""
+    example, traced, _, rules, _, declared_d = _dense(2, 8)
+    real, widths = validate.smallest_damped, []
+
+    def build(*args, **kwargs):
+        model = _Dense(*args, **kwargs)
+        widths.append(model.w.out_features)
+        return model
+
+    def smallest(steps, blocks):
+        sizes, _ = real(steps, blocks)
+        drop = widths[-1] == widths[0]
+        return ({name: units + [math.inf if drop else units[0] / 2] for name, units in sizes.items()},
+                {name: {len(units): {0: validate.AtRoundoff(1e-7)}} if drop else {} for name, units in sizes.items()})
+    monkeypatch.setattr(validate, "smallest_damped", smallest)
+    result = module_conformance(build, example, traced, declared_d, rules, ADAM, seeds=2, allow_unobservable=True,
+                                axes=("width",))
+    damped = [c for c in result["width"] if isinstance(c, Check) and c.quantity == "damped"]
+    assert {c.name for c in damped} == {"w.weight", "head.weight"}
+    assert all("its units unread at roundoff differ across the ratios or seeds (ratio 1: [1], ratio 1: [1], ratio 2: []"
+               in c.undetermined for c in damped), damped
 
 
 def test_an_open_decay_keeps_its_rows_from_the_past_retry_its_lrs_meeting_offers():
