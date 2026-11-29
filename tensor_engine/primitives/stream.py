@@ -9,6 +9,7 @@ from ..netsor import Identity
 from ..index_maps import position_wise
 from .base import (first_order, AT_LEAST, CARRIES, EXACT, Base, BaseValue, Dependence, InitRows, KeepsStreamMoment,
                    Primitive, Sums, centred_write, own_first, rescaled, same_axes)
+from .base import ForwardSum
 
 
 class Stream(InitRows, BaseValue, Primitive):
@@ -34,6 +35,9 @@ class Stream(InitRows, BaseValue, Primitive):
     builders = ("stream",)
 
     sums = Sums.NONE  # starts a stream; its blocks' writes are summed by the stream's update ops
+
+    def forward_sums(self, op):
+        return (ForwardSum("depth", op.attrs["depth"], False),)      # the stream at a typical layer: its blocks' writes
 
     def index_map(self, op):
         return position_wise(op)

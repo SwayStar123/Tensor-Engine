@@ -19,7 +19,7 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Regime, Require, Var, claim, present
 from ..index_maps import position_wise
-from .base import Dependence, MixingBound, Primitive, same_axes
+from .base import Dependence, ForwardSum, MixingBound, Primitive, same_axes
 
 ROWS = Var("rows_size")
 
@@ -94,6 +94,10 @@ class Sinkhorn(Primitive):
     # one the diagonal scalings annihilate: those sums tend to zero, cancelling beyond independent terms,
     # by a per-sweep factor no rule derives (not `BOUNDED_PARTIAL_SUMS`)
     sums = "its backward normalisation sums (no gain from structure)"
+
+    def forward_sums(self, op):
+        # its rows' and columns' normalisations: every entry in (0, 1], its last step normalising the columns (bounded)
+        return (ForwardSum("rows", op.attrs["rows"].size, True), ForwardSum("columns", op.attrs["cols"].size, True))
 
     def index_map(self, op):
         return position_wise(op)  # projects one position's (rows, cols) logits

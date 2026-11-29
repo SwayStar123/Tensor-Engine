@@ -14,7 +14,7 @@ from .. import provenance, rulelang, rules
 from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
 from ..claims import KEY_POSITION_NULL
 from ..errors import DerivationError, LimitRefusal
-from ..exponents import Mono, mono_max
+from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
 from ..overlap import Carry, Role
@@ -23,7 +23,9 @@ from ..rulelang import semantics
 from ..index_maps import IndexMap, Map
 from .base import (first_order, NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts,
                    Primitive, Sums, UnsupportedFirstStepError, backward_sum, count_attrs, emptied_rows, finite_keys,
+                   forward_accumulation,
                    gradient_formed, passes, visible_counts, visible_keys, same_axes, unmasked)
+from .base import ForwardSum
 from .keymask import Visibility
 
 Mask = Literal["causal", "none"]      # which keys a query sees (`Graph.softmax`)
@@ -143,7 +145,10 @@ class Softmax(Primitive):
         return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"]), ZERO, empty=emptied_rows(op))
 
     def sum_rule(self, op, d):
-        return softmax_sums(semantics.quantity(VISIBLE, op), d, gradient_formed(op, d, 0))
+        return softmax_sums(op, d, gradient_formed(op, d, 0))
+
+    def forward_sums(self, op):
+        return softmax_forward(semantics.quantity(VISIBLE, op))
 
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
@@ -260,10 +265,16 @@ def score_backward(sc, scores, rows: ScoreRows | None):
     return backward
 
 
-def softmax_sums(keys: Mono, d, backward: bool) -> tuple[Accumulation, ...]:
-    """A softmax's normaliser, a sum of positive exponentials over its ``keys`` entries (aligned), and, when its
+def softmax_forward(keys: Mono) -> tuple[ForwardSum, ...]:
+    """A softmax's normaliser over its ``keys`` entries: convex weights, so bounded (`ForwardSum.bounded`)."""
+    return (ForwardSum("denominator", keys, True),)
+
+
+def softmax_sums(op, d, backward: bool) -> tuple[Accumulation, ...]:
+    """A softmax's normaliser, a sum of positive exponentials over its declared entries (aligned), and, when its
     backward runs, sum_k p_k g_k over them (`backward_sum`)."""
-    sums = (Accumulation("denominator", keys, rules.aligned_gain(keys, Coherence.ALIGNED)),)
+    keys = forward_accumulation(op, "denominator", ONE).length
+    sums = (forward_accumulation(op, "denominator", rules.aligned_gain(keys, Coherence.ALIGNED)),)
     return sums + ((backward_sum("weighted gradient", keys, d),) if backward else ())
 
 

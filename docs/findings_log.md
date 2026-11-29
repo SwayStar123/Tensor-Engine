@@ -58,6 +58,14 @@ upper_only read as attained by reachability, desiderata and the attained change:
   width). Not an engine change. Open: whether AdamW on them changes their transfer (compare both at two widths).
 - The source states no width or depth exponent (one init std 0.02, a global lr from a fitted law): nothing to contradict.
 - QSA, GDN's decay, token-id arithmetic and feature splits after GR's branch mean refuse (docs/todo.md P0.10.3).
+## 2026-11-27 — A feature softmax's joint growth is a growing sum computing its logits, not a present dim
+
+#505's dim-presence walk refused every stack of softmax-routed MoE blocks at its second router. The refusal is now a
+declared forward sum on the logits' computation whose terms grow with N (`Primitive.forward_sums`, `sum_rule`'s one
+source; only a convex-weight normaliser exempt). Stacked routers along the experts derive and conform. Growing
+contractions measurably depart. A ray mixing axes that grows a sum with N (a router's experts with its fan-in's
+width) is stated (`JOINT_RAY_READING`), not validated: under Muon the one-axis case departs. Derivation, measurements
+and what stays open: docs/research/feature_softmax_joint_growth.md.
 
 ## 2026-11-26 — The earliest layer is evaluated, not shifted: the queries' eps on joint rays and under partial depth coherence
 
