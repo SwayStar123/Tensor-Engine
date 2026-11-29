@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Mapping
+from copy import copy
 from dataclasses import dataclass, replace
 
 from .assumptions import GradientScale
@@ -93,6 +94,12 @@ class _Shifts:
         self.d, self.rules, self.axis, self.ratios = derivation, rules, axis, ratios
         self.memo = {}
         self.unread = {}        # (parameter, coefficient) -> why a reading with it moved does not evaluate
+
+    def at(self, ratios) -> _Shifts:
+        """These shifts read over ``ratios``, sharing the memo: a reading does not depend on the ratios."""
+        other = copy(self)
+        other.ratios, other.unread = ratios, {}
+        return other
 
     def _scales(self, param: str, coefficient: str | None, direction: int):
         if coefficient is None:
@@ -243,7 +250,7 @@ def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes,
     base = {axis: {(c.quantity, c.name): c for c in result[axis]} for axis in shifts}
     # a row an open coefficient's base value reached may be read from the run past its meeting (`_merged_rows`)
     past = {axis: ({(c.quantity, c.name): c for c in result.past[axis][axis]},
-                   _Shifts(derivation, rules, axis, result.past[axis].ratios[axis])) for axis in shifts
+                   shifts[axis].at(result.past[axis].ratios[axis])) for axis in shifts
             if axis in result.past}
     out = {}
     for name, rule in rules.items():

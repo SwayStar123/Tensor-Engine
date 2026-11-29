@@ -1301,7 +1301,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                                  if key in measures})
     earliest = per_step(lambda s: earliest_on(gradient_reading(d, gradient_scale, s == 1)[0], axis, ratios))
     flags = per_step(lambda s: _null_flags(d, s))
-    residues, pooled, units_unread = ({s: {} for s in steps} for _ in range(3))
+    residues, pooled, units_unread, dropped = ({s: {} for s in steps} for _ in range(4))
     unfed = unfed_first_layer(graph)
     uses = _class_uses(d, rules)
     blocks, keyed, wide = slice_rows(d), {s: set() for s in steps}, []
@@ -1454,14 +1454,18 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                     trained, before, rec2 = measured[s]
                     sizes, roundoff = damped[s]
                     acc = accs[s]
+                    unread_units = set()
                     if s in wide:
                         narrow, wide_units = ([{name: damped_units(layers, blocks.get(name))
                                                 for name, layers in sizes_at.items()} for sizes_at in by_step]
                                               for by_step in (trained, widened[:s]))
-                        for name, unit in resolved_roundoff(sizes, roundoff, narrow, wide_units):
+                        unread_units = resolved_roundoff(sizes, roundoff, narrow, wide_units)
+                        for name, unit in unread_units:
                             units_unread[s].setdefault(name, set()).add(f"unit {unit} at roundoff at ratio {ratio:g}")
                     for name, size in sizes.items():
                         acc.setdefault(("damped", name), []).append(tuple(size))
+                        dropped[s].setdefault(name, []).append(
+                            (ratio, frozenset(unit for n, unit in unread_units if n == name)))
                     keyed[s] |= row_keyed(trained)
                     for name, xs in rec2.items():
                         # entries masked (-inf) before or after the step are left out of the change
@@ -1484,6 +1488,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
         checked = _cancellations(residues[s], tuple(range(seed_offset, seed_offset + seeds)), (axis, tuple(ratios), s),
                                  lambda s=s: rerun(step=s)[3], nulls.get(s))
         stepped = optimizer if s == 1 else None
+        unread[s].update(_mixed_roundoff(dropped[s]))
         kept = {ratio: {key: v for key, v in by_key.items() if key not in unread[s]}
                 for ratio, by_key in out[s].items()}
         found[s] = d, rules, kept, Executed(
@@ -1665,6 +1670,16 @@ class AtRoundoff(float):
 def _unmeasured(unread: dict[str, set[str]]) -> dict[str, str]:
     """Each damped row's units the measurement could not read, as `Check.unmeasured` names them."""
     return {name: "unmeasured: " + ", ".join(sorted(found)) for name, found in unread.items() if found}
+
+
+def _mixed_roundoff(dropped: Mapping[str, list[tuple[float, frozenset[int]]]]) -> dict[tuple[str, str], str]:
+    """The damped rows whose units left unread at roundoff (per ratio and seed, in ``dropped``) differ across the ratios
+    or seeds, with why: undetermined, since a slope across limiting units chosen from different units measures no
+    single quantity. One dropping the same units at every ratio and seed is still judged."""
+    return {("damped", name): "its units unread at roundoff differ across the ratios or seeds ("
+            + ", ".join(f"ratio {ratio:g}: {sorted(units)}" for ratio, units in found)
+            + "): a slope across limiting units chosen from different units measures no single quantity"
+            for name, found in dropped.items() if len({units for _, units in found}) > 1}
 
 
 def limiting_unit(per_seed: list[tuple[float, ...]]) -> tuple[list[float], bool]:
@@ -2199,8 +2214,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     damped, optimizer = [name for quantity, name in keys if quantity == "damped"], executed.optimizer
     if damped and optimizer is None:
         raise ValueError(f"damped statistics {sorted(damped)} need the optimizer whose eps they check")
-    if optimizer is not None and set(damped) != set(eps_params(d, optimizer)):
-        raise ValueError(f"damped statistics measured for {sorted(damped)}, but the parameters whose step has an eps "
+    recorded = set(damped) | {name for quantity, name in executed.unread if quantity == "damped"}  # `_mixed_roundoff`
+    if optimizer is not None and recorded != set(eps_params(d, optimizer)):
+        raise ValueError(f"damped statistics measured for {sorted(recorded)}, but the parameters whose step has an eps "
                          f"are {sorted(eps_params(d, optimizer))}")
     damped_rows = damped_bounds(d, optimizer, rules, damped, executed, axis, ratios) if damped else {}
     in_stream = {op.param.name: stream for stream, block in roles.blocks(graph).items() for op in block.ops
@@ -2411,19 +2427,26 @@ def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step, scales:
 
 
 def first_update(d: Derivation, name: str, optimizer: Optimizer, alpha, gradient,
-                 lr: Mono | None = None) -> Mono | Undetermined:
+                 side: str | None = None) -> Mono | Undetermined:
     """Parameter ``name``'s derived first-step effective entry change at the first gradient ``gradient`` (effective):
     U1 = mu - E(g_s) + E_1(g1) (`Optimizer.step_entry`, ``alpha`` the multiplier): the derivation's lr (the step it
     sizes at `Optimizer.step_gradient` to move mu) applied to the first step's entry, at the rank that step executes.
-    No emitted coefficient enters it, except ``lr``: the branch of an lr envelope executed in its place
-    (`finite_width.Branch`), which replaces mu - E(g_s) = lr + alpha (`Optimizer.lr`)."""
+    No emitted coefficient enters it. ``side``: the side of its sign-coherence meeting an executed lr branch sits on
+    (`finite_width.Branch`), which picks the derived lr envelope's branch there (`finite_width.sign_branches`)."""
     r = d.params[name]
     sized = optimizer.step_entry(r, alpha, optimizer.step_gradient(r))
     first = optimizer.step_entry(r, alpha, gradient, first=True)
     for entry in (sized, first):
         if isinstance(entry, Undetermined):
             return entry
-    return (r.mu - sized if lr is None else lr + alpha) + first
+    if side is None:
+        return r.mu - sized + first
+    pair = finite_width.sign_branches(d, name, r.mu - sized - alpha)
+    if pair is None:
+        return Undetermined(f"its derived lr {r.mu - sized - alpha} is not the min of its sign-coherence crossover's "
+                            "two branches, so the executed branch has no derived counterpart")
+    coherent, incoherent = pair
+    return (coherent if side == finite_width.AFTER else incoherent) + alpha + first
 
 
 def _first_gain(d: Derivation, name: str, optimizer: Optimizer, axis: str) -> Mono | Undetermined:
@@ -2824,7 +2847,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     # the class probes read step 1 in every run, so its rank-one lifts' use counts are checked at any step count
     counted, unverified, capped = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer), first=True)
     boundary = d.graph.return_inputs[0]          # the first returned value (`frontend.trace`)
-    row_blocks, keyed, units_unread = slice_rows(d), set(), {}
+    row_blocks, keyed, units_unread, dropped = slice_rows(d), set(), {}, {}
     opened: dict[tuple[str, str], str] = {}     # (class, coefficient) -> why it is open (`_open_at_base`)
     branched: dict[tuple[str, str], finite_width.Branch] = {}   # the branches a declared P_eff decides
     pasts: dict[tuple[str, str], float] = {}    # open (class, lr) -> the ratio its builds pass its meeting from
@@ -3008,6 +3031,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         acc.setdefault(("damped", name), []).append(tuple(size))
                         units_unread.setdefault(name, set()).update(f"unit {unit} at roundoff at ratio {ratio:g}"
                                                                     for unit in roundoff[name])
+                        dropped.setdefault(name, []).append((ratio, frozenset(roundoff[name])))
                     keyed |= row_keyed(damped)
                     changed = [name for name, p in model.named_parameters() if name in held_fixed
                                and not torch.equal(p, held_fixed[name])]
@@ -3061,6 +3085,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
         for key in _rows_reached(d, {name: ""}):        # its predicted update bounds the loss-bounded rows too
             premised[key] = tuple(dict.fromkeys(premised.get(key, ()) + found.premises))
     unread = {key: why for key, why in unverified.items() if any(key in by_key for by_key in out.values())}
+    unread.update(_mixed_roundoff(dropped))
     unchecked.update({key: why for key, why in unverified.items() if key not in unread})
     # a class probe unread at some seed is unread at all (`_class_changes`)
     out = {ratio: {key: v for key, v in by_key.items() if key not in unchecked and key not in unread}
@@ -3358,7 +3383,7 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
                                               f"{seeds} along {axis}")
         alpha, g1 = rule.multiplier, grads.params[name].grad
         executed_lr = executed.branches.get((name, "lr"))     # a decided branch executed in its envelope's place
-        u = first_update(d, name, optimizer, alpha, g1, None if executed_lr is None else executed_lr.value)
+        u = first_update(d, name, optimizer, alpha, g1, None if executed_lr is None else executed_lr.side)
         transform = optimizer.transform_for(r.param, r.geometry)
         offset, why, bound, stated = -engine_slope(alpha, axis, ratios), [], None, d.stated
         if isinstance(u, Undetermined):
