@@ -55,7 +55,7 @@ from .calculus import TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declare
 from .checks import Fired, Passed
 from .errors import REFUSALS, DerivationError, FrontendError, OpenBranchConstants, UnsupportedMeasurementError
 from .crossover import FLOORED_DIVISOR
-from .exponents import ONE, Mono, is_mono, joint, mono_max, mono_min
+from .exponents import ONE, Mono, is_envelope, is_mono, joint, mono_max, mono_min
 from .graph import Graph, Op
 from .objectives import law as objective_law
 from .objectives import batch_scale, seed as objective_seed
@@ -2214,7 +2214,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     damped, optimizer = [name for quantity, name in keys if quantity == "damped"], executed.optimizer
     if damped and optimizer is None:
         raise ValueError(f"damped statistics {sorted(damped)} need the optimizer whose eps they check")
-    recorded = set(damped) | {name for quantity, name in executed.unread if quantity == "damped"}  # `_mixed_roundoff`
+    # the damped rows measured, with those left unread for differing units at roundoff (`_mixed_roundoff`)
+    recorded = set(damped) | {name for quantity, name in executed.unread if quantity == "damped"}
     if optimizer is not None and recorded != set(eps_params(d, optimizer)):
         raise ValueError(f"damped statistics measured for {sorted(recorded)}, but the parameters whose step has an eps "
                          f"are {sorted(eps_params(d, optimizer))}")
@@ -2429,24 +2430,22 @@ def own_bounded(d: Derivation, name: str, axis: str, ratios, first_step, scales:
 def first_update(d: Derivation, name: str, optimizer: Optimizer, alpha, gradient,
                  side: str | None = None) -> Mono | Undetermined:
     """Parameter ``name``'s derived first-step effective entry change at the first gradient ``gradient`` (effective):
-    U1 = mu - E(g_s) + E_1(g1) (`Optimizer.step_entry`, ``alpha`` the multiplier): the derivation's lr (the step it
-    sizes at `Optimizer.step_gradient` to move mu) applied to the first step's entry, at the rank that step executes.
-    No emitted coefficient enters it. ``side``: the side of its sign-coherence meeting an executed lr branch sits on
-    (`finite_width.Branch`), which picks the derived lr envelope's branch there (`finite_width.sign_branches`)."""
+    U1 = lr + alpha + E_1(g1) (`Optimizer.step_entry`): the derivation's lr at the emitted multiplier ``alpha``
+    (`Optimizer.lr`: the step it sizes at `Optimizer.step_gradient` to move mu) applied to the first step's entry, at
+    the rank that step executes. ``side``: the side of its sign-coherence meeting an executed lr branch sits on
+    (`finite_width.Branch`), which picks a derived lr envelope's branch there (`finite_width.sign_branches`)."""
     r = d.params[name]
-    sized = optimizer.step_entry(r, alpha, optimizer.step_gradient(r))
-    first = optimizer.step_entry(r, alpha, gradient, first=True)
-    for entry in (sized, first):
+    lr, first = optimizer.lr(r, alpha), optimizer.step_entry(r, alpha, gradient, first=True)
+    for entry in (lr, first):
         if isinstance(entry, Undetermined):
             return entry
-    if side is None:
-        return r.mu - sized + first
-    pair = finite_width.sign_branches(d, name, r.mu - sized - alpha)
-    if pair is None:
-        return Undetermined(f"its derived lr {r.mu - sized - alpha} is not the min of its sign-coherence crossover's "
-                            "two branches, so the executed branch has no derived counterpart")
-    coherent, incoherent = pair
-    return (coherent if side == finite_width.AFTER else incoherent) + alpha + first
+    if side is not None and is_envelope(lr):
+        pair = finite_width.sign_branches(d, name, lr)
+        if pair is None:
+            return Undetermined(f"its derived lr {lr} is not the min of its sign-coherence crossover's two branches, "
+                                "so the executed branch has no derived counterpart")
+        lr = pair[0] if side == finite_width.AFTER else pair[1]
+    return lr + alpha + first
 
 
 def _first_gain(d: Derivation, name: str, optimizer: Optimizer, axis: str) -> Mono | Undetermined:
