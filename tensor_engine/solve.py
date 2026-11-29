@@ -5409,7 +5409,7 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     supplied_means = dict(assumptions.broadcast_means or ())
     for name, mean in supplied_means.items():
         inferred = inferred_means[name]
-        if mean != inferred:                                  # (a resolved default re-enters unchanged)
+        if mean != inferred and not mean.derived:          # (a resolved default, or a ray's carried one, re-enters)
             if mean.statistic is None:
                 default = f"user-supplied broadcast mean at {name}"
                 mean = replace(mean, statistic=default if mean.exponent is None else inferred.statistic or default)

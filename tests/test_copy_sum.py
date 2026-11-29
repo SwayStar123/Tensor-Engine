@@ -90,15 +90,17 @@ def _identical_copies(growing: bool = True, shared: str | None = None, separated
     return g
 
 
-def _differing_copies(readout: bool, deep: bool = False) -> Graph:
-    """tok -> E -> W_c (out: heads growing x n, a per-copy random projection) -> gain w over n -> tanh -> (``readout``:
-    W_out, its output growing along depth where ``deep`` ->) loss: w's gradient sums over copies apart in the
-    forward."""
+def _differing_copies(readout: bool, deep: bool = False, mid: bool = False) -> Graph:
+    """tok -> E -> W_c (out: heads growing x n, a per-copy random projection) -> gain w over n -> tanh -> (``mid``: W_mid
+    to a dim growing along depth -> tanh ->) (``readout``: W_out, its output growing along depth where ``deep`` ->)
+    loss: w's gradient sums over copies apart in the forward."""
     g = Graph()
     n = g.dim("n", base_size=16)
     copies = g.dim("copies", width=1, base_size=2)
     x = g.linear(g.linear(g.input("tok", g.dim("vocab", base_size=8)), n, "E"), (copies, n), "W_c")
     x = g.act(g.gain(x, "w", (n,)), "tanh")
+    if mid:
+        x = g.act(g.linear(x, g.dim("d_mid", base_size=8, depth=1), "W_mid"), "tanh")
     out = g.dim("out", base_size=8, depth=int(deep))
     g.loss(g.linear(x, out, "W_out") if readout else x, CROSS_ENTROPY)
     return g
@@ -727,25 +729,30 @@ def test_a_live_broadcast_bias_derives_on_every_ray():
     solve._check_broadcast_means(projected, along)
 
 
-def _width_ray(deep: bool, at: Assumptions = Assumptions()):
-    """The derivation of `_differing_copies` with a readout along the width ray, and its init gradient there."""
-    d = derive_for(_differing_copies(True, deep), SGD, at)
+def _width_ray(deep: bool, at: Assumptions = Assumptions(), mid: bool = False):
+    """The derivation of `_differing_copies` with a readout along the width ray, and its init gradient there as
+    `solve.evaluate` reads it (resolving the carried assumptions on the ray, as a solve's ray evaluation does)."""
+    d = derive_for(_differing_copies(True, deep, mid), SGD, at)
     ray = provenance.along_ray(d, {"width": Fraction(1)})
-    init = solve.evaluate_resolved(ray.graph, ray.scales, replace(ray.assumptions, gradient_scale=GradientScale.INIT),
-                                   ray.evaluated_factors)
+    init = solve.evaluate(ray.graph, ray.scales, replace(ray.assumptions, gradient_scale=GradientScale.INIT),
+                          ray.evaluated_factors)
     return d, ray, init
 
 
-@pytest.mark.parametrize("deep", [False, True])
-def test_a_ray_reruns_its_derivation(deep):
-    """Along width the ray carries the derivation's resolved broadcast mean (`solve._along_assumptions`), so w's init
-    gradient on it is the derivation's own row there (`solve._reach` requires it): with the readout growing along
-    depth too, the mean at init (min(L^1/2 n^1/2, L): O(1) along width), not the flat readout's n^-1/2."""
-    d, ray, init = _width_ray(deep)
+@pytest.mark.parametrize("deep, mid", [(False, False), (True, False), (False, True)])
+def test_a_ray_reruns_its_derivation(deep, mid):
+    """Along width the ray carries the derivation's broadcast mean, kept as derived when resolved there
+    (`BroadcastMean.derived`), so w's init gradient on it is the derivation's own row (`solve._reach` requires it).
+    The derivation's mean is training-time (a CLT sum at init) unless the readout's output grows along depth (then
+    read at init too); a readout through a depth-growing middle dim keeps it training-time, though the ray, where
+    that dim is fixed, infers one at init: carried, not overwritten as an exact override (which read it n^0)."""
+    d, ray, init = _width_ray(deep, mid=mid)
     full = solve.evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT),
                                    d.evaluated_factors)
+    mean = dict(d.assumptions.broadcast_means)["w"]
     assert init.params["w"].grad == Mono.of(t=full.params["w"].grad.at({"width": Fraction(1)}))
-    assert dict(ray.assumptions.broadcast_means)["w"].training_only == (not deep)
+    assert (dict(init.assumptions.broadcast_means)["w"].training_only, mean.training_only) == (not deep, not deep)
+    assert dict(init.assumptions.broadcast_means)["w"].bound and mean.bound
 
 
 def test_a_projection_keeps_an_overriding_broadcast_mean():
