@@ -156,7 +156,7 @@ def _at_one(formal: solve.Build, axes, touched: dict, cases) -> tuple[Counter, C
     """``formal``'s rows and the splits ``cases`` at reads 1 (`_one`)."""
     one = _one(formal, axes, touched)
     rows = [(one(expr), why) for expr, why in formal.rows]
-    return _system(rows, [Desideratum(d.family, tuple(map(one, d.alternatives)), d.why, d.frozen) for d in cases])
+    return _system(rows, [d.mapped(one) for d in cases])
 
 
 def _system(rows, cases) -> tuple[Counter, Counter]:

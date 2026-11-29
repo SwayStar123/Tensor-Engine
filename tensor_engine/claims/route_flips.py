@@ -279,6 +279,7 @@ _UNATTAINED = ("the jump is read at the swapped members' routed sum (`uncorrelat
 
 ROUTE_FLIP = Claim(
     name="route_flip",
+    bounds=Bounds.UPPER,
     used_by=("the route primitive's change: the part a re-selection adds over a step (the flip term), beside the "
              "change at the selection held"),
     statement=("A step moves the scores s to s' = s + u and the members' outputs F to F'; A, B are the selections "

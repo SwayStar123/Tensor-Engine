@@ -1,0 +1,24 @@
+grad sinkhorn engine +0.00 measured -0.415 se 0.015 bound upper
+grad sinkhorn_1 engine +0.00 measured -0.398 se 0.015 bound upper
+grad sinkhorn_2 engine +0.00 measured -0.469 se 0.016 bound upper
+grad sinkhorn_3 engine +0.00 measured -0.443 se 0.016 bound upper
+param enc.0.attn.hc.alpha_pre engine -2.00 measured -1.847 se 0.110 bound None
+param enc.0.attn.hc.base_pre engine -2.00 measured -1.876 se 0.042 bound None
+param enc.0.moe.hc.alpha_pre engine -2.00 measured -1.922 se 0.058 bound None
+param enc.0.moe.hc.base_pre engine -2.00 measured -1.950 se 0.032 bound None
+param dec.0.attn.hc.alpha_pre engine -2.00 measured -1.790 se 0.053 bound None
+param dec.0.attn.hc.base_pre engine -2.00 measured -1.798 se 0.040 bound None
+param dec.0.moe.hc.alpha_pre engine -2.00 measured -1.825 se 0.049 bound None
+param dec.0.moe.hc.base_pre engine -2.00 measured -1.773 se 0.034 bound None
+GATE grad sinkhorn None | needs None
+GATE grad sinkhorn_1 None | needs None
+GATE grad sinkhorn_2 None | needs None
+GATE grad sinkhorn_3 None | needs None
+GATE param enc.0.attn.hc.alpha_pre None | needs 360
+GATE param enc.0.attn.hc.base_pre None | needs None
+GATE param enc.0.moe.hc.alpha_pre None | needs 109
+GATE param enc.0.moe.hc.base_pre None | needs None
+GATE param dec.0.attn.hc.alpha_pre None | needs None
+GATE param dec.0.attn.hc.base_pre None | needs None
+GATE param dec.0.moe.hc.alpha_pre None | needs None
+GATE param dec.0.moe.hc.base_pre None | needs None

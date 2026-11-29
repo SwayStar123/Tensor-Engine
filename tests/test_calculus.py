@@ -434,18 +434,20 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
         CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, *orthogonal, SHARED_DAMPING, FULL_RANK_GRADIENT)
     def transforms(optimizer):          # keep only transform-owned assumptions (capture premises: tests/test_capture.py)
         from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE
-        # the init-scale random backward: an eps onset reading's (`solve.eps_readings`), not a transform's
+        from tensor_engine.claims.positivity import READINGS
+        # the primitives' attained rows' readings (`positivity.READINGS`); the init-scale random backward: an eps onset reading's (`solve.eps_readings`), not a transform's
         primitive = {VANISHING_Z_DOT, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, RANDOM_BACKWARD_INDEPENDENCE,
                      SUMMED_BACKWARD_NONCANCELLATION, BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION,
                      RANDOM_FORWARD_INDEPENDENCE, UNIFORM_IDS, UPDATE_INPUT_ALIGNMENT, DENSE_GRADIENT_SUPPORT,
-                     DENSE_GRADIENT_SUPPORT.remainder,
+                     DENSE_GRADIENT_SUPPORT.remainder, *READINGS.values(),
                      declared_positions(Mono())}
         d = derive_for(mlp(), optimizer)
         capture = {s for c in d.capture.values() for s in c.stated}
         assert capture <= set(d.stated)
         crossover = {s for found in d.crossovers.values() for c in found for s in c.stated}
         assert crossover <= set(d.stated)       # a recorded crossover's premises reach `stated` (tests/test_crossovers.py)
-        desiderata = {"non-lazy tensors", "nondegenerate reads"}     # the solver's, stated with their members
+        # the solver's, stated with their members (an attained part read beside an unattained rest: `bound_types`)
+        desiderata = {"non-lazy tensors", "nondegenerate reads", "attained change not cancelled"}
         return tuple(s for s in d.stated if s not in primitive | capture | crossover and s.name not in desiderata
                      and not s.name.startswith((BROADCAST_MEAN_PREFIX, READOUT_COHERENCE)))
 

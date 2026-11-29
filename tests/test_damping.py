@@ -195,6 +195,7 @@ def test_stream_memo_accounts_for_solver_context():
         "claims.core._GRADIENT_OF": "The solver calls no backward rules or `read_under`.",
         "claims.core._READS": "The solver reads no claims. `Logs.replayable` checks the claim-read scope.",
         "claims.core._REGIMES": "`rule_memo._live` bypasses backward regimes. `Logs` handles change regimes.",
+        "claims.core._REQUIRING": "The solver reads no claims, so no requirement's (`claims.core.requiring`).",
         "claims.core._SHIFT": "`rule_memo._live` bypasses active claim shifts.",
         "claims.core._USED": "The solver reads no claims. `Logs` forwards recorded claim uses.",
         "damped._SINK": "The solver executes no optimizer step: nothing records a damped quantity.",

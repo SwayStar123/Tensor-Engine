@@ -40,6 +40,38 @@ predates train v48: its lr, min(L^-1 g^(1/2) n^(-1/2), L^-1 g n^-1), is identica
     naming the `finite_width.declare` that would decide it.
   - The release rules (#473's 581 rows) are byte-identical at a3499d07 and v48.
 
+## 2026-11-26 — GPT's residual-branch biases start at their own step, L^-1, in both written forms
+
+GPT's `c_proj.bias` / `c_out.bias` init_std is L^-1 (μP; unit gauge: init 1 under an L^-1 multiplier), equal to the
+bias's own derived step, in the module form and with the norms written out. This is CompleteP's appendix bias at
+α = 1 ([app:112-114]: "initialized with unit variance", Δb = Θ(L^(α-1)), inside the L^-α branch). An earlier entry
+here took L^-1/2 as closing the forms' disagreement: that was the wrong side. Two causes, both fixed by general rules:
+- The bias's (and gain's) own-update row was upper_only, so the solver exempted the whole output from non-laziness.
+  Its stated cancellation is the sum's tie (`change terms not anticorrelated`, as the input-change row reads); the
+  update itself rests on the training statement linear's own update does, which cuts nothing. Both rows now read
+  conditional.
+- Master bug in the rewrite: a parameter-free norm reading the stream got a non-lazy row on its init-map change alone,
+  infeasible along depth, which dropped the desiderata there.
+An op no update reaches is non-lazy through its inherited change, read only where witnessed: no term reading the
+change of an input with an unattained part (a partial stream's grown sum is only its writes' coherent bound), the
+stream's grown sum under `grown-map attainment` (now charged for non-laziness too); with none, the tensor stays open.
+Executed control: equal and opposite writes cancel at the read, which gets no row. The bias's L^-1 rests on its own
+update. No derivation-grid exponent moved.
+
+## 2026-11-25 — The solver read upper-bound claims as attained
+
+The engine-claims audit found UPPER claims (activations' Lipschitz and backward bounds, `propagation_split`,
+`selected_rms`, `depthmix_spread_weights`, `hyper_stream_deviation`, column transport, softplus) whose ATTAINS rows are
+upper_only read as attained by reachability, desiderata and the attained change: only `Claim.unattained` was cut.
+- Executed control (`tests/test_upper_attainment_control.py`): relu6 behind a pretrained bias of -8 kills W's gradient
+  (exactly 0 at widths 64–1024); master read W's coefficients two-sided, now one-sided.
+- A tensor's gradient summed over several consumers was read as their max with nothing stated (PR #442's VAE): now
+  `consumer-sum noncancellation`, discharged by one consumer, strict dominance or fresh weights at init.
+- relu / silu / gelu backward lower bounds pair z with -z and are proved for a Gaussian only: they rest on `symmetric
+  activation input`, never discharged.
+- Attention backward mean terms (Cauchy–Schwarz) are attained exactly under the stated independence readings: typed
+  conditional, so W_q / W_k stay two-sided and muP transformers report no conflict.
+- No release exponent moved; one-sided coefficient lists and stated lists changed (PR body).
 ## 2026-11-26 — The earliest layer is evaluated, not shifted: the queries' eps on joint rays and under partial depth coherence
 
 The solver now reads each stream block at its earliest layer too (`solve.earliest_layer`: O(1) blocks so far, the
