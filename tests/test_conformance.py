@@ -2275,7 +2275,7 @@ def test_routed_experts_run_in_the_fast_tier():
     # expert move (`route.SelectionTail`)
     ratios = dict(case.kwargs)["ratios"]
     selected = {("damped", name) for name, tails in eps_selections(d, _optimizer("muon")).items()
-                if any(tail.crossed_by("experts", ratios) for tail in tails)}
+                if any(tail.crossed_by("experts", ratios, 1) for tail in tails)}
     assert {("damped", name) for name in ("W_gate", "W_up", "W_down")} <= selected
     assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed | unverified | selected
     assert gate([c for c in checks if c.undetermined is None], case.allowance) == ([], [])

@@ -1369,7 +1369,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
 
     ``scale_bases`` records absolute base values for training axes that tracing cannot infer, such as effective
     ``batch`` (in the example's batch units: the step's uses are the traced ones times its ratio to the example's
-    batch, `Graph.step_batch`) and total ``tokens``. Stack-axis bases are recorded as one.
+    batch, `Graph.step_batch`) and total ``tokens``. Any other such axis (a runtime-only ``seq``) has no traced count
+    law (`Graph.blind_axes`). Stack-axis bases are recorded as one.
 
     ``example(model)`` returns example inputs; ``layouts`` gives each input's axis roles as a
     string, one letter per axis: B = batch, F/C = feature, T/H/W/S/D = position, e.g. {"idx": "BT"} for token ids or
@@ -1539,6 +1540,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
             raise ValueError("an effective batch needs one traced batch extent, the inputs have "
                              f"{sorted(builder.batch_extents)}")
         builder.g.step_batch = Fraction(extra_bases["batch"]) / builder.batch_extents.pop()
+    builder.g.blind_axes = frozenset(extra_bases) - {"batch", "tokens"}     # tokens: the run's, not a step's
     builder.result.build_with_keywords = build_with_keywords
     if check:
         streams = builder.kept_shapes(records[0])

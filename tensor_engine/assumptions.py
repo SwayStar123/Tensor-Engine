@@ -1530,15 +1530,15 @@ ROUTED_SELECTION = Stated(
 TAIL_SHORTFALL, TAIL_CHANCE = Fraction(1, 2), Fraction(1, 100)      # `LIMITING_MEMBER_TAIL`'s delta and eta
 LIMITING_MEMBER_TAIL = Stated(
     "limiting member tail",
-    "A routed member's eps operand reads its base regime at a step where every member's count there, "
-    "1 + Binomial(P - 1, k / N) under balanced exposure, is at least (1 - delta) of the mean c = P k / N: by the "
-    "Chernoff lower tail and a union over the N members it fails with chance at most N exp(-delta^2 (c - k / N) / 2), "
-    f"at most eta wherever c - k / N >= (2 / delta^2) ln(N / eta) (delta = {TAIL_SHORTFALL}, eta = {TAIL_CHANCE}: "
-    "stated, not derived; `route.SelectionTail`). An eps transfers between two builds whose counts differ only where "
-    "both lie there. The bound is per step: a statistic carried over steps (a running moment, a reused one) is read "
-    "as its steps' operands, each in the region with that chance, their joint chance over its window not bounded. "
-    "Coupled L2's operand g + lambda W is live on unselected members, with no law in c: it transfers only between "
-    "builds of the same counts.")
+    "A routed member's eps operand reads its base regime at every step of the run where every member's count at every "
+    "step, Binomial(P, k / N) under balanced exposure, is at least (1 - delta) of its mean c = P k / N: by the "
+    "Chernoff lower tail and a union over the N members and the run's T = D / B steps it fails with chance at most "
+    "N T exp(-delta^2 c / 2), at most eta wherever c >= (2 / delta^2) ln(N T / eta) (delta = "
+    f"{TAIL_SHORTFALL}, eta = {TAIL_CHANCE}: stated, not derived; `route.SelectionTail`), and never where k = N. "
+    "Holding at every step at once, it covers a statistic carried over steps (a running moment). An eps transfers "
+    "between two builds whose counts differ only where both lie there, each with its run's steps (undeclared: "
+    "refused). Coupled L2's operand g + lambda W is live on unselected members, with no law in c: it transfers only "
+    "between builds of the same counts.")
 
 ROUTED_SIGN_COHERENCE = Stated(
     "routed sign coherence",

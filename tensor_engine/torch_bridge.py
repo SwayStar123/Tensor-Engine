@@ -48,7 +48,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     sphere), and 0 for every group if None (never the optimizer's own default): decay as torch.optim.AdamW and
     `EngineOptimizer` apply it, theta <- theta (1 - lr wd), as `codegen` renders. ``base_steps``: the base run's
     steps, required with a rule whose decay reading a declared run chose (`decay_reading.DecayRun`): base lr, weight
-    decay and steps must be that run's, and the sizes within the reading's range.
+    decay and steps must be that run's, and the sizes within the reading's range; and to transfer an eps resting on a
+    located selection tail across moving counts (`route.SelectionTail`, the run's steps at each build D / B).
     ``base_betas`` (required: every trainable group has beta clock rules) are rendered by scaling each complement,
     ``1 - beta``, by its rule. ``ratios``: each axis's size over the one the base values hold at; each coefficient the
     groups read is rendered from ``moving``'s scale (`exponents.joint`: one branch, refused where an envelope's
@@ -81,7 +82,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         # a build off the branch the step fields rest on is refused first; then an undetermined lr, eps or decay,
         # before any base value is asked for
         require_branch(rule, ratios if branch_ratios is None else branch_ratios, STEP_FIELDS, confirmed,
-                       branch_reference)
+                       branch_reference, base_steps)
         lr = read("lr")
         eps = None if rule.eps is None else read("eps")
         if isinstance(rule.weight_decay, Undetermined):     # refused even unread; a determined one renders when read

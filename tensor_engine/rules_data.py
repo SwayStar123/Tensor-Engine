@@ -27,7 +27,7 @@ from .primitives.route import SelectionTail
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 28
+SCHEMA_VERSION = 29
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -61,7 +61,7 @@ def _mono_data(value: Mono) -> dict:
 
 
 def _tail(tail: SelectionTail) -> dict:
-    return {"tensor": tail.tensor, "why": tail.why, **{
+    return {"tensor": tail.tensor, "why": tail.why, "blind": list(tail.blind), **{
         what: {"base": None if base is None else str(base), "orders": {axis: str(order) for axis, order in orders}}
         for what, (base, orders) in (("selected", tail.selected), ("positions", tail.positions),
                                      ("members", tail.members))}}
@@ -72,7 +72,7 @@ def _load_tail(data: dict) -> SelectionTail:
         return (None if item["base"] is None else Fraction(item["base"]),
                 tuple((axis, Fraction(order)) for axis, order in item["orders"].items()))
     return SelectionTail(data["tensor"], *(count(data[what]) for what in ("selected", "positions", "members")),
-                         data["why"])
+                         data["why"], tuple(data["blind"]))
 
 
 def _expression(value: Mono | Envelope) -> dict:

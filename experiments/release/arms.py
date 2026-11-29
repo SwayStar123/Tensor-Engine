@@ -120,7 +120,7 @@ def make_groups(cfg, model, info):
     with reference_executors(model):
         groups = traced.param_groups(model, rules, target_scale(cfg), base_lr, cfg.eps,
                                      base_weight_decay=cfg.weight_decay, base_betas=tuple(cfg.betas),
-                                     reference=tuned_scale(cfg))
+                                     reference=tuned_scale(cfg), base_steps=reference_steps(cfg))
     _require_adamw_executes_rules(rules, model, groups)
     roles = engine_roles(traced)
     unknown = set(cfg.role_lr) - set(ROLES)
@@ -251,6 +251,11 @@ def target_scale(cfg):
 def tuned_scale(cfg):
     """The build the base optimizer constants are tuned at: the config's reference on `target_scale`'s axes."""
     return {axis: cfg.reference[SCALE_FIELDS[axis]] for axis in target_scale(cfg)}
+
+
+def reference_steps(cfg) -> Fraction:
+    """The reference run's steps D / B (the trainer's floor of it at most)."""
+    return Fraction(cfg.reference["tokens"], cfg.reference["batch_seqs"] * cfg.seq)
 
 
 def _engine_key(cfg):

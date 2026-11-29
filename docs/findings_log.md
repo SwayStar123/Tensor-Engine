@@ -6,15 +6,17 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-11-28 — A routed member's eps transfers inside its limiting member's tail bound; a tied use's base value is its draw's
 
 - **Eps and the limiting member.** A damped row reads a parameter's limiting live unit (#454). A routed member is
-  live only at the steps selecting it, and then sums M = 1 + Binomial(P - 1, k / N) positions; the least over N
-  members departs from c = P k / N near c ~ log N, before the coverage does at 1. By the Chernoff lower tail and a
-  union over the members, every M is at least c / 2 at a step with chance 99% wherever c - k / N >= 8 ln(100 N)
-  (`LIMITING_MEMBER_TAIL`, delta and eta stated). Each routed eps rests on that region (`route.SelectionTail`): it
-  transfers between two builds of the same counts, or two inside it, P read at the step's effective batch
-  (`Graph.step_batch`). It is per step (a running moment reads its steps' operands); coupled L2's g + lambda W has no
-  law in c and transfers only at fixed counts. W_gate along experts at 512 positions per step (c 256 .. 64, 32
-  seeds) passes the gate; at 2 (c 1 .. 1/4, outside) it measures +0.08 against the rule's -0.50. The route case
-  (c = 16) leaves its experts damped rows undetermined; the release sweep's DeepSeek (c in the thousands) derives.
+  live only at the steps selecting it, and then sums Binomial(P, k / N) positions, mean c = P k / N; the least over N
+  members departs from c near c ~ log N, before the coverage does at 1. By the Chernoff lower tail and a union over
+  the members and the run's T = D / B steps, every member's count is at least c / 2 at every step with chance 99%
+  wherever c >= 8 ln(100 N T) (`LIMITING_MEMBER_TAIL`, delta and eta stated), and always where k = N. Holding at every
+  step at once, it covers a running moment. Each routed eps rests on that region (`route.SelectionTail`): it transfers
+  between two builds of the same counts, or two inside it, each with its run's steps (undeclared: refused), P read at
+  the step's effective batch (`Graph.step_batch`) and c a rational mean; an axis with no traced count law (a
+  runtime-only seq) refuses. Coupled L2's g + lambda W has no law in c and transfers only at fixed counts. W_gate along
+  experts at 512 positions per step (c 256 .. 64, 32 seeds, one step) passes the gate; at 2 (c 1 .. 1/4, outside) it
+  measures +0.08 against the rule's -0.50. The route case (c = 16) leaves its experts damped rows undetermined; the
+  release sweep's DeepSeek proxy (c = 32768, T ~ 10^4: bound ~128) derives.
 - **Tied uses.** #427's `Linear.base_value` gave no base value for a tied parameter, so Gemma's first norm (the
   √d-scaled embedding) had no derived crossover and `init_` refused every width past the base. A tied use reads a
   fresh draw where no use of the parameter, and no stream (whose last layer a block's use computes), is upstream

@@ -31,7 +31,7 @@ from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
-from .primitives.route import SelectionTail, eps_selections
+from .primitives.route import SelectionTail, eps_selections, runs
 from .solve import (QUALIFYING_KINDS, Derivation, ParamResult, eps_mismatch, eps_sized_for,
                     steps_grow_with_gradient)
 from .roles import ParamRole, parameter_roles
@@ -105,14 +105,14 @@ class PastCrossover:
     tail: SelectionTail | None = None
 
     def excludes(self, ratios: Mapping[str, float], confirmed: frozenset[str] = frozenset(),
-                 reference: Mapping[str, float] | None = None) -> bool:
+                 reference: Mapping[str, float] | None = None, steps: float | None = None) -> bool:
         """Whether a build at ``ratios`` (to the base build, where the branch is selected) may lie off the branch: the
         ratio along ``axis`` moving the moment as far as ``ratios`` (positive) do, against the crossover, decided
         exactly on the floats (`certified`); a premised location only where that build ``confirmed`` its premise. A
-        selection's, a transfer to it from ``reference``, the build the base values hold at (None: the base build), that
-        its tail does not admit (`SelectionTail.admits`)."""
+        selection's, a transfer to it from ``reference``, the build the base values hold at (None: the base build), of a
+        run ``steps`` long there, that its tail refuses (`SelectionTail.refusal`)."""
         if self.tail is not None:
-            return not self.tail.admits(reference or {}, ratios)
+            return self.tail.refusal(reference or {}, ratios, runs(steps, reference, ratios)) is not None
         own = dict(self.orders)[self.axis]
         moved = [(Fraction(ratios.get(axis, 1)), order / own) for axis, order in self.orders]
         if certified.product_is_one(moved):
@@ -205,14 +205,17 @@ def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...]], nam
 
 
 def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, ...],
-                   confirmed: frozenset[str] = frozenset(), reference: Mapping[str, float] | None = None) -> None:
+                   confirmed: frozenset[str] = frozenset(), reference: Mapping[str, float] | None = None,
+                   steps: float | None = None) -> None:
     """Refuse applying ``rule``'s ``fields`` at ``ratios`` where a build there may lie off the branch they rest on.
     ``confirmed``: the floored norms whose rows a build at ``ratios`` was shown above eps (`CheckReading.held` of
     `validate.upstream_floor_rows` on that build; the caller's obligation: a reading of another build confirms nothing
     here): only these confirm a premised location (`PastCrossover.premise`). ``reference``: the build the base values
-    hold at (`PastCrossover.excludes`)."""
-    off = [str(p) for p in rule.past_crossover
-           if p.excludes(ratios, confirmed, reference) and set(p.fields) & set(fields)]
+    hold at, ``steps``: the run's steps there (`PastCrossover.excludes`)."""
+    run = runs(steps, reference, ratios)
+    off = [str(p) if p.tail is None else f"{p}: {p.tail.refusal(reference or {}, ratios, run)}"
+           for p in rule.past_crossover
+           if p.excludes(ratios, confirmed, reference, steps) and set(p.fields) & set(fields)]
     if off:
         raise DerivationError(f"{rule.param} at ratios {dict(ratios)}: {'; '.join(off)}")
 

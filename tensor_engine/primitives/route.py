@@ -51,12 +51,13 @@ from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBE
                            UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, Decided, Decision, GradientScale, JointLaw,
                            NotDerived, Stated, Structure)
 from ..capture import Law, averaged
+from ..claims import SDE_STEPS
 from ..crossover import BaseCount, Crossover
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
-from ..param_geometry import op_share, routed_share, step_uses, use_terms
+from ..param_geometry import UNRECORDED, op_share, routed_share, step_uses
 from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, And, Attr, Cat, Change, Flag, If, Input,
                         Need, Not, Or, Saturate, Str, Sub, Sum, SumGains, Times, Under, Var, activation_gain, claim,
                         present, present_, str_eq)
@@ -893,12 +894,12 @@ def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:
     if op.param is None or "support_over" not in op.attrs or selects_every_member(op):
         return ()
     uses, base = step_uses(op, graph)
-    terms = use_terms(uses, base, op_share(op))
+    terms = _selected(op, uses, base)
     if terms is None:
         return ()
     size, selected = terms
     counts = (BaseCount("selected", f"positions per step selecting a member of {op.attrs['support_over'].name} "
-                        "(P k / N)", size, selected),
+                        "(P k / N)", size, None if selected is None else float(selected)),
               BaseCount("positions", "positions per step (P)", uses, base))
     return tuple(Crossover(op.output.name, "delta", axis, ROUTED_SELECTION.name, "coverage", Fraction(0),
                            size.get(axis), counts,          # its power and constant are inert
@@ -909,68 +910,105 @@ def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:
 
 
 Count = tuple[Fraction | None, tuple[tuple[str, Fraction], ...]]    # a count's base value and its orders by axis
+Terms = list[tuple[Fraction, Fraction]]     # a product's factors x^g (`certified`)
+RUN_STEPS = SDE_STEPS.terms[0]      # the run's steps T = D / B along each axis
+
+
+def _selected(op: Op, uses: Mono, base: int | None) -> tuple[Mono, Fraction | None] | None:
+    """A routed use's expected per-step count selecting a member, c = P k / N (rational: a mean count), as (scale, base
+    value) from its per-step count ``uses`` (base ``base``); None where its route records no exposure."""
+    share = op_share(op)
+    if share == UNRECORDED:
+        return None
+    return uses + share.scale, None if base is None else base * Fraction(share.constant)
 
 
 def _count(size: Mono, base) -> Count:
     return None if base is None else Fraction(base), tuple((axis, size.get(axis)) for axis in sorted(size.axes))
 
 
+def _at(count: Count, ratios) -> Terms:
+    """``count`` at a build ``ratios`` (to the base build) as a product's factors."""
+    return [(count[0], Fraction(1)), *((Fraction(ratios.get(axis, 1)), order) for axis, order in count[1])]
+
+
+def _moved(reference, target, orders) -> Terms:
+    """The factors a quantity of ``orders`` gains from a build ``reference`` to one ``target``."""
+    return [factor for axis, order in orders for factor in ((Fraction(target.get(axis, 1)), order),
+                                                            (Fraction(reference.get(axis, 1)), -order))]
+
+
+def runs(steps: float | None, reference, target) -> tuple[Fraction, Fraction] | None:
+    """The run's steps at builds ``reference`` and ``target`` (ratios to any one build) from ``steps`` at
+    ``reference``: T = D / B (`claims.SDE_STEPS`); None for undeclared steps."""
+    if steps is None:
+        return None
+    return Fraction(steps), Fraction(steps) * certified.exact_product(_moved(reference or {}, target, RUN_STEPS))
+
+
 @dataclasses.dataclass(frozen=True)
 class SelectionTail:
-    """The builds where routed use ``tensor``'s eps operand reads its base regime (`LIMITING_MEMBER_TAIL`): those where
-    c - k / N >= (2 / delta^2) ln(N / eta), from the base values and orders of ``selected`` (c = P k / N),
-    ``positions`` (P) and ``members`` (N); its eps transfers between two of them (`admits`). ``why``: what leaves it
-    unlocated, transferring only between builds of the same counts."""
+    """The builds where routed use ``tensor``'s eps operand reads its base regime at every step of the run
+    (`LIMITING_MEMBER_TAIL`): those where c >= (2 / delta^2) ln(N T / eta), from the base values and orders of
+    ``selected`` (c = P k / N), ``positions`` (P) and ``members`` (N), and the run's steps T; or where k = N, every
+    member selected at every step. Its eps transfers between two of them (`refusal`). ``why``: what leaves it
+    unlocated, transferring only between builds of the same counts. ``blind``: axes with a recorded base whose count
+    law no trace read (a runtime-only axis): a build moved along one is refused."""
     tensor: str
     selected: Count
     positions: Count
     members: Count
     why: str | None = None
+    blind: tuple[str, ...] = ()
 
     @property
     def axes(self) -> tuple[str, ...]:
         """The axes a count moves along."""
         return tuple(sorted({axis for _, orders in (self.selected, self.positions, self.members)
-                             for axis, order in orders if order}))
+                             for axis, order in orders if order} | set(self.blind)))
 
     @property
     def under(self) -> tuple[Stated, ...]:
         return (BALANCED_EXPOSURE,) + ((LIMITING_MEMBER_TAIL,) if self.why is None else ())
 
-    def _inside(self, ratios) -> bool:
-        """Whether a build at ``ratios`` (to the base build) lies in the region, decided on certified intervals
-        (`certified.sign`; on its boundary, which it holds, where undecided)."""
-        def count(c: Count):
-            return certified.enclosure([(c[0], Fraction(1)), *((Fraction(ratios.get(axis, 1)), order)
-                                                               for axis, order in c[1])])
-        selected, positions = count(self.selected), count(self.positions)
-        members = certified.log_enclosure([(self.members[0], Fraction(1)), (TAIL_CHANCE, Fraction(-1)),
-                                           *((Fraction(ratios.get(axis, 1)), order)
-                                             for axis, order in self.members[1])])
+    def _inside(self, ratios, steps: Terms) -> bool:
+        """Whether a build at ``ratios`` (to the base build), its run of ``steps``, lies in the region, decided on
+        certified intervals (`certified.sign`; on its boundary, which it holds, where undecided)."""
+        every = _at(self.selected, ratios) + [(x, -g) for x, g in _at(self.positions, ratios)]
+        if certified.product_is_one(every):     # k = N: c = P
+            return True
+        selected = certified.enclosure(_at(self.selected, ratios))
+        union = certified.log_enclosure([*_at(self.members, ratios), *steps, (TAIL_CHANCE, Fraction(-1))])
         gain = 2 / TAIL_SHORTFALL ** 2
-
-        def margin(a):
-            c = selected(a)
-            return a.sub(a.sub(c, a.div(c, positions(a))), a.mul(a.value(gain), members(a)))
         try:
-            return certified.sign(margin) > 0
+            return certified.sign(lambda a: a.sub(selected(a), a.mul(a.value(gain), union(a)))) > 0
         except ValueError as error:
             if str(error) != certified.UNDECIDED:
                 raise
             return True
 
-    def admits(self, reference, target) -> bool:
-        """Whether its eps transfers from a build at ``reference`` to one at ``target`` (ratios to the base build):
-        where they read the same counts (no selection law moves between them), or, located, where both lie in the
-        region."""
-        same = all(certified.product_is_one([(Fraction(target.get(axis, 1)), order),
-                                             (Fraction(reference.get(axis, 1)), -order)])
-                   for _, orders in (self.selected, self.positions, self.members) for axis, order in orders)
-        return same or self.why is None and self._inside(reference) and self._inside(target)
+    def refusal(self, reference, target, steps: tuple[Fraction, Fraction] | None) -> str | None:
+        """Why its eps does not transfer from a build at ``reference`` to one at ``target`` (ratios to the base build;
+        None: it does), their runs' ``steps`` (`runs`): a move along a `blind` axis; else none where they read the same
+        counts; else, located, where one lies outside the region or the runs' steps are not declared."""
+        if blind := [axis for axis in self.blind
+                     if not certified.product_is_one(_moved(reference, target, ((axis, Fraction(1)),)))]:
+            return f"its counts have no traced law along {blind}"
+        if all(certified.product_is_one(_moved(reference, target, orders))
+               for _, orders in (self.selected, self.positions, self.members)):
+            return None
+        if self.why is not None:
+            return f"unlocated: {self.why}"
+        if steps is None:
+            return "the run's steps are not declared (base_steps)"
+        outside = [name for name, build, run in zip(("reference", "target"), (reference, target), steps)
+                   if not self._inside(build, [(run, Fraction(1))])]
+        return f"the {' and the '.join(outside)} build lie outside it" if outside else None
 
-    def crossed_by(self, axis: str, ratios) -> bool:
-        """Whether a measurement along ``axis`` at ``ratios`` (to its base build) compares builds it does not admit."""
-        return not all(self.admits({axis: ratios[0]}, {axis: r}) for r in ratios)
+    def crossed_by(self, axis: str, ratios, steps: int) -> bool:
+        """Whether a measurement along ``axis`` at ``ratios`` (to its base build), each build run ``steps`` long,
+        compares builds it does not admit."""
+        return any(self.refusal({axis: ratios[0]}, {axis: r}, (Fraction(steps),) * 2) is not None for r in ratios)
 
     def __str__(self) -> str:
         def base(count: Count) -> str:
@@ -979,8 +1017,8 @@ class SelectionTail:
                   "base build")
         if self.why is not None:
             return f"where {self.tensor}'s selection counts move, unlocated ({self.why}; {counts})"
-        return (f"outside {self.tensor}'s selection tail, its limiting member within c - k / N >= "
-                f"{2 / TAIL_SHORTFALL ** 2} ln(N / {float(TAIL_CHANCE):g}) ({counts})")
+        return (f"outside {self.tensor}'s selection tail, every member's count at every step within c >= "
+                f"{2 / TAIL_SHORTFALL ** 2} ln(N T / {float(TAIL_CHANCE):g}) ({counts})")
 
 
 def eps_selections(d, optimizer) -> dict[str, tuple[SelectionTail, ...]]:
@@ -1005,13 +1043,13 @@ def eps_selections(d, optimizer) -> dict[str, tuple[SelectionTail, ...]]:
 
 def _tail(op: Op, graph: Graph, coupled: bool) -> SelectionTail:
     """``op``'s `SelectionTail`; unlocated under coupled L2 or where its exposure or a base count is unrecorded."""
-    over, (uses, base), share = op.attrs["support_over"], step_uses(op, graph), op_share(op)
-    terms = use_terms(uses, base, share)
+    over, (uses, base) = op.attrs["support_over"], step_uses(op, graph)
+    terms = _selected(op, uses, base)
     size, selected = (uses, None) if terms is None else terms
     counts = _count(size, selected), _count(uses, base), _count(over.size, over.base_size)
     why = ("coupled L2's operand g + lambda W" if coupled else
            "its counts' base values are not recorded" if None in (c[0] for c in counts) else None)
-    return SelectionTail(op.output.name, *counts, why)
+    return SelectionTail(op.output.name, *counts, why, tuple(sorted(graph.blind_axes)))
 
 
 def member_values(op: Op) -> bool:

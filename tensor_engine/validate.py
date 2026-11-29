@@ -2163,7 +2163,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     selections = eps_selections(d, optimizer) if damped else {}
     eps_crossed = {name: [c for c in optimizer.eps_crossovers(d.params[name].param, d.params[name].geometry)
                           if c.axis == axis and c.applies(step) and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)]
-                   + [tail for tail in selections.get(name, ()) if tail.crossed_by(axis, ratios)]
+                   + [tail for tail in selections.get(name, ()) if tail.crossed_by(axis, ratios, step)]
                    for name in damped}
     checks = []
     for key in data[ratios[0]]:

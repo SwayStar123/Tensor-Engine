@@ -428,6 +428,8 @@ class Graph:
         # batch; 1: the example is the step): a use's per-step count is its traced one times it
         # (`param_geometry.step_uses`)
         self.step_batch = Fraction(1)
+        # axes with a recorded base whose use counts no trace read (`frontend.trace`'s runtime-only ``scale_bases``)
+        self.blind_axes: frozenset[str] = frozenset()
         self.dims: dict[str, Dim] = {}
         self.params: dict[str, Param] = {}
         self.tensors: dict[str, Tensor] = {}
@@ -711,6 +713,8 @@ class Graph:
 
         g = copy.deepcopy(self)
         g.seq, g.positions, g.uses, g.batch = mapped(g.seq), mapped(g.positions), mapped(g.uses), mapped(g.batch)
+        g.blind_axes = (frozenset({axis}) if any(rates.get(a) for a in g.blind_axes) else frozenset()) | (
+            g.blind_axes - set(rates))
         g.position_extents = {key: (base, None if scale is None else mapped(scale))
                               for key, (base, scale) in g.position_extents.items()}
         for d in g.dims.values():
