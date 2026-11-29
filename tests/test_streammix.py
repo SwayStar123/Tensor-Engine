@@ -490,7 +490,12 @@ def test_sinkhorn_defect_decay_projects_onto_the_sampled_ray(rates, expected):
 
 
 def test_overlaps_and_broadcast_means_project_onto_the_sampled_ray():
-    graph = conformance_graph(eps=1e-6)
+    """Biases broadcast over copies growing along width keep their sum on the ray: their means map onto it."""
+    graph = Graph()
+    c, d = graph.dim("c", width=1), graph.dim("d", width=1)
+    copies = graph.expand(graph.linear(graph.input("tokens", graph.dim("vocab")), d, "embed"), (c, d), "e", new=(0,))
+    for name in ("x", "y"):
+        graph.loss(graph.act(graph.bias(copies, name, dims=(d,), zero_init=False), "tanh"), CROSS_ENTROPY)
     assumptions = Assumptions(across_overlaps=(("x", Mono.of(width=-1)),),
                               broadcast_means=(("x", BroadcastMean(Mono.of(width="1/2"))), ("y", BroadcastMean(None))))
     rates = {"width": Fraction(2)}
