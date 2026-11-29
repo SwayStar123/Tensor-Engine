@@ -631,3 +631,11 @@ L = 64 3200–3223 (24), L = 4 3200–3295 (96). `slope … --z 2.829 --n-final 
 - Why: c_L = 0.017 sits at test 9's curvature (the 0.015 scenario, planned power 0.57–0.72 before futility), not D6g's
   0.028; c_L0 = 0.0086 (planned 0.0135) doubles the L = 4 term's weight; the per-seed R_1 SD at p_ρ0 is 0.019 (planned
   0.012; 0.012 at p_d6) and the two L = 64 slopes correlate 0.35 (the noise model's shared slope implied more).
+
+## Test 11 interim (before the final analysis)
+
+Batch 1 complete (`cl-d6-t11-batch1`, 5675843): 1600 of 1600 rows, all `complete`, corpus `b92220c0111bc31b`, no
+duplicates. `interim --se-plan 9000:64:0.1035` on the 9000-step rows (seeds and SEs only): k* SE 0.034 at L = 4 (224
+seeds), 0.280 at L = 64 (48); **shift SE 0.282 > 0.1035: batch 2 runs** (`experiments/d6_test11_runs_batch2.txt`,
+L = 64 seeds 348–359). The L = 64 per-seed vertex SD implied, ≈ 1.9, is ~3× the planned 0.67, so batch 2 (+12 seeds) can
+bring the SE only to ≈ 0.25; the rule allows no third batch. No location, vertex or verdict was computed.
