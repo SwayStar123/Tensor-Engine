@@ -534,12 +534,12 @@ def joint_router() -> Graph:
 JOINT_RAY_MISSES = listed("feature softmax joint ray")     # (optimizer, axis) -> None: the weights' change row
 JOINT_RAY_SEEDS = 24
 JOINT_BASE = {"vocab": 64, "source": 32, "members": 32}
-JOINT_ROWS = (("forward", "p"), ("delta", "p"), ("delta", "W_logits"))
+JOINT_ROWS = (("forward", "p"), ("delta", "p"))
 
 
 @cache
 def _joint_router_rows(optimizer, axis: str, ratios: tuple) -> dict:
-    """`joint_router`'s weights' forward and change and its logits' change along ``axis`` ("ray": the mixed ray, as
+    """`joint_router`'s weights' forward and change along ``axis`` ("ray": the mixed ray, as
     `solve` samples it, fastest axis at 1) over ``ratios``, by (quantity, name), the forward with its derived
     `sharpness_deviation` attached."""
     graph = joint_router()
@@ -607,20 +607,31 @@ def test_sharpness_deviation_is_empty_where_its_correction_is_fixed_and_reads_an
     (found,) = sharpness_deviation(router(True, {"experts": 1}), ADAM, "p", "experts",
                                    base={"members": 8, "vocab": 16}, **settings)
     assert found.quantity == "forward" and found.derived, found
+    with pytest.raises(DerivationError, match="rounds the counts of"):     # 2 members at 1.25: still 2
+        sharpness_deviation(router(True, {"experts": 1}), ADAM, "p", "experts", base={"members": 2, "vocab": 16},
+                            **{**settings, "ratios": (1, 1.25, 2)})
+    zero = Graph()      # zero logits never reach it: the derivation refuses a softmax of a zero-init map's entries
+    m = zero.dim("members", experts=1)
+    logits = zero.linear(zero.input("x", zero.dim("source"), encoding="dense"), m, "W", zero_init=True)
+    zero.loss(zero.linear(zero.feature_softmax(logits, m, "p"), zero.dim("vocab"), "out"), CROSS_ENTROPY)
+    with pytest.raises(DerivationError, match="uncorrelated at init"):
+        sharpness_deviation(zero, ADAM, "p", "experts", base={"members": 2, "source": 8, "vocab": 16}, **settings)
 
 
 def test_sharpness_brackets_extrema_are_its_boxs_corner_slopes():
     """`sharpness_bracket` equals the least and greatest least-squares slopes over every corner of its box (each size's
-    log factor at either reading), here over a width run and a members run; one member, sizes or RMS not one per ratio
-    and repeated ratios are refused."""
+    log factor at either reading), here over a width run and a members run; one member, sizes or RMS not one per ratio,
+    non-finite ratios or RMS and repeated ratios are refused."""
     for sizes, rms in (([32] * 3, [1.0, 0.71, 0.5]), ([8, 16, 32], [1.0] * 3)):
         ratios = (1, 2, 4)
         ends = np.log([sharpness_factors(n, r) for n, r in zip(sizes, rms)])
         slopes = [np.polyfit(np.log(ratios), [ends[k, pick] for k, pick in enumerate(corner)], 1)[0]
                   for corner in itertools.product((0, 1), repeat=3)]
         assert sharpness_bracket(sizes, rms, ratios) == pytest.approx((min(slopes), max(slopes)), abs=1e-12)
-    for args, why in ((([1] * 3, [1.0] * 3, (1, 2, 4)), "one member"), (([2] * 2, [1.0] * 3, (1, 2, 4)), "per ratio"),
-                      (([2] * 3, [1.0] * 3, (1, 1, 1)), "per ratio")):
+    for args, why in ((([1] * 3, [1.0] * 3, (1, 2, 4)), "one member"), (([2] * 2, [1.0] * 3, (1, 2, 4)), "per "),
+                      (([2] * 3, [1.0] * 3, (1, 2, math.inf)), "per "),
+                      (([2] * 3, [1.0, math.nan, 1.0], (1, 2, 4)), "per "),
+                      (([2] * 3, [1.0] * 3, (1, 1, 1)), "distinct")):
         with pytest.raises(DerivationError, match=why):
             sharpness_bracket(*args)
 

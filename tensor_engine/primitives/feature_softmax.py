@@ -433,14 +433,19 @@ def sharpness_bracket(sizes, logit_rms, ratios) -> tuple[float, float]:
     `sharpness_factors` readings' parts in any share whose cross terms vanish in both |ds|^2 and |J_p ds|^2 (each size's
     factor then between the readings): its exact range over that box, each log factor at the end the slope's weight
     picks. A diagnostic of that model only: the softmax's own self term J_p g lies outside it."""
-    if not len(sizes) == len(logit_rms) == len(ratios) or len(set(ratios)) < 2 or min(ratios) <= 0:
-        raise DerivationError(f"sharpness_bracket: {len(sizes)} sizes, {len(logit_rms)} RMS and ratios {ratios}: a "
-                              "slope needs one size and RMS per ratio and two distinct positive ratios")
+    if not len(sizes) == len(logit_rms) == len(ratios) or not all(0 < r < math.inf for r in ratios) \
+            or not all(0 <= r < math.inf for r in logit_rms):
+        raise DerivationError(f"sharpness_bracket: sizes {sizes}, RMS {logit_rms}, ratios {ratios}: a slope needs one "
+                              "size and finite RMS per finite positive ratio")
     if min(sizes) == 1:
         raise DerivationError("sharpness_bracket: one member's weight is 1, so its change is 0 and has no log-slope")
-    factors = np.log([sharpness_factors(n, r) for n, r in zip(sizes, logit_rms)])
     x = np.log(ratios)
-    weights = (x - x.mean()) / ((x - x.mean()) ** 2).sum()      # the least-squares slope is weights . log factors
+    spread = ((x - x.mean()) ** 2).sum()
+    factors = np.array([sharpness_factors(n, r) for n, r in zip(sizes, logit_rms)])
+    if spread == 0 or not np.all((factors > 0) & np.isfinite(factors)):
+        raise DerivationError(f"sharpness_bracket: ratios {ratios}, factors {factors.tolist()}: a slope needs distinct "
+                              "ratios and finite positive factors")
+    factors, weights = np.log(factors), (x - x.mean()) / spread     # the least-squares slope is weights . log factors
     return tuple(float(weights @ np.where((weights > 0) == up, factors.max(1), factors.min(1))) for up in (False, True))
 
 
@@ -453,7 +458,8 @@ def sharpness_deviation(graph, optimizer, softmax: str, axis: str, *, base: dict
     """Feature softmax ``softmax``'s forward row's derived offset along ``axis`` for a `validate.measure` run with these
     settings and its defaults otherwise (gauge, init law, fixed positions, rules unedited; any other setting is no
     argument): the least-squares slope over ``ratios`` of its predicted RMS over its exponent's value, the RMS pooled
-    over its layers as the measurement pools them. Empty where that correction does not move."""
+    over its layers as the measurement pools them. Empty where that correction does not move (beyond roundoff); refused
+    where a ratio rounds a count, whose rounding the correction would read as sharpness."""
     from ..parameterization import parameterize
     from ..solve import derive_for
     from ..torch_model import GraphModel, Shape
@@ -465,9 +471,14 @@ def sharpness_deviation(graph, optimizer, softmax: str, axis: str, *, base: dict
     correction = []
     for r in ratios:
         model = GraphModel(d.graph, d, rules, Shape(base, _ratios(axis, r), base_depth))
+        rounded = [dim.name for dim in d.graph.dims.values()
+                   if model.ctx.size(dim) != base[dim.name] * dim.size.value(_ratios(axis, r))]
+        if rounded:
+            raise DerivationError(f"sharpness_deviation: ratio {r} along {axis} rounds the counts of {rounded}: only "
+                                  "an exact-count sweep separates the weights' sharpness from count rounding")
         pooled = math.sqrt(np.mean(np.square(model.predicted_rms(seq, batch=batch)[softmax])))
         correction.append(pooled / exponent.value(_ratios(axis, r)))
-    if max(correction) == min(correction):
+    if math.isclose(max(correction), min(correction), rel_tol=1e-12):     # roundoff: uniform or fixed weights
         return ()
     offset = float(np.polyfit(np.log(ratios), np.log(correction), 1)[0])
     return (Deviation("forward", softmax, UPPER if offset < 0 else LOWER, SHARP_FORWARD, axis=axis, offset=offset,

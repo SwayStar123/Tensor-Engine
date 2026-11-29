@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import dataclasses
+import math
 import functools
 from fractions import Fraction
 from types import SimpleNamespace
@@ -38,7 +39,8 @@ from tensor_engine.primitives import sinkhorn as sinkhorn_module
 from tensor_engine.primitives.act import Act
 from tensor_engine.primitives.base import GatedStatistic, UndeclaredSums, UnsupportedFirstStepError, forward_accumulation
 from tensor_engine.primitives.contract import Contract
-from tensor_engine.primitives.feature_softmax import FeatureSoftmax, joint_growth, sharpness_bracket
+from tensor_engine.primitives.feature_softmax import (FeatureSoftmax, joint_growth, sharpness_bracket,
+                                                     sharpness_deviation)
 from tensor_engine.primitives.linear import Linear
 from tensor_engine.primitives.pool import Pool, pool
 from tensor_engine.primitives.route import moe_block
@@ -631,6 +633,14 @@ def _feature_softmax(over: str = "b", layout: str = "ab", joint: bool = False):
     return g.feature_softmax(x, dims[over], "p")
 
 
+def _input_softmax(ratios):
+    """`sharpness_deviation` of a softmax over members growing with the experts, its logits a graph input."""
+    g = Graph()
+    m = g.dim("members", experts=1)
+    g.loss(g.linear(g.feature_softmax(g.input("x", m, encoding="dense"), m, "p"), g.dim("vocab"), "out"), CROSS_ENTROPY)
+    return sharpness_deviation(g, ADAM, "p", "experts", base={"members": 2, "vocab": 16}, ratios=ratios, batch=2, seq=4)
+
+
 def _joint_growth(grows: bool):
     """`joint_growth` of logits read from a source whose fan-in grows with the members (``grows``) or stays fixed."""
     g = Graph()
@@ -692,10 +702,15 @@ FEATURE_SOFTMAX = {
         Plant(lambda: sparse_logits(True), lambda: sparse_logits(False), raises=DerivationError)),
     "tensor_engine.primitives.feature_softmax:joint_growth": Plant(lambda: _joint_growth(True),
                                                                    lambda: _joint_growth(False)),
-    # a slope needs one size and RMS per ratio, two distinct ratios and a nonzero change (more than one member)
+    # 2 members at ratio 1.25 round to 2: the correction would read the rounding as sharpness
+    "tensor_engine.primitives.feature_softmax:sharpness_deviation": Plant(lambda: _input_softmax((1, 1.25, 2)),
+                                                                          lambda: _input_softmax((1, 2, 4)),
+                                                                          raises=DerivationError),
+    # a slope needs one size and finite RMS per finite ratio, two distinct ratios and a nonzero change (two members)
     "tensor_engine.primitives.feature_softmax:sharpness_bracket": guards(
         sharpness_bracket, ([2] * 3, [1.0] * 3, (1, 2, 4)),
-        [([1] * 3, [1.0] * 3, (1, 2, 4)), ([2] * 2, [1.0] * 3, (1, 2, 4)), ([2] * 3, [1.0] * 3, (1, 1, 1))],
+        [([1] * 3, [1.0] * 3, (1, 2, 4)), ([2] * 2, [1.0] * 3, (1, 2, 4)), ([2] * 3, [1.0] * 3, (1, 1, 1)),
+         ([2] * 3, [1.0] * 3, (1, 2, math.inf)), ([2] * 3, [1.0, math.nan, 1.0], (1, 2, 4))],
         DerivationError),
     # a softmax declares its denominator once and no other forward sum
     "tensor_engine.primitives.base:forward_accumulation": Plant(
