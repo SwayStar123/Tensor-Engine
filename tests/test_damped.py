@@ -499,7 +499,8 @@ def test_compare_reads_the_damped_history_its_step_covers(monkeypatch):
 def test_compare_keeps_the_units_its_measurement_left_unmeasured():
     """A sparse top-1 sweep at one token per seed: each seed's live expert is one no other seed routes to, so the
     experts' damped rows are unmeasured (`limiting_unit`). `validate.compare` given `measure`'s `Executed` keeps that
-    flag, as `conformance` does, and `gate` passes neither row."""
+    flag, as `conformance` does, also on a row the routed selection's crossover leaves undetermined, and `gate` passes
+    neither row."""
     kwargs = dict(ratios=(2, 4, 8), base={"vocab": 16, "d_model": 16, "ff": 16, "experts": 1, "topk": 1}, batch=1,
                   seq=1, seeds=4)
     d, rules, data, executed = validate.measure(models.topk_moe(True), ADAM, "width", base_depth={}, **kwargs)
@@ -508,9 +509,9 @@ def test_compare_keeps_the_units_its_measurement_left_unmeasured():
                                                         executed=executed))}
     direct = _damped(conformance(models.topk_moe(True), ADAM, "width", **kwargs))
     assert [str(c) for c in rows.values()] == [str(c) for c in direct]
-    unresolved = validate.gate(list(rows.values()), SMALL_SIZES)[1]
+    failing, unresolved = validate.gate(list(rows.values()), SMALL_SIZES)
     for name, why in executed.unmeasured.items():
-        assert rows[name].unmeasured == why and any(line.startswith(str(rows[name])) for line in unresolved)
+        assert rows[name].unmeasured == why and any(line.startswith(str(rows[name])) for line in failing + unresolved)
 
 
 def test_an_undamped_optimizer_has_no_damped_rows():

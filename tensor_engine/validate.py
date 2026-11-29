@@ -2012,24 +2012,46 @@ def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
                    scales=d.scales if scales is None else scales)
 
 
-def first_updates(d: Derivation, optimizer) -> dict:
+def first_updates(d: Derivation, optimizer, damping: bool = True) -> dict:
     """``d``'s scales with every update at its step-1 order (`onset.orders`): a step linear in the gradient is sized by
     its init-scale gradient, which can sit below its training-scale one; a scale-invariant step's is its steady one (a
     no-op). A parameter that never steps keeps its scales; one whose first update comes later does not step. Each
     grown part stays ``d``'s: what reads a weight's trained size reads it as trained, an upper bound at a first step
-    (its weights at init). The steps are damped by the eps the executed rules size (`readings.step_one_orders`)."""
-    first = step_one_orders(d, optimizer).update[0]
+    (its weights at init). The steps are damped by the eps the executed rules size (`readings.step_one_orders`), or
+    undamped (``damping`` False)."""
+    first = step_one_orders(d, optimizer, damping).update[0]
     return {name: replace(s, mu=first[name]) if s.mu is not None and name in first else s
             for name, s in d.scales.items()}
 
 
-def first_step_reading(d: Derivation, optimizer) -> tuple[dict, Derivation]:
+def first_step_reading(d: Derivation, optimizer, damping: bool = True) -> tuple[dict, Derivation]:
     """(`first_updates`, ``d``'s change rows read at them, `held_reading`), memoised on ``d``."""
-    key = ("first step", optimizer)
+    key = ("first step", optimizer, damping)
     if key not in d.orders_memo:
-        scales = first_updates(d, optimizer)
+        scales = first_updates(d, optimizer, damping)
         d.orders_memo[key] = scales, held_reading(d, scales)
     return d.orders_memo[key]
+
+
+def first_step_eps_crossed(d: Derivation, optimizer, axis: str, ratios) -> dict[tuple[str, str], str]:
+    """The first step's change rows whose slope along ``axis`` over ``ratios`` differs between its step-1 updates
+    damped by the eps the executed rules size and undamped (`first_step_reading`), why, by row: a step-1 gradient
+    meets its eps where the base constants put it (`EPS_DAMPED_ONSET`), which the theory does not locate, so such a row
+    has no one exponent at the measured sizes."""
+    damped_scales, damped = first_step_reading(d, optimizer)
+    free_scales = first_updates(d, optimizer, damping=False)
+    moved = sorted(name for name, s in damped_scales.items() if s != free_scales[name])
+    if not moved:
+        return {}
+    free = first_step_reading(d, optimizer, damping=False)[1]
+    why = (f"its first step reads the eps-damped step-1 updates of {moved}, which differ from their undamped ones: "
+           "where a step-1 gradient meets the eps the rules render rests on the base constants (`EPS_DAMPED_ONSET`), "
+           "which the theory does not locate")
+
+    def differs(t: str) -> bool:
+        a, b = (None if x.delta.get(t) is None else engine_slope(x.delta[t], axis, ratios) for x in (damped, free))
+        return (a is None) != (b is None) or (a is not None and not math.isclose(a, b, abs_tol=1e-9))
+    return {("delta", t): why for t in damped.delta.keys() | free.delta.keys() if differs(t)}
 
 
 def _reading_label(reading: EpsReading) -> str:
@@ -2107,8 +2129,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     derivation's exponent is only a bound (`bounds`). ``left_out``: measured keys the caller judged and removed.
     ``step``: the last optimizer step the measured change covers (`Derivation.crossed_along`). The measured passes hold
     the measured step's top-k selections (`HeldSelection`), so the change rows are the derivation's `held_reading` (a
-    first step's at its step-1 updates, `first_updates`; the class probes' at step 1 in every run); the gradient and
-    parameter rows read ``d`` itself (the steps before re-select freely, the gradient pass is the first draw)."""
+    first step's at its step-1 updates, `first_updates`, undetermined where its eps damping moves them,
+    `first_step_eps_crossed`; the class probes' at step 1 in every run); the gradient and parameter rows read ``d``
+    itself (the steps before re-select freely, the gradient pass is the first draw)."""
     keys = set(data[ratios[0]])
     for ratio in ratios:
         if set(data[ratio]) != keys:
@@ -2133,17 +2156,18 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     ray = {axis: Fraction(1)}
 
     def read(optimizer, through: int) -> tuple:
-        """(change rows, their delta-kind unsoundness and crossings, why unread): step 1's under ``optimizer``, else
-        ``d``'s, measured through step ``through``."""
-        reading, why = d, None
+        """(change rows, their delta-kind unsoundness and crossings, why unread, the rows its eps damping crosses:
+        `first_step_eps_crossed`): step 1's under ``optimizer``, else ``d``'s, measured through step ``through``."""
+        reading, why, eps_damped = d, None, {}
         if optimizer is not None:
             try:
                 reading = _evidenced(first_step_reading(derived, optimizer)[1], executed)    # re-derived
+                eps_damped = first_step_eps_crossed(derived, optimizer, axis, ratios)
             except UNSOLVED as error:
                 why = f"its first step's change does not evaluate: {type(error).__name__}: {error}"
         return (reading, {k: v for k, v in reading.unsound_along(ray).items() if k[0] == "delta"},
                 {k: c for k, c in reading.crossed_along(axis, ratios, step=through, tolerance=SMALL_SIZES).items()
-                 if k[0] == "delta"}, why)
+                 if k[0] == "delta"}, why, eps_damped)
 
     # the change rows measured through ``step``, and the class probes' (step 1 in every run)
     readings = {False: read(executed.stepped, step), True: read(executed.probed, 1)}
@@ -2259,7 +2283,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         # a class quantity is compared with the loss inputs' change: their rows decide its soundness and crossovers
         rows = ([("delta", t.name) for t in graph.loss_inputs] if quantity in CLASS_QUANTITIES
                 else [("delta", op.output.name) for op in param_uses(graph, name)] if quantity == "own" else [key])
-        _, delta_unsound, delta_crossed, change_unread = readings[quantity in STEP_QUANTITIES]
+        _, delta_unsound, delta_crossed, change_unread, eps_damped = readings[quantity in STEP_QUANTITIES]
         if violated := [v.issue for k in rows for v in (unsound | delta_unsound).get(k, ())]:
             checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share, undetermined=(
                 f"its derived exponent rests on rule requirements violated along {axis}, so bounds nothing: "
@@ -2283,11 +2307,17 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         if crossings:
             checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share, undetermined=(
                 f"measured across a crossover of its derived exponent, so it has none over ratios {tuple(ratios)}: "
-                f"{'; '.join(f'{c} under {[s.name for s in c.under]}' if c.under else str(c) for c in crossings)}")))
+                f"{'; '.join(f'{c} under {[s.name for s in c.under]}' if c.under else str(c) for c in crossings)}"),
+                unmeasured=executed.unmeasured.get(name) if quantity == "damped" else None))
             continue
         if change_unread and (quantity == "delta" or quantity in CLASS_QUANTITIES):
             checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
                                 undetermined=change_unread))
+            continue
+        if (quantity == "delta" or quantity in CLASS_QUANTITIES) and (
+                eps_rows := list(dict.fromkeys(eps_damped[k] for k in rows if k in eps_damped))):
+            checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share, undetermined=(
+                f"measured across where its first step's eps damps it along {axis}: {'; '.join(eps_rows)}")))
             continue
         engine = engine_slope(m, axis, ratios)
         bound, floor, ceiling, incomplete = own_bound if quantity == "own" else one_sided.get(key), None, None, None
