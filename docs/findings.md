@@ -701,6 +701,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [vitmoe along depth: patch and moe.up rows contradict the derivation](findings_log.md#2026-11-29--vitmoe-along-depth-patch-and-moeup-rows-contradict-the-derivation)
 - [Slow-tier rot: metamorphic gaps (c), (e) closed, `sum([a, b])` lost its stream, replica routers' margins vanish](findings_log.md#2026-11-29--slow-tier-rot-metamorphic-gaps-c-e-closed-sumab-lost-its-stream-replica-routers-margins-vanish)
 - [Read-set overclaims after the index-map default: one-slot pools, feature scans, RoPE, causal keys](findings_log.md#2026-11-27--read-set-overclaims-after-the-index-map-default-one-slot-pools-feature-scans-rope-causal-keys)
 - [Primitive defaults, review of #505: hidden tables, a default derivative order, attribute defaults](findings_log.md#2026-11-27--primitive-defaults-review-of-505-hidden-tables-a-default-derivative-order-attribute-defaults)

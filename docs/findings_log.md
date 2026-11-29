@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-29 — vitmoe along depth: patch and moe.up rows contradict the derivation
+
+`test_vitmoe_misses_three_classes_own_steps_along_depth` (slow) finds rows beyond its listed misses, at 0.06 standard
+errors since #475's module loss cotangent (about 0.15 before, where the same gaps hid in the noise):
+- grad / param / eps / damped of `patch.*`, `flatten`, `transpose`: measured +0.27 ± 0.055 along depth against the
+  engine's −1/2, which #442 (N3, unread positions) set from L^0; N3 was checked only on LayerScale ViTs, vitmoe has none.
+- grad / param / eps of `moe.up`, grad `gelu_1`: −0.17 ± 0.064 against −1; own `moe.up` +0.86 against 0.
+Its listed `step attn.k` and `step moe.down` no longer fire. Open: theory first (possibly N3's position-read sweep);
+the test is a strict xfail until then.
+
 ## 2026-11-29 — Slow-tier rot: metamorphic gaps (c), (e) closed, `sum([a, b])` lost its stream, replica routers' margins vanish
 
 The slow tier on master 6879f9622 (merge trains run the fast tier only):
