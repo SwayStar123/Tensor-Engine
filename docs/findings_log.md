@@ -3,6 +3,20 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-29 — Slow-tier rot: metamorphic gaps (c), (e) closed, `sum([a, b])` lost its stream, replica routers' margins vanish
+
+The slow tier on master 6879f9622 (merge trains run the fast tier only):
+- Closed (`tests/metamorphic_known.json` shrinks): (c), the written-out LayerNorm's residual biases now init at L^-1
+  like the module's (#489's non-lazy row fix); identity reshapes and double transposes on the stream (GPT, Llama,
+  release Llama) keep the residual since #472; (e), a feature regroup after a conv, since train v49 (#450 / #459).
+- `x * 1` on the stream (a) read as a stream rescale since #472: a literal 1 multiplied is now an exact no-op like an
+  added 0 (`_Builder.multiply`, `fx_ops.identity_root`), and the four pairs agree. One between blocks stays refused,
+  its message extended by #450 (the lists may extend a refusal's message, `test_the_lists_only_shrink`).
+- Regression, fixed: since #472's carried chains, `sum([a, b])` (`0 + a + b`) was "no residual add found": the
+  literal zero hid the skip from the branch's ancestors. `fx_ops.identity_root` now passes through an added literal 0.
+- Since #459 a biased route reads its margin at the router's logits (`route.SELECTION_BIAS`): every MoE replica's
+  routers report that diagnostic vanishing along width, now part of the replica test's expected reads.
+
 ## 2026-11-26 — The earliest layer is evaluated, not shifted: the queries' eps on joint rays and under partial depth coherence
 
 The solver now reads each stream block at its earliest layer too (`solve.earliest_layer`: O(1) blocks so far, the

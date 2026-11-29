@@ -157,8 +157,9 @@ def test_the_tables_name_rewrites_and_cases():
 
 def test_the_lists_only_shrink():
     """From the merge base with origin/master along every first-parent commit to the working tree, a known pair may
-    disappear or lose mismatches, never appear or otherwise change; a gauged pair (a waiver), once listed, may only
-    disappear. A shallow clone, a missing origin/master or no version to compare against fails."""
+    disappear, lose mismatches or extend its refusal's message (the same refusal, more detail), never appear or
+    otherwise change; a gauged pair (a waiver), once listed, may only disappear. A shallow clone, a missing
+    origin/master or no version to compare against fails."""
     root = KNOWN_FILE.parents[1]
     path = KNOWN_FILE.relative_to(root).as_posix()
 
@@ -176,7 +177,8 @@ def test_the_lists_only_shrink():
     for (old_known, old_gauged), (known, gauged) in zip(versions, versions[1:]):
         for key, entry in known.items():
             assert key in old_known, f"{key} newly listed"
-            assert entry.get("refused") == old_known[key].get("refused"), key
+            refused, old = entry.get("refused"), old_known[key].get("refused")
+            assert refused == old or None not in (refused, old) and refused.startswith(old), key
             assert all(m in old_known[key].get("mismatches", []) for m in entry.get("mismatches", [])), key
         if old_gauged is not None:
             assert all(old_gauged.get(key) == entry for key, entry in gauged.items()), "a gauged pair newly listed"

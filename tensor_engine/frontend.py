@@ -7908,6 +7908,8 @@ class _Builder:
         cs = c if isinstance(c, tuple) else self.literal(n, k)    # as each build traced it
         if divide:
             cs = tuple(1 / v for v in cs)
+        if all(v == 1 for v in cs):
+            return x        # an exact no-op, as adding zero (`add_constant`)
         factor = self.factor(*(float(v) for v in cs))
         producer = x.tensor.producer
         if producer is not None and of(producer).stream_role is not None:

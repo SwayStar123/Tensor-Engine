@@ -427,8 +427,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **P0.10.3 Frontend reach.** The largest gap between "any architecture" and what traces today.
   → `research/library.md` "Reach roadmap" and "P0.10.3"
   - the metamorphic suite's open pairs (`tests/metamorphic_known.json`; findings 2026-11-23 "Metamorphic
-    rewrites"): ops on the stream and between blocks, interleaved feature stacks, LayerNorm-form bias init,
-    width + fixed fused rows, a concat slice straddling its parts;
+    rewrites"): ops on the stream and between blocks, interleaved feature stacks, width + fixed fused
+    rows, a concat slice straddling its parts;
   - in-stream maps (`stream_map`, findings 2026-11-23): a post-norm graph in the derivation grid and the execution
     golden; a map's own noise, second inputs and copy deviations (refused); attainment of the maps' writes;
     `stream_map.TRANSPORT` beyond the no-write case (the write factor, the gains' spread, α < 1); the decay

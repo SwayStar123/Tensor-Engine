@@ -188,6 +188,9 @@ ROUTER_DEGENERATE |= {(model, "dual") for model, optimizer in ROUTER_DEGENERATE 
 
 _ROUTER_RAY = "experts=1, width=1"
 _ROUTER_SCALE = "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))"
+# every case's selecting routes read their margin at the router's logits (`route.SELECTION_BIAS`), whose init falls
+# below their trained scale as the width grows: a diagnostic (`primitives.base.margin_reads`)
+_MARGIN_RAY = "width=1"
 
 # The degenerate reads of each case, in issue order: (kind, op, input, ray, read scale): the routers' scores under
 # orthogonalised updates (`ROUTER_DEGENERATE`). mHC's Sinkhorn reads are unknown, not vanishing (findings 2026-10-16).
@@ -332,7 +335,9 @@ def define_tests(namespace):
                        key=lambda row: order[row[1]])
         vanishing = sorted((read.op, read.tensor, ray_label(ray)) for read, ray in d.regimes().items()
                            if isinstance(ray, dict))
-        assert vanishing == sorted((op, tensor, ray) for _, op, tensor, ray, _ in known)
+        margins = [(route.output.name, logits, _MARGIN_RAY) for route, _, logits in router_reads(t.graph)
+                   if not route.attrs["selects_all"]]
+        assert vanishing == sorted([(op, tensor, ray) for _, op, tensor, ray, _ in known] + margins)
         refused = [i for i in d.unresolved if isinstance(i, NotDerived) and "upstream of its scores" in i]
         # one refusal per route with an unsplit update upstream of its scores, naming exactly those parameters
         assert [set(i.params) for i in refused] == unsplit_score_params(d)
