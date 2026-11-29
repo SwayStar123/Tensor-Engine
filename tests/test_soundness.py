@@ -563,6 +563,7 @@ NONVANISHING = {
     "sink_softmax": "its finite sink logit (a trained parameter) is in every row's sum",
     "act": "registry activations: only sigmoid-like denominators, 1 + e^-x >= 1",
     "spatial_pool": "an average's window count",
+    "delta_rule": "only the executed-rounding check's constant 2 (`_rounds_to_unit`)",
 }
 
 
