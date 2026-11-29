@@ -21,7 +21,7 @@ from tensor_engine.bounds import UPPER
 from tensor_engine.validate import DEFAULT_RATIOS, Deviation, conformance, expect, off, stale
 from tests import references as ref
 from tests.known_misses import listed
-from tests.rank_counts import first_step_crossed
+from tests.rank_counts import damped_crossed, first_step_crossed
 
 n = Mono.of(width=1)
 ONE = Mono()
@@ -301,7 +301,7 @@ def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind, monkey
     every tensor's forward, gradient and per-step change has the engine's exponent under DUAL (the case's allowance and
     deviations, open on their side) and DUAL's own deviations (`CROSSOVER_CAPS`, within their caps), which must be
     seen in its runs. The only rows without an exponent are the update and own rows whose first step crosses a
-    crossover inside the ratios (`first_step_crossed`)."""
+    crossover inside the ratios (`first_step_crossed`), and the damped rows whose step does (`damped_crossed`)."""
     case = conformance_cases()[kind]
     own = tuple(Deviation(quantity, name, UPPER, CROSSOVER, axis=axis, cap=cap)
                 for (listed_kind, axis, quantity, name), cap in CROSSOVER_CAPS.items() if listed_kind == kind)
@@ -316,7 +316,8 @@ def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind, monkey
         before = len(derived)
         checks = expect(conformance(case.graph(), DUAL, axis, **dict(case.kwargs)), case.deviations() + own, axis)
         assert len(derived) == before + 1       # the one derivation this run compares with
-        crossed = first_step_crossed(derived[-1], DUAL, axis, dict(case.kwargs).get("ratios", DEFAULT_RATIOS))
+        ratios = dict(case.kwargs).get("ratios", DEFAULT_RATIOS)
+        crossed = first_step_crossed(derived[-1], DUAL, axis, ratios) | damped_crossed(derived[-1], DUAL, axis, ratios)
         assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed
         runs.append([c for c in checks if c.undetermined is None])
         assert off(runs[-1], case.allowance) == []

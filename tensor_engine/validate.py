@@ -2204,13 +2204,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     damped_rows = damped_bounds(d, optimizer, rules, damped, executed, axis, ratios) if damped else {}
     in_stream = {op.param.name: stream for stream, block in roles.blocks(graph).items() for op in block.ops
                  if op.param is not None}
-    # a damped row is its step's denominator: crossed where its eps reading or its uses' step is (a routed member's
-    # selection, a rank floor: `solve.step_crossovers`)
-    geometry = param_geometry(d.graph)
-    eps_crossed = {name: [c for c in optimizer.eps_crossovers(d.params[name].param, d.params[name].geometry) + tuple(
-                              c for op in param_uses(d.graph, name) for c in step_crossovers(d, optimizer, geometry, op))
-                          if c.axis == axis and c.applies(step) and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)]
-                   for name in damped}
+    eps_crossed = {name: damped_crossings(d, name, optimizer, axis, ratios, step) for name in damped}
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
@@ -3304,6 +3298,16 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, comp
         out.append(Check("eps", c.name, engine_slope(rule.eps, axis, ratios), tracking + rate * c.error,
                          abs(rate) * c.se, c.seeds, bound, stated=c.stated, share=c.share, pooled=c.pooled))
     return out, skipped
+
+
+def damped_crossings(d: Derivation, name: str, optimizer: Optimizer, axis: str, ratios, step: int = 1) -> list:
+    """The crossovers ``name``'s damped row crosses along ``axis`` over ``ratios`` at ``step``: it is its step's
+    denominator, crossed where its eps reading or its uses' step is (a routed member's selection, a rank floor:
+    `solve.step_crossovers`)."""
+    r, geometry = d.params[name], param_geometry(d.graph)
+    found = optimizer.eps_crossovers(r.param, r.geometry) + tuple(
+        c for op in param_uses(d.graph, name) for c in step_crossovers(d, optimizer, geometry, op))
+    return [c for c in found if c.axis == axis and c.applies(step) and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)]
 
 
 def first_step_crossings(d: Derivation, name: str, optimizer: Optimizer, axis: str, ratios) -> list:
