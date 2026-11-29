@@ -636,6 +636,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **`test_eps_gated` fac along width is underpowered** since #469's derived bands (band 0.686 > 0.25 at 8 seed sets,
+  ~60 needed): size its seed sets by the power rule (a strict xfail until then).
 - **#484's slow-tier fallout, failing on master 33432264b (found by the slow-tier repair, 2026-11-29).** Adjudicate
   each against #484 (a regression or a real change), then fix the engine or the expectation:
   - lint finds a desiderata conflict on every MoE router (Theta(1) in training against its pre-norm's own change):
