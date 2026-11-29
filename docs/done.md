@@ -2242,3 +2242,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `setup_plan.SetupPlan` are what Traced's setup and codegen both apply; `Rule.stock` names the torch.optim class that
   executes an update; setup writes or verifies moved numeric constants. Guards: a four-way oracle, a cached-vs-uncached
   fuzzer, four code_check rules and a field inventory with behavioural tests (findings 2026-11-28).
+- **Train v54 fixes (2026-11-29).** The forward-state digest reads library code (stdlib, the engine, installed
+  distributions) by name and walks only user code and instance state, refusing state no attribute or slot reads
+  (#514's recursion through torch). exp of a nonpositive input's backward is attained (expectation; Lean). The n-gram
+  gate derives (findings 2026-11-29); the setup check reads its reached-row law along the probes' axes only.

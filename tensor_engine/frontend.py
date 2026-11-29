@@ -2729,10 +2729,11 @@ def _refuse_hooks(model: nn.Module) -> None:
 
 
 def _forward_state(model: nn.Module) -> bytes | None:
-    """A digest of ``model``'s forward-relevant state: each module's class (its methods by code, constants and closure,
-    and class attributes), attributes, the globals its methods read, and every tensor's entries and layout (device,
-    stride, offset; parameters' entries aside), without setup's own multipliers (`_isolated`). None when a tensor is
-    on the meta device: its entries cannot be verified. A state this cannot encode stably reads as changed."""
+    """A digest of ``model``'s forward-relevant state: each module's class (user classes' methods by code, constants and
+    closure, and class attributes; library code by name, `_library`), attributes, the globals its methods read, and
+    every tensor's entries and layout (device, stride, offset; parameters' entries aside), without setup's own
+    multipliers (`_isolated`). None when a tensor is on the meta device: its entries cannot be verified. A state this
+    cannot encode stably reads as changed; one it cannot read at all (`_hidden_bytes`) is refused."""
     contents = []
     structure = _state(model, contents)
     if None in contents or any(p.device.type == "meta" for p in model.parameters()):
