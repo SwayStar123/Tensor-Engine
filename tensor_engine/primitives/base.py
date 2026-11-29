@@ -2400,7 +2400,7 @@ def key_axis(t) -> bool | None:
     """Whether ``t``'s layout has a key axis: a contraction formed it and the ops since kept it
     (`Primitive.key_inputs`), none consumed it (`Primitive.key_consumed`); None where that is not determined (an op
     whose other inputs may have one: it may keep or drop it; a graph input whose recorded layout is not (batch,
-    positions, *dims))."""
+    positions, *dims)). Two undetermined layouts are not told apart (`Residual.run` runs them alike)."""
     from . import of
     found: dict = {}
     stack = [t]
@@ -2424,6 +2424,24 @@ def key_axis(t) -> bool | None:
                         None if any(v is not False for i, v in enumerate(ins) if i not in consumed) else False)
         stack.pop()
     return found[t]
+
+
+def laid_out_pairwise(t) -> bool:
+    """Whether ``t`` is laid out (batch, queries, keys, ...): a contraction's output through ops keeping its key axis
+    (`Primitive.key_inputs`), each reading it at an unchanged position (`index_map`; a selection or permute changes
+    which axis is which)."""
+    from . import of
+    seen, stack = set(), [t]
+    while stack:
+        op = stack.pop().producer
+        if op is None or id(op) in seen:
+            continue
+        seen.add(id(op))
+        if of(op).contracts_pairs:
+            return True
+        maps = of(op).index_map(op).inputs
+        stack.extend(op.inputs[i] for i in of(op).key_inputs(op) if maps[i].kind == "identity")
+    return False
 
 
 def contracted_pairs(t) -> PairCounts | None:

@@ -944,9 +944,12 @@ def _residual_layout(stream_from: str, branch_from: str):
         sources[branch_from] = g.slice(g.contract(copies, keys, d, "cross"), (f,), "query", position_index=(1, 0))
     if branch_from == "query of permuted scores":
         sources[branch_from] = g.slice(permuted, (f,), "query", position_index=(1, 0))
-    if branch_from == "pair of scores":     # a second selection: its axes no longer (batch, queries, keys)
+    if branch_from in ("pair of scores", "key of a query of scores"):   # selections of no (batch, queries, keys)
         query = g.slice(scores, (f,), "query", position_index=(1, 0))
-        sources[branch_from] = g.slice(query, (f,), "pair", position_index=(1, 0))
+        at = (1, 0) if branch_from == "pair of scores" else (2, 0)
+        sources[branch_from] = g.slice(query, (f,), "pair", position_index=at)
+    if branch_from == "query of probabilities":
+        sources[branch_from] = g.slice(g.softmax(scores, "p"), (f,), "row", position_index=(1, 0))
     s = g.stream(sources[stream_from], "s", depth=Mono.of(depth=1))
     sources |= {"stream": s} | ({"permuted": g.reshape(s, s.dims, "perm", order=(0, 2, 1, 3))}
                                 if branch_from == "permuted" else {})
@@ -955,8 +958,8 @@ def _residual_layout(stream_from: str, branch_from: str):
 
 @pytest.mark.parametrize("stream_from, branch_from, fits", [
     ("scores", "stream", True), ("x", "stream", True), ("scores", "permuted", True), ("x", "permuted scores", True),
-    ("x", "query of permuted scores", True), ("x", "pair of scores", True), ("x", "scores", False),
-    ("scores", "x", False),
+    ("x", "query of permuted scores", True), ("x", "pair of scores", True), ("x", "key of a query of scores", True),
+    ("x", "scores", False), ("scores", "x", False), ("x", "query of probabilities", False),
     ("attended", "scores", False), ("x", "query of cross scores", False)])
 def test_a_residual_refuses_operands_one_holding_pairs_the_other_lacks(stream_from, branch_from, fits):
     """A residual's stream and branch share one layout: a key axis kept through a linear map counts and an attention
@@ -999,7 +1002,7 @@ def test_a_residual_write_aligns_axis_by_axis():
         with pytest.raises(UnsupportedMeasurementError, match="is not laid out as its stream"):
             _residual_run(branch, stream, stream_from, branch_from)
     assert _residual_run((2, 2, 2, 5)).shape == (2, 2, 2, 5)
-    # neither side's key axis determined, alike (as a traced image model's every write): torch's write, as on master
+    # neither side's key axis determined, alike (as a traced image model's every write): torch's write, unchecked
     assert _residual_run((2, 2, 2, 5), (2, 2, 2, 5), "permuted scores", "stream").shape == (2, 2, 2, 5)
     for stream_from in ("x", "attended"):
         assert key_axis(_residual_layout(stream_from, "stream").producer.inputs[0]) is False

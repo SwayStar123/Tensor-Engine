@@ -758,17 +758,17 @@ def test_a_ray_reruns_its_derivation(deep, mid):
 @pytest.mark.parametrize("aux_reads", ["b", "embed"])
 @pytest.mark.parametrize("scale", [GradientScale.TRAINING, GradientScale.INIT])
 def test_a_supplied_mean_on_a_ray_without_copies_reruns_its_derivation(aux_reads, scale):
-    """A bias over width-growing copies, a loss on an output growing along depth, and a supplied mean (relative to its
-    contribution: not growing) shrinking along depth: the depth ray forms no copies, a sum of one, where any such mean
-    shifts nothing; the use reads its own mean there (`solve._along_assumptions`), and its gradient read through
-    `solve.evaluate` is the derivation's row along depth."""
+    """A bias over width-growing copies, a loss on an output growing along depth, and a supplied mean growing along
+    depth: the depth ray forms no copies, so the use reads its own mean there (`solve._along_assumptions`); its
+    gradient read through `solve.evaluate` is the derivation's row along depth (carrying the supplied mean would read
+    its growth again: t^2 against t where the depth loss reads the bias)."""
     g = Graph()
     vocab, c, d = g.dim("vocab"), g.dim("c", width=1), g.dim("d", width=1)
     embed = g.linear(g.input("tokens", vocab), d, "embed")
     b = g.bias(g.expand(embed, (c, d), "e", new=(0,)), "b", dims=(d,), zero_init=False)
     g.loss(g.act(b, "tanh", name="t"), CROSS_ENTROPY)
     g.loss(g.linear({"b": b, "embed": embed}[aux_reads], g.dim("aux", depth=1), "W_aux"), CROSS_ENTROPY)
-    derived = derive_for(g, SGD, Assumptions(broadcast_means=(("b", BroadcastMean(Mono.of(depth=-1))),)))
+    derived = derive_for(g, SGD, Assumptions(broadcast_means=(("b", BroadcastMean(Mono.of(depth=1))),)))
     full = solve.evaluate_resolved(derived.graph, derived.scales, replace(derived.assumptions, gradient_scale=scale),
                                    derived.evaluated_factors)
     ray = provenance.along_ray(derived, {"depth": Fraction(1)})
