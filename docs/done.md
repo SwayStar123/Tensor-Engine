@@ -2235,6 +2235,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   refuses operands one of which has a key axis the other lacks (`primitives.base.key_axis`, kept through a linear map,
   consumed by an attention's weights; not determined: not refused), at build, and executed axis by axis where a key axis
   may be involved (it crashed or silently misaligned the executor). A ray carries the derivation's assumptions (its
-  graph-derived means kept as derived, `BroadcastMean.derived`), a copy sum it no longer forms dropped and a use without
+  graph-derived means kept as carried, `BroadcastMean.carried`), a copy sum it no longer forms dropped and a use without
   copies reading its own mean (`solve._along_assumptions`: a live broadcast bias, ops seed 171, refused on the depth
   ray; seed 55, the todo's, derives on master).

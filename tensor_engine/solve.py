@@ -5409,7 +5409,7 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     supplied_means = dict(assumptions.broadcast_means or ())
     for name, mean in supplied_means.items():
         inferred = inferred_means[name]
-        if mean != inferred and not mean.derived:          # (a resolved default, or a ray's carried one, re-enters)
+        if mean != inferred and not mean.carried:          # (a resolved default, or a ray's carried one, re-enters)
             if mean.statistic is None:
                 default = f"user-supplied broadcast mean at {name}"
                 mean = replace(mean, statistic=default if mean.exponent is None else inferred.statistic or default)
@@ -5464,9 +5464,9 @@ def along_graph(graph: Graph, rates: dict[str, Fraction]) -> Graph:
 def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
                        graph: Graph, projected: Graph) -> Assumptions:
     """The derivation's resolved assumptions along a sampled direction, so the ray re-runs the derivation (`_reach`):
-    exponents mapped as `Graph.along` maps the graph's scales, and the entries naming a sum over copies the projection
-    no longer forms mapped onto it (`_along_coherent`; a broadcast mean of a use left without copies, which reads none,
-    `_check_broadcast_means`, the projection's own)."""
+    exponents mapped as `Graph.along` maps the graph's scales, its broadcast means carried (`BroadcastMean.carried`),
+    and the entries naming a sum over copies the projection no longer forms mapped onto it (`_along_coherent`; a use
+    left without copies reads no mean, `_check_broadcast_means`: the projection's own)."""
     prop = assumptions.propagation
     if prop is not None:
         def along(m):
@@ -5485,8 +5485,8 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
     means = assumptions.broadcast_means
     if means is not None:
         inferred = dict(broadcast_parameter_means(projected))
-        means = tuple((name, (m if m.exponent is None else replace(m, exponent=along_scale(m.exponent, rates)))
-                       if projected.tensors[name].producer.has_copies else inferred[name]) for name, m in means)
+        means = tuple((name, replace(m, carried=True, exponent=None if m.exponent is None else along_scale(
+            m.exponent, rates)) if projected.tensors[name].producer.has_copies else inferred[name]) for name, m in means)
     return replace(assumptions, propagation=prop, init_coherent=coherent,
                    update_ranks=tuple((name, ExactRank(along_scale(m.r, rates)) if isinstance(m, ExactRank)
                                       else along_scale(m, rates)) for name, m in assumptions.update_ranks),

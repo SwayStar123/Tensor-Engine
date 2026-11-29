@@ -2252,11 +2252,11 @@ def broadcast_parameter_means(graph: Graph):
         if p is None or p.is_matrix:
             continue
         if op.output.name in null:
-            mean = BroadcastMean(None, derived=True)
+            mean = BroadcastMean(None)
         elif op.output.name in identical:
-            mean = BroadcastMean(Mono(), derived=True)
+            mean = BroadcastMean(Mono())
         elif not op.has_copies:
-            mean = BroadcastMean(Mono(), training_only=True, derived=True)
+            mean = BroadcastMean(Mono(), training_only=True)
         else:
             axes = sorted(d.name for d in op.output.dims if d not in p.out_dims + p.in_dims)
             over = f"over {', '.join(axes) or 'broadcast copies'} at {op.output.name}"
@@ -2265,7 +2265,6 @@ def broadcast_parameter_means(graph: Graph):
                              "reach the loss through no readout: their mean is not derived zero)")
             else:
                 statistic = f"training-time mean loss-gradient contribution {over}"
-            mean = BroadcastMean(Mono(), statistic, training_only=op.output.name not in unread, bound=True,
-                                 derived=True)
+            mean = BroadcastMean(Mono(), statistic, training_only=op.output.name not in unread, bound=True)
         out.append((op.output.name, mean))
     return out

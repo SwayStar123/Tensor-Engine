@@ -27,6 +27,7 @@ from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.exponents import ONE, mono_max, mono_min
 from tensor_engine.frontend import _build_check_graph, multiplier, trace
 from tensor_engine.primitives import of
+from tensor_engine.primitives.base import key_axis
 from tensor_engine.primitives.expand import expand_copies, placed_sources
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.mix import mix, mix_values
@@ -1089,3 +1090,5 @@ def test_head_sum_over_pair_scores_derives_and_executes():
     from tensor_engine.primitives.mix import SUMMED
     from tensor_engine.rulelang.semantics import quantity
     assert quantity(SUMMED, op) == g.seq
+    # the head sum keeps the pair values' key axis, the attention consumes it (`key_axis`)
+    assert key_axis(g.tensors["index"]) is True and key_axis(g.tensors["attn"]) is False

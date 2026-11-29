@@ -1028,9 +1028,8 @@ class Primitive:
         return tuple(sorted({*self.pair_inputs(op), *same}))
 
     def key_consumed(self, op: Op) -> tuple[int, ...]:
-        """The inputs whose key axis the op contracts away (`key_axis`: a weighted read over each query's keys).
-        Top: none, so a key axis the op may drop reads as not determined (refused nowhere at build, executed only
-        axis by axis)."""
+        """The inputs whose key axis the op contracts away (`key_axis`). Top: none (a key axis it may drop: not
+        determined)."""
         return ()
 
     def pair_restriction(self, op: Op) -> KeyRestriction | None:
