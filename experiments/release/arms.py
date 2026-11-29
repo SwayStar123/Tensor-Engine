@@ -119,7 +119,7 @@ def make_groups(cfg, model, info):
         return _ordinary_groups(cfg, model, base_lr, info["mup_shapes"])
     traced, rules = info["traced"], info["rules"]
     with reference_executors(model):
-        groups = traced.param_groups(model, rules, target_scale(cfg), base_lr, cfg.eps, optimizer=ADAM,
+        groups = traced.param_groups(model, rules, target_scale(cfg), base_lr, cfg.eps,
                                      base_weight_decay=cfg.weight_decay, base_betas=tuple(cfg.betas),
                                      reference=tuned_scale(cfg), stock=True, optimizer=ADAM)
     _require_adamw_executes_rules(rules, model, groups)

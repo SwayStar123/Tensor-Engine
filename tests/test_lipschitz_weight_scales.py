@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, lipschitz as L, lipschitz_growth as G
+from tensor_engine import lipschitz as L, lipschitz_growth as G
 from tensor_engine.liveness import liveness
 from tensor_engine.model_zoo import models
 from tensor_engine.primitives import of
