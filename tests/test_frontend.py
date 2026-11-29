@@ -5263,6 +5263,16 @@ def test_exp_abs_and_integer_powers_trace_through_their_rules():
         assert _ranges(d) == {subgaussian_input(name, "exp", EXP_CLAIMS) for name in exps}, fn
 
 
+def test_a_literal_one_multiplied_or_divided_traces_as_no_op():
+    """x * 1 and x / 1 are exact no-ops (`_Builder.multiply`), as x + 0 (`add_constant`): no scale op is traced."""
+    example = lambda m: (torch.randn(4, 32),)  # noqa: E731
+    for fn in (lambda x: x * 1, lambda x: 1.0 * x, lambda x: x / 1, lambda x: x + 0):
+        t = trace(lambda w: Hidden(w, fn), example, (32, 64), {"x": "BF"})
+        assert [op.kind for op in t.graph.ops if op.kind in ("scale", "offset", "mul")] == []
+    doubled = trace(lambda w: Hidden(w, lambda x: x * 2), example, (32, 64), {"x": "BF"})
+    assert [op.kind for op in doubled.graph.ops if op.kind in ("scale", "offset", "mul")] == ["scale"]
+
+
 class Bounded(nn.Module):
     def __init__(self, width: int, fn):
         super().__init__()

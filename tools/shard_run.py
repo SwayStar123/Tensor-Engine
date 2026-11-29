@@ -21,7 +21,7 @@ The full tier excuses EXPECTED only for its call-phase golden mismatch (GOLDEN_M
 `-n 4` and refuse a machine of fewer cores. Both tiers record table rows (`--write-file-times`; the fast tier measures
 its whole time class, `conftest.CLASS_SELECTIONS`), so every train refreshes the weights of what it ran. A full-tier
 `--write-times` records its run (sha, invocation, failed ids) in `FULL_RECORD`; a fast-tier one is refused unless that
-run lies within `FULL_EVERY` first-parent commits, so the slow and Lean tests cannot go unrun. The full
+run passed and lies within `FULL_EVERY` first-parent commits, so the slow and Lean tests cannot go unrun or rot. The full
 tier's collecting checkout must collect the same set as the shards (Lean installed: `TE_REQUIRE_LEAN=1` makes a
 missing `lake` abort the collection).
 """
@@ -43,7 +43,7 @@ sys.path.insert(0, str(ROOT))  # this checkout, not the editable install
 from tests.conftest import CALLED, WRITTEN, merged_shards, parse_shard  # noqa: E402
 TABLES = ("tests/file_times.json", "tests/file_memory.json")
 FULL_RECORD = ROOT / "tests/full_tier.json"     # the last complete full-tier run: its sha, invocation and failed ids
-FULL_EVERY = 30         # first-parent commits a fast-tier table refresh may lie past the last full-tier run
+FULL_EVERY = 30         # first-parent commits a fast-tier refresh may lie past the last full-tier run: about four trains
 EXPECTED = "tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden"
 GOLDEN_MISMATCH = "Failed: execution.txt dump differs from its golden"   # EXPECTED's one excused failure
 EXPECTED_SKIPS = ROOT / "tests/expected_skips.txt"
@@ -439,12 +439,19 @@ def table_refusal(found, missing, problems, unfinished):
 
 def full_tier_refusal(sha):
     """Why a fast-tier `--write-times` at ``sha`` must not write, if anything: the slow and Lean tests run only in the
-    full tier, so a train refreshing from the fast tier needs a full-tier run within `FULL_EVERY` first-parent commits
-    (`FULL_RECORD`), or they rot unseen."""
+    full tier, so a train refreshing from the fast tier needs a passing full-tier run within `FULL_EVERY` first-parent
+    commits (`FULL_RECORD`), or they rot unseen."""
     if not FULL_RECORD.exists():
         return "no full-tier run is recorded: run the full tier"
-    recorded = json.loads(FULL_RECORD.read_text())["sha"]
-    if subprocess.run(["git", "merge-base", "--is-ancestor", recorded, sha], cwd=ROOT).returncode:
+    record = json.loads(FULL_RECORD.read_text())
+    recorded, failures = record["sha"], record["failures"]
+    if failures:
+        return (f"the full-tier run {recorded} failed {len(failures)} tests: fix them (or strictly xfail a real limit) "
+                "and run the full tier")
+    code = subprocess.run(["git", "merge-base", "--is-ancestor", recorded, sha], cwd=ROOT, capture_output=True).returncode
+    if code > 1:
+        return f"git cannot compare the recorded full-tier run {recorded} with {sha} (unknown commit or shallow clone)"
+    if code:
         return f"the recorded full-tier run {recorded} is not an ancestor of {sha}: run the full tier"
     behind = int(git("rev-list", "--first-parent", "--count", f"{recorded}..{sha}"))
     if behind > FULL_EVERY:

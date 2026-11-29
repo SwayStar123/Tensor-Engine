@@ -26,7 +26,7 @@ def test_the_zoo_llama_misses_its_grouped_query_score_change_along_width():
     assert found == set(listed("zoo llama score width"))
 
 
-@pytest.mark.xfail(strict=True, reason="findings 2026-11-29 (vitmoe along depth): the patch rows measure L^+0.27 against "
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="findings 2026-11-29 (vitmoe along depth): the patch rows measure L^+0.27 against "
                    "#442's unread-position L^-1/2 and moe.up's gradient L^0 against L^-1, beyond the listed misses; theory "
                    "first, the known list only shrinks")
 def test_vitmoe_misses_three_classes_own_steps_along_depth():

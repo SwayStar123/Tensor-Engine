@@ -1154,8 +1154,8 @@ def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, firs
             coincident = tied and len(streams) == 1 and id(op) in roles.init_coincident(graph, streams[0])
             total += counts[0] * distinct
             explained += counts[0] * (executions if first and coincident and distinct == 1 else distinct)
-        if total == 0:
-            continue        # no term executed: an exactly zero step, which its change rows' zero check judges
+        if total == 0:      # every use's executed input is empty (a pool over more positions than ran): no term to
+            continue        # count, the step exactly zero, which its change rows' zero-RMS check reports
         cap = caps.get(name, total + declared)        # no cap: above both
         if min(total, cap) != min(declared, cap) and min(explained, cap) == min(declared, cap):
             uncounted.add(name)

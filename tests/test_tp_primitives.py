@@ -1108,8 +1108,9 @@ def test_ready_copy_deviation_orders_are_reported():
                for step in (1, 2)]
     read = {("W_pre@n", 1), ("S_pre@n", 1), ("A@n", 1)}     # the orders read before the refusal
     # C@n's step-1 order rests on a rounding-scale cancellation (W_up's unit gain squared times its fan-in, 1 +- 1 ulp):
-    # -1/2 or undecided by one ulp of that gain, so it is not asserted (docs/todo.md, TP pruning at roundoff)
+    # -1/2 or undecided by one ulp of that gain (docs/todo.md, TP pruning at roundoff)
     noise = ("C@n", 1)
+    assert {row[3] for row in deviations if row[:2] == noise} <= {Fraction(-1, 2), None}
     assert [row[:3] + row[4:] if row[:2] == noise else row for row in deviations] == [
         ("copies@n", 1, None, None, "open (limit refused): agree"),
         ("copies@n", 2, None, None, "open (limit refused): agree"),

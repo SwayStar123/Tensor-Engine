@@ -738,9 +738,12 @@ def test_a_fast_write_times_needs_a_recent_full_tier_run(tmp_path, monkeypatch, 
     monkeypatch.setattr(shard_run, "FULL_EVERY", 1)
     assert shard_run.main(collect_args(tmp_path, sha, 1, "--write-times")) == 0
     assert len(merged) == 1
+    full_record.write_text(json.dumps({"sha": parent, "invocation": "f", "failures": ["t.py::b"]}))
+    assert shard_run.main(collect_args(tmp_path, sha, 1, "--write-times")) == 1
+    assert f"refused: the full-tier run {parent} failed 1 tests" in capsys.readouterr().out
     full_record.write_text(json.dumps({"sha": "0" * 40, "invocation": "f", "failures": []}))
     assert shard_run.main(collect_args(tmp_path, sha, 1, "--write-times")) == 1
-    assert "is not an ancestor" in capsys.readouterr().out
+    assert "git cannot compare the recorded full-tier run" in capsys.readouterr().out
     full_record.unlink()
     assert shard_run.main(collect_args(tmp_path, sha, 1, "--write-times")) == 1
     assert "refused: no full-tier run is recorded" in capsys.readouterr().out

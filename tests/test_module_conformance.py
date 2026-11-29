@@ -1558,8 +1558,8 @@ def _prenorm_case():
 def test_module_conformance_measures_a_pre_norm_stack_along_depth_from_two_blocks():
     traced, derivation, rules = _prenorm_case()
     checks = module_conformance(PreNormStack, PRENORM_EXAMPLE, traced, derivation, rules, ADAM,
-                                ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(15))    # the gain's damped row
-    # (15 needed at 13 seeds on seed sets 0, 1000; 14 on 2000)
+                                ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(15))
+    # the gain's damped row: run at 13 seeds, the power rule asked for 15 on seed sets 0 and 1000, 14 on 2000
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], MODULE_SIZES) == []
 

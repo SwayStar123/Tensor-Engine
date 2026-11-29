@@ -313,7 +313,9 @@ def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind, monkey
     monkeypatch.setattr(validate, "derive_for", record)
     runs = []
     for axis in case.axes:
+        before = len(derived)
         checks = expect(conformance(case.graph(), DUAL, axis, **dict(case.kwargs)), case.deviations() + own, axis)
+        assert len(derived) == before + 1       # the one derivation this run compares with
         crossed = first_step_crossed(derived[-1], DUAL, axis, dict(case.kwargs).get("ratios", DEFAULT_RATIOS))
         assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed
         runs.append([c for c in checks if c.undetermined is None])
