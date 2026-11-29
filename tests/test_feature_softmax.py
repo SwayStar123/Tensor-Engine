@@ -319,7 +319,8 @@ STACKED_UNDETERMINED = {"adam": set(), "muon": {("delta", "scores1")}}
 def _stacked_rows(optimizer):
     """The two softmax routers' forward, backward and weights' change rows of two MoE blocks (k fixed) along the experts
     at the conformance case's settings, but the ones left undetermined, against their derived exponents: the first's
-    change carries the case's deviation (`WEIGHTS_CHANGE`), the second's is its derived upper bound, closed above."""
+    change carries the case's deviation (`WEIGHTS_CHANGE`) above its derived upper bound, the second's is its derived
+    upper bound, closed above."""
     case = FeatureSoftmax().conformance_case()
     graph = moe_block("softmax", shared_act="softplus", normalize=False, layers=2, fixed_top=True)
     checks = conformance(graph, optimizer, "experts", allowance=case.allowance,
@@ -333,24 +334,26 @@ def _stacked_rows(optimizer):
 
 
 def _closed_below(check) -> bool:
-    return all(side.side != UPPER for side in (check.bound, check.expected) if side is not None)
+    """Whether the gate closes ``check`` below: on the side it reads (`Check.side`, a deviation's before a bound's)."""
+    return check.side != UPPER
 
 
 def _closed_above(check) -> bool:
-    return all(side.side != LOWER for side in (check.bound, check.expected) if side is not None)
+    return check.side != LOWER
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
 def test_a_second_softmax_router_conforms_along_the_experts_as_the_first(optimizer):
     """The second router reads the first block's route (k of the members), experts and softmax over the growing
     members, none a sum whose terms grow with them, so it derives (`joint_growth`), and every determined row of both
-    routers is closed on some side and passes the gate against its derived exponent."""
-    rows = _stacked_rows(optimizer)
-    assert {(c.quantity, c.name) for c in rows} == STACKED_ROWS - STACKED_UNDETERMINED[optimizer.name]
-    second = [c for c in rows if (c.quantity, c.name) == ("delta", "scores1")]
-    assert all(c.bound is not None and c.bound.side == UPPER and c.expected is None for c in second)
-    assert all(_closed_below(c) or _closed_above(c) for c in rows)
-    assert gate(rows, FeatureSoftmax().conformance_case().allowance) == ([], [])
+    routers passes the gate against its derived exponent. Each router's change rests on an unattained claim (an upper
+    bound); the first's is gated on the case's deviation above it (measured above the bound: `WEIGHTS_CHANGE`)."""
+    rows = {(c.quantity, c.name): c for c in _stacked_rows(optimizer)}
+    assert set(rows) == STACKED_ROWS - STACKED_UNDETERMINED[optimizer.name]
+    first, second = rows["delta", "scores"], rows.get(("delta", "scores1"))
+    assert first.bound.side == UPPER and first.expected.side == first.side == LOWER, first
+    assert second is None or second.bound.side == second.side == UPPER and second.expected is None, second
+    assert gate(list(rows.values()), FeatureSoftmax().conformance_case().allowance) == ([], [])
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])

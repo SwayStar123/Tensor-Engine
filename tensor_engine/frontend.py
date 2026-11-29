@@ -42,11 +42,13 @@ import itertools
 import math
 import numbers
 import operator
+import os
 import pickle
 import random
 import re
 import struct
 import sys
+import sysconfig
 import weakref
 from collections import Counter
 from dataclasses import dataclass, field, fields, replace
@@ -2851,7 +2853,7 @@ def _encoded(value, memo: dict | None = None, contents: list | None = None, modu
                 encode({name: value.__globals__[name] for name in sorted(_names(value.__code__))
                         if name in value.__globals__}))
     kind = type(value)
-    if not _library(kind) and _hidden_bytes(kind):
+    if not isinstance(value, type) and not _library(kind) and _hidden_bytes(kind):
         raise FrontendError(f"the forward reads a {qualified(kind)}, which holds {_hidden_bytes(kind)} bytes outside "
                             "its attributes and slots (a C-implemented base), so a change to them cannot be told from "
                             "none; hold its settings in plain attributes")
@@ -2870,14 +2872,24 @@ def _encoded(value, memo: dict | None = None, contents: list | None = None, modu
     return qualified(kind), repr(value)
 
 
-# code of the libraries the engine runs on and Python's own: fixed while a process runs, so encoded by name, not walked
-_LIBRARIES = frozenset({"torch", "numpy", "tensor_engine", *sys.stdlib_module_names})
+# library code, fixed while a process runs, so encoded by name and not walked: Python's own, the engine's and installed
+# distributions' (torch, numpy, transformers, ...)
+_INSTALLED = tuple({sysconfig.get_paths()[key] for key in ("purelib", "platlib")})
+
+
+@functools.cache
+def _library_module(name: str) -> bool:
+    top = name.partition(".")[0]
+    if top in sys.stdlib_module_names or top in sys.builtin_module_names or top == __name__.partition(".")[0]:
+        return True
+    file = getattr(sys.modules.get(name), "__file__", None)
+    return file is not None and os.path.abspath(file).startswith(_INSTALLED)
 
 
 def _library(value) -> bool:
-    """Whether ``value`` (a function or class) is defined in one of `_LIBRARIES`."""
+    """Whether ``value`` (a function or class) is library code (`_INSTALLED`)."""
     module = getattr(value, "__module__", None)
-    return isinstance(module, str) and module.partition(".")[0] in _LIBRARIES
+    return isinstance(module, str) and _library_module(module)
 
 
 def _hidden_bytes(kind: type) -> int:

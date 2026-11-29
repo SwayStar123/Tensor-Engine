@@ -231,8 +231,8 @@ class _Buffered(ctypes.Structure):
 
 
 def test_a_library_instances_own_state_is_read_and_its_code_by_name():
-    """A torch object a block holds (its class's code is torch's: encoded by name, not walked into torch's globals):
-    the digest repeats, and a change to the instance's own state moves it."""
+    """A torch object a block holds (its class's code is an installed distribution's: encoded by name, not walked into
+    its globals): the digest repeats, and a change to the instance's own state moves it."""
     model = Stack(*SCALE.values())
     model.blocks[2].law = torch.distributions.Normal(torch.zeros(()), torch.ones(()))
     before = frontend._forward_state(model)
