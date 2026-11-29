@@ -16,7 +16,7 @@ from tensor_engine.calculus import LION, SGD
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
 from tensor_engine.parameterization import PastCrossover, coefficient_premises
 from tensor_engine.read_log import Reads
-from tensor_engine.rules_data import _load_stock
+from tensor_engine.rules_data import _load_stock, _load_update
 from tensor_engine.setup_runtime import apply_multipliers, init_, orthogonal_, parameters
 from tensor_engine.setup_runtime import param_groups as param_groups_of
 from tensor_engine.torch_bridge import param_groups
@@ -244,6 +244,9 @@ PLANTS = {
                               (ADAM, None, None, None, False, True): ValueError,
                               (LION, None, "AdamW", LION): ValueError, (LION, None, "SGD", None, True): ValueError,
                               (ADAM, None, None, None, True, False, False): ValueError}),
+    "tensor_engine.rules_data:_load_update": guards(
+        lambda update: _load_update(update, "w"), ({"transform": "adam", "manifold": False},),
+        [({"transform": "adam"},), ({"transform": "adam", "manifold": 0},), ("adam",)]),
     "tensor_engine.rules_data:_load_stock": guards(
         _loaded, ("AdamW",), [("Adam",), ("SGD",), ("SGD", None, "lion"), ("SGD", Mono(), "sgd")]),
     "tensor_engine.parameterization:PastCrossover.__post_init__": guards(

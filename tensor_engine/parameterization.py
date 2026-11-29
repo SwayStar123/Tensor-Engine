@@ -248,8 +248,7 @@ class Rule:
     status: Status = field(kw_only=True)
     unit: bool = field(default=False, kw_only=True)     # rendered by a unit gauge (`Gauge.unit`)
     update: tuple | None = field(default=None, kw_only=True, compare=False)  # rendered optimizer (`calculus.update_descriptor`)
-    # its update's (transform name, on a manifold) (`calculus.update_identity`): rendered or loaded; what `stock` is
-    # checked against without the rendered update
+    # (transform name, on a manifold), rendered or loaded (`calculus.update_identity`): `stock` is checked by it
     update_identity: tuple[str, bool] | None = field(default=None, kw_only=True, compare=False)
     # the floored divisors' crossovers past which its fields are undetermined (`past_crossovers`)
     past_crossover: tuple[PastCrossover, ...] = field(default=(), kw_only=True, compare=False)

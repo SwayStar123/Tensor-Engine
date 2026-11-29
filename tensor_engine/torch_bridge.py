@@ -164,10 +164,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
 
 
 def _stock(name: str, rule: Rule, base_weight_decay: float | None, optimizer, param, geometry) -> str:
-    """The `torch.optim` class executing ``rule``'s update from its group (`Rule.stock`), refused where none does or
-    where ``optimizer``'s (the descriptor's, `calculus.stock_class`; None: no descriptor), the rule's own update's
-    (`Rule.update`, rendered rules) or its update identity's (`Rule.update_identity`, rendered or loaded) is another,
-    and where neither a descriptor nor the identity is there to check it against."""
+    """The `torch.optim` class executing ``rule``'s update from its group (`Rule.stock`), refused where none does, where
+    the descriptor's (``optimizer``), the rendered update's or the update identity's is another, or where nothing
+    is there to check it against."""
     if optimizer is not None and rule.stock != (expected := stock_class(optimizer, param, geometry)):
         raise ValueError(f"{name}: its rule names torch.optim.{rule.stock} where the descriptor executes "
                          f"torch.optim.{expected}: render the rules for this descriptor")
@@ -181,7 +180,7 @@ def _stock(name: str, rule: Rule, base_weight_decay: float | None, optimizer, pa
         raise UnsupportedMeasurementError(f"{name}: no torch.optim class executes its update (`Rule.stock`; an engine "
                                           "transform, a sphere, Lion, coupled L2): pass optimizer= and use "
                                           "EngineOptimizer")
-    if rule.update_identity is None and optimizer is None:
+    if rule.update is None and rule.update_identity is None and optimizer is None:
         raise ValueError(f"{name}: its rule names torch.optim.{rule.stock} with no update identity or descriptor to "
                          "check it against: pass optimizer=")
     if rule.update_identity not in (None, (STOCK_UPDATES[rule.stock], False)):

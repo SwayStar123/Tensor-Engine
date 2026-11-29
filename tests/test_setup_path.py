@@ -361,7 +361,7 @@ def test_a_block_invoked_twice_is_written_once_per_module_with_every_invocation_
     from tensor_engine.frontend import _numeric_sites, _symbolic_trace, node_block
     from tests.plants.setup import _Twice, _twice
     from tests.setup_cases import HeldBlock, MHC
-    build, example, kwargs, _ = CASES["held"]
+    _, example, kwargs, _ = CASES["held"]
     block_class = {"held": HeldBlock, "twice": _Twice}[block]
     traced = _twice(_Twice)[0] if block == "twice" else trace(
         lambda **s: MHC(s["width"], s["depth"], block=HeldBlock), example, None, kwargs["layouts"], axes=kwargs["axes"])
