@@ -5397,8 +5397,7 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     _check_assumed_names(graph, assumptions)
     coherent = set(rules.coherent_average_names(assumptions))
     if assumptions.across_overlaps is None:
-        derived = tuple(entry for entry in across_overlaps(graph) if entry[0] in coherent)
-        assumptions = replace(assumptions, across_overlaps=derived)
+        assumptions = replace(assumptions, across_overlaps=_coherent_overlaps(graph, assumptions.init_coherent))
     elif ignored := sorted({name for name, _ in assumptions.across_overlaps} - coherent):
         raise DerivationError("across_overlaps names averages not read coherent along their averaged count "
                               f"(`init_coherent`): {ignored}")
@@ -5483,6 +5482,13 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
         coherent += tuple((outputs[t.source], kept) for t, dims in assumptions.init_coherent
                           if given[t.name] != default.get(t.name)
                           if (kept := _along_coherent(t.name, dims, *copies)))
+    overlaps = assumptions.across_overlaps
+    if overlaps is not None:        # of the averages read coherent: on the ray, those its init coherence reads
+        default = dict(_coherent_overlaps(graph, assumptions.init_coherent))
+        derived = _coherent_overlaps(projected, coherent)
+        kept = {name for name, _ in derived}
+        overlaps = tuple((name, m) for name, m in derived if dict(overlaps).get(name) == default.get(name)) + tuple(
+            (name, along_scale(m, rates)) for name, m in overlaps if m != default.get(name) and name in kept)
     means = assumptions.broadcast_means
     if means is not None:
         default, inferred = dict(broadcast_parameter_means(graph)), dict(broadcast_parameter_means(projected))
@@ -5494,9 +5500,13 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
                    update_ranks=tuple((name, ExactRank(along_scale(m.r, rates)) if isinstance(m, ExactRank)
                                       else along_scale(m, rates)) for name, m in assumptions.update_ranks),
                    sinkhorn_defect_decay=along_scale(assumptions.sinkhorn_defect_decay, rates),
-                   across_overlaps=None if assumptions.across_overlaps is None else tuple(
-                       (name, along_scale(m, rates)) for name, m in assumptions.across_overlaps),
-                   broadcast_means=means)
+                   across_overlaps=overlaps, broadcast_means=means)
+
+
+def _coherent_overlaps(graph: Graph, init_coherent) -> tuple:
+    """`provenance.across_overlaps` of the averages ``init_coherent`` reads coherent (`resolve_assumptions`' default)."""
+    coherent = set(rules.coherent_average_names(Assumptions(init_coherent=init_coherent)))
+    return tuple(entry for entry in across_overlaps(graph) if entry[0] in coherent)
 
 
 def _along_coherent(name: str, dims: tuple[str, ...], source: dict, copies: dict) -> tuple[str, ...]:
