@@ -50,25 +50,25 @@ def scale_of(sizes: dict, traced) -> dict:
     return {a: sizes[a] for a in traced.bases}
 
 
-def run_counts(traced, batch: int, steps: int) -> dict:
+def run_counts(traced, batch: int | None, steps: int | None) -> dict:
     """A run's batch and tokens where the trace recorded them (`engine`)."""
-    return {"batch": batch, "tokens": batch * steps} if "batch" in traced.bases else {}
+    return {"batch": batch, "tokens": batch * steps} if batch is not None and "batch" in traced.bases else {}
 
 
 def build(model: str, arm: str, sizes: dict, seed: int, lr: float, traced, rules, reference: dict,
-          run: dict | None = None):
-    """``lr`` is the base lr at ``reference``, the build it is selected at; ``run``: this build's `run_counts`."""
+          batch: int | None = None, steps: int | None = None):
+    """``lr`` is the base lr at ``reference``, the build it is selected at; ``batch`` and ``steps``: this run's."""
     from experiments.models.frontier import REPLICAS
     rep = REPLICAS[model]
     torch.manual_seed(seed)
     net = rep.build(**sizes)
-    scale = scale_of({**sizes, **(run or {})}, traced)
+    scale = scale_of({**sizes, **run_counts(traced, batch, steps)}, traced)
     if arm == "engine":
         traced.init_(net, rules, scale)
     net = net.to(DEVICE)
-    steps = reference["tokens"] / reference["batch"] if "tokens" in reference else None
+    base_steps = reference["tokens"] / reference["batch"] if "tokens" in reference else None
     groups = traced.param_groups(net, rules, scale, lr, EPS, optimizer=MOONLIGHT, base_betas=(0.9, 0.99),
-                                 reference=reference, base_steps=steps)
+                                 reference=reference, base_steps=base_steps)
     if arm == "published":
         for g in groups:
             g["lr"], g["eps"] = lr, EPS
@@ -121,12 +121,12 @@ def fit(net, opt, base, seed: int, steps: int, batch: int, data) -> float:
 
 
 def train(model, arm, sizes, lr, seed, steps, batch, data, traced, rules, reference):
-    net, opt, base = build(model, arm, sizes, seed, lr, traced, rules, reference, run_counts(traced, batch, steps))
+    net, opt, base = build(model, arm, sizes, seed, lr, traced, rules, reference, batch, steps)
     return net, fit(net, opt, base, seed, steps, batch, data)
 
 
 def run_one(model, arm, sizes, lr, seed, steps, batch, data, traced, rules, reference, axis="width") -> dict:
-    net, opt, base = build(model, arm, sizes, seed, lr, traced, rules, reference, run_counts(traced, batch, steps))
+    net, opt, base = build(model, arm, sizes, seed, lr, traced, rules, reference, batch, steps)
     outputs = {}
     hooks = [module.register_forward_hook(
         lambda _module, _inputs, output, name=name: outputs.__setitem__(name, output.detach())
