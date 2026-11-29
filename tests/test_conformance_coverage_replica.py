@@ -25,7 +25,6 @@ pytestmark = pytest.mark.release
 PARAMETERS = 83         # the replica's parameters: one test each
 LISTED = set(listed("deepseek_v41 replica width coverage"))
 W_DOWN = ("enc.0.moe.body.w_down", "dec.0.moe.body.w_down")
-MISS_ROWS = ("own", "step", "delta")    # the quantities a listed lr miss's slope is read on
 ACROSS = "measured across a crossover of its derived exponent"      # `validate`'s reason for a straddled row
 # the measured cost of the widest run (todo O21): ratios 4 .. 16 peak at 12.2 GB RSS of the 16 GB VM
 MEMORY_CAP = "the 16 GB VM's memory (ratios 4 .. 16 peak at 12.2 GB; todo O21)"
@@ -49,19 +48,37 @@ def _past_every_meeting(result) -> str:
 
 
 def _gate(name: str, cells, result) -> list[str]:
-    """Why ``name``'s width cells break the gate: an unlisted failure, or a listed cell that does not fail, naming each
-    of its miss rows measured across a crossover (its coverage lost), else its status."""
-    problems = []
+    """Why ``name``'s width cells break the gate: a listed cell missing or not failing, an unlisted failure, or any
+    cell with a row measured across a crossover (its coverage lost: no crossover may hide a row). A status the
+    derivation sets (unchecked, refused, a coefficient the theory leaves open) or an underpowered row passes."""
+    problems = [f"listed cell {name} {coefficient} is not covered" for n, coefficient in sorted(LISTED)
+                if n == name and coefficient not in cells[name]]
     for coefficient, by_axis in cells[name].items():
         cell, listed_cell = by_axis["width"], (name, coefficient) in LISTED
-        if cell.status is Outcome.FAILED and not listed_cell:
-            problems.append(f"unlisted miss: {name} {coefficient}: {cell.reason}")
-        elif cell.status is not Outcome.FAILED and listed_cell:
-            lost = [check for check in cell.checks if check.split()[0] in MISS_ROWS and ACROSS in check]
-            problems += [f"coverage lost: {check} rests on its crossover outside the measurable widths: "
-                         f"{_past_every_meeting(result)}" for check in lost] or [
-                f"listed miss {name} {coefficient} does not fail ({cell.status.name}): {cell.reason}"]
+        lost = [f"coverage lost: {check} rests on its crossover outside the measurable widths: "
+                f"{_past_every_meeting(result)}" for check in cell.checks if ACROSS in check]
+        if cell.status is Outcome.FAILED:
+            problems += [] if listed_cell else [f"unlisted miss: {name} {coefficient}: {cell.reason}", *lost]
+        else:
+            problems += lost or ([f"listed miss {name} {coefficient} does not fail ({cell.status.name}): "
+                                  f"{cell.reason}"] if listed_cell else [])
     return problems
+
+
+def test_the_gate_fails_a_missing_listed_cell_and_an_unlisted_row_lost_across_a_crossover():
+    """A listed cell absent from coverage fails the gate, as does an unlisted passing cell with a row measured across
+    a crossover; an unlisted cell the derivation leaves unchecked passes."""
+    from types import SimpleNamespace
+    from tensor_engine.coverage import Cell
+    run = SimpleNamespace(ratios={"width": DEFAULT_RATIOS}, past={})
+    (listed_name, listed_coefficient), *_ = sorted(LISTED)
+    assert f"listed cell {listed_name} {listed_coefficient} is not covered" in _gate(listed_name, {listed_name: {}}, run)
+    unlisted = next(name for name in derived()[2] if name not in {n for n, _ in LISTED})
+    across = f"own     {unlisted} UNDETERMINED measured -0.10: {ACROSS}, so it has none over ratios (1, 2, 4)"
+    lost = {unlisted: {"lr": {"width": Cell(Outcome.ONSET, "", (across,))}}}
+    assert [p.split(":")[0] for p in _gate(unlisted, lost, run)] == ["coverage lost"]
+    unchecked = {unlisted: {"one_minus_beta1": {"width": Cell(Outcome.UNCHECKED, "no check reads the clocks")}}}
+    assert _gate(unlisted, unchecked, run) == []
 
 
 def test_the_tests_cover_every_parameter_and_every_listed_cell():
