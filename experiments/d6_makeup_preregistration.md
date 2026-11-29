@@ -542,3 +542,72 @@ stopped about 45 minutes in on the owner's hold. No row was pushed; any written 
   the cloud VMs' `ac4df2f15a8c8c7e` (a different CPU's float paths; reported, no rule). Every row comes from this one box:
   128 single-threaded lines at once (OMP/MKL = 1) in the file's order; the gate run took 41 s (≈ 1.35× a cloud-VM core).
   Rows: `cl-d6-t11-batch1`.
+
+## Test 12: paired local-slope replication (pre-registered 2026-11-29, before any of its rows; test 11 unread)
+
+**Question:** test 11's, at L = 64 against L = 4 and T = 9000 only: is the optimum shift d6's (at ρ_W(k = 0)) or the
+ρ = 0 end's? An independent estimator on separate seeds and a separate box. It is **a replication, not a cheaper test**: at
+equal power it costs about what test 11's argmin grid does (144–300 against 240 L64/9000 runs), because the paired
+noise is near-independent of the spacing (below; findings log 2026-11-29).
+
+**Frozen points (D6g's rows only: seeds 200–207, its grid and k = 0 runs; nothing from test 11).** p4 = k*(4, 9000) =
+−0.140; Δ_d6 = `predicted_shift(64, ρ_W(64) = 0.0236, ρ_W(4) = 0.2065)` = +1.690, Δ_ρ0 = +2.0; so p_d6 = 1.550,
+p_ρ0 = 1.860, midpoint m = 1.705.
+
+**Runs** (protocol of test 11: n = 64, base lr 2^-7, corpus `b92220c0111bc31b`, `run` rows; each seed's runs share its
+init and batch stream):
+- L = 64 at k ∈ {p_d6 ± 1, p_ρ0 ± 1, m ± 2} = {0.55, 2.55, 0.86, 2.86, −0.295, 3.705} (6 per seed).
+- L = 4 at k ∈ {p4 ± 1, p4 ± 2} = {−1.14, 0.86, −2.14, 1.86} (4 per seed).
+- Seeds 3200–3399 (no harness run used ≥ 823; a 20-step smoke test used 3900–3905). Stage 1: L = 64 3200–3223 (24),
+  L = 4 3200–3295 (96). Stage 2: L = 64 3224–3249 (+26 → 50), L = 4 3296–3399 (+104 → 200).
+- Run lists: `experiments/d6_test12_runs_stage1.txt` (528 lines, 144 at L = 64), `..._stage2.txt` (572, 156). Rows
+  `results/d6_makeup/t12_*.jsonl` on `cl-d6-t12-*`. Platform: one box, recorded with its gate `state_sha` (the test 11
+  gate command) before any row is read; a box whose sha differs from the others contributes no rows.
+
+**Statistic: `slope`** (`local_slope`), per draw (2000; depths resampled on their own), on seed means F:
+- secant slopes R_δ(p) = (F(p + δ) − F(p − δ)) / 2δ; ±1 arms (the owner's choice: slope noise ∝ 1/δ).
+- cubic term, measured in test: b = (R_2(m) − ½(R_1(p_d6) + R_1(p_ρ0))) / 3 at L = 64, b_0 = (R_2(p4) − R_1(p4)) / 3 at
+  L = 4 (a cubic's secant exceeds its derivative by F'''δ²/6).
+- curvatures c, c_0: F'' at m / p4 of the cubic through each depth's seed-mean points.
+- S_H = (R_1(p_H) − b) − (c / c_0)(R_1(p4) − b_0), H ∈ {d6, ρ0}: the L = 4 slope moves k*(4) to p4 − (R_1(p4) − b_0)/c_0,
+  so S_H = 0 under H (to second order), S_ρ0 = +c·0.31 if d6 holds, S_d6 = −c·0.31 if ρ0 holds.
+- shift estimate k̂*(64) − k̂*(4) = m − (½ΣR_1 − b)/c − p4 + (R_1(p4) − b_0)/c_0 (one Newton step), with its interval.
+- Reported beside it: the same with b = b_0 = 0 (uncorrected); D6g's frozen cubic terms (b = −0.0007 ± 0.0032 at L = 64,
+  +0.0010 ± 0.0013 at L = 4, seed bootstrap of its 8 seeds), which were not used: their uncertainty is 37–68 % of the
+  gap signal c·0.31 and caps power at 0.19–0.44 whatever n.
+
+**Two stages, O'Brien–Fleming (Lan–DeMets) spend of two-sided α = 0.05** at information fraction 24/50: z_1 = 2.829,
+z_2 = 1.976. Each S is "0" if |S/SE| ≤ 1.96, "+" / "−" if S/SE is beyond ±z_j, else "?" (SE: the bootstrap SD).
+Verdict on (S_d6, S_ρ0):
+- (0, +): **"d6"**; (−, 0): **"ρ0"**; (+, +) or (−, −): **"neither"**; (−, +): **"neither (between the points)"**;
+  the shift estimate locates the optimum in each case.
+- (+, 0), (0, −), (+, −): "not separated (inconsistent with positive curvature)"; anything with "?" or (0, 0): "not
+  separated"; c ≤ 0 or c_0 ≤ 0: "undetermined (no curvature)".
+- **Stage 1** (`slope STAGE1 --points=-0.14:1.55:1.86 --z 2.829 --n-final 50 --z-final 1.976`): stop on "d6", "ρ0" or
+  either "neither". **Futility** (non-binding): stop as "underpowered" if c ≤ 0 or the projected z = c·0.31 / (max SE of
+  the two S × √(24/50)) is below 1.976, i.e. the observed curvature leaves stage 2 under even odds of a decision. Otherwise
+  stage 2 runs once, and the final verdict is `slope ALL --points=-0.14:1.55:1.86 --z 1.976`.
+
+**Power** (`experiments/d6_test12_power.py`: 200 simulated experiments per cell through `local_slope`, futility
+included, MC SE ≤ 0.035; cubic curves with D6g-sized cubic terms). Noise model fitted to the measured σ_D at 2 and 4
+bits (a per-seed random slope plus point noise; L = 64 R_2 ≈ R_1, as measured), 1.25× inflated: correct verdict
+**0.95 / 0.98** (d6 / ρ0 true) at D6g's curvature c = 0.028, **0.57 / 0.72** at test 9's 0.015, where the wrong
+hypothesis wins in ≤ 6 % and futility stops ≤ 6 %. Point-noise-only variant (`iid`; R_2 = R_1 / 2): 0.89 / 0.94 and
+0.35 / 0.42, futility stopping 34–44 % at 0.015. L64/9000 runs: 144 at stage 1, ≤ 300 in all (test 11: 240).
+- The two depths are resampled on their own, ignoring the batch streams seeds 3200–3223 share across depths
+  (conservative if that covariance is positive). A stage-1 "0" uses 1.96, not a spent bound: stopping on "d6" / "ρ0"
+  needs only the other S's rejection at z_1.
+
+**Cost per line** (test 11's cloud-VM medians × 1.35 for an EPYC 7742 core): L = 64 ≈ 6600 s (p90 ~7700), L = 4 ≈ 370 s;
+peak PSS 1.3 / 1.0 GB. Stage 1: 305 core-hours (~4 h on 128 cores); stage 2: 330.
+
+**Comparison with test 11** (registered now; run when both are final):
+- Verdicts map: "d6" ↔ "d6 separated from rho=0"; "ρ0" ↔ "not separated (d6 rejected, rho=0 end not)"; either
+  "neither" ↔ "undetermined (d6 and rho=0 end both rejected)". **Agree** if the mapped verdicts match; a "not
+  separated" / "undetermined (…)" in either gives no verdict comparison.
+- Shifts: test 12's corrected shift against test 11's; **consistent** if their difference lies within 1.96·√(SE_11² +
+  SE_12²).
+- A disagreement is reported with both verdicts, both shifts and their difference, as (a) verdicts differ, shifts
+  consistent: a threshold or power difference; or (b) shifts inconsistent: an estimator disagreement (argmin on a grid
+  against a local quadratic with a measured cubic term; candidates named: curvature beyond third order, the linear
+  k*(4) correction, the box). Neither test overrides the other; both stand in the findings log.

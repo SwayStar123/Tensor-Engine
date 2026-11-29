@@ -766,6 +766,76 @@ def separation(rows: list[dict], draws: int = 2000, se_plan: dict[tuple[int, int
     return out
 
 
+SLOPE_VERDICTS = {("0", "+"): "d6", ("-", "0"): "rho0", ("+", "+"): "neither", ("-", "-"): "neither",
+                  ("-", "+"): "neither (between the points)"}     # (S_d6, S_rho0) signs; p_d6 < p_rho0
+
+
+def slope_verdict(signs: tuple[str, str], curved: bool) -> str:
+    """Test 12's verdict on the signs of (S_d6, S_rho0): "0", "+", "-" or "?" (between 1.96 and the look's boundary)."""
+    if not curved:
+        return "undetermined (no curvature)"
+    if signs in SLOPE_VERDICTS:
+        return SLOPE_VERDICTS[signs]
+    return "not separated" if "?" in signs or signs == ("0", "0") else \
+        "not separated (inconsistent with positive curvature)"
+
+
+def local_slope(rows: list[dict], p4: float, p_d6: float, p_rho0: float, z: float, draws: int = 2000,
+                n_final: int | None = None, z_final: float | None = None) -> dict:
+    """Test 12: seed-paired secant slopes R_d(p) = (F(p + d) - F(p - d)) / 2d at L = 64 (d = 1 at p_d6, p_rho0; d = 2 at
+    their midpoint) and at L0 (d = 1, 2 at p4). The cubic term b = (R_2 - R_1) / 3 is removed and the curvatures c are
+    F'' of the seed-mean cubic through each depth's points; S_H = (R_1(p_H) - b) - c_L / c_L0 (R_1(p4) - b_L0) is 0
+    under H. Depths resampled on their own. Each S is "0" (|z| <= 1.96), "+" / "-" (beyond ``z``) or "?"; with
+    ``n_final``, stage 1's futility: c_L <= 0, or c_L (p_rho0 - p_d6) / (max SE sqrt(n / n_final)) < ``z_final``."""
+    if (n_final is None) != (z_final is None):
+        raise ValueError("n_final and z_final go together (stage 1's futility)")
+    mid = (p_d6 + p_rho0) / 2
+    need = {L0: [p4 + d for d in (-2, -1, 1, 2)], 64: [p_d6 - 1, p_d6 + 1, p_rho0 - 1, p_rho0 + 1, mid - 2, mid + 2]}
+    if len({(r["steps"], r["corpus"], r["width"], r["log2_lr"]) for r in rows}) != 1 or rows[0]["corpus"] != PINNED:
+        raise ValueError("rows mix steps, corpus, width or log2_lr, or are not at the pinned corpus")
+    val = {}
+    for L, ks in need.items():
+        seeds, c = cells([{**r, "k": round(r["k"], 6)} for r in rows if r["depth"] == L])
+        missing = [k for k in ks if (L, round(k, 6)) not in c]
+        if missing:
+            raise ValueError(f"L = {L}: no rows at k = {missing}")
+        val[L] = len(seeds), np.stack([c[L, round(k, 6)]["val"] for k in ks])
+    rng = np.random.default_rng(0)
+
+    def stats(i64, i4, corrected=True):
+        m, m4 = val[64][1][:, i64].mean(1), val[L0][1][:, i4].mean(1)
+        r_d, r_r, r_2 = (m[1] - m[0]) / 2, (m[3] - m[2]) / 2, (m[5] - m[4]) / 4
+        q_1, q_2 = (m4[2] - m4[1]) / 2, (m4[3] - m4[0]) / 4
+        b, b0 = ((r_2 - (r_d + r_r) / 2) / 3, (q_2 - q_1) / 3) if corrected else (0.0, 0.0)
+        c = np.polyval(np.polyder(np.polyfit(need[64], m, 3), 2), mid)
+        c0 = np.polyval(np.polyder(np.polyfit(need[L0], m4, 3), 2), p4)
+        return {"S_d6": r_d - b - c / c0 * (q_1 - b0), "S_rho0": r_r - b - c / c0 * (q_1 - b0),
+                "shift": mid - ((r_d + r_r) / 2 - b) / c - p4 + (q_1 - b0) / c0, "b_L": b, "b_L0": b0, "c_L": c, "c_L0": c0}
+    n, n0 = val[64][0], val[L0][0]
+    out = {"seeds (L0, L)": [n0, n], "points": {"p4": p4, "p_d6": p_d6, "p_rho0": p_rho0, "mid": mid}}
+    boots = [(rng.integers(0, n, n), rng.integers(0, n0, n0)) for _ in range(draws)]
+    for corrected in (True, False):
+        point = stats(np.arange(n), np.arange(n0), corrected)
+        drawn = [stats(a, b, corrected) for a, b in boots]
+        res = {key: {"point": float(v), "se": float(np.std([d[key] for d in drawn])),
+                     "ci95": [float(np.quantile([d[key] for d in drawn], q)) for q in (0.025, 0.975)]}
+               for key, v in point.items()}
+        sign = {}
+        for key in ("S_d6", "S_rho0"):
+            t = res[key]["point"] / res[key]["se"]
+            sign[key] = "0" if abs(t) <= 1.96 else "+" if t > z else "-" if t < -z else "?"
+            res[key]["z"] = float(t)
+        res["signs (d6, rho0)"] = pair = (sign["S_d6"], sign["S_rho0"])
+        res["verdict"] = slope_verdict(pair, min(point["c_L"], point["c_L0"]) > 0)
+        out["corrected" if corrected else "uncorrected"] = res
+    if n_final is not None:
+        cor = out["corrected"]
+        se = max(cor["S_d6"]["se"], cor["S_rho0"]["se"]) * math.sqrt(n / n_final)
+        z_proj = cor["c_L"]["point"] * (p_rho0 - p_d6) / se
+        out["futility"] = {"projected z": float(z_proj), "futile": bool(cor["c_L"]["point"] <= 0 or z_proj < z_final)}
+    return out
+
+
 def full(tri: np.ndarray) -> np.ndarray:
     """The symmetric matrices whose upper triangles (np.triu_indices) are the rows of ``tri``."""
     L = round((math.sqrt(8 * tri.shape[-1] + 1) - 1) / 2)
@@ -888,7 +958,7 @@ def gate(rows: list[dict]) -> dict:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=("run", "analyze", "hypergradient", "width", "separation", "interim", "corpus",
-                                    "corpus-build", "d6g", "gate"))
+                                    "corpus-build", "d6g", "gate", "slope"))
     ap.add_argument("out")
     ap.add_argument("--depths")
     ap.add_argument("--ks")
@@ -901,6 +971,10 @@ def main():
     ap.add_argument("--pair", help="L_a:u:u+h,L_b:v-h:v")
     ap.add_argument("--se-plan", help="T:L:SE,...: separation's planned shift SE per cell")
     ap.add_argument("--rho-k", type=float, help="separation: read d6's rho at this k (seed mean), not at the vertex")
+    ap.add_argument("--points", help="slope: p4:p_d6:p_rho0")
+    ap.add_argument("--z", type=float, help="slope: this look's boundary")
+    ap.add_argument("--n-final", type=int, help="slope, stage 1: the final L seed count (futility)")
+    ap.add_argument("--z-final", type=float, help="slope, stage 1: the final boundary (futility)")
     ap.add_argument("--corpus", help="a corpus-build root (default: this Python's library directory)")
     ap.add_argument("--traj", type=Path, help="run: record each run's `Trajectory` into this directory")
     ap.add_argument("--tangent-threads", type=int, default=0, help="run (with --traj): carry the `Tangent` on N threads")
@@ -940,6 +1014,11 @@ def main():
                 for name in ("tan", "fdlr", "fd")}
         out = d6g(pick["grid"], keep["tan"], keep["fd"], keep["fdlr"], npz)
         print(json.dumps({"dropped (L, T, seed)": sorted(dropped), **out}, indent=1, default=lambda x: x.tolist()))
+        return
+    if a.cmd == "slope":
+        rows = [r for path in a.out.split(",") for r in map(json.loads, Path(path).read_text().splitlines())]
+        print(json.dumps(local_slope(rows, *map(float, a.points.split(":")), a.z, n_final=a.n_final, z_final=a.z_final),
+                         indent=1))
         return
     if a.cmd in ("separation", "interim"):
         rows = [r for path in a.out.split(",") for r in map(json.loads, Path(path).read_text().splitlines())]

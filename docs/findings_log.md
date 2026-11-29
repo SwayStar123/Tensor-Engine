@@ -3,6 +3,23 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-29 — Paired loss differences across the branch factor barely shrink with spacing: local slopes gain nothing from pairing
+
+Existing d6 harness rows (n = 64, base lr 2^-7, corpus `b92220c0111bc31b`); σ_D = per-seed SD of F(k + δ) − F(k − δ),
+one seed's init and batches shared across k; "1 bit" is the spacing 2δ (±½). At 9000 steps σ_D hardly depends on it:
+- L = 64, near the optimum: 0.014–0.019 at 1 bit, 0.018–0.021 at 2 bits (seeds 0–23 and 200–207); 0.037 at 4 bits.
+  At k = 0, ±¼ (1.8 bits below the optimum): 0.051, heavy-tailed (one seed's slope −0.31).
+- L = 4: 0.009 at ½ bit (8 seeds); 0.009–0.011 at 1 bit, 0.012 at 2, 0.014 at 4 (96 seeds).
+- L = 32: 0.006 at ½ bit, 0.007–0.009 at 1, 0.011 at 2 (8 seeds).
+- Only at 1000 steps and δ = 1/16 does pairing hold partly: σ_D(±1/16) / σ_D(±¼) = 0.84 / 0.30 / 0.42 at L = 4 / 32 / 64
+  (seeds 290–293).
+
+So a long run decorrelates across k. σ_D² ≈ 2σ_e² + s²σ_u² fits L = 64 (σ_e ≈ 0.0035, σ_u ≈ 0.009 per bit: point
+noise plus each seed's own slope, i.e. its optimum offset); the secant's slope noise goes like 1/δ at small δ and
+plateaus near σ_u, and a paired local-slope design costs about what an argmin grid does at equal power. Test 12 (prereg `d6_makeup_preregistration.md`) uses ±1 arms with an
+in-test cubic term for this reason (its prereg: ±¼ would need ~750–2150 L64/9000 runs for power 0.85, and ±1 with
+D6g's frozen cubic term caps power at 0.19–0.44). No coefficient changes.
+
 ## 2026-11-28 — D6g on fresh trajectory rows: the affine-tangent estimator holds at 1000 steps only; exact tangents overflow
 
 `experiments/d6_makeup.py`. Theory round D6g; estimators pre-registered in `d6_makeup_preregistration.md` before any
