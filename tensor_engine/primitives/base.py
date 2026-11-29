@@ -1027,6 +1027,12 @@ class Primitive:
         same = (i for i, m in enumerate(self.index_map(op).inputs) if m.kind == "identity" and m.keys == "identity")
         return tuple(sorted({*self.pair_inputs(op), *same}))
 
+    def key_consumed(self, op: Op) -> tuple[int, ...]:
+        """The inputs whose key axis the op contracts away (`key_axis`: a weighted read over each query's keys).
+        Top: none, so a key axis the op may drop reads as not determined (refused nowhere at build, executed only
+        axis by axis)."""
+        return ()
+
     def pair_restriction(self, op: Op) -> KeyRestriction | None:
         """The pairs the op itself restricts a read of its output to (a key mask's), None: it restricts none."""
         return None
@@ -2393,8 +2399,9 @@ def pairwise_contractions(t) -> tuple:
 
 def key_axis(t) -> bool | None:
     """Whether ``t``'s layout has a key axis: a contraction formed it and the ops since kept it
-    (`Primitive.key_inputs`); None where that is not determined (an op whose other inputs may have one: it may keep or
-    drop it; a graph input whose recorded layout is not (batch, positions, *dims))."""
+    (`Primitive.key_inputs`), none consumed it (`Primitive.key_consumed`); None where that is not determined (an op
+    whose other inputs may have one: it may keep or drop it; a graph input whose recorded layout is not (batch,
+    positions, *dims))."""
     from . import of
     found: dict = {}
     stack = [t]
@@ -2412,10 +2419,10 @@ def key_axis(t) -> bool | None:
             stack.extend(pending)
             continue
         else:
-            kept = of(op).key_inputs(op)
+            kept, consumed = of(op).key_inputs(op), of(op).key_consumed(op)
             ins = [found[y] for y in op.inputs]
             found[x] = (True if any(ins[i] for i in kept) else
-                        None if any(v is not False for v in ins) else False)
+                        None if any(v is not False for i, v in enumerate(ins) if i not in consumed) else False)
         stack.pop()
     return found[t]
 

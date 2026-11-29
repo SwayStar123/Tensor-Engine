@@ -91,9 +91,9 @@ def _identical_copies(growing: bool = True, shared: str | None = None, separated
 
 
 def _differing_copies(readout: bool, deep: bool = False, mid: bool = False) -> Graph:
-    """tok -> E -> W_c (out: heads growing x n, a per-copy random projection) -> gain w over n -> tanh -> (``mid``: W_mid
-    to a dim growing along depth -> tanh ->) (``readout``: W_out, its output growing along depth where ``deep`` ->)
-    loss: w's gradient sums over copies apart in the forward."""
+    """tok -> E -> W_c (out: heads growing x n, a per-copy random projection) -> gain w over n -> tanh -> (``mid``:
+    W_mid to a dim growing along depth -> tanh ->) (``readout``: W_out, its output growing along depth where ``deep``
+    ->) loss: w's gradient sums over copies apart in the forward."""
     g = Graph()
     n = g.dim("n", base_size=16)
     copies = g.dim("copies", width=1, base_size=2)

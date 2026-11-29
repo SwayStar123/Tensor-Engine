@@ -264,6 +264,9 @@ class Mix(Primitive):
 
     sums = Sums.DECLARED
 
+    def key_consumed(self, op):
+        return () if op.attrs.get("keys") is None else (0,)    # with `keys`: the weights' keys summed
+
     def index_map(self, op):
         # with `keys`, the values at the key positions a weights' row shows are read (all, unrestricted)
         if op.attrs.get("keys") is None:

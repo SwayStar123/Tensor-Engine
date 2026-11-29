@@ -190,8 +190,8 @@ PLANTS = {
     "tensor_engine.liveness:executed.<locals>.axes": guards(
         lambda layout: executed(_layout_graph(), layouts={"x": layout}), ((0, 1),), [((0, 1, 2, 3),)], Unexecuted),
     "tensor_engine.parameterization:parameterize": guards(_named, (None,), [(NO_RULE,)], DerivationError),
-    "tensor_engine.primitives.residual:Residual.residual": guards(_residual_layout, (True, "stream"),
-                                                                  [(False, "scores"), (True, "x")], ValueError),
+    "tensor_engine.primitives.residual:Residual.residual": guards(_residual_layout, ("scores", "stream"),
+                                                                  [("x", "scores"), ("scores", "x")], ValueError),
     "tensor_engine.primitives.residual:Residual.run": guards(_residual_run, ((2, 2, 2, 5),), [((2, 2, 5),)],
                                                              UnsupportedMeasurementError),
     "tensor_engine.primitives.route:executed_bias": guards(_bias, (False,), [(True,)]),

@@ -927,39 +927,45 @@ def test_an_expand_into_a_dim_growing_slower_than_its_source_is_refused():
         g.expand(g.input("x", d, encoding="dense"), (fixed,), "copies", new=())
 
 
-def _residual_layout(stream_pairs: bool, branch_from: str):
-    """A stream of scores (``stream_pairs``: their key axis kept) or of x, written by a linear map of ``branch_from``:
-    the stream, the stream permuted (``"permuted"``), the scores or x."""
+def _residual_layout(stream_from: str, branch_from: str):
+    """A stream of ``stream_from`` (scores keeping their key axis, x, an attention's output, or the scores permuted),
+    written by a linear map of ``branch_from`` (the stream, the stream permuted, the scores permuted, or one of
+    those)."""
     g = Graph()
     f, d = g.dim("f"), g.dim("d", width=1)
     x = g.input("x", f, encoding="dense")
     copies = g.expand(x, (f, d), "copies", new=(1,))
     scores = g.contract(copies, copies, d, "scores")
-    s = g.stream(scores if stream_pairs else x, "s", depth=Mono.of(depth=1))
-    sources = {"stream": s, "scores": scores, "x": x}
-    source = sources[branch_from] if branch_from in sources else g.reshape(s, s.dims, "perm", order=(0, 2, 1, 3))
-    return g.residual(s, g.linear(source, f, "W_b"), "res", scale=Mono())
+    attended = g.attend(g.softmax(scores, "probs"), g.linear(x, f, "V"), "attended")
+    sources = {"scores": scores, "x": x, "attended": attended,
+               "permuted scores": g.reshape(scores, scores.dims, "perm_scores", order=(0, 2, 1, 3))}
+    s = g.stream(sources[stream_from], "s", depth=Mono.of(depth=1))
+    sources |= {"stream": s} | ({"permuted": g.reshape(s, s.dims, "perm", order=(0, 2, 1, 3))}
+                                if branch_from == "permuted" else {})
+    return g.residual(s, g.linear(sources[branch_from], f, "W_b"), "res", scale=Mono())
 
 
-@pytest.mark.parametrize("stream_pairs, branch_from, fits", [
-    (True, "stream", True), (False, "stream", True), (True, "permuted", True), (False, "scores", False),
-    (True, "x", False)])
-def test_a_residual_refuses_operands_one_holding_pairs_the_other_lacks(stream_pairs, branch_from, fits):
-    """A residual's stream and branch share one layout: a key axis kept through a linear map counts (`key_axis`), so a
-    map of a pairwise stream writes into it; scores into a stream of positions, or a stream of pairs written per
-    position, are refused at build (torch's broadcast crashed, or aligned the stream's positions with the keys
-    silently). A permute's key axis is not determined: not refused (its execution checks it)."""
+@pytest.mark.parametrize("stream_from, branch_from, fits", [
+    ("scores", "stream", True), ("x", "stream", True), ("scores", "permuted", True), ("x", "permuted scores", True),
+    ("x", "scores", False), ("scores", "x", False), ("attended", "scores", False)])
+def test_a_residual_refuses_operands_one_holding_pairs_the_other_lacks(stream_from, branch_from, fits):
+    """A residual's stream and branch share one layout: a key axis kept through a linear map counts and an attention
+    consumes its weights' (`key_axis`), so a map of a pairwise stream writes into it; scores into a stream of
+    positions (also past an attention), or a stream of pairs written per position, are refused at build (torch's
+    broadcast crashed, or aligned the stream's positions with the keys silently). A permute's key axis is not
+    determined: not refused there (its execution checks it)."""
     if fits:
-        _residual_layout(stream_pairs, branch_from)
+        _residual_layout(stream_from, branch_from)
     else:
         with pytest.raises(ValueError, match="has a key axis"):
-            _residual_layout(stream_pairs, branch_from)
+            _residual_layout(stream_from, branch_from)
 
 
-def _residual_run(branch_shape: tuple[int, ...], stream_shape: tuple[int, ...] = (2, 2, 2, 5)):
-    """The residual's executed write of a branch of ``branch_shape`` into a stream of ``stream_shape``: pairwise (batch,
-    queries, keys, features; by default batch = queries = keys) where it has four axes."""
-    op = _residual_layout(len(stream_shape) == 4, "stream").producer
+def _residual_run(branch_shape: tuple[int, ...], stream_shape: tuple[int, ...] = (2, 2, 2, 5),
+                  stream_from: str = "scores", branch_from: str = "stream"):
+    """The residual's executed write (`_residual_layout`) of a branch of ``branch_shape`` into a stream of
+    ``stream_shape`` (a pairwise one: batch, queries, keys, features; by default batch = queries = keys)."""
+    op = _residual_layout(stream_from, branch_from).producer
 
     class Factor:
         def factor(self, op):
@@ -970,30 +976,18 @@ def _residual_run(branch_shape: tuple[int, ...], stream_shape: tuple[int, ...] =
 def test_a_residual_write_aligns_axis_by_axis():
     """Executed, a branch of another layout is refused, also where torch's trailing broadcast runs silently (a
     per-query branch (2, 2, 5) into a pairwise stream at batch = queries = keys: its batch read as queries, its queries
-    as keys); one of the stream's layout runs."""
+    as keys), and where either side's key axis is not determined (permuted scores) or the branch has more axes; one of
+    the stream's layout runs, and where neither has a key axis (past an attention) torch's broadcast is the model's."""
     assert torch.broadcast_shapes((2, 2, 2, 5), (2, 2, 5)) == (2, 2, 2, 5)
-    with pytest.raises(UnsupportedMeasurementError, match="is not laid out as its stream"):
-        _residual_run((2, 2, 5))
+    refused = [((2, 2, 5), (2, 2, 2, 5), "scores", "stream"), ((2, 2, 5), (2, 2, 2, 5), "permuted scores", "stream"),
+               ((2, 2, 2, 5), (2, 2, 5), "x", "permuted scores")]
+    for branch, stream, stream_from, branch_from in refused:
+        with pytest.raises(UnsupportedMeasurementError, match="is not laid out as its stream"):
+            _residual_run(branch, stream, stream_from, branch_from)
     assert _residual_run((2, 2, 2, 5)).shape == (2, 2, 2, 5)
-    assert _residual_run((2, 5), (2, 2, 5)).shape == (2, 2, 5)      # no key axis: torch's broadcast, the model's own
-
-
-def test_a_write_after_attention_broadcasts_as_the_model_does():
-    """Past an attention its output's key axis is not determined (`key_axis` None: the attend may drop it): a branch
-    of fewer axes is not refused, torch's broadcast runs as on master."""
-    g = Graph()
-    f, d = g.dim("f"), g.dim("d", width=1)
-    x = g.input("x", f, encoding="dense")
-    copies = g.expand(x, (f, d), "copies", new=(1,))
-    attended = g.attend(g.softmax(g.contract(copies, copies, d, "scores"), "probs"), g.linear(x, f, "V"), "attended")
-    s = g.stream(attended, "s", depth=Mono.of(depth=1))
-    op = g.residual(s, g.act(s, "tanh", name="branch"), "res", scale=Mono()).producer
-    assert key_axis(s) is None
-
-    class Factor:
-        def factor(self, op):
-            return 1.0
-    assert of(op).run(op, [torch.zeros(2, 3, 5), torch.ones(3, 5)], None, Factor()).shape == (2, 3, 5)
+    for stream_from in ("x", "attended"):
+        assert key_axis(_residual_layout(stream_from, "stream").producer.inputs[0]) is False
+        assert _residual_run((3, 5), (2, 3, 5), stream_from).shape == (2, 3, 5)
 
 
 def test_a_readout_of_scores_is_live():
