@@ -349,6 +349,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - The registered Stage 1a smoke DeepSeek engine run (width 128 over its trace's 64) is refused since #427: embed's
     rules rest on kv_norm / c_norm / kv_global_norm above eps at an underived crossover (`require_branch`); the tiny
     widths (256 / 512 over 128) likely too (found by the dry run, 2026-11-29).
+  - Since #484 lint finds a desiderata conflict on the MoE routers of Mixtral and Qwen3-MoE (the router Theta(1) in
+    training against its pre-norm's own change, `test_community_model_corpus[hf_*_batched_mm]` failing on master
+    33432264b): adjudicate against #484 (a regression or a real conflict).
   - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its coord run stops at SP
     (`solve.Unsettled`, task 102: a derived divergence, no depth-uniform SP exponent; a fixed-depth exponent needs the
     causal unroll, findings 2026-11-19); its decoder stream cannot be shown free of a slow decay; its gate, checks and

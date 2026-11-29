@@ -2138,6 +2138,9 @@ def gradient_reading(d: Derivation, gradient_scale, first_pass: bool) -> tuple:
                                  d.evaluated_factors), regimes
 
 
+UPPER_ONLY_EPS = "its eps is sized on a gradient the derivation only bounds above"     # a damped row left open
+
+
 def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Executed, *, step: int,
             left_out: frozenset = frozenset()) -> list[Check]:
     """Fit measurements (``data``: {ratio: {key: per-seed values}}) and compare them with a derivation (shared by both
@@ -2308,7 +2311,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         if quantity == "damped" and (above := one_sided.get(("param", name))) is not None and above.side == UPPER:
             reasons = unattained_reasons(grads, name)
             checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share, undetermined=(
-                "its eps is sized on a gradient the derivation only bounds above, so it may damp every step: "
+                f"{UPPER_ONLY_EPS}, so it may damp every step: "
                 + (f"it rests on the unattained {', '.join(f'`{r}`' for r in reasons)}" if reasons else above.why))))
             continue
         crossings = ([c for k in rows for c in (crossed | delta_crossed).get(k, ())]

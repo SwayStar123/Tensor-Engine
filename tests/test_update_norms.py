@@ -906,9 +906,9 @@ NORMUON_AUTO = NORMUON.with_settings(rank="auto")
 def _momentum_checks(chain, act, **kwargs):
     """The checks at step 4 (one example, one position); the rows measured across a crossover (engine NaN) are
     exactly the derivation's `crossed_along` at the measurement's counts (`validate.at_measurement`), and the damped
-    rows across their eps's (`Optimizer.eps_crossovers`, naming the premise)."""
+    rows across their eps's (`Optimizer.eps_crossovers`, naming the premise) or on an upper-only gradient."""
     from tensor_engine.model_zoo.models import mlp as zoo_mlp
-    from tensor_engine.validate import at_measurement, conformance, expected_quantities, measured
+    from tensor_engine.validate import UPPER_ONLY_EPS, at_measurement, conformance, expected_quantities, measured
     checks = conformance(zoo_mlp(act=act), chain, "width", ratios=MOMENTUM_RATIOS, base=MOMENTUM_BASE, batch=1, seq=1,
                          seeds=MOMENTUM_SEEDS, step=4, **kwargs)
     assert measured(checks) == expected_quantities(zoo_mlp(act=act), first_pass=False)
@@ -916,7 +916,9 @@ def _momentum_checks(chain, act, **kwargs):
         "width", MOMENTUM_RATIOS, step=4)
     undetermined = [c for c in checks if c.undetermined is not None]
     assert {(c.quantity, c.name) for c in undetermined if c.quantity != "damped"} == set(crossed)
-    assert all(" under [" in c.undetermined for c in undetermined if c.quantity == "damped")
+    # a damped row is open across its eps's crossover (naming its premise) or where an upper-only gradient sizes its eps
+    assert all(" under [" in c.undetermined or c.undetermined.startswith(UPPER_ONLY_EPS)
+               for c in undetermined if c.quantity == "damped")
     return [c for c in checks if c.undetermined is None]
 
 

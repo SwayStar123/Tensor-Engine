@@ -399,7 +399,8 @@ def _grouped_lookup() -> Graph:
     g = Graph()
     experts = g.dim("experts", base_size=8)
     values = g.grouped(g.input("x", g.dim("vocab")), experts, g.dim("width", width=1), "W")
-    g.loss(g.route(g.input("scores", experts, encoding="dense"), values, experts, g.dim("top", base_size=2), "routed"))
+    g.loss(g.route(g.input("scores", experts, encoding="dense"), values, experts, g.dim("top", base_size=2), "routed"),
+           CROSS_ENTROPY)
     return g
 
 

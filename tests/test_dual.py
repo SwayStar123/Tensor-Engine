@@ -18,7 +18,7 @@ from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.unit_ball import UnitBall
 from tensor_engine.bounds import UPPER
-from tensor_engine.validate import DEFAULT_RATIOS, Deviation, conformance, expect, off, stale
+from tensor_engine.validate import DEFAULT_RATIOS, UPPER_ONLY_EPS, Deviation, conformance, expect, off, stale
 from tests import references as ref
 from tests.known_misses import listed
 from tests.rank_counts import damped_crossed, first_step_crossed
@@ -292,7 +292,6 @@ CROSSOVER_CAPS = listed("dual crossover caps")
 # the finite-size allowance of a slope far past its crossover: W_o's output change over 64-256 heads keeps a residual
 # subleading term
 SETTLED_SIZES = 0.1
-UPPER_ONLY_EPS = "its eps is sized on a gradient the derivation only bounds above"     # `validate._checks`'s reason
 
 
 @pytest.mark.slow
