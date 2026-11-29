@@ -1,4 +1,4 @@
-"""Planted faults of the wave-7 frontend rewrites', the refused rules' and the residual's executed write."""
+"""Planted faults of the wave-7 frontend rewrites', the refused rules' and the residual's layout checks."""
 from __future__ import annotations
 
 import dataclasses
@@ -23,7 +23,7 @@ from tests.frontend_cases_split import Unpatchify, image_example
 from tests.frontend_cases_params import HEADDIM, Pair
 from tests.frontend_cases_params import tokens_example as params_example
 from tests.plants import Plant, calls, guards
-from tests.test_executor import _residual_write
+from tests.test_executor import _residual_layout, _residual_run
 from tests.test_frontend_reach import _joined, _latent_rules, _scalar_written, _written, _Block, _halves
 from tests.test_fused_slices import Attention, derived
 
@@ -190,7 +190,9 @@ PLANTS = {
     "tensor_engine.liveness:executed.<locals>.axes": guards(
         lambda layout: executed(_layout_graph(), layouts={"x": layout}), ((0, 1),), [((0, 1, 2, 3),)], Unexecuted),
     "tensor_engine.parameterization:parameterize": guards(_named, (None,), [(NO_RULE,)], DerivationError),
-    "tensor_engine.primitives.residual:Residual.run": guards(_residual_write, (2, False), [(2, True)],
+    "tensor_engine.primitives.residual:Residual.residual": guards(_residual_layout, (True, "stream"),
+                                                                  [(False, "scores"), (True, "x")], ValueError),
+    "tensor_engine.primitives.residual:Residual.run": guards(_residual_run, ((2, 2, 3, 5),), [((2, 2, 5),)],
                                                              UnsupportedMeasurementError),
     "tensor_engine.primitives.route:executed_bias": guards(_bias, (False,), [(True,)]),
     "tensor_engine.rules_data:_load_refused": guards(_load_refused, (["why"], "W"), [

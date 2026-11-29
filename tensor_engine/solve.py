@@ -5467,6 +5467,8 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
         def along(m):
             return None if m is None else along_scale(m, rates)
         prop = Propagation(tuple((use, along(m)) for use, m in prop.shares), along(prop.default))
+    # the entries the graph's structure gives (`coherent_reads`, `broadcast_parameter_means`) are re-derived on the ray;
+    # an override (an entry they do not give) is mapped onto it
     coherent = assumptions.init_coherent
     if coherent is not None:
         outputs = {t.source: projected.tensors[name] for name, t in graph.tensors.items()}
@@ -5474,14 +5476,19 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
                    if not isinstance(t, Tensor) or t.source not in outputs]
         if missing:
             raise DerivationError(f"init_coherent {missing[0]!r}: tensor does not belong to the projected graph")
+        given = {t.name: Counter(dims) for t, dims in coherent}
+        default = {t.name: Counter(dims) for t, dims in coherent_reads(graph)}
         copies = [{c.site: tuple(d.name for d in c.over) for c in copy_sums(g)} for g in (graph, projected)]
-        coherent = tuple((out, kept) for t, dims in coherent
-                         if (kept := _along_coherent(out := outputs[t.source], dims, *copies)))
+        coherent = tuple((t, dims) for t, dims in coherent_reads(projected) if given.get(t.name) == default.get(t.name))
+        coherent += tuple((outputs[t.source], kept) for t, dims in assumptions.init_coherent
+                          if given[t.name] != default.get(t.name)
+                          if (kept := _along_coherent(t.name, dims, *copies)))
     means = assumptions.broadcast_means
-    if means is not None:            # a use the projection left without copies has no sum: its mean is the inferred one
-        inferred = dict(broadcast_parameter_means(projected))
-        means = tuple((name, (m if m.exponent is None else replace(m, exponent=along_scale(m.exponent, rates)))
-                       if projected.tensors[name].producer.has_copies else inferred[name])
+    if means is not None:
+        default, inferred = dict(broadcast_parameter_means(graph)), dict(broadcast_parameter_means(projected))
+        # a use the projection left without copies has no sum for an override to enter
+        means = tuple((name, inferred[name] if m == default[name] or not projected.tensors[name].producer.has_copies
+                       else m if m.exponent is None else replace(m, exponent=along_scale(m.exponent, rates)))
                       for name, m in means)
     return replace(assumptions, propagation=prop, init_coherent=coherent,
                    update_ranks=tuple((name, ExactRank(along_scale(m.r, rates)) if isinstance(m, ExactRank)
@@ -5492,18 +5499,13 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
                    broadcast_means=means)
 
 
-def _along_coherent(t: Tensor, dims: tuple[str, ...], source: dict, copies: dict) -> tuple[str, ...]:
-    """An ``init_coherent`` entry of projected ``t``: the dims its producer still sums or averages over
-    (`rules.coherence_dims`), and, where it named the source's sum over copies (``source``: their dims by site), that
-    sum as the projection forms it (``copies``; none where `provenance.copy_sums` has none there)."""
-    own = Counter(source.get(t.name, ()))
-    left = Counter(d.name for d in rules.coherence_dims(t.producer))
-    kept = []
-    for name in (Counter(dims) - own).elements():
-        if left[name]:
-            left[name] -= 1
-            kept.append(name)
-    return tuple(kept) + (copies.get(t.name, ()) if own & Counter(dims) else ())
+def _along_coherent(name: str, dims: tuple[str, ...], source: dict, copies: dict) -> tuple[str, ...]:
+    """An overriding ``init_coherent`` entry of tensor ``name`` on the projection: its dims, its sum over copies
+    (``source``: their dims by site) where it names all of it replaced by that sum as the projection forms it
+    (``copies``; none where `provenance.copy_sums` has none there). Its summed dims are structural: the same there."""
+    named, own = Counter(dims), Counter(source.get(name, ()))
+    summed = own if own and not own - named else Counter()
+    return tuple((named - summed).elements()) + (copies.get(name, ()) if summed else ())
 
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,

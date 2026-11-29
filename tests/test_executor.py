@@ -926,22 +926,44 @@ def test_an_expand_into_a_dim_growing_slower_than_its_source_is_refused():
         g.expand(g.input("x", d, encoding="dense"), (fixed,), "copies", new=())
 
 
-def _residual_write(batch: int, pairwise: bool):
-    """A stream written by scores of its copies (their key axis kept, ``pairwise``) or by a map of itself, executed."""
+def _residual_layout(stream_pairs: bool, branch_from: str):
+    """A stream of scores (``stream_pairs``: their key axis kept) or of x, written by a linear map of the stream, of the
+    scores or of x."""
     g = Graph()
     f, d = g.dim("f"), g.dim("d", width=1)
-    s = g.stream(g.input("x", f, encoding="dense"), "s", depth=Mono.of(depth=1))
-    copies = g.expand(s, (f, d), "copies", new=(1,))
-    branch = g.contract(copies, copies, d, "scores") if pairwise else g.act(s, "tanh", name="branch")
-    g.loss(g.residual(s, branch, "res", scale=Mono()), CROSS_ENTROPY)
-    model = GraphModel(g, None, {}, Shape({"f": 5, "d": 4}, {"width": 1.0, "depth": 1.0}, {"s": 1}))
-    return model(None, inputs={"x": torch.randn(batch, 5, 5)})[0][0]       # keys as many as features
+    x = g.input("x", f, encoding="dense")
+    copies = g.expand(x, (f, d), "copies", new=(1,))
+    scores = g.contract(copies, copies, d, "scores")
+    s = g.stream(scores if stream_pairs else x, "s", depth=Mono.of(depth=1))
+    return g.residual(s, g.linear({"stream": s, "scores": scores, "x": x}[branch_from], f, "W_b"), "res", scale=Mono())
 
 
-@pytest.mark.parametrize("batch", [2, 1, 5])
-def test_a_residual_refuses_a_branch_axis_its_stream_lacks(batch):
-    """Scores keeping their key axis do not fit the stream they are written into: refused (torch's broadcast crashed,
-    or at batch 1 or batch = positions aligned the stream's positions with the keys silently); a fitting write runs."""
-    with pytest.raises(UnsupportedMeasurementError, match="does not broadcast into its stream"):
-        _residual_write(batch, True)
-    assert _residual_write(batch, False).shape == (batch, 5, 5)
+@pytest.mark.parametrize("stream_pairs, branch_from, fits", [(True, "stream", True), (False, "stream", True),
+                                                             (False, "scores", False), (True, "x", False)])
+def test_a_residual_refuses_operands_one_holding_pairs_the_other_lacks(stream_pairs, branch_from, fits):
+    """A residual's stream and branch share one layout: pairs kept through a linear map count (`pair_inputs`), so a map
+    of a pairwise stream writes into it; scores into a stream of positions, or a stream of pairs written per position,
+    are refused at build (torch's broadcast crashed, or aligned the stream's positions with the keys silently)."""
+    if fits:
+        _residual_layout(stream_pairs, branch_from)
+    else:
+        with pytest.raises(ValueError, match="holds \\(query, key\\) pairs"):
+            _residual_layout(stream_pairs, branch_from)
+
+
+def _residual_run(branch_shape: tuple[int, ...]):
+    """The residual's executed write of a branch of ``branch_shape`` into a (2, 2, 3, 5) stream: batch = queries."""
+    op = _residual_layout(True, "stream").producer
+
+    class Factor:
+        def factor(self, op):
+            return 1.0
+    return of(op).run(op, [torch.zeros(2, 2, 3, 5), torch.ones(branch_shape)], None, Factor())
+
+
+def test_a_residual_write_aligns_axis_by_axis():
+    """Executed, a branch of another layout is refused, also at coincident extents where a trailing broadcast fits (a
+    per-query branch (2, 2, 5) into a pairwise stream at batch = queries); one of the stream's layout runs."""
+    with pytest.raises(UnsupportedMeasurementError, match="is not laid out as its stream"):
+        _residual_run((2, 2, 5))
+    assert _residual_run((2, 2, 3, 5)).shape == (2, 2, 3, 5)

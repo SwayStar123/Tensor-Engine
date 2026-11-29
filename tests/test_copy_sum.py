@@ -25,7 +25,8 @@ from experiments.copy_gradient import CASES, fraction_trajectories
 from tensor_engine import (ADAM, SGD, Assumptions, BroadcastMean, Graph, Mono, derive_for, parameterize, provenance,
                            solve)
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, EXACT_COPIES, UNCORRELATED_COPY_GRADIENTS
+from tensor_engine.assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, EXACT_COPIES, UNCORRELATED_COPY_GRADIENTS,
+                                      GradientScale)
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import total_size
@@ -89,15 +90,17 @@ def _identical_copies(growing: bool = True, shared: str | None = None, separated
     return g
 
 
-def _differing_copies(readout: bool) -> Graph:
+def _differing_copies(readout: bool, deep: bool = False) -> Graph:
     """tok -> E -> W_c (out: heads growing x n, a per-copy random projection) -> gain w over n -> tanh -> (``readout``:
-    W_out ->) loss: w's gradient sums over copies apart in the forward."""
+    W_out, its output growing along depth where ``deep`` ->) loss: w's gradient sums over copies apart in the
+    forward."""
     g = Graph()
     n = g.dim("n", base_size=16)
     copies = g.dim("copies", width=1, base_size=2)
     x = g.linear(g.linear(g.input("tok", g.dim("vocab", base_size=8)), n, "E"), (copies, n), "W_c")
     x = g.act(g.gain(x, "w", (n,)), "tanh")
-    g.loss(g.linear(x, g.dim("out", base_size=8), "W_out") if readout else x, CROSS_ENTROPY)
+    out = g.dim("out", base_size=8, depth=int(deep))
+    g.loss(g.linear(x, out, "W_out") if readout else x, CROSS_ENTROPY)
     return g
 
 
@@ -702,8 +705,8 @@ def test_measured_gradient_is_clt_at_init_and_coherent_after_training_iff_the_co
 
 def test_a_live_broadcast_bias_derives_on_every_ray():
     """A bias over d broadcast along identical copies c (width-growing) has its gradient's copy sum read coherent along
-    c. Along a depth-only ray c does not grow, so the projection has no such sum: its init coherence drops it and its
-    broadcast mean is the projection's own (`solve._along_assumptions`; the depth ray refused the bias)."""
+    c. Along a depth-only ray c does not grow, so the projection has no such sum: its structural entries are the ray's
+    own (`solve._along_assumptions`; the depth ray refused the full graph's)."""
     g = Graph()
     vocab, c, d = g.dim("vocab"), g.dim("c", width=1), g.dim("d", width=1)
     h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "s", depth=Mono.of(depth=1))
@@ -717,7 +720,48 @@ def test_a_live_broadcast_bias_derives_on_every_ray():
     rates = {"depth": Fraction(1)}
     projected = g.along(rates)
     along = solve._along_assumptions(derived.assumptions, rates, g, projected)
-    assert {t.name: dims for t, dims in along.init_coherent} == {"e": ("c",)}
     assert not projected.tensors["b"].producer.has_copies and g.tensors["b"].producer.has_copies
+    assert "b" not in {t.name for t, _ in along.init_coherent}
     assert dict(along.broadcast_means)["b"] != dict(derived.assumptions.broadcast_means)["b"]
+    solve._check_coherent_tensors(projected, along)
     solve._check_broadcast_means(projected, along)
+
+
+def _width_ray(deep: bool, at: Assumptions | None = None):
+    """The derivation of `_differing_copies` with a readout along the width ray, and its init gradient there."""
+    d = derive_for(_differing_copies(True, deep), SGD, at)
+    ray = provenance.along_ray(d, {"width": Fraction(1)})
+    init = solve.evaluate_resolved(ray.graph, ray.scales, replace(ray.assumptions, gradient_scale=GradientScale.INIT),
+                                   ray.evaluated_factors)
+    return d, ray, init
+
+
+def test_a_projection_rederives_the_structural_broadcast_mean():
+    """A readout growing along depth too has w's copy sum mean at init on the full graph; along width the projection
+    is the flat readout's graph, whose mean is training-time only. The ray reads its own (carried, the full graph's
+    became an exact override there: copy gain K, not sqrt K), so w's init gradient on it is the flat graph's."""
+    _, deep, deep_init = _width_ray(True)
+    _, flat, flat_init = _width_ray(False)
+    assert dict(deep.assumptions.broadcast_means)["w"] == dict(flat.assumptions.broadcast_means)["w"]
+    assert deep_init.params["w"].grad == flat_init.params["w"].grad
+
+
+def test_a_projection_keeps_an_overriding_broadcast_mean():
+    """A user's broadcast mean (exactly zero) is no structural entry: the ray keeps it."""
+    d, ray, _ = _width_ray(True, Assumptions(broadcast_means=(("w", BroadcastMean(None)),)))
+    mean = dict(ray.assumptions.broadcast_means)["w"]
+    assert mean == dict(d.assumptions.broadcast_means)["w"] and mean.exponent is None
+    assert mean != dict(solve.broadcast_parameter_means(ray.graph))["w"]
+
+
+@pytest.mark.parametrize("dims, source, copies, kept", [
+    (("c", "c"), ("c",), ("c",), ("c", "c")),       # c summed in the forward and over copies
+    (("c", "c"), ("c",), (), ("c",)),               # the copy sum gone on the ray, the forward one kept
+    (("c",), ("c", "h"), ("h",), ("c",)),           # a copy sum named in part is none: c is the forward one
+    (("c", "h"), ("c", "h"), ("h",), ("h",)),       # named whole: the ray's
+    (("z",), (), (), ("z",)),                       # a dim it does not sum over: kept, for validation to refuse
+])
+def test_an_overriding_coherence_entry_maps_its_copy_sum_whole(dims, source, copies, kept):
+    """`solve._along_coherent`: an override's copy sum is the projection's only where it names all of it; its other
+    dims stay."""
+    assert solve._along_coherent("t", dims, {"t": source}, {"t": copies} if copies else {}) == kept

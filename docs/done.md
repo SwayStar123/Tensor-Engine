@@ -2229,8 +2229,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   eps reads both. This replaces `layer_spread`, `earliest_gradient` and `EARLY_READS` (findings 2026-11-26).
 - **Soundness stage 1 (2026-11-26).** Every constant `Primitive` default states why it is top (`Top:`) or names the
   probe refuting it (`Probed:`); new probes `eps_moment`, `added_table`, `local_along` positions (findings 2026-11-26).
-- **O1 engine defects (2026-11-28).** A tensor or parameter no gradient reaches has none, not an unattained bound
-  (`solve.unattained_paths`; `validate._checks` crashed on a stop_gradient-cut parameter). A residual refuses a branch
-  that does not broadcast into its stream (scores keeping a key axis crashed the executor or misaligned it). A ray's
-  assumptions drop the copy sums its projection lacks (`solve._along_assumptions`: ops seed 171 refused on the depth
-  ray; seed 55 derives on master).
+- **O1 engine defects (2026-11-28).** A tensor or parameter no gradient reaches (`onset.gradient_reach`: structural
+  cuts, loss-ignored tensors, detached uses) has none, not an unattained bound, and a reader sending none leaves an
+  independence reading two-sided (`validate._checks` crashed on a stop_gradient-cut parameter). Pairs pass through
+  ops reading them at their own position and key (`Primitive.pair_inputs`: a linear map), and a residual refuses
+  operands one of which holds pairs the other lacks, at build and executed (a key axis crashed or misaligned the
+  executor). A ray re-derives its structural assumptions and maps overrides (`solve._along_assumptions`: ops seed 171
+  refused on the depth ray; seed 55 derives on master).
