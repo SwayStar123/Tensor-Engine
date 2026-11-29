@@ -9,8 +9,9 @@ from scipy import stats
 
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import Graph, Mono, derive_for, parameterize, roles
+from tensor_engine import Graph, Mono, derive_for, onset, parameterize, roles
 from tensor_engine.primitives import of
+from tensor_engine.primitives.base import holds_keys
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -947,23 +948,37 @@ def test_a_residual_refuses_operands_one_holding_pairs_the_other_lacks(stream_pa
     if fits:
         _residual_layout(stream_pairs, branch_from)
     else:
-        with pytest.raises(ValueError, match="holds \\(query, key\\) pairs"):
+        with pytest.raises(ValueError, match="has a key axis"):
             _residual_layout(stream_pairs, branch_from)
 
 
 def _residual_run(branch_shape: tuple[int, ...]):
-    """The residual's executed write of a branch of ``branch_shape`` into a (2, 2, 3, 5) stream: batch = queries."""
+    """The residual's executed write of a branch of ``branch_shape`` into a (2, 2, 2, 5) stream (batch, queries, keys,
+    features): batch = queries = keys."""
     op = _residual_layout(True, "stream").producer
 
     class Factor:
         def factor(self, op):
             return 1.0
-    return of(op).run(op, [torch.zeros(2, 2, 3, 5), torch.ones(branch_shape)], None, Factor())
+    return of(op).run(op, [torch.zeros(2, 2, 2, 5), torch.ones(branch_shape)], None, Factor())
 
 
 def test_a_residual_write_aligns_axis_by_axis():
-    """Executed, a branch of another layout is refused, also at coincident extents where a trailing broadcast fits (a
-    per-query branch (2, 2, 5) into a pairwise stream at batch = queries); one of the stream's layout runs."""
+    """Executed, a branch of another layout is refused, also where torch's trailing broadcast runs silently (a
+    per-query branch (2, 2, 5) into a pairwise stream at batch = queries = keys: its batch read as queries, its queries
+    as keys); one of the stream's layout runs."""
+    assert torch.broadcast_shapes((2, 2, 2, 5), (2, 2, 5)) == (2, 2, 2, 5)
     with pytest.raises(UnsupportedMeasurementError, match="is not laid out as its stream"):
         _residual_run((2, 2, 5))
-    assert _residual_run((2, 2, 3, 5)).shape == (2, 2, 3, 5)
+    assert _residual_run((2, 2, 2, 5)).shape == (2, 2, 2, 5)
+
+
+def test_a_readout_of_scores_is_live():
+    """A linear readout of scores with a bias over its classes (a distogram head) keeps their key axis (`holds_keys`),
+    and the loss reads its classes, not the keys: the bias gets a gradient (`onset.gradient_free` none)."""
+    g = Graph()
+    f, d = g.dim("f"), g.dim("d", width=1)
+    copies = g.expand(g.input("x", f, encoding="dense"), (f, d), "copies", new=(1,))
+    readout = g.bias(g.linear(g.contract(copies, copies, d, "scores"), g.dim("bins"), "W"), "b", zero_init=False)
+    g.loss(readout, CROSS_ENTROPY)
+    assert holds_keys(readout) and not onset.gradient_free(g)

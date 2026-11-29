@@ -1017,14 +1017,15 @@ class Primitive:
 
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose (query, key) pairs a read of the output reads entry by entry (`read_pairs`): every input of
-        an elementwise op or one keeping each pair's entries (`hidden_after` of zero weights `KEPT`), else those it reads
-        at the output's own position and key (`index_map`: a linear map over features); none: the op reads them
-        itself (a contraction forms its pairs)."""
-        if self.elementwise or self.hidden_after(op, ZERO) == KEPT:
-            return tuple(range(len(op.inputs)))
-        if self.contracts_pairs:
-            return ()
-        return tuple(i for i, m in enumerate(self.index_map(op).inputs) if m.kind == "identity" and m.keys == "identity")
+        an elementwise op or one keeping each pair's entries (`hidden_after` of zero weights `KEPT`); none: the op
+        reads them itself."""
+        return tuple(range(len(op.inputs))) if self.elementwise or self.hidden_after(op, ZERO) == KEPT else ()
+
+    def key_inputs(self, op: Op) -> tuple[int, ...]:
+        """The inputs whose key axis the output's layout keeps (`holds_keys`): those passing pairs (`pair_inputs`) and
+        those each output entry reads at its own position and key (`index_map`, a position-wise op's)."""
+        same = (i for i, m in enumerate(self.index_map(op).inputs) if m.kind == "identity" and m.keys == "identity")
+        return tuple(sorted({*self.pair_inputs(op), *same}))
 
     def pair_restriction(self, op: Op) -> KeyRestriction | None:
         """The pairs the op itself restricts a read of its output to (a key mask's), None: it restricts none."""
@@ -2388,6 +2389,22 @@ def own_counts(op) -> PairCounts:
 def pairwise_contractions(t) -> tuple:
     """The contractions whose (query, key) pairs ``t`` holds (none: ``t`` is not pairwise)."""
     return tuple(dict.fromkeys(op for op, _ in _reached(t, gradient=False)))
+
+
+def holds_keys(t) -> bool:
+    """Whether ``t``'s layout has a key axis: a contraction formed it and the ops since kept it
+    (`Primitive.key_inputs`)."""
+    from . import of
+    seen, stack = set(), [t]
+    while stack:
+        op = stack.pop().producer
+        if op is None or id(op) in seen:
+            continue
+        seen.add(id(op))
+        if of(op).contracts_pairs:
+            return True
+        stack.extend(op.inputs[i] for i in of(op).key_inputs(op))
+    return False
 
 
 def contracted_pairs(t) -> PairCounts | None:

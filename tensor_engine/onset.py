@@ -381,15 +381,17 @@ def gradient_cut(graph: Graph) -> frozenset[str]:
 
 
 def gradient_reach(graph: Graph) -> tuple[frozenset[str], frozenset[str]]:
-    """The tensors whose loss gradient is not identically zero at some parameter values (zero-init ones grown): not cut
-    by the graph's structure (`Primitive.backward_zero`) nor ignored by the loss (`loss_ignored`); and the parameter
-    uses (by output name) among them that pass one to their parameter (`gets_gradient`)."""
+    """`gradient_free`'s reach once every zero-init parameter has grown (no ``zero`` set): the tensors whose loss
+    gradient is not identically zero, neither cut by the graph's structure (`Primitive.backward_zero`) nor ignored by
+    the loss (`loss_ignored`); and the parameter uses (by output name) among them passing one to their parameter
+    (`gets_gradient`), not one the loss is invariant to in it (`Invariances.null_uses`)."""
     def compute():
         _, gzero = _live_gradients(graph, dict.fromkeys(graph.tensors), dict.fromkeys(graph.params, False),
                                    ignored=loss_ignored(graph))
         reached = frozenset(t for t, zero in gzero.items() if not zero)
-        return reached, frozenset(op.output.name for op in graph.ops
-                                  if op.output.name in reached and gets_gradient(op, backward_cuts(op)[1]))
+        null = invariances(graph, dominated=eps_dominated(graph)).null_uses
+        return reached, frozenset(op.output.name for op in graph.ops if op.output.name in reached
+                                  and op.output.name not in null and gets_gradient(op, backward_cuts(op)[1]))
     return rule_memo.once(("gradient reach", graph), graph, compute)
 
 

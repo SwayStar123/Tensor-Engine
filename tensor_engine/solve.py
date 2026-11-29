@@ -1248,15 +1248,16 @@ class UnattainedPaths(NamedTuple):
 
 
 def unattained_paths(graph: Graph, a: Assumptions, zero: set[str]) -> UnattainedPaths:
-    """Where a gradient reaches (`onset.gradient_reach`) but no attained path does (`UnattainedPaths`). An edge (consumer, input) is unattained where the consumer's
-    backward result for that input reads an unattained claim (`attainment.Unattained.inputs`) or a sum over copies read
-    coherent as a bound (`provenance.coherent_copy_sums`: an expand's input); a use where its `param_activation` reads
-    either (a broadcast parameter's own gradient). A gradient is reached by an attained path if some path from the loss
-    to it passes no unattained edge; a zero-init weight's input edge is unattained where only its grown part passes a
-    gradient. Which claims a rule reads does not depend on the scale values, so they are evaluated at O(1). An UPPER claim's unattained terms cut the inputs their roles name; a primitive that reads a
-    `Claim.unattained` claim for one input only says so in `Primitive.unattained_inputs`. Once per graph, assumptions
-    (`rule_memo.token`), zero set and enclosing `provenance.memoized` zero set (the copy sums' verdicts read it) within
-    a `rule_memo` scope."""
+    """Where a gradient reaches (`onset.gradient_reach`), but no attained path does (`UnattainedPaths`). An edge
+    (consumer, input) is unattained where the consumer's backward result for that input reads an unattained claim
+    (`attainment.Unattained.inputs`) or a sum over copies read coherent as a bound (`provenance.coherent_copy_sums`: an
+    expand's input); a use where its `param_activation` reads either (a broadcast parameter's own gradient). A gradient
+    is reached by an attained path if some path from the loss to it passes no unattained edge; a zero-init weight's
+    input edge is unattained where only its grown part passes a gradient. Which claims a rule reads does not depend on
+    the scale values, so they are evaluated at O(1). An UPPER claim's unattained terms cut the inputs their roles name;
+    a primitive that reads a `Claim.unattained` claim for one input only says so in `Primitive.unattained_inputs`. Once
+    per graph, assumptions (`rule_memo.token`), zero set and enclosing `provenance.memoized` zero set (the copy sums'
+    verdicts read it) within a `rule_memo` scope."""
     from .provenance import memoized_state, zero_params     # the copy sums' verdicts read the enclosing zero set
     same, state = rule_memo.token(a), memoized_state()
     held = zero_params(graph, {} if state is None else state["init"])
@@ -5459,15 +5460,14 @@ def along_graph(graph: Graph, rates: dict[str, Fraction]) -> Graph:
 
 def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
                        graph: Graph, projected: Graph) -> Assumptions:
-    """The assumptions' exponent-valued settings along a sampled direction, mapped as `Graph.along` maps the graph's
-    scales (the rank caps of flat updates, the averages' score-value overlaps, the broadcast means)."""
+    """The assumptions along a sampled direction: the entries the graph's structure gives (`coherent_reads`,
+    `across_overlaps`, `broadcast_parameter_means`, as `resolve_assumptions` resolved them on this same graph) derived
+    again on the projection, the others' exponents mapped as `Graph.along` maps the graph's scales."""
     prop = assumptions.propagation
     if prop is not None:
         def along(m):
             return None if m is None else along_scale(m, rates)
         prop = Propagation(tuple((use, along(m)) for use, m in prop.shares), along(prop.default))
-    # the entries the graph's structure gives (`coherent_reads`, `broadcast_parameter_means`) are re-derived on the ray;
-    # an override (an entry they do not give) is mapped onto it
     coherent = assumptions.init_coherent
     if coherent is not None:
         outputs = {t.source: projected.tensors[name] for name, t in graph.tensors.items()}
@@ -5492,7 +5492,7 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
     means = assumptions.broadcast_means
     if means is not None:
         default, inferred = dict(broadcast_parameter_means(graph)), dict(broadcast_parameter_means(projected))
-        # a use the projection left without copies has no sum for an override to enter
+        # a use the projection left without copies has no sum for an override to enter (`_check_broadcast_means`)
         means = tuple((name, inferred[name] if m == default[name] or not projected.tensors[name].producer.has_copies
                        else m if m.exponent is None else replace(m, exponent=along_scale(m.exponent, rates)))
                       for name, m in means)
@@ -5504,7 +5504,8 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
 
 
 def _coherent_overlaps(graph: Graph, init_coherent) -> tuple:
-    """`provenance.across_overlaps` of the averages ``init_coherent`` reads coherent (`resolve_assumptions`' default)."""
+    """`provenance.across_overlaps` of the averages ``init_coherent`` reads coherent (`resolve_assumptions`'
+    default)."""
     coherent = set(rules.coherent_average_names(Assumptions(init_coherent=init_coherent)))
     return tuple(entry for entry in across_overlaps(graph) if entry[0] in coherent)
 
