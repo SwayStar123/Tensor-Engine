@@ -9,13 +9,13 @@ from experiments.models.qwen import BLOCK, BUDGET, NGRAM, NGRAM_HEADS, QwenFlash
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.assumptions import WINDOW_IDS
 from tensor_engine.depth_law import OP_FACTOR, depth_factors
+from tensor_engine.exponents import ONE
 from tensor_engine.geometry import BLOCK_UNIT_RMS
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.act import capped, nonpositive_read
 from tensor_engine.primitives.keymask import keymask
 from tensor_engine.parameterization import PRODUCT_COEFFICIENTS
 from tensor_engine.errors import FrontendError
-from tensor_engine.solve import Infeasible
 from tensor_engine.frontend import trace
 from tests.cached import cache
 from tests.propagation_prereg_shared import HELD_INIT_ISSUE, Issue
@@ -87,16 +87,21 @@ def _derived(name: str):
     return derive_for(_traced().graph, OPTIMIZERS[name])
 
 
-def test_ngram_replica_reads_its_hashed_ids_as_window_ids_and_its_gate_is_infeasible():
+def test_ngram_replica_reads_its_hashed_ids_as_window_ids_and_its_gate_deviates_at_its_init_clt_scale():
     """The bigram and trigram heads' hashes of the shifted ids are lookups of one table, each fed its computed ids
-    (`WINDOW_IDS`). The derivation finds the gate (k . RMSNorm(R)) / sqrt(d) infeasible: both norms' gains are pinned
-    (findings 2026-11-26, docs/todo.md P0.10.3)."""
+    (`WINDOW_IDS`). The gate (k . RMSNorm(R)) / sqrt(d) over per-branch random keys deviates across the branches at its
+    init CLT scale, exponent 0 (`copies.init_terms`; findings 2026-11-29), so every parameter derives; a target at a
+    depth the probes do not vary passes setup's forward check (its reached rows' law read along the probes' axes)."""
     traced = _trace(gdn_layers=1, ngram=True)
     assert WINDOW_IDS in traced.graph.stated
     assert len([node for node in traced.integer_inputs.values() if node != "idx"]) == (NGRAM - 1) * NGRAM_HEADS
-    with pytest.raises(Infeasible, match="sum_1's deviation is O\\(1\\), under the pinned values of "
-                                         "sigma\\[ngram.key_norm\\], sigma\\[ngram.query_norm\\]$"):
-        derive_for(traced.graph, ADAM)
+    derivation = derive_for(traced.graph, ADAM)
+    (axis,) = {a for t, a in derivation.deviation if t == "sum_1"}
+    assert derivation.deviation[("sum_1", axis)] == ONE
+    rules = parameterize(derivation, ADAM)
+    assert set(rules) == set(traced.graph.params)
+    scale = {"width": 128, "depth": 2, "experts": 4}
+    traced.init_(QwenFlashNext(**scale, gdn_layers=1, ngram=True), rules, scale)
 
 
 @pytest.mark.slow

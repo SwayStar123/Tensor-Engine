@@ -6,6 +6,8 @@ on the model or at block k >= 2) and three oracles:
   * efficiency: `_forward_state` is invariant across init_ and apply_multipliers;
   * fold dedup: the fresh check's verdict is the same with `_check_folds`' dedup on and off.
 The subclass-override mutators are the review's bug 1 (the method digest's MRO order)."""
+import ctypes
+
 import pytest
 import torch
 from torch import nn
@@ -221,3 +223,27 @@ def test_init_and_apply_multipliers_leave_the_forward_state_as_it_was(name, gaug
     traced.apply_multipliers(model, rules, scale, d.factors, branches=factor_branches(d),
                              **({"derivation": d, "seq_len": SEQ[name]} if gauge.unit else {}))
     assert frontend._forward_state(model) == before
+
+
+class _Buffered(ctypes.Structure):
+    """A value held in a C buffer: no attribute or slot reads it."""
+    _fields_ = [("k", ctypes.c_double)]
+
+
+def test_a_library_instances_own_state_is_read_and_its_code_by_name():
+    """A torch object a block holds (its class's code is torch's: encoded by name, not walked into torch's globals):
+    the digest repeats, and a change to the instance's own state moves it."""
+    model = Stack(*SCALE.values())
+    model.blocks[2].law = torch.distributions.Normal(torch.zeros(()), torch.ones(()))
+    before = frontend._forward_state(model)
+    assert frontend._forward_state(model) == before
+    model.blocks[2].law.loc.fill_(1.0)
+    assert frontend._forward_state(model) != before
+
+
+def test_state_outside_attributes_and_slots_is_refused():
+    model = Stack(*SCALE.values())
+    model.blocks[2].opaque = _Buffered(1.0)
+    with pytest.raises(FrontendError, match="tests.test_forward_fuzz._Buffered, which holds .* bytes outside its "
+                                            "attributes and slots"):
+        frontend._forward_state(model)

@@ -45,6 +45,7 @@ import operator
 import pickle
 import random
 import re
+import struct
 import sys
 import weakref
 from collections import Counter
@@ -2757,7 +2758,8 @@ def _state(model: nn.Module, contents: list | None, memo: dict | None = None) ->
             state["parametrizations"] = foreign
         kind = parametrize.type_before_parametrizations(module)
         methods = [(qualified(cls), {key: value for key, value in vars(cls).items() if not key.startswith("__")})
-                   for cls in kind.__mro__[:kind.__mro__.index(nn.Module)]]     # each class's own: `super()` reads it
+                   for cls in kind.__mro__[:kind.__mro__.index(nn.Module)]     # each class's own: `super()` reads it
+                   if not _library(cls)]
         digest.update(repr((path, qualified(kind), encode(methods), encode(state))).encode())
     digest.update(_state_digest(model, contents))
     return digest.digest()
@@ -2841,12 +2843,18 @@ def _encoded(value, memo: dict | None = None, contents: list | None = None, modu
         return "method", encode(value.__func__), encode(value.__self__)
     if isinstance(value, CodeType):
         return "code", value.co_code, value.co_names, encode(value.co_consts)
+    if (inspect.isfunction(value) or isinstance(value, type)) and _library(value):
+        return "library", qualified(value)
     if inspect.isfunction(value):
         return ("function", qualified(value), encode(value.__code__), encode(value.__defaults__),
                 encode(value.__kwdefaults__), encode([_cell(cell) for cell in value.__closure__ or ()]),
                 encode({name: value.__globals__[name] for name in sorted(_names(value.__code__))
                         if name in value.__globals__}))
     kind = type(value)
+    if not _library(kind) and _hidden_bytes(kind):
+        raise FrontendError(f"the forward reads a {qualified(kind)}, which holds {_hidden_bytes(kind)} bytes outside "
+                            "its attributes and slots (a C-implemented base), so a change to them cannot be told from "
+                            "none; hold its settings in plain attributes")
     slots = [] if isinstance(value, type) else _slots(kind)     # before callables: a slotted one holds state too
     if not slots and (isinstance(value, type) or callable(value) and not hasattr(value, "__dict__")):
         return "callable", qualified(value)
@@ -2856,13 +2864,35 @@ def _encoded(value, memo: dict | None = None, contents: list | None = None, modu
         attributes = [(qualified(cls), {key: item for key, item in vars(cls).items()   # methods as functions
                                         if (inspect.isfunction(item) or not key.startswith("__"))
                                         and key not in slots})
-                      for cls in kind.__mro__[:-1]]
+                      for cls in kind.__mro__[:-1] if not _library(cls)]
         own = {**{name: getattr(value, name, _UNSET_SLOT) for name in slots}, **getattr(value, "__dict__", {})}
         return qualified(kind), encode(attributes), encode(own)
     return qualified(kind), repr(value)
 
 
-_UNSET_SLOT = object()      # a slot holding no value (one constant, so equal states encode alike)
+# code of the libraries the engine runs on and Python's own: fixed while a process runs, so encoded by name, not walked
+_LIBRARIES = frozenset({"torch", "numpy", "tensor_engine", *sys.stdlib_module_names})
+
+
+def _library(value) -> bool:
+    """Whether ``value`` (a function or class) is defined in one of `_LIBRARIES`."""
+    module = getattr(value, "__module__", None)
+    return isinstance(module, str) and module.partition(".")[0] in _LIBRARIES
+
+
+def _hidden_bytes(kind: type) -> int:
+    """The bytes of ``kind``'s instance layout beyond `object`'s, its slots and its dict and weakref pointers: state a
+    C-implemented base keeps where no attribute reads it (CPython's layout)."""
+    pointer = struct.calcsize("P")
+    return (kind.__basicsize__ - object.__basicsize__ - pointer * len(_slots(kind))
+            - pointer * ((kind.__dictoffset__ > 0) + (kind.__weakrefoffset__ > 0)))
+
+
+class _Unset:
+    """A slot holding no value (one instance, so equal states encode alike)."""
+
+
+_UNSET_SLOT = _Unset()
 
 
 def _slots(kind: type) -> list[str]:
@@ -7580,8 +7610,8 @@ class _Builder:
         a term decaying above b > 0 is Theta(1), anything else None. An offset b != 0 is searched with |e| <= 4. True at
         the traced builds only."""
         points = [*self.probe_points, *(point for _, point in self.targets)]
-        ratios = [{axis: Fraction(point[axis]) / Fraction(points[0][axis]) for axis in point} for point in points]
-        axes = list(self.axes)
+        axes = list(self.axes)        # a target's point names its stack axes too, which no probe varies
+        ratios = [{axis: Fraction(point[axis]) / Fraction(points[0][axis]) for axis in axes} for point in points]
 
         def exponent(k, b):
             """The exponent along axis ``k`` taking its pair from c0 - b to c1 - b; 0 along a stationary axis."""
