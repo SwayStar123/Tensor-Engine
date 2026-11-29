@@ -26,7 +26,9 @@ KNOWN_OPS = {
     **known(27, ALONG, ("delta", "W7", 1), ("delta", "W7", 3), ("delta", "reshape11", 1), ("delta", "reshape11", 3),
             ("param", "W7", 1), ("damped", "W7", 1)),
     **known(28, ALONG, ("param", "W7", 1), ("damped", "W7", 1)),
-    **known(32, ALONG, ("delta", "copies17", 1), ("delta", "ln16", 1), ("param", "W11", 1), ("damped", "W11", 1)),
+    # step 3's copies17 / ln16 changes confirm too since #484 (upper bounds no longer read as attained)
+    **known(32, ALONG, ("delta", "copies17", 1), ("delta", "ln16", 1), ("param", "W11", 1), ("damped", "W11", 1),
+            ("delta", "copies17", 3), ("delta", "ln16", 3)),
 }
 
 # Find witness seeds with `python -m experiments.fuzz.controls --plant NAME --seeds lo:hi --out DIR`.

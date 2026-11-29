@@ -292,6 +292,7 @@ CROSSOVER_CAPS = listed("dual crossover caps")
 # the finite-size allowance of a slope far past its crossover: W_o's output change over 64-256 heads keeps a residual
 # subleading term
 SETTLED_SIZES = 0.1
+UPPER_ONLY_EPS = "its eps is sized on a gradient the derivation only bounds above"     # `validate._checks`'s reason
 
 
 @pytest.mark.slow
@@ -301,7 +302,8 @@ def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind, monkey
     every tensor's forward, gradient and per-step change has the engine's exponent under DUAL (the case's allowance and
     deviations, open on their side) and DUAL's own deviations (`CROSSOVER_CAPS`, within their caps), which must be
     seen in its runs. The only rows without an exponent are the update and own rows whose first step crosses a
-    crossover inside the ratios (`first_step_crossed`), and the damped rows whose step does (`damped_crossed`)."""
+    crossover inside the ratios (`first_step_crossed`), and the damped rows whose step does (`damped_crossed`) or
+    whose eps an upper-only gradient sizes."""
     case = conformance_cases()[kind]
     own = tuple(Deviation(quantity, name, UPPER, CROSSOVER, axis=axis, cap=cap)
                 for (listed_kind, axis, quantity, name), cap in CROSSOVER_CAPS.items() if listed_kind == kind)
@@ -317,8 +319,12 @@ def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind, monkey
         checks = expect(conformance(case.graph(), DUAL, axis, **dict(case.kwargs)), case.deviations() + own, axis)
         assert len(derived) == before + 1       # the one derivation this run compares with
         ratios = dict(case.kwargs).get("ratios", DEFAULT_RATIOS)
-        crossed = first_step_crossed(derived[-1], DUAL, axis, ratios) | damped_crossed(derived[-1], DUAL, axis, ratios)
-        assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed
+        open_rows = {(c.quantity, c.name): c.undetermined for c in checks if c.undetermined is not None}
+        assert {key for key in open_rows if key[0] != "damped"} == first_step_crossed(derived[-1], DUAL, axis, ratios)
+        # a damped row is open where its step crosses, or where its eps is sized on an upper-only gradient (`_checks`)
+        crossed = damped_crossed(derived[-1], DUAL, axis, ratios)
+        assert crossed <= open_rows.keys() and all(key in crossed or why.startswith(UPPER_ONLY_EPS)
+                                                   for key, why in open_rows.items() if key[0] == "damped")
         runs.append([c for c in checks if c.undetermined is None])
         assert off(runs[-1], case.allowance) == []
     assert stale(runs, own, case.allowance) == []

@@ -30,6 +30,8 @@ Archfuzz's fixed-seed subset on master 6879f9622:
   The damped (#454) and update (#476) rows, near-copies of a parameter's own rows, split the level until the 12
   confirmation seeds were underpowered (seeds 6, 13, 80, 112, 173, 195, 210). It now judges the quantities its null
   covers (`gate.CALIBRATED_QUANTITIES`); a null over the others is open.
+- Seed 32's along-copies under-statement (copies17, ln16) also confirms at step 3 since #484 (upper bounds no
+  longer read as attained; at its parent only step 1 does): listed with the step-1 rows.
 - Open: seed 76 stays underpowered under every optimizer on a calibrated row, the depth slope of its norm gain's
   gradient (engine 0, +0.25 ± 0.093 at 12 seeds, three tests), a suspect since #475's module-loss cotangent; the fixed
   12 confirmation seeds cannot power it, and the gate has no power-sized look.
