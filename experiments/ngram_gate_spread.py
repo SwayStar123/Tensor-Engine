@@ -6,11 +6,14 @@ at init and in one Adam step's change, through the shipped setup path (`init_`, 
 """
 import argparse
 from dataclasses import replace
+from pathlib import Path
+import sys
 
 import numpy as np
 import torch
 import torch.nn.functional as F
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 from experiments.models.qwen import BRANCHES, QwenFlashNext, zero_centred
 from tensor_engine import ADAM, EngineOptimizer, derive_for, parameterize, solve
 from tensor_engine.primitives.grouped import grouped_linear
