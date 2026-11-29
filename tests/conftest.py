@@ -383,6 +383,8 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_tp_grouped.py::test_grouped_heads_limit",
     "test_tp_grouped.py::test_moe_limit[adam]",
     "test_tp_grouped.py::test_moe_limit[muon]",
+    "test_tp_kappa_architecture.py::test_a_jacobian_only_rescale_scales_kappa_by_its_power",
+    "test_tp_kappa_architecture.py::test_identical_models_give_ratio_one_for_every_group",
     "test_tp_limit.py::test_four_adam_steps_of_a_deep_transformer_match_the_executed_network",
     "test_tp_limit.py::test_limit_muon_spectrum_against_the_declared_structure",
     "test_tp_limit.py::test_limit_runs_the_executors_network",
