@@ -9,6 +9,7 @@ import pytest
 from tensor_engine import ADAM, derive_for
 from tensor_engine.assumptions import ExactRank, Stated
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
+from tensor_engine.bound_types import quantity_types
 from tensor_engine.bounds import LOWER, UPPER, bounds, rank_one_lifts
 from tensor_engine.calculus import (FULL_RANK_GRADIENT, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Grafted,
                                     Identity, Momentum, Orthogonal, SecondMoment, Sphere)
@@ -30,6 +31,21 @@ def _one_use(graph):
     them, `calculus.declared_rank`: rank one already, no lift)."""
     graph.base_uses = {op.output.name: 1 for op in graph.ops if op.param is not None and of(op).applies_matrix(op)}
     return graph
+
+
+def _expected(d, key, lift):
+    """``key``'s (side, lift) in `bounds` along width from its bound type and a rank-one ``lift`` on it (None: none):
+    an UPPER type keeps its side, the lift moving the rule it bounds (`bounds._merged`); else the lift's side; None
+    where neither bounds it."""
+    typed = any(t.upper("width") for t in quantity_types(d, ("delta",)).get(key, ()))
+    if typed:
+        return UPPER, lift
+    return None if lift is None else (LOWER if lift > 0 else UPPER, lift)
+
+
+def _found(d, key, optimizer):
+    bound = bounds(d, d, "width", optimizer).get(key)
+    return None if bound is None else (bound.side, bound.lift)
 
 
 def _gain(d, name):
@@ -54,9 +70,8 @@ def test_first_one_use_lift_is_the_control_rules_gain_difference(graph, optimize
     expected = _gain(one, "W_h1") - _gain(resolved, "W_h1")
     assert expected != 0
     assert rank_one_lifts(resolved, "width", optimizer)["W_h1"] == expected
-    found = bounds(resolved, resolved, "width", optimizer)
-    assert found["delta", "h1"].side == (LOWER if expected > 0 else UPPER)
-    assert ("delta", "h1") not in bounds(resolved, resolved, "width", None)
+    assert _found(resolved, ("delta", "h1"), optimizer) == _expected(resolved, ("delta", "h1"), expected)
+    assert _found(resolved, ("delta", "h1"), None) == _expected(resolved, ("delta", "h1"), None)
 
 
 def test_tangent_steps_refuse_transform_rank_one_certificates(monkeypatch):
@@ -356,7 +371,7 @@ def test_raw_shampoo_lift_matches_a_diagonal_executed_action(optimizer):
         many.base_uses = {name: n for name in many.base_uses}
         full = derive_for(many, optimizer)
         assert rank_one_lifts(full, "width", optimizer) == {}
-        assert ("delta", "h1") not in bounds(full, full, "width", optimizer)
+        assert _found(full, ("delta", "h1"), optimizer) == _expected(full, ("delta", "h1"), None)
     ratio = corrected[1] / corrected[0]
     expected = (widths[1] / widths[0]) ** float(lift)
     operations = 16 * sum(n * n for n in widths) + 128
@@ -645,7 +660,7 @@ def test_broadcast_copies_make_a_first_gradient_full_rank(copies):
     single = derive_for(_copied(None), LIFTED)
     lifted = rank_one_lifts(single, "width", LIFTED)
     assert lifted["W"] != 0
-    assert bounds(single, single, "width", LIFTED)["delta", "h"].side == (LOWER if lifted["W"] > 0 else UPPER)
+    assert _found(single, ("delta", "h"), LIFTED) == _expected(single, ("delta", "h"), lifted["W"])
     d = derive_for(_copied(copies), LIFTED)
     for derivation in (single, d):
         torch.manual_seed(0)
@@ -660,7 +675,7 @@ def test_broadcast_copies_make_a_first_gradient_full_rank(copies):
             sizes["n"], derivation.params["W"].geometry.base_uses)
     assert d.params["W"].geometry.base_uses > 1
     assert rank_one_lifts(d, "width", LIFTED) == {}
-    assert ("delta", "h") not in bounds(d, d, "width", LIFTED)
+    assert _found(d, ("delta", "h"), LIFTED) == _expected(d, ("delta", "h"), None)
 
 
 def _shared_dense_inputs(detached, separate_activations=False):
@@ -703,7 +718,7 @@ def test_only_gradient_contributing_applications_count_towards_rank(detached):
         single = _copied(None)
         single.freeze("head")
         assert lifted == rank_one_lifts(derive_for(single, LIFTED), "width", LIFTED)
-        assert bounds(d, d, "width", LIFTED)["delta", "h"].side == LOWER
+        assert _found(d, ("delta", "h"), LIFTED) == _expected(d, ("delta", "h"), Fraction(1, 2))
         _verify_use_counts(g, {"W": 1}, lambda t: [inputs[t.name]] if t.producer is None else rec[t.name],
                            lambda dim: dim.base_size, first=True)
         base = {name: dim.base_size for name, dim in g.dims.items()}
@@ -712,7 +727,7 @@ def test_only_gradient_contributing_applications_count_towards_rank(detached):
         assert executed.first_step is LIFTED
     else:
         assert lifted == {}
-        assert ("delta", "h") not in bounds(d, d, "width", LIFTED)
+        assert _found(d, ("delta", "h"), LIFTED) == _expected(d, ("delta", "h"), None)
         with pytest.raises(ValueError, match="use-count: executed 2 outer-product terms"):
             _verify_use_counts(g, {"W": 1}, lambda t: [inputs[t.name]] if t.producer is None else rec[t.name],
                                lambda dim: dim.base_size, first=True)

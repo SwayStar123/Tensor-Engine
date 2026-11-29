@@ -317,10 +317,18 @@ def _random_backward(assumptions):
 
 
 def _carried(derivation, stated):
-    """`_carriers` of one derivation, for a graph read for more than one ``stated``."""
+    """`_carriers` of one derivation, for a graph read for more than one ``stated``. Stated with no carrier only as an
+    attained row's reading, charged per op kind (`positivity.READINGS`: the attention mean rows' alignment)."""
     carry = {name for name, found in derivation.param_stated.items() if stated in found}
-    assert (stated in derivation.stated) == bool(carry)
+    assert (stated in derivation.stated) == bool(carry) or stated in _charged_readings(derivation.graph)
     return carry
+
+
+def _charged_readings(graph) -> set:
+    """The `positivity.READINGS` of the op kinds in ``graph``."""
+    from tensor_engine.claims.positivity import READINGS
+    kinds = {op.kind for op in graph.ops}
+    return {reading for key, reading in READINGS.items() if key[0] in kinds}
 
 
 def _readout_chain(cut=None, out_width=0, zero_init=True):
@@ -705,15 +713,16 @@ def test_shortconv_states_the_premise_of_each_window_reading(taps, reading, alig
 
 def test_contract_gradient_independence_rests_on_the_parameters_upstream_of_the_scores():
     """dS treated as independent of the operands' noise (claims.CONTRACT_BACKWARD_KEYS / _QUERIES' regime): the
-    query and key paths' parameters, not the value path's or those after attention; with all of them frozen
-    nothing rests on it, so the derivation does not state it."""
+    query and key paths' parameters, not the value path's or those after attention; with all of them frozen no
+    parameter carries it (still stated: the score gradient's mean rows read conditional on it,
+    `positivity.ALIGNED_MEAN_READINGS`, charged per op kind)."""
     from tensor_engine import derive
     from tensor_engine.assumptions import CONTRACT_GRADIENT_INDEPENDENCE
     assert _carriers(M.attention_block(), CONTRACT_GRADIENT_INDEPENDENCE) == {"embed", "ln", "W_q", "W_k"}
     g = M.attention_block()
     for name in ("embed", "ln", "W_q", "W_k"):
         g.freeze(name)
-    assert CONTRACT_GRADIENT_INDEPENDENCE not in derive(g).stated
+    assert CONTRACT_GRADIENT_INDEPENDENCE in derive(g).stated
     assert _carriers(g, CONTRACT_GRADIENT_INDEPENDENCE) == set()
 
 

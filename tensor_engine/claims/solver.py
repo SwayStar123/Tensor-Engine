@@ -148,7 +148,7 @@ _CERTIFIED = ("MlpSgd", "MlpAdam", "MlpMuon", "MlpPositionsAdam", "DeepTransform
               "AttentionUnitScoresAdam", "AdapterPinnedAdam")
 _WITH_ENVELOPES = ("MlpPositionsAdam",)
 _WITH_SEARCHES = _CERTIFIED[4:]
-_WITH_FIXED_POINTS = ("TransformerAdam", "AttentionScaledAdam", "AttentionUnitScoresAdam", "AdapterPinnedAdam")
+_WITH_FIXED_POINTS = ("TransformerAdam", "AttentionScaledAdam", "AttentionUnitScoresAdam")
 EXTRA_THEOREMS: tuple[str, ...] = tuple(
     f"Solver.{name}.{theorem}"
     for name in _CERTIFIED

@@ -23,6 +23,7 @@ from tensor_engine.errors import CaseSplitLimitError, CertificateValidationError
 from tensor_engine.exponents import Affine, Var
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tests.cached import cache
+from tests.witnessed_rows import witnessed
 from tools.solver_certificates import CERTIFIED, analyses, certificates, derivations, uniqueness
 
 F = Fraction
@@ -653,7 +654,7 @@ def test_tradeoff_gain_is_the_union_maximum(relaxed_cap):
     rows = [({A: 1}, 0), ({A: 1, B: 1}, 0)]
     if relaxed_cap is not None:
         rows.append(({B: 1}, relaxed_cap))
-    call = _lp([A, B], rows, [solve.Desideratum("non_lazy", cases, "split")])
+    call = _lp([A, B], rows, [witnessed("non_lazy", cases, "split")])
     analysis = uq.analyse(call)
     space = uq.Space(analysis.lp)
     relaxed = space.poly.maximize({call.variables.index(B): 1.0})
@@ -668,7 +669,7 @@ def test_a_gain_whose_case_split_runs_out_of_budget_is_reported_as_not_computed(
     """The partner's maximum over the union of the desiderata's alternatives is a budgeted search (`solve._enforce`):
     out of budget, the choice is reported with the witness's rise as what is known, not raised. A partner unbounded
     on the witness's own piece (a <= 0, a + b <= 0, 2a + b <= 0: no gauge, b <= a) is unbounded without the search."""
-    split = solve.Desideratum("non_lazy", (_alt({A: -1}, 1), _alt({B: 1}, 2)), "split")
+    split = witnessed("non_lazy", (_alt({A: -1}, 1), _alt({B: 1}, 2)), "split")
     calls = [_lp([A, B], [({A: 1}, 0), ({A: 1, B: 1}, 0)], [split]),
              _lp([A, B], [({A: 1}, 0), ({A: 1, B: 1}, 0), ({A: 2, B: 1}, 0)])]
     certs = [sc.certify(call, "lp") for call in calls]         # the levels' solves search the union too
@@ -701,7 +702,7 @@ def test_a_case_split_bounds_what_the_rows_do_not():
     """a <= 0, a + b <= 0 and (a >= 0 or b <= 0): b <= 0 over each case, so b is determined (no pivot, no gauge) although
     the rows alone leave it unbounded; the proof is a split."""
     cases = _alt({A: -1}), _alt({B: 1})
-    a = uq.analyse(_lp([A, B], [({A: 1}, 0), ({A: 1, B: 1}, 0)], [solve.Desideratum("non_lazy", cases, "split")]))
+    a = uq.analyse(_lp([A, B], [({A: 1}, 0), ({A: 1, B: 1}, 0)], [witnessed("non_lazy", cases, "split")]))
     assert a.pivots == [] and a.determined == [A, B]
     (b,) = [b for b in a.certificate.bounds if b.form == {1: F(1)}]
     assert b.proof[0] == "split" and len(b.proof[2]) == 2
@@ -710,7 +711,7 @@ def test_a_case_split_bounds_what_the_rows_do_not():
 
 def test_a_forced_violation_is_held_to_its_level():
     """The desideratum b >= 0 cannot hold (b <= -1): x* is held to the least violation, 1, for that desideratum alone."""
-    forced = solve.Desideratum("nondegenerate", (_alt({B: -1}),), "b >= 0")
+    forced = witnessed("nondegenerate", (_alt({B: -1}),), "b >= 0")
     call = _lp([B], [({B: 1}, -1)], [forced])
     cert = sc.certify(call, "lp")
     assert cert.levels == [-1] and sc.verify(cert) == []
@@ -719,8 +720,8 @@ def test_a_forced_violation_is_held_to_its_level():
 
 def test_a_violation_is_per_desideratum():
     """One forced violation does not excuse the others: each is held to its own level."""
-    forced = solve.Desideratum("nondegenerate", (_alt({B: -1}),), "b >= 0")
-    met = solve.Desideratum("nondegenerate", (_alt({A: -1}),), "a >= 0")
+    forced = witnessed("nondegenerate", (_alt({B: -1}),), "b >= 0")
+    met = witnessed("nondegenerate", (_alt({A: -1}),), "a >= 0")
     call = _lp([A, B], [({A: 1}, 0), ({B: 1}, -1)], [forced, met])
     assert sc.certify(call, "lp").levels == [-1, 0]
 
@@ -787,7 +788,7 @@ def _rounding_tie(*alternatives):
     """The bounded tradeoff |a| + b <= 1 (a, b in [-1, 1]; x* = (1, 0)) with the desideratum (``alternatives``): b's
     maximiser, the witness's float point, is (0, 1)."""
     rows = [({A: 1, B: 1}, 1), ({A: -1, B: 1}, 1), ({A: 1}, 1), ({B: 1}, 1), ({A: -1}, 1), ({B: -1}, 1)]
-    return _lp([A, B], rows, [solve.Desideratum("non_lazy", alternatives, "tie")])
+    return _lp([A, B], rows, [witnessed("non_lazy", alternatives, "tie")])
 
 
 TINY = F(1, 10 ** 8)        # below `HELD`: a float point violating a row by it holds the row

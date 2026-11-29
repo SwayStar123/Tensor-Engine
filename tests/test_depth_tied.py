@@ -1072,7 +1072,7 @@ def test_a_shared_parameters_gradient_adds_over_depth_as_its_copies_do(kind, fro
         assert _shared_gain(kind, frozen, zero, scale) == mono_max(rules.sum_gains(Mono.of(depth=1), how))
         own = {s.name for s in d.param_stated.get(SHARED[kind], ())}
         assert (f"common part of depth copies at {SHARED[kind]}" in own) == bounded
-        assert (SHARED[kind] in unattained_paths(tied, d.assumptions, set())[3]) == bounded     # one-sided
+        assert (SHARED[kind] in unattained_paths(tied, d.assumptions, set()).uses) == bounded     # one-sided
         assert d.params[SHARED[kind]].grad == u.params[SHARED[kind]].grad + _shared_gain(kind, frozen, zero, scale)
 
 
@@ -1153,7 +1153,7 @@ def test_a_shared_gain_reading_the_stream_is_read_coherent_as_a_bound_and_stated
         (stated,) = [s.statement for s in derived.stated if s.name == "coherent copies at s"]
         assert "an upper bound" in stated and "evolves with depth" in stated and BOUND_ERRS in stated
         assert "coherent copies at s" in {s.name for s in derived.param_stated["s"]}
-        assert "s" in unattained_paths(g, derived.assumptions, set())[3]
+        assert "s" in unattained_paths(g, derived.assumptions, set()).uses
 
 
 @functools.cache

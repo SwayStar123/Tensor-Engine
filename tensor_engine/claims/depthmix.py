@@ -18,6 +18,7 @@ AREA = "DepthMix"
 
 DEPTHMIX_UNIFORM_WEIGHTS = Claim(
     name="depthmix_uniform_weights",
+    bounds=Bounds.EXACT,
     used_by=("the depth_read primitive at a zero pseudo-query: its forward and change (the stack's state, the sum of its "
              "entries, and the in-block partial sum, each over n) and the gradient each read sends to each source"),
     statement=("A softmax mixture over n >= 1 sources with logits w . u_s and a zero pseudo-query w = 0 has, exactly, "

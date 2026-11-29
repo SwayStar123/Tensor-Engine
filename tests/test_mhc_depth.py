@@ -13,6 +13,8 @@ from tensor_engine import ADAM, SGD, Graph, Mono, parameterize, parts
 from tensor_engine.assumptions import NotDerived, one_sided_gradient_coefficients
 from tensor_engine.bounds import UPPER, bounds
 from tensor_engine.calculus import MUON, Assignment, Chain
+from tensor_engine.claims import positivity
+from tensor_engine.claims.attainment import attains_table
 from tensor_engine.exponents import mono_max
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo import models as M
@@ -145,14 +147,32 @@ def lowered(d, names, shift: Mono):
                               for name, p in d.params.items()})
 
 
+# the upper_only ATTAINS rows beside the Sinkhorn's that leave mHC gradients upper bounds: a gain's and a norm gain's own
+# gradient (their coherent terms may cancel) and the stream sum's coherent backward into the block (training alignment)
+OTHER_UPPER_ROWS = (("gain", "param_activation", "gain_param_gradient", 0, "x0"),
+                    ("norm", "param_activation", "gain_param_gradient", 0, "1"),
+                    ("hyper_residual", "backward", "weighted_sum_coherent", 0, "in3: factor+g+x2"))
+
+
+def sinkhorn_only(monkeypatch):
+    """Read `OTHER_UPPER_ROWS` attained: what remains upper rests on the Sinkhorn alone."""
+    for key in OTHER_UPPER_ROWS:
+        assert attains_table()[key][0] == "upper_only", key
+        monkeypatch.setitem(positivity.ATTAINS, key, "exact")
+
+
 @pytest.mark.parametrize("eps", [0.0, 1e-6])
 @pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=lambda o: o.name)
-def test_mixing_only_gradients_are_upper_bounds_and_only_gradient_readers_rest_on_them(optimizer, eps):
+def test_mixing_only_gradients_are_upper_bounds_and_only_gradient_readers_rest_on_them(optimizer, eps, monkeypatch):
     """The mixer's depth leverage is not attained (the disagreement contracts): its gradient is reported an upper bound
-    (`SINKHORN_STEP_DERIVATIVE.unattained`), at eps = 0 and > 0 alike. The logits' change is pinned at their forward
+    (`SINKHORN_STEP_DERIVATIVE.unattained`), at eps = 0 and > 0 alike; other gradients are upper bounds by their own
+    rows (`OTHER_UPPER_ROWS`), read attained below. The logits' change is pinned at their forward
     scale (Sinkhorn's BOUNDED_CHANGE), so moving that gradient moves exactly the coefficients the optimizer reads it
     for: the lr of a step not homogeneous of degree 0 in the gradient (SGD's) and the epsilon (it tracks the gradient),
     on those parameters only."""
+    shipped = derive_for(conformance_graph(random_biases=True, eps=eps), optimizer)
+    assert behind_sinkhorns(shipped.graph) < upper_gradients(shipped)
+    sinkhorn_only(monkeypatch)
     d = derive_for(conformance_graph(random_biases=True, eps=eps), optimizer)
     behind = behind_sinkhorns(d.graph)
     assert behind and upper_gradients(d) == behind
@@ -211,12 +231,17 @@ def fused_mhc():
 
 
 @pytest.mark.parametrize("name", sorted(OPTIMIZERS))
-def test_fused_mhc_projection_has_no_upper_bound_gradient_under_every_frontier_optimizer(fused_mhc, name):
+def test_fused_mhc_projection_has_no_upper_bound_gradient_under_every_frontier_optimizer(fused_mhc, name,
+                                                                                         monkeypatch):
     """The DeepSeek replicas' `test_mhc_mixing_only_gradients_are_upper_bounds` on V4's mHC block alone (the replica's
-    classes and Sinkhorn eps, an MLP body), under each frontier optimizer: exactly the mixing-only parameters have an
-    upper-bound gradient. The fused projection also feeds the gates and keeps its gradient derived. Slice-step issues
-    occur exactly for the same optimizer declarations as on the replicas."""
+    classes and Sinkhorn eps, an MLP body), under each frontier optimizer: beside the parameters upper by
+    `OTHER_UPPER_ROWS`, exactly the mixing-only parameters have an upper-bound gradient. The fused projection also feeds
+    the gates and keeps its gradient derived. Slice-step issues occur exactly for the same optimizer declarations as on
+    the replicas."""
     optimizer = OPTIMIZERS[name]
+    shipped = derive_for(fused_mhc, optimizer)
+    assert behind_sinkhorns(shipped.graph) < upper_gradients(shipped)
+    sinkhorn_only(monkeypatch)
     d = derive_for(fused_mhc, optimizer)
     behind = behind_sinkhorns(d.graph)
     (fused,) = mhc_projections(d.graph)

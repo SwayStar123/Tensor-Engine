@@ -9,6 +9,7 @@ from functools import partial
 import pytest
 
 from tensor_engine import ADAM, Mono, derive_for
+from tensor_engine.bound_types import quantity_types
 from tensor_engine.errors import DerivationError
 from tensor_engine.graph import DENSE, Count, Graph, Reduction
 from tensor_engine.linting import lint
@@ -127,7 +128,8 @@ def test_a_branch_written_without_its_depth_factor_fires():
 @pytest.mark.parametrize("gain", [True, False])
 def test_in_stream_parameters_alone_move_the_stream_at_the_derived_rate(gain):
     """Stepping only the in-stream gains (biases), nothing else, the change of everything downstream is flat in depth
-    at their derived lr, and leaves it either way at an lr a depth factor off."""
+    at their derived lr, and leaves it at an lr a depth factor off on each side its row is closed on (an lr too small
+    is on an upper bound's open side)."""
     build = partial(conformance_graph, gain=gain, bias=not gain)
     graph = build()
     stepped = [name for name in graph.params if graph.params[name].trainable]
@@ -135,11 +137,16 @@ def test_in_stream_parameters_alone_move_the_stream_at_the_derived_rate(gain):
     checks = conformance(build(), ADAM, "depth", **DEPTH)
     assert measured(checks) == expected_quantities(graph, first_step=True)
     assert off(checks, SMALL_SIZES) == []
-    assert not [c for c in checks if c.quantity == "delta" and c.bound]         # two-sided: the depth sum is attained
+    # the changes' bounds are the derivation's one-sided types (`bound_types.quantity_types`)
+    typed = {name for quantity, name in quantity_types(derive_for(graph, ADAM), ("delta",))}
+    changes = [c for c in checks if c.quantity == "delta"]
+    assert {c.name for c in changes if c.bound} == typed & {c.name for c in changes}
+    (out,) = [c for c in changes if c.name == "W_out"]
     for shift in (Fraction(1), Fraction(-1)):       # a branch-internal parameter's lr; one a depth factor too small
         mutant = conformance(build(), ADAM, "depth", **DEPTH,
                              edit_rules=_shifted({(name, "lr"): shift for name in stepped}, "depth"))
-        assert [f for f in fired(mutant, SMALL_SIZES) if f.startswith("delta   W_out ")], shift
+        closed = shift > 0 or out.bound is None or out.floor is not None
+        assert bool([f for f in fired(mutant, SMALL_SIZES) if f.startswith("delta   W_out ")]) == closed, shift
 
 
 def test_the_maps_own_changes_summed_over_depth_are_the_streams_change():

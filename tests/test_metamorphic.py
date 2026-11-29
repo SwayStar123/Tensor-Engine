@@ -16,11 +16,14 @@ from torch import nn
 
 from experiments.models.deepseek import DeepSeekV41, Dims
 from experiments.models.llama import Llama as ReleaseLlama
-from tensor_engine import ADAM, Mono
+from tensor_engine import ADAM, Mono, derive_for, parameterize
 from tensor_engine.errors import FrontendError
+from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP, Llama
 from tensor_engine.parameterization import Status
 from tensor_engine.rescaling import moved_rule
+from tensor_engine.torch_model import GraphModel, Shape
+from tests import references as ref
 from tests.metamorphic import (REWRITES, Case, _in_every_build, _prepared, _rewritten_build, compare, rules_of,
                                unchecked)
 
@@ -156,10 +159,10 @@ def test_the_tables_name_rewrites_and_cases():
 
 
 def test_the_lists_only_shrink():
-    """From the merge base with origin/master along every first-parent commit to the working tree, a known pair may
-    disappear, lose mismatches or extend its refusal's message by clauses (the same refusal, more detail), never appear
-    or otherwise change; a gauged pair (a waiver), once listed, may only disappear. A shallow clone, a missing
-    origin/master or no version to compare against fails."""
+    """From the merge base with origin/master along the first-parent commits that contain it to the working tree, a
+    known pair may disappear, lose mismatches or extend its refusal's message by clauses (the same refusal, more
+    detail), never appear or otherwise change; a gauged pair (a waiver), once listed, may only disappear. A shallow
+    clone, a missing origin/master or no version to compare against fails."""
     root = KNOWN_FILE.parents[1]
     path = KNOWN_FILE.relative_to(root).as_posix()
 
@@ -168,7 +171,9 @@ def test_the_lists_only_shrink():
 
     assert git("rev-parse", "--is-shallow-repository").stdout.strip() == "false", "a shallow clone has no history"
     base = git("merge-base", "HEAD", "origin/master").stdout.strip()
-    chain = [base, *git("rev-list", "--first-parent", "--reverse", f"{base}..HEAD").stdout.split()]
+    # only commits holding the base: a branch's commits from before it merged the base predate the lists
+    chain = [base, *(sha for sha in git("rev-list", "--first-parent", "--reverse", f"{base}..HEAD").stdout.split()
+                     if git("merge-base", "--is-ancestor", base, sha, check=False).returncode == 0)]
     shown = [git("show", f"{sha}:{path}", check=False) for sha in chain]
     present = [s.returncode == 0 for s in shown]
     assert all(present[present.index(True):]) if any(present) else True, "the lists removed in a commit"
@@ -349,6 +354,152 @@ def test_the_unit_gauge_executes_as_the_multiplier_free_rules(references):
         torch.testing.assert_close(unit.get_parameter(name.rpartition(".")[0] + ".parametrizations."
                                                       + name.rpartition(".")[2] + ".original")
                                    * factor(rules["unit"][traced.engine_name(name)].multiplier), p, rtol=1e-9, atol=0)
+
+
+@pytest.mark.parametrize("name", [None, "manual_norms"])
+def test_gpt_branch_biases_start_at_their_step(name, references):
+    """GPT's residual-branch biases, its norms modules or written out: each starts at its own derived step (the
+    non-lazy cap), CompleteP's appendix bias (`references.COMPLETEP_BRANCH_BIAS`): unit init and step inside the
+    L^-1 branch, which the unit gauge's multiplier carries."""
+    case = CASES["gpt"]
+    if name is None and "gpt" not in references:
+        references["gpt"] = rules_of(case, case.build)
+    _, d, rules = references["gpt"] if name is None else rules_of(case, _rewritten_build(case, _prepared(case, name)))
+    claims = ref.COMPLETEP_BRANCH_BIAS
+    biases = [t.producer.param.name for op in d.graph.ops if op.kind == "residual" for t in op.inputs
+              if t.producer is not None and t.producer.kind == "bias"]
+    assert biases == ["h.0.c_proj.bias", "h.0.c_out.bias"]
+    for bias in biases:
+        derived, unit = d.params[bias], rules["unit"][bias]
+        assert derived.sigma == derived.mu == claims[("bias", "update")] + claims[("branch", "multiplier")], bias
+        assert (unit.init_std, unit.multiplier) == (claims[("bias", "init_std")], claims[("branch", "multiplier")])
+        assert rules["mup"][bias].init_std == derived.sigma, bias
+
+
+def test_cancelling_writes_witness_no_non_lazy_read_downstream():
+    """Control: a frozen stream with equal and opposite residual writes (y and -y; an auxiliary loss keeps y's writer
+    trained) cancels exactly at the downstream norm, executed through `GraphModel`. The stream's grown channel is only
+    the writes' coherent bound there (the writes' outputs are partial), so the norm reading it gets no non-lazy row:
+    it stays open in the stated 'non-lazy tensors' rather than witnessed by that upper term."""
+    g = Graph()
+    vocab, width, out = g.dim("vocab"), g.dim("d", width=1), g.dim("out")
+    h = g.stream(g.linear(g.input("tokens", vocab), width, "W_e"), "stream", depth=Mono.of(depth=1))
+    y = g.linear(g.norm(h, "ln", gain=False), width, "W")
+    h = g.residual(g.residual(h, y, "plus"), g.scale(y, Mono(), name="neg", base_factor=-1.0), "minus")
+    g.loss(g.linear(g.norm(h, "read", gain=False), out, "W_out"))
+    g.loss(g.linear(y, out, "W_aux"))
+    g.freeze("W_e")
+    d = derive_for(g, ADAM)
+    shape = Shape({"vocab": 16, "d": 32, "out": 8}, {"width": 1.0, "depth": 1.0}, {"stream": 2})
+    model = GraphModel(g, d, parameterize(d, ADAM), shape).double()
+    tokens = torch.randint(0, 16, (4, 8), generator=torch.Generator().manual_seed(0))
+    logits, before = model(tokens, record=True)
+    sum(F.cross_entropy(z.flatten(0, -2), tokens.flatten() % 8) for z in logits).backward()
+    torch.optim.Adam([p for p in model.parameters() if p.grad is not None], lr=1e-2).step()
+    _, after = model(tokens, record=True)
+    moved = [(a - b).abs().max().item() for a, b in zip(after["plus"], before["plus"])]
+    assert max(moved) > 1e-3, moved                     # the auxiliary loss trains the last block's writer
+    (read_before,), (read_after,) = before["read"], after["read"]
+    assert (read_after - read_before).abs().max().item() < 1e-12 * max(moved)     # the writes cancel at the read
+    built = d.desiderata_built if d.desiderata_built is not None else d.desiderata_builder()
+    assert not [row for row in built if row.family == "non_lazy" and row.why.startswith("read'")]
+    (open_members,) = [s.statement for s in d.stated if s.name == "non-lazy tensors"]
+    assert "read" in d.unattained_non_lazy() and "read" in open_members.partition(".")[0].split("; ")
+
+
+def _writes(kind: str):
+    """A stream read by a downstream norm (``read``) whose writes cancel exactly; the writer y reads a graph input and
+    an auxiliary loss trains it. y and -y; frozen maps W and -W of y (values the graph does not see); one tied
+    projection of a graph input, P(x) and -P(x), the sign after the second call; one gain shared by both, the sign
+    after the second; a write cancelling a re-read of the stream (h1 = h0 + y, then -h1 and a fixed c, so the read is
+    c), with a frozen start and with a trained one; a write tied to the start's own map, -(W_e x), then c. ``"one"``:
+    a single write, the positive control (``"start one"``: its start trained; ``"mapped start"``: a trained start and
+    one frozen map M of the stream, h0 + M h0, cancelling only where M = -I)."""
+    g = Graph()
+    vocab, width, out = g.dim("vocab"), g.dim("d", width=1), g.dim("out")
+    tokens = g.input("tokens", vocab)
+    h = g.stream(g.linear(tokens, width, "W_e"), "stream", depth=Mono.of(depth=1))
+    y = g.linear(g.input("side", vocab), width, "W")
+
+    def negated(t):
+        return g.scale(t, Mono(), name="neg", base_factor=-1.0)
+
+    def fixed(t):
+        written = g.residual(t, g.linear(g.input("fixed", vocab), width, "C"), "c")
+        g.freeze("C")
+        return written
+    if kind in ("re-read", "start re-read"):
+        h = g.residual(h, y, "plus")
+        h = fixed(g.residual(h, negated(h), "minus"))
+    elif kind == "mapped start":
+        h = g.residual(h, g.linear(h, width, "M"), "plus")
+    elif kind == "tied start":
+        h = fixed(g.residual(h, negated(g.linear(tokens, width, "W_e_again", shared="W_e")), "minus"))
+    else:
+        first, second = {
+            "one": lambda: (y, None),
+            "start one": lambda: (y, None),
+            "negated": lambda: (y, negated(y)),
+            "frozen maps": lambda: (g.linear(y, width, "M"), g.linear(y, width, "M_neg")),
+            "tied projection": lambda: (g.linear(g.input("x", vocab), width, "P"),
+                                        negated(g.linear(g.input("x2", vocab), width, "P_again", shared="P"))),
+            "shared gain": lambda: (g.gain(y, "ga", (width,), "G"), negated(g.gain(y, "gb", (width,), "G")))}[kind]()
+        h = g.residual(h, first, "plus")
+        if second is not None:
+            h = g.residual(h, second, "minus")
+    g.loss(g.linear(g.norm(h, "read", gain=False), out, "W_out"))
+    g.loss(g.linear(y, out, "W_aux"))
+    g.freeze(*(name for name in ("W_e", "M", "M_neg") if name in g.params
+               and (name != "W_e" or kind not in ("start one", "mapped start", "start re-read", "tied start"))))
+    return g
+
+
+def _read_rows(g):
+    d = derive_for(g, ADAM)
+    built = d.desiderata_built if d.desiderata_built is not None else d.desiderata_builder()
+    return d, [row for row in built if row.family == "non_lazy" and row.why.startswith("read'")]
+
+
+# the cancelling writes no other rule types partial (elsewhere a map's action on y's change is `propagation_split`'s
+# upper bound, or a residual re-reading its own stream reads its tie upper): there the stream's accumulation check
+# alone guards; the start carry's meeting guards the trained-start cases
+SOLE = ("negated", "tied projection", "shared gain")
+START = ("start re-read", "tied start")
+
+
+@pytest.mark.parametrize("kind", ["negated", "frozen maps", "tied projection", "shared gain", "re-read", *START])
+def test_cancelling_writes_witness_no_non_lazy_read(kind, monkeypatch):
+    """The control above with writes that cancel (`_writes`): the stream's accumulated change is their sum, so its
+    change variables are an upper bound only (`solve._accumulation_checked`), and a write copying the start carry's
+    source meets it (`solve._copy_sources`): the downstream norm gets no non-lazy row and stays open. One write keeps
+    the row. With the check disabled the wrong row appears where it alone guards (`SOLE`); elsewhere a write, or the
+    residual adding it, is partial by its own rule as well."""
+    assert _read_rows(_writes("one"))[1]
+    d, rows = _read_rows(_writes(kind))
+    assert not rows
+    (open_members,) = [s.statement for s in d.stated if s.name == "non-lazy tensors"]
+    assert "read" in d.unattained_non_lazy() and "read" in open_members.partition(".")[0].split("; ")
+    from tensor_engine import solve
+    if kind in START:
+        assert "read" not in d.carried_reads        # the write copies the start carry's source: withheld
+        monkeypatch.setattr(solve, "_copy_sources", lambda t: frozenset())
+        assert _read_rows(_writes(kind))[1]
+        return
+    monkeypatch.setattr(solve, "_accumulation_checked", lambda graph, stream: True)
+    unchecked, rows = _read_rows(_writes(kind))
+    writes = {t.name for op in unchecked.graph.ops if op.kind == "residual" for t in (op.output, *op.inputs[1:])}
+    assert bool(rows) == (kind in SOLE) and (kind in SOLE or writes & set(unchecked.unattained_delta))
+
+
+@pytest.mark.parametrize("kind", ["start one", "mapped start"])
+def test_a_start_carry_reaches_a_read_its_writes_do_not_cancel(kind):
+    """The positive control of the start cases: a trained start with one write (y, or a frozen map of the stream: a
+    parameter's map is no copy, `solve._copy_sources`) carries its change to the read, its writes' noncancellation
+    stated."""
+    d = derive_for(_writes(kind), ADAM)
+    assert "read" in d.carried_reads and _read_rows(_writes(kind))[1]
+    (uncancelled,) = [s.statement for s in d.stated if s.name == "attained change not cancelled"]
+    assert "read (non-lazy, its stream stream's start change)" in uncancelled
 
 
 class _Cuts(nn.Module):

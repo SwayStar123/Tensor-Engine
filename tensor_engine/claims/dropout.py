@@ -15,7 +15,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Dropout.lean`, pr
 op in the Lean model)."""
 from __future__ import annotations
 
-from .core import F, Claim, PROBABILITY, claim_exports
+from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 
 AREA = "Dropout"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Moments.Basic",)
@@ -31,6 +31,7 @@ _MASKS = """
 
 DROPOUT_FORWARD = Claim(
     name="dropout_forward",
+    bounds=Bounds.EXACT,
     used_by=("the dropout primitive's forward (y = m x / q) and backward (the input gradient is m g / q: the same "
              "map applied to the gradient, so the same identity with g in place of x)"),
     statement=("Inverted dropout y = m x / q, mask m in {0, 1} with P(m = 1) = q in (0, 1], m independent of x, "
@@ -67,6 +68,7 @@ DROPOUT_FORWARD = Claim(
 
 DROPOUT_NOISE = Claim(
     name="dropout_noise",
+    bounds=Bounds.EXACT,
     used_by=("the dropout primitive's noise channel (the noise nu = y - x it injects: mean zero given the input, "
              "uncorrelated across coordinates, second moment r^2 E[x^2])"),
     statement=("The dropout noise nu_i = y_i - x_i = (m_i / q - 1) x_i of inverted dropout (masks m_i in {0, 1}, "

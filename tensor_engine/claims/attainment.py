@@ -13,7 +13,7 @@ from ..errors import DerivationError
 from ..graph import Graph, Op
 from ..primitives.base import backward_cuts, floor_bound, sign_symmetric_draw
 from ..rules import CHANGE_CHANNELS, NOISE_CHANNELS
-from .core import attributing, unlogged
+from .core import Bounds, attributing, requirement_read, unlogged
 from .positivity import READINGS, STRUCTURAL, SYMMETRIC_READS
 
 # the variables naming an op input's scale (x) or change (dx); a noise channel's (`solve`: ``"N" + channel``, per tensor
@@ -161,6 +161,84 @@ def gated(key: tuple, value: tuple[str, str], holds: Callable[[], frozenset[str]
     return value
 
 
+_NAME = r"\d+|_\w+"         # an input's name in a role (`input_names`: a position or a slot)
+_SYMBOL = re.compile(rf"(?:\d+(?:/\d+)?\*)?(?:dx|dev|x)({_NAME})")       # an input's symbol, coefficient first
+_IN_SLOT = re.compile(rf"in({_NAME})")       # a backward role's result slot, `in<name>: `
+
+
+def _in_slot(role: str) -> str | None:
+    """The input a role's ``in<name>: `` slot names, None for a role without one."""
+    slot, sep, _ = role.partition(": ")
+    match = _IN_SLOT.fullmatch(slot) if sep else None
+    return None if match is None else match[1]
+
+
+def _names_operands(op: Op, role: str) -> bool:
+    """Whether a role (its prefix stripped) names only op's inputs (its slot) and operands (its symbols): a row of
+    another configuration (an absent slot) names one op lacks."""
+    slot = _in_slot(role)
+    if slot is not None and slot not in input_names(op):
+        return False
+    names = operand_names(op)
+    return all(m is None or m[1] in names for m in map(_SYMBOL.fullmatch, re.split(r"[+-]", role.rpartition(": ")[2])))
+
+
+class Unattained:
+    """Where a graph's claim readings are not attained. A claim with `Claim.unattained`: where the op says so
+    (`Primitive.unattained_inputs`). An UPPER claim (`Claim.bounds`): at each term whose ATTAINS entries at the op (its
+    role prefix, the reading's direction), `gated` on ``structure()``, include an upper_only one; a conditional entry is
+    attained, its premise stated (`positivity.READINGS`). A term with no entry while another term has one reads
+    unattained (conservative: an equal-valued alternative of a listed term, or one with no lower bound)."""
+
+    def __init__(self, graph: Graph, structure: Callable[[], InitStructure]):
+        self.graph, self.structure = graph, structure
+        self.rows: dict[tuple, list[tuple[Key, tuple[str, str]]]] = {}     # by (op kind, direction, source, index)
+        for key, value in attains_table().items():
+            self.rows.setdefault(key[:4], []).append((Key(*key), value))
+
+    def upper(self, claim, op: Op, direction: str) -> frozenset[Key]:
+        """The unattained keys of an UPPER claim's reading at op, an unlisted term's with role None (none for a claim
+        with `Claim.unattained`); a reading no term of which has an entry raises."""
+        if claim.bounds is not Bounds.UPPER or claim.unattained or not claim.terms or requirement_read():
+            return frozenset()          # no term read, or a requirement's: it reaches no result
+        prefix = role_prefix(op)
+        rows = {i: [(key, value) for key, value in self.rows.get((op.kind, direction, claim.name, i), ())
+                    if key.role.startswith(prefix) and _names_operands(op, key.role[len(prefix):])]
+                for i in claim.term_indices or range(len(claim.terms))}
+        if not any(rows.values()):
+            raise DerivationError(f"{op.output.name}: {op.kind}'s {direction} rule reads {claim.name}, an upper bound "
+                                  "with no positivity.ATTAINS entry there")
+        out = set()
+        for i, listed in rows.items():
+            if not listed:
+                out.add(Key(op.kind, direction, claim.name, i, None))
+            out |= {key for key, value in listed
+                    if gated(key, value, lambda: self.structure().met(op))[0] == "upper_only"}
+        return frozenset(out)
+
+    def inputs(self, op: Op, used, direction: str) -> frozenset[int]:
+        """The inputs of op whose results rest on an unattained reading among ``used``: those its claims' backward
+        keys flow to (``in<name>: ``; every one for an unlisted term), every one for another direction."""
+        found: set[int] = set()
+        every = frozenset(range(max(1, len(op.inputs))))
+        names = input_names(op)
+        for claim in dict.fromkeys(used):        # (a claim's hash reads all its terms)
+            if claim.unattained:
+                found |= primitives.of(op).unattained_inputs(op, claim, self.graph)
+            for key in self.upper(claim, op, direction):
+                if direction != "backward" or key.role is None:
+                    found |= every
+                else:
+                    found.add(names.index(_in_slot(key.role[len(role_prefix(op)):])))
+        return frozenset(found)
+
+    def terms(self, claim, op: Op, direction: str) -> frozenset[int]:
+        """The unattained term indices of a reading of ``claim`` at op."""
+        if claim.unattained and primitives.of(op).unattained_inputs(op, claim, self.graph):
+            return frozenset(claim.term_indices or range(len(claim.terms)))
+        return frozenset(key.index for key in self.upper(claim, op, direction))
+
+
 class InitStructure:
     """What `positivity.STRUCTURAL`'s predicates read of a graph at init. ``zero``, ``zeros``: the parameters zero at
     init and each tensor's exact-zero flag there (`onset.zero_at_init`)."""
@@ -236,7 +314,8 @@ class InitStructure:
     def readings(self) -> tuple:
         """What attained entries rest on (`positivity.READINGS`): stated where some op of the entry's kind and role
         prefix (an activation's function) meets all of its structural conditions and its input does not discharge it
-        (`positivity.SYMMETRIC_READS`)."""
+        (`positivity.SYMMETRIC_READS`). Charged per op kind meeting the conditions, whether or not a result reads the
+        row (conservative)."""
         facts = measurable.analyse(self.graph, dict.fromkeys(self.zero, "zero"))
         return tuple(dict.fromkeys(
             reading for key, reading in READINGS.items()
@@ -448,11 +527,13 @@ class Symbolic:
         return v + Mono.of(**{axis: 1})
 
     def run(self, op: Op, direction: str, channel: str | None, a, params, present: tuple, sign: int = 1,
-            deviation_axis: str | None = None, deviating: dict | None = None) -> list[Attributed] | None:
+            deviation_axis: str | None = None, deviating: dict | None = None,
+            copy: bool = False) -> list[Attributed] | None:
         """The attributed terms of one rule call (None: a configuration the rule refuses). ``params``: symbolic
         `rules.ParamScales` (`sym`) or None; ``present``: which input changes are live; ``sign``: the changes' power;
         ``deviation_axis``: the copy axis of a deviation call (`copies`); ``deviating``: (input index, axis) -> whether
-        that input is an exact copy along the axis, for the inputs on a copy flow."""
+        that input is an exact copy along the axis, for the inputs on a copy flow; ``copy``: a backward call runs the
+        copy rule (`_copy`)."""
         if self.running:
             raise DerivationError("Symbolic.run is not reentrant")
         self.log, self.running = _Log(), True
@@ -469,11 +550,12 @@ class Symbolic:
                     out = [("", t) for t in rules.delta(op, operand_xs, dxs, params, ctx)]
                     out += [(f"emit {c}: ", t) for c, t in ctx.emitted]
                 elif direction == "backward":
-                    grads = rules.backward(op, xs, g, params, sym("factor"), a)
+                    grads = (self._copy(op, xs, g, params, a) if copy else
+                             rules.backward(op, xs, g, params, sym("factor"), a))
                     # a rule lists the leading inputs' gradients; the inputs past them must get none
                     if len(grads) > len(names) or not all(backward_cuts(op)[0][len(grads):]):
                         raise ValueError(f"{op.kind}: backward rule lists {len(grads)} of {len(names)} gradients")
-                    out = [(f"in{name}: ", t) for name, t in zip(names, grads)]
+                    out = [(f"in{name}: ", t) for name, ts in zip(names, grads) for t in (ts if copy else [ts])]
                 else:
                     out = [("", rules.param_activation(op, xs, a, sym("factor")))]
         except DerivationError:
@@ -498,6 +580,18 @@ class Symbolic:
                     role = prefix + ("in0: " if order else slot) + self._role(term, signs, dict(order))
                 found.append(Attributed(slot, role, term, t, factors, instances))
         return found
+
+    @staticmethod
+    def _copy(op: Op, xs: list, g: Mono, params, a) -> list[list]:
+        """Each input's gradient and centered parts under op's copy rule (`rules.copy_backward`), every dim of op's
+        tensors a copy axis, the inputs' deviations their symbols, the output's centered part g, unit numeric scales."""
+        from ..copies import OpSymmetry
+        axes = tuple(frozenset(d.name for d in t.dims) for t in op.inputs)
+        out_axes = frozenset(d.name for d in op.output.dims)
+        devs = tuple(dict.fromkeys(a, sym(f"dev{name}")) for a, name in zip(axes, input_names(op)))
+        state = OpSymmetry(axes, devs, out_axes, {}, sym("y"), dict.fromkeys(out_axes, g), {}, frozenset())
+        grads, centered = rules.copy_backward(op, xs, g, params, sym("factor"), a, {}, state)
+        return [[t for t in (grad, *parts.values()) if t is not None] for grad, parts in zip(grads, centered)]
 
     def _role(self, t: Mono, signs: dict, order: dict | None = None) -> str:
         """``order``: an exchangeable op's input numbering (`RuleSet.exchangeable`), filled in order of appearance."""
