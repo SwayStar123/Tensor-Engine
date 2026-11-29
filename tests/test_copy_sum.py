@@ -741,8 +741,8 @@ def _width_ray(deep: bool, at: Assumptions = Assumptions(), mid: bool = False):
 
 @pytest.mark.parametrize("deep, mid", [(False, False), (True, False), (False, True)])
 def test_a_ray_reruns_its_derivation(deep, mid):
-    """Along width the ray carries the derivation's broadcast mean, kept as derived when resolved there
-    (`BroadcastMean.derived`), so w's init gradient on it is the derivation's own row (`solve._reach` requires it).
+    """Along width the ray carries the derivation's broadcast mean, kept as it is when resolved there
+    (`BroadcastMean.carried`), so w's init gradient on it is the derivation's own row (`solve._reach` requires it).
     The derivation's mean is training-time (a CLT sum at init) unless the readout's output grows along depth (then
     read at init too); a readout through a depth-growing middle dim keeps it training-time, though the ray, where
     that dim is fixed, infers one at init: carried, not overwritten as an exact override (which read it n^0)."""
