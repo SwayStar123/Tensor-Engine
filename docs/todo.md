@@ -349,9 +349,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - The registered Stage 1a smoke DeepSeek engine run (width 128 over its trace's 64) is refused since #427: embed's
     rules rest on kv_norm / c_norm / kv_global_norm above eps at an underived crossover (`require_branch`); the tiny
     widths (256 / 512 over 128) likely too (found by the dry run, 2026-11-29).
-  - Since #484 lint finds a desiderata conflict on the MoE routers of Mixtral and Qwen3-MoE (the router Theta(1) in
-    training against its pre-norm's own change, `test_community_model_corpus[hf_*_batched_mm]` failing on master
-    33432264b): adjudicate against #484 (a regression or a real conflict).
   - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its coord run stops at SP
     (`solve.Unsettled`, task 102: a derived divergence, no depth-uniform SP exponent; a fixed-depth exponent needs the
     causal unroll, findings 2026-11-19); its decoder stream cannot be shown free of a slow decay; its gate, checks and
@@ -639,6 +636,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **#484's slow-tier fallout, failing on master 33432264b (found by the slow-tier repair, 2026-11-29).** Adjudicate
+  each against #484 (a regression or a real change), then fix the engine or the expectation:
+  - lint finds a desiderata conflict on every MoE router (Theta(1) in training against its pre-norm's own change):
+    `test_community_model_corpus[hf_mixtral_batched_mm, hf_qwen3_moe_batched_mm]`, `test_lint_demo` (Mixtral,
+    Qwen3-MoE, OLMoE and their four experts cases), DeepSeek's compressor gate in
+    `test_engine_arm_executes_every_lint_fix[deepseek]`;
+  - `test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent`: the marked stack's proj init is
+    L^-1 n^-1/2 against the plain stack's L^-1/2 n^-1/2;
+  - `test_every_witness_row_reads_an_attains_role`: contract / linear rows of role `Vt` have no ATTAINS entry.
 - **Bound types, remaining (2026-11-25, `bound_types.py`).** Every rule term is typed exact / lower / upper from its
   claim's `bounds` and ATTAINS row; lower-needing consumers take lower bounds only from `bound_types.lower`. Open:
   - **Damped rows over upper-only gradients.** A gradient through an upper_only claim leaves its damped row
