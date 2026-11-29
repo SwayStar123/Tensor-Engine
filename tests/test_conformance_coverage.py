@@ -20,7 +20,7 @@ from tensor_engine.claims import SIGN_UPDATE_COHERENCE
 from tensor_engine.effective_positions import declared, routed
 from tensor_engine.exponents import is_envelope, mono_max, mono_min
 from tensor_engine.coverage import (ALTERNATIVE, FIRST_STEP, INIT, STEP_COEFFICIENTS, TRAINED_UNCHECKED,
-                                    TRAINING_READING, UNREAD, _cell, _merged_rows, coverage, identified)
+                                    TRAINING_READING, UNREAD, _cell, _merged_rows, _Shifts, coverage, identified)
 from tensor_engine.frontend import canonical_graph, trace
 from tensor_engine.model_zoo import torch_models as zoo
 from tensor_engine.parameterization import COEFFICIENTS, format_table
@@ -838,12 +838,13 @@ def test_a_row_across_an_undeclared_reads_crossover_names_it():
     assert named == {op.param.name for op in d.graph.ops if op.output.name in unlocated} and down not in unlocated
 
 
-def test_a_straddled_crossover_is_measured_past_its_meeting():
+def test_a_straddled_crossover_is_measured_past_its_meeting(monkeypatch):
     """At a declared P_eff whose meeting the down-projection's builds straddle (`finite_width.branch`), conformance
     with ``past`` measures the axis again at ``ratios`` carried past the meeting (`finite_width.past`,
     `validate._past_ratios`):
     there its lr executes the asymptotic branch, its update row is judged, and its cell is read from that run, saying
-    so; undeclared, no meeting is read and no second run is made."""
+    so (the same cells with the two sweeps' shifts sharing their readings, `_Shifts.at`, or not); undeclared, no meeting
+    is read and no second run is made."""
     from tensor_engine.validate import DEFAULT_RATIOS, _past_ratios
     example, traced, d, rules = _narrow()
     positions = declared(30.0, "a test's declared P_eff")
@@ -860,7 +861,10 @@ def test_a_straddled_crossover_is_measured_past_its_meeting():
     assert "the builds compared sit after" in beyond.branches["width"][("down.weight", "lr")].why
     checks = {(c.quantity, c.name): c for c in beyond["width"] if isinstance(c, Check)}
     assert checks["update", "down.weight"].undetermined is None
-    cell = coverage(declared_d, rules, result, ("width",))["down.weight"]["lr"]["width"]
+    cells = coverage(declared_d, rules, result, ("width",))
+    monkeypatch.setattr(_Shifts, "at", lambda self, ratios: _Shifts(self.d, self.rules, self.axis, ratios))
+    assert coverage(declared_d, rules, result, ("width",)) == cells
+    cell = cells["down.weight"]["lr"]["width"]
     rows, _, rest = cell.reason.partition(f" measured at width ratios {beyond.ratios['width']}")
     assert rows.startswith("rows ") and "update down.weight" in rows and rest.startswith(", past its open lrs'")
     assert not module_conformance(_Narrow, example, traced, d, rules, ADAM, seeds=2, allow_unobservable=True,
@@ -982,6 +986,24 @@ def test_after_its_meeting_a_dense_reads_lr_executes_and_is_judged_on_the_cohere
     """At P_eff = 16 uses per step every build's fan-in sits after the meeting: the lr executes the coherent branch,
     the update row expects it and passes."""
     _dense_run(2, 8, finite_width.AFTER)
+
+
+def test_a_shifted_branched_lr_fails_its_update_row_and_lr_cell():
+    """An emitted lr envelope shifted by width^(1/2) keeps its branches' gap, so the meeting still decides a branch,
+    but the update row predicts the derivation's own branch: the shifted step it executes fails the row and its cell."""
+    example, traced, _, rules, _, declared_d = _dense(2, 8)
+    rule = rules["w.weight"]
+    shifted = {**rules, "w.weight": replace(rule, lr=rule.lr + Mono.of(width=Fraction(1, 2)))}
+    result = module_conformance(_Dense, example, traced, declared_d, shifted, ADAM, seeds=3, allow_unobservable=True,
+                                axes=("width",))
+    branch = result.branches["width"][("w.weight", "lr")]
+    assert branch.side == finite_width.AFTER
+    checks = {(c.quantity, c.name): c for c in result["width"] if isinstance(c, Check)}
+    update = checks["update", "w.weight"]
+    assert update.engine == float((branch.value - Mono.of(width=Fraction(1, 2)) + rule.multiplier).get("width"))
+    assert update.undetermined is None and update.failure(SMALL_SIZES, result.level) is not None, update
+    cell = coverage(declared_d, shifted, result, ("width",))["w.weight"]["lr"]["width"]
+    assert cell.status is Outcome.FAILED, cell
 
 
 def test_an_open_decay_keeps_its_rows_from_the_past_retry_its_lrs_meeting_offers():
