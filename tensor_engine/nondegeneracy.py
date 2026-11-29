@@ -254,19 +254,34 @@ def _symbolic(call: _Call, symbolic: attainment.Symbolic, cache: dict) -> list[a
         deviating = {(i, axis): exact for i, axis, exact in c.deviating}
         runs = [symbolic.run(c.op, c.direction, c.channel, c.assumptions, params, c.present, sign, c.deviation_axis,
                              deviating) or [] for sign in (1, -1)]
-        seen = {(f.slot, f.role, f.factors) for f in runs[0]}
-        cache[c] = runs[0] + [_resigned(f) for f in runs[1] if (f.slot, f.role, f.factors) not in seen]
+        cache[c] = _merged(*runs)
     return cache[c]
 
 
-def _resigned(found: attainment.Attributed) -> attainment.Attributed:
-    """A term of the 1/dx re-run with its changes' powers flipped back (its role already reads them so)."""
+def _merged(run: list[attainment.Attributed], flipped: list[attainment.Attributed]) -> list[attainment.Attributed]:
+    """``run`` plus the 1/dx re-run ``flipped``'s returned values it lacks, re-signed. A returned max or envelope's
+    pieces (one ``returned``, read whole: `_cites`) stay together, sharing one re-signed value, if any piece is new."""
+    seen = {(f.slot, f.role, f.factors) for f in run}
+    groups = {}
+    for f in flipped:
+        groups.setdefault(id(f.returned) if f.returned is not f.term else id(f), []).append(f)
+    resigned = {}
+    return run + [_resigned(f, resigned) for group in groups.values()
+                  if any((f.slot, f.role, f.factors) not in seen for f in group) for f in group]
+
+
+def _resigned(found: attainment.Attributed, resigned: dict) -> attainment.Attributed:
+    """A term of the 1/dx re-run with its changes' powers flipped back (its role already reads them so); ``resigned``
+    memoises each returned value by identity, so pieces of one stay one."""
     def flip(mono):
         return Mono.from_dict({axis: -p if axis.startswith(attainment.SYM + "dx") else p for axis, p in mono.powers})
     def resign(t):
         return Envelope(tuple(tuple(flip(m) for m in g) for g in t.groups)) if is_envelope(t) else flip(t)
     term = resign(found.term)
-    return dataclasses.replace(found, term=term, returned=term if found.returned is found.term else resign(found.returned))
+    if found.returned is found.term:
+        return dataclasses.replace(found, term=term, returned=term)
+    returned = resigned.setdefault(id(found.returned), resign(found.returned))
+    return dataclasses.replace(found, term=term, returned=returned)
 
 
 def _values(term, call: _Call) -> list[Affine]:

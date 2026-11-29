@@ -2,7 +2,7 @@
 
     python tools/shard_run.py prompts --shards K --tier {fast,full} --ref BRANCH [--sha SHA]   # mints the invocation
     python tools/shard_run.py run I/K --tier T --invocation ID [--store DIR]    # on a shard VM: run, report, upload
-    python tools/shard_run.py collect --sha SHA --tier T --shards K --invocation ID [--base BASE_SHA BASE_ID] [--write-times]
+    python tools/shard_run.py collect --sha SHA --ref BRANCH --tier T --shards K --invocation ID [--base B_SHA B_ID] [--write-times]
     python tools/shard_run.py rerun --sha SHA --tier T --shards K --invocation ID [--at BASE_REF]
 
 Merge-train bars: (a) every failure passes on rerun or fails identically on master (`rerun --at BASE_REF`); (b) the
@@ -20,10 +20,12 @@ shards alike.
 The full tier excuses EXPECTED only for its call-phase golden mismatch (GOLDEN_MISMATCH). Runs use the documented
 `-n 4` and refuse a machine of fewer cores. Both tiers record table rows (`--write-file-times`; the fast tier measures
 its whole time class, `conftest.CLASS_SELECTIONS`), so every train refreshes the weights of what it ran. A full-tier
-`--write-times` records its run (sha, invocation, failed ids) in `FULL_RECORD`; a fast-tier one is refused unless that
-run passed and lies within `FULL_EVERY` first-parent commits, so the slow and Lean tests cannot go unrun or rot. The full
-tier's collecting checkout must collect the same set as the shards (Lean installed: `TE_REQUIRE_LEAN=1` makes a
-missing `lake` abort the collection).
+`--write-times` records its run (sha, invocation, each failed id's class: `collect --base`'s, then `rerun`'s) in
+`FULL_RECORD`; unless that run met bar (a) (`BAR_A`: each failure same on base or passed on rerun) and lies within
+`FULL_EVERY` first-parent commits (`full_tier_refusal`), a fast-tier train (a `TRAIN_PREFIX` ref) is refused at
+`prompts` and fails at `collect`, and any fast-tier `--write-times` is refused, so the slow and Lean tests cannot go
+unrun or rot; other refs only print the note. The full tier's collecting checkout must collect the same set as the
+shards (Lean installed: `TE_REQUIRE_LEAN=1` makes a missing `lake` abort the collection).
 """
 import argparse
 import json
@@ -42,7 +44,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))  # this checkout, not the editable install
 from tests.conftest import CALLED, WRITTEN, merged_shards, parse_shard  # noqa: E402
 TABLES = ("tests/file_times.json", "tests/file_memory.json")
-FULL_RECORD = ROOT / "tests/full_tier.json"     # the last complete full-tier run: its sha, invocation and failed ids
+FULL_RECORD = ROOT / "tests/full_tier.json"     # the last complete full-tier run: its sha, invocation, failure classes
+BAR_A = ("same on base", "passed on rerun")    # the failure classes a train may merge with (merge-train bar (a))
+TRAIN_PREFIX = "cl-train-"   # merge trains' branches: their fast tier needs a recent passing full-tier run
 FULL_EVERY = 30         # first-parent commits a fast-tier refresh may lie past the last full-tier run: about four trains
 EXPECTED = "tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden"
 GOLDEN_MISMATCH = "Failed: execution.txt dump differs from its golden"   # EXPECTED's one excused failure
@@ -438,16 +442,17 @@ def table_refusal(found, missing, problems, unfinished):
 
 
 def full_tier_refusal(sha):
-    """Why a fast-tier `--write-times` at ``sha`` must not write, if anything: the slow and Lean tests run only in the
-    full tier, so a train refreshing from the fast tier needs a passing full-tier run within `FULL_EVERY` first-parent
+    """Why a fast-tier train or `--write-times` at ``sha`` is refused, if anything: the slow and Lean tests run only in
+    the full tier, so a train running the fast tier needs a passing full-tier run within `FULL_EVERY` first-parent
     commits (`FULL_RECORD`), or they rot unseen."""
     if not FULL_RECORD.exists():
         return "no full-tier run is recorded: run the full tier"
     record = json.loads(FULL_RECORD.read_text())
-    recorded, failures = record["sha"], record["failures"]
-    if failures:
-        return (f"the full-tier run {recorded} failed {len(failures)} tests: fix them (or strictly xfail a real limit) "
-                "and run the full tier")
+    recorded = record["sha"]
+    if bad := sorted(nodeid for nodeid, verdict in record["failures"].items() if verdict not in BAR_A):
+        return (f"the full-tier run {recorded} has {len(bad)} failures neither same on base nor passed on rerun "
+                f"(first: {bad[0]}: {record['failures'][bad[0]]}): fix them, or classify them with `collect --base` / "
+                "`rerun`")
     code = subprocess.run(["git", "merge-base", "--is-ancestor", recorded, sha], cwd=ROOT, capture_output=True).returncode
     if code > 1:
         return f"git cannot compare the recorded full-tier run {recorded} with {sha} (unknown commit or shallow clone)"
@@ -457,6 +462,27 @@ def full_tier_refusal(sha):
     if behind > FULL_EVERY:
         return f"the last full-tier run {recorded} is {behind} first-parent commits back: run the full tier"
     return ""
+
+
+def write_record(record):
+    FULL_RECORD.write_text(json.dumps(record, indent=1) + "\n")
+
+
+def reclassify(args, verdicts):
+    """Carry a full-tier rerun's verdicts into `FULL_RECORD` when it records this run: `rerun --at`'s base class, or
+    `passed on rerun` for a failure that passed again; a class meeting bar (a) is never replaced by one that does
+    not."""
+    if args.tier != "full" or not FULL_RECORD.exists():
+        return
+    record = json.loads(FULL_RECORD.read_text())
+    if (record["sha"], record["invocation"]) != (args.sha, args.invocation):
+        return
+    for nodeid in record["failures"].keys() & verdicts.keys():
+        flaky = verdicts[nodeid].endswith("(flaky in the shard)")
+        new = verdicts[nodeid] if args.at else "passed on rerun" if flaky else ""
+        if new in BAR_A or new and record["failures"][nodeid] not in BAR_A:
+            record["failures"][nodeid] = new
+    write_record(record)
 
 
 def merge_tables(results):
@@ -499,19 +525,22 @@ def collect(args):
     if args.tier == "full":
         print(f"excused: {EXPECTED} failing in its call with {GOLDEN_MISMATCH!r}")
     print(f"failures: {len(failures)}")
+    classes = {nodeid: classify(nodeid, cases, base_failures, base_ids) if args.base else "unclassified"
+               for nodeid, cases in failures.items()}
     for nodeid, cases in failures.items():
-        label = f" [{classify(nodeid, cases, base_failures, base_ids)}]" if args.base else ""
+        label = f" [{classes[nodeid]}]" if args.base else ""
         print("".join(f"  FAILED {nodeid}{label} ({case['phase']}) - {case['message'][:200]}\n" for case in cases), end="")
+    if stale := args.tier == "fast" and full_tier_refusal(args.sha):
+        print(f"full tier: {stale}")
+    train = args.ref.startswith(TRAIN_PREFIX)
     if args.write_times:
-        if refusal := table_refusal(found, missing, problems, unfinished) or (
-                args.tier == "fast" and full_tier_refusal(args.sha)):
+        if refusal := table_refusal(found, missing, problems, unfinished) or stale:
             print(f"--write-times refused: {refusal}")
             return 1
         merge_tables(found.values())
         if args.tier == "full":
-            FULL_RECORD.write_text(json.dumps({"sha": args.sha, "invocation": args.invocation,
-                                               "failures": sorted(failures)}, indent=1) + "\n")
-    return int(bool(problems or missing or failures or unfinished))
+            write_record({"sha": args.sha, "invocation": args.invocation, "failures": dict(sorted(classes.items()))})
+    return int(bool(problems or missing or failures or unfinished or train and stale))
 
 
 def pytest_run(tier, files, ids, cwd, tmp):
@@ -605,6 +634,7 @@ def rerun(args):
         verdicts = rerun_verdicts(ids, records, failures)
         bad = [nodeid for nodeid, verdict in verdicts.items() if not passing(verdict)]
         status = code or int(bool(bad or missing))
+    reclassify(args, verdicts)
     print(f"\n=== RERUN REPORT ===\npytest exit code: {code}")
     print("\n".join(f"{verdict}: {nodeid}" for nodeid, verdict in verdicts.items()))
     if flaky := [nodeid for nodeid, verdict in verdicts.items() if verdict.endswith("(flaky in the shard)")]:
@@ -634,6 +664,10 @@ def prompts(args):
     else:
         git("fetch", "origin", args.ref)
         sha = git("rev-parse", f"origin/{args.ref}")
+    if args.tier == "fast" and (stale := full_tier_refusal(sha)):
+        if args.ref.startswith(TRAIN_PREFIX):
+            sys.exit(f"a fast-tier train is refused before any VM: {stale}")
+        print(f"full tier: {stale}", file=sys.stderr)
     invocation = uuid.uuid4().hex
     print("\n\n".join([f"invocation: {invocation}",
                        *(shard_prompt(index, args, sha, invocation) for index in range(1, args.shards + 1))]))
@@ -653,7 +687,7 @@ def main(argv=None):
         if name != "prompts":
             cmd.add_argument("--store", metavar="DIR", help="a local directory instead of the bucket")
             cmd.add_argument("--invocation", required=True, metavar="ID", help="the id `prompts` minted")
-        if name == "prompts":
+        if name in ("prompts", "collect"):
             cmd.add_argument("--ref", required=True)
         if name in ("prompts", "collect", "rerun"):
             cmd.add_argument("--sha", required=name != "prompts")
