@@ -639,3 +639,25 @@ duplicates. `interim --se-plan 9000:64:0.1035` on the 9000-step rows (seeds and 
 seeds), 0.280 at L = 64 (48); **shift SE 0.282 > 0.1035: batch 2 runs** (`experiments/d6_test11_runs_batch2.txt`,
 L = 64 seeds 348–359). The L = 64 per-seed vertex SD implied, ≈ 1.9, is ~3× the planned 0.67, so batch 2 (+12 seeds) can
 bring the SE only to ≈ 0.25; the rule allows no third batch. No location, vertex or verdict was computed.
+
+## Test 11 executed
+
+Batch 2 (`cl-d6-t11-batch2`, 61d1bbf): 60 of 60 rows, `complete`, corpus `b92220c0111bc31b`, run on a Vast EPYC 7B12 whose
+gate `state_sha` (6e2c42745d21cdf8) equals the batch-1 box's, so its rows count (the gate rule). 1660 rows in all, no
+duplicates. `separation --rho-k 0 --se-plan 9000:64:0.1035,27000:64:0.263`, every vertex interior:
+
+| cell | seeds (4 / 64) | k*(4) / k*(64) | ρ_W(k=0) (4 / 64) | shift [95 %] | d6 | ρ = 0 end | shift − d6 [95 %] | dF = F*(64) − F*(4) [95 %] |
+|---|---|---|---|---|---|---|---|---|
+| L64 / 9000 | 224 / 60 | −0.05 / 1.55 | 0.194 / 0.027 | +1.60 [1.33, 2.06] | +1.61 | +2.0 | −0.01 [−0.29, 0.44] | −0.090 [−0.097, −0.085] |
+| L64 / 27000 | 32 / 8 | +0.13 / 2.91 | 0.157 / 0.068 | +2.78 [1.44, 3.93] | +1.07 | +2.0 | +1.70 [0.35, 2.88] | −0.173 [−0.181, −0.167] |
+
+- **Primary (L64 / 9000): "undetermined (underpowered)".** Both intervals hold their value; shift SE 0.223 > 0.1035
+  (per-seed vertex SD ≈ 1.7, planned 0.67). ρ = 1 end rejected; depth helps.
+- **Second (L64 / 27000): "not separated (d6 rejected, ρ = 0 end not)".** ρ = 1 end rejected; depth helps. 8 deep
+  seeds; 5 % / 6 % of the deep draws had an edge / concave vertex. k*(4, 27000) = +0.13 (forecast −0.13); ρ_W(4) = 0.157
+  (forecast 0.236).
+- Reported, no rule: with ρ_T read at the vertex (test 9's reading) the residuals are +0.02 [−0.24, 0.46] and
+  +1.41 [0.16, 2.54].
+- **Against test 12 (registered):** no verdict comparison (test 11 "undetermined (underpowered)", test 12
+  "underpowered" by futility). Shifts **consistent**: +1.60 (SE 0.223) against +1.88 (SE 0.265), difference −0.28
+  [−0.96, 0.40] (uncorrected test 12: −0.32 [−0.94, 0.30]).

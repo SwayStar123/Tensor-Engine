@@ -3,6 +3,24 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-29 — Test 11: d6 not separated from ρ = 0 at L = 64 / 9000 (underpowered), rejected at 27000; test 12 agrees
+
+`experiments/d6_makeup.py separation --rho-k 0` (prereg `d6_makeup_preregistration.md`, test 11, before any row; one
+blinded SE-only interim triggered the single batch 2). n = 64, base lr 2^-7 un-retuned, corpus `b92220c0111bc31b`, fresh
+seeds; d6's ρ is ρ_W read at k = 0 on the same seeds (test 9 read it at the tuned vertex). Vast EPYC boxes, one gate
+`state_sha`. 1660 rows, all complete. Rows: `cl-d6-t11-batch1`, `cl-d6-t11-batch2`.
+- **L = 64 / 9000 (primary, 224 / 60 seeds): "undetermined (underpowered)".** Shift +1.60 [1.33, 2.06] against d6 +1.61
+  and the ρ = 0 end +2.0; residual −0.01 [−0.29, 0.44]. SE 0.223 against the planned 0.1035: the deep vertex's per-seed
+  SD is ≈ 1.7, not 0.67, so test 9's SDs undersized it ~2.5×.
+- **L = 64 / 27000 (8 deep seeds): "d6 rejected, ρ = 0 end not".** Shift +2.78 [1.44, 3.93] against d6 +1.07 (ρ_W(64)
+  0.068, ρ_W(4) 0.157); residual +1.70 [0.35, 2.88]. Thin: 5 % edge, 6 % concave deep draws.
+- ρ = 1 rejected in both cells; depth helps in both (dF −0.090, −0.173).
+- **Test 12** (independent paired-slope estimator, futility at stage 1): +1.88 [1.48, 2.53]; the two shifts are
+  consistent (difference −0.28 [−0.96, 0.40]); neither has a verdict.
+- Test 9's rejection at L = 64 / 9000 (+2.15 [1.91, 2.53], ρ_T at the vertex) does not replicate on fresh seeds with ρ
+  read at k = 0. At 9000 steps d6 and the ρ = 0 end remain unseparated; at 27000 the deep optimum sits above d6 (8 seeds).
+  No coefficient changes.
+
 ## 2026-11-29 — Test 12 (paired local slopes at L = 64 / 9000): stopped for futility at stage 1; d6 and ρ = 0 not separated
 
 `experiments/d6_makeup.py slope`, prereg `d6_makeup_preregistration.md` (test 12, before any row). n = 64, base lr
