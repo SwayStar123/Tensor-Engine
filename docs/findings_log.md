@@ -212,6 +212,18 @@ norm (eps 1e-6, groups of 8) sit below eps at every width while its slopes stay 
   no floor-bound branch (one such block multiplies the stream by eps^-1/2).
 - No release field became premise-free: the fixed-group Q/K and delta-rule output norms, the gradient side and
   training stay stated.
+## 2026-11-26 — Qwen3.8-Flash-Next: the dense replica derives cleanly; the source's AdamW group is not structural; QSA refuses
+
+`docs/papers/qwen38_flash_next.md`, `experiments/models/qwen.py`, `tests/test_qwen_flash_next.py`.
+- The dense replica (the pre-training architecture) derives under Adam and `BLOCK_UNIT_RMS` along width, depth and
+  experts: rules for every parameter, the only issues each router's held crossed init, nothing unresolved; the depth
+  law has a factor for every coefficient.
+- The source keeps GR's low-rank projections, the output gates and the router on AdamW (report p16) for shape and
+  ablation reasons; the engine's structural split puts them on RMS-matched Muon (the router while experts grow with
+  width). Not an engine change. Open: whether AdamW on them changes their transfer (compare both at two widths).
+- The source states no width or depth exponent (one init std 0.02, a global lr from a fitted law): nothing to contradict.
+- QSA, GDN's decay, token-id arithmetic and feature splits after GR's branch mean refuse (docs/todo.md P0.10.3).
+
 ## 2026-11-25 — Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses
 
 The random-architecture fuzzer's (#464, master 36fae2e) buckets with residual streams, post-norm or stacks, adjudicated
