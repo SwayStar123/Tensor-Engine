@@ -5486,7 +5486,8 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
     if means is not None:
         inferred = dict(broadcast_parameter_means(projected))
         means = tuple((name, replace(m, carried=True, exponent=None if m.exponent is None else along_scale(
-            m.exponent, rates)) if projected.tensors[name].producer.has_copies else inferred[name]) for name, m in means)
+            m.exponent, rates)) if projected.tensors[name].producer.has_copies else inferred[name])
+                      for name, m in means)
     return replace(assumptions, propagation=prop, init_coherent=coherent,
                    update_ranks=tuple((name, ExactRank(along_scale(m.r, rates)) if isinstance(m, ExactRank)
                                       else along_scale(m, rates)) for name, m in assumptions.update_ranks),
