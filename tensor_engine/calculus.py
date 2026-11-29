@@ -3888,6 +3888,12 @@ def stock_of(update: tuple) -> str | None:
     return transform.stock if transform.plain_step and manifold is None and not coupled_l2 else None
 
 
+def update_identity(update: tuple) -> tuple[str, bool]:
+    """What a rules file keeps of one parameter's update data (`update_descriptor`): its transform's name and whether
+    it steps on a manifold."""
+    return update[0].name, update[1] is not None
+
+
 def update_descriptor(optimizer: Optimizer, param, geometry: ParamGeometry) -> tuple:
     """One parameter's resolved optimizer data, recorded by `parameterize`."""
     return (optimizer.transform_for(param, geometry), optimizer.manifold_for(param, geometry),

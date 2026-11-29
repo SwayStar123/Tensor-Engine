@@ -4119,10 +4119,11 @@ def _block_graph(gm: fx.GraphModule, path: str, nodes: list, buffers: set[str]) 
 def _trace_form(gm: fx.GraphModule, model: nn.Module, masked: set[tuple[str, str]]) -> list:
     """``gm``'s whole forward as plain data: each node's op, target and arguments (literals as they are, nodes by
     position), a called module's scalar settings, a fetched tensor's layout and, for the trace's own constants (not
-    ``model``'s parameters and buffers, which no setting reaches), its bytes; the numeric constants ``masked`` ((node
-    name, attribute)) left out."""
+    ``model``'s parameters and buffers, which no setting reaches; a Dynamo constant `_fx_trace` registered on it is
+    one), its bytes; the numeric constants ``masked`` ((node name, attribute)) left out."""
     registered = {name for name, _ in itertools.chain(model.named_parameters(remove_duplicate=False),
-                                                      model.named_buffers(remove_duplicate=False))}
+                                                      model.named_buffers(remove_duplicate=False))
+                  if not name.rpartition(".")[2].startswith(EXPORT_CONSTANT)}
     position = {node: k for k, node in enumerate(gm.graph.nodes)}
     form = []
     for node in gm.graph.nodes:

@@ -629,6 +629,14 @@ CASES = [
     ("user-vars-index", "tensor_engine/a.py",
      "def f(kind, cls, slot):\n    names = [cls for cls in kind.__mro__]\n    return names, vars(cls)[slot]\n",
      "def f(kind, slot):\n    return [vars(cls)[slot] for cls in kind.__mro__]\n"),
+    # the membership test must dominate the read (an ``or`` does not); a loop variable rebound before the read is not
+    # the class the loop binds
+    ("user-vars-index", "tensor_engine/a.py",
+     "def f(module, slot, fallback):\n    if slot in vars(module) or fallback:\n        return vars(module)[slot]\n",
+     "def f(module, slot, fallback):\n    if slot in vars(module) and fallback:\n        return vars(module)[slot]\n"),
+    ("user-vars-index", "tensor_engine/a.py",
+     "def f(kind, module, slot):\n    for cls in kind.__mro__:\n        cls = module\n        return vars(cls)[slot]\n",
+     "def f(kind, module, slot):\n    for cls in kind.__mro__:\n        return vars(cls)[slot], module\n"),
     # the activation_module exception covers vars() used for its names only, never a value
     ("frontend-direct-read", "tensor_engine/frontend.py",
      "class _Builder:\n    def activation_module(self, mod):\n        names = sorted(vars(mod))\n"

@@ -23,7 +23,7 @@ from .capture import Capture
 from .claims.core import claims_computed
 from .crossover import FLOORED_DIVISOR, Crossover
 from .errors import DerivationError
-from .calculus import DecayRadius, Optimizer, stock_class, update_descriptors
+from .calculus import DecayRadius, Optimizer, stock_class, update_descriptors, update_identity
 from .decay_reading import DECAY_BOX, DECAY_HORIZON, DecayReading, DecayRun, Reading, readings, run_record, step_shares
 from .exponents import ONE, Envelope, Mono
 from .linear_filter import Filter
@@ -248,6 +248,9 @@ class Rule:
     status: Status = field(kw_only=True)
     unit: bool = field(default=False, kw_only=True)     # rendered by a unit gauge (`Gauge.unit`)
     update: tuple | None = field(default=None, kw_only=True, compare=False)  # rendered optimizer (`calculus.update_descriptor`)
+    # its update's (transform name, on a manifold) (`calculus.update_identity`): rendered or loaded; what `stock` is
+    # checked against without the rendered update
+    update_identity: tuple[str, bool] | None = field(default=None, kw_only=True, compare=False)
     # the floored divisors' crossovers past which its fields are undetermined (`past_crossovers`)
     past_crossover: tuple[PastCrossover, ...] = field(default=(), kw_only=True, compare=False)
     # by coefficient with a value, how it is verified (`verification.statuses`); None: not rendered by `parameterize`
@@ -499,7 +502,8 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                            qualified_by=premises[name],
                            role=roles[name], stock=stock_class(optimizer, r.param, r.geometry),
                            status=Status.STEPPED,
-                           unit=gauge.unit, update=descriptors[name], step_share=share,
+                           unit=gauge.unit, update=descriptors[name],
+                           update_identity=update_identity(descriptors[name]), step_share=share,
                            past_crossover=past_crossovers(d, name), decay_reading=reading,
                            decay_readings=alternatives)
     return {name: rules[name] for name in d.source.params if name in rules}

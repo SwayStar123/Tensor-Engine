@@ -514,13 +514,13 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                 entries[coefficient]["conformance"] = [{"axis": axis, "outcome": outcome.value, "why": why}
                                                        for axis, outcome, why in found.conformance]
         # Shape is display-only; stock names the torch.optim class that executes the update (`Rule.stock`), checked
-        # at load against the update's transform and manifold (`Rule.update`).
+        # at load against the update's transform and manifold (`Rule.update_identity`).
         parameters[name] = {
             "shape": rule.shape,
             "status": rule.status.value,
             "stock": rule.stock,
-            "update": None if rule.update is None else {"transform": rule.update[0].name,
-                                                        "manifold": rule.update[1] is not None},
+            "update": None if rule.update_identity is None else dict(zip(("transform", "manifold"),
+                                                                          rule.update_identity)),
             "unit": rule.unit,
             "gradient_coupled_l2": rule.gradient_coupled_l2,
             "exposure": {"scale": _mono_data(rule.exposure.scale), "constant": _rational_data(rule.exposure.constant)},
@@ -599,7 +599,17 @@ def _load_conformance(notes, where: str) -> tuple:
         raise ValueError(f"{where}.conformance: unknown outcome in {notes}") from None
 
 
-def _load_stock(value, name: str, coupled_l2: bool, lr, eps, update):
+def _load_update(value, name: str) -> tuple[str, bool] | None:
+    """A rule's update identity (`Rule.update_identity`): null, or its transform's name and whether on a manifold."""
+    if value is None:
+        return None
+    if not isinstance(value, Mapping) or set(value) != {"transform", "manifold"} or not isinstance(
+            value["transform"], str) or not isinstance(value["manifold"], bool):
+        raise ValueError(f"{name}.update: expected null or {{transform: str, manifold: bool}}, got {value!r}")
+    return value["transform"], value["manifold"]
+
+
+def _load_stock(value, name: str, coupled_l2: bool, lr, eps, update: tuple[str, bool] | None):
     """A rule's torch.optim class (`Rule.stock`): null, or a supported class consistent with the rule: the transform
     the class executes (`calculus.STOCK_UPDATES`) on no manifold, a stepped, decoupled update, with an eps where the
     class adds one (AdamW) and none where it does not (SGD)."""
@@ -607,7 +617,7 @@ def _load_stock(value, name: str, coupled_l2: bool, lr, eps, update):
         return None
     if value not in STOCK_CLASSES:
         raise ValueError(f"{name}.stock: unsupported torch.optim class {value!r} (supported: {STOCK_CLASSES})")
-    if update != {"transform": STOCK_UPDATES[value], "manifold": False}:
+    if update != (STOCK_UPDATES[value], False):
         raise ValueError(f"{name}.stock: torch.optim.{value} executes the {STOCK_UPDATES[value]} update on no "
                          f"manifold, where the rule's is {update}")
     if coupled_l2 or lr is None or (eps is None) != (value == "SGD"):
@@ -715,6 +725,7 @@ def load_rules(data: Mapping) -> LoadedRules:
         if not set(kept) <= set(assumes):
             raise ValueError(f"{name}.premises: not among its rests_on")
         kinds = [item.name for item in kept]
+        update = _load_update(parameter["update"], name)
         try:
             rule_status = Status(parameter["status"])
         except ValueError:
@@ -808,7 +819,8 @@ def load_rules(data: Mapping) -> LoadedRules:
                             exposure=exposure,
                             role=role,
                             stock=_load_stock(parameter["stock"], name, parameter["gradient_coupled_l2"],
-                                              values["lr"], values["eps"], parameter["update"]),
+                                              values["lr"], values["eps"], update),
+                            update_identity=update,
                             qualified_by=kept,
                             status=rule_status, unit=unit,
                             verification=verification,

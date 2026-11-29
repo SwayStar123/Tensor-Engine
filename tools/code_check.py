@@ -1253,11 +1253,12 @@ def _reversed(node) -> bool:
 
 def _guarded(src: Source, node, receiver: str, key: str) -> bool:
     """``node`` runs only where ``key in vars(receiver)`` holds: an ``if``'s or conditional's true branch, or a
-    comprehension filtered by it."""
+    comprehension filtered by it, the test being that comparison or an ``and`` with it among its operands."""
     def tests(test) -> bool:
-        return any(isinstance(n, ast.Compare) and len(n.ops) == 1 and isinstance(n.ops[0], ast.In)
-                   and ast.unparse(n.left) == key and ast.unparse(n.comparators[0]) == f"vars({receiver})"
-                   for n in ast.walk(test))
+        if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.And):
+            return any(tests(value) for value in test.values)
+        return isinstance(test, ast.Compare) and len(test.ops) == 1 and isinstance(test.ops[0], ast.In) \
+            and ast.unparse(test.left) == key and ast.unparse(test.comparators[0]) == f"vars({receiver})"
     child, parent = node, src.parent.get(node)
     while parent is not None:
         if (isinstance(parent, ast.If) and child in parent.body or isinstance(parent, ast.IfExp)
@@ -1271,7 +1272,8 @@ def _guarded(src: Source, node, receiver: str, key: str) -> bool:
 
 
 def _a_class(src: Source, node) -> bool:
-    """``node`` names a class: ``type(...)``, or the target of an enclosing comprehension or loop over ``__mro__``."""
+    """``node`` names a class: ``type(...)``, or the target of an enclosing comprehension or loop over ``__mro__`` that
+    nothing in that comprehension or loop binds again."""
     if isinstance(node, ast.Call):
         return call_name(node) == "type"
     if not isinstance(node, ast.Name):
@@ -1283,7 +1285,9 @@ def _a_class(src: Source, node) -> bool:
             [parent] if isinstance(parent, ast.For) and child in parent.body else []
         for binding in bindings:
             if isinstance(binding.target, ast.Name) and binding.target.id == node.id:
-                return "__mro__" in ast.unparse(binding.iter)
+                return "__mro__" in ast.unparse(binding.iter) and not any(
+                    isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n.id == node.id
+                    and n is not binding.target for n in ast.walk(parent))
         child, parent = parent, src.parent.get(parent)
     return False
 

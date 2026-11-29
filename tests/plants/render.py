@@ -121,10 +121,10 @@ def _generated(optimizer=ADAM, training=None, rules=None, **change):
 
 
 def _mixed():
-    """Codegen of rules two of whose groups need different torch.optim classes (one loaded naming SGD: no update data
-    to check it by)."""
+    """Codegen of rules two of whose groups need different torch.optim classes (one loaded with an SGD update)."""
     traced, d, rules = _marked()
-    return _generated(rules={**rules, "wte.weight": replace(rules["wte.weight"], stock="SGD", update=None)})
+    return _generated(rules={**rules, "wte.weight": replace(rules["wte.weight"], stock="SGD", update=None,
+                                                            update_identity=("sgd", False))})
 
 
 class _AliasMarked(_Stacked):

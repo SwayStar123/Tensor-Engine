@@ -178,14 +178,14 @@ def _written(second: float | None, block=_Twice):
     return traced.numeric_writes(model, {(ops[0], "eps"): 1e-7} | ({} if second is None else {(ops[1], "eps"): second}))
 
 
-def _stock(optimizer, decay=None, edit=None, descriptor=None, loaded=False, coupled=False):
+def _stock(optimizer, decay=None, edit=None, descriptor=None, loaded=False, coupled=False, identity=True):
     """Stock groups of the MLP under ``optimizer``'s rules, ``edit`` naming another class on each rule; ``loaded``:
     without their update data, as `rules_data.load_rules` gives them; ``coupled``: each marked as adding L2 to the
-    gradient."""
+    gradient; ``identity``: False drops their update identity too (a rule built by hand)."""
     d = derive_for(traced_case("mlp").graph, optimizer)
     traced, scale = traced_case("mlp"), CASES["mlp"][3]
     rules = {name: replace(rule, stock=rule.stock if edit is None else edit, update=None if loaded else rule.update,
-                           gradient_coupled_l2=coupled)
+                           update_identity=rule.update_identity if identity else None, gradient_coupled_l2=coupled)
              for name, rule in parameterize(d, optimizer).items()}
     return param_groups(dict(CASES["mlp"][0](scale).named_parameters()), rules, traced.ratios(scale), 1e-2, 1e-8,
                         base_betas=(0.9, 0.99), base_weight_decay=decay, engine_name=traced.engine_name, stock=True,
@@ -194,7 +194,7 @@ def _stock(optimizer, decay=None, edit=None, descriptor=None, loaded=False, coup
 
 def _loaded(stock, eps=Mono(), transform="adam"):
     """A loaded rule naming ``stock``, its update ``transform``'s (on no manifold), with an lr and ``eps``."""
-    return _load_stock(stock, "w", False, Mono(), eps, {"transform": transform, "manifold": False})
+    return _load_stock(stock, "w", False, Mono(), eps, (transform, False))
 
 
 CROSSOVER = PastCrossover(("lr",), "t", "width", "past", 4.0, "eps-free", Fraction(0),
@@ -242,7 +242,8 @@ PLANTS = {
                               (ADAM, None, "Adam"): ValueError, (ADAM, None, "SGD", ADAM): ValueError,
                               (ADAM, None, "SGD"): ValueError, (ADAM, None, "Adam", None, True): ValueError,
                               (ADAM, None, None, None, False, True): ValueError,
-                              (LION, None, "AdamW", LION): ValueError}),
+                              (LION, None, "AdamW", LION): ValueError, (LION, None, "SGD", None, True): ValueError,
+                              (ADAM, None, None, None, True, False, False): ValueError}),
     "tensor_engine.rules_data:_load_stock": guards(
         _loaded, ("AdamW",), [("Adam",), ("SGD",), ("SGD", None, "lion"), ("SGD", Mono(), "sgd")]),
     "tensor_engine.parameterization:PastCrossover.__post_init__": guards(

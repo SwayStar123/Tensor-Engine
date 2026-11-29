@@ -1,7 +1,10 @@
 """Regressions of the setup path's review (Traced, check_forward, torch_bridge, codegen): each failed on master
 6879f9622."""
 import copy
+import functools
 import itertools
+import json
+from dataclasses import replace
 from fractions import Fraction
 
 import pytest
@@ -277,8 +280,8 @@ def _exported(optimizer=ADAM):
 
 @pytest.mark.parametrize("optimizer, stock, match", [
     (ADAM, "Adam", "unsupported torch.optim class 'Adam'"),
-    (ADAM, "SGD", r"SGD executes the sgd update on no manifold, where the rule's is \{'transform': 'adam'"),
-    (LION, "SGD", r"SGD executes the sgd update on no manifold, where the rule's is \{'transform': 'lion'")],
+    (ADAM, "SGD", r"SGD executes the sgd update on no manifold, where the rule's is \('adam', False\)"),
+    (LION, "SGD", r"SGD executes the sgd update on no manifold, where the rule's is \('lion', False\)")],
     ids=["adam-as-Adam", "adam-as-SGD", "lion-as-SGD"])
 def test_a_loaded_rule_naming_another_stock_class_is_refused(optimizer, stock, match):
     """A loaded rule edited to name a class that does not execute its update is refused at load, not dispatched:
@@ -290,6 +293,42 @@ def test_a_loaded_rule_naming_another_stock_class_is_refused(optimizer, stock, m
     data["parameters"][name]["stock"] = stock
     with pytest.raises(ValueError, match=match):
         load_rules(data)
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD, LION], ids=["adamw", "sgd", "lion"])
+def test_a_loaded_rule_keeps_its_update_identity_through_export_and_load_again(optimizer):
+    """Export, load, export, load: the loaded rules keep each update's identity (`Rule.update_identity`), so the second
+    file is the first and loads again (an AdamW rule re-exported without it would be refused at load)."""
+    from tensor_engine import export_rules, load_rules
+    first = json.loads(json.dumps(_exported(optimizer)))
+    loaded = load_rules(first).rules
+    second = json.loads(json.dumps(export_rules(derived_case("mlp", optimizer), loaded, optimizer=optimizer,
+                                                base_sizes=traced_case("mlp").bases)))
+    assert second["parameters"] == first["parameters"]
+    assert all(p["update"] is not None for p in first["parameters"].values() if p["status"] == "stepped")
+    assert {name: rule.update_identity for name, rule in load_rules(second).rules.items()} == {
+        name: rule.update_identity for name, rule in loaded.items()}
+
+
+def test_a_loaded_rule_relabelled_to_another_stock_class_is_refused_at_render():
+    """A loaded Lion rule edited in memory to name SGD (no descriptor passed) is refused where its groups are rendered:
+    its update identity is Lion's, so SGD groups with Lion-derived coefficients are never emitted; a rule with neither
+    an identity nor a descriptor is refused rather than trusted."""
+    from tensor_engine import load_rules
+    from tensor_engine.torch_bridge import param_groups
+    traced, scale = traced_case("mlp"), CASES["mlp"][3]
+    loaded = load_rules(json.loads(json.dumps(_exported(LION)))).rules
+
+    def groups(rules):
+        return param_groups(dict(CASES["mlp"][0](scale).named_parameters()), rules, traced.ratios(scale), 1e-2, None,
+                            base_betas=(0.9, 0.99), engine_name=traced.engine_name, stock=True, graph=traced.graph)
+    with pytest.raises(ValueError, match=r"names torch.optim.SGD, which executes the sgd update on no manifold, where "
+                                         r"its update is \('lion', False\)"):
+        groups({name: replace(rule, stock="SGD") for name, rule in loaded.items()})
+    sgd = load_rules(json.loads(json.dumps(_exported(SGD)))).rules
+    assert groups(sgd)
+    with pytest.raises(ValueError, match="with no update identity or descriptor to check it against"):
+        groups({name: replace(rule, update_identity=None) for name, rule in sgd.items()})
 
 
 def test_the_trace_form_compares_trace_constants_by_bytes_and_parameters_by_layout():
@@ -311,6 +350,57 @@ def test_the_trace_form_compares_trace_constants_by_bytes_and_parameters_by_layo
     assert form(torch.tensor([1.0, float("nan")]), torch.full((2,), 3.0)) == base
     assert form(torch.tensor([2.0, float("nan")]), torch.ones(2)) != base
     assert form(torch.tensor([1.0, float("nan")]), torch.ones(3)) != base
+
+
+@pytest.mark.parametrize("block", ["held", "twice"])
+def test_a_block_invoked_twice_is_written_once_per_module_with_every_invocation_moved(block):
+    """A block object called at two places of the stack: FX names its second invocation ``blocks.0@1``, a block of its
+    own, so its Sinkhorn calls keep their ordinals and are targeted; the write is resolved by the physical module
+    (``blocks.0``, once), and every invocation reads the moved value (the check `numeric_writes` ends with). Dynamo
+    keeps no Sinkhorn call (only `multiplier` is in its graph), so its trace holds no numeric constant to write."""
+    from tensor_engine.frontend import _numeric_sites, _symbolic_trace, node_block
+    from tests.plants.setup import _Twice, _twice
+    from tests.setup_cases import HeldBlock, MHC
+    build, example, kwargs, _ = CASES["held"]
+    block_class = {"held": HeldBlock, "twice": _Twice}[block]
+    traced = _twice(_Twice)[0] if block == "twice" else trace(
+        lambda **s: MHC(s["width"], s["depth"], block=HeldBlock), example, None, kwargs["layouts"], axes=kwargs["axes"])
+    model = MHC(32, 3, block=block_class)
+    model.blocks[2] = model.blocks[0]
+    ops = [op.output.name for op in traced.graph.ops if op.kind == "sinkhorn"]
+    assert traced.numeric_writes(model, {(op, "eps"): 1e-7 for op in ops}) == (
+        ("blocks.0", "eps", 1e-6, 1e-7), ("blocks.1", "eps", 1e-6, 1e-7))
+    block_of = functools.partial(node_block, outside=traced.stack_outside)
+    paths = [list(node.meta["nn_module_stack"])[-1] for _, node, _, _ in _numeric_sites(
+        _symbolic_trace(model, example(model)), block_of)]
+    assert paths == [path for path in ("blocks.0", "blocks.1", "blocks.0@1") for _ in ops]
+    assert _numeric_sites(_symbolic_trace(model, example(model), use_export=True), block_of) == []
+
+
+class _LiftedShift(nn.Module):
+    """Adds a plain tensor attribute built from its float setting ``shift``: Dynamo lifts it to a graph constant."""
+
+    def __init__(self, shift):
+        super().__init__()
+        self.lin = nn.Linear(4, 4)
+        self.shift = torch.full((4,), shift)
+
+    def forward(self, x):
+        return self.lin(x) + self.shift
+
+
+def test_the_trace_form_compares_the_bytes_of_a_constant_dynamo_lifts():
+    """`_fx_trace` registers each Dynamo graph constant as a buffer of the traced module: the trace form still compares
+    its bytes (a moved setting reaching the forward through it changes the form), unlike a buffer the model holds."""
+    from tensor_engine.frontend import EXPORT_CONSTANT, _symbolic_trace, _trace_form
+
+    def form(shift):
+        model = _LiftedShift(shift)
+        gm = _symbolic_trace(model, (torch.randn(2, 4),), use_export=True)
+        assert any(n.op == "get_attr" and n.target.startswith(EXPORT_CONSTANT) for n in gm.graph.nodes)
+        return _trace_form(gm, model, set())
+    assert form(1e-6) == form(1e-6)
+    assert form(1e-6) != form(2e-6)
 
 
 def test_a_loaded_crossover_on_an_axis_its_moment_does_not_move_on_is_refused_by_name():
