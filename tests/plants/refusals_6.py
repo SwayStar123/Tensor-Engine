@@ -29,7 +29,7 @@ from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendErro
     UnsupportedMeasurementError
 from tensor_engine.exponents import ONE
 from tensor_engine.filter_transforms import AdEMAMix
-from tensor_engine.graph import POSITION_INDEX
+from tensor_engine.graph import POSITION_INDEX, IdMap
 from tensor_engine.model_zoo.models import dropout_mlp, mlp, prenorm_mlp_stack
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.primitives import PRIMITIVES, offset as offset_module
@@ -779,10 +779,14 @@ def _lookup_call():
     return calls[0]
 
 
-def _lookup(probs=None, encoding=None, positions=None):
+def _lookup(probs=None, encoding=None, positions=None, ids=False):
     sc, tensor, uses, delta = _lookup_call()
     sc = replace(sc, token_probs=probs)
     tensor = tensor if encoding is None else replace(tensor, encoding=encoding)
+    if ids:     # computed ids (the identity map) read at twice their positions
+        n = sc.ctx.numel(tensor.dims)
+        tensor, uses = replace(tensor, ids=IdMap(tensor.dims[0], Mono(), 0, n, 1, False, torch.int64, ((n, n),),
+                                                 ((None, lambda t: t),))), 2 * uses
     delta = delta if positions is None else replace(delta, uses=None, positions=positions)
     return sc.lookup_columns(tensor, uses, delta)
 
@@ -846,7 +850,7 @@ STEP = {
     "tensor_engine.step_constants:StepContext.uses_of": guards(
         lambda x: _sc().uses_of(x), (Stat(1.0),), [(Stat(1.0, uses=Uses(np.eye(2), 0.0)),)]),
     "tensor_engine.step_constants:StepContext.lookup_columns": guards(_lookup, (), [
-        ((0.5, 0.5),), (None, POSITION_INDEX, 3)]),
+        ((0.5, 0.5),), (None, POSITION_INDEX, 3), (None, None, None, True)]),
     "tensor_engine.step_constants:_correlation": guards(sc_module._correlation, (np.eye(2), 1),
                                                         [(np.array([[1.5]]), 1)], FirstStepRefused),
     "tensor_engine.step_constants:mix_uses": guards(

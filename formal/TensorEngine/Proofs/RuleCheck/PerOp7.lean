@@ -83,7 +83,7 @@ theorem forward_act_abs_sound (op : OpInfo) (hk : op.kind = "act") (hf : op.fn =
   exact ⟨_, rfl, upper_of_val_eq (upper_of_single hx K hid h0) (by simp)⟩
 
 /-- `forward` of exp / sqrt: claims.ACT_EXP_FORWARD / ACT_SQRT_FORWARD on their input's range or floor (`hid`:
-    ms(act x) ≤ K (ms x + 1)), read at the exponent 0 the rule gives (for exp also on a sub-Gaussian input). Sound
+    ms(act x) ≤ K (ms x + 1)), read at the exponent 0 the rule gives (for exp also on a sub-Gaussian or nonpositive input). Sound
     only through the rule's requirement that the input be O(1) (`hreq`: x ≤ 1). -/
 theorem forward_act_range_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "act")
     (hf : op.fn = "exp" ∨ op.fn = "sqrt") (x : Exp)
@@ -93,9 +93,9 @@ theorem forward_act_range_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.k
     (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (qx N + 1)) : ∃ m, maxList ts = some m ∧ Upper A r qy m := by
   have hrun : ts = [one] ∧ (x.add one, one) ∈ s'.requires := by
     rcases hf with hf | hf
-    · by_cases hsg : op.subgaussianInput = true <;>
-      · simp [forwardPrim, hk, hf, hsg, nth, need, requireLe, Claim.exponent, Claim.termValue, ACT_EXP_FORWARD,
-          ACT_EXP_SUBGAUSSIAN_FORWARD] at h
+    · by_cases hnp : op.nonpositiveInput = true <;> by_cases hsg : op.subgaussianInput = true <;>
+      · simp [forwardPrim, hk, hf, hnp, hsg, nth, need, requireLe, Claim.exponent, Claim.termValue, ACT_EXP_FORWARD,
+          ACT_EXP_SUBGAUSSIAN_FORWARD, ACT_EXP_NONPOSITIVE_FORWARD] at h
         obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ok_pure_inj h)
         simp
     · simp [forwardPrim, hk, hf, nth, need, requireLe, Claim.exponent, Claim.termValue, ACT_SQRT_FORWARD] at h

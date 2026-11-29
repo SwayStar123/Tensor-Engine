@@ -367,6 +367,65 @@ ACT_EXP_SUBGAUSSIAN_BACKWARD = Claim(
 """,
 )
 
+# exp on a nonpositive input (`assumptions.nonpositive_input`): exp' = exp <= 1 there, at every step
+ACT_EXP_NONPOSITIVE_FORWARD = Claim(
+    name="act_exp_nonpositive_forward",
+    bounds=Bounds.EXACT,
+    used_by="rules.forward (act, exp on a nonpositive input: exponent zero)",
+    statement=("exp as executed (`Ops.Scalar.exp` = Real.exp) maps z <= 0 into (0, 1], so ms(exp x) <= 1 for every "
+               "vector of nonpositive entries. From the mean square alone (what the rule reads: an input of exponent "
+               "<= 0 has ms(x) <= M): at most n M / (2M + 1) < n / 2 entries have x_i^2 > 2M + 1 (Markov), and the "
+               "others have exp(x_i) >= e^-sqrt(2M + 1), so ms(exp x) >= e^(-2 sqrt(2M + 1)) / 2. The output's "
+               "scale is therefore Theta(1) (exponent 0) for every O(1) nonpositive input, also a shrinking one "
+               "(exp x -> 1), with no range bound below. Deterministic."),
+    terms=((),),
+    lean_identity="""
+(∀ z : ℝ, z ≤ 0 → 0 < Ops.Scalar.exp z ∧ Ops.Scalar.exp z ≤ 1) ∧
+  ∀ (n : ℕ) (M : ℝ) (x : Fin n → ℝ), 0 < n → (∀ i, x i ≤ 0) → Ops.meanSquare n x ≤ M →
+    Real.exp (-Real.sqrt (2 * M + 1)) ^ 2 / 2 ≤ Ops.meanSquare n (fun i => Ops.Scalar.exp (x i)) ∧
+    Ops.meanSquare n (fun i => Ops.Scalar.exp (x i)) ≤ 1
+""",
+    lean_scaling="""
+∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
+""",
+)
+
+ACT_EXP_NONPOSITIVE_CHANGE = Claim(
+    name="act_exp_nonpositive_change",
+    bounds=Bounds.UPPER,
+    used_by="rules.delta (act, exp on a nonpositive input: the output's change is at most the input's)",
+    statement=("exp is 1-Lipschitz on (-inf, 0]: |exp a - exp b| <= |a - b| for a, b <= 0 (exp a - exp b = "
+               "exp b (e^(a-b) - 1) <= (a - b) exp a for b <= a, and exp a <= 1). So for a change d keeping every "
+               "entry nonpositive, ms(exp(x + d) - exp x) <= ms(d). Deterministic; no lower bound (an entry driven "
+               "to -inf stops moving), so the rule's [dx] is an upper bound here."),
+    terms=((("dx", F(1)),),),
+    lean_identity="""
+∀ (n : ℕ) (x d : Fin n → ℝ), (∀ i, x i ≤ 0 ∧ x i + d i ≤ 0) →
+  Ops.meanSquare n (fun i => Ops.Scalar.exp (x i + d i) - Ops.Scalar.exp (x i)) ≤ Ops.meanSquare n d
+""",
+    lean_scaling="""
+∀ (N δ : ℝ), 0 < N → (N ^ δ) ^ 2 = (N ^ ({c0_dx} * δ)) ^ 2
+""",
+)
+
+ACT_EXP_NONPOSITIVE_BACKWARD = Claim(
+    name="act_exp_nonpositive_backward",
+    bounds=Bounds.UPPER,
+    used_by="rules.backward (act, exp on a nonpositive input: the input's gradient is at most the output's)",
+    statement=("exp's executed backward `Ops.expVjp` (torch's dy * exp(x)) is dy exp x, and 0 < exp x <= 1 on "
+               "x <= 0, so ms(expVjp(dy, x)) <= ms(dy) for every input of nonpositive entries. Deterministic; no lower "
+               "bound (a gradient may sit on entries where exp x -> 0), so the rule's [g] is an upper bound here."),
+    terms=((("g", F(1)),),),
+    lean_identity="""
+(∀ dy z : ℝ, Ops.expVjp dy z = dy * Real.exp z) ∧
+  ∀ (n : ℕ) (dy x : Fin n → ℝ), (∀ i, x i ≤ 0) →
+    Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i)) ≤ Ops.meanSquare n dy
+""",
+    lean_scaling="""
+∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ({c0_g} * γ)) ^ 2
+""",
+)
+
 ACT_SQRT_FORWARD = Claim(
     name="act_sqrt_forward",
     bounds=Bounds.UPPER,
@@ -1295,6 +1354,7 @@ CLAIMS: tuple[Claim, ...] = (
     ACT_GELU_EXACT, ACT_RELU_FORWARD, ACT_BOUNDED_FORWARD, ACT_SIGMOID_FORWARD, ACT_HARDSIGMOID_FORWARD,
     ACT_ABS_FORWARD, ACT_LEAKY_RELU_FORWARD, ACT_EXP_FORWARD, ACT_EXP_LIPSCHITZ, ACT_EXP_BACKWARD,
     ACT_EXP_SUBGAUSSIAN_FORWARD, ACT_EXP_SUBGAUSSIAN_CHANGE, ACT_EXP_SUBGAUSSIAN_BACKWARD,
+    ACT_EXP_NONPOSITIVE_FORWARD, ACT_EXP_NONPOSITIVE_CHANGE, ACT_EXP_NONPOSITIVE_BACKWARD,
     ACT_SQRT_FORWARD, ACT_SQRT_LIPSCHITZ, ACT_SQRT_BACKWARD, ACT_GAUSSIAN_MOMENTS, ACT_LIPSCHITZ,
     ACT_BACKWARD_ADJOINT, ACT_BACKWARD,
     MUL_FORWARD, MUL_BACKWARD_ADJOINT, MUL_BACKWARD, MUL_DELTA,

@@ -2220,6 +2220,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   draws, fully deviating inputs) carried by forward rules where linear and a trained part through change rules
   (`copies.init_terms`, `trained_terms`). The change rule's aligned reduction read per-copy init draws as an LLN sum: a
   gate (k . RMSNorm(R)) / sqrt(d) over per-copy random keys derived infeasible; its deviation is Theta(1) (measured).
+- **Qwen3.8-Flash-Next onboarded (2026-11-26).** Paper note, CPU replica (dense form derives with a full depth law),
+  its refusals pinned (`tests/test_qwen_flash_next.py`; findings 2026-11-26).
+- **Qwen3.8-Flash-Next's general primitives (2026-11-26).** `keymask`'s grouped top-k (QSA); exp of a structurally
+  nonpositive input (GDN's decay, entry ceilings and signed parameter maps); lookups of window ids (n-gram hashes); four
+  frontend crashes; an exactly-zero input read at no scale. GR's feature split traces through master's
+  `regroup_features`. The replica's QSA, decay and n-gram layers are the released forms (findings 2026-11-26).
 - **κ runs collect only after a raise (2026-11-27).** `tp.kappa._run` ran a full `gc.collect()` before every
   replica, whose cost grows with the worker's heap: it set the Jacobian-rescale tests' 850–4300 s. `Slices.derived`
   (weak refs to its other operands) and a normaliser's radial callback (its nodes' values) no longer form cycles, so a
@@ -2229,5 +2235,3 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   eps reads both. This replaces `layer_spread`, `earliest_gradient` and `EARLY_READS` (findings 2026-11-26).
 - **Soundness stage 1 (2026-11-26).** Every constant `Primitive` default states why it is top (`Top:`) or names the
   probe refuting it (`Probed:`); new probes `eps_moment`, `added_table`, `local_along` positions (findings 2026-11-26).
-- **Qwen3.8-Flash-Next onboarded (2026-11-26).** Paper note, CPU replica (dense form derives with a full depth law),
-  its refusals pinned (`tests/test_qwen_flash_next.py`; findings 2026-11-26).

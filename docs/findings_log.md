@@ -35,6 +35,30 @@ upper_only read as attained by reachability, desiderata and the attained change:
 - Attention backward mean terms (Cauchy–Schwarz) are attained exactly under the stated independence readings: typed
   conditional, so W_q / W_k stay two-sided and muP transformers report no conflict.
 - No release exponent moved; one-sided coefficient lists and stated lists changed (PR body).
+## 2026-11-26 — Qwen3.8-Flash-Next's released forms: QSA derives; GDN's decay horizon is not structural
+
+`experiments/models/qwen.py`, `tests/test_qwen_flash_next.py` (follows the onboarding entry below).
+- QSA (`keymask` grouped top-k over the indexer's block scores) derives with the dense form's issues. Its re-selection
+  premise fails at the joint softmax over the window and selected keys, as DeepSeek-V4's conformance graph already did.
+- GDN's exp(-e^A softplus(z + b)) is now read as exp of a nonpositive input: capped in (0, 1], so `bounded_decay` is
+  no longer needed. But the decay reaches 1 as z falls (exactly, in float32), so no rule gives a contraction gap: each
+  delta rule's Theta(1) horizon (`EFFECTIVE_MEMORY`) is unresolved. This is the theory, not a gap to paper over.
+  `bounded_decay`'s horizon is certified only because its gap is built in.
+- The n-gram layer traces (`WINDOW_IDS`). Its gate (k . RMSNorm(R)) / sqrt(d) over the full width is infeasible
+  with both norms' gains pinned. Open: the engine's verdict against the source's scale.
+
+## 2026-11-26 — Qwen3.8-Flash-Next: the dense replica derives cleanly; the source's AdamW group is not structural; QSA refuses
+
+`docs/papers/qwen38_flash_next.md`, `experiments/models/qwen.py`, `tests/test_qwen_flash_next.py`.
+- The dense replica (the pre-training architecture) derives under Adam and `BLOCK_UNIT_RMS` along width, depth and
+  experts: rules for every parameter, the only issues each router's held crossed init, nothing unresolved; the depth
+  law has a factor for every coefficient.
+- The source keeps GR's low-rank projections, the output gates and the router on AdamW (report p16) for shape and
+  ablation reasons; the engine's structural split puts them on RMS-matched Muon (the router while experts grow with
+  width). Not an engine change. Open: whether AdamW on them changes their transfer (compare both at two widths).
+- The source states no width or depth exponent (one init std 0.02, a global lr from a fitted law): nothing to contradict.
+- QSA, GDN's decay, token-id arithmetic and feature splits after GR's branch mean refuse (docs/todo.md P0.10.3).
+
 ## 2026-11-26 — The earliest layer is evaluated, not shifted: the queries' eps on joint rays and under partial depth coherence
 
 The solver now reads each stream block at its earliest layer too (`solve.earliest_layer`: O(1) blocks so far, the
@@ -212,17 +236,6 @@ norm (eps 1e-6, groups of 8) sit below eps at every width while its slopes stay 
   no floor-bound branch (one such block multiplies the stream by eps^-1/2).
 - No release field became premise-free: the fixed-group Q/K and delta-rule output norms, the gradient side and
   training stay stated.
-## 2026-11-26 — Qwen3.8-Flash-Next: the dense replica derives cleanly; the source's AdamW group is not structural; QSA refuses
-
-`docs/papers/qwen38_flash_next.md`, `experiments/models/qwen.py`, `tests/test_qwen_flash_next.py`.
-- The dense replica (the pre-training architecture) derives under Adam and `BLOCK_UNIT_RMS` along width, depth and
-  experts: rules for every parameter, the only issues each router's held crossed init, nothing unresolved; the depth
-  law has a factor for every coefficient.
-- The source keeps GR's low-rank projections, the output gates and the router on AdamW (report p16) for shape and
-  ablation reasons; the engine's structural split puts them on RMS-matched Muon (the router while experts grow with
-  width). Not an engine change. Open: whether AdamW on them changes their transfer (compare both at two widths).
-- The source states no width or depth exponent (one init std 0.02, a global lr from a fitted law): nothing to contradict.
-- QSA, GDN's decay, token-id arithmetic and feature splits after GR's branch mean refuse (docs/todo.md P0.10.3).
 
 ## 2026-11-25 — Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses
 

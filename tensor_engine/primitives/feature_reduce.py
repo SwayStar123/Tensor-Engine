@@ -16,9 +16,9 @@ from ..rulelang import Var, linear_reduction
 from ..rulelang import semantics
 from ..tp.claim_bridge import sum_power
 from ..index_maps import position_wise
-from .base import (first_order, NONNEGATIVE, NORMALISED, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive, Sums, Tail,
-                   attr_axes, bounded, derived_factor, independent_along, passes, rescaled, restricted, scaled_tail,
-                   feature_axis, grown_attr_axes)
+from .base import (first_order, NONNEGATIVE, NORMALISED, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive,
+                   Sums, Tail, attr_axes, bounded, derived_factor, independent_along, passes, rescaled, restricted,
+                   scaled_tail, feature_axis, grown_attr_axes, NONPOSITIVE)
 
 
 ALIGNED_CHANGES = Stated(
@@ -193,6 +193,11 @@ class FeatureReduce(Primitive):
             return None
         keeps = floors[0] == POSITIVE and (-total_size(op.attrs["over"])).le(op.factor)
         return POSITIVE if keeps else NONNEGATIVE
+
+    def entry_ceiling(self, op, floors, ceilings):
+        # a positive multiple of a sum of nonpositive entries
+        positive = op.factor is not None and op.attrs.get("base_factor", 1.0) > 0
+        return NONPOSITIVE if positive and ceilings[0] is not None else None
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # a sum or a mean

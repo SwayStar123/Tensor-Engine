@@ -93,7 +93,7 @@ from tensor_engine.primitives.sink_softmax import conformance_graph as sink_soft
 from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
 from tensor_engine.primitives.delta_rule import conformance_graph as delta_rule_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
-from tensor_engine.primitives.act import subgaussian_read
+from tensor_engine.primitives.act import nonpositive_read, subgaussian_read
 from tensor_engine.primitives.spatial_transform import conformance_graph as spatial_transform_graph, inserts_constant
 from tensor_engine.primitives.spatial_pool import conformance_graph as spatial_pool_graph
 from tensor_engine.primitives.feature_reduce import conformance_graph as feature_reduce_graph
@@ -685,6 +685,7 @@ def _op_fields(op, a: Assumptions) -> dict:
          "zero_gain": "1" if at.get("constant_gain", 1.0) == 0 else "0",
          "private_input": "1" if at.get("private_input") else "0",
          "subgaussian_input": "1" if op.kind == "act" and subgaussian_read(op) else "0",
+         "nonpositive_input": "1" if op.kind == "act" and nonpositive_read(op) else "0",
          "floor_bound": "1" if vocabulary.FLAGS["floor_bound"](SimpleNamespace(op=op)) else "0",
          "same": "1" if len(op.inputs) >= 2 and op.inputs[0] is op.inputs[1] else "0",
          "insizes": _l([t.size for t in op.inputs]),

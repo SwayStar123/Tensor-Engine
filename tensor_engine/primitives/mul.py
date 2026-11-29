@@ -11,8 +11,8 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, least
 from ..rulelang import DX, G, X, Change, Input, claim, present
 from ..index_maps import position_wise
-from .base import (first_order, CARRIES, KEPT, NONNEGATIVE, ZERO, Dependence, OwnGains, Primitive, Sums, heavier, rescaled,
-                   scaled_tail, subgaussian, weaker, same_axes)
+from .base import (first_order, CARRIES, KEPT, NONNEGATIVE, ZERO, Dependence, OwnGains, Primitive, Sums, heavier,
+                   rescaled, scaled_tail, subgaussian, weaker, same_axes, NONPOSITIVE)
 
 
 class Mul(Primitive):
@@ -63,6 +63,13 @@ class Mul(Primitive):
         if all(k % 2 == 0 for k in _powers(op.output).values()):
             return weaker(*floors) if None not in floors else NONNEGATIVE
         return weaker(*floors)
+
+    def entry_ceiling(self, op, floors, ceilings):
+        # a product of one-signed factors, an odd number of them nonpositive
+        signs = [1 if f is not None else -1 if c is not None else None for f, c in zip(floors, ceilings)]
+        if op.has_factor or None in signs:
+            return None
+        return NONPOSITIVE if signs.count(-1) % 2 else None
 
     def capture_law(self, op, laws, scales):
         if Law.UNKNOWN in laws:

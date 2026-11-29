@@ -21,6 +21,7 @@ import math
 import weakref
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
+from collections.abc import Callable
 from typing import Any, Union
 
 from .assumptions import Stated
@@ -282,6 +283,33 @@ class _TensorSource:
         return self
 
 
+@dataclass(frozen=True, eq=False)
+class IdMap:
+    """Computed ids of a lookup input (`frontend._Builder.reach_rows`): a parameter-free map of each position's token
+    id, the tokens below the rows of ``domain`` (the dim of a table reading them directly). ``count``: how the rows it
+    reaches grow (``offset``: a fixed term), exact at the traced builds, ``rows`` at the base build; ``positions``,
+    ``time_first`` and ``dtype``: a traced example's (batch, positions) token ids' length, axis order and dtype;
+    ``traced``: each traced build's (domain, table) rows; ``maps``: the replayable map per traced build, or one map
+    (key None) where its constants are the same in every build."""
+    domain: Dim
+    count: Mono
+    offset: int
+    rows: int
+    positions: int
+    time_first: bool
+    dtype: Any
+    traced: tuple[tuple[int, int], ...]
+    maps: tuple[tuple[tuple[int, int] | None, Callable], ...]
+
+    def at(self, domain: int, table: int) -> Callable:
+        """The map of a build with ``domain`` token ids and ``table`` rows."""
+        found = [m for key, m in self.maps if key in (None, (domain, table))]
+        if not found:
+            raise ValueError(f"computed ids at {domain} token ids and {table} rows: their map's constants follow the "
+                             f"traced builds {[key for key, _ in self.maps]} only")
+        return found[0]
+
+
 @dataclass(eq=False)
 class Tensor:
     name: str
@@ -290,6 +318,7 @@ class Tensor:
     encoding: str | None = None     # a graph input's data encoding (`Graph.input`); None for computed tensors
     layout: tuple | None = None     # verified physical axes; None until established by the producer
     origin: str | None = None       # a graph input's origin (`INPUT_ORIGINS`); None for computed tensors
+    ids: IdMap | None = None            # a lookup input's computed ids, enumerated; None: token ids or not enumerated
     source: object = field(default_factory=_TensorSource, init=False, repr=False)
 
     @property
@@ -704,6 +733,8 @@ class Graph:
         for tensor in g.tensors.values():
             if tensor.layout is not None:
                 tensor.layout = mapped_entry(tensor.layout)
+            if tensor.ids is not None:
+                tensor.ids = replace(tensor.ids, count=mapped(tensor.ids.count))
         for op in g.ops:
             if is_mono(op.attrs.get("uses")):
                 op.attrs["use_batch"] = use_batch(op)       # mapped below with the uses it is a factor of

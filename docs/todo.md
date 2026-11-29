@@ -462,14 +462,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       lazy along it; reported provisional, strict xfail in `test_frontend_cases_undet.py`): the choice or S is too loose.
   - depth-tied parameters (shared across a stack's blocks; refused today): then restore the module path's step-0
     use-count skip for inputs coinciding at init (`roles.init_coincident`, as `validate.measure`'s).
-  - Qwen3.8-Flash-Next's refusals (`tests/test_qwen_flash_next.py`, `papers/qwen38_flash_next.md` 9b): a `keymask`
-    mode for block top-k (the top K / r blocks of r keys by a block selector, expanded to their tokens, plus the
-    incomplete block's tail: QSA); GDN's decay exp(-e^A softplus(z + b)) (exp of a non-positive input is bounded but not
-    derived; exp of a randomly initialised A refused; replicas use `bounded_decay`); shifted / hashed token ids (the
-    n-gram embedding); a mean over GR's branch axis marks a physical layout, so later feature `view`s and
-    `avg_pool1d` are refused (also diffusers SD3's corpus refusal); HF's mRoPE position ids (an ids `expand` to 4).
-  - no silent failures: `F.rms_norm(x, x.shape[-k:])` raises a TypeError and `pool(v, torch.zeros_like(v), r)` an
-    AttributeError in the frontend, not a `FrontendError`.
+  - Qwen3.8-Flash-Next, open (`tests/test_qwen_flash_next.py`, `papers/qwen38_flash_next.md` 9b): the released HF
+    model refuses at the indexer's per-query Python loop, then at mRoPE's position ids (an ids `expand` to 4); the n-gram
+    gate (k . RMSNorm(R)) / sqrt(d) is infeasible (both gains pinned: adjudicate); n-gram stand-ins: the EOS reset
+    (cummax), the signed square root (`clamp_min`), the dilated conv's layout; `avg_pool1d`; Lean link theorems for
+    claims.ACT_EXP_NONPOSITIVE_*.
 - **eps classes.** hyper_residual's `W_res`, `S_res`: derive the mixing's gradient (now only bounded above), then size their eps.
 - **eps at a merged gradient's noise.** `solve.merged_counts` leaves every merged mean open (the pool's maps, bias and readout: one-sided). Derive the symmetry argument that proves one zero (a zero-sum local backward over the group, exchangeable slots from position-wise ops with no per-position table) to size eps at the noise.
 - **P0.10.2 Conformance on the user's module.** DeepSeek's misses fixed at their roots (task 38), not by gate changes.

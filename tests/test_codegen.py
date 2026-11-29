@@ -4,6 +4,7 @@ import subprocess
 import sys
 import itertools
 import json
+import re
 from dataclasses import replace
 import pytest
 import torch
@@ -593,20 +594,84 @@ def test_constant_map_assumption_and_initialization_survive_randomized_model():
     assert torch.equal(model.g, torch.ones_like(model.g))
 
 
-@pytest.mark.parametrize("init,message", [("random", r"fixed O\(1\) initial constant"),
+@pytest.mark.parametrize("init,message", [("width", "constant initial value changes with a scaling axis"),
                                          (float("nan"), "non-finite initial values"),
                                          (float("inf"), "non-finite initial values")])
 def test_invalid_mapped_initialization_is_rejected(init, message):
+    with pytest.raises(FrontendError, match=message):
+        trace(lambda width: MappedGain(width, 1.0 / width if init == "width" else init), lambda m: (torch.ones(2, 8),),
+              (16, 32), {"x": "BF"})
 
+
+def test_random_mapped_initialization_is_a_bounded_parameter_map():
+    """exp of a randomly initialised gain (O(1) entries, exp and exp' finite and nonzero at each) is represented by the
+    parameter under the stated bounded-map assumption, its init held at O(1) like a constant one's."""
     def build(width):
-        model = MappedGain(width, 1.0 if init == "random" else init)
-        if init == "random":
-            with torch.no_grad():
-                model.g.normal_()
+        model = MappedGain(width)
+        with torch.no_grad():
+            model.g.normal_()
         return model
 
-    with pytest.raises(FrontendError, match=message):
-        trace(build, lambda m: (torch.ones(2, 8),), (16, 32), {"x": "BF"})
+    traced = trace(build, lambda m: (torch.ones(2, 8),), (16, 32), {"x": "BF"})
+    assert traced.graph.fixed_inits == {"g"}
+    assert [s.name for s in traced.graph.stated if "regular map" in s.name] == ["regular map of a bounded parameter",
+                                                                                "regular map in training"]
+
+
+class CosGain(MappedGain):
+    def forward(self, x):
+        return self.head(torch.relu(self.fc(x)) * torch.cos(self.g))
+
+
+def test_a_map_with_a_zero_derivative_at_a_traced_entry_is_refused():
+    """cos at entries 1, 0, 8: cos'(0) = 0 exactly (a forward difference reads it as nonzero), so the map is not a
+    regular reparameterisation of the parameter there; at entries 1, 2, 8 it is."""
+    def build(entries):
+        def make(width):
+            model = CosGain(width)
+            with torch.no_grad():
+                model.g.copy_(torch.tensor(entries).repeat(width)[:width])
+            return model
+        return trace(make, lambda m: (torch.ones(2, 8),), (16, 32), {"x": "BF"})
+    with pytest.raises(FrontendError, match="requires finite, nonzero f and f' at its initial values"):
+        build([1.0, 0.0, 8.0])
+    assert "regular map in training" in [s.name for s in build([1.0, 2.0, 8.0]).graph.stated]
+
+
+class SigmoidGain(MappedGain):
+    def forward(self, x):
+        return self.head(torch.relu(self.fc(x)) * torch.sigmoid(self.g))
+
+
+def test_a_map_whose_executed_derivative_vanishes_is_refused():
+    """A float32 sigmoid at entries 1, 17, 2: its executed derivative at 17 is exactly 0 (float64's is 4e-8), so the
+    map is refused; at entries 1, 2, 8 it is not."""
+    def build(entries):
+        def make(width):
+            model = SigmoidGain(width)
+            with torch.no_grad():
+                model.g.copy_(torch.tensor(entries).repeat(width)[:width])
+            return model
+        return trace(make, lambda m: (torch.ones(2, 8),), (16, 32), {"x": "BF"})
+    with pytest.raises(FrontendError, match=re.escape("nonzero f and f' at its initial values (in torch.float32)")):
+        build([1.0, 17.0, 2.0])
+    assert "regular map in training" in [s.name for s in build([1.0, 2.0, 8.0]).graph.stated]
+
+
+class SmallExpGain(MappedGain):
+    def forward(self, x):
+        return self.head(torch.relu(self.fc(x)) * (1e-4 * torch.exp(self.g)))
+
+
+def test_a_small_scale_map_is_regular_relative_to_its_value():
+    """f = 1e-4 exp(w): f' = f, bounded away from zero relative to |f| (an absolute floor would refuse it)."""
+    def make(width):
+        model = SmallExpGain(width)
+        with torch.no_grad():
+            model.g.copy_(torch.tensor([1.0, 2.0, 8.0]).repeat(width)[:width])
+        return model
+    traced = trace(make, lambda m: (torch.ones(2, 8),), (16, 32), {"x": "BF"})
+    assert traced.graph.fixed_inits == {"g"}
 
 
 class _DeadMarker(nn.Module):

@@ -94,6 +94,7 @@ KEPT, RELEASED = "kept", "released"     # what an op does to a key restriction (
 BOUNDED, SUBGAUSSIAN = "bounded", "subgaussian"     # entry laws at init (`Tail`), lighter first
 NORMALISED = "normalised"       # a mean-square bound only (`Tail`): lighter than none, incomparable with SUBGAUSSIAN
 POSITIVE, NONNEGATIVE = "positive", "nonnegative"    # entry floors, stronger first (`entry_floor`)
+NONPOSITIVE = "nonpositive"                            # an entry ceiling (`entry_ceiling`)
 
 
 class Tail(NamedTuple):
@@ -927,6 +928,12 @@ class Primitive:
         least a positive constant the graph fixes, almost surely), NONNEGATIVE, or None (none derived, the default).
         Top: no floor derived."""
         return None
+
+    def entry_ceiling(self, op: Op, floors: list[str | None], ceilings: list[str | None]) -> str | None:
+        """NONPOSITIVE when every output entry is at most 0 at every size and step given its inputs' floors and
+        ceilings (`entry_floor`, `entry_ceiling`), else None. Default: the input's where the output holds its entries
+        (`exact_quantities`: a copy or a regroup)."""
+        return ceilings[0] if "forward" in self.exact_quantities(op) else None
 
     def exact_quantities(self, op: Op) -> tuple[str, ...]:
         """Which of forward / grad / delta of the output equal those of the node holding the input, entry for entry
@@ -2281,6 +2288,27 @@ def entry_floor(t) -> str | None:
     for op in _upstream(t, out):
         out[op] = of(op).entry_floor(op, [None if x.producer is None else out[x.producer] for x in op.inputs])
     return None if t.producer is None else out[t.producer]
+
+
+def entry_ceiling(t) -> str | None:
+    """NONPOSITIVE when ``t``'s entries are at most 0 at every size and step, from the graph's structure: each upstream
+    producer's `Primitive.entry_ceiling`, evaluated once, inputs first (their floors beside, `entry_floor`); a graph
+    input has none."""
+    from . import of
+    floors, out = _scoped("entry floors"), _scoped("entry ceilings")
+    for op in _upstream(t, out):
+        if op not in floors:
+            floors[op] = of(op).entry_floor(op, [None if x.producer is None else floors[x.producer] for x in op.inputs])
+        out[op] = of(op).entry_ceiling(op, [None if x.producer is None else floors[x.producer] for x in op.inputs],
+                                       [None if x.producer is None else out[x.producer] for x in op.inputs])
+    return None if t.producer is None else out[t.producer]
+
+
+def multiplied_ceiling(sign: int | None, floor: str | None, ceiling: str | None) -> str | None:
+    """The ceiling of c x for a multiplier c of one ``sign`` at every step (+1: c >= 0, -1: c <= 0, None: unknown) and
+    x of this ``floor`` and ``ceiling``: NONPOSITIVE for c <= 0 times x >= 0 and for c >= 0 times x <= 0."""
+    held = {1: ceiling, -1: floor}.get(sign)
+    return NONPOSITIVE if held is not None else None
 
 
 def _assumed_data(x) -> bool:

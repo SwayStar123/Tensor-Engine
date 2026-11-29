@@ -28,7 +28,7 @@ from tensor_engine.exponents import Envelope
 from tensor_engine.formats import FP16
 from tensor_engine.frontend import ParameterMap, trace
 from tensor_engine.gradient_spectrum import spread_exponent
-from tensor_engine.graph import Count, Dim, Graph, Reduction, _unreserved, count_value, parameter_axes
+from tensor_engine.graph import Count, Dim, Graph, IdMap, Reduction, _unreserved, count_value, parameter_axes
 from tensor_engine.init_law import InitLaw
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.norm_ball import NormBall
@@ -49,7 +49,7 @@ from tensor_engine.sde import Undetermined
 from tensor_engine.step_constants import Stat, StepContext
 from tensor_engine.torch_bridge import _stored_update_config
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.torch_ops import delta_rule
+from tensor_engine.torch_ops import _map, delta_rule, id_reads, input_ids, shared_range
 from tensor_engine.torch_routing import AuxFreeBias
 from tensor_engine.tp.program import LimitModel, LogitsGrow, Trace, to_scalar, transform_of
 from tensor_engine.tp.series import Saturated, Series
@@ -107,6 +107,16 @@ def _uses(g, x, name):
     return g._parameter_uses(x, (), name=name, base=2)
 
 
+VOCAB = Dim("vocab", Mono(), 8)
+TOKEN_INPUT = SimpleNamespace(name="tokens", encoding="one_hot", dims=(VOCAB,), ids=None)    # a plain token input
+def _fixed_ids(f):
+    """Computed ids of a 4-row count law traced at 8 token ids and 8 rows, mapped by ``f`` at any size."""
+    return SimpleNamespace(name="fixed", encoding="one_hot", dims=(VOCAB,),
+                           ids=IdMap(VOCAB, Mono(), 0, 4, 1, False, torch.int64, ((8, 8),), ((None, f),)))
+
+
+SHIFTED_IDS = SimpleNamespace(name="shifted", encoding="one_hot", dims=(VOCAB,), ids=IdMap(       # t - 1: row -1 at 0
+    VOCAB, Mono(), 0, 8, 1, False, torch.int64, ((8, 8),), ((None, lambda t: t - 1),)))
 GRAPH = {
     "tensor_engine.graph:Dim.validate_extent": guards(Dim("d", Mono(), 4).validate_extent, (4,), [(5,)]),
     "tensor_engine.graph:Graph._op": Plant(lambda: _after_reduction(True), lambda: _after_reduction(False),
@@ -139,6 +149,18 @@ GRAPH = {
         _reduced, ((Count(Mono()),), ((1,), 3)), [((Count(Mono(), ("input", "y", 1)),), ((1,), 3))]),
     "tensor_engine.graph:_unreserved": guards(_unreserved, ("dim", ("width",)), [("dim", (":width",))]),
     "tensor_engine.graph:count_value": guards(count_value, (("add", 1, 2), None), [(("bogus", 1), None)]),
+    "tensor_engine.graph:IdMap.at": guards(IdMap(VOCAB, Mono(), 0, 4, 5, False, torch.int64, ((8, 8),),
+                                                 (((8, 8), abs),)).at,
+                                           (8, 8), [(16, 16)]),
+    "tensor_engine.torch_ops:id_reads": guards(id_reads, (TOKEN_INPUT, lambda d: 8),
+                                             [(TOKEN_INPUT, lambda d: 8, [0.5, 0.5])]),
+    "tensor_engine.torch_ops:shared_range": guards(shared_range, ([12, 4],), [([11, 4],)]),
+    "tensor_engine.torch_ops:_map": guards(     # 4 rows at the traced 8 ids; at 16, t reaches 16, t % 4 its 4
+        _map, (_fixed_ids(lambda t: t % 4), lambda d: 16), [(_fixed_ids(lambda t: t), lambda d: 16)]),
+    "tensor_engine.torch_ops:input_ids": guards(
+        input_ids, (TOKEN_INPUT, torch.tensor([7]), lambda d: 8),
+        [(TOKEN_INPUT, torch.tensor([-1]), lambda d: 8), (TOKEN_INPUT, torch.tensor([8]), lambda d: 8),
+         (SHIFTED_IDS, torch.tensor([0]), lambda d: 8)]),
     "tensor_engine.graph:parameter_axes": guards(
         parameter_axes, (((d := Dim("d", Mono(), 4)),), (d,), "W"), [((d,), (Dim("e", Mono(), 4),), "W")]),
 }

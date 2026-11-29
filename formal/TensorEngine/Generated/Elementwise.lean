@@ -167,7 +167,7 @@ def act_exp_backward_scaling : Prop :=
 /-- exp as executed (`Ops.Scalar.exp`) of a real random variable x with E e^(2x) <= e^(2v) and E e^(-2x) <= e^(2v) (the sub-Gaussian MGF bound at lambda = 2 and -2, proxy v) and E|x| finite: -v <= E x and e^(2 E x) <= E[exp(x)^2] <= e^(2v). Upper: exp(x)^2 = e^(2x). Lower: Jensen (e^y >= e^m (1 + y - m) at m = 2 E x); the mean bound is Jensen at -2. So an entry's expected square is Theta(1) (exponent 0, at least e^(-2v)) for v = O(1), centred or not (a bias moves the mean; the bound at -2 keeps it at least -v). In expectation per entry; typical entries reach it only past a width crossover set by v (`assumptions.subgaussian_input`).
     Used by: rules.forward (act, exp on a sub-Gaussian input: exponent zero).
     Read by (generated): primitives.act.Act.rule_set.forward.
-    Mentioned, not read, by (generated): activations.Activation.__post_init__, assumptions.subgaussian_input, primitives.act.subgaussian_claims, primitives.act._range_premises, primitives.act._by_fn. -/
+    Mentioned, not read, by (generated): activations.Activation.__post_init__, assumptions.subgaussian_input, primitives.act.subgaussian_claims, primitives.act.input_regime, primitives.act._by_fn. -/
 def act_exp_subgaussian_forward_identity : Prop :=
   ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P] (x : Ω → ℝ) (v : ℝ),
     Integrable x P → Integrable (fun ω => Real.exp (2 * x ω)) P → Integrable (fun ω => Real.exp (-2 * x ω)) P →
@@ -182,7 +182,7 @@ def act_exp_subgaussian_forward_scaling : Prop :=
 /-- For real random variables x (the input) and d (its change) with E e^(4x), E e^(-4x), E e^(4(x + d)), E e^(-4(x + d)) all <= e^(8v) (the MGF bound at lambda = 4 and -4 for the input and the changed input) and E d^4 <= k^2 (E d^2)^2 (the change's kurtosis at most k^2), with D = exp(x + d) - exp x: E D^2 <= 4 k e^(4v) E d^2 and E d^2 <= 2 k e^(4v) E D^2, and E D^2 is finite. Upper: |e^a - e^b| <= |a - b| (e^a + e^b) (exp is convex), so D^2 <= 2 d^2 (e^(2x) + e^(2(x+d))), and E[d^2 e^(2y)] <= sqrt(E d^4) sqrt(E e^(4y)) (Cauchy-Schwarz, by AM-GM). Lower: |e^a - e^b| >= |a - b| e^(min(a, b)), so d^2 <= D^2 (e^(-2x) + e^(-2(x+d))) and 2 t d^2 <= t^2 D^2 + d^2 (e^(-2x) + e^(-2(x+d))) for t > 0, the same Cauchy-Schwarz bound at y = -x, -(x + d). So the change's exponent is attained for v, k = O(1); no decorrelation of d from x needed. In expectation per entry.
     Used by: rules.delta (act, exp on a sub-Gaussian input: the output's change has the input change's exponent).
     Read by (generated): primitives.act.Act.rule_set.delta.
-    Mentioned, not read, by (generated): activations.Activation.__post_init__, assumptions.subgaussian_input, primitives.act.subgaussian_claims, primitives.act._range_premises, primitives.act._by_fn. -/
+    Mentioned, not read, by (generated): activations.Activation.__post_init__, assumptions.subgaussian_input, primitives.act.subgaussian_claims, primitives.act.input_regime, primitives.act._by_fn. -/
 def act_exp_subgaussian_change_identity : Prop :=
   ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P] (x d : Ω → ℝ) (v k : ℝ),
     AEMeasurable x P → AEMeasurable d P → Integrable (fun ω => d ω ^ 4) P →
@@ -203,7 +203,7 @@ def act_exp_subgaussian_change_scaling : Prop :=
 /-- exp's executed backward `Ops.expVjp` (dy exp x) on a square-integrable output gradient g independent of the input x, with E e^(2x) <= e^(2v) and E e^(-2x) <= e^(2v) (the MGF bound at lambda = 2 and -2) and E|x| finite: E[expVjp(g, x)^2] = E g^2 E[exp(x)^2] exactly, so e^(2 E x) E g^2 <= E[expVjp(g, x)^2] <= e^(2v) E g^2 (Jensen and the MGF bound, as act_exp_subgaussian_forward), with -v <= E x (Jensen at -2): the gradient's exponent, attained (at least e^(-2v) E g^2) for v = O(1), centred or not. The independence is the premise act_backward_lower also reads. In expectation per entry.
     Used by: rules.backward (act, exp on a sub-Gaussian input: the input's gradient has the output gradient's scale).
     Read by (generated): primitives.act.Act.rule_set.backward.
-    Mentioned, not read, by (generated): activations.Activation.__post_init__, assumptions.subgaussian_input, primitives.act.subgaussian_claims, primitives.act._range_premises, primitives.act._by_fn. -/
+    Mentioned, not read, by (generated): activations.Activation.__post_init__, assumptions.subgaussian_input, primitives.act.subgaussian_claims, primitives.act.input_regime, primitives.act._by_fn. -/
 def act_exp_subgaussian_backward_identity : Prop :=
   ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P] (g x : Ω → ℝ) (v : ℝ),
     IndepFun g x P → MemLp g 2 P → Integrable x P →
@@ -216,6 +216,42 @@ def act_exp_subgaussian_backward_identity : Prop :=
 
 /-- Exponent reading of `act_exp_subgaussian_backward_identity` (coefficients generated from the engine). -/
 def act_exp_subgaussian_backward_scaling : Prop :=
+  ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
+
+/-- exp as executed (`Ops.Scalar.exp` = Real.exp) maps z <= 0 into (0, 1], so ms(exp x) <= 1 for every vector of nonpositive entries. From the mean square alone (what the rule reads: an input of exponent <= 0 has ms(x) <= M): at most n M / (2M + 1) < n / 2 entries have x_i^2 > 2M + 1 (Markov), and the others have exp(x_i) >= e^-sqrt(2M + 1), so ms(exp x) >= e^(-2 sqrt(2M + 1)) / 2. The output's scale is therefore Theta(1) (exponent 0) for every O(1) nonpositive input, also a shrinking one (exp x -> 1), with no range bound below. Deterministic.
+    Used by: rules.forward (act, exp on a nonpositive input: exponent zero).
+    Read by (generated): primitives.act.Act.rule_set.forward. -/
+def act_exp_nonpositive_forward_identity : Prop :=
+  (∀ z : ℝ, z ≤ 0 → 0 < Ops.Scalar.exp z ∧ Ops.Scalar.exp z ≤ 1) ∧
+    ∀ (n : ℕ) (M : ℝ) (x : Fin n → ℝ), 0 < n → (∀ i, x i ≤ 0) → Ops.meanSquare n x ≤ M →
+      Real.exp (-Real.sqrt (2 * M + 1)) ^ 2 / 2 ≤ Ops.meanSquare n (fun i => Ops.Scalar.exp (x i)) ∧
+      Ops.meanSquare n (fun i => Ops.Scalar.exp (x i)) ≤ 1
+
+/-- Exponent reading of `act_exp_nonpositive_forward_identity` (coefficients generated from the engine). -/
+def act_exp_nonpositive_forward_scaling : Prop :=
+  ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
+
+/-- exp is 1-Lipschitz on (-inf, 0]: |exp a - exp b| <= |a - b| for a, b <= 0 (exp a - exp b = exp b (e^(a-b) - 1) <= (a - b) exp a for b <= a, and exp a <= 1). So for a change d keeping every entry nonpositive, ms(exp(x + d) - exp x) <= ms(d). Deterministic; no lower bound (an entry driven to -inf stops moving), so the rule's [dx] is an upper bound here.
+    Used by: rules.delta (act, exp on a nonpositive input: the output's change is at most the input's).
+    Read by (generated): primitives.act.Act.rule_set.delta. -/
+def act_exp_nonpositive_change_identity : Prop :=
+  ∀ (n : ℕ) (x d : Fin n → ℝ), (∀ i, x i ≤ 0 ∧ x i + d i ≤ 0) →
+    Ops.meanSquare n (fun i => Ops.Scalar.exp (x i + d i) - Ops.Scalar.exp (x i)) ≤ Ops.meanSquare n d
+
+/-- Exponent reading of `act_exp_nonpositive_change_identity` (coefficients generated from the engine). -/
+def act_exp_nonpositive_change_scaling : Prop :=
+  ∀ (N δ : ℝ), 0 < N → (N ^ δ) ^ 2 = (N ^ ((1 : ℝ) * δ)) ^ 2
+
+/-- exp's executed backward `Ops.expVjp` (torch's dy * exp(x)) is dy exp x, and 0 < exp x <= 1 on x <= 0, so ms(expVjp(dy, x)) <= ms(dy) for every input of nonpositive entries. Deterministic; no lower bound (a gradient may sit on entries where exp x -> 0), so the rule's [g] is an upper bound here.
+    Used by: rules.backward (act, exp on a nonpositive input: the input's gradient is at most the output's).
+    Read by (generated): primitives.act.Act.rule_set.backward. -/
+def act_exp_nonpositive_backward_identity : Prop :=
+  (∀ dy z : ℝ, Ops.expVjp dy z = dy * Real.exp z) ∧
+    ∀ (n : ℕ) (dy x : Fin n → ℝ), (∀ i, x i ≤ 0) →
+      Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i)) ≤ Ops.meanSquare n dy
+
+/-- Exponent reading of `act_exp_nonpositive_backward_identity` (coefficients generated from the engine). -/
+def act_exp_nonpositive_backward_scaling : Prop :=
   ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
 
 /-- sqrt as executed (`Ops.sqrtAct`: torch.sqrt) squares back to its nonnegative input, so ms(sqrt x) = mean(x); for a vector with every entry at least m > 0 (n > 0): m <= ms(sqrt x) and ms(sqrt x)^2 = mean(x)^2 <= ms(x). On an O(1) input floored at a positive constant (`assumptions.positive_input_floor`, the BOUNDED_INPUT requirement) the output's scale is therefore O(1), exponent 0. Deterministic.

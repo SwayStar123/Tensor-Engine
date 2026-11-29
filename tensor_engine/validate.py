@@ -702,19 +702,20 @@ def _positions(seq: int, positions: Mono, ratios) -> int:
 
 def _inputs(graph, shape: Shape, batch: int, T: int) -> dict:
     """A random value of every graph input, drawn from its encoding (`torch_ops.ENCODINGS`) in graph order: ids
-    uniform over the first dim of an input built from ids (one-hot), the position index, unit Gaussian dense
-    features."""
-    from .torch_ops import ENCODINGS
+    uniform over the first dim of an input built from ids (one-hot; computed ids through their map, `graph.IdMap`), the
+    position index, unit Gaussian dense features."""
+    from .torch_ops import ENCODINGS, input_ids, token_range
     values = {}
     for t in (t for t in graph.tensors.values() if t.producer is None):
         build = ENCODINGS[t.encoding].build
         if build is None:
             values[t.name] = torch.randn(batch, T, *(shape.size(graph, d.name) for d in t.dims))
             continue
-        size = shape.size(graph, t.dims[0].name)
+        size_of = partial(shape.dim_size, graph)
         from_ids = ENCODINGS[t.encoding].from_ids
-        ids = torch.randint(0, size, (batch, T)) if from_ids else torch.zeros(batch, T, dtype=torch.long)
-        values[t.name] = build(ids, size)
+        ids = (input_ids(t, torch.randint(0, token_range(t, size_of), (batch, T)), size_of) if from_ids
+               else torch.zeros(batch, T, dtype=torch.long))
+        values[t.name] = build(ids, size_of(t.dims[0]))
     return values
 
 
@@ -3793,6 +3794,10 @@ class ShippedModel:
     inputs_are_data: bool = False
     inputs_read = "drawn inputs (standard normal dense entries, ids i.i.d. from the data law)"     # named by a refutation
 
+    def dim_size(self, d) -> int:
+        """Dim ``d``'s size at the base build the checks execute."""
+        return self._base_build()[0][d.name]
+
     def _base_build(self) -> tuple[dict, Mapping] | str:
         """(each dim's base size, each block's base depth), or why there is no base build."""
         graph = self.derivation.graph
@@ -3915,6 +3920,10 @@ class UserModule:
         boundary = self.traced.graph.return_inputs[0]
         return None if self.traced.graph.objectives[boundary].law is not None else \
             f"{boundary.name}: its objective's law is undeclared: the backward reads no loss"
+
+    def dim_size(self, d) -> int:
+        """Dim ``d``'s size at the trace's base build the checks execute."""
+        return self.traced.base_sizes[d.name]
 
     def predicted_rms(self, seq: int, batch: int) -> dict:
         """`GraphModel.predicted_rms` of the traced graph at the trace's base build (`Traced.engine_model`); for a
@@ -4539,11 +4548,11 @@ def _p_values(observed: float, draw: Callable, units: int, draws: int) -> tuple[
     return (1 + above) / (1 + draws), (1 + below) / (1 + draws)
 
 
-def collision_p_value(ids, size: int, draws: int = NULL_DRAWS) -> float:
+def collision_p_value(ids, size: int, law=None, draws: int = NULL_DRAWS) -> float:
     """The one-sided p-value of the collision count of ``ids`` (a skewed law raises it) under as many ids i.i.d.
-    uniform over ``size`` (`_p_values`' upper)."""
+    uniform over ``size`` (or by ``law``, a probability per id) (`_p_values`' upper)."""
     ids = np.asarray(ids).ravel()
-    return _p_values(_collisions(ids), lambda rng, n: _collisions(rng.integers(0, size, (n, ids.size))), ids.size,
+    return _p_values(_collisions(ids), lambda rng, n: _collisions(rng.choice(size, (n, ids.size), p=law)), ids.size,
                      draws)[0]
 
 
@@ -4557,12 +4566,13 @@ def _lookup_reads(d) -> dict:
 def uniform_ids(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.UNIFORM_IDS` checked at init: per op stating it, per id input it reads, the distinct batches
     executed over the seeds (once per forward: a graph input; a batch repeated at another seed is one draw, not two),
-    pooled over batches and positions, against as many uniform ids (`collision_p_value`); margin p / level,
-    `ERROR_RATE` split over the inputs tested. Where even one id throughout would not reach p below the level, the
-    sample cannot reject: unmeasured. The ids are the law itself: read only where they are declared data. Power grows
-    with the ids pooled: ids uniform over 64 of 4096 (a 64x skew) confirmed 3 of 20 times on 12 ids (batch 1, 4
-    positions, 3 seeds)."""
-    from .torch_ops import ENCODINGS
+    pooled over batches and positions, against as many ids i.i.d. by its law (`collision_p_value`: uniform over its
+    rows, or computed ids' map's law, `torch_ops.id_law`); margin p / level, `ERROR_RATE` split over the inputs tested.
+    An id the map never reaches fails outright. Where even one id throughout would not reach p below the level, the
+    sample cannot reject: unmeasured. The ids are the law itself: read only where they are declared data.
+    Power grows with the ids pooled: ids uniform over 64 of 4096 (a 64x skew) confirmed 3 of 20 times on 12 ids
+    (batch 1, 4 positions, 3 seeds)."""
+    from .torch_ops import ENCODINGS, id_law
     if seeds < 1:
         raise ValueError(f"uniform_ids reads the ids of at least 1 seed, not {seeds}")
     reads = _lookup_reads(model.derivation)
@@ -4592,7 +4602,8 @@ def uniform_ids(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed:
                         continue
                     read.add(t.name)
                     size = math.prod(x.shape[x.dim() - len(t.dims):])      # its dims trail the batch and positions
-                    batches = pooled.setdefault(t.name, (size, []))[1]
+                    law = None if t.ids is None else id_law(t, model.dim_size).numpy()
+                    batches = pooled.setdefault(t.name, (size, law, []))[2]
                     if not _repeats(ids, batches):
                         batches.append(ids)
     tested = {op.output.name: {op.inputs[i].name for i in reads[op]} for op in ops if op.output.name not in unmeasured}
@@ -4600,9 +4611,13 @@ def uniform_ids(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed:
     level = ERROR_RATE / max(len(inputs), 1)
     p, unreachable = {}, {}
     for t in inputs:
-        ids, size = np.concatenate(pooled[t][1]), pooled[t][0]
-        p[t] = collision_p_value(ids, size)
-        if (least := collision_p_value(np.zeros_like(ids), size)) >= level:
+        (size, law, batches), ids = pooled[t], np.concatenate(pooled[t][2])
+        if law is not None and not law[ids].all():
+            p[t] = 0.0                                  # an id the map never reaches: refuted, whatever the power
+            continue
+        p[t] = collision_p_value(ids, size, law)
+        one = np.full_like(ids, 0 if law is None else int(law.argmax()))
+        if (least := collision_p_value(one, size, law)) >= level:
             unreachable[t] = (f"the sample cannot reject: {len(ids)} ids all one id would have p {least:.3g}, not "
                               f"below the level {level:.3g}")
     unmeasured |= {name: unreachable[t] for name, found in tested.items() for t in sorted(found) if t in unreachable}
@@ -5056,8 +5071,9 @@ class StepMeasure:
 def draw_inputs(model, batch: int, T: int, data=None) -> dict:
     """A random batch of ``model``'s graph inputs (float64) at its shape: dense inputs standard normal, token inputs
     i.i.d. from ``data.tokens`` (uniform by default), position indices as the encoding builds them; one position axis
-    each, of its recorded extent at the shape (`Context.input_extents`), else ``T``."""
-    from .torch_ops import ENCODINGS
+    each, of its recorded extent at the shape (`Context.input_extents`), else ``T``; computed ids uniform over their
+    tokens' map (`graph.IdMap`)."""
+    from .torch_ops import ENCODINGS, input_ids, token_range
     graph, shape, ctx = model.graph, model.shape, model.ctx
     inputs = {}
     for t in (t for t in graph.tensors.values() if t.producer is None):
@@ -5072,8 +5088,10 @@ def draw_inputs(model, batch: int, T: int, data=None) -> dict:
                                          dtype=torch.float64)
         elif enc.from_ids:
             p = None if data is None or data.tokens is None else torch.as_tensor(data.tokens, dtype=torch.float64)
-            ids = (torch.randint(0, size, (batch, positions)) if p is None else
-                   torch.multinomial(p, batch * positions, True).view(batch, positions))
+            size_of = partial(shape.dim_size, graph)
+            tokens = (torch.randint(0, token_range(t, size_of), (batch, positions)) if p is None else
+                      torch.multinomial(p, batch * positions, True).view(batch, positions))
+            ids = input_ids(t, tokens, size_of)
             inputs[t.name] = enc.build(ids, size).double()
         else:
             inputs[t.name] = enc.build(torch.zeros(batch, positions, dtype=torch.long), size).double()

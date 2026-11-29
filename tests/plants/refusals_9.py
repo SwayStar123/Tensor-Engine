@@ -35,7 +35,7 @@ from tensor_engine.parameterization import parameterize
 from tensor_engine.primitives import contract, softmax
 from tensor_engine.primitives import pool as pool_module
 from tensor_engine.primitives import sinkhorn as sinkhorn_module
-from tensor_engine.primitives.act import Act
+from tensor_engine.primitives.act import Act, input_regime
 from tensor_engine.primitives.base import GatedStatistic, UnsupportedFirstStepError
 from tensor_engine.primitives.contract import Contract
 from tensor_engine.primitives.feature_softmax import FeatureSoftmax
@@ -348,7 +348,7 @@ def _unequal_rows():
 
 class _Pooled(nn.Module):
     """Values and logits of x pooled over blocks of two with a bias: a bias of shape (1, width) ("shape"), a buffer
-    ("buffer"), or the pool over the channels ("axes")."""
+    ("buffer"), the pool over the channels ("axes"), fixed logits of ones ("ones") or fixed values ("values")."""
 
     def __init__(self, width: int, fault: str | None = None):
         super().__init__()
@@ -361,6 +361,10 @@ class _Pooled(nn.Module):
         v, z = self.v(x), self.z(x)
         if self.fault == "axes":
             return pool(v.transpose(1, 2), z.transpose(1, 2), 2)
+        if self.fault == "ones":
+            return pool(v, torch.ones_like(v), 2)
+        if self.fault == "values":
+            return pool(torch.ones_like(v), z, 2)
         return pool(v, z, 2, self.fixed if self.fault == "buffer" else self.bias)
 
 
@@ -379,7 +383,8 @@ def _pool_builder(overlap: bool, out: bool):
 
 POOL = {
     "tensor_engine.primitives.pool:Pool.pool": guards(_pool_builder, (True, True), [(True, False), (False, True)]),
-    "tensor_engine.primitives.pool:Pool.trace": guards(_trace_pooled, (), [("axes",), ("buffer",), ("shape",)],
+    "tensor_engine.primitives.pool:Pool.trace": guards(_trace_pooled, (), [("axes",), ("buffer",), ("shape",), ("ones",),
+                                                                      ("values",)],
                                                        raises=FrontendError),
     "tensor_engine.primitives.pool:Pool.first_step": _against(
         _pool_step, (lambda: _pooled(pool_graph(bias=True, random_bias=True)), UnsupportedFirstStepError),
@@ -827,6 +832,9 @@ SMALL = {
     "tensor_engine.nondegeneracy:_symbolic": guards(_symbolic, (False,), [(True,)], raises=DerivationError),
     "tensor_engine.primitives.act:Act.act": _against(_exp, (lambda: _exp("nonesuch"), ValueError),
                                                      (lambda: _exp(stacked=True), DerivationError)),
+    "tensor_engine.primitives.act:input_regime": Plant(
+        lambda: input_regime("tanh", _exp("tanh").producer.inputs[0]),
+        lambda: input_regime("tanh", _exp("tanh", stacked=True).producer.inputs[0])),
     "tensor_engine.primitives.act:Act.own_stated": Plant(lambda: _exp(rewired=True),
                                                          lambda: Act().own_stated(_exp().producer),
                                                          raises=DerivationError),
