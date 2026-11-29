@@ -6,6 +6,7 @@ the gate, and so does a listed cell that no longer fails, naming the rows whose 
 they rest on (`_gate`; a planted miss shows the gate fires). Rows the routed down-projections' open lr reaches are read
 from the run past its meeting, where its derived P_eff decides the branch."""
 import dataclasses
+import functools
 import math
 from fractions import Fraction
 
@@ -36,17 +37,22 @@ PREMISES = (f"the dense meetings rest on the stated {UNCORRELATED_INPUTS.name} a
             "which the replica does not establish")
 
 
-def _past_every_meeting(result) -> str:
-    """The width ratios that would sit past every sign read's declared meeting (`finite_width.report`), against the
-    run's, for a coverage-lost reason."""
+@functools.cache
+def _meetings() -> tuple[float, tuple]:
+    """The width ratio past every sign read's declared meeting (`finite_width.report`), and the ratios from it."""
     traced, derivation, _ = derived()
     ends = [r.crossover[1] for r in finite_width.report(derivation, ADAM, finite_width.counted(derivation), "width",
                                                         DEFAULT_RATIOS, damping=0.0) if r.crossover is not None]
     assert ends and all(map(math.isfinite, ends)), ends
-    at = max(ends)
+    return max(ends), _past_ratios(DEFAULT_RATIOS, traced.bases["width"], max(ends))
+
+
+def _past_every_meeting(result) -> str:
+    """The width ratios that would sit past every sign read's meeting against the run's, for a coverage-lost reason."""
+    at, needed = _meetings()
     measured = sorted({result.ratios["width"], *(r.ratios["width"] for r in result.past.values())})
     return (f"the run measures width ratios {measured}; past every read's meeting (width ratio {at:.3g}) needs "
-            f"{_past_ratios(DEFAULT_RATIOS, traced.bases['width'], at)}, beyond {MEMORY_CAP}; {PREMISES}")
+            f"{needed}, beyond {MEMORY_CAP}; {PREMISES}")
 
 
 def _gate(name: str, cells, result) -> list[str]:
