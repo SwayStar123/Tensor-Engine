@@ -119,6 +119,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - A tighter collision bracket for heavily skewed laws at large T.
   - The collision law's same-target remainder beyond the shared target mean (findings 2026-11-24): ~5% at 256
     sequences, larger below ~16.
+- **R7 Depth-transfer demo, d6 vs CompleteP, at the end and only if d6 holds (owner, 2026-11-29).** Base hps tuned
+  at a shallow proxy, transferred along depth by d6 (ρ_W measured at k = 0, one run) and by CompleteP's α = 1 rule,
+  on an expanded-residual architecture (mHC, xHC or Block AttnRes), Engine vs CompleteP vs μP tuned per condition.
+  Gated on tests 11 / 12 (`experiments/d6_makeup_preregistration.md`). Needs: mHC's stream moment (O26a) and gate lr
+  misses (O21) closed; an xHC paper note (arXiv 2607.14530: N = 16 streams, k = 4 written, all read) and its sparse
+  write-back in `hyper_residual`.
 - **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**
   Re-scan with the `find-opportunities` skill. Each item is owned by a lead; drop it only when done.
   - **O0 Arm (d) κ precision.** (a) exact a_h by a deterministic kernel recursion (`cl-kappa-exact-a`); (b) shared
