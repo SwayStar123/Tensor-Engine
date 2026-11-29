@@ -151,7 +151,7 @@ def apply_multipliers(model, parameter_multipliers, factors, writes=()):
 
     Parametrization renames state-dict keys from ``module.weight`` to ``module.parametrizations.weight.original``;
     save and load checkpoints in the same parametrization state."""
-    if is_setup(getattr(model, APPLIED, None)):
+    if any(is_setup(getattr(module, APPLIED, None)) for module in model.modules()):
         raise ValueError("setup multipliers are already applied to this model; apply multipliers only once")
     modules = dict(model.named_modules(remove_duplicate=False))
     paths = {name: (name.rsplit(".", 1) if "." in name else ("", name)) for name in parameter_multipliers}

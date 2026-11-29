@@ -24,6 +24,7 @@ GATE = "sum_1"      # the gate's traced name
 
 
 def gate(model, idx):
+    """`NGramInjection.forward`'s gate per branch, on the stream it reads (the embedding, copied to the branches)."""
     n = model.ngram
     R = model.embed(idx).unsqueeze(2).expand(-1, -1, BRANCHES, -1)
     key = zero_centred(grouped_linear(n.ngram(idx), n.key), n.key_norm)

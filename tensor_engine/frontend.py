@@ -46,6 +46,7 @@ import os
 import pickle
 import random
 import re
+import site
 import struct
 import sys
 import sysconfig
@@ -2681,6 +2682,7 @@ def _isolated(model: nn.Module) -> nn.Module:
     for module in isolated.modules():
         for key in [key for key, hook in module._forward_hooks.items() if is_setup(hook)]:
             del module._forward_hooks[key]
+    isolated.__dict__.pop(APPLIED, None)
     return isolated
 
 
@@ -2875,7 +2877,7 @@ def _encoded(value, memo: dict | None = None, contents: list | None = None, modu
 
 def _class_members(cls: type, slots=()) -> dict:
     """What ``cls``'s own body holds that a method reads through ``self``: its functions and, for user code, its data;
-    a library class's data is fixed, its functions' identities are not (a patched method)."""
+    a library class's data is fixed, which functions it holds is not (a patched method; each by name and state)."""
     library = _library(cls)
     return {key: item for key, item in vars(cls).items() if key not in slots
             and (inspect.isfunction(item) or isinstance(item, (staticmethod, classmethod, property))
@@ -2887,9 +2889,10 @@ def _class_members(cls: type, slots=()) -> dict:
 # by their members' identities (`_class_members`). Library objects' C-level state is not read (a torch Generator's).
 _LIBRARY_DIRS = tuple({os.path.normcase(os.path.realpath(path)) for path in (
     *(sysconfig.get_paths()[key] for key in ("stdlib", "platstdlib", "purelib", "platlib")),
-    os.path.dirname(os.path.abspath(__file__)))})
+    *site.getsitepackages(), site.getusersitepackages(), os.path.dirname(os.path.abspath(__file__)))})
 
 
+@functools.cache
 def _library_file(file: str | None) -> bool:
     if file is None:
         return False
