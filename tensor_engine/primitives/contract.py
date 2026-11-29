@@ -20,7 +20,8 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr,
 from ..index_maps import IndexMap, Map
 from .base import (first_order, KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
                    count_attrs, derived_factor, first_step_keys, grown_attr_axes, passes, rescaled, same_axes,
-                   unknown_value)
+                   forward_accumulation, unknown_value)
+from .base import ForwardSum
 from . import softmax
 from .gaussian_input import covariance_moments, gaussian_widths, nearest_map_inputs, shared_map_input
 from .softmax import ScoreClasses
@@ -178,19 +179,22 @@ class Contract(Primitive):
                  and (pairs is None or pairs.keys == pairs.queries))
         return (0, 1) if alike else ()
 
+    def forward_sums(self, op):
+        return (ForwardSum("contraction", semantics.quantity(OVER, op), False),)
+
     def sum_rule(self, op, d):
         """Trained readings: the inner product over ``over``; backward, a query's gradient over the keys it sees and a
         key's over the queries that see it, as the backward rule reads them."""
         (a, b), out, factor = op.inputs, op.output.name, derived_factor(op, d)
         trained = (TRAINED_GAIN_READING,)
-        sums = [Accumulation("contraction", semantics.quantity(OVER, op),
-                             d.trained(out) - factor - d.trained(a.name) - d.trained(b.name), trained)]
+        sums = [forward_accumulation(op, "contraction", d.trained(out) - factor - d.trained(a.name) - d.trained(b.name),
+                                     trained)]
         g = d.grad.get(out)
         if g is not None and d.grad.get(a.name) is not None and d.grad.get(b.name) is not None:
             da, db = self.backward(op, [d.trained(a.name), d.trained(b.name)], g, None, factor, d.assumptions)
             keys, queries = (semantics.quantity(e, op) for e in (softmax.VISIBLE, softmax.ATTENDING))
-            sums += [Accumulation("query gradient", keys, da - g - factor - d.trained(b.name), trained),
-                     Accumulation("key gradient", queries, db - g - factor - d.trained(a.name), trained)]
+            sums += [Accumulation("query gradient", keys, da - g - factor - d.trained(b.name), trained, forward=False),
+                     Accumulation("key gradient", queries, db - g - factor - d.trained(a.name), trained, forward=False)]
         return tuple(sums)
 
     def carried(self, op):

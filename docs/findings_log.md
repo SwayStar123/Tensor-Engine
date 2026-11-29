@@ -42,6 +42,16 @@ premises. An optimizer reading the same (another name, Lion) still renders, with
 - **Rules loaded from JSON** (`load_rules`) carry no descriptor, so `param_groups` cannot check them; `derive()` without
   an optimizer records none and `parameterize` sizes it for its own (by design).
 - **A builder that ignores its first argument** (the same model at every width) is not detected.
+## 2026-11-29 — The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it
+
+The Qwen replica's n-gram gate (k . RMSNorm(R)) / sqrt(d), per-branch random keys, was expected infeasible ("sum_1's
+deviation is O(1)" under the pinned norm gains), a test written before #509 (copy deviations' init and trained parts).
+- That verdict came from the change rule's aligned reading of the per-copy init draws (width^1/2). #509's init part
+  sums them as independent draws (`copies.init_terms`; audit `test_a_per_copy_random_key_gate_deviates_at_its_init_clt_
+  scale`): exponent 0, within the O(1) row, so the pinned gains no longer bind and every parameter derives.
+- Executed (`experiments/ngram_gate_spread.py`, widths 128-512, 8 seed sets): the spread over the 4 branches is 0.87
+  at init (sqrt(3/4) for unit-variance gates), slope -0.003 +- 0.008; one Adam step's change: slope -0.61 +- 0.02.
+- Measuring it found a #504 crash: setup's check read the n-gram rows' law along a target's stack axes too.
 
 ## 2026-11-26 — GPT's residual-branch biases start at their own step, L^-1, in both written forms
 
@@ -75,6 +85,94 @@ upper_only read as attained by reachability, desiderata and the attained change:
 - Attention backward mean terms (Cauchy–Schwarz) are attained exactly under the stated independence readings: typed
   conditional, so W_q / W_k stay two-sided and muP transformers report no conflict.
 - No release exponent moved; one-sided coefficient lists and stated lists changed (PR body).
+## 2026-11-26 — Qwen3.8-Flash-Next's released forms: QSA derives; GDN's decay horizon is not structural
+
+`experiments/models/qwen.py`, `tests/test_qwen_flash_next.py` (follows the onboarding entry below).
+- QSA (`keymask` grouped top-k over the indexer's block scores) derives with the dense form's issues. Its re-selection
+  premise fails at the joint softmax over the window and selected keys, as DeepSeek-V4's conformance graph already did.
+- GDN's exp(-e^A softplus(z + b)) is now read as exp of a nonpositive input: capped in (0, 1], so `bounded_decay` is
+  no longer needed. But the decay reaches 1 as z falls (exactly, in float32), so no rule gives a contraction gap: each
+  delta rule's Theta(1) horizon (`EFFECTIVE_MEMORY`) is unresolved. This is the theory, not a gap to paper over.
+  `bounded_decay`'s horizon is certified only because its gap is built in.
+- The n-gram layer traces (`WINDOW_IDS`). Its gate (k . RMSNorm(R)) / sqrt(d) over the full width is infeasible
+  with both norms' gains pinned. Open: the engine's verdict against the source's scale.
+
+## 2026-11-26 — Qwen3.8-Flash-Next: the dense replica derives cleanly; the source's AdamW group is not structural; QSA refuses
+
+`docs/papers/qwen38_flash_next.md`, `experiments/models/qwen.py`, `tests/test_qwen_flash_next.py`.
+- The dense replica (the pre-training architecture) derives under Adam and `BLOCK_UNIT_RMS` along width, depth and
+  experts: rules for every parameter, the only issues each router's held crossed init, nothing unresolved; the depth
+  law has a factor for every coefficient.
+- The source keeps GR's low-rank projections, the output gates and the router on AdamW (report p16) for shape and
+  ablation reasons; the engine's structural split puts them on RMS-matched Muon (the router while experts grow with
+  width). Not an engine change. Open: whether AdamW on them changes their transfer (compare both at two widths).
+- The source states no width or depth exponent (one init std 0.02, a global lr from a fitted law): nothing to contradict.
+- QSA, GDN's decay, token-id arithmetic and feature splits after GR's branch mean refuse (docs/todo.md P0.10.3).
+## 2026-11-28 — A sharp softmax base moves its weights' change along an axis that shrinks its logits
+
+`joint_router`'s softmax change missed along the width alone: Adam -0.49, Muon -0.47 against 0, with N fixed. The
+cause is premise P1 (`SPREAD_MEMBERS`) at the base. The logits' predicted RMS is 1 over N = 32, large beside the
+reference scale 1 / sqrt(ln 32) = 0.54 (a scale, not a cutoff the O() implies). It falls as width^-1/2, so the factors
+the rules read at 1 fall toward 1 along the width.
+
+Ruled out (Adam, 16 seeds; Muon alike):
+- the centring (P2): the p-centred change carries all of ds;
+- the change rule's form: dp = p (ds - <p, ds>) is a differential identity, and on the measured finite step it
+  reproduces dp to 4 digits.
+
+Confirmations:
+- **ds carries p:** corr(|ds|, p) = 0.43.
+- **Small logits remove the miss:** with the router's init times 0.1, dp slopes -0.18 against ds -0.17.
+- **A wider base does not:** σ is anchored at the base, so a base width of 512 gives ds -0.02, dp -0.47.
+
+**The forward is predicted** by the engine's predicted weights' RMS (`sharpness_deviation`), gated in
+`test_feature_softmax` (24 seeds):
+
+| row | predicted | measured |
+| --- | --- | --- |
+| width, ratios (1, 2, 4) | -0.22 | -0.21 |
+| ray | +0.04 | +0.05 |
+| width, ratios (16, 32, 64) | -0.02 | -0.02 |
+
+**The change is not predicted.** Its factor's slope depends on the logits' change's law against p.
+
+Conditional diagnostic (`sharpness_bracket`): suppose ds is a sum of an i.i.d. part and a p u part, in any share, with
+cross terms vanishing in both |ds|^2 and |J_p ds|^2. Then the factor's least-squares slope over (1, 2, 4) lies within
+[-0.96, +0.15]. Empirically (not a test: the router is outside the model) the measured excess over the logits' change
+is -0.35 (Adam) and -0.34 (Muon). The actual self term J_p g lies outside that model: at uniform p its factor is 1,
+against both readings' sqrt(1 - 1/N).
+
+Past the sharp base (ratios 16 .. 64) the change conforms to 0 (-0.05, -0.07). The near rows stay listed (todo O30).
+The MoE case (N = 4) passes along width because its factors barely move there.
+
+## 2026-11-27 — A feature softmax's joint growth is a growing sum computing its logits, not a present dim
+
+#505's dim-presence walk refused every stack of softmax-routed MoE blocks at its second router. The refusal is now a
+declared forward sum on the logits' computation whose terms grow with N (`Primitive.forward_sums`, `sum_rule`'s one
+source; only a convex-weight normaliser exempt). Stacked routers along the experts derive and conform. Growing
+contractions measurably depart. A ray mixing axes that grows a sum with N (a router's experts with its fan-in's
+width) is stated (`JOINT_RAY_READING`), not validated: under Muon the one-axis case departs. Derivation, measurements
+and what stays open: docs/research/feature_softmax_joint_growth.md.
+## 2026-11-28 — Setup-path review: a cached check, stock optimizers and numeric constants the setup let through
+
+Each was a failing test on master 6879f9622 (`tests/test_setup_path.py`):
+- The forward-state digest built its method table subclass-first, so a base class's entries overwrote a subclass's:
+  a changed `Sub.GAIN` or `Sub.forward` kept the digest and reused the cached check.
+- `torch.optim.SGD` read none of the engine's heavy-ball momentum (its groups carried `betas`) and couples decay before
+  momentum; the engine's update is decoupled. Groups now name the class that executes the update (`Rule.stock`) and
+  carry its own settings; SGD with decoupled decay, Lion, Muon and spheres are refused for stock optimizers.
+- Setup never applied a depth-scaled numeric constant (Sinkhorn's eps ∝ 1/L): the forward kept the traced value at
+  every depth. A constant of the total depth is the same in every block of one build, so it differs only between
+  builds: the trace now reads its law (the deeper build gives its depth exponent, the target its third reading) and
+  setup writes one the forward holds in a module setting, verifies one it computes, and refuses the rest.
+- A second `apply_multipliers` without parameter multipliers stacked a free module's factor; a parent weight tied to
+  a child's lost its name once parametrized.
+The cached-vs-uncached fuzzer (`tests/test_forward_fuzz.py`) found one more: a slotted (or private-slotted) callback
+receiver's changed state passed the cached check while a fresh check refused it. The fingerprint now reads slots; the
+README premise is gone. The four-way oracle (GraphModel, Traced + EngineOptimizer, Traced + stock class, codegen +
+stock class; `tests/test_setup_oracle.py`) agrees on two steps for every case it covers; the mHC model's unit gauge is
+refused alike by every consumer (unit scaling's op constants have no rule for its correlated mix operands).
+
 ## 2026-11-26 — The earliest layer is evaluated, not shifted: the queries' eps on joint rays and under partial depth coherence
 
 The solver now reads each stream block at its earliest layer too (`solve.earliest_layer`: O(1) blocks so far, the
@@ -252,6 +350,7 @@ norm (eps 1e-6, groups of 8) sit below eps at every width while its slopes stay 
   no floor-bound branch (one such block multiplies the stream by eps^-1/2).
 - No release field became premise-free: the fixed-group Q/K and delta-rule output norms, the gradient side and
   training stay stated.
+
 ## 2026-11-25 — Archfuzz's depth and stream buckets: post-norm gains and a gainless pre-norm's embedding init were engine misses
 
 The random-architecture fuzzer's (#464, master 36fae2e) buckets with residual streams, post-norm or stacks, adjudicated

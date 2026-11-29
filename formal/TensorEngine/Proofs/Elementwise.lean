@@ -609,6 +609,61 @@ theorem act_exp_backward_identity_holds : act_exp_backward_identity := by
   · exact pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (neg_le_of_abs_le (hx i))) 2
   · exact pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (le_of_abs_le (hx i))) 2
 
+/-! ### exp on a nonpositive input (`assumptions.nonpositive_input`): exp ≤ 1 and 1-Lipschitz there -/
+
+lemma exp_le_one_of_nonpos {z : ℝ} (hz : z ≤ 0) : Real.exp z ≤ 1 :=
+  (Real.exp_le_exp.mpr hz).trans_eq Real.exp_zero
+
+/-- exp is 1-Lipschitz on `(−∞, 0]`: `exp' = exp ≤ 1` there. -/
+lemma abs_exp_sub_exp_le_of_nonpos {a b : ℝ} (ha : a ≤ 0) (hb : b ≤ 0) :
+    |Real.exp a - Real.exp b| ≤ |a - b| := by
+  wlog hab : b ≤ a generalizing a b
+  · rw [abs_sub_comm, abs_sub_comm a]
+    exact this hb ha (le_of_not_ge hab)
+  have hd := exp_sub_one_le_mul_exp (a - b)
+  have e : Real.exp a - Real.exp b = Real.exp b * (Real.exp (a - b) - 1) := by
+    rw [mul_sub, ← Real.exp_add, add_sub_cancel, mul_one]
+  have hea : Real.exp b * Real.exp (a - b) = Real.exp a := by rw [← Real.exp_add, add_sub_cancel]
+  rw [abs_of_nonneg (sub_nonneg.mpr (Real.exp_le_exp.mpr hab)), abs_of_nonneg (sub_nonneg.mpr hab), e]
+  calc Real.exp b * (Real.exp (a - b) - 1) ≤ Real.exp b * ((a - b) * Real.exp (a - b)) :=
+        mul_le_mul_of_nonneg_left hd (Real.exp_pos b).le
+    _ = (a - b) * Real.exp a := by rw [← hea]; ring
+    _ ≤ a - b := mul_le_of_le_one_right (sub_nonneg.mpr hab) (exp_le_one_of_nonpos ha)
+
+theorem act_exp_nonpositive_forward_scaling_holds : act_exp_nonpositive_forward_scaling := by
+  intro N hN
+  simp
+
+theorem act_exp_nonpositive_forward_identity_holds : act_exp_nonpositive_forward_identity := by
+  unfold act_exp_nonpositive_forward_identity
+  simp only [exp_real]
+  refine ⟨fun z hz => ⟨Real.exp_pos z, exp_le_one_of_nonpos hz⟩, fun n M x hn hx hM => ⟨?_, ?_⟩⟩
+  · refine half_le_meanSquare_of_meanSquare_le x Real.exp M _ hn (by positivity) hM fun z hz => ?_
+    have hs : |z| ≤ Real.sqrt (2 * M + 1) := Real.abs_le_sqrt hz
+    exact pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (by linarith [neg_abs_le z])) 2
+  · refine meanSquare_le_one _ fun i => ?_
+    show Real.exp (x i) ^ 2 ≤ 1
+    have h0 := Real.exp_pos (x i)
+    have h1 := exp_le_one_of_nonpos (hx i)
+    nlinarith
+
+theorem act_exp_nonpositive_change_scaling_holds : act_exp_nonpositive_change_scaling := by
+  intro N δ hN
+  simp
+
+theorem act_exp_nonpositive_change_identity_holds : act_exp_nonpositive_change_identity := by
+  intro n x d hx
+  simp only [exp_real]
+  refine (meanSquare_le_mul _ d 1 fun i => ?_).trans_eq (one_mul _)
+  have h := abs_exp_sub_exp_le_of_nonpos (hx i).2 (hx i).1
+  rw [add_sub_cancel_left] at h
+  have := pow_le_pow_left₀ (abs_nonneg _) h 2
+  simpa only [one_mul, sq_abs] using this
+
+theorem act_exp_nonpositive_backward_scaling_holds : act_exp_nonpositive_backward_scaling := by
+  intro N γ hN
+  simp
+
 /-! ### exp on a sub-Gaussian input (in expectation per entry, under the MGF bound at a fixed λ) -/
 
 theorem act_exp_subgaussian_forward_scaling_holds : act_exp_subgaussian_forward_scaling := by
@@ -884,6 +939,72 @@ theorem act_exp_subgaussian_backward_identity_holds : act_exp_subgaussian_backwa
   refine ⟨heq, hmean, ?_, hup⟩
   rw [heq, mul_comm]
   exact mul_le_mul_of_nonneg_left hlo hg0
+
+/-- `E exp(x)² ≥ e^(−2√(2M + 1)) / 2` for `E x² ≤ M`: `exp(x)² ≥ e^(−2√(2M + 1)) (1 − x² / (2M + 1))` pointwise (the
+    right side is `≤ 0` past `|x| = √(2M + 1)`), integrated. -/
+lemma half_le_integral_exp_sq {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P] (x : Ω → ℝ)
+    (M : ℝ) (hE : Integrable (fun ω => Real.exp (x ω) ^ 2) P) (hx2 : Integrable (fun ω => x ω ^ 2) P)
+    (hM : ∫ ω, x ω ^ 2 ∂P ≤ M) :
+    Real.exp (-Real.sqrt (2 * M + 1)) ^ 2 / 2 ≤ ∫ ω, Real.exp (x ω) ^ 2 ∂P := by
+  set s := Real.sqrt (2 * M + 1)
+  have hc : 0 < 2 * M + 1 := by linarith [(integral_nonneg fun ω => sq_nonneg (x ω) : 0 ≤ ∫ ω, x ω ^ 2 ∂P)]
+  have hpt : ∀ ω, Real.exp (-s) ^ 2 * (1 - x ω ^ 2 / (2 * M + 1)) ≤ Real.exp (x ω) ^ 2 := fun ω => by
+    rcases le_or_gt (x ω ^ 2) (2 * M + 1) with h | h
+    · have hs : |x ω| ≤ s := Real.abs_le_sqrt h
+      have he : Real.exp (-s) ^ 2 ≤ Real.exp (x ω) ^ 2 :=
+        pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (by linarith [neg_abs_le (x ω)])) 2
+      have h1 : 1 - x ω ^ 2 / (2 * M + 1) ≤ 1 := by
+        linarith [div_nonneg (sq_nonneg (x ω)) hc.le]
+      exact (mul_le_mul_of_nonneg_left h1 (sq_nonneg _)).trans (by rw [mul_one]; exact he)
+    · have h0 : 1 - x ω ^ 2 / (2 * M + 1) < 0 := by
+        rw [sub_neg, one_lt_div hc]
+        exact h
+      exact (mul_nonpos_of_nonneg_of_nonpos (sq_nonneg _) h0.le).trans (sq_nonneg _)
+  have hint : Integrable (fun ω => Real.exp (-s) ^ 2 * (1 - x ω ^ 2 / (2 * M + 1))) P :=
+    ((integrable_const 1).sub (hx2.div_const _)).const_mul _
+  have h := integral_mono hint hE hpt
+  have h1 : ∫ _ω, (1 : ℝ) ∂P = 1 := by simp
+  rw [integral_const_mul, integral_sub (integrable_const 1) (hx2.div_const _), integral_div, h1] at h
+  have hfrac : (∫ ω, x ω ^ 2 ∂P) / (2 * M + 1) ≤ 1 / 2 := by
+    rw [div_le_iff₀ hc]
+    linarith [(integral_nonneg fun ω => sq_nonneg (x ω) : 0 ≤ ∫ ω, x ω ^ 2 ∂P)]
+  nlinarith [sq_nonneg (Real.exp (-s))]
+
+theorem act_exp_nonpositive_backward_identity_holds : act_exp_nonpositive_backward_identity := by
+  refine ⟨expVjp_real, fun n dy x hx => ?_, ?_⟩
+  · simp only [expVjp_real]
+    refine ((meanSquare_mul_bounds 0 1 dy fun i => Real.exp (x i)).2 fun i => ?_).trans_eq (one_mul _)
+    show Real.exp (x i) ^ 2 ≤ 1
+    have h0 := Real.exp_pos (x i)
+    have h1 := exp_le_one_of_nonpos (hx i)
+    nlinarith
+  intro Ω _ P _ g x M hgx hg hxm hx hx2 hM
+  have hb : ∀ ω, Real.exp (x ω) ^ 2 ≤ 1 := fun ω => by
+    have h0 := Real.exp_pos (x ω)
+    have h1 := exp_le_one_of_nonpos (hx ω)
+    nlinarith
+  have hE : Integrable (fun ω => Real.exp (x ω) ^ 2) P :=
+    (integrable_const (1 : ℝ)).mono' ((Real.measurable_exp.comp_aemeasurable hxm).pow_const 2).aestronglyMeasurable
+      (ae_of_all _ fun ω => by
+        rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
+        exact hb ω)
+  -- E e^(2x) ≤ 1 = e^(2 · 0): the sub-Gaussian lemma's exact moment at v = 0
+  have hm : mgf x P 2 ≤ Real.exp (2 * 0) := by
+    rw [mul_zero, Real.exp_zero, mgf]
+    calc ∫ ω, Real.exp (2 * x ω) ∂P ≤ ∫ _ω, (1 : ℝ) ∂P :=
+          integral_mono_of_nonneg (ae_of_all _ fun ω => (Real.exp_pos _).le) (integrable_const 1)
+            (ae_of_all _ fun ω => by
+              show Real.exp (2 * x ω) ≤ 1
+              rw [← exp_sq_eq]
+              exact hb ω)
+      _ = 1 := by simp
+  obtain ⟨heq, -⟩ := act_exp_subgaussian_backward_upper P g x 0 hgx hg hxm hm
+  have hlo := half_le_integral_exp_sq P x M hE hx2 hM
+  have hg0 : 0 ≤ ∫ ω, g ω ^ 2 ∂P := integral_nonneg fun ω => sq_nonneg _
+  refine ⟨heq, ?_⟩
+  rw [heq]
+  simp only [exp_real]
+  nlinarith [mul_le_mul_of_nonneg_left hlo hg0]
 
 /-! ### sqrt on an input floored at m > 0 -/
 

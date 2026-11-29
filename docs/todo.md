@@ -124,6 +124,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - A tighter collision bracket for heavily skewed laws at large T.
   - The collision law's same-target remainder beyond the shared target mean (findings 2026-11-24): ~5% at 256
     sequences, larger below ~16.
+- **R7 Depth-transfer demo, d6 vs CompleteP, at the end and only if d6 holds (owner, 2026-11-29).** Base hps tuned
+  at a shallow proxy, transferred along depth by d6 (ρ_W measured at k = 0, one run) and by CompleteP's α = 1 rule,
+  on an expanded-residual architecture (mHC, xHC or Block AttnRes), Engine vs CompleteP vs μP tuned per condition.
+  Gated on tests 11 / 12 (`experiments/d6_makeup_preregistration.md`). Needs: mHC's stream moment (O26a) and gate lr
+  misses (O21) closed; an xHC paper note (arXiv 2607.14530: N = 16 streams, k = 4 written, all read) and its sparse
+  write-back in `hyper_residual`.
 - **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**
   Re-scan with the `find-opportunities` skill. Each item is owned by a lead; drop it only when done.
   - **O0 Arm (d) κ precision.** (a) exact a_h by a deterministic kernel recursion (`cl-kappa-exact-a`); (b) shared
@@ -292,6 +298,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     whole action on a non-linear op) can exceed its tensor's scale and make a derivation falsely infeasible. Route: the
     LP's exact minimum (`_LPContext.minimum`, one stability case split per deviation tensor, most proved away by
     `saturate`'s rows), then the evaluation's `mono_min`, together.
+  - **O29 A feature softmax's mixed rays undetermined (CTO, 2026-11-28).** On a ray mixing an axis N grows on with one
+    a sum computing its logits grows on (a softmax router's experts with its fan-in's width), the derivation reads the
+    rules as each axis's added, `JOINT_RAY_READING`, refuted under Muon (`tests/known_misses.py`). Have `solve` leave
+    such sampled rays undetermined instead, keeping the per-axis coefficients, and drop the stated reading
+    (docs/research/feature_softmax_joint_growth.md).
+  - **O30 A sharp softmax's change factor (2026-11-28).** At a sharp base the softmax's change factor moves along an
+    axis that shrinks its logits, by a slope set by the logits' change's law against p: its self term J_p g through the
+    softmax's backward, normalised by the optimizer, beside cross-position and fan-in parts. Derive that law and predict
+    the slope (`joint_router` along the width; its change row is an upper bound since #484, which the measured slope
+    meets; findings 2026-11-28).
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
@@ -467,7 +483,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       lazy along it; reported provisional, strict xfail in `test_frontend_cases_undet.py`): the choice or S is too loose.
   - depth-tied parameters (shared across a stack's blocks; refused today): then restore the module path's step-0
     use-count skip for inputs coinciding at init (`roles.init_coincident`, as `validate.measure`'s).
+  - Qwen3.8-Flash-Next, open (`tests/test_qwen_flash_next.py`, `papers/qwen38_flash_next.md` 9b): the released HF
+    model refuses at the indexer's per-query Python loop, then at mRoPE's position ids (an ids `expand` to 4);
+    n-gram stand-ins: the EOS reset (cummax), the signed square root (`clamp_min`), the dilated conv's layout;
+    `avg_pool1d`; a Lean link for `act_exp_nonpositive_backward`'s lower half.
 - **eps classes.** hyper_residual's `W_res`, `S_res`: derive the mixing's gradient (now only bounded above), then size their eps.
+  softplus' backward (`act_softplus_backward`) is upper-only, so every parameter below a softplus has an undetermined
+  damped row under Adam: prove its lower bound as `act_exp_nonpositive_backward`'s.
 - **eps at a merged gradient's noise.** `solve.merged_counts` leaves every merged mean open (the pool's maps, bias and readout: one-sided). Derive the symmetry argument that proves one zero (a zero-sum local backward over the group, exchangeable slots from position-wise ops with no per-position table) to size eps at the noise.
 - **P0.10.2 Conformance on the user's module.** DeepSeek's misses fixed at their roots (task 38), not by gate changes.
   → `research/library.md` "P0.10.2"

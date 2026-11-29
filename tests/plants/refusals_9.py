@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import dataclasses
+import math
 import functools
 from fractions import Fraction
 from types import SimpleNamespace
@@ -23,7 +24,7 @@ from tensor_engine.calculus import (SHAMPOO2, Assignment, Chain, Grafted, Identi
 from tensor_engine.claims import solver_certificates as SC
 from tensor_engine.claims.lipschitz import _growth
 from tensor_engine.errors import DerivationError, FrontendError, LimitRefusal, UnsupportedMeasurementError
-from tensor_engine.exponents import Affine, Var
+from tensor_engine.exponents import ONE, Affine, Var
 from tensor_engine.frontend import trace
 from tensor_engine.graph import POSITION_INDEX, Graph
 from tensor_engine.latent import Latent
@@ -32,15 +33,17 @@ from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack
 from tensor_engine.newton_schulz import spectrum_status
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import parameterize
-from tensor_engine.primitives import contract, softmax
+from tensor_engine.primitives import contract, of, softmax
 from tensor_engine.primitives import pool as pool_module
 from tensor_engine.primitives import sinkhorn as sinkhorn_module
-from tensor_engine.primitives.act import Act
-from tensor_engine.primitives.base import GatedStatistic, UnsupportedFirstStepError
+from tensor_engine.primitives.act import Act, input_regime
+from tensor_engine.primitives.base import GatedStatistic, UndeclaredSums, UnsupportedFirstStepError, forward_accumulation
 from tensor_engine.primitives.contract import Contract
-from tensor_engine.primitives.feature_softmax import FeatureSoftmax
+from tensor_engine.primitives.feature_softmax import (FeatureSoftmax, joint_growth, sharpness_bracket,
+                                                     sharpness_deviation)
 from tensor_engine.primitives.linear import Linear
 from tensor_engine.primitives.pool import Pool, pool
+from tensor_engine.primitives.route import moe_block
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.relative import Relative
 from tensor_engine.rescaling import absorbed
@@ -60,6 +63,8 @@ from tests.step_constants_cases import SIGNAL_CASES, SKEWED_TARGETS, _attention_
 from tests.test_bounds_rank import POLAR_MOMENT, _one_use
 from tests.test_claims_solver import _one_variable_lp
 from tests.test_desiderata import A, _alt, _row
+from tests.test_feature_softmax import (_producer, coupled_logits, gated_scan, grouped_logits, mapped_stream,
+                                        sparse_logits, stream_start)
 from tests.test_first_step_pool import BASE as POOL_BASE, BATCH, SEQ, pool_graph
 from tests.test_seeded import _copied_pair, _curved_pair, _linear_chain, _twice_used_pair
 from tests.test_streammix import _positive_eps_stream
@@ -348,7 +353,7 @@ def _unequal_rows():
 
 class _Pooled(nn.Module):
     """Values and logits of x pooled over blocks of two with a bias: a bias of shape (1, width) ("shape"), a buffer
-    ("buffer"), or the pool over the channels ("axes")."""
+    ("buffer"), the pool over the channels ("axes"), fixed logits of ones ("ones") or fixed values ("values")."""
 
     def __init__(self, width: int, fault: str | None = None):
         super().__init__()
@@ -361,6 +366,10 @@ class _Pooled(nn.Module):
         v, z = self.v(x), self.z(x)
         if self.fault == "axes":
             return pool(v.transpose(1, 2), z.transpose(1, 2), 2)
+        if self.fault == "ones":
+            return pool(v, torch.ones_like(v), 2)
+        if self.fault == "values":
+            return pool(torch.ones_like(v), z, 2)
         return pool(v, z, 2, self.fixed if self.fault == "buffer" else self.bias)
 
 
@@ -379,7 +388,8 @@ def _pool_builder(overlap: bool, out: bool):
 
 POOL = {
     "tensor_engine.primitives.pool:Pool.pool": guards(_pool_builder, (True, True), [(True, False), (False, True)]),
-    "tensor_engine.primitives.pool:Pool.trace": guards(_trace_pooled, (), [("axes",), ("buffer",), ("shape",)],
+    "tensor_engine.primitives.pool:Pool.trace": guards(_trace_pooled, (), [("axes",), ("buffer",), ("shape",), ("ones",),
+                                                                      ("values",)],
                                                        raises=FrontendError),
     "tensor_engine.primitives.pool:Pool.first_step": _against(
         _pool_step, (lambda: _pooled(pool_graph(bias=True, random_bias=True)), UnsupportedFirstStepError),
@@ -631,6 +641,27 @@ def _feature_softmax(over: str = "b", layout: str = "ab", joint: bool = False):
     return g.feature_softmax(x, dims[over], "p")
 
 
+def _input_softmax(ratios):
+    """`sharpness_deviation` of a softmax over members growing with the experts, its logits a graph input."""
+    g = Graph()
+    m = g.dim("members", experts=1)
+    g.loss(g.linear(g.feature_softmax(g.input("x", m, encoding="dense"), m, "p"), g.dim("vocab"), "out"), CROSS_ENTROPY)
+    return sharpness_deviation(g, ADAM, "p", "experts", base={"members": 2, "vocab": 16}, ratios=ratios, batch=2, seq=4)
+
+
+def _joint_growth(grows: bool):
+    """`joint_growth` of logits read from a source whose fan-in grows with the members (``grows``) or stays fixed."""
+    g = Graph()
+    members, source = g.dim("members", width=1), g.dim("source", **({"width": 1} if grows else {}))
+    return joint_growth(g.linear(g.input("x", source, encoding="dense"), members, "W"), members)
+
+
+def _stacked_routers(fixed_top: bool = True):
+    """Two softmax-routed MoE blocks: the second router reads the first block's route, whose k is fixed (clean) or grows
+    with the members (``fixed_top`` False: a sum growing with the second softmax)."""
+    return moe_block("softmax", layers=2, fixed_top=fixed_top)
+
+
 def _group_graph(layout: bool = True, axis: int = 1):
     g = Graph()
     x = g.input("x", g.dim("feature"), encoding="dense")
@@ -657,11 +688,59 @@ def _group_limit(masked: int):
                                                    "x", mask)], 0, "p")
 
 
+def _run_scan(dtype, entries: int):
+    """The certified erasing scan (unit keys, bounded decay and write strength) run in ``dtype`` on keys of ``entries``
+    entries: refused where its L2 norm's rounding bound fails (float16 at 128 entries: 128 u > 1/16)."""
+    op = _producer(gated_scan("bounded_decay", True, True, "sigmoid"), "o")
+    gen = torch.Generator().manual_seed(0)
+    shapes = {"q": (entries,), "k": (entries,), "v": (2,), "decay": (entries,), "beta": ()}
+    xs = [torch.rand((1, 4, 1, *shapes[slot]), generator=gen, dtype=torch.float64) for slot in op.attrs["slots"]]
+    xs = [x / x.norm(dim=-1, keepdim=True) if slot == "k" else x for slot, x in zip(op.attrs["slots"], xs)]
+    return of(op).run(op, [x.to(dtype) for x in xs], None, SimpleNamespace(dtype=dtype))
+
+
 FEATURE_SOFTMAX = {
+    "tensor_engine.primitives.delta_rule:DeltaRule.run": Plant(lambda: _run_scan(torch.float16, 128),
+                                                               lambda: _run_scan(torch.float32, 128),
+                                                               raises=DerivationError),
     "tensor_engine.primitives.feature_softmax:FeatureSoftmax.feature_softmax": _against(
         _feature_softmax, (lambda: _feature_softmax("a"), ValueError), (lambda: _feature_softmax(layout="ba"),
                                                                         DerivationError),
-        (lambda: _feature_softmax(joint=True), DerivationError)),
+        (lambda: _feature_softmax(joint=True), DerivationError)) + (
+        Plant(lambda: _stacked_routers(fixed_top=False), _stacked_routers, raises=DerivationError),
+        Plant(lambda: mapped_stream("depth"), lambda: mapped_stream("experts"), raises=DerivationError),
+        Plant(lambda: stream_start("depth"), lambda: stream_start("experts"), raises=DerivationError),
+        Plant(lambda: gated_scan("sigmoid"), lambda: gated_scan("bounded_decay"), raises=DerivationError),
+        Plant(lambda: gated_scan("sigmoid", True, True, "sigmoid"), lambda: gated_scan("bounded_decay", True, True,
+                                                                                         "sigmoid"),
+              raises=DerivationError),
+        Plant(lambda: gated_scan("bounded_decay", True, True, "relu6"), lambda: gated_scan("bounded_decay", True,
+                                                                                           True, "sigmoid"),
+              raises=DerivationError),
+        *(Plant(lambda s=s: gated_scan("bounded_decay", True, True, "sigmoid", s),
+                lambda: gated_scan("bounded_decay", True, True, "sigmoid"), raises=DerivationError)
+          for s in ("k", "beta")),
+        Plant(lambda: coupled_logits(True), lambda: coupled_logits(False), raises=DerivationError),
+        Plant(lambda: gated_scan("bounded_decay", True), lambda: gated_scan("bounded_decay", True, True),
+              raises=DerivationError),
+        Plant(lambda: grouped_logits(True), lambda: grouped_logits(False), raises=DerivationError),
+        Plant(lambda: sparse_logits(True), lambda: sparse_logits(False), raises=DerivationError)),
+    "tensor_engine.primitives.feature_softmax:joint_growth": Plant(lambda: _joint_growth(True),
+                                                                   lambda: _joint_growth(False)),
+    # 2 members at ratio 1.25 round to 2: the correction would read the rounding as sharpness
+    "tensor_engine.primitives.feature_softmax:sharpness_deviation": Plant(lambda: _input_softmax((1, 1.25, 2)),
+                                                                          lambda: _input_softmax((1, 2, 4)),
+                                                                          raises=DerivationError),
+    # a slope needs one size and finite RMS per finite ratio, two distinct ratios and a nonzero change (two members)
+    "tensor_engine.primitives.feature_softmax:sharpness_bracket": guards(
+        sharpness_bracket, ([2] * 3, [1.0] * 3, (1, 2, 4)),
+        [([1] * 3, [1.0] * 3, (1, 2, 4)), ([2] * 2, [1.0] * 3, (1, 2, 4)), ([2] * 3, [1.0] * 3, (1, 1, 1)),
+         ([2] * 3, [1.0] * 3, (1, 2, math.inf)), ([2] * 3, [1.0, math.nan, 1.0], (1, 2, 4))],
+        DerivationError),
+    # a softmax declares its denominator once and no other forward sum
+    "tensor_engine.primitives.base:forward_accumulation": Plant(
+        lambda: forward_accumulation(_feature_softmax().producer, "forward", ONE),
+        lambda: forward_accumulation(_feature_softmax().producer, "denominator", ONE), raises=UndeclaredSums),
     "tensor_engine.primitives.feature_softmax:FeatureSoftmax.group_softmax": guards(_group_graph, (), [(False,),
                                                                                                        (True, 2)]),
     "tensor_engine.primitives.feature_softmax:FeatureSoftmax.predict": Plant(
@@ -827,6 +906,9 @@ SMALL = {
     "tensor_engine.nondegeneracy:_symbolic": guards(_symbolic, (False,), [(True,)], raises=DerivationError),
     "tensor_engine.primitives.act:Act.act": _against(_exp, (lambda: _exp("nonesuch"), ValueError),
                                                      (lambda: _exp(stacked=True), DerivationError)),
+    "tensor_engine.primitives.act:input_regime": Plant(
+        lambda: input_regime("tanh", _exp("tanh").producer.inputs[0]),
+        lambda: input_regime("tanh", _exp("tanh", stacked=True).producer.inputs[0])),
     "tensor_engine.primitives.act:Act.own_stated": Plant(lambda: _exp(rewired=True),
                                                          lambda: Act().own_stated(_exp().producer),
                                                          raises=DerivationError),

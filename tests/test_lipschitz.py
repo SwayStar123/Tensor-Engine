@@ -117,7 +117,8 @@ def test_conversions_hold_and_are_attained(source, target):
 @pytest.mark.parametrize("name", list(ACTIVATIONS))
 def test_activation_constants_hold_on_a_grid(name):
     """sup |phi'| (by divided differences on a fine grid) is at most the declared constant and within 1e-4 of it; the
-    magnitude bound holds. An activation bounded only on a range: both on several ranges |x| <= m, within 1e-3."""
+    magnitude bound holds. An activation bounded only on a range: both on several ranges |x| <= m, within 1e-3, and on
+    x <= 0 where it declares them there (`Activation.nonpositive`)."""
     act, phi = ACTIVATIONS[name], numpy_functions()[name]
     if act.floored:          # on x >= m: slope at most 1 / (2 sqrt m), attained at m; value at least sqrt m
         for m in (0.5, 1.0, 3.0):
@@ -129,6 +130,11 @@ def test_activation_constants_hold_on_a_grid(name):
     x = np.linspace(-40, 40, 800001)
     y = phi(x)
     slopes = np.abs(np.diff(y) / np.diff(x))
+    if act.nonpositive is not None:      # on x <= 0: sup |phi| and sup |phi'| as declared, within 1e-3
+        magnitude, slope, _ = act.nonpositive
+        below = x <= 0
+        assert magnitude * (1 - 1e-3) <= np.abs(y[below]).max() <= magnitude * TOL
+        assert slope * (1 - 1e-3) <= slopes[below[1:] & below[:-1]].max() <= slope * TOL
     if act.on_range is not None:
         for m in (0.5, 1.0, 3.0):
             inside = np.abs(x) <= m
@@ -679,7 +685,8 @@ UNBOUNDED = {
     "conformance:route": {"route routed: no finite bound: the top-k selection jumps where the biased scores tie"},
     "conformance:feature_softmax": {"route routed: no finite bound: the top-k selection jumps where the biased scores "
                                     "tie"},
-    "conformance:keymask": {"keymask far: no finite bound: the top-k selection jumps where the selector's scores tie"},
+    "conformance:keymask": {f"keymask {name}: no finite bound: the top-k selection jumps where the selector's scores tie"
+                            for name in ("far", "grouped")},
     "position_reductions": {"position_reduce total: no bound derived: a sum's constant is its reduced position count, "
                             "which the certificate's context does not carry"},
     "conformance:scan": {f"scan {name}: {SCAN_UNBOUNDED}"

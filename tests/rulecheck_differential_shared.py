@@ -93,7 +93,7 @@ from tensor_engine.primitives.sink_softmax import conformance_graph as sink_soft
 from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
 from tensor_engine.primitives.delta_rule import conformance_graph as delta_rule_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
-from tensor_engine.primitives.act import subgaussian_read
+from tensor_engine.primitives.act import nonpositive_read, subgaussian_read
 from tensor_engine.primitives.spatial_transform import conformance_graph as spatial_transform_graph, inserts_constant
 from tensor_engine.primitives.spatial_pool import conformance_graph as spatial_pool_graph
 from tensor_engine.primitives.feature_reduce import conformance_graph as feature_reduce_graph
@@ -289,15 +289,20 @@ def structural() -> Graph:
 
 
 def range_graph() -> Graph:
-    """Every on-range activation on a tanh's bounded output (its range claims) and on a linear map of it, sub-Gaussian
-    (its sub-Gaussian claims: `act.subgaussian_read`)."""
+    """Every on-range activation on a tanh's bounded output (its range claims), on a linear map of it, sub-Gaussian
+    (its sub-Gaussian claims: `act.subgaussian_read`), and, where it has claims there, on a negated softplus of that map,
+    nonpositive (`act.nonpositive_read`)."""
     g = Graph()
     n = g.dim("hidden", width=1)
     x = g.input("x", g.dim("in"), encoding="dense")
     h = g.linear(x, n, "W_in")
     for fn in (fn for fn, a in ACTIVATIONS.items() if a.on_range is not None):
         t = g.act(h, "tanh", f"t_{fn}")
-        h = g.add(g.act(t, fn, f"bounded_{fn}"), g.act(g.linear(t, n, f"W_{fn}"), fn, fn), f"sum_{fn}")
+        z = g.linear(t, n, f"W_{fn}")
+        h = g.add(g.act(t, fn, f"bounded_{fn}"), g.act(z, fn, fn), f"sum_{fn}")
+        if ACTIVATIONS[fn].nonpositive is not None:
+            negated = g.scale(g.act(z, "softplus", f"soft_{fn}"), Mono(), f"negated_{fn}", base_factor=-1.0)
+            h = g.add(h, g.act(negated, fn, f"nonpositive_{fn}"), f"with_nonpositive_{fn}")
     g.loss(g.linear(h, g.dim("classes"), "W_out"))
     return g
 
@@ -685,6 +690,7 @@ def _op_fields(op, a: Assumptions) -> dict:
          "zero_gain": "1" if at.get("constant_gain", 1.0) == 0 else "0",
          "private_input": "1" if at.get("private_input") else "0",
          "subgaussian_input": "1" if op.kind == "act" and subgaussian_read(op) else "0",
+         "nonpositive_input": "1" if op.kind == "act" and nonpositive_read(op) else "0",
          "floor_bound": "1" if vocabulary.FLAGS["floor_bound"](SimpleNamespace(op=op)) else "0",
          "same": "1" if len(op.inputs) >= 2 and op.inputs[0] is op.inputs[1] else "0",
          "insizes": _l([t.size for t in op.inputs]),
@@ -1804,21 +1810,23 @@ def _flag_mismatches(queries: dict) -> list[str]:
 @requires_lean
 def test_lean_takes_the_flag_arms_python_takes_on_the_range_graph():
     """Lean reads every flag of every rule call on `range_graph` as Python does, each on-range activation's
-    `subgaussian_input` both ways in each rule (its arms' claims read alike, so only this tells them apart); a field
-    Lean misreads fails."""
+    `subgaussian_input`, and `nonpositive_input` where it has claims there, both ways in each rule (its arms' claims
+    read alike, so only this tells them apart); either field sent as 0 fails."""
     queries = _flag_queries(("act_ranges",))
-    on_range = {fn for fn, a in ACTIVATIONS.items() if a.on_range is not None}
-    seen = {(rule, re.search(r" fn=(\w+) ", q).group(1), read["subgaussian_input"])
-            for q, (rule, read) in queries.items() if "subgaussian_input" in read}
-    assert seen == {(rule, fn, value) for rule in ("forward", "delta", "backward") for fn in on_range
-                    for value in (False, True)}, seen
+    rules_ = ("forward", "delta", "backward")
+    for flag, fns in (("subgaussian_input", {fn for fn, a in ACTIVATIONS.items() if a.on_range is not None}),
+                      ("nonpositive_input", {fn for fn, a in ACTIVATIONS.items() if a.nonpositive is not None})):
+        seen = {(rule, re.search(r" fn=(\w+) ", q).group(1), read[flag])
+                for q, (rule, read) in queries.items() if flag in read}
+        assert seen == {(rule, fn, value) for rule in rules_ for fn in fns for value in (False, True)}, (flag, seen)
     mismatches = _flag_mismatches(queries)
     assert not mismatches, "\n".join(mismatches[:10])
     module = importlib.import_module(__name__)
     real = _op_fields
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(module, "_op_fields", lambda op, a: {**real(op, a), "subgaussian_input": "0"})
-        assert _flag_mismatches(_flag_queries(("act_ranges",)))
+    for flag in ("subgaussian_input", "nonpositive_input"):
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(module, "_op_fields", lambda op, a: {**real(op, a), flag: "0"})
+            assert _flag_mismatches(_flag_queries(("act_ranges",))), flag
 
 
 @requires_lean
@@ -2849,7 +2857,7 @@ def _attribute_accesses(active_reads):
         for cls in vars(graph_module).values():
             if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
                 patch.setattr(cls, "attrs", _RecordedAttrs(active_reads), raising=False)
-        for name in ("subgaussian_input", "floor_bound"):
+        for name in ("subgaussian_input", "nonpositive_input", "floor_bound"):
             patch.setitem(vocabulary.FLAGS, name, unrecorded(vocabulary.FLAGS[name]))
         patch.setattr(overlap_module, "mean_collision", collision_snapshot)
         yield

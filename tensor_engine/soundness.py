@@ -20,7 +20,7 @@ from .exponents import ONE
 from .graph import Dim
 from .lipschitz import feature_axes
 from .primitives import of
-from .primitives.base import NONNEGATIVE, PARAM, entry_floor
+from .primitives.base import NONNEGATIVE, PARAM, entry_ceiling, entry_floor
 from .uniform_value import DTYPES, Uniform
 
 # float64 identities hold to rounding: an entry may differ by TOL of its own size, floored at FLOOR of the largest
@@ -723,6 +723,18 @@ def check_entry_floor(site: Site):
     return [refute(site, "entry_floor", f"{floor}, but an entry is {low:.3g}")] if bad else []
 
 
+def check_entry_ceiling(site: Site):
+    """`base.entry_ceiling` of the output (the graph's structural ceiling analysis) against its executed entries."""
+    if entry_ceiling(site.op.output) is None:
+        return None
+    out = site.run()
+    out = out[~out.isnan()]
+    if out.numel() == 0:
+        return None
+    high = out.max().item()
+    return [refute(site, "entry_ceiling", f"nonpositive, but an entry is {high:.3g}")] if high > 0 else []
+
+
 def check_fixed_radius(site: Site):
     """`Primitive.fixed_radius`: each position's squared output norm does not depend on the input (a uniform gain)."""
     if not of(site.op).fixed_radius(site.op):
@@ -1095,7 +1107,8 @@ CHECKS = {f.__name__.removeprefix("check_"): f for f in (
     check_elementwise, check_index_map, check_extents, check_local_along, check_copy_axes, check_copy_flow,
     check_linear_inputs, check_applies_matrix, check_bilinear_score, check_odd_slots, check_affine, check_rescaling,
     check_multiplicative_inputs, check_parameter_multiplied_inputs,
-    check_exchangeable_inputs, check_scalar_function, check_noncancelling, check_entry_floor, check_fixed_radius,
+    check_exchangeable_inputs, check_scalar_function, check_noncancelling, check_entry_floor, check_entry_ceiling,
+    check_fixed_radius,
     check_unit_l2_over, check_fixed_sums, check_order_preserving, check_value_preserving_inputs, check_forward_zero,
     check_backward_zero, check_constants, check_changes, check_flat_at, check_normalises, check_contracts_pairs,
     check_noise_channel, check_constant_param, check_eps_moment, check_added_table)}

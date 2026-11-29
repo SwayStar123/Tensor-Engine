@@ -136,8 +136,8 @@ def _covered(links, claim, direction_claims, fns) -> list[str]:
 def test_lean_forward_links_cover_each_forward_route(claim, fns):
     """Each forward route of the act rule (a claim, or none) is covered by the `fwdHyp_act_*_of_claim` theorems,
     none of which mixes activations of different routes: a new activation without a forward link fails here."""
-    links = _link_fns([f"TensorEngine/Proofs/RuleCheck/{p}" for p in ("Link3.lean", "LinkExpSubgaussian.lean")],
-                      r"fwdHyp_act_\w+_of_claim")
+    paths = ("Link3.lean", "LinkExpSubgaussian.lean", "LinkExpNonpositive.lean")
+    links = _link_fns([f"TensorEngine/Proofs/RuleCheck/{p}" for p in paths], r"fwdHyp_act_\w+_of_claim")
     assert all(set(hf) <= set(fns) or not set(hf) & set(fns) for _, hf in links)
     assert _covered(links, claim, set(_forward_routes()) - {None}, fns) == _expect_covered(f"forward:{claim}", fns)
 
@@ -159,7 +159,7 @@ def test_lean_delta_links_are_the_routed_set(anchor, claim):
 @pytest.mark.parametrize("claim, fns", [(c, f) for d, c, f in _act_routes() if d == "delta" and c != "ACT_LIPSCHITZ"])
 def test_lean_delta_links_cover_every_delta_route(claim, fns):
     """Every delta route of the act rule has a link citing its claim; ACT_LIPSCHITZ's is `deltaHyp_act_of_claim`."""
-    paths = ("Link5.lean", "Link8.lean", "LinkExpSubgaussian.lean")
+    paths = ("Link5.lean", "Link8.lean", "LinkExpSubgaussian.lean", "LinkExpNonpositive.lean")
     links = _link_fns([f"TensorEngine/Proofs/RuleCheck/{p}" for p in paths],
                       r"deltaHyp_act\w*_of_claim")
     delta_claims = {c for d, c, _ in _act_routes() if d == "delta"}
@@ -170,8 +170,8 @@ def test_lean_delta_links_cover_every_delta_route(claim, fns):
 def test_lean_backward_links_cover_every_backward_route(claim, fns):
     """Every backward route of the act rule has a `bwdHyp_act*_of_claim` link citing its claim and admitting its
     activations: ACT_BACKWARD and ACT_SOFTPLUS_BACKWARD `bwdHyp_act_of_claim` (the `actVjp` arms but exp and sqrt),
-    exp's and sqrt's their own, exp's sub-Gaussian one `bwdHyp_act_exp_subgaussian_of_claim`."""
-    paths = ("Link8.lean", "LinkExpSubgaussian.lean")
+    exp's and sqrt's their own, exp's sub-Gaussian and nonpositive ones (`LinkExpSubgaussian`, `LinkExpNonpositive`)."""
+    paths = ("Link8.lean", "LinkExpSubgaussian.lean", "LinkExpNonpositive.lean")
     links = _link_fns([f"TensorEngine/Proofs/RuleCheck/{p}" for p in paths], r"bwdHyp_act\w*_of_claim")
     backward_claims = {c for d, c, _ in _act_routes() if d == "backward"}
     assert _covered(links, claim, backward_claims, fns) == _expect_covered(f"backward_route:{claim}", fns)

@@ -24,7 +24,7 @@ from experiments.demos import kappa_check
 from experiments.fuzz import gate, graphs, optimum, run
 from experiments.hdit_jupiter import pin, stage
 from experiments.release.coord import lack_of_fit_threshold
-from tensor_engine import ADAM, MUON, derive_for, parameterize
+from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import Mono
 from tensor_engine.formats import BF16
@@ -137,11 +137,6 @@ def _out(root: Path, p=P, source: str = "cifar") -> None:
 @cache
 def _rules(optimizer) -> dict:
     return parameterize(derive_for(mlp(2), optimizer), optimizer)
-
-
-def _coupled_l2() -> dict:
-    rules = _rules(ADAM)
-    return {**rules, "W_h1": dataclasses.replace(rules["W_h1"], gradient_coupled_l2=True)}
 
 
 # ---------------------------------------------------------------- report gates
@@ -501,7 +496,7 @@ PLANTS = {
     "experiments.hf_transfer:check_adamw_executable": (
         Plant(lambda: h.check_adamw_executable(_rules(MUON)), lambda: h.check_adamw_executable(_rules(ADAM)),
               raises=RuntimeError),
-        Plant(lambda: h.check_adamw_executable(_coupled_l2()), lambda: h.check_adamw_executable(_rules(ADAM)),
+        Plant(lambda: h.check_adamw_executable(_rules(SGD)), lambda: h.check_adamw_executable(_rules(ADAM)),
               raises=RuntimeError)),
     "experiments.p06_jupiter:_require_registered_seeds": (
         Plant(lambda: _seeds(*p06_jupiter.SEEDS[:-1]), lambda: _seeds(*p06_jupiter.SEEDS)),

@@ -184,7 +184,7 @@ def update_run(seed: int, width: int, arm: str, steps: int, short: int, lr: floa
             pm.copy_(pb)
     stepped = model if arm == "bf16 params" else master
     groups = traced.param_groups(stepped, rules, {"width": width}, lr, base_eps=1e-8, base_betas=BETAS,
-                                 optimizer=ADAM, reference=traced.bases)
+                                 reference=traced.bases, stock=True)
     opt = torch.optim.Adam(groups, foreach=False)
     fc2 = stepped.fc2.weight
     out = {"lr": next(g["lr"] for g in opt.param_groups if g["params"][0] is fc2),
@@ -276,7 +276,7 @@ def flush():
                 traced.init_(model, rules, {"width": width})
                 model = model.half()
                 groups = traced.param_groups(model, rules, {"width": width}, 1e-3, base_eps=base_eps,
-                                             base_betas=BETAS, optimizer=ADAM, reference=traced.bases)
+                                             base_betas=BETAS, reference=traced.bases, stock=True)
                 opt = torch.optim.Adam(groups, foreach=False)
                 x, y = teacher(seed)(torch.Generator().manual_seed(seed), 64)
                 ((model(x.half()) - y.half()) ** 2).mean().backward()

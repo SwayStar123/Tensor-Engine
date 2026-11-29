@@ -531,15 +531,14 @@ def test_tied_head_resolves_through_every_setup_entry(name):
     assert aliases[head_name] is embedding
     assert traced.engine_name(head_name) == traced.engine_name(embedding_name) == embedding_name
     traced.init_(model, rules, scale)
-    groups = traced.param_groups(model, rules, scale, 1e-3, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99), reference=traced.bases)
+    groups = traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99), reference=traced.bases,
+                                 stock=True)
     assert [group["name"] for group in groups] == list(parameters)
     for group in groups:
         (parameter,) = group["params"]
         assert parameter is parameters[group["name"]]
-    generated = codegen.generate(traced, model, rules, scale, 1e-3, 1e-8,
-                                 optimizer=ADAM, base_betas=(0.9, 0.99),
-                                 premises=coefficient_premises(derivation), numeric_scales=derivation.numeric_scales,
-                                 reference=traced.bases)
+    generated = codegen.generate(traced, model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99),
+                                 premises=coefficient_premises(derivation), reference=traced.bases)
     assert [group["name"] for group in generated.groups] == list(parameters)
     traced.apply_multipliers(model, rules, scale)
 

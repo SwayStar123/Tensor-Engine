@@ -1,6 +1,7 @@
 """Planted faults of the target forward's check against the traced graph (`forward_check`, `Traced.check_forward`)."""
 from __future__ import annotations
 
+import ctypes
 import functools
 import threading
 from contextlib import contextmanager, nullcontext
@@ -99,11 +100,19 @@ def _hooked(where: str = ""):
         return _checked(target=target)
 
 
+class _Buffered(ctypes.Structure):
+    """A value in a C buffer no attribute or slot reads."""
+    _fields_ = [("k", ctypes.c_double)]
+
+
 def _held(what: str = ""):
-    """`Policy` checked holding ``what``: a lock (no copy of it can be traced) or a torch parametrization."""
+    """`Policy` checked holding ``what``: a lock (no copy of it can be traced), a torch parametrization or a C buffer
+    (its state unreadable to the forward-state digest)."""
     target = Policy(128, "none")
     if what == "lock":
         target.lock = threading.Lock()
+    elif what == "buffered":
+        target.buffered = _Buffered(1.0)
     elif what == "parametrization":
         parametrize.register_parametrization(target.head, "weight", nn.Identity())
     return _checked(target=target)
@@ -145,5 +154,6 @@ PLANTS = {
         for where in ("module", "tensor", "global")),
     "tensor_engine.frontend:_isolated": tuple(
         Plant(lambda what=what: _held(what), _held, raises=FrontendError) for what in ("lock", "parametrization")),
+    "tensor_engine.frontend:_encoded": Plant(lambda: _held("buffered"), _held, raises=FrontendError),
     "tensor_engine.read_log:Reads.capturing": Plant(lambda: _captured(nested=True), _captured, raises=RuntimeError),
 }

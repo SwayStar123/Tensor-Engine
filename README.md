@@ -81,7 +81,7 @@ Trace a model at two widths, derive its coefficients and the assumptions they re
 ```python
 import torch
 from torch import nn
-from tensor_engine import ADAM, MSE, EngineOptimizer, derive_for, format_table, parameterize, trace
+from tensor_engine import ADAM, MSE, EngineOptimizer, derive_for, factor_branches, format_table, parameterize, trace
 
 class MLP(nn.Module):
     def __init__(self, width):
@@ -103,7 +103,8 @@ for assumption in derivation.stated:            # what the coefficients rest on
 
 model, scale = MLP(64), {"width": 64}           # the target, built at its scale
 traced.init_(model, rules, scale)
-traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
+traced.apply_multipliers(model, rules, scale, factors=derivation.factors,
+                         branches=factor_branches(derivation))
 optimizer = EngineOptimizer(traced.param_groups(model, rules, scale, base_lr=3e-3, base_eps=1e-8,
                                                 base_betas=(0.9, 0.99), optimizer=ADAM, reference={"width": 8}))
 x, y = torch.randn(32, 8), torch.randn(32, 2)
@@ -143,10 +144,16 @@ recorded run, so the check replays what the coefficients rest on; `Traced.reads`
 - Refused: module and tensor hooks, tensors on the meta device, a reading with no power law over the probes, a
   rounded extent the target holds differently at two places the probes read it (unrelated places can coincide at
   tiny probe widths, a false refusal: trace wider probes).
-- Premise, not checked: Python side effects the forward reaches transitively, state behind closures or a fingerprint
-  cannot encode (a slotted callback receiver's), writes to storage a class shares, branches on parameter values or on
-  input shapes other than the example's (the slotted receiver and class storage are strict-xfail plants in
-  `tests/test_forward_check.py`).
+- Premise, not checked: Python side effects the forward reaches transitively, state a fingerprint cannot encode,
+  writes to storage a class shares (a strict-xfail plant in `tests/test_forward_check.py`), branches on parameter
+  values or on input shapes other than the example's. A cached check is redone whenever a fresh one could differ
+  (`tests/test_forward_fuzz.py`).
+- Numeric op constants a derivation moves with the scale (`Derivation.numeric_scales`, e.g. Sinkhorn's eps ∝ 1/depth):
+  the trace reads each one's law in the forward (over the width probes and the deeper build; a constant of the total
+  depth is the same in every block of one build). Where the forward computes it at the derived law, nothing is done;
+  where it holds it at the traced value in a module setting, `apply_multipliers` (and the generated file's) writes it
+  into every block, found by writing the setting on a copy and tracing again; an inlined literal, or a forward law
+  other than the derived one, is refused.
 
 ### 1. Export the coefficients
 
@@ -213,8 +220,9 @@ model = MLP(16)
 scale = {"width": 16}
 traced.init_(model, rules, scale)
 groups = traced.param_groups(model, rules, scale, base_lr=3e-3, base_eps=1e-8, base_betas=(0.9, 0.99),
-                             optimizer=ADAM, base_weight_decay=0.01, reference={"width": 8})
-traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
+                             base_weight_decay=0.01, reference={"width": 8}, stock=True)
+traced.apply_multipliers(model, rules, scale, factors=derivation.factors,
+                         branches=factor_branches(derivation))
 optimizer = torch.optim.AdamW(groups)
 verified = validate.verify(MLP, example, {"x": "BF"}, ADAM, {"width": (8, 16)})
 print(summary(verified.rules))     # every coefficient not passed on this model, with what was measured and why
@@ -274,12 +282,18 @@ once. PyTorch parametrization changes state-dict keys (for example, `fc.weight` 
 checkpoint parameter cannot receive a non-unit gauge multiplier. Unsupported operations and parameter applications
 fail explicitly with the operation or parameter name; there are no silent skips.
 
-`tensor_engine.codegen.generate(traced, model, rules, ..., optimizer=..., reference=..., base_betas=...,
-numeric_scales=derivation.numeric_scales, premises=coefficient_premises(derivation))` emits the same initialization,
-multipliers, numeric op constants, and parameter groups as standalone Python importing only torch, with each
-coefficient's premises (`QUALIFIED_BY`). The generated `optimizer(model)` builds the `torch.optim` class that executes
-the descriptor's update (`STOCK_OPTIMIZER`, from `calculus.stock_class`: ADAM's on AdamW, SGD's at beta1 0 on SGD) on
-`param_groups(model)`; any other update (a sphere, Muon, Lion, two classes) is refused and stays with `EngineOptimizer`.
+`param_groups` renders for the target named: `optimizer=` (an engine descriptor) gives `EngineOptimizer`'s groups;
+`stock=True` gives the groups of the `torch.optim` class that executes the update exactly (`group["stock"]`,
+`Rule.stock`: SGD's heavy ball as `SGD` with its own `momentum`, Adam's step as `AdamW`), taken from the descriptor
+where one is given (`calculus.stock_class`, which the rule's must match). An update no class executes exactly (Muon, a
+sphere, Lion, SGD with decoupled decay, which `torch.optim.SGD` couples before its momentum) is refused: use
+`EngineOptimizer`. The mapping is exact for fixed betas; under a beta schedule `EngineOptimizer` weights past gradients
+by the product of each step's betas, a torch class by the current ones.
+`tensor_engine.codegen.generate(traced, model, rules, ..., reference=..., base_betas=...,
+premises=coefficient_premises(derivation))` renders the same setup plan (`setup_plan.SetupPlan`: initialization,
+multipliers, numeric op constants, parameter groups) with the runtime `Traced` runs (`setup_runtime`, copied) as
+standalone Python importing only torch, with `optimizer(model)` building the stock class and each coefficient's
+premises (`QUALIFIED_BY`).
 `validate.conformance` performs the corresponding checks on a
 hand-built `Graph` and `GraphModel`.
 
@@ -314,9 +328,10 @@ def fit(width, base_lr):
     candidate = MLP(width)
     traced.init_(candidate, rules, {"width": width})
     groups = traced.param_groups(candidate, rules, {"width": width}, base_lr=base_lr, base_eps=1e-8,
-                                 base_betas=(0.9, 0.99), optimizer=ADAM, base_weight_decay=base_weight_decay,
-                                 reference=proxy)
-    traced.apply_multipliers(candidate, rules, {"width": width}, factors=derivation.factors)
+                                 base_betas=(0.9, 0.99), base_weight_decay=base_weight_decay, reference=proxy,
+                                 stock=True)
+    traced.apply_multipliers(candidate, rules, {"width": width}, factors=derivation.factors,
+                             branches=factor_branches(derivation))
     candidate_optimizer = torch.optim.AdamW(groups)
     for _ in range(3):
         candidate_optimizer.zero_grad()

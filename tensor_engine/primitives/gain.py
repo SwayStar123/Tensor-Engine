@@ -10,7 +10,7 @@ from ..index_maps import position_wise
 from .base import (first_order, CARRIES, KEPT, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence, OwnGains,
                    Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value, mapped_parameter,
                    param_along, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
-                   sign_symmetric_draw, unit_start, use_positions, weight_gradient)
+                   sign_symmetric_draw, unit_start, use_positions, weight_gradient, NONNEGATIVE, multiplied_ceiling)
 
 
 def aligned(op, w):
@@ -24,6 +24,12 @@ def aligned(op, w):
     sizes = iter(w.shape)
     indexed = set(axes)
     return w.reshape([next(sizes) if axis in indexed else 1 for axis in range(len(dims))])
+
+
+def _map_sign(op) -> int | None:
+    """The sign of the gain's parameter map at every parameter value (`frontend.ParameterMap.sign`; none: unsigned)."""
+    parameter_map = op.attrs.get("parameter_map")
+    return None if parameter_map is None else parameter_map.sign
 
 
 class Gain(BaseValue, Primitive):
@@ -60,6 +66,9 @@ class Gain(BaseValue, Primitive):
         return graph._op(Gain.kind, (x,), x.dims, name, param=p,
                          uses=graph._parameter_uses(x, dims, name=name))
 
+    def forward_sums(self, op):
+        return ()                           # its parameter's gradient sums; the forward multiplies
+
     def sum_rule(self, op, d):
         """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
         return (weight_gradient(op, d, use_positions(op, d.graph)),) if op.param.trainable else ()
@@ -79,6 +88,14 @@ class Gain(BaseValue, Primitive):
         if sign_symmetric_draw(op):
             return Tail(SUBGAUSSIAN, param_along(op, op.param.shape)) if bounded(tails[0]) else None
         return derived_scale_tail(tails[0])
+
+    def entry_floor(self, op, floors):
+        # x f(w) >= 0 for x >= 0 through a parameter map f >= 0 at every parameter value (exp(w), `ParameterMap.sign`)
+        return NONNEGATIVE if _map_sign(op) == 1 and floors[0] is not None else None
+
+    def entry_ceiling(self, op, floors, ceilings):
+        # x f(w) <= 0 through a parameter map of one sign at every parameter value (-exp(w) <= 0)
+        return multiplied_ceiling(_map_sign(op), floors[0], ceilings[0])
 
     def parameter_multiplied_inputs(self, op):
         return (0,)

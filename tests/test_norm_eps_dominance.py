@@ -1684,8 +1684,8 @@ def test_a_joint_move_along_several_axes_is_read_as_one():
     g.loss(g.linear(g.norm(h, "norm", eps=1e-1), d_out, "W_out"), CROSS_ENTROPY)
     rule = parameterize(derive_for(g, ADAM), ADAM)["W_out"]
     assert [dict(p.orders) for p in rule.past_crossover] == [{"batch": -2, "width": -2}] * 2
-    require_branch(rule, {"width": 2}, STEP_FIELDS)
-    require_branch(rule, {"batch": 2}, STEP_FIELDS)
+    require_branch(rule, {"width": 2, "batch": 1}, STEP_FIELDS)
+    require_branch(rule, {"width": 1, "batch": 2}, STEP_FIELDS)
     with pytest.raises(DerivationError):
         require_branch(rule, {"width": 2, "batch": 2}, STEP_FIELDS)
 
@@ -1720,12 +1720,12 @@ def test_training_a_graph_model_past_a_crossover_is_refused_and_only_measuring_b
     for ratio, refused in ((2.0, False), (200.0, True)):
         model = GraphModel(graph, d, rules, Shape({n: dim.base_size for n, dim in graph.dims.items()},
                                                    {"width": ratio}, {}))
-        assert _measuring_param_groups(model, 1e-3, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.95))
+        assert _measuring_param_groups(model, 1e-3, 1e-8, base_betas=(0.9, 0.95), stock=True)
         if refused:
             with pytest.raises(DerivationError, match="undetermined past crossover"):
-                param_groups(model, 1e-3, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.95))
+                param_groups(model, 1e-3, 1e-8, base_betas=(0.9, 0.95), stock=True)
         else:
-            assert param_groups(model, 1e-3, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.95))
+            assert param_groups(model, 1e-3, 1e-8, base_betas=(0.9, 0.95), stock=True)
 
 
 def _clamped_l2(eps: float) -> Graph:
@@ -1833,14 +1833,13 @@ def test_a_transfer_from_a_reference_off_the_branch_is_refused(clamped_l2):
     (the trace) with reference 16 (past the boundary at 36) is refused; reference 128 is not. `generate` inherits it."""
     from tensor_engine.errors import DerivationError
     traced, d, rules = clamped_l2
-    kwargs = dict(base_betas=(0.9, 0.95), base_eps=1e-8, optimizer=ADAM)
+    kwargs = dict(base_betas=(0.9, 0.95), base_eps=1e-8, stock=True)
     assert traced.param_groups(_ClampedL2(64), rules, {"width": 64}, 1e-3, reference={"width": 128}, **kwargs)
     with pytest.raises(DerivationError, match=OFF_BRANCH):
         traced.param_groups(_ClampedL2(64), rules, {"width": 64}, 1e-3, reference={"width": 16}, **kwargs)
     with pytest.raises(DerivationError, match=OFF_BRANCH):
         generate(traced, _ClampedL2(64), rules, {"width": 64}, 1e-3, 1e-8, reference={"width": 16},
-                 premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
-                 optimizer=ADAM, base_betas=(0.9, 0.95))
+                 premises=coefficient_premises(d), base_betas=(0.9, 0.95))
 
 
 def test_the_public_engine_model_refuses_a_build_off_the_branch(clamped_l2):

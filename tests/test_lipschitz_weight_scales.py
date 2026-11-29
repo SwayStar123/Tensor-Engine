@@ -59,7 +59,7 @@ def _norm_changes(name, seed, *, read_sizes=False):
         for (samples, count), measured in zip(NORM_STEPS, (aligned, many), strict=True):
             if measured is many:
                 model = _norm_model(name, ratio, seed)
-            opt = torch.optim.Adam(param_groups(model, 1e-2, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99)))
+            opt = torch.optim.Adam(param_groups(model, 1e-2, 1e-8, base_betas=(0.9, 0.99), stock=True))
             inputs = draw_inputs(model, *samples)
             for _ in range(count):
                 opt.zero_grad()

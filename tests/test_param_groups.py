@@ -272,8 +272,8 @@ def test_weight_decay_rules_reach_the_groups_and_the_engine_optimizer():
 def test_no_base_weight_decay_is_no_decay_not_the_optimizers_default():
     """AdamW's own default (0.01) must not stand in for the rule: without ``base_weight_decay`` every group says 0."""
     t, rules = traced_gpt(ADAM)
-    groups = t.param_groups(GPT(64, n_layer=2), rules, {"width": 64, "depth": 2}, 1e-2, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99),
-                            reference=t.bases)
+    groups = t.param_groups(GPT(64, n_layer=2), rules, {"width": 64, "depth": 2}, 1e-2, 1e-8, base_betas=(0.9, 0.99),
+                            reference=t.bases, stock=True)
     assert all(g["weight_decay"] == 0.0 for g in groups)
     assert all(g["weight_decay"] == 0.0 for g in torch.optim.AdamW(groups).param_groups)
 
@@ -284,11 +284,12 @@ def test_base_eps_is_required_where_the_rule_scales_eps():
     t, rules = traced_gpt(ADAM)
     model = GPT(64, n_layer=2)
     with pytest.raises(ValueError, match="rule scales eps.*pass base_eps"):
-        t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, optimizer=ADAM, base_betas=(0.9, 0.99), reference=t.bases)
+        t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, base_betas=(0.9, 0.99), reference=t.bases,
+                       stock=True)
     t = trace(MLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"})
     sgd = parameterize(derive_for(t.graph, SGD), SGD)
     assert all(rule.eps is None for rule in sgd.values())
-    groups = t.param_groups(MLP(64), sgd, {"width": 64}, 1e-2, optimizer=SGD, base_betas=(0.9, 0.99), reference=t.bases)
+    groups = t.param_groups(MLP(64), sgd, {"width": 64}, 1e-2, base_betas=(0.9, 0.99), reference=t.bases, stock=True)
     assert groups and all("eps" not in g for g in groups)
 
 
@@ -300,7 +301,7 @@ def test_absolute_batch_and_duration_targets_apply_sde_factors():
     scale = {"width": 64, "batch": 32, "tokens": 8_000}
     ratios = {"width": 2, "batch": 4, "tokens": 8}
     groups = t.param_groups(model, rules, scale, base_lr=0.2, base_eps=1e-6, base_weight_decay=0.3,
-                            optimizer=ADAM, base_betas=(0.9, 0.99), reference=t.bases)
+                            base_betas=(0.9, 0.99), reference=t.bases, stock=True)
     for group in groups:
         rule = rules[t.engine_name(group["name"])]
         assert group["lr"] == pytest.approx(0.2 * rule.lr.value(ratios))
@@ -314,11 +315,11 @@ def test_target_scale_rejects_missing_and_unknown_axes():
     rules = parameterize(derive_for(t.graph, ADAM), ADAM, training=MATCHED_SCALE)
     model = MLP(64)
     with pytest.raises(ValueError, match="missing scaling axis 'tokens'"):
-        t.param_groups(model, rules, {"width": 64, "batch": 32}, base_lr=0.2, base_eps=1e-6, optimizer=ADAM, base_betas=(0.9, 0.99),
-                       reference=t.bases)
+        t.param_groups(model, rules, {"width": 64, "batch": 32}, base_lr=0.2, base_eps=1e-6, base_betas=(0.9, 0.99),
+                       reference=t.bases, stock=True)
     with pytest.raises(ValueError, match="unknown scaling axis 'epochs'"):
         t.param_groups(model, rules, {"width": 64, "batch": 32, "tokens": 8_000, "epochs": 2},
-                       base_lr=0.2, base_eps=1e-6, optimizer=ADAM, base_betas=(0.9, 0.99), reference=t.bases)
+                       base_lr=0.2, base_eps=1e-6, base_betas=(0.9, 0.99), reference=t.bases, stock=True)
 
 
 def test_scale_bases_cannot_replace_a_traced_stack_base():
@@ -335,233 +336,4 @@ def test_an_undetermined_coefficient_is_refused_whatever_base_values_are_given(c
     rules = {"W_h1": dataclasses.replace(rule, **{coefficient: Undetermined("planted")})}
     with pytest.raises(DerivationError, match=f"W_h1: {coefficient} is undetermined: planted"):
         param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, rules, {"width": 1.0}, 1e-2,
-                     optimizer=ADAM, graph=mlp(), base_betas=(0.9, 0.99))
-
-
-def _mlp_groups(derived_for_optimizer, **kwargs):
-    t = trace(MLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"})
-    rules = parameterize(derive_for(t.graph, derived_for_optimizer), derived_for_optimizer)
-    return t.param_groups(MLP(64), rules, {"width": 64}, 1e-2, 1e-8, base_betas=(0.9, 0.99), reference=t.bases, **kwargs)
-
-
-def test_param_groups_require_the_optimizer_they_are_derived_for():
-    with pytest.raises(TypeError, match="optimizer"):
-        _mlp_groups(ADAM)
-    with pytest.raises(TypeError, match="optimizer"):
-        param_groups({}, {}, {}, 1e-2, base_betas=(0.9, 0.99))
-
-
-@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=lambda o: o.name)
-def test_every_group_carries_a_snapshot_of_its_descriptor(optimizer):
-    """The groups run a copy taken when they are built: changing the descriptor after reaches none of them."""
-    groups = _mlp_groups(optimizer, optimizer=optimizer)
-    assert groups and all(g["optimizer"] == optimizer and g["optimizer"] is not optimizer for g in groups)
-    assert len({id(g["optimizer"]) for g in groups}) == 1
-
-
-def test_engine_optimizer_refuses_groups_without_a_descriptor_or_derived_for_different_optimizers():
-    adam, sgd = _mlp_groups(ADAM, optimizer=ADAM), _mlp_groups(SGD, optimizer=SGD)
-    bare = {k: v for k, v in adam[0].items() if k != "optimizer"}
-    with pytest.raises(ValueError, match="carries no 'optimizer' descriptor"):
-        EngineOptimizer([bare])
-    with pytest.raises(ValueError, match="derived for sgd but group .* for adam"):
-        EngineOptimizer([adam[0], sgd[1]])
-    optimizer = EngineOptimizer([adam[0]])
-    with pytest.raises(ValueError, match="carries no 'optimizer' descriptor"):
-        optimizer.add_param_group(bare)
-    with pytest.raises(ValueError, match="derived for sgd but group .* for adam"):
-        optimizer.add_param_group(sgd[1])
-    optimizer.add_param_group(adam[1])
-    assert len(optimizer.param_groups) == 2
-
-
-def _muon(name, **settings):
-    out = MUON.with_settings(**settings)
-    out.name = name
-    return out
-
-
-def _renamed(optimizer, name):
-    out = copy.deepcopy(optimizer)
-    out.name = name
-    return out
-
-
-def test_rules_carry_the_contract_derive_for_recorded():
-    d = derive_for(mlp(), SGD)
-    rules = parameterize(d, SGD)
-    assert set(d.contract) == {name for name, rule in rules.items() if rule.lr is not None}
-    assert all(rules[name].contract == contract and contract.optimizer == "sgd" for name, contract in d.contract.items())
-    assert derive(mlp()).contract is None
-    assert all(rule.contract is None for rule in parameterize(derive(mlp()), SGD).values())
-
-
-def test_parameterize_refuses_a_derivation_for_another_optimizer():
-    """What a derivation read of its optimizer (update structures, eps sizes, its contract: `parameterization.refusal`)
-    is refused for one setting it otherwise."""
-    with pytest.raises(ValueError, match="derived for adam, which reads its structures otherwise than muon: derive it "
-                                         "again with derive_for\\(graph, muon\\)"):
-        parameterize(derive_for(mlp(), ADAM), MUON)
-    with pytest.raises(ValueError, match="its eps are sized for sgd, not adam"):
-        parameterize(derive_for(mlp(), SGD), ADAM)
-
-
-@pytest.mark.parametrize("other, was, now", [
-    (_muon("muon_polar", orthogonaliser="exact_polar"), "orthogonaliser=.*NEWTON_SCHULZ", "orthogonaliser=.*EXACT_POLAR"),
-    (_muon("muon_heavy", form="heavy_ball"), "form=.*NESTEROV", "form=.*HEAVY_BALL"),
-    (_muon("muon", momentum=0.9), "momentum=0.95", "momentum=0.9")], ids=["exact_polar", "heavy_ball", "same_name"])
-def test_parameterize_refuses_a_muon_variant(other, was, now):
-    """Read alike by `structure_mismatch` (its four structure reads), a variant's capture data and premises differ: its
-    orthogonaliser's proof and spectrum (exact polar vs the quintic), its momentum form, or its momentum under the
-    same name."""
-    d = derive_for(mlp(), MUON)
-    assert solve.structure_mismatch(d, other) is None
-    same = " \\(another descriptor of that name, or one changed since\\)" if other.name == "muon" else ""
-    with pytest.raises(ValueError, match=f"the derivation was derived for muon{same}, whose transform: .*{was}.* is "
-                                         f"{other.name}'s transform: .*{now}.*: derive again with "
-                                         f"parameterize\\(derive_for\\(graph, {other.name}\\), {other.name}\\)"):
-        parameterize(d, other)
-
-
-class Shifted(calculus.Chain):
-    """A descriptor whose lr reads a field of its own, declaring its identity."""
-    contract_key = "shifted@1"
-
-    def __init__(self, shift: int):
-        super().__init__(ADAM.transform, "shifted")
-        self.shift = shift
-
-    def lr(self, r, alpha):
-        return super().lr(r, alpha) - Mono.of(width=self.shift)
-
-
-def test_an_auto_rank_is_no_rank_its_reading_happened_to_give():
-    """Muon with its rank read off the counts (rank="auto") and Muon pinned to the resolved value read differently
-    (`Optimizer.rank_reading`): the derivation's premises differ, so the contracts do."""
-    t = _mlp_trace()
-    auto = _muon("muon_auto", rank="auto")
-    d = derive_for(t.graph, auto)
-    name = next(n for n, r in d.params.items() if r.mu is not None and auto.rank_reading(r.param, r.geometry))
-    r = d.params[name]
-    pinned = _muon("muon_pinned", rank=auto.transform_for(r.param, r.geometry).rank)
-    assert pinned.rank_reading(r.param, r.geometry) != auto.rank_reading(r.param, r.geometry)
-    with pytest.raises(ValueError, match="whose rank reading: .* is muon_pinned's rank reading"):
-        parameterize(d, pinned)
-
-
-class BiaslessMLP(torch.nn.Module):
-    def __init__(self, width):
-        super().__init__()
-        self.inp, self.out = torch.nn.Linear(32, width, bias=False), torch.nn.Linear(width, 10, bias=False)
-
-    def forward(self, x):
-        return self.out(torch.relu(self.inp(x)))
-
-
-def test_a_vector_rule_no_parameter_runs_is_no_part_of_the_contract():
-    """A biasless, matrix-only MLP: a descriptor changing only the vector rule renders and executes Adam's
-    derivation (the engine's own descriptor reads only each parameter's resolved transform)."""
-    t = trace(BiaslessMLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"})
-    assert all(p.is_matrix for p in t.graph.params.values())
-    vectors = copy.deepcopy(ADAM)
-    vectors.name, vectors.vectors = "adam_sgd_vectors", SGD.transform.vectors()
-    assert vectors.vectors != ADAM.vectors
-    d = derive_for(t.graph, ADAM)
-    assert parameterize(d, vectors) == parameterize(d, ADAM)
-    groups = t.param_groups(BiaslessMLP(64), parameterize(d, ADAM), {"width": 64}, 1e-2, 1e-8, optimizer=vectors,
-                            base_betas=(0.9, 0.99), reference=t.bases)
-    assert {g["name"] for g in groups} == {"inp.weight", "out.weight"}
-
-
-def test_param_groups_refuse_a_descriptor_field_changed_after_render():
-    """A declared field of a keyed descriptor (one only its overridden lr reads) is part of its contract."""
-    t = _mlp_trace()
-    shifted = Shifted(0)
-    rules = parameterize(derive_for(t.graph, shifted), shifted)
-    _groups(t, rules, shifted)
-    shifted.shift = 1
-    with pytest.raises(ValueError, match="whose descriptor: .*shift=0.* is shifted's descriptor: .*shift=1"):
-        _groups(t, rules, shifted)
-
-
-@pytest.mark.parametrize("equal", [_renamed(ADAM, "adam_copy"),
-                                   calculus.Chain(ADAM.transform, "adam_clocked", memory_clocks=MemoryClocks(B - D, B - D))],
-                         ids=["renamed", "declared_horizon_clocks"])
-def test_an_equal_contract_under_another_name_renders_and_executes(equal):
-    """A copy under another name, and Adam declaring its slow memory's own clocks (both on the horizon B/D), are Adam's
-    contract: rendered and executed alike."""
-    t = _mlp_trace()
-    d = derive_for(t.graph, ADAM)
-    assert parameterize(d, equal) == parameterize(d, ADAM)
-    rules = parameterize(d, ADAM)
-    assert _groups(t, rules, equal) == _groups(t, rules, ADAM)
-
-
-def _mlp_trace():
-    return trace(MLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"})
-
-
-def _groups(t, rules, optimizer):
-    torch.manual_seed(0)
-    groups = t.param_groups(MLP(64), rules, {"width": 64}, 1e-2, 1e-8, optimizer=optimizer, base_betas=(0.9, 0.99),
-                            reference=t.bases)
-    return [{k: v for k, v in g.items() if k not in ("params", "optimizer")} for g in groups]
-
-
-def test_param_groups_refuse_rules_rendered_for_another_optimizer():
-    t = _mlp_trace()
-    rules = parameterize(derive_for(t.graph, SGD), SGD)
-    with pytest.raises(ValueError, match="derived for sgd, whose transform: .*Identity\\(.* is adam's "
-                                         "transform: .*Elementwise\\(.*: derive again with "
-                                         "parameterize\\(derive_for\\(graph, adam\\), adam\\)"):
-        _groups(t, rules, ADAM)
-
-
-def test_param_groups_refuse_a_descriptor_changed_after_render():
-    """The contract is recorded as the derivation read it: the same descriptor object, changed since, is another."""
-    t = _mlp_trace()
-    mutable = _renamed(ADAM, "mutable")
-    rules = parameterize(derive_for(t.graph, mutable), mutable)
-    _groups(t, rules, mutable)
-    mutable.transform = MUON.transform
-    with pytest.raises(ValueError, match="derived for mutable \\(another descriptor of that name, or one changed "
-                                         "since\\), whose transform: .*Elementwise.* is mutable's transform: .*Orthogonal"):
-        _groups(t, rules, mutable)
-
-
-def test_param_groups_refuse_a_method_overridden_on_the_instance_after_render():
-    t = _mlp_trace()
-    overridden = _renamed(ADAM, "overridden")
-    rules = parameterize(derive_for(t.graph, overridden), overridden)
-    overridden.lr = types.MethodType(lambda self, r, alpha: calculus.Optimizer.lr(self, r, alpha) - Mono.of(width=1),
-                                     overridden)
-    with pytest.raises(UndeclaredContract, match="cannot record a tensor_engine\\.calculus\\.Chain: .*contract_key"):
-        _groups(t, rules, overridden)
-
-
-def test_param_groups_refuse_rules_without_a_contract():
-    """derive() without an optimizer records no contract: its rules render for display, never execute."""
-    t = _mlp_trace()
-    with pytest.raises(ValueError, match="records no optimizer contract \\(rendered from derive\\(\\) without an "
-                                         "optimizer, or loaded from data without one\\).*derive again with "
-                                         "parameterize\\(derive_for\\(graph, muon\\), muon\\)"):
-        _groups(t, parameterize(derive(t.graph), MUON), MUON)
-
-
-def _loaded(t, optimizer, contract=True):
-    d = derive_for(t.graph, optimizer)
-    data = json.loads(json.dumps(export_rules(d, parameterize(d, optimizer), optimizer=optimizer,
-                                              base_sizes={"width": 32})))
-    if not contract:
-        for parameter in data["parameters"].values():
-            parameter["contract"] = None
-    return load_rules(data).rules
-
-
-def test_loaded_rules_execute_under_their_contract_only():
-    t = _mlp_trace()
-    assert _groups(t, _loaded(t, SGD), SGD) == _groups(t, parameterize(derive_for(t.graph, SGD), SGD), SGD)
-    with pytest.raises(ValueError, match="derived for sgd, whose transform: .* is adam's transform"):
-        _groups(t, _loaded(t, SGD), ADAM)
-    with pytest.raises(ValueError, match="records no optimizer contract"):
-        _groups(t, _loaded(t, SGD, contract=False), SGD)
+                     base_betas=(0.9, 0.99), stock=True)

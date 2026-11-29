@@ -56,7 +56,7 @@ def _traced(outer: int, inner: int, frozen: tuple[str, ...] = ()):
 
 def _groups(traced, rules, scale, reference, model=None, **kwargs) -> dict[str, dict]:
     groups = traced.param_groups(model or Hourglass(**scale), rules, scale, 1.0, 1.0, reference=reference,
-                                 optimizer=ADAM, base_betas=BETAS, **kwargs)
+                                 base_betas=BETAS, stock=True, **kwargs)
     return {group["name"]: group for group in groups}
 
 
@@ -71,10 +71,11 @@ def test_optimizer_values_are_the_base_constants_at_the_reference():
     assert rules["W_a.weight"].lr == Mono.of(width=-1)
     for width, lr in ((32, 3e-3), (64, 1.5e-3)):
         groups = traced.param_groups(Hourglass(width, width), rules, {"width": width}, 3e-3, 1e-8,
-                                     reference={"width": 32}, optimizer=ADAM, base_betas=BETAS)
+                                     reference={"width": 32}, base_betas=BETAS, stock=True)
         assert next(g for g in groups if g["name"] == "W_a.weight")["lr"] == pytest.approx(lr, rel=1e-12)
     with pytest.raises(ValueError, match="missing scaling axis 'width'"):
-        traced.param_groups(Hourglass(64, 64), rules, {"width": 64}, 3e-3, 1e-8, reference={}, optimizer=ADAM, base_betas=BETAS)
+        traced.param_groups(Hourglass(64, 64), rules, {"width": 64}, 3e-3, 1e-8, reference={}, base_betas=BETAS,
+                            stock=True)
 
 
 def test_an_envelope_eps_moves_from_the_reference_where_every_branch_moves_alike():
@@ -125,11 +126,11 @@ def test_gauge_multipliers_move_from_the_traced_build():
     rules = {**rules, "merge.weight": replace(rules["merge.weight"], multiplier=rules["merge.weight"].init_std)}
     assert parameterize(d, ADAM, UnitInit())["merge.weight"].multiplier == rules["merge.weight"].multiplier
     model = Hourglass(**C)
-    traced.apply_multipliers(model, rules, C, factors=d.factors)
+    traced.apply_multipliers(model, rules, C, factors=d.factors, branches=factor_branches(d))
     assert model.merge.parametrizations.weight[0].value == pytest.approx(1 / 4)
     model = Hourglass(**B)
     with pytest.raises(OpenBranchConstants, match=r"merge\.weight\.multiplier = .*\(1 to 4\)"):
-        traced.apply_multipliers(model, rules, B, factors=d.factors)
+        traced.apply_multipliers(model, rules, B, factors=d.factors, branches=factor_branches(d))
     assert not any(hasattr(module, "parametrizations") for module in model.modules())
 
 
@@ -158,8 +159,7 @@ def test_generate_renders_groups_from_a_reference_off_the_trace():
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM)
     code = generate(traced, Hourglass(64, 64), rules, {"width": 64}, 3e-3, 1e-8, reference={"width": 32},
-                    premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
-                    optimizer=ADAM, base_betas=BETAS,
+                    premises=coefficient_premises(d), base_betas=BETAS,
                     factors=d.factors, branches=factor_branches(d), derivation=d)
     assert {g["name"]: g["lr"] for g in code.groups}["W_a.weight"] == pytest.approx(1.5e-3, rel=1e-12)
     init = {name: value for name, _, value in code.init}
@@ -171,8 +171,8 @@ def test_generate_renders_reference_relative_groups_and_refuses_what_setup_refus
     traced, d = _traced(**A)
     rules = parameterize(d, ADAM)
     model = Hourglass(**C)
-    common = dict(premises=coefficient_premises(d), numeric_scales=d.numeric_scales, optimizer=ADAM,
-                  base_betas=BETAS, factors=d.factors, branches=factor_branches(d), derivation=d)
+    common = dict(premises=coefficient_premises(d), base_betas=BETAS,
+                  factors=d.factors, branches=factor_branches(d), derivation=d)
     code = generate(traced, model, rules, C, 1.0, 1.0, reference=A, **common)
     assert {g["name"]: g["eps"] for g in code.groups}["merge.weight"] == pytest.approx(1 / 16, rel=1e-12)
     with pytest.raises(OpenBranchConstants, match=r"merge\.weight\.eps"):
@@ -196,3 +196,20 @@ def test_moved_takes_the_joint_move_of_every_branch():
     with pytest.raises(OpenBranchConstants):
         moved(nested, {"a": 3, "b": 1, "c": 1, "L": 1}, "x")
     assert mono_min([Mono.of(n=-1), Mono.of(n="-1/2")]) == Mono.of(n=-1)
+
+
+def test_a_constant_factor_is_checked_against_the_branch_of_the_row_it_feeds():
+    """A derived factor with no axes (the markers here are 1) still feeds rows a floored divisor's crossover can end:
+    its branch is checked like a moving factor's, and passing no branches is refused."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.parameterization import PastCrossover
+    traced, d = _traced(**A)
+    rules = parameterize(d, ADAM)
+    assert d.factors["merged"] == ONE
+    ended = PastCrossover(("factor",), "merged", "outer", "past", 1.0, "eps-free", Fraction(0),
+                          (("outer", Fraction(1)),))
+    branches = {**factor_branches(d), "merged": (ended,)}
+    with pytest.raises(DerivationError, match="derived factors at ratios"):
+        traced.apply_multipliers(Hourglass(**C), rules, C, factors=d.factors, branches=branches)
+    with pytest.raises(ValueError, match="pass branches=factor_branches"):
+        traced.apply_multipliers(Hourglass(**C), rules, C, factors=d.factors)

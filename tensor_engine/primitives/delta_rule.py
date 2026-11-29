@@ -45,8 +45,8 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
                         activation_gain, aligned_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map
-from .base import (first_order, Accumulation, Dependence, Primitive, Sums, backward_coherence, backward_cuts, backward_sum,
-                   gradient_formed, rescaled)
+from .base import (first_order, Accumulation, Dependence, ForwardSum, Primitive, Sums, backward_coherence,
+                   backward_cuts, backward_sum, forward_accumulation, gradient_formed, rescaled)
 from ..errors import DerivationError, FirstStepRefused
 
 UNCORRELATED_SCORES = Stated(
@@ -392,8 +392,16 @@ def _upstream(tensor: Tensor, fact):
     found = fact(primitive, producer)
     if found is not None:
         return found
-    return next((found for index in primitive.value_preserving_inputs(producer)
+    return next((found for index in _kept(producer)
                  if (found := _upstream(producer.inputs[index], fact)) is not None), None)
+
+
+def _kept(op) -> tuple[int, ...]:
+    """The inputs whose values ``op`` holds at every layer: none for a stream op, which holds its input only at the
+    first (each block replaces the stream with its output, `GraphModel._walk`)."""
+    from . import of
+    primitive = of(op)
+    return () if primitive.stream_role is not None else primitive.value_preserving_inputs(op)
 
 
 def _held(tensor: Tensor) -> tuple[Tensor, tuple, bool] | None:
@@ -403,7 +411,7 @@ def _held(tensor: Tensor) -> tuple[Tensor, tuple, bool] | None:
     on the path has no exact map (not guessed)."""
     from . import of
     path = []
-    while tensor.producer is not None and (kept := of(tensor.producer).value_preserving_inputs(tensor.producer)):
+    while tensor.producer is not None and (kept := _kept(tensor.producer)):
         path.append((tensor.producer, kept[0]))
         tensor = tensor.producer.inputs[kept[0]]
     held, passes = coordinates.source(tensor.name, tensor.dims), True
@@ -413,6 +421,52 @@ def _held(tensor: Tensor) -> tuple[Tensor, tuple, bool] | None:
         zero, _ = backward_cuts(op)
         passes = passes and not zero[index]
     return tensor, held, passes
+
+
+def _unit_key(k: Tensor) -> tuple[Stated, ...] | None:
+    """What a key's unit L2 norm over its last axis rests on (none: exactly); None unless that axis holds exactly a
+    unit-L2 root's normalised axes (`Primitive.unit_l2_over`, followed up exact maps)."""
+    from . import of
+    held = _held(k)
+    if held is None or held[0].producer is None:
+        return None
+    root, coords, _ = held
+    unit = of(root.producer).unit_l2_over(root.producer)
+    if unit is None:
+        return None
+    axes = range(len(root.dims) - len(unit[0]), len(root.dims))
+    return unit[1] if coordinates.covers(coords[-1], tuple(coordinates.Root(root.name, a) for a in axes)) else None
+
+
+def _erasure_contracts(op) -> bool:
+    """Whether every erasure step's I - beta k k^T has norm at most 1, 0 <= beta ||k||^2 <= 2: unit-L2 keys
+    (`_unit_key`; in exact arithmetic both executed l2 forms give ||k|| <= 1 at any eps, their rounding is checked at
+    execution, `_rounds_to_unit`) and a write strength within [0, 1] (`Primitive.value_bounds`; none: 1)."""
+    slots = op.attrs["slots"]
+    if _unit_key(op.inputs[slots.index("k")]) is None:
+        return False
+    if "beta" not in slots:
+        return True
+    bounds = _upstream(op.inputs[slots.index("beta")], lambda primitive, producer: primitive.value_bounds(producer))
+    return bounds is not None and bounds[0] >= 0 and bounds[1] <= 1
+
+
+def _short_memory(op) -> bool:
+    """Whether the whole transition contracts: a gate with a contraction gap and, erasing, an erasure of norm <= 1."""
+    slots = op.attrs["slots"]
+    return ("decay" in slots and _contraction_certificate(op.inputs[slots.index("decay")]) is not None
+            and (not op.attrs["erase"] or _erasure_contracts(op)))
+
+
+def _rounds_to_unit(norm, n: int, dtype, eps: float) -> bool:
+    """Whether the executed L2 ``norm`` of ``n`` entries keeps ||k||^2 <= 2 in ``dtype``: its sum of squares errs by at
+    most n u relatively (unit roundoff u; n u <= 1/8 gives 7/8) and n delta / 2 absolutely (delta the smallest
+    subnormal, each square's underflow), which an eps >= n delta (added) or eps^2 >= 2 n delta (clamped) dominates."""
+    import torch
+    info = torch.finfo(dtype)
+    delta = info.tiny * info.eps
+    floor = eps * eps / 2 if norm.attrs.get("clamp", False) else eps
+    return 16 * n * info.eps <= 1 and floor >= n * delta
 
 
 def _contraction_certificate(tensor: Tensor):
@@ -514,10 +568,9 @@ class DeltaRule(Primitive):
         coherent = op.inputs[0] is op.inputs[1] or rules.init_coherent(op, d.assumptions)
         keys = Coherence.ALIGNED if coherent else Coherence.INDEPENDENT
         positions = rules.average_coherence(op, d.assumptions, Coherence.INDEPENDENT)
-        sums = (_read_sum("memory", memory, positions, op, d, (TRAINED_MEMORY,)),
-                _read_sum("read", key_size, keys, op, d))
+        sums = (_read_sum("memory", memory, positions, op, d, (TRAINED_MEMORY,)), _read_sum("read", None, keys, op, d))
         if erase:
-            sums += (_read_sum("erasure", key_size, keys, op, d),)
+            sums += (_read_sum("erasure", None, keys, op, d),)
         if not any(slots.values()):
             return sums
         scalar = "decay" in slots and not semantics.condition(CHANNEL_DECAY, op)
@@ -582,7 +635,7 @@ class DeltaRule(Primitive):
         if not memory.le(graph.seq):
             raise ValueError(f"delta_rule {name}: memory {memory} exceeds the sequence {graph.seq} on some ray: a "
                              "state cannot hold more positions than exist")
-        return graph._op(DeltaRule.kind, tuple(inputs), v.dims, name, memory=memory,
+        return graph._op(DeltaRule.kind, tuple(inputs), v.dims, name, memory=memory, span=graph.seq,
                          erase=bool(erase), slots=tuple(slots), **per)
 
     # ----- theory --------------------------------------------------------------------------------------------------
@@ -592,22 +645,28 @@ class DeltaRule(Primitive):
     def issues(self, op, assumptions):
         return self._self_read_issues(op) + self._decay_issues(op)
 
+    def forward_sums(self, op):
+        # the memory's positions where the whole transition contracts: a gate with a contraction gap and, erasing, an
+        # erasure of norm at most 1 (`_erasure_contracts`); else every position, which a transition of norm 1 keeps (the
+        # erasure's dk horizon is stated, `EFFECTIVE_MEMORY`, not certified)
+        key = semantics.quantity(KEY_SIZE, op)
+        memory = op.attrs["memory" if _short_memory(op) else "span"]
+        sums = (ForwardSum("memory", memory, False), ForwardSum("read", key, False))
+        return sums + ((ForwardSum("erasure", key, False),) if op.attrs["erase"] else ())
+
     def _self_read_issues(self, op):
         # q and k hold one root's coordinates by equal exact maps, erasing, no write strength, and k's last axis holds
         # exactly a unit-L2 root's normalised axes (its trailing extents): theta = ||k||^2 = 1, so o_t = v_t
         # (claims.DELTA_RULE_SELF_READ). The unit root's gradient is the maps' transpose of do/dq + do/dk, which is radial
         # (nonzero), so the normalisation's pullback annihilates it and the gradient into the norm's input is zero; only
         # if the gradient passes back along both paths: a cut one (a detached q or k) leaves the other's nonzero term
-        from . import of
         k = op.inputs[1]
         q_held, k_held = _held(op.inputs[0]), _held(k)
         if not (op.attrs["erase"] and "beta" not in op.attrs["slots"] and None not in (q_held, k_held)
                 and q_held[0] is k_held[0] and q_held[1] == k_held[1] and q_held[2] and k_held[2]):
             return ()
-        root, held, _ = k_held
-        unit, stated = (None if root.producer is None else of(root.producer).unit_l2_over(root.producer)) or ((), ())
-        axes = range(len(root.dims) - len(unit), len(root.dims))
-        if not unit or not coordinates.covers(held[-1], tuple(coordinates.Root(root.name, a) for a in axes)):
+        stated = _unit_key(k)
+        if stated is None:
             return ()
         rests = "".join(f" under `{s.name}`" for s in stated)
         return (f"{op.output.name}: delta_rule reads its unit key {k.name} as its query with no write strength: "
@@ -742,7 +801,15 @@ class DeltaRule(Primitive):
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         from ..torch_ops import delta_rule
+        from .norm import _eps
         s = dict(zip(op.attrs["slots"], xs))
+        if op.attrs["erase"] and _short_memory(op):
+            root = _held(op.inputs[op.attrs["slots"].index("k")])[0].producer
+            eps = _eps(root, ctx)
+            if not _rounds_to_unit(root, s["k"].shape[-1], ctx.dtype, eps):
+                raise DerivationError(f"{op.output.name}: delta_rule's short memory rests on unit keys, which "
+                                      f"{root.output.name} (eps {eps:g}, {s['k'].shape[-1]} entries) does not round to "
+                                      f"in {ctx.dtype}: the erasure may amplify")
         return delta_rule(s["q"], s["k"], s["v"], s.get("decay"), s.get("beta"), erase=op.attrs["erase"])
 
     def limit(self, op, model, xs, layer, name):
@@ -922,16 +989,19 @@ def conformance_graph() -> Graph:
     return g
 
 
-def _read_sum(what: str, length: Mono, init: Coherence, op, d, trained: tuple = ()) -> Accumulation:
-    """One of the read's sums at the forward rule's init coherence (`UNCORRELATED_SCORES`) and, once the output
+def _read_sum(what: str, length: Mono | None, init: Coherence, op, d, trained: tuple = ()) -> Accumulation:
+    """One of the read's sums (over ``length``, the memory the rules read; None: its declared length,
+    `DeltaRule.forward_sums`) at the forward rule's init coherence (`UNCORRELATED_SCORES`) and, once the output
     changes, the delta rule's (`activation_alignment`, `TRAINED_GAIN_READING`, ``trained`` where ``length`` grows):
     the output's scale difference gives only their product (key x memory), not each sum's gain."""
+    length = forward_accumulation(op, what, ONE).length if length is None else length
     gain = rules.aligned_gain(length, init)
     if d.delta.get(op.output.name) is None:
-        return Accumulation(what, length, gain, (UNCORRELATED_SCORES,))
+        return Accumulation(what, length, gain, (UNCORRELATED_SCORES,), forward=True)
     change = rules.aligned_gain(length, rules.activation_alignment(op, d.assumptions))
     aligned = (ACTIVATION_ALIGNMENT, *trained) if claim_registry.core.growing(length) else ()
-    return Accumulation(what, length, mono_max([gain, change]), (UNCORRELATED_SCORES, TRAINED_GAIN_READING, *aligned))
+    return Accumulation(what, length, mono_max([gain, change]), (UNCORRELATED_SCORES, TRAINED_GAIN_READING, *aligned),
+                        forward=True)
 
 
 # ----- the scan unrolled over source positions (`DeltaRule.limit`): arrays (B, S sources so far, *lead, dk), per-position

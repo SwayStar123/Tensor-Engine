@@ -170,7 +170,7 @@ class Rung(Choice):
 
 # `validate` function name -> the assumptions it checks (its ``checks``), held here so a rung reads without torch
 CHECKS = {"floor_branch": ("floored divisor base branch",), "dense_gradient_support": ("dense gradient support",),
-          "bounded_radial_share": ("bounded radial share",), "uniform_ids": ("uniform ids",),
+          "bounded_radial_share": ("bounded radial share",), "uniform_ids": ("uniform ids", "spread ids"),
           "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",),
           "upstream_floor_rows": ("upstream floored rows above eps",),
           "first_step_alignment": ("first-step alignment",)}
@@ -1294,6 +1294,24 @@ def positive_input_floor(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         consequence=claims)
 
 
+def nonpositive_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
+    """An on-range activation's input the graph bounds above by 0 at every step (`primitives.base.entry_ceiling`) but
+    not in range; ``claims``: its claims on a nonpositive input (`Activation.nonpositive`), which its rules
+    cite there."""
+    return Stated(
+        f"nonpositive input at {op}",
+        f"{op} is {fn} of an input whose entries the graph's structure keeps <= 0 at every size and step "
+        "(`primitives.base.entry_ceiling`, derived in Python, not formalised in Lean: e.g. -exp(w) softplus(z), a "
+        "nonpositive parameter map times a nonnegative activation), with O(1) mean square (the bounded-input "
+        f"requirement) but no derived range below. Its rules cite {', '.join(claims)}: the forward is Theta(1) "
+        "from the mean square alone, and so is the gradient's ratio to the output's, per entry in expectation, "
+        "each entry of the output gradient independent of the input's (as act_backward_lower reads; exact only "
+        "where no product with a function of the same entry or softmax-like normalisation reaches the gradient); "
+        "the change is bounded above by the input's (exp is 1-Lipschitz there), its lower bound not derived "
+        "(entries can sink toward -inf).",
+        consequence=claims)
+
+
 def subgaussian_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
     """An on-range activation's input the graph derives sub-Gaussian at init but does not bound; ``claims`` as
     `bounded_input_range`'s. Its rules cite its sub-Gaussian claims (`primitives.act.subgaussian_claims`), whose
@@ -2149,6 +2167,20 @@ UNIFORM_IDS = Stated(
     "carries a log factor) and its mean-loss gradient is max(1 / size, 1 / uses) of one use's (`vocabulary.read_share`): "
     "its lr, eps and decay rest on it. A skewed law (Zipf) gives its top id more terms and a larger gradient; `breaks` "
     "bounds the safe size from above only for a K that is attained",
+    check="uniform_ids")
+
+WINDOW_IDS = Stated(
+    "window ids",
+    "a lookup at ids computed from the token ids reads them independently of the other lookups' ids (a shifted id "
+    "adds terms as an independent use would). An enumerated map (`graph.IdMap`) is exact at the traced builds, "
+    "replayed elsewhere and refused where its rows leave its count's law; the buffers it reads held fixed in training; "
+    "the derivation reads each reached row a 1 / rows share")
+
+SPREAD_IDS = Stated(
+    "spread ids",
+    "computed ids not enumerated (several positions, e.g. an n-gram hash; a map reading other values; tokens no table "
+    "reads) spread over Theta(table) rows; refused where a map of the tokens alone reaches rows growing slower than "
+    "its table",
     check="uniform_ids")
 
 

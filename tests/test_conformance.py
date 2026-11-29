@@ -31,7 +31,7 @@ from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
 from tensor_engine import primitives
 from tensor_engine.primitives import PRIMITIVES, forward_homogeneity_certificates, of
-from tensor_engine.primitives.act import range_claims
+from tensor_engine.primitives.act import nonpositive_claims, range_claims
 from tensor_engine.primitives.depth_read import ATTNRES_KWARGS, ATTNRES_SIZES, HEAD_CHANGE, attnres_graph
 from tensor_engine.validate import (Check, Deviation, conformance, expect, expected_quantities, gate, measured, off,
                                     powered_seeds, stale)
@@ -41,13 +41,12 @@ from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Count
 from tensor_engine.norm_ball import NormBall
 from tensor_engine.assumptions import (FIRST_STEP_ALIGNMENT, GROWN_MAP_ATTAINMENT, UNIFORM_IDS, GradientScale,
-                                       bounded_input_range,
-                                       positive_input_floor, subgaussian_input)
+                                       bounded_input_range, nonpositive_input, positive_input_floor, subgaussian_input)
 from tensor_engine.solve import evaluate, evaluate_resolved
 
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
 from tensor_engine.rules import Assumptions
-from tensor_engine.solve import derive_for
+from tensor_engine.solve import derive_for, unattained_reasons
 from tests import bands
 from tests.cached import cache, copied
 from tests.diagnosed import DiagnosedMiss, expect_departure
@@ -736,6 +735,40 @@ def test_mlp_width_exp_on_a_bounded_range(opt):
     checks = conformance(_ranged_exp(), opt, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(_ranged_exp(), first_step=True)
     assert off(checks, MLP_SIZES) == []
+
+
+def _nonpositive_exp(depth: int = 2) -> Graph:
+    """An MLP whose hidden layers are exp(-softplus(.)): exp's input is nonpositive at every step, unbounded below
+    (`assumptions.nonpositive_input`)."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.input("x", d_in)
+    for i in range(depth):
+        soft = g.act(g.bias(g.linear(h, n, f"W{i}"), f"b{i}"), "softplus", name=f"s{i}")
+        h = g.act(g.scale(soft, Mono(), f"n{i}", base_factor=-1.0), "exp", name=f"e{i}")
+    g.loss(g.bias(g.linear(h, d_out, "W_out"), "b_out"), CROSS_ENTROPY)
+    return g
+
+
+@pytest.mark.parametrize("opt", [ADAM, SGD], ids=lambda o: o.name)
+def test_mlp_width_exp_of_a_nonpositive_input(opt):
+    """exp of a negated softplus reads its claims on (-inf, 0] (`assumptions.nonpositive_input`, stated at each exp in
+    place of a range or sub-Gaussian premise, with no data premise) and is measured as derived (forward 0, change dx,
+    gradient g, exp's attained). Under Adam the eps of each parameter below a softplus is sized on a gradient softplus'
+    backward only bounds above (`act_softplus_backward`), so those damped rows are undetermined, under that name."""
+    graph = _nonpositive_exp()
+    premises = {s for s in derive(graph).stated
+                if s.name.startswith(("nonpositive input", "bounded input range", "sub-Gaussian input", "bounded data"))}
+    assert premises == {nonpositive_input(f"e{i}", "exp", nonpositive_claims("exp")) for i in range(2)}
+    checks = conformance(graph, opt, "width", **MLP_KWARGS)
+    assert measured(checks) == expected_quantities(graph, first_step=True)
+    undetermined = {(c.quantity, c.name): c.undetermined for c in checks if c.undetermined is not None}
+    d = derive_for(graph, opt)
+    below = {name for name in graph.params if unattained_reasons(d, name) == ("act_softplus_backward",)}
+    assert below == {name for i in range(2) for name in (f"W{i}", f"b{i}")}
+    assert set(undetermined) == {("damped", name) for name in below if opt is ADAM}, undetermined
+    assert all(why.endswith("rests on the unattained `act_softplus_backward`") for why in undetermined.values())
+    assert off([c for c in checks if c.undetermined is None], MLP_SIZES) == []
 
 
 def test_mlp_width_exp_of_a_sub_gaussian_input():
@@ -1524,7 +1557,8 @@ def test_a_bounded_deviation_is_gated_on_both_sides():
             assert off([_check(edge + sign * (k * 0.01 + 1e-3), expected=dev)], 0.1) != []
     assert stale([[_check(-0.5, expected=offset)]], [offset], 0.1) == []
     assert "offset -0.50" in str(_check(-0.5, expected=offset)) and "cap 0.55" in str(_check(0.5, expected=cap))
-    for bad in ({"offset": 0.5}, {"offset": -0.5, "cap": 0.5}, {"cap": 0.0}):
+    for bad in ({"offset": 0.5}, {"offset": -0.5, "cap": 0.5}, {"cap": 0.0}, {"offset": 0.0}, {"offset": math.nan},
+                {"offset": -math.inf}, {"cap": math.nan}, {"cap": math.inf}):
         with pytest.raises(ValueError):
             Deviation("forward", "x", UPPER, "malformed", **bad)
 
@@ -1635,8 +1669,10 @@ def test_an_underpowered_check_beyond_its_margin_still_fails():
     assert len(failing) == 1 and underpowered == []
 
 
-def test_a_nan_slope_fails_and_fewer_than_two_seeds_refuse():
+def test_a_nan_slope_fails_an_undetermined_row_under_its_status_and_fewer_than_two_seeds_refuse():
     assert "NaN slope" in off([_check(float("nan"))], 0.15)[0]
+    undetermined = replace(_check(0.5), engine=float("nan"), undetermined="a test reason")
+    assert off([undetermined], 0.15) == ["forward x                UNDETERMINED measured +0.50: a test reason"]
     with pytest.raises(ValueError, match="fewer than two seeds"):
         off(conformance(mlp(), ADAM, "width", **{**MLP, "seeds": 1}), MLP_SIZES)
 

@@ -11,7 +11,7 @@ from ..index_maps import position_wise
 from .base import (first_order, AT_LEAST, CARRIES, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
                    SHIFTS, ZERO, Base, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, equal, heavier,
                    mix, own_sum, passes, released_zeros_stated, rescaled, same_axes, scaled_tail, union_restrictions,
-                   visible_keys, zero_write)
+                   visible_keys, zero_write, NONPOSITIVE)
 
 
 class Add(BaseValue, InitRows, Primitive):
@@ -73,6 +73,10 @@ class Add(BaseValue, InitRows, Primitive):
         if op.has_factor or None in floors:
             return None
         return POSITIVE if POSITIVE in floors else NONNEGATIVE
+
+    def entry_ceiling(self, op, floors, ceilings):
+        # a sum of nonpositive terms
+        return NONPOSITIVE if not op.has_factor and all(c is not None for c in ceilings) else None
 
     def capture_law(self, op, laws, scales):
         return join_scaled(laws, [scales[t.name] for t in op.inputs])

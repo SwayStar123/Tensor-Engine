@@ -10,7 +10,7 @@ from ..assumptions import Coherence, GradientScale
 from ..claims import LINEAR_LOOKUP_ROWS
 from ..exponents import ONE, Mono, is_mono, leading, mono_max, mono_min
 from ..graph import as_dims, total_size
-from ..param_geometry import LOOKUP_ENCODINGS, is_lookup_input, sequence_uses
+from ..param_geometry import LOOKUP_ENCODINGS, is_lookup_input, lookup_ids, sequence_uses
 from ..errors import DerivationError
 
 
@@ -63,7 +63,7 @@ def read_share(op) -> Mono:
     max(1 / size, 1 / uses) for a token id (`UNIFORM_IDS`; an envelope where the two grow along different axes) and
     1 / uses for a position index. The rule model reads it as the op's input (`readShare`)."""
     uses = sequence_uses(op)
-    share = LOOKUP_ENCODINGS[op.inputs[0].encoding].share(op.inputs[0].size, uses)
+    share = LOOKUP_ENCODINGS[op.inputs[0].encoding].share(lookup_ids(op.inputs[0]), uses)
     return mono_max(LINEAR_LOOKUP_ROWS.exponent(share=share, uses=uses))
 
 
@@ -79,6 +79,11 @@ def _inserts_constant(env):
 def _subgaussian_input(env):
     from ..primitives.act import subgaussian_read
     return subgaussian_read(env.op)
+
+
+def _nonpositive_input(env):
+    from ..primitives.act import nonpositive_read
+    return nonpositive_read(env.op)
 
 
 def _dominant_input_size(env):
@@ -255,4 +260,6 @@ FLAGS: dict[str, Callable] = {
     "held_selection": lambda env: env.a.held_selection,
     # act: an on-range activation reads its input under `assumptions.subgaussian_input` (`act.subgaussian_read`)
     "subgaussian_input": _subgaussian_input,
+    # act: an on-range activation reads its input under `assumptions.nonpositive_input` (`act.nonpositive_read`)
+    "nonpositive_input": _nonpositive_input,
 }

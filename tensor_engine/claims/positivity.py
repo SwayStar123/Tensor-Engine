@@ -790,6 +790,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # MGF bound at -2 gives E x >= -v), Theta(1) for v = O(1) whatever the mean; likewise the gradient's e^(2 E x) E g^2
     ('act', 'forward', 'act_exp_subgaussian_forward', 0, 'exp (subgaussian): 1'):
         'lower: act_exp_subgaussian_forward',
+    # on a nonpositive input (`assumptions.nonpositive_input`): ms(exp x) >= e^(-2 sqrt(2M + 1)) / 2 by Markov
+    ('act', 'forward', 'act_exp_nonpositive_forward', 0, 'exp (nonpositive): 1'): 'lower: act_exp_nonpositive_forward',
     ('act', 'forward', 'act_sqrt_forward', 0, 'sqrt: 1'): 'lower: act_sqrt_forward',       # m on the floor
     ('act', 'forward', 'passthrough', 0, 'gelu_tanh: x0'): 'lower: act_gelu_tanh_lower',
     ('act', 'forward', 'passthrough', 0, 'identity: x0'): 'exact',
@@ -810,6 +812,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('act', 'delta', 'act_exp_lipschitz', 0, 'exp: dx0'): 'lower: act_exp_lipschitz',    # read on a bounded input
     # E d^2 <= 2 k e^(4v) E (exp(x + d) - exp x)^2 (the MGF bound at -4 and the change's kurtosis)
     ('act', 'delta', 'act_exp_subgaussian_change', 0, 'exp (subgaussian): dx0'): 'lower: act_exp_subgaussian_change',
+    ('act', 'delta', 'act_exp_nonpositive_change', 0, 'exp (nonpositive): dx0'):
+        "upper_only: 1-Lipschitz on (-inf, 0]; exp' = exp has no positive floor there (an entry sinking to -inf stops)",
     ('act', 'delta', 'act_sqrt_lipschitz', 0, 'sqrt: dx0'):
         "upper_only: Lipschitz bound on the floor; sqrt' >= 1 / (2 sqrt M) only on a bounded range, not derived",
     ('act', 'backward', 'act_backward', 0, 'gelu: in0: g'): 'lower: act_gelu_backward_lower',
@@ -831,6 +835,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # e^(2 E x) E g^2 <= E expVjp(g, x)^2 with E x >= -v (the MGF bound at -2)
     ('act', 'backward', 'act_exp_subgaussian_backward', 0, 'exp (subgaussian): in0: g'):
         'lower: act_exp_subgaussian_backward',
+    # E expVjp(g, x)^2 = E g^2 E exp(x)^2 >= e^(-2 sqrt(2M + 1)) E g^2 / 2 for g independent of x, E x^2 <= M
+    ('act', 'backward', 'act_exp_nonpositive_backward', 0, 'exp (nonpositive): in0: g'):
+        'lower: act_exp_nonpositive_backward',
     ('act', 'backward', 'act_sqrt_backward', 0, 'sqrt: in0: g'):
         "upper_only: 1 / (2 sqrt x) <= 1 / (2 sqrt m) on the floor; bounded below only on a bounded range, not derived",
     # ----- add -----

@@ -241,8 +241,8 @@ selection arguments that scale with the width other than as a feature size, and 
 runtime-selected buffer,
 runtime-derived functional pool configurations, scalar constants and parameter maps reject rather than freezing,
 growing position-axis selection and duplicate index tables (need selected-use covariance rules), reordered feature axes,
-a softmax over a feature axis not executed last (needs a layout step) or over a dim growing with its logits'
-dims (`feature_softmax.joint_growth`: weights' change -0.83 Adam / -0.54 Muon for -1, findings),
+a softmax over a feature axis not executed last (needs a layout step) or over a dim growing with the terms of a sum
+computing its logits (`feature_softmax.joint_growth`, docs/research/feature_softmax_joint_growth.md),
 reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
 embedding `max_norm` where the ball binds or, at p = inf, may bind (the clipped table's scale law is not derived;
 Θ(1) table entries (μP init or Adam updates) bind any fixed radius at a growing width) and in the Tensor

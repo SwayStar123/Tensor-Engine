@@ -626,8 +626,8 @@ def test_engine_refuses_a_derivation_with_issues(toy, real_derivation, monkeypat
     ({"weight_decay": Undetermined("synthetic")}, "undetermined"),
     ({"one_minus_beta1": Undetermined("synthetic")}, "undetermined"),
     ({"one_minus_beta2": Undetermined("synthetic")}, "undetermined"),
-    ({"plain_step": False}, "cannot execute"),
-    ({"gradient_coupled_l2": True}, "cannot execute"),
+    ({"stock": None}, "cannot execute"),
+    ({"stock": "SGD"}, "cannot execute"),
 ])
 def test_engine_refuses_a_rule_it_cannot_execute_or_the_theory_leaves_undetermined(toy, real_derivation, monkeypatch,
                                                                                    change, message):
@@ -641,7 +641,7 @@ def test_engine_refuses_a_rule_it_cannot_execute_or_the_theory_leaves_undetermin
 def test_engine_accepts_a_frozen_parameter_that_has_no_step(toy, real_derivation, monkeypatch):
     name = next(n for n, rule in toy.rules.items() if rule.lr is not None)
     frozen = dataclasses.replace(toy.rules[name], lr=None, eps=None, weight_decay=None, one_minus_beta1=None,
-                                 one_minus_beta2=None, plain_step=False)
+                                 one_minus_beta2=None, stock=None)
     patched(monkeypatch, {**toy.rules, name: frozen})
     assert ht.derive_engine(TOY).rules[name] is frozen
 

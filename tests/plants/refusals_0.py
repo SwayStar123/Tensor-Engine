@@ -45,6 +45,7 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.use_kernels import Uses
 from tensor_engine.working_precision import working_dtype
+from tests.setup_cases import CASES, derived_case, rules_case, traced_case
 from tests.plants import Plant, calls, guards
 from tests.plants.frontend import Branch
 from tests.step_constants_cases import ATTENTION_BASE, _attention_graph
@@ -391,17 +392,12 @@ MAPPED = {    # a fault of each refusal of `_parameter_operation`: (map of the g
     "an overflowing map": (lambda w: (w * 100).exp(), 1.0),
     "a prefix sum": (lambda w: w.cumsum(0), 1.0),
     "a map vanishing at its init": (torch.sin, 0.0),
+    "a map flat at its executed dtype": (torch.sigmoid, 17.0),        # sigmoid'(17) is 0 in float32, not in float64
 }
 
 
 def _mapped(f, fill=1.0):
     return _block(lambda self, y: y * f(self.gain), _gain(lambda width: fill))
-
-
-def _random_gain(f):
-    def make(self, width):
-        self.gain = nn.Parameter(torch.randn(width))
-    return _block(lambda self, y: y * f(self.gain), make)
 
 
 def _cast_dependent(w):
@@ -634,25 +630,33 @@ PERMUTATIONS = (("permute", (), {"dims": 3}), ("permute", (0, 0)), ("movedim", (
 
 
 class _Exponentiated(nn.Module):
-    def __init__(self):
+    def __init__(self, entries: int):
         super().__init__()
-        self.gain = nn.Parameter(torch.ones(3))
+        self.gain = nn.Parameter(torch.ones(entries))
 
     def forward(self, x):
         return x * self.gain.exp()
 
 
 @functools.cache
-def _exponentiated():
-    """The traced `_Exponentiated`, its record, and its nodes by name."""
-    gm = frontend._symbolic_trace(_Exponentiated())
-    return gm, _record(gm, (torch.ones(3),)), {node.name: node for node in gm.graph.nodes}
+def _exponentiated(entries: int = 3):
+    """The traced `_Exponentiated` of ``entries`` gain entries, its record, and its nodes by name."""
+    gm = frontend._symbolic_trace(_Exponentiated(entries))
+    return gm, _record(gm, (torch.ones(entries),)), {node.name: node for node in gm.graph.nodes}
 
 
 def _reapplied(name: str, replacement):
     gm, record, nodes = _exponentiated()
     return _apply_parameter_operation(nodes[name], record, nodes["gain"], dict(gm.named_modules()), replacement,
                                       "gain")
+
+
+def _entryless():
+    """`_parameter_operation` on the exponential of a gain with no entries (no traced model has one), a view of a
+    nonempty storage so that the output does not share the source's."""
+    gm, record, nodes = _exponentiated(0)
+    return frontend._parameter_operation(nodes["exp"], record, nodes["gain"], torch.ones(1)[:0], record["exp"],
+                                         dict(gm.named_modules()), "gain")
 
 
 def _recorded(features: int):
@@ -779,12 +783,11 @@ def _unfactored():
     return traced.apply_multipliers(_TiedHead(64), parameterize(derive(traced.graph), ADAM), SCALE)
 
 
-def _underived():
-    """The tied head's derived multiplier applied with the derivation's factors but not the derivation."""
-    traced = trace(_TiedHead, MLP_INPUTS, (16, 32), {"x": "BF"}, free={"head": ("width",)}, check=False,
-                   objective=CROSS_ENTROPY)
-    d = derive(traced.graph)
-    return traced.apply_multipliers(_TiedHead(64), parameterize(d, ADAM), SCALE, d.factors)
+def _unbranched():
+    """A free module's factor moving with width (the tied GPT head's) applied without its crossover branches."""
+    scale = CASES["free"][3]
+    d = derived_case("free")
+    return traced_case("free").apply_multipliers(CASES["free"][0](scale), rules_case("free"), scale, d.factors)
 
 
 def _applied(factors=None, registered=False):
@@ -1023,7 +1026,7 @@ PLANTS = {
                         lambda m: (torch.randint(0, 10, (2, 5)), torch.tensor([4, 2]))),
          lambda: _built(_Dropped, {"x": "BCHW"}, lambda m: (torch.randn(2, 3, 4, 4),))), _block),
     "tensor_engine.frontend:_parameter_operation": _faults(
-        (*(lambda f=f, fill=fill: _mapped(f, fill) for f, fill in MAPPED.values()), lambda: _random_gain(torch.exp),
+        (*(lambda f=f, fill=fill: _mapped(f, fill) for f, fill in MAPPED.values()), _entryless,
          lambda: _block(lambda self, y: y * (self.gain * self.ramp), _ramped),
          lambda: _block(lambda self, y: y * _cast_dependent(self.gain), _gain()),
          lambda: _block(lambda self, y: y * _value_dependent(self.gain), _gain())), lambda: _mapped(lambda w: w * 2)),
@@ -1110,6 +1113,9 @@ PLANTS = {
         lambda: _builder("block").unified_step(SimpleNamespace(name="getitem"), [(1, 2), (1,)]),
         lambda: _builder("block").unified_step(SimpleNamespace(name="getitem"), [(1, 2), (1, 2)]),
         raises=FrontendError),
+    "tensor_engine.frontend:_Builder.exact_count": Plant(     # 17 rounds the power law 4, 8, 16 at widths 8, 16, 32
+        lambda: _builder("block").exact_count([4, 8, 17]), lambda: _builder("block").exact_count([4, 8, 16]),
+        raises=FrontendError),
     "tensor_engine.frontend:_Builder.record_param": Plant(
         lambda: _builder("block").record_param("ghost", torch.zeros(2)),
         lambda: _builder("block").record_param("proj.weight", torch.zeros(2)), raises=FrontendError),
@@ -1179,11 +1185,10 @@ PLANTS = {
     "tensor_engine.frontend:Traced._built_sizes": guards(
         _built_sizes, (), [((7, 16),), ((4, 4, 16), (4, 4, 32))], raises=FrontendError),
     "tensor_engine.frontend:Traced._engine_model": guards(_engine_model, (False,), [(True,)]),
-    "tensor_engine.frontend:Traced.init_": guards(_init, (), [("bias", True)]),
     "tensor_engine.frontend:Traced.init_plan": guards(_init_plan, ("bias",), [("head",)], raises=FrontendError),
-    "tensor_engine.frontend:Traced.apply_multipliers": (
-        *guards(_applied, (), [(None, True), ({"ghost": Mono()},)]), Plant(_unfactored, _applied, raises=ValueError),
-        Plant(_underived, _applied, raises=ValueError)),
+    "tensor_engine.setup_plan:_multipliers": (
+        *guards(_applied, (), [({"ghost": Mono()},)]), Plant(_unfactored, _applied, raises=ValueError),
+        Plant(_unbranched, _applied, raises=ValueError)),
     "tensor_engine.frontend:Traced.set_multipliers": guards(_set_multipliers, (False,), [(True,)]),
     "tensor_engine.frontend:Traced.unit_factors": (
         Plant(lambda: _unit_factors(derivation=False), _unit_factors, raises=ValueError),

@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
 import collections
+import dataclasses
 from dataclasses import replace
 import functools
 import math
@@ -46,6 +47,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change
 from ..index_maps import IndexMap, Map
 from .base import (PARAM, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, backward_coherence,
                    rescaled, stored_std, weight_gradient, weight_std, use_positions, unmasked)
+from .base import ForwardSum, forward_accumulation
 from .gaussian_input import covariance_moments, gaussian_widths, shared_map_input
 
 SPREAD_POOLING = Stated(
@@ -168,6 +170,10 @@ class Pool(Primitive):
     def capture_stated(self, op, laws, scales):
         return (JOINT_CAPTURE_INDEPENDENCE,) if self.capture_law(op, laws, scales) is not Law.UNKNOWN else ()
 
+    def forward_sums(self, op):
+        size = semantics.quantity(SIZE, op)       # the softmax's normaliser (convex weights) and the weighted values
+        return ForwardSum("denominator", size, True), ForwardSum("pooled values", size, False)
+
     def sum_rule(self, op, d):
         """Over a block's n slots: the softmax's normaliser (positive terms: aligned), the weighted values (terms the
         spread weight times a value, their gain the forward and change rules': a trained reading once the values,
@@ -177,12 +183,12 @@ class Pool(Primitive):
         weight = semantics.quantity(WEIGHT, op)
         changes = [d.delta.get(t.name) for t in op.inputs] + [None if op.param is None else d.params[op.param.name].mu]
         trained = (TRAINED_GAIN_READING,) if any(c is not None for c in changes) else ()
-        sums = (Accumulation("denominator", size, rules.aligned_gain(size, Coherence.ALIGNED)),
-                Accumulation("pooled values", size, d.trained(out) - weight - d.trained(values.name),
-                             (SPREAD_POOLING,) + trained))
+        sums = (forward_accumulation(op, "denominator", rules.aligned_gain(size, Coherence.ALIGNED)),
+                forward_accumulation(op, "pooled values", d.trained(out) - weight - d.trained(values.name),
+                                     (SPREAD_POOLING,) + trained))
         if d.grad.get(out) is not None and d.grad.get(logits.name) is not None:
             how, stated = backward_coherence(d)
-            sums += (Accumulation("weighted gradient", size, rules.aligned_gain(size, how), stated),)
+            sums += (Accumulation("weighted gradient", size, rules.aligned_gain(size, how), stated, forward=False),)
         if op.param is not None and op.param.trainable:
             # share 1 / r, overlap or not: slot j's entry reads slot j of every block, each in one output (its half)
             sums += (weight_gradient(op, d, use_positions(op, d.graph), -size),)
@@ -454,6 +460,15 @@ class Pool(Primitive):
         from ..errors import FrontendError
         from ..frontend import Axis, Value
         values, logits = args[0], args[1]
+        if values.kind == "float" and logits.kind == "const":    # only zeros (zeros_like(v): the block average)
+            if not (builder.traced_zero(node.args[1]) and builder.fixed_reads(builder.table_source(node.args[1]),
+                                                                              zero=True)
+                    and builder.shapes(node.args[1]) == builder.shapes(node.args[0])):
+                raise FrontendError(f"{node.name}: pool's fixed logits must be a zero table of the values' shape")
+            logits = dataclasses.replace(values, tensor=builder.g.zero(values.tensor, f"{node.name}_logits"))
+        if values.kind != "float" or logits.kind != "float":
+            raise FrontendError(f"{node.name}: pool reads activations, not {values.kind} values and {logits.kind} "
+                                "logits")
         if values.axes[1].role != "pos" or values.axes[-1].role != "feat":
             raise FrontendError(f"{node.name}: pool needs (batch, positions, ..., channels)")
         block = builder.dim(*(int(r) for r in builder.literal(node, 2, "ratio")))

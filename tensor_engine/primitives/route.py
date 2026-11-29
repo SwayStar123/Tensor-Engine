@@ -61,8 +61,9 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, 
 from ..rulelang import semantics
 from ..sde import Exposure
 from ..index_maps import position_wise
-from .base import (first_order, ALL, LOCAL, NONNEGATIVE, PARAM, POSITIVE, SCALE, Accumulation, Dependence, Primitive, Sums,
+from .base import (first_order, ALL, LOCAL, NONNEGATIVE, PARAM, POSITIVE, SCALE, Dependence, Primitive, Sums,
                    backward_sum, derived_factor, entry_floor, gradient_formed, passes, product_sum, rescaled)
+from .base import ForwardSum, forward_accumulation
 
 SPREAD_ROUTING = Stated(
     "spread routing weights",
@@ -442,10 +443,10 @@ class Route(Primitive):
         selected members (`backward_sum`). The values' gradient c w_e g is no sum."""
         top, scores, values = semantics.quantity(TOP, op), op.inputs[0].name, op.inputs[1].name
         term = derived_factor(op, d) + semantics.quantity(WEIGHT, op, [d.trained(scores)]) + d.trained(values)
-        sums = (product_sum("forward", top, term, op, d, (UNCORRELATED_MEMBERS,)),)
+        sums = (product_sum("forward", term, op, d, (UNCORRELATED_MEMBERS,)),)
         if op.attrs["normalize"]:
             normaliser = semantics.quantity(NORMALIZER, op, [d.forward[scores]])
-            sums += (Accumulation("normaliser", top, normaliser - d.forward[scores], spreads(op)),)
+            sums += (forward_accumulation(op, "normaliser", normaliser - d.forward[scores], spreads(op)),)
         if gradient_formed(op, d, 0):
             sums += (backward_sum("score gradient", op.output.size, d),)
             if op.attrs["normalize"]:
@@ -634,6 +635,12 @@ class Route(Primitive):
         # claims.ROUTE_FORWARD: the selection and weights fixed given the members (and the input they share, as
         # attend's), averaged over the top k
         return Dependence(((0, 1),), averaged=op.attrs["top"], given_input=True)
+
+    def forward_sums(self, op):
+        # sum_e w_e v_e and a normalised weight's denominator add the k selected members of ``over``
+        top = semantics.quantity(TOP, op)
+        return (ForwardSum("forward", top, False),) + ((ForwardSum("normaliser", top, False),)
+                                                       if op.attrs["normalize"] else ())
 
     # ----- structural zeros: c sum w v; s / S is never zero, s and s / (S + eps) are where the scores are ----------
     # normalised weights at a zero divisor (S, or S + eps) are 0 / 0, NaN when executed: no zero is claimed there
@@ -1086,14 +1093,14 @@ def moe_deviations(graph, kwargs: dict):
 
 
 def moe_block(router: str = "sigmoid", shared_act: str | None = "silu", normalize: bool = True,
-              positions: Mono = ONE, fixed_top: bool = False, eps: float = 0.0):
-    """A pre-norm MoE block on a token embedding: router linear -> ``router`` activation (or "softmax" over the experts,
-    `Graph.feature_softmax`) -> top-k route over SwiGLU experts (`grouped`: gate and up broadcast, down batched), plus a
-    shared expert (``shared_act``; None: none), into a residual add and an unembedding. Axes: width (d_model, expert
-    hidden), experts (N grows, k fixed), granularity (N and k grow, the expert hidden width shrinks: fine-grained experts
-    at a fixed active parameter count); ``positions``: the graph's P_eff; ``fixed_top``: k fixed along granularity too
-    (the active experts' k x ff rows narrow below their fan-in: the expert inputs are contractions); ``eps``: the
-    normaliser's."""
+              positions: Mono = ONE, fixed_top: bool = False, eps: float = 0.0, layers: int = 1):
+    """``layers`` pre-norm MoE blocks on a token embedding: router linear -> ``router`` activation (or "softmax" over
+    the experts, `Graph.feature_softmax`) -> top-k route over SwiGLU experts (`grouped`: gate and up broadcast, down
+    batched), plus a shared expert (``shared_act``; None: none), into a residual add, then an unembedding. Axes: width
+    (d_model, expert hidden), experts (N grows, k fixed), granularity (N and k grow, the expert hidden width shrinks:
+    fine-grained experts at a fixed active parameter count); ``positions``: the graph's P_eff; ``fixed_top``: k fixed
+    along granularity too (the active experts' k x ff rows narrow below their fan-in: the expert inputs are
+    contractions); ``eps``: the normaliser's. Block l > 0 suffixes its names with l."""
     g = Graph(positions=positions)
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     ff = g.dim("ff", width=1, granularity=-1)
@@ -1103,16 +1110,20 @@ def moe_block(router: str = "sigmoid", shared_act: str | None = "silu", normaliz
     topk = g.dim("topk", base_size=MOE_BASE["topk"], **({} if fixed_top else {"granularity": 1}))
     shared_ff = None if shared_act is None else g.dim("shared_ff", width=1)
     h = g.linear(g.input("tokens", vocab), d, "embed")
-    x = g.norm(h, "ln")
-    logits = g.linear(x, experts, "W_router")
-    scores = g.feature_softmax(logits, experts, "scores") if router == "softmax" else g.act(logits, router, "scores")
-    gate = g.act(g.grouped(x, experts, ff, "W_gate"), "silu", "gate")
-    up = g.grouped(x, experts, ff, "W_up")
-    y = g.grouped(g.mul(gate, up, "glu"), experts, d, "W_down")
-    routed = g.route(scores, y, experts, topk, "routed", normalize=normalize, eps=eps)
-    if shared_ff is not None:
-        shared = g.linear(g.act(g.linear(x, shared_ff, "W_shared_up"), shared_act, "shared_h"), d, "W_shared_down")
-        routed = g.add(routed, shared, "moe")
-    h = g.add(h, routed, "res")
+    for layer in range(layers):
+        suffix = str(layer or "")
+        x = g.norm(h, f"ln{suffix}")
+        logits = g.linear(x, experts, f"W_router{suffix}")
+        scores = (g.feature_softmax(logits, experts, f"scores{suffix}") if router == "softmax"
+                  else g.act(logits, router, f"scores{suffix}"))
+        gate = g.act(g.grouped(x, experts, ff, f"W_gate{suffix}"), "silu", f"gate{suffix}")
+        up = g.grouped(x, experts, ff, f"W_up{suffix}")
+        y = g.grouped(g.mul(gate, up, f"glu{suffix}"), experts, d, f"W_down{suffix}")
+        routed = g.route(scores, y, experts, topk, f"routed{suffix}", normalize=normalize, eps=eps)
+        if shared_ff is not None:
+            shared = g.linear(g.act(g.linear(x, shared_ff, f"W_shared_up{suffix}"), shared_act, f"shared_h{suffix}"), d,
+                              f"W_shared_down{suffix}")
+            routed = g.add(routed, shared, f"moe{suffix}")
+        h = g.add(h, routed, f"res{suffix}")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     return g

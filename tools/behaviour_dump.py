@@ -256,7 +256,7 @@ def freeze_rules() -> None:
                     "factors": {n: _mono_json(m) for n, m in d.factors.items()},
                     "numeric_scales": [[op, attribute, _mono_json(scale), reason]
                                        for (op, attribute), (scale, reason) in sorted(d.numeric_scales.items())],
-                    "rules": {n: {"shape": r.shape, "plain_step": r.plain_step, "role": _role_json(r.role),
+                    "rules": {n: {"shape": r.shape, "stock": r.stock, "role": _role_json(r.role),
                                   **{f: _mono_json(getattr(r, f)) for f in RULE_FIELDS}}
                               for n, r in rules.items()},
                 }
@@ -275,7 +275,7 @@ def _load_frozen():
     out = {}
     for key, entry in raw.items():
         rules = {n: Rule(n, r["shape"], role=ParamRole(tuple(r["role"]["key"]), tuple(r["role"]["gates"])),
-                         plain_step=r["plain_step"], **{f: _mono(r[f]) for f in RULE_FIELDS},
+                         stock=r["stock"], **{f: _mono(r[f]) for f in RULE_FIELDS},
                          status=Status.STEPPED if r["lr"] is not None else Status.FROZEN)  # unrecorded; unread
                  for n, r in entry["rules"].items()}
         scales = {(op, attribute): (_mono(scale), reason) for op, attribute, scale, reason in entry["numeric_scales"]}
@@ -337,6 +337,7 @@ def graph_lines(graph) -> list[str]:
     out += [f"  param {p.name}: out=({','.join(d.name for d in p.out_dims)}) in=({','.join(d.name for d in p.in_dims)})"
             f" zero={p.zero_init}" + ("" if p.trainable else " frozen") for p in graph.params.values()]
     out += [f"  input {t.name}: ({','.join(d.name for d in t.dims)}) {t.encoding}"
+            + ("" if t.ids is None else f" ids={t.ids.count} at {t.ids.rows} of {t.ids.domain.name}")
             for t in graph.tensors.values() if t.producer is None]
     for op in graph.ops:
         attributes = dict(op.attrs)

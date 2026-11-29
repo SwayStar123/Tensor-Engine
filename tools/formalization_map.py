@@ -211,9 +211,19 @@ def _subgaussian_claims() -> tuple[str, ...]:
                                for c in subgaussian_claims(fn)))
 
 
+def _nonpositive_claims() -> tuple[str, ...]:
+    """The claims on a nonpositive input of every activation with them, which that input premise cites
+    (`primitives.act.nonpositive_claims`)."""
+    from tensor_engine.activations import ACTIVATIONS
+    from tensor_engine.primitives.act import nonpositive_claims
+    return tuple(dict.fromkeys(c for fn, a in ACTIVATIONS.items() if a.nonpositive is not None
+                               for c in nonpositive_claims(fn)))
+
+
 # `Stated(...)` sites whose linked claims the call computes: site -> the claims it can link, read from the registry
 COMPUTED_LINKS = {"assumptions.bounded_input_range": _range_claims, "assumptions.positive_input_floor": _floor_claims,
-                  "assumptions.subgaussian_input": _subgaussian_claims}
+                  "assumptions.subgaussian_input": _subgaussian_claims,
+                  "assumptions.nonpositive_input": _nonpositive_claims}
 
 # Audited dispositions keyed by assumption name; tests require complete coverage.
 ASSUMPTION_DISPOSITIONS = {
@@ -247,6 +257,10 @@ ASSUMPTION_DISPOSITIONS = {
     "positive input floor at " + PREFIX_MARK: ("structural, derived from the graph (`primitives.base.entry_floor`): a "
                                                "floored activation's input is a.s. at least a positive constant m, m "
                                                "not derived (its claims are proved on [m, inf))"),
+    "nonpositive input at " + PREFIX_MARK: ("structural at every step, derived from the graph "
+                                            "(`primitives.base.entry_ceiling`, in Python, not Lean): an on-range "
+                                            "activation's input is a.s. <= 0; its claims are proved on (-inf, 0] "
+                                            "(change and gradient as upper bounds only)"),
     "sub-Gaussian input at " + PREFIX_MARK: ("conditional modelling assumption, its consequences proved given it: "
                                              "per-entry MGF bounds at fixed lambda, change kurtosis and gradient "
                                              "independence; the sub-Gaussian law is derived in Python, not Lean; "
@@ -823,6 +837,9 @@ ASSUMPTION_DISPOSITIONS = {
     "key-count score rate": "conditional modelling assumption — the logit lr along a growing count depends on the input Gram and the loss (P42)",
     "spread feature softmax": "conditional modelling assumption — O(1) logits put a factor e^{sigma sqrt(2 ln N)} on "
                               "the largest weights; sharp logits violate the 1/N weights",
+    "feature softmax joint-ray reading": "conditional modelling assumption, not validated and partly contradicted — on "
+                                         "a ray mixing an axis N grows on with one a sum computing the logits grows on, "
+                                         "the rules read as each axis's added; the one-axis case departs under Muon",
     "spread pooling": "conditional modelling assumption — pooled inputs may remain correlated instead of averaging down",
     "spread routing weights": "conditional modelling assumption — routers may concentrate mass on a bounded number of experts",
     "steady-state transient propagation": "conditional modelling approximation — transient paths use their steady-state propagation shares",
@@ -1028,6 +1045,13 @@ ASSUMPTION_DISPOSITIONS = {
                                    "on the ops by `frontend._probe_effective_positions`; no rule reads it"),
     "regular map of a constant parameter": ("frontend representation — an elementwise map of a constant-initialised "
                                             "parameter (f, f' finite and nonzero there) is read as that parameter"),
+    "regular map in training": ("conditional modelling assumption — a value map of a parameter with spread initial "
+                                "entries keeps f and f' finite and bounded away from zero at every value training "
+                                "reaches, uniformly in the size; checked only at the traced initial entries"),
+    "regular map of a bounded parameter": ("frontend representation, approximation for per-entry constants — an "
+                                           "elementwise map of a parameter with O(1) non-constant initial entries (f, "
+                                           "f' finite and nonzero at each) is read as that parameter; the init law's "
+                                           "O(1) scale at every size is stated, held by the init plan"),
     "transform response degree": ("conditional transfer regime — the executed step's grade (`grades.Expression`) read "
                                   "as its centred response degree, which homogeneity does not fix (P47 4); it feeds "
                                   "the stated centred fixed-memory response law"),
@@ -1066,6 +1090,10 @@ ASSUMPTION_DISPOSITIONS = {
     "weight binade phase at base": "conditional numerical regime — the stalled-fraction crossing holds the weight's binade position at the base RMS",
     "unreached parameter": "structural fact, not a modelling assumption — `graph.Graph.reaching` finds no loss or returned tensor computed from the parameter, so its gradient is exactly zero",
     "symmetric activation input": "conditional modelling assumption — the act lower claims (`claims.act_lower.ACT_SILU_LOWER`, ...) and hardsigmoid's forward lower bound (`claims.elementwise.ACT_HARDSIGMOID_FORWARD`) are proved for a symmetric input law; a biased or skewed pre-activation is outside them",
+    "window ids": ("conditional modelling assumption — ids computed from token ids (maps, shifts, n-gram hashes) are "
+                   "read independently of the other lookups' ids, an enumerated map's rows exact at the traced builds"),
+    "spread ids": ("checked at init on declared data (`validate.uniform_ids`) — computed ids not enumerated spread over "
+                   "Theta(table) rows; refused where a map of the tokens alone shows a cap below the table"),
     "uniform ids": "checked at init on declared data (`validate.uniform_ids`) — a lookup's ids are uniform (the encoding's own law); a Zipf vocabulary gives its top id more terms, so `precision.accumulation.AccumulationError.breaks` bounds the safe size from above only when K is attained",
     "normalised-stream writes uncorrelated": "conditional modelling assumption — the normalised stream's writes are uncorrelated with it, so it forgets at rate c^2 (memory 1/c^2, measured by fp16 emulation); aligned writes forget over 1/c, which the declared length bounds",
     "concat parts as one law": "approximation, not proved — feature parts' mean absolute values, kurtoses and use correlations are averaged over the features (exact for second moments), their correlations' random parts one draw",

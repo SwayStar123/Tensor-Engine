@@ -46,6 +46,9 @@ class Lerp(Primitive):
     def index_map(self, op):
         return position_wise(op)
 
+    def forward_sums(self, op):
+        return ()                           # its parameter's gradient sums; the forward adds two terms
+
     def sum_rule(self, op, d):
         """Two operands (no growing sum); the weight gradient over its uses, P_eff the graph's positions."""
         return (weight_gradient(op, d, use_positions(op, d.graph)),) if op.param.trainable else ()

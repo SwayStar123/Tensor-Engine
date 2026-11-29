@@ -283,10 +283,11 @@ ACT_EXP_BACKWARD = Claim(
 """,
 )
 
+# a claim per entry, in expectation: over a probability law
+_PER_ENTRY_LAW = "∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P]"
+
 # exp on a sub-Gaussian input (`assumptions.subgaussian_input`): per entry, in expectation, under the MGF bound
 # E e^(lambda x) <= e^(lambda^2 v / 2) at the fixed lambda each reading needs
-_SUBGAUSSIAN_LAW = "∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P]"
-
 ACT_EXP_SUBGAUSSIAN_FORWARD = Claim(
     name="act_exp_subgaussian_forward",
     bounds=Bounds.EXACT,
@@ -299,7 +300,7 @@ ACT_EXP_SUBGAUSSIAN_FORWARD = Claim(
                "bound at -2 keeps it at least -v). In expectation per entry; typical entries reach it only past a "
                "width crossover set by v (`assumptions.subgaussian_input`)."),
     terms=((),),
-    lean_identity=_SUBGAUSSIAN_LAW + """ (x : Ω → ℝ) (v : ℝ),
+    lean_identity=_PER_ENTRY_LAW + """ (x : Ω → ℝ) (v : ℝ),
   Integrable x P → Integrable (fun ω => Real.exp (2 * x ω)) P → Integrable (fun ω => Real.exp (-2 * x ω)) P →
   mgf x P 2 ≤ Real.exp (2 * v) → mgf x P (-2) ≤ Real.exp (2 * v) →
     -v ≤ ∫ ω, x ω ∂P ∧ Real.exp (2 * ∫ ω, x ω ∂P) ≤ ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧
@@ -324,7 +325,7 @@ ACT_EXP_SUBGAUSSIAN_CHANGE = Claim(
                "e^(-2(x+d))) for t > 0, the same Cauchy-Schwarz bound at y = -x, -(x + d). So the change's "
                "exponent is attained for v, k = O(1); no decorrelation of d from x needed. In expectation per entry."),
     terms=((("dx", F(1)),),),
-    lean_identity=_SUBGAUSSIAN_LAW + """ (x d : Ω → ℝ) (v k : ℝ),
+    lean_identity=_PER_ENTRY_LAW + """ (x d : Ω → ℝ) (v k : ℝ),
   AEMeasurable x P → AEMeasurable d P → Integrable (fun ω => d ω ^ 4) P →
   Integrable (fun ω => Real.exp (4 * x ω)) P → Integrable (fun ω => Real.exp (4 * (x ω + d ω))) P →
   Integrable (fun ω => Real.exp (-4 * x ω)) P → Integrable (fun ω => Real.exp (-4 * (x ω + d ω))) P →
@@ -353,7 +354,7 @@ ACT_EXP_SUBGAUSSIAN_BACKWARD = Claim(
                "-2): the gradient's exponent, attained (at least e^(-2v) E g^2) for v = O(1), centred or not. The "
                "independence is the premise act_backward_lower also reads. In expectation per entry."),
     terms=((("g", F(1)),),),
-    lean_identity=_SUBGAUSSIAN_LAW + """ (g x : Ω → ℝ) (v : ℝ),
+    lean_identity=_PER_ENTRY_LAW + """ (g x : Ω → ℝ) (v : ℝ),
   IndepFun g x P → MemLp g 2 P → Integrable x P →
   Integrable (fun ω => Real.exp (2 * x ω)) P → Integrable (fun ω => Real.exp (-2 * x ω)) P →
   mgf x P 2 ≤ Real.exp (2 * v) → mgf x P (-2) ≤ Real.exp (2 * v) →
@@ -362,6 +363,76 @@ ACT_EXP_SUBGAUSSIAN_BACKWARD = Claim(
     Real.exp (2 * ∫ ω, x ω ∂P) * ∫ ω, g ω ^ 2 ∂P ≤ ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P ∧
     ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P ≤ Real.exp (2 * v) * ∫ ω, g ω ^ 2 ∂P
 """,
+    lean_scaling="""
+∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ({c0_g} * γ)) ^ 2
+""",
+)
+
+# exp on a nonpositive input (`assumptions.nonpositive_input`): exp' = exp <= 1 there, at every step
+ACT_EXP_NONPOSITIVE_FORWARD = Claim(
+    name="act_exp_nonpositive_forward",
+    bounds=Bounds.EXACT,
+    used_by="rules.forward (act, exp on a nonpositive input: exponent zero)",
+    statement=("exp as executed (`Ops.Scalar.exp` = Real.exp) maps z <= 0 into (0, 1], so ms(exp x) <= 1 for every "
+               "vector of nonpositive entries. From the mean square alone (what the rule reads: an input of exponent "
+               "<= 0 has ms(x) <= M): at most n M / (2M + 1) < n / 2 entries have x_i^2 > 2M + 1 (Markov), and the "
+               "others have exp(x_i) >= e^-sqrt(2M + 1), so ms(exp x) >= e^(-2 sqrt(2M + 1)) / 2. The output's "
+               "scale is therefore Theta(1) (exponent 0) for every O(1) nonpositive input, also a shrinking one "
+               "(exp x -> 1), with no range bound below. Deterministic."),
+    terms=((),),
+    lean_identity="""
+(∀ z : ℝ, z ≤ 0 → 0 < Ops.Scalar.exp z ∧ Ops.Scalar.exp z ≤ 1) ∧
+  ∀ (n : ℕ) (M : ℝ) (x : Fin n → ℝ), 0 < n → (∀ i, x i ≤ 0) → Ops.meanSquare n x ≤ M →
+    Real.exp (-Real.sqrt (2 * M + 1)) ^ 2 / 2 ≤ Ops.meanSquare n (fun i => Ops.Scalar.exp (x i)) ∧
+    Ops.meanSquare n (fun i => Ops.Scalar.exp (x i)) ≤ 1
+""",
+    lean_scaling="""
+∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
+""",
+)
+
+ACT_EXP_NONPOSITIVE_CHANGE = Claim(
+    name="act_exp_nonpositive_change",
+    bounds=Bounds.UPPER,
+    used_by="rules.delta (act, exp on a nonpositive input: the output's change is at most the input's)",
+    statement=("exp is 1-Lipschitz on (-inf, 0]: |exp a - exp b| <= |a - b| for a, b <= 0 (exp a - exp b = "
+               "exp b (e^(a-b) - 1) <= (a - b) exp a for b <= a, and exp a <= 1). So for a change d keeping every "
+               "entry nonpositive, ms(exp(x + d) - exp x) <= ms(d). Deterministic; no lower bound (an entry driven "
+               "to -inf stops moving), so the rule's [dx] is an upper bound here."),
+    terms=((("dx", F(1)),),),
+    lean_identity="""
+∀ (n : ℕ) (x d : Fin n → ℝ), (∀ i, x i ≤ 0 ∧ x i + d i ≤ 0) →
+  Ops.meanSquare n (fun i => Ops.Scalar.exp (x i + d i) - Ops.Scalar.exp (x i)) ≤ Ops.meanSquare n d
+""",
+    lean_scaling="""
+∀ (N δ : ℝ), 0 < N → (N ^ δ) ^ 2 = (N ^ ({c0_dx} * δ)) ^ 2
+""",
+)
+
+ACT_EXP_NONPOSITIVE_BACKWARD = Claim(
+    name="act_exp_nonpositive_backward",
+    bounds=Bounds.EXACT,
+    used_by="rules.backward (act, exp on a nonpositive input: the input's gradient has the output gradient's scale)",
+    statement=("exp's executed backward `Ops.expVjp` (torch's dy * exp(x)) is dy exp x, and 0 < exp x <= 1 on "
+               "x <= 0, so ms(expVjp(dy, x)) <= ms(dy) for every input of nonpositive entries (deterministic, over a "
+               "vector). Lower, in expectation for every entry (a random variable, not a vector): an output gradient "
+               "entry g independent of a nonpositive input entry x with E x^2 <= M (the bounded-input requirement, "
+               "read per entry): E[expVjp(g, x)^2] = E g^2 E[exp(x)^2], and "
+               "exp(x)^2 >= e^(-2 sqrt(2M + 1)) (1 - x^2 / (2M + 1)) pointwise (the right side is <= 0 past "
+               "|x| = sqrt(2M + 1)), so E[exp(x)^2] >= e^(-2 sqrt(2M + 1)) (M + 1) / (2M + 1) >= "
+               "e^(-2 sqrt(2M + 1)) / 2: the gradient's exponent, attained for M = O(1). The independence is the "
+               "premise act_backward_lower and act_exp_subgaussian_backward read."),
+    terms=((("g", F(1)),),),
+    lean_identity=("""
+(∀ dy z : ℝ, Ops.expVjp dy z = dy * Real.exp z) ∧
+  (∀ (n : ℕ) (dy x : Fin n → ℝ), (∀ i, x i ≤ 0) →
+    Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i)) ≤ Ops.meanSquare n dy) ∧
+  """ + _PER_ENTRY_LAW + """ (g x : Ω → ℝ) (M : ℝ),
+    IndepFun g x P → MemLp g 2 P → AEMeasurable x P → (∀ ω, x ω ≤ 0) →
+    Integrable (fun ω => x ω ^ 2) P → ∫ ω, x ω ^ 2 ∂P ≤ M →
+      ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P = (∫ ω, g ω ^ 2 ∂P) * ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧
+      Real.exp (-Real.sqrt (2 * M + 1)) ^ 2 / 2 * ∫ ω, g ω ^ 2 ∂P ≤ ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P
+"""),
     lean_scaling="""
 ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ({c0_g} * γ)) ^ 2
 """,
@@ -1295,6 +1366,7 @@ CLAIMS: tuple[Claim, ...] = (
     ACT_GELU_EXACT, ACT_RELU_FORWARD, ACT_BOUNDED_FORWARD, ACT_SIGMOID_FORWARD, ACT_HARDSIGMOID_FORWARD,
     ACT_ABS_FORWARD, ACT_LEAKY_RELU_FORWARD, ACT_EXP_FORWARD, ACT_EXP_LIPSCHITZ, ACT_EXP_BACKWARD,
     ACT_EXP_SUBGAUSSIAN_FORWARD, ACT_EXP_SUBGAUSSIAN_CHANGE, ACT_EXP_SUBGAUSSIAN_BACKWARD,
+    ACT_EXP_NONPOSITIVE_FORWARD, ACT_EXP_NONPOSITIVE_CHANGE, ACT_EXP_NONPOSITIVE_BACKWARD,
     ACT_SQRT_FORWARD, ACT_SQRT_LIPSCHITZ, ACT_SQRT_BACKWARD, ACT_GAUSSIAN_MOMENTS, ACT_LIPSCHITZ,
     ACT_BACKWARD_ADJOINT, ACT_BACKWARD,
     MUL_FORWARD, MUL_BACKWARD_ADJOINT, MUL_BACKWARD, MUL_DELTA,

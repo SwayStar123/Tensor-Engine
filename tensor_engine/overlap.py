@@ -10,7 +10,7 @@ from fractions import Fraction
 
 from .exponents import ONE, Mono
 from .graph import DENSE, Op, Tensor, total_size
-from .param_geometry import LOOKUP_ENCODINGS
+from .param_geometry import LOOKUP_ENCODINGS, lookup_ids
 
 
 class Role(Enum):
@@ -58,7 +58,7 @@ def _lookup(ids: Tensor, contracted: tuple) -> Mono | None:
     one id (`LookupLaw.collision`); None where the two are not ordered on every ray."""
     collision = LOOKUP_ENCODINGS[ids.encoding].collision
     rows = -total_size(contracted)
-    p = rows if collision is None else collision(ids.size)
+    p = rows if collision is None else collision(lookup_ids(ids))
     if rows.le(p):
         return p * Fraction(1, 2)
     return rows * Fraction(1, 2) if p.le(rows) else None
@@ -120,4 +120,4 @@ def mean_collision(op: Op) -> Mono | None:
         return None
     ids = looked[0].inputs[0]
     collision = LOOKUP_ENCODINGS[ids.encoding].collision
-    return None if collision is None else collision(ids.size)
+    return None if collision is None else collision(lookup_ids(ids))

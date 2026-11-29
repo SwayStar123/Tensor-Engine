@@ -27,8 +27,8 @@ def _derived(optimizer, seed=0, base_weight_decay=None):
     rules = parameterize(d, optimizer)
     torch.manual_seed(seed)
     model = GraphModel(graph, d, rules, SHAPE)
-    return model, rules, param_groups(model, 1e-2, 1e-8, base_weight_decay, optimizer=optimizer,
-                                      base_betas=(0.9, 0.99))
+    return model, rules, param_groups(model, 1e-2, 1e-8, optimizer=optimizer,
+                                      base_weight_decay=base_weight_decay, base_betas=(0.9, 0.99))
 
 
 def _train(model, optimizer, steps, seed):

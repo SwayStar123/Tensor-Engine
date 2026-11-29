@@ -11,9 +11,10 @@ import torch
 
 from tensor_engine import Graph, parameterize, soundness
 from tensor_engine.calculus import ADAM
+from tensor_engine.exponents import Mono
 from tensor_engine.index_maps import IndexMap, Map
 from tensor_engine.primitives import PRIMITIVES, conformance_cases, of
-from tensor_engine.primitives.base import POSITIVE, Primitive, rescaled
+from tensor_engine.primitives.base import NONPOSITIVE, POSITIVE, Primitive, rescaled
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 from tensor_engine.validate import _inputs, at_measurement, derive_for
 from tests.derivation_grid import BASE_BUILDS, GRAPHS
@@ -31,6 +32,19 @@ def _eps_free():
     a, b = (g.linear(g.input(n, d, encoding="dense"), d, f"W_{n}") for n in "xy")
     radial = g.norm(g.offset(g.lerp(a, b, "mixed", "w_mix", (d,)), "shifted", value=1.0), "radial", eps=0.0)
     g.loss(g.linear(g.norm(radial, "unit", gain=False, kind="l2"), g.dim("out"), "head"))
+    return g
+
+
+def _nonpositive():
+    """Entry ceilings (`base.entry_ceiling`) no grid or conformance graph declares: a negated softplus, its product
+    with a sigmoid, their sum shifted by -1, and exp of that, in (0, 1]."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.linear(g.input("x", d, encoding="dense"), d, "W_x")
+    negated = g.scale(g.act(x, "softplus", name="soft"), Mono(), "negated", base_factor=-1.0)
+    product = g.mul(negated, g.act(x, "sigmoid", name="gate"), "product")
+    shifted = g.offset(g.add(negated, product, "summed"), "shifted", value=-1.0)
+    g.loss(g.linear(g.act(shifted, "exp", name="decay"), g.dim("out"), "head"))
     return g
 
 
@@ -164,6 +178,7 @@ def _corpus():
         kwargs = dict(case.kwargs)
         yield f"conformance {kind}", case.graph, kwargs["base"], kwargs.get("base_depth", {}), kwargs.get("seq", 8)
     yield "eps-free norms", _eps_free, {"d": 16, "out": 8}, {}, 8
+    yield "nonpositive entries", _nonpositive, {"d": 16, "out": 8}, {}, 8
     yield "sinkhorn eps 0", _gated_mix, {"vocab": 16, "d": 16, "n": 4}, {}, 8
     yield "sinkhorn eps 1e-6", _sinkhorn_eps, {"d": 16, "n": 4, "out": 8}, {}, 8
     yield "feature halves", _feature_halves, {"d": 8, "e": 8, "joint": 16, "half": 8, "out": 8}, {}, 8
@@ -335,6 +350,7 @@ PLANTED = [
     ("scalar_function", "norm", "scalar_function", _plant(())),
     ("noncancelling", "linear", "noncancelling", _plant(True)),
     ("entry_floor", "linear", "entry_floor", _plant(POSITIVE)),
+    ("entry_ceiling", "linear", "entry_ceiling", _plant(NONPOSITIVE)),
     ("fixed_radius", "act", "fixed_radius", _plant(True)),
     ("unit_l2_over", "act", "unit_l2_over", _plant(lambda op: (op.output.dims, ()))),
     ("fixed_sums", "act", "fixed_sums", _plant(frozenset({0}))),
@@ -547,6 +563,7 @@ NONVANISHING = {
     "sink_softmax": "its finite sink logit (a trained parameter) is in every row's sum",
     "act": "registry activations: only sigmoid-like denominators, 1 + e^-x >= 1",
     "spatial_pool": "an average's window count",
+    "delta_rule": "only the executed-rounding check's constant 2 (`_rounds_to_unit`)",
 }
 
 

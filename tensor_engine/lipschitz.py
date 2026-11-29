@@ -542,9 +542,10 @@ class Certificate:
     ``axes``: the graph's scaling axes, ``fixed`` those that grow the positions (which ``seq_len`` fixes here);
     ``stacks`` and ``folded``: each stream's `Stack` and the outputs over them, which
     growth along a depth axis reads, or ``unfolded``: why there are none. ``ranges``: each on-range activation's input
-    range M (`Activation.on_range`), its input's max-norm bound: a constant where the graph caps it (1 after a tanh),
-    else an expression in the weight and input symbols, finite only at measured ones and not uniform in size where the
-    derivation reads the input sub-Gaussian (`assumptions.subgaussian_input`), which reads no M."""
+    range M (`Activation.on_range`; none on a nonpositive input, which reads no M), its input's max-norm bound: a
+    constant where the graph caps it (1 after a tanh), else an expression in the weight and input symbols, finite only
+    at measured ones and not uniform in size where the derivation reads the input sub-Gaussian
+    (`assumptions.subgaussian_input`), which reads no M."""
     outputs: Mapping[str, Measured]
     tensors: Mapping[str, Measured]
     weights: Mapping[str, tuple]
@@ -659,8 +660,9 @@ def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None, dtyp
     model._walk(runner(states), states)
     collapsed = entry()
     stacks, unfolded = _collapse(model, runner(collapsed), collapsed)
+    from .primitives.act import nonpositive_read
     ranges = {op.output.name: states[op.inputs[0]].size_in("max") for op in model.graph.ops
-              if op.kind == "act" and ACTIVATIONS[op.attrs["fn"]].on_range is not None}
+              if op.kind == "act" and ACTIVATIONS[op.attrs["fn"]].on_range is not None and not nonpositive_read(op)}
     return Certificate(_losses(model, states), {t.name: m for t, m in states.items()}, weights, *_axes(model.graph),
                        stacks, {} if unfolded else _losses(model, collapsed), unfolded, ranges)
 

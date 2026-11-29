@@ -50,6 +50,9 @@ class Expand(BaseValue, Gather, Primitive):
     def index_map(self, op):
         return position_wise(op)  # copies features within a position
 
+    def forward_sums(self, op):
+        return ()                           # its gradient sums the copies; the forward copies
+
     def sum_rule(self, op, d):
         """The gradient's sum over the copies, as the backward rule reads it."""
         g = d.grad.get(op.output.name)
@@ -59,7 +62,7 @@ class Expand(BaseValue, Gather, Primitive):
         copies = op.output.size - x.size        # exponents: the output's size over the input's
         summed, = self.backward(op, [d.trained(x.name)], g, None, None, d.assumptions)
         _, stated = backward_coherence(d)
-        return (Accumulation("copies gradient", copies, summed - g, stated),)
+        return (Accumulation("copies gradient", copies, summed - g, stated, forward=False),)
 
     def local_along(self, op, dim, index):
         x = op.inputs[0]

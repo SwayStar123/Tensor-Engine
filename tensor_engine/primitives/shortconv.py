@@ -33,6 +33,7 @@ from . import linear
 from ..index_maps import IndexMap, Map
 from .base import (first_order, PARAM, Dependence, OwnGains, Primitive, Sums, backward_sum, gradient_formed, product_sum, rescaled,
                    weight_gradient, weight_std, same_axes, use_positions)
+from .base import ForwardSum
 
 TAP_INDEPENDENCE = Stated(
     "tap independence",
@@ -107,13 +108,16 @@ class ShortConv(Primitive):
 
     sums = Sums.DECLARED
 
+    def forward_sums(self, op):
+        return (ForwardSum("window", semantics.quantity(TAPS, op), False),)
+
     def sum_rule(self, op, d):
         """The window sum over the K taps (`product_sum`; claims.SHORTCONV_WINDOW: random taps CLT under
         `TAP_INDEPENDENCE`, zero-init taps grown, aligned) and its transpose over the next K output gradients
         (`backward_sum`); the taps' gradient over their uses (`weight_gradient`, P_eff the graph's positions)."""
         taps, term = semantics.quantity(TAPS, op), d.scales[op.param.name].trained + d.trained(op.inputs[0].name)
         assumes = () if op.param.zero_init else (TAP_INDEPENDENCE,)
-        sums = (product_sum("window", taps, term, op, d, assumes),)
+        sums = (product_sum("window", term, op, d, assumes),)
         if gradient_formed(op, d, 0):
             sums += (backward_sum("window gradient", taps, d),)
         if op.param.trainable:

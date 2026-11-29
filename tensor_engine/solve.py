@@ -1861,6 +1861,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 continue
             if t.producer is None:
                 continue                      # a graph input has scale exactly 1
+            if init_zero[t] and not change_terms_of.get(t) and saturates and (t, what) not in required:
+                continue          # zero at every step and every size (a `zero` op's output): no ray where it vanishes
             forward_scale = forward_typed[t]
             # an absorbed change is not read; one the op may absorb part of is not known attained (`absorption`)
             absorbed = op.attrs.get("absorbed", {})

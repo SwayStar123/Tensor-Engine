@@ -140,6 +140,9 @@ class Layout:
             if w == 0 and not (isinstance(b, int) and not isinstance(b, bool) and b > 0):
                 raise ValueError(f"fixed dim {d.name}: base size {b!r} must be a positive integer")
 
+    def dim_size(self, d) -> int:
+        return self.base[d.name]
+
     @staticmethod
     def grows(d: Dim) -> bool:
         return d.size.get("width") == 1
