@@ -727,7 +727,7 @@ def test_a_live_broadcast_bias_derives_on_every_ray():
     solve._check_broadcast_means(projected, along)
 
 
-def _width_ray(deep: bool, at: Assumptions | None = None):
+def _width_ray(deep: bool, at: Assumptions = Assumptions()):
     """The derivation of `_differing_copies` with a readout along the width ray, and its init gradient there."""
     d = derive_for(_differing_copies(True, deep), SGD, at)
     ray = provenance.along_ray(d, {"width": Fraction(1)})
