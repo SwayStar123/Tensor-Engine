@@ -77,6 +77,7 @@ def test_a_second_apply_multipliers_is_refused_without_parameter_multipliers(gen
                                                            branches=factor_branches(d))
     apply = _generated("free", rules, d, scale).load()["apply_multipliers"] if generated else lambda _: engine()
     apply(model)
+    assert not model._forward_hooks         # the marker is an attribute: a hook on the model breaks torch.export
     for again in (apply, lambda _: engine()):     # by either runtime: the generated file's classes are its own
         with pytest.raises(ValueError, match="apply multipliers only once"):
             again(model)

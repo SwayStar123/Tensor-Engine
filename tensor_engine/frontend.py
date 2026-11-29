@@ -117,7 +117,7 @@ from .sde import B
 from .topk_dispatch import EXPERT_CHOICE, NOT_ROUTING, canonical_routes, off_members, routes_experts
 from . import setup_runtime
 from .setup_plan import Groups, Multipliers, setup_plan
-from .setup_runtime import is_setup, original_parameter_name, parameters, unique
+from .setup_runtime import APPLIED, is_setup, original_parameter_name, parameters, unique
 from .torch_bridge import param_groups
 
 _MULTIPLIERS: dict[str, float] = {}
@@ -2687,8 +2687,8 @@ def _isolated(model: nn.Module) -> nn.Module:
 def _setup_writes(model: nn.Module) -> list[tuple[str, str, float]]:
     """The numeric constants setup wrote into ``model`` that still hold its value (`setup_runtime.Applied`): (module
     path, attribute, traced value). One changed since reads as the target's own."""
-    return [(path, name, traced) for hook in model._forward_hooks.values() if is_setup(hook)
-            for path, name, traced, value in getattr(hook, "writes", ())
+    applied = getattr(model, APPLIED, None)
+    return [(path, name, traced) for path, name, traced, value in (applied.writes if is_setup(applied) else ())
             if getattr(model.get_submodule(path), name) == value]
 
 
@@ -2752,7 +2752,7 @@ def _state(model: nn.Module, contents: list | None, memo: dict | None = None) ->
         if "parametrizations" in path.split("."):
             continue
         state = {key: written.get((path, key), value) for key, value in vars(module).items()   # setup's writes: traced
-                 if key not in _MODULE_REGISTRIES}
+                 if key not in _MODULE_REGISTRIES and not is_setup(value)}
         for hooks in ("_forward_hooks", "_forward_pre_hooks"):
             state[hooks] = [hook for hook in state[hooks].values() if not is_setup(hook)]
         foreign = {name: [encode(step) for step in chain if not is_setup(step)]

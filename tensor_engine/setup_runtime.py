@@ -28,17 +28,18 @@ class FactorHook:
         return output * self.value
 
 
+APPLIED = "tensor_engine_applied"     # the model attribute an `Applied` marker is held in
+
+
 class Applied:
-    """Marks a model whose setup multipliers are applied (a forward hook that changes nothing), so a second
-    `apply_multipliers` is refused even where the plan has no multiplier to register; ``writes``: the numeric
-    constants it wrote, (module path, attribute, traced value, value)."""
+    """Marks a model whose setup multipliers are applied (held as its attribute `APPLIED`, not a hook: a hook on the
+    model would break torch.export's whole-graph capture), so a second `apply_multipliers` is refused even where the
+    plan has no multiplier to register; ``writes``: the numeric constants it wrote, (module path, attribute, traced
+    value, value)."""
     tensor_engine_setup = True
 
     def __init__(self, writes=()):
         self.writes = tuple(writes)
-
-    def __call__(self, module, args, output):
-        return None
 
 
 def is_setup(value):
@@ -150,7 +151,7 @@ def apply_multipliers(model, parameter_multipliers, factors, writes=()):
 
     Parametrization renames state-dict keys from ``module.weight`` to ``module.parametrizations.weight.original``;
     save and load checkpoints in the same parametrization state."""
-    if any(is_setup(hook) for module in model.modules() for hook in module._forward_hooks.values()):
+    if is_setup(getattr(model, APPLIED, None)):
         raise ValueError("setup multipliers are already applied to this model; apply multipliers only once")
     modules = dict(model.named_modules(remove_duplicate=False))
     paths = {name: (name.rsplit(".", 1) if "." in name else ("", name)) for name in parameter_multipliers}
@@ -174,5 +175,5 @@ def apply_multipliers(model, parameter_multipliers, factors, writes=()):
         torch.nn.utils.parametrize.register_parametrization(module, attribute, Scale(value, position))
     for path, name, _, value in writes:
         setattr(modules[path], name, value)
-    model.register_forward_hook(Applied(writes))
+    setattr(model, APPLIED, Applied(writes))
     return [module.register_forward_hook(FactorHook(value)) for module, value in hooked]
