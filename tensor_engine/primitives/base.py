@@ -1027,6 +1027,11 @@ class Primitive:
         same = (i for i, m in enumerate(self.index_map(op).inputs) if m.kind == "identity" and m.keys == "identity")
         return tuple(sorted({*self.pair_inputs(op), *same}))
 
+    def pairwise_key_inputs(self, op: Op) -> tuple[int, ...]:
+        """`key_inputs` where those are laid out (batch, queries, keys, ...) (`laid_out_pairwise` walks only such).
+        Default: the same."""
+        return self.key_inputs(op)
+
     def key_consumed(self, op: Op) -> tuple[int, ...]:
         """The inputs whose key axis the op contracts away (`key_axis`).
         Top: none (a key axis the op may drop reads as not determined, never refused at build)."""
@@ -2428,8 +2433,8 @@ def key_axis(t) -> bool | None:
 
 def laid_out_pairwise(t) -> bool:
     """Whether ``t`` is laid out (batch, queries, keys, ...): a contraction's output through ops keeping its key axis
-    (`Primitive.key_inputs`), each reading it at an unchanged position (`index_map`; a selection or permute changes
-    which axis is which)."""
+    where so laid out (`Primitive.pairwise_key_inputs`), each reading it at its own positions or a selection or part
+    of them, however it reads the keys (`index_map`; an integer pick or a permute changes which axis is which)."""
     from . import of
     seen, stack = set(), [t]
     while stack:
@@ -2439,8 +2444,9 @@ def laid_out_pairwise(t) -> bool:
         seen.add(id(op))
         if of(op).contracts_pairs:
             return True
-        maps = of(op).index_map(op).inputs
-        stack.extend(op.inputs[i] for i in of(op).key_inputs(op) if maps[i].kind == "identity")
+        if kept := of(op).pairwise_key_inputs(op):
+            maps = of(op).index_map(op).inputs
+            stack.extend(op.inputs[i] for i in kept if maps[i].kind in ("identity", "slice", "part"))
     return False
 
 

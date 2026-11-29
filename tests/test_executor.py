@@ -944,10 +944,12 @@ def _residual_layout(stream_from: str, branch_from: str):
         sources[branch_from] = g.slice(g.contract(copies, keys, d, "cross"), (f,), "query", position_index=(1, 0))
     if branch_from == "query of permuted scores":
         sources[branch_from] = g.slice(permuted, (f,), "query", position_index=(1, 0))
-    if branch_from in ("pair of scores", "key of a query of scores"):   # selections of no (batch, queries, keys)
+    if branch_from == "pair of scores":     # a second selection, of no (batch, queries, keys) layout
         query = g.slice(scores, (f,), "query", position_index=(1, 0))
-        at = (1, 0) if branch_from == "pair of scores" else (2, 0)
-        sources[branch_from] = g.slice(query, (f,), "pair", position_index=at)
+        sources[branch_from] = g.slice(query, (f,), "pair", position_index=(1, 0))
+    if branch_from == "query of a key of scores":     # one key picked (the key axis consumed), then a query
+        key = g.slice(scores, (f,), "key", position_index=(2, 0))
+        sources[branch_from] = g.slice(key, (f,), "pair", position_index=(1, 0))
     if branch_from == "query of probabilities":
         sources[branch_from] = g.slice(g.softmax(scores, "p"), (f,), "row", position_index=(1, 0))
     s = g.stream(sources[stream_from], "s", depth=Mono.of(depth=1))
@@ -958,7 +960,7 @@ def _residual_layout(stream_from: str, branch_from: str):
 
 @pytest.mark.parametrize("stream_from, branch_from, fits", [
     ("scores", "stream", True), ("x", "stream", True), ("scores", "permuted", True), ("x", "permuted scores", True),
-    ("x", "query of permuted scores", True), ("x", "pair of scores", True), ("x", "key of a query of scores", True),
+    ("x", "query of permuted scores", True), ("x", "pair of scores", True), ("x", "query of a key of scores", True),
     ("x", "scores", False), ("scores", "x", False), ("x", "query of probabilities", False),
     ("attended", "scores", False), ("x", "query of cross scores", False)])
 def test_a_residual_refuses_operands_one_holding_pairs_the_other_lacks(stream_from, branch_from, fits):
@@ -974,6 +976,18 @@ def test_a_residual_refuses_operands_one_holding_pairs_the_other_lacks(stream_fr
     else:
         with pytest.raises(ValueError, match="has a key axis"):
             _residual_layout(stream_from, branch_from)
+
+
+def test_chained_key_slices_keep_the_key_axis():
+    """A slice of the keys keeps the key axis of scores laid out (batch, queries, keys): forty in a row read it in one
+    walk each (`laid_out_pairwise` follows `Primitive.pairwise_key_inputs`, not the gated `key_inputs`)."""
+    g = Graph()
+    f, d = g.dim("f"), g.dim("d", width=1)
+    copies = g.expand(g.input("x", f, encoding="dense"), (f, d), "copies", new=(1,))
+    t = g.contract(copies, copies, d, "scores")
+    for k in range(40):
+        t = g.slice(t, t.dims, f"keys{k}", position_index=(2, slice(0, None)))
+    assert key_axis(t) is True
 
 
 def _residual_run(branch_shape: tuple[int, ...], stream_shape: tuple[int, ...] = (2, 2, 2, 5),
