@@ -591,23 +591,22 @@ def test_plain_step_matches_each_optimizer_geometry(opt, expected):
     for i, (name, p) in enumerate(g.params.items()):
         r = d.params[name]
         plain = expected(p, r.geometry) if callable(expected) else expected[i]
-        assert rules[name].plain_step is plain, name
         transform = opt.transform_for(r.param, r.geometry)
-        assert (opt.manifold_for(r.param, r.geometry) is None
-                and transform.plain_step) is plain, name
+        assert (opt.manifold_for(r.param, r.geometry) is None and transform.plain_step) is plain, name
+        assert rules[name].stock == (transform.stock if plain else None), name
 
 
-def test_rule_requires_plain_step_and_frozen_rules_have_no_step():
+def test_rule_requires_stock_and_frozen_rules_have_no_step():
     from tensor_engine.parameterization import Rule, Status
     from tensor_engine.roles import parameter_roles
 
     g = mlp(2)
-    with pytest.raises(TypeError, match="plain_step"):
+    with pytest.raises(TypeError, match="stock"):
         Rule("W_h1", "n", Mono(), Mono(), Mono(), None, role=parameter_roles(g)["W_h1"])
     g.freeze("W_h1")
     _, rules = _rules(Sphere(MUON), g)
     assert rules["W_h1"].lr is None and rules["W_h1"].status is Status.FROZEN
-    assert rules["W_h1"].plain_step is False
+    assert rules["W_h1"].stock is None
 
 
 def test_decay_coherence_is_not_certified_through_a_spectral_ball_projection():

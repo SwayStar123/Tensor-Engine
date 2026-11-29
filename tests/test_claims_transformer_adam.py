@@ -89,7 +89,7 @@ def test_engine_table():
     for names, (init, lr, eps) in GROUPS.items():
         for name in names:
             r = rules[name]
-            assert r.multiplier == Mono() and r.plain_step
+            assert r.multiplier == Mono() and r.stock == "AdamW"
             assert (_exponents(r.init_std), _exponents(r.lr), _exponents(r.eps)) == (init, lr, eps), name
     assert {k: _exponents(v) for k, v in d.factors.items()} == FACTORS
 

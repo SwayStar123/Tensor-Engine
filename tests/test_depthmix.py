@@ -1176,11 +1176,11 @@ def test_frontend_traces_block_attnres_along_width_and_depth():
         assert r["blocks.0.layers.0.q_attn"].init_std is None
     rules = parameterize(derive_for(t.graph, ADAM), ADAM)
     groups = t.param_groups(AttnResGPT(32, 1), rules, {"width": 32, "depth": 1}, 1e-3, 1e-8, base_betas=(0.9, 0.99),
-                            reference=t.bases)
+                            reference=t.bases, stock=True)
     assert sum(len(g["params"]) for g in groups) == len(list(AttnResGPT(32, 1).parameters()))
     with pytest.raises(DerivationError, match="undetermined past crossover at depth an underived ratio"):
         t.param_groups(AttnResGPT(64, 3), rules, {"width": 64, "depth": 3}, 1e-3, 1e-8, base_betas=(0.9, 0.99),
-                       reference=t.bases)
+                       reference=t.bases, stock=True)
 
 
 # ----- tensors read by every block of a stream (cross-layer reuse) ----------------------------------------------------

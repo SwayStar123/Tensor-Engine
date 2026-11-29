@@ -2238,3 +2238,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Feature softmax sharp base (2026-11-28).** `joint_router`'s width-alone change miss is diagnosed as P1 at a sharp
   base. The forward's moving factor is predicted and gated (`sharpness_deviation`); the change stays listed (todo O30;
   findings 2026-11-28).
+- **Setup path: one runtime, one plan (2026-11-28).** `setup_runtime` (torch only, copied into generated files) and
+  `setup_plan.SetupPlan` are what Traced's setup and codegen both apply; `Rule.stock` names the torch.optim class that
+  executes an update; setup writes or verifies moved numeric constants. Guards: a four-way oracle, a cached-vs-uncached
+  fuzzer, four code_check rules and a field inventory with behavioural tests (findings 2026-11-28).

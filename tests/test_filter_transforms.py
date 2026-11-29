@@ -287,7 +287,7 @@ def test_rules_are_the_inner_transforms(chain, graph):
     for name, rule in rules.items():
         assert (rule.lr, rule.eps, rule.weight_decay, rule.init_std) == (
             plain[name].lr, plain[name].eps, plain[name].weight_decay, plain[name].init_std), name
-        assert not rule.plain_step          # a stock torch optimizer would drop alpha / memory / gain: EngineOptimizer
+        assert rule.stock is None            # a stock torch optimizer would drop alpha / memory / gain: EngineOptimizer
     assert any(chain.transform.assumes[-1] in rule.assumes for rule in rules.values())
 
 

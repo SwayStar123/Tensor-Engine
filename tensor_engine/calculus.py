@@ -562,9 +562,12 @@ class Transform:
     entrywise = False       # each entry's update depends on its own gradient history only (the duration rule)
     bias_corrected = False  # the executed first moment is divided by its filter's partial sum (`momentum_filter`)
     second_moment_bias_corrected = False    # every running second moment it keeps is divided by 1 - beta^t
-    # a stock torch optimizer given the param group's lr, eps, betas and weight decay reproduces the step (SGD, Adam,
-    # Lion: `Rule.plain_step`, codegen); not one with settings or state of its own (AdEMAMix, MARS, Muon, ...)
+    # the param group's lr, eps, betas and weight decay fix the step (SGD, Adam, Lion: `stock_class`); not one with
+    # settings or state of its own (AdEMAMix, MARS, Muon, ...)
     plain_step = False
+    # the `torch.optim` class whose step on the param group's lr, momentum or betas, eps and weight decay is this one's
+    # (decay decoupled; `torch_bridge.param_groups`): SGD's heavy ball, Adam's per-entry step (AdamW); None: none is
+    stock = None
     normalises_after_filter = False  # the direction is normalised after its momentum filter
     weight_relative = False # the step is a multiple of the weight's own RMS: ``entry`` is per unit of it (`Chain.lr`)
     # the premise that its clip of the step's RMS stays inactive (`update_norms.Clipped`), refused where the RMS grows
@@ -1049,6 +1052,7 @@ class Identity(Transform):
     entrywise = True
     linear = True               # heavy ball: a fixed linear filter of the gradients
     plain_step = True
+    stock = "SGD"
     step_form = StepForm.SGD
     keeps_row_space = True      # U = M
     one_use_direction = OneUseDirection.GRADIENT
@@ -1452,6 +1456,10 @@ class Elementwise(Transform):
     @property
     def plain_step(self):
         return self.entrywise and self.power == 1     # torch's Adam (eps on sqrt(v)) or Lion
+
+    @property
+    def stock(self):
+        return "AdamW" if self.damped and self.plain_step else None     # torch has no Lion
 
     @property
     def step_form(self):
@@ -3859,6 +3867,31 @@ class Assignment(Optimizer):
         coupled decay is a pure lr rescaling). A spectral ball is no radius: decay stays the optimizer's."""
         optimizer, manifold = self._update(r.param, r.geometry)
         return optimizer.weight_decay(r, lr, radius) if manifold is None or not manifold.fixed_radius else None
+
+
+STOCK_TRANSFORMS = (Identity(), Elementwise())      # the transforms a `torch.optim` class executes (`Transform.stock`)
+STOCK_CLASSES = tuple(transform.stock for transform in STOCK_TRANSFORMS)
+STOCK_UPDATES = {transform.stock: transform.name for transform in STOCK_TRANSFORMS}   # class -> its transform's name
+
+
+def stock_class(optimizer: Optimizer, param, geometry: ParamGeometry) -> str | None:
+    """The `torch.optim` class executing ``optimizer``'s step of ``param`` from its group's scalars: its transform's
+    `Transform.stock` where the step is plain (no manifold, no gradient-coupled L2); None otherwise. Fixed betas only:
+    `EngineOptimizer` applies a beta schedule as the product of each step's betas, a torch class the current ones."""
+    return stock_of((optimizer.transform_for(param, geometry), optimizer.manifold_for(param, geometry),
+                     optimizer.gradient_coupled_l2_for(param, geometry), None))
+
+
+def stock_of(update: tuple) -> str | None:
+    """`stock_class` of one parameter's update data (`update_descriptor`)."""
+    transform, manifold, coupled_l2, _ = update
+    return transform.stock if transform.plain_step and manifold is None and not coupled_l2 else None
+
+
+def update_identity(update: tuple) -> tuple[str, bool]:
+    """What a rules file keeps of one parameter's update data (`update_descriptor`): its transform's name and whether
+    it steps on a manifold."""
+    return update[0].name, update[1] is not None
 
 
 def update_descriptor(optimizer: Optimizer, param, geometry: ParamGeometry) -> tuple:

@@ -610,6 +610,10 @@ class Primitive:
         Top: the coefficient certificate's backward is then unavailable."""
         return None
 
+    # attribute -> (position, keyword, default) of the traced call's argument holding a numeric constant
+    # `numeric_scales` may move: the frontend reads it through a power law over the probes (`_Builder.numeric`)
+    numeric_args: dict[str, tuple[int, str, float]] = {}    # Top: an op without numeric constants moves none
+
     def numeric_scales(self, op: Op, graph) -> dict[str, tuple[Mono, str]]:
         """Derived scales of numeric attributes, keyed by attribute name.
 
@@ -1989,7 +1993,8 @@ def draw(op: Op, shape, std: float, ctx):
     """Entries of RMS ``std`` drawn from ``ctx.init_law`` (`init_law`; each group member's out x in matrix is one
     orthogonal draw)."""
     import torch
-    from ..init_law import InitLaw, matrices, orthogonal_, uniform_
+    from ..init_law import InitLaw, matrices
+    from ..setup_runtime import orthogonal_, uniform_
     if ctx.init_law == InitLaw.ORTHOGONAL:
         return orthogonal_(torch.empty(shape), std, *matrices(op.param, ctx.numel, _stored_transposed(op)))
     if ctx.init_law == InitLaw.UNIFORM:

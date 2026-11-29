@@ -2325,6 +2325,9 @@
  "tests/test_constraints.py": {
   "fast": 8.2
  },
+ "tests/test_consumers.py": {
+  "fast": 0.9
+ },
  "tests/test_coord_check_axes.py": {
   "fast": 3.8,
   "slow": 52.1
@@ -4049,6 +4052,9 @@
  },
  "tests/test_forward_check.py": {
   "fast": 57.2
+ },
+ "tests/test_forward_fuzz.py": {
+  "fast": 15.8
  },
  "tests/test_frontend.py": {
   "fast": {
@@ -11259,6 +11265,12 @@
   },
   "lean": 128.2,
   "slow": 1238.2
+ },
+ "tests/test_setup_oracle.py": {
+  "fast": 36.1
+ },
+ "tests/test_setup_path.py": {
+  "fast": 11.0
  },
  "tests/test_sgd_adapter_onset.py": {
   "fast": 0.1

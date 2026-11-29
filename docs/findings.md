@@ -702,6 +702,7 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [A sharp softmax base moves its weights' change along an axis that shrinks its logits](findings_log.md#2026-11-28--a-sharp-softmax-base-moves-its-weights-change-along-an-axis-that-shrinks-its-logits)
+- [Setup-path review: a cached check, stock optimizers and numeric constants the setup let through](findings_log.md#2026-11-28--setup-path-review-a-cached-check-stock-optimizers-and-numeric-constants-the-setup-let-through)
 - [A feature softmax's joint growth is a growing sum computing its logits, not a present dim](findings_log.md#2026-11-27--a-feature-softmaxs-joint-growth-is-a-growing-sum-computing-its-logits-not-a-present-dim)
 - [Read-set overclaims after the index-map default: one-slot pools, feature scans, RoPE, causal keys](findings_log.md#2026-11-27--read-set-overclaims-after-the-index-map-default-one-slot-pools-feature-scans-rope-causal-keys)
 - [Primitive defaults, review of #505: hidden tables, a default derivative order, attribute defaults](findings_log.md#2026-11-27--primitive-defaults-review-of-505-hidden-tables-a-default-derivative-order-attribute-defaults)

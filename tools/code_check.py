@@ -145,6 +145,13 @@ RULES = {r.name: r for r in (
     Rule("dead-code", "CLAUDE.md: no dead code (a def no live resolved reference reaches)"),
     Rule("duplicate-function", "CLAUDE.md: no duplication (functions equal up to renaming)"),
     # the off-the-shelf layer: ruff, pinned in pyproject's dev extra, with the codes selected in [tool.ruff.lint]
+    Rule("runtime-imports", "setup_runtime is copied verbatim into generated files that import torch only"),
+    Rule("ratio-default", "a `.get(axis, d)` on a ratio / scale / reference mapping reads a missing axis as d, not a "
+                          "refusal (PastCrossover read an omitted axis as ratio 1)"),
+    Rule("mro-unreversed", "a dict built over `__mro__` subclass-first lets base entries overwrite the subclass's "
+                           "overrides (the forward-state digest missed `Sub.GAIN`)"),
+    Rule("user-vars-index", "`vars(m)[k]` on a user module misses a setting its class holds and raises a raw KeyError "
+                            "(read_log)"),
     Rule("ruff-F401", "CLAUDE.md 'no dead code': an unused import"),
     Rule("ruff-F841", "CLAUDE.md 'no dead code': a local assigned and never read (often a forgotten check)"),
 )}
@@ -1228,6 +1235,85 @@ def frontend_direct_reads(project: Project, src: Source):
             yield v
 
 
+# ----- setup-path guards: the runtime's imports, axis defaults, MRO order, user module dicts -------------------------
+RUNTIME = "tensor_engine/setup_runtime.py"
+AXIS_READERS = ("tensor_engine/parameterization.py", "tensor_engine/torch_bridge.py", "tensor_engine/codegen.py",
+                "tensor_engine/setup_plan.py")
+AXIS_MAPPING = re.compile(r"(^|_)(ratios|references?|tuned|bases|point|scale)$")       # keyed by scaling axis
+AXIS_KEY = re.compile(r"(^|_)ax(is|es)$")
+
+
+def _reversed(node) -> bool:
+    """``reversed(...)`` or ``x[::-1]``."""
+    if isinstance(node, ast.Call):
+        return call_name(node) == "reversed"
+    return isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Slice) and \
+        ast.unparse(node.slice.step or ast.Constant(None)) == "-1"
+
+
+def _guarded(src: Source, node, receiver: str, key: str) -> bool:
+    """``node`` runs only where ``key in vars(receiver)`` holds: an ``if``'s or conditional's true branch, or a
+    comprehension filtered by it, the test being that comparison or an ``and`` with it among its operands."""
+    def tests(test) -> bool:
+        if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.And):
+            return any(tests(value) for value in test.values)
+        return isinstance(test, ast.Compare) and len(test.ops) == 1 and isinstance(test.ops[0], ast.In) \
+            and ast.unparse(test.left) == key and ast.unparse(test.comparators[0]) == f"vars({receiver})"
+    child, parent = node, src.parent.get(node)
+    while parent is not None:
+        if (isinstance(parent, ast.If) and child in parent.body or isinstance(parent, ast.IfExp)
+                and child is parent.body) and tests(parent.test):
+            return True
+        if isinstance(parent, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)) and any(
+                tests(condition) for generator in parent.generators for condition in generator.ifs):
+            return True
+        child, parent = parent, src.parent.get(parent)
+    return False
+
+
+def _a_class(src: Source, node) -> bool:
+    """``node`` names a class: ``type(...)``, or the target of an enclosing comprehension or loop over ``__mro__`` that
+    nothing in that comprehension or loop binds again."""
+    if isinstance(node, ast.Call):
+        return call_name(node) == "type"
+    if not isinstance(node, ast.Name):
+        return False
+    child, parent = node, src.parent.get(node)
+    while parent is not None:
+        bindings = parent.generators if isinstance(parent, (ast.ListComp, ast.SetComp, ast.DictComp,
+                                                              ast.GeneratorExp)) else \
+            [parent] if isinstance(parent, ast.For) and child in parent.body else []
+        for binding in bindings:
+            if isinstance(binding.target, ast.Name) and binding.target.id == node.id:
+                return "__mro__" in ast.unparse(binding.iter) and not any(
+                    isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n.id == node.id
+                    and n is not binding.target for n in ast.walk(parent))
+        child, parent = parent, src.parent.get(parent)
+    return False
+
+
+def setup_guards(project: Project, src: Source):
+    for node in src.nodes:
+        if src.path == RUNTIME and isinstance(node, (ast.Import, ast.ImportFrom)):
+            names = [node.module or ""] if isinstance(node, ast.ImportFrom) else [a.name for a in node.names]
+            if getattr(node, "level", 0) or any(name.split(".")[0] != "torch" for name in names):
+                yield src.at("runtime-imports", node, f"{normalised(node)}: the runtime imports torch only")
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get" \
+                and (src.path in AXIS_READERS or FRONTEND.fullmatch(src.path)) and defaulted(project, src, node) \
+                and AXIS_MAPPING.search(dotted(node.func.value).rsplit(".", 1)[-1]) \
+                and AXIS_KEY.search(dotted(node.args[0]).rsplit(".", 1)[-1]) \
+                and not (len(node.args) == 2 and project.fold(src, node.args[1]) is None):    # None: then refused
+            yield src.at("ratio-default", node, normalised(node))
+        elif isinstance(node, ast.DictComp) and "__mro__" in ast.unparse(first := node.generators[0].iter) \
+                and not _reversed(first) and ast.unparse(node.key) != ast.unparse(node.generators[0].target):
+            yield src.at("mro-unreversed", node, normalised(node))
+        elif isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load) and isinstance(node.value, ast.Call) \
+                and "builtins.vars" in project.candidates(src, node.value.func) and node.value.args \
+                and not _a_class(src, node.value.args[0]) \
+                and not _guarded(src, node, ast.unparse(node.value.args[0]), ast.unparse(node.slice)):
+            yield src.at("user-vars-index", node, normalised(node))
+
+
 # ----- rule 5: no constant-default hooks -----------------------------------------------------------------------------
 # a docstring line (an attribute's comment) saying why the constant is top, or naming the probe refuting it
 # (tests/test_soundness.py checks the probe)
@@ -1859,7 +1945,7 @@ def check(sources: dict[str, Source]) -> list[Violation]:
     out: list[Violation] = []
     for src in engine:
         for rule in (float_equality, float_in_exact, mixed_boundaries, roles_from_names, frontend_direct_reads,
-                     constant_hooks, hidden_reads):
+                     constant_hooks, hidden_reads, setup_guards):
             out += rule(project, src)
         out += silent_fallbacks(project, src, required)
         out += layering(src, derivation)

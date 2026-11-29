@@ -1,12 +1,14 @@
 """What the trace's builder reads off the user's modules and FX graphs, in each build (`Reads`): every module it holds
-is a view logging each setting read off it (private ones too, torch's registries aside) and every FX node's arguments
-are containers logging each literal read from them; `_Builder.check_reads` holds a reading of the base build alone to
-every build. Tensor values come through each build's recorded run, which the replay compares itself.
+is a view logging each setting read off it (private ones and its classes' plain values too, torch's registries
+aside) and every FX node's arguments are containers logging each literal read from them; `_Builder.check_reads` holds a
+reading of the base build alone to every build. Tensor values come through each build's recorded run, which the
+replay compares itself.
 `tools/code_check.py` (frontend-direct-read) keeps builder code from reaching around the views and containers.
 """
 from __future__ import annotations
 
 import contextlib
+import inspect
 import sys
 from dataclasses import dataclass, field
 
@@ -14,9 +16,12 @@ import torch
 import torch.fx as fx
 import torch.nn as nn
 
+from .errors import FrontendError
+
 REGISTRIES = frozenset(vars(nn.Module())) - {"training"}     # torch's bookkeeping, not settings
 _LOGS: dict[int, tuple] = {}            # a live view's id -> (its Reads, build, path)
 _VIEW_CLASSES: dict[type, type] = {}
+_MISSING = object()
 
 
 def kind_of(module: nn.Module) -> type:
@@ -24,10 +29,18 @@ def kind_of(module: nn.Module) -> type:
     return getattr(type(module), "_viewed", type(module))
 
 
+def _class_setting(kind: type, name: str) -> bool:
+    """Whether ``name`` is a plain value on ``kind``'s classes (a setting read through ``self``), not a method or
+    descriptor."""
+    value = inspect.getattr_static(kind, name, _MISSING)
+    return value is not _MISSING and not callable(value) and not hasattr(type(value), "__get__")
+
+
 def _view_class(kind: type) -> type:
     def __getattribute__(self, name):
         entry = _LOGS.get(id(self))
-        if entry is not None and name not in REGISTRIES and name in object.__getattribute__(self, "__dict__"):
+        if entry is not None and name not in REGISTRIES and not name.startswith("__") and (
+                name in object.__getattribute__(self, "__dict__") or _class_setting(kind, name)):
             entry[0].seen.add(("setting", entry[2], name, entry[1]))
         return object.__getattribute__(self, name)
 
@@ -317,7 +330,11 @@ class Reads:
         """What ``build`` holds at a reading: a module setting, or an argument at ``slot`` (a path into the node's
         args and kwargs as traced)."""
         if kind == "setting":
-            return vars(modules[build][where])[slot]
+            module = modules[build][where]
+            if slot in vars(module) or _class_setting(type(module), slot):
+                return getattr(module, slot)
+            raise FrontendError(f"{where}.{slot}: the base build's forward reads this setting, which build {build} "
+                                "does not hold as a value")
         value = dict(zip(("args", "kwargs"), self.raw[build, where]))
         for key in slot:
             value = value[key]

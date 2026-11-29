@@ -256,7 +256,7 @@ def freeze_rules() -> None:
                     "factors": {n: _mono_json(m) for n, m in d.factors.items()},
                     "numeric_scales": [[op, attribute, _mono_json(scale), reason]
                                        for (op, attribute), (scale, reason) in sorted(d.numeric_scales.items())],
-                    "rules": {n: {"shape": r.shape, "plain_step": r.plain_step, "role": _role_json(r.role),
+                    "rules": {n: {"shape": r.shape, "stock": r.stock, "role": _role_json(r.role),
                                   **{f: _mono_json(getattr(r, f)) for f in RULE_FIELDS}}
                               for n, r in rules.items()},
                 }
@@ -275,7 +275,7 @@ def _load_frozen():
     out = {}
     for key, entry in raw.items():
         rules = {n: Rule(n, r["shape"], role=ParamRole(tuple(r["role"]["key"]), tuple(r["role"]["gates"])),
-                         plain_step=r["plain_step"], **{f: _mono(r[f]) for f in RULE_FIELDS},
+                         stock=r["stock"], **{f: _mono(r[f]) for f in RULE_FIELDS},
                          status=Status.STEPPED if r["lr"] is not None else Status.FROZEN)  # unrecorded; unread
                  for n, r in entry["rules"].items()}
         scales = {(op, attribute): (_mono(scale), reason) for op, attribute, scale, reason in entry["numeric_scales"]}

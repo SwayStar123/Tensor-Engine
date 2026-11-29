@@ -78,3 +78,18 @@ def test_no_doc_copies_the_formalization_maps_claim_counts():
     count = re.compile(r"\b\d+ of (the )?\d+ (read )?claims\b|\b\d+ (of those )?(claims )?(are )?credited\b")
     for doc in ("README.md", "docs/findings.md", "docs/formalization.md", "docs/todo.md"):
         assert not count.search(" ".join((ROOT / doc).read_text(encoding="utf-8").split())), doc
+
+
+def test_every_documented_call_passing_derived_factors_passes_their_branches():
+    """`apply_multipliers` and `generate` check each factor's branch (`parameterization.factor_branches`) and refuse
+    factors without it: every README and codegen example passing ``factors=`` passes ``branches=`` too."""
+    import ast
+    import textwrap
+
+    from tensor_engine import codegen
+    example = re.search(r"\n((?:    .*\n|\n)+)", codegen.__doc__).group(1)     # its indented usage block
+    sources = [*re.findall(r"```python\n(.*?)```", README, flags=re.DOTALL), textwrap.dedent(example)]
+    calls = [node for source in sources for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Call)
+             and "factors" in {k.arg for k in node.keywords}]
+    assert calls
+    assert all("branches" in {k.arg for k in call.keywords} for call in calls), [ast.unparse(c) for c in calls]

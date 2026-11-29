@@ -57,7 +57,8 @@ def pretrain(setup, width: int, steps: int, seed: int, data, batch: int, log2_lr
     depths = {"depth": DEPTH}
     traced.init_(model, rules, {"width": width, **depths})
     opt = torch.optim.AdamW(traced.param_groups(model, rules, {"width": width, **depths}, 2.0 ** log2_lr, EPS,
-                                                base_betas=(0.9, 0.99), reference=traced.bases), betas=(0.9, 0.99),
+                                                base_betas=(0.9, 0.99), reference=traced.bases, stock=True),
+                                                betas=(0.9, 0.99),
                             weight_decay=0.0)
     warm = max(1, steps // 20)
     sched = torch.optim.lr_scheduler.LambdaLR(
@@ -98,7 +99,7 @@ def run(setup, width: int, seed: int, steps: int, data, batch: int, base: dict |
     if base is not None:
         model.load_state_dict(base)          # a pretrained base: everything is then trained, as the LoRA 'full' arm
     groups = traced.param_groups(model, rules, {"width": width, **depths}, LR, EPS, base_betas=(0.9, 0.99),
-                                 reference=traced.bases)
+                                 reference=traced.bases, stock=True)
     opt = torch.optim.AdamW(groups, betas=(0.9, 0.99), weight_decay=0.0)
     eps_of = {id(p): g["eps"] for g in groups for p in g["params"]}
     outputs = {}

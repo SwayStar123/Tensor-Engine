@@ -381,6 +381,8 @@ class Sinkhorn(Primitive):
         return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
+    numeric_args = {"eps": (2, "eps", 1e-6)}
+
     def traced(self):
         from .. import torch_ops
         return (torch_ops.sinkhorn,)
@@ -392,7 +394,7 @@ class Sinkhorn(Primitive):
         if len(x.axes) < 2 or x.axes[-1].role != "feat" or x.axes[-2].role != "feat":
             raise FrontendError(f"{node.name}: sinkhorn over the last two axes, which must be feature axes")
         iters = builder.literal(node, 1, "iters", 20)[0]
-        eps = builder.literal(node, 2, "eps", 1e-6)[0]
+        eps = builder.numeric(node, "eps")
         y = builder.g.sinkhorn(x.tensor, x.axes[-2].dim, x.axes[-1].dim, node.name, iters=int(iters), eps=float(eps))
         return Value(y, list(x.axes))
 

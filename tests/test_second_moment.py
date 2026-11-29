@@ -121,7 +121,7 @@ def test_only_adam_and_lion_are_plain_torch_steps():
     for transform in plain + engine_only:
         opt = Chain(transform)
         rules = parameterize(derive_for(mlp(), opt), opt)
-        assert all(rule.plain_step is transform.plain_step for rule in rules.values()), transform
+        assert all(rule.stock == transform.stock for rule in rules.values()), transform
     with pytest.raises(LimitRefusal):
         Elementwise(power=2).limit_rule()
     names = [t.name for t in executed_transforms()]
@@ -268,7 +268,7 @@ def test_rules_keep_adams_exponents():
             for name, rule in rules.items():
                 assert rule.lr == adam[name].lr, (opt.name, name)
                 assert rule.eps == adam[name].eps * eps_power, (opt.name, name)
-                assert not rule.plain_step, (opt.name, name)
+                assert rule.stock is None, (opt.name, name)
 
 
 def test_first_step_of_a_vector_block_and_the_loud_matrix_case():

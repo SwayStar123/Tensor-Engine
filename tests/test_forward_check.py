@@ -1060,7 +1060,7 @@ def test_a_parametrization_steps_state_is_in_the_fingerprint():
 
 
 class Slotted:
-    """A callback's receiver keeping its scale in a slot, outside any ``__dict__`` the fingerprint encodes."""
+    """A callback's receiver keeping its scale in a slot, outside any ``__dict__`` (the fingerprint reads slots)."""
     __slots__ = ("k",)
 
     def __init__(self):
@@ -1070,9 +1070,6 @@ class Slotted:
         return h * self.k
 
 
-@pytest.mark.xfail(strict=True, raises=pytest.fail.Exception,
-                   reason="contract limit (README, 'Setup check'): state a fingerprint cannot encode, such as a "
-                          "slotted callback receiver's, is a premise; owner: todo P0.10.1")
 def test_a_slotted_callback_receivers_state_changed_after_a_passing_check_is_checked_again():
     traced = trace(lambda width: Called(width, Slotted), lambda _: (torch.randn(4, 8),), (16, 32), {"x": "BF"})
     derivation, rules = _rules(traced)
