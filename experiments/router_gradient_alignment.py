@@ -86,8 +86,9 @@ class NullCalibration:
 
 @functools.cache
 def _traced():
+    # based on the measured experts = width ray: the router's init_std envelope moves jointly only along it (`joint`)
     return trace(lambda width, experts: RoutedBlock(width, experts), lambda m: (torch.randint(0, 32, (2, 8)),),
-                 None, {"token_ids": "BT"}, axes={"width": (8, 16), "experts": (4, 8)})
+                 None, {"token_ids": "BT"}, axes={"width": (8, 16), "experts": (8, 16)})
 
 
 def _score_sums(model: RoutedBlock, generator: torch.Generator, null_ensembles=512, denominator_shuffles=16):
