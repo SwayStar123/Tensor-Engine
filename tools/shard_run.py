@@ -20,8 +20,9 @@ shards alike.
 The full tier excuses EXPECTED only for its call-phase golden mismatch (GOLDEN_MISMATCH). Runs use the documented
 `-n 4` and refuse a machine of fewer cores. Both tiers record table rows (`--write-file-times`; the fast tier measures
 its whole time class, `conftest.CLASS_SELECTIONS`), so every train refreshes the weights of what it ran. A full-tier
-`--write-times` records its run (sha, invocation, failed ids) in `FULL_RECORD`; a fast-tier one is refused unless that
-run passed and lies within `FULL_EVERY` first-parent commits, so the slow and Lean tests cannot go unrun or rot. The full
+`--write-times` records its run (sha, invocation, failed ids) in `FULL_RECORD`; unless that run passed and lies within
+`FULL_EVERY` first-parent commits, fast-tier `prompts` are refused and a fast-tier `collect` fails
+(`full_tier_refusal`), so the slow and Lean tests cannot go unrun or rot. The full
 tier's collecting checkout must collect the same set as the shards (Lean installed: `TE_REQUIRE_LEAN=1` makes a
 missing `lake` abort the collection).
 """
@@ -502,16 +503,17 @@ def collect(args):
     for nodeid, cases in failures.items():
         label = f" [{classify(nodeid, cases, base_failures, base_ids)}]" if args.base else ""
         print("".join(f"  FAILED {nodeid}{label} ({case['phase']}) - {case['message'][:200]}\n" for case in cases), end="")
+    if stale := args.tier == "fast" and full_tier_refusal(args.sha):
+        print(f"full tier: {stale}")
     if args.write_times:
-        if refusal := table_refusal(found, missing, problems, unfinished) or (
-                args.tier == "fast" and full_tier_refusal(args.sha)):
+        if refusal := table_refusal(found, missing, problems, unfinished) or stale:
             print(f"--write-times refused: {refusal}")
             return 1
         merge_tables(found.values())
         if args.tier == "full":
             FULL_RECORD.write_text(json.dumps({"sha": args.sha, "invocation": args.invocation,
                                                "failures": sorted(failures)}, indent=1) + "\n")
-    return int(bool(problems or missing or failures or unfinished))
+    return int(bool(problems or missing or failures or unfinished or stale))
 
 
 def pytest_run(tier, files, ids, cwd, tmp):
@@ -634,6 +636,8 @@ def prompts(args):
     else:
         git("fetch", "origin", args.ref)
         sha = git("rev-parse", f"origin/{args.ref}")
+    if args.tier == "fast" and (refusal := full_tier_refusal(sha)):
+        sys.exit(f"a fast-tier train is refused before any VM: {refusal}")
     invocation = uuid.uuid4().hex
     print("\n\n".join([f"invocation: {invocation}",
                        *(shard_prompt(index, args, sha, invocation) for index in range(1, args.shards + 1))]))

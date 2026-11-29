@@ -306,9 +306,20 @@ def test_prompts_mint_an_invocation_and_name_it_the_sha_the_shard_and_the_tier_s
                "/tmp/shard_run.log 2>&1 < /dev/null &" in prompt
         assert "until [ -f /tmp/shard_run.done ]" in prompt
         assert "never regenerate tests/golden/execution.txt" in prompt
-    shard_run.main(["prompts", "--shards", "1", "--tier", "fast", "--ref", "train", "--sha", "abc123"])
+    shard_run.main(["prompts", "--shards", "1", "--tier", "fast", "--ref", "train", "--sha", head()])
     out = capsys.readouterr().out
     assert "sh tools/bootstrap.sh." in out and invocation not in out
+
+
+def test_fast_prompts_are_refused_before_any_vm_without_a_recent_passing_full_run(capsys, full_record):
+    full_record.write_text(json.dumps({"sha": head(), "invocation": "f", "failures": ["t.py::b"]}))
+    with pytest.raises(SystemExit, match="refused before any VM: the full-tier run .* failed 1 tests"):
+        shard_run.main(["prompts", "--shards", "1", "--tier", "fast", "--ref", "train", "--sha", head()])
+    full_record.unlink()
+    with pytest.raises(SystemExit, match="no full-tier run is recorded"):
+        shard_run.main(["prompts", "--shards", "1", "--tier", "fast", "--ref", "train", "--sha", head()])
+    assert shard_run.main(["prompts", "--shards", "1", "--tier", "full", "--ref", "train", "--sha", head()]) == 0
+    assert "invocation: " in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("tier", ["fast", "full"])
@@ -750,6 +761,17 @@ def test_a_fast_write_times_needs_a_recent_full_tier_run(tmp_path, monkeypatch, 
     assert len(merged) == 1
 
 
+def test_a_fast_collect_fails_without_a_recent_passing_full_run_even_without_write_times(tmp_path, monkeypatch, capsys,
+                                                                                         skips, full_record):
+    sha, store = head(), DirStore(tmp_path / "store")
+    store_results(store, sha, 1, [fake_result(sha, 1, 1, ["t.py::a"])])
+    monkeypatch.setattr(shard_run, "collected_ids", lambda tier: ["t.py::a"])
+    assert shard_run.main(collect_args(tmp_path, sha, 1)) == 0
+    full_record.unlink()
+    assert shard_run.main(collect_args(tmp_path, sha, 1)) == 1
+    assert "full tier: no full-tier run is recorded" in capsys.readouterr().out
+
+
 def test_a_full_write_times_records_its_run_and_failures_without_a_prior_record(tmp_path, monkeypatch, capsys, skips,
                                                                                 full_record):
     sha, store = head(), DirStore(tmp_path / "store")
@@ -759,8 +781,8 @@ def test_a_full_write_times_records_its_run_and_failures_without_a_prior_record(
     monkeypatch.setattr(shard_run, "collected_ids", lambda tier: ["t.py::a", "t.py::b"])
     monkeypatch.setattr(shard_run, "merge_tables", lambda results: None)
     full_record.unlink()
-    assert shard_run.main(["collect", "--sha", sha, "--tier", "full", "--shards", "1", "--store", str(tmp_path / "store"),
-                           "--invocation", INV, "--write-times"]) == 1      # the failure still fails the run
+    assert shard_run.main(["collect", "--sha", sha, "--tier", "full", "--shards", "1", "--store",
+                           str(tmp_path / "store"), "--invocation", INV, "--write-times"]) == 1   # the failure fails
     assert json.loads(full_record.read_text()) == {"sha": sha, "invocation": INV, "failures": ["t.py::b"]}
 
 
