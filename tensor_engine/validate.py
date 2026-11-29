@@ -2047,7 +2047,8 @@ def damped_bounds(d: Derivation, optimizer, rules, names, executed: Executed, ax
     read = executed_eps_readings(d, optimizer, names, executed.row_keyed)
     found = {}
     for name in names:
-        slope, r = engine_slope(rules[name].eps, axis, ratios), d.params[name]
+        r = d.params[name]
+        slope = engine_slope(_damping_eps(rules[name], r, optimizer), axis, ratios)
 
         def at(gradient) -> float:
             return engine_slope(optimizer.eps(replace(r, eps_gradient=gradient), rules[name].multiplier), axis, ratios)
@@ -2202,6 +2203,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             m = changes.delta.get(name)
         elif quantity == "damped":
             m = rules[name].eps
+            if not isinstance(m, Undetermined):
+                m = _damping_eps(rules[name], d.params[name], optimizer)
             if isinstance(m, Undetermined):
                 checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]),
                                     undetermined=f"its eps is undetermined: {m}"))
@@ -3236,7 +3239,7 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, comp
             skipped["eps", c.name] = f"its gradient has no exponent over the range: {c.undetermined}"
             continue
         r, first = d.params[c.name], compared[c.name].grad
-        exposed = _exposed(rule, optimizer.eps(r, rule.multiplier))
+        exposed = _exposed(rule, r, optimizer)
 
         def law(gradient) -> float:      # the eps law's slope along the axis at a gradient, at the rule's exposure
             return engine_slope(optimizer.eps(replace(r, eps_gradient=gradient), rule.multiplier) + exposed, axis,
@@ -3263,10 +3266,17 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, comp
     return out, skipped
 
 
-def _exposed(rule, unscheduled: Scale) -> Mono:
-    """The exposure part of ``rule``'s eps: its batch / duration factor (the emitted eps over the ``unscheduled`` law)
+def _exposed(rule, r, optimizer) -> Mono:
+    """The exposure part of ``rule``'s eps: its batch / duration factor (the emitted eps over the eps law at ``r``)
     reads batch and tokens at B E and D E (`sde.schedule`), E the parameter's data exposure (`Rule.exposure`)."""
+    unscheduled = optimizer.eps(r, rule.multiplier)
     return rule.exposure.scale * sum(rule.eps.get(a) - unscheduled.get(a) for a in ("batch", "tokens"))
+
+
+def _damping_eps(rule, r, optimizer) -> Scale:
+    """``rule``'s eps over its exposure part (`_exposed`): what the measured step's damped operand, a gradient, tracks
+    (the exposure enters through the training noise's batch law, not the step's gradient)."""
+    return rule.eps - _exposed(rule, r, optimizer)
 
 
 def first_step_crossings(d: Derivation, name: str, optimizer: Optimizer, axis: str, ratios) -> list:
