@@ -441,6 +441,7 @@ def test_a_renormalised_step_keeps_its_lift_past_its_inner_damping():
 class _StatedFullSign(SignOrthogonal):
     """Fixture: Sign-Muon with "full" stated, never read off declared counts (`calculus.declared_rank` reads every
     shipped flat rule's, AdaMuon's included, so none keeps a one-use lift there): the lift machinery's subject."""
+    contract_key = "stated_full_sign@1"
 
     @property
     def assumes(self):
