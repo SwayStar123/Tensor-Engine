@@ -137,7 +137,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     derived range: a positions crossover for Muon's tested-use action (findings 2026-11-24). Engine defects open:
     an `add` (or another elementwise op) of a pairwise and a non-pairwise operand is not refused as the residual is
     (`GraphModel` aligns them by trailing axes); `rules.summed_links` reads overlapping axis links apart, so
-    `init_coherent` may name a bias's or gain's own dims.
+    `init_coherent` may name a bias's or gain's own dims. A readout whose output grows along depth makes a broadcast
+    gain's copy-sum mean init-time (`broadcast_parameter_means`): w's init gradient reads min(L^1/2 n^1/2, L), O(1)
+    along width, where the same graph at fixed depth reads n^-1/2 (#516 review): settle in theory.
   - **O2 Derive, don't refuse.** mHC sigmoid-gated norm statistics (quadrature over the gate law); attention gating
     (the TP route); MoE at depth 4 (the share iteration's jump at its envelope limit, bounded on #251; the cap
     guards non-termination until O14); coupled atlases past `PARAMETRIC_REGION_BUDGET` (14 on master); the TP

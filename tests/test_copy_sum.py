@@ -736,14 +736,16 @@ def _width_ray(deep: bool, at: Assumptions = Assumptions()):
     return d, ray, init
 
 
-def test_a_projection_rederives_the_structural_broadcast_mean():
-    """A readout growing along depth too has w's copy sum mean at init on the full graph; along width the projection
-    is the flat readout's graph, whose mean is training-time only. The ray reads its own (carried, the full graph's
-    became an exact override there: copy gain K, not sqrt K), so w's init gradient on it is the flat graph's."""
-    _, deep, deep_init = _width_ray(True)
-    _, flat, flat_init = _width_ray(False)
-    assert dict(deep.assumptions.broadcast_means)["w"] == dict(flat.assumptions.broadcast_means)["w"]
-    assert deep_init.params["w"].grad == flat_init.params["w"].grad
+@pytest.mark.parametrize("deep", [False, True])
+def test_a_ray_reruns_its_derivation(deep):
+    """Along width the ray carries the derivation's resolved broadcast mean (`solve._along_assumptions`), so w's init
+    gradient on it is the derivation's own row there (`solve._reach` requires it): with the readout growing along
+    depth too, the mean at init (min(L^1/2 n^1/2, L): O(1) along width), not the flat readout's n^-1/2."""
+    d, ray, init = _width_ray(deep)
+    full = solve.evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT),
+                                   d.evaluated_factors)
+    assert init.params["w"].grad == Mono.of(t=full.params["w"].grad.at({"width": Fraction(1)}))
+    assert dict(ray.assumptions.broadcast_means)["w"].training_only == (not deep)
 
 
 def test_a_projection_keeps_an_overriding_broadcast_mean():

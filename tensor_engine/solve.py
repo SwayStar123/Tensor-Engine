@@ -5400,7 +5400,8 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     _check_assumed_names(graph, assumptions)
     coherent = set(rules.coherent_average_names(assumptions))
     if assumptions.across_overlaps is None:
-        assumptions = replace(assumptions, across_overlaps=_coherent_overlaps(graph, assumptions.init_coherent))
+        derived = tuple(entry for entry in across_overlaps(graph) if entry[0] in coherent)
+        assumptions = replace(assumptions, across_overlaps=derived)
     elif ignored := sorted({name for name, _ in assumptions.across_overlaps} - coherent):
         raise DerivationError("across_overlaps names averages not read coherent along their averaged count "
                               f"(`init_coherent`): {ignored}")
@@ -5462,9 +5463,10 @@ def along_graph(graph: Graph, rates: dict[str, Fraction]) -> Graph:
 
 def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
                        graph: Graph, projected: Graph) -> Assumptions:
-    """The assumptions along a sampled direction: the entries the graph's structure gives (`coherent_reads`,
-    `across_overlaps`, `broadcast_parameter_means`, as `resolve_assumptions` resolved them on this same graph) derived
-    again on the projection, the others' exponents mapped as `Graph.along` maps the graph's scales."""
+    """The derivation's resolved assumptions along a sampled direction, so the ray re-runs the derivation (`_reach`):
+    exponents mapped as `Graph.along` maps the graph's scales, and the entries naming a sum over copies the projection
+    no longer forms mapped onto it (`_along_coherent`; a broadcast mean of a use left without copies, which reads none,
+    `_check_broadcast_means`, the projection's own)."""
     prop = assumptions.propagation
     if prop is not None:
         def along(m):
@@ -5477,43 +5479,25 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
                    if not isinstance(t, Tensor) or t.source not in outputs]
         if missing:
             raise DerivationError(f"init_coherent {missing[0]!r}: tensor does not belong to the projected graph")
-        given = {t.name: Counter(dims) for t, dims in coherent}
-        default = {t.name: Counter(dims) for t, dims in coherent_reads(graph)}
         copies = [{c.site: tuple(d.name for d in c.over) for c in copy_sums(g)} for g in (graph, projected)]
-        coherent = tuple((t, dims) for t, dims in coherent_reads(projected) if given.get(t.name) == default.get(t.name))
-        coherent += tuple((outputs[t.source], kept) for t, dims in assumptions.init_coherent
-                          if given[t.name] != default.get(t.name)
-                          if (kept := _along_coherent(t.name, dims, *copies)))
-    overlaps = assumptions.across_overlaps
-    if overlaps is not None:        # of the averages read coherent: on the ray, those its init coherence reads
-        default = dict(_coherent_overlaps(graph, assumptions.init_coherent))
-        averages = set(rules.coherent_average_names(Assumptions(init_coherent=coherent)))
-        overlaps = tuple((name, m) for name, m in _coherent_overlaps(projected, coherent)
-                         if dict(overlaps).get(name) == default.get(name)) + tuple(
-            (name, along_scale(m, rates)) for name, m in overlaps if m != default.get(name) and name in averages)
+        coherent = tuple((outputs[t.source], kept) for t, dims in coherent
+                         if (kept := _along_coherent(t.name, dims, *copies)))
     means = assumptions.broadcast_means
     if means is not None:
-        default, inferred = dict(broadcast_parameter_means(graph)), dict(broadcast_parameter_means(projected))
-        # a use the projection left without copies has no sum for an override to enter (`_check_broadcast_means`)
-        means = tuple((name, inferred[name] if m == default[name] or not projected.tensors[name].producer.has_copies
-                       else m if m.exponent is None else replace(m, exponent=along_scale(m.exponent, rates)))
-                      for name, m in means)
+        inferred = dict(broadcast_parameter_means(projected))
+        means = tuple((name, (m if m.exponent is None else replace(m, exponent=along_scale(m.exponent, rates)))
+                       if projected.tensors[name].producer.has_copies else inferred[name]) for name, m in means)
     return replace(assumptions, propagation=prop, init_coherent=coherent,
                    update_ranks=tuple((name, ExactRank(along_scale(m.r, rates)) if isinstance(m, ExactRank)
                                       else along_scale(m, rates)) for name, m in assumptions.update_ranks),
                    sinkhorn_defect_decay=along_scale(assumptions.sinkhorn_defect_decay, rates),
-                   across_overlaps=overlaps, broadcast_means=means)
-
-
-def _coherent_overlaps(graph: Graph, init_coherent) -> tuple:
-    """`provenance.across_overlaps` of the averages ``init_coherent`` reads coherent (`resolve_assumptions`'
-    default)."""
-    coherent = set(rules.coherent_average_names(Assumptions(init_coherent=init_coherent)))
-    return tuple(entry for entry in across_overlaps(graph) if entry[0] in coherent)
+                   across_overlaps=None if assumptions.across_overlaps is None else tuple(
+                       (name, along_scale(m, rates)) for name, m in assumptions.across_overlaps),
+                   broadcast_means=means)
 
 
 def _along_coherent(name: str, dims: tuple[str, ...], source: dict, copies: dict) -> tuple[str, ...]:
-    """An overriding ``init_coherent`` entry of tensor ``name`` on the projection: its dims, its sum over copies
+    """An ``init_coherent`` entry of tensor ``name`` on the projection: its dims, its sum over copies
     (``source``: their dims by site) where it names all of it replaced by that sum as the projection forms it
     (``copies``; none where `provenance.copy_sums` has none there; one named in part is kept, and refused there where
     the projection forms no such sum). Its summed dims are structural: the same there."""

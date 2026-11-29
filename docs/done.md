@@ -2234,5 +2234,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   leaves an independence reading two-sided (`validate._checks` crashed on a stop_gradient-cut parameter). A residual
   refuses operands one of which has a key axis the other lacks (`primitives.base.key_axis`, through a linear map too;
   not determined: not refused), at build, and executed axis by axis (a key axis crashed or silently misaligned the
-  executor). A ray re-derives its structural assumptions and maps overrides (`solve._along_assumptions`: a live
-  broadcast bias, ops seed 171, refused on the depth ray; seed 55, the todo's, derives on master).
+  executor). A ray maps the derivation's assumptions onto its projection, a copy sum it no longer forms dropped and
+  a use without copies reading its own mean (`solve._along_assumptions`: a live broadcast bias, ops seed 171, refused
+  on the depth ray; seed 55, the todo's, derives on master).
