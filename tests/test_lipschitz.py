@@ -685,7 +685,8 @@ UNBOUNDED = {
     "conformance:route": {"route routed: no finite bound: the top-k selection jumps where the biased scores tie"},
     "conformance:feature_softmax": {"route routed: no finite bound: the top-k selection jumps where the biased scores "
                                     "tie"},
-    "conformance:keymask": {"keymask far: no finite bound: the top-k selection jumps where the selector's scores tie"},
+    "conformance:keymask": {f"keymask {name}: no finite bound: the top-k selection jumps where the selector's scores tie"
+                            for name in ("far", "grouped")},
     "position_reductions": {"position_reduce total: no bound derived: a sum's constant is its reduced position count, "
                             "which the certificate's context does not carry"},
     "conformance:scan": {f"scan {name}: {SCAN_UNBOUNDED}"
