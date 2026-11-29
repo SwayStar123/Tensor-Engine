@@ -158,6 +158,10 @@ def diagnostic_phase(root, phase):
 
 
 DRYRUN = ".dryrun-root"    # marks a dry-run root (`experiments.release.dryrun`): its Stage 1a runs are shrunk (`at_root`)
+DRY_STEPS = 12    # DeepSeek takes ~1 s per smoke step on one CPU thread; the smoke phase plans 60
+# tiny keeps no width: DeepSeek past the smoke trace's base is refused (an underived crossover), its own trace OOMs a CPU
+DRY_KEEP = {"smoke": (), "tiny": ("depth", "log2_lr"), "gpuresume": ("deterministic", "stop_at_step")}
+DRY_TIMER = 1e-9    # `ckpt_minutes` of a dry run's hard-kill twin: a timer checkpoint every step
 
 
 def mark_dry(root) -> None:
@@ -174,10 +178,6 @@ def is_dry(root) -> bool:
     if marker.read_text() != str(Path(root).resolve()):
         raise ValueError(f"{marker} was not written by a dry run of {Path(root).resolve()}: remove it")
     return True
-DRY_STEPS = 12    # DeepSeek takes ~1 s per smoke step on one CPU thread; the smoke phase plans 60
-# tiny keeps no width: DeepSeek past the smoke trace's base is refused (an underived crossover), its own trace OOMs a CPU
-DRY_KEEP = {"smoke": (), "tiny": ("depth", "log2_lr"), "gpuresume": ("deterministic", "stop_at_step")}
-DRY_TIMER = 1e-9    # `ckpt_minutes` of a dry run's hard-kill twin: a timer checkpoint every step
 
 
 def at_root(root, variant, phase, configs):
