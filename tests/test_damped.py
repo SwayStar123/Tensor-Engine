@@ -574,7 +574,7 @@ def test_compare_keeps_the_units_its_measurement_left_unmeasured():
     experts' damped rows are unmeasured (`limiting_unit`). `validate.compare` given `measure`'s `Executed` keeps that
     flag on every row, as `conformance` does; their experts grow with width at one position per step, across their
     routed selection's crossover and outside their selection's tail bound (`route.SelectionTail`), so they are
-    undetermined and fail the gate on a NaN slope."""
+    undetermined, and `gate` passes neither row: it leaves them unresolved."""
     kwargs = dict(ratios=(2, 4, 8), base={"vocab": 16, "d_model": 16, "ff": 16, "experts": 1, "topk": 1}, batch=1,
                   seq=1, seeds=4)
     d, rules, data, executed = validate.measure(models.topk_moe(True), ADAM, "width", base_depth={}, **kwargs)
@@ -584,11 +584,12 @@ def test_compare_keeps_the_units_its_measurement_left_unmeasured():
     direct = {c.name: c for c in _damped(conformance(models.topk_moe(True), ADAM, "width", **kwargs))}
     assert {n: (str(c), c.undetermined, c.unmeasured) for n, c in rows.items()} == {
         n: (str(c), c.undetermined, c.unmeasured) for n, c in direct.items()}
-    failing = validate.gate(list(rows.values()), SMALL_SIZES)[0]
+    failing, unresolved = validate.gate(list(rows.values()), SMALL_SIZES)
+    assert failing == []
     for name, why in executed.unmeasured.items():
         assert rows[name].unmeasured == why and "routed member selected" in rows[name].undetermined
         assert LIMITING_MEMBER_TAIL.name in rows[name].undetermined
-        assert f"{rows[name]}: NaN slope" in failing
+        assert str(rows[name]) in unresolved
 
 
 def test_compare_leaves_a_determined_row_with_an_unmeasured_unit_unresolved():
