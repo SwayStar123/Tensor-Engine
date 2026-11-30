@@ -489,8 +489,8 @@ class Derivation(DesiderataReport):
     # the rules refused as resting on a non-lazy row read through an upper-only change (`_bound_through_upper`):
     # issues kept through the returned rules' evaluation
     through_refused: list[NotDerived] = field(default_factory=list, repr=False, compare=False)
-    # by enforced axis or adopted joint ray, the tensors whose non-lazy rows are met only through an upper-only change
-    # (`_bound_through_upper`; lint's ``unresolved``)
+    # by enforced axis, or adopted joint ray where a desideratum bound, the tensors whose non-lazy rows are met only
+    # through an upper-only change (`_bound_through_upper`; lint's ``unresolved``)
     through_unwitnessed: dict[str, tuple[str, ...]] = field(default_factory=dict, repr=False, compare=False)
     coupled_unmet: dict[str, str] = field(default_factory=dict)  # ray (an axis or sampled) -> why enforcement failed
     desiderata_conflicts: dict[str, DesiderataConflict] = field(default_factory=dict)  # rays stability makes infeasible
@@ -5152,15 +5152,17 @@ def _at_returned_rules(graph: Graph, d: Derivation, refuse: bool = False) -> Der
         _evaluate_returned(graph, d, refuse)
     _state_bound(graph, d, _adopted_bound(d))
     for binding in d.ray_binding:       # a joint ray's findings where a returned rule takes its enforced value
-        def taken(variables):
-            return [v for v in variables
-                    if (rule := _rule(d, v)) is not None and rule.at(binding.rates) == binding.solution[v]]
-        if binding.unwitnessed and taken(frozenset().union(*binding.moved.values())):
+        if binding.unwitnessed and _taken(d, binding, frozenset().union(*binding.moved.values())):
             d.through_unwitnessed[binding.label] = binding.unwitnessed
         for why, moved in binding.through:
-            _refuse_through(graph, d, binding.label, why, taken(moved))
+            _refuse_through(graph, d, binding.label, why, _taken(d, binding, moved))
     d.ray_binding = []
     return d
+
+
+def _taken(d: Derivation, binding: RayBinding, variables) -> list[Var]:
+    """The rule variables among ``variables`` whose returned rules take ``binding``'s enforced value on its ray."""
+    return [v for v in variables if (rule := _rule(d, v)) is not None and rule.at(binding.rates) == binding.solution[v]]
 
 
 def _evaluate_returned(graph: Graph, d: Derivation, refuse: bool) -> None:
