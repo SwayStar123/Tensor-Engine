@@ -646,15 +646,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **Film's emb / conv choice.** The bound types drop the rows that fixed it: its reported witness is provisional
     (`test_frontend_cases_undet` film, strict xfail) until a solver step makes it exact.
   - **A row's own change terms.** A non-lazy row's SHARED / LOCAL terms still witness while reading an input whose
-    change has an unattained part (the PROP terms are filtered): `merge` can take attn's upper-only change as its
-    witness. Meanwhile the coefficients such rows bind on an enforced axis or adopted joint ray are refused as
-    unresolved (`Build.through`, `NotDerived`; a row narrowed alone may over-refuse). Reading every non-lazy row's terms at its operands' attained parts
-    (`attained_terms_of`, tried in #518) keeps W_v at seq^-1/2 in attn_plain (attn witnessed by P dV's independent part)
-    and moves no golden exponent, but the enforced point it gives DeepSeek's engine arm does not settle (its experts'
-    copy deviations sweep to `MAX_STREAM_ITERATIONS` per evaluation: past an hour, against 6.6 min), and gauges along
-    NgptAdam's depth and the embedding / readout exchange become order choices. Needed first: why that point's
-    deviations do not settle; then `test_plain_attention_under_independent_activations_leaves_attn_open` (strict
-    xfail, its expectation to re-derive).
+    has an unattained part (the PROP terms are filtered): `merge` can take attn's upper-only change as its witness.
+    Meanwhile the coefficients such rows bind on an enforced axis or adopted joint ray are refused as unresolved
+    (`Build.through`, `NotDerived`; a row narrowed alone may over-refuse). Reading every non-lazy row's terms at its
+    operands' attained parts (`attained_terms_of`, tried in #518) keeps W_v at seq^-1/2 in attn_plain (attn witnessed by
+    P dV's independent part) and moves no golden exponent, but the enforced point it gives DeepSeek's engine arm does
+    not settle (its experts' copy deviations sweep to `MAX_STREAM_ITERATIONS` per evaluation: past an hour, against 6.6
+    min), and gauges along NgptAdam's depth and the embedding / readout exchange become order choices. Needed first: why
+    that point's deviations do not settle; then `test_plain_attention_under_independent_activations_leaves_attn_open`
+    (strict xfail, its expectation to re-derive).
   - **Passthrough rows.** Terms built from the inputs alone (source `passthrough`: residual / depth_push ties,
     unfold, scan `prod`, spatial_transform, lerp backward, zero, hyper_residual forward) are untyped: `typed_run` tags
     claim readings only. A stream's accumulation is typed (`solve._accumulation_checked`); the rest is open (#507).

@@ -357,7 +357,7 @@ class RayBinding(NamedTuple):
     rates: dict[str, Fraction]
     solution: dict[Var, Fraction]
     moved: dict[str, frozenset[Var]]
-    through: tuple[tuple[str, frozenset[Var]], ...] = ()     # `_bound_through_upper` on this solve
+    through: tuple[tuple[str, frozenset[Var]], ...]     # `_bound_through_upper` on this solve
 
 
 @dataclass
@@ -2129,10 +2129,12 @@ def _admitted(build: Build) -> tuple[Desideratum, ...] | None:
 
 def _bound_through_upper(build: Build, probe: Callable, solution: dict[Var, Fraction], bound: frozenset[Var]
                          ) -> list[tuple[str, frozenset[Var]]]:
-    """The rule variables an enforced solve (``solution``) binds only through non-lazy rows read through an operand's
-    upper-only change (`Build.through`), with why: of those the non-lazy rows bind (``bound``, `_bound_by`), what the
-    solve (``probe(desiderata)``) with those rows narrowed to their witnessed terms (dropped where none is left; its
-    exact-term splits rebuilt) moves, all of them where it has no point; by the row each narrowed alone moves them."""
+    """Of the rule variables the non-lazy rows bind (``bound``), those the solve ``probe(desiderata)`` moves off
+    ``solution`` (all, if it has no point) with the rows read through an upper-only change (`Build.through`) narrowed to
+    their witnessed terms and the splits rebuilt; grouped by the row whose narrowing alone moves them, with why."""
+    if not bound:
+        return []
+
     def moved(narrow) -> frozenset[Var]:
         rows = _pruned([row for item in build.pruning.before for row in (
             build.through[item.why][1] if item.family == "non_lazy" and item.why in narrow else (item,))]).after
@@ -2152,10 +2154,13 @@ def _bound_through_upper(build: Build, probe: Callable, solution: dict[Var, Frac
     return [(why, variables) for why, variables in found if variables]
 
 
-def _through_refusal(graph: Graph, label: str, why: str, variables) -> NotDerived | None:
-    """`_bound_through_upper`'s finding on ray ``label``: a refusal of the parameters whose rules ``variables`` are."""
+def _refuse_through(graph: Graph, d: "Derivation", label: str, why: str, variables) -> None:
+    """Refuse, on ray ``label``, the parameters whose rules ``variables`` are (`_bound_through_upper`'s finding)."""
     params = sorted({p for v in variables if (p := _rule_param(graph, v)) in graph.params})
-    return NotDerived(f"unresolved along {label}: {', '.join(params)}, {why}", tuple(params)) if params else None
+    refusal = NotDerived(f"unresolved along {label}: {', '.join(params)}, {why}", tuple(params))
+    if params and refusal not in d.issues:
+        d.issues.append(refusal)
+        d.through_refused.append(refusal)
 
 
 def _admission(error: Infeasible, admitted: tuple[Desideratum, ...] | None,
@@ -5128,11 +5133,8 @@ def _at_returned_rules(graph: Graph, d: Derivation, refuse: bool = False) -> Der
     _state_bound(graph, d, _adopted_bound(d))
     for binding in d.ray_binding:       # a joint ray's refusal where a returned rule takes its enforced value
         for why, moved in binding.through:
-            kept = (v for v in moved
-                    if (rule := _rule(d, v)) is not None and rule.at(binding.rates) == binding.solution[v])
-            if (refusal := _through_refusal(graph, binding.label, why, kept)) and refusal not in d.issues:
-                d.issues.append(refusal)
-                d.through_refused.append(refusal)
+            _refuse_through(graph, d, binding.label, why, (
+                v for v in moved if (rule := _rule(d, v)) is not None and rule.at(binding.rates) == binding.solution[v]))
     d.ray_binding = []
     return d
 
@@ -5169,7 +5171,8 @@ def _evaluate_returned(graph: Graph, d: Derivation, refuse: bool) -> None:
     for name in ("params", "forward", "delta", "own", "attained_delta", "unattained_delta", "attained_own", "grad",
                  "gradient_uses", "noise", "issues", "unsound", "violations", "crossovers", "scales", "evaluated_factors"):
         setattr(d, name, getattr(returned, name))
-    d.issues += [refusal for refusal in d.through_refused if refusal not in d.issues]   # the solve's, kept
+    # the solve's axis refusals, kept: a coupled rule meets the per-axis solution on each axis (`_state_bound` too)
+    d.issues += [refusal for refusal in d.through_refused if refusal not in d.issues]
     d.stated += tuple(s for s in crossover.stated(c for cs in returned.crossovers.values() for c in cs)
                       if s not in d.stated)
 
@@ -5943,9 +5946,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
                 rows, variables, order, axis, pins(axis), stability + mandatory(axis) + requested),
                 {v: values[v][axis] for v in order if v.kind in RULE_KINDS},
                 axis_bound[axis].get("non_lazy", frozenset())):
-            if refusal := _through_refusal(graph, axis, why, moved):
-                derivation.issues.append(refusal)
-                derivation.through_refused.append(refusal)
+            _refuse_through(graph, derivation, axis, why, moved)
     derivation.desiderata_builder = desiderata
     derivation.pruning = desiderata_build().pruning
     derivation.carried_reads, derivation.met = desiderata_build().carried_reads, desiderata_build().met

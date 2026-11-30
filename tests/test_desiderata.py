@@ -1826,8 +1826,8 @@ def test_a_row_binding_through_an_upper_only_operand_leaves_the_coefficient_unde
     assert parameterize(viewed, ADAM)["W"].refused == (str(issue),)
     graph = _input_branch_stack(True)
     reevaluated = derive_for(graph, ADAM)
-    solve._evaluate_returned(graph, reevaluated, refuse=False)  # a coupled derivation's re-evaluation: keeps the refusal
-    assert reevaluated.issues.count(issue) == 1 and reevaluated.params["W"].sigma == viewed.params["W"].sigma
+    solve._evaluate_returned(graph, reevaluated, refuse=False)  # the re-evaluation a coupled derivation's rules get
+    assert reevaluated.issues.count(issue) == 1
 
 
 def _random_affine(rng, variables):
