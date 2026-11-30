@@ -562,10 +562,11 @@ def test_solve_composes_certified_and_budget_sampled_components(monkeypatch):
 
 
 def _joint_binding(monkeypatch, bounds, narrowed: str | None = None):
-    """The derivation of `test_a_joint_ray_binds_only_where_its_enforced_solution_is_returned`'s LP; with ``narrowed``,
-    its non-lazy row ("mu") read through an upper-only change (`Build.through`), narrowed to: nothing ("dropped"),
-    itself ("kept"), or mu <= u through an upper-bound variable u whose terms are -bound ("split": exact only with u's
-    split, `_term_splits`)."""
+    """The derivation of `test_a_joint_ray_binds_only_where_its_enforced_solution_is_returned`'s LP, with a slack non-lazy
+    row mu <= 5(a + b) beside it; with ``narrowed``, one row read through an upper-only change (`Build.through`): "mu"
+    narrowed to nothing ("dropped"), itself ("kept"), mu <= u through an upper-bound variable u whose terms are -bound
+    ("split": exact only with u's split, `_term_splits`), or a + b <= 0 ("unmet": no point); the slack row narrowed to
+    a + b <= 0 ("slack_unmet") or to a row whose solve exhausts the case-split budget ("slack_limit")."""
     graph = Graph()
     graph.params["weight"] = Param("weight", ())
     x, sigma, u = Var("mu", "weight"), Var("sigma", "weight"), Var("S", "u")
@@ -574,14 +575,18 @@ def _joint_binding(monkeypatch, bounds, narrowed: str | None = None):
             (Affine(Mono.of(a=-5, b=-5), ((u, F(1)),)), "u <= 5(a + b)")]
     lazy = witnessed("non_lazy", tuple(Affine(bound, ((x, F(1)),)) for bound in bounds), "mu")
     through_u = witnessed("non_lazy", (Affine(Mono(), ((x, F(1)), (u, F(-1)))),), "mu")
-    rows_of = {None: None, "dropped": (), "kept": (lazy,), "split": (through_u,)}[narrowed]
+    slack = witnessed("non_lazy", (Affine(Mono.of(a=-5, b=-5), ((x, F(1)),)),), "slack")
+    unmet = (witnessed("non_lazy", (Affine(Mono.of(a=1, b=1), ()),), "unmet"),)
+    why, rows_of = {None: ("mu", None), "dropped": ("mu", ()), "kept": ("mu", (lazy,)), "split": ("mu", (through_u,)),
+                    "unmet": ("mu", unmet), "slack_unmet": ("slack", unmet),
+                    "slack_limit": ("slack", (witnessed("non_lazy", (Affine(Mono.of(a=9, b=9), ((x, F(1)),)),), "limit"),))}[narrowed]
     order = [x, sigma, u]
-    built = solve.Build(rows=rows, stability=(), desiderata=(lazy,), reads=(), exempt=(), divided=frozenset(),
-                        forward_attainment={}, imposed=(), pruning=solve.Pruning((lazy,), (lazy,), ()),
+    built = solve.Build(rows=rows, stability=(), desiderata=(lazy, slack), reads=(), exempt=(), divided=frozenset(),
+                        forward_attainment={}, imposed=(), pruning=solve.Pruning((lazy, slack), (lazy, slack), ()),
                         terms={u: [Affine(-bound, ()) for bound in bounds]},
                         frozen_terms=frozenset(), pieces={}, held=frozenset(), frozen_reads=frozenset(),
                         frozen_params=frozenset(), capped=frozenset(), known_read=frozenset(), carried_reads={},
-                        met={}, through={} if rows_of is None else {"mu": ("weight", rows_of, ("op",))})
+                        met={}, through={} if rows_of is None else {why: (why, rows_of, ("op",))})
     real_along = solve.along_graph
 
     def along(g, rates):
@@ -603,7 +608,14 @@ def _joint_binding(monkeypatch, bounds, narrowed: str | None = None):
     monkeypatch.setattr(solve, "PARAMETRIC_REGION_BUDGET", 0)
     monkeypatch.setattr(solve, "along_graph", along)
     monkeypatch.setattr(solve, "_violates", violates)
+    def solve_axis(rows, variables, order, axis, pinned, requested):
+        if any(d.why == "limit" for d in requested):
+            raise solve.CaseSplitLimitError("planted")
+        return real_solve_axis(rows, variables, order, axis, pinned, requested)
+
+    real_solve_axis = solve._solve_axis
     monkeypatch.setattr(solve, "_evaluated", evaluated)
+    monkeypatch.setattr(solve, "_solve_axis", solve_axis)
     return solve._at_returned_rules(graph, solve._solve(graph, solve.Assumptions(), (), {}, set(), {}, {}, frozenset(),
                                                         couplings=True))
 
@@ -624,21 +636,27 @@ def test_a_joint_ray_binds_only_where_its_enforced_solution_is_returned(monkeypa
     assert not d.through_refused
 
 
-@pytest.mark.parametrize("narrowed", ["dropped", "kept", "split"])
+@pytest.mark.parametrize("narrowed, refuses, unwitnessed", [
+    ("dropped", True, ()), ("kept", False, ()), ("split", False, ()), ("unmet", True, ("mu",)),
+    ("slack_unmet", False, ("slack",)), ("slack_limit", True, ())])
 @pytest.mark.parametrize("bounds, adopted", [((Mono.of(a=3), Mono.of(b=3)), False), ((Mono.of(a=1, b=1),), True)])
 def test_a_joint_ray_binding_through_an_upper_only_change_refuses_the_adopted_rule(monkeypatch, bounds, adopted,
-                                                                                    narrowed):
-    """The same LP, its non-lazy row read through an operand's upper-only change (`Build.through`). Narrowed to nothing,
-    the returned rule that takes a joint ray's enforced value rests on that change and is refused as unresolved on the
-    ray (`NotDerived`); where the ray's solution is discarded, nothing is refused. Narrowed to itself, or through u held
-    at its term by u's rebuilt split, the witnessed terms bind the same point: nothing is refused. No axis binds."""
+                                                                                    narrowed, refuses, unwitnessed):
+    """The same LP, one non-lazy row read through an upper-only change (`Build.through`), where a returned rule takes a
+    joint ray's enforced value (none where the ray's solution is discarded; no axis binds). Narrowed to nothing, mu
+    rests on it: refused as unresolved on the ray (`NotDerived`). Narrowed to itself, or through u held at its term by
+    u's rebuilt split, the witnessed terms bind the same point. Narrowed to no point, the row is unwitnessed
+    (`Derivation.through_unwitnessed`) and dropped: mu's row pins mu, the slack row nothing. A narrowed solve failing
+    otherwise refuses every bound rule."""
     d = _joint_binding(monkeypatch, bounds, narrowed)
     assert d.params["weight"].mu == Mono.of(a=-1, b=-1)
     refused = [issue for issue in d.issues if isinstance(issue, NotDerived)]
-    assert refused == d.through_refused and bool(refused) is (adopted and narrowed == "dropped")
+    assert refused == d.through_refused and bool(refused) is (adopted and refuses)
     labels = set(d.enforced.get("non_lazy", ()))
     assert all(issue.params == ("weight",) and issue.split(":")[0].removeprefix("unresolved along ") in labels
-               and "weight's non-lazy row read through the upper-only change of op" in issue for issue in refused)
+               and f"rest on {narrowed.split('_')[0] if narrowed.startswith('slack') else 'mu'}'s non-lazy row read "
+               "through the upper-only change of op" in issue for issue in refused)
+    assert d.through_unwitnessed == dict.fromkeys(labels, unwitnessed) if unwitnessed else not d.through_unwitnessed
 
 
 def test_coupled_piece_slopes_remain_exact_above_denominator_64(monkeypatch):

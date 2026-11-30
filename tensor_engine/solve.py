@@ -50,7 +50,7 @@ constraints and assumptions and computes backward (gradient) scales.
 """
 from __future__ import annotations
 
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager, nullcontext, suppress
 from contextvars import ContextVar
 from collections import ChainMap, Counter, defaultdict
 from collections.abc import Callable, Collection, Iterable, MutableMapping, Sequence
@@ -357,7 +357,8 @@ class RayBinding(NamedTuple):
     rates: dict[str, Fraction]
     solution: dict[Var, Fraction]
     moved: dict[str, frozenset[Var]]
-    through: tuple[tuple[str, frozenset[Var]], ...]     # `_bound_through_upper` on this solve
+    through: tuple[tuple[str, frozenset[Var]], ...]     # `_bound_through_upper` on this solve: its findings
+    unwitnessed: tuple[str, ...]                        # and its unwitnessed rows' tensors
 
 
 @dataclass
@@ -488,6 +489,8 @@ class Derivation(DesiderataReport):
     # the rules refused as resting on a non-lazy row read through an upper-only change (`_bound_through_upper`):
     # issues kept through the returned rules' evaluation
     through_refused: list[NotDerived] = field(default_factory=list, repr=False, compare=False)
+    # by ray, the tensors whose non-lazy rows are met only through an upper-only change (`_bound_through_upper`)
+    through_unwitnessed: dict[str, tuple[str, ...]] = field(default_factory=dict)
     coupled_unmet: dict[str, str] = field(default_factory=dict)  # ray (an axis or sampled) -> why enforcement failed
     desiderata_conflicts: dict[str, DesiderataConflict] = field(default_factory=dict)  # rays stability makes infeasible
     # rays where only their witnessed terms are infeasible (`DesiderataConflict.admitted`): the desiderata left open
@@ -2128,35 +2131,49 @@ def _admitted(build: Build) -> tuple[Desideratum, ...] | None:
 
 
 def _bound_through_upper(build: Build, probe: Callable, solution: dict[Var, Fraction], bound: frozenset[Var]
-                         ) -> list[tuple[str, frozenset[Var]]]:
-    """Of the rule variables the non-lazy rows bind (``bound``), those the solve ``probe(desiderata)`` moves off
-    ``solution`` with the rows read through an upper-only change (`Build.through`) narrowed to their witnessed terms
-    (dropped, where narrowed they leave no point: what rests on them; all, if that has none either), the splits rebuilt;
-    grouped by the row whose narrowing alone moves them, with why."""
+                         ) -> tuple[list[tuple[str, frozenset[Var]]], tuple[str, ...]]:
+    """Of the rule variables the non-lazy rows bind (``bound``), those the solve ``probe(desiderata)`` (raising) moves
+    off ``solution`` with the rows read through an upper-only change (`Build.through`) narrowed to their witnessed terms
+    and the splits rebuilt, by the row whose narrowing alone moves them, with why; and the tensors of the rows that,
+    narrowed alone, leave no point (met only through that change): those are dropped instead, moving what rests on them.
+    A solve failing otherwise moves every bound variable."""
     if not bound:
-        return []
+        return [], ()
 
-    def solved(narrow, replace) -> dict[Var, Fraction] | None:
+    def moved(replaced: dict) -> frozenset[Var]:
+        """Raises `Infeasible`."""
         rows = _pruned([row for item in build.pruning.before for row in (
-            replace(item.why) if item.family == "non_lazy" and item.why in narrow else (item,))]).after
-        return probe(rows + _term_splits(rows, build.terms, build.frozen_terms, build.pieces, build.held))
+            replaced[item.why] if item.family == "non_lazy" and item.why in replaced else (item,))]).after
+        try:
+            point = probe(rows + _term_splits(rows, build.terms, build.frozen_terms, build.pieces, build.held))
+        except (CaseSplitLimitError, Unbounded):
+            return bound
+        return _moved_rules(solution, point) & bound
 
-    def moved(narrow) -> frozenset[Var]:
-        point = solved(narrow, lambda why: build.through[why][1])
-        point = solved(narrow, lambda why: ()) if point is None else point
-        return bound if point is None else _moved_rules(solution, point) & bound
-
-    every = moved(build.through)
-    if not every:
-        return []
-    by_row = {why: moved({why}) for why in build.through} if len(build.through) > 1 else {
-        why: every for why in build.through}
+    with suppress(Infeasible):
+        if not moved({why: narrowed for why, (_, narrowed, _) in build.through.items()}):
+            return [], ()
+    replacement, by_row, unwitnessed = {}, {}, []
+    for why, (tensor, narrowed, _) in build.through.items():
+        try:
+            by_row[why], replacement[why] = moved({why: narrowed}), narrowed
+        except Infeasible:
+            unwitnessed.append(tensor)
+            replacement[why] = ()
+            try:
+                by_row[why] = moved({why: ()})
+            except Infeasible:
+                by_row[why] = bound
+    try:
+        every = moved(replacement)
+    except Infeasible:
+        every = bound
     found = [(f"whose rules rest on {tensor}'s non-lazy row read through the upper-only change of "
               f"{', '.join(operands)}", by_row[why]) for why, (tensor, _, operands) in build.through.items()]
     tensors = ", ".join(t for t, _, _ in build.through.values())
     found.append((f"whose rules rest on the non-lazy rows of {tensors} together, read through upper-only changes",
                   every - frozenset().union(*by_row.values())))
-    return [(why, variables) for why, variables in found if variables]
+    return [(why, variables) for why, variables in found if variables], tuple(unwitnessed)
 
 
 def _refuse_through(graph: Graph, d: "Derivation", label: str, why: str, variables) -> None:
@@ -5137,6 +5154,8 @@ def _at_returned_rules(graph: Graph, d: Derivation, refuse: bool = False) -> Der
         _evaluate_returned(graph, d, refuse)
     _state_bound(graph, d, _adopted_bound(d))
     for binding in d.ray_binding:       # a joint ray's refusal where a returned rule takes its enforced value
+        if binding.unwitnessed:
+            d.through_unwitnessed[binding.label] = binding.unwitnessed
         for why, moved in binding.through:
             _refuse_through(graph, d, binding.label, why, (
                 v for v in moved if (rule := _rule(d, v)) is not None and rule.at(binding.rates) == binding.solution[v]))
@@ -5277,7 +5296,7 @@ def _adopted_bound(d: Derivation) -> dict[str, dict[str, frozenset[Var]]]:
     """``d``'s joint rays' binding records (`Derivation.ray_binding`) on the rules it returns that take their enforced
     solution's value on the ray."""
     adopted: dict[str, dict[str, frozenset[Var]]] = {}
-    for label, rates, solution, found, _ in d.ray_binding:
+    for label, rates, solution, found, _, _ in d.ray_binding:
         # both checks: a fallen-back product can meet an enforced value (`_couplings` drops those), a fit can miss a ray
         for family, moved in found.items():
             kept = frozenset(v for v in moved if (rule := _rule(d, v)) is not None
@@ -5947,10 +5966,12 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     derivation.desiderata_conflicts.update({ray_label({axis: Fraction(1)}): why for axis, why in conflicts.items()})
     derivation.desiderata_unresolved.update({ray_label({axis: Fraction(1)}): why for axis, why in unresolved.items()})
     for axis in (axis for axis in axis_bound if desiderata_build().through):
-        for why, moved in _bound_through_upper(desiderata_build(), lambda requested: _probe(
-                rows, variables, order, axis, pins(axis), stability + mandatory(axis) + requested),
-                {v: values[v][axis] for v in order if v.kind in RULE_KINDS},
-                axis_bound[axis].get("non_lazy", frozenset())):
+        found, unwitnessed = _bound_through_upper(desiderata_build(), lambda requested: _probed(
+            rows, variables, order, axis, pins(axis), stability + mandatory(axis) + requested),
+            {v: values[v][axis] for v in order if v.kind in RULE_KINDS}, axis_bound[axis].get("non_lazy", frozenset()))
+        if unwitnessed:
+            derivation.through_unwitnessed[axis] = unwitnessed
+        for why, moved in found:
             _refuse_through(graph, derivation, axis, why, moved)
     derivation.desiderata_builder = desiderata
     derivation.pruning = desiderata_build().pruning
@@ -6160,12 +6181,17 @@ def _moved_rules(solution: dict[Var, Fraction], point: dict[Var, Fraction] | Non
 
 
 def _probe(rows, variables, order, axis, pinned, requested) -> dict[Var, Fraction] | None:
-    """An uncertified solve (`_probing`); None where it has no point."""
+    """`_probed`; None where it has no point."""
+    try:
+        return _probed(rows, variables, order, axis, pinned, requested)
+    except (CaseSplitLimitError, Infeasible, Unbounded):
+        return None
+
+
+def _probed(rows, variables, order, axis, pinned, requested) -> dict[Var, Fraction]:
+    """An uncertified solve (`_probing`)."""
     with _probing():
-        try:
-            return _solve_axis(rows, variables, order, axis, pinned, requested)
-        except (CaseSplitLimitError, Infeasible, Unbounded):
-            return None
+        return _solve_axis(rows, variables, order, axis, pinned, requested)
 
 
 def _state_bound(graph: Graph, d: Derivation, bound: dict[str, dict[str, frozenset[Var]]]) -> None:
@@ -6261,8 +6287,8 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                     found = _bound_by(enforced, desiderata(), lambda kept: solution if not kept else _probe(
                         rows, variables, order, w, pins(w, hold), stability + mandatory(w) + kept))
                     if found:
-                        through = () if through_build is None or not through_build().through else tuple(
-                            _bound_through_upper(through_build(), lambda requested: _probe(
+                        through = ([], ()) if through_build is None or not through_build().through else (
+                            _bound_through_upper(through_build(), lambda requested: _probed(
                                 rows, variables, order, w, pins(w, hold), stability + mandatory(w) + requested),
                                 enforced, found.get("non_lazy", frozenset())))
                         records.append((frozenset(a for a, x in w.items() if x), hold,
@@ -6460,7 +6486,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
         if bound is not None and not any(along <= comp and hold == h for comp, h in discarded):
             if kept := {family: moved - rejected for family, moved in found.items() if moved - rejected}:
                 bound.append(RayBinding(ray, w, solution, kept, tuple(
-                    (why, moved - rejected) for why, moved in through if moved - rejected)))
+                    (why, moved - rejected) for why, moved in through[0] if moved - rejected), through[1]))
     return envelopes, sampled, unchecked, floated_inits
 
 
