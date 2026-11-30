@@ -595,8 +595,8 @@ def _joint_binding(monkeypatch, bounds, narrowed: str | None = None):
         return out
 
     def evaluated(g, scales, assumptions, factors, unsettled=False):
-        return solve.Derivation(g, assumptions, {"weight": SimpleNamespace(mu=scales["weight"].mu, grad=Mono())},
-                                {}, {}, {}, {})
+        weight = SimpleNamespace(sigma=scales["weight"].sigma, mu=scales["weight"].mu, grad=Mono())
+        return solve.Derivation(g, assumptions, {"weight": weight}, {}, {}, {}, {})
 
     def violates(d, reads, exempt, assumptions, weights):
         rates = getattr(d.graph, "rates", weights)
@@ -647,7 +647,7 @@ def test_a_joint_ray_binding_through_an_upper_only_change_refuses_the_adopted_ru
     rests on it: refused as unresolved (`NotDerived`). Narrowed to itself, or through u held at its term by u's rebuilt
     split, its witnessed terms bind the same point. Narrowed to no point, it is unwitnessed (`through_unwitnessed`, lint's
     ``unresolved``) and dropped: mu's row pins mu, the slack row nothing. A narrowed solve failing otherwise refuses
-    every bound rule."""
+    every rule."""
     d = _joint_binding(monkeypatch, bounds, narrowed)
     assert d.params["weight"].mu == Mono.of(a=-1, b=-1)
     refused = [issue for issue in d.issues if isinstance(issue, NotDerived)]
@@ -660,6 +660,36 @@ def test_a_joint_ray_binding_through_an_upper_only_change_refuses_the_adopted_ru
     assert [(f.kind, f.reason, f.scaling) for f in linting._conflicts(d)] == [
         ("unresolved", f"the non-lazy rows of {row} are met only through upper-only changes",
          f"on the rays {'; '.join(labels)}")] * bool(expected)
+
+
+def test_a_row_met_only_through_an_upper_only_change_refuses_what_its_own_drop_moves():
+    """Maximise x, y, z, w (each <= 0; x + w <= -1, y + z <= -1) under a witnessed row max(z, w) >= 0 and a row w >= 0
+    read through an upper-only change, whose witness w >= 1 has no point: enforced (-1, 0, -1, 0). Dropping that row
+    alone gives (0, -1, 0, -1), so y rests on it; dropping the whole non-lazy family gives (0, 0, -1, -1), keeping y.
+    The refusal reads the row's own drop."""
+    x, y, z, w = (Var("mu", name) for name in "xyzw")
+    rows = [(Affine(Mono(), ((v, F(1)),)), f"{v} <= 0") for v in (x, y, z, w)] + [
+        (Affine(Mono.of(width=1), ((x, F(1)), (w, F(1)))), "x + w <= -1"),
+        (Affine(Mono.of(width=1), ((y, F(1)), (z, F(1)))), "y + z <= -1")]
+    witnessed_row = witnessed("non_lazy", (Affine(Mono(), ((z, F(-1)),)), Affine(Mono(), ((w, F(-1)),))), "witnessed")
+    upper = witnessed("non_lazy", (Affine(Mono(), ((w, F(-1)),)),), "upper")
+    narrowed = witnessed("non_lazy", (Affine(Mono.of(width=1), ((w, F(-1)),)),), "narrowed")
+    order = [x, y, z, w]
+
+    def probe(requested):
+        return solve._probed(rows, order, order, "width", {}, requested)
+
+    solution = probe((witnessed_row, upper))
+    assert [solution[v] for v in order] == [-1, 0, -1, 0]
+    assert [probe((witnessed_row,))[v] for v in order] == [0, -1, 0, -1]
+    assert [probe(())[v] for v in order] == [0, 0, -1, -1]
+    build = SimpleNamespace(pruning=solve.Pruning((witnessed_row, upper), (witnessed_row, upper), ()),
+                            through={"upper": ("u", (narrowed,), ("op",))}, terms={}, frozen_terms=frozenset(),
+                            pieces={}, held=frozenset())
+    found, unwitnessed = solve._bound_through_upper(build, probe, solution)
+    assert unwitnessed == ("u",)
+    assert found == [("whose rules rest on u's non-lazy row read through the upper-only change of op",
+                      frozenset({x, y, z, w}))]
 
 
 def test_coupled_piece_slopes_remain_exact_above_denominator_64(monkeypatch):

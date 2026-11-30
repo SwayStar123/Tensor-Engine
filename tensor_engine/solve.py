@@ -2131,20 +2131,23 @@ def _admitted(build: Build) -> tuple[Desideratum, ...] | None:
     return admitted + _term_splits(admitted, build.terms, build.frozen_terms, build.pieces, build.held)
 
 
-def _bound_through_upper(build: Build, probe: Callable, solution: dict[Var, Fraction], bound: frozenset[Var]
+def _bound_through_upper(build: Build, probe: Callable, solution: dict[Var, Fraction]
                          ) -> tuple[list[tuple[str, frozenset[Var]]], tuple[str, ...]]:
-    """The rule variables of ``bound`` that ``probe`` moves off ``solution`` once the rows read through an upper-only
-    change (`Build.through`) are narrowed to their witnessed terms, by row, with why; and the tensors of the rows met
-    only through that change (narrowed alone: no point), which are dropped instead."""
+    """The rule variables ``probe`` moves off ``solution`` once the rows read through an upper-only change
+    (`Build.through`) are narrowed to their witnessed terms, by row, with why; and the tensors of the rows met only
+    through that change (narrowed alone: no point), which are dropped instead. What moves is read off that solve itself:
+    dropping the whole non-lazy family can keep a rule a single row's drop moves (another witness wins the order)."""
+    every_rule = _moved_rules(solution, None)
+
     def moved(replaced: dict) -> frozenset[Var]:
-        """What the solve with ``replaced`` rows moves (all of ``bound`` if it fails); raises `Infeasible`."""
+        """What the solve with ``replaced`` rows moves (every rule if it fails); raises `Infeasible`."""
         rows = _pruned([row for item in build.pruning.before for row in (
             replaced[item.why] if item.family == "non_lazy" and item.why in replaced else (item,))]).after
         try:
             point = probe(rows + _term_splits(rows, build.terms, build.frozen_terms, build.pieces, build.held))
         except (CaseSplitLimitError, Unbounded):
-            return bound
-        return _moved_rules(solution, point) & bound
+            return every_rule
+        return _moved_rules(solution, point)
 
     try:
         if not moved({why: narrowed for why, (_, narrowed, _) in build.through.items()}):
@@ -2161,11 +2164,11 @@ def _bound_through_upper(build: Build, probe: Callable, solution: dict[Var, Frac
             try:
                 by_row[why] = moved({why: ()})
             except Infeasible:
-                by_row[why] = bound
+                by_row[why] = every_rule
     try:
         every = moved(replacement)
     except Infeasible:
-        every = bound
+        every = every_rule
     found = [(f"whose rules rest on {tensor}'s non-lazy row read through the upper-only change of "
               f"{', '.join(operands)}", by_row[why]) for why, (tensor, _, operands) in build.through.items()]
     tensors = ", ".join(t for t, _, _ in build.through.values())
@@ -5970,7 +5973,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     for axis in (axis for axis in axis_bound if desiderata_build().through):
         found, unwitnessed = _bound_through_upper(desiderata_build(), lambda requested: _probed(
             rows, variables, order, axis, pins(axis), stability + mandatory(axis) + requested),
-            {v: values[v][axis] for v in order if v.kind in RULE_KINDS}, axis_bound[axis].get("non_lazy", frozenset()))
+            {v: values[v][axis] for v in order if v.kind in RULE_KINDS})
         if unwitnessed:
             derivation.through_unwitnessed[axis] = unwitnessed
         for why, moved in found:
@@ -6292,7 +6295,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                         through = ([], ()) if through_build is None or not through_build().through else (
                             _bound_through_upper(through_build(), lambda requested: _probed(
                                 rows, variables, order, w, pins(w, hold), stability + mandatory(w) + requested),
-                                enforced, found.get("non_lazy", frozenset())))
+                                enforced))
                         records.append((frozenset(a for a, x in w.items() if x), hold,
                                         (ray, w, enforced, found, through)))
                     solution, d = enforced, e
