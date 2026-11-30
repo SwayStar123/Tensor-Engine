@@ -2285,3 +2285,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Release test failures (2026-11-28).** Gemma's tied head resolves again (`base.fresh_use`, `Param.init_use`); a
   routed member's eps transfers inside its limiting member's tail bound (`route.SelectionTail`); tests left behind by
   #442, #454, #476, #489 and the #486 lookup gather assert the new truths, with controls (findings 2026-11-28).
+- **Train v55 (2026-11-30).** #517, #516, #512, #513, #501, #500 squashed onto v54. Cross-PR fixes: #512's selection
+  tails join #517's `damped_crossings`; `setup_plan.Groups` carries #512's run and #501's `moving`; route declares
+  `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
+  their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
+  one PR against another assert the combined truths.
