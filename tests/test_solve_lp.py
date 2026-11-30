@@ -432,7 +432,7 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
     solve._couplings(graph, [], (), lambda w: (), [variable], [variable], ["width", "depth"],
                      {variable: {}}, lambda w, hold=False: {}, lambda values, w: object(),
                      lambda: (object(),), lambda d, w: ("non_lazy",), unmet=unmet,
-                     conflicts=conflicts, describe=lambda error, w: solve._conflict(error, ""))
+                     conflicts=conflicts, describe=lambda error, w, asked=None: solve._conflict(error, ""))
     ray = "depth=1, width=1"
     if infeasible:     # stability proves the desiderata infeasible on the ray: a conflict, not a kept fallback
         assert unmet == {} and set(conflicts) == {ray}
@@ -533,7 +533,7 @@ def test_solve_composes_certified_and_budget_sampled_components(monkeypatch):
                         forward_attainment={}, imposed=(), pruning=pruning, terms={},
                         frozen_terms=frozenset(), pieces={}, held=frozenset(), frozen_reads=frozenset(),
                         frozen_params=frozenset(), capped=frozenset(), known_read=frozenset(), carried_reads={},
-                        met={})
+                        met={}, through={})
     monkeypatch.setattr(solve, "build", lambda *args, **kwargs: built)
     monkeypatch.setattr(solve, "_objective_segments", lambda *args: [(None, list(order))])   # one op-free segment
 
@@ -577,7 +577,7 @@ def test_a_joint_ray_binds_only_where_its_enforced_solution_is_returned(monkeypa
                         forward_attainment={}, imposed=(), pruning=solve.Pruning((), (), ()), terms={},
                         frozen_terms=frozenset(), pieces={}, held=frozenset(), frozen_reads=frozenset(),
                         frozen_params=frozenset(), capped=frozenset(), known_read=frozenset(), carried_reads={},
-                        met={})
+                        met={}, through={})
     real_along = solve.along_graph
 
     def along(g, rates):

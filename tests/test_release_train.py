@@ -1359,9 +1359,13 @@ def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
     # smoke dims (the release dims trace needs > 10 GB): lint reads the graph's structure, not its sizes
     assert {finding.kind for finding in findings} <= {"gauge", "exposure", "not_maximal", "one_sided", "unresolved",
                                                       "unchecked", "vanishing"}, "\n".join(map(str, findings))
-    # unresolved: DeepSeek's mHC compressor gate only (docs/todo.md: Hyper-connection backward rows)
-    assert {ray for f in findings if f.kind == "unresolved" for ray in f.scaling.removeprefix("on the rays ").split(
-        "; ")} == set(derivation.desiderata_unresolved) and (arch == "deepseek" or not derivation.desiderata_unresolved)
+    # unresolved: DeepSeek's mHC compressor gates, read only through their upper-only gradients (docs/todo.md:
+    # Hyper-connection backward rows)
+    unresolved = [f for f in findings if f.kind == "unresolved"]
+    assert {ray for f in unresolved for ray in f.scaling.removeprefix("on the rays ").split("; ")} == set(
+        derivation.desiderata_unresolved)
+    gate = re.compile(r"enc\.\d+\.attn\.body\.wgate_c\.weight is Theta\(1\) in training \(read by pool")
+    assert all(gate.search(f.reason) for f in unresolved) and bool(unresolved) == (arch == "deepseek")
     routes = [op for op in traced.graph.ops if op.kind == "route"]
     reads = [read for read, ray in derivation.regimes().items() if ray not in (None, "unknown")]
     assert all(read.ratio and read.diagnostic and read.op in {op.output.name for op in routes} for read in reads)

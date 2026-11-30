@@ -36,10 +36,12 @@ from .softmax import SAMPLES, mean_sum_p2, softmax_draws, softmax_sums
 
 SPREAD_MEMBERS = Stated(
     "spread feature softmax",
-    "the logits' scale over the N entries is O(1 / sqrt(log N)): each weight is ~1/N, the derivative's exponent v - N "
-    "(claims.BLOCK_SOFTMAX_WEIGHTS, claims.BLOCK_SOFTMAX_DERIVATIVE). At O(1) logits of RMS sigma the rules omit "
-    "e^{sigma sqrt(2 ln N)} on the largest weights (effective exponent +sigma / sqrt(2 ln N): 0.5 at N = 8, 0.3 at "
-    "N = 256 for sigma = 1), so a sharp softmax is under-estimated")
+    "the logits' range over the N entries stays below 2M with M fixed along the scaling axes, so every weight is in "
+    "[e^{-2M}/N, e^{2M}/N]: each weight ~1/N and the derivative's exponent v - N an upper bound "
+    "(claims.BLOCK_SOFTMAX_WEIGHTS, claims.BLOCK_SOFTMAX_DERIVATIVE). A small logit RMS does not give it: logits "
+    "(log N, 0, ..., 0) put weight ~1/2 on one entry, whose derivative is then Theta(1), not ~1/N; a sharp softmax "
+    "is under-estimated",
+    consequence=("block_softmax_weights", "block_softmax_derivative"))
 
 OVER = Var("over_size")
 
@@ -280,10 +282,12 @@ class FeatureSoftmax(Primitive):
 
 
 # deviations of the case from the rules (measured in docs/findings_log.md, "A raw top-k of softmax router weights")
-SELECTED_WEIGHTS = "`SPREAD_MEMBERS`: the selected weights carry the order-statistic factor of the Gaussian logit law"
+SELECTED_WEIGHTS = ("Gaussian logits break `SPREAD_MEMBERS` (their range grows as sqrt(ln N)): the selected weights carry "
+                    "the law's order-statistic factor")
 ROUTER_SUM = "the logit gradient's law summed over positions; above the law, not derived"
-ROUTED_CHANGE = ("`SPREAD_MEMBERS`' order-statistic factor (about +0.5, as on the routed output) and a rest not "
-                 "derived; not selection switching: the measured passes hold the selection")
+ROUTED_CHANGE = ("the order-statistic factor of Gaussian logits, which break `SPREAD_MEMBERS` (about +0.5, as on the "
+                 "routed output), and a rest not derived; not selection switching: the measured passes hold the "
+                 "selection")
 WEIGHTS_CHANGE = "the weights' change: Adam matches -1 + sigma / sqrt(2 ln N); Muon has no law; not derived"
 
 

@@ -37,8 +37,8 @@ _HEAD_TODO = ("findings 2026-10-01 'Hardening: conformance tests, fixes they fou
               "of the head's change); no todo item")
 _ROUTER_RANK = ("the router's gradient rank (<= 32 positions per step = d_model) at the edge of the flat-spectrum "
                 "assumption; `calculus.read_rank` reads r = N, the full fan-out: not derived")
-_SELECTED = ("`SPREAD_MEMBERS`: the selected weights carry the order-statistic factor e^(sigma E max_N) of the "
-             "Gaussian logit law, below any power of N: not derived")
+_SELECTED = ("Gaussian logits break `SPREAD_MEMBERS`: the selected weights carry the order-statistic factor "
+             "e^(sigma E max_N) of their law, below any power of N: not derived")
 _SELECTED_TODO = ("findings 2026-10-30 'A raw top-k of softmax router weights carries an order-statistic factor' "
                   "(open items: todo 'P0.10.3 Frontend reach')")
 _TIED = ("findings 2026-11-06 'One-step changes along a sequence tied to width fall below the engine, even at fixed "
