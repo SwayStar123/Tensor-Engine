@@ -6,7 +6,7 @@ import pickle
 
 import torch
 
-from tensor_engine import ADAM, derive_for, parameterize
+from tensor_engine import ADAM, derive_for, finite_width, parameterize
 from tensor_engine.frontend import trace
 from tensor_engine.validate import module_conformance
 from tests import cached
@@ -40,8 +40,18 @@ def derived():
     return traced, derivation, parameterize(derivation, ADAM)
 
 
+@cached.cache
+def declared():
+    """The replica's derivation with every sign read's P_eff declared (`finite_width.declare`, damping 0: the sign limit)
+    from its own counts (`finite_width.counted`: its uses per step at its member's exposure, 1 for a dense read), under
+    the routed law's stated premises (`effective_positions.routed`)."""
+    _, derivation, _ = derived()
+    return finite_width.declare(derivation, ADAM, finite_width.counted(derivation), damping=0.0)
+
+
 def build_conformance(capability: str) -> bytes:
-    """The replica's width conformance at 8 seeds, pickled, measured on `NUMERICS` and the CPU ``capability`` its entry
+    """The replica's width conformance at 8 seeds on its `declared` derivation, with the run past its routed
+    down-projections' meeting (`ModuleConformance.past`), pickled, measured on `NUMERICS` and the CPU ``capability`` its entry
     is keyed on."""
     from experiments.models.frontier import REPLICAS
     torch.set_num_interop_threads(1)
@@ -49,9 +59,9 @@ def build_conformance(capability: str) -> bytes:
              {name: value for name, value in os.environ.items() if name.startswith(THREADING)})
     if found != (capability, int(NUMERICS["OMP_NUM_THREADS"]), True, NUMERICS):
         raise RuntimeError(f"the build runs on {found}, not on its keyed configuration")
-    traced, derivation, rules = derived()
-    return pickle.dumps(module_conformance(REPLICAS["deepseek_v41"].build, _example, traced, derivation, rules, ADAM,
-                                           ratios=DEPTH, seeds=8, allow_unobservable=True, axes=("width",)))
+    traced, _, rules = derived()
+    return pickle.dumps(module_conformance(REPLICAS["deepseek_v41"].build, _example, traced, declared(), rules, ADAM,
+                                           ratios=DEPTH, seeds=8, allow_unobservable=True, axes=("width",), past=True))
 
 
 def _payload():

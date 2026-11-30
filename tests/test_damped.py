@@ -375,6 +375,47 @@ def test_a_unit_at_roundoff_is_reported_in_the_verdict():
     assert "unmeasured: unit 0 at roundoff" in str(check) and validate.gate([check], 0.15) == ([], [str(check)])
 
 
+@pytest.mark.parametrize("read, dropped", [
+    ((1, 2), "ratio 2: [], ratio 2: [], ratio 8: [1], ratio 8: [1]"),      # across the ratios
+    ((1,), "ratio 2: [], ratio 2: [1], ratio 8: [1], ratio 8: [1]"),       # across the seeds at one ratio
+    ((), None)])
+def test_a_damped_row_dropping_different_units_at_roundoff_is_undetermined(read, dropped, monkeypatch):
+    """Each parameter given a second damped unit, half its first, at roundoff in float32: read again stable at some
+    (ratio, seed) runs (``read``, in run order) but unread at others, the limiting unit would switch between them (a
+    slope of no single quantity), so every damped row is undetermined, not fitted: its coverage lost
+    (`Unresolved.MIXED_ROUNDOFF`) and `gate` leaves it unresolved, no failure; unread at every run, the same unit is
+    dropped everywhere and the row is still judged (and passes, never as a pass: `Check.unmeasured`)."""
+    real_smallest, calls = validate.smallest_damped, []
+
+    def smallest(steps, blocks):
+        sizes, _ = real_smallest(steps, blocks)
+        return ({name: units + [math.inf] for name, units in sizes.items()},
+                {name: {len(units): {len(steps) - 1: validate.AtRoundoff(1e-7)}} for name, units in sizes.items()})
+
+    def resolved(sizes, roundoff, narrow, wide):
+        calls.append(None)
+        if len(calls) in read:      # stable in float64: read
+            for units in sizes.values():
+                units[-1] = units[0] / 2
+            return set()
+        return {(name, len(units) - 1) for name, units in sizes.items()}
+    monkeypatch.setattr(validate, "smallest_damped", smallest)
+    monkeypatch.setattr(validate, "resolved_roundoff", resolved)
+    ratios = (2, 8)
+    d, rules, data, executed = validate.measure(mlp(), ADAM, "width", ratios=ratios, base_depth={}, seeds=2,
+                                                **{k: MLP[k] for k in ("base", "batch", "seq")})
+    assert len(calls) == 4
+    rows = _damped(validate.compare(d.graph, d, "width", ratios, data, rules, executed=executed))
+    assert {c.name for c in rows} == set(rules)
+    for c in rows:
+        if dropped:
+            assert f"its units unread at roundoff differ across the ratios or seeds ({dropped})" in c.undetermined
+            assert validate.Unresolved.MIXED_ROUNDOFF in c.unresolved, c
+            assert validate.gate([c], ALLOWANCE, ERROR_RATE) == ([], [str(c)]) and not validate.fired([c], ALLOWANCE)
+        else:
+            assert c.undetermined is None and c.unmeasured and c.failure(ALLOWANCE, ERROR_RATE) is None, c
+
+
 def test_measuring_the_damped_statistic_leaves_every_other_measurement_alone(monkeypatch):
     """`measure` with its damped records turned off steps and measures the same: every forward, gradient, parameter
     and change row equal to the bit."""

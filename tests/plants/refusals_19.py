@@ -16,7 +16,7 @@ from tensor_engine.errors import DerivationError, FrontendError, UnsupportedMeas
 from tensor_engine.fx_ops import call_key
 from tensor_engine.liveness import Unexecuted, executed
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.rules_data import _load_refused
+from tensor_engine.rules_data import _load_claims, _load_refused
 from tensor_engine.primitives.route import Run, SelectionTail, executed_bias
 from tests.frontend_cases_maps import AXES, FEATURES, tokens_example
 from tests.frontend_cases_params import HeadSkip
@@ -211,6 +211,8 @@ PLANTS = {
               silent=lambda r: r is None)
         for fault in ({"steps": (10 ** 60,) * 2}, {"steps": None}, {"steps": Fraction(1)}, {"why": "coupled"},
                       {"blind": ("seq",)})),
+    "tensor_engine.rules_data:_load_claims": guards(_load_claims, (["sign_update_coherence"], "W"), [
+        ("sign_update_coherence", "W"), ([1], "W")]),
     "tensor_engine.rules_data:_load_refused": guards(_load_refused, (["why"], "W"), [
         ("why", "W"), ([""], "W"), ([1], "W")]),
     "tensor_engine.solve:SolveLog.of": guards(_logged, (True,), [(False,)]),

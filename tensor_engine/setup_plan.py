@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from fractions import Fraction
 from types import MappingProxyType
-from typing import Mapping
+from typing import Callable, Mapping
 
 import torch.nn as nn
 
@@ -13,7 +13,7 @@ from . import certified
 from .assumptions import Stated
 from .calculus import Optimizer
 from .errors import FrontendError
-from .exponents import Envelope, Mono, moved
+from .exponents import Envelope, Mono, joint, moved
 from .init_law import InitLaw, plan_stated, stated
 from .parameterization import Rule, qualified_stated, require_factor_branch, rule_for, unit_stated, unreached_stated
 from .primitives import of
@@ -45,6 +45,7 @@ class Groups:
     base_steps: float | Run | None = None
     reference_confirmed: frozenset[str] = frozenset()
     stock: bool = False         # a torch.optim class's groups (`torch_bridge.param_groups`)
+    moving: Callable = joint    # how each coefficient is rendered at the ratios (`torch_bridge.param_groups`)
 
 
 @dataclass(frozen=True)

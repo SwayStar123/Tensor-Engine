@@ -90,7 +90,7 @@ from .errors import DerivationError, FrontendError, UnsupportedMeasurementError
 from .read_log import REGISTRIES, Reads, kind_of
 from .forward_check import (REMEDY, Fold, Law, Rounded, TracedForward, Unscaled, check, entries, links, qualified,
                             rounds_power_law)
-from .exponents import ONE, Envelope, Mono, moved
+from .exponents import ONE, Envelope, Mono, joint, moved
 from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
                      Written, call_key, identity_root, node_argument, op_key, overwritten, returns_input, size_read,
@@ -1063,20 +1063,20 @@ class Traced:
     def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
                      base_eps: float | None = None, optimizer=None, base_weight_decay: float | None = None,
                      *, reference: Mapping[str, float], base_betas: tuple[float, float],
-                     base_steps: float | Run | None = None, confirmed: frozenset[str] = frozenset(),
+                     base_steps: float | Run | None = None, moving=joint, confirmed: frozenset[str] = frozenset(),
                      reference_confirmed: frozenset[str] = frozenset(), stock: bool = False) -> list[dict]:
         """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its engine-scaled lr,
         betas (``base_betas``, required), eps (``base_eps``, required where the rule scales it) and weight decay (0
         unless ``base_weight_decay``), for the target asked for: `torch_optim.EngineOptimizer` with an engine
         ``optimizer`` descriptor (e.g. a `Sphere`), a torch.optim class with ``stock``. ``scale`` must be the one the
-        model is built at; ``base_steps`` and ``confirmed`` as `torch_bridge.param_groups` takes them. The base values
-        are those at ``reference``, the build they were tuned at: each group gets base x F(scale) / F(reference)
-        (`exponents.moved`), so both builds must lie on the branch the rules rest on: the target checked with
-        ``confirmed``, the reference with ``reference_confirmed`` (each build's own evidence,
+        model is built at; ``base_steps``, ``moving`` and ``confirmed`` as `torch_bridge.param_groups` takes them. The
+        base values are those at ``reference``, the build they were tuned at: each group gets base x F(scale) /
+        F(reference) (`exponents.moved`), so both builds must lie on the branch the rules rest on: the target checked
+        with ``confirmed``, the reference with ``reference_confirmed`` (each build's own evidence,
         `parameterization.require_branch`)."""
         plan = setup_plan(self, model, rules, scale, confirmed=confirmed, groups=Groups(
             base_lr, base_betas, reference, base_eps, optimizer, base_weight_decay, base_steps, reference_confirmed,
-            stock))
+            stock, moving))
         return setup_runtime.param_groups(model, plan.groups)
 
     def _groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], spec: Groups,
@@ -1095,7 +1095,7 @@ class Traced:
                             optimizer=spec.optimizer, graph=self.graph, engine_name=self.engine_name,
                             transposed=self.transposed, base_weight_decay=spec.base_weight_decay,
                             base_betas=spec.base_betas, base_steps=base_steps,
-                            member_shapes=member_shapes, confirmed=confirmed, branch_ratios=at,
+                            member_shapes=member_shapes, moving=spec.moving, confirmed=confirmed, branch_ratios=at,
                             branch_reference=tuned, stock=spec.stock)
 
     def kept_init(self) -> dict[str, str]:

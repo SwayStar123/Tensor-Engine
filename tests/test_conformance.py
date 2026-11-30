@@ -421,7 +421,8 @@ def test_a_later_step_is_bounded_by_the_lifted_crossover_only():
 
 def _assert_crossed_undetermined(checks, crossed, graph, *, first_step=True):
     """Each crossed row is reported undetermined with its crossovers (and never passes), a parameter's own change with
-    its use's, its first displacement only with its own first step's crossover; every other row is still checked
+    its use's, its first displacement only with its own first step's crossover, each with its kind (`Unresolved`:
+    coverage lost); every other row is still checked
     against its derived exponent."""
     assert measured(checks) == expected_quantities(graph, first_step=first_step)
     crossed = {**crossed, **{("own", op.param.name): crossed["delta", op.output.name] for op in graph.ops
@@ -429,9 +430,10 @@ def _assert_crossed_undetermined(checks, crossed, graph, *, first_step=True):
     for c in checks:
         if c.quantity == "update" and c.undetermined is not None:
             assert ("own", c.name) in crossed and "its first step's crossover: " in c.undetermined
-            assert "rank reading" in c.undetermined
+            assert "rank reading" in c.undetermined and validate.Unresolved.FIRST_STEP_CROSSOVER in c.unresolved
         elif (c.quantity, c.name) in crossed:
             assert c.undetermined is not None and math.isnan(c.engine) and math.isnan(c.error)
+            assert validate.Unresolved.CROSSOVER in c.unresolved, c
             assert all(str(found) in c.undetermined for found in crossed[c.quantity, c.name])
         else:
             assert c.undetermined is None and math.isfinite(c.engine)
@@ -829,27 +831,30 @@ def lr_miss(diagnosis: str, *rows: tuple[str, str]) -> LrMiss:
 def gate_rows(checks, allowance: float, miss: LrMiss | None = None) -> None:
     """`gate` at one level over every check, a hard failure on any row but ``miss``'s; ``miss``'s rows each detected
     (failing, not only underpowered) are a strict expected failure (`expected_miss`); any of them conforming fails
-    (XPASS), any only underpowered fails."""
+    (XPASS), any only underpowered or undetermined fails, so labelled."""
     level = validate.ERROR_RATE / max(validate.n_tests(checks), 1)
-    failed, underpowered = {}, {}
+    failed, underpowered, undetermined = {}, {}, {}
     for c in checks:
         failing, weak = gate([c], allowance, level)
         failed.setdefault((c.quantity, c.name), []).extend(failing)
-        underpowered.setdefault((c.quantity, c.name), []).extend(weak)
+        (undetermined if c.undetermined is not None else underpowered).setdefault((c.quantity, c.name), []).extend(weak)
+    unresolved = {key: underpowered.get(key, []) + undetermined.get(key, []) for key in failed}
     rows = frozenset() if miss is None else miss.rows
-    assert {key: found + underpowered[key] for key, found in failed.items()
-            if key not in rows and (found or underpowered[key])} == {}
+    assert {key: found + unresolved[key] for key, found in failed.items()
+            if key not in rows and (found or unresolved[key])} == {}
     if miss is not None:
-        if conforming := sorted(key for key in rows if not failed.get(key) and not underpowered.get(key)):
+        if conforming := sorted(key for key in rows if not failed.get(key) and not unresolved.get(key)):
             pytest.fail(f"XPASS(strict): {conforming} conform: {miss.diagnosis}")
-        assert not (weak := sorted(key for key in rows if not failed.get(key))), \
+        assert not (weak := sorted(key for key in rows if not failed.get(key) and underpowered.get(key))), \
             f"underpowered, the diagnosed miss not detected: {weak}"
+        assert not (open_rows := sorted(key for key in rows if not failed.get(key))), \
+            f"undetermined, the diagnosed miss not detected: {open_rows}"
         expected_miss([m for key in sorted(rows) for m in failed[key]], miss.diagnosis)
 
 
 def test_a_diagnosed_miss_excuses_its_rows_alone():
     """`gate_rows`: a diagnosed row missing xfails; a miss on any other row is a hard failure beside it; a diagnosed row
-    conforming fails as XPASS, one only underpowered fails."""
+    conforming fails as XPASS, one only underpowered or undetermined fails, so labelled."""
     miss = lr_miss("planted", ("own", "W"))
     hit, wrong, ok = (Check("own", "W", 0.0, 1.0, 0.01, 4), Check("forward", "h", 0.0, 1.0, 0.01, 4),
                       Check("forward", "h", 0.0, 0.0, 0.01, 4))
@@ -861,6 +866,8 @@ def test_a_diagnosed_miss_excuses_its_rows_alone():
         gate_rows([replace(hit, measured=0.0), ok], validate.SMALL_SIZES, miss)
     with pytest.raises(AssertionError, match="underpowered, the diagnosed miss not detected"):
         gate_rows([replace(hit, measured=0.0, se=1.0), ok], validate.SMALL_SIZES, miss)
+    with pytest.raises(AssertionError, match="undetermined, the diagnosed miss not detected"):
+        gate_rows([replace(hit, engine=math.nan, undetermined="crossed"), ok], validate.SMALL_SIZES, miss)
 
 
 WIDTH_OPTIMIZERS = {o.name: o for o in (ADAM, *map(_reading, (MUON, DUAL, NORMUON, ADAMUON)))}
@@ -2596,10 +2603,12 @@ def _mutation_verdict(kind, rule, sign, axis, allowance, baseline, measure):
         except DerivationError:
             return True, None
     assert measured(checks) == measured(base_checks)
-    # a row the unmutated run already leaves undetermined fails either way: it detects nothing
+    # a row the unmutated run already leaves undetermined detects nothing; one only the mutant leaves undetermined (its
+    # derivation no longer has the exponent the unmutated run compared) detects it, though `gate` leaves it unresolved
     open_rows = {(c.quantity, c.name) for c in base_checks if c.undetermined is not None}
+    judged = [c for c in checks if (c.quantity, c.name) not in open_rows]
     level = validate.ERROR_RATE / validate.n_tests(checks)       # the full run's threshold, as production gates it
-    if validate.gate([c for c in checks if (c.quantity, c.name) not in open_rows], allowance, level)[0]:
+    if any(c.undetermined is not None for c in judged) or validate.gate(judged, allowance, level)[0]:
         return True, None
     label = f"{kind} {rule} {sign:+d}/2"
     reason = _unexplained(label, base_checks, base_d, checks, d, allowance)

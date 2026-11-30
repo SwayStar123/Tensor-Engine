@@ -59,6 +59,44 @@ The slow tier on master 6879f9622 (merge trains run the fast tier only):
   literal zero hid the skip from the branch's ancestors. `fx_ops.identity_root` now passes through an added literal 0.
 - Since #459 a biased route reads its margin at the router's logits (`route.SELECTION_BIAS`): every MoE replica's
   routers report that diagnostic vanishing along width, now part of the replica test's expected reads.
+## 2026-11-28 — Every sign read's P_eff declared: the replica's dense meetings sit inside its widths
+
+With every sign read's P_eff from its counts (`finite_width.counted`: uses per step at its exposure, a dense read's 1),
+the replica's dense sign-coherence meetings sit at width ratios 0.78-6.25 and the routed ones at 1.56-3.11. Rows past
+them are judged; the listed lr misses' rows rest on the 6.25x meetings, so measuring them needs ratios 8 .. 32, past
+the 16 GB VM (ratios 4 .. 16 peak at 12.2 GB), and the release gate reports their coverage lost. The dense meetings
+rest on stated premises the replica does not establish: uncorrelated inputs (its attention mixes positions, its token
+lookups repeat ids) and input-independent cotangents (false below the last layer). A read whose P_eff is left
+undeclared has an unlocated crossover that undetermines every row across it, which had hidden these rows before.
+The release run (8 seeds, 14419ac: 15 failed, 72 passed) confirms it and exposes seven unlisted misses that the
+unlocated crossovers and the whole-cell past redirect had hidden. The four mHC `fn.weight` eps cells (`damped` engine
+-1, measured +5.0, or -0.54 for `dec.0.moe`) are undetermined (mixed roundoff), not proven artefacts: their damped
+rows drop different units at roundoff at different ratios, so the candidate units changed (the cutoff is relative to
+each damped quantity's largest unit); such rows are now undetermined (`validate._mixed_roundoff`). Three remain to
+explain: `enc_collapse.fn.weight`'s eps, where the solver derives no eps reading, and the decoder mHC `base_res` update
+rows (engine 0, measured -0.92 and -0.83 / -0.44).
+
+## 2026-11-26 — The replica's routed W_down lr is open along width until P_eff is declared
+
+The DeepSeek-V4.1 replica's conformance crash (`OpenBranchConstants`, `enc.0.moe.body.w_down.lr` at the width ratio)
+predates train v48: its lr, min(L^-1 g^(1/2) n^(-1/2), L^-1 g n^-1), is identical and certified as coupled over
+(granularity, width) at a3499d07 and at every v48 commit. Module conformance raises at a3499d07 too. It started with
+#448 (2a525d4, train v47), whose `exponents.joint` refuses a factor that rests on branch constants.
+- **Theory** (an independent referee's, which corrected this entry's first draft):
+  - A sign-like step-one update over the expert fan-in h = n/(2g) moves an output by
+    A^2 = h<s>(1 + (2/pi)(h - 1)/P_eff) (`effective_positions`, P300 (8)), coherence mu^2 ~ 2/(pi P_eff).
+  - The branches therefore meet at h* = pi P_eff / 2 - 1. A numpy toy agrees within about 10% for h from 8 to 2048.
+  - mu is not O(1), and tokens per expert is not an untraced constant: P_eff is a modelled premise the engine reads
+    when declared (`finite_width.declare`). A shared input mean caps it below the raw token count.
+- **Refuted fix.** Restricting coupled cones to rays where no stored dim shrinks breaks the zoo MoE's certificate
+  (the per-axis granularity solve certifies mu[W_down] = g^(1/2)). It also drops a regime the builds reach.
+- **Change.**
+  - At a declared P_eff, conformance executes the branch whose side both builds sit on (`finite_width.branch`), and
+    the coefficient's cell states it with its premises. Builds that straddle the meeting are a stated finite-width
+    crossover.
+  - Undeclared, the coefficient executes at its base value. Every row its first update reaches is undetermined,
+    naming the `finite_width.declare` that would decide it.
+  - The release rules (#473's 581 rows) are byte-identical at a3499d07 and v48.
 
 ## 2026-11-26 — GPT's residual-branch biases start at their own step, L^-1, in both written forms
 

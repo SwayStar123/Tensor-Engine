@@ -15,11 +15,12 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from fractions import Fraction
 
-from . import certified
+from . import certified, finite_width
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
                           EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
                           UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, Decided, Decision, NotDerived, Stated)
 from .capture import Capture
+from .claims import SIGN_UPDATE_COHERENCE
 from .claims.core import claims_computed
 from .crossover import FLOORED_DIVISOR, Crossover
 from .errors import DerivationError
@@ -282,6 +283,8 @@ class Rule:
     # in c, or no run) and both readings with where each holds (`decay_reading.readings`)
     decay_reading: DecayReading | None = field(default=None, kw_only=True)
     decay_readings: tuple[Reading, ...] = field(default=(), kw_only=True)
+    # the claim of the step-one crossover its lr envelope's two branches meet at (`_lr_crossovers`; empty: none)
+    lr_crossovers: tuple[str, ...] = field(default=(), kw_only=True)
 
 
 # the coefficients `parameterize` computes from sigma / mu / alpha (the 1 - beta clocks are not)
@@ -395,6 +398,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         rules = _rendered(d, optimizer, gauge, training, decay_radius, run)
     for name, found in statuses(d, rules, read).items():
         rules[name].verification = found
+    for name, rule in rules.items():        # a hint on executing the rule, not a claim it computes from
+        rule.lr_crossovers = _lr_crossovers(d, name, rule.lr)
     for issue in d.issues:
         for name in issue.params if isinstance(issue, NotDerived) else ():
             if name not in rules:
@@ -534,6 +539,13 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     return {name: rules[name] for name in d.source.params if name in rules}
 
 
+def _lr_crossovers(d: Derivation, name: str, lr) -> tuple[str, ...]:
+    """The claim of the step-one crossover ``lr``'s branches meet at where it is structurally the min of that
+    crossover's two branches (`finite_width.sign_branches`: a declared P_eff decides its branch), else none."""
+    matched = isinstance(lr, Envelope) and finite_width.sign_branches(d, name, lr) is not None
+    return (SIGN_UPDATE_COHERENCE.name,) if matched else ()
+
+
 def one_pole(filt: Filter, betas) -> bool:
     """Whether the filter is m_t = beta m_{t-1} + c g_t (heavy ball, an EMA, or no memory): h_k = h_0 beta^k, with
     the pole beta one of ``betas`` (declared in [0, 1))."""
@@ -571,4 +583,8 @@ def format_table(rules: dict[str, Rule]) -> str:
     if any(UNIT_LOSS_GRADIENT in r.assumes for r in rules.values()):
         lines.append(f"+ {UNIT_LOSS_GRADIENT.name}: {UNIT_LOSS_GRADIENT.statement} (Rule.assumes)")
     lines += [f"! {r.param}: not derived, not to be applied: {reason}" for r in rules.values() for reason in r.refused]
+    lines += [f"{r.param}: its lr's branch depends on the build's sizes ({', '.join(r.lr_crossovers)} crossover); "
+              "declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds"
+              if r.lr_crossovers else f"{r.param}: its lr's branch depends on the build's sizes, which no declared "
+              "input decides" for r in rules.values() if isinstance(r.lr, Envelope)]
     return "\n".join(lines)
