@@ -14,7 +14,7 @@ from tensor_engine import (ADAM, LION, EpsilonResponse, MUON, EngineOptimizer, E
                            NO_JOINT_DRIFT_DIFFUSION_SCALING, SGD, Sphere, MultiplierFree, TrainingScale, UnitInit,
                            Graph, derive_for, parameterize)
 from tensor_engine import calculus
-from tensor_engine.assumptions import Monotonicity, Stated
+from tensor_engine.assumptions import Assumptions, Monotonicity, Stated
 from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, SIGN_MONOTONICITY, Chain, Elementwise,
                                     Grafted, Identity, MemoryClass, Kronecker, MemoryClocks, Momentum, Orthogonal,
                                     Rotated, TransformRuleData, executed_transforms, horizon_power,
@@ -27,7 +27,7 @@ from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.grades import CONSTANT, MARK, Grade, State
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.relative import Relative
 from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, CO_SCALED_EPS, DOMINANT_EPS,
                                EXPOSURE_UNITS, FAST_STATE_DIFFUSION_LIMIT, DISPLACEMENT_READING, FILTERED_RMS,
@@ -123,13 +123,15 @@ def _routed(**sizes) -> Graph:
 SEQ = Mono.of(seq=1)
 
 
+@pytest.mark.parametrize("gradient_scale", ["training", "init"])
 @pytest.mark.parametrize("positions, coherent", [(SEQ, False), (Mono(), True)], ids=["routed P_eff", "P_eff 1"])
-def test_the_unit_is_read_off_the_trained_weight_gradient_and_refused_where_it_sums_coherently(positions, coherent):
+def test_the_unit_is_read_off_the_trained_weight_gradient_and_refused_where_it_sums_coherently(positions, coherent,
+                                                                                               gradient_scale):
     """Each sequence's P positions select independently: the routed P_eff (P k / N) keeps the B P k / N selected terms
     independent, E^1/2; a declared P_eff of 1 sums a sequence's selected terms coherently once P k / N > 1, where
     E[g^2] ~ sigma^2 (E + P E^2) / B is no per-selected-token law: every gradient-read coefficient refuses, naming
-    it."""
-    d = derive_for(_routed(seq=SEQ, positions=positions, uses=SEQ), ADAM)
+    it, whatever scale the derivation reads its gradients at (at init every sum reads independent)."""
+    d = derive_for(_routed(seq=SEQ, positions=positions, uses=SEQ), ADAM, Assumptions(gradient_scale=gradient_scale))
     units = exposure_units(d)
     rules = parameterize(d, ADAM, training=TrainingScale.noise_dominated("experts", duration_exponent=MATCHED))
     for name in ("router", "expert"):
@@ -139,6 +141,22 @@ def test_the_unit_is_read_off_the_trained_weight_gradient_and_refused_where_it_s
         else:
             assert units[name] == exposure_unit(rules[name].exposure) and isinstance(rules[name].eps, Mono)
             assert EXPOSURE_UNITS in rules[name].assumes
+
+
+def test_a_refused_routed_weight_gradient_refuses_only_its_own_schedule():
+    """A routed lookup's row gradient is not derived (`linear._row_gradient`): its own unit and gradient-read
+    coefficients are undetermined, naming it; every other group keeps its schedule."""
+    from tests.test_generality_audit_primitives_a import _routed_lookup
+    graph = _routed_lookup("top-k", False)
+    (t,) = graph.loss_inputs
+    graph.objectives[t] = Objective("cross_entropy", "sum", "mean", "mean")
+    d = derive_for(graph, ADAM)
+    schedules = parameter_schedules(d, ADAM, TrainingScale.noise_dominated("experts", duration_exponent=MATCHED))
+    refused = exposure_units(d)["E_routed"]
+    assert isinstance(refused, Undetermined) and "routing's dependence on the looked-up id" in refused.reason
+    assert schedules["E_routed"].lr == schedules["E_routed"].eps == refused
+    assert all(isinstance(s.lr, Mono) and isinstance(s.eps, Mono) for name, s in schedules.items()
+               if name != "E_routed")
 
 
 def test_exposure_leaves_sgd_lr_decay_and_the_betas_in_the_rules_units():

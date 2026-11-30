@@ -123,6 +123,23 @@ def test_a_traced_batch_sum_scales_the_step_by_the_batch():
     assert sums["sum"]["adam"].eps - sums["mean"]["adam"].eps == Mono.of(batch=1)
 
 
+def test_a_batch_sums_step_moment_reads_as_its_schedule_does_in_precision_and_compounding():
+    """Under a batch sum every gradient is B times the mean's: the stored gradient's trained RMS
+    (`precision.range.stored_tensors`), its flush reading and eps over it (`compounding.exponents`) move with the
+    schedule's eps, all by B (`sde.parameter_training`), none reading the mean's B^-1/2."""
+    from tensor_engine import compounding
+    from tensor_engine.precision.range import Kind, Regime, stored_tensors
+    read = {}
+    for reduce in ("mean", "sum"):
+        build = (lambda op: lambda width: _SquaredError(width, lambda e: getattr(e.mean(-1), op)()))(reduce)
+        d = derive_for(trace(build, _SquaredError.example, (BASE, 2 * BASE), _SquaredError.layouts).graph, ADAM)
+        group = compounding.exponents(d, ADAM, training=MATCHED)["fc1.weight"]
+        (stored,) = (t.rms for t in stored_tensors(d, ADAM, training=MATCHED)[0]
+                     if t.param == "fc1.weight" and t.kind is Kind.GRADIENT and t.regime is Regime.TRAINED)
+        read[reduce] = (parameter_schedules(d, ADAM, MATCHED)["fc1.weight"].eps, stored, group.flush, group.eps)
+    assert all(summed - mean == Mono.of(batch=1) for mean, summed in zip(read["mean"], read["sum"])), read
+
+
 def test_a_batch_sum_scales_a_dense_step_by_b_and_leaves_an_exposed_one_undetermined():
     """A batch-sum objective multiplies every gradient by the global B: a dense parameter's SGD lr drops by B; an
     expert, whose schedule reads its exposed batch, gets no iso-horizon family and is left undetermined, never scaled

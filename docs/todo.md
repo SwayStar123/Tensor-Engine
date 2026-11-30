@@ -314,7 +314,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 - **Routed experts' late sqrt(v) along N (findings 2026-11-30).** It falls faster than N^-1/2 late in training
   (eps / sqrt(v) ~ N^0.42 for w_up), with the unrouted embedding drifting too. Separate the N-dependent trajectory
-  (per-token sigma) from the exposure law, e.g. at matched loss, before the experts release rerun.
+  (per-token sigma) and a within-sequence centred covariance of the selected tokens from the exposure law, e.g.
+  at matched loss and with sequences shuffled across steps.
 - **Release gate 2.1's step-conformance executor.** Record each read's change across updates 1/8/16/32 themselves
   (not cumulative from init) of the W configuration on both release models with real batches, its sweep phase,
   collect's reading, and #418's finite-size prediction validated there at ±⅛ with both controls (PROTOCOL "Gate 2.1,

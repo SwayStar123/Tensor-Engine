@@ -21,7 +21,8 @@ from .formats import Format
 from .grades import Formed, Grade
 from .onset import gradient_rests
 from .parameterization import Gauge, MultiplierFree, parameterize
-from .sde import B, TrainingScale, Undetermined, parameter_schedules, sparse_batch_law, step_root_moment
+from .sde import (B, TrainingScale, Undetermined, parameter_schedules, parameter_training, sparse_batch_law,
+                  step_root_moment)
 from .solve import Derivation
 
 
@@ -333,8 +334,8 @@ def exponents(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree
         assumes = [GAUSSIAN_WEIGHTS, STRUCTURED_STEP, *rule.assumes, *aligned]
         gain = schedules[name].gain if name in schedules else Mono()
         if training is not None:
-            scale = training[name] if isinstance(training, Mapping) else training
-            b, read, error = step_root_moment(scale, rule.exposure, schedules[name].unit)
+            b, read, error = step_root_moment(parameter_training(d, training, name), rule.exposure,
+                                              schedules[name].unit)
             gradient = _sum(gradient, Undetermined(error) if error else sparse_batch_law(name, r.geometry) or b)
             assumes.extend(read)
         moments = (None, None, None, None)

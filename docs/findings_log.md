@@ -22,7 +22,8 @@ routed w_gate / w_up / w_down / router along experts (engine 0, measured -0.48 t
 - Open mismatch (measured, MoE toy, 10 seeds): late in a 2000-step run sqrt(v) falls faster than N^-1/2
   (w_up -0.92, w_down -0.74; step 1 -0.52), so eps / sqrt(v) still grows as about N^0.42 and N^0.24.
   - Not learned imbalance: a frozen router gives the same slopes.
-  - Not coherence: the gate reads independent, and the late mean / RMS (0.09) is flat in N.
+  - Not a coherent mean: the gate reads independent, and the late mean / RMS (0.09) is flat in N. A centred
+    covariance between a sequence's selected tokens is untested as the cause.
   - Likely an N-dependent trajectory: the unrouted embedding's sqrt(v) also falls late, N^-0.29 (frozen: -0.33).
   - The schedule states sigma fixed along the scaled axes.
 - Supersedes the 2026-10-22 reading "only the moments and hence lr, eps and weight decay move".

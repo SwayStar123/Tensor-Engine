@@ -8,7 +8,8 @@ from fractions import Fraction
 from typing import TYPE_CHECKING
 
 from .assumptions import (BATCH_COUPLED_STATISTICS, IN_BATCH_SCORES, MOVING_BETA_STEP_BOUND,
-                          REPRESENTABLE_SECOND_MOMENT, RUN_WITHIN_STEPS, Choice, Decided, Decision, Stated)
+                          REPRESENTABLE_SECOND_MOMENT, RUN_WITHIN_STEPS, Choice, Decided, Decision, GradientScale,
+                          Stated)
 from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, GapOrder, MemoryClass, MemoryClocks, Optimizer,
                        ResponseScope, StepForm, Transform, TransformRuleData, clip_binds, horizon_power,
                        transform_rule_data)
@@ -54,19 +55,27 @@ def exposure_unit(exposure: Exposure) -> Mono:
 
 
 def exposure_units(d: Derivation) -> dict[str, Mono | Undetermined]:
-    """Each trained parameter's `exposure_unit`, read off its routed uses' trained weight gradients: undetermined
-    where one sums its selected terms coherently along the exposure (the gain's excess over the independent count's,
+    """Each trained parameter's `exposure_unit`, read off its routed uses' weight gradients as training sums them
+    (whatever scale ``d``'s gradients are read at: at init every sum is independent): undetermined where one sums its
+    selected terms coherently along the exposure (the gain's excess over the independent count's,
     `primitives.base.weight_gradient`, moves with the exposure's axes), where per selected token the step noise is not
-    sigma (B E)^-1/2."""
+    sigma (B E)^-1/2, or where its sum is refused."""
     from .primitives import of       # the primitives import this module
     exposures = parameter_exposures(d.graph, d.trained_uses)
     units: dict[str, Mono | Undetermined] = {name: exposure_unit(e) for name, e in exposures.items()}
+    trained = replace(d, assumptions=replace(d.assumptions, gradient_scale=GradientScale.TRAINING))
     for op in d.graph.ops:
         if op.output.name not in d.trained_uses or "support_over" not in op.attrs:
             continue
         axes = exposures[op.param.name].scale.axes
-        for sum_ in of(op).accumulations(op, d):
-            if sum_.what == "weight gradient" and (sum_.gain - sum_.length * Fraction(1, 2)).axes & axes:
+        try:
+            sums = of(op).accumulations(op, trained)
+        except DerivationError as error:
+            units[op.param.name] = Undetermined(f"its weight gradient is not derived: {error}")
+            continue
+        for sum_ in sums:
+            if (sum_.what in ("weight gradient", "row gradient")
+                    and (sum_.gain - sum_.length * Fraction(1, 2)).axes & axes):
                 units[op.param.name] = Undetermined(
                     f"{op.output.name}: its trained weight gradient sums its selected terms coherently along "
                     f"{', '.join(sorted(axes))} (gain {sum_.gain} over {sum_.length} terms), so the schedule's "
@@ -92,6 +101,16 @@ def step_root_moment(scale: TrainingScale, exposure: Exposure,
         return None, (dominance,), unit.reason
     units = (EXPOSURE_UNITS,) if unit != Mono() else ()
     return None if b is None else b + unit, (dominance, *units), error
+
+
+def parameter_training(d: Derivation, training: TrainingScale | Mapping[str, TrainingScale],
+                       name: str) -> TrainingScale:
+    """``name``'s batch / duration assumptions (``training``: one, or one per parameter) as its schedule and step
+    moments read them: under a batch-sum objective, `_summed`."""
+    if isinstance(training, Mapping) and name not in training:
+        raise ValueError(f"{name}: missing batch/duration assumptions")
+    group = training[name] if isinstance(training, Mapping) else training
+    return _summed(group) if _objective_batch(d.graph) else group
 
 
 def parameter_exposures(graph: Graph, uses: Iterable[str]) -> dict[str, Exposure]:
@@ -130,17 +149,12 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
                          f"schedules would read the step as independent examples): {IN_BATCH_SCORES.statement}")
     exposures = parameter_exposures(d.graph, d.trained_uses)
     units = exposure_units(d)
-    summed = _objective_batch(d.graph)
     coupled = (BATCH_COUPLED_STATISTICS,) if BATCH_COUPLED_STATISTICS in d.stated else ()
     result = {}
     for name, r in d.params.items():
         if r.mu is None:         # frozen or untrained: no step
             continue
-        if isinstance(training, Mapping) and name not in training:
-            raise ValueError(f"{name}: missing batch/duration assumptions")
-        group = training[name] if isinstance(training, Mapping) else training
-        if summed:
-            group = _summed(group)
+        group = parameter_training(d, training, name)
         data = optimizer.rule_data_for(r.param, r.geometry)
         if data.memory_class is not MemoryClass.FIXED and data.transform.cap is not None:
             raise DerivationError(f"{name}: transform {data.transform} counts a rank R under {data.memory_class.value} "

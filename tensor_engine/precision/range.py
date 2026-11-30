@@ -24,7 +24,8 @@ from ..exponents import ONE, Mono, Scale, is_mono
 from ..formats import BlockScaled, Format, floor_log2
 from ..param_geometry import support_premises
 from ..parameterization import Gauge, MultiplierFree
-from ..sde import B, TrainingScale, Undetermined, parameter_schedules, sparse_batch_law, step_root_moment
+from ..sde import (B, TrainingScale, Undetermined, parameter_schedules, parameter_training, sparse_batch_law,
+                   step_root_moment)
 from ..onset import Orders, gradient_rests, orders
 from ..solve import Derivation, DerivationError
 from .quantity import Open, Quantity, monomial, scheduled, weight_scale
@@ -227,7 +228,7 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
         batch, step, axes, moments, schedule = Mono(), Mono(), (), (), ()
         if name in schedules:
             s = schedules[name]
-            group = training[name] if isinstance(training, Mapping) else training
+            group = parameter_training(d, training, name)
             b, read, error = step_root_moment(group, s.exposure, s.unit)
             batch = Undetermined(error) if error else sparse_batch_law(name, r.geometry) or b
             step, axes = s.update, s.axes
