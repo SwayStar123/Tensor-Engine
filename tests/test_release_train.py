@@ -1663,7 +1663,7 @@ def test_deepseek_traced_at_four_experts_transfers_its_routed_eps_from_an_eight_
     def groups(target, run=steps):
         ratios = {axis: target[axis] / tuned[axis] for axis in target.keys() & tuned.keys()}
         found = param_groups(params, routed, ratios, 1e-3, cfg.eps, base_betas=tuple(cfg.betas), branch_ratios=target,
-                             branch_reference=tuned, base_steps=run)
+                             branch_reference=tuned, base_steps=run, stock=True)    # AdamW, as `arms.make_groups`
         return ratios, {g["name"]: g["eps"] for g in found}
     same_width = {**at, "width": tuned["width"]}
     ratios, rendered = groups(same_width)
