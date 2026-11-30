@@ -745,13 +745,14 @@ def test_a_routed_members_base_counts_agree_with_the_rank_readings_share(base_us
     assert found.base == (cap,) and found.crossover == pytest.approx(reading.base / FAN)
 
 
-def test_a_routed_share_that_is_not_a_whole_count_is_refused_not_truncated():
-    """k / N of a count that does not divide is refused by the one share function every reader uses."""
+def test_a_routed_members_terms_are_an_exact_mean_and_its_selected_members_whole():
+    """k / N of uses that it does not divide is a routed member's expected terms per step, kept exact, not truncated
+    (`use_terms`: a mean under `BALANCED_EXPOSURE`); a count of selected members k must be whole (`routed_share`)."""
     graph = _moe_graph(4 * MANY + 1)
+    assert _outer_products(param_geometry(graph)["up"])[0].base == (4 * MANY + 1) / 4
+    derive_for(graph, Chain(Orthogonal(rank="auto")))
     with pytest.raises(DerivationError, match="not a whole count"):
-        derive_for(graph, Chain(Orthogonal(rank="auto")))
-    with pytest.raises(DerivationError, match="not a whole count"):
-        routed_share(5, Fraction(1, 4), "terms")
+        routed_share(5, Fraction(1, 4), "members selected")
 
 
 @pytest.mark.parametrize("base_uses", [4 * FEW, 4 * MANY])
