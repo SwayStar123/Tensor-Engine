@@ -380,7 +380,8 @@ def test_a_unit_at_roundoff_is_reported_in_the_verdict():
 def test_a_damped_row_dropping_different_units_at_roundoff_is_undetermined(read, dropped, monkeypatch):
     """Each parameter given a second damped unit, half its first, at roundoff in float32: read again stable at some
     (ratio, seed) runs (``read``, in run order) but unread at others, the limiting unit would switch between them (a
-    slope of no single quantity), so every damped row is undetermined, not fitted; unread at every run, the same unit is
+    slope of no single quantity), so every damped row is undetermined, not fitted: its coverage lost
+    (`Unresolved.MIXED_ROUNDOFF`) and `gate` leaves it unresolved, no failure; unread at every run, the same unit is
     dropped everywhere and the row is still judged (and passes, never as a pass: `Check.unmeasured`)."""
     real_smallest, calls = validate.smallest_damped, []
 
@@ -407,6 +408,8 @@ def test_a_damped_row_dropping_different_units_at_roundoff_is_undetermined(read,
     for c in rows:
         if dropped:
             assert f"its units unread at roundoff differ across the ratios or seeds ({dropped})" in c.undetermined
+            assert c.unresolved is validate.Unresolved.MIXED_ROUNDOFF, c
+            assert validate.gate([c], ALLOWANCE, ERROR_RATE) == ([], [str(c)]) and not validate.fired([c], ALLOWANCE)
         else:
             assert c.undetermined is None and c.unmeasured and c.failure(ALLOWANCE, ERROR_RATE) is None, c
 

@@ -26,7 +26,7 @@ from .assumptions import Stated
 from .claims import SIGN_UPDATE_COHERENCE
 from .crossover import BaseCount, Crossover
 from .effective_positions import EffectivePositions, routed
-from .errors import DerivationError, OpenBranchConstants
+from .errors import DerivationError, OpenBranchConstants, StraddledCrossover
 from .exponents import ONE, Mono, Scale, is_envelope, joint
 
 FIRST_STEP_SIGN_LAW = Stated(
@@ -540,21 +540,22 @@ def _meeting(d, name: str, value: Scale, ratios: Mapping[str, float], axis: str,
 
 
 def _decided(d, name: str, value: Scale, ratios: Mapping[str, float], axis: str, what: str,
-             span: tuple[float, float] | None) -> Branch | str:
+             span: tuple[float, float] | None) -> Branch | OpenBranchConstants:
     """``name``'s open lr envelope ``value`` at ``ratios`` (`exponents.joint`): the branch binding on the side of its
     uses' step-one sign-coherence crossover (`declare`) that the builds compared all sit on, in fan-in (before it the
-    incoherent one, after it the coherent one, `sign_branches`); else why not. Compared: the base and the build, or
-    the measured builds over ``span`` (their ``axis`` ratios, the others at ``ratios``'): a slope across them reads
-    their factors' ratios only, so a constant from the base to the first cancels."""
+    incoherent one, after it the coherent one, `sign_branches`); else the refusal saying why (`StraddledCrossover`
+    where they straddle it). Compared: the base and the build, or the measured builds over ``span`` (their ``axis``
+    ratios, the others at ``ratios``'): a slope across them reads their factors' ratios only, so a constant from the
+    base to the first cancels."""
     found = _meeting(d, name, value, ratios, axis, what)
     if isinstance(found, str):
-        return f"{what} = {value}: {found}"
+        return OpenBranchConstants(f"{what} = {value}: {found}")
     meeting, _, fan, signs, (coherent, incoherent) = found
     fans = (1.0, fan(None)) if span is None else tuple(map(fan, span))
     if min(fans) < meeting[1] and max(fans) >= meeting[0]:
-        return (f"{what} = {value}: its builds (fan-in {_shown(_span(fans), 'g')}x the base's) straddle its step-one "
-                f"sign-coherence crossover (fan-in {_shown(meeting, '.4g')}x), a stated finite-width crossover "
-                "(`report`)")
+        return StraddledCrossover(f"{what} = {value}: its builds (fan-in {_shown(_span(fans), 'g')}x the base's) "
+                                  f"straddle its step-one sign-coherence crossover (fan-in {_shown(meeting, '.4g')}x), "
+                                  "a stated finite-width crossover (`report`)")
     side = AFTER if min(fans) >= meeting[1] else BEFORE
     chosen = coherent if side == AFTER else incoherent
     premises = tuple(dict.fromkeys(s for c in signs for s in c.under))
@@ -567,7 +568,7 @@ def branch(d, name: str, value: Scale, ratios: Mapping[str, float], axis: str, w
            span: tuple[float, float] | None = None) -> tuple[Mono | None, str]:
     """(the branch executed or None, why): `_decided`'s, as `moving` executes it."""
     found = _decided(d, name, value, ratios, axis, what, span)
-    return (None, found) if isinstance(found, str) else (found.value, found.why)
+    return (None, str(found)) if isinstance(found, OpenBranchConstants) else (found.value, found.why)
 
 
 def past(d, name: str, value: Scale, ratios: Mapping[str, float], axis: str, what: str) -> float | None:
@@ -591,8 +592,8 @@ def moving(d, axis: str, branched: dict, span: tuple[float, float] | None = None
         except OpenBranchConstants as error:
             name, coefficient = what.rsplit(".", 1)
             found = _decided(d, name, value, ratios, axis, what, span)
-            if isinstance(found, str):
-                raise OpenBranchConstants(found) from error
+            if isinstance(found, OpenBranchConstants):
+                raise found from error
             branched.setdefault((name, coefficient), found)
             return found.value
     return read

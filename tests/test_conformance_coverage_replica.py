@@ -2,8 +2,8 @@
 parameter (its coverage reads take ~25 min), each on the run's one width conformance at 8 seeds (`replica_conformance`),
 on the derivation with every sign read's P_eff declared (`tests.coverage_replica.declared`). With the first test they
 assert exactly the listed failed cells (the seven mHC alpha lrs and the decoder router's): an unlisted failure fails
-the gate, and so does a listed cell that no longer fails, naming the rows whose coverage was lost and the crossover
-they rest on (`_gate`; a planted miss shows the gate fires). Rows the routed down-projections' open lr reaches are read
+the gate, and so does a listed cell that no longer fails, naming the rows whose coverage was lost and why
+(`_gate`, `Cell.lost`; a planted miss shows the gate fires). Rows the routed down-projections' open lr reaches are read
 from the run past its meeting, where its derived P_eff decides the branch."""
 import dataclasses
 import functools
@@ -17,7 +17,7 @@ from tensor_engine.assumptions import BALANCED_EXPOSURE
 from tensor_engine.coverage import coverage
 from tensor_engine.effective_positions import INDEPENDENT_COTANGENTS, UNCORRELATED_INPUTS
 from tensor_engine.effective_positions import declared as declared_positions
-from tensor_engine.validate import DEFAULT_RATIOS, Check, _past_ratios
+from tensor_engine.validate import DEFAULT_RATIOS, Check, Unresolved, _past_ratios
 from tensor_engine.verification import Outcome
 from tests.coverage_replica import DIGEST, conformance, declared, derived, digest
 from tests.known_misses import listed
@@ -26,9 +26,6 @@ pytestmark = pytest.mark.release
 PARAMETERS = 83         # the replica's parameters: one test each
 LISTED = set(listed("deepseek_v41 replica width coverage"))
 W_DOWN = ("enc.0.moe.body.w_down", "dec.0.moe.body.w_down")
-ACROSS = "measured across a crossover of its derived exponent"      # `validate`'s reason for a straddled row
-# `validate`'s reasons for a row measured but not read: across a crossover, or across units dropped at roundoff
-LOST = (ACROSS, "measured across its first step's crossover", "measures no single quantity")
 # the measured cost of the widest run (todo O21): ratios 4 .. 16 peak at 12.2 GB RSS of the 16 GB VM
 MEMORY_CAP = "the 16 GB VM's memory (ratios 4 .. 16 peak at 12.2 GB; todo O21)"
 # what the dense reads' meetings rest on (`finite_width.counted`), which the replica's attention, token lookups and depth
@@ -57,15 +54,15 @@ def _past_every_meeting(result) -> str:
 
 def _gate(name: str, cells, result) -> list[str]:
     """Why ``name``'s width cells break the gate: a listed cell missing or not failing, an unlisted failure, or a cell
-    not failing as listed with a row measured but not read (`LOST`: its coverage lost, so no crossover or roundoff drop
-    hides a row). A status the derivation sets (unchecked, refused, a coefficient the theory leaves open or a rule it
-    does not derive for the run) or an underpowered row passes."""
+    not failing as listed with a row measured but not read in either sweep (`Cell.lost`: its coverage lost, so no
+    crossover, straddle or roundoff drop hides a row). A status the derivation sets (unchecked, refused, a coefficient
+    the theory leaves open or a rule it does not derive for the run) or an underpowered row passes."""
     problems = [f"listed cell {name} {coefficient} is not covered" for n, coefficient in sorted(LISTED)
                 if n == name and coefficient not in cells[name]]
     for coefficient, by_axis in cells[name].items():
         cell, listed_cell = by_axis["width"], (name, coefficient) in LISTED
-        lost = [f"coverage lost: {check} rests on its crossover outside the measurable widths: "
-                f"{_past_every_meeting(result)}" for check in cell.checks if any(why in check for why in LOST)]
+        lost = [f"coverage lost: {check} ({kind.value}) outside the measurable widths: {_past_every_meeting(result)}"
+                for kind, check in cell.lost]
         if cell.status is Outcome.FAILED:
             problems += [] if listed_cell else [f"unlisted miss: {name} {coefficient}: {cell.reason}", *lost]
         else:
@@ -76,19 +73,42 @@ def _gate(name: str, cells, result) -> list[str]:
 
 def test_the_gate_fails_a_missing_listed_cell_and_an_unlisted_row_lost_across_a_crossover():
     """The gate fails a listed cell absent or not failing, an unlisted failure, and an unlisted cell with a row measured
-    across a crossover or across roundoff drops; unchecked, underpowered and refused cells pass."""
+    but not read (`Cell.lost`: across a crossover, a first step's crossover or a straddled meeting, or roundoff drops),
+    in the past sweep beside a decided base row too; a theory-open, unchecked, underpowered or refused cell passes, and
+    so does an undetermined row naming a crossover in its text alone."""
     from types import SimpleNamespace
-    from tensor_engine.coverage import Cell
+    from tensor_engine.coverage import READS, Cell
+    from tensor_engine.sde import Undetermined
+    from tensor_engine.validate import ModuleConformance, param_uses
     run = SimpleNamespace(ratios={"width": DEFAULT_RATIOS}, past={})
     (listed_name, listed_coefficient), *_ = sorted(LISTED)
     assert f"listed cell {listed_name} {listed_coefficient} is not covered" in _gate(listed_name, {listed_name: {}}, run)
-    unlisted = next(name for name in derived()[2] if name not in {n for n, _ in LISTED})
-    across = f"own     {unlisted} UNDETERMINED measured -0.10: {ACROSS}, so it has none over ratios (1, 2, 4)"
-    lost = {unlisted: {"lr": {"width": Cell(Outcome.ONSET, "", (across,))}}}
-    assert [p.split(":")[0] for p in _gate(unlisted, lost, run)] == ["coverage lost"]
-    dropped = f"damped  {unlisted} UNDETERMINED measured +5.00: ... measures no single quantity"
-    assert [p.split(":")[0] for p in _gate(unlisted, {unlisted: {"eps": {"width": Cell(Outcome.UNDETERMINED, "",
-                                                                                        (dropped,))}}}, run)] == [
+    _, derivation, rules = derived()
+    unlisted = next(name for name, rule in rules.items() if name not in {n for n, _ in LISTED}
+                    and rule.eps is not None and not isinstance(rule.eps, Undetermined))
+    for kind in Unresolved:     # the straddled meeting's included (`finite_width.branch`'s `StraddledCrossover`)
+        row = f"update  {unlisted} UNDETERMINED measured -0.10: {kind.value}"
+        cell = Cell(Outcome.UNDETERMINED, "", (row,), lost=((kind, row),))
+        assert [p.split(":")[0] for p in _gate(unlisted, {unlisted: {"lr": {"width": cell}}}, run)] == [
+            "coverage lost"], kind
+    open_cell = Cell(Outcome.UNDETERMINED, "the theory leaves the coefficient open")
+    assert _gate(unlisted, {unlisted: {"lr": {"width": open_cell}}}, run) == []
+    texted = Cell(Outcome.UNDETERMINED, "", (f"own     {unlisted} UNDETERMINED: {Unresolved.CROSSOVER.value}",))
+    assert _gate(unlisted, {unlisted: {"lr": {"width": texted}}}, run) == []
+    # a decided base damped row, the past sweep's mixed at roundoff: the cell judges the base row and carries the past
+    decided = Check("damped", unlisted, -1.0, -1.0, 0.01, 8)
+    mixed = Check("damped", unlisted, math.nan, math.nan, math.nan, 8, undetermined=Unresolved.MIXED_ROUNDOFF.value,
+                  unresolved=Unresolved.MIXED_ROUNDOFF)
+    uses = [op.output.name for op in param_uses(derivation.graph, unlisted)]
+    unread = {(q, y): "not measured here" for qs in READS.values() for q in qs for y in (*uses, unlisted)}
+    result, beyond = ModuleConformance(), ModuleConformance()
+    for sweep, check, ratios in ((result, decided, DEFAULT_RATIOS), (beyond, mixed, (8, 16, 32))):
+        sweep["width"], sweep.ratios["width"], sweep.level = [check], ratios, 0.01
+        sweep.unchecked["width"] = {k: why for k, why in unread.items() if k != ("damped", unlisted)}
+    result.opened["width"], result.past["width"] = frozenset(), beyond
+    eps = coverage(derivation, {unlisted: rules[unlisted]}, result, ("width",))[unlisted]["eps"]["width"]
+    assert eps.lost == ((Unresolved.MIXED_ROUNDOFF, str(mixed)),) and str(mixed) not in eps.checks, eps
+    assert [p.split(":")[0] for p in _gate(unlisted, {unlisted: {"eps": {"width": eps}}}, result)] == [
         "coverage lost"]
     assert _gate(unlisted, {unlisted: {"lr": {"width": Cell(Outcome.FAILED, "fails")}}}, run) == [
         f"unlisted miss: {unlisted} lr: fails"]

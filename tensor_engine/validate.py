@@ -32,6 +32,7 @@ from bisect import bisect_left
 from collections import Counter
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
+from enum import Enum
 from fractions import Fraction
 from contextlib import contextmanager
 from functools import cache, cached_property, partial, reduce
@@ -53,7 +54,8 @@ from .claims.core import growing
 from .input_set import further_uses
 from .calculus import TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declared, step_degree, step_one_rank
 from .checks import Fired, Passed
-from .errors import REFUSALS, DerivationError, FrontendError, OpenBranchConstants, UnsupportedMeasurementError
+from .errors import (REFUSALS, DerivationError, FrontendError, OpenBranchConstants, StraddledCrossover,
+                     UnsupportedMeasurementError)
 from .crossover import FLOORED_DIVISOR
 from .exponents import ONE, Mono, is_envelope, is_mono, joint, mono_max, mono_min
 from .graph import Graph, Op
@@ -230,6 +232,14 @@ class Deviation:
         return self.offset is not None or self.cap is not None
 
 
+class Unresolved(Enum):
+    """Why a row measured is not read (`Check.unresolved`): its coverage lost, unlike a status the derivation sets."""
+    CROSSOVER = "measured across a crossover of its derived exponent"
+    FIRST_STEP_CROSSOVER = "measured across its first step's crossover"
+    MIXED_ROUNDOFF = "its units unread at roundoff differ across the ratios or seeds"
+    STRADDLED = "its open lr's builds straddle the located crossover its branches meet at"
+
+
 @dataclass(frozen=True)
 class Check:
     quantity: str        # forward / grad / param / delta
@@ -243,6 +253,7 @@ class Check:
     expected: Deviation | None = None
     stated: tuple[Stated, ...] = ()     # the assumptions of the derivation compared (`Derivation.stated`)
     undetermined: str | None = None     # why the derivation has no exponent over the range (engine NaN); never passes
+    unresolved: Unresolved | None = None    # an undetermined row's coverage lost (measured, not read)
     ceiling: float | None = None    # a lower bound's far edge (a damped row's larger step reading): gated above
     incomplete: str | None = None   # what the check cannot cover (a damped row's sizing reading outside its steps)
     unmeasured: str | None = None   # a damped row's units not read (at roundoff, no held-out choice): never a pass
@@ -400,7 +411,7 @@ class Finding:
     evidence: str
     failed: str | None = None
     unexpected_zero: bool = False
-    floor = expected = bound = undetermined = uncalibrated = side = unmeasured = None
+    floor = expected = bound = undetermined = unresolved = uncalibrated = side = unmeasured = None
 
     def failure(self, allowance: float, level: float) -> str | None:
         return None if self.failed is None else str(self)
@@ -425,16 +436,19 @@ def n_tests(checks: Sequence[Check | Finding]) -> int:
 
 
 def gate(checks: Sequence[Check], allowance: float, level: float | None = None) -> tuple[list[str], list[str]]:
-    """The checks failing at a finite-size ``allowance`` (`Check.failure`, underpowered or not), and, of the others, the
-    underpowered ones (k se above the allowance: their noise would hide a deviation it admits) with the seeds the power
-    rule needs, and a damped row with units it could not read (`Check.unmeasured`); k from ``level`` (default ERROR_RATE
-    split over the tests, `n_tests`, `Check.margin`). An upper bound's floor and a lower bound's ceiling are second
+    """The checks failing at a finite-size ``allowance`` (`Check.failure`, underpowered or not), and the others
+    unresolved: undetermined ones (no exponent to compare, so never a failure), underpowered ones (k se above the
+    allowance: their noise would hide a deviation it admits) with the seeds the power rule needs, and a damped row with
+    units it could not read (`Check.unmeasured`); k from ``level`` (default ERROR_RATE split over the tests, `n_tests`,
+    `Check.margin`). An upper bound's floor and a lower bound's ceiling are second
     one-sided tests at the same level, so they count in that split. A pooled row (`Check.pooled`) is gated at it too,
     though its tails exceed it (`POOLED_TAILS`)."""
     level = ERROR_RATE / max(n_tests(checks), 1) if level is None else level
     failing, unresolved = [], []
     for c in checks:
-        if (f := c.failure(allowance, level)) is not None:
+        if c.undetermined is not None:
+            unresolved.append(str(c))
+        elif (f := c.failure(allowance, level)) is not None:
             failing.append(f)
         elif (n := c.seeds_needed(allowance, level)) is not None:
             unresolved.append(f"{c}: underpowered, k se {c.margin(level):.2f} > allowance {allowance:.2f}: "
@@ -1059,17 +1073,19 @@ def first_step_reads_counts(optimizer, r) -> bool:
 
 
 def _open_at_base(opened: dict[tuple[str, str], str], decided: Callable, pasts: dict[tuple[str, str], float],
-                  d: Derivation, axis: str) -> Callable:
+                  d: Derivation, axis: str, straddled: set[tuple[str, str]]) -> Callable:
     """`torch_bridge.param_groups`' ``moving``: ``decided`` (`finite_width.moving`), except that a coefficient it
     leaves open executes at its base value, recorded in ``opened`` by (class, coefficient) so the rows it reaches are
-    unread, and an open lr's ``axis`` ratio its builds all pass its meeting from in ``pasts``, by the same key
-    (`finite_width.past`)."""
+    unread (in ``straddled`` too where its builds straddle its located crossover, `StraddledCrossover`), and an open
+    lr's ``axis`` ratio its builds all pass its meeting from in ``pasts``, by the same key (`finite_width.past`)."""
     def moving(value, ratios, what: str) -> Mono:
         try:
             return decided(value, ratios, what)
         except OpenBranchConstants as error:
             key = tuple(what.rsplit(".", 1))
             opened.setdefault(key, f"{key[0]}'s {key[1]} is open: {error}")
+            if isinstance(error, StraddledCrossover):
+                straddled.add(key)
             if key not in pasts and (at := finite_width.past(d, key[0], value, ratios, axis, what)) is not None:
                 pasts[key] = at
             return ONE
@@ -1488,12 +1504,14 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
         checked = _cancellations(residues[s], tuple(range(seed_offset, seed_offset + seeds)), (axis, tuple(ratios), s),
                                  lambda s=s: rerun(step=s)[3], nulls.get(s))
         stepped = optimizer if s == 1 else None
-        unread[s].update(_mixed_roundoff(dropped[s]))
+        mixed = _mixed_roundoff(dropped[s])
+        unread[s].update(mixed)
         kept = {ratio: {key: v for key, v in by_key.items() if key not in unread[s]}
                 for ratio, by_key in out[s].items()}
         found[s] = d, rules, kept, Executed(
             tuple(x), first[s], s == 1, checked, _varying(pooled[s]), _by_ratio(retraction[s], ratios),
             MappingProxyType(unread[s]), _alignment_by_ratio(alignment[s], ratios), row_keyed=frozenset(keyed[s]),
+            lost=MappingProxyType(dict.fromkeys(mixed, Unresolved.MIXED_ROUNDOFF)),
             optimizer=optimizer, steps=s, unmeasured=_unmeasured(units_unread[s]), stepped=stepped,
             probed=stepped, probed_first=first[s], earliest=earliest[s],
             blocks=_fewest_blocks(graph, axis, ratios, base, base_depth), dtype=torch.get_default_dtype(),
@@ -1676,7 +1694,7 @@ def _mixed_roundoff(dropped: Mapping[str, list[tuple[float, frozenset[int]]]]) -
     """The damped rows whose units left unread at roundoff (per ratio and seed, in ``dropped``) differ across the ratios
     or seeds, with why: undetermined, since a slope across limiting units chosen from different units measures no
     single quantity. One dropping the same units at every ratio and seed is still judged."""
-    return {("damped", name): "its units unread at roundoff differ across the ratios or seeds ("
+    return {("damped", name): f"{Unresolved.MIXED_ROUNDOFF.value} ("
             + ", ".join(f"ratio {ratio:g}: {sorted(units)}" for ratio, units in found)
             + "): a slope across limiting units chosen from different units measures no single quantity"
             for name, found in dropped.items() if len({units for _, units in found}) > 1}
@@ -1811,6 +1829,8 @@ class Executed:
     # the rows only open lrs with a past ratio reach, and each such (class, coefficient)'s ratio (`_open_at_base`)
     opened: frozenset[tuple[str, str]] = frozenset()
     pasts: Mapping[tuple[str, str], float] = field(default_factory=lambda: MappingProxyType({}))
+    # of the rows unread, those whose coverage is lost, by kind (`Check.unresolved`)
+    lost: Mapping[tuple[str, str], Unresolved] = field(default_factory=lambda: MappingProxyType({}))
 
 
 
@@ -2336,9 +2356,10 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                      + (eps_crossed[name] if quantity == "damped" else []))
         if crossings:
             checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share, undetermined=(
-                f"measured across a crossover of its derived exponent, so it has none over ratios {tuple(ratios)}: "
+                f"{Unresolved.CROSSOVER.value}, so it has none over ratios {tuple(ratios)}: "
                 + "; ".join(dict.fromkeys(finite_width.unlocated(c, d) or (
-                    f"{c} under {[s.name for s in c.under]}" if c.under else str(c)) for c in crossings)))))
+                    f"{c} under {[s.name for s in c.under]}" if c.under else str(c)) for c in crossings))),
+                unresolved=Unresolved.CROSSOVER))
             continue
         if change_unread and (quantity == "delta" or quantity in CLASS_QUANTITIES):
             checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=f.share,
@@ -2367,8 +2388,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                             incomplete=incomplete,
                             unmeasured=executed.unmeasured.get(name) if quantity == "damped" else None))
     seed_count = len(next(iter(data[ratios[0]].values()), ()))
-    checks += [Check(*key, math.nan, math.nan, math.nan, seed_count, undetermined=why)
-               for key, why in executed.unread.items()]
+    checks += [Check(*key, math.nan, math.nan, math.nan, seed_count, undetermined=why,
+                     unresolved=executed.lost.get(key)) for key, why in executed.unread.items()]
     checks += _update_checks(derived, rules, axis, ratios, data, checks, grads, executed)
     # a row a decided lr branch reached rests on that branch's premises (`finite_width.Branch.premises`)
     return [replace(c, stated=tuple(dict.fromkeys(c.stated + premises)))
@@ -2848,6 +2869,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     boundary = d.graph.return_inputs[0]          # the first returned value (`frontend.trace`)
     row_blocks, keyed, units_unread, dropped = slice_rows(d), set(), {}, {}
     opened: dict[tuple[str, str], str] = {}     # (class, coefficient) -> why it is open (`_open_at_base`)
+    straddled: set[tuple[str, str]] = set()     # of those, the ones whose builds straddle its located crossover
     branched: dict[tuple[str, str], finite_width.Branch] = {}   # the branches a declared P_eff decides
     pasts: dict[tuple[str, str], float] = {}    # open (class, lr) -> the ratio its builds pass its meeting from
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
@@ -2917,7 +2939,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     traced.hold_modes(model.train())        # set up in the mode it steps in
                     # past the first step every row rests on every class's steps: an open coefficient is refused
                     moving = (_open_at_base(opened, finite_width.moving(d, axis, branched, (min(ratios), max(ratios))),
-                                            pasts, d, axis) if steps == 1 else joint)
+                                            pasts, d, axis, straddled) if steps == 1 else joint)
                     groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
                                                  base_betas=base_betas, reference=traced.bases, moving=moving)
                     opt = EngineOptimizer(groups, record_damping=True)
@@ -3084,7 +3106,11 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
         for key in _rows_reached(d, {name: ""}):        # its predicted update bounds the loss-bounded rows too
             premised[key] = tuple(dict.fromkeys(premised.get(key, ()) + found.premises))
     unread = {key: why for key, why in unverified.items() if any(key in by_key for by_key in out.values())}
-    unread.update(_mixed_roundoff(dropped))
+    mixed = _mixed_roundoff(dropped)
+    unread.update(mixed)
+    straddle = _opened_rows(d, {key: opened[key] for key in straddled})     # read unless another reason shows
+    lost = {**{key: Unresolved.STRADDLED for key, why in unread.items() if straddle.get(key) == why},
+            **dict.fromkeys(mixed, Unresolved.MIXED_ROUNDOFF)}
     unchecked.update({key: why for key, why in unverified.items() if key not in unread})
     # a class probe unread at some seed is unread at all (`_class_changes`)
     out = {ratio: {key: v for key, v in by_key.items() if key not in unchecked and key not in unread}
@@ -3115,7 +3141,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                           class_off=MappingProxyType({k: frozenset(v) for k, v in class_off.items()}),
                           branches=MappingProxyType(branched), premised=MappingProxyType(premised),
                           opened=frozenset(reached.keys() - others.keys()),
-                          pasts=MappingProxyType(pasts)),
+                          pasts=MappingProxyType(pasts), lost=MappingProxyType(lost)),
             unchecked, signal, unverified)
 
 
@@ -3385,6 +3411,7 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
         u = first_update(d, name, optimizer, alpha, g1, None if executed_lr is None else executed_lr.side)
         transform = optimizer.transform_for(r.param, r.geometry)
         offset, why, bound, stated = -engine_slope(alpha, axis, ratios), [], None, d.stated
+        unresolved = None       # its coverage lost (`Check.unresolved`): its gradient's, or its first step's crossover
         if isinstance(u, Undetermined):
             why.append(f"its first step is {u}")
         if r.geometry.lookup_only and abs(engine_slope(r.geometry.read_fan_in, axis, ratios)
@@ -3407,13 +3434,15 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
                 if c is None or c.undetermined is not None:
                     why.append("its step reads its gradient, which has no exponent here: "
                                + ("unmeasured" if c is None else c.undetermined))
+                    unresolved = None if c is None else c.unresolved
                 else:
                     gradient = [data[ratio][("param", name)] for ratio in ratios]
                     offset = offset + rate * (seed_slopes(x, gradient, _POWER["param"],
                                                           varying=("param", name) in executed.varying) - c.engine)
                     stated = c.stated
         if crossed := first_step_crossings(d, name, optimizer, axis, ratios):
-            why.append(f"measured across its first step's crossover: {'; '.join(map(str, crossed))}")
+            why.append(f"{Unresolved.FIRST_STEP_CROSSOVER.value}: {'; '.join(map(str, crossed))}")
+            unresolved = Unresolved.FIRST_STEP_CROSSOVER
         eps = optimizer.eps(r, alpha)
         if is_mono(eps) and (engine_slope(eps, axis, ratios) - SLOPE_ROUNDING
                              > engine_slope(optimizer.eps(replace(r, eps_gradient=g1), alpha), axis, ratios)):
@@ -3446,7 +3475,8 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
                 bound = retracted if bound is None else _merged(key, bound, retracted)
         f = fit(x, seeds, _POWER["update"], varying=varying, offset=offset)
         if why:
-            out.append(Check(*key, math.nan, f.slope, f.se, len(seeds[0]), share=f.share, undetermined="; ".join(why)))
+            out.append(Check(*key, math.nan, f.slope, f.se, len(seeds[0]), share=f.share, undetermined="; ".join(why),
+                             unresolved=unresolved))
             continue
         out.append(Check(*key, engine_slope(u, axis, ratios), f.slope, f.se, len(seeds[0]), bound,
                          stated=tuple(dict.fromkeys(stated)), share=f.share, pooled=varying))
