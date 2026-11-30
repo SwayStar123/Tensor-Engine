@@ -767,3 +767,11 @@ required.
 
 **Cost per line** (uncontended EPYC 7B12, the cloud-VM medians × 1.4 as batch 2 measured): L = 4 ≈ 60 s, L = 64 ≈ 750 s;
 peak PSS 1.0 / 1.3 GB. Phase 1 ≈ 11 core-hours; phase 2 ≈ 336 × 60 s + 384 × 750 s ≈ 86 core-hours.
+
+## Test 14 phase 1 executed
+
+Rows `cl-d6-t14-phase1` (817d303): 672 of 672, `complete`, corpus `b92220c0111bc31b`; one Vast EPYC 7B12, gate `state_sha`
+6e2c42745d21cdf8. `lrtune` (24 seeds): F* = 2.0964 / 2.1305 / 2.2304 / 2.5774 at log2 lr −7 / −6 / −5 / −4, k* =
+2.75 / 2.11 / 1.25 / −2.0 (the last a concave curve). **lr* is at the grid's edge (−7)**: by the rule, one extension at
+log2 lr −8, same seeds (5200–5223) and k grid (−2…4): `experiments/d6_test14_runs_phase1_ext.txt` (168 lines). lr* and K
+are then read from all five lrs; still at the edge, −8 is used and reported as such.
