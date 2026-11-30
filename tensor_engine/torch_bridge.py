@@ -14,7 +14,7 @@ import torch
 
 from . import certified
 from .calculus import STOCK_CLASSES, STOCK_UPDATES, stock_class, stock_of
-from .contract import mismatch
+from .contract import mismatch, stock_mismatch
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
 from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
@@ -177,8 +177,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
 
 def _stock(name: str, rule: Rule, base_weight_decay: float | None, optimizer, param, geometry) -> str:
     """The `torch.optim` class executing ``rule``'s update from its group (`Rule.stock`), refused where none does, where
-    the descriptor's (``optimizer``), the rendered update's or the update identity's is another, or where nothing
-    is there to check it against."""
+    the descriptor's (``optimizer``), the rendered update's, the update identity's or the optimizer contract's is
+    another (or the rule records no contract), where the rule's eps is not the class's, or where nothing is there to
+    check it against."""
     if optimizer is not None and rule.stock != (expected := stock_class(optimizer, param, geometry)):
         raise ValueError(f"{name}: its rule names torch.optim.{rule.stock} where the descriptor executes "
                          f"torch.optim.{expected}: render the rules for this descriptor")
@@ -192,6 +193,11 @@ def _stock(name: str, rule: Rule, base_weight_decay: float | None, optimizer, pa
         raise UnsupportedMeasurementError(f"{name}: no torch.optim class executes its update (`Rule.stock`; an engine "
                                           "transform, a sphere, Lion, coupled L2): pass optimizer= and use "
                                           "EngineOptimizer")
+    if (why := stock_mismatch(rule.contract, rule.stock)) is not None:
+        raise ValueError(f"{name}: {why}")
+    if (rule.eps is None) != (rule.stock == "SGD"):     # as `rules_data._load_stock` requires of a loaded rule
+        raise ValueError(f"{name}: torch.optim.{rule.stock} {'adds no' if rule.stock == 'SGD' else 'adds an'} eps, "
+                         f"where its rule's eps is {rule.eps}: render the rules again")
     if rule.update is None and rule.update_identity is None and optimizer is None:
         raise ValueError(f"{name}: its rule names torch.optim.{rule.stock} with no update identity or descriptor to "
                          "check it against: pass optimizer=")

@@ -9,11 +9,11 @@ from dataclasses import dataclass
 from enum import Enum
 from fractions import Fraction
 
-from .calculus import Assignment, MemoryClocks, Optimizer, Transform, update_descriptor
+from .calculus import Assignment, MemoryClocks, Optimizer, Transform, stock_of, update_descriptor
 from .errors import DerivationError
 from .param_geometry import ParamGeometry
 
-SCHEMA = 1      # what a contract records and how: bumped on any change to either
+SCHEMA = 2      # what a contract records and how: bumped on any change to either
 
 _PLAIN = (bool, int, float, str, Fraction)      # recorded by their repr: exactly these types, no subclass
 _DECLARE = ('contract_key = "<name>@<version>", a class attribute of its own class (on the instance for an engine '
@@ -112,9 +112,9 @@ def _selected(optimizer: Optimizer, param, geometry: ParamGeometry) -> tuple[Opt
 def update_contract(optimizer: Optimizer, param, geometry: ParamGeometry) -> Contract:
     """The contract of ``optimizer`` for one parameter: the schema, the selected descriptors, its resolved update
     (`calculus.update_descriptor`: transform, manifold, coupled L2, clocks; undeclared clocks as its memory class's,
-    `MemoryClocks.default`), its coupled L2 lambda, memory class and rank reading. A read the descriptor refuses (a
+    `MemoryClocks.default`), the torch.optim class executing it (`calculus.stock_of`), its coupled L2 lambda, memory class and rank reading. A read the descriptor refuses (a
     grafted step's two memory classes) is recorded as that refusal, which a rule reading it raises too."""
-    transform, manifold, coupled, clocks = update_descriptor(optimizer, param, geometry)
+    update = transform, manifold, coupled, clocks = update_descriptor(optimizer, param, geometry)
     reads = {"coupled l2 decay": optimizer.coupled_l2_decay, "memory class": optimizer.memory_class_for,
              "memory clocks": lambda *at: clocks or MemoryClocks.default(optimizer.memory_class_for(*at)),
              "rank reading": optimizer.rank_reading}
@@ -127,7 +127,8 @@ def update_contract(optimizer: Optimizer, param, geometry: ParamGeometry) -> Con
         except (ValueError, DerivationError) as error:
             return f"{label}: refused ({type(error).__name__}: {error})"
     declared = (item("schema", SCHEMA), item("descriptor", _selected(optimizer, param, geometry)),
-                item("transform", transform), item("manifold", manifold), item("coupled l2", bool(coupled)))
+                item("transform", transform), item("manifold", manifold), item("coupled l2", bool(coupled)),
+                item("stock", stock_of(update)))
     return Contract(optimizer.name, declared + tuple(read(label, r) for label, r in reads.items()))
 
 
@@ -138,6 +139,17 @@ def describes(update: tuple[str, ...], label: str, value) -> str | None:
         return None
     recorded = [i for i in update if i.startswith(f"{label}: ")] or ["no such item"]
     return f"executes {asked}, its rules were derived for {' / '.join(recorded)}"
+
+
+def stock_mismatch(recorded: Contract | None, stock: str) -> str | None:
+    """Why a rule naming torch.optim ``stock`` cannot run as that class's groups under its contract ``recorded`` (none,
+    or one recording another class); None where it records ``stock``."""
+    if recorded is None:
+        return (f"its rule names torch.optim.{stock} but records no optimizer contract (rendered from derive() without "
+                "an optimizer, or loaded from data without one), so that class is unchecked: render the rules with "
+                "parameterize(derive_for(graph, optimizer), optimizer)")
+    why = describes(recorded.update, "stock", stock)
+    return None if why is None else f"its optimizer contract does not name torch.optim.{stock}: it {why}"
 
 
 def mismatch(recorded: Contract | None, optimizer: Optimizer, param, geometry: ParamGeometry) -> str | None:

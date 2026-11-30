@@ -304,7 +304,14 @@ class EngineOptimizer(torch.optim.Optimizer):
 
     def load_state_dict(self, state_dict: dict) -> None:
         """torch's, refusing saved groups whose contract is not the destination group's (a missing one included) or
-        that, loaded with this optimizer's transforms kept, would not pass `_validate`; on a refusal nothing changes."""
+        that, loaded with this optimizer's transforms kept, would not pass `_validate`; on a refusal nothing changes.
+        Refused while load-state-dict hooks are registered: the groups validated here are the ones installed, so a
+        hook's edit would go unchecked or be reverted."""
+        if hooks := [kind for kind, registered in (("pre", self._optimizer_load_state_dict_pre_hooks),
+                                                   ("post", self._optimizer_load_state_dict_post_hooks)) if registered]:
+            raise ValueError(f"load_state_dict with load-state-dict {' and '.join(hooks)}-hooks registered: "
+                             "EngineOptimizer validates the saved groups and installs exactly those, so a hook's edit "
+                             "would go unchecked or be reverted; edit the state dict before loading instead")
         loaded = []
         for index, (saved, group) in enumerate(zip(state_dict["param_groups"], self.param_groups)):
             was, now = (None if g.get("contract") is None else tuple(g["contract"]) for g in (saved, group))

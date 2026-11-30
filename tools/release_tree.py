@@ -33,13 +33,14 @@ TEX = r"(?!(?:Omega|Theta|Delta|Gamma|Lambda|Sigma|Phi|Psi|Pi|Xi|Upsilon|[RNZQC]
 TEX_MAP = r"(?!(?:to|mapsto|[a-z]*arrow|times|ge|le|geq|leq|in|subset|mathbb|mathcal)\b)"  # a map's TeX
 # kind -> patterns, each led by a literal (one alternation would scan the tree an order of magnitude slower)
 GENERIC = {
-    # a Windows drive path (a capitalised directory or a system root, or two segments of 2+ characters, not TeX such
-    # as `f:\Omega\to` or an escape such as `E:\n`; `\\` escaped or not) or UNC share, a POSIX home, an MSYS drive
-    # (`/<drive letter>/<dir>/`)
+    # a Windows drive path (a capitalised directory or a system root, or two segments of 2+ characters, the first
+    # possibly spaced, not TeX such as `f:\Omega\to` or an escape such as `E:\n`; `\\` escaped or not) or UNC share,
+    # a POSIX home, an MSYS drive (`/<drive letter>/<dir>/`)
     "local path": tuple(map(re.compile, (
         r":\\(?<=(?<![\w\\$,{(|?])[A-Za-z]:\\)\\?" + TEX +
         r"(?:[A-Z0-9][\w .-]*\\|(?i:users|documents|projects|data|program files|windows|temp)\b)",
-        r":\\(?<=(?<![\w\\{$])[A-Za-z]:\\)\\?" + TEX + TEX_MAP + r"[\w.-]{2,}\\\\?" + TEX_MAP + r"[\w.-]{2,}",
+        r":\\(?<=(?<![\w\\{$])[A-Za-z]:\\)\\?" + TEX + TEX_MAP + r"[\w.-]{2,}(?: [\w.-]+)*\\\\?" + TEX_MAP +
+        r"[\w.-]{2,}",
         r":/(?<=(?<![\w/])[A-Za-z]:/)[\w .-]+/",
         r"\\\\(?<=(?<![\w\\]\\\\))[A-Za-z][\w.-]*\\[\w$.-]+",
         r"/(?<![\w.]/)(?i:home|users)/[^/\s\"'`]+",

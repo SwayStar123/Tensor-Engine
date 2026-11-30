@@ -496,6 +496,11 @@ PARTS = {
     "tensor_engine.contract:describes": Plant(
         lambda: contract.describes(_adam_contract(), "transform", MUON.transform),
         lambda: contract.describes(_adam_contract(), "transform", ADAM.transform)),
+    "tensor_engine.contract:stock_mismatch": (
+        Plant(lambda: contract.stock_mismatch(contract.Contract("adam", _adam_contract()), "SGD"),
+              lambda: contract.stock_mismatch(contract.Contract("adam", _adam_contract()), "AdamW")),
+        Plant(lambda: contract.stock_mismatch(None, "AdamW"),
+              lambda: contract.stock_mismatch(contract.Contract("adam", _adam_contract()), "AdamW"))),
     "tensor_engine.contract:mismatch": (
         Plant(lambda: _contract_mismatch(True, MUON), lambda: _contract_mismatch(True, Chain(Elementwise(), "adam2"))),
         Plant(lambda: _contract_mismatch(False, ADAM), lambda: _contract_mismatch(True, ADAM))),

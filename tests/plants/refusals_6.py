@@ -328,11 +328,16 @@ def _derived(name: str) -> dict:
     return {**config, "contract": update_contract(optimizer, param, geometry).update + (layout_item(config),)}
 
 
-def _loaded(saved, derived, edit=None):
+def _loaded(saved, derived, edit=None, hook=None):
     """A one-group optimizer, derived for MUON or by hand (``derived`` False: no contract), loading its own state saved
-    under the contract of ``saved`` ("muon", "adam" or None: none), its saved group's other keys edited by ``edit``."""
+    under the contract of ``saved`` ("muon", "adam" or None: none), its saved group's other keys edited by ``edit``;
+    ``hook``: a "pre" or "post" load-state-dict hook registered, leaving the state as it is."""
     config = _derived("muon") if derived else {key: v for key, v in _derived("muon").items() if key != "contract"}
     optimizer = EngineOptimizer([_group(**config)])
+    if hook == "pre":
+        optimizer.register_load_state_dict_pre_hook(lambda optimizer, state: None)
+    elif hook == "post":
+        optimizer.register_load_state_dict_post_hook(lambda optimizer: None)
     state = optimizer.state_dict()
     state["param_groups"][0]["contract"] = None if saved is None else _derived(saved)["contract"]
     state["param_groups"][0].update(edit or {})
@@ -388,7 +393,8 @@ TORCH_OPTIM = {
             "manifold: 'user.Mine()'" if i.startswith("manifold: ") else i for i in _derived("muon")["contract"])})]),
         lambda: EngineOptimizer([_group(**_derived("muon"))]), raises=UnsupportedMeasurementError),),
     "tensor_engine.torch_optim:EngineOptimizer.load_state_dict": guards(
-        _loaded, ("muon", True), [("adam", True), (None, True), ("muon", False)]),
+        _loaded, ("muon", True), [("adam", True), (None, True), ("muon", False), ("muon", True, None, "pre"),
+                                  ("muon", True, None, "post")]),
     "tensor_engine.torch_optim:EngineOptimizer._validate_tangent": guards(
         EngineOptimizer._validate_tangent, ({"step": "raw"},), [({"step": "raw", "tangent_gap": 1e-3},),
                                                                ({"step": "tangent", "sphere": False},),

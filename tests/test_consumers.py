@@ -12,7 +12,7 @@ import torch
 from tensor_engine import ADAM, LION, Mono, derive_for, export_rules, load_rules, parameterize
 from tensor_engine.assumptions import Checked, Stated
 from tensor_engine.calculus import Chain, Elementwise, update_descriptor
-from tensor_engine.contract import Contract
+from tensor_engine.contract import Contract, item
 from tensor_engine.decay_reading import DecayReading, DecayRun, run_record
 from tensor_engine.errors import DerivationError, FrontendError, UnsupportedMeasurementError
 from tensor_engine.parameterization import COEFFICIENTS, PastCrossover, Rule, Status, UnitInit
@@ -205,6 +205,33 @@ def test_a_perturbed_field_changes_every_consumer_executing_it(kind, field):
     said = {c: refusal[c] if isinstance(refusal, dict) else refusal for c in consumers}
     assert not [c for c in consumers if _refused(perturbed[c]) and (said[c] is None or said[c] not in
                                                                      perturbed[c][2])], perturbed
+
+
+def _stock_free(consumer, edit):
+    """``consumer``'s two steps, its stock groups built given no descriptor (the rules' contract checks them)."""
+    if consumer == "stock":
+        return _traced_leg("free", ADAM, "mup", DECAY, stock=True, edit=edit, descriptor=False)[2]
+    return _generated_leg("free", ADAM, "mup", DECAY, edit=edit, descriptor=False)[0]
+
+
+def _recorded_stock(contract, stock):
+    """``contract`` recording ``stock`` as the class executing its update."""
+    return Contract(contract.optimizer, tuple(item("stock", stock) if i.startswith("stock: ") else i
+                                              for i in contract.update))
+
+
+@pytest.mark.parametrize("consumer", ["stock", "codegen"])
+def test_a_stock_consumer_given_no_descriptor_executes_the_contract(consumer):
+    """Unperturbed it steps as given the descriptor; a rule without its contract, or whose contract records another
+    class, is refused by name before any step."""
+    steps = _stock_free(consumer, None)
+    with_descriptor = (_traced_leg("free", ADAM, "mup", DECAY, stock=True)[2] if consumer == "stock" else
+                       _generated_leg("free", ADAM, "mup", DECAY)[0])
+    assert _equal(steps, with_descriptor)
+    for contract, said in ((lambda c: None, "torch.optim.AdamW but records no optimizer contract"),
+                           (lambda c: _recorded_stock(c, "SGD"), "does not name torch.optim.AdamW")):
+        with pytest.raises(ValueError, match=said):
+            _stock_free(consumer, _rules(lambda r, d: replace(r, contract=contract(r.contract))))
 
 
 def _qualified():

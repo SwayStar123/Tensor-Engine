@@ -113,6 +113,8 @@ def test_the_export_has_no_secret_or_local_path(export):
     ("local path", "in D:" + "\\work\\repo"),
     ("local path", "(c:" + "\\tmp\\x.log)"),
     ("local path", 'p = "e:' + '\\\\work\\\\repo"'),
+    ("local path", "in D:" + "\\client work\\repo"),
+    ("local path", 'p = "d:' + '\\\\client work\\\\repo"'),
     ("email", "mail jane.doe@" + "gmail.com"),
     ("email", "<someone@" + "lab.university.edu>"),
     ("email", "mail person@" + "example.ai"),
