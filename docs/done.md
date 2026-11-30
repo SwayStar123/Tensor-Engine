@@ -2243,4 +2243,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `Vt` rows are definitions; Qwen3-MoE's per-head q / k norm gains one-sided. Review: a sink's visible coordinates
   proved separately (squared constant (1 - c)^2); the weight floor stated, not read off a logit RMS rate; a conflict
   must survive the upper-only alternatives admitted, else `unresolved` (DeepSeek's mHC gate now unresolved, its rows
-  still todo); evaluations state their readings.
+  still todo); evaluations state their readings. Round 4: through-refusals survive the coupled re-evaluation, use
+  splits rebuilt from the narrowed rows and cover adopted joint rays; a row with no point once narrowed is dropped (what
+  it pins is refused) and reported (`through_unwitnessed`, lint `unresolved`).

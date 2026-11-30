@@ -16,6 +16,9 @@ The full dated entries, newest first. The summary of current beliefs and the ind
   to unresolved; half-depth normalised attention's tradeoff survives.
 - Non-lazy rows read at their operands' attained parts only (SHARED / LOCAL too) move no golden exponent, but
   DeepSeek's enforced point stops settling (todo "A row's own change terms"); not landed.
+- A non-lazy row met only through an upper-only change (no point once narrowed to its witnessed terms) pins a rule only
+  if dropping it moves one. Gemma3's hidden_states_4 along width pins none, so its 12 width rules, refused before, stand
+  and the row is reported `unresolved`. Release Llama / DeepSeek (small, stage T): nothing refused or unwitnessed.
 
 ## 2026-11-29 — vitmoe along depth: patch and moe.up rows contradict the derivation
 
