@@ -13,10 +13,13 @@ rest on stated premises the replica does not establish: uncorrelated inputs (its
 lookups repeat ids) and input-independent cotangents (false below the last layer). A read whose P_eff is left
 undeclared has an unlocated crossover that undetermines every row across it, which had hidden these rows before.
 The release run (8 seeds, 14419ac: 15 failed, 72 passed) confirms it and exposes seven unlisted misses that the
-unlocated crossovers and the whole-cell past redirect had hidden: the four mHC `fn.weight` eps cells fail on the run
-past the meeting (`damped` engine -1, measured +5.0, or -0.54 for `dec.0.moe`, with most units at roundoff),
-`enc_collapse.fn.weight`'s eps where the solver derives no eps reading, and the decoder mHC `base_res` update rows
-(engine 0, measured -0.92 and -0.83 / -0.44). Each is a failing release test to explain, not a listed miss.
+unlocated crossovers and the whole-cell past redirect had hidden. The four mHC `fn.weight` eps "misses" (`damped`
+engine -1, measured +5.0, or -0.54 for `dec.0.moe`) are artefacts: their damped rows drop different units at roundoff
+at different ratios, so the limiting unit switches and the slope measures no single quantity; such rows are now
+undetermined (`validate._mixed_roundoff`). Three remain to explain: `enc_collapse.fn.weight`'s eps, where the solver
+derives no eps reading, and the decoder mHC `base_res` update rows (engine 0, measured -0.92 and -0.83 / -0.44). The
+rerun with the fix had not finished at this entry; the four are artefacts by their recorded units, not yet by its
+verdicts.
 
 ## 2026-11-26 — The replica's routed W_down lr is open along width until P_eff is declared
 
